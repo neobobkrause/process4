@@ -5,6 +5,7 @@ governing text (design part 5 §3): PROCESS reads this index in full and opens a
 line per file, with its outcome; keep it current.
 
 ## 29 Nov 2026
+- `conservative-rules-implications-29nov.md`: the fully-researched implications of the audit's candidates (four parallel workers, claims verified against the design); the result is selective, not sweeping — narrow G1 R1/R2/R4, G2 (equivalent-rewrite, mocks), G3 transitive-merge-wait, G4 foresee/replace/switch-sweep, G5 R19/R13/R21, G6 three-refusals; keep the correctness floors, published-limit guards, acceptance tests and measured invariants; R20/@overload are reader work; package/host retest and the internal walk are his call; plus the interaction with the upcoming tool capabilities. Grounds for the "rules to remove" doc; supersedes the raw audit below.
 - `scale-thread-29nov.md`: the live synthesis of the scale conversation (the scale invariant; Class A externalise-and-slice vs Class B genuine-global-ripple/locality; decision-folding and single-home; the build-plan model; what is open) — written at PROCESS #22's refresh so the thread survives; read first for the scale work.
 - `conservative-rules-audit-29nov.md`: at the owner's instruction, five workers audited the whole rule set for overly conservative rules to remove; six groups ranked by cost (Group 1 "cannot tell → broadest set" is the scale killer that halted civicsmith), plus his-call items and the accepted let-fail trade; presented to the owner to draft a removal decision.
 
