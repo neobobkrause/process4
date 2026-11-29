@@ -34,14 +34,14 @@
 // yet is the one case where a told module's own files are read: as text, for what they import, never by the reader.
 // At the provider's conversion, neither a place outside the standard nor a module with no uses file is told for any
 // change (hearsAny). Each is told once, with the reasons of build text 5, section 5. A package's or the host's version
-// change tells the modules whose uses files name it (versionNotices).
+// bump tells no one (the owner's Group 1-6 fold, G2).
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadTree } from './model.mjs';
 import { loadReader, makeStandardProgram, readerVersion } from './ts.mjs';
 import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
 import { same, standsIn, render } from './canon.mjs';
-import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readFacilities, readUses, transitiveReach } from '../usesfile.mjs';
+import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, transitiveReach } from '../usesfile.mjs';
 
 /** A module's uses file on one side, its lists made lists (build text 2c), or null where it has none (or none that reads). */
 function usesOf(tree, module) {
@@ -796,74 +796,6 @@ export function noticeSummary(report) {
   const untold = report.untold?.length ? ` ${report.untold.length} module(s) not yet converted left untold.` : '';
   return (telling.length ? `${telling.length} item${telling.length === 1 ? '' : 's'} changed in a way that tells; ${report.told.length} module(s) told.`
     : `${report.changed.length ? 'No changed item tells anyone (each one the pull request records as keeping its domain and range)' : report.conversion ? `${report.provider}'s conversion: no item's means changed, describing aside` : 'No item\'s means changed'}; ${report.told.length ? `${report.told.length} module(s) that hear of any change told.` : 'nobody is told.'}`) + untold;
-}
-
-const DEPENDENCY_LISTS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
-/**
- * The version of each package a product names, read from its files: every package.json's dependency lists and every
- * package-lock.json's packages (outside node_modules); and the host's, from the facility list's `versions`.
- * Returns Map(package -> its versions, as one text).
- */
-export function packageVersions(tree) {
-  const seen = new Map();
-  const add = (name, where, v) => { if (!seen.has(name)) seen.set(name, []); seen.get(name).push(`${where} ${JSON.stringify(v)}`); };
-  const walk = (dir) => {
-    let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries.sort((x, y) => (x.name < y.name ? -1 : 1))) {
-      if (e.name === 'node_modules' || e.name === '.git') continue;
-      const f = path.join(dir, e.name);
-      if (e.isDirectory()) { walk(f); continue; }
-      if (e.name !== 'package.json' && e.name !== 'package-lock.json') continue;
-      let d;
-      try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { continue; }
-      const where = path.relative(tree.root, f).split(path.sep).join('/');
-      if (e.name === 'package.json') for (const k of DEPENDENCY_LISTS) for (const [n, v] of Object.entries(d?.[k] ?? {})) add(n, `${where} ${k}`, v);
-      else for (const [k, v] of Object.entries(d?.packages ?? {})) { const at = k.lastIndexOf('node_modules/'); if (at >= 0) add(k.slice(at + 13), `${where} ${k}`, v?.version ?? null); }
-    }
-  };
-  walk(tree.root);
-  const out = new Map([...seen].map(([n, v]) => [n, v.sort().join('; ')]));
-  for (const [host, v] of Object.entries(readFacilities(tree)?.versions ?? {})) out.set(host, `the facility list's versions ${JSON.stringify(v)}`);
-  return out;
-}
-
-/**
- * Point 4 of who is told (design part 2, section 7): on a change to a package's version, each module whose uses file
- * names the package; on a change to the host's version (the facility list's `versions`), each module that uses a
- * facility of it. One notice for each package that changed; one with no version before is not changed. A lookup in the
- * uses files: no code is read.
- * `mayTell`, where given, names the only modules that may be told (notice); every other module that would be told is
- * named in the notice's `untold`.
- * @returns [{ package, was, now, told: [{ user, reasons }], untold?: [user] }]
- */
-export function versionNotices(before, after, { mayTell = null } = {}) {
-  const treeOf = (x) => (typeof x === 'string' ? loadTree(x) : x);
-  const B = treeOf(before), A = treeOf(after);
-  const vb = packageVersions(B), va = packageVersions(A);
-  // A version written for the first time (the facility list's first creation, a package first named) changes no one's
-  // host or package: it tells no one.
-  const changed = [...vb.keys()].filter((p) => vb.get(p) !== va.get(p)).sort();
-  if (!changed.length) return [];
-  const order = [...new Set([...A.modules.map((m) => m.id), ...B.modules.map((m) => m.id)])];
-  const files = new Map(order.map((id) => [id, [usesOf(B, id), usesOf(A, id)].filter(Boolean)]));
-  return changed.map((p) => {
-    const told = [];
-    for (const user of order) {
-      // A module with no uses file yet cannot say which packages it uses: it is told of every version change (design
-      // part 2, section 7, "Who is told", point 4).
-      if (!files.get(user).length) {
-        told.push({ user, reasons: [{ module: `package ${p}`, package: p, found: 'any change', changes: [], why: `${p}'s version changed (${vb.get(p) ?? 'none'} -> ${va.get(p) ?? 'none'}); ${user} has no uses file yet`, places: [] }] });
-        continue;
-      }
-      const facilities = [...new Set(files.get(user).flatMap((f) => f.packages).filter((x) => x.package === p).map((x) => x.facility))].sort();
-      if (!facilities.length) continue;
-      told.push({ user, reasons: [{ module: `package ${p}`, package: p, found: 'any change', changes: [], why: `${p}'s version changed (${vb.get(p) ?? 'none'} -> ${va.get(p) ?? 'none'}); ${user} uses ${facilities.slice(0, PLACES_SHOWN).join(', ')}${facilities.length > PLACES_SHOWN ? ` and ${facilities.length - PLACES_SHOWN} more` : ''}`, places: [] }] });
-    }
-    if (!mayTell) return { package: p, was: vb.get(p) ?? null, now: va.get(p) ?? null, told };
-    const may = new Set(mayTell);
-    return { package: p, was: vb.get(p) ?? null, now: va.get(p) ?? null, told: told.filter((t) => may.has(t.user)), untold: told.filter((t) => !may.has(t.user)).map((t) => t.user) };
-  });
 }
 
 /** Writes a notice for people (build text 2b, section 6). */

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { notifyCmd } from '../lib/notify.mjs';
-import { notice, noticeText, versionNotices } from '../lib/notice/notice.mjs';
+import { notice, noticeText } from '../lib/notice/notice.mjs';
 import { check } from '../lib/notice/check.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { block } from '../lib/github.mjs';
@@ -215,7 +215,7 @@ test('orders > a day', () => { mock.method(dates, 'parseDay', () => 2); orderDay
   assert.match(noticeText(r), /TOLD orders\n {6}a mock of parseDay: its files changed, though no item's means did; a test of orders replaces or mocks parseDay of dates/);
 });
 
-test('packages and the host: each facility used is recorded with its package; a version change tells the modules that use it', () => {
+test('packages and the host: each facility used is recorded with its package in the uses file (a version bump tells no one: the Group 1-6 fold, G2)', () => {
   const f = withUsesFiles(files({
     'process/modules/facilities.json': { versions: { node: '22.12.0' }, boundary: [], facilities: [] },
     'package.json': { name: 'product', dependencies: { 'left-pad': '1.0.0' } },
@@ -223,39 +223,9 @@ test('packages and the host: each facility used is recorded with its package; a 
     'src/report/index.mjs': `${REPORT}import pad from 'left-pad';\n/** @returns {unknown} */\nexport const padded = () => pad;\n`,
   }));
   const pk = (m) => f[`process/modules/${m}.uses.json`].packages;
+  // The recording stays, for the check and the reader; only the version-bump notice is removed (G2a).
   assert.ok(pk('orders').some((x) => x.package === 'node' && x.facility === 'String.trim'), JSON.stringify(pk('orders')));
   assert.ok(pk('report').some((x) => x.package === 'left-pad'), JSON.stringify(pk('report')));
-  // the host's version changes: every module that uses a facility of it
-  const [b, a] = sides(f, { ...f, 'process/modules/facilities.json': { versions: { node: '22.13.0' }, boundary: [], facilities: [] } });
-  const host = versionNotices(b, a);
-  assert.deepEqual(host.map((v) => [v.package, v.told.map((t) => t.user)]), [['node', ['dates', 'orders']]]);
-  assert.match(host[0].told[1].reasons[0].why, /node's version changed .* orders uses .*String\.trim/);
-  // a package's version changes: the modules whose uses file names it
-  const [b2, a2] = sides(f, { ...f, 'package.json': { name: 'product', dependencies: { 'left-pad': '1.1.0' } } });
-  assert.deepEqual(versionNotices(b2, a2).map((v) => [v.package, v.told.map((t) => t.user), v.told[0].reasons[0].package]), [['left-pad', ['report'], 'left-pad']]);
-  assert.deepEqual(versionNotices(b, b), []);
-  // a module with no uses file yet cannot say which packages it uses: it is told of every version change
-  const g = { ...f }; delete g['process/modules/report.uses.json'];
-  const [b3, a3] = sides(g, { ...g, 'package.json': { name: 'product', dependencies: { 'left-pad': '1.1.0' } } });
-  const v3 = versionNotices(b3, a3);
-  assert.deepEqual(v3.map((v) => [v.package, v.told.map((t) => t.user)]), [['left-pad', ['report']]]);
-  assert.match(v3[0].told[0].reasons[0].why, /report has no uses file yet/);
-});
-
-test('a version written for the first time tells no one: the facility list\'s first creation; a real change of the host\'s version still tells', () => {
-  const list = (v) => ({ versions: { node: v }, boundary: [], facilities: [] });
-  const f = withUsesFiles(files({
-    'process/modules/facilities.json': list('22.12.0'),
-    'src/orders/index.mjs': `${ORDERS}/** @param {string} s @returns {string} */\nexport const tidy = (s) => s.trim();\n`,
-  }));
-  const none = { ...f }; delete none['process/modules/facilities.json'];
-  // the list first written: the host had no version before, so none changed
-  const [b, a] = sides(none, f);
-  assert.deepEqual(versionNotices(b, a), []);
-  // node 22 -> 24: every module that uses a facility of it
-  const [b2, a2] = sides(f, { ...f, 'process/modules/facilities.json': list('24.1.0') });
-  assert.deepEqual(versionNotices(b2, a2).map((v) => [v.package, v.was, v.told.map((t) => t.user)]),
-    [['node', 'the facility list\'s versions "22.12.0"', ['dates', 'orders']]]);
 });
 
 test('a module with no uses file is told when it imports a provider, reads its files by path or starts its program; every one where the tool cannot tell', () => {
