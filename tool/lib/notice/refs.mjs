@@ -24,7 +24,7 @@ import { ts, loadReader, makeStandardProgram, forEachNode, lineOf, tagsOf, tagTe
 import { makeLister } from './listing.mjs';
 import { carrierOf } from './carriers.mjs';
 import { errorAssertionSpans, isTestCall } from './check.mjs';
-import { handCopies, makeResolver, readFacilities, readUses, sideOf, UNRESOLVED_WAIT } from '../usesfile.mjs';
+import { handCopies, makeResolver, PROVIDERS, readFacilities, readUses, sideOf, UNRESOLVED_WAIT } from '../usesfile.mjs';
 import { underPath } from '../util.mjs';
 
 let HOST_FACILITIES = null;
@@ -118,7 +118,8 @@ export function qualifiedName(checker, sym, pkg = packageOf(sym)) {
   return name;
 }
 
-/** Every module earlier than the one read: "may refer to any of them". */
+/** Every module earlier than the one read: "may refer to any of them". Used only where the mechanism is an unresolved
+ *  computed import/require, whose target could be any earlier module. PROVIDERS ('^') is the narrower bound otherwise. */
 export const ANY = '*';
 /** The checker's codes for a name of Node's (or Bun's) it has no description of: "Cannot find name 'process'. Do you
  * need to install type definitions for node?". */
@@ -443,13 +444,17 @@ export function readReferences(tree, moduleId, opts = {}) {
   // a facility the code uses; printed by `uses`, never kept in the uses file (usescmd.mjs).
   // An R14 place refers to no product module (R14 is only about facilities of Node, workerd, the language or a
   // package): none, unless it says otherwise (a name the tool could not resolve, which may be the product's own).
-  function place(rule, node, { what, mayRefer = rule === 'R14' ? [] : [ANY], waitsOn = 'this module', item, relabels, unknownHost = false } = {}) {
+  // `unresolvedImport`: the place's mechanism is an import/require the tool cannot resolve, whose target could be any
+  // earlier module, so its `[ANY]` ('*') stands. Any other place for which the tool cannot name the module reaches only
+  // the module's own (transitive) providers (Rule 1), so its `[ANY]` becomes `[PROVIDERS]` ('^'), resolved at who-is-told.
+  function place(rule, node, { what, mayRefer = rule === 'R14' ? [] : [ANY], waitsOn = 'this module', item, relabels, unknownHost = false, unresolvedImport = false } = {}) {
     const sf = node.getSourceFile();
     const file = rel(sf.fileName);
     const line = lineOf(node);
     const k = `${rule}|${file}|${line}|${what}`;
     const side = mod.tests.includes(sf.fileName) ? 'test' : 'code';
-    const mayR = [...new Set(mayRefer)].filter((m) => m !== mod.id);
+    const cannotName = unresolvedImport ? ANY : PROVIDERS;
+    const mayR = [...new Set(mayRefer.map((m) => (m === ANY ? cannotName : m)))].filter((m) => m !== mod.id);
     const old = outside.get(k);
     if (old) {
       old.mayRefer = [...new Set([...old.mayRefer, ...mayR])];
@@ -457,7 +462,7 @@ export function readReferences(tree, moduleId, opts = {}) {
       if (old.unknownHost && !unknownHost) delete old.unknownHost;
       return;
     }
-    outside.set(k, { rule, file, side, line, what, ...(item ? { item } : {}), ...(relabels ? { relabels } : {}), mayRefer: mayR.includes(ANY) ? [ANY] : mayR, waitsOn, tests: side === 'test' ? testsAt(node) : [], ...(unknownHost ? { unknownHost } : {}) });
+    outside.set(k, { rule, file, side, line, what, ...(item ? { item } : {}), ...(relabels ? { relabels } : {}), mayRefer: mayR.includes(ANY) ? [ANY] : (mayR.includes(PROVIDERS) ? [PROVIDERS, ...mayR.filter((m) => m !== PROVIDERS)] : mayR), waitsOn, tests: side === 'test' ? testsAt(node) : [], ...(unknownHost ? { unknownHost } : {}) });
   }
   const modulesOf = (decls) => [...new Set(decls.map((d) => entryOf(d)?.module).filter(Boolean))];
 
@@ -1197,8 +1202,8 @@ export function readReferences(tree, moduleId, opts = {}) {
       const msg = ts.flattenDiagnosticMessageText(d.messageText, ' ');
       if (d.code === 2307 || d.code === 7016) {
         const m = /'([^']+)'/.exec(msg)?.[1] ?? '';
-        if (m.startsWith('.') || resolver.isOwn(m)) place('S1', node, { what: `an import the tool cannot resolve: ${m}`, mayRefer: modulesOfSpec(m, fileName) });
-        else { inventory.set(m, packageName(m)); place('R14', node, { what: `uses ${m}, which the tool has no description of`, waitsOn: UNRESOLVED_WAIT, unknownHost: isHostModule(m), mayRefer: isHostModule(m) ? [] : [ANY] }); }
+        if (m.startsWith('.') || resolver.isOwn(m)) place('S1', node, { what: `an import the tool cannot resolve: ${m}`, mayRefer: modulesOfSpec(m, fileName), unresolvedImport: true });
+        else { inventory.set(m, packageName(m)); place('R14', node, { what: `uses ${m}, which the tool has no description of`, waitsOn: UNRESOLVED_WAIT, unknownHost: isHostModule(m), mayRefer: isHostModule(m) ? [] : [ANY], unresolvedImport: true }); }
         continue;
       }
       let stmt = node; while (stmt.parent && !ts.isStatement(stmt) && !ts.isSourceFile(stmt.parent)) stmt = stmt.parent;
