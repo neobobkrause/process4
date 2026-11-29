@@ -99,7 +99,7 @@ How that knowledge reaches the tool:
 
 1. each later module whose uses file names a changed item, or a member of a changed kind, by any route, where the change reaches the use (below);
 2. each module that holds a marked copy of a changed item, or reads a kind relabelled from one;
-3. on any change to the provider's code or test files, whether or not an item changed: each later module with a place outside the standard that may refer to the provider, or a test that replaces or mocks one of its members; and each earlier module with an order fault naming it, read from its uses file.
+3. on any change to the provider's code or test files, whether or not an item changed: each later module with a place outside the standard that may refer to the provider; and each earlier module with an order fault naming it, read from its uses file. A test that replaces or mocks a member of the provider is told only where that member's interface changed — it then names a changed item (point 1) — not on any other change to the provider's files (the owner's Group 1-6 fold).
 
 A change reaches every use of the item, except:
 

@@ -197,7 +197,7 @@ test('at a conversion only describing tells no one: an item removed tells as alw
   assert.deepEqual(notice(b, a, 'dates').told.map((t) => t.user), ['orders']);
 });
 
-test('a test that replaces or mocks a provider\'s member is a use of type mock, told of any change to the provider\'s files', () => {
+test('a test that mocks a provider\'s member is told only when the mocked member\'s interface changed (the Group 1-6 fold, G2)', () => {
   const f = withUsesFiles(files({
     'test/orders/index.test.mjs': `import { mock, test } from 'node:test';
 import * as dates from '../../src/dates/index.mjs';
@@ -207,12 +207,18 @@ test('orders > a day', () => { mock.method(dates, 'parseDay', () => 2); orderDay
   }));
   const mocks = f['process/modules/orders.uses.json'].uses.filter((u) => u.type === 'mock');
   assert.deepEqual(mocks.map((u) => [u.provider, u.item, u.where.map((w) => w.test)]), [['dates', 'parseDay', [['orders > a day']].flat()]]);
-  // a change to dates' files that changes no item: orders is told, for its mock; report is not
+  // A change to dates' files that changes no existing item (a new function): the mock of parseDay, whose interface did
+  // not change, is not told (G2b: no more "any change" mock telling). report, which uses only orders, is not told.
   const [b, a] = sides(f, { ...f, 'src/dates/index.mjs': `${DATES()}/** @returns {number} */\nexport function today() { return 1; }\n` });
   const r = notice(b, a, 'dates');
   assert.deepEqual(r.changed, []);
-  assert.deepEqual(r.told.map((t) => [t.user, t.reasons.map((x) => [x.found, x.mock])]), [['orders', [['any change', 'parseDay']]]]);
-  assert.match(noticeText(r), /TOLD orders\n {6}a mock of parseDay: its files changed, though no item's means did; a test of orders replaces or mocks parseDay of dates/);
+  assert.deepEqual(r.told, []);
+  // parseDay's interface changes: orders is told, and a mock reason names it so its mocking test is run (section 6).
+  const changed = `/**\n * @param {string} text\n * @returns {number | null}\n */\nexport function parseDay(text) { return Number(text) || null; }\n/** @param {number} n @returns {string} */\nexport function formatDay(n) { return String(n); }\n`;
+  const [b2, a2] = sides(f, { ...f, 'src/dates/index.mjs': changed });
+  const r2 = notice(b2, a2, 'dates');
+  const o = r2.told.find((t) => t.user === 'orders');
+  assert.ok(o && o.reasons.some((x) => x.mock === 'parseDay'), JSON.stringify(r2.told));
 });
 
 test('packages and the host: each facility used is recorded with its package in the uses file (a version bump tells no one: the Group 1-6 fold, G2)', () => {

@@ -697,13 +697,15 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       const copies = once(files.flatMap((f) => f.copies));
       const outside = once(files.flatMap((f) => f.outside));
       const faults = once(files.flatMap((f) => f.orderFaults));
-      // A test that replaces or mocks a member of the provider hears of any change to the provider's files, whether or
-      // not an item changed (design part 2, section 7, point 3).
+      // A test that replaces or mocks a member of the provider is told only when that member's interface actually
+      // changed (the owner's Group 1-6 fold, G2), not on any change to the provider's files. A mock of a member whose
+      // means did not change is left untold; its drift is caught at the provider's own interface tests and the walks.
       if (filesChanged && before.includes(provider)) {
-        const mocks = uses.filter((u) => u.provider === provider && u.type === 'mock');
+        const mocks = uses.filter((u) => u.provider === provider && u.type === 'mock'
+          && byModule.get(provider).some((c) => matches(c.item, u.item)));
         if (mocks.length) {
           reasons.push({ module: provider, items: itemsOf(provider), found: 'any change', changes: [], mock: [...new Set(mocks.map((u) => u.item))].join(', '),
-            why: `${anyChange(provider)}; a test of ${user} replaces or mocks ${[...new Set(mocks.map((u) => u.item))].join(', ')} of ${provider}`,
+            why: `a member a test of ${user} mocks changed: ${[...new Set(mocks.map((u) => u.item))].join(', ')} of ${provider}`,
             places: firstPlaces(mocks.flatMap((u) => u.where)) });
         }
       }
