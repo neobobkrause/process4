@@ -22,7 +22,9 @@ entry named:
 
 - **Group 1 (notice reach).** Narrow Rule 1 (an outside-standard place reaches only its module's transitive providers, not
   every earlier module; `mayRefer: '*'` only for an unresolved computed import), Rule 2 (a told job's related tests chosen by
-  recorded places and the import graph, not the whole module; the dead no-uses-file branch removed), and Rule 4 (an oversized
+  recorded places and the import graph, not the whole module: a mock's notice runs the tests that mock the changed member,
+  and a change the tool cannot follow a call into reaches its tests by the import graph; the no-uses-file whole-module branch,
+  dead for a told job, is kept only as a defensive fallback for a missing or unreadable uses file), and Rule 4 (an oversized
   notice spills across comments rather than collapsing to the whole module). Keep Rules 3, 5, 6 and 7 — the preconditions
   that make the narrows safe. (Subjects "Who a change tells", "How a notice reaches a user", "The round: slots, merge order,
   blocked jobs and a flaw handed back".)

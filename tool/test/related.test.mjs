@@ -167,13 +167,15 @@ test('the whole module: a reason that says so, or a module with no uses file yet
   assert.deepEqual(r.files.map((f) => f.file), all);
   assert.deepEqual(r.files[0].reasons, ['the whole module: orders has no uses file yet: its whole tests run']);
   assert.equal(r.files.some((f) => /walk/.test(f.file)), false);
-  // a mock's reason and a package's run the whole module too: they name no item to look up
-  for (const reason of [{ module: 'dates', items: [], found: 'any change', changes: [], mock: 'parseDay', why: 'a test of orders mocks parseDay' },
-    { module: 'package node', package: 'node', found: 'any change', changes: [], why: "node's version changed" }]) {
-    const w = list(root, base, [reason]);
-    assert.equal(w.whole, true);
-    assert.match(w.files[0].reasons[0], /^the whole module: a reason from (dates|package node) that names no item/);
-  }
+  // a package's reason runs the whole module: it names no item to look up (removed by G2 separately)
+  const pkg = list(root, base, [{ module: 'package node', package: 'node', found: 'any change', changes: [], why: "node's version changed", places: [] }]);
+  assert.equal(pkg.whole, true);
+  assert.match(pkg.files[0].reasons[0], /^the whole module: a reason from package node that names no item/);
+  // a mock's reason no longer runs the whole module: its recorded places pick the tests that mock the member (Rule 2)
+  const mock = list(root, base, [{ module: 'dates', items: [], found: 'any change', changes: [], mock: 'parseDay', why: 'a test of orders mocks parseDay', places: ['test/orders/apply.test.mjs:3 orders > applies a price'] }]);
+  assert.equal(mock.whole, false);
+  assert.deepEqual(mock.files.map((f) => f.file), ['test/orders/apply.test.mjs']);
+  assert.match(mock.files[0].reasons[0], /holds a place/);
   const none = merged({ 'process/modules/orders.uses.json': 'not json' });
   const n = list(none.root, none.base, place('src/orders/index.mjs:5'));
   assert.deepEqual(n.files.map((f) => f.file), all);
