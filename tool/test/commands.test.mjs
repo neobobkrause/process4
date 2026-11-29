@@ -353,7 +353,7 @@ function usingProduct() {
   return root;
 }
 
-test('merge of a job waits for an open job of each earlier module it uses, by its uses file, by import where it has none, and through others', () => {
+test('merge of a job waits for an open job of each earlier module it uses DIRECTLY, by its uses file or by import where it has none, not theirs in turn (the Group 1-6 fold, 3e)', () => {
   const root = usingProduct();
   const gh = fakeGitHub();
   converted(gh, ['dates', 'orders']);
@@ -361,18 +361,21 @@ test('merge of a job waits for an open job of each earlier module it uses, by it
   const jobs = Object.fromEntries(['base', 'tax', 'dates', 'pricing', 'late', 'orders'].map((m) => [m, gh.createPR('o/product', { head: `job/${m}.1`, base: 'tranche', draft: false })]));
   const n = jobs.orders.number;
   assert.equal(merge(ctx, n), 0);
+  // orders uses base (require), tax (test import) and pricing (import) directly; dates only through pricing, so it does
+  // not hold orders' merge (the transitive wait is dropped — the notice carries any ripple after pricing merges).
   assert.deepEqual(out.filter((l) => l.startsWith('waits for')), [
     `waits for base (pull request ${jobs.base.number})`, `waits for tax (pull request ${jobs.tax.number})`,
-    `waits for dates (pull request ${jobs.dates.number})`, `waits for pricing (pull request ${jobs.pricing.number})`]);
+    `waits for pricing (pull request ${jobs.pricing.number})`]);
   assert.match(out.at(-1), new RegExp(`pull request ${n} not merged`));
   assert.deepEqual(gh.s.calls.filter((c) => c[0] === 'merge'), []);
-  // A blocked job holds no one; dates still holds it, through pricing's uses file.
+  // A blocked direct provider holds no one; pricing blocked leaves only base and tax, and dates (reached only through
+  // pricing) is never waited on.
   gh.addComment('o/product', jobs.pricing.number, block(RECORD_MARK, { blocked: { by: 'dates', why: 'dates refuses a leap day' } }));
   out.length = 0;
   merge(ctx, n);
-  assert.deepEqual(out.filter((l) => l.startsWith('waits for')).map((l) => l.split(' ')[2]), ['base', 'tax', 'dates']);
-  // Once those have merged or closed, it merges: late is later in the order and holds no one.
-  for (const m of ['base', 'tax', 'dates']) jobs[m].state = 'closed';
+  assert.deepEqual(out.filter((l) => l.startsWith('waits for')).map((l) => l.split(' ')[2]), ['base', 'tax']);
+  // Once base and tax have merged or closed, it merges: pricing is blocked (holds no one) and late is later in the order.
+  for (const m of ['base', 'tax']) jobs[m].state = 'closed';
   out.length = 0;
   assert.equal(merge(ctx, n), 0);
   assert.deepEqual(gh.s.calls.filter((c) => c[0] === 'merge'), [['merge', n, jobs.orders.head.sha]]);
