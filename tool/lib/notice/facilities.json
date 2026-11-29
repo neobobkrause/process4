@@ -1587,6 +1587,8 @@
   "atob",
   "btoa",
   "buffer",
+  "clearInterval",
+  "clearTimeout",
   "console",
   "crypto.DigestStream",
   "crypto.DigestStream.prototype",
@@ -1677,6 +1679,9 @@
   "performance",
   "process",
   "queueMicrotask",
+  "setImmediate",
+  "setInterval",
+  "setTimeout",
   "structuredClone",
   "unescape",
   "url",
@@ -2249,8 +2254,6 @@
   "WeakRefConstructor",
   "WeakRefConstructor.prototype",
   "child_process",
-  "clearInterval",
-  "clearTimeout",
   "console.error",
   "console.info",
   "console.log",
@@ -2408,9 +2411,6 @@
   "path.resolve",
   "performance.now",
   "readline",
-  "setImmediate",
-  "setInterval",
-  "setTimeout",
   "worker_threads"
  ]
 }

@@ -10,9 +10,10 @@
 // put in exactly one of:
 // - `in`: positively reviewed as staying inside the process, deterministic on its arguments: the groups IN_* below;
 // - `tests`: the test runner's facilities, inside the process in a module's tests, a boundary use in its code;
-// - `out` (boundary): reaching outside the process, or process-wide, or reading state outside the code (clocks and
-//   timers, randomness, the host's locale and time zone, weak references, shared memory): the groups OUT_* below, and
-//   every facility of a Node module not reviewed;
+// - `out` (boundary): reaching outside the process, or process-wide, or reading state outside the code (clocks,
+//   randomness, the host's locale and time zone, weak references, shared memory): the groups OUT_* below, and
+//   every facility of a Node module not reviewed. Timers (setTimeout and its kin) are `in`: they schedule an
+//   intra-process callback and reach nowhere outside it (the owner's Group 1-6 fold lifted the timer part of R21);
 // - left out: never on any list (the reader's NEVER, refs.mjs: always a place with its rule), and every facility of the
 //   language library in no reviewed group (Proxy, decorators' contexts and the rest), which R14 makes a place.
 // workerd: the tool pins no description of workerd, so none of its facilities is classified: each use is a place.
@@ -118,20 +119,23 @@ const IN_NODE = (name) => {
     || ['process', 'console', 'crypto', 'performance']
     .includes(name)
     || ['SubtleCrypto', 'SubtleCrypto.digest', 'SubtleCrypto.importKey', 'SubtleCrypto.exportKey', 'SubtleCrypto.verify', 'SubtleCrypto.decrypt'].includes(name)
-    || ['structuredClone', 'queueMicrotask', 'NodeProcess.argv', 'NodeProcess.execPath', 'NodeProcess.exitCode', 'ImportMeta.url', 'ImportMeta.dirname', 'ImportMeta.filename'].includes(name);
+    || ['structuredClone', 'queueMicrotask', 'NodeProcess.argv', 'NodeProcess.execPath', 'NodeProcess.exitCode', 'ImportMeta.url', 'ImportMeta.dirname', 'ImportMeta.filename'].includes(name)
+    // timers: a timer schedules an intra-process callback; it reaches nowhere outside the process (the owner's Group 1-6
+    // fold lifted the timer part of R21). A callback that itself reaches out is still caught where it does (R14).
+    || ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate'].includes(name);
 };
 // ---- tests: the test runner (test.html), inside a module's tests; used in its code it is a boundary use ----
 const TESTS = (name) => /^(?:node:)?test(\.|$)/.test(name) || starts(name, ['NodeTestContext', 'NodeTestFn', 'NodeMock', 'NodeMockFunction', 'NodeMockPropertyContext']);
 // ---- out: everything else Node's descriptions declare ----
 // Source: Node v22 documentation. Files, other processes and threads, streams and the terminal, the network, the
 // environment, the host, the module loader (fs, fs/promises, child_process, worker_threads, readline, os, module,
-// process, console, fetch); clocks and timers (timers.html, perf_hooks.html: setTimeout, setInterval, setImmediate and
-// their clears, performance.now, process.hrtime and uptime); randomness (crypto.randomUUID, getRandomValues); the
+// process, console, fetch); clocks (perf_hooks.html: performance.now, process.hrtime and uptime; timers are `in`, above);
+// randomness (crypto.randomUUID, getRandomValues); the
 // process-wide channels and hooks (diagnostics_channel, async_hooks, perf_hooks, trace_events, wasi, sqlite, sea); and
 // any facility of a Node module not reviewed above.
 const NODE_HOST = (name) => /^node:/.test(name) || /^(fs|fs\/promises|path|url|os|child_process|worker_threads|module|crypto|events|readline|process|assert|buffer|http|zlib)(\.|$)/.test(name)
-  || /^Node[A-Z]/.test(name) || starts(name, ['process', 'console', 'fetch', 'performance', 'crypto', 'setTimeout', 'setInterval', 'setImmediate', 'clearTimeout',
-    'clearInterval', 'clearImmediate', 'ImportMeta', 'ImportAssertions', 'ImportAttributes', 'ImportCallOptions', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder',
+  || /^Node[A-Z]/.test(name) || starts(name, ['process', 'console', 'fetch', 'performance', 'crypto',
+    'ImportMeta', 'ImportAssertions', 'ImportAttributes', 'ImportCallOptions', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder',
     'SubtleCrypto',
     'structuredClone', 'queueMicrotask', 'Buffer', 'BufferConstructor']);
 

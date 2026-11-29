@@ -225,8 +225,10 @@ export function neverRule(name) {
 }
 /** Named process-wide channels (S8). */
 const CHANNELS = new Set(['"node:diagnostics_channel".channel', '"node:worker_threads".BroadcastChannel', '"node:worker_threads".setEnvironmentData', '"node:worker_threads".getEnvironmentData', 'NodeProcess.on', 'NodeProcess.once', 'NodeProcess.emit']);
-/** Activity a module's evaluation must not start (R21), and what a test may not rely on (R22). */
-const STARTS = /^(setTimeout|setInterval|setImmediate|NodeProcess\.on|NodeProcess\.once|"node:worker_threads"\.Worker|"node:child_process"\..*|"node:fs"\..*|"node:fs\/promises"\..*|fetch|.*\.listen|.*\.on)$/;
+/** Activity a module's evaluation must not start (R21: servers, listeners, workers, child processes, file and network
+ *  reach-out), and what a test may not rely on (R22). A bare intra-process timer is not among them: the owner's Group 1-6
+ *  fold lifted the timer part of R21 (timers now classify `in`; a reach-out in a timer's callback is still caught by R14). */
+const STARTS = /^(NodeProcess\.on|NodeProcess\.once|"node:worker_threads"\.Worker|"node:child_process"\..*|"node:fs"\..*|"node:fs\/promises"\..*|fetch|.*\.listen|.*\.on)$/;
 const TIMERS = new Set(['setTimeout', 'setInterval', 'setImmediate']);
 const REFLECT_WRITES = new Set(['ObjectConstructor.assign', 'ObjectConstructor.defineProperty', 'ObjectConstructor.defineProperties', 'ObjectConstructor.setPrototypeOf', 'Reflect.set', 'Reflect.defineProperty', 'Reflect.setPrototypeOf', 'Reflect.deleteProperty']);
 const REFLECT_READS = new Set(['ObjectConstructor.keys', 'ObjectConstructor.values', 'ObjectConstructor.entries', 'ObjectConstructor.assign', 'JSON.stringify', 'structuredClone', 'StringConstructor', 'ObjectConstructor.fromEntries']);
