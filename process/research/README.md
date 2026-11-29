@@ -5,6 +5,7 @@ governing text (design part 5 §3): PROCESS reads this index in full and opens a
 line per file, with its outcome; keep it current.
 
 ## 29 Nov 2026
+- `scale-thread-29nov.md`: the live synthesis of the scale conversation (the scale invariant; Class A externalise-and-slice vs Class B genuine-global-ripple/locality; decision-folding and single-home; the build-plan model; what is open) — written at PROCESS #22's refresh so the thread survives; read first for the scale work.
 - `conservative-rules-audit-29nov.md`: at the owner's instruction, five workers audited the whole rule set for overly conservative rules to remove; six groups ranked by cost (Group 1 "cannot tell → broadest set" is the scale killer that halted civicsmith), plus his-call items and the accepted let-fail trade; presented to the owner to draft a removal decision.
 
 ## 27 Nov 2026
