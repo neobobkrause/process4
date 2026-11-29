@@ -92,8 +92,14 @@ export function relatedList({ dir, gitRoot, base, after, module, uses = [] }) {
   // The whole module: where the module has no uses file yet, or a reason says its whole tests run (a module told with
   // no uses file, a notice too large for the job block), or a reason names no item the tool can look up.
   const usesFile = readUses(tree.root, module, { cfg: tree.cfg });
+  // The whole module where the uses file is missing or unreadable (dead for a told job, which has a merged conversion, but
+  // kept defensive: without it the reach cannot be trusted), or where a reason says so (a notice too large for the job
+  // block: `whole`; a user with no uses file: `noUsesFile`), or names no item the tool can look up and is not a mock (a
+  // package notice). A mock's recorded places pick the tests that mock the member (below), not the whole module (the
+  // owner's Group 1-6 fold, Rule 2).
   const whole = !usesFile || typeof usesFile !== 'object' ? [`${module} has no uses file yet`]
-    : uses.filter((u) => u.noUsesFile || u.whole || !(u.item || u.outside || u.orderFault)).map((u) => (u.noUsesFile || u.whole ? String(u.noUsesFile || u.whole) : `a reason from ${u.module ?? 'a provider'} that names no item`));
+    : uses.filter((u) => u.whole || u.noUsesFile || (!(u.item || u.outside || u.orderFault) && !u.mock))
+      .map((u) => (u.whole ? String(u.whole) : u.noUsesFile ? String(u.noUsesFile) : `a reason from ${u.module ?? 'a provider'} that names no item`));
   if (whole.length) {
     for (const t of tests) for (const w of whole) give(t, `${RULES.step3}: ${w}`);
     return result();
@@ -198,7 +204,7 @@ export function relatedList({ dir, gitRoot, base, after, module, uses = [] }) {
   const target = (file, line) => { if (!own.has(file)) return; const p = pieceAt(file, line); if (p) placeTargets.add(p); };
   for (const u of uses) {
     const items = u.item ? [u.item] : [];
-    const now = items.length ? (Array.isArray(usesFile.uses) ? usesFile.uses : []).filter((x) => x && x.provider === u.module && typeof x.item === 'string' && items.some((c) => named(c, x.item))).flatMap((x) => (Array.isArray(x.where) ? x.where : [])) : [];
+    const now = items.length ? ((usesFile && Array.isArray(usesFile.uses)) ? usesFile.uses : []).filter((x) => x && x.provider === u.module && typeof x.item === 'string' && items.some((c) => named(c, x.item))).flatMap((x) => (Array.isArray(x.where) ? x.where : [])) : [];
     if (now.length) { for (const w of now) target(w.file, Number(w.line) || 1); continue; }
     // a place of a reason, `<file>:<line> <function or test>`
     for (const at of u.places ?? []) {
