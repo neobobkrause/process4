@@ -1,7 +1,7 @@
 <title>Process4 Waiting for Bob</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Inter:wght@400;600&display=swap">
 <style>
-/* One narrow column: what waits for the owner first, then what is settled, then where things stand. */
+/* One narrow column: the live scale work first, then older open choices, then what is settled and where things stand. */
 :root{--bg:#f7f8f6;--fg:#1d2420;--muted:#5b6660;--line:#d9dfdb;--accent:#1f6f54;--wait:#a35a00;--card:#ffffff;
 --display:"Source Serif 4",Georgia,serif;--body:Inter,system-ui,sans-serif}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141816;--fg:#e6ebe8;--muted:#9aa6a0;--line:#2c3430;--accent:#5cc49c;--wait:#f0a64a;--card:#1b201d;color-scheme:dark}}
@@ -15,123 +15,121 @@ p{margin:0 0 8px}
 ul,ol{margin:0;padding-left:1.3rem;display:grid;gap:6px}
 .wait{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:14px 16px;border-left:3px solid var(--wait)}
 .card{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:14px 16px}
+.lead{border-left:3px solid var(--accent);padding:4px 0 4px 14px}
 code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em;overflow-wrap:anywhere}
 a{color:var(--accent)}
-.draft{white-space:pre-wrap;font:.9rem/1.5 var(--body);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;max-height:28rem;overflow:auto;margin:8px 0}
+.rule{height:1px;background:var(--line);border:0;margin:4px 0}
 </style>
 <main>
 <header>
 <h1>What is waiting for you</h1>
-<p class="updated">Updated 29 Nov 2026, about 16:50 UTC, by PROCESS #22 at its refresh. civicsmith is halted on your word since 06:06 UTC.</p>
+<p class="updated">Updated 29 Nov 2026, about 17:45 UTC, by PROCESS #23 (now live). civicsmith is halted on your word since 27 Nov, 06:06 UTC.</p>
 </header>
 
+<section class="lead">
+<p>The live work is <b>scale</b>: why civicsmith silently ran past Claude Code's capacity, and how to overcome it. The biggest win is <b>subtractive</b> — removing the over-conservative rules that manufactured most of the ripple, not adding machinery. The four scale items are first below. The older item-by-item choices are still open underneath; some may be folded into the scale work, and I will reconcile them when you say.</p>
+</section>
+
 <section class="wait">
-<h2>Yours now: refresh PROCESS (start #23) when you want to continue</h2>
-<p>PROCESS #22 has reached its refresh point (about half its context is used). Everything is saved and merged, and its handover now points a successor straight at the live design thread — the scale work: the administrator tool, the over-conservative-rules audit, and the build-plan model. The thread lives in the repository, not in #22's memory, so #23 picks up where we are. To continue, open a new session on <code>neobobkrause/process4</code>, branch <code>main</code>, Auto mode, and paste:</p>
-<p class="draft">You are PROCESS for Process4, in this repository (neobobkrause/process4) on main, Auto mode. Read your starting text at starting_texts/process.md in full and follow it. Before acting, fetch the newest main (git fetch origin main) and be at its tip. Then read, as your starting text says: the design in full (every file of design/, the parts 00 to 10 and their lettered companions), process/README.md, process/decisions-index.md, process/research/README.md, process/lanes/civicsmith/README.md, build/README.md, and process/handover.md — read it last and continue from it. You keep the owner's standing page "Process4 Waiting for Bob" at https://claude.ai/artifact/3eWSU2EvP27ttdJBZGjDJT; update it in place.</p>
-<p>What you should see: it names itself PROCESS #23 and confirms it has read the scale thread and is continuing. Then archive <b>PROCESS #22</b> (and <b>PROCESS #21</b> if still listed), from each one's menu. Nothing is lost by waiting; refresh whenever you want a fresh session.</p>
+<h2>Yours now: remove the over-conservative rules (the scale item)</h2>
+<p>This is what halted civicsmith. A family of rules turns <i>uncertainty</i> into <i>global reach</i> — "cannot tell, so touch everyone." Five readers went through the whole rule set with your one test: <i>caution is a cost, paid only against a measured failure or your word</i>. They found six groups of checks, gates, broad notifications and retests justified by a hypothetical, not by a measured failure or your word:</p>
+<ul>
+<li><b>Group 1 — "cannot tell → the broadest set."</b> The scale killer. A place the tool can't read "may refer to every earlier module"; an unreadable test becomes the whole module; a notice too large becomes whole-module tests. Cost grows with the product. <b>This is the one you named.</b></li>
+<li><b>Group 2 — over-detection.</b> Notify on changes that cannot actually affect a user (equivalent rewrites, any provider edit "whether or not an item changed", a package or host version bump) — beyond your own "only a change of stated types or bounds tells".</li>
+<li><b>Group 3 — GitHub caution below the real limit.</b> A forced gap between merges, static per-role shares, a transitive-closure merge wait — throttling under the ceiling you already obey by measured response.</li>
+<li><b>Group 4 — catch-in-advance instead of let-fail-and-diagnose.</b> A replacement session made to "foresee" other failures; redeploy-fresh every round; an account-switch verification sweep guarding a risk the text argues away.</li>
+<li><b>Group 5 — coding-standard bans</b> on safe constructs the reader can't yet parse (R13, R19, R20, R21, R22, and more) — a tool gap treated as a ban.</li>
+<li><b>Group 6 — process-internal gates</b> (lower cost): "answer no question until research is recorded", "record research before you propose", the three-refusals stop.</li>
+</ul>
+<p>The honest caveat, the trade you already accepted: removing the Group 1–2 fallbacks lets a rare genuine hidden dependency slip until a test fails — caught then by the provider's own interface tests, the user's next job, and the walks. Certain large cost now against a bounded rare cost caught later.</p>
+<p>You said you would <b>draft the removal decision</b>. The full audit, group by group with every rule located, is in <code>process/research/conservative-rules-audit-29nov.md</code>. If it helps you draft, say the word and I will lay it out as a document you can review and pick group by group. "No change" stays open on any item.</p>
+</section>
+
+<section class="wait">
+<h2>Yours now: the build plan of purposes</h2>
+<p>A round carries one <b>purpose</b> — the focus its jobs take on (convert every module; refactor; unmet requirements, flaws and notices). A purpose persists across rounds until its <b>completion condition</b>, which ARCH judges; then the plan moves to the next purpose, and to the default when none is left. ARCH and the jobs read only the current focus; the tool holds the sequence and advances it, in memory, so nothing clogs ARCH's context. This generalises today's <code>scope</code> over time rather than adding a parallel construct.</p>
+<ul>
+<li><b>0 — no change.</b> ARCH decides each tranche's scope; the t3 drift can recur.</li>
+<li><b>A — a single current purpose.</b> The tool holds one purpose at a time; you state each next one yourself. Simpler; you step in at every boundary.</li>
+<li><b>B — the build plan (what you described).</b> An ordered sequence, each with a completion condition, the tool advancing automatically. Recommended.</li>
+</ul>
+<p>It changes a few requirements (flaws deferred to the purpose that takes them on), so it needs your explicit word. Grounds: <code>process/research/build-plan-purposes-27nov.md</code>; reflected in the review document's A1, A2 and B1. Not decided.</p>
+</section>
+
+<section class="wait">
+<h2>Yours now: one home for your words, and folding done right</h2>
+<p>Today your words can land in more than one record, and one rule can be written in several places — so they drift, bloat and contradict. The fix: <b>one home for your words</b> (chosen by the role you addressed — PROCESS to the process log, the coordinator to that product's log), and <b>one governing statement per rule</b>; everything else refers to it, never re-states it.</p>
+<p><b>Folding</b> — finding the one home, reading the neighbourhood, integrating rather than appending, catching contradictions — is a reasoning act that cannot be automated. The problem has been that at scale it became unaffordable, so it was skipped. The tool makes it affordable (serves the home and its neighbours) and enforces only the mechanical parts (the home exists, structural duplication, size). Agreed in principle; not yet designed concretely or decided.</p>
 </section>
 
 <section class="wait">
 <h2>Yours now: the administrator tool (T1 or T2)</h2>
-<p><b>For your review:</b> the 22 opportunities, each with its pros, cons and fit, and a pick on every row: <a href="https://claude.ai/artifact/RDKPVKMMCVcQ3EuUrudb3A">Process4 administrator tool: opportunities for review</a>. It supersedes the summary below.</p>
-<p>The study of the whole design is done: <code>process/research/admin-tool-27nov/</code>, with a summary in <code>d-synthesis.md</code>. In short, a tool can take most of the bookkeeping: what is open, ready, waiting and on what, what is owed, who holds each role, your exact words, the plan, and the counts for each round's account. It can take none of the acts on sessions (starting, messaging, archiving; the session still does those), and none of the judgment. It does not fix ARCH choosing what comes next, or conversions making new fixes. It makes case-checker's kind of wait visible at once, but only Y ends it.</p>
-<p><b>Where its records live.</b> A branch that is never merged would work. But at civicsmith's pace it would push at about the rate process3's state branch reached just before its suspension, it can never be removed, and the design keeps running records out of commits. Most of what the tool needs can be worked out each time from what GitHub already holds. The rest is a few small records in the place the shared state already uses.</p>
+<p><b>For your review:</b> the opportunities, each with its pros, cons and fit, and a pick on every row: <a href="https://claude.ai/artifact/RDKPVKMMCVcQ3EuUrudb3A">Process4 administrator tool: opportunities for review</a>. The A1/A2/B1 items now carry the build-plan model above.</p>
+<p>In short: a tool can take most of the bookkeeping — what is open, ready, waiting and on what, what is owed, who holds each role, your exact words, the plan, the counts for each round's account — and the records it needs are mostly worked out from what GitHub already holds, with a few small records where the shared state already lives. It takes none of the acts on sessions and none of the judgment.</p>
 <ul>
-<li><b>T1.</b> Stage 0: the text changes already waiting (V, H, A, Z, S). Stage 1: read-only reports the tool prints. One gives a session its state at start and before any status. One lists what didn't happen (merged but not archived, ready and waiting). Two more show the merge queue and the build plan. No new records, no new checks.</li>
-<li><b>T2.</b> T1, then stage 2. Each tranche's charter keeps your exact words and a tranche kind such as "conversions only" (that is X), and the tool hands out only the work that kind allows. Your words are captured exactly, the tool obeys your stop, and Y ends the merge waits. Each stage is tried on process3-probes first, which needs its ROOT started on this account.</li>
+<li><b>T1.</b> Read-only reports the tool prints (a session's state at start; what didn't happen; the merge queue; the build plan), plus the text changes already waiting. No new records, no new checks.</li>
+<li><b>T2.</b> T1, then each tranche's charter keeps your exact words and its kind ("conversions only" = X), and the tool hands out only the work that kind allows; the tool obeys your stop, and Y ends the merge waits. Tried on process3-probes first (needs its ROOT started on this account).</li>
 </ul>
-<p>Later stages, each on your word after the one before has run: the job ledger and a dashboard the coordinator renders for you, then hooks that call the tool at fixed points. Recommended: T2. "No change" (text only) is always open. Type <code>Decision: T2</code>, <code>Decision: T1</code>, or "no change".</p>
+<p>Recommended: T2. "No change" (text only) is always open. Type <code>Decision: T2</code>, <code>Decision: T1</code>, or "no change".</p>
 </section>
 
-<section class="wait">
-<h2>Yours now: what went wrong in civicsmith's tranche, and one choice (X and Y)</h2>
-<p>I read the whole record of the tranche: every coordinator, every ARCH, case-checker and PROCESS #20. What it shows, each point quoted in <code>process/research/tranche-t3-study-27nov.md</code>:</p>
-<ol>
-<li><b>Your "conversions only" did not reach civicsmith in time.</b> civicsmith's record held only "convert the first 8 modules … then stop for my review". PROCESS #19's handover said you had asked for every module, conversions only, and PROCESS #20 told you at 21:22 that this was in ARCH's record. It was not, and PROCESS #20 had not checked. That fault is PROCESS's. Your marked decision came at 02:52, without the sentence that would have held fixes back.</li>
-<li><b>ARCH chose what came next.</b> You confirmed the review was done, and the coordinator left the next step to ARCH. The design lets ARCH decide a tranche's scope. At 22:01 it first ran the four fixes the first eight conversions had found, case-checker's among them, then added more modules to convert, three times, on its own judgment.</li>
-<li><b>The process cannot hold a tranche to conversions.</b> Naming a module in the scope also brings in its unfinished requirements. A flaw that a job reports is always work. Slots go to the earliest modules first. So fixes in early modules always came ahead of conversions in later ones, before your decision and after it.</li>
-<li><b>Conversions made new fixes.</b> When a module states its types, the tool's checks then refuse code in other modules that disagrees. Each refusal became a fix job, and each fix's merge sent checks to the modules that use it: in one stretch, 14 checks that found nothing to change. The design says a conversion starts no such chain.</li>
-<li><b>case-checker waited, it did not block.</b> Its tests passed three times, and it waited about six hours to merge. Each time ARCH tried, a module it uses had just got a new job, and nothing stops that. In the record, it held one of the slots while it waited, a quarter of them after you set four, but no other job's merge. It merged at 03:49.</li>
-<li>Faults in the tool cost time too: notices to 199 modules, GitHub's limits, and gaps in its picture of Node. Each is fixed or waiting below.</li>
-</ol>
-<p>The choice, proposed together (one change in the tool and its texts):</p>
+<hr class="rule">
+<p class="updated">Older, still open — item-by-item choices from before the scale reframing. Some overlap the scale work above (X is the "conversions only" charter; S and Z touch sizes and folding). Say the word and I will reconcile them into the scale items.</p>
+
+<section class="card">
+<h2>civicsmith's tranche, and one choice (X and Y)</h2>
+<p>From the record of t3 (<code>process/research/tranche-t3-study-27nov.md</code>): your "conversions only" did not reach civicsmith as a marked word in time; ARCH chose what came next; the process cannot hold a tranche to conversions; conversions made new fixes; case-checker waited six hours without blocking.</p>
 <ul>
-<li><b>X. A tranche of conversions only.</b> On your word at the coordinator, ARCH records a scope of conversions only. While it stands, a module's only work is its conversion. Fixes, unfinished requirements and flaws found by jobs wait in the waiting-work record for the next tranche. Nothing else merges, so no notices or checks follow, and no walks. It removes work and adds no check. Not proven: whether a later module's conversion can always finish while a fault its provider needs stays waiting.</li>
-<li><b>Y. A job that has passed is not kept waiting by newer work.</b> A ready job no longer waits for a job opened on a module it uses after its own tests passed. If that newer job later changes something this module uses, its merge tells this module, as any merge does. This corrects the six-hour wait and adds nothing.</li>
+<li><b>X. A tranche of conversions only.</b> On your word, ARCH records a conversions-only scope; while it stands, a module's only work is its conversion, and everything else waits for the next tranche. Removes work, adds no check.</li>
+<li><b>Y. A passed job is not kept waiting by newer work.</b> A ready job no longer waits for a job opened on a module it uses after its own tests passed; if that newer job later changes something, its merge tells this module as any merge does.</li>
 </ul>
-<p>Recommended: X and Y. "No change" is always open. Left as it is for now: whether stating a module's types should refuse other modules' code inside a conversions-only tranche (point 4). Nothing is measured yet beyond this tranche. Type in PROCESS's session, for example: <code>Decision: X and Y</code>, or one, or "no change".</p>
+<p>Recommended: X and Y. Type <code>Decision: X and Y</code>, one, or "no change".</p>
 </section>
 
-<section class="wait">
-<h2>Waiting: tool faults, one choice (A, B and C)</h2>
-<p><b>Since 04:24 UTC civicsmith's pdf-pixels conversion is stopped</b> (now halted with the rest): a package's own file adds to the browser's address type (URL), and the tool then counts every use of the host's URL as a use of a later module, refusing 63 lines of correct code.</p>
+<section class="card">
+<h2>Tool faults, one choice (A, B and C)</h2>
+<p>civicsmith's pdf-pixels conversion is stopped (now halted with the rest): a package's file adds to the browser's URL type, and the tool counts every use of the host's URL as a use of a later module, refusing 63 lines of correct code.</p>
 <ul>
-<li><b>A.</b> A member reached by a special key (the one that lets code loop over a stream) is named in the tool's records by a number that shifts whenever its module changes, so users can be told of changes that are not real. Name it by its key instead; older records read as the same.</li>
-<li><b>B.</b> Anything the host declares stays the host's, whatever a package adds to it; a package's file never makes something a product module's. This unblocks pdf-pixels.</li>
-<li><b>C.</b> Fill the gaps in the tool's picture of the host that jobs reported: the web's Request and Response kinds, WebAssembly and Proxy. These are four reports, two of them since 05:20.</li>
+<li><b>A.</b> Name a member reached by a special key by that key, not by a shifting number, so users are not told of unreal changes.</li>
+<li><b>B.</b> Anything the host declares stays the host's, whatever a package adds; this unblocks pdf-pixels.</li>
+<li><b>C.</b> Fill the gaps in the tool's picture of the host that jobs reported (Request, Response, WebAssembly, Proxy).</li>
 </ul>
-<p>Recommended: all three, as one tool change, with X and Y if you choose them; then one civicsmith move. Type: <code>Decision: A, B and C</code>, or name some, or "no change".</p>
+<p>Recommended: all three, as one tool change. Type <code>Decision: A, B and C</code>, name some, or "no change".</p>
 </section>
 
-<section class="wait">
-<h2>Yours now: keeping the size limits, and instructions in handovers (S and H)</h2>
-<p>Why the limits keep being passed: they are rules in text, and no text names who measures them, or when. So they are measured only when a cleanup happens to, or you ask. Every text PROCESS and the roles read from the process's side is written by PROCESS, so PROCESS is where the measure belongs.</p>
+<section class="card">
+<h2>Size limits and handovers (S and H); status from a check (V and A); PROCESS's reading (Z)</h2>
 <ul>
-<li><b>S.</b> Your proposal. At each PROCESS refresh, and before it puts you any change to those texts, PROCESS measures every text and every role's reading against the limits (seconds). If anything is over, it starts one worker with a fixed brief: what changed since the last measure within the limits (rewrites as well as additions); text not needed; every place the wording can be shorter with nothing lost; and a plan that removes the first and edits the rest until everything is under, with the bytes each step saves. PROCESS trims its own handover and indexes itself. Edits to the design and the starting texts come to you as a change, unless you say a size-only edit that changes no meaning needs no further choice. This is a new check, so the rule that a change adds none needs your explicit word.</li>
-<li><b>H.</b> A handover carries no instruction or decision of yours, and no summary of one, and copies no state that another place keeps (sessions, pull requests, records). It names the entry in your decision record where your words are kept, and the next session reads them there. An instruction no record holds is put to you again, not passed on. In this tranche, "every module, conversions only" lived only in a handover. That is how it was lost.</li>
+<li><b>S.</b> At each PROCESS refresh and before any change to the texts, PROCESS measures every text and reading against the limits and, if anything is over, plans the trim. A new check, so it needs your explicit word.</li>
+<li><b>H.</b> A handover carries no instruction, decision or copied state — it names the record where your words are kept; an instruction no record holds is put to you again. "Every module, conversions only" was lost because it lived only in a handover.</li>
+<li><b>V.</b> Before a session states a status or fact — to you, to another session, or in a handover — it reads the place that holds it and calls anything unread unchecked. One read per statement.</li>
+<li><b>A.</b> A job's session is archived in the same turn its pull request merges or closes; at each refresh ARCH archives any session whose job has ended. Text only.</li>
+<li><b>Z.</b> PROCESS reads the civicsmith lane's index only when a lane question arises, and keeps its handover small, to bring its reading under the limit. Text only.</li>
 </ul>
-<p>Recommended: S and H. Type <code>Decision: S and H</code>, name one, or "no change". S with Z below would be one change.</p>
-</section>
-
-<section class="wait">
-<h2>Yours now: a status stated from memory, not from a check (V and A)</h2>
-<p>ARCH's account matches what I found in PROCESS's own record this day: PROCESS #20 told you, unchecked, that "conversions only" was in civicsmith's record. The process already lists "a claim made that was not checked" among the known weaknesses. But the warning sign it names covers only telling you that something works. A status (what is archived, merged or open), a fact told to another session, and a line in a handover all fall outside it. Both of today's cases did.</p>
-<ul>
-<li><b>V.</b> Widen that known weakness. Before a session states a status or a fact, to you, to another session, or in a handover or record, it reads the place that holds it: the session list, the pull request, the shared records, git. It says what it read. Anything it did not read, it calls unchecked. Nothing is refused or stopped; it costs one read per statement.</li>
-<li><b>A.</b> A job's session is archived in the same turn its pull request merges or closes, as the slot is refilled, not when the job reports. At each refresh ARCH also compares the session list with the pull requests and archives any session whose job has ended. That catches the archives that were never made, which no transcript shows. Text only.</li>
-</ul>
-<p>H above is widened to match: a handover also copies no state that another place keeps; it says where to read it. Recommended: V and A, with S and H, as one text change. Type <code>Decision: V and A</code>, or one, or "no change".</p>
-</section>
-
-<section class="wait">
-<h2>Waiting: PROCESS reads more than its limit</h2>
-<p>You asked whether the texts PROCESS read at its start are over their limits. No single text is: the largest is half the limit. The "too large" note at my start was the screen limit of one command that printed two files at once. But what PROCESS must read together is 179,585 bytes, counted as your record says ("its starting text, the design … and its handover"), against the limit of 175,000. Your C and D split of the design added 3,287 bytes, and K1–K5 a little more, with no size check after the split. ARCH's reading is at 99 percent before civicsmith's own documents are added; I will study that before putting anything to you.</p>
-<ul>
-<li><b>Z.</b> PROCESS reads the civicsmith lane's index only when a lane question comes up, and keeps its handover under 3,000 bytes. The starting texts' own list of sizes is corrected. That brings it to about 173,000 bytes. Text only.</li>
-</ul>
-<p>Recommended: Z. Type <code>Decision: Z</code>, or "no change".</p>
+<p>Recommended: S, H, V, A and Z. Type the ones you want, for example <code>Decision: H, V, A and Z</code>, or "no change".</p>
 </section>
 
 <section class="card">
 <h2>When convenient</h2>
 <ul>
-<li><b>The trial product</b> (process3-probes) has no ROOT on this account. Start one only if you want it running; the same prompt with its own name and repository.</li>
-<li><b>On the old account:</b> archive the session named <b>PROCESS #19</b>, and delete the scheduled task "process3-probes watcher wake" if it is still there. Sessions on this account cannot reach that account's sessions.</li>
-<li><b>ROOT's depth (C):</b> most of civicsmith's ROOT takeovers come from moves to a new version. If ROOT took over on a move only when the move changed what ROOT itself reads, you would be asked for a fresh ROOT less often. Text only. Say "Decision: C" if you want it.</li>
-<li><b>"Cannot read how full it is":</b> ARCH's handover notes say so; it is wrong, the figure is real after a session's first reply. Option B corrects the design and tells civicsmith's coordinator. Say "Decision: B" if you want it.</li>
-<li><b>Two questions from the tidy study:</b> which branch an urgent fix is built on, given one lasting tranche branch; and whether the design should still call itself "proposed, nothing here has run", now that products run on it.</li>
+<li><b>ROOT's depth (C):</b> ROOT would take over on a version move only when the move changes what ROOT itself reads, so you are asked for a fresh ROOT less often. Text only. Say <code>Decision: C</code>.</li>
+<li><b>"Cannot read how full it is" (B):</b> ARCH's handover note is wrong; the figure is real after a session's first reply. Option B corrects the design. Say <code>Decision: B</code>.</li>
+<li><b>Page ownership:</b> the design says civicsmith's coordinator keeps your one standing page, but PROCESS keeps this one. Which should it be?</li>
+<li><b>A background command's two hours:</b> the design allows two hours; only a cut at thirty minutes has been measured.</li>
+<li><b>The trial product</b> (process3-probes) has no ROOT on this account. Start one only if you want it running.</li>
+<li><b>On the old account:</b> archive <b>PROCESS #19</b>, and delete the scheduled task "process3-probes watcher wake" if still there. This account cannot reach that one.</li>
 </ul>
 </section>
 
 <section class="card">
-<h2>To put to you later, one at a time</h2>
-<ul>
-<li>The design says civicsmith's coordinator keeps your one standing page, but PROCESS keeps this page for you too. Which should it be?</li>
-<li>The design says a session's background command may run two hours; only a cut at thirty minutes has ever been measured.</li>
-<li>A job reads in full about 31,600 bytes it never acts on (how the process is changed, the owner's acts to start a product, and the like). It could read those only when a question touches them, as PROCESS reads its research. That changes what a role reads, so it is yours.</li>
-</ul>
-</section>
-
-<section class="card">
-<h2>Done today, each on your word, merged</h2>
+<h2>Done, each on your word, merged (26–27 Nov)</h2>
 <ul>
 <li>A conversion's merge tells no one.</li>
-<li>Four tool corrections: false changes, notice size, two rule-reading faults, Node features added by hand.</li>
 <li>Only a change of an item's stated types or bounds tells; a started program's start arguments and output count as its interface.</li>
+<li>Who is told of a change: the design made load-bearing, built and checked; several tool corrections; the speed fix (about six times faster).</li>
 <li>Development velocity: a working principle and a known weakness every role reads.</li>
-<li>A uses file is never rewritten for a Process4 version or a facility-list change; lines about Node, the language or packages tell no one.</li>
-<li>The speed fix for the rewrites that remain: about six times faster, every file the same.</li>
+<li>Every published GitHub limit honoured, with no restriction GitHub does not name (K1–K5).</li>
+<li>ROOT is not taken over for a version move. The design split so each role reads only whole files it acts on.</li>
 <li>Idle compaction off, in the environment the sessions run in.</li>
 </ul>
 </section>
@@ -139,9 +137,9 @@ a{color:var(--accent)}
 <section>
 <h2>Where everything stands</h2>
 <ul>
-<li><b>civicsmith</b> is halted on your word (06:06 UTC) on Process4 7916c03, at round 2 of tranche t3. About 38 of its modules are in scope, and fourteen jobs were interrupted. Its ROOT #14 and coordinator #16 are being told PROCESS #22 is live.</li>
+<li><b>civicsmith</b> is halted on your word (27 Nov, 06:06 UTC) on Process4 7916c03, at round 2 of tranche t3. About 38 modules were in scope and fourteen jobs were interrupted. ROOT #14 is being told PROCESS #23 is live.</li>
 <li><b>The trial product</b> (process3-probes): no ROOT on this account.</li>
-<li><b>PROCESS #22</b> is live, with no helper at work and no lane. You may archive PROCESS #21 (above), and PROCESS #20 if it is still listed.</li>
+<li><b>PROCESS #23</b> is live, with no helper at work and no lane. PROCESS #22 (and #21, if still listed) can be archived from each one's menu.</li>
 </ul>
 </section>
 </main>
