@@ -4,6 +4,9 @@ PROCESS records research here before it proposes a change (design part 6 §7; it
 governing text (design part 5 §3): PROCESS reads this index in full and opens a file when a question needs it. One short
 line per file, with its outcome; keep it current.
 
+## 29 Nov 2026
+- `conservative-rules-audit-29nov.md`: at the owner's instruction, five workers audited the whole rule set for overly conservative rules to remove; six groups ranked by cost (Group 1 "cannot tell → broadest set" is the scale killer that halted civicsmith), plus his-call items and the accepted let-fail trade; presented to the owner to draft a removal decision.
+
 ## 27 Nov 2026
 - `build-plan-purposes-27nov.md`: the owner's build plan — an ordered list of purposes, each a scope with a completion condition, the tool advancing through them (default when none); generalises the existing scope; options 0, A, B; B recommended; proposed to the owner, not decided.
 - `admin-tool-27nov/state.md`: where the administrator-tool work stands at PROCESS #21's refresh: his aims in his words, his working rules, what was learned, the 28 proposed functions, what is open. Read first for the tool.
