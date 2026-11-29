@@ -41,3 +41,4 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The tool's reading of a product under the standard — `design-decisions-2.md`
 - Development velocity — `design-decisions-2.md`
 - GitHub's limits — `design-decisions-2.md`
+- The over-conservative-rules fold (Groups 1–6) — `design-decisions-3.md`

@@ -1,6 +1,6 @@
 # Part 6. What holds a rule, the tool, and changing the process
 
-Length: 31 lines. Last section: "6. A process fault".
+Length: 30 lines. Last section: "6. A process fault".
 
 Part 6's other sections: 2 in `06b-`; 5 in `06c-`; 7 in `06d-`; 8 in `06e-`.
 
@@ -20,8 +20,7 @@ Part 6's other sections: 2 in `06b-`; 5 in `06c-`; 7 in `06d-`; 8 in `06e-`.
 
 - One judged act for each command.
 - A refused act is never reworded or handed to another session.
-- Three refusals in a row stop a session, which is replaced.
-- A non-substantive refusal does not count as working the act around. Where the checker refuses an act the approvals and the permissions-management settings (part 7, section 5) sanction, and it allowed an identical act before or invites a retry, or the refusal fell on a command the session malformed (mixing a forbidden command into a legitimate one), the session re-attempts the sanctioned act cleanly and bounded: it keeps its prior state, tries again at its next wake or after a short wait, and brings the matter to the owner if it persists. A genuinely unsanctioned act, and a relayed consent (part 3, section 6), are still never retried.
+- A non-substantive refusal does not count as working the act around. Where the checker refuses an act the approvals and the permissions-management settings (part 7, section 5) sanction, and it allowed an identical act before or invites a retry, or the refusal fell on a command the session malformed (mixing a forbidden command into a legitimate one), the session re-attempts the sanctioned act cleanly and bounded: it keeps its prior state, tries again at its next wake or after a short wait, and brings the matter to the owner if it persists. A genuinely unsanctioned act, and a relayed consent (part 3, section 6), are still never retried: the session reports the act and does not loop on it, so no separate count of refusals is needed to stop it.
 
 ## 6. A process fault
 

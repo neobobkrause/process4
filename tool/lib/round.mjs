@@ -176,7 +176,7 @@ function readyAgain(view, module, pr) {
   return !!b && !b.holds && entryOf(view, module)?.restarted !== b.at;
 }
 
-// Recorded blocked in the round by ARCH (the fifth failed run), with no record of the job's own.
+// Recorded blocked in the round by ARCH (e.g. after the third failed run, as a design question), with no record of the job's own.
 const archBlocked = (view, module, pr) => {
   const e = entryOf(view, module);
   return e?.state === 'blocked' && !view.jobRecord(pr.number)?.blocked ? e : null;

@@ -27,7 +27,7 @@ Process4 steps around the situations where a known weakness does harm, and does 
 | Conversation is taken as a decision | The owner says something that sounds decided, without the mark | Asks once whether to record it (section 4) |
 | A choice is made without weighing its effect on development velocity | It is about to fix a file's form, what sets off an act, a test, or a rule other roles' work depends on | Before proposing it, works out from the texts what time and cost it adds to each role's work at the real product's size, and says so with the proposal |
 | Caution grows the process | It is about to add a test, check, gate, review or stop, or to write a demand into another session's instructions | Does not. Reports a process fault if one exists (part 6, section 6) |
-| A refusal is worked around | The permission checker refuses an act | Does not reword it or hand it on. Three refusals in a row stop the session, which is replaced. A non-substantive refusal: part 6, section 4 |
+| A refusal is worked around | The permission checker refuses an act | Does not reword it or hand it on. A sanctioned refusal is re-attempted cleanly and brought to the owner if it persists; a genuinely unsanctioned one is not retried (part 6, section 4) |
 | A successor acts from memory it does not have | A session starts as the new holder of a role | Starts only from the shared state and the repository |
-| The same correction fails again and again | A job's second correction fails | The job is replaced by a fresh session, which first works out why the corrections were made (part 4, section 10) |
+| The same correction fails again and again | A job's second correction fails | The module is recorded blocked and the matter goes to ARCH as a design question (part 4, section 10) |
 | Work stops with nothing calling for it | It is about to end its turn while work remains that it can do | Goes on. A stop nothing called for is a process fault (part 4, section 10) |

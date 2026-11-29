@@ -740,13 +740,15 @@ export function roundDoneCmd(ctx) {
 }
 
 // 15. failed-runs <pr>: the failed test runs on the pull request, from its test record's fails_total, with no reset.
+// At the third (two failed corrections) it prints the line for ARCH to record the module blocked and take it as a design
+// question (design part 4, section 10). No session-replacement step: a session fault is handled by refresh-at-fill and
+// ROOT's wake, and a persistent wall is the code's.
 export function failedRunsCmd(ctx, n) {
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   const d = recordsOf(ctx, n).record?.data;
   const failed = Number(d?.fails_total) || 0;
   ctx.log(`${failed} failed test run(s) on pull request ${n}, from its test record${d ? ` (the last: ${d.result} at ${String(d.commit).slice(0, 10)}, written ${d.written})` : ' (none written yet)'}`);
   const module = pr.head.ref.match(JOB)?.[1] || pr.head.ref;
-  if (failed === 3) ctx.log(`for ARCH: two corrections of ${module} have failed; replace its session with a fresh one, which first works out why the corrections were made`);
-  if (failed >= 5) ctx.log(`for ARCH: the replacement of ${module} has also failed twice; record ${module} blocked with the reason, free its slot, and take it as a design question`);
+  if (failed >= 3) ctx.log(`for ARCH: two corrections of ${module} have failed; record ${module} blocked with the reason, free its slot, and take it as a design question`);
   return 0;
 }
