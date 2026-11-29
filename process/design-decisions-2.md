@@ -540,8 +540,7 @@ resolves to its file; a renamed key taken apart is not a value of kind any (R1);
 kind at the use, narrowed by `instanceof` or by the module's own guard, the guard placed once at its call (R2). One
 judgment in it: `instanceof` a host class clears ordinary data too, where build text 2c names it for errors.
 R15 is judged by each union member the value fits, whatever the target type's spelling and whether the value is passed
-or assigned to a member; R19 counts only real assignments, found by symbol (taking a value apart included, `++`/`--`
-only among prefix operators). The host description also covers `process.versions`, node:test's `mock.property` and
+or assigned to a member. R19 is lifted to guidance (the fold): narrowing makes no place. The host description also covers `process.versions`, node:test's `mock.property` and
 `mock.timers.setTime`, added by hand; option C waits. `notify` counts only a new type error, or changed code while one
 stands, as a change; a reason carries only the parts that changed; the reading's result comes back in parts and equal
 type parts are kept once. A module's own channel (R2) includes its own data text, the files it writes or generates, the
@@ -570,6 +569,7 @@ November 2026, typed in PROCESS #19's session. Researched in `process/research/u
 On the reading faults and Node's features civicsmith's conversion jobs reported after the account switch (J and N, in
 the group of 27 November; researched in `process/research/unconverted-told-every-merge-26nov.md`): "Decision: A, G1,
 G2, H, J, N" — 27 November 2026, 00:22 UTC, typed as a comment on his page, sent to PROCESS #20.
+On the Group 1-6 fold (R19 lifted, R13 narrowed): `design-decisions-3.md` — 29 November 2026.
 
 ### Subject: Development velocity
 
