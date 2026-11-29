@@ -9,7 +9,7 @@ import { loadTree } from './notice/model.mjs';
 import { readNoticeLines } from './notice/notices.mjs';
 import { loadReader, readerVersion } from './notice/ts.mjs';
 import { moduleMeans } from './notice/means.mjs';
-import { describe, noticeSummary, noticeText, versionNotices } from './notice/notice.mjs';
+import { describe, noticeSummary, noticeText } from './notice/notice.mjs';
 import { check } from './notice/check.mjs';
 import { relatedList } from './notice/related.mjs';
 import { block, parseBlock } from './github.mjs';
@@ -267,16 +267,9 @@ export function notifyCmd(ctx, n) {
     const sameAs = (Array.isArray(declared?.same) ? declared.same : []).filter((x) => x && typeof x.item === 'string').map((x) => ({ item: x.item, why: String(x.why ?? ''), module: jobModule }));
     for (const x of sameAs) ctx.log(`the pull request records that ${x.module ? `${x.module} ` : ''}${x.item} keeps its domain and range: ${x.why}`);
     const conversion = job?.kind === 'conversion' ? jobModule : null;
-    // A package's or the host's version changed (design part 2, section 7, point 4): the modules that use it, by their
-    // uses files.
-    for (const v of versionNotices(treeB, treeA, { mayTell })) {
-      settle(v, (t) => t.user);
-      ctx.log(`Notice for a change to the version of ${v.package}: ${v.was ?? 'none'} -> ${v.now ?? 'none'}; ${v.told.length} module(s) told.`);
-      for (const t of v.told) {
-        ctx.log(`  TOLD ${t.user}\n      package ${v.package}: ${t.reasons[0].why}`);
-        told.push({ module: t.user, kind: 'notice', from: `package ${v.package}`, merged: n, uses: t.reasons });
-      }
-    }
+    // A package's or the host's version bump tells no one (the owner's Group 1-6 fold, G2): test prerequisites do not
+    // tell (design part 2, section 7). A silent package break is caught at the using module's next job, the walks, and
+    // the release-time install and update.
     const changed = changedModules(ctx.root, before, after, { tree: treeB }, { tree: treeA });
     const mods = treeA.modules.map((m) => m.id).filter((id) => changed.includes(id) || named.some((x) => x.module === id));
     if (!mods.length) {

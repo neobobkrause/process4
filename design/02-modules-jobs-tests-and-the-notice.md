@@ -1,6 +1,6 @@
 # Part 2. Modules, jobs, module tests, and the notice
 
-Length: 144 lines. Last section: "8. Who decides an interface, and changes that must land together".
+Length: 143 lines. Last section: "8. Who decides an interface, and changes that must land together".
 
 Part 2's other sections: 5 and 9 in `02b-`.
 
@@ -47,7 +47,7 @@ The tool decides both, because each has one right answer:
 ## 6. Module tests
 
 - The tests of Process4 are module tests, the internal walk and the external walk. Before a release, an install and an update are each confirmed to have succeeded. Nothing more: no further test phases, gates or reviews, and no full regression, on request or otherwise. No other check stops work.
-- A test runs only when there is a fully informed reason to run it. The tool sets what runs: the whole module for an ordinary job; the related tests for a told job (section 7); nothing where no running code changed; the whole module where a told module's uses file is missing or unreadable, or the notice is of a package. A mock's notice runs the tests that mock the changed member, chosen by the places it names, not the whole module; a change the tool cannot follow a call into reaches its related tests by the import graph (section 7) — neither runs the whole module (the owner's Group 1-6 fold). Code whose comments or layout alone changed is not running code that changed.
+- A test runs only when there is a fully informed reason to run it. The tool sets what runs: the whole module for an ordinary job; the related tests for a told job (section 7); nothing where no running code changed; the whole module where a told module's uses file is missing or unreadable. A mock's notice runs the tests that mock the changed member, chosen by the places it names, not the whole module; a change the tool cannot follow a call into reaches its related tests by the import graph (section 7) — neither runs the whole module (the owner's Group 1-6 fold). Code whose comments or layout alone changed is not running code that changed.
 - Module tests run for the job's own module only, once, before the job marks its pull request ready: in the job's own session, by the tool, as one command of that session, which it waits for within its turn. The tool records the result on the pull request (its form is in build text 5, section 5). The pull request can be marked ready and merged only on a pass recorded after every notice for which the job changed code, for its head or for an earlier head that differs from it only in the uses file (section 7). GitHub's required run only reads that record; it runs no product code (section 9). A failure goes back to the job. Held by text: the job writes its own pass record, as it writes its own tests. **Unproven:** a job's tests run as one command of its own session, and the required run reading the record; neither has run in a round.
 - A pull request that is not a job's and changes module code or tests is tested the same way by ARCH's session, each touched module whole, other than a dropped tranche's whose every file is the main branch's own (section 9; part 3, section 5). A test file the module list gives to another module, unchanged, is not run for the move; it runs at the new owner's next job. A module whose tests take longer than one command of a session can run is ARCH's to split.
 - They give appropriate coverage of the code, demonstrate correct results, show that error conditions are properly identified and communicated, and check bounds. A test does not fail because it got a different but still valid response. They "must be complete yet fast and efficient". This is a duty of the job, held by its instructions; nothing measures it.
@@ -69,7 +69,7 @@ The tool decides both, because each has one right answer:
 | A requirement added or reworded; a walk flaw; a flaw another job reports | ARCH, which writes the requirement (from a lane's design where one stands behind it) or places the flaw, and decides each interface change it brings (section 8); then the job, from what it builds. A fix that keeps the interface changes none |
 | A notice; the job's own failed tests | The job, from what it changes. A change to a used item that the placed work does not name goes to ARCH first (section 8) |
 | A conversion | The job: it changes no behaviour, so it describes (below) |
-| A mechanical edit; a module-list change; a package's or the host's version; a dropped tranche | ARCH, which makes it (section 9; below; part 3, section 5) |
+| A mechanical edit; a module-list change; a dropped tranche | ARCH, which makes it (section 9; below; part 3, section 5) |
 | An urgent fix | ARCH, as for any work; the paused tranche's taking the main branch in is told as any merge (part 3, section 7) |
 
 How that knowledge reaches the tool:
@@ -99,8 +99,7 @@ How that knowledge reaches the tool:
 
 1. each later module whose uses file names a changed item, or a member of a changed kind, by any route, where the change reaches the use (below);
 2. each module that holds a marked copy of a changed item, or reads a kind relabelled from one;
-3. on any change to the provider's code or test files, whether or not an item changed: each later module with a place outside the standard that may refer to the provider, or a test that replaces or mocks one of its members; and each earlier module with an order fault naming it, read from its uses file;
-4. on a change to a package's version, each module whose uses file names the package; on a change to the host's version, each module that uses a facility of it.
+3. on any change to the provider's code or test files, whether or not an item changed: each later module with a place outside the standard that may refer to the provider, or a test that replaces or mocks one of its members; and each earlier module with an order fault naming it, read from its uses file.
 
 A change reaches every use of the item, except:
 
@@ -111,7 +110,7 @@ A change reaches every use of the item, except:
 
 Not telling the others is safe. For a module kept to the standard, every way its code and tests can depend on a provider is a use its uses file lists, so a module that none of the change's reached uses names cannot see it; in each exception the module's code and tests touch nothing that changed, or already ran on it. A converted module not kept to the standard (a place outside it, an order fault) is told of every change it might see, save a conversion's: a conversion's merge tells no one (below).
 
-**The insides only.** The job knows, from what it changed, when the change stays inside its module, and declares nothing; ARCH, placing work that changes no interface, names nothing; the tool, finding no item's means changed and nothing named or declared, tells only the modules of points 3 and 4. Where the tool finds an item changed whose domain and range the job knows are the same (a computed fact that takes in more of the closure than the code's effect reaches, an equivalent rewrite), the job records in its pull request that item and, in one line, why its domain and range are the same; that item then tells no one. The record takes off only that item, and what takes in a change only through it: every other changed item, every item ARCH named or a pull request declared, and every module of points 3 and 4 are told as above. A wrong record is caught as an accidental change of meaning is (above). Held by text.
+**The insides only.** The job knows, from what it changed, when the change stays inside its module, and declares nothing; ARCH, placing work that changes no interface, names nothing; the tool, finding no item's means changed and nothing named or declared, tells only the modules of point 3. Where the tool finds an item changed whose domain and range the job knows are the same (a computed fact that takes in more of the closure than the code's effect reaches, an equivalent rewrite), the job records in its pull request that item and, in one line, why its domain and range are the same; that item then tells no one. The record takes off only that item, and what takes in a change only through it: every other changed item, every item ARCH named or a pull request declared, and every module of point 3 is told as above. A wrong record is caught as an accidental change of meaning is (above). Held by text.
 
 **What a told module does.**
 
