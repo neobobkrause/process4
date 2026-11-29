@@ -41,7 +41,7 @@ import { loadTree } from './model.mjs';
 import { loadReader, makeStandardProgram, readerVersion } from './ts.mjs';
 import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
 import { same, standsIn, render } from './canon.mjs';
-import { importedModules, placeMayRefer, reachedModules, reExportsReached, readFacilities, readUses } from '../usesfile.mjs';
+import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readFacilities, readUses, transitiveReach } from '../usesfile.mjs';
 
 /** A module's uses file on one side, its lists made lists (build text 2c), or null where it has none (or none that reads). */
 function usesOf(tree, module) {
@@ -644,6 +644,19 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       }
     }
   }
+  // The transitive import reach of each module, memoized per tree, for resolving a `^` (PROVIDERS) place (Rule 1).
+  const reachCaches = new Map();
+  const reachOfUser = (u) => {
+    const reach = new Set();
+    let cannot = false;
+    for (const t of [A, B].filter((x) => x.byId.has(u))) {
+      if (!reachCaches.has(t)) reachCaches.set(t, new Map());
+      const r = transitiveReach(t, t.byId.get(u), reachCaches.get(t));
+      for (const m of r.reach) reach.add(m);
+      if (r.cannot) cannot = true;
+    }
+    return { reach, cannot };
+  };
   for (const user of order) {
     const before = [...byModule.keys()].filter((m) => indexOf(m) < indexOf(user));
     // An order fault is a use of a later module: the module that holds it may come before the changed one.
@@ -696,6 +709,9 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       }
       // A file written with what each use does with a value (build text 2c, `value`); an older one reads as whole.
       const marks = uses.some((u) => typeof u.value === 'string');
+      // A `^` (PROVIDERS) place reaches only the user's own transitive providers (Rule 1); where its reach could not be
+      // fully read, it is told of any earlier module, as `*`.
+      const { reach: userReach, cannot: reachCannot } = reachOfUser(user);
       for (const m of before) {
         for (const c of byModule.get(m)) {
           // An item whose means differ only inside kinds that changed member by member is told through those kinds where
@@ -736,15 +752,18 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
           reasons.push(reason);
         }
         // A place outside the standard hears of any change to the files of a module it may refer to, until a job
-        // converts it; where it cannot say which (`*`, or no `mayRefer`), of every earlier module (design part 2, section
-        // 7, rule 2 for the tool). One whose `mayRefer` is empty refers to no other module, nor does an R14 place
+        // converts it. Where it cannot name the module: `^` (PROVIDERS) reaches only the user's transitive providers
+        // (Rule 1); `*` (an unresolved computed import), or no `mayRefer`, reaches every earlier module (design part 2,
+        // section 7, rule 2 for the tool). One whose `mayRefer` is empty refers to no other module, nor does an R14 place
         // (placeMayRefer), in a file of any tool's writing.
         if (m === provider ? hearsAny : true) {
           for (const o of outside) {
             const may = placeMayRefer(o);
-            if (!may.includes('*') && !may.includes(m)) continue;
+            const providersPlace = may.includes(PROVIDERS);
+            const anyEarlier = may.includes('*') || (providersPlace && reachCannot);
+            if (!anyEarlier && !may.includes(m) && !(providersPlace && userReach.has(m))) continue;
             reasons.push({ module: m, items: itemsOf(m), found: 'any change', changes: [], outside: `${o.rule ?? 'outside'} ${o.file}:${o.line ?? ''}`,
-              why: `${anyChange(m)}; a place outside the coding standard that may refer to ${may.includes('*') ? 'any earlier module' : may.join(', ')}`,
+              why: `${anyChange(m)}; a place outside the coding standard that may refer to ${anyEarlier ? 'any earlier module' : providersPlace ? `${m}, a module it imports` : may.join(', ')}`,
               places: firstPlaces([{ file: o.file, line: o.line, ...(o.tests?.length ? { test: o.tests.join('; ') } : {}) }]) });
           }
         }

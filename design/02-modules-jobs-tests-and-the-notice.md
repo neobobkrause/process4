@@ -128,7 +128,7 @@ Not telling the others is safe. For a module kept to the standard, every way its
 Rules for the tool that finds the change:
 
 1. Users are found by reading their uses files.
-2. A place outside the standard is told as above until converted; where the tool cannot say which modules it may refer to, it may refer to every earlier one.
+2. A place outside the standard is told as above until converted. Where the tool cannot name the modules it may refer to, it may refer to the module's own transitive providers — the modules it imports, directly or through them — because a cross-module binding comes only from an import or an unresolved computed import; only an unresolved computed import may refer to every earlier module. The residual case a narrowed place can miss, a dependency through a global or singleton the module never imports, is caught at the module's next job and the walks.
 3. A bound that a kind of value cannot express is written on its own marked line in the comment. A change to those words is a change to the interface. In the owner's words: "If those words are changing, then there must be a reason why. It must be that that interface is changing, right?"
 4. Code that checks or builds what crosses a module's interface says, in a comment, which kind it checks or builds.
 5. A call by name uses a written-out name through the provider's one table of its operations, the tables gathered into one list.

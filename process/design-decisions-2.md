@@ -204,8 +204,8 @@ so to him on the same thread).
    R1 to R22 and the type checker's settings, build text 2c), and recorded in the module's uses file at every push of its
    jobs and in every change ARCH makes to it. Who is told is a lookup of the changed items in the later modules' uses
    files, directly or through a middle module that passes the item on. A place outside the standard is told of every
-   change of the modules it may refer to until a job converts it; a module with no uses file yet, of every change of an
-   earlier module it imports. A module's first job under the standard is its conversion. Whether each facility of Node
+   change of the modules it may refer to until a job converts it (where unnamed, its transitive providers, not every
+   earlier module: the Group 1-6 fold); a module with no uses file yet, of every change of an earlier module it imports. A module's first job under the standard is its conversion. Whether each facility of Node
    and workerd stays inside the program or reaches outside it is fixed in the tool; ARCH names the product's boundary
    modules and classifies the packages it uses, in its facility list. This replaces the rule that the
    tool infers uses from plain code and that no list is kept by hand (design part 2, section 7, rule 1), and retires

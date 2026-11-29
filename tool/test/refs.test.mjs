@@ -477,7 +477,7 @@ export function f(name, given) {
   assert.deepEqual(s5(14).mayRefer, ['p']);
   assert.match(s5(14).what, /into p's folder/);
   assert.equal(s5(15), undefined, 'a run-time name only through basename, under its own folder');
-  assert.deepEqual(s5(16).mayRefer, ['*']);
+  assert.deepEqual(s5(16).mayRefer, ['^']); // a cwd-relative path the tool cannot name the module for: its own transitive providers (Rule 1)
   assert.equal(s5(17), undefined, 'the result of the owner\'s reader');
   assert.deepEqual(r.outside.filter((o) => o.rule === 'S6').map((o) => [o.line, o.mayRefer]), [[18, ['q']]]);
   assert.ok(usesOf(r).includes('p:dataPath call'));
