@@ -1,5 +1,5 @@
 // Who uses what (design part 2, section 7): every reference of one module's code and tests to another module's items,
-// read under the coding standard (build text 2, section 10: S1 to S13, R1 to R22 with R19 in place of R9, and the type
+// read under the coding standard (build text 2, section 10: S1 to S13, R1 to R22 (R19 lifted to guidance; R9 unused), and the type
 // checker's settings), and every place that breaks the standard, with its rule. One program: the module's files, with
 // the strict settings and the host description of ts.mjs's makeStandardProgram; the providers' interface files are what
 // the module reaches. The uses file (usesfile.mjs) is written from what this returns. Nothing here refuses anything.
@@ -1144,28 +1144,6 @@ export function readReferences(tree, moduleId, opts = {}) {
 
   // ---- the walk ----
   const resolver = makeResolver(tree);
-  // The bindings assigned anywhere in the module (R19), each by the checker's symbol: `=` and the compound and logical
-  // assignments, `++`/`--` (not `!x`, `-x`, which only read), and the targets of an assignment or a for-of/for-in that
-  // takes a value apart (`[x] = …`, `({ x } = …)`, `for (x of …)`)
-  const assignedNames = new Set();
-  const addTarget = (e) => {
-    while (e && ts.isParenthesizedExpression(e)) e = e.expression;
-    if (!e) return;
-    if (ts.isIdentifier(e)) { const s = checker.getSymbolAtLocation(e); if (s) assignedNames.add(s); }
-    else if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.EqualsToken) addTarget(e.left);
-    else if (ts.isSpreadElement(e) || ts.isSpreadAssignment(e)) addTarget(e.expression);
-    else if (ts.isArrayLiteralExpression(e)) e.elements.forEach(addTarget);
-    else if (ts.isObjectLiteralExpression(e)) for (const p of e.properties) {
-      if (ts.isPropertyAssignment(p)) addTarget(p.initializer);
-      else if (ts.isShorthandPropertyAssignment(p)) { const s = checker.getShorthandAssignmentValueSymbol(p); if (s) assignedNames.add(s); }
-      else if (ts.isSpreadAssignment(p)) addTarget(p.expression);
-    }
-  };
-  for (const sf of files) forEachNode(sf, (n) => {
-    if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment) addTarget(n.left);
-    if ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(n.operator)) addTarget(n.operand);
-    if ((ts.isForOfStatement(n) || ts.isForInStatement(n)) && !ts.isVariableDeclarationList(n.initializer)) addTarget(n.initializer);
-  });
   const isJSDocNode = (n) => n.kind >= ts.SyntaxKind.FirstJSDocNode && n.kind <= ts.SyntaxKind.LastJSDocNode;
   const inType = (n) => { for (let p = n; p; p = p.parent) { if (isJSDocNode(p) || ts.isTypeNode(p) && !ts.isExpressionWithTypeArguments(p)) return true; if (ts.isStatement(p) || ts.isSourceFile(p)) return false; } return false; };
   const isAssignTarget = (e) => { const p = e.parent; return !!p && ((ts.isBinaryExpression(p) && p.left === e && p.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && p.operatorToken.kind <= ts.SyntaxKind.LastAssignment) || ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(p.operator)) || ts.isDeleteExpression(p)); };
@@ -1333,26 +1311,9 @@ export function readReferences(tree, moduleId, opts = {}) {
         if (own && t && hasUnknown(t) && !ownChannel(arg)) place('R2', n, { what: `a guard of this module gives a value of kind unknown that is not from this module's own channel the kind ${checker.typeToString(pred.type).slice(0, 80)}`, waitsOn: 'the owner of the data: its reader' });
       }
 
-      // ---- R19: narrowing only of a const or a parameter never assigned ----
-      if ((ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) && !isAssignTarget(n) && !inType(n) && !(n.parent && ts.isCallExpression(n.parent) && n.parent.expression === n)) {
-        const holder = typeAt(n.expression);
-        const name = ts.isPropertyAccessExpression(n) ? n.name.text : ts.isStringLiteral(n.argumentExpression) ? n.argumentExpression.text : null;
-        const prop = holder && name !== null ? checker.getPropertyOfType(checker.getApparentType(holder), name) : undefined;
-        const declared = prop ? checker.getTypeOfSymbol(prop) : undefined;
-        const flow = typeAt(n);
-        if (declared && flow && declared !== flow && !(declared.flags & ts.TypeFlags.Any) && narrower(flow, declared)) {
-          place('R19', n, { what: `relies on a narrowed member ${name}`, mayRefer: productKind(declared) ? [ANY] : [], waitsOn: 'this module: a const copy before narrowing' });
-        }
-      }
-      if (ts.isIdentifier(n) && !inType(n) && !isAssignTarget(n) && !isDeclName(n)) {
-        const s = checker.getSymbolAtLocation(n);
-        const d = s?.valueDeclaration;
-        const unstable = d && ((ts.isVariableDeclaration(d) && d.parent && !(d.parent.flags & ts.NodeFlags.Const) && ts.isVariableDeclarationList(d.parent)) || (ts.isParameter(d) && assignedNames.has(s)));
-        if (unstable && tree.moduleOfFile(d.getSourceFile().fileName) === mod.id) {
-          const declared = checker.getTypeOfSymbol(s), flow = typeAt(n);
-          if (flow && declared !== flow && !(declared.flags & ts.TypeFlags.Any) && narrower(flow, declared)) place('R19', n, { what: ts.isParameter(d) ? `relies on the narrowed parameter ${n.text}, which is assigned` : `relies on the narrowed variable ${n.text}, which is not a const${assignedNames.has(s) ? ' and is assigned' : ''}`, mayRefer: productKind(declared) ? [ANY] : [], waitsOn: 'this module: a const copy before narrowing' });
-        }
-      }
+      // R19 (narrowing relied on only for a const or a never-assigned parameter) is lifted to guidance: narrowing is
+      // intra-module, so it opens no untold cross-module dependency, and the owner's Group 1-6 fold removed it as a place
+      // (build text 2c; design-decisions-3.md).
 
       // ---- calls ----
       if (ts.isCallExpression(n) || ts.isNewExpression(n)) call(n, isTest);
@@ -1706,10 +1667,6 @@ export function readReferences(tree, moduleId, opts = {}) {
       const s = checker.getSymbolAtLocation(el);
       relate(elementOf(S), s ? checker.getTypeOfSymbol(s) : typeAt(el), null, el, 'an element taken apart', { source: 'store' });
     });
-  }
-  function narrower(flow, declared) {
-    if (assignable(flow, declared) && !assignable(declared, flow)) return true;
-    return false;
   }
   function isDeclNameOrImport(n) {
     if (isDeclName(n)) return true;

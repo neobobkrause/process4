@@ -1,4 +1,4 @@
-// The reference reader under the coding standard (notice/refs.mjs; design part 2, section 7): the 27 cases of
+// The reference reader under the coding standard (notice/refs.mjs; design part 2, section 7): the reference cases of
 // process/research/uses-metadata-25nov/every-reference.md and the holes of study-references.md §2.4, each a reference
 // that today's settings hide and that the rules find, as a use or as a place outside the standard; ordinary code that
 // keeps the standard raises nothing. Then the path rule (S5), order faults, copies (S13), test names (S12), the uses
@@ -129,7 +129,7 @@ function todayComplaints(root) {
   return tree.byId.get('u').files.flatMap((f) => program.getSemanticDiagnostics(program.getSourceFile(f)));
 }
 
-// ---- the 27 cases ----
+// ---- the reference cases (the R19 narrowing cases removed when R19 was lifted to guidance) ----
 
 const CASES = [
   // A: values from channels without a kind, and kinds of one's own
@@ -240,36 +240,6 @@ export function go() {
   each(/** @param {number} x @param {Row} [r] @returns {void} */ (x, r) => { void x; void r; });
 }
 ` },
-  { id: 'B6 a narrowed member path kept across a call', rule: 'R19', line: 11, u: `import { Dog } from '../d/index.mjs';
-/** @import { Box } from '../a/index.mjs' */
-/**
- * @param {Box} b
- * @param {(b: Box) => void} f
- * @returns {string}
- */
-export function check(b, f) {
-  if (b.pet instanceof Dog) {
-    f(b);
-    return b.pet.bark();
-  }
-  return '';
-}
-` },
-  { id: 'B6b a narrowed variable a closure assigns', rule: 'R19', line: 11, u: `import { Dog } from '../d/index.mjs';
-import { Cat } from '../c/index.mjs';
-import { Animal } from '../a/index.mjs';
-/** @returns {string} */
-export function check() {
-  /** @type {Animal} */
-  let a = new Dog();
-  const reset = () => { a = new Cat(); };
-  if (a instanceof Dog) {
-    reset();
-    return a.bark();
-  }
-  return '';
-}
-` },
   { id: 'B7 new Map() holds any', rule: 'R1', line: 4, u: `import { make } from '../p/index.mjs';
 /** @returns {string} */
 export function f() {
@@ -356,13 +326,6 @@ export function f() { let n = 0; for (const r of make()) n += Object.values(r).l
   { id: 'w6 a receiver of another kind given to call', rule: 'R18', line: 3, u: `import { Amount } from '../p/index.mjs';
 /** @returns {string} */
 export function f() { return Amount.prototype.format.call({ n: 1 }); }
-` },
-  { id: 'w7 a getter\'s result narrowed', rule: 'R19', line: 6, u: `import { Gauge } from '../p/index.mjs';
-/**
- * @param {Gauge} g
- * @returns {string}
- */
-export function f(g) { if (typeof g.value === 'number') return g.value.toFixed(1); return ''; }
 ` },
   { id: 'w14 a generic kind through method syntax', rule: 'R5', line: 7, u: `import { Dog } from '../d/index.mjs';
 /** @import { Animal, Holder } from '../a/index.mjs' */
@@ -1337,7 +1300,7 @@ export function f() {
   assert.deepEqual(r2, ['15 a guard of this module gives a value of kind unknown that is not from this module\'s own channel the kind Named']);
 });
 
-// ---- R15 and R19 from a product's conversion (process/research/rules-r15-r19-host-26nov.md) ----
+// ---- R15 from a product's conversion (process/research/rules-r15-r19-host-26nov.md); R19 lifted to guidance ----
 
 test('R15: a host value is judged by the kind of the target it stands in for: an own alias and the same union spelled out, an argument and a member, read alike', () => {
   // a list (the host's own kind) handed to a union of host kinds is no relabelling, however the union is written or reached
@@ -1390,7 +1353,7 @@ export function f() {
     ['14 an assignment', '17 an assignment', '19 a value given a stated type', '20 an argument']);
 });
 
-test('R19: a parameter is assigned only by an assignment to its own binding (by symbol), never by !x or -x or a same-named binding elsewhere; a let is a place as not a const', () => {
+test('R19 is lifted to guidance: narrowing a member, variable or parameter makes no place (the owner\'s Group 1-6 fold)', () => {
   const root = caseProduct({ 'src/u/index.mjs': `/** @param {string | undefined} zone @returns {string} */
 export function a(zone) {
   if (!zone) return '';
@@ -1425,12 +1388,7 @@ export function e() {
   return tz.toUpperCase();
 }
 ` });
-  assert.deepEqual(read(root, 'u').outside.filter((o) => o.rule === 'R19').map((o) => `${o.line} ${o.what}`), [
-    '10 relies on the narrowed parameter zone, which is assigned',
-    '17 relies on the narrowed parameter zone, which is assigned',
-    '24 relies on the narrowed parameter zone, which is assigned',
-    '32 relies on the narrowed variable tz, which is not a const',
-  ]);
+  assert.deepEqual(read(root, 'u').outside.filter((o) => o.rule === 'R19').map((o) => `${o.line} ${o.what}`), []);
 });
 
 test('the host\'s description holds process.versions and node:test\'s mock.property and mock.timers.setTime, as Node 22 documents them; Temporal, which Node 22 lacks, it does not', () => {
