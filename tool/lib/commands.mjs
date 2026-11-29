@@ -512,9 +512,10 @@ function notesInForce(ctx) {
 }
 
 // A job's merge waits for the modules it uses (design part 2, section 8; build text 1b, command 6). First its tests must
-// stand after every notice that reached it: refused (exit 1) when a notice came after they ran. Then the modules it
-// uses, directly or through others, earlier in the order, read at the tranche branch's newest commit and at the job's
-// head commit (the union): each with an open job that is not blocked holds it. Returns the jobs it waits for, as lines.
+// stand after every notice that reached it: refused (exit 1) when a notice came after they ran. Then the direct
+// providers it uses, earlier in the order, read at the tranche branch's newest commit and at the job's head commit (the
+// union): each with an open job that is not blocked holds it. Not theirs in turn (the Group 1-6 fold, 3e); a transitive
+// ripple is carried by the notice after the provider merges. Returns the jobs it waits for, as lines.
 function jobWaits(ctx, pr, module) {
   const { jobBlock, jobRecord, record } = recordsOf(ctx, pr.number);
   if (noticeAfterTests(record?.data, jobBlock, jobRecord)) fail(`a notice reached ${module}'s job after its tests ran; it must run p4 test again`);
