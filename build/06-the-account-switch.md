@@ -1,4 +1,4 @@
-Length: 156 lines. Last section: "7. Unproven, and not settled here".
+Length: 153 lines. Last section: "7. Unproven, and not settled here".
 
 # Process4 build text 6: the account switch
 
@@ -112,27 +112,24 @@ account:
 
 ## 5. What is read to show it lost no work
 
-**Decided here.** After the restart, ROOT and ARCH read, and the coordinator reports to
-the owner in one account, that each of these is intact and continued — none of it was in
-the Claude account, so each should read exactly as before the switch:
+**Decided here.** None of the work lives in the Claude account — the repositories, the
+shared state and every open pull request are on GitHub (section 2) — so the switch cannot
+alter any of it, and the restart is itself what rebuilds from it. ROOT fetches and reads the
+roles, lanes, round and waiting-work records; ARCH starts a new session for each module the
+round record shows open, from its branch and pull request (section 4). That rebuild from the
+shared state is the one-for-one use of it. There is **no standing per-switch verification
+sweep on top of the restart**: a gate repeated at every switch would be caution with nothing
+measured behind it. The coordinator tells the owner in one line when the restart is complete
+and the round goes on.
 
-- The **round record**: the tranche, the round, the areas named, and every module's state.
-  Each module the record shows open has its open pull request on GitHub; each shown blocked
-  has its blocked record; each shown finished is merged, or closed with its nothing-to-change
-  record (build text 5, section 2).
-- The **waiting-work record**: every notice and flaw placed against a module is still there
-  (build text 5, section 2).
-- The **standing-notes record**: a held merge, a module put first, a slot number or a
-  full-walk request still stands, unless what ends it has come true (build text 5, section 3).
-- GitHub's **open and merged pull requests**: every open job pull request has a new session
-  continuing it (step 5); no merged pull request was lost.
-- The **handover records**: each standing role's successor started from its handover and the
-  shared state, not from memory (the design, part 4, section 5).
-
-**Decided here:** nothing is lost when the round record's open and blocked modules match
-GitHub's open pull requests and blocked records one for one, and every open pull request has
-a live new-account session against it. The coordinator puts this confirmation on the owner's
-standing page. **Unproven:** that this reads clean after a real switch.
+The detailed one-for-one confirmation — the round record's open and blocked modules matched
+against GitHub's open pull requests and blocked records, every open pull request with a live
+new-account session, no merged pull request lost, each standing note still standing unless
+what ends it has come true, each successor started from its handover and the shared state —
+is read **once, in the trial** (stage 7, item 15), to rehearse the switch. It is a trial
+confirmation that ends with the trial, like the during-trial reporting of every unexplained
+stop (the design, part 4, section 8), not a gate repeated at each later switch. **Unproven:**
+that the restart reads clean after a real switch.
 
 ## 6. Where this sits with the owner
 

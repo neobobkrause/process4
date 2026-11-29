@@ -192,19 +192,24 @@ test('in the process repository, ready keeps marking a pull request into main re
   assert.match(out.join('\n'), /scope nothing, because the pull request is into the main branch[\s\S]*the required run tool-tests/);
 });
 
-test('failed-runs reads fails_total from the test record and speaks at the third and fifth', () => {
+test('failed-runs reads fails_total and, at the third, names the module to block as a design question', () => {
   const gh = fakeGitHub();
   const { ctx, out } = ctxFor(makeRepo(), gh);
   const pr = gh.createPR('o/product', { head: 'job/dates.1', base: 'tranche', draft: false });
   failedRunsCmd(ctx, pr.number);
   assert.deepEqual(out, [`0 failed test run(s) on pull request ${pr.number}, from its test record (none written yet)`]);
-  putRecord(gh, pr.number, { commit: 'c'.repeat(40), result: 'fail', fails_total: 3 });
+  // Below the third failed run: the count alone, no line for ARCH.
+  putRecord(gh, pr.number, { commit: 'c'.repeat(40), result: 'fail', fails_total: 2 });
+  out.length = 0; failedRunsCmd(ctx, pr.number);
+  assert.equal(out.length, 1);
+  assert.match(out[0], /^2 failed test run\(s\)/);
+  // At the third (two failed corrections): record the module blocked and take it to ARCH as a design question,
+  // with no session-replacement step (design part 4, section 10, as narrowed in the Group 1-6 fold).
+  records(gh)[0].body = block(TEST_MARK, { ...recordOf(gh), fails_total: 3 });
   out.length = 0; failedRunsCmd(ctx, pr.number);
   assert.match(out[0], /^3 failed test run\(s\) .*the last: fail at cccccccccc/);
-  assert.match(out[1], /replace its session with a fresh one/);
-  records(gh)[0].body = block(TEST_MARK, { ...recordOf(gh), fails_total: 5 });
-  out.length = 0; failedRunsCmd(ctx, pr.number);
-  assert.match(out.join('\n'), /^5 failed[\s\S]*record dates blocked/);
+  assert.match(out[1], /record dates blocked with the reason, free its slot, and take it as a design question/);
+  assert.doesNotMatch(out.join('\n'), /replace/);
 });
 
 test('results prints the test record\'s standing first, then the required run', () => {

@@ -210,9 +210,11 @@ On how the coordinator finds PROCESS: "Decision: option C" — 20 November 2026.
    the permissions-management settings sanction, and the refusal is non-substantive — the checker allowed an identical act
    before or invites another attempt, or the refusal fell on a command the session malformed — the session makes the
    sanctioned act again, cleanly and bounded: it keeps its prior state, retries at its next wake or after a short wait, and
-   brings it to the owner if it persists. A genuinely unsanctioned act is still never reworded or handed on, a relayed
-   consent is still not retried, and three refusals in a row still stop the session (design part 1, sections 6–7; part 6,
-   section 4).
+   brings it to the owner if it persists. A genuinely unsanctioned act is still never reworded or handed on, and a relayed
+   consent is still not retried; the session reports such an act and does not loop on it, so no separate count of refusals is
+   needed to stop it. The former "three refusals in a row stop the session, which is replaced" was folded into this
+   clean-re-attempt-and-escalate path (the Group 1–6 fold, `design-decisions-3.md`), being redundant with it (design part 1,
+   sections 6–7; part 6, section 4).
 3. **Naming a role to message it.** A session resolves a role to its current session address from the roles record (a lane
    from the lanes record) before messaging it, never from a remembered address; a record in another repository is not read: the live
    PROCESS is found in the product's own roles record (design part 4, sections 4, 5 and 11).
