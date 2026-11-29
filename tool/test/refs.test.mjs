@@ -594,17 +594,20 @@ test('u > times itself', () => { console.log(Date.now()); });
   assert.deepEqual(at('S2'), ['src:8']);
   assert.deepEqual(at('S8').sort(), ['src:13', 'src:6']);
   assert.deepEqual(at('S9'), ['src:11']);
-  assert.deepEqual(at('R21'), ['src:12']);
+  // A bare top-level timer is no longer an R21 place (its timer part is lifted; the fixture's setInterval at src:12 is clean).
+  assert.deepEqual(at('R21'), []);
   assert.deepEqual(at('R22'), ['test:2']);
-  // facilities the tool classifies as reaching out (the console, a timer, the clock), used outside a boundary module
+  // facilities the tool classifies as reaching out (the console, the clock), used outside a boundary module; a timer is `in`
   assert.ok(r.outside.some((o) => o.rule === 'R14' && /uses console\.log, which reaches out, outside a boundary module/.test(o.what) && o.side === 'test'));
-  assert.ok(r.outside.some((o) => o.rule === 'R14' && /uses setInterval, which reaches out, outside a boundary module/.test(o.what) && o.side === 'code'));
   assert.ok(r.outside.some((o) => o.rule === 'R14' && /uses DateConstructor\.now, which reaches out, outside a boundary module/.test(o.what) && o.side === 'test'));
+  // a bare intra-process timer reaches nowhere outside the process: no R14 for it
+  assert.ok(!r.outside.some((o) => o.rule === 'R14' && /setInterval/.test(o.what)));
   assert.ok(r.facilities.includes('SymbolConstructor.for'));
   // a member of the module object named by a choice of written-out names is a use; the cast one is a downcast (R16)
   assert.ok(usesOf(r).some((u) => u.startsWith('p:TITLE')) && usesOf(r).some((u) => u.startsWith('p:OP_PRICE')), usesOf(r).join('; '));
-  // with the module a boundary module, the boundary facility is its own to use
-  const b = caseProduct({ ...BASE, 'src/u/index.mjs': 'setInterval(() => {}, 1000);\n', 'process/modules/facilities.json': facilityList([], { out: ['setInterval'], boundary: ['u'] }) });
+  // with the module a boundary module, a reach-out facility is its own to use (no R14); checked with a genuine reach-out
+  // facility, since timers are now `in`
+  const b = caseProduct({ ...BASE, 'src/u/index.mjs': 'export function f() { console.log(\'x\'); }\n', 'process/modules/facilities.json': facilityList([], { boundary: ['u'] }) });
   assert.ok(!read(b, 'u').outside.some((o) => o.rule === 'R14'));
 });
 
