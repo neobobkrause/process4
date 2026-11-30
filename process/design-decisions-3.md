@@ -293,10 +293,14 @@ Its enforcement carries a gate: the tool is the only way in — the edit tools a
 the required run refuses a change that leaves the map out of step, a subject with two homes, or a text over its maximum; the
 residue is held by text (the tool guards mistakes, not a session bent on defeating it, design part 6, section 1). The gate
 adds a refusal and so crosses the no-new-gates rule (design part 6, section 7), so it needed the owner's explicit word, as A5
-and C3 did. The concrete design is `process/research/governing-documents-design-30nov.md`; it becomes build texts when the
-tool is built, and this entry leaves the design document's operating text unchanged until then (as with the administrator
-tool). The failure the gate guards is measured (the decision-record drift the fold experiment found; the bloat that pushed
-reading sets over the maximum).
+and C3 did. The concrete design is `process/research/governing-documents-design-30nov.md`; it becomes build texts as the tool
+is built. Stage A — the tool-kept map (`p4 doc map`, `process/governing-map.json`) and the read-only structural check
+(`p4 doc check`), which flags length-header drift, an over-size text, a two-home subject and a stale map but refuses nothing
+— is built, as build text 7 (`build/07-the-governing-documents.md`), 30 November 2026. Stages B (the change operation that
+folds a change at its home) and C (the gate — the edit tools denied on the governing paths and the required run refusing an
+inconsistent change) remain. This entry leaves the design document's operating text unchanged until the gate (stage C, which
+carries the new refusal) is built, as with the administrator tool. The failure the gate guards is measured (the
+decision-record drift the fold experiment found; the bloat that pushed reading sets over the maximum).
 
 **The owner's words.** 30 November 2026, PROCESS #29's session, on the gate: "Decision: I approve the gate you've described."
 He directed the build the same day (unmarked): "Start building."

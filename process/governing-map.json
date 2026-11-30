@@ -1,0 +1,1671 @@
+{
+  "note": "The Process4 governing-document map, written by the tool (p4 doc map) from the documents, never by hand.",
+  "max_bytes": 60000,
+  "documents": [
+    {
+      "path": "build/01-the-tool-and-the-required-run.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 19712,
+      "header": {
+        "lines": 110,
+        "last": "8. Not settled here"
+      },
+      "lines": 110,
+      "last_section": "8. Not settled here",
+      "homes": [
+        {
+          "subject": "1. What the tool is made of",
+          "line": 9,
+          "key": "01§1"
+        },
+        {
+          "subject": "2. Where the tool lives, its language, and how a session gets it",
+          "line": 19,
+          "key": "01§2"
+        },
+        {
+          "subject": "3. Signing in, and what the permission checker sees",
+          "line": 29,
+          "key": "01§3"
+        },
+        {
+          "subject": "5. The tests of a pull request, and the required run",
+          "line": 52,
+          "key": "01§5"
+        },
+        {
+          "subject": "6. The tool's own tests",
+          "line": 82,
+          "key": "01§6"
+        },
+        {
+          "subject": "7. Build order",
+          "line": 89,
+          "key": "01§7"
+        },
+        {
+          "subject": "8. Not settled here",
+          "line": 103,
+          "key": "01§8"
+        }
+      ]
+    },
+    {
+      "path": "build/01b-the-commands.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 25856,
+      "header": {
+        "lines": 64,
+        "last": "4. The commands"
+      },
+      "lines": 64,
+      "last_section": "4. The commands",
+      "homes": [
+        {
+          "subject": "4. The commands",
+          "line": 9,
+          "key": "01§4"
+        }
+      ]
+    },
+    {
+      "path": "build/02-the-forms.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 8322,
+      "header": {
+        "lines": 128,
+        "last": "9. What could not be settled"
+      },
+      "lines": 128,
+      "last_section": "9. What could not be settled",
+      "homes": [
+        {
+          "subject": "1. What the forms of sections 5 and 6 are for",
+          "line": 9,
+          "key": "02§1"
+        },
+        {
+          "subject": "2. Where everything is",
+          "line": 13,
+          "key": "02§2"
+        },
+        {
+          "subject": "3. The module list",
+          "line": 31,
+          "key": "02§3"
+        },
+        {
+          "subject": "4. A module's requirements file",
+          "line": 63,
+          "key": "02§4"
+        },
+        {
+          "subject": "Requirements",
+          "line": 74,
+          "key": "02§Requirements"
+        },
+        {
+          "subject": "8. The ranking page, the two decision records, and a job's record",
+          "line": 86,
+          "key": "02§8"
+        },
+        {
+          "subject": "Slots",
+          "line": 102,
+          "key": "02§Slots"
+        },
+        {
+          "subject": "Money",
+          "line": 113,
+          "key": "02§Money"
+        },
+        {
+          "subject": "9. What could not be settled",
+          "line": 123,
+          "key": "02§9"
+        }
+      ]
+    },
+    {
+      "path": "build/02b-the-comment-and-the-listing.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 11026,
+      "header": {
+        "lines": 129,
+        "last": "6. An interface listing, and an item's means"
+      },
+      "lines": 129,
+      "last_section": "6. An interface listing, and an item's means",
+      "homes": [
+        {
+          "subject": "5. A structured comment",
+          "line": 9,
+          "key": "02§5"
+        },
+        {
+          "subject": "6. An interface listing, and an item's means",
+          "line": 78,
+          "key": "02§6"
+        }
+      ]
+    },
+    {
+      "path": "build/02c-the-coding-standard.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 17148,
+      "header": {
+        "lines": 92,
+        "last": "10. The coding standard and the uses file"
+      },
+      "lines": 92,
+      "last_section": "10. The coding standard and the uses file",
+      "homes": [
+        {
+          "subject": "10. The coding standard and the uses file",
+          "line": 7,
+          "key": "02§10"
+        }
+      ]
+    },
+    {
+      "path": "build/02d-the-process-config.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 4055,
+      "header": {
+        "lines": 41,
+        "last": "7. The process config"
+      },
+      "lines": 41,
+      "last_section": "7. The process config",
+      "homes": [
+        {
+          "subject": "7. The process config",
+          "line": 9,
+          "key": "02§7"
+        }
+      ]
+    },
+    {
+      "path": "build/03-the-walks.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 5154,
+      "header": {
+        "lines": 74,
+        "last": "6. The record, a flaw and an observation"
+      },
+      "lines": 74,
+      "last_section": "6. The record, a flaw and an observation",
+      "homes": [
+        {
+          "subject": "3. Steps",
+          "line": 9,
+          "key": "03§3"
+        },
+        {
+          "subject": "6. The record, a flaw and an observation",
+          "line": 26,
+          "key": "03§6"
+        }
+      ]
+    },
+    {
+      "path": "build/03b-areas-and-the-walks.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 7805,
+      "header": {
+        "lines": 74,
+        "last": "7. \"Without flaws\", and what the tool needs"
+      },
+      "lines": 74,
+      "last_section": "7. \"Without flaws\", and what the tool needs",
+      "homes": [
+        {
+          "subject": "2. Areas",
+          "line": 9,
+          "key": "03§2"
+        },
+        {
+          "subject": "4. The internal walk",
+          "line": 25,
+          "key": "03§4"
+        },
+        {
+          "subject": "5. The external walk",
+          "line": 40,
+          "key": "03§5"
+        },
+        {
+          "subject": "7. \"Without flaws\", and what the tool needs",
+          "line": 65,
+          "key": "03§7"
+        }
+      ]
+    },
+    {
+      "path": "build/03c-to-try-first.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 1559,
+      "header": {
+        "lines": 20,
+        "last": "8. To try first in the trial repository, smallest first"
+      },
+      "lines": 20,
+      "last_section": "8. To try first in the trial repository, smallest first",
+      "homes": [
+        {
+          "subject": "8. To try first in the trial repository, smallest first",
+          "line": 7,
+          "key": "03§8"
+        }
+      ]
+    },
+    {
+      "path": "build/04-the-trial.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 14115,
+      "header": {
+        "lines": 141,
+        "last": "5. What the trial cannot show"
+      },
+      "lines": 141,
+      "last_section": "5. What the trial cannot show",
+      "homes": [
+        {
+          "subject": "1. The rule of the order",
+          "line": 9,
+          "key": "04§1"
+        },
+        {
+          "subject": "2. What is needed from the owner, and who builds",
+          "line": 17,
+          "key": "04§2"
+        },
+        {
+          "subject": "3. The stages",
+          "line": 30,
+          "key": "04§3"
+        },
+        {
+          "subject": "4. What each stage asks of the owner",
+          "line": 122,
+          "key": "04§4"
+        },
+        {
+          "subject": "5. What the trial cannot show",
+          "line": 139,
+          "key": "04§5"
+        }
+      ]
+    },
+    {
+      "path": "build/05-the-records-and-following.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 10847,
+      "header": {
+        "lines": 119,
+        "last": "8. Unproven, and not settled here"
+      },
+      "lines": 119,
+      "last_section": "8. Unproven, and not settled here",
+      "homes": [
+        {
+          "subject": "1. The issue that carries the shared state",
+          "line": 9,
+          "key": "05§1"
+        },
+        {
+          "subject": "2. The eight records",
+          "line": 20,
+          "key": "05§2"
+        },
+        {
+          "subject": "3. What ends each kind of standing note",
+          "line": 93,
+          "key": "05§3"
+        },
+        {
+          "subject": "4. In the process's repository",
+          "line": 104,
+          "key": "05§4"
+        },
+        {
+          "subject": "8. Unproven, and not settled here",
+          "line": 114,
+          "key": "05§8"
+        }
+      ]
+    },
+    {
+      "path": "build/05b-pull-request-comments.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 9282,
+      "header": {
+        "lines": 59,
+        "last": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's"
+      },
+      "lines": 59,
+      "last_section": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's",
+      "homes": [
+        {
+          "subject": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's",
+          "line": 9,
+          "key": "05§5"
+        }
+      ]
+    },
+    {
+      "path": "build/05c-the-means.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 6049,
+      "header": {
+        "lines": 18,
+        "last": "7. A told job's related tests"
+      },
+      "lines": 18,
+      "last_section": "7. A told job's related tests",
+      "homes": [
+        {
+          "subject": "6. The means, and who is told: how the tool works them out",
+          "line": 7,
+          "key": "05§6"
+        },
+        {
+          "subject": "7. A told job's related tests",
+          "line": 16,
+          "key": "05§7"
+        }
+      ]
+    },
+    {
+      "path": "build/06-the-account-switch.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 9892,
+      "header": {
+        "lines": 153,
+        "last": "7. Unproven, and not settled here"
+      },
+      "lines": 153,
+      "last_section": "7. Unproven, and not settled here",
+      "homes": [
+        {
+          "subject": "1. What an account switch is",
+          "line": 16,
+          "key": "06§1"
+        },
+        {
+          "subject": "2. What carries over, and what changes",
+          "line": 38,
+          "key": "06§2"
+        },
+        {
+          "subject": "3. The owner's side, in order (before ROOT)",
+          "line": 64,
+          "key": "06§3"
+        },
+        {
+          "subject": "4. The sessions' side, in order (the one way back)",
+          "line": 90,
+          "key": "06§4"
+        },
+        {
+          "subject": "5. What is read to show it lost no work",
+          "line": 113,
+          "key": "06§5"
+        },
+        {
+          "subject": "6. Where this sits with the owner",
+          "line": 134,
+          "key": "06§6"
+        },
+        {
+          "subject": "7. Unproven, and not settled here",
+          "line": 144,
+          "key": "06§7"
+        }
+      ]
+    },
+    {
+      "path": "build/07-the-governing-documents.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 5963,
+      "header": {
+        "lines": 72,
+        "last": "5. Stages, and what is unproven"
+      },
+      "lines": 72,
+      "last_section": "5. Stages, and what is unproven",
+      "homes": [
+        {
+          "subject": "1. The governing documents, and what the map is for",
+          "line": 14,
+          "key": "07§1"
+        },
+        {
+          "subject": "2. The governing-document set",
+          "line": 28,
+          "key": "07§2"
+        },
+        {
+          "subject": "3. The map, written by the tool",
+          "line": 39,
+          "key": "07§3"
+        },
+        {
+          "subject": "4. The check",
+          "line": 48,
+          "key": "07§4"
+        },
+        {
+          "subject": "5. Stages, and what is unproven",
+          "line": 62,
+          "key": "07§5"
+        }
+      ]
+    },
+    {
+      "path": "build/README.md",
+      "group": "build",
+      "kind": "section",
+      "bytes": 6364,
+      "header": {
+        "lines": 119,
+        "last": "Build text 7"
+      },
+      "lines": 119,
+      "last_section": "Build text 7",
+      "homes": [
+        {
+          "subject": "Build text 1",
+          "line": 10,
+          "key": "README.md§Build text 1"
+        },
+        {
+          "subject": "Build text 1b",
+          "line": 21,
+          "key": "README.md§Build text 1b"
+        },
+        {
+          "subject": "Build text 2",
+          "line": 26,
+          "key": "README.md§Build text 2"
+        },
+        {
+          "subject": "Build text 2b",
+          "line": 37,
+          "key": "README.md§Build text 2b"
+        },
+        {
+          "subject": "Build text 2d",
+          "line": 43,
+          "key": "README.md§Build text 2d"
+        },
+        {
+          "subject": "Build text 2c",
+          "line": 48,
+          "key": "README.md§Build text 2c"
+        },
+        {
+          "subject": "Build text 3",
+          "line": 53,
+          "key": "README.md§Build text 3"
+        },
+        {
+          "subject": "Build text 3b",
+          "line": 59,
+          "key": "README.md§Build text 3b"
+        },
+        {
+          "subject": "Build text 3c",
+          "line": 67,
+          "key": "README.md§Build text 3c"
+        },
+        {
+          "subject": "Build text 4",
+          "line": 72,
+          "key": "README.md§Build text 4"
+        },
+        {
+          "subject": "Build text 5",
+          "line": 81,
+          "key": "README.md§Build text 5"
+        },
+        {
+          "subject": "Build text 5b",
+          "line": 90,
+          "key": "README.md§Build text 5b"
+        },
+        {
+          "subject": "Build text 5c",
+          "line": 95,
+          "key": "README.md§Build text 5c"
+        },
+        {
+          "subject": "Build text 6",
+          "line": 101,
+          "key": "README.md§Build text 6"
+        },
+        {
+          "subject": "Build text 7",
+          "line": 112,
+          "key": "README.md§Build text 7"
+        }
+      ]
+    },
+    {
+      "path": "design/00-index.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 12248,
+      "header": {
+        "lines": 104,
+        "last": "6. Words used"
+      },
+      "lines": 104,
+      "last_section": "6. Words used",
+      "homes": [
+        {
+          "subject": "1. What this is",
+          "line": 7,
+          "key": "00§1"
+        },
+        {
+          "subject": "2. Status",
+          "line": 14,
+          "key": "00§2"
+        },
+        {
+          "subject": "3. Marks used in every part",
+          "line": 18,
+          "key": "00§3"
+        },
+        {
+          "subject": "4. The parts",
+          "line": 26,
+          "key": "00§4"
+        },
+        {
+          "subject": "5. The build texts",
+          "line": 56,
+          "key": "00§5"
+        },
+        {
+          "subject": "6. Words used",
+          "line": 60,
+          "key": "00§6"
+        }
+      ]
+    },
+    {
+      "path": "design/01-purpose-owner-and-decisions.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 5416,
+      "header": {
+        "lines": 34,
+        "last": "7. Known weaknesses of AI sessions"
+      },
+      "lines": 34,
+      "last_section": "7. Known weaknesses of AI sessions",
+      "homes": [
+        {
+          "subject": "6. Working principles",
+          "line": 7,
+          "key": "01§6"
+        },
+        {
+          "subject": "7. Known weaknesses of AI sessions",
+          "line": 18,
+          "key": "01§7"
+        }
+      ]
+    },
+    {
+      "path": "design/01b-purpose-and-the-owner.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 7544,
+      "header": {
+        "lines": 58,
+        "last": "5. How things are put to the owner"
+      },
+      "lines": 58,
+      "last_section": "5. How things are put to the owner",
+      "homes": [
+        {
+          "subject": "1. What Process4 is for",
+          "line": 7,
+          "key": "01§1"
+        },
+        {
+          "subject": "2. Where the process stops",
+          "line": 14,
+          "key": "01§2"
+        },
+        {
+          "subject": "3. The owner's acts",
+          "line": 20,
+          "key": "01§3"
+        },
+        {
+          "subject": "4. How the owner's words become decisions",
+          "line": 42,
+          "key": "01§4"
+        },
+        {
+          "subject": "5. How things are put to the owner",
+          "line": 51,
+          "key": "01§5"
+        }
+      ]
+    },
+    {
+      "path": "design/02-modules-jobs-tests-and-the-notice.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 30725,
+      "header": {
+        "lines": 143,
+        "last": "8. Who decides an interface, and changes that must land together"
+      },
+      "lines": 143,
+      "last_section": "8. Who decides an interface, and changes that must land together",
+      "homes": [
+        {
+          "subject": "1. Modules and their order",
+          "line": 7,
+          "key": "02§1"
+        },
+        {
+          "subject": "2. Requirements",
+          "line": 14,
+          "key": "02§2"
+        },
+        {
+          "subject": "3. The life of one module's job",
+          "line": 21,
+          "key": "02§3"
+        },
+        {
+          "subject": "4. When a module's work is finished, and when a round's jobs are done",
+          "line": 38,
+          "key": "02§4"
+        },
+        {
+          "subject": "6. Module tests",
+          "line": 47,
+          "key": "02§6"
+        },
+        {
+          "subject": "7. The notice to user modules",
+          "line": 61,
+          "key": "02§7"
+        },
+        {
+          "subject": "8. Who decides an interface, and changes that must land together",
+          "line": 138,
+          "key": "02§8"
+        }
+      ]
+    },
+    {
+      "path": "design/02b-slots-and-other-changes.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 2616,
+      "header": {
+        "lines": 20,
+        "last": "9. Changes that are not a job's"
+      },
+      "lines": 20,
+      "last_section": "9. Changes that are not a job's",
+      "homes": [
+        {
+          "subject": "5. Slots",
+          "line": 7,
+          "key": "02§5"
+        },
+        {
+          "subject": "9. Changes that are not a job's",
+          "line": 14,
+          "key": "02§9"
+        }
+      ]
+    },
+    {
+      "path": "design/03-tranche-rounds-walks-and-release.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 3893,
+      "header": {
+        "lines": 35,
+        "last": "3. The walks"
+      },
+      "lines": 35,
+      "last_section": "3. The walks",
+      "homes": [
+        {
+          "subject": "2. A round",
+          "line": 7,
+          "key": "03§2"
+        },
+        {
+          "subject": "3. The walks",
+          "line": 14,
+          "key": "03§3"
+        }
+      ]
+    },
+    {
+      "path": "design/03b-the-tranche-and-release.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 6780,
+      "header": {
+        "lines": 46,
+        "last": "8. Support beyond the process"
+      },
+      "lines": 46,
+      "last_section": "8. Support beyond the process",
+      "homes": [
+        {
+          "subject": "1. Opening a tranche",
+          "line": 7,
+          "key": "03§1"
+        },
+        {
+          "subject": "4. After each round",
+          "line": 14,
+          "key": "03§4"
+        },
+        {
+          "subject": "5. How a tranche ends",
+          "line": 18,
+          "key": "03§5"
+        },
+        {
+          "subject": "6. Release",
+          "line": 28,
+          "key": "03§6"
+        },
+        {
+          "subject": "7. An urgent fix",
+          "line": 38,
+          "key": "03§7"
+        },
+        {
+          "subject": "8. Support beyond the process",
+          "line": 43,
+          "key": "03§8"
+        }
+      ]
+    },
+    {
+      "path": "design/04-roles-and-sessions.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 10900,
+      "header": {
+        "lines": 64,
+        "last": "11. Smaller rules a session needs"
+      },
+      "lines": 64,
+      "last_section": "11. Smaller rules a session needs",
+      "homes": [
+        {
+          "subject": "4. The shared state",
+          "line": 7,
+          "key": "04§4"
+        },
+        {
+          "subject": "8. Messages",
+          "line": 34,
+          "key": "04§8"
+        },
+        {
+          "subject": "10. When something goes wrong",
+          "line": 40,
+          "key": "04§10"
+        },
+        {
+          "subject": "11. Smaller rules a session needs",
+          "line": 49,
+          "key": "04§11"
+        }
+      ]
+    },
+    {
+      "path": "design/04b-roles-and-refresh.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 10215,
+      "header": {
+        "lines": 78,
+        "last": "9. What the owner can see"
+      },
+      "lines": 78,
+      "last_section": "9. What the owner can see",
+      "homes": [
+        {
+          "subject": "1. The roles, and the sessions that hold no standing role",
+          "line": 7,
+          "key": "04§1"
+        },
+        {
+          "subject": "2. Who starts whom",
+          "line": 20,
+          "key": "04§2"
+        },
+        {
+          "subject": "3. Lanes",
+          "line": 37,
+          "key": "04§3"
+        },
+        {
+          "subject": "5. Refresh and replacement",
+          "line": 56,
+          "key": "04§5"
+        },
+        {
+          "subject": "7. The one way back",
+          "line": 68,
+          "key": "04§7"
+        },
+        {
+          "subject": "9. What the owner can see",
+          "line": 75,
+          "key": "04§9"
+        }
+      ]
+    },
+    {
+      "path": "design/04c-root-and-the-watcher.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 2006,
+      "header": {
+        "lines": 16,
+        "last": "6. ROOT and the watcher"
+      },
+      "lines": 16,
+      "last_section": "6. ROOT and the watcher",
+      "homes": [
+        {
+          "subject": "6. ROOT and the watcher",
+          "line": 7,
+          "key": "04§6"
+        }
+      ]
+    },
+    {
+      "path": "design/05-reading-and-documents.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 1935,
+      "header": {
+        "lines": 29,
+        "last": "6. Each product's ranking page"
+      },
+      "lines": 29,
+      "last_section": "6. Each product's ranking page",
+      "homes": [
+        {
+          "subject": "1. Reading in full",
+          "line": 7,
+          "key": "05§1"
+        },
+        {
+          "subject": "2. The four values",
+          "line": 15,
+          "key": "05§2"
+        },
+        {
+          "subject": "6. Each product's ranking page",
+          "line": 26,
+          "key": "05§6"
+        }
+      ]
+    },
+    {
+      "path": "design/05b-records-of-decisions.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 1024,
+      "header": {
+        "lines": 13,
+        "last": "5. The records of decisions"
+      },
+      "lines": 13,
+      "last_section": "5. The records of decisions",
+      "homes": [
+        {
+          "subject": "5. The records of decisions",
+          "line": 7,
+          "key": "05§5"
+        }
+      ]
+    },
+    {
+      "path": "design/05c-short-texts-two-documents.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 1791,
+      "header": {
+        "lines": 18,
+        "last": "4. The two documents"
+      },
+      "lines": 18,
+      "last_section": "4. The two documents",
+      "homes": [
+        {
+          "subject": "3. Keeping texts under the maximums",
+          "line": 7,
+          "key": "05§3"
+        },
+        {
+          "subject": "4. The two documents",
+          "line": 13,
+          "key": "05§4"
+        }
+      ]
+    },
+    {
+      "path": "design/06-rules-permissions-and-changing-the-process.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 4054,
+      "header": {
+        "lines": 30,
+        "last": "6. A process fault"
+      },
+      "lines": 30,
+      "last_section": "6. A process fault",
+      "homes": [
+        {
+          "subject": "1. What holds a rule",
+          "line": 7,
+          "key": "06§1"
+        },
+        {
+          "subject": "3. Forbidden commands and GitHub's rules",
+          "line": 13,
+          "key": "06§3"
+        },
+        {
+          "subject": "4. Working rules that exist because of the permission checker",
+          "line": 19,
+          "key": "06§4"
+        },
+        {
+          "subject": "6. A process fault",
+          "line": 25,
+          "key": "06§6"
+        }
+      ]
+    },
+    {
+      "path": "design/06b-the-approvals.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 3355,
+      "header": {
+        "lines": 19,
+        "last": "2. The owner's standing approvals"
+      },
+      "lines": 19,
+      "last_section": "2. The owner's standing approvals",
+      "homes": [
+        {
+          "subject": "2. The owner's standing approvals",
+          "line": 7,
+          "key": "06§2"
+        }
+      ]
+    },
+    {
+      "path": "design/06c-the-tool.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 3040,
+      "header": {
+        "lines": 15,
+        "last": "5. The tool"
+      },
+      "lines": 15,
+      "last_section": "5. The tool",
+      "homes": [
+        {
+          "subject": "5. The tool",
+          "line": 7,
+          "key": "06§5"
+        }
+      ]
+    },
+    {
+      "path": "design/06d-changing-the-process.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 4272,
+      "header": {
+        "lines": 24,
+        "last": "7. How the process is changed"
+      },
+      "lines": 24,
+      "last_section": "7. How the process is changed",
+      "homes": [
+        {
+          "subject": "7. How the process is changed",
+          "line": 7,
+          "key": "06§7"
+        }
+      ]
+    },
+    {
+      "path": "design/06e-process4-develops-itself.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 2150,
+      "header": {
+        "lines": 15,
+        "last": "8. Process4 develops itself"
+      },
+      "lines": 15,
+      "last_section": "8. Process4 develops itself",
+      "homes": [
+        {
+          "subject": "8. Process4 develops itself",
+          "line": 7,
+          "key": "06§8"
+        }
+      ]
+    },
+    {
+      "path": "design/07-harness-claude-code.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 5148,
+      "header": {
+        "lines": 49,
+        "last": "2. Reading, as measured"
+      },
+      "lines": 49,
+      "last_section": "2. Reading, as measured",
+      "homes": [
+        {
+          "subject": "1. What carries each term",
+          "line": 9,
+          "key": "07§1"
+        },
+        {
+          "subject": "2. Reading, as measured",
+          "line": 43,
+          "key": "07§2"
+        }
+      ]
+    },
+    {
+      "path": "design/07b-unproven-acts-settings.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 7630,
+      "header": {
+        "lines": 45,
+        "last": "5. The permissions-management settings"
+      },
+      "lines": 45,
+      "last_section": "5. The permissions-management settings",
+      "homes": [
+        {
+          "subject": "3. Not proven on Claude Code",
+          "line": 9,
+          "key": "07§3"
+        },
+        {
+          "subject": "4. The owner's acts to start a product",
+          "line": 20,
+          "key": "07§4"
+        },
+        {
+          "subject": "5. The permissions-management settings",
+          "line": 37,
+          "key": "07§5"
+        }
+      ]
+    },
+    {
+      "path": "design/08-harness-codex.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 4469,
+      "header": {
+        "lines": 52,
+        "last": "3. What the owner fills"
+      },
+      "lines": 52,
+      "last_section": "3. What the owner fills",
+      "homes": [
+        {
+          "subject": "1. What carries each term",
+          "line": 7,
+          "key": "08§1"
+        },
+        {
+          "subject": "2. Rules of this design that Codex cannot yet be shown to keep",
+          "line": 39,
+          "key": "08§2"
+        },
+        {
+          "subject": "3. What the owner fills",
+          "line": 50,
+          "key": "08§3"
+        }
+      ]
+    },
+    {
+      "path": "design/09-hosting-cloudflare.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 2075,
+      "header": {
+        "lines": 28,
+        "last": "3. Not known"
+      },
+      "lines": 28,
+      "last_section": "3. Not known",
+      "homes": [
+        {
+          "subject": "1. What carries each term",
+          "line": 7,
+          "key": "09§1"
+        },
+        {
+          "subject": "2. Decisions",
+          "line": 18,
+          "key": "09§2"
+        },
+        {
+          "subject": "3. Not known",
+          "line": 23,
+          "key": "09§3"
+        }
+      ]
+    },
+    {
+      "path": "design/10-open-and-unproven.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 10553,
+      "header": {
+        "lines": 102,
+        "last": "6. Risks with no trial"
+      },
+      "lines": 102,
+      "last_section": "6. Risks with no trial",
+      "homes": [
+        {
+          "subject": "1. Open with the owner",
+          "line": 7,
+          "key": "10§1"
+        },
+        {
+          "subject": "2. Open design work",
+          "line": 13,
+          "key": "10§2"
+        },
+        {
+          "subject": "3. Unproven",
+          "line": 35,
+          "key": "10§3"
+        },
+        {
+          "subject": "4. The trial",
+          "line": 62,
+          "key": "10§4"
+        },
+        {
+          "subject": "5. Only the first real tranche can show",
+          "line": 88,
+          "key": "10§5"
+        },
+        {
+          "subject": "6. Risks with no trial",
+          "line": 97,
+          "key": "10§6"
+        }
+      ]
+    },
+    {
+      "path": "process/design-decisions-2.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 58592,
+      "header": null,
+      "lines": 622,
+      "last_section": "Entries",
+      "homes": [
+        {
+          "subject": "The form of a job's branch",
+          "line": 9,
+          "key": "The form of a job's branch"
+        },
+        {
+          "subject": "A job's commands: naming the pull request, and `ready`",
+          "line": 24,
+          "key": "A job's commands: naming the pull request, and `ready`"
+        },
+        {
+          "subject": "The round: slots, merge order, blocked jobs and a flaw handed back",
+          "line": 50,
+          "key": "The round: slots, merge order, blocked jobs and a flaw handed back"
+        },
+        {
+          "subject": "A job's tests, the test record and the required check",
+          "line": 87,
+          "key": "A job's tests, the test record and the required check"
+        },
+        {
+          "subject": "When the tool's own tests run",
+          "line": 143,
+          "key": "When the tool's own tests run"
+        },
+        {
+          "subject": "What the check refuses",
+          "line": 160,
+          "key": "What the check refuses"
+        },
+        {
+          "subject": "Who a change tells",
+          "line": 202,
+          "key": "Who a change tells"
+        },
+        {
+          "subject": "How `notify` reads the product",
+          "line": 349,
+          "key": "How `notify` reads the product"
+        },
+        {
+          "subject": "How a notice reaches a user",
+          "line": 389,
+          "key": "How a notice reaches a user"
+        },
+        {
+          "subject": "The walks' five matters",
+          "line": 433,
+          "key": "The walks' five matters"
+        },
+        {
+          "subject": "Cleaning up Process4 before further improvements",
+          "line": 457,
+          "key": "Cleaning up Process4 before further improvements"
+        },
+        {
+          "subject": "What PROCESS reads in full",
+          "line": 475,
+          "key": "What PROCESS reads in full"
+        },
+        {
+          "subject": "The limit on depth, and a fresh ROOT",
+          "line": 488,
+          "key": "The limit on depth, and a fresh ROOT"
+        },
+        {
+          "subject": "A record that outgrows one comment, and a starting job's block",
+          "line": 521,
+          "key": "A record that outgrows one comment, and a starting job's block"
+        },
+        {
+          "subject": "The tool's reading of a product under the standard",
+          "line": 538,
+          "key": "The tool's reading of a product under the standard"
+        },
+        {
+          "subject": "GitHub's limits",
+          "line": 579,
+          "key": "GitHub's limits"
+        }
+      ]
+    },
+    {
+      "path": "process/design-decisions-3.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 30274,
+      "header": null,
+      "lines": 306,
+      "last_section": "Entries",
+      "homes": [
+        {
+          "subject": "The over-conservative-rules fold (Groups 1–6)",
+          "line": 11,
+          "key": "The over-conservative-rules fold (Groups 1–6)"
+        },
+        {
+          "subject": "Development velocity",
+          "line": 84,
+          "key": "Development velocity"
+        },
+        {
+          "subject": "Archiving a superseded PROCESS session",
+          "line": 130,
+          "key": "Archiving a superseded PROCESS session"
+        },
+        {
+          "subject": "The GitHub write budget: one product-wide allowance",
+          "line": 147,
+          "key": "The GitHub write budget: one product-wide allowance"
+        },
+        {
+          "subject": "The administrator tool — its store and its architecture",
+          "line": 171,
+          "key": "The administrator tool — its store and its architecture"
+        },
+        {
+          "subject": "The fold/map experiment, and what it resolved",
+          "line": 253,
+          "key": "The fold/map experiment, and what it resolved"
+        },
+        {
+          "subject": "The records store — the governing-document writer",
+          "line": 278,
+          "key": "The records store — the governing-document writer"
+        }
+      ]
+    },
+    {
+      "path": "process/design-decisions.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 53875,
+      "header": null,
+      "lines": 629,
+      "last_section": "Earlier decisions not yet migrated",
+      "homes": [
+        {
+          "subject": "How the owner's marked words reach the record",
+          "line": 44,
+          "key": "How the owner's marked words reach the record"
+        },
+        {
+          "subject": "The owner never edits a file or types a command",
+          "line": 76,
+          "key": "The owner never edits a file or types a command"
+        },
+        {
+          "subject": "The design document carries no history",
+          "line": 118,
+          "key": "The design document carries no history"
+        },
+        {
+          "subject": "The terms \"provider\" and \"user\"",
+          "line": 135,
+          "key": "The terms \"provider\" and \"user\""
+        },
+        {
+          "subject": "Session names",
+          "line": 143,
+          "key": "Session names"
+        },
+        {
+          "subject": "PROCESS: who starts it and how others find it",
+          "line": 169,
+          "key": "PROCESS: who starts it and how others find it"
+        },
+        {
+          "subject": "A refused act, an act that cannot be done, and naming a role to message it",
+          "line": 202,
+          "key": "A refused act, an act that cannot be done, and naming a role to message it"
+        },
+        {
+          "subject": "When a role is refreshed, and its wake",
+          "line": 235,
+          "key": "When a role is refreshed, and its wake"
+        },
+        {
+          "subject": "Writing a lane's entry before the lane starts",
+          "line": 258,
+          "key": "Writing a lane's entry before the lane starts"
+        },
+        {
+          "subject": "Codex — Claude Code first, Codex later",
+          "line": 273,
+          "key": "Codex — Claude Code first, Codex later"
+        },
+        {
+          "subject": "The reading values and how they are measured",
+          "line": 284,
+          "key": "The reading values and how they are measured"
+        },
+        {
+          "subject": "What a role reads",
+          "line": 332,
+          "key": "What a role reads"
+        },
+        {
+          "subject": "The smaller readings (part 10, section 1, item 7)",
+          "line": 365,
+          "key": "The smaller readings (part 10, section 1, item 7)"
+        },
+        {
+          "subject": "Onboarding and setting up a product",
+          "line": 380,
+          "key": "Onboarding and setting up a product"
+        },
+        {
+          "subject": "Claude accounts, the environment's settings (idle compaction off among them), and an account switch",
+          "line": 437,
+          "key": "Claude accounts, the environment's settings (idle compaction off among them), and an account switch"
+        },
+        {
+          "subject": "Publishing a release, and where secret values are kept",
+          "line": 469,
+          "key": "Publishing a release, and where secret values are kept"
+        },
+        {
+          "subject": "Moving a product to a Process4 version",
+          "line": 510,
+          "key": "Moving a product to a Process4 version"
+        },
+        {
+          "subject": "A tranche opens: from main, by ARCH, with its scope",
+          "line": 541,
+          "key": "A tranche opens: from main, by ARCH, with its scope"
+        },
+        {
+          "subject": "A tranche ends: clean, merged with its flaws named, or dropped",
+          "line": 575,
+          "key": "A tranche ends: clean, merged with its flaws named, or dropped"
+        },
+        {
+          "subject": "An urgent fix while a tranche is open",
+          "line": 615,
+          "key": "An urgent fix while a tranche is open"
+        }
+      ]
+    },
+    {
+      "path": "starting_texts/00-index.md",
+      "group": "starting",
+      "kind": "file",
+      "bytes": 8534,
+      "header": {
+        "lines": 55,
+        "last": "3. Silent in the design"
+      },
+      "lines": 55,
+      "last_section": "3. Silent in the design",
+      "homes": [
+        {
+          "subject": "00-index",
+          "line": 1,
+          "key": "00-index.md"
+        }
+      ]
+    },
+    {
+      "path": "starting_texts/arch.md",
+      "group": "starting",
+      "kind": "file",
+      "bytes": 5411,
+      "header": {
+        "lines": 27,
+        "last": "Rules"
+      },
+      "lines": 27,
+      "last_section": "Rules",
+      "homes": [
+        {
+          "subject": "arch",
+          "line": 1,
+          "key": "arch.md"
+        }
+      ]
+    },
+    {
+      "path": "starting_texts/coordinator.md",
+      "group": "starting",
+      "kind": "file",
+      "bytes": 4608,
+      "header": {
+        "lines": 31,
+        "last": "Rules"
+      },
+      "lines": 31,
+      "last_section": "Rules",
+      "homes": [
+        {
+          "subject": "coordinator",
+          "line": 1,
+          "key": "coordinator.md"
+        }
+      ]
+    },
+    {
+      "path": "starting_texts/job.md",
+      "group": "starting",
+      "kind": "file",
+      "bytes": 5985,
+      "header": {
+        "lines": 26,
+        "last": "Rules"
+      },
+      "lines": 26,
+      "last_section": "Rules",
+      "homes": [
+        {
+          "subject": "job",
+          "line": 1,
+          "key": "job.md"
+        }
+      ]
+    },
+    {
+      "path": "starting_texts/lane.md",
+      "group": "starting",
+      "kind": "file",
+      "bytes": 4113,
+      "header": {
+        "lines": 28,
+        "last": "Rules"
+      },
+      "lines": 28,
+      "last_section": "Rules",
+      "homes": [
+        {
+          "subject": "lane",
+          "line": 1,
+          "key": "lane.md"
+        }
+      ]
+    },
+    {
+      "path": "starting_texts/process.md",
+      "group": "starting",
+      "kind": "file",
+      "bytes": 6148,
+      "header": {
+        "lines": 34,
+        "last": "Rules"
+      },
+      "lines": 34,
+      "last_section": "Rules",
+      "homes": [
+        {
+          "subject": "process",
+          "line": 1,
+          "key": "process.md"
+        }
+      ]
+    },
+    {
+      "path": "starting_texts/root.md",
+      "group": "starting",
+      "kind": "file",
+      "bytes": 4621,
+      "header": {
+        "lines": 36,
+        "last": "Rules"
+      },
+      "lines": 36,
+      "last_section": "Rules",
+      "homes": [
+        {
+          "subject": "root",
+          "line": 1,
+          "key": "root.md"
+        }
+      ]
+    },
+    {
+      "path": "starting_texts/walking-session.md",
+      "group": "starting",
+      "kind": "file",
+      "bytes": 3678,
+      "header": {
+        "lines": 28,
+        "last": "Rules"
+      },
+      "lines": 28,
+      "last_section": "Rules",
+      "homes": [
+        {
+          "subject": "walking-session",
+          "line": 1,
+          "key": "walking-session.md"
+        }
+      ]
+    },
+    {
+      "path": "starting_texts/watcher.md",
+      "group": "starting",
+      "kind": "file",
+      "bytes": 3171,
+      "header": {
+        "lines": 28,
+        "last": "Rules"
+      },
+      "lines": 28,
+      "last_section": "Rules",
+      "homes": [
+        {
+          "subject": "watcher",
+          "line": 1,
+          "key": "watcher.md"
+        }
+      ]
+    }
+  ]
+}

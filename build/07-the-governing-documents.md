@@ -1,0 +1,72 @@
+Length: 72 lines. Last section: "5. Stages, and what is unproven".
+
+# Process4 build text 7: the governing documents and the map
+
+The build spec for the governing-document writer, the records store's second facet (design part 5; the concrete design,
+`process/research/governing-documents-design-30nov.md`; the owner's decision, `process/design-decisions-3.md`, "The records
+store — the governing-document writer"). It makes the process's own tool the one way to change the governing documents, so a
+change is folded at its one home and the index can never go stale. **Status: proposed. Stage A (the map and the read-only
+check) is built; stages B and C are not. Nothing here is in force.** Where this text and the design (`design/`) differ, the
+design rules.
+
+Marks: **Decided here:** a choice of this text. **Unproven:** never shown to work.
+
+## 1. The governing documents, and what the map is for
+
+- **The governing documents** of a repository are the texts a session must read in full and follow: for the process's own
+  repository, the design (`design/`), the decision record (`process/design-decisions*.md`), the build texts (`build/`) and
+  the starting texts (`starting_texts/`). They drift and bloat when a change is appended instead of folded at its one home.
+- **The map** (`process/governing-map.json`) is one tool-kept index over all of them: for each document, its bytes, its
+  declared and actual length header, and its **homes** — the places a subject lives. It raises into one authoritative,
+  tool-kept file the indexes the documents already carry by hand (`design/00-index.md`, `process/decisions-index.md`,
+  `build/README.md`), which drift because nothing keeps them true. The tool writes the map, never a hand; `p4 doc check`
+  reports where a document and the map have drifted.
+- **The aim** (stages B and C, not yet built): every change to a governing document goes through one tool operation that
+  reads the map, finds the subject's home, serves that home and its neighbourhood to the session to fold the change in
+  (never append), and updates the map as it writes. There is no append, so drift and bloat cannot accumulate.
+
+## 2. The governing-document set
+
+- **Decided here:** the set is configured per repository, in the process config's `governing` field — a list of groups, each
+  with a `group` name, a `kind`, and either a `dir` (every `.md` in it) or an explicit `files` list. Where the config names
+  none, the default is the process repository's own set above. So the same tool later keeps a product's foundation (such as
+  civicsmith's taxonomy), named in that product's config. A repository without the default folders has an empty set.
+- **The kinds**, each fixing how a file's homes are read: `section` — each level-2 heading (`## N. …`), keyed by the file's
+  part or text number so a part's lettered companions share one numbering (a design or build text); `subject` — each
+  `### Subject: X` (the decision record); `file` — one home, the file itself (a starting text).
+- Ordinary research and notes are **not** governing and stay free; gating them would be drag for no drift risk.
+
+## 3. The map, written by the tool
+
+- **`p4 doc map`** rewrites `process/governing-map.json` from the documents. It reads the checkout alone and writes nothing
+  to GitHub. The session commits it and `p4 push` pushes it, as with a uses file.
+- **Decided here:** the map carries no date and no tool version, and its documents and homes are in a fixed order, so a
+  regeneration that changed nothing is byte-identical. That lets the check compare the committed map to a fresh one byte for
+  byte and know at once whether it is current. Gives: the map can never silently drift. Costs: the map is regenerated and
+  committed with each governing-document change (stage B does this as a step).
+
+## 4. The check
+
+- **`p4 doc check [--strict]`** prints the structural findings and reads the checkout alone:
+  - **length-header** — a file's `Length: N lines. Last section: "X".` header disagrees with the file (the last-section value
+    runs to the final quote on the line, so a title that itself holds quotes is read whole).
+  - **size-over-max** — a text over the single-text maximum (60,000 bytes on Claude Code; design part 5, section 2). The
+    maximum is held or shrunk by the writer, never raised to make room.
+  - **duplicate-home** — a decision-record subject, or a design or build section number within one part, in two files.
+  - **map-missing / map-stale** — no map, or a committed map out of step with the documents.
+- **Decided here:** stage A **flags and refuses nothing** (exit 0); `--strict` exits 1 on any finding, for PROCESS's own use
+  and for the gate (stage C) to build on. The refusal in the required run, and the deny of the edit tools on the governing
+  paths, are the gate — a new refusal that crosses design part 6, section 7, approved by the owner (30 November 2026) and
+  built as stage C.
+
+## 5. Stages, and what is unproven
+
+- **A (built).** The map (`p4 doc map`) and the read-only check (`p4 doc check`), with their tests (`tool/test/govdoc.test.mjs`).
+- **B (to build).** The change operation: find the home, serve the neighbourhood, the session folds, the tool updates the map
+  and the length headers, commits by pull request. The folding stays the session's judgment; the tool guarantees where a
+  change goes and that the map stays true.
+- **C (the gate, approved, to build).** The tool as the only way in: the edit tools denied on the governing paths, the
+  required run refusing a map-inconsistent, two-home or over-size change, and the held-by-text rule in the starting texts.
+- **Unproven:** that folding served home-and-neighbourhood stays affordable and is used consistently (shown only in a real
+  round); that the permission checker honours a path-scoped deny on the edit tools, and the structural refusal at a real rate
+  (stage C). Stage A adds no gate and is reversible.

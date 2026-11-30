@@ -9,6 +9,7 @@ import * as c from './lib/commands.mjs';
 import { github } from './lib/github.mjs';
 import { checkCmd, listingCmd, notifyCmd, relatedCmd } from './lib/notify.mjs';
 import { usesCmd } from './lib/usescmd.mjs';
+import { docMapCmd, docCheckCmd } from './lib/govdoc.mjs';
 import { roleFor, useRole } from './lib/pace.mjs';
 import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from './lib/walk.mjs';
 import { releasePrepare, releasePublish } from './lib/release.mjs';
@@ -77,6 +78,8 @@ const commands = {
   'walk read': (ctx, a) => walkRead(ctx, a._[0], a._[1]),
   'walk text': (ctx, a) => walkText(ctx, a._[0]),
   'walk areas': (ctx) => walkAreas(ctx),
+  'doc map': (ctx) => docMapCmd(ctx),
+  'doc check': (ctx, a) => docCheckCmd(ctx, a),
   // The required run's one job, on GitHub's machines only (build text 1, section 5): runs no test, reads the test record.
   'run verdict': (ctx, a) => {
     if (typeof a.head !== 'string' || !/^[0-9a-f]{40}$/.test(a.head)) fail('say --head <the head commit>');
@@ -119,11 +122,13 @@ export const HELP = {
   'walk read': 'walk read <issue> [<flaw>]: prints the walk issue\'s comments, or one flaw.',
   'walk text': 'walk text <session>: prints a walking session\'s starting instructions, filled with names and addresses only.',
   'walk areas': 'walk areas: lists the round\'s candidate internal and external areas from changed modules\' step headers and requirement endings (for a changed module that names none, its users\', read from their uses files), for ARCH to choose from.',
+  'doc map': 'doc map: rewrites process/governing-map.json, the tool-kept map of the governing documents (design, decision record, build texts, starting texts; the set the process config names, else the default), from the documents: each document\'s bytes, its declared and actual length header, and its homes (a decision-record subject, a design or build section, a starting text). Writes nothing to GitHub.',
+  'doc check': 'doc check [--strict]: prints the structural findings in the governing documents — a length header that disagrees with the file, a text over the single-text maximum, a subject with two homes, and a map that is missing or out of step with the documents. Flags only (exit 0); --strict exits 1 on any finding. Reads the checkout alone.',
   'run verdict': 'run verdict --base <sha> --base-ref <b> --branch <b> --draft <true|false> --head <sha> [--job-block <file>] [--job-record <file>] [--test-record <file>]: on GitHub\'s machines only, the required run: runs no test; reads the job block (ARCH\'s), the job\'s record (the job\'s) and the test record; passes where no test record is needed (scope nothing, every notice that reached the job one its record says needs no change, and for a told job its record of nothing to change; a draft passes at once), or where the test record stands for the head commit after every notice the job\'s record does not answer; fails otherwise, saying why.',
 };
 
 // GitHub is reached only for commands that need it; `run`, `listing` and `check` read the checkout alone.
-const LOCAL = new Set(['listing', 'check', 'uses']);
+const LOCAL = new Set(['listing', 'check', 'uses', 'doc map', 'doc check']);
 export function context(name, overrides = {}) {
   const root = overrides.root || repoRoot();
   const ctx = {
