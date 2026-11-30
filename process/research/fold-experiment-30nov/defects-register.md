@@ -40,6 +40,55 @@ His exact dated words stay; only the derived "rule as it now stands" is brought 
   modern clone should state it once, explicitly, in its home. (Source: fold-experiment contradictions.md,
   "Examined and found NOT a contradiction".)
 
+## A1 — decision-record audit (30 Nov)
+
+**Summary.** The whole decision record was mapped and audited (41 subjects: dd1 20, dd2 16, dd3 5).
+**Single-home holds** — each subject has one entry, no cross-file duplication (only minor consistent
+overlaps, below). The record is *not* bloated by restated duplicates of itself. The disease is
+**staleness**: entries whose "rule as it now stands" were left un-folded after a later decision changed the
+design. **0 needs-owner contradictions** — every conflict has a clear later-dated winner. Almost all
+staleness traces to the 29–30 Nov over-conservative-rules fold updating the design but not the record (and
+sometimes not the build texts).
+
+**Key design insight.** The record *deliberately restates* each design rule ("the rule as it now stands",
+design part 5 §5), and that restatement is the main staleness source — a second copy of the rule that drifts
+from the design home. Rigorous single-home *across artifacts* would have the record keep the owner's exact
+words + reasons + a *reference* to the design home, not restate the rule — removing this staleness class
+entirely. (A process-design question for the records-store/map work.)
+
+**New record-maintenance folds (apply at the decision point; these are clean, not owner questions):**
+- dd2 #4: "A job's tests" point 3 — "where the tool cannot follow a told module's code … that module's whole
+  tests run" is stale (Group-1 Rule 2: now the import graph; the no-uses-file branch is defensive-only).
+- dd3 #1 (also the one real contradiction, RESOLVED-BY-LATEST): Group-3 wording (dd3 L42) "the per-role
+  shares a per-product process-config value" was superseded by the 30 Nov write-budget decision (G3b dropped,
+  one product at a time) but left un-folded in the same file.
+- dd1 #1: preamble (dd1 L9) says the record is "kept in two files" — three files now exist.
+- dd1 #2: heading "Claude accounts, the environment's settings, and an account switch" (dd1 L437) lacks
+  "(idle compaction off among them)" that the index carries; the body already absorbed idle compaction.
+- dd3 #2: Group-2's citation "design part 2, section 7, point 4" (dd3) is orphaned — point 4 now reads a
+  different rule. Minor citation fix (pre-removal numbering unconfirmed).
+
+**Tied to deferred Rule 4 (NOT a free cleanup — rides with the records store):**
+- dd2 #5/#6: two entries still say an oversized notice "runs the whole module's tests" (Group-1 Rule 4: now
+  spills across comments). Rule 4 is deferred to the records store, and build text 05b §5 still has the old
+  wording — so this reconciles with the records-store work, not at the fold.
+
+**Declared-pending (NOT cleanup — awaits the admin-tool build):**
+- dd3 #3: the admin-tool entry says the A5/C3 gates are "in the committed design," but design 06c §5 still
+  says the tool "refuses no work for size." The entry itself states the operating text is intentionally not
+  updated until the tool is built. Reconciles when the tool is built.
+
+**Surface to the owner (uncertain / may be your call):**
+- dd1 #3: entry 15 says idle-compaction option B "stays open with him," but design 10 §1 lists only one open
+  item. Is option B still open, or closed?
+- dd1 model name: entry 11 names the measurement model "claude-opus-5-5" (this session runs claude-opus-4-8);
+  the design names no model, so it cannot be checked against the design — confirm the intended model.
+
+**Minor single-home tidies (consistent; low priority):** dd1's "find live PROCESS in the product's roles
+record; cross-repo read refused" rule appears in entries 6 and 7 (consistent). A few further overlaps were
+flagged across dd2/dd3, none asserted as true duplicates.
+
 ## More to come
 
-Appended as the experiment folds further parts. Nothing here is applied until the adopt-vs-keep decision.
+A2 (design-side map + audit) and A3 (the generated updated design + apples-to-apples size) append here.
+Nothing is applied until the adopt-vs-keep decision.
