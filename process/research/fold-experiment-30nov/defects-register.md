@@ -109,12 +109,15 @@ the *record*, not the design (the design leads; the record lags) — consistent 
   when the records store is designed.
 - **Minor: per-file "Length: N lines" headers are off by ~1** in several design files (mechanical fix).
 
-**NEEDS-OWNER (the only genuine owner question the experiment surfaced):**
-- **Two products at once vs one at a time.** Design 02b §5 still provides a per-product slot *share* for when
-  two products run at once ("Unproven: two products have never run at once"); the owner's 30 Nov word is "only
-  one product under development at a time," and the sibling per-product *write*-share was dropped for that
-  reason — but the two-product *slot* provision was not explicitly rescinded. **Keep it as latent capability,
-  or remove it?** (Both sides quoted in design-audit-g1.md.)
+**RESOLVED (the one owner question the experiment surfaced):**
+- **Two products at once vs one at a time.** Design 02b §5 provides a per-product slot *share* for two products
+  at once ("Unproven: two products have never run at once"); the 30 Nov write-budget decision is "one product
+  at a time" and dropped the per-product *write*-share. **Owner's decision (30 Nov, direction): KEEP the
+  two-product slot provision as latent capability.** No change to 02b §5. (Not a defect.)
+
+**The authoritative design.** Owner's decision (30 Nov, direction): keep the current design as authoritative
+(not replace it with a generated clone). Therefore the stale-entry fixes above are GO — applied to the live
+canon at this decision point, no longer deferred. (PROCESS #29's first task.)
 
 See `experiment-conclusion-30nov.md` for the overall conclusion, the apples-to-apples size answer, and the
 records-store design considerations.
