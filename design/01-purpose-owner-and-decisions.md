@@ -13,7 +13,7 @@ Part 1's other sections: 1, 2, 3, 4 and 5 in `01b-`.
 - A hard open question gets a session of its own with a written brief and a bounded task, and ends with a written result once the result is usable.
 - A session saves its work to the repository before its turn ends.
 - A message from the session that directs a session is an instruction. A message from any other session is information.
-- Every design and implementation choice, for Process4 and for each product, weighs what it does to development velocity: the time and cost it adds to the work, at the product's real size, now and at every later version. A choice that slows development needs a reason that outweighs that cost; caution alone is not one (in the owner's words, "caution is a cost, paid only against a measured failure or your word").
+- Every design and implementation choice, for Process4 and for each product, weighs its cost to development velocity — the time and cost it adds to the work. That cost is measured at the real product's full scale, and across its later versions as the product grows — not on a small or trial example — because a choice that is cheap in the small can be ruinous at scale. A choice that slows development needs a reason that outweighs that cost; caution alone is not one (in the owner's words, "caution is a cost, paid only against a measured failure or your word"). Every session is held to the same measure: it only runs the tests and takes the steps the work and the rules call for, and seeks a decision or permission only where the rules do not already grant the act.
 
 ## 7. Known weaknesses of AI sessions
 
