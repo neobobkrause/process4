@@ -35,12 +35,14 @@ entry named:
   inaccurate (30 November 2026), while the computed-means signals that still tell — a value becoming a class instance, an item
   newly needing `this` — are kept, since dropping them would miss real changes whose stated type is unchanged (verified
   against the converted proof), with a job's `--same` record the valve for the over-reports. Remove the auto-notify on a
-  package or host version bump (design part 2, section 7, point 4) — his resolved choice; the exposure is caught at the using
+  package or host version bump — his resolved choice; the exposure is caught at the using
   module's next job, the walks, and the release-time install and update. (Subjects "Who a change tells", "How `notify` reads
   the product".)
-- **Group 3 (GitHub throughput).** Keep the throughput margins as mechanisms that each track a published GitHub limit; make
-  the per-role shares a per-product process-config value and the 30-minute cap freely tunable. Narrow the merge wait to
-  direct providers (drop "and theirs in turn", design part 2, section 8); keep the no-uses-file direct-import fallback.
+- **Group 3 (GitHub throughput).** Keep the throughput margins as mechanisms that each track a published GitHub limit; keep
+  the 30-minute cap freely tunable. (The per-role-shares-as-per-product-config part this group first proposed was later
+  dropped — one product at a time — see the subject "The GitHub write budget: one product-wide allowance", 30 November.)
+  Narrow the merge wait to direct providers (drop "and theirs in turn", design part 2, section 8); keep the no-uses-file
+  direct-import fallback.
   (Subjects "The round: slots, merge order, blocked jobs and a flaw handed back", "GitHub's limits".)
 - **Group 4 (let-fail over catch-in-advance).** Remove "the fresh session first works out why the corrections were made, so
   as to foresee the others" (design part 4, section 10). Narrow the failure-count handling: at the third failed run (two

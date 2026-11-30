@@ -56,8 +56,8 @@ On `ready` where there is nothing to mark: "Decision: Mark-ready: as recommended
    module with a notice waiting and no open job, earlier in the order than the latest running job's module, starts its told
    job at once, above the slot number; a later one waits its turn. After a merge ARCH refills the slot in the same turn
    (design part 2, sections 3 and 5).
-2. **Merge order.** A ready job merges once no job is open among the modules it uses: the providers its uses file names,
-   read at the tranche's newest commit and at the job's head, and theirs in turn; a module with no uses file yet waits on
+2. **Merge order.** A ready job merges once no job is open among the modules it uses: the direct providers its uses file names,
+   read at the tranche's newest commit and at the job's head, not theirs in turn; a module with no uses file yet waits on
    the earlier modules it imports. `merge` says which job it waits for and merges nothing; ARCH merges once that job has
    merged. A blocked job holds no one. `merge` also refuses a job whose tests ran before its latest notice (design part 2,
    sections 3 and 8). The reading of uses by following imports (the update of 24 November) is retired by decision C of 25
@@ -104,11 +104,14 @@ On a block ARCH ended: "Decision: B" — 23 November 2026 (a comment on his page
    where no running code changed, as for a conversion that only states types in comments or marks data files (the
    owner's words under "Who a change tells"). For a told job, its own edits count among "the changed parts", so what it
    touches is re-tested; the related tests are those holding the places its uses file names for the changed items, or
-   reaching them, chosen a whole test file at a time; and where the tool cannot follow a told module's code inside it, or
-   the module has no uses file yet, that module's whole tests run (design part 2, section 7). Unproven: that the tool can
-   trace a use to the tests that reach it.
-4. **Failed runs.** The count that brings a fresh session (the third failed run) and a block (the fifth) is read from the
-   record (design part 4, section 10).
+   reaching them, chosen a whole test file at a time; and where the tool cannot follow a told module's code inside it, its
+   related tests are reached by the import graph, not that module's whole tests — the whole-module run is kept only as a
+   defensive fallback where the module's uses file is missing or unreadable (design part 2, sections 6 and 7; the owner's
+   Group 1 fold). Unproven: that the tool can trace a use to the tests that reach it.
+4. **Failed runs.** At the third failed run (two failed corrections) the module is recorded blocked and the matter goes to
+   ARCH as a design question; there is no replace-the-session-and-try-twice-more step and no fifth-run threshold (design
+   part 4, section 10; the owner's Group 4 fold). A session fault — compaction or death — stays handled by refresh-at-fill
+   and ROOT's wake.
 5. **A pull request that is not a job's** and changes module code or tests is tested the same way by ARCH's session, each
    touched module whole. A test file the module list gives to another module, unchanged, is not run for the move. A module
    whose tests take more than two hours is ARCH's to split (design part 2, section 6).
@@ -248,8 +251,10 @@ so to him on the same thread).
    walks (the owner's decision of 26 November 2026, replacing 2-B1 and its narrowing). **Before its conversion merges, a
    module is told of nothing,** by any point; its conversion works on the tranche's newest code, and its merge clears the
    notices already waiting for it (decision A of 27 November 2026).
-7. **A version first written is not a change of version.** A package or the host that had no version before (the
-   facility list's first writing) tells no one; a real change of version tells as point 4 says (decision 1-A).
+7. **A package or host version tells no one.** A package or the host that had no version before (the facility list's first
+   writing) tells no one (decision 1-A); and a real change of version also auto-notifies no one — the Group 2 fold removed
+   that retest (29 November) — so the exposure is caught at the using module's next job, the walks, and the release-time
+   install and update.
 
 Retired: decision 3B of 25 November (a user the tool cannot follow fully told only where its files name the entry), and
 the rule it narrowed, that such a user is told of every change that tells any user; both rested on inferring uses.
