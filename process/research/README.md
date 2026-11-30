@@ -5,6 +5,7 @@ governing text (design part 5 §3): PROCESS reads this index in full and opens a
 line per file, with its outcome; keep it current.
 
 ## 30 Nov 2026
+- `admin-tool-architecture-30nov.md`: finalizing the admin-tool architecture — the owner's 30 Nov direction (store = Cloudflare; hooks excluded pending a full implications study; the tool must support the continuous requirements/design churn; focus = overcome the identified Claude shortcomings); the store was left open in the record, not resolved; the five shortcomings and how T1 / in-between / full-T2 map to them; his Cloudflare + no-hooks moves retire most of T2's reliability/efficiency questions; recommended the in-between capable design; to ask him — record Cloudflare, confirm direction. Not decided.
 - `test-selection-30nov.md`: item 2's required-run scoping is a specific carve-out for the one slow test (the notice proof, PR 450), not a general mechanism; the owner's point that generality matters as the tool grows; decision "Item 2: as recommended" — build the general "run only affected tests" mechanism with the tool-capabilities work (tests declare their deps, runtime data included; fail safe), which subsumes the carve-out.
 
 ## 29 Nov 2026
