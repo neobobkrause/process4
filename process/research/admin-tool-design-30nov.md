@@ -39,23 +39,43 @@ the in-between design, not pure reporting, is the load-bearing answer.
   account switches as printed step lists.
 - **The dashboard** (D1), rendered by the coordinator from the store.
 
+**Hooks — an optional hint layer, never load-bearing** (the owner's clarification, 30 Nov: hooks are not out; they have value
+and shortcomings, so any use is designed to take the benefit while protecting against the shortcoming). The floor is that the
+tool's correctness never depends on a hook: "called at defined points" is held by **text** (each session calls the tool at
+the lifecycle points its starting text names, as the process already works), the authoritative session facts come from a
+listing the session **passes in** (`sessions --from <file>`) plus `reconcile`, and the anomalies report catches a missed
+call. On that floor, a hook may be used where it helps — e.g. a SessionStart-after-compaction hook printing the `brief`, or a
+PostToolUse hook feeding a session-created fact — strictly as a **hint the tool may use but never trust**: a hook that fires
+unreliably degrades silently to the text/derived path, and a hook that fires too often is **easily disabled or ignored** (its
+own settings entry, off until proven). The **hooks-implications study** designs each such use, benefit-with-protection,
+before it is committed.
+
+**In, now approved (30 Nov):**
+- **The two gates** A5 (the tool declines work while a stop stands) and C3 (sizes measured against the limits) — §7.
+
 **Out of the committed design:**
-- **All hooks** (B2 session-act recording, B3 Stop-hook, E2 hooks-as-callers) — excluded pending the hooks-implications
-  study (the owner's direction, 30 Nov). "Called at defined points" is held by **text** — each session calls the tool at the
-  lifecycle points its starting text names, as the whole process already works — and the anomalies report is the backstop
-  that catches a missed call. The harness facts the hooks would have sent (a session created/archived) are instead fed by a
-  listing the session **passes in** (`sessions --from <file>`), since no program can call the harness's session tools.
-- **The two gates** (A5 the tool declining work while a stop stands; C3 sizes measured against the limits) — each crosses the
-  no-new-checks rule (design part 6 §7) and is built only on the owner's **explicit word** (§7).
 - **Everything judgmental** — §6.
 
 ## 3. The store (Cloudflare), concretely
 
-**Shape.** One Cloudflare Worker; behind it one SQLite-backed Durable Object (DO) per product, and one for Process4. The DO
-holds an **append-only event log** and the **views folded from it** by a pure reducer `(state, event) → state` (prototype
-`reducer.mjs`, 24 event kinds today; ~35 for the full set). GitHub keeps code, pull requests, merges, test records and the
-decision records; the store keeps what GitHub cannot — who, when, what is owed, his words, the charter, session ids — and a
-*mirror* of GitHub facts, reconciled by `p4 reconcile` (GitHub wins on PR facts).
+**The account, checked 30 Nov** (`process/research/cloudflare-account-check-30nov.md`): the development/hosting account
+(`Biocloudflare@…`, paid/standard) already runs **at least 8 SQLite Durable Objects** across several Workers and **9 R2
+buckets**, so the feared single-DO limit does not apply. The real constraint is a **shared, busy, low-cost account**, so the
+admin tool is a **good citizen**: its own single Worker, its own DO class and migration, its own R2 bucket, uniquely named,
+touching none of the existing `bio-*` / `p3dev` / `agent-*` resources, minimal footprint.
+
+**Shape.** One Cloudflare Worker; behind it one SQLite-backed Durable Object (DO) per product (one for Process4). The DO
+holds the **append-only event log** and the **views folded from it** by a pure reducer `(state, event) → state` (prototype
+`reducer.mjs`, 24 event kinds today; ~35 for the full set) — the consistency-critical core, kept **lean**. GitHub keeps code,
+pull requests, merges, test records and the decision records; the store keeps what GitHub cannot — who, when, what is owed,
+his words, the charter, session ids — and a *mirror* of GitHub facts, reconciled by `p4 reconcile` (GitHub wins on PR facts).
+
+**R2 for transient, cleanable state** (the owner's direction, 30 Nov). Unlike GitHub, R2 deletes freely and has
+object-lifecycle auto-expiry. So the store splits by durability: the DO holds only the live event log and views; **R2 holds
+transient and bulk state that can be aged out** — events past a retention window once folded into a durable snapshot,
+exports, large one-off blobs — with **lifecycle rules deleting them after a point**, so the DO stays small and the store's
+size and cost stay minimal. Cleanup is safe because the authoritative current state is the DO's folded snapshot; R2 holds
+only history and overflow that nothing live needs.
 
 **One writer, by construction.** The DO is single-threaded; "any series of write operations with no intervening `await`…
 is submitted atomically". Sessions *send* events; only the object *writes*, each request whole, in arrival order, inside
@@ -151,29 +171,41 @@ interface decisions and the order of changes that land together; a lane's design
 the plain words put to the owner; what to do about an anomaly the tool lists; and whatever a charter leaves open. Every act
 *on* a session (start, message, interrupt, archive, wakes) stays the session's — no program calls the harness's tools.
 
-## 7. The two gates — the owner's explicit word
+## 7. The two gates — approved (30 Nov)
 
-Each crosses the "a change must not add a new test, gate, review or stop" rule (design part 6 §7), so neither is built
-without his explicit word:
-- **A5 — the tool declines work while a stop stands.** `next-job`, `open`, `merge`, `walk open` would refuse and print his
-  stop words while the stop record stands. Until he says so, the stop is *shown*, not enforced by the tool (as today).
+Each crosses the "a change must not add a new test, gate, review or stop" rule (design part 6 §7), so each needed the owner's
+explicit word. He gave it, 30 November: "Decision: A5, yes; C3, yes." Both are in the committed design:
+- **A5 — the tool declines work while a stop stands.** `next-job`, `open`, `merge`, `walk open` refuse and print his stop
+  words while the stop record stands (fail-safe: an unreachable service means the stop is not read, so the command declines
+  rather than acts — the stop is never silently lost).
 - **C3 — sizes measured against the limits.** At each PROCESS refresh and before a text change, the tool measures every text
-  and reading set and flags any over a limit. A new check.
-
-I will bring these as two specific yes/no choices; the rest of the design builds without them.
+  and reading set and flags any over a limit.
 
 ## 8. The trial — what must be proven before "load-bearing"
 
-The design's *mechanics* are proven in the prototype (idempotency, one-writer atomicity, 200 concurrent writers with no loss,
-version refold, bounded brief, the fail-safe views) — but **on Miniflare/localhost only**. The trial, on **process3-probes**
-(its ROOT must be started on this account first — the owner's act), proves what the prototype cannot:
-1. The real Cloudflare **deploy** (account, key, approvals wording — the owner's) and the Worker serving a real DO.
-2. The **permission checker** accepting the tool's calls to the new host, and the **proxy injecting** the bearer secret into
-   node's `fetch` (both **U** today; this environment already carries an `autoMode` line for one proxy-injected host, so the
-   pattern exists).
+**Prototyping and measurement discipline** (the owner's standing direction, 30 Nov). All prototyping and measurement has a
+cost, sometimes large; results that do not reflect real-world conditions are not just wasted but *dangerous* (misleading). So
+any prototyping or measurement here must be (a) **lightweight relative to the task it serves**, and (b) **as real-world as
+possible, or the gap to real-world understood and accounted for**. The existing local prototype is treated exactly this way:
+its results are claimed only for the *mechanics* (fold, idempotency, one-writer, refold, fail-safe views), and the gap to
+real Cloudflare — real DO durability, the checker, proxy injection, real concurrency — is named and closed by the trial
+below. No timing or synthetic-load figures are taken (they are not real-world).
+
+The trial is a **real-world, minimal** proof on **process3-probes** (its ROOT must be started on this account first — the
+owner's act). It deploys the actual Worker to the real account and makes real tool calls from a real session — not a synthetic
+rig. It proves what the local prototype cannot:
+1. The real Cloudflare **deploy** (account, key, approvals wording — the owner's) and the Worker serving a real DO + R2
+   bucket with lifecycle cleanup.
+2. The **permission checker** accepting the tool's calls to the Worker's **new host**, and the **proxy injecting** the bearer
+   secret into the tool's request. The *mechanism* is now confirmed for one host — this session's own calls to
+   `api.cloudflare.com` go through the injecting proxy and the checker allows them — so what the trial proves is that the same
+   mechanism, applied to the admin tool's own Worker host (a different host), works: the host named in the `autoMode` settings
+   (the owner's click) and a network secret, with node's `fetch` using the proxy (or `curl`). Explained in detail in the
+   reply of 30 Nov.
 3. One-writer, idempotency and ordering **under real network concurrency**; migration in and back out; version pinning (a
    wrong `process_commit` refused until a version move).
-4. That "called at defined points" **holds by text** (no hooks), with the anomalies report catching any missed call.
+4. That "called at defined points" **holds by text**, with the anomalies report catching a missed call; and, if any hook is
+   trialled, that it is a safe hint only (degrades silently, easily disabled).
 
 What the trial still cannot show (carried as known limits): a full tranche on a real product; the checker's pass rate at real
 volume over time.
@@ -199,11 +231,14 @@ for the sender; all of today's `state.mjs` as the GitHub backend; the prototype'
 
 ## 11. Open with the owner (surfaced, not assumed)
 
-1. The **two gates** (§7) — two yes/no choices, which I will bring.
-2. The **Cloudflare account, deploy key and approvals wording** for the service (§3, §8) — his acts; I will draft the
-   approvals wording and give the account/key steps on his page when Stage A is ready to deploy.
+1. The **two gates** (§7) — **approved 30 Nov** (A5 yes, C3 yes); in the committed design.
+2. The **Cloudflare account, deploy key and approvals wording** for the service (§3, §8) — his acts. The account is checked
+   (`cloudflare-account-check-30nov.md`); the deploy credential is a narrower, edit-scoped token than the read token this
+   session carries. I will draft the approvals wording and give the account/key steps on his page when Stage A is ready to
+   deploy. Open: deploy to this shared account (as a good citizen) or a Process4-own account — his choice.
 3. **process3-probes' ROOT** started on this account for the trial (§8) — his act; I will surface it with steps when we
    reach the trial.
-4. The **hooks-implications study** — a separate piece of research, before any hooks use is ever committed.
+4. The **hooks-implications study** — a separate piece of research that designs each hook use (benefit-with-protection, as a
+   non-load-bearing hint), before any hook use is committed.
 
 None of these blocks writing and proving Stages A–B of the design; they are resolved before the real deploy and the trial.
