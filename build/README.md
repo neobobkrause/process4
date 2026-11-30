@@ -1,6 +1,6 @@
 # The build texts: the index
 
-Length: 110 lines. Last section: "Build text 6".
+Length: 119 lines. Last section: "Build text 7".
 
 PROCESS reads this index in full and reads a build text, or gives it to a worker, when a question touches it; it reads a
 text in full before it changes it (design part 5, section 3). One line for each text and each section. Keep it current
@@ -21,7 +21,7 @@ sections are.
 ## Build text 1b
 
 `01b-the-commands.md`: section 4 of build text 1.
-- 4. Every command, numbered 1 to 28 (`branch` to `uses`), what each reads, writes and prints, and the required run's `run verdict`.
+- 4. Every command, numbered 1 to 30 (`branch` to `doc check`), what each reads, writes and prints, and the required run's `run verdict`.
 
 ## Build text 2
 
@@ -108,3 +108,12 @@ sections are.
 - 5. What is read to show it lost no work.
 - 6. Where this sits with the owner.
 - 7. Unproven, and not settled.
+
+## Build text 7
+
+`07-the-governing-documents.md`: the governing documents and the map (the records store's governing-document facet; stage A built).
+- 1. The governing documents, and what the map is for.
+- 2. The governing-document set (configured per repository; the kinds).
+- 3. The map, written by the tool (`doc map`), deterministic.
+- 4. The check (`doc check`): the findings; flag-only, `--strict`; the refusal is the approved gate.
+- 5. Stages (A built; B the change-op; C the gate, approved), and what is unproven.

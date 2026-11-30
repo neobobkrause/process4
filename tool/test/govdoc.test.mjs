@@ -1,0 +1,127 @@
+// The governing-document map and its structural check (tool/lib/govdoc.mjs; governing-documents-design-30nov.md, stage A).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { buildMap, checkMap, findings, mapJson, governingSet, docMapCmd, docCheckCmd, MAP_FILE, SINGLE_TEXT_MAX } from '../lib/govdoc.mjs';
+
+function dir(files) {
+  const root = mkdtempSync(join(tmpdir(), 'p4-doc-'));
+  for (const [p, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, p)), { recursive: true });
+    writeFileSync(join(root, p), text);
+  }
+  return root;
+}
+const ctxFor = (root) => { const out = []; return { out, ctx: { root, log: (x) => out.push(String(x)) } }; };
+const kinds = (fs) => fs.map((f) => f.kind).sort();
+
+// A design file whose header matches its body: six newlines, last section "2. Two".
+const CLEAN_DESIGN = '# A\n\nLength: 6 lines. Last section: "2. Two".\n\n## 1. One\n## 2. Two\n';
+const cfg1 = { governing: [{ group: 'design', kind: 'section', dir: 'design/' }] };
+
+test('governingSet: the config set, else the default', () => {
+  assert.equal(governingSet({ governing: [{ group: 'x', kind: 'file', dir: 'x/' }] })[0].group, 'x');
+  assert.equal(governingSet(null)[0].group, 'design'); // the Process4 default
+  assert.equal(governingSet({})[0].group, 'design');
+});
+
+test('buildMap: scans homes and measures each document, sorted and deterministic', () => {
+  const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': CLEAN_DESIGN });
+  const map = buildMap(root);
+  assert.equal(map.max_bytes, SINGLE_TEXT_MAX);
+  assert.equal(map.documents.length, 1);
+  const d = map.documents[0];
+  assert.equal(d.path, 'design/01-a.md');
+  assert.equal(d.lines, 6);
+  assert.equal(d.last_section, '2. Two');
+  assert.deepEqual(d.homes.map((h) => h.subject), ['1. One', '2. Two']);
+  // deterministic: a regeneration is byte-identical
+  assert.equal(mapJson(buildMap(root)), mapJson(map));
+});
+
+test('checkMap: a clean set has no findings', () => {
+  const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': CLEAN_DESIGN });
+  assert.deepEqual(checkMap(buildMap(root)), []);
+});
+
+test('checkMap: length-header drift in the line count and the last section', () => {
+  const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': '# A\n\nLength: 99 lines. Last section: "9. Nine".\n\n## 1. One\n## 2. Two\n' });
+  const fs = checkMap(buildMap(root));
+  assert.deepEqual(kinds(fs), ['length-header', 'length-header']);
+  assert.match(fs.find((f) => /99 lines/.test(f.message)).message, /but has 6/);
+  assert.match(fs.find((f) => /9\. Nine/.test(f.message)).message, /last section is "2\. Two"/);
+});
+
+test('checkMap: a file with no header is not checked for length', () => {
+  const root = dir({ 'process.json': JSON.stringify({ governing: [{ group: 'record', kind: 'subject', files: ['r.md'] }] }), 'r.md': '# R\n\n## Entries\n\n### Subject: One\nbody\n' });
+  assert.deepEqual(checkMap(buildMap(root)), []);
+});
+
+test('checkMap: a text over the single-text maximum', () => {
+  const big = `# A\n\nLength: 3 lines. Last section: "1. One".\n\n## 1. One\n${'x'.repeat(SINGLE_TEXT_MAX + 10)}\n`;
+  const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': big });
+  const fs = checkMap(buildMap(root));
+  assert.ok(fs.some((f) => f.kind === 'size-over-max'));
+});
+
+test('checkMap: a decision-record subject with two homes', () => {
+  const rc = { governing: [{ group: 'record', kind: 'subject', files: ['a.md', 'b.md'] }] };
+  const root = dir({ 'process.json': JSON.stringify(rc), 'a.md': '### Subject: Shared\nx\n', 'b.md': '### Subject: Shared\ny\n' });
+  const fs = checkMap(buildMap(root));
+  assert.deepEqual(kinds(fs), ['duplicate-home']);
+  assert.match(fs[0].message, /subject "Shared" also appears in a\.md/);
+});
+
+test('checkMap: a section number in two files of one part is a two-home, but across parts or groups is not', () => {
+  const root = dir({
+    'process.json': JSON.stringify({ governing: [{ group: 'design', kind: 'section', dir: 'design/' }, { group: 'build', kind: 'section', dir: 'build/' }] }),
+    'design/04-a.md': '## 5. Five\n', 'design/04b-b.md': '## 5. Five again\n', // same part 04 -> duplicate
+    'design/01-c.md': '## 5. Fine\n', // part 01, same group: no clash with part 04
+    'build/04-d.md': '## 5. Build five\n', // build group part 04: no clash with design part 04
+  });
+  const fs = checkMap(buildMap(root));
+  assert.deepEqual(kinds(fs), ['duplicate-home']);
+  assert.match(fs[0].message, /section 04§5/);
+});
+
+test('findings + docMapCmd: map-missing, then current, then stale after an edit', () => {
+  const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': CLEAN_DESIGN });
+  assert.ok(findings(root).some((f) => f.kind === 'map-missing'));
+  const { ctx, out } = ctxFor(root);
+  assert.equal(docMapCmd(ctx), 0);
+  assert.ok(existsSync(join(root, MAP_FILE)));
+  assert.match(out[0], /1 governing documents, 2 homes/);
+  assert.deepEqual(findings(root), []); // current
+  // edit the document -> the committed map is now stale
+  writeFileSync(join(root, 'design/01-a.md'), '# A\n\nLength: 7 lines. Last section: "3. Three".\n\n## 1. One\n## 2. Two\n## 3. Three\n');
+  assert.ok(findings(root).some((f) => f.kind === 'map-stale'));
+});
+
+test('docCheckCmd: flags with exit 0, --strict exits 1, clean says so', () => {
+  const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': '# A\n\nLength: 1 lines. Last section: "x".\n\n## 1. One\n' });
+  let { ctx, out } = ctxFor(root);
+  assert.equal(docCheckCmd(ctx, {}), 0); // flag-only
+  assert.ok(out.some((l) => /length-header/.test(l)));
+  ({ ctx, out } = ctxFor(root));
+  assert.equal(docCheckCmd(ctx, { strict: true }), 1);
+  // a clean, mapped set
+  const clean = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': CLEAN_DESIGN });
+  docMapCmd(ctxFor(clean).ctx);
+  ({ ctx, out } = ctxFor(clean));
+  assert.equal(docCheckCmd(ctx, { strict: true }), 0);
+  assert.match(out[0], /structurally consistent/);
+});
+
+test('length-header: a last-section title that itself holds quotes is read whole', () => {
+  const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': '# A\n\nLength: 6 lines. Last section: "7. "Deep" quote".\n\n## 1. One\n## 7. "Deep" quote\n' });
+  assert.deepEqual(checkMap(buildMap(root)), []);
+});
+
+test('the file kind: one home per starting text, no length requirement', () => {
+  const root = dir({ 'process.json': JSON.stringify({ governing: [{ group: 'starting', kind: 'file', dir: 's/' }] }), 's/arch.md': 'anything\n', 's/root.md': 'anything\n' });
+  const map = buildMap(root);
+  assert.deepEqual(map.documents.map((d) => d.homes[0].subject).sort(), ['arch', 'root']);
+  assert.deepEqual(checkMap(map), []);
+});
