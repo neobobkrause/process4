@@ -90,7 +90,10 @@ to development velocity — the time and cost it adds to the work. That cost is 
 across its later versions as the product grows — not on a small or trial example — because a choice that is cheap in the
 small can be ruinous at scale. A choice that slows development needs a reason that outweighs that cost; caution alone is not
 one. Every session is held to the same measure: it only runs the tests and takes the steps the work and the rules call for,
-and seeks a decision or permission only where the rules do not already grant the act. It is a working principle in design
+and seeks a decision or permission only where the rules do not already grant the act. The same measure governs prototyping
+and measurement themselves: they carry a cost, sometimes large, and results that do not reflect real conditions mislead, so
+each is kept lightweight relative to the task it serves and made as real-world as possible — or the gap to real conditions is
+understood and accounted for — and a result is claimed only for what it covers. It is a working principle in design
 part 1, section 6, and a known weakness in section 7: a choice made without weighing its effect on development velocity,
 whose sign is a session about to fix a file's form, what sets off an act, a test, or a rule other roles' work depends on,
 which the session meets by working out from the texts the time and cost the choice adds at the real product's full scale,
@@ -116,6 +119,13 @@ the owner wrote and approved the full reworded principle verbatim as the design 
 stands" above, with his curly quotes normalized to the file's straight quotes), extending the measure to every session's own
 operation, and then: "Refresh, adopting the new principles yourself. The new PROCESS will finish the plan. Let's see if the
 velocity is significantly faster now."
+
+30 November 2026, PROCESS #27's session, as standing direction (then unmarked): "all prototyping and measurements have a
+cost — sometimes those costs are very significant. Those that don't reflect real world conditions and results aren't [sic]
+not just a waste, they can be dangerous... any prototyping and measurements you engage in must be very lightweight relative
+to the tasks they contribute to, and they must be as real world as possible, or at least the differences between them and
+real world conditions must be understood and accounted for." Recorded as a decision on his marked word, 30 November 2026,
+PROCESS #29's session, when asked whether to record it together with two other items: "Decision: record all three."
 
 ### Subject: Archiving a superseded PROCESS session
 
@@ -237,4 +247,30 @@ refined the design and gave standing direction:
   are very significant. Those that don't reflect real world conditions and results aren't [sic] not just a waste, they can be
   dangerous… any prototyping and measurements you engage in must be very lightweight relative to the tasks they contribute to,
   and they must be as real world as possible, or at least the differences between them and real world conditions must be
-  understood and accounted for."
+  understood and accounted for." (Now recorded as a decision and folded into the "Development velocity" subject above and
+  design part 1, sections 6 and 7 — 30 November 2026, PROCESS #29's session.)
+
+### Subject: The fold/map experiment, and what it resolved
+
+**The rule as it now stands.** On the owner's instruction PROCESS ran a fold/map experiment: could the canon be re-expressed
+as a single-home "map" of properly folded text, faithfully, and at what cost and benefit? It ran as a slice (part 2's
+notice), then A1 (the decision record) and A2 (the design), map-first and records-first, touching no live canon (grounds:
+`process/research/fold-experiment-30nov/`, `experiment-conclusion-30nov.md` first). What it found, and what the owner
+resolved:
+
+1. **The current design is kept as authoritative** — not replaced by a generated clone. The design is already at its *folded
+   floor*: a faithful single-home fold does not shrink it (about 1–2 KB recoverable of 143 KB), so A3 (generating the whole
+   mapped design for a size figure) was skipped as merely confirmatory. The recoverable redundancy and the staleness live not
+   in the design but in two *restatement engines* — the decision record's "rule as it now stands" copies and the glossary's
+   verbatim restatements — whose cure is single-home across artifacts, which is the records store's governing-document work.
+2. **The two-product slot provision (design part 2, section 5, file `02b`) is kept as a latent capability** — no change to the
+   design. The 30 November write-budget decision is "one product at a time" and dropped the per-product *write*-share; the
+   per-product *slot* share stays dormant, for if two products ever run at once (still marked unproven there).
+3. The stale decision-record entries the experiment found were folded current (PR 466, 30 November), the owner's exact dated
+   words kept; the one intra-design duplicate (04b §3 ↔ 05c §3) was folded to a single home with a pointer.
+
+Points 1 and 2 are "keep as-is" rulings and change nothing in the design; point 3 is the record-maintenance fold.
+
+**The owner's words.** 30 November 2026, PROCESS #29's session, in answer to being asked whether to record the two rulings
+above (together with the prototyping-and-measurement discipline, recorded under "Development velocity"): "Decision: record
+all three." The two "keep as-is" resolutions trace to his 30 November direction given during the experiment.

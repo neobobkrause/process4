@@ -1,6 +1,6 @@
 # Part 1. Purpose, the owner, his decisions, and working principles
 
-Length: 33 lines. Last section: "7. Known weaknesses of AI sessions".
+Length: 34 lines. Last section: "7. Known weaknesses of AI sessions".
 
 Part 1's other sections: 1, 2, 3, 4 and 5 in `01b-`.
 
@@ -13,7 +13,7 @@ Part 1's other sections: 1, 2, 3, 4 and 5 in `01b-`.
 - A hard open question gets a session of its own with a written brief and a bounded task, and ends with a written result once the result is usable.
 - A session saves its work to the repository before its turn ends.
 - A message from the session that directs a session is an instruction. A message from any other session is information.
-- Every design and implementation choice, for Process4 and for each product, weighs its cost to development velocity — the time and cost it adds to the work. That cost is measured at the real product's full scale, and across its later versions as the product grows — not on a small or trial example — because a choice that is cheap in the small can be ruinous at scale. A choice that slows development needs a reason that outweighs that cost; caution alone is not one (in the owner's words, "caution is a cost, paid only against a measured failure or your word"). Every session is held to the same measure: it only runs the tests and takes the steps the work and the rules call for, and seeks a decision or permission only where the rules do not already grant the act.
+- Every design and implementation choice, for Process4 and for each product, weighs its cost to development velocity — the time and cost it adds to the work. That cost is measured at the real product's full scale, and across its later versions as the product grows — not on a small or trial example — because a choice that is cheap in the small can be ruinous at scale. A choice that slows development needs a reason that outweighs that cost; caution alone is not one (in the owner's words, "caution is a cost, paid only against a measured failure or your word"). Every session is held to the same measure: it only runs the tests and takes the steps the work and the rules call for, and seeks a decision or permission only where the rules do not already grant the act. This weighing covers prototyping and measurement themselves: they carry a cost, sometimes large, and results that do not reflect real conditions mislead, so each is kept lightweight relative to the task it serves and made as real-world as possible — or the gap to real conditions is understood and accounted for — and a result is claimed only for what it covers.
 
 ## 7. Known weaknesses of AI sessions
 
@@ -31,3 +31,4 @@ Process4 steps around the situations where a known weakness does harm, and does 
 | A successor acts from memory it does not have | A session starts as the new holder of a role | Starts only from the shared state and the repository |
 | The same correction fails again and again | A job's second correction fails | The module is recorded blocked and the matter goes to ARCH as a design question (part 4, section 10) |
 | Work stops with nothing calling for it | It is about to end its turn while work remains that it can do | Goes on. A stop nothing called for is a process fault (part 4, section 10) |
+| Prototyping or measurement is taken as free, or trusted though it does not reflect real conditions | It is about to prototype, measure, or cite a measurement to decide or to tell the owner | Keeps it lightweight relative to the task it serves; makes it as real-world as possible, or names and accounts for the gap to real conditions; claims a result only for what it covers (section 6) |

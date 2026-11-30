@@ -41,7 +41,8 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The limit on depth, and a fresh ROOT — `design-decisions-2.md`
 - A record that outgrows one comment, and a starting job's block — `design-decisions-2.md`
 - The tool's reading of a product under the standard — `design-decisions-2.md`
-- Development velocity — `design-decisions-3.md`
+- Development velocity (the prototyping and measurement discipline among it) — `design-decisions-3.md`
 - GitHub's limits — `design-decisions-2.md`
 - The over-conservative-rules fold (Groups 1–6) — `design-decisions-3.md`
 - The administrator tool — its store (Cloudflare) and its architecture (the in-between capable design) — `design-decisions-3.md`
+- The fold/map experiment, and what it resolved (keep the current design; keep the two-product slot provision) — `design-decisions-3.md`
