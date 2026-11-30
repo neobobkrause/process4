@@ -6,9 +6,9 @@ same step as each decision is recorded (design part 5, section 4).
 
 ## Where the record is kept
 
-The record is kept in two files, this one and `design-decisions-2.md`, each under the single-text maximum (design part 5,
-section 2). `decisions-index.md` names each subject and the file that holds it; PROCESS reads the index in full and opens
-an entry when a question touches it (design part 5, section 3). On 25 November 2026, on the owner's decision to clean up
+The record is kept in three files, this one, `design-decisions-2.md` and `design-decisions-3.md`, each under the single-text
+maximum (design part 5, section 2). `decisions-index.md` names each subject and the file that holds it; PROCESS reads the
+index in full and opens an entry when a question touches it (design part 5, section 3). On 25 November 2026, on the owner's decision to clean up
 Process4 (the subject "Cleaning up Process4 before further improvements"), the record's 66 entries were regrouped into one
 entry per subject; no rule was changed, and every one of his dated words was kept. What each old entry became is in
 `process/research/cleanup-audit-25nov/done-record.md`.
@@ -434,7 +434,7 @@ token with all the permissions that will be needed across all stages of process4
 across that product's entire lifecycle. Anything short of those privileges will require me to
 unnecessarily create yet another token." — 22 November 2026.
 
-### Subject: Claude accounts, the environment's settings, and an account switch
+### Subject: Claude accounts, the environment's settings (idle compaction off among them), and an account switch
 
 **The rule as it now stands.**
 

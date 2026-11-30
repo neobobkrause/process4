@@ -43,7 +43,7 @@ The owner's rulings:
 - A lane has a folder of design knowledge in the product's repository, which it owns. It reads its area whole. It delivers designs, never product code.
 - The owner identifies the need for a lane, and ARCH opens it. The UX lane is always there. A product's other lanes are named in its process config.
 - A lane runs as one session at a time. Whether it is kept running or started when a question arrives is ARCH's call, judged by cost, and is measured at the end of the first tranche.
-- The first time a lane runs, it uses workers to research the product's founding documents, the existing code and the best practice of its area, and answers no question until that research is recorded in its folder. The lane keeps an index of its research, one line for each file saying what it holds. Every later session of the lane reads that index first, reads a research file, or gives it to a worker, when a question needs it, and adds to it.
+- The first time a lane runs, it uses workers to research the product's founding documents, the existing code and the best practice of its area, and answers no question until that research is recorded in its folder. The lane keeps an index of its research and reads it as part 5, section 3 says, adding to it.
 - A lane decides design and wording in its area, within the product's principles.
 - The owner keeps the product's direction, audiences and principles. A lane decision that would change one comes to him with options and the lane's recommendation.
 - Questions from the work reach a lane only through ARCH, which passes each on with enough context to decide. A job never talks to a lane, and lanes never talk to each other.
