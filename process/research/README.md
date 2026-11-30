@@ -19,6 +19,10 @@ pool and general test-selection all ride on it):
   full-T2 mapping; in-between capable design recommended).
 - `cloudflare-account-check-30nov.md`: the account read (`Biocloudflare@…`, paid; ≥8 SQLite DOs, 9 R2 buckets;
   good-citizen footprint; deploy + R2 token confirmed). Facts as of 30 Nov; re-read before relying.
+- `governing-documents-design-30nov.md`: the **second facet** — the tool as the only way to change the governing documents
+  (design, decision record, build/starting texts; configurable per repo), map-based (elevates the existing indexes),
+  fold-not-append, **git-resident, not Cloudflare**. The gate (stage C) crosses rule 2 and needs the owner's word, like
+  A5/C3. Grounds: experiment-conclusion §3, scale-thread. Owner confirmed the direction 30 Nov.
 
 **Scale** — `scale-thread-29nov.md`: the scale synthesis (the scale invariant; Class A externalise-and-slice vs Class B
 genuine-global-ripple; decision-folding and single-home). Read first for scale work.
