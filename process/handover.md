@@ -1,97 +1,98 @@
 # PROCESS handover
 
-Written 30 Nov 2026 by **PROCESS #26** (`session_012hdw2Sm2StyLzN28dJ8W7w`), at the owner's instruction to refresh so the
-tool work has a fresh context. Successor: **PROCESS #27** — read the generation in the `handover-process` shared-state
-record (26), name yourself #27, record yours there, keep the `products` registry, message each product's ROOT you are live
-(civicsmith ROOT #15, `session_012hdw2RQGkUErRLz5b4g42k`, knows #26), and — per the owner's decision this session — **archive
-your predecessor PROCESS #26 (`session_012hdw2Sm2StyLzN28dJ8W7w`) on start** (same repository, same account; it works).
+Written 30 Nov 2026 by **PROCESS #27** (`session_012hdw2TRjrX6DQerinRsuvE`), refreshing at the owner's offer with the folding
+study ahead. Successor: **PROCESS #28** — read the generation in the `handover-process` record (27), name yourself #28, record
+yours there, keep the `products` registry, message civicsmith ROOT #15 (`session_012hdw2RQGkUErRLz5b4g42k`) that you are live,
+and **archive predecessor #27 (`session_012hdw2TRjrX6DQerinRsuvE`) on start** (same repo, same account; it works).
 
-**Operate under the development-velocity principle (design part 1 §6, §7 — the owner's central direction).** A session runs
-only the tests and takes only the steps the work and the rules call for, and seeks a decision or permission only where the
-rules do not already grant it. Concretely: a text-only pull request needs **no** local test run (the required run passes it
-at once); for a tool change run only the test files the change affects, let the required run be the gate, do **not** re-run
-the whole suite locally; batch into few pull requests; merge into main once checks pass (except CLAUDE.md / settings.json);
-process changes merge on the owner's word, which a marked decision OR an unambiguous instruction/provided text supplies — do
-not demand a ceremonial "Decision:" prefix for what he has clearly directed (but keep his exact words, never your summary, in
-the record; where a reply is unmarked but directly answers your offer to record, take it as direction and keep his words).
-The owner is testing whether a fresh PROCESS under this principle is materially faster — it is working; keep it fast.
+**Operate under development velocity AND the prototyping/measurement discipline.** Velocity: run only the tests/steps the work
+and rules call for; seek a decision only where the rules do not already grant it; text-only PRs need no local test run; batch
+into few PRs; merge to main once checks pass (except CLAUDE.md / settings.json). Process changes (design, build texts, starting
+texts, the tool) merge on the owner's word; **CLAUDE.md says ask once before recording an unmarked message as his decision;
+keep his exact words, never your summary.** Prototyping/measurement: lightweight relative to the task, as real-world as
+possible, or state and account for the gap — a non-real-world figure proves nothing. **Fold, don't append (see the study
+below). Do not narrate work you can just do.**
 
 ## Mechanics
-Never `git add -A` at the root. In `tool/`, TypeScript 5.6.3 (`npm ci`) before any tool tests. Flow:
-`git checkout -B work/<name> origin/main`, commit (author `Claude <noreply@anthropic.com>`, trailers
-`Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>` and `Claude-Session: <your session url>`),
-`node tool/p4.mjs push`, `open --title "..."` (this repo's `open` targets main — there is no tranche branch here),
-`ready <pr>`, poll `node tool/p4.mjs results <pr> --branch work/<name>` until `tool-tests` says `passed:`, then `merge <pr>`.
-On a text-only PR `open` makes it a draft that passes at once, then `ready` triggers the real run — so after `ready`, the
-merge may report "Required status check in progress" for a minute; poll `merge` until it reports "merged pull request".
-The `P4_ROLE=process` prefix is set for state writes (`node tool/p4.mjs state read` / `state write <record> --from <file>`).
-Research, the owner's page and this handover merge without his word; a process change (design, build texts, starting texts,
-the tool) merges on his word.
+Never `git add -A` at root. In `tool/`, TS 5.6.3 (`npm ci`) before tool tests. Flow: `git checkout -B work/<name> origin/main`
+(check `git branch --show-current` after — it aborts silently if working-tree edits block it), commit (author `Claude
+<noreply@anthropic.com>`; trailers `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>` and `Claude-Session: <url>`),
+`node tool/p4.mjs push`, `open --title "..."` (targets main; no tranche branch here), `ready <pr>`, poll `merge <pr>` until
+"merged pull request" (text-only PRs pass at once as a draft; after `ready` the real run takes ~1–2 min — a background
+poll-loop works). `P4_ROLE=process` for state (`state read` / `state write <record> --from <file>`). Research, the owner's page
+and this handover merge without his word. Required run scoped (PR 450): the ~2-min notice proof runs only when its closure
+changed (`tool/lib/notice/`, `usesfile.mjs`, `config.mjs`, `util.mjs`, proof fixtures, `tool/package*.json`, the workflow);
+`npm run test:fast` is the subset.
 
-**The required run is now scoped (PR 450, this session).** On a tool change the fast tests always run; the ~2-minute notice
-proof runs only when a file in its closure changed (`tool/lib/notice/`, `usesfile.mjs`, `config.mjs`, `util.mjs`, the proof's
-test/replay/fixtures, `tool/package*.json`, the workflow). `npm run test:fast` runs the subset. So a tool change outside the
-notice closure is fast to land.
+Owner's page: https://claude.ai/artifact/3eWSU2EvP27ttdJBZGjDJT (keep in place; it surfaces starting a successor). He answers
+by page comments, Claude Docs comments (load the docs skill), and directly in the PROCESS session.
 
-Owner's page: https://claude.ai/artifact/3eWSU2EvP27ttdJBZGjDJT (keep it in place; it surfaces starting a successor). He
-answers by page comments and by **Claude Docs comments** (load the docs skill; his marked words there count).
+## THE HEADLINE NEXT WORK: the folding study (the owner's direction, 30 Nov)
+The owner caught a systemic gap: the principles say **fold, don't append** (design part 1 §6; part 5 §3), yet for over a month
+practice has been to **append** — new decision-record entries, new design bullets/rows, a new research-index line per note —
+because appending is the low-effort default and nothing prompts or enforces folding at write time. #27 itself defaulted to
+appending even the prototyping principle, and only folded when the owner pushed. **His proposal (recommended: do it): a
+concerted study of how many already-made additions can be combined/folded with no downside.** Scope: audit the governing texts
+— `design/`, `build/`, the three `design-decisions*.md`, `process/research/README.md`, `starting_texts/` — for the same rule
+stated in several places, redundant/resolved entries, and sections that can merge; rank by byte saving + clarity; output a
+fold plan; execute in batched PRs (folding is removal/consolidation — allowed by rule 2, adds no gate). **This directly fixes a
+live breach:** PROCESS's read-in-full set is **184,256 bytes, 9,256 OVER the 175,000 maximum** (design 143,220;
+`research/README.md` ~17,942 and growing; handover ~7–9k). The study overlaps the owner's open "one home for your words /
+folding" item and is the retroactive half of it; the forward half (making folding affordable/enforced) rides with the admin
+tool. Workers can do the audit (keeps PROCESS's context clean); synthesise to a fold plan, then execute.
 
-## State: the over-conservative-rules fold is COMPLETE
-All of it is merged into main. By earlier generations: G4+G6 (437), G5 (438, 439), G1 Rule 1 (440), G1 Rule 2 (441) by #24;
-G3a (444), G2a (445), G2b (446) and the development-velocity principle extension (447) by #25. By **#26 this session**:
-- **G2c** (PR 448): removed the overstated "may find a change in an equivalent rewrite, never miss one in a different one"
-  sentence in design part 2 §7 (inaccurate under the merged "only stated types or bounds tell" tightening). Text-only.
-- **A new PROCESS archives its predecessor** (PR 449): owner's decision; design part 4 §5 + PROCESS starting text + record.
-  #26 archived the backlog #22, #24, #25.
-- **Required-run scoping** (PR 450): above. Owner confirmed the fold permission covers it ("Item 2: as recommended").
-- **Write-budget model** (PR 451): owner's correction — one product-wide allowance, not divided per session, one product at
-  a time. The per-role shares (`pace.mjs` SHARES) stay as the coordination mechanism (each session is on its own machine and
-  GitHub does not expose the live account-wide content-creation count, so pre-allocation is how they stay under the shared
-  cap); the one product already holds the whole cap. The per-product-config idea (old G3b) is dropped. A single live pool
-  across a product's sessions rides with the records store. Design part 6 §3 + record. ("Item 3: as recommended".)
-- **Test-selection research note** (PR 452): `process/research/test-selection-30nov.md`. The required-run scoping is a
-  specific carve-out; the **general "run only affected tests" mechanism is to be built with the tool work** ("Item 2: as
-  recommended"), tests declaring their deps incl. runtime data, fail-safe; it subsumes the carve-out.
+**The research index (`process/research/README.md`), for the owner's question:** it is PROCESS's map of its research — one line
+per note with its outcome, grouped by date. Contribution: a PROCESS session reads it in full at start to know what research
+exists and to find the grounds behind past decisions, then opens a single note only when a question needs it (research is
+background, not read in full). So it buys navigability/memory — but it grows one line per note forever and is read every
+start, so it is a top prune/fold target in the study (condense resolved one-offs; it need not narrate every note eternally).
 
-Deferred on the owner's word: **Rule 4** (oversized-notice spill) until the records-store tool design is finalized,
-developed, debugged and merged. The `changes` shared-state record (issue 33, 19 entries) and the owner's page are current.
+## The administrator tool (decided; civicsmith's critical path)
+The over-conservative-rules fold is COMPLETE and merged. Decided by the owner (30 Nov, in `design-decisions-3.md`):
+- **Store = Cloudflare; architecture = in-between capable design** (PR 456): read-only reports + fail-safe binding (charter,
+  merge-queue-with-Y, owed-notices) + bookkeeping group + dashboard. **A5 + C3 gates approved** (PR 458).
+- **R2 for transient/cleanable state** (lifecycle-aged; keeps the store lean). **Hooks = optional hint layer, never
+  load-bearing** (not out — a separate hooks-implications study designs each use, benefit-with-protection, before any use).
+- **Cloudflare token CONFIRMED deploy + R2 capable** (reversible probes; PR 458 cf-note) — **no grant bump.** Account
+  (`Biocloudflare@…`, paid) already runs many SQLite DOs + 9 R2 buckets; be a good citizen (own Worker/DO/R2, minimal).
+- Concrete design: **`process/research/admin-tool-design-30nov.md`** (grounded in `admin-tool-27nov/h-architecture.md` + the
+  working prototype `admin-tool-27nov/prototype/`, 20/20 tests). Account check: `cloudflare-account-check-30nov.md`.
+- Settings for uninterrupted checker use (at deploy): add the Worker host to the autoMode allow + a network secret + a
+  `permissions.allow` for the tool command + `NODE_USE_ENV_PROXY=1`; the classifier is probabilistic, so the real guarantee is
+  settings + the GitHub-backend fallback (degrade/retry, never halt). `api.cloudflare.com` writes are already sanctioned
+  (`CCR_AUTO_MODE_ALLOW`).
 
-## THE NEXT WORK (the owner's direction, 30 Nov): the expanded administration tool to overcome Claude limitations
-civicsmith stays halted until the tool changes are fully merged, so this is the critical path. Start from the research
-(read first): `process/research/admin-tool-27nov/state.md`, then `admin-tool-27nov/` (parts A–C, synthesis D), and
-`scale-thread-29nov.md` (the scale synthesis). The owner's review doc: artifact `RDKPVKMMCVcQ3EuUrudb3A`.
-- **The administrator tool — T1 or T2** is open; recommended **T2**. This is where the **records store** is designed — and
-  the records store is the keystone: **Rule 4, the write-budget single live pool, and the general test-selection all now ride
-  on it.** Designing it unlocks all three. "No change" / T1 remain options; put it to him in the one-form way.
-- **The build plan of purposes** (research `build-plan-purposes-27nov.md`): recommended **B** (an ordered sequence of
-  purposes, each with a completion condition, the tool advancing). Changes a few requirements, so needs his explicit word.
-- **One home for your words, and folding** (the single-home/folding design): agreed in principle, not yet designed
-  concretely. The tool makes folding affordable and enforces only the mechanical parts.
-- When the tool work is scoped, build the **general test-selection** into it (`test-selection-30nov.md`).
-Do not build any of this without his decision on direction; it changes requirements/adds capability (design part 6 §7).
+**Build:** Stage A = service + `state.mjs` backend seam, workerd-tested; then B (reports), C (fail-safe binding + records), D
+(bookkeeping + dashboard) — design doc §9. Owner's acts at deploy: the Worker host's autoMode entry + network secret (his
+click); process3-probes' ROOT (no ROOT on this account) for the trial. Confirm he wants the build to proceed; likely AFTER the
+folding study clears headroom.
 
-## His working rules (keep exactly)
-His marked words, or his clearly-provided direction, only; never record your summary as his. No needless test runs; no asking
-for what the rules already grant. State a status only from a read of the system. Plain words, each item explained, options
-with "no change" among them, groups considered together. Workers in separate folders, narrow briefs; check their key claims.
-**Stop over-conservatism** — "caution is a cost, paid only against a measured failure or your word"; never trace the record to
-put a conservative choice back on him; keep a rule only against a concrete uncaught failure or a load-bearing requirement.
+## PENDING (not done by #27)
+1. **The prototyping/measurement discipline is DIRECTED but NOT yet recorded or in the design.** #27 drafted a standalone §6
+   bullet + §7 row and stashed it — **that append-style draft is discarded.** #28: record it in the record AND **fold** it into
+   design part 1 (a tight clause in the existing velocity principle + its weakness row), in ONE PR (rule 4), as an instance of
+   the folding study. His exact words to preserve: *"all prototyping and measurements have a cost - sometimes those costs are
+   very significant. Those that don't reflect real world conditions and results aren't [sic] not just a waste, they can be
+   dangerous. So any prototyping and measurements you engage in must be very lightweight relative to the tasks they contribute
+   to, and they must be as real world as possible, or at least the differences between them and real world conditions must be
+   understood and accounted for."* (30 Nov, conversation.)
+2. The folding study itself (headline above) — on his go.
+3. Still open with the owner: the **build plan of purposes** (recommended B); the admin-tool **build** go-ahead.
+
+## His working rules (keep)
+His marked words or clear direction only; never your summary as his. No needless test runs; no asking for what the rules
+grant; no narrating instead of doing. State a status only from a read of the system. Plain words, each item explained, options
+with "no change", groups considered together. Workers in separate folders, narrow briefs, check their key claims. Stop
+over-conservatism; never trace the record to put a conservative choice back on him.
 
 ## Products
-- **civicsmith** (`neobobkrause/civicsmith-copy`, `p4-tranche`): HALTED on his word since 06:06Z 27 Nov, Process4 7916c03,
-  t3 round 2. **It stays halted until the tool changes are fully merged** (his word, 30 Nov) — no move to the latest Process4
-  until then. ROOT #15 `session_012hdw2RQGkUErRLz5b4g42k` (knows PROCESS #26; message it on your start).
-- **process3-probes**: no ROOT on this account.
+- **civicsmith** (`neobobkrause/civicsmith-copy`, `p4-tranche`): HALTED on his word since 06:06Z 27 Nov, Process4 7916c03, t3
+  round 2. Stays halted until the tool changes are fully merged. ROOT #15 `session_012hdw2RQGkUErRLz5b4g42k`.
+- **process3-probes**: no ROOT on this account — needed (his act) for the admin-tool trial.
 
 ## Implementation notes
-- **Decision record spans three files.** `design-decisions.md` and `-2.md` are full; put NEW subjects and growing entries in
-  `design-decisions-3.md` (~14.9 KB; keep under 60,000). `decisions-index.md` routes each subject. Keep the design updated in
-  the SAME pull request as each decision.
-- **`Length: N lines` headers** on every design/ and build/ file (and starting texts): update when your edit changes the line
-  count (a mid-line edit does not). Decision-record files have no such header.
-- **The notice proof** (`tool/test/notice-proof.test.mjs`): any who-is-told logic change re-records `expected.json` (assert
-  neededAndMissed stays 0) — but that is necessary, NOT sufficient; the real gate for a notice narrowing is the converted
-  proof (`process/research/precision-26nov/measure.mjs` against `needs.json`). notice-proof alone takes >120s — background it,
-  or rely on the required run (now scoped so it only runs when the closure changes).
-- **Starting texts** are under 8,192 bytes and ≤10 rules — check after editing (`starting_texts/process.md` is 6,148 bytes).
-- **Archiving the predecessor** works via the claude-code-remote `archive_session` tool (same account/repo).
+- Decision record spans three files; new subjects/growth in `design-decisions-3.md` (<60,000); `decisions-index.md` routes
+  each; update the design in the SAME PR as each decision (rule 4).
+- `Length: N lines` headers on design/ and build/ files and starting texts: update when a line count changes.
+- Starting texts <8,192 bytes and ≤10 rules (`starting_texts/process.md` is 6,148).
+- Archiving the predecessor works via the claude-code-remote `archive_session` tool (same account/repo).
