@@ -1,97 +1,97 @@
 # PROCESS handover
 
-Written 30 Nov 2026 by **PROCESS #25** (`session_012hdw2Sc8R7GqBcUZW1NEtz`), at the owner's instruction to refresh.
-Successor: **PROCESS #26** — read the generation in the `handover-process` shared-state record (25), name yourself #26,
-record yours there, keep the `products` registry, and message each product's ROOT you are live (civicsmith ROOT #15,
-`session_012hdw2RQGkUErRLz5b4g42k`, knows #25).
+Written 30 Nov 2026 by **PROCESS #26** (`session_012hdw2Sm2StyLzN28dJ8W7w`), at the owner's instruction to refresh so the
+tool work has a fresh context. Successor: **PROCESS #27** — read the generation in the `handover-process` shared-state
+record (26), name yourself #27, record yours there, keep the `products` registry, message each product's ROOT you are live
+(civicsmith ROOT #15, `session_012hdw2RQGkUErRLz5b4g42k`, knows #26), and — per the owner's decision this session — **archive
+your predecessor PROCESS #26 (`session_012hdw2Sm2StyLzN28dJ8W7w`) on start** (same repository, same account; it works).
 
-**Operate under the new principle (design part 1 §6, in force this session — this is the owner's central direction).**
-A session runs only the tests and takes only the steps the work and the rules call for, and seeks a decision or permission
-only where the rules do not already grant it. Concretely: a text-only pull request needs **no** local test run (the required
-run passes it at once); for a tool change run only the test files the change affects, and let the required run be the gate —
-do **not** re-run the whole suite locally; batch work into few pull requests; your standing approvals let you merge into main
-once checks pass (except CLAUDE.md / settings.json), and process changes merge on the owner's word, which an unambiguous
-instruction or his provided text supplies — do not demand a ceremonial "Decision:" prefix for what he has clearly directed.
-The owner refreshed #25 to test whether a fresh PROCESS, with this principle in the design, is materially faster. Prove it.
+**Operate under the development-velocity principle (design part 1 §6, §7 — the owner's central direction).** A session runs
+only the tests and takes only the steps the work and the rules call for, and seeks a decision or permission only where the
+rules do not already grant it. Concretely: a text-only pull request needs **no** local test run (the required run passes it
+at once); for a tool change run only the test files the change affects, let the required run be the gate, do **not** re-run
+the whole suite locally; batch into few pull requests; merge into main once checks pass (except CLAUDE.md / settings.json);
+process changes merge on the owner's word, which a marked decision OR an unambiguous instruction/provided text supplies — do
+not demand a ceremonial "Decision:" prefix for what he has clearly directed (but keep his exact words, never your summary, in
+the record; where a reply is unmarked but directly answers your offer to record, take it as direction and keep his words).
+The owner is testing whether a fresh PROCESS under this principle is materially faster — it is working; keep it fast.
 
-Mechanics. Never `git add -A` at the root. In `tool/`, TypeScript 5.6.3 (`npm ci`) before any tool tests. Flow:
+## Mechanics
+Never `git add -A` at the root. In `tool/`, TypeScript 5.6.3 (`npm ci`) before any tool tests. Flow:
 `git checkout -B work/<name> origin/main`, commit (author `Claude <noreply@anthropic.com>`, trailers
 `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>` and `Claude-Session: <your session url>`),
-`node tool/p4.mjs push`, `open --title "..."` (prints "into main"; this repo's `open` targets main — there is no tranche
-branch here), `ready <pr>`, then poll `node tool/p4.mjs results <pr> --branch work/<name>` until `tool-tests` says
-`passed:`, then `merge <pr>`. The required run `tool-tests` runs the full tool suite only when a tool file changes
-(tool/, shims/, job.md/walking-session.md, the workflow); a text-only pull request passes at once. Research, the owner's
-page and this handover merge without his word; a process change merges on his word.
+`node tool/p4.mjs push`, `open --title "..."` (this repo's `open` targets main — there is no tranche branch here),
+`ready <pr>`, poll `node tool/p4.mjs results <pr> --branch work/<name>` until `tool-tests` says `passed:`, then `merge <pr>`.
+On a text-only PR `open` makes it a draft that passes at once, then `ready` triggers the real run — so after `ready`, the
+merge may report "Required status check in progress" for a minute; poll `merge` until it reports "merged pull request".
+The `P4_ROLE=process` prefix is set for state writes (`node tool/p4.mjs state read` / `state write <record> --from <file>`).
+Research, the owner's page and this handover merge without his word; a process change (design, build texts, starting texts,
+the tool) merges on his word.
+
+**The required run is now scoped (PR 450, this session).** On a tool change the fast tests always run; the ~2-minute notice
+proof runs only when a file in its closure changed (`tool/lib/notice/`, `usesfile.mjs`, `config.mjs`, `util.mjs`, the proof's
+test/replay/fixtures, `tool/package*.json`, the workflow). `npm run test:fast` runs the subset. So a tool change outside the
+notice closure is fast to land.
 
 Owner's page: https://claude.ai/artifact/3eWSU2EvP27ttdJBZGjDJT (keep it in place; it surfaces starting a successor). He
 answers by page comments and by **Claude Docs comments** (load the docs skill; his marked words there count).
 
-## The over-conservative-rules fold — STATE (the owner's recorded decision of 29 Nov authorises each merge)
+## State: the over-conservative-rules fold is COMPLETE
+All of it is merged into main. By earlier generations: G4+G6 (437), G5 (438, 439), G1 Rule 1 (440), G1 Rule 2 (441) by #24;
+G3a (444), G2a (445), G2b (446) and the development-velocity principle extension (447) by #25. By **#26 this session**:
+- **G2c** (PR 448): removed the overstated "may find a change in an equivalent rewrite, never miss one in a different one"
+  sentence in design part 2 §7 (inaccurate under the merged "only stated types or bounds tell" tightening). Text-only.
+- **A new PROCESS archives its predecessor** (PR 449): owner's decision; design part 4 §5 + PROCESS starting text + record.
+  #26 archived the backlog #22, #24, #25.
+- **Required-run scoping** (PR 450): above. Owner confirmed the fold permission covers it ("Item 2: as recommended").
+- **Write-budget model** (PR 451): owner's correction — one product-wide allowance, not divided per session, one product at
+  a time. The per-role shares (`pace.mjs` SHARES) stay as the coordination mechanism (each session is on its own machine and
+  GitHub does not expose the live account-wide content-creation count, so pre-allocation is how they stay under the shared
+  cap); the one product already holds the whole cap. The per-product-config idea (old G3b) is dropped. A single live pool
+  across a product's sessions rides with the records store. Design part 6 §3 + record. ("Item 3: as recommended".)
+- **Test-selection research note** (PR 452): `process/research/test-selection-30nov.md`. The required-run scoping is a
+  specific carve-out; the **general "run only affected tests" mechanism is to be built with the tool work** ("Item 2: as
+  recommended"), tests declaring their deps incl. runtime data, fail-safe; it subsumes the carve-out.
 
-Decision in the `changes` shared-state record (issue 33). Implementation map:
-`process/research/conservative-rules-implications-29nov.md`. His dated words + per-group summary:
-`process/design-decisions-3.md`.
+Deferred on the owner's word: **Rule 4** (oversized-notice spill) until the records-store tool design is finalized,
+developed, debugged and merged. The `changes` shared-state record (issue 33, 19 entries) and the owner's page are current.
 
-**DONE and merged into main:**
-- **G4+G6** (PR 437), **G5** (PRs 438, 439), **G1 Rule 1** (PR 440), **G1 Rule 2** (PR 441) — by PROCESS #24.
-- **G3a** (PR 444): merge wait narrowed to DIRECT providers — dropped "and theirs in turn" (design 02 §8, `uses.mjs`
-  `usesOf`, build 1b cmd 6). A transitive ripple is carried by the notice after the provider merges.
-- **G2a** (PR 445): package/host version-bump auto-notify REMOVED (his resolved choice). `versionNotices`/`packageVersions`
-  deleted from `notice.mjs` + the loop in `notify.mjs`; the uses-file `packages` recording and facility `versions` stay for
-  the check/reader. design 02 §7, build 1b/5b/5c, arch.md, who-is-told tests. `notice()` untouched → notice-proof unchanged.
-- **G2b** (PR 446): mock telling narrowed to a real interface change of the mocked member (`notice.mjs` gates the mock
-  reason on the member being a changed item; point 1 already covers changed-member mocks). notice-proof unchanged.
-- **Development-velocity principle** (this handover's PR, text-only): the operational-caution extension above, in design
-  part 1 §6, with the real-scale clause reworded; decision entry moved to `design-decisions-3.md` (file 2 was full).
-
-**REMAINING (lower-value; the owner said the new PROCESS finishes the plan):**
-
-1. **G2c — equivalent-rewrite precision: essentially DONE; only a text cleanup remains.** A worker verified against the real
-   measurements (`process/research/precision-26nov/measure.mjs`) that the precision tightening was already merged on 26 Nov
-   (the "only stated types or bounds tell" decision). The residual computed-means parts that still tell (`instances`,
-   `needsThis` in `notice.mjs` `compareItem`) **cannot** be dropped — dropping them adds **15 real misses** on the converted
-   proof (e.g. Y02, Z05, V04, U07, T01: a value becoming a class instance / needing `this`, where the stated type is
-   unchanged so this is the only signal). Keep them; `--same` is the valve for the over-reports. So remaining G2c = remove
-   the now-redundant licence sentence "The tool may find a change in an equivalent rewrite, never miss one in a different
-   one." from `design/02-...md` §7 ("What changes", ~line 90), optionally narrow the over-approximation comment in
-   `means.mjs` (a tool file → triggers the required run, so weigh it), and record the finding. **No expected.json change.**
-   **Do not try for "16→1"** — that is a separate additive proposal (misses.md P1–P4), not this item.
-2. **G3b — per-product write-shares** (`pace.mjs` SHARES → a process-config value): tuning only; **no current need** (one
-   product runs). The 29-Nov decision called the shares "tunable," not "build now." Recommend defer unless/until two
-   products run. Do not build unneeded config plumbing.
-3. **Rule 4 — oversized-notice spill** (`noticecomments.mjs`, `commands.mjs` `tooMany`): interim; likely mooted by a hosting
-   record store (open scale thread). Recommend defer; confirm with the owner before investing.
-
-**The gate fix the owner wants (stop needless test runs — his repeated direction this session):** scope the required run so
-it does not replay the ~2-min notice-proof on tool changes that cannot affect it (run the notice-proof only when the notice
-closure changes — `tool/lib/notice/**`, `usesfile.mjs`, the proof fixtures/helpers; always run the fast tests). Workflow is
-`.github/workflows/tool-tests.yml`; add a `test:fast` script. Within standing approvals (workflow change, merge once checks
-pass), but it is a process change so land it on his word (he directed it this session). **CRITICAL soundness finding from the
-worker:** `neededAndMissed==0` on `expected.json` is **necessary but NOT sufficient** to validate a notice narrowing — on the
-unconverted fixture every module is also told via outside-standard places, masking misses. The real gate is the **converted
-proof** (`precision-26nov/measure.mjs` against `needs.json`). Use it before any further notice narrowing, and have the gate
-fix keep that in mind.
+## THE NEXT WORK (the owner's direction, 30 Nov): the expanded administration tool to overcome Claude limitations
+civicsmith stays halted until the tool changes are fully merged, so this is the critical path. Start from the research
+(read first): `process/research/admin-tool-27nov/state.md`, then `admin-tool-27nov/` (parts A–C, synthesis D), and
+`scale-thread-29nov.md` (the scale synthesis). The owner's review doc: artifact `RDKPVKMMCVcQ3EuUrudb3A`.
+- **The administrator tool — T1 or T2** is open; recommended **T2**. This is where the **records store** is designed — and
+  the records store is the keystone: **Rule 4, the write-budget single live pool, and the general test-selection all now ride
+  on it.** Designing it unlocks all three. "No change" / T1 remain options; put it to him in the one-form way.
+- **The build plan of purposes** (research `build-plan-purposes-27nov.md`): recommended **B** (an ordered sequence of
+  purposes, each with a completion condition, the tool advancing). Changes a few requirements, so needs his explicit word.
+- **One home for your words, and folding** (the single-home/folding design): agreed in principle, not yet designed
+  concretely. The tool makes folding affordable and enforces only the mechanical parts.
+- When the tool work is scoped, build the **general test-selection** into it (`test-selection-30nov.md`).
+Do not build any of this without his decision on direction; it changes requirements/adds capability (design part 6 §7).
 
 ## His working rules (keep exactly)
-His marked words, or his clearly-provided text/instruction, only; never record your summary as his. No needless test runs; no
-asking for what the rules already grant (the new principle). State a status only from a read of the system. Plain words, each
-item explained. Workers in separate folders, narrow briefs; check their key claims. **Stop over-conservatism** — "caution is
-a cost, paid only against a measured failure or your word"; never trace the record to put a conservative choice back on him.
-Keep a rule only against a concrete uncaught failure or a load-bearing requirement.
+His marked words, or his clearly-provided direction, only; never record your summary as his. No needless test runs; no asking
+for what the rules already grant. State a status only from a read of the system. Plain words, each item explained, options
+with "no change" among them, groups considered together. Workers in separate folders, narrow briefs; check their key claims.
+**Stop over-conservatism** — "caution is a cost, paid only against a measured failure or your word"; never trace the record to
+put a conservative choice back on him; keep a rule only against a concrete uncaught failure or a load-bearing requirement.
 
 ## Products
-- civicsmith (`neobobkrause/civicsmith-copy`, `p4-tranche`): HALTED on his word since 06:06Z 27 Nov, Process4 7916c03, t3
-  round 2. ROOT #15 `session_012hdw2RQGkUErRLz5b4g42k` (knows PROCESS #25). Once the fold is done and he approves, civicsmith
-  can move to the new version (the fold fixes what halted it).
-- process3-probes: no ROOT on this account.
+- **civicsmith** (`neobobkrause/civicsmith-copy`, `p4-tranche`): HALTED on his word since 06:06Z 27 Nov, Process4 7916c03,
+  t3 round 2. **It stays halted until the tool changes are fully merged** (his word, 30 Nov) — no move to the latest Process4
+  until then. ROOT #15 `session_012hdw2RQGkUErRLz5b4g42k` (knows PROCESS #26; message it on your start).
+- **process3-probes**: no ROOT on this account.
 
 ## Implementation notes
-- **Decision record spans three files.** `design-decisions-2.md` is full (~58 KB after this move); put NEW subjects and
-  growing entries in `design-decisions-3.md`; update file-1/file-2 entries only in place and keep them under 60,000.
-  `decisions-index.md` routes each subject to its file. Keep the design updated in the SAME pull request as each decision.
-- **`Length: N lines` headers** on every design/ and build/ file (and starting texts): update when your edit changes the
-  count. Decision-record files have no such header.
-- **The notice proof** (`tool/test/notice-proof.test.mjs`): any who-is-told logic change re-records `expected.json` (keep
-  `needs`; assert neededAndMissed stays 0) — but see the worker's finding above: that is not a sufficient gate; the converted
-  proof is. notice-proof alone takes >120s — background it.
-- **Starting texts** are under 8,192 bytes and ≤10 rules — check after editing.
+- **Decision record spans three files.** `design-decisions.md` and `-2.md` are full; put NEW subjects and growing entries in
+  `design-decisions-3.md` (~14.9 KB; keep under 60,000). `decisions-index.md` routes each subject. Keep the design updated in
+  the SAME pull request as each decision.
+- **`Length: N lines` headers** on every design/ and build/ file (and starting texts): update when your edit changes the line
+  count (a mid-line edit does not). Decision-record files have no such header.
+- **The notice proof** (`tool/test/notice-proof.test.mjs`): any who-is-told logic change re-records `expected.json` (assert
+  neededAndMissed stays 0) — but that is necessary, NOT sufficient; the real gate for a notice narrowing is the converted
+  proof (`process/research/precision-26nov/measure.mjs` against `needs.json`). notice-proof alone takes >120s — background it,
+  or rely on the required run (now scoped so it only runs when the closure changes).
+- **Starting texts** are under 8,192 bytes and ≤10 rules — check after editing (`starting_texts/process.md` is 6,148 bytes).
+- **Archiving the predecessor** works via the claude-code-remote `archive_session` tool (same account/repo).
