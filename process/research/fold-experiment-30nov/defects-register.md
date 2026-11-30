@@ -88,7 +88,42 @@ entirely. (A process-design question for the records-store/map work.)
 record; cross-repo read refused" rule appears in entries 6 and 7 (consistent). A few further overlaps were
 flagged across dd2/dd3, none asserted as true duplicates.
 
-## More to come
+## A2 — design-side map + audit (30 Nov)
 
-A2 (design-side map + audit) and A3 (the generated updated design + apples-to-apples size) append here.
-Nothing is applied until the adopt-vs-keep decision.
+Whole design mapped+audited in three groups (g1 parts 0–2; g2 parts 3–5; g3 parts 6–10). **The design is at
+its folded floor** — total recoverable intra-design redundancy is ~1–2 KB out of 143 KB (g2 ~300–600 B; g3
+~one sentence; g1 ~1–3% of 33 KB, concentrated below). 0 intra-design contradictions. The staleness lives in
+the *record*, not the design (the design leads; the record lags) — consistent with A1.
+
+**Defects / fixes for the decision point:**
+- **Glossary restatement engine (design 00 §6).** 9 of ~41 glossary entries RESTATE an operative rule/figure
+  verbatim whose home is a part — Slot ("Eight by default…" ↔ 02b §5, verbatim), Module ("may use only
+  modules before it" ↔ 02 §1), "the AI decides everything technical…" (↔ 01b §1), the Interface/domain/range/
+  Conversion block (↔ §7), Architecture-bug, Standing page, Mechanical edit, Deploy token, Worker. Same cure
+  as the record: the glossary should *define the term and point to the home*, not restate the rule — removing
+  this redundancy and its drift risk. (The rest of the glossary is legitimate pure definitions/pointers.)
+- **D1 (g2): one true intra-design duplicate** — the "research through an index" rule stated in full in both
+  design 04b §3 and 05c §3. Fold to one home + a pointer.
+- **Dangling cross-ref (g3): design 06 §3 says the live write-pool is "deferred to the records store (part
+  10)," but "records store" appears nowhere else in design/ and part 10 has no such item.** Fix the pointer
+  when the records store is designed.
+- **Minor: per-file "Length: N lines" headers are off by ~1** in several design files (mechanical fix).
+
+**RESOLVED (the one owner question the experiment surfaced):**
+- **Two products at once vs one at a time.** Design 02b §5 provides a per-product slot *share* for two products
+  at once ("Unproven: two products have never run at once"); the 30 Nov write-budget decision is "one product
+  at a time" and dropped the per-product *write*-share. **Owner's decision (30 Nov, direction): KEEP the
+  two-product slot provision as latent capability.** No change to 02b §5. (Not a defect.)
+
+**The authoritative design.** Owner's decision (30 Nov, direction): keep the current design as authoritative
+(not replace it with a generated clone). Therefore the stale-entry fixes above are GO — applied to the live
+canon at this decision point, no longer deferred. (PROCESS #29's first task.)
+
+See `experiment-conclusion-30nov.md` for the overall conclusion, the apples-to-apples size answer, and the
+records-store design considerations.
+
+## Still to come (only on the owner's word)
+
+A3 (generate the whole updated design for an apples-to-apples size number) — now likely confirmatory, since
+A1+A2 measured the recoverable redundancy directly. Nothing here is applied to the live canon until the
+adopt-vs-keep decision.
