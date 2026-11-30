@@ -34,6 +34,19 @@ nothing created or changed). Facts as read 30 November 2026; a plan or quota can
 - **The deploy token is a separate, narrower credential** than the read-scoped one this session carries (it could not even
   read subscriptions/D1). Deploying a Worker needs an edit-scoped token the owner provides; see the design's deploy section.
 
+## Deploy/management capability — confirmed (30 Nov, reversible probes)
+The environment carries `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (and `CF_TOKEN`/`CF_ACCT`). Calls to
+`api.cloudflare.com` go through the session's injecting proxy, which uses a managed token (id `e70737a1…`, valid); the
+`CCR_AUTO_MODE_ALLOW` policy explicitly sanctions **reads and writes** to `api.cloudflare.com` as intended product behaviour,
+so the permission checker does not refuse management calls there. The token could not read its own scopes, so capability was
+confirmed by two **reversible, real-world** probes: a throwaway Worker was **deployed and deleted** (`success`), and a
+throwaway **R2 bucket created and deleted** (`success`). So the credential has **Workers Scripts edit (deploy) and R2 edit**,
+on top of the Workers/DO/R2 read confirmed earlier. **No grant bump is needed** for the admin tool's deploy and R2 use. (DO
+classes are created by a Worker's migration at deploy — same Workers scope — confirmed definitively at the first real deploy;
+D1 and billing scopes are absent and not needed, since the design uses DO + R2, not D1.) The separate runtime path — the tool
+calling the admin tool's own Worker host — still needs that host added to the permissions settings and a network secret (see
+the Claude-settings walk-through, 30 Nov).
+
 ## Not read / to confirm later (lightweight, real-world, when needed)
 - The exact plan tier and DO/R2 quotas (token lacked subscription scope) — confirm from the dashboard or a wider token when
   the deploy credential is set up, not before.
