@@ -13,6 +13,7 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - A refused act, an act that cannot be done, and naming a role to message it — `design-decisions.md`
 - When a role is refreshed, and its wake — `design-decisions.md`
 - Archiving a superseded PROCESS session — `design-decisions-3.md`
+- The GitHub write budget: one product-wide allowance — `design-decisions-3.md`
 - Writing a lane's entry before the lane starts — `design-decisions.md`
 - Codex — Claude Code first, Codex later — `design-decisions.md`
 - The reading values and how they are measured — `design-decisions.md`
