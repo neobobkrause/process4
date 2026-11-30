@@ -43,7 +43,16 @@ authoritative**; **KEEP the two-product slot provision (design 02b §5) as laten
 item); refresh to #29; **FIX the stale entries the map found** (the decision point has arrived, so the register's fixes are GO,
 no longer deferred).
 
-## #29 FIRST TASK: apply the defect fixes (the owner directed it)
+## #29 PROGRESS (added by #29, 30 Nov ~22:45Z)
+#29 is live (session_012hdw2UZRFunWhoqX6mK5nw); named itself, recorded gen 29 in handover-process, messaged civicsmith ROOT
+#15, archived #28. **FIRST TASK DONE** — the defect fixes are applied and merged (PR 466 → main b6b3212): dd1/dd2/dd3 stale
+entries folded current (owner's exact words kept), the one intra-design duplicate (04b §3 ↔ 05c §3) folded to a pointer.
+Note: the Length headers were already correct (register's "off by ~1" no longer held) — verified, not blindly applied. The
+standing page is updated to #29 (version 66); A5/C3 moved to Done (they were decided in dd3 but still shown open on #28's page).
+**Now awaiting the owner** on the gated main work (records store — both facets need his word) and the ask-once items. The
+records-store MAIN WORK section below (by #28) still stands as the plan.
+
+## #29 FIRST TASK (DONE, PR 466): apply the defect fixes (the owner directed it)
 From `process/research/fold-experiment-30nov/defects-register.md` — apply to the LIVE canon now. Record-maintenance folds: bring
 each record entry's "rule as it now stands" current with the design and latest dated decision, **keeping the owner's exact
 dated words** (rewrite in place, shown once, not an approval gate — design part 5 §5). They merge as process changes bringing
