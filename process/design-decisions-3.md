@@ -29,9 +29,15 @@ entry named:
   that make the narrows safe. (Subjects "Who a change tells", "How a notice reaches a user", "The round: slots, merge order,
   blocked jobs and a flaw handed back".)
 - **Group 2 (over-detection).** Narrow the equivalent-rewrite over-report (the precision tightening) and mock telling (only
-  on a real interface change of the mocked member); keep the late-notice rule. Remove the auto-notify on a package or host
-  version bump (design part 2, section 7, point 4) — his resolved choice; the exposure is caught at the using module's next
-  job, the walks, and the release-time install and update. (Subjects "Who a change tells", "How `notify` reads the product".)
+  on a real interface change of the mocked member); keep the late-notice rule. The equivalent-rewrite precision was the
+  26-November "only a change of an item's stated types or bounds tells" tightening (already in force); under it the design's
+  blanket sentence that the tool "may find a change in an equivalent rewrite, never miss one in a different one" is removed as
+  inaccurate (30 November 2026), while the computed-means signals that still tell — a value becoming a class instance, an item
+  newly needing `this` — are kept, since dropping them would miss real changes whose stated type is unchanged (verified
+  against the converted proof), with a job's `--same` record the valve for the over-reports. Remove the auto-notify on a
+  package or host version bump (design part 2, section 7, point 4) — his resolved choice; the exposure is caught at the using
+  module's next job, the walks, and the release-time install and update. (Subjects "Who a change tells", "How `notify` reads
+  the product".)
 - **Group 3 (GitHub throughput).** Keep the throughput margins as mechanisms that each track a published GitHub limit; make
   the per-role shares a per-product process-config value and the 30-minute cap freely tunable. Narrow the merge wait to
   direct providers (drop "and theirs in turn", design part 2, section 8); keep the no-uses-file direct-import fallback.
