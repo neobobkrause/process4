@@ -4,6 +4,9 @@ PROCESS records research here before it proposes a change (design part 6 §7; it
 governing text (design part 5 §3): PROCESS reads this index in full and opens a file when a question needs it. One short
 line per file, with its outcome; keep it current.
 
+## 30 Nov 2026
+- `test-selection-30nov.md`: item 2's required-run scoping is a specific carve-out for the one slow test (the notice proof, PR 450), not a general mechanism; the owner's point that generality matters as the tool grows; decision "Item 2: as recommended" — build the general "run only affected tests" mechanism with the tool-capabilities work (tests declare their deps, runtime data included; fail safe), which subsumes the carve-out.
+
 ## 29 Nov 2026
 - `conservative-rules-implications-29nov.md`: the fully-researched implications of the audit's candidates (four parallel workers, claims verified against the design); the result is selective, not sweeping — narrow G1 R1/R2/R4, G2 (equivalent-rewrite, mocks), G3 transitive-merge-wait, G4 foresee/replace/switch-sweep, G5 R19/R13/R21, G6 three-refusals; keep the correctness floors, published-limit guards, acceptance tests and measured invariants; R20/@overload are reader work; package/host retest and the internal walk are his call; plus the interaction with the upcoming tool capabilities. Grounds for the "rules to remove" doc; supersedes the raw audit below.
 - `scale-thread-29nov.md`: the live synthesis of the scale conversation (the scale invariant; Class A externalise-and-slice vs Class B genuine-global-ripple/locality; decision-folding and single-home; the build-plan model; what is open) — written at PROCESS #22's refresh so the thread survives; read first for the scale work.
