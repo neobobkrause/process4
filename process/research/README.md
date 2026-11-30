@@ -38,7 +38,11 @@ coding standard's design and proofs ("Decision: C, the full standard, with the f
 
 ## Resolved (folded; outcomes in the decision record, files kept in `process/research/`)
 
-- **30 Nov** — required-run scoping as a one-slow-test carve-out (`test-selection-30nov.md`, above).
+- **30 Nov** — required-run scoping as a one-slow-test carve-out (`test-selection-30nov.md`, above). The fold/map experiment
+  (`fold-experiment-30nov/`, `experiment-conclusion-30nov.md` first) — A1+A2 COMPLETE: the design is at its folded floor
+  (~1–2 KB recoverable of 143 KB); the real redundancy/staleness lives in the decision record's and glossary's restatement
+  engines; A3 skipped, the current design kept authoritative, the defect fixes applied (PR 466, by #29). Its conclusion §3
+  feeds the records-store governing-document facet (the admin-tool live thread, above).
 - **27 Nov** — status-from-the-system; sizes/handovers/goals; t3 turned conversions→fixes (X/Y); reading-sets over the
   maximum; symbol/member names (office-readers #15); GitHub limits across the account ("Decision: K1–K5"); job-reading
   trim ("Decision: C & D"); trial of who-is-told on process3-probes.
