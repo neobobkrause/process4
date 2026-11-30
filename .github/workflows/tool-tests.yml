@@ -3,6 +3,15 @@
 # tool's own tests only on a ready pull request that changes a file of the tool; a draft, and a
 # pull request that changes no file of the tool, pass at once (the owner's decision, 22 Nov 2026).
 # A file of the tool: tool/, shims/, the two starting texts the tool fills in, and this workflow.
+#
+# The fast tests always run on a tool change. The slow notice proof (notice-proof.test.mjs, a
+# ~2-minute replay of 150 recorded changes) runs only when a change can affect it: a file in its
+# closure changed (the owner's development-velocity principle, 30 Nov 2026; part of the
+# over-conservative-rules fold). The notice closure is tool/lib/notice/, and the files it reaches
+# outside it (usesfile.mjs, config.mjs, util.mjs), the proof's own test, replay and fixtures, the
+# tool's package files (the pinned type reader), and this workflow. The fast notice tests
+# (who-is-told, notify, refs, related) run on every tool change regardless, so a change outside the
+# closure is still covered.
 name: tool-tests
 on:
   pull_request:
@@ -18,7 +27,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: did a file of the tool change
+      - name: did a file of the tool change, and is the notice proof in scope
         id: changed
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -28,6 +37,11 @@ jobs:
             echo "A draft: passed at once. The tool's tests run when it is marked ready, if a file of the tool changed." | tee -a "$GITHUB_STEP_SUMMARY"
           elif git diff --name-only "$BASE" HEAD | grep -qE '^(tool/|shims/|starting_texts/(job|walking-session)\.md$|\.github/workflows/tool-tests\.yml$)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            if git diff --name-only "$BASE" HEAD | grep -qE '^(tool/lib/notice/|tool/lib/usesfile\.mjs$|tool/lib/config\.mjs$|tool/lib/util\.mjs$|tool/package(-lock)?\.json$|tool/test/notice-proof\.test\.mjs$|tool/test/notice-replay\.mjs$|tool/test/usesfiles\.mjs$|tool/test/fixtures/notice-proof/|\.github/workflows/tool-tests\.yml$)'; then
+              echo "proof=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "A file of the tool changed, but nothing in the notice proof's closure: the fast tests run; the ~2-minute notice proof is skipped (it cannot be affected)." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
           else
             echo "No file of the tool changed: passed at once." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
@@ -37,7 +51,10 @@ jobs:
           node-version: '22'
       - name: the tool's tests
         if: steps.changed.outputs.run == 'true'
+        env:
+          PROOF: ${{ steps.changed.outputs.proof }}
         run: |
           git config --global user.email tool-tests@example.com
           git config --global user.name tool-tests
-          cd tool && npm ci --no-audit --no-fund && npm test
+          cd tool && npm ci --no-audit --no-fund
+          if [ "$PROOF" = "true" ]; then npm test; else npm run test:fast; fi
