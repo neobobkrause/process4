@@ -274,3 +274,29 @@ Points 1 and 2 are "keep as-is" rulings and change nothing in the design; point 
 **The owner's words.** 30 November 2026, PROCESS #29's session, in answer to being asked whether to record the two rulings
 above (together with the prototyping-and-measurement discipline, recorded under "Development velocity"): "Decision: record
 all three." The two "keep as-is" resolutions trace to his 30 November direction given during the experiment.
+
+### Subject: The records store — the governing-document writer
+
+**The rule as it now stands.** The records store's second facet makes the process's own tool the only way to change the
+governing documents — the design, the decision record, the build texts, the starting texts; configurable per repository, so a
+product later names its own foundation (such as civicsmith's multilayered taxonomy). A single map (subject to its one home),
+kept by the tool by raising the indexes that already exist into one authoritative map, drives every change: one tool
+operation finds the subject's home, serves the AI that home and its neighbourhood, the AI folds the change in (never
+appends), and the tool updates the map as a side effect, enforces the structural invariants (one home, home exists, no
+structural duplication, size, cross-references resolve) and commits as a process change. The governing documents and the map
+stay in GitHub (git — version control, review by diff, history, the owner's own merge of his approvals); the Cloudflare
+operational store (the other facet) holds no governing document. The owner confirmed the direction 30 November 2026 ("force a
+tool to be the only means by which changes can be made, and that tool will use the map to find its home so that the AI can
+properly fold it rather than just append").
+
+Its enforcement carries a gate: the tool is the only way in — the edit tools are denied on the governing-document paths, and
+the required run refuses a change that leaves the map out of step, a subject with two homes, or a text over its maximum; the
+residue is held by text (the tool guards mistakes, not a session bent on defeating it, design part 6, section 1). The gate
+adds a refusal and so crosses the no-new-gates rule (design part 6, section 7), so it needed the owner's explicit word, as A5
+and C3 did. The concrete design is `process/research/governing-documents-design-30nov.md`; it becomes build texts when the
+tool is built, and this entry leaves the design document's operating text unchanged until then (as with the administrator
+tool). The failure the gate guards is measured (the decision-record drift the fold experiment found; the bloat that pushed
+reading sets over the maximum).
+
+**The owner's words.** 30 November 2026, PROCESS #29's session, on the gate: "Decision: I approve the gate you've described."
+He directed the build the same day (unmarked): "Start building."
