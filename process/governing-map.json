@@ -1543,12 +1543,12 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4608,
+      "bytes": 4989,
       "header": {
-        "lines": 31,
+        "lines": 32,
         "last": "Rules"
       },
-      "lines": 31,
+      "lines": 32,
       "last_section": "Rules",
       "homes": [
         {
