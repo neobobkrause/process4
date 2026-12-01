@@ -11,6 +11,9 @@ new live thread.
 
 **The administrator tool / records store** — civicsmith's critical path; the keystone (Rule 4, the write-budget live
 pool and general test-selection all ride on it):
+- `trial-launch-01dec.md`: the launch path for the records-store trial on process3-probes (pure build A–D done) — the
+  owner's acts (token permissions, approvals merge, env host, process3-probes-on-biocloudflare, ROOT start) with
+  PROCESS's deploy/wire between; token scope and start-vs-bundle decided; the open items. Surfaced on the owner's page.
 - `admin-tool-design-30nov.md`: the concrete load-bearing design (function set; the Cloudflare store — one-writer DO,
   idempotency, derived owed acts, the `state.mjs` seam; fail-safe binding; build stages A–D; open items). Grounded in
   `admin-tool-27nov/h-architecture.md` and the prototype (`admin-tool-27nov/prototype/`, 20/20 tests).
