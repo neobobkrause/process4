@@ -13,7 +13,7 @@ import { docMapCmd, docCheckCmd, docHomeCmd, docUpdateCmd } from './lib/govdoc.m
 import { roleFor, useRole } from './lib/pace.mjs';
 import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from './lib/walk.mjs';
 import { releasePrepare, releasePublish } from './lib/release.mjs';
-import { exportState } from './lib/migrate.mjs';
+import { exportState, importState } from './lib/migrate.mjs';
 import { parseBlock } from './lib/github.mjs';
 import { JOB_MARK, RECORD_MARK } from './lib/round.mjs';
 import { TEST_MARK } from './lib/testrecord.mjs';
@@ -69,6 +69,7 @@ const commands = {
   'state read': (ctx, a) => c.stateRead(ctx, a._[0], a),
   'state write': (ctx, a) => c.stateWrite(ctx, a._[0], a),
   'state export': (ctx, a) => exportState(ctx, a),
+  'state import': (ctx, a) => importState(ctx, a),
   listing: (ctx, a) => listingCmd(ctx, a._[0], a),
   notify: (ctx, a) => notifyCmd(ctx, pr(a)),
   check: (ctx, a) => checkCmd(ctx, a._[0], a),
@@ -116,6 +117,7 @@ export const HELP = {
   'state read': 'state read [<record>] [--repository <owner/name>]: prints one record of the shared state, or all.',
   'state write': 'state write <record> --from <file> [--create [--process]]: rewrites one record in place; --create makes the issue and its empty records once.',
   'state export': "state export [--to-issue] [--out <file>]: reads the current product's state service (process.json state.url/state.product, or the environment). With --to-issue, writes each of the service's records into this repository's GitHub shared-state issue (making the issue and any missing records, rewritten in place) so the GitHub backend can resume. Otherwise writes a JSON backup of the records and the whole event log to --out <file>, or prints it. Reads the service; never writes to it.",
+  'state import': 'state import: ROOT runs this once (re-runnable) to populate the product\'s state service from the current GitHub state: the shared-state records, the module list with each module\'s converted state, and every job pull request\'s facts (opened, tests, blocked, merged or closed). Each event carries a natural idempotency key, so an unchanged re-run collapses to duplicates and a changed fact is a 409 (run reconcile); events are sent in ascending time order (the module list first, the records last) with the import key.',
   listing: 'listing <module> [--at <commit>]: writes the product at that commit (default HEAD) into a folder outside the working tree and prints the module\'s listing: each item\'s means, its stated kinds and bounds, a message kind\'s channel (@message), and what the tool works out from its code; writes nothing to GitHub.',
   notify: 'notify <pr>: for a merged pull request, prints the notice for each module whose files the merge changed, or whose item\'s meaning ARCH named or the job declared, in module order: its changed items (only a change of an item\'s stated types or bounds: what it accepts or hands back, accepting more included, its bound lines, a new type error, and a program it starts: its start arguments and output; its errors, other channels, settings, arguments written into and a constant\'s value within its type tell no one; describing, a part read as any value (none stated, or unknown) now stated, with the code unchanged or at the module\'s conversion, is none, and at a conversion every other change tells; an item the pull request records with push --same tells no one, nor does what takes it in only; a new item tells no one unless it changes what a name already used resolves to: a name another module answers in the tables of operations, or a name reached through a module that hands the provider on by export *), and the modules told, found in their uses files: users of a changed item, places outside the standard, tests that mock the provider, order faults (of a module with no uses file, read from its imports), and modules with no uses file that import it, directly or through a module that re-exports it, name a path into it or that the tool cannot follow; and, where the merge changes a package\'s version or the host\'s (the facility list\'s versions), a notice from that package to each module whose uses file names it. A module whose files the pull request changed and whose tests its test record ran whole on the merged result (a pass of scope whole module naming it in modules, at a commit from which the merge commit differs in uses files at most) is not told. Writes each told user\'s reasons into its open job\'s block (printing that ARCH messages the job), or with no open job into notice comments on the merged pull request, which the waiting-work record names.',
   check: 'check <module> [--files <list>]: prints each use of a module not before this one in the order (from its uses file; without one, its imports), each disagreement of a structured comment with its code, and of the code with a provider\'s stated interface, with file and line; exit 1 if any.',

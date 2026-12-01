@@ -25,10 +25,10 @@ export function base(cfg) {
 // One synchronous request to the service, through the child. The bearer key is the environment's; in production the proxy
 // injects the real one, so the placeholder here is correct (design part 3 §3, "Identity"). A dead child or a non-2xx
 // answer is a plain failure with what it said.
-export function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000 } = {}) {
+export function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000, key } = {}) {
   const url = base(cfg).url.replace(/\/$/, '') + path;
   const p = spawnSync(process.execPath, [CHILD], {
-    input: JSON.stringify({ url, key: process.env.P4_STATE_KEY || 'x', method, body, timeoutMs }),
+    input: JSON.stringify({ url, key: key || process.env.P4_STATE_KEY || 'x', method, body, timeoutMs }),
     encoding: 'utf8', timeout: timeoutMs + 2000,
   });
   if (p.status !== 0) fail(`the state service did not answer: ${(p.stderr || p.error?.message || '').trim().slice(0, 300)}`);
@@ -68,6 +68,16 @@ export function serviceWriteRecord(cfg, key, data, words = '', { call = syncCall
 export function serviceCreate(cfg, keys, { call = syncCall } = {}) {
   for (const key of keys) serviceWriteRecord(cfg, key, {}, '', { call });
   return serviceReadRecords(cfg, { call }).records;
+}
+
+// Sends one event to the service under an explicit idempotency key (POST /events). A replay (import, reconcile, the
+// outage spool) may carry the event's own time as `at`, which the service honours only for the import key; the import key
+// is passed as `key` here (the tool's P4_STATE_IMPORT_KEY, else P4_STATE_KEY). Returns the service's answer
+// ({ seq, at, duplicate }); a 4xx (a key reused for a different body, 409) throws, as syncCall does.
+export function serviceAppend(cfg, { key, kind, body = {}, actor = null, at = null }, { call = syncCall, key: bearer } = {}) {
+  const { product } = base(cfg);
+  const ev = { key, kind, body, actor, ...(at ? { at } : {}) };
+  return call(cfg, `/p/${product}/events`, { method: 'POST', body: ev, key: bearer });
 }
 
 // The whole event log, oldest first, read a page at a time (the service returns events with seq above `after`, at most

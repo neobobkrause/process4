@@ -6,9 +6,13 @@ import { join } from 'node:path';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { exportState } from '../lib/migrate.mjs';
-import { readRecords } from '../lib/state.mjs';
-import { config, ctxFor, fakeGitHub, makeRepo, productFiles, write } from './helpers.mjs';
+import { exportState, importState } from '../lib/migrate.mjs';
+import { PRODUCT_RECORDS, create, readRecords, writeRecord } from '../lib/state.mjs';
+import { block } from '../lib/github.mjs';
+import { JOB_MARK } from '../lib/round.mjs';
+import { TEST_MARK } from '../lib/testrecord.mjs';
+import { git } from '../lib/util.mjs';
+import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles, write } from './helpers.mjs';
 
 // A state service held in memory, seeded with records and an event log; it answers GET /records and GET /events the way
 // the real Worker does (records are the packed { data, words } value; events carry a seq). It refuses any write, so the
@@ -88,4 +92,109 @@ test('state export --to-issue refuses when the service holds no records', () => 
   const gh = fakeGitHub();
   const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
   assert.throws(() => exportState(ctx, { 'to-issue': true }), /no records/);
+});
+
+// A state service that enforces what the real Worker enforces for a replay: idempotency by key (a key reused with the
+// same body is a duplicate; with a different body, a 409), and time order (an imported event older than the newest is a
+// 409). So a test that passes proves import sent its events in ascending time order.
+function fakeImportService() {
+  const byKey = new Map();
+  const records = {};
+  const posted = [];
+  let lastAt = null;
+  let seq = 0;
+  const call = (cfg, path, { method = 'GET', body } = {}) => {
+    if (method === 'POST' && path.endsWith('/events')) {
+      posted.push(body);
+      const hash = JSON.stringify([body.kind, body.body, body.actor ?? null]);
+      if (byKey.has(body.key)) {
+        if (byKey.get(body.key) !== hash) throw new Error('the state service answered 409: a key was used for a different event');
+        return { seq, at: body.at, duplicate: true };
+      }
+      if (body.at && lastAt && body.at < lastAt) throw new Error(`the state service answered 409: an event at ${body.at} is older than the newest (${lastAt})`);
+      byKey.set(body.key, hash);
+      seq += 1;
+      lastAt = body.at || lastAt;
+      if (body.kind === 'record.put') records[body.body.key] = body.body.data;
+      return { seq, at: body.at, duplicate: false };
+    }
+    if (method === 'GET' && path.endsWith('/records')) return { ...records };
+    throw new Error(`fake service: no ${method} ${path}`);
+  };
+  return { call, posted, records };
+}
+
+// A product with two converted modules, a merged job (with a passing test record) and an open job, the GitHub shared-state
+// issue made with its records, and process.json naming the state service.
+function importRepo() {
+  const root = makeRepo({
+    'process.json': config({ state: { url: 'https://svc.example', product: 'proddy' }, slots: { default: 8, share: 2 } }),
+    'process/modules/order.txt': 'dates\norders\n',
+    'process/modules/dates.json': { name: 'dates', files: ['src/dates/'], tests: ['test/dates/'], uses: [] },
+    'process/modules/orders.json': { name: 'orders', files: ['src/orders/'], tests: ['test/orders/'], uses: ['dates'] },
+    'process/modules/dates.md': '- **R1** [met] one\n',
+    'process/modules/orders.md': '- **R1** [met] one\n',
+  });
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']); // merged conversion PRs job/dates.1, job/orders.1
+  const { issue, records } = create(gh, 'o/product', PRODUCT_RECORDS, () => {});
+  writeRecord(gh, 'o/product', issue, records, 'roles', { process: 'session_p', arch: 'session_a' }, '');
+  // a merged ordinary job for dates, with a passing test record
+  const d2 = gh.createPR('o/product', { head: 'job/dates.2', base: 'tranche', title: 'dates 2', draft: false });
+  Object.assign(d2, { created_at: '2026-11-10T00:00:00Z', state: 'closed', merged_at: '2026-11-10T01:00:00Z' });
+  gh.addComment('o/product', d2.number, block(JOB_MARK, { module: 'dates', kind: 'ordinary', work: ['R1'] }));
+  gh.addComment('o/product', d2.number, block(TEST_MARK, { commit: 'h'.repeat(40), scope: 'whole module', modules: ['dates'], passed: 3, failed: 0, result: 'pass', written: '2026-11-10T00:30Z' }));
+  // an open job for orders
+  const o2 = gh.createPR('o/product', { head: 'job/orders.2', base: 'tranche', title: 'orders 2', draft: false });
+  Object.assign(o2, { created_at: '2026-11-12T00:00:00Z' });
+  return { root, gh };
+}
+
+test('state import loads the records, the module list (converted) and each job PR fact, in time order', () => {
+  const svc = fakeImportService();
+  const { root, gh } = importRepo();
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  assert.equal(importState(ctx, {}), 0);
+  const kinds = svc.posted.map((e) => e.kind);
+  // module list, four job.opened (two conversions + two live), three job.merged, one job.tests, and every record
+  assert.equal(kinds.filter((k) => k === 'module.declared').length, 1);
+  assert.equal(kinds.filter((k) => k === 'job.opened').length, 4);
+  assert.equal(kinds.filter((k) => k === 'job.merged').length, 3);
+  assert.equal(kinds.filter((k) => k === 'job.tests').length, 1);
+  assert.equal(kinds.filter((k) => k === 'record.put').length, PRODUCT_RECORDS.length);
+  // the module list carries each module's converted state, worked out from the merged conversion jobs
+  const mod = svc.posted.find((e) => e.kind === 'module.declared');
+  assert.deepEqual(mod.body.modules.map((m) => [m.name, m.converted]), [['dates', true], ['orders', true]]);
+  // the records round-trip, data and words: the roles record is there
+  assert.deepEqual(svc.records.roles.data, { process: 'session_p', arch: 'session_a' });
+  // every event carried a time and they were sent in nondecreasing order (the fake would have thrown otherwise)
+  const ats = svc.posted.map((e) => e.at);
+  assert.ok(ats.every(Boolean));
+  assert.deepEqual(ats, [...ats].sort());
+  // the module list is first, a record is last
+  assert.equal(svc.posted[0].kind, 'module.declared');
+  assert.equal(svc.posted.at(-1).kind, 'record.put');
+  assert.ok(out.some((l) => l.includes('new event(s)')));
+});
+
+test('state import is re-runnable: a second run sends only duplicates', () => {
+  const svc = fakeImportService();
+  const { root, gh } = importRepo();
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  importState(ctx, {});
+  const afterFirst = svc.posted.length;
+  out.length = 0;
+  importState(ctx, {});
+  assert.equal(svc.posted.length, afterFirst * 2); // every event sent again
+  assert.ok(out.some((l) => /0 new event\(s\), \d+ already present/.test(l))); // but none recorded anew
+});
+
+test('state import fails plainly when no state service is configured', () => {
+  const root = makeRepo(productFiles());
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  const gh = fakeGitHub();
+  create(gh, 'o/product', PRODUCT_RECORDS, () => {});
+  const { ctx } = ctxFor(root, gh, { serviceCall: fakeImportService().call });
+  assert.throws(() => importState(ctx, {}), /state/i);
 });

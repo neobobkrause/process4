@@ -3,10 +3,24 @@
 // GitHub backend can resume. The GitHub→service direction (`state import`) and `reconcile` build on this in their own units.
 // Every service call goes through an injectable transport (ctx.serviceCall) so tests drive it with no network or child.
 import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { loadConfig } from './config.mjs';
-import { checkKey, create, writeRecord } from './state.mjs';
-import { base, serviceEvents, serviceReadRecords } from './stateservice.mjs';
-import { fail } from './util.mjs';
+import { checkKey, create, readRecords, writeRecord } from './state.mjs';
+import { JOB, jobBlockOf, jobRecordOf, readView } from './round.mjs';
+import { testRecordOf } from './testrecord.mjs';
+import { base, serviceAppend, serviceEvents, serviceReadRecords } from './stateservice.mjs';
+import { fail, now } from './util.mjs';
+
+const sha256hex = (text) => createHash('sha256').update(text).digest('hex');
+
+// The state service this command acts on, or a plain failure where none is configured (process.json's state, or the
+// environment). base() fails on a url with no product; this also fails on no url at all.
+function serviceCfg(ctx) {
+  const cfg = loadConfig(ctx.root) || {};
+  const b = base(cfg);
+  if (!b.url || !b.product) fail('no state service is configured: name state.url and state.product in process.json, or set P4_STATE_URL and P4_PRODUCT');
+  return { cfg, product: b.product };
+}
 
 // state export [--to-issue] [--out <file>]
 // Reads the current product's state service (named by process.json's state.url / state.product, or the environment). With
@@ -15,8 +29,7 @@ import { fail } from './util.mjs';
 // back to the GitHub backend and resume with no loss. Without it, it writes a backup of the records and the whole event log
 // as JSON to --out <file>, or prints it. It reads the service; it never writes to the service.
 export function exportState(ctx, a) {
-  const cfg = loadConfig(ctx.root);
-  const { product } = base(cfg); // fails plainly if no service is configured
+  const { cfg, product } = serviceCfg(ctx);
   const opt = { call: ctx.serviceCall };
   const { records } = serviceReadRecords(cfg, opt);
   const keys = Object.keys(records);
@@ -40,5 +53,60 @@ export function exportState(ctx, a) {
   } else {
     ctx.log(dump);
   }
+  return 0;
+}
+
+// state import
+// ROOT runs this once (re-runnable) to populate the product's state service from the current GitHub state: the
+// shared-state records, the module list (with each module's converted state), and every job pull request's GitHub facts
+// (opened, tests, blocked, merged or closed). Every event carries a natural idempotency key, so a re-run of unchanged
+// facts collapses to duplicates; a fact that changed since an earlier import is a 409 (run `reconcile`). The service folds
+// events in sequence order, which must be time order, so every event is sent with its own time (the import key) and the
+// whole batch is sent in ascending time order: the module list first, the records last. The AI's judgment is untouched —
+// this copies facts GitHub already holds.
+export function importState(ctx, a) {
+  const { cfg, product } = serviceCfg(ctx);
+  const opt = { call: ctx.serviceCall, key: process.env.P4_STATE_IMPORT_KEY || process.env.P4_STATE_KEY };
+  const { records } = readRecords(ctx.gh, ctx.slug);
+  const view = readView(ctx, { records });
+  const events = [];
+  for (const pr of view.prs) {
+    const m = (pr.head?.ref || '').match(JOB);
+    if (!m) continue;
+    const module = m[1];
+    const comments = ctx.gh.comments(ctx.slug, pr.number);
+    const jb = jobBlockOf(comments)?.data || null;
+    const jr = jobRecordOf(comments);
+    const tr = testRecordOf(comments)?.data || null;
+    const opened = pr.created_at || pr.merged_at || pr.closed_at || now();
+    events.push({ at: opened, key: `import:job.opened:${pr.number}`, kind: 'job.opened', body: { pr: pr.number, module, kind: jb?.kind || 'ordinary', session: jb?.session || null } });
+    if (tr && tr.commit) events.push({ at: tr.written || opened, key: `import:job.tests:${pr.number}:${tr.commit}`, kind: 'job.tests', body: { pr: pr.number, passed: tr.result === 'pass', count: tr.passed ?? null } });
+    if (jr?.data?.blocked) events.push({ at: jr.comment?.updated_at || jr.comment?.created_at || opened, key: `import:job.blocked:${pr.number}`, kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
+    if (pr.merged_at) events.push({ at: pr.merged_at, key: `import:job.merged:${pr.number}`, kind: 'job.merged', body: { pr: pr.number } });
+    else if (pr.state === 'closed') events.push({ at: pr.closed_at || opened, key: `import:job.closed:${pr.number}`, kind: 'job.closed', body: { pr: pr.number } });
+  }
+  const times = events.map((e) => e.at).filter(Boolean).sort();
+  const earliest = times[0] || now();
+  const latest = times[times.length - 1] || now();
+  const modules = view.modules.map((mm) => ({ name: mm.name, order: mm.order ?? null, uses: mm.uses || [], converted: view.converted(mm.name) }));
+  events.push({ at: earliest, first: true, key: `import:modules:${sha256hex(JSON.stringify(modules))}`, kind: 'module.declared', body: { modules } });
+  for (const [name, rec] of Object.entries(records)) {
+    const value = { data: rec.data, words: rec.words || '' };
+    events.push({ at: latest, key: `record.put:${name}:${sha256hex(JSON.stringify(value))}`, kind: 'record.put', body: { key: name, data: value } });
+  }
+  // Sequence order must be time order; the module list sorts before equal-time job events, the records after.
+  events.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.first ? -1 : y.first ? 1 : 0));
+  let created = 0;
+  let dup = 0;
+  for (const e of events) {
+    let r;
+    try {
+      r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body, at: e.at }, opt);
+    } catch (err) {
+      fail(`import stopped at ${e.kind} (${e.key}): ${err.message}. ${created + dup} event(s) were sent; if a GitHub fact changed since an earlier import, run reconcile, else re-run import`);
+    }
+    if (r?.duplicate) dup++; else created++;
+  }
+  ctx.log(`imported ${view.prs.length} job pull request(s) and ${Object.keys(records).length} record(s) into the ${product} state service: ${created} new event(s), ${dup} already present`);
   return 0;
 }
