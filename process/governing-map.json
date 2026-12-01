@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 30274,
+      "bytes": 32963,
       "header": null,
-      "lines": 306,
+      "lines": 337,
       "last_section": "Entries",
       "homes": [
         {
@@ -1382,6 +1382,11 @@
           "subject": "The records store — the governing-document writer",
           "line": 278,
           "key": "The records store — the governing-document writer"
+        },
+        {
+          "subject": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)",
+          "line": 308,
+          "key": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)"
         }
       ]
     },

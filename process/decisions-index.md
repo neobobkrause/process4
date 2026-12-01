@@ -47,3 +47,4 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The administrator tool — its store (Cloudflare) and its architecture (the in-between capable design) — `design-decisions-3.md`
 - The fold/map experiment, and what it resolved (keep the current design; keep the two-product slot provision) — `design-decisions-3.md`
 - The records store — the governing-document writer (tool-as-sole-writer, map-based; the gate approved) — `design-decisions-3.md`
+- The records store — the build go-ahead (account, trial, gate enactment, the owner's acts) — `design-decisions-3.md`
