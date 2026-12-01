@@ -49,27 +49,31 @@ change-op; C the gate (approved: deny the edit tools on governing paths + requir
   check [--strict]` flags length-header drift, an over-size text (60,000-byte single-text max), a two-home subject, and a
   missing/stale map — **refuses nothing** (flag-only; --strict exits 1 for PROCESS use / the gate). Wired in `tool/p4.mjs`
   (LOCAL). Build text 7 (`build/07-the-governing-documents.md`); commands 29-30 in build text 1b; build/README indexed;
-  dd3 entry notes stage A built. The real repo is currently clean (`doc check` passes; map has 51 docs, 192 homes).
+  dd3 entry notes stage A built. The real repo is currently clean (`doc check` passes; map has 51 docs, 193 homes).
   The governing set is configurable per repo via `process.json.governing` (code default = the Process4 four; this repo has no
   process.json so it uses the default).
-- **Stage B — NEXT (not built).** The change operation. Minimal shape to build (PROCESS's build-level choices, document in
-  build text 7): `p4 doc home <subject>` — find the subject's home from the map and serve that section + its neighbourhood for
-  the AI to fold (read-only); and a finalise step `p4 doc update` (or fold into `doc map`) that rewrites the length headers to
-  match content **and** regenerates the map, so `doc check` passes after an edit — "the tool updates the map and the length
-  headers as a side effect". The **fold itself stays AI judgment** (the tool guarantees where a change goes and that the map
-  stays true, never that the fold is good). Commit via the normal `push`/`open`/`merge`. Subtleties to settle: subject↔home
-  matching (the prose indexes don't match the `### Subject:` text exactly — e.g. the admin-tool entry), and how much
-  neighbourhood to serve. Stage B adds no gate (built on the approved direction).
+- **Stage B — serve step BUILT (PR 474, commit b088b8f, 1 Dec, by #30); finalise + flow REMAIN.** Built: `p4 doc home
+  "<subject>"` (findHome + sectionRange + docHomeCmd in govdoc.mjs) — finds the subject's one home (exact, else case-insensitive
+  substring matches listed to choose from) and prints its file, line range, section text and the file's other sections (the
+  neighbourhood); command 31 in build text 1b; tests in govdoc.test.mjs. **Still to build:** a finalise step (`p4 doc update`,
+  or fold into `doc map`) that rewrites the length headers to match content **and** regenerates the map after a fold, so `doc
+  check` passes — "the tool updates the map and the length headers as a side effect"; and the commit-by-PR flow. The **fold
+  itself stays AI judgment** (the tool guarantees where a change goes and that the map stays true, never that the fold is good).
+  Remaining subtlety: how much neighbourhood `doc home` serves (now: the home section + the file's section list). Stage B adds no gate.
 - **Stage C — the gate (APPROVED, to build).** Deny Edit/Write/MultiEdit on the governing paths (`~/.claude/settings.json`
   `permissions.deny` / the shims), required-run `run verdict`-style refusal on `doc check --strict` findings for a
   governing-doc PR, held-by-text in the starting texts. This carries the new refusal the owner approved ("Decision: I approve
   the gate you've described", dd3). Unproven: the checker honouring a path-scoped edit-tool deny; the structural refusal at rate.
 
 **Facet 1 — the operational store (Cloudflare).** NOT STARTED. Design: `process/research/admin-tool-design-30nov.md` (read
-it). Account: **biocloudflare@neologic.com** (good citizen: own Worker, DO, R2 bucket). Gates A5 + C3 approved. Build stages
-A–D in that doc; A = Worker + DO + R2 + `state.mjs` backend seam + compatibility documents (no behaviour change), tested
-locally with workerd first. Deploy key/approvals wording + process3-probes ROOT are his acts, needed only at the real
-deploy/trial — surface as steps when Stage A is ready. Reuse heavily (admin-tool-design §10).
+it). **All build/deploy decisions settled by the owner 1 Dec (PR 473, dd3 "The records store — the build go-ahead"):** A1
+account+cost = **biocloudflare@neologic.com**, good citizen (own Worker/DO/R2, ~$0, his cost sign-off); A2 trial on
+**process3-probes** (he starts its ROOT); A3 the governing-doc gate enforced by the edit-tool deny in the environment
+settings; B the owner **pre-authorized all five of his acts** (the deploy token [give him the full permission list], the
+approvals/host change [he merges the CLAUDE.md change — no session merges it], the edit-tool deny, start process3-probes ROOT,
+and the later civicsmith move), to be surfaced as **one batched click-list** when a stage is deploy-ready — do NOT stop to ask
+him piecemeal. Gates A5 + C3 approved. Build stages A–D in that doc; A = Worker + DO + R2 + `state.mjs` backend seam +
+compatibility documents (no behaviour change), tested locally with workerd first. Reuse heavily (admin-tool-design §10).
 
 **Guidance for the build:** stage it, one mergeable unit at a time; refresh between major stages (fresh full context). Reuse
 (round.mjs, jobWaits, pace.mjs retry, state.mjs as the GitHub backend, the 27-Nov prototype). Keep prototyping/measurement
@@ -78,11 +82,13 @@ lightweight and real-world (his recorded discipline). Each stage's design/build 
 build texts + the dd3 state line were touched for stage A).
 
 ## Other open (still live, with the owner) — on the page
-- **The build plan of purposes** (recommended B; `build-plan-purposes-27nov.md`) — open with him; changes a few requirements.
-- **Two tiny record checks** (page, "when convenient"): (1) reading limits were measured on a model recorded as
-  `claude-opus-5-5` but sessions run `claude-opus-4-8` — confirm the model / whether to re-confirm the limits; (2)
-  idle-compaction option B recorded "stays open" in dd1 though the design already says role sessions read their fill — may it
-  be marked closed?
+- **The build plan of purposes** (recommended B; `build-plan-purposes-27nov.md`) — he said (1 Dec) it is already settled;
+  **awaiting only his one marked word** to record it: "Decision: the build plan of purposes, option B". Do NOT re-surface it as
+  a choice — it just needs recording (he was frustrated at it being re-raised). Changes a few requirements.
+- **Two tiny record checks** (REMOVED from the page 1 Dec; #31 handles with judgment, not as owner choices): (1) the reading
+  limits were measured on a model recorded as `claude-opus-5-5` but sessions run `claude-opus-4-8` — check if that's a typo in
+  dd1; re-measuring has a cost, so don't, absent a reason; (2) idle-compaction option B recorded "stays open" in dd1 though the
+  design already says role sessions read their fill — just mark it closed in dd1 (a record tidy).
 - **Open page comment threads:** **984de23b** stays OPEN (process3 approvals additions — still owed; process3-probes inactive;
   no action until it's revived). (2c9d707e and 78dd1714 resolved by #30, 30 Nov; others already resolved.)
 - **civicsmith canon hypothesis** (owner, 30 Nov): the product taxonomy likely drifts worse than the process design; a reason
@@ -98,11 +104,15 @@ build texts + the dd3 state line were touched for stage A).
 - **process3-probes**: no ROOT on this account (needed for the records-store trial).
 
 ## What #30 did (this generation)
-Start mechanics: named itself #30, recorded itself live in `handover-process`, archived #29, messaged civicsmith ROOT #15.
-Built and merged **facet-2 stage A** of the records store (the governing-document map + read-only check; PR 471). Recorded it
-in the `changes` record and updated the dd3 writer entry (owner's words untouched). Resolved page threads 2c9d707e (the six
-27-Nov changes are merged; the civicsmith move is folded into the halt) and 78dd1714 (obsolete old-architecture refresh text).
-Kept the standing page current.
+Start mechanics: named itself #30, recorded itself live in `handover-process`, archived #29, messaged civicsmith ROOT #15
+(ROOT replied; registry already correct). Built and merged **facet-2 stage A** (the governing-document map + read-only check;
+PR 471) and **stage B's serve step** `doc home` (PR 474), each in the `changes`/dd3 record. Updated this handover (PR 472).
+**Recorded the owner's records-store build go-ahead** — his marked "Decision: A1, A2, A3, B" of 1 Dec (PR 473, dd3 "The records
+store — the build go-ahead" + decisions-index): account/cost on biocloudflare, trial on process3-probes, gate enacted via the
+edit-tool deny, all five owner acts pre-authorized. Updated the page (removed the settled records-store choices and the two
+record checks — now #31's to handle with judgment; batched the owner's acts). Then refreshed at ~50% fill before the finalise
+step. **Lesson:** always `git fetch origin main` before `git checkout -B work/<name> origin/main` — the tool merges on GitHub,
+so the local `origin/main` ref goes stale and a branch off it silently reverts recent merges (caught once here; re-branched).
 
 ## Implementation notes
 - Decision record spans 3 files, read via `decisions-index.md`; **design-decisions-2.md is ~58 KB, near the 60 KB max — a
