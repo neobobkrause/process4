@@ -49,8 +49,15 @@ runtime data, fail-safe) with the tool work; subsumes the PR-450 required-run ca
 **ARCH reading set over the max** — `reading-set-arch-over-01dec.md`: the C3 sizes report caught ARCH's always-read set at
 178,441 B, over the 175,000 max (organic design growth, no single revertible bloat). A full worker scan found the texts tight
 (~174 B safely trimmable vs 3,071 needed), so the fix is structural — read build/02c (the coding standard, "a reference") when
-needed, not always — a process change surfaced to the owner with options (recommend the reference option; "no change" included).
-Non-blocking (no product building).
+needed, not always. **APPLIED** (`reading-sets.json` arch note); arch now 161,055 (92%). The reference precedent feeds the next
+thread.
+
+**The handoff set vs. read-as-needed, given the admin tool** — `reading-handoff-admin-tool-01dec.md`: the owner asked (1 Dec)
+whether the admin tool's impact on what is read in full at start vs. referred as needed was fully considered. Part decided
+(record behind the tool, query-served; the governing text a role *follows* not sliced — "doesn't smell right"; ARCH's 02c as a
+reference). The gap: the store/dashboard removing live state from the initial handoff and the handover records, and **PROCESS's
+own read-in-full set at 99%** (reads all of design/) vs. the coming design fold. Study → options (no change included).
+Non-blocking (civicsmith restart is the active front).
 
 **The over-conservative-rules fold** (COMPLETE, merged) — `conservative-rules-implications-29nov.md`: the researched
 implications behind the fold (grounds; supersedes the raw audit `conservative-rules-audit-29nov.md`).
