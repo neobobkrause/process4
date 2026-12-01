@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd } from '../lib/charter.mjs';
+import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd, planCmd, planSetCmd, planAdvanceCmd } from '../lib/charter.mjs';
 import { clearSpool, readSpool } from '../lib/spool.mjs';
 import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
@@ -91,6 +91,76 @@ test('charter prints the stored charter, or that none is recorded', () => {
   const r2 = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: none.call });
   assert.equal(charterCmd(r2.ctx), 0);
   assert.ok(r2.out.includes('no charter recorded'));
+});
+
+test('plan set records a plan.set event with the purposes and a content-hash key', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const f = listingFile({ purposes: [
+    { kind: 'conversions-only', name: 'Convert every module', condition: 'every module converted' },
+    { kind: 'ordinary', name: 'Refactor' },
+  ], current: 0 });
+  assert.equal(planSetCmd(ctx, { from: f, _: [] }), 0);
+  assert.equal(svc.posted.length, 1);
+  assert.equal(svc.posted[0].kind, 'plan.set');
+  assert.equal(svc.posted[0].body.purposes.length, 2);
+  assert.equal(svc.posted[0].body.current, 0);
+  assert.ok(svc.posted[0].key.startsWith('plan.set:'));
+  assert.ok(out.some((l) => l.includes('recorded the build plan (2 purposes)')));
+});
+
+test('plan set accepts a bare array of purposes and defaults current to 0', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const f = listingFile([{ kind: 'ordinary', name: 'Default' }]);
+  assert.equal(planSetCmd(ctx, { from: f, _: [] }), 0);
+  assert.deepEqual(svc.posted[0].body, { purposes: [{ kind: 'ordinary', name: 'Default' }], current: 0 });
+});
+
+test('plan set refuses a purpose with no name or a bad kind, and no --from, sending nothing', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.throws(() => planSetCmd(ctx, { from: listingFile([{ kind: 'nope', name: 'x' }]), _: [] }), /each purpose needs a name and a kind/);
+  assert.throws(() => planSetCmd(ctx, { from: listingFile([{ kind: 'ordinary' }]), _: [] }), /each purpose needs a name/);
+  assert.throws(() => planSetCmd(ctx, { _: [] }), /--from/);
+  assert.equal(svc.posted.length, 0);
+});
+
+test('plan prints the stored build plan, or that none is recorded', () => {
+  clearSpool('proddy');
+  const withPlan = fakeService({ state: { plan: { purposes: [{ kind: 'ordinary', name: 'Default' }], current: 0 } } });
+  const r1 = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: withPlan.call });
+  assert.equal(planCmd(r1.ctx), 0);
+  assert.ok(r1.out.join('\n').includes('"name": "Default"'));
+  const none = fakeService({ state: { plan: null } });
+  const r2 = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: none.call });
+  assert.equal(planCmd(r2.ctx), 0);
+  assert.ok(r2.out.includes('no plan recorded'));
+});
+
+test('plan advance sends a plan.advance event; --to carries the index; a content-hash key', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(planAdvanceCmd(ctx, { _: [] }), 0);
+  assert.deepEqual(svc.posted[0].body, {});
+  assert.equal(svc.posted[0].kind, 'plan.advance');
+  assert.ok(svc.posted[0].key.startsWith('plan.advance:'));
+  assert.ok(out.some((l) => l.includes('advanced the build plan')));
+  assert.equal(planAdvanceCmd(ctx, { to: '2', _: [] }), 0);
+  assert.deepEqual(svc.posted[1].body, { to: 2 });
+  assert.ok(out.some((l) => l.includes('advanced the build plan (to 2)')));
+});
+
+test('plan set and plan advance fail plainly with no state service', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx } = ctxFor(makeRepo(productFiles()), fakeGitHub(), { serviceCall: svc.call });
+  assert.throws(() => planSetCmd(ctx, { from: listingFile([{ kind: 'ordinary', name: 'x' }]), _: [] }), /no state service is configured/);
+  assert.throws(() => planAdvanceCmd(ctx, { _: [] }), /no state service is configured/);
 });
 
 test('words records the owner\'s words, marked or conversation', () => {

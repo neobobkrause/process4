@@ -250,11 +250,27 @@ export function statuses(s, { now = null } = {}) {
   };
 }
 
+// The build plan of purposes the store holds (null when none): the current purpose, the purposes still ahead (next) and those
+// already past (done). Each entry carries the purpose's kind, name, focus, condition and n; the current one its index too. A
+// pure view — it stores nothing. The current purpose drives the charter (gating reads the charter unchanged), so this is the
+// display of the plan behind the focus, not a new gate. Current is null once the plan is exhausted (current at/after the end).
+export function planView(s) {
+  if (!s.plan) return null;
+  const purposes = s.plan.purposes || [];
+  const cur = s.plan.current;
+  const face = (p) => ({ kind: p.kind, name: p.name, focus: p.focus ?? null, condition: p.condition ?? null, n: p.n ?? null });
+  return {
+    current: purposes[cur] ? { index: cur, ...face(purposes[cur]) } : null,
+    next: purposes.slice(cur + 1).map(face),
+    done: purposes.slice(0, Math.max(0, cur)).map(face),
+  };
+}
+
 // The dashboard (D1; Stage D): the control panel's display half, composing the read-only views the store already derives onto
 // one object for the coordinator to render (design part 4 §1: the coordinator renders, the tool derives). It binds nothing and
 // is a new gate nowhere. The tranche and round identifiers come from the round record, which the worker reads from its records
-// table and passes in as `round` (they are the store's current values, not folded to an --asof time). The build plan's current
-// and next purposes are not yet a store concept (they ride with the Stage C binding), so the current focus is the charter.
+// table and passes in as `round` (they are the store's current values, not folded to an --asof time). The build plan of
+// purposes (`plan`) is the store's; the current focus (charter) follows the current purpose, so both are shown.
 export function dashboard(s, { now = null, y = false, round = null } = {}) {
   const st = statuses(s, { now });
   const q = mergeQueue(s, { now, y });
@@ -269,6 +285,7 @@ export function dashboard(s, { now = null, y = false, round = null } = {}) {
     tranche: round?.scope?.tranche ?? round?.tranche ?? null,
     round: round?.round ?? null,
     focus: s.charter ? { kind: s.charter.kind, n: s.charter.n ?? null, words: s.charter.words } : null,
+    plan: planView(s),
     slots: st.slots,
     jobs: {
       open: openJobs.length,

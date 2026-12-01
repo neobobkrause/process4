@@ -1,8 +1,8 @@
 // The views as pure functions over a folded log: no service needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fold } from '../src/reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard } from '../src/views.mjs';
+import { fold, validate } from '../src/reducer.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView } from '../src/views.mjs';
 
 let seq = 0;
 const ev = (at, kind, body, actor = null) => ({ seq: ++seq, at: `2026-11-26T${at}:00.000Z`, kind, body, actor });
@@ -234,6 +234,64 @@ test('dashboard: composes running/halted, tranche/round, focus, slots, job count
   assert.equal(d2.running, false);
   assert.equal(d2.stop.words, 'hold on');
   assert.deepEqual([d2.tranche, d2.round], [null, null]);
+});
+
+test('plan.set stores the plan and syncs the charter to the current purpose; plan.advance moves current and re-derives', () => {
+  const purposes = [
+    { kind: 'conversions-only', name: 'Convert every module', focus: 'conversions', condition: 'every module converted' },
+    { kind: 'ordinary', name: 'Refactor', focus: 'refactoring' },
+    { kind: 'ordinary', name: 'Default — unmet requirements, flaws & notices' },
+  ];
+  const s = fold([mods(3, 0), ev('20:01', 'plan.set', { purposes })]);
+  assert.equal(s.plan.current, 0);
+  assert.equal(s.plan.purposes.length, 3);
+  // the gating charter follows the current purpose, so next/the merge gate are unchanged
+  assert.deepEqual([s.charter.kind, s.charter.words, s.charter.notices], ['conversions-only', 'Convert every module', 'hold']);
+  assert.equal(s.charter_log.length, 1);
+  // advance by one -> the second purpose; the charter re-derives
+  const s1 = fold([mods(3, 0), ev('20:01', 'plan.set', { purposes }), ev('20:02', 'plan.advance', {})]);
+  assert.equal(s1.plan.current, 1);
+  assert.deepEqual([s1.charter.kind, s1.charter.words], ['ordinary', 'Refactor']);
+  // advance to a named index
+  const s2 = fold([mods(3, 0), ev('20:01', 'plan.set', { purposes }), ev('20:02', 'plan.advance', { to: 2 })]);
+  assert.equal(s2.plan.current, 2);
+  assert.match(s2.charter.words, /^Default/);
+  // advance past the end -> clamped to length (exhausted), the charter becomes the default purpose
+  const s3 = fold([mods(3, 0), ev('20:01', 'plan.set', { purposes }), ev('20:02', 'plan.advance', { to: 9 })]);
+  assert.equal(s3.plan.current, 3);
+  assert.deepEqual([s3.charter.kind, s3.charter.words], ['ordinary', 'default']);
+});
+
+test('plan.set honours current and carries first-n n into the charter; validate guards the purposes', () => {
+  const purposes = [{ kind: 'first-n', name: 'First eight', n: 8 }, { kind: 'ordinary', name: 'Then the rest' }];
+  const s = fold([ev('20:01', 'plan.set', { purposes, current: 0 })]);
+  assert.deepEqual([s.charter.kind, s.charter.n], ['first-n', 8]);
+  const s2 = fold([ev('20:01', 'plan.set', { purposes, current: 1 })]);
+  assert.deepEqual([s2.plan.current, s2.charter.words], [1, 'Then the rest']);
+  validate('plan.set', { purposes }); // name + kind on every purpose passes
+  validate('plan.advance', {}); // no required fields
+  assert.throws(() => validate('plan.set', { purposes: [{ name: 'x', kind: 'nope' }] }), /plan\.set/);
+  assert.throws(() => validate('plan.set', { purposes: [{ kind: 'ordinary' }] }), /plan\.set/);
+  assert.throws(() => validate('plan.set', { purposes: 'not an array' }), /plan\.set/);
+});
+
+test('planView and dashboard: current with its index, next ahead, done behind; null with no plan', () => {
+  const purposes = [
+    { kind: 'conversions-only', name: 'Convert every module' },
+    { kind: 'ordinary', name: 'Refactor' },
+    { kind: 'ordinary', name: 'Default' },
+  ];
+  const s = fold([mods(3, 0), ev('20:01', 'plan.set', { purposes }), ev('20:02', 'plan.advance', {})]);
+  const pv = planView(s);
+  assert.deepEqual([pv.current.index, pv.current.name], [1, 'Refactor']);
+  assert.deepEqual(pv.next.map((p) => p.name), ['Default']);
+  assert.deepEqual(pv.done.map((p) => p.name), ['Convert every module']);
+  assert.equal(planView(fold([])), null);
+  // the dashboard carries the plan beside the focus (which the current purpose drives)
+  const d = dashboard(s, { now: '2026-11-26T21:00:00.000Z' });
+  assert.deepEqual([d.plan.current.name, d.focus.words], ['Refactor', 'Refactor']);
+  assert.equal(d.plan.next.length, 1);
+  assert.equal(dashboard(fold([]), {}).plan, null);
 });
 
 test('brief: bounded; lists are cut to fit', () => {

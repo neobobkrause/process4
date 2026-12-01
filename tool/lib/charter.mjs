@@ -56,6 +56,50 @@ export function charterSetCmd(ctx, a) {
   return 0;
 }
 
+// plan: print the build plan of purposes the store holds (from the folded state's s.plan), or that none is recorded. The build
+// plan is an ordered list of purposes; the purpose at `current` is active and drives the charter (so gating is unchanged). As
+// charterCmd reads s.charter, this reads s.plan from the `state` view; reads only.
+export function planCmd(ctx) {
+  const cfg = serviceCfg(ctx);
+  const s = serviceView(cfg, 'state', {}, { call: ctx.serviceCall });
+  ctx.log(s.plan ? JSON.stringify(s.plan, null, 2) : 'no plan recorded');
+  return 0;
+}
+
+// plan set --from <file>: records the build plan of purposes (A2; design part 2 §3, option B). The file is a JSON array of
+// purposes, or { purposes: [...], current? }; each purpose needs a name and a gating kind (first-n|conversions-only|ordinary),
+// with an optional focus, condition and n. The current purpose drives the charter. The content-hash key makes an identical
+// re-send collapse; a service outage spools the write.
+export function planSetCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  if (typeof a.from !== 'string' || !existsSync(a.from)) fail('say --from <file> (a JSON build plan: an array of purposes, or { "purposes": [...], "current"? })');
+  let raw;
+  try { raw = JSON.parse(readFileSync(a.from, 'utf8')); } catch (e) { return fail(`the plan is not valid JSON: ${e.message}`); }
+  const purposes = Array.isArray(raw) ? raw : Array.isArray(raw?.purposes) ? raw.purposes : null;
+  if (!purposes) fail('the plan must be a JSON array of purposes, or an object with a "purposes" array');
+  if (!purposes.every((p) => p && typeof p.name === 'string' && p.name && KINDS.includes(p.kind))) fail(`each purpose needs a name and a kind (one of ${KINDS.join('|')})`);
+  const current = Number.isInteger(raw?.current) ? raw.current : 0;
+  const body = { purposes, current };
+  const r = send(ctx, cfg, { key: `plan.set:${sha256hex(JSON.stringify(body))}`, kind: 'plan.set', body });
+  ctx.log(r?.spooled ? 'the service was unreachable; the build plan is spooled and will be sent on the next contact'
+    : `recorded the build plan (${purposes.length} purposes)`);
+  return 0;
+}
+
+// plan advance [--to <n>]: moves the build plan's current purpose on (to the next, or to --to <n>), which re-derives the charter
+// from the new current purpose — or sets the default purpose once the plan is exhausted (the reducer clamps the index). Keyed by
+// the body's content hash, so an identical re-send collapses; a service outage spools the write.
+export function planAdvanceCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  const to = a.to != null ? Number(a.to) : undefined;
+  if (to !== undefined && !Number.isInteger(to)) fail('say --to <n> as a whole number');
+  const body = to !== undefined ? { to } : {};
+  const r = send(ctx, cfg, { key: `plan.advance:${sha256hex(JSON.stringify(body))}`, kind: 'plan.advance', body });
+  ctx.log(r?.spooled ? 'the service was unreachable; the advance is spooled and will be sent on the next contact'
+    : `advanced the build plan${to !== undefined ? ` (to ${to})` : ''}`);
+  return 0;
+}
+
 // words "<text>" [--where <x>]: records the owner's words exactly (A4). The service marks them marked (Decision:/Instruction:)
 // or conversation. This does not replace the decision record, which stays the authoritative, committed capture; it lets the
 // brief show his latest words without a reread.

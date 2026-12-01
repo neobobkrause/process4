@@ -1,10 +1,11 @@
 // The state a product's object derives from its event log. Pure: (state, event) -> state, no clock, no I/O.
 // The object keeps the folded state in memory and in one snapshot row; a change to this file's meaning bumps
 // REDUCER_VERSION, and the object then refolds the whole log on its next start (the schema migration).
-export const REDUCER_VERSION = 4;
+export const REDUCER_VERSION = 5;
 
 export const KINDS = new Set([
   'module.declared', 'charter.set', 'stop.set', 'stop.lift', 'scope.widen', 'slots.set', 'owner.words',
+  'plan.set', 'plan.advance',
   'job.opened', 'job.session', 'job.tests', 'job.blocked', 'job.unblocked', 'job.merged', 'job.closed',
   'merge.refused', 'notice.arrived', 'notify.done', 'work.waiting', 'work.offered', 'work.taken',
   'session.created', 'session.archived', 'record.put', 'hook.post_tool_use',
@@ -14,8 +15,12 @@ export const initial = () => ({
   v: REDUCER_VERSION, seq: 0, last_at: null,
   modules: {}, jobs: {}, sessions: {}, waiting: [], offered: [],
   charter: null, charter_log: [], scope_log: [], stop: null, slots: null, words: [], refusals: [], records: {},
+  plan: null,
   hooks: { seen: 0, unknown: 0 },
 });
+
+// The gating kinds a charter and a purpose share (no new gating kind is added; a human purpose maps onto one of these).
+const CHARTER_KINDS = ['first-n', 'conversions-only', 'ordinary'];
 
 const req = (cond, msg) => { if (!cond) throw new Error(msg); };
 
@@ -25,7 +30,9 @@ export function validate(kind, b) {
   req(b && typeof b === 'object' && !Array.isArray(b), 'the body must be a JSON object');
   switch (kind) {
     case 'module.declared': req(Array.isArray(b.modules) && b.modules.every((m) => typeof m.name === 'string'), 'modules: [{name, order, uses}]'); break;
-    case 'charter.set': req(typeof b.words === 'string' && ['first-n', 'conversions-only', 'ordinary'].includes(b.kind), 'charter: {words, kind: first-n|conversions-only|ordinary}'); break;
+    case 'charter.set': req(typeof b.words === 'string' && CHARTER_KINDS.includes(b.kind), 'charter: {words, kind: first-n|conversions-only|ordinary}'); break;
+    case 'plan.set': req(Array.isArray(b.purposes) && b.purposes.every((p) => p && typeof p.name === 'string' && CHARTER_KINDS.includes(p.kind)), 'plan.set: {purposes: [{kind, name, focus?, condition?, n?}], current?}'); break;
+    case 'plan.advance': break; // no required fields; an optional `to` (a whole number) names the index to move to
     case 'job.opened': req(b.pr != null && typeof b.module === 'string', 'job.opened: {pr, module, kind}'); break;
     case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); break;
     case 'record.put': req(typeof b.key === 'string', 'record.put: {key, data}'); break;
@@ -38,6 +45,14 @@ const job = (s, pr) => s.jobs[String(pr)];
 
 // A job's opening time as known: exact, or only an upper bound ("no later than") with an optional lower bound.
 const openedOf = (b, at) => ({ at, bound: b.bound === 'no-later-than' ? 'no-later-than' : 'exact', after: b.opened_after || null });
+
+// Derive the gating charter from a purpose and log it. The build plan drives the charter — gating (next, the merge gate) reads
+// the charter unchanged — so a purpose's name is the charter's words and its kind/n the charter's. The default purpose (plan
+// exhausted) is an ordinary purpose named "default".
+const charterFromPurpose = (s, p, { at, by, notices = 'hold', source = null }) => {
+  s.charter = { words: p.name, kind: p.kind, n: p.n ?? null, notices, by, at, source };
+  s.charter_log.push({ at, kind: p.kind, words: p.name, by });
+};
 
 export function apply(s, ev) {
   const { kind, at, body: b } = ev;
@@ -66,6 +81,22 @@ export function apply(s, ev) {
     case 'scope.widen': s.scope_log.push({ at, by: b.by || ev.actor, words: b.words || '', modules: b.modules || null, what: b.what || '' }); break;
     case 'slots.set': s.slots = { number: Number(b.number), words: b.words || '', at }; break;
     case 'owner.words': s.words.push({ at, text: b.text, marked: /^(Decision|Instruction):/.test(b.text), where: b.where || '' }); break;
+    case 'plan.set': {
+      s.plan = { purposes: b.purposes, current: Number.isInteger(b.current) ? b.current : 0, at, by: b.by || ev.actor };
+      const p = s.plan.purposes[s.plan.current];
+      if (p) charterFromPurpose(s, p, { at, by: s.plan.by, notices: b.notices || 'hold' });
+      break;
+    }
+    case 'plan.advance': {
+      if (s.plan) {
+        const len = s.plan.purposes.length;
+        // move to the named index, else on by one; clamp to [0, length] (length means the plan is exhausted)
+        s.plan.current = Math.max(0, Math.min(Number.isInteger(b.to) ? b.to : s.plan.current + 1, len));
+        const p = s.plan.current < len ? s.plan.purposes[s.plan.current] : { name: 'default', kind: 'ordinary', n: null };
+        charterFromPurpose(s, p, { at, by: b.by || ev.actor, notices: b.notices || 'hold' });
+      }
+      break;
+    }
     case 'job.opened': {
       s.jobs[String(b.pr)] = {
         pr: b.pr, module: b.module, kind: b.kind || 'ordinary', state: 'open', session: b.session || null,
