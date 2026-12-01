@@ -818,7 +818,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 10928,
+      "bytes": 11144,
       "header": {
         "lines": 64,
         "last": "11. Smaller rules a session needs"
@@ -1040,12 +1040,12 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3166,
+      "bytes": 5226,
       "header": {
-        "lines": 15,
+        "lines": 19,
         "last": "5. The tool"
       },
-      "lines": 15,
+      "lines": 19,
       "last_section": "5. The tool",
       "homes": [
         {
