@@ -160,10 +160,9 @@ prototyping/measurement lightweight and real-world. Each stage's design/build te
 ## Products
 - **civicsmith** (`neobobkrause/civicsmith-copy`, `p4-tranche`): HALTED on his word since 06:06Z 27 Nov, Process4 7916c03, t3
   round 2. Stays halted until the tool changes are fully merged, then moves to the latest Process4 and resumes. ROOT #15
-  (`session_012hdw2RQGkUErRLz5b4g42k`) confirmed to #34 that it wrote #34 into civicsmith's roles `process` field; it then
-  reported it was **near its refresh point**, so the next civicsmith ROOT (#16, the present watcher's session) will message the
-  live PROCESS its address when it takes over — **update the `products` registry's civicsmith `root` when that message
-  arrives** (the registry still names #15).
+  refreshed to **#16 (`session_012hdw2UWJUpn3HuzwxmFjfC`)** at 05:06Z 1 Dec (#15 archived); #34 updated the `products`
+  registry's civicsmith `root` to #16 at #16's message. civicsmith's roles `process` field still names #34 (written by #15),
+  so **when you start as #35, message ROOT #16 so it updates that field to your session** (design part 4 §5).
 - **process3-probes**: no ROOT on this account (needed for the records-store trial).
 
 ## What #34 did (this generation)
