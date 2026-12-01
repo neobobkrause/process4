@@ -21,7 +21,9 @@ pool and general test-selection all ride on it):
 - `admin-tool-architecture-30nov.md`: the architecture finalisation (the five Claude shortcomings; T1 / in-between /
   full-T2 mapping; in-between capable design recommended).
 - `cloudflare-account-check-30nov.md`: the account read (`Biocloudflare@…`, paid; ≥8 SQLite DOs, 9 R2 buckets;
-  good-citizen footprint; deploy + R2 token confirmed). Facts as of 30 Nov; re-read before relying.
+  good-citizen footprint; the injected token has broad READ but its Workers/R2 **EDIT (deploy) scope is UNVERIFIED** — the
+  "read-scoped" wording was inferred from a subscriptions/D1 auth error, which deploy-capable tokens also lack, so it does
+  NOT prove edit is absent). Facts as of 30 Nov; re-read before relying.
 - `control-panel-01dec.md`: the owner's widget set for the development **control panel** (the dashboard D1): running/halted,
   status (product, tranche/round, slots, jobs run/left, round purpose, focus), purpose/focus management. The display half rides
   with Stages B/D; the "configure" half (how a page action becomes his authenticated marked word) is a small design piece to
