@@ -193,6 +193,63 @@ export function ledger(s, { now = null } = {}) {
   };
 }
 
+// The standard session names (design part 4 §11): a role session "<product> <role> #<gen>" (the role word ROOT/watcher/ARCH/
+// coordinator), PROCESS "PROCESS #<gen>", a job "<product> <module> #<n>" (module lowercase), a walk "<product> walk #<n>".
+// A role word tells a role session from a job or a lane; a job session is known for certain from the job mirror (its session
+// is linked), so statuses resolves jobs by the mirror and roles by the role words, which never collide.
+const ROLE_WORDS = new Set(['root', 'watcher', 'arch', 'coordinator', 'process']);
+function roleOf(x) {
+  if (x.role && ROLE_WORDS.has(String(x.role).toLowerCase())) {
+    const m = String(x.title || '').match(/ #(\d+)$/);
+    return { role: String(x.role).toLowerCase(), gen: m ? Number(m[1]) : null };
+  }
+  const t = String(x.title || '').trim();
+  let m = t.match(/^PROCESS #(\d+)$/i);
+  if (m) return { role: 'process', gen: Number(m[1]) };
+  m = t.match(/ (\S+) #(\d+)$/);
+  if (m && ROLE_WORDS.has(m[1].toLowerCase())) return { role: m[1].toLowerCase(), gen: Number(m[2]) };
+  return null;
+}
+const isWalk = (x) => / walk #\d+$/.test(String(x.title || ''));
+
+// Statuses from the tool (C4; Stage D): role→session resolution, generations, and slot/session counts, all derived from the
+// session facts the store holds (fed by `sessions --from`/import) and the live job mirror — never from a session's memory. A
+// pure view/report; it stores and binds nothing. It resolves a standing role to its live session by the naming convention,
+// flags a conflict where more than one live session claims a role, gives each role's highest generation seen (archived
+// sessions included), and counts the slots in use (open jobs not blocked plus live walking sessions, design part 2 §5).
+export function statuses(s, { now = null } = {}) {
+  const live = Object.entries(s.sessions).filter(([, v]) => !v.archived).map(([id, v]) => ({ id, ...v }));
+  const jobSessions = new Set(Object.values(s.jobs).filter((j) => j.state === 'open' && j.session).map((j) => j.session));
+  const gen = {};
+  for (const v of Object.values(s.sessions)) { const r = roleOf(v); if (r && r.gen != null) gen[r.role] = Math.max(gen[r.role] || 0, r.gen); }
+  const claims = {};
+  for (const x of live) {
+    if (jobSessions.has(x.id)) continue; // a job session is resolved as a job, not a role
+    const r = roleOf(x);
+    if (r) (claims[r.role] ||= []).push({ session: x.id, title: x.title || null, gen: r.gen, by: x.by || null, created: x.created || null });
+  }
+  const roles = {};
+  for (const [role, list] of Object.entries(claims)) {
+    list.sort((a, b) => (b.gen || 0) - (a.gen || 0));
+    roles[role] = { session: list[0].session, title: list[0].title, generation: gen[role] ?? list[0].gen ?? null, conflict: list.length > 1 ? list.map((x) => x.session) : null };
+  }
+  const liveWalks = live.filter(isWalk);
+  const openJobs = Object.values(s.jobs).filter((j) => j.state === 'open');
+  const notBlocked = openJobs.filter((j) => !j.blocked);
+  const inUse = notBlocked.length + liveWalks.length;
+  const jobCount = live.filter((x) => jobSessions.has(x.id)).length;
+  const roleCount = Object.values(roles).reduce((n, r) => n + (r.conflict ? r.conflict.length : 1), 0);
+  return {
+    now, roles, generations: gen,
+    slots: s.slots ? { number: s.slots.number, in_use: inUse, free: Math.max(0, s.slots.number - inUse) } : { number: null, in_use: inUse, free: null },
+    counts: {
+      live_sessions: live.length, role_sessions: roleCount, job_sessions: jobCount, walk_sessions: liveWalks.length,
+      other_sessions: live.length - roleCount - jobCount - liveWalks.length,
+      open_jobs: openJobs.length, open_jobs_not_blocked: notBlocked.length, blocked_jobs: openJobs.length - notBlocked.length,
+    },
+  };
+}
+
 // A role's brief: what it needs now, bounded to `max` bytes; lists are cut, with the count left out, to fit.
 export function brief(s, { role = 'arch', session = null, now, y = false, max = 8000 } = {}) {
   const a = anomalies(s, { now, y });

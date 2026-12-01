@@ -3,7 +3,7 @@
 // never write.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd } from '../lib/reports.mjs';
+import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd } from '../lib/reports.mjs';
 import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
 // A state service held in memory: it answers GET /p/<product>/<view> with a canned value and records every call. Any
@@ -101,6 +101,17 @@ test('ledger reads /ledger as JSON and passes --now and --asof through', () => {
   assert.ok(p.startsWith('GET /p/proddy/ledger?'), p);
   assert.ok(p.includes('now=2026-12-01T00%3A00%3A00Z') && p.includes('asof=2026-11-30T00%3A00%3A00Z'), p);
   assert.ok(out.join('\n').includes('"module": "orders"'));
+  assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
+});
+
+test('statuses reads /statuses as JSON and passes --now and --asof through; every call is a GET', () => {
+  const svc = fakeService({ statuses: { roles: { arch: { session: 'A2', generation: 2 } }, slots: { number: 8, in_use: 3, free: 5 } } });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(statusesCmd(ctx, { now: '2026-12-01T00:00:00Z', asof: '2026-11-30T00:00:00Z', _: [] }), 0);
+  const p = svc.seen[0];
+  assert.ok(p.startsWith('GET /p/proddy/statuses?'), p);
+  assert.ok(p.includes('now=2026-12-01T00%3A00%3A00Z') && p.includes('asof=2026-11-30T00%3A00%3A00Z'), p);
+  assert.ok(out.join('\n').includes('"session": "A2"'));
   assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
 });
 
