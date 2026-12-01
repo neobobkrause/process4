@@ -37,6 +37,12 @@ completion condition, the tool advancing (option B recommended). Open with the o
 **General test-selection** — `test-selection-30nov.md`: build "run only affected tests" (tests declare their deps incl.
 runtime data, fail-safe) with the tool work; subsumes the PR-450 required-run carve-out.
 
+**ARCH reading set over the max** — `reading-set-arch-over-01dec.md`: the C3 sizes report caught ARCH's always-read set at
+178,441 B, over the 175,000 max (organic design growth, no single revertible bloat). A full worker scan found the texts tight
+(~174 B safely trimmable vs 3,071 needed), so the fix is structural — read build/02c (the coding standard, "a reference") when
+needed, not always — a process change surfaced to the owner with options (recommend the reference option; "no change" included).
+Non-blocking (no product building).
+
 **The over-conservative-rules fold** (COMPLETE, merged) — `conservative-rules-implications-29nov.md`: the researched
 implications behind the fold (grounds; supersedes the raw audit `conservative-rules-audit-29nov.md`).
 
