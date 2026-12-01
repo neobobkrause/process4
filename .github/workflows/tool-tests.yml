@@ -12,6 +12,13 @@
 #     does not keep them consistent is refused, naming what is wrong. The governing documents of this
 #     repository: design/, process/design-decisions*.md, build/, starting_texts/, and the map
 #     process/governing-map.json. doc check reads the checkout alone and needs no npm install.
+#   - The sizes gate (p4 sizes --strict) runs when a governing text or a reading-set source changed,
+#     and REFUSES the pull request (exit 1) on any over: a single text over the single-text maximum,
+#     a starting text over its byte or ten-rule maximum, or a role's reading set over the set maximum
+#     (process/reading-sets.json). This is the C3 gate (design part 6 §7; the owner approved it,
+#     30 Nov 2026). Its sources are the governing documents above plus process/reading-sets.json,
+#     process/research/README.md, process/decisions-index.md and process/README.md, since those too
+#     sit in a reading set. sizes reads the checkout alone and needs no npm install.
 #   - The state service's tests (service/test, run on workerd through Miniflare) run when a file of
 #     the state service changed (service/, the records store's operational store, facet 1), or when
 #     this workflow changed, so the service stays covered as later stages extend it. Nothing here
@@ -65,6 +72,10 @@ jobs:
             echo "gov=true" >> "$GITHUB_OUTPUT"
             any=1
           fi
+          if echo "$changed" | grep -qE '^(design/|build/|starting_texts/|process/design-decisions(-[0-9]+)?\.md$|process/governing-map\.json$|process/reading-sets\.json$|process/research/README\.md$|process/decisions-index\.md$|process/README\.md$)'; then
+            echo "sizes=true" >> "$GITHUB_OUTPUT"
+            any=1
+          fi
           if echo "$changed" | grep -qE '^(service/|\.github/workflows/tool-tests\.yml$)'; then
             echo "svc=true" >> "$GITHUB_OUTPUT"
             any=1
@@ -73,7 +84,7 @@ jobs:
             echo "No file of the tool, no governing document, and no service file changed: passed at once." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/setup-node@v4
-        if: steps.changed.outputs.run == 'true' || steps.changed.outputs.gov == 'true' || steps.changed.outputs.svc == 'true'
+        if: steps.changed.outputs.run == 'true' || steps.changed.outputs.gov == 'true' || steps.changed.outputs.sizes == 'true' || steps.changed.outputs.svc == 'true'
         with:
           node-version: '22'
       - name: the governing-document check (p4 doc check --strict)
@@ -81,6 +92,11 @@ jobs:
         run: |
           echo "A governing document changed: checking structural consistency and the map (p4 doc check --strict)." | tee -a "$GITHUB_STEP_SUMMARY"
           node tool/p4.mjs doc check --strict
+      - name: the sizes gate (p4 sizes --strict) — the C3 gate (design part 6 §7, owner-approved 30 Nov 2026)
+        if: steps.changed.outputs.sizes == 'true'
+        run: |
+          echo "A governing text or a reading-set source changed: checking every single text, starting text and reading set against its limit (p4 sizes --strict)." | tee -a "$GITHUB_STEP_SUMMARY"
+          node tool/p4.mjs sizes --strict
       - name: the tool's tests
         if: steps.changed.outputs.run == 'true'
         env:
