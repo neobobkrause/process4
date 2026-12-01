@@ -146,8 +146,50 @@ saving at every session start — a bounded core instead of an ever-growing full
 saved ~millions of tokens per pass for jobs; on-demand extends it and keeps it bounded as the canon grows).
 "No change" remains on the table.
 
+## DECIDED 1 Dec (PROCESS #41): B, with B2 — built to support partial, delayed and avoided reading
+
+The owner's marked decision and direction are recorded in `design-decisions-3.md` ("The reading model — a
+bounded core plus reference reading…"). Three map-guided reading modes to support: **partial** (read one
+home — a located section — in full), **delayed** (read a whole file in full on demand), **avoided** (not read
+where not needed). The sizes gate measures the bounded core; the canon grows in the reference set. No new gate.
+
+### The concrete build plan for process4's own canon (reversible stages, his marked word given)
+1. **Design part 5 rewrite** (`design/05*`): define the core + reference model and the three reading modes
+   (map-guided; a home or file read in full is not slicing); state the sizes gate measures the core; §1 and §3
+   reworked. design/ → his word (given); show him the drafted text.
+2. **reading-sets.json**: extend the schema so each role's set is split into `core` (always-read) and
+   `reference` (read on demand, by file or home); `sizes` measures the core against the max and reports the
+   reference set separately. Update the file's note.
+3. **Starting texts** (`starting_texts/*`): each role's "Read in full" list becomes its core + "read on demand
+   via the map: X when a question touches Y" pointers (the ARCH-02c pattern generalised). starting_texts/ →
+   his word (given). Keep ≤8,192 B / ≤10 rules.
+4. **The sizes gate** (tool): measure the core, report the reference set; tool change, run the tool's tests.
+5. **Prepare process4's own canon**: re-split any oversized/grab-bag design file so homes are fine enough for
+   partial reading (candidate: design part 2, 31 KB); verify the map's homes; confirm each role's routine work
+   is covered by its core. design/ → his word.
+6. **Then** write the admin-tool fold into the design as reference material (homes in the map), not the core.
+
+### The product-canon-prep session (the owner's lead direction, 1 Dec)
+A product's canon (civicsmith's, or another's) is prepared by a **separate session with that product's repo
+mounted, guided by PROCESS**. Constraints: PROCESS works in its own repo; cross-repo **messaging** between
+roles works, but cross-repo **session-lifecycle** acts (start/archive) are refused to PROCESS (design part 7
+§3). So PROCESS cannot start the session; it guides it. The governing-document tool is per-repository (build
+text 7 §2), so the product's canon is declared in its own `governing` config and folded/split/mapped by that
+session in its own repo. PROCESS owns the preparation **method** (the conditions above) and guides interactively
+by message; the session reports back. Open sub-choice (who starts it / how guided), to put to the owner:
+- **(i) Owner-started, PROCESS-guided (recommended for the first/trial):** the owner starts a write-enabled
+  session in the product repo with PROCESS's brief (the onboarding read-only-session pattern, made write); it
+  and PROCESS message back and forth; it reports to PROCESS. Mirrors a proven pattern.
+- **(ii) Product-ARCH-started:** the product's ARCH starts a dedicated canon-prep session, guided by PROCESS
+  by message. Keeps it inside the product's own session tree.
+- **(iii) Method-only:** PROCESS hands the product's ARCH the method; ARCH folds the canon as part of its
+  conversion. Lightest; least direct PROCESS guidance.
+This fits the onboarding lane (design part 6 §8): preparing a product's canon joins its conversion plan.
+
 ## State
-Options ready, surfaced to the owner (1 Dec, PROCESS #41) on his standing page. Decision is his (changes
+Decided B/B2 (1 Dec). Options history above kept. Building process4's canon reading model in the stages above
+(reversible, on his marked word). The product-canon-prep session is designed; its one sub-choice (i/ii/iii) is
+surfaced to the owner, non-blocking, pairs with the civicsmith move/onboarding. Decision is his (changes
 design part 5, needs his marked word). Pairs with the admin-tool design fold, which should be written the
 chosen way. Non-blocking for the civicsmith restart. Grounds: `scale-thread-29nov.md`,
 `reading-set-arch-over-01dec.md`, `reading-sets.json`, build text 7.

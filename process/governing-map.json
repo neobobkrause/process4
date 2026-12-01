@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 34052,
+      "bytes": 37355,
       "header": null,
-      "lines": 346,
+      "lines": 380,
       "last_section": "Entries",
       "homes": [
         {
@@ -1387,6 +1387,11 @@
           "subject": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)",
           "line": 317,
           "key": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)"
+        },
+        {
+          "subject": "The reading model — a bounded core plus reference reading (partial, delayed, avoided)",
+          "line": 348,
+          "key": "The reading model — a bounded core plus reference reading (partial, delayed, avoided)"
         }
       ]
     },

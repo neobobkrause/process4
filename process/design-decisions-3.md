@@ -344,3 +344,37 @@ process now in force.
 **The owner's words.** 30 November 2026, PROCESS #29's session (the go-ahead): "Start building." 1 December 2026, PROCESS
 #30's session, settling the remaining choices: "Decision: A1, as recommended; A2, trial on process3-probes; A3, as
 recommended; B, you have my approval for all 5 changes."
+
+### Subject: The reading model — a bounded core plus reference reading (partial, delayed, avoided)
+
+**The rule as it now stands.** The owner chose option B, with B2 (1 December 2026), built so the canon supports partial,
+delayed and avoided reading. Each role reads a bounded always-read **core** — the governing-document map/index, the text it
+directly follows or authors, and the pointers that say when to pull more — and reads the rest of the canon on demand, guided by
+the map, in three ways: **partial** (a single home — a section the map locates — read in full), **delayed** (a whole file read
+in full when a question touches it), and **avoided** (not read where a role does not need it). A session still acts only on what
+it has read in full or measured (design part 5 §1): a home or a file is a coherent whole the map defines, and the
+length-header/structure check guards a cut read, so reading a located home in full is map-guided reading of a whole unit. The
+existing sizes gate (C3) measures the bounded core, not the whole canon, so the canon can grow in the reference set without the
+core — or the handoff — growing past the maximum; this is the standing means of keeping the canon's scale in check. The change
+adds no test, gate, review or stop (it removes always-read load and reuses the map and the sizes gate), so it does not cross
+design part 6 §7. For PROCESS (B2), which authors and folds the whole canon, the core is the map/indexes and its starting text;
+it reads a design file or home in full when it folds or a question touches it (`doc home`), so its core stays bounded as the
+canon grows.
+
+**Preparing a product's canon, guided by PROCESS.** The owner's accompanying direction (1 December 2026): a product's canon
+(civicsmith's taxonomy, or another's) is prepared for this model by a **separate session with that product's repository
+mounted, guided by PROCESS**, using the governing-document tool configured for that product's canon (build text 7 §2) to fold,
+split and map it. PROCESS owns the preparation method; the product-repo session carries it out and reports back. The concrete
+mechanism — who starts that session and how PROCESS guides it across repositories — is PROCESS's next design work, put to the
+owner, and fits the onboarding lane (design part 6 §8).
+
+This is a decision on the reading model and the direction; the concrete design (the design-document rewrite of part 5, the
+reading-sets split, the starting-text pattern, the sizes-gate scope, and the product-canon-prep session) is PROCESS's next
+work, built in reversible stages on this marked word. As with the administrator-tool and governing-document-writer entries
+above, the design document's operating text stays unchanged until each stage is built. Grounds:
+`process/research/reading-handoff-admin-tool-01dec.md`, `scale-thread-29nov.md`, `reading-set-arch-over-01dec.md`, build text 7.
+
+**The owner's words.** 1 December 2026, PROCESS #41's session. The direction: "What we need to support is a separate session
+with the product's (civicsmith's) repo mounted that is guided by PROCESS as it makes changes to its canon to support partial,
+delayed, and avoided reading." The decision: "Decision: B, with B2 - but done to be supportive of partial, delayed, and avoided
+reading."
