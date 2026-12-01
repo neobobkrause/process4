@@ -7,9 +7,12 @@ import { CONFIG_FILE, fetchLine, loadConfig, loadModules, needConfig, ownerOf, r
 import { block, parseBlock } from './github.mjs';
 import { NOTICE_LIMIT, cutReason, noticeReasons } from './noticecomments.mjs';
 import {
-  PROCESS_RECORDS, PRODUCT_RECORDS, checkKey, create, findIssue, laneRefusal, liveNotes,
-  noteEnded, parseRecordFile, readAll, readRecords, writeRecord,
+  PROCESS_RECORDS, PRODUCT_RECORDS, checkKey, laneRefusal, liveNotes,
+  noteEnded, parseRecordFile, readRecords,
 } from './state.mjs';
+// The records store is reached through recordStore(ctx), which picks the GitHub backend (state.mjs) or the state service
+// (stateservice.mjs) by the product's config; the call sites below are the same whichever is in force.
+import { recordStore } from './recordstore.mjs';
 import { ORDER, fail, git, underPath } from './util.mjs';
 import { roleFor, take } from './pace.mjs';
 import { DROP } from './scope.mjs';
@@ -354,7 +357,8 @@ export function open(ctx, a) {
   // the hour has no room, the opening waits for it.
   if (roleOf(ctx) === 'arch') paceFor(ctx, 'charge');
   git(['fetch', '-q', 'origin', `refs/heads/${base}`], { cwd: ctx.root });
-  const { issue, records } = readRecords(ctx.gh, ctx.slug);
+  const store = recordStore(ctx);
+  const { issue, records } = store.readRecords();
   const waiting = records['waiting-work']?.data?.work || [];
   const round = records.round?.data || {};
   // Whether the module has had its conversion: a merged job pull request of kind conversion (build text 1b, command 9).
@@ -381,7 +385,7 @@ export function open(ctx, a) {
   const pr = had || ctx.gh.createPR(ctx.slug, { head: name, base, title: `${module}: job ${n}`, body: `The job for ${module}. Its work is in the job block below.`, draft: true });
   ctx.gh.addComment(ctx.slug, pr.number, body);
   if (mine.length) {
-    writeRecord(ctx.gh, ctx.slug, issue, records, 'waiting-work', { ...records['waiting-work'].data, work: waiting.filter((w) => w.module !== module) });
+    store.writeRecord(issue, records, 'waiting-work', { ...records['waiting-work'].data, work: waiting.filter((w) => w.module !== module) });
   }
   printJob(ctx, cfg, pr);
   return 0;
@@ -506,9 +510,10 @@ export function results(ctx, n) {
 
 // The standing notes in force, or none where the repository has no shared state.
 function notesInForce(ctx) {
-  const issue = findIssue(ctx.gh, ctx.slug);
+  const store = recordStore(ctx);
+  const issue = store.findIssue();
   if (!issue) return [];
-  return liveNotes(readAll(ctx.gh, ctx.slug, issue)['standing-notes']?.data);
+  return liveNotes(store.readAll(issue)['standing-notes']?.data);
 }
 
 // A job's merge waits for the modules it uses (design part 2, section 8; build text 1b, command 6). First its tests must
@@ -519,8 +524,9 @@ function notesInForce(ctx) {
 function jobWaits(ctx, pr, module) {
   const { jobBlock, jobRecord, record } = recordsOf(ctx, pr.number);
   if (noticeAfterTests(record?.data, jobBlock, jobRecord)) fail(`a notice reached ${module}'s job after its tests ran; it must run p4 test again`);
-  const issue = findIssue(ctx.gh, ctx.slug);
-  const view = readView(ctx, { records: issue ? readAll(ctx.gh, ctx.slug, issue) : {} });
+  const store = recordStore(ctx);
+  const issue = store.findIssue();
+  const view = readView(ctx, { records: issue ? store.readAll(issue) : {} });
   if (!view.modules.some((m) => m.name === module)) return [];
   const tip = git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
   // The job's head commit too: a use the job adds holds it as well. Fetched by its branch where it is not here.
@@ -568,8 +574,10 @@ export function merge(ctx, n) {
 export function stateRead(ctx, key, a) {
   const slug = typeof a.repository === 'string' ? a.repository.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') : ctx.slug;
   if (key) checkKey(key);
-  const { issue, records } = readRecords(ctx.gh, slug);
-  ctx.log(`issue ${issue.number} of ${slug}`);
+  // `--repository` reads ANOTHER repository's GitHub shared state directly; the service backend is for the current product
+  // only, so a named repository always comes from its GitHub issue comments.
+  const { issue, records } = typeof a.repository === 'string' ? readRecords(ctx.gh, slug) : recordStore(ctx).readRecords();
+  ctx.log(issue.number ? `issue ${issue.number} of ${slug}` : `the state service for ${slug}`);
   for (const k of key ? [key] : Object.keys(records)) {
     const r = records[k] || { data: {}, words: '' };
     ctx.log(`== ${k}\n${JSON.stringify(r.data, null, 2)}${r.words ? `\n\n${r.words}` : ''}`);
@@ -585,16 +593,17 @@ function mergedJobs(ctx, base) {
 
 // 17. state write <record> --from <file> [--create [--process]]
 export function stateWrite(ctx, key, a) {
+  const store = recordStore(ctx);
   let issue;
   let records;
   if (a.create) {
-    ({ issue, records } = create(ctx.gh, ctx.slug, a.process ? PROCESS_RECORDS : PRODUCT_RECORDS, ctx.log));
-    if (!key) { ctx.log(`records made in issue ${issue.number}`); return 0; }
+    ({ issue, records } = store.create(a.process ? PROCESS_RECORDS : PRODUCT_RECORDS));
+    if (!key) { ctx.log(issue.number ? `records made in issue ${issue.number}` : 'records made in the state service'); return 0; }
   }
   checkKey(key);
   if (typeof a.from !== 'string' || !existsSync(a.from)) fail('say --from <file>');
   let { data, words } = parseRecordFile(readFileSync(a.from, 'utf8'));
-  if (!issue) ({ issue, records } = readRecords(ctx.gh, ctx.slug));
+  if (!issue) ({ issue, records } = store.readRecords());
   if (key === 'lanes') { const why = laneRefusal(records.lanes?.data, data); if (why) fail(why); }
   if (key === 'standing-notes' && Array.isArray(data.notes)) {
     const cfg = loadConfig(ctx.root);
@@ -603,8 +612,9 @@ export function stateWrite(ctx, key, a) {
     if (kept.length !== data.notes.length) ctx.log(`left out ${data.notes.length - kept.length} ended note(s)`);
     data = { ...data, notes: kept };
   }
-  const body = writeRecord(ctx.gh, ctx.slug, issue, records, key, data, words);
-  ctx.log(`wrote ${key} in issue ${issue.number}: ${Buffer.byteLength(body)} bytes`);
+  const body = store.writeRecord(issue, records, key, data, words);
+  // The GitHub backend hands back the comment body (a string); the service backend hands back the stored value.
+  ctx.log(`wrote ${key}${issue.number ? ` in issue ${issue.number}` : ' to the state service'}: ${Buffer.byteLength(typeof body === 'string' ? body : JSON.stringify(body))} bytes`);
   return 0;
 }
 
@@ -667,12 +677,13 @@ function usesFileDiffers(ctx, pr, module) {
 export function nextJob(ctx) {
   // ARCH's hour spent (K3): it waits for room for one more job's charge before handing one out.
   if (roleOf(ctx) === 'arch') paceFor(ctx, 'room');
-  const { issue, records } = readRecords(ctx.gh, ctx.slug);
+  const store = recordStore(ctx);
+  const { issue, records } = store.readRecords();
   const view = readView(ctx, { records });
   const states = moduleStates(view);
   const s = slots(view, states);
   const { pick, above, why, later, latest } = chooseNext(view, states, s);
-  const write = (modules) => writeRecord(ctx.gh, ctx.slug, issue, records, 'round', { ...view.round, modules });
+  const write = (modules) => store.writeRecord(issue, records, 'round', { ...view.round, modules });
   const wait = () => { if (later.length) ctx.log(`waiting their turn (after ${latest ? `${latest.module}, the latest running job` : 'no running job'}): ${later.join(', ')}, each with a notice waiting`); };
   if (why === 'none ready') { write(states); ctx.log(`none ready; slots in use ${s.inUse} of ${s.share}`); return 0; }
   if (!pick) { write(states); ctx.log(`no free slot: ${s.inUse} in use of ${s.share}, from ${s.from}`); wait(); return 0; }
@@ -704,7 +715,7 @@ export function nextJob(ctx) {
   return 0;
 }
 
-const roundView = (ctx) => readView(ctx, { records: findIssue(ctx.gh, ctx.slug) ? readRecords(ctx.gh, ctx.slug).records : {} });
+const roundView = (ctx) => { const store = recordStore(ctx); return readView(ctx, { records: store.findIssue() ? store.readRecords().records : {} }); };
 
 // 12. finished <module>
 export function finishedCmd(ctx, module) {

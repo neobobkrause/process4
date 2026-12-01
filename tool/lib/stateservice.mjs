@@ -1,0 +1,71 @@
+// The tool's client for the Cloudflare state service (design part 3 §3, "Coexistence with today's GitHub shared state").
+// The tool's commands are synchronous (tool/lib/state.mjs and github.mjs run spawnSync), so these are too: each call runs
+// the service's own short child process (service/lib/sync-call.mjs, reused unchanged), as service/lib/client.mjs's
+// connectSync does. The functions keep the shapes state.mjs hands back, so the call sites are the same whichever backend
+// is in force (recordstore.mjs chooses). The transport is injectable so tests drive it with no network or child.
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { fail } from './util.mjs';
+
+const sha256hex = (text) => createHash('sha256').update(text).digest('hex');
+// The service's own one-call child: reads {url, key, method, body, timeoutMs} on stdin, prints {status, body}, and adds
+// the Bearer header itself. Reused, never duplicated; nothing under service/ is changed.
+const CHILD = fileURLToPath(new URL('../../service/lib/sync-call.mjs', import.meta.url));
+
+// The service's base URL and the product name, from the config or the environment. Every route is /p/<product>/..., so a
+// url with no product cannot be addressed: that is a plain failure, not a silent fall-through.
+export function base(cfg) {
+  const url = cfg?.state?.url || process.env.P4_STATE_URL || null;
+  const product = cfg?.state?.product || process.env.P4_PRODUCT || null;
+  if (url && !product) fail('process.json names state.url but no product; name state.product (or set P4_PRODUCT)');
+  return { url, product };
+}
+
+// One synchronous request to the service, through the child. The bearer key is the environment's; in production the proxy
+// injects the real one, so the placeholder here is correct (design part 3 §3, "Identity"). A dead child or a non-2xx
+// answer is a plain failure with what it said.
+function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000 } = {}) {
+  const url = base(cfg).url.replace(/\/$/, '') + path;
+  const p = spawnSync(process.execPath, [CHILD], {
+    input: JSON.stringify({ url, key: process.env.P4_STATE_KEY || 'x', method, body, timeoutMs }),
+    encoding: 'utf8', timeout: timeoutMs + 2000,
+  });
+  if (p.status !== 0) fail(`the state service did not answer: ${(p.stderr || p.error?.message || '').trim().slice(0, 300)}`);
+  let out;
+  try { out = JSON.parse(p.stdout); } catch { return fail(`the state service gave no answer: ${String(p.stdout).trim().slice(0, 300)}`); }
+  if (out.status >= 400) fail(`the state service answered ${out.status}${out.body?.error ? `: ${out.body.error}` : ''}`);
+  return out.body;
+}
+
+// Every record, in the shape state.mjs's readAll hands back (key -> { id, data, words, more, body, bodies }), so the call
+// sites are unchanged. The service persists only the event's `data`, so the whole record (its data and its plain words)
+// is packed into that one value and unpacked here. The service has no issue, so `issue` is null; recordstore.mjs puts its
+// own sentinel in its place.
+export function serviceReadRecords(cfg, { call = syncCall } = {}) {
+  const { product } = base(cfg);
+  const got = call(cfg, `/p/${product}/records`, { method: 'GET' }) || {};
+  const records = {};
+  for (const [name, stored] of Object.entries(got)) {
+    records[name] = { id: null, data: stored?.data ?? {}, words: stored?.words ?? '', more: {}, body: null, bodies: {} };
+  }
+  return { issue: null, records };
+}
+
+// Writes one record as a record.put event. The idempotency key is the content hash, so an identical rewrite folds into a
+// duplicate (the service writes nothing) and a change makes a fresh event. The stored value is the whole record
+// { data, words }, which the merged service keeps under the record's key unchanged. Returns that value.
+export function serviceWriteRecord(cfg, key, data, words = '', { call = syncCall } = {}) {
+  const { product } = base(cfg);
+  const value = { data, words };
+  const id = `record.put:${key}:${sha256hex(JSON.stringify(value))}`;
+  call(cfg, `/p/${product}/events`, { method: 'POST', body: { key: id, kind: 'record.put', body: { key, data: value } } });
+  return value;
+}
+
+// Makes each record once, empty, idempotently (a second run collapses to duplicates). Returns the records as the service
+// now holds them, in readAll's shape.
+export function serviceCreate(cfg, keys, { call = syncCall } = {}) {
+  for (const key of keys) serviceWriteRecord(cfg, key, {}, '', { call });
+  return serviceReadRecords(cfg, { call }).records;
+}
