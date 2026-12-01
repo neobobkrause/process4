@@ -13,6 +13,7 @@ import {
 // The records store is reached through recordStore(ctx), which picks the GitHub backend (state.mjs) or the state service
 // (stateservice.mjs) by the product's config; the call sites below are the same whichever is in force.
 import { recordStore } from './recordstore.mjs';
+import { base, serviceView } from './stateservice.mjs';
 import { ORDER, fail, git, underPath } from './util.mjs';
 import { roleFor, take } from './pace.mjs';
 import { DROP } from './scope.mjs';
@@ -712,10 +713,49 @@ function usesFileDiffers(ctx, pr, module) {
   return !!git(['diff', '--name-only', mb.stdout.trim(), head, '--', usesPath(cfg, module)], { cwd: ctx.root });
 }
 
+// next-job on the service backend (the records store, design B3): the charter-aware pick comes from the service /next view
+// (service/src/views.mjs), which honours the charter's scope, the module order, converted-ness, waiting work and the slots,
+// and says "cannot say" where the order or a module's conversion is not recorded. The owner's stop is still read from the
+// (dual) stop record, since /next's folded stop may be empty where the coordinator wrote the stop as a record. Fail-safe:
+// where the service cannot be reached, no job is handed out — on this backend the store is the scope source and the tool does
+// not guess from GitHub. The round record is still written, as the status mirror the other commands read.
+function nextJobViaService(ctx, cfg) {
+  const store = recordStore(ctx);
+  let issue; let records; let nv;
+  try {
+    ({ issue, records } = store.readRecords());
+    stopGate(ctx, records); // A5: no job while the owner's stop stands (the dual record; /next may not hold it)
+    nv = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall });
+  } catch (e) {
+    if (!(e && e.unreachable)) throw e; // a real refusal (the stop gate, a 4xx) stands; only an outage holds fail-safe
+    ctx.log('the state service is unreachable, so the next job cannot be chosen; none handed out (fail-safe)');
+    return 0;
+  }
+  const view = readView(ctx, { records });
+  const states = moduleStates(view);
+  const write = (modules) => store.writeRecord(issue, records, 'round', { ...view.round, modules });
+  if (!nv.next) { write(states); ctx.log(`none handed out: ${nv.why}`); return 0; }
+  const module = nv.next.module;
+  const name = nextJobName(view, module);
+  const entry = { module, state: 'open', pull_request: null, branch: name };
+  const work = Array.isArray(nv.next.work) && nv.next.work.length ? nv.next.work : workLines(workOf(view, module));
+  ctx.log(`module: ${module}`);
+  ctx.log(`branch: ${name}`);
+  ctx.log(`work: ${work.join('; ')}`);
+  ctx.log(`kind: ${nv.next.kind}`);
+  ctx.log(`then: branch ${name}; open --module ${module} prints its starting instructions`);
+  write(states.some((x) => x.module === module) ? states.map((x) => (x.module === module ? entry : x)) : [...states, entry]);
+  ctx.log(`charter (${nv.charter.kind}${nv.charter.n ? ` ${nv.charter.n}` : ''}): ${nv.why}`);
+  return 0;
+}
+
 // 9. next-job: one job for each call. Rewrites the round record and prints what open needs.
 export function nextJob(ctx) {
   // ARCH's hour spent (K3): it waits for room for one more job's charge before handing one out.
   if (roleOf(ctx) === 'arch') paceFor(ctx, 'room');
+  // On the service backend the charter-aware /next view decides; the GitHub path below is unchanged.
+  const cfg = loadConfig(ctx.root) || {};
+  if (base(cfg).url) return nextJobViaService(ctx, cfg);
   const store = recordStore(ctx);
   const { issue, records } = store.readRecords();
   stopGate(ctx, records); // A5: no job is handed out while the owner's stop stands
