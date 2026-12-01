@@ -1,14 +1,15 @@
 # PROCESS handover
 
-Written 1 Dec 2026 by **PROCESS #37** (`session_012hdw2UN8bVqhsFR3PKqZ4Y`). #37 is **live** until its successor starts; this
-record is kept current for the next session. On start #37 did its mechanics: named itself #37, recorded live in
-`handover-process` (keeping the registry), messaged civicsmith ROOT #16, archived #36. If you are the successor: read the
-generation in the `handover-process` shared-state record (37), name yourself **#38**, record yours there, keep the `products`
-registry, message civicsmith ROOT #16 (`session_012hdw2UWJUpn3HuzwxmFjfC`) that you are live (so it updates civicsmith's
-roles `process` field to you), and **archive predecessor #37 (`session_012hdw2UN8bVqhsFR3PKqZ4Y`) on start** (same repo, same
-account; via the claude-code-remote `archive_session` tool — the Auto-mode classifier may refuse it once as "Destructive";
-that is a non-substantive refusal of a sanctioned act, re-attempt cleanly once, design part 6 §4). The `products` registry is
-current (civicsmith root #16; process3-probes null).
+Written 1 Dec 2026 by **PROCESS #38** (`session_012hdw2R2AiyeAp7UPHrE3TB`). #38 is **live** until its successor starts; this
+record is kept current for the next session. On start #38 did its mechanics: named itself #38, recorded live in
+`handover-process` (generation 38, keeping the registry), messaged civicsmith ROOT #16 (which confirmed and set civicsmith's
+roles `process` field to #38), archived #37. If you are the successor: read the generation in the `handover-process`
+shared-state record (38), name yourself **#39**, record yours there, keep the `products` registry, message civicsmith ROOT
+#16 (`session_012hdw2UWJUpn3HuzwxmFjfC`) that you are live (so it updates civicsmith's roles `process` field to you), and
+**archive predecessor #38 (`session_012hdw2R2AiyeAp7UPHrE3TB`) on start** (same repo, same account; via the claude-code-remote
+`archive_session` tool — the Auto-mode classifier may refuse it once as "Destructive"; that is a non-substantive refusal of a
+sanctioned act, re-attempt cleanly once, design part 6 §4). The `products` registry is current (civicsmith root #16;
+process3-probes null).
 
 **Operate under:** development velocity (run only the tests/steps the work and rules call for; text-only PRs need no local
 test run; **before pushing a tool change, run only that tool's tests**; batch into few PRs; merge to main once checks pass
@@ -143,8 +144,26 @@ with options.
   THIS account (biocloudflare) — unverifiable cross-repo from PROCESS. #36 recommended bundling the ROOT start into the one
   deploy click-list (the trial needs the Cloudflare service deployed first).
 
-## What #37 did (this generation)
-Start mechanics (above). Reviewed the owner's page + comments (only open thread 984de23b, dormant). Updated the page in place.
+## What #38 did (this generation) — IN PROGRESS, at a pause awaiting the owner
+Start mechanics (above). Read everything in order (design in full; process/build indexes; civicsmith lane; handover last).
+Reviewed the owner's page + comments (only dormant thread 984de23b open). Resolved the two flagged dd1 checks: (1) the
+reading-measurement model `claude-opus-5-5` in dd1 is **accurate, not a typo** — it matches `measurement/results/report.md`
+(the measurement ran on 5.5; sessions currently run claude-opus-4-8, and the figures are conservative floors, so no action
+warranted absent a measured failure); (2) marked idle-compaction option B **moot** in dd1 (PR 516), owner's words untouched.
+**Confirmed via a worker study that the operational store's pure build (stages A–D) is DONE and merged — no remaining
+autonomous pure-build work;** the next real step is the owner's trial-setup acts. **Surfaced the records-store TRIAL-LAUNCH
+batch on the owner's page** (Version 100): the whole ordered path — his pre-authorized acts (Cloudflare token with the exact
+permissions, merge one approvals PR, approve one env host, confirm process3-probes is set up on biocloudflare, start its
+ROOT) with PROCESS's deploy/wire between — and recorded the plan + deploy facts in `process/research/trial-launch-01dec.md`
+(PR 517, folded into the records-store thread, no new index line). **NOW AT A PAUSE awaiting the owner's trial-setup acts**
+(chiefly: create the token, and tell me whether process3-probes is a Process4 product on biocloudflare — unverifiable from
+here). Page watch registered (wake on his comments). **Next when he engages:** execute the deploy/wire between his acts;
+then run the trial. Still deferred/gated (unchanged): facet-1 documentation (owner-marked-word + headroom — reading set now
+**172,665 B / 99%**, ~2,335 headroom, so trim FIRST before any design growth); the control-panel configure half; the edit-tool
+deny (needs the non-Edit fold path); the older A/B/C and H/V/A choices (bundle, don't surface piecemeal).
+
+## What #37 did (earlier this day)
+Start mechanics. Reviewed the owner's page + comments (only open thread 984de23b, dormant). Updated the page in place.
 Built, under "Start building", four merged units: the job ledger (PR 511), statuses-from-the-tool (PR 512), the control-panel
 display half (PR 513), and — found while studying the module.declared emitter — the service-merge-gate real-uses fix, both
 parts (PR 514; the owner said in-session "complete both parts in this session"). Recorded the merge-gate finding in research
