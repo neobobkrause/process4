@@ -4,8 +4,10 @@
 // fail-safe: it NEVER breaks the GitHub flow, which stays the source of truth. Where no state service is configured
 // (process4's own repository, or a product still on the GitHub backend) it is a no-op; a service outage spools the event
 // (serviceSend) rather than losing it; any other service error is reported and swallowed, for `reconcile` to repair.
+import { createHash } from 'node:crypto';
 import { loadConfig } from './config.mjs';
 import { base, serviceSend } from './stateservice.mjs';
+import { readUses } from './usesfile.mjs';
 
 // The canonical natural key for a job fact, shared by the live sends, `state import` and `reconcile`, so the same fact
 // collapses to one event whoever sends it (a live send and a later reconcile of the same fact are one event, not two). The
@@ -30,4 +32,31 @@ export function sendJobEvent(ctx, kind, pr, body, { extra } = {}) {
     ctx.log(`note: the job.${kind} event for pull request ${pr} did not reach the state service (${e.message}); reconcile will repair it`);
     return { error: e.message };
   }
+}
+
+// The live uses refresh (records store; the module.declared freshness the handover names): when a push rewrites a module's
+// uses file, send a partial module.declared carrying only that module's name and its direct providers (from the uses file at
+// HEAD, just committed), so the merge gate reads the job's head providers before the merge — not only the tranche tip that
+// `state import`/`reconcile` captured (design part 2 §8). The reducer merges, so this never resets the module's order or
+// converted state. Keyed by the module and a content hash of its providers, so an unchanged refresh collapses to a duplicate.
+// Fail-safe like sendJobEvent: a no-op where no service is configured; an outage spools; any other error is reported and
+// swallowed (reconcile repairs). It takes modules whose uses file changed (writeUsesFiles' return).
+export function sendModuleUses(ctx, modules) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product || !modules || !modules.length) return { skipped: true };
+  const sent = [];
+  for (const module of modules) {
+    const uf = readUses(ctx.root, module, { cfg, ref: 'HEAD' });
+    if (!uf) continue; // no uses file at HEAD: import/reconcile cover a module's imports-based providers
+    const uses = uf.providers || [];
+    const key = `module.uses:${module}:${createHash('sha256').update(JSON.stringify(uses)).digest('hex')}`;
+    try {
+      serviceSend(cfg, { key, kind: 'module.declared', body: { modules: [{ name: module, uses }] } }, { call: ctx.serviceCall });
+      sent.push(module);
+    } catch (e) {
+      ctx.log(`note: the live uses refresh for ${module} did not reach the state service (${e.message}); reconcile will repair it`);
+    }
+  }
+  return { sent };
 }

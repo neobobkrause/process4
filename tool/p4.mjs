@@ -136,7 +136,7 @@ export const HELP = {
   'state write': 'state write <record> --from <file> [--create [--process]]: rewrites one record in place; --create makes the issue and its empty records once.',
   'state export': "state export [--to-issue] [--out <file>]: reads the current product's state service (process.json state.url/state.product, or the environment). With --to-issue, writes each of the service's records into this repository's GitHub shared-state issue (making the issue and any missing records, rewritten in place) so the GitHub backend can resume. Otherwise writes a JSON backup of the records and the whole event log to --out <file>, or prints it. Reads the service; never writes to it.",
   'state import': 'state import: ROOT runs this once (re-runnable) to populate the product\'s state service from the current GitHub state: the shared-state records, the module list with each module\'s converted state, and every job pull request\'s facts (opened, tests, blocked, merged or closed). Each event carries a natural idempotency key, so an unchanged re-run collapses to duplicates and a changed fact is a 409 (run reconcile); events are sent in ascending time order (the module list first, the records last) with the import key.',
-  reconcile: 'reconcile: GitHub wins on PR facts. Re-reads every job pull request and re-sends its facts (opened, tests, blocked, merged, closed) under the same keys import uses, so a fact the store already holds is a duplicate and one missing after an outage is written. It sends no time (the service stamps each now, so a correction is never forced into the past) and touches no record or module list. Exit 1 if any fact conflicts with what the store holds.',
+  reconcile: 'reconcile: GitHub wins on PR facts. Re-reads every job pull request and re-sends its facts (opened, tests, blocked, merged, closed) under the same keys import uses, so a fact the store already holds is a duplicate and one missing after an outage is written. It also re-sends the module list (each module\'s real direct providers, order and converted state, read from the code) under the shared content-hash key, so the merge gate\'s view of a module\'s providers stays fresh as the tranche advances; unchanged, it collapses to a duplicate. It sends no time (the service stamps each now, so a correction is never forced into the past) and touches no shared-state record. Exit 1 if any fact conflicts with what the store holds.',
   brief: 'brief [--role <r>] [--session <s>] [--y] [--max <n>] [--now <t>] [--asof <t>]: a role\'s brief from the state service, as one bounded block of text already rendered by the view (its lists cut to fit --max bytes, default 8000). --y applies rule Y; --asof reads the views as they stood at that time. Reads the service only; needs state.url/state.product (process.json or the environment).',
   plan: 'plan [--now <t>] [--asof <t>]: the next work the charter allows, from the state service — the module order, the conversions, the open jobs, the waiting work and the slots (the /next view); "cannot say" where the order or a module\'s conversion is not recorded. Reads the service only.',
   owed: 'owed --session <s> [--y] [--now <t>] [--asof <t>]: what a session still owes from the state service — archives of the sessions it started whose jobs ended, notify after its merges, merges no longer waiting (ARCH), a test run after a notice (a job). Reads the service only.',
@@ -217,7 +217,7 @@ export function main(argv, overrides) {
 // The commands that read a product's code may read the whole product twice, which on a large product needs more
 // memory than node gives by default (build text 1b, command 11, "Limits"). They run with most of the machine's memory: the
 // node flag that allows it, or null where the default already allows that much or the run already carries it.
-const READS_CODE = new Set(['listing', 'notify', 'check', 'uses', 'push']);
+const READS_CODE = new Set(['listing', 'notify', 'check', 'uses', 'push', 'state import', 'reconcile']);
 export function heapFlag(name, { total = totalmem(), limit = getHeapStatistics().heap_size_limit, env = process.env } = {}) {
   if (!READS_CODE.has(name) || env.P4_HEAP) return null;
   const mb = Math.floor((total / 1048576) * 0.75);
@@ -225,7 +225,9 @@ export function heapFlag(name, { total = totalmem(), limit = getHeapStatistics()
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
-  const flag = heapFlag(process.argv[2]);
+  // Resolve a two-word command name (e.g. "state import") the way main() does, so the heap flag applies to it too.
+  const words = process.argv.slice(2).filter((x) => !x.startsWith('-'));
+  const flag = heapFlag(commands[words.slice(0, 2).join(' ')] ? words.slice(0, 2).join(' ') : words[0]);
   if (flag) {
     const r = spawnSync(process.execPath, [flag, process.argv[1], ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, P4_HEAP: '1' } });
     process.exitCode = r.status ?? 1;

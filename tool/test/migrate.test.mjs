@@ -206,7 +206,8 @@ test('reconcile sends every job fact with no time, and fills a fact that appeare
   assert.equal(reconcileState(ctx), 0);
   assert.ok(svc.posted.length > 0);
   assert.ok(svc.posted.every((e) => e.at == null)); // GitHub wins without forcing a past time
-  assert.ok(svc.posted.every((e) => e.kind.startsWith('job.'))); // PR facts only: no record.put, no module.declared
+  assert.ok(svc.posted.every((e) => e.kind.startsWith('job.') || e.kind === 'module.declared')); // PR facts, plus the module-list refresh; no record.put
+  assert.equal(svc.posted.filter((e) => e.kind === 'module.declared').length, 1); // one module-list refresh (uses/order/converted)
   assert.ok(out.some((l) => /correction\(s\) sent/.test(l)));
   // a merge happens on the open orders job while the store was out of touch
   const o2 = gh.s.prs.find((p) => p.head.ref === 'job/orders.2');

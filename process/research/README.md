@@ -27,6 +27,10 @@ pool and general test-selection all ride on it):
   (design, decision record, build/starting texts; configurable per repo), map-based (elevates the existing indexes),
   fold-not-append, **git-resident, not Cloudflare**. The gate (stage C) crosses rule 2 and needs the owner's word, like
   A5/C3. Grounds: experiment-conclusion §3, scale-thread. Owner confirmed the direction 30 Nov.
+- `merge-gate-uses-source-01dec.md`: a latent service-merge-gate gap — `import`/`reconcile` set module `uses` from the
+  entry's ignored field (empty), so the gate found no providers (wrong early merges). Fixed (#37): import/reconcile read real
+  direct providers from the tree, reconcile refreshes the list, and a push live-refreshes a module's head uses. Part B
+  (head-freshness emit) verify at the trial; transitive-vs-direct over-hold noted (safe).
 
 **Scale** — `scale-thread-29nov.md`: the scale synthesis (the scale invariant; Class A externalise-and-slice vs Class B
 genuine-global-ripple; decision-folding and single-home). Read first for scale work.

@@ -46,3 +46,25 @@ export function earlierUsesAt(root, shas, moduleId) {
     rmSync(base, { recursive: true, force: true });
   }
 }
+
+/**
+ * Every module's direct providers at one commit, as module-name arrays, keyed by module name — the same reading the merge
+ * wait uses (a module's uses file where it has one, else its imports), for the records store to mirror (design part 2 §8).
+ * The product tree is built once (not per module), so this is one code read for the whole list. Order-filtered to earlier
+ * modules only, as earlierUsesAt is.
+ */
+export function allDirectUsesAt(root, sha) {
+  const base = mkdtempSync(path.join(tmpdir(), 'p4-uses-'));
+  try {
+    const tree = loadTree(writeOut(root, sha, base));
+    const order = tree.modules.map((m) => m.id);
+    const out = new Map();
+    for (let i = 0; i < order.length; i++) {
+      const id = order[i];
+      out.set(id, usesOf([tree], id).filter((u) => order.indexOf(u.module) < i).map((u) => u.module));
+    }
+    return out;
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}

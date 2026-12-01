@@ -1,7 +1,7 @@
 // The state a product's object derives from its event log. Pure: (state, event) -> state, no clock, no I/O.
 // The object keeps the folded state in memory and in one snapshot row; a change to this file's meaning bumps
 // REDUCER_VERSION, and the object then refolds the whole log on its next start (the schema migration).
-export const REDUCER_VERSION = 3;
+export const REDUCER_VERSION = 4;
 
 export const KINDS = new Set([
   'module.declared', 'charter.set', 'stop.set', 'stop.lift', 'scope.widen', 'slots.set', 'owner.words',
@@ -45,7 +45,17 @@ export function apply(s, ev) {
   s.last_at = at;
   switch (kind) {
     case 'module.declared':
-      for (const m of b.modules) s.modules[m.name] = { order: m.order ?? null, uses: m.uses || [], converted: !!m.converted, ...(s.modules[m.name]?.converted_at ? { converted_at: s.modules[m.name].converted_at } : {}) };
+      // Merge, not replace: a full declaration (import/reconcile) carries order, uses and converted; a partial one — a push's
+      // live uses refresh — carries only name and uses, and must not reset the order or converted state already known.
+      for (const m of b.modules) {
+        const prev = s.modules[m.name] || {};
+        s.modules[m.name] = {
+          order: 'order' in m ? (m.order ?? null) : (prev.order ?? null),
+          uses: 'uses' in m ? (m.uses || []) : (prev.uses ?? []),
+          converted: 'converted' in m ? !!m.converted : !!prev.converted,
+          ...(prev.converted_at ? { converted_at: prev.converted_at } : {}),
+        };
+      }
       break;
     case 'charter.set':
       s.charter = { words: b.words, kind: b.kind, n: b.n ?? null, notices: b.notices || 'hold', by: b.by || ev.actor, at, source: b.source || null };

@@ -11,6 +11,7 @@ import { loadTree } from '../lib/notice/model.mjs';
 import { forgetParsed } from '../lib/notice/ts.mjs';
 import { readAllUses, usesData, writeUsesFiles } from '../lib/usescmd.mjs';
 import { readUses, usesPath, usesText } from '../lib/usesfile.mjs';
+import { allDirectUsesAt } from '../lib/uses.mjs';
 import { git } from '../lib/util.mjs';
 import { commit, config, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
 
@@ -124,4 +125,15 @@ test('rewriting many modules in one run, here or in several readers, gives each 
     assert.equal(git(['show', `HEAD:${usesPath(cfg, id)}`], { cwd: root }) + '\n', want.get(id), id);
     assert.equal(readUses(root, id, { cfg, ref: 'HEAD' }).written.commit, head);
   }
+});
+
+test('allDirectUsesAt: each module\'s direct providers at a commit, earlier-only, the tree built once', () => {
+  const root = makeRepo(productFiles());
+  const sha = git(['rev-parse', 'HEAD'], { cwd: root });
+  const direct = allDirectUsesAt(root, sha);
+  // the first module uses nothing earlier; every provider of every module is strictly earlier in the order
+  assert.deepEqual(direct.get('base'), []);
+  for (const id of IDS) for (const p of direct.get(id)) assert.ok(IDS.indexOf(p) < IDS.indexOf(id), `${id} uses ${p}, not earlier`);
+  // user imports Cat (kinds) and make (m8), so both are among its direct providers (read from imports, no uses file yet)
+  assert.ok(direct.get('user').includes('kinds') && direct.get('user').includes('m8'), JSON.stringify(direct.get('user')));
 });

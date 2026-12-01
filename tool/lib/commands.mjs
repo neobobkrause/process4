@@ -29,7 +29,7 @@ import { loadTree } from './notice/model.mjs';
 import { writeOut } from './notify.mjs';
 import { usesReading, writeUsesFiles } from './usescmd.mjs';
 import { isUsesPath, readUses, usesPath } from './usesfile.mjs';
-import { actingSession, sendJobEvent } from './jobevents.mjs';
+import { actingSession, sendJobEvent, sendModuleUses } from './jobevents.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
 const CANCELLED = ['cancelled', 'skipped'];
@@ -174,10 +174,13 @@ export function push(ctx, a) {
   if (words.extra > 0) fail('a word is given that no flag takes; say each line with its flag');
   const meaning = items.map((item, i) => ({ item: String(item), line: String(words.meaning[i]).trim() }));
   const same = sames.map((item, i) => ({ item: String(item), why: String(words.same[i]).trim() }));
-  writeUsesFiles(ctx, name, { job: name.match(JOB)?.[1] ?? null });
+  const changedUses = writeUsesFiles(ctx, name, { job: name.match(JOB)?.[1] ?? null });
   pushPace(ctx);
   git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root });
   ctx.log(`pushed ${git(['rev-parse', 'HEAD'], { cwd: ctx.root })} to ${name}`);
+  // The live mirror (fail-safe, a no-op without a service): refresh the store's uses for each module whose uses file this
+  // push rewrote, so the merge gate reads the job's head providers, not only the tranche tip import/reconcile captured.
+  sendModuleUses(ctx, changedUses);
   const prOf2 = (what) => ctx.gh.prForBranch(ctx.slug, name) || fail(`${name} has no open pull request to ${what}`);
   if (a.blocked !== undefined) {
     const pr = prOf2('record the block on');

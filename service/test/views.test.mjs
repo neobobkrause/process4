@@ -112,6 +112,33 @@ test('owed: ARCH owes the archive, notify and a merge that no longer waits; a jo
   assert.deepEqual(owed(s, { session: 'J3', now: '2026-11-26T20:30:00.000Z' }).owed.map((x) => x.act), ['test again']);
 });
 
+test('module.declared merges: a partial uses refresh keeps order and converted; a full declare replaces', () => {
+  // A full declaration (import/reconcile) carries order/uses/converted; a partial one (a push's live uses refresh) carries
+  // only name+uses and must not reset the order or converted state already known.
+  const s = fold([
+    ev('20:00', 'module.declared', { modules: [{ name: 'a', order: 1, uses: [], converted: true }, { name: 'b', order: 2, uses: ['a'], converted: true }] }),
+    ev('20:01', 'module.declared', { modules: [{ name: 'b', uses: ['a', 'x'] }] }),
+  ]);
+  assert.deepEqual(s.modules.b, { order: 2, uses: ['a', 'x'], converted: true });
+  assert.deepEqual(s.modules.a, { order: 1, uses: [], converted: true });
+  const s2 = fold([
+    ev('20:00', 'module.declared', { modules: [{ name: 'b', order: 2, uses: ['a'], converted: true }] }),
+    ev('20:02', 'module.declared', { modules: [{ name: 'b', order: 3, uses: [], converted: false }] }),
+  ]);
+  assert.deepEqual(s2.modules.b, { order: 3, uses: [], converted: false });
+  // the partial refresh is what makes the merge gate see a provider the module gained: with m3 declared with no providers,
+  // an open job on m1 does not hold m3 (it would merge — the empty-uses hazard); after a push refreshes m3's head uses to
+  // include m1, the same open job holds it (fail-safe/correct).
+  const decl = ev('20:00', 'module.declared', { modules: [{ name: 'm1', order: 1, uses: [], converted: true }, { name: 'm2', order: 2, uses: [], converted: true }, { name: 'm3', order: 3, uses: [], converted: true }] });
+  const jobs = [ev('21:00', 'job.opened', { pr: 1, module: 'm3' }), ev('21:05', 'job.tests', { pr: 1, passed: true }), ev('21:07', 'job.opened', { pr: 2, module: 'm1' })];
+  const now = '2026-11-26T21:30:00.000Z';
+  const before = mergeQueue(fold([decl, ...jobs]), { now }).ready.find((x) => x.pr === 1);
+  assert.equal(before.verdict, 'merges'); // m3 has no recorded providers, so nothing holds it
+  const after = mergeQueue(fold([decl, ...jobs, ev('21:08', 'module.declared', { modules: [{ name: 'm3', uses: ['m1'] }] })]), { now }).ready.find((x) => x.pr === 1);
+  assert.equal(after.verdict, 'waits');
+  assert.ok(after.holders.some((h) => h.module === 'm1'));
+});
+
 test('ledger: per-job stage times, run counts, a current block, and medians; open jobs run up to now', () => {
   const s = fold([
     mods(3, 3),

@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { actingSession, jobKey, sendJobEvent } from '../lib/jobevents.mjs';
+import { actingSession, jobKey, sendJobEvent, sendModuleUses } from '../lib/jobevents.mjs';
 import { clearSpool, readSpool } from '../lib/spool.mjs';
 import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
@@ -89,4 +89,29 @@ test('sendJobEvent swallows a non-outage service error (the GitHub flow goes thr
   assert.ok(r.error && /409/.test(r.error));
   assert.ok(out.some((l) => l.includes('did not reach the state service') && l.includes('reconcile will repair it')));
   clearSpool('proddy');
+});
+
+const USES = { module: 'orders', written: { commit: 'c', tool: 't' }, providers: ['dates'], uses: [], outside: [], orderFaults: [], copies: [], packages: [] };
+
+test('sendModuleUses sends a partial module.declared with a module\'s head providers; no-op without a service', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const repo = makeRepo({ ...productFiles(), 'process.json': config(STATE), 'process/modules/orders.uses.json': USES });
+  const { ctx } = ctxFor(repo, fakeGitHub(), { serviceCall: svc.call });
+  const r = sendModuleUses(ctx, ['orders']);
+  assert.deepEqual(r.sent, ['orders']);
+  const ev = svc.posted.find((e) => e.kind === 'module.declared');
+  assert.deepEqual(ev.body.modules, [{ name: 'orders', uses: ['dates'] }]);
+  assert.ok(ev.key.startsWith('module.uses:orders:'));
+  // no service configured: a no-op, nothing posted
+  const svc2 = fakeService();
+  const { ctx: ctx2 } = ctxFor(makeRepo({ ...productFiles(), 'process/modules/orders.uses.json': USES }), fakeGitHub(), { serviceCall: svc2.call });
+  assert.deepEqual(sendModuleUses(ctx2, ['orders']), { skipped: true });
+  assert.equal(svc2.posted.length, 0);
+  // a module with no uses file at head is skipped (import/reconcile cover imports-based providers)
+  clearSpool('proddy');
+  const svc3 = fakeService();
+  const { ctx: ctx3 } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc3.call });
+  assert.deepEqual(sendModuleUses(ctx3, ['dates']).sent, []);
+  assert.equal(svc3.posted.length, 0);
 });
