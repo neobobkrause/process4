@@ -60,7 +60,10 @@ own read-in-full set at 99%** (reads all of design/) vs. the coming design fold.
 1 Dec:** A no change; **B (recommended)** whole-file reference-reading on demand via the map (bounded always-read core +
 reference set; new canon lands in the reference set; the sizes gate measures the core — the ongoing scale-control means;
 not the slicing he set aside), **B2** PROCESS also moves to core+reference; C discipline-only. His marked word (changes
-design part 5). The admin-tool fold should be written the chosen way. Non-blocking.
+design part 5). The admin-tool fold should be written the chosen way. Also specifies **preparing any canon for
+the change** (one home per subject, whole-file units under the max, the map, length headers, a per-role
+core/reference split, "know when to pull" pointers, the folding gate) — process4's is most ready; a product's
+is a one-time fold/split pass that fits onboarding. Non-blocking.
 
 **The over-conservative-rules fold** (COMPLETE, merged) — `conservative-rules-implications-29nov.md`: the researched
 implications behind the fold (grounds; supersedes the raw audit `conservative-rules-audit-29nov.md`).

@@ -105,6 +105,47 @@ mechanism already in place (the map) and already accepted (ARCH's 02c), and expl
 owner set aside. Any change here is to design part 5 and `reading-sets.json`, so it is the owner's marked
 word before merge.
 
+## Preparing a canon for the change (owner asked, 1 Dec: process4's, civicsmith's, or any product's)
+
+A canon is "ready" for whole-file, on-demand, map-served reference reading when any one file can be pulled
+and read whole on demand, and a small always-read core tells a session when to pull. Conditions (any canon):
+1. **One home per subject (folded, not appended)** — the map's one-home invariant; pulling a file gives the
+   whole of a subject, nothing scattered/duplicated. An appended canon is folded first.
+2. **Coherent whole-file units, each under the single-text maximum** (60,000 B Claude Code; 24,000 Codex
+   until measured). The model reads whole files, so each is a self-contained topic, small enough to fit, and
+   pulling one must not force pulling many (locality — the owner's earlier "locality-dependent" concern).
+   Oversized/grab-bag files re-split by topic.
+3. **A tool-kept map over the whole set** — the `governing` config names the files and kinds (already
+   per-repository, build text 7 §2); `doc map`/`doc check` keep an authoritative, current subject→home index.
+   This makes "pull the right file" reliable, not guesswork.
+4. **Length headers + structural consistency** — each file states its length/last-section; the check keeps
+   files and map in step and refuses drift, so a pulled file was read whole, not silently cut (part 7 §2).
+5. **A defined core-vs-reference split per role** — for each session kind: the always-read core (index +
+   what it directly uses) vs. the reference set; and a check that routine work is covered by the small core,
+   references genuinely occasional (affordability — scale-thread).
+6. **"Know when to pull" signals in the core** — the index/map in every core, and explicit pointers in the
+   core texts/starting texts ("read X when the question touches Y", the ARCH-02c pattern). The safety
+   condition: no session acts on something it did not realise it needed.
+7. **Folding discipline in force** — the tool is the way the canon changes (fold, never append), so it does
+   not re-bloat (the governing-document-writer gate, stage C).
+
+**The work** is a one-time pass per canon: fold to one home; re-split oversized/mixed files; write/verify
+length headers; declare the governing set and build the map; define each role's core/references; add the
+pointers; turn on the folding discipline.
+
+**Where each canon stands.** *process4's own* is most of the way: design split into coherent parts, map
+built, folding tool and checks exist, gate mostly in place — remaining is the core/reference split, the
+pointers, any re-split, and the sizes gate measuring the core (i.e. option B itself). *A product's canon*
+(civicsmith's, or another) needs the full pass, because a running product's docs are usually prose grown by
+appending; this fits **onboarding** — the governing-document support is already per-repository precisely so a
+product's own foundation (civicsmith's taxonomy) is kept the same way, so preparing it becomes part of the
+conversion plan (the onboarding lane's work), not a separate project.
+
+**Velocity trade-off** (design part 1 §6): a one-time preparation cost per canon, paid back by an ongoing
+saving at every session start — a bounded core instead of an ever-growing full read (the C&D split already
+saved ~millions of tokens per pass for jobs; on-demand extends it and keeps it bounded as the canon grows).
+"No change" remains on the table.
+
 ## State
 Options ready, surfaced to the owner (1 Dec, PROCESS #41) on his standing page. Decision is his (changes
 design part 5, needs his marked word). Pairs with the admin-tool design fold, which should be written the
