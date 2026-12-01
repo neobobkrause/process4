@@ -2,11 +2,11 @@
 // state service through the spool-aware live path, with an injected transport (no network, no child). A content-hash key
 // makes an identical re-send collapse; a service outage spools the write rather than losing it.
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { charterCmd, charterSetCmd, wordsCmd } from '../lib/charter.mjs';
+import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd } from '../lib/charter.mjs';
 import { clearSpool, readSpool } from '../lib/spool.mjs';
 import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
@@ -14,11 +14,12 @@ process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-charter-spool-'));
 
 // A fake service: accepts POST /events (returns a fresh seq, or a duplicate), answers GET /state, and records what it got.
 // Set `down` to make POST throw an unreachable error, so the spool catches it (as syncCall's own unreachable does).
-function fakeService({ state = {}, down = false } = {}) {
+function fakeService({ state = {}, down = false, conflictKey = null } = {}) {
   const posted = [];
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
     if (method === 'POST' && /\/events$/.test(path)) {
       if (down) { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
+      if (conflictKey && body?.key === conflictKey) throw new Error('the state service answered 409: that key is already recorded for a different body');
       posted.push(body);
       return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false };
     }
@@ -26,6 +27,13 @@ function fakeService({ state = {}, down = false } = {}) {
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted };
+}
+
+// A temp file holding a JSON session listing, for `sessions --from`.
+function listingFile(data) {
+  const f = join(mkdtempSync(join(tmpdir(), 'p4-sessions-')), 'listing.json');
+  writeFileSync(f, JSON.stringify(data));
+  return f;
 }
 
 const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
@@ -123,4 +131,100 @@ test('a report/write fails plainly when no state service is configured', () => {
   const { ctx } = ctxFor(makeRepo(productFiles()), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => charterSetCmd(ctx, { kind: 'ordinary', words: 'x', _: [] }), /no state service is configured/);
   assert.throws(() => wordsCmd(ctx, { _: ['x'] }), /no state service is configured/);
+});
+
+test('scope widen sends a scope.widen event with what and modules, content-hash key', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(scopeWidenCmd(ctx, { what: 'add the pdf-pixels fix', modules: 'pdf,pixels', _: [] }), 0);
+  assert.equal(svc.posted.length, 1);
+  assert.equal(svc.posted[0].kind, 'scope.widen');
+  assert.deepEqual(svc.posted[0].body, { what: 'add the pdf-pixels fix', modules: ['pdf', 'pixels'] });
+  assert.ok(svc.posted[0].key.startsWith('scope.widen:'));
+  assert.ok(out.some((l) => l.includes('recorded the scope widening (pdf, pixels)')));
+});
+
+test('scope widen requires --what and sends nothing without it', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.throws(() => scopeWidenCmd(ctx, { modules: 'a', _: [] }), /--what/);
+  assert.equal(svc.posted.length, 0);
+});
+
+test('sessions --from sends created for each and archived for archived ones, natural keys', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const f = listingFile([
+    { session: 'session_aaaaaaaaaaaaaaaa', role: 'arch', title: 'proddy ARCH #1' },
+    { session: 'session_bbbbbbbbbbbbbbbb', archived: '2026-12-01T00:00:00Z' },
+    { nope: 'no id here' },
+  ]);
+  assert.equal(sessionsCmd(ctx, { from: f, _: [] }), 0);
+  const created = svc.posted.filter((e) => e.kind === 'session.created');
+  const archived = svc.posted.filter((e) => e.kind === 'session.archived');
+  assert.equal(created.length, 2);
+  assert.equal(archived.length, 1);
+  assert.equal(created[0].key, 'session.created:session_aaaaaaaaaaaaaaaa');
+  assert.deepEqual(created[0].body, { session: 'session_aaaaaaaaaaaaaaaa', role: 'arch', title: 'proddy ARCH #1' });
+  assert.equal(archived[0].key, 'session.archived:session_bbbbbbbbbbbbbbbb');
+  assert.deepEqual(archived[0].body, { session: 'session_bbbbbbbbbbbbbbbb' });
+  assert.ok(out.some((l) => l.includes('2 created, 1 archived') && l.includes('1 skipped')));
+});
+
+test('sessions --from accepts {sessions:[...]} and maps field names (session_id, status archived, parent)', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const f = listingFile({ sessions: [
+    { session_id: 'session_cccccccccccccccc', status_bucket: 'SESSION_STATUS_ARCHIVED' },
+    { id: 'session_dddddddddddddddd', parent_session_id: 'session_aaaaaaaaaaaaaaaa' },
+  ] });
+  assert.equal(sessionsCmd(ctx, { from: f, _: [] }), 0);
+  const created = svc.posted.filter((e) => e.kind === 'session.created');
+  const archived = svc.posted.filter((e) => e.kind === 'session.archived');
+  assert.equal(created.length, 2);
+  assert.equal(archived.length, 1);
+  assert.equal(archived[0].key, 'session.archived:session_cccccccccccccccc');
+  assert.deepEqual(created[1].body, { session: 'session_dddddddddddddddd', by: 'session_aaaaaaaaaaaaaaaa' });
+});
+
+test('sessions --from counts a 409 as refused, not fatal', () => {
+  clearSpool('proddy');
+  const svc = fakeService({ conflictKey: 'session.created:session_eeeeeeeeeeeeeeee' });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const f = listingFile([
+    { session: 'session_eeeeeeeeeeeeeeee', role: 'arch' },
+    { session: 'session_ffffffffffffffff', role: 'coordinator' },
+  ]);
+  assert.equal(sessionsCmd(ctx, { from: f, _: [] }), 0);
+  assert.ok(out.some((l) => l.includes('1 created') && l.includes('1 refused')));
+});
+
+test('sessions --from fails without a readable file', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.throws(() => sessionsCmd(ctx, { _: [] }), /--from/);
+});
+
+test('scope widen and sessions fail plainly with no state service', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx } = ctxFor(makeRepo(productFiles()), fakeGitHub(), { serviceCall: svc.call });
+  assert.throws(() => scopeWidenCmd(ctx, { what: 'x', _: [] }), /no state service is configured/);
+  const f = listingFile([{ session: 'session_gggggggggggggggg' }]);
+  assert.throws(() => sessionsCmd(ctx, { from: f, _: [] }), /no state service is configured/);
+});
+
+test('a scope-widen outage spools the write rather than losing it', () => {
+  clearSpool('proddy');
+  const svc = fakeService({ down: true });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(scopeWidenCmd(ctx, { what: 'held through an outage', _: [] }), 0);
+  assert.ok(out.some((l) => l.includes('spooled')));
+  assert.equal(readSpool('proddy').length, 1);
+  clearSpool('proddy');
 });
