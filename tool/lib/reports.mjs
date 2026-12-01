@@ -1,0 +1,61 @@
+// Stage B of the records store: read-only reports over the state service's derived views (service/src/views.mjs). Each is a
+// thin, pure read — it binds nothing and changes nothing ("pure value, nothing binds"). The views fold the service's event
+// log, so these commands need the service backend; against the GitHub backend, where no service is configured, they fail
+// plainly. The dashboard (D1) composes these. Every service call goes through the injectable transport (ctx.serviceCall),
+// so tests drive it with no network or child. A boolean --y turns on rule Y; --now and --asof pass through to the view
+// (--asof folds the log as it stood at that time), as the service defines them.
+import { loadConfig } from './config.mjs';
+import { base, serviceView } from './stateservice.mjs';
+import { fail } from './util.mjs';
+
+// The configured state service, or a plain failure where none is set (process.json's state, or the environment). base()
+// fails on a url with no product; this also fails on no url at all, so a report never silently reads nothing.
+function serviceCfg(ctx) {
+  const cfg = loadConfig(ctx.root) || {};
+  const b = base(cfg);
+  if (!b.url || !b.product) fail('no state service is configured: name state.url and state.product in process.json, or set P4_STATE_URL and P4_PRODUCT');
+  return cfg;
+}
+
+const yes = (v) => v === true || ['on', 'true', '1'].includes(v);
+const view = (ctx, cfg, name, params) => serviceView(cfg, name, params, { call: ctx.serviceCall });
+const printJSON = (ctx, v) => { ctx.log(JSON.stringify(v, null, 2)); return 0; };
+
+// brief [--role <r>] [--session <s>] [--y] [--max <n>] [--now <t>] [--asof <t>]: a role's brief as one bounded block of
+// text, already rendered by the view (its lists cut to fit --max bytes). Prints the text alone.
+export function briefCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  const v = view(ctx, cfg, 'brief', { role: a.role, session: a.session, y: yes(a.y), max: a.max, now: a.now, asof: a.asof });
+  ctx.log(v.text);
+  return 0;
+}
+
+// plan [--now <t>] [--asof <t>]: the next work the charter allows, from the module order, the conversions, the open jobs,
+// the waiting work and the slots (the service's /next view); "cannot say" where the order or a conversion is not recorded.
+export function planCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  return printJSON(ctx, view(ctx, cfg, 'next', { now: a.now, asof: a.asof }));
+}
+
+// owed --session <s> [--y] [--now <t>] [--asof <t>]: what a session still owes (archives of sessions it started whose jobs
+// ended, notify after its merges, merges no longer waiting for ARCH, a test run after a notice for a job).
+export function owedCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  if (typeof a.session !== 'string' || !a.session) fail('say --session <session>');
+  return printJSON(ctx, view(ctx, cfg, 'owed', { session: a.session, y: yes(a.y), now: a.now, asof: a.asof }));
+}
+
+// anomalies [--y] [--grace <n>] [--now <t>] [--asof <t>]: what the records show is off — merged-not-archived, ready-but-
+// waiting, open-with-no-session, over-slots, work outside the charter — each only after `grace` minutes (default 10).
+export function anomaliesCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  return printJSON(ctx, view(ctx, cfg, 'anomalies', { y: yes(a.y), grace: a.grace, now: a.now, asof: a.asof }));
+}
+
+// merge-queue [--y] [--now <t>] [--asof <t>]: the open jobs ready to merge, each with what (if anything) holds it, and the
+// ones not ready with why. With --y the queue applies rule Y (a provider opened after a ready job's tests passed does not
+// hold it), which can leave a verdict "unknown".
+export function mergeQueueCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  return printJSON(ctx, view(ctx, cfg, 'merge-queue', { y: yes(a.y), now: a.now, asof: a.asof }));
+}

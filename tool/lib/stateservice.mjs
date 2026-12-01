@@ -104,6 +104,20 @@ export function serviceAppend(cfg, { key, kind, body = {}, actor = null, at = nu
   return call(cfg, `/p/${product}/events`, { method: 'POST', body: ev, key: bearer });
 }
 
+// One derived view from the service (GET /p/<product>/<view>), with query params. The views are pure functions of the
+// folded event log (service/src/views.mjs): brief, next, owed, anomalies, merge-queue, stats, state. This reads; it never
+// writes, so an outage is a plain failure (no spool) — a report is re-run, not held. The transport is injectable as every
+// service call is. A boolean param is sent as `on` (the service reads y as on/1/true) and a false/null/undefined param is
+// left off.
+export function serviceView(cfg, view, params = {}, { call = syncCall } = {}) {
+  const { product } = base(cfg);
+  const q = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== false && v !== '')
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v === true ? 'on' : v)}`)
+    .join('&');
+  return call(cfg, `/p/${product}/${view}${q ? `?${q}` : ''}`, { method: 'GET' });
+}
+
 // The whole event log, oldest first, read a page at a time (the service returns events with seq above `after`, at most
 // `limit`). Used by migration to export the log and to replay it; it reads, never writes.
 export function serviceEvents(cfg, { call = syncCall, limit = 1000 } = {}) {
