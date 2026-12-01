@@ -127,6 +127,35 @@ test('dashboard reads /dashboard as JSON, passes --y and --now (no --asof), ever
   assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
 });
 
+test('dashboard --html fetches the dashboard and anomalies views and prints the rendered page, not JSON', () => {
+  const svc = fakeService({
+    dashboard: { now: '2026-12-01T00:00:00Z', running: true, stop: null, tranche: 't3', round: 2, focus: null, plan: null, slots: { number: 8, in_use: 3, free: 5 }, jobs: { open: 3, ready: 1, waiting: 0, blocked: 0, merged: 4, closed: 0, next: { module: 'orders', kind: 'conversion' }, next_why: null }, roles: {}, anomaly_counts: { ready_waiting: 0, open_no_session: 0, merged_not_archived: 0, over_slots: 0, outside_charter: 0, scope_vs_charter: 0 }, words_recorded: 0, latest_words: [] },
+    anomalies: { merged_not_archived: [], ready_waiting: [], open_no_session: [], over_slots: null, outside_charter: [], scope_vs_charter: [] },
+  });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(dashboardCmd(ctx, { html: true, now: '2026-12-01T00:00:00Z', _: [] }), 0);
+  const text = out.join('\n');
+  assert.ok(text.startsWith('<!doctype html>'), 'prints HTML, not JSON');
+  assert.ok(text.includes('<title>Development Control Panel</title>'));
+  assert.ok(text.includes('Instruction: stop proddy development.'), 'the halt command uses the product');
+  assert.ok(text.includes('orders'), 'the next job reaches the page');
+  // Both views were read, each as a GET.
+  assert.ok(svc.seen.some((s) => s.startsWith('GET /p/proddy/dashboard?')), svc.seen.join(' '));
+  assert.ok(svc.seen.some((s) => s.startsWith('GET /p/proddy/anomalies?')), svc.seen.join(' '));
+  assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
+});
+
+test('dashboard without --html still prints JSON and reads only /dashboard', () => {
+  const svc = fakeService({ dashboard: { running: true, tranche: 't3', round: 2, jobs: { open: 1 } } });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(dashboardCmd(ctx, { now: '2026-12-01T00:00:00Z', _: [] }), 0);
+  const text = out.join('\n');
+  assert.ok(text.includes('"tranche": "t3"'), 'JSON output');
+  assert.ok(!text.includes('<!doctype html>'), 'no HTML');
+  assert.ok(svc.seen.every((s) => s.startsWith('GET /p/proddy/dashboard')), svc.seen.join(' '));
+  assert.equal(svc.seen.length, 1, 'anomalies is not fetched without --html');
+});
+
 test('a report fails plainly when no state service is configured, and makes no call', () => {
   const svc = fakeService({ brief: { text: 'x' } });
   const root = makeRepo(productFiles()); // process.json names no state service
