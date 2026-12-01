@@ -69,28 +69,31 @@ facts; the injected transport `ctx.serviceCall` in tests via `ctxFor(repo, gh, {
 `state.{url,product}`).
 
 **Next units (smallest-useful-first; each a mergeable unit; build continuously, don't pause between them):**
-1. **Unit 2 — live job-event sends: job.tests/blocked/unblocked DONE (#36, PR 503, merged).** `job.tests` in `testrun.mjs`
-   `testCmd` after the test record (key extra = commit, job PRs only); `job.blocked`/`job.unblocked` in `push`
-   `--blocked`/`--unblocked` (job branch only). Command-level send tests added (`tool/test/jobevents-commands.test.mjs`:
-   push --blocked/--unblocked, work-branch no-op, test) — the gap #35 flagged. opened/merged/closed shipped earlier (PR 501).
-   **STILL OPEN — `job.session`:** NOT a simple wire-up. The job block carries no `session` field at `open` (session doesn't
-   exist yet; ARCH starts it after), and NO command records it — `migrate` folds `jb?.session` into job.opened but nothing
-   writes it. The recording mechanism is an UNDECIDED design choice (research `admin-tool-27nov/b-work-pipeline.md` B3): option
-   (b) a new `p4 started <pr> --session <id>` command writing the job block (+2 writes/job, raises K3's JOB_CHARGE); or option
-   (c) a read-only `p4 jobs --sessions <file>` that joins the harness session listing to open PRs by name (name
-   `<product> <module> #<n>`) and emits job.session — no extra per-job writes, aligns with the already-built `sessions --from`
-   (unit 1, charter.mjs) and the design's low-write preference. Recommend (c). It belongs with the ledger/bookkeeping group
-   (B3; Stage D F1–F6), so do it there deliberately, not as a standalone rush. The views already consume `j.session`
-   (open_no_session, merged_not_archived, owed) and today fire open_no_session for every open job until this lands —
-   acceptable as the designed backstop until the ledger unit.
-2. **Fail-safe binding gates (the heart, design §4) — each intricate/backend-dual, do deliberately with fresh context:**
-   next-job charter-gated via the service `/next` view (today next-job uses the GitHub round-record scope; the service path
-   should consult `/next`, charter-aware, "cannot say" when order/converted unrecorded — decide switch-by-backend vs unify);
-   merge via owed/mergeQueue with three-valued Y (unknown → do not force a merge); **the C3 sizes GATE** (the report is DONE,
-   `p4 sizes`; the gate refuses an over-size change at a text change / PROCESS refresh, built on `measureSizes`); the ledger;
-   statuses-from-the-tool; handover-shrink. **Backend duality is the crux:** stop/slots/waiting-work ARE GitHub records
-   (dual), while charter/words/scope/sessions/ledger are store-only. A5 (stop gate) and C3 are owner-approved ("Decision: A5,
-   yes; C3, yes", 30 Nov).
+1. **Unit 2 — the live job mirror: COMPLETE (#36).** opened/merged/closed (PR 501, #35); job.tests (in `testrun.mjs` `testCmd`,
+   key extra = commit, job PRs only) + job.blocked/unblocked (in `push --blocked`/`--unblocked`, job branch only) with
+   command-level tests (`tool/test/jobevents-commands.test.mjs`) in PR 503; **job.session** in PR 506 — chose **option (c)**
+   (design B3), folded into `sessions --from` (charter.mjs): for a LIVE job-titled session (`<product> <module> #<n>`, module
+   lowercase via `TITLE_JOB`) it joins the open job PR (by branch module/number, one `allPRs` read) and emits job.session,
+   keyed per (pr, session) so a replaced session supersedes; role/walk/PROCESS names don't resolve. No extra GitHub write.
+   Option (b) (a `p4 started` command writing the job block) was rejected for the low-write preference. Unit 2's live sends are
+   fail-safe (no-op/spool without a service). **GAP for the gates (not unit 2):** `module.declared` has NO live emitter — only
+   `migrate` (full import) sends it, so a mid-tranche module-LIST change (order/uses) goes stale in the store until `reconcile`.
+   `converted` IS live (job.merged of a conversion). The gate work needs a live module.declared emitter (on `open`/ARCH module
+   edits) OR to treat stale/missing module state as "cannot say" and HOLD.
+2. **Fail-safe binding gates (the heart, design §4) — each intricate/backend-dual, do deliberately:** **C3 sizes GATE DONE
+   (#36, PR 505)** — `p4 sizes --strict` wired into the required run (`.github/workflows/tool-tests.yml`) on a governing-text
+   OR reading-set-source change (design docs + reading-sets.json, research/README.md, decisions-index.md, process/README.md),
+   refusing any over. STILL TO DO: **next-job charter-gated via `/next`** (today uses the GitHub round-record scope; switch to
+   the service `/next` view when `base(cfg).url` is set — it is charter-aware and already says "cannot say" on unrecorded
+   order/converted; next-job is the SAFER gate to do first — a wrong pick is caught at once, unlike a wrong merge);
+   **merge via mergeQueue/owed** (today `jobWaits` from GitHub; the service path should consult `serviceView('merge-queue')`
+   with **y=false** to match the design — `jobWaits` is y=false-equivalent, three-valued Y is NOT in the design so don't enable
+   it; **FAIL-DANGER:** the view sees no holders → verdict 'merges' when the folded state is incomplete, so the gate must HOLD
+   when the job/module isn't known in the view, not trust 'merges'); the ledger (per-stage times, builds on job.session);
+   statuses-from-the-tool; handover-shrink. Pattern for reading a view: `serviceView(cfg, '<view>', params, {call: ctx.serviceCall})`
+   (see reports.mjs). **Backend duality:** stop/slots/waiting-work ARE GitHub records (dual), charter/words/scope/sessions/
+   ledger are store-only. A5 (stop) and C3 owner-approved ("Decision: A5, yes; C3, yes", 30 Nov). The service is not deployed
+   and no product is on it yet, so these gates affect nothing live — build and test them fully before the trial relies on them.
 3. **Stage D — bookkeeping group (F1–F6) + the dashboard (D1)** (composes the Stage B reports; see control-panel below).
 - **Document facet 1 in the design/build texts as the process change** (dd3): a new build text for the records store + design
   touches, folded at homes. Deferred batch, not per-unit (per dd3: the design's operating text stays unchanged until a
@@ -152,8 +155,14 @@ the one batched click-list with the deploy token + env changes, since the record
 deployed first), gave the ROOT plain prompt (starting_texts/root.md §A, filled for process3-probes), and flagged the
 precondition that process3-probes must be set up as a Process4 product on THIS account (biocloudflare) — which I can't verify
 cross-repo. **Awaiting his reply** on timing (bundle vs now).
-- **Records-store unit 2 complete (PR 503, merged):** live job.tests/blocked/unblocked sends + command-level tests (above).
-  Only `job.session` remains of unit 2, deferred to the ledger with a mechanism decision (above).
+civicsmith ROOT #16 confirmed it wrote #36 into civicsmith's roles `process` field (14:07Z) — cross-repo resolution consistent.
+Then, continuing the build (owner reaffirmed "you still have plenty of room"):
+- **Records-store unit 2 — the live job mirror COMPLETE:** job.tests/blocked/unblocked + command-level tests (PR 503); job.session
+  via option (c) folded into `sessions --from` (PR 506). See "Next units" item 1.
+- **The C3 sizes gate (PR 505):** `p4 sizes --strict` in the required run on any governing-text/reading-set-source change. Item 2.
+- Kept the owner's page current (unit 2 complete, C3 gate, job.session). Handover updated. **Note:** PROCESS reading set 98%,
+  dd2 98% of their limits (p4 sizes) — the C3 gate now enforces this, so growing the design (e.g. the deferred facet-1
+  documentation) will need headroom first (trim research index / move subjects to dd3; dd3 is 57%).
 
 ## What #35 did (this generation)
 Start mechanics: named itself #35, recorded live in `handover-process`, archived #34, messaged civicsmith ROOT #16 (which
