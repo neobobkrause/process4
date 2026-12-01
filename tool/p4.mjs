@@ -15,8 +15,8 @@ import { roleFor, useRole } from './lib/pace.mjs';
 import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from './lib/walk.mjs';
 import { releasePrepare, releasePublish } from './lib/release.mjs';
 import { exportState, importState, reconcileState } from './lib/migrate.mjs';
-import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd, dashboardCmd } from './lib/reports.mjs';
-import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd } from './lib/charter.mjs';
+import { briefCmd, planCmd as nextWorkCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd, dashboardCmd } from './lib/reports.mjs';
+import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd, planCmd, planSetCmd, planAdvanceCmd } from './lib/charter.mjs';
 import { parseBlock } from './lib/github.mjs';
 import { JOB_MARK, RECORD_MARK } from './lib/round.mjs';
 import { TEST_MARK } from './lib/testrecord.mjs';
@@ -75,7 +75,7 @@ const commands = {
   'state import': (ctx, a) => importState(ctx, a),
   reconcile: (ctx) => reconcileState(ctx),
   brief: (ctx, a) => briefCmd(ctx, a),
-  plan: (ctx, a) => planCmd(ctx, a),
+  'next-work': (ctx, a) => nextWorkCmd(ctx, a),
   owed: (ctx, a) => owedCmd(ctx, a),
   anomalies: (ctx, a) => anomaliesCmd(ctx, a),
   'merge-queue': (ctx, a) => mergeQueueCmd(ctx, a),
@@ -84,6 +84,9 @@ const commands = {
   dashboard: (ctx, a) => dashboardCmd(ctx, a),
   charter: (ctx) => charterCmd(ctx),
   'charter set': (ctx, a) => charterSetCmd(ctx, a),
+  plan: (ctx) => planCmd(ctx),
+  'plan set': (ctx, a) => planSetCmd(ctx, a),
+  'plan advance': (ctx, a) => planAdvanceCmd(ctx, a),
   words: (ctx, a) => wordsCmd(ctx, a),
   'scope widen': (ctx, a) => scopeWidenCmd(ctx, a),
   sessions: (ctx, a) => sessionsCmd(ctx, a),
@@ -138,7 +141,7 @@ export const HELP = {
   'state import': 'state import: ROOT runs this once (re-runnable) to populate the product\'s state service from the current GitHub state: the shared-state records, the module list with each module\'s converted state, and every job pull request\'s facts (opened, tests, blocked, merged or closed). Each event carries a natural idempotency key, so an unchanged re-run collapses to duplicates and a changed fact is a 409 (run reconcile); events are sent in ascending time order (the module list first, the records last) with the import key.',
   reconcile: 'reconcile: GitHub wins on PR facts. Re-reads every job pull request and re-sends its facts (opened, tests, blocked, merged, closed) under the same keys import uses, so a fact the store already holds is a duplicate and one missing after an outage is written. It also re-sends the module list (each module\'s real direct providers, order and converted state, read from the code) under the shared content-hash key, so the merge gate\'s view of a module\'s providers stays fresh as the tranche advances; unchanged, it collapses to a duplicate. It sends no time (the service stamps each now, so a correction is never forced into the past) and touches no shared-state record. Exit 1 if any fact conflicts with what the store holds.',
   brief: 'brief [--role <r>] [--session <s>] [--y] [--max <n>] [--now <t>] [--asof <t>]: a role\'s brief from the state service, as one bounded block of text already rendered by the view (its lists cut to fit --max bytes, default 8000). --y applies rule Y; --asof reads the views as they stood at that time. Reads the service only; needs state.url/state.product (process.json or the environment).',
-  plan: 'plan [--now <t>] [--asof <t>]: the next work the charter allows, from the state service — the module order, the conversions, the open jobs, the waiting work and the slots (the /next view); "cannot say" where the order or a module\'s conversion is not recorded. Reads the service only.',
+  'next-work': 'next-work [--now <t>] [--asof <t>]: the next work the charter allows, from the state service — the module order, the conversions, the open jobs, the waiting work and the slots (the /next view); "cannot say" where the order or a module\'s conversion is not recorded. Reads the service only.',
   owed: 'owed --session <s> [--y] [--now <t>] [--asof <t>]: what a session still owes from the state service — archives of the sessions it started whose jobs ended, notify after its merges, merges no longer waiting (ARCH), a test run after a notice (a job). Reads the service only.',
   anomalies: 'anomalies [--y] [--grace <n>] [--now <t>] [--asof <t>]: what the state service shows is off — merged-not-archived, ready-but-waiting, open-with-no-session, over-slots, work outside the charter — each only after `grace` minutes (default 10). --y applies rule Y. Reads the service only.',
   'merge-queue': 'merge-queue [--y] [--now <t>] [--asof <t>]: from the state service, the open jobs ready to merge, each with what (if anything) holds it, and the ones not ready with why. --y applies rule Y (a provider opened after a ready job\'s tests passed does not hold it), which can leave a verdict "unknown". Reads the service only.',
@@ -147,6 +150,9 @@ export const HELP = {
   dashboard: 'dashboard [--y] [--now <t>]: the control panel\'s display half (D1) as one object composed from the store\'s views — running or halted, the tranche and round, the focus (charter), the slots, the job counts and the next work, the roles, the anomaly counts and the owner\'s latest words. The coordinator renders it to the owner\'s page; this prints it as JSON. A pure read; binds nothing. The tranche/round come from the store\'s current round record. Reads the service only.',
   charter: 'charter: prints the tranche charter the state service holds (its kind, count and the owner\'s words), or that none is recorded. Reads the service only.',
   'charter set': 'charter set --kind <first-n|conversions-only|ordinary> --words "<the owner\'s words>" [--n <count>]: records the tranche charter (A1) in the state service, the words kept exactly; first-n needs --n. The write goes through the outage spool; an identical re-send collapses to a duplicate. Needs the service backend.',
+  plan: 'plan: prints the build plan of purposes the state service holds — the ordered purposes, the current one (with its index) marked, the ones ahead and the ones past — or that none is recorded. The current purpose drives the charter, so gating is unchanged. Reads the service only.',
+  'plan set': 'plan set --from <file>: records the build plan of purposes (A2; design part 2 §3, option B) in the state service. The file is a JSON array of purposes, or { "purposes": [...], "current"? }; each purpose needs a name and a gating kind (first-n|conversions-only|ordinary), with an optional focus, condition and n. The current purpose drives the charter. The write goes through the outage spool; an identical re-send collapses. Needs the service backend.',
+  'plan advance': 'plan advance [--to <n>]: advances the build plan\'s current purpose (to the next, or to --to <n>) in the state service, which re-derives the charter from the new current purpose, or sets the default purpose once the plan is exhausted. The write goes through the outage spool. Needs the service backend.',
   words: 'words "<text>" [--where <x>]: records the owner\'s words exactly (A4) in the state service, which marks them marked (Decision:/Instruction:) or conversation. It does not replace the decision record (the authoritative committed capture); it lets the brief show his latest words. The write goes through the outage spool; an identical re-send collapses. Needs the service backend.',
   'scope widen': 'scope widen --what "<what the scope now covers>" [--modules a,b] [--words "<the owner\'s words>"]: records in the state service ARCH\'s widening of the tranche\'s scope beyond the charter. The choice to widen stays ARCH\'s judgment; this only makes the drift visible — the anomalies view raises scope_vs_charter for each widening logged after the charter was set. The write goes through the outage spool; an identical re-send collapses. Needs the service backend.',
   sessions: 'sessions --from <file>: records the session facts from a listing the role passes in (a JSON array, or { "sessions": [...] }, each entry with a session id, from the harness\'s own listing or hand-written): session.created for each, and session.archived where the entry shows it archived, under natural keys so an unchanged re-run collapses. These feed the open_no_session and merged_not_archived anomalies and the owed-archive query (design part 2 §2). It takes no act on any session. The writes go through the outage spool. Needs the service backend.',

@@ -22,6 +22,13 @@ you may BUILD and open the PR first, then merge on his mark; (2) the **50% fill 
 research, page updates — you just do. **His message is a decision/instruction only if it begins "Decision:"/"Instruction:";
 otherwise you may ACT on clear direction but ask once before recording it as his, keeping his exact words, never your summary.**
 
+**ACT, DON'T NARRATE (the owner, 1 Dec — emphatic, and a repeat offense): do the thing, then report what you DID and its result.
+Do NOT tell him what you are about to do and then stop. Future-tense plans ("I'll build X, then render it, then come back") are
+the exact anti-pattern he has called out more than once. When you have authority, execute and show the outcome; bring him only a
+real decision that is his to make, a finished result to see, or a genuine blocker. One short line of what's next is fine ONLY
+attached to a result you've already delivered — never a plan in place of action. Carry this instruction into every successive
+handover, verbatim or stronger.**
+
 ## Mechanics
 Never `git add -A` at root; stage named files. **`git fetch origin main` before `git checkout -b work/<name> origin/main`**
 (the tool merges on GitHub, so local `origin/main` goes stale; advance local main with `git merge --ff-only`, never `git reset
