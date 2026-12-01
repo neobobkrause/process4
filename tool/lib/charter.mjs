@@ -11,7 +11,14 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { loadConfig } from './config.mjs';
 import { base, serviceSend, serviceView } from './stateservice.mjs';
+import { JOB } from './round.mjs';
+import { jobKey } from './jobevents.mjs';
 import { fail } from './util.mjs';
+
+// A job session's standard name is `<product> <module> #<n>` (design part 4 §11); the module is lowercase (JOB's grammar) and
+// the number is the job's. This takes the module and number from the end of a title, so a role session (`<product> ARCH #n`,
+// uppercase), a walking session (`<product> walk #n`, no job branch) or PROCESS (`PROCESS #n`) does not resolve to a job.
+const TITLE_JOB = / ([a-z0-9-]+) #(\d+)$/;
 
 const sha256hex = (text) => createHash('sha256').update(text).digest('hex');
 const KINDS = ['first-n', 'conversions-only', 'ordinary'];
@@ -105,13 +112,31 @@ function sessionFacts(e) {
   };
 }
 
+// The open job pull requests, mapped `<module>/<n>` -> pull request number, from the branches of the open pull requests into
+// the tranche branch (the job branch's own module and number). Used to link a live job session to its pull request by name
+// (design B3 option c, process/research/admin-tool-27nov/b-work-pipeline.md): the tool joins, writing nothing to GitHub.
+function openJobPRs(ctx, cfg) {
+  const map = new Map();
+  const base = cfg?.tranche_branch;
+  if (!base) return map;
+  for (const p of ctx.gh.allPRs(ctx.slug, base)) {
+    const m = (p.head?.ref || '').match(JOB);
+    if (m && p.state === 'open') map.set(`${m[1]}/${m[2]}`, p.number);
+  }
+  return map;
+}
+
 // sessions --from <file>: records the session facts a role passes in — a JSON listing it got from the harness (an array, or
 // { "sessions": [...] }), each entry carrying at least a session id. For each it sends session.created (and session.archived
 // where the entry shows the session archived), under natural keys so an unchanged re-run collapses. This is the authoritative
 // session feed the design names (part 2 §2: "a listing the session passes in, plus reconcile"); the facts feed the
-// open_no_session and merged_not_archived anomalies and the owed-archive query. No act on a session is taken here — the tool
-// only records what the listing reports. An entry whose created fact conflicts with one already recorded (a changed body
-// under the same natural key, 409) is counted and skipped, not fatal, so one odd row never loses the rest.
+// open_no_session and merged_not_archived anomalies and the owed-archive query. For a LIVE session whose standard name is a
+// job's (`<product> <module> #<n>`), it also links the job to its open pull request — a job.session event joining by name
+// (design B3 option c): no extra GitHub write, the listing ARCH already passes in carries it. A replaced job's new session
+// supersedes the old (the key carries the session, the reducer takes the latest), and only live sessions are linked, so the
+// link follows the running session. No act on a session is taken here — the tool only records what the listing reports. An
+// entry whose created fact conflicts with one already recorded (a changed body under the same natural key, 409) is counted
+// and skipped, not fatal, so one odd row never loses the rest.
 export function sessionsCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   if (typeof a.from !== 'string' || !existsSync(a.from)) fail('say --from <file> (a JSON session listing: an array, or { "sessions": [...] })');
@@ -119,7 +144,8 @@ export function sessionsCmd(ctx, a) {
   try { raw = JSON.parse(readFileSync(a.from, 'utf8')); } catch (e) { return fail(`the listing is not valid JSON: ${e.message}`); }
   const list = Array.isArray(raw) ? raw : Array.isArray(raw?.sessions) ? raw.sessions : null;
   if (!list) fail('the listing must be a JSON array of sessions, or an object with a "sessions" array');
-  const tally = { created: 0, archived: 0, spooled: 0, refused: 0, skipped: 0 };
+  const jobPRs = openJobPRs(ctx, cfg);
+  const tally = { created: 0, archived: 0, linked: 0, spooled: 0, refused: 0, skipped: 0 };
   for (const e of list) {
     const f = e && typeof e === 'object' ? sessionFacts(e) : null;
     if (!f) { tally.skipped++; continue; }
@@ -130,13 +156,21 @@ export function sessionsCmd(ctx, a) {
       if (f.archived) {
         const ar = send(ctx, cfg, { key: `session.archived:${f.id}`, kind: 'session.archived', body: { session: f.id } });
         if (ar?.spooled) tally.spooled++; else tally.archived++;
+      } else {
+        // A live job session: link it to its open pull request by name (job.session), where one is open for its module/number.
+        const tm = f.title.match(TITLE_JOB);
+        const pr = tm ? jobPRs.get(`${tm[1]}/${tm[2]}`) : undefined;
+        if (pr != null) {
+          const jr = send(ctx, cfg, { key: jobKey('session', pr, f.id), kind: 'job.session', body: { pr, session: f.id } });
+          if (jr?.spooled) tally.spooled++; else tally.linked++;
+        }
       }
     } catch (err) {
       if (/\b409\b/.test(err.message)) { tally.refused++; continue; }
       throw err;
     }
   }
-  const parts = [`${tally.created} created`, `${tally.archived} archived`];
+  const parts = [`${tally.created} created`, `${tally.archived} archived`, `${tally.linked} linked to a job`];
   if (tally.spooled) parts.push(`${tally.spooled} spooled (service unreachable)`);
   if (tally.refused) parts.push(`${tally.refused} refused (a conflicting fact is already recorded)`);
   if (tally.skipped) parts.push(`${tally.skipped} skipped (no session id)`);

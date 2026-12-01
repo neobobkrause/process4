@@ -191,6 +191,26 @@ test('sessions --from accepts {sessions:[...]} and maps field names (session_id,
   assert.deepEqual(created[1].body, { session: 'session_dddddddddddddddd', by: 'session_aaaaaaaaaaaaaaaa' });
 });
 
+test('sessions --from links a live job session to its open pull request (job.session) by name, and not a role, walk or archived one', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const gh = fakeGitHub();
+  const pr = gh.createPR('o/product', { head: 'job/orders.3', base: 'tranche', draft: true });
+  const { ctx, out } = ctxFor(serviceRepo(), gh, { serviceCall: svc.call });
+  const f = listingFile([
+    { session: 'session_11111111jobsess', title: 'proddy orders #3' },                                  // live job -> linked
+    { session: 'session_2222222222walkk', title: 'proddy walk #1' },                                     // a walk: no job pull request -> not linked
+    { session: 'session_3333333333archh', role: 'arch', title: 'proddy ARCH #1' },                       // a role (uppercase) -> not linked
+    { session: 'session_44444444oldjobb', title: 'proddy orders #3', archived: '2026-12-01T00:00:00Z' }, // archived -> not linked
+  ]);
+  assert.equal(sessionsCmd(ctx, { from: f, _: [] }), 0);
+  const linked = svc.posted.filter((e) => e.kind === 'job.session');
+  assert.equal(linked.length, 1);
+  assert.equal(linked[0].key, `import:job.session:${pr.number}:session_11111111jobsess`);
+  assert.deepEqual(linked[0].body, { pr: pr.number, session: 'session_11111111jobsess' });
+  assert.ok(out.some((l) => l.includes('1 linked to a job')));
+});
+
 test('sessions --from counts a 409 as refused, not fatal', () => {
   clearSpool('proddy');
   const svc = fakeService({ conflictKey: 'session.created:session_eeeeeeeeeeeeeeee' });
