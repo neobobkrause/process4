@@ -66,7 +66,7 @@ anomalies, mergeQueue, standing) as pure functions of the folded log.
   `P4_SPOOL_DIR` is the test seam). Key facts: the service keys events by the **idempotency key** (SELECT WHERE key=?), same
   key = duplicate, same key+different body = 409; import sends in time order with `at` under the import key, reconcile re-sends
   the **same keys with no `at`** (service stamps now). `base(cfg)` returns null url WITHOUT failing — add a no-service guard.
-- **#34 (Stage B reports + Stage C slices — charter/words and the A5 gate):**
+- **#34 (Stage B reports + Stage C slices — charter/words, the A5 gate, the C3 sizes report):**
   - **PR 490 — read-only reports** (`tool/lib/reports.mjs`): `brief`, `plan` (/next), `owed`, `anomalies`, `merge-queue` —
     thin reads over the service views via a new `serviceView(cfg, view, params)` helper (injectable transport; booleans → `on`).
     Service-backend only; fail plainly with no service. Pure value, nothing binds. The dashboard (D1) composes these.
@@ -80,13 +80,22 @@ anomalies, mergeQueue, standing) as pure functions of the folded log.
     → decline (a stop cannot be ruled out, never silently lost); no shared-state issue yet → proceed (no stop can stand).
     Reads the `stop` record through the backend selector, so GitHub and service backends both work, and it is a no-op when no
     stop stands (process4's own merges are unaffected — no stop record there). Owner-approved ("Decision: A5, yes", 30 Nov).
-  - **SIZES-REPORTED folded into Stage C's C3 (engineering decision, not an owner change):** governing-text single-text sizes
-    are ALREADY reported by `doc check`/`doc map` (facet 2, `govdoc.mjs` `SINGLE_TEXT_MAX`). The genuinely-new part of
-    "sizes-reported" is **reading-set (175 KB) and starting-text (8,192 B / 10 rules) sizing**, which needs machine-readable
-    reading-set definitions (they are prose today, from the job-reading study) and shares machinery with the **C3 gate**
-    (design §7: "measures every text and reading set and flags any over a limit"). Build the report (flag-only) and the gate
-    (refusing) **together, once**, reusing `govdoc.mjs` — do not build sizes machinery twice.
+  - **PR 495 — the C3 sizes report + reading-set definitions:** `p4 sizes` (`tool/lib/sizes.mjs`, `measureSizes` pure +
+    command; `process/reading-sets.json` the machine-readable reading sets, from `starting_texts/00-index.md` §2, stems →
+    `design|build/<stem>-*.md`, maximal variant per role). Measures every single text (60 KB, reusing `govdoc`), starting text
+    (8,192 B / 10 rules), and reading set (175 KB), flag-only (`--strict` exits 1). The limits live in `sizes.mjs` (one source
+    of truth). **The gate** (refuse an over-size change at a text change / PROCESS refresh) is the remaining C3 half, built on
+    `measureSizes`. **FINDING the report caught (a real, current process fault):** **ARCH's reading set is 178,441 bytes, OVER
+    the 175,000 max** (00-index.md §2 recorded 167,439 on 30 Nov; the design files grew since). Also near: PROCESS set 171,734
+    (98%), `design-decisions.md` (94%) and `design-decisions-2.md` (98%) near the 60 KB single-text max. **Next corrective task
+    (see below).**
 - **Next units (fresh context; smallest-useful-first; each a mergeable unit) — the intricate Stage C core, best started fresh:**
+  0. **CORRECTIVE (measured fault, do early): ARCH's reading set is over the 175 KB max** (`p4 sizes` flags it, 178,441).
+     Bring it under by trimming redundancy/history from the design files ARCH reads (splitting a file does NOT help — the set
+     is the SUM ARCH reads; only trimming or reading fewer/smaller files does). This is corrective (rule 2) and technical, via
+     the governing-doc fold workflow (`doc home` → edit → `doc update` → `doc check --strict`), but it is delicate design work
+     (do not lose meaning) — do it deliberately. Re-run `p4 sizes` to confirm ARCH (and PROCESS, 98%) back under. Also tidy the
+     two decision records nearing the 60 KB single-text max (new subjects → dd3). The report is the measure; keep it green.
   1. **More supporting-record writers (service-only, low-risk, like charter/words):** `scope widen` (scope.widen → feeds
      anomalies `scope_vs_charter`); the session-facts feed `sessions --from <file>` (session.created/archived → feeds
      `open_no_session`, `merged_not_archived`, owed `archive`; design: "a listing the session passes in, plus reconcile").
@@ -97,11 +106,10 @@ anomalies, mergeQueue, standing) as pure functions of the folded log.
      done deliberately with fresh context:** next-job charter-gated via the service `/next` view (today next-job uses the
      GitHub round-record scope; the service path should consult `/next`, which is charter-aware and returns "cannot say" when
      order/converted is unrecorded — decide whether to switch logic by backend or unify); merge via owed/mergeQueue with
-     three-valued Y (unknown → do not force a merge); C3 the sizes gate + the folded sizes report; the ledger;
-     statuses-from-the-tool; handover-shrink (design §4). **Backend duality is the crux:** stop/slots/waiting-work ARE GitHub
-     records (dual), while charter/words/scope/ledger are store-only. **C3 needs machine-readable reading-set definitions**
-     (each role's reading set = the files its starting text names; prose today) to measure the 175 KB set max — a design piece;
-     the single-text max is already covered by `doc check`/`govdoc`. C3 is **owner-approved** ("Decision: C3, yes", 30 Nov).
+     three-valued Y (unknown → do not force a merge); **C3 the sizes GATE** (the report is DONE, PR 495; the gate refuses an
+     over-size change at a text change / PROCESS refresh, built on `measureSizes`); the ledger; statuses-from-the-tool;
+     handover-shrink (design §4). **Backend duality is the crux:** stop/slots/waiting-work ARE GitHub records (dual), while
+     charter/words/scope/ledger are store-only. A5 and C3 are **owner-approved** ("Decision: A5, yes; C3, yes", 30 Nov).
   4. **Stage D — bookkeeping group (F1–F6) + the dashboard (D1)** (composes the Stage B reports).
   - **Document facet 1 in the design/build texts as the process change** (dd3): a new build text for the records store + the
     design touches, folded at homes (`doc home` → edit → `doc update` → `doc check --strict`). Deferred batch, not per-unit;
@@ -167,11 +175,12 @@ and merged Stage B read-only reports (PR 490)** — brief/plan/owed/anomalies/me
 writes through the spool-covered live path — each a mergeable unit, full fast suite green before each (490→363, 491→372), each
 merged first try. Then, on the owner's direction to **continue with the Stage C binding core**, built and merged the **A5 stop
 gate (PR 493)** — next-job/open/merge/walk-open decline while the owner's stop stands, fail-safe — the first binding-core gate
-(380/380). Decided to **fold sizes-reported into Stage C's C3** (govdoc already reports governing-text sizes; reading-set
-sizing shares the gate's machinery — build once). Left the remaining binding core (next-job charter-gating via the service
-`/next`; merge with three-valued Y; C3 + the sizes report, which needs reading-set definitions; the ledger; statuses;
-handover-shrink; live job-event sends) and Stage D for deliberate, fresh-context work, with the backend-duality notes in the
-next-units list above.
+(380/380). Then, still on that direction, built and merged the **C3 sizes report + reading-set definitions (PR 495)** —
+`p4 sizes` + `process/reading-sets.json` (385/385); it immediately **caught a real fault: ARCH's reading set is 178,441 bytes,
+over the 175 KB max** (the design grew since 00-index.md §2's 167,439), recorded as the next corrective task (next-unit 0).
+Left the remaining binding core (next-job charter-gating via the service `/next`; merge with three-valued Y; the **C3 gate**
+half; the ledger; statuses; handover-shrink; live job-event sends) and Stage D for deliberate, fresh-context work, with the
+backend-duality notes in the next-units list above.
 
 ## Implementation notes
 - **Stage B reports:** `tool/lib/reports.mjs` + `serviceView` in `tool/lib/stateservice.mjs`; tests `tool/test/reports.test.mjs`.
