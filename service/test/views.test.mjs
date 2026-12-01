@@ -25,6 +25,23 @@ test('merge queue: a ready job waits on a provider job, and rule Y frees it when
   assert.equal(on.ready[0].verdict, 'waits');
 });
 
+test('merge queue: a ready job whose module was never declared is "unknown" (uses unrecorded), never "merges"', () => {
+  // No module.declared for mX: the store cannot know its uses, so a provider might hold it unseen. The view says "unknown"
+  // (uses_known false) rather than "merges", and the merge gate then holds (fail-safe) instead of forcing a merge.
+  const s = fold([
+    ev('21:00', 'job.opened', { pr: 7, module: 'mX', kind: 'ordinary' }),
+    ev('21:10', 'job.tests', { pr: 7, passed: true }),
+  ]);
+  const q = mergeQueue(s, { now: '2026-11-26T21:30:00.000Z' });
+  assert.equal(q.ready[0].verdict, 'unknown');
+  assert.equal(q.ready[0].uses_known, false);
+  // A declared module with nothing open to hold it does merge, and is marked uses_known.
+  const s2 = fold([mods(3, 3), ev('21:00', 'job.opened', { pr: 8, module: 'm3' }), ev('21:10', 'job.tests', { pr: 8, passed: true })]);
+  const r = mergeQueue(s2, { now: '2026-11-26T21:30:00.000Z' }).ready[0];
+  assert.equal(r.verdict, 'merges');
+  assert.equal(r.uses_known, true);
+});
+
 test('merge queue: a notice after the tests makes the job not ready; an upper-bound opening gives "unknown" under Y', () => {
   const s = fold([
     mods(3, 3),

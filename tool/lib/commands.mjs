@@ -589,11 +589,30 @@ export function merge(ctx, n) {
   if (held) { ctx.log(`held: the owner holds pull request ${n} ("${held.words}"); not merged`); return 0; }
   const module = pr.head?.ref?.match(JOB)?.[1];
   if (module) {
-    const waits = jobWaits(ctx, pr, module);
-    if (waits.length) {
-      for (const l of waits) ctx.log(l);
-      ctx.log(`pull request ${n} not merged: ${module} uses ${waits.length === 1 ? 'a module whose job is' : 'modules whose jobs are'} open; merge it once ${waits.length === 1 ? 'that job has' : 'those have'} merged`);
-      return 0;
+    const cfg = loadConfig(ctx.root) || {};
+    if (base(cfg).url) {
+      // The service backend decides the wait from the merge-queue view (y off, matching the design: any open provider job
+      // holds). It merges only on verdict 'merges'; 'waits', 'unknown' (including a module whose uses the store does not yet
+      // hold) and a job the store does not list ready all hold — fail-safe, never forcing a merge on an incomplete log.
+      let q;
+      try { q = serviceView(cfg, 'merge-queue', {}, { call: ctx.serviceCall }); }
+      catch (e) { if (e && e.unreachable) fail('the state service is unreachable, so the merge cannot be checked; not merging (fail-safe)'); throw e; }
+      const row = q.ready.find((r) => r.pr === n);
+      if (!row || row.verdict !== 'merges') {
+        const nr = (q.not_ready || []).find((r) => r.pr === n);
+        const why = !row ? (nr ? nr.why : 'the store does not list it as ready to merge yet')
+          : row.verdict === 'unknown' ? (row.uses_known === false ? "the store does not yet know its module's uses" : 'the store cannot say nothing holds it')
+            : `it waits for ${row.holders.map((h) => h.module).join(', ')}`;
+        ctx.log(`pull request ${n} not merged: ${why} (the store decides the wait on this backend; fail-safe)`);
+        return 0;
+      }
+    } else {
+      const waits = jobWaits(ctx, pr, module);
+      if (waits.length) {
+        for (const l of waits) ctx.log(l);
+        ctx.log(`pull request ${n} not merged: ${module} uses ${waits.length === 1 ? 'a module whose job is' : 'modules whose jobs are'} open; merge it once ${waits.length === 1 ? 'that job has' : 'those have'} merged`);
+        return 0;
+      }
     }
   }
   // GitHub's "1 merged pull request per minute", per repository: the newest merge into any branch of it.
