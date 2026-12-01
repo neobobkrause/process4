@@ -1,0 +1,102 @@
+// Stage B read-only reports (tool/lib/reports.mjs): each reads one derived view from the state service through an injected
+// transport (no network, no child) and prints it. The fake service refuses any non-GET, so the tests also prove the reports
+// never write.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd } from '../lib/reports.mjs';
+import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+
+// A state service held in memory: it answers GET /p/<product>/<view> with a canned value and records every call. Any
+// non-GET throws, so a report that writes would fail the test.
+function fakeService(answers = {}) {
+  const seen = [];
+  const call = (_cfg, path, { method = 'GET' } = {}) => {
+    seen.push(`${method} ${path}`);
+    if (method !== 'GET') throw new Error(`a report must not ${method} the service`);
+    const view = path.match(/\/p\/[^/]+\/([a-z-]+)(\?.*)?$/)?.[1];
+    if (view && view in answers) return answers[view];
+    throw new Error(`fake service: no canned answer for ${path}`);
+  };
+  return { call, seen };
+}
+
+const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
+const serviceRepo = () => makeRepo({ ...productFiles(), 'process.json': config(STATE) });
+
+test('brief reads /brief and prints the rendered text, with role, session, y and max', () => {
+  const svc = fakeService({ brief: { bytes: 42, list_cap: 50, over_max: false, text: '# brief: arch session_z' } });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(briefCmd(ctx, { role: 'arch', session: 'session_z', y: true, max: '4000', _: [] }), 0);
+  assert.ok(out.includes('# brief: arch session_z'));
+  assert.equal(svc.seen.length, 1);
+  const p = svc.seen[0];
+  assert.ok(p.startsWith('GET /p/proddy/brief?'), p);
+  for (const bit of ['role=arch', 'session=session_z', 'y=on', 'max=4000']) assert.ok(p.includes(bit), `${bit} in ${p}`);
+});
+
+test('brief with no flags sends a bare path: the view fills its own defaults', () => {
+  const svc = fakeService({ brief: { text: 'x' } });
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(briefCmd(ctx, { _: [] }), 0);
+  assert.equal(svc.seen[0], 'GET /p/proddy/brief');
+});
+
+test('brief passes --now and --asof through to the view, url-encoded', () => {
+  const svc = fakeService({ brief: { text: 'x' } });
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  briefCmd(ctx, { now: '2026-12-01T00:00:00Z', asof: '2026-11-30T00:00:00Z', _: [] });
+  const p = svc.seen[0];
+  assert.ok(p.includes('now=2026-12-01T00%3A00%3A00Z'), p);
+  assert.ok(p.includes('asof=2026-11-30T00%3A00%3A00Z'), p);
+});
+
+test('plan reads /next and prints it as JSON', () => {
+  const svc = fakeService({ next: { next: { module: 'orders', kind: 'ordinary' }, why: 'the earliest work' } });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(planCmd(ctx, { _: [] }), 0);
+  assert.ok(svc.seen[0].startsWith('GET /p/proddy/next'), svc.seen[0]);
+  assert.ok(out.join('\n').includes('"module": "orders"'));
+});
+
+test('owed without --session fails plainly and makes no call', () => {
+  const svc = fakeService({ owed: {} });
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.throws(() => owedCmd(ctx, { _: [] }), /--session/);
+  assert.equal(svc.seen.length, 0);
+});
+
+test('owed reads /owed with the session and rule Y', () => {
+  const svc = fakeService({ owed: { session: 's1', role: 'arch', owed: [{ act: 'merge', pr: 7 }] } });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(owedCmd(ctx, { session: 's1', y: true, _: [] }), 0);
+  const p = svc.seen[0];
+  assert.ok(p.includes('/owed?'), p);
+  assert.ok(p.includes('session=s1') && p.includes('y=on'), p);
+  assert.ok(out.join('\n').includes('"act": "merge"'));
+});
+
+test('anomalies reads /anomalies with grace and rule Y', () => {
+  const svc = fakeService({ anomalies: { merged_not_archived: [], ready_waiting: [] } });
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(anomaliesCmd(ctx, { y: true, grace: '30', _: [] }), 0);
+  const p = svc.seen[0];
+  assert.ok(p.startsWith('GET /p/proddy/anomalies?'), p);
+  assert.ok(p.includes('grace=30') && p.includes('y=on'), p);
+});
+
+test('merge-queue reads /merge-queue; --y turns rule Y on; every call is a GET', () => {
+  const svc = fakeService({ 'merge-queue': { rule_y: true, ready: [], not_ready: [] } });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(mergeQueueCmd(ctx, { y: true, _: [] }), 0);
+  assert.ok(svc.seen[0].startsWith('GET /p/proddy/merge-queue?y=on'), svc.seen[0]);
+  assert.ok(out.join('\n').includes('"rule_y": true'));
+  assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
+});
+
+test('a report fails plainly when no state service is configured, and makes no call', () => {
+  const svc = fakeService({ brief: { text: 'x' } });
+  const root = makeRepo(productFiles()); // process.json names no state service
+  const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  assert.throws(() => briefCmd(ctx, { _: [] }), /no state service is configured/);
+  assert.equal(svc.seen.length, 0);
+});
