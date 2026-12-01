@@ -44,14 +44,69 @@ re-inventoried against what the tool now serves. Two concrete pieces:
   08-harness-codex (4,469) when not on Codex; 09-hosting-cloudflare (2,075); parts of 07/07b harness
   tables. Each would have to be read as a reference when a question touches it.
 
-## Study plan (to turn into options for the owner; rule 1, "no change" included; rule 3, research first)
-- Inventory each role's initial read-in-full set and classify each file: (a) must-read-in-full (the text
-  it follows/authors), (b) movable to on-demand reference (whole file, ARCH-02c style), (c) now covered by
-  the store/dashboard so droppable from the handoff.
-- Decide separately for PROCESS, given it authors the whole design.
-- Re-examine the handover records: what the store/dashboard now make redundant.
-- Pair with the already-pending design fold (which was waiting on reading-set headroom) and habit H.
+## The analysis (owner reopened the question, 1 Dec; grounds for the options below)
+
+**Three distinct ways to cut what a role reads at start — only one was rejected.**
+1. **Slice a text a role follows** (read only part of a file, mid-stream). The owner rejected this ("doesn't
+   smell right"); it also fights the core principle "act only on what you read in full or measured" (design
+   part 5 §1) and the silent-cut-read risk (part 7 §2). **Not proposed.**
+2. **Whole-file reference-reading on demand** — read a WHOLE governing file in full, but only when a
+   question touches it, not always. The always-read core tells the role *when* (the index/map). Precedent
+   already in force: ARCH reads build/02c (the coding standard) as a reference, not always
+   (`reading-sets.json`). Preserves "read in full" per file; only delays/avoids the read. **This is the main
+   lever, and it is not what the owner set aside.**
+3. **Avoid entirely** — a role never reads a file it never needs (e.g. PROCESS reading the Codex harness part
+   08, or the hosting part 09, when not touching them). Already partly done via tailored reading sets.
+
+**The hinge is already built.** The governing-document map (`governing-map.json`, build text 7) is one
+tool-kept, authoritative subject→home index over the whole canon; `doc home "<subject>"` serves a subject's
+home and its neighbourhood in full, on demand. That is already the approved *editing* model (serve home +
+neighbourhood for a fold). Extending it to *reading* makes whole-file reference-reading reliable: the role
+reads the index/map always, and pulls the whole home-file in full when a question touches it.
+
+**The scale-control invariant (the "means of keeping the canon in check ongoing").** Give each role a bounded
+**always-read core** (the index/map + the governing text it directly follows or authors + the pointers that
+say when to pull more) and a **reference set** read in full on demand via the map. New canon (the admin-tool
+fold, and future growth) lands in the reference set by default. Then the existing sizes gate (C3) measures
+the *core* against the maximum, and the canon can grow indefinitely in the reference set without the core —
+or the handoff — growing past the limit. No new gate: this reuses the sizes gate and the map and *removes*
+always-read load (design part 6 §7 / rule 2 satisfied — it corrects/removes, adds no test, gate, review or
+stop). Safety condition preserved: a role still acts only on what it read in full; the core must carry the
+index and the pointers so the role knows *when* to pull a reference — exactly as ARCH's 02c note does today.
+
+**PROCESS is the hard case** (it authors and folds the whole design). Keeping the whole design in its
+always-read core only delays its ceiling (the core grows with the canon). The map + `doc home` already serve
+PROCESS the home + neighbourhood for a fold; the map's structural cross-reference check guards coherence. So
+PROCESS *can* move to core + reference, but it is the one role whose "read the whole thing" instinct is
+strongest, so it is the explicit sub-choice below.
+
+## The options (for the owner; rule 1 one-form; "no change" included)
+- **A — No change.** Every role reads its whole set in full always; the whole set is capped; growth handled
+  by splitting/trimming when the cap is hit. Consequence: the admin-tool fold cannot be absorbed without
+  trimming elsewhere, PROCESS (99%) goes over, and the scramble recurs at each growth. Honest baseline, not
+  sustainable.
+- **B — Whole-file reference-reading as the standing model (recommended).** Bounded always-read core + a
+  reference set read in full on demand via the map; new canon lands in the reference set; the sizes gate
+  measures the core. Not slicing; the ARCH-02c precedent made the standing rule; this *is* the ongoing
+  scale-control means. The admin-tool fold is then written with its material as reference-read (homes in the
+  map), so it does not enlarge any core. Sub-choice for PROCESS:
+  - **B1** — PROCESS still reads the whole design always (treat the design's author as special); room made by
+    other roles' cores + the fold being reference-read for them. Only delays PROCESS's ceiling.
+  - **B2 (recommended)** — PROCESS also moves to core (design index/map + decisions/research/build indexes +
+    its starting text) + reads a design file in full when it folds or a question touches it (`doc home`).
+    Holds PROCESS's core bounded as the canon grows; the trade-off is PROCESS reasons from the index +
+    on-demand reads rather than the whole design in context, mitigated by the map's cross-reference check.
+- **C — Scale-discipline only (lighter).** Keep current reading sets; adopt the standing rule that NEW canon
+  is written reference-read by default and the sizes gate is read as a core target with headroom; do not
+  reclassify existing material now. Smaller step; defers the PROCESS question.
+
+Recommendation: **B with B2** — the only option that keeps the canon's scale in check ongoing, built on a
+mechanism already in place (the map) and already accepted (ARCH's 02c), and explicitly *not* the slicing the
+owner set aside. Any change here is to design part 5 and `reading-sets.json`, so it is the owner's marked
+word before merge.
 
 ## State
-Open; raised by the owner 1 Dec. No change proposed yet. Non-blocking (civicsmith restart is the active
-front). Grounds: `scale-thread-29nov.md`, `reading-set-arch-over-01dec.md`, `reading-sets.json`.
+Options ready, surfaced to the owner (1 Dec, PROCESS #41) on his standing page. Decision is his (changes
+design part 5, needs his marked word). Pairs with the admin-tool design fold, which should be written the
+chosen way. Non-blocking for the civicsmith restart. Grounds: `scale-thread-29nov.md`,
+`reading-set-arch-over-01dec.md`, `reading-sets.json`, build text 7.

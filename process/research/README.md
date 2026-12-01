@@ -56,8 +56,11 @@ thread.
 whether the admin tool's impact on what is read in full at start vs. referred as needed was fully considered. Part decided
 (record behind the tool, query-served; the governing text a role *follows* not sliced — "doesn't smell right"; ARCH's 02c as a
 reference). The gap: the store/dashboard removing live state from the initial handoff and the handover records, and **PROCESS's
-own read-in-full set at 99%** (reads all of design/) vs. the coming design fold. Study → options (no change included).
-Non-blocking (civicsmith restart is the active front).
+own read-in-full set at 99%** (reads all of design/) vs. the coming design fold. **Options ready, surfaced to the owner
+1 Dec:** A no change; **B (recommended)** whole-file reference-reading on demand via the map (bounded always-read core +
+reference set; new canon lands in the reference set; the sizes gate measures the core — the ongoing scale-control means;
+not the slicing he set aside), **B2** PROCESS also moves to core+reference; C discipline-only. His marked word (changes
+design part 5). The admin-tool fold should be written the chosen way. Non-blocking.
 
 **The over-conservative-rules fold** (COMPLETE, merged) — `conservative-rules-implications-29nov.md`: the researched
 implications behind the fold (grounds; supersedes the raw audit `conservative-rules-audit-29nov.md`).
