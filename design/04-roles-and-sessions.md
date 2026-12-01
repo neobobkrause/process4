@@ -18,7 +18,7 @@ Part 4's other sections: 1, 2, 3, 5, 7 and 9 in `04b-`; 6 in `04c-`.
 | Lanes | Which session holds each of the product's lanes | ARCH. PROCESS keeps a like record of its own lanes in the process's repository |
 | Wakes | The time ROOT last woke | ROOT |
 | Stop | A stop on the owner's word, naming the account | The coordinator |
-| Standing notes | The owner's instructions now in force for running work: a held merge, a module put first, the slot number, a full external walk asked for | The coordinator |
+| Standing notes | The owner's instructions now in force for running work: a held merge, a module put first, the slot number, a full external walk asked for, the build plan of purposes | The coordinator |
 | Round | The tranche, its scope where one is recorded, the round, the areas named, the modules with work, and which are finished or blocked and why | ARCH's session, by the tool |
 | Waiting work | Notices, walk flaws and flaws reported by jobs, placed against modules with no open job | ARCH's session, by the tool |
 | Handover, one for each long-lived role | What that role's successor needs to carry on | The holder of the role |

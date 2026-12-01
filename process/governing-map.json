@@ -570,12 +570,12 @@
       "path": "design/00-index.md",
       "group": "design",
       "kind": "section",
-      "bytes": 12248,
+      "bytes": 12744,
       "header": {
-        "lines": 104,
+        "lines": 105,
         "last": "6. Words used"
       },
-      "lines": 104,
+      "lines": 105,
       "last_section": "6. Words used",
       "homes": [
         {
@@ -677,7 +677,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 30725,
+      "bytes": 31455,
       "header": {
         "lines": 143,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -750,7 +750,7 @@
       "path": "design/03-tranche-rounds-walks-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3893,
+      "bytes": 4022,
       "header": {
         "lines": 35,
         "last": "3. The walks"
@@ -774,7 +774,7 @@
       "path": "design/03b-the-tranche-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6780,
+      "bytes": 6969,
       "header": {
         "lines": 46,
         "last": "8. Support beyond the process"
@@ -818,7 +818,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 10900,
+      "bytes": 10928,
       "header": {
         "lines": 64,
         "last": "11. Smaller rules a session needs"
@@ -1040,7 +1040,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3040,
+      "bytes": 3166,
       "header": {
         "lines": 15,
         "last": "5. The tool"
@@ -1208,12 +1208,12 @@
       "path": "design/10-open-and-unproven.md",
       "group": "design",
       "kind": "section",
-      "bytes": 10553,
+      "bytes": 11166,
       "header": {
-        "lines": 102,
+        "lines": 103,
         "last": "6. Risks with no trial"
       },
-      "lines": 102,
+      "lines": 103,
       "last_section": "6. Risks with no trial",
       "homes": [
         {
@@ -1233,17 +1233,17 @@
         },
         {
           "subject": "4. The trial",
-          "line": 62,
+          "line": 63,
           "key": "10§4"
         },
         {
           "subject": "5. Only the first real tranche can show",
-          "line": 88,
+          "line": 89,
           "key": "10§5"
         },
         {
           "subject": "6. Risks with no trial",
-          "line": 97,
+          "line": 98,
           "key": "10§6"
         }
       ]
@@ -1394,9 +1394,9 @@
       "path": "process/design-decisions.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 53875,
+      "bytes": 56365,
       "header": null,
-      "lines": 629,
+      "lines": 650,
       "last_section": "Earlier decisions not yet migrated",
       "homes": [
         {
@@ -1491,12 +1491,12 @@
         },
         {
           "subject": "A tranche ends: clean, merged with its flaws named, or dropped",
-          "line": 575,
+          "line": 596,
           "key": "A tranche ends: clean, merged with its flaws named, or dropped"
         },
         {
           "subject": "An urgent fix while a tranche is open",
-          "line": 615,
+          "line": 636,
           "key": "An urgent fix while a tranche is open"
         }
       ]

@@ -23,7 +23,7 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - Claude accounts, the environment's settings (idle compaction off among them), and an account switch — `design-decisions.md`
 - Publishing a release, and where secret values are kept — `design-decisions.md`
 - Moving a product to a Process4 version — `design-decisions.md`
-- A tranche opens: from main, by ARCH, with its scope — `design-decisions.md`
+- A tranche opens: from main, by ARCH, with its scope and the build plan of purposes — `design-decisions.md`
 - A tranche ends: clean, merged with its flaws named, or dropped — `design-decisions.md`
 - An urgent fix while a tranche is open — `design-decisions.md`
 - The form of a job's branch — `design-decisions-2.md`
