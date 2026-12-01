@@ -25,7 +25,7 @@ export function base(cfg) {
 // One synchronous request to the service, through the child. The bearer key is the environment's; in production the proxy
 // injects the real one, so the placeholder here is correct (design part 3 §3, "Identity"). A dead child or a non-2xx
 // answer is a plain failure with what it said.
-function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000 } = {}) {
+export function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000 } = {}) {
   const url = base(cfg).url.replace(/\/$/, '') + path;
   const p = spawnSync(process.execPath, [CHILD], {
     input: JSON.stringify({ url, key: process.env.P4_STATE_KEY || 'x', method, body, timeoutMs }),
@@ -68,4 +68,20 @@ export function serviceWriteRecord(cfg, key, data, words = '', { call = syncCall
 export function serviceCreate(cfg, keys, { call = syncCall } = {}) {
   for (const key of keys) serviceWriteRecord(cfg, key, {}, '', { call });
   return serviceReadRecords(cfg, { call }).records;
+}
+
+// The whole event log, oldest first, read a page at a time (the service returns events with seq above `after`, at most
+// `limit`). Used by migration to export the log and to replay it; it reads, never writes.
+export function serviceEvents(cfg, { call = syncCall, limit = 1000 } = {}) {
+  const { product } = base(cfg);
+  const out = [];
+  let after = 0;
+  for (;;) {
+    const page = call(cfg, `/p/${product}/events?after=${after}&limit=${limit}`, { method: 'GET' }) || [];
+    if (!page.length) break;
+    out.push(...page);
+    after = page[page.length - 1].seq;
+    if (page.length < limit) break;
+  }
+  return out;
 }
