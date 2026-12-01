@@ -17,10 +17,11 @@
       "starting": "coordinator.md"
     },
     "arch": {
-      "note": "ARCH reads build/02c (the coding standard) as a reference, in full, when a question needs it (classifying a facility, writing the facility list, settling a boundary) — design part 5 §3 — not in its always-read set.",
-      "design": ["00", "01", "01b", "02", "02b", "03", "03b", "04", "04b", "05", "05b", "06", "06d", "07", "09"],
+      "note": "Option B (decided 1 Dec 2026, design part 5 §1 and §3): ARCH reads as references, in full on demand, build/02c (the coding standard — classifying a facility, the facility list, a boundary), design/06d (how the process is changed — a version move) and design/09 (its harness's hosting — a deployment); these are not in its always-read core. The `reference` list is read on demand and is not counted toward the set maximum.",
+      "design": ["00", "01", "01b", "02", "02b", "03", "03b", "04", "04b", "05", "05b", "06", "07"],
       "build": ["02", "02d", "03", "03b", "05", "05b"],
-      "starting": "arch.md"
+      "starting": "arch.md",
+      "reference": { "design": ["06d", "09"], "build": ["02c"] }
     },
     "process": {
       "note": "B2 (decided 1 Dec 2026, design part 5 §1 and §3): PROCESS's always-read core is the design index plus the decision, research and build indexes and its starting text; it reads the design parts, decision entries, build texts and research on demand, in full, guided by these indexes and the governing-document map (p4 doc home). The `reference` list is read on demand and is not counted toward the set maximum.",
