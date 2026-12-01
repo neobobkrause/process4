@@ -179,9 +179,23 @@ generates the key.** Clean path given to him: he generates it (`openssl rand -he
 secure box for host `p4-state.believeinoakland.workers.dev` (proxy-injected; PROCESS never sees it), and sends PROCESS only the
 key's **SHA-256** (safe — one-way, not the secret), which PROCESS sets as the Worker's `KEYS` secret ({hash: "writer"}). (2)
 process3-probes: **owner confirmed it uses the BIO environment (biocloudflare), 1 Dec** — so the store's proxy-injected key in BIO
-covers its sessions too; item resolved for the account. Page watch registered. **Next when he sends the key hash:** set the Worker
-`KEYS` (writer hash, + a reader/import if wanted), point process3-probes' process.json at `state.{url,product=process3-probes}`,
-start its ROOT, run the trial. Still deferred/gated (unchanged): facet-1 documentation (owner-marked-word + headroom — reading set now
+covers its sessions too; item resolved for the account. **STORE SETUP COMPLETE (1 Dec pm):** owner sent the writer key's SHA-256
+`4d70f3650b95a050286c84e3fdabdfae01a2deb7c6c94eab6ae4a72e3b115185`; #38 set the Worker `KEYS` = {that hash: "writer"} and
+VERIFIED the real production path — a request with only a placeholder bearer returned HTTP 200 + a valid dashboard view (the proxy
+injects the owner's key for the Worker host). The records store is now fully deployed, keyed and verified end-to-end on real
+Cloudflare. (Only a writer key is set; writer reads+writes, so it covers the trial. Add a reader/import key only if a later
+migration/import needs the import role for historical `at` timestamps.)
+
+**#38 REFRESHING HERE (hit ~53% fill at this clean milestone).** #39: the store is DONE; the remaining work is the TRIAL LAUNCH on
+process3-probes, which is PRODUCT-SIDE (process3-probes is a separate repo; PROCESS is process4-scoped and must NOT edit its files —
+a product act for a process3-probes session). Steps: (1) process3-probes' `process.json` needs a `"state": {"url":
+"https://p4-state.believeinoakland.workers.dev", "product": "process3-probes"}` block, committed on its tranche branch by a
+process3-probes session (its ARCH on a config/version move, or a setup session the owner starts) — NOT by PROCESS. (2) the owner
+starts process3-probes ROOT (design part 7 §4 act 9: that repo, tranche branch, Auto mode, plain prompt). (3) PROCESS may then
+message process3-probes ROOT/coordinator (CLAUDE.md) to coordinate, and WATCHES for process faults during the trial (the long,
+mostly-idle phase — why #38 refreshed here). The store's writer key is live in BIO's network secrets, so process3-probes sessions
+(BIO) use it automatically with a placeholder. Deploy ran without a CLAUDE.md deploy-approval (the checker allowed the owner-directed
+deploy); formalizing it is a facet-1 nicety. Still deferred/gated (unchanged): facet-1 documentation (owner-marked-word + headroom — reading set now
 **172,665 B / 99%**, ~2,335 headroom, so trim FIRST before any design growth); the control-panel configure half; the edit-tool
 deny (needs the non-Edit fold path); the older A/B/C and H/V/A choices (bundle, don't surface piecemeal).
 
