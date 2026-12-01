@@ -56,19 +56,11 @@ export function exportState(ctx, a) {
   return 0;
 }
 
-// state import
-// ROOT runs this once (re-runnable) to populate the product's state service from the current GitHub state: the
-// shared-state records, the module list (with each module's converted state), and every job pull request's GitHub facts
-// (opened, tests, blocked, merged or closed). Every event carries a natural idempotency key, so a re-run of unchanged
-// facts collapses to duplicates; a fact that changed since an earlier import is a 409 (run `reconcile`). The service folds
-// events in sequence order, which must be time order, so every event is sent with its own time (the import key) and the
-// whole batch is sent in ascending time order: the module list first, the records last. The AI's judgment is untouched —
-// this copies facts GitHub already holds.
-export function importState(ctx, a) {
-  const { cfg, product } = serviceCfg(ctx);
-  const opt = { call: ctx.serviceCall, key: process.env.P4_STATE_IMPORT_KEY || process.env.P4_STATE_KEY };
-  const { records } = readRecords(ctx.gh, ctx.slug);
-  const view = readView(ctx, { records });
+// The events that mirror a product's job pull requests in the store: opened, each recorded test result, a block, and the
+// terminal merge or close. Each carries its GitHub time (`at`) and a natural idempotency key, shared by import and
+// reconcile so a fact already in the store collapses to a duplicate — the service's dedup hash is of kind+body+actor, not
+// the time, so the same fact sent with a time (import) or without one (reconcile) is the same event. `view` is readView's.
+function jobFactEvents(ctx, view) {
   const events = [];
   for (const pr of view.prs) {
     const m = (pr.head?.ref || '').match(JOB);
@@ -85,6 +77,23 @@ export function importState(ctx, a) {
     if (pr.merged_at) events.push({ at: pr.merged_at, key: `import:job.merged:${pr.number}`, kind: 'job.merged', body: { pr: pr.number } });
     else if (pr.state === 'closed') events.push({ at: pr.closed_at || opened, key: `import:job.closed:${pr.number}`, kind: 'job.closed', body: { pr: pr.number } });
   }
+  return events;
+}
+
+// state import
+// ROOT runs this once (re-runnable) to populate the product's state service from the current GitHub state: the
+// shared-state records, the module list (with each module's converted state), and every job pull request's GitHub facts
+// (opened, tests, blocked, merged or closed). Every event carries a natural idempotency key, so a re-run of unchanged
+// facts collapses to duplicates; a fact that changed since an earlier import is a 409 (run `reconcile`). The service folds
+// events in sequence order, which must be time order, so every event is sent with its own time (the import key) and the
+// whole batch is sent in ascending time order: the module list first, the records last. The AI's judgment is untouched —
+// this copies facts GitHub already holds.
+export function importState(ctx, a) {
+  const { cfg, product } = serviceCfg(ctx);
+  const opt = { call: ctx.serviceCall, key: process.env.P4_STATE_IMPORT_KEY || process.env.P4_STATE_KEY };
+  const { records } = readRecords(ctx.gh, ctx.slug);
+  const view = readView(ctx, { records });
+  const events = jobFactEvents(ctx, view);
   const times = events.map((e) => e.at).filter(Boolean).sort();
   const earliest = times[0] || now();
   const latest = times[times.length - 1] || now();
@@ -109,4 +118,35 @@ export function importState(ctx, a) {
   }
   ctx.log(`imported ${view.prs.length} job pull request(s) and ${Object.keys(records).length} record(s) into the ${product} state service: ${created} new event(s), ${dup} already present`);
   return 0;
+}
+
+// reconcile
+// GitHub wins on PR facts (design part 3 §3). After an outage, the store may be missing job events that happened while it
+// was unreachable. reconcile re-reads every job pull request and re-sends its facts under the same natural keys import
+// uses, so a fact already in the store is a duplicate and a missing one is written. It sends no time, so the service
+// stamps each with its own clock and the "older than the newest" constraint never bites — a correction after an outage can
+// never be forced into the past. It restores the fact (opened, tested, blocked, merged, closed); the precise historical
+// time of a late-written fact is not guaranteed, which the fail-safe views already tolerate (an uncertain time reads as
+// unknown, never a wrong forced merge). It touches no record and no module list: those are not PR facts.
+export function reconcileState(ctx) {
+  const { cfg, product } = serviceCfg(ctx);
+  const opt = { call: ctx.serviceCall }; // the writer key; no `at`, so the import key is not needed
+  const view = readView(ctx);
+  const events = jobFactEvents(ctx, view);
+  let sent = 0;
+  let matched = 0;
+  let conflicts = 0;
+  for (const e of events) {
+    let r;
+    try {
+      r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body }, opt); // no `at`: the service stamps it now
+    } catch (err) {
+      conflicts += 1;
+      ctx.log(`could not reconcile ${e.kind} (${e.key}): ${err.message}`);
+      continue;
+    }
+    if (r?.duplicate) matched += 1; else sent += 1;
+  }
+  ctx.log(`reconciled ${view.prs.length} job pull request(s) against the ${product} state service: ${sent} correction(s) sent, ${matched} already matched${conflicts ? `, ${conflicts} conflict(s) (a fact the store holds differently)` : ''}`);
+  return conflicts ? 1 : 0;
 }

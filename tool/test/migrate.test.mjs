@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { exportState, importState } from '../lib/migrate.mjs';
+import { exportState, importState, reconcileState } from '../lib/migrate.mjs';
 import { PRODUCT_RECORDS, create, readRecords, writeRecord } from '../lib/state.mjs';
 import { block } from '../lib/github.mjs';
 import { JOB_MARK } from '../lib/round.mjs';
@@ -197,4 +197,42 @@ test('state import fails plainly when no state service is configured', () => {
   create(gh, 'o/product', PRODUCT_RECORDS, () => {});
   const { ctx } = ctxFor(root, gh, { serviceCall: fakeImportService().call });
   assert.throws(() => importState(ctx, {}), /state/i);
+});
+
+test('reconcile sends every job fact with no time, and fills a fact that appeared after an outage', () => {
+  const svc = fakeImportService();
+  const { root, gh } = importRepo();
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  assert.equal(reconcileState(ctx), 0);
+  assert.ok(svc.posted.length > 0);
+  assert.ok(svc.posted.every((e) => e.at == null)); // GitHub wins without forcing a past time
+  assert.ok(svc.posted.every((e) => e.kind.startsWith('job.'))); // PR facts only: no record.put, no module.declared
+  assert.ok(out.some((l) => /correction\(s\) sent/.test(l)));
+  // a merge happens on the open orders job while the store was out of touch
+  const o2 = gh.s.prs.find((p) => p.head.ref === 'job/orders.2');
+  Object.assign(o2, { state: 'closed', merged_at: '2026-11-15T00:00:00Z' });
+  out.length = 0;
+  assert.equal(reconcileState(ctx), 0);
+  // exactly the new merge is written; everything else already matched
+  assert.ok(out.some((l) => /1 correction\(s\) sent, \d+ already matched/.test(l)));
+});
+
+test('reconcile is idempotent: with nothing changed, every fact already matches', () => {
+  const svc = fakeImportService();
+  const { root, gh } = importRepo();
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  reconcileState(ctx);
+  out.length = 0;
+  assert.equal(reconcileState(ctx), 0);
+  assert.ok(out.some((l) => /0 correction\(s\) sent, \d+ already matched/.test(l)));
+});
+
+test('import then reconcile agree: reconcile matches every fact import wrote (shared keys)', () => {
+  const svc = fakeImportService();
+  const { root, gh } = importRepo();
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  importState(ctx, {}); // writes job facts (with times), the module list and the records
+  out.length = 0;
+  reconcileState(ctx); // re-sends the job facts without times; all collapse to duplicates
+  assert.ok(out.some((l) => /0 correction\(s\) sent, \d+ already matched/.test(l)));
 });
