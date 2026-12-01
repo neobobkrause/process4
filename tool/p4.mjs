@@ -15,7 +15,7 @@ import { roleFor, useRole } from './lib/pace.mjs';
 import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from './lib/walk.mjs';
 import { releasePrepare, releasePublish } from './lib/release.mjs';
 import { exportState, importState, reconcileState } from './lib/migrate.mjs';
-import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd } from './lib/reports.mjs';
+import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd } from './lib/reports.mjs';
 import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd } from './lib/charter.mjs';
 import { parseBlock } from './lib/github.mjs';
 import { JOB_MARK, RECORD_MARK } from './lib/round.mjs';
@@ -79,6 +79,7 @@ const commands = {
   owed: (ctx, a) => owedCmd(ctx, a),
   anomalies: (ctx, a) => anomaliesCmd(ctx, a),
   'merge-queue': (ctx, a) => mergeQueueCmd(ctx, a),
+  ledger: (ctx, a) => ledgerCmd(ctx, a),
   charter: (ctx) => charterCmd(ctx),
   'charter set': (ctx, a) => charterSetCmd(ctx, a),
   words: (ctx, a) => wordsCmd(ctx, a),
@@ -139,6 +140,7 @@ export const HELP = {
   owed: 'owed --session <s> [--y] [--now <t>] [--asof <t>]: what a session still owes from the state service — archives of the sessions it started whose jobs ended, notify after its merges, merges no longer waiting (ARCH), a test run after a notice (a job). Reads the service only.',
   anomalies: 'anomalies [--y] [--grace <n>] [--now <t>] [--asof <t>]: what the state service shows is off — merged-not-archived, ready-but-waiting, open-with-no-session, over-slots, work outside the charter — each only after `grace` minutes (default 10). --y applies rule Y. Reads the service only.',
   'merge-queue': 'merge-queue [--y] [--now <t>] [--asof <t>]: from the state service, the open jobs ready to merge, each with what (if anything) holds it, and the ones not ready with why. --y applies rule Y (a provider opened after a ready job\'s tests passed does not hold it), which can leave a verdict "unknown". Reads the service only.',
+  ledger: 'ledger [--now <t>] [--asof <t>]: the job ledger from the state service — each job\'s stage times (opening to first test, to ready, ready to end, and the total), its test-run and pass/fail counts, and any current block, with medians across the jobs. A pure read; binds nothing. --asof reads the log as it stood at that time. Reads the service only.',
   charter: 'charter: prints the tranche charter the state service holds (its kind, count and the owner\'s words), or that none is recorded. Reads the service only.',
   'charter set': 'charter set --kind <first-n|conversions-only|ordinary> --words "<the owner\'s words>" [--n <count>]: records the tranche charter (A1) in the state service, the words kept exactly; first-n needs --n. The write goes through the outage spool; an identical re-send collapses to a duplicate. Needs the service backend.',
   words: 'words "<text>" [--where <x>]: records the owner\'s words exactly (A4) in the state service, which marks them marked (Decision:/Instruction:) or conversation. It does not replace the decision record (the authoritative committed capture); it lets the brief show his latest words. The write goes through the outage spool; an identical re-send collapses. Needs the service backend.',

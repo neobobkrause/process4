@@ -59,3 +59,11 @@ export function mergeQueueCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   return printJSON(ctx, view(ctx, cfg, 'merge-queue', { y: yes(a.y), now: a.now, asof: a.asof }));
 }
+
+// ledger [--now <t>] [--asof <t>]: the job ledger from the state service — each job's stage times (opening to first test,
+// to ready, ready to end, and the total), its test-run and pass/fail counts, and any current block, with medians across
+// the jobs. A pure read/report; binds nothing. --asof reads the log as it stood at that time. Reads the service only.
+export function ledgerCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  return printJSON(ctx, view(ctx, cfg, 'ledger', { now: a.now, asof: a.asof }));
+}

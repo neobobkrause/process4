@@ -152,6 +152,47 @@ export function owed(s, { session, now, y = false } = {}) {
   return { session, role, stop: s.stop ? s.stop.words : null, owed: out };
 }
 
+// The job ledger (Stage D, F1): each job's stage times, folded from its own lifecycle events. A view/report — it stores
+// and binds nothing. Times are whole minutes on the service's clock; a stage not yet reached is null, and `now` bounds the
+// running stages of open jobs (left null where no now is given). The medians summarise only the jobs that reached a stage.
+export function ledger(s, { now = null } = {}) {
+  const row = (j) => {
+    const opened = j.opened.at;
+    const firstTest = j.tests[0]?.at || null;
+    const passes = j.tests.filter((t) => t.passed).length;
+    const ready = standing(j).since;
+    const ended = j.merged_at || j.closed_at || null;
+    const upto = ended || now;
+    return {
+      pr: j.pr, module: j.module, kind: j.kind, state: j.state, session: j.session || null,
+      opened, runs: j.tests.length, passes, fails: j.tests.length - passes,
+      to_first_test_min: firstTest ? mins(opened, firstTest) : null,
+      ready_since: ready, to_ready_min: ready ? mins(opened, ready) : null,
+      ended, end_state: j.merged_at ? 'merged' : j.closed_at ? 'closed' : j.state,
+      ready_to_end_min: ready && ended ? mins(ready, ended) : null,
+      total_min: upto ? mins(opened, upto) : null,
+      blocked: j.blocked ? { by: j.blocked.by, why: j.blocked.why, since: j.blocked.at, for_min: now ? mins(j.blocked.at, now) : null } : null,
+    };
+  };
+  const jobs = Object.values(s.jobs).map(row).sort((a, b) => ms(a.opened) - ms(b.opened));
+  const done = jobs.filter((j) => j.ended);
+  const med = (xs) => { const v = xs.filter((x) => x != null).sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
+  return {
+    now,
+    totals: {
+      jobs: jobs.length,
+      open: jobs.filter((j) => j.state === 'open').length,
+      merged: jobs.filter((j) => j.state === 'merged').length,
+      closed: jobs.filter((j) => j.state === 'closed').length,
+      blocked: jobs.filter((j) => j.blocked).length,
+      median_to_ready_min: med(jobs.map((j) => j.to_ready_min)),
+      median_ready_to_end_min: med(done.map((j) => j.ready_to_end_min)),
+      median_total_min: med(done.map((j) => j.total_min)),
+    },
+    jobs,
+  };
+}
+
 // A role's brief: what it needs now, bounded to `max` bytes; lists are cut, with the count left out, to fit.
 export function brief(s, { role = 'arch', session = null, now, y = false, max = 8000 } = {}) {
   const a = anomalies(s, { now, y });
