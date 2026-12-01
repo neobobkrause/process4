@@ -55,12 +55,12 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 25856,
+      "bytes": 26344,
       "header": {
-        "lines": 64,
+        "lines": 66,
         "last": "4. The commands"
       },
-      "lines": 64,
+      "lines": 66,
       "last_section": "4. The commands",
       "homes": [
         {
@@ -442,12 +442,12 @@
       "path": "build/07-the-governing-documents.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5963,
+      "bytes": 6260,
       "header": {
-        "lines": 72,
+        "lines": 74,
         "last": "5. Stages, and what is unproven"
       },
-      "lines": 72,
+      "lines": 74,
       "last_section": "5. Stages, and what is unproven",
       "homes": [
         {
@@ -481,7 +481,7 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6364,
+      "bytes": 6363,
       "header": {
         "lines": 119,
         "last": "Build text 7"

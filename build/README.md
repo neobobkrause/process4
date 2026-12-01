@@ -21,7 +21,7 @@ sections are.
 ## Build text 1b
 
 `01b-the-commands.md`: section 4 of build text 1.
-- 4. Every command, numbered 1 to 30 (`branch` to `doc check`), what each reads, writes and prints, and the required run's `run verdict`.
+- 4. Every command, numbered 1 to 31 (`branch` to `doc home`), what each reads, writes and prints, and the required run's `run verdict`.
 
 ## Build text 2
 
