@@ -157,7 +157,7 @@
       "path": "build/02c-the-coding-standard.md",
       "group": "build",
       "kind": "section",
-      "bytes": 17148,
+      "bytes": 17021,
       "header": {
         "lines": 92,
         "last": "10. The coding standard and the uses file"
@@ -570,7 +570,7 @@
       "path": "design/00-index.md",
       "group": "design",
       "kind": "section",
-      "bytes": 12744,
+      "bytes": 12374,
       "header": {
         "lines": 105,
         "last": "6. Words used"
@@ -677,7 +677,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 31455,
+      "bytes": 31397,
       "header": {
         "lines": 143,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -1505,7 +1505,7 @@
       "path": "starting_texts/00-index.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 8534,
+      "bytes": 8870,
       "header": {
         "lines": 55,
         "last": "3. Silent in the design"
@@ -1524,7 +1524,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5411,
+      "bytes": 5601,
       "header": {
         "lines": 27,
         "last": "Rules"
