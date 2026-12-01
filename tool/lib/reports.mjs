@@ -67,3 +67,12 @@ export function ledgerCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   return printJSON(ctx, view(ctx, cfg, 'ledger', { now: a.now, asof: a.asof }));
 }
+
+// statuses [--now <t>] [--asof <t>]: the statuses the tool derives from the session facts it holds (C4) — each standing role
+// resolved to its live session with its generation (a conflict flagged where more than one claims a role), and the slot and
+// session counts (slots in use: open jobs not blocked plus live walking sessions). A pure read; binds nothing, takes no act
+// on any session, and reads only the store — never a session's memory. --asof reads the log as it stood then. Service only.
+export function statusesCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  return printJSON(ctx, view(ctx, cfg, 'statuses', { now: a.now, asof: a.asof }));
+}

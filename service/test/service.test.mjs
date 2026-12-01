@@ -94,6 +94,18 @@ test('ledger: the route folds job lifecycle events into per-job stage times', as
   assert.equal(l.totals.merged, 1);
 });
 
+test('statuses: the route resolves a role by its session title and counts the slots', async () => {
+  const c = w('stat');
+  await c.append('slots.set', { number: 8 });
+  await c.append('session.created', { session: 'A2', title: 'proddy ARCH #2' });
+  await c.append('module.declared', { modules: [{ name: 'm', order: 1, converted: true }] });
+  await c.append('job.opened', { pr: 5, module: 'm', session: 'J1' });
+  const st = await c.statuses({ now: '2030-01-01T00:00:00.000Z' });
+  assert.equal(st.roles.arch.session, 'A2');
+  assert.equal(st.roles.arch.generation, 2);
+  assert.equal(st.slots.in_use, 1); // the one open, unblocked job
+});
+
 test('rebuild: refolding the log gives the same views', async () => {
   const c = w('rb');
   await c.append('module.declared', { modules: [{ name: 'a', order: 1, converted: true }, { name: 'b', order: 2, converted: true, uses: ['a'] }] });

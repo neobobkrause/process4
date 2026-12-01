@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fold } from '../src/reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger } from '../src/views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses } from '../src/views.mjs';
 
 let seq = 0;
 const ev = (at, kind, body, actor = null) => ({ seq: ++seq, at: `2026-11-26T${at}:00.000Z`, kind, body, actor });
@@ -141,6 +141,43 @@ test('ledger: per-job stage times, run counts, a current block, and medians; ope
   assert.equal(l.totals.median_total_min, 35); // only the one done job
   // with no now, an open job's running total is left null rather than NaN
   assert.equal(ledger(s).jobs[1].total_min, null);
+});
+
+test('statuses: roles resolved by name to the live session with its generation; slots and session counts', () => {
+  const s = fold([
+    mods(3, 3),
+    ev('20:00', 'slots.set', { number: 8 }),
+    // role sessions, by title (no explicit role field, as a harness listing gives): an older ARCH archived, a newer live
+    ev('20:01', 'session.created', { session: 'A1', title: 'proddy ARCH #1' }),
+    ev('20:02', 'session.archived', { session: 'A1' }),
+    ev('20:03', 'session.created', { session: 'A2', title: 'proddy ARCH #2' }),
+    ev('20:04', 'session.created', { session: 'C1', title: 'proddy coordinator #1' }),
+    ev('20:05', 'session.created', { session: 'P9', title: 'PROCESS #9' }),
+    // a job session (linked by the mirror) and a walk session — not counted as roles
+    ev('20:06', 'session.created', { session: 'J1', title: 'proddy m2 #4' }),
+    ev('20:07', 'job.opened', { pr: 2, module: 'm2', session: 'J1' }),
+    ev('20:08', 'session.created', { session: 'W1', title: 'proddy walk #1' }),
+    // a second open job, blocked: holds no slot
+    ev('20:09', 'job.opened', { pr: 3, module: 'm3', session: 'J3b' }),
+    ev('20:10', 'job.blocked', { pr: 3, by: 'm2' }),
+    ev('20:11', 'session.created', { session: 'J3b', title: 'proddy m3 #5' }),
+  ]);
+  const st = statuses(s, { now: '2026-11-26T21:00:00.000Z' });
+  assert.equal(st.roles.arch.session, 'A2'); // the live ARCH, not the archived #1
+  assert.equal(st.roles.arch.generation, 2);
+  assert.equal(st.roles.coordinator.session, 'C1');
+  assert.equal(st.roles.process.session, 'P9');
+  assert.equal(st.roles.process.generation, 9);
+  assert.equal(st.roles.arch.conflict, null);
+  assert.deepEqual([st.slots.number, st.slots.in_use, st.slots.free], [8, 2, 6]); // m2 (open, not blocked) + 1 walk; m3 blocked
+  assert.equal(st.counts.job_sessions, 2); // J1 and J3b are both live sessions linked to open jobs (blocked or not)
+  assert.equal(st.counts.walk_sessions, 1);
+  assert.equal(st.counts.role_sessions, 3); // ARCH, coordinator, PROCESS
+  assert.equal(st.counts.blocked_jobs, 1);
+  // a conflict: two live sessions both titled ARCH
+  const s2 = fold([ev('20:03', 'session.created', { session: 'A2', title: 'proddy ARCH #2' }), ev('20:05', 'session.created', { session: 'A3', title: 'proddy ARCH #3' })]);
+  assert.deepEqual(statuses(s2, {}).roles.arch.conflict.sort(), ['A2', 'A3']);
+  assert.equal(statuses(s2, {}).roles.arch.generation, 3);
 });
 
 test('brief: bounded; lists are cut to fit', () => {
