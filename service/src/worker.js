@@ -3,7 +3,7 @@
 // derived views from the folded state. Local prototype only: run with Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses } from './views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard } from './views.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -124,6 +124,13 @@ export class P4StateProduct extends DurableObject {
         case 'GET /merge-queue': return json(mergeQueue(s, { now, y }));
         case 'GET /ledger': return json(ledger(s, { now }));
         case 'GET /statuses': return json(statuses(s, { now }));
+        case 'GET /dashboard': {
+          // The round record is stored as { data, words } (tool/lib/stateservice.mjs writeRecord); its content is .data.
+          const rr = this.sql.exec('SELECT data FROM records WHERE key = ?', 'round').toArray()[0];
+          const stored = rr ? JSON.parse(rr.data) : null;
+          const round = stored ? (stored.data ?? stored) : null;
+          return json(dashboard(s, { now, y, round }));
+        }
         case 'GET /records': {
           if (q.key) { const r = this.sql.exec('SELECT key, data, seq, at FROM records WHERE key = ?', q.key).toArray()[0]; return r ? json({ ...r, data: JSON.parse(r.data) }) : json({ error: `no record ${q.key}` }, 404); }
           return json(Object.fromEntries(this.sql.exec('SELECT key, data FROM records').toArray().map((r) => [r.key, JSON.parse(r.data)])));

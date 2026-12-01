@@ -17,6 +17,7 @@ function api(call, product) {
     mergeQueue: (o = {}) => call('GET', `/p/${product}/merge-queue${qs(o)}`),
     ledger: (o = {}) => call('GET', `/p/${product}/ledger${qs(o)}`),
     statuses: (o = {}) => call('GET', `/p/${product}/statuses${qs(o)}`),
+    dashboard: (o = {}) => call('GET', `/p/${product}/dashboard${qs(o)}`),
     stats: () => call('GET', `/p/${product}/stats`),
     events: (o = {}) => call('GET', `/p/${product}/events${qs(o)}`),
   };

@@ -15,7 +15,7 @@ import { roleFor, useRole } from './lib/pace.mjs';
 import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from './lib/walk.mjs';
 import { releasePrepare, releasePublish } from './lib/release.mjs';
 import { exportState, importState, reconcileState } from './lib/migrate.mjs';
-import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd } from './lib/reports.mjs';
+import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd, dashboardCmd } from './lib/reports.mjs';
 import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd } from './lib/charter.mjs';
 import { parseBlock } from './lib/github.mjs';
 import { JOB_MARK, RECORD_MARK } from './lib/round.mjs';
@@ -81,6 +81,7 @@ const commands = {
   'merge-queue': (ctx, a) => mergeQueueCmd(ctx, a),
   ledger: (ctx, a) => ledgerCmd(ctx, a),
   statuses: (ctx, a) => statusesCmd(ctx, a),
+  dashboard: (ctx, a) => dashboardCmd(ctx, a),
   charter: (ctx) => charterCmd(ctx),
   'charter set': (ctx, a) => charterSetCmd(ctx, a),
   words: (ctx, a) => wordsCmd(ctx, a),
@@ -143,6 +144,7 @@ export const HELP = {
   'merge-queue': 'merge-queue [--y] [--now <t>] [--asof <t>]: from the state service, the open jobs ready to merge, each with what (if anything) holds it, and the ones not ready with why. --y applies rule Y (a provider opened after a ready job\'s tests passed does not hold it), which can leave a verdict "unknown". Reads the service only.',
   ledger: 'ledger [--now <t>] [--asof <t>]: the job ledger from the state service — each job\'s stage times (opening to first test, to ready, ready to end, and the total), its test-run and pass/fail counts, and any current block, with medians across the jobs. A pure read; binds nothing. --asof reads the log as it stood at that time. Reads the service only.',
   statuses: 'statuses [--now <t>] [--asof <t>]: the statuses the tool derives from the session facts it holds (C4) — each standing role resolved to its live session with its generation (a conflict flagged where more than one claims a role), and the slot and session counts (slots in use: open jobs not blocked plus live walking sessions). A pure read; binds nothing and takes no act on any session, reading only the store, never a session\'s memory. --asof reads the log as it stood then. Reads the service only.',
+  dashboard: 'dashboard [--y] [--now <t>]: the control panel\'s display half (D1) as one object composed from the store\'s views — running or halted, the tranche and round, the focus (charter), the slots, the job counts and the next work, the roles, the anomaly counts and the owner\'s latest words. The coordinator renders it to the owner\'s page; this prints it as JSON. A pure read; binds nothing. The tranche/round come from the store\'s current round record. Reads the service only.',
   charter: 'charter: prints the tranche charter the state service holds (its kind, count and the owner\'s words), or that none is recorded. Reads the service only.',
   'charter set': 'charter set --kind <first-n|conversions-only|ordinary> --words "<the owner\'s words>" [--n <count>]: records the tranche charter (A1) in the state service, the words kept exactly; first-n needs --n. The write goes through the outage spool; an identical re-send collapses to a duplicate. Needs the service backend.',
   words: 'words "<text>" [--where <x>]: records the owner\'s words exactly (A4) in the state service, which marks them marked (Decision:/Instruction:) or conversation. It does not replace the decision record (the authoritative committed capture); it lets the brief show his latest words. The write goes through the outage spool; an identical re-send collapses. Needs the service backend.',

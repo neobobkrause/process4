@@ -76,3 +76,12 @@ export function statusesCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   return printJSON(ctx, view(ctx, cfg, 'statuses', { now: a.now, asof: a.asof }));
 }
+
+// dashboard [--y] [--now <t>]: the control panel's display half (D1), one object composed from the store's views — running
+// or halted, the tranche and round, the focus (charter), the slots, the job counts and the next work, the roles, the anomaly
+// counts and the owner's latest words. The coordinator renders it to the owner's page; this prints it as JSON. A pure read;
+// binds nothing. The tranche/round identifiers are the store's current round record (not folded to --asof). Service only.
+export function dashboardCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  return printJSON(ctx, view(ctx, cfg, 'dashboard', { y: yes(a.y), now: a.now }));
+}
