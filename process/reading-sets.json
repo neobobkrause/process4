@@ -23,9 +23,11 @@
       "starting": "arch.md"
     },
     "process": {
-      "design": "all",
+      "note": "B2 (decided 1 Dec 2026, design part 5 §1 and §3): PROCESS's always-read core is the design index plus the decision, research and build indexes and its starting text; it reads the design parts, decision entries, build texts and research on demand, in full, guided by these indexes and the governing-document map (p4 doc home). The `reference` list is read on demand and is not counted toward the set maximum.",
+      "design": ["00"],
       "extra": ["build/README.md", "process/decisions-index.md", "process/research/README.md", "process/README.md"],
-      "starting": "process.md"
+      "starting": "process.md",
+      "reference": { "design": ["01", "01b", "02", "02b", "03", "03b", "04", "04b", "04c", "05", "05b", "05c", "06", "06b", "06c", "06d", "06e", "07", "07b", "08", "09", "10"] }
     },
     "lane": {
       "design": ["00", "01", "01b", "03", "04", "04b", "05", "06", "06e", "07", "07b"],

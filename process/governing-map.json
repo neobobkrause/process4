@@ -915,27 +915,27 @@
       "path": "design/05-reading-and-documents.md",
       "group": "design",
       "kind": "section",
-      "bytes": 1935,
+      "bytes": 3198,
       "header": {
-        "lines": 29,
+        "lines": 31,
         "last": "6. Each product's ranking page"
       },
-      "lines": 29,
+      "lines": 31,
       "last_section": "6. Each product's ranking page",
       "homes": [
         {
-          "subject": "1. Reading in full",
+          "subject": "1. Reading in full, and on demand",
           "line": 7,
           "key": "05§1"
         },
         {
           "subject": "2. The four values",
-          "line": 15,
+          "line": 17,
           "key": "05§2"
         },
         {
           "subject": "6. Each product's ranking page",
-          "line": 26,
+          "line": 28,
           "key": "05§6"
         }
       ]
@@ -963,7 +963,7 @@
       "path": "design/05c-short-texts-two-documents.md",
       "group": "design",
       "kind": "section",
-      "bytes": 1791,
+      "bytes": 2059,
       "header": {
         "lines": 18,
         "last": "4. The two documents"
@@ -1605,7 +1605,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6356,
+      "bytes": 6625,
       "header": {
         "lines": 34,
         "last": "Rules"
