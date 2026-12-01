@@ -155,7 +155,13 @@ autonomous pure-build work;** the next real step is the owner's trial-setup acts
 batch on the owner's page** (Version 100): the whole ordered path — his pre-authorized acts (Cloudflare token with the exact
 permissions, merge one approvals PR, approve one env host, confirm process3-probes is set up on biocloudflare, start its
 ROOT) with PROCESS's deploy/wire between — and recorded the plan + deploy facts in `process/research/trial-launch-01dec.md`
-(PR 517, folded into the records-store thread, no new index line). **NOW AT A PAUSE awaiting the owner's trial-setup acts**
+(PR 517, folded into the records-store thread, no new index line). **TOKEN-SCOPE CORRECTION (the owner challenged my claim):**
+no session ever confirmed a deploy-capable Cloudflare token; the research-index line "deploy + R2 token confirmed" was a
+wrong summary of `cloudflare-account-check-30nov.md` (which says the opposite) — corrected. Verified this session: the env's
+`CLOUDFLARE_API_TOKEN` (biocloudflare) is valid with broad READ (listed 29 Workers); its Workers/R2 **EDIT (deploy) scope is
+UNVERIFIED** and unreadable from a session. The 30 Nov "read-scoped" was an over-inference from a subscriptions/D1 auth error
+(a scope deploy tokens also lack). Do NOT assert a new token is needed; settle edit scope by the owner's word on how the token
+was provisioned, or by the deploy step itself. Store TESTS run on miniflare (no token). **NOW AT A PAUSE awaiting the owner's trial-setup acts**
 (chiefly: create the token, and tell me whether process3-probes is a Process4 product on biocloudflare — unverifiable from
 here). Page watch registered (wake on his comments). **Next when he engages:** execute the deploy/wire between his acts;
 then run the trial. Still deferred/gated (unchanged): facet-1 documentation (owner-marked-word + headroom — reading set now
