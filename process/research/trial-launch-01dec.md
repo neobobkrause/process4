@@ -51,3 +51,24 @@ Shown to the owner as the whole batch (not piecemeal), executed with my steps in
 - **Deferred, off the trial path:** the edit-tool deny (A3) needs the non-Edit fold-application path built first
   (`build/07` stage C); kept out of this batch so it does not hold up the trial.
 - **Facet-1 documentation** (design/build texts) stays owner-marked-word + headroom-gated; not needed to run the trial.
+
+## Update (PROCESS #38, 1 Dec pm): the token mechanism, the full list, and the unrestricted network
+The owner asked to replace the token with one holding all permissions Process4 + products need ongoing. On investigating:
+- **The effective Cloudflare credential is the `api.cloudflare.com` NETWORK SECRET, injected by the proxy — NOT the
+  `CLOUDFLARE_API_TOKEN` env var.** Verified: a verify call with a bogus bearer, and with no auth header, both still return
+  token id `e70737a15a25481c7a48b6e558ec725c`, active. So the proxy replaces whatever is sent. `get_environment` confirms one
+  network secret: hosts `[api.cloudflare.com]`, header `Authorization`, name `api.cloudflare.com`. To upgrade permissions, the
+  owner must set THAT secret (via `request_credential` for api.cloudflare.com, or the BIO env settings → Network secrets /
+  API credentials), not the env var. (Update the `CLOUDFLARE_API_TOKEN`/`CF_TOKEN` env vars too, belt-and-suspenders, for any
+  non-proxied use.)
+- **The environment is named `BIO` (not "BioDefault"); its network is `unrestricted`** → the earlier "approve the env host"
+  act is UNNEEDED (the Worker host is already reachable). Remove it from the batch.
+- **The full permission list = civicsmith `tokens.md` §2** (same account, biocloudflare `20b533…`), which the owner approved
+  22 Nov as "all permissions for the lifecycle"; it already covers the records store (Workers Scripts·Edit → DO+secrets;
+  R2·Edit → the store bucket). Account rows (all scoped to biocloudflare): Workers Scripts·Edit; Workers R2 Storage·Edit;
+  Containers·Edit; Cloudchamber·Edit; Browser Run·Edit; Email Routing Addresses·Edit; Email Sending·Edit; Connectivity
+  Directory·Admin; Workers Observability·Edit; Workers Tail·Read; Account Settings·Read; Workers KV Storage·Edit; D1·Edit;
+  Queues·Edit; Workers AI·Edit. User rows: User Details·Read; Memberships·Read.
+- **Two routes** (as `tokens.md` §3): (A) edit the existing token `e70737a…` in place — add the missing permissions, value
+  unchanged, nothing re-entered; (B) make a new token and set it into the `api.cloudflare.com` network secret (the owner's
+  "replace"). Owner chose the replace route (this message).
