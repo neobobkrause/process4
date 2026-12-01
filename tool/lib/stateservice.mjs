@@ -24,13 +24,18 @@ export function base(cfg) {
 }
 
 // One synchronous request to the service, through the child. The bearer key is the environment's; in production the proxy
-// injects the real one, so the placeholder here is correct (design part 3 §3, "Identity"). A dead child or a non-2xx
-// answer is a plain failure with what it said.
+// injects the real one, so the placeholder here is correct (design part 3 §3, "Identity"). For that injection to happen the
+// child's request must go through the session's HTTPS proxy — and Node's built-in fetch (which the child uses) ignores
+// HTTPS_PROXY unless NODE_USE_ENV_PROXY=1 is set, so the child is spawned with it. NO_PROXY already excludes localhost, so a
+// local/dev service and the tests (which run the Worker on localhost through miniflare) stay direct and unaffected; only a
+// real remote host is proxied. NODE_EXTRA_CA_CERTS is inherited, so the re-terminated TLS verifies. A dead child or a
+// non-2xx answer is a plain failure with what it said.
 export function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000, key } = {}) {
   const url = base(cfg).url.replace(/\/$/, '') + path;
   const p = spawnSync(process.execPath, [CHILD], {
     input: JSON.stringify({ url, key: key || process.env.P4_STATE_KEY || 'x', method, body, timeoutMs }),
     encoding: 'utf8', timeout: timeoutMs + 2000,
+    env: { ...process.env, NODE_USE_ENV_PROXY: '1', NODE_NO_WARNINGS: '1' },
   });
   // "Did not answer" means the service is unreachable (a dead child, a timeout): the spool catches this. An HTTP status is
   // the service answering, reachable — a refusal (4xx) is a plain failure, never spooled.
