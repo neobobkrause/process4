@@ -1,0 +1,92 @@
+// The live job-event mirror (tool/lib/jobevents.mjs): as the job commands run they also send the job's lifecycle facts to
+// the state service, under the same natural keys import and reconcile use, so a fact collapses to one event. The send is
+// fail-safe: a no-op with no service, spooled on an outage, and it never throws out of the command.
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { actingSession, jobKey, sendJobEvent } from '../lib/jobevents.mjs';
+import { clearSpool, readSpool } from '../lib/spool.mjs';
+import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+
+process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-jobevents-spool-'));
+
+const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
+const serviceRepo = () => makeRepo({ ...productFiles(), 'process.json': config(STATE) });
+
+function fakeService({ down = false, throwError = null } = {}) {
+  const posted = [];
+  const call = (_cfg, path, { method = 'GET', body } = {}) => {
+    if (method === 'POST' && /\/events$/.test(path)) {
+      if (down) { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
+      if (throwError) throw new Error(throwError);
+      posted.push(body);
+      return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false };
+    }
+    throw new Error(`fake service: no ${method} ${path}`);
+  };
+  return { call, posted };
+}
+
+test('jobKey is the shared natural key import and reconcile use', () => {
+  assert.equal(jobKey('opened', 123), 'import:job.opened:123');
+  assert.equal(jobKey('merged', 7), 'import:job.merged:7');
+  assert.equal(jobKey('tests', 7, 'abc123'), 'import:job.tests:7:abc123');
+  assert.equal(jobKey('closed', 7, ''), 'import:job.closed:7');
+});
+
+test('actingSession reads the harness session id, or null', () => {
+  assert.equal(actingSession({ CLAUDE_CODE_REMOTE_SESSION_ID: 'session_xxxxxxxxxxxxxxxx' }), 'session_xxxxxxxxxxxxxxxx');
+  assert.equal(actingSession({}), null);
+});
+
+test('sendJobEvent is a no-op where no state service is configured', () => {
+  const svc = fakeService();
+  const { ctx } = ctxFor(makeRepo(productFiles()), fakeGitHub(), { serviceCall: svc.call });
+  const r = sendJobEvent(ctx, 'opened', 5, { pr: 5, module: 'orders', kind: 'ordinary' });
+  assert.deepEqual(r, { skipped: true });
+  assert.equal(svc.posted.length, 0);
+});
+
+test('sendJobEvent sends the event with a job.<kind> kind and the shared key where a service is configured', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const r = sendJobEvent(ctx, 'opened', 5, { pr: 5, module: 'orders', kind: 'ordinary', session: null, started_by: 'session_aaaaaaaaaaaaaaaa' });
+  assert.deepEqual(r, { sent: true });
+  assert.equal(svc.posted.length, 1);
+  assert.equal(svc.posted[0].kind, 'job.opened');
+  assert.equal(svc.posted[0].key, 'import:job.opened:5');
+  assert.deepEqual(svc.posted[0].body, { pr: 5, module: 'orders', kind: 'ordinary', session: null, started_by: 'session_aaaaaaaaaaaaaaaa' });
+});
+
+test('sendJobEvent carries the extra key part (a test record commit)', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  sendJobEvent(ctx, 'tests', 5, { pr: 5, passed: true }, { extra: 'deadbeef' });
+  assert.equal(svc.posted[0].key, 'import:job.tests:5:deadbeef');
+});
+
+test('sendJobEvent spools the event on a service outage, never failing the command', () => {
+  clearSpool('proddy');
+  const svc = fakeService({ down: true });
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const r = sendJobEvent(ctx, 'merged', 9, { pr: 9, by: null });
+  assert.deepEqual(r, { spooled: true });
+  const spooled = readSpool('proddy');
+  assert.equal(spooled.length, 1);
+  assert.equal(spooled[0].kind, 'job.merged');
+  clearSpool('proddy');
+});
+
+test('sendJobEvent swallows a non-outage service error (the GitHub flow goes through)', () => {
+  clearSpool('proddy');
+  const svc = fakeService({ throwError: 'the state service answered 409: conflicting body' });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const r = sendJobEvent(ctx, 'closed', 9, { pr: 9 });
+  assert.ok(r.error && /409/.test(r.error));
+  assert.ok(out.some((l) => l.includes('did not reach the state service') && l.includes('reconcile will repair it')));
+  clearSpool('proddy');
+});
