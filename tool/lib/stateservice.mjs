@@ -6,7 +6,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { fail } from './util.mjs';
+import { Fail, fail } from './util.mjs';
+import { flushSpool, spoolEvent } from './spool.mjs';
 
 const sha256hex = (text) => createHash('sha256').update(text).digest('hex');
 // The service's own one-call child: reads {url, key, method, body, timeoutMs} on stdin, prints {status, body}, and adds
@@ -31,11 +32,34 @@ export function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000, ke
     input: JSON.stringify({ url, key: key || process.env.P4_STATE_KEY || 'x', method, body, timeoutMs }),
     encoding: 'utf8', timeout: timeoutMs + 2000,
   });
-  if (p.status !== 0) fail(`the state service did not answer: ${(p.stderr || p.error?.message || '').trim().slice(0, 300)}`);
+  // "Did not answer" means the service is unreachable (a dead child, a timeout): the spool catches this. An HTTP status is
+  // the service answering, reachable — a refusal (4xx) is a plain failure, never spooled.
+  if (p.status !== 0) throw unreachable(`the state service did not answer: ${(p.stderr || p.error?.message || '').trim().slice(0, 300)}`);
   let out;
-  try { out = JSON.parse(p.stdout); } catch { return fail(`the state service gave no answer: ${String(p.stdout).trim().slice(0, 300)}`); }
+  try { out = JSON.parse(p.stdout); } catch { throw unreachable(`the state service gave no answer: ${String(p.stdout).trim().slice(0, 300)}`); }
   if (out.status >= 400) fail(`the state service answered ${out.status}${out.body?.error ? `: ${out.body.error}` : ''}`);
   return out.body;
+}
+
+// A failure that means the service could not be reached (not that it refused): the outage spool catches it so work goes on.
+function unreachable(msg) {
+  const e = new Fail(msg);
+  e.unreachable = true;
+  return e;
+}
+
+// A spool-aware send of one event: flushes any events the spool is holding first (oldest first), then sends this one;
+// where the service cannot be reached (not a refusal), spools the event and returns { spooled: true } so work goes on. The
+// live write path uses this; the migration commands send through serviceAppend and fail loudly instead, to be re-run.
+export function serviceSend(cfg, event, { call = syncCall, key } = {}) {
+  const { product } = base(cfg);
+  flushSpool(product, (ev) => serviceAppend(cfg, ev, { call, key }));
+  try {
+    return serviceAppend(cfg, event, { call, key });
+  } catch (e) {
+    if (e && e.unreachable) { spoolEvent(product, event); return { spooled: true }; }
+    throw e;
+  }
 }
 
 // Every record, in the shape state.mjs's readAll hands back (key -> { id, data, words, more, body, bodies }), so the call
@@ -56,10 +80,10 @@ export function serviceReadRecords(cfg, { call = syncCall } = {}) {
 // duplicate (the service writes nothing) and a change makes a fresh event. The stored value is the whole record
 // { data, words }, which the merged service keeps under the record's key unchanged. Returns that value.
 export function serviceWriteRecord(cfg, key, data, words = '', { call = syncCall } = {}) {
-  const { product } = base(cfg);
   const value = { data, words };
   const id = `record.put:${key}:${sha256hex(JSON.stringify(value))}`;
-  call(cfg, `/p/${product}/events`, { method: 'POST', body: { key: id, kind: 'record.put', body: { key, data: value } } });
+  // The live write path: a service outage spools the record rather than losing it (flushed on the next contact).
+  serviceSend(cfg, { key: id, kind: 'record.put', body: { key, data: value } }, { call });
   return value;
 }
 
