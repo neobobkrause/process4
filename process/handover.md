@@ -66,7 +66,7 @@ anomalies, mergeQueue, standing) as pure functions of the folded log.
   `P4_SPOOL_DIR` is the test seam). Key facts: the service keys events by the **idempotency key** (SELECT WHERE key=?), same
   key = duplicate, same key+different body = 409; import sends in time order with `at` under the import key, reconcile re-sends
   the **same keys with no `at`** (service stamps now). `base(cfg)` returns null url WITHOUT failing — add a no-service guard.
-- **#34 (Stage B reports + first Stage C slice):**
+- **#34 (Stage B reports + Stage C slices — charter/words and the A5 gate):**
   - **PR 490 — read-only reports** (`tool/lib/reports.mjs`): `brief`, `plan` (/next), `owed`, `anomalies`, `merge-queue` —
     thin reads over the service views via a new `serviceView(cfg, view, params)` helper (injectable transport; booleans → `on`).
     Service-backend only; fail plainly with no service. Pure value, nothing binds. The dashboard (D1) composes these.
@@ -74,6 +74,12 @@ anomalies, mergeQueue, standing) as pure functions of the folded log.
     [--n]`, `charter` (show, from /state so null means none), `words "<text>" [--where]`. Both are store concepts (not among
     the eight GitHub records), service-only, via `serviceSend` (spool-covered), content-hash idempotency key. The reports
     already render them. `words` does NOT replace the decision record (the authoritative committed capture).
+  - **PR 493 — the A5 stop gate (first binding-core gate):** `next-job`, `open` (a job), `merge` and `walk open` decline
+    while the owner's `stop` record stands, printing his words (`tool/lib/commands.mjs` `stopGate`/`readState`, wired into
+    those commands reusing records they already read; `walk.mjs` imports `stopGate`). **Fail-safe:** an unreachable service
+    → decline (a stop cannot be ruled out, never silently lost); no shared-state issue yet → proceed (no stop can stand).
+    Reads the `stop` record through the backend selector, so GitHub and service backends both work, and it is a no-op when no
+    stop stands (process4's own merges are unaffected — no stop record there). Owner-approved ("Decision: A5, yes", 30 Nov).
   - **SIZES-REPORTED folded into Stage C's C3 (engineering decision, not an owner change):** governing-text single-text sizes
     are ALREADY reported by `doc check`/`doc map` (facet 2, `govdoc.mjs` `SINGLE_TEXT_MAX`). The genuinely-new part of
     "sizes-reported" is **reading-set (175 KB) and starting-text (8,192 B / 10 rules) sizing**, which needs machine-readable
@@ -87,11 +93,15 @@ anomalies, mergeQueue, standing) as pure functions of the folded log.
   2. **Live operational event sends:** make the existing job commands (open/ready/test/merge/close/blocked/session) ALSO send
      job.* events through `serviceSend` so the store stays live (today only import/reconcile populate them). Touches
      `commands.mjs` + both backends — careful.
-  3. **Fail-safe binding + gates (the heart, design §4):** A5 (next-job/open/merge/walk-open **decline while a stop stands**,
-     fail-safe: unreachable service → decline, never silently lose the stop); next-job via /next (charter-gated); merge via
-     owed/mergeQueue with three-valued Y (unknown → do not force); C3 the sizes gate (+ the folded sizes report); the ledger;
-     statuses-from-the-tool; handover-shrink (design §4). Backend duality: stop/slots/waiting-work ARE GitHub records;
-     charter/words/scope/ledger are store-only. A5 and C3 are **owner-approved** ("Decision: A5, yes; C3, yes", 30 Nov).
+  3. **Fail-safe binding + gates (the heart, design §4) — A5 DONE (PR 493); remaining, each intricate/backend-dual, best
+     done deliberately with fresh context:** next-job charter-gated via the service `/next` view (today next-job uses the
+     GitHub round-record scope; the service path should consult `/next`, which is charter-aware and returns "cannot say" when
+     order/converted is unrecorded — decide whether to switch logic by backend or unify); merge via owed/mergeQueue with
+     three-valued Y (unknown → do not force a merge); C3 the sizes gate + the folded sizes report; the ledger;
+     statuses-from-the-tool; handover-shrink (design §4). **Backend duality is the crux:** stop/slots/waiting-work ARE GitHub
+     records (dual), while charter/words/scope/ledger are store-only. **C3 needs machine-readable reading-set definitions**
+     (each role's reading set = the files its starting text names; prose today) to measure the 175 KB set max — a design piece;
+     the single-text max is already covered by `doc check`/`govdoc`. C3 is **owner-approved** ("Decision: C3, yes", 30 Nov).
   4. **Stage D — bookkeeping group (F1–F6) + the dashboard (D1)** (composes the Stage B reports).
   - **Document facet 1 in the design/build texts as the process change** (dd3): a new build text for the records store + the
     design touches, folded at homes (`doc home` → edit → `doc update` → `doc check --strict`). Deferred batch, not per-unit;
@@ -155,9 +165,13 @@ page (nothing waiting; #34 live and building). Reviewed page comments — only o
 and merged Stage B read-only reports (PR 490)** — brief/plan/owed/anomalies/merge-queue over the service views, with the
 `serviceView` helper and injected-transport tests — and the **first Stage C slice (PR 491)** — charter + owner's-words store
 writes through the spool-covered live path — each a mergeable unit, full fast suite green before each (490→363, 491→372), each
-merged first try. Decided to **fold sizes-reported into Stage C's C3** (govdoc already reports governing-text sizes; reading-set
-sizing shares the gate's machinery — build once). Left the intricate Stage C core (live job-event sends; the fail-safe binding
-gates A5/next-job/merge/Y; C3 + the folded sizes report; the ledger; statuses; handover-shrink) and Stage D for fresh context.
+merged first try. Then, on the owner's direction to **continue with the Stage C binding core**, built and merged the **A5 stop
+gate (PR 493)** — next-job/open/merge/walk-open decline while the owner's stop stands, fail-safe — the first binding-core gate
+(380/380). Decided to **fold sizes-reported into Stage C's C3** (govdoc already reports governing-text sizes; reading-set
+sizing shares the gate's machinery — build once). Left the remaining binding core (next-job charter-gating via the service
+`/next`; merge with three-valued Y; C3 + the sizes report, which needs reading-set definitions; the ledger; statuses;
+handover-shrink; live job-event sends) and Stage D for deliberate, fresh-context work, with the backend-duality notes in the
+next-units list above.
 
 ## Implementation notes
 - **Stage B reports:** `tool/lib/reports.mjs` + `serviceView` in `tool/lib/stateservice.mjs`; tests `tool/test/reports.test.mjs`.
