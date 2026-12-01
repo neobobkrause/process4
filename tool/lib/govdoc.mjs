@@ -183,6 +183,58 @@ export function docHomeCmd(ctx, subject) {
   return 0;
 }
 
+// Rewrite a governing text's `Length: N lines. Last section: "X".` header line to match the text's own content: the line
+// count (the `wc -l` the header declares) and the last level-2 heading. Edits within the one header line, so the line count
+// it writes is the text's current one (no line is added or removed), which makes it idempotent. A text with no such header
+// (the decision record) is returned unchanged; a last-section value is rewritten only where the line carries one and the
+// text has a level-2 heading. The greedy middle of the last-section pattern runs to the final quote, so a title that holds
+// quotes is rewritten whole (matching declaredHeader).
+export function fixHeader(text) {
+  const lines = text.split('\n');
+  const idx = lines.findIndex((l) => /Length:\s*\d+\s*lines?\./.test(l));
+  if (idx === -1) return text;
+  const last = lastSection(text);
+  let line = lines[idx].replace(/Length:\s*\d+\s*lines?/, `Length: ${lineCount(text)} lines`);
+  if (last != null && /Last section:\s*".*"/.test(line)) {
+    line = line.replace(/(Last section:\s*")(.*)("\.?)\s*$/, (_m, a, _mid, b) => `${a}${last}${b}`);
+  }
+  if (line === lines[idx]) return text;
+  lines[idx] = line;
+  return lines.join('\n');
+}
+
+// p4 doc update: the finalise step after a fold (stage B). It rewrites each governing document's length header to match its
+// content and regenerates the map, so `doc check` passes — "the tool updates the map and the length headers as a side effect"
+// (governing-documents-design-30nov.md, section 2). The fold itself stays the session's judgment; this fixes only the
+// mechanical, one-right-answer parts. What it cannot fix — a text grown over its maximum, or a subject folded into two homes
+// — it reports for the session to resolve (fold or split); it refuses nothing and adds no gate. Reads and writes the
+// checkout alone. The session then commits the changed documents and the map by the ordinary flow (branch, push, open, merge).
+export function docUpdateCmd(ctx) {
+  const cfg = loadConfig(ctx.root);
+  const changed = [];
+  for (const g of governingSet(cfg)) {
+    for (const path of groupFiles(ctx.root, g)) {
+      const full = join(ctx.root, path);
+      const text = readFileSync(full, 'utf8');
+      const fixed = fixHeader(text);
+      if (fixed !== text) { writeFileSync(full, fixed); changed.push(path); }
+    }
+  }
+  const map = buildMap(ctx.root, cfg);
+  const mpath = join(ctx.root, MAP_FILE);
+  mkdirSync(dirname(mpath), { recursive: true });
+  const body = mapJson(map);
+  const mapChanged = !existsSync(mpath) || readFileSync(mpath, 'utf8') !== body;
+  if (mapChanged) writeFileSync(mpath, body);
+  ctx.log(changed.length ? `updated the length header of: ${changed.join(', ')}` : 'every length header already matched');
+  ctx.log(mapChanged ? `rewrote ${MAP_FILE}` : `${MAP_FILE} already current`);
+  const remaining = findings(ctx.root, cfg);
+  if (!remaining.length) { ctx.log('the governing documents are structurally consistent, and the map is current'); return 0; }
+  ctx.log(`${remaining.length} finding${remaining.length === 1 ? '' : 's'} the finalise cannot fix (fold or split to resolve):`);
+  for (const x of remaining) ctx.log(`  ${x.kind}: ${x.path}: ${x.message}`);
+  return 0;
+}
+
 // p4 doc map: rewrite the map from the governing documents.
 export function docMapCmd(ctx) {
   const map = buildMap(ctx.root);

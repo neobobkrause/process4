@@ -1,4 +1,4 @@
-Length: 66 lines. Last section: "4. The commands".
+Length: 68 lines. Last section: "4. The commands".
 
 # Process4 build text 1b: the tool's commands
 
@@ -62,5 +62,7 @@ One for each act in part 6, section 5. Common to all: arguments are checked for 
 30. **`doc check [--strict]`**. Prints the structural findings in the governing documents and reads the checkout alone: a length header that disagrees with its file, a text over the single-text maximum, a subject (or a design or build section within one part) with two homes, and a map that is missing or out of step with the documents (build text 7). Flags only, exit 0; `--strict` exits 1 on any finding, for PROCESS's own use and for the gate (build text 7, stage C). It refuses nothing — the refusal is the approved gate, not yet built.
 
 31. **`doc home "<subject>"`**. Finds the subject's one home in the map and prints its file, its line range, the section text, and the other sections of that file (the neighbourhood), so a change is folded at its home rather than appended (build text 7, stage B). An exact subject match is used; failing that, the case-insensitive substring matches are listed to choose from, and no match or more than one exits 1. Reads the checkout alone; the fold itself stays the session's judgment.
+
+32. **`doc update`**. The finalise step after a fold (build text 7, stage B). Rewrites each governing document's `Length: N lines. Last section: "X".` header to match its content — within the one header line, so the count it writes is the text's current one, which makes it idempotent — and regenerates the map, so `doc check` passes ("the tool updates the map and the length headers as a side effect"). Then it reports any finding it cannot fix mechanically — a text over the maximum, or a subject folded into two homes — for the session to resolve by folding or splitting; it refuses nothing and adds no gate. Reads and writes the checkout alone; the session then commits the documents and the map by the ordinary flow (`branch`, `push`, `open`, `merge`). A text with no length header (the decision record) keeps none.
 
 **The run's entry.** The workflow calls `p4.mjs run verdict` (build text 1, section 5), on GitHub's machines only, with `--job-block`, `--job-record` and `--test-record` naming the files it wrote. It is the tool's one `run` command.
