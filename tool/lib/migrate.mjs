@@ -10,7 +10,19 @@ import { JOB, jobBlockOf, jobRecordOf, readView } from './round.mjs';
 import { testRecordOf } from './testrecord.mjs';
 import { base, serviceAppend, serviceEvents, serviceReadRecords } from './stateservice.mjs';
 import { jobKey } from './jobevents.mjs';
-import { fail, now } from './util.mjs';
+import { allDirectUsesAt } from './uses.mjs';
+import { fail, git, now } from './util.mjs';
+
+// Each module's store `uses` is its real direct providers (its uses file where it has one, else its imports) — the same
+// reading the merge wait uses (design part 2 §8), read from the product tree at the tranche's newest commit (FETCH_HEAD,
+// which readView has just fetched). This is what the service merge gate reads to find a job's open providers; reading it
+// from the module entry's `uses` field would be empty (build text 2 §3: nothing reads that field), which would let the
+// gate merge a job before its providers. The tree is built once for the whole list.
+function moduleList(ctx, view) {
+  const tip = git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
+  const direct = allDirectUsesAt(ctx.root, tip);
+  return view.modules.map((mm) => ({ name: mm.name, order: mm.order ?? null, uses: direct.get(mm.name) || [], converted: view.converted(mm.name) }));
+}
 
 const sha256hex = (text) => createHash('sha256').update(text).digest('hex');
 
@@ -98,7 +110,7 @@ export function importState(ctx, a) {
   const times = events.map((e) => e.at).filter(Boolean).sort();
   const earliest = times[0] || now();
   const latest = times[times.length - 1] || now();
-  const modules = view.modules.map((mm) => ({ name: mm.name, order: mm.order ?? null, uses: mm.uses || [], converted: view.converted(mm.name) }));
+  const modules = moduleList(ctx, view);
   events.push({ at: earliest, first: true, key: `import:modules:${sha256hex(JSON.stringify(modules))}`, kind: 'module.declared', body: { modules } });
   for (const [name, rec] of Object.entries(records)) {
     const value = { data: rec.data, words: rec.words || '' };
@@ -128,12 +140,17 @@ export function importState(ctx, a) {
 // stamps each with its own clock and the "older than the newest" constraint never bites — a correction after an outage can
 // never be forced into the past. It restores the fact (opened, tested, blocked, merged, closed); the precise historical
 // time of a late-written fact is not guaranteed, which the fail-safe views already tolerate (an uncertain time reads as
-// unknown, never a wrong forced merge). It touches no record and no module list: those are not PR facts.
+// unknown, never a wrong forced merge). It also re-sends the module list (each module's real direct providers, order and
+// converted state) under the shared content-hash key, so the merge gate's view of a module's providers stays fresh as the
+// tranche advances — unchanged, it collapses to a duplicate (handover: the gates rely on reconcile for module uses
+// freshness). It touches no shared-state record (those are not PR facts).
 export function reconcileState(ctx) {
   const { cfg, product } = serviceCfg(ctx);
   const opt = { call: ctx.serviceCall }; // the writer key; no `at`, so the import key is not needed
   const view = readView(ctx);
   const events = jobFactEvents(ctx, view);
+  const modules = moduleList(ctx, view);
+  events.push({ key: `import:modules:${sha256hex(JSON.stringify(modules))}`, kind: 'module.declared', body: { modules } });
   let sent = 0;
   let matched = 0;
   let conflicts = 0;
