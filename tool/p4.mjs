@@ -15,6 +15,7 @@ import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from '.
 import { releasePrepare, releasePublish } from './lib/release.mjs';
 import { exportState, importState, reconcileState } from './lib/migrate.mjs';
 import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd } from './lib/reports.mjs';
+import { charterCmd, charterSetCmd, wordsCmd } from './lib/charter.mjs';
 import { parseBlock } from './lib/github.mjs';
 import { JOB_MARK, RECORD_MARK } from './lib/round.mjs';
 import { TEST_MARK } from './lib/testrecord.mjs';
@@ -77,6 +78,9 @@ const commands = {
   owed: (ctx, a) => owedCmd(ctx, a),
   anomalies: (ctx, a) => anomaliesCmd(ctx, a),
   'merge-queue': (ctx, a) => mergeQueueCmd(ctx, a),
+  charter: (ctx) => charterCmd(ctx),
+  'charter set': (ctx, a) => charterSetCmd(ctx, a),
+  words: (ctx, a) => wordsCmd(ctx, a),
   listing: (ctx, a) => listingCmd(ctx, a._[0], a),
   notify: (ctx, a) => notifyCmd(ctx, pr(a)),
   check: (ctx, a) => checkCmd(ctx, a._[0], a),
@@ -131,6 +135,9 @@ export const HELP = {
   owed: 'owed --session <s> [--y] [--now <t>] [--asof <t>]: what a session still owes from the state service — archives of the sessions it started whose jobs ended, notify after its merges, merges no longer waiting (ARCH), a test run after a notice (a job). Reads the service only.',
   anomalies: 'anomalies [--y] [--grace <n>] [--now <t>] [--asof <t>]: what the state service shows is off — merged-not-archived, ready-but-waiting, open-with-no-session, over-slots, work outside the charter — each only after `grace` minutes (default 10). --y applies rule Y. Reads the service only.',
   'merge-queue': 'merge-queue [--y] [--now <t>] [--asof <t>]: from the state service, the open jobs ready to merge, each with what (if anything) holds it, and the ones not ready with why. --y applies rule Y (a provider opened after a ready job\'s tests passed does not hold it), which can leave a verdict "unknown". Reads the service only.',
+  charter: 'charter: prints the tranche charter the state service holds (its kind, count and the owner\'s words), or that none is recorded. Reads the service only.',
+  'charter set': 'charter set --kind <first-n|conversions-only|ordinary> --words "<the owner\'s words>" [--n <count>]: records the tranche charter (A1) in the state service, the words kept exactly; first-n needs --n. The write goes through the outage spool; an identical re-send collapses to a duplicate. Needs the service backend.',
+  words: 'words "<text>" [--where <x>]: records the owner\'s words exactly (A4) in the state service, which marks them marked (Decision:/Instruction:) or conversation. It does not replace the decision record (the authoritative committed capture); it lets the brief show his latest words. The write goes through the outage spool; an identical re-send collapses. Needs the service backend.',
   listing: 'listing <module> [--at <commit>]: writes the product at that commit (default HEAD) into a folder outside the working tree and prints the module\'s listing: each item\'s means, its stated kinds and bounds, a message kind\'s channel (@message), and what the tool works out from its code; writes nothing to GitHub.',
   notify: 'notify <pr>: for a merged pull request, prints the notice for each module whose files the merge changed, or whose item\'s meaning ARCH named or the job declared, in module order: its changed items (only a change of an item\'s stated types or bounds: what it accepts or hands back, accepting more included, its bound lines, a new type error, and a program it starts: its start arguments and output; its errors, other channels, settings, arguments written into and a constant\'s value within its type tell no one; describing, a part read as any value (none stated, or unknown) now stated, with the code unchanged or at the module\'s conversion, is none, and at a conversion every other change tells; an item the pull request records with push --same tells no one, nor does what takes it in only; a new item tells no one unless it changes what a name already used resolves to: a name another module answers in the tables of operations, or a name reached through a module that hands the provider on by export *), and the modules told, found in their uses files: users of a changed item, places outside the standard, tests that mock the provider, order faults (of a module with no uses file, read from its imports), and modules with no uses file that import it, directly or through a module that re-exports it, name a path into it or that the tool cannot follow; and, where the merge changes a package\'s version or the host\'s (the facility list\'s versions), a notice from that package to each module whose uses file names it. A module whose files the pull request changed and whose tests its test record ran whole on the merged result (a pass of scope whole module naming it in modules, at a commit from which the merge commit differs in uses files at most) is not told. Writes each told user\'s reasons into its open job\'s block (printing that ARCH messages the job), or with no open job into notice comments on the merged pull request, which the waiting-work record names.',
   check: 'check <module> [--files <list>]: prints each use of a module not before this one in the order (from its uses file; without one, its imports), each disagreement of a structured comment with its code, and of the code with a provider\'s stated interface, with file and line; exit 1 if any.',
