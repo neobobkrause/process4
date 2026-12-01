@@ -187,9 +187,12 @@ by message; the session reports back. Open sub-choice (who starts it / how guide
 This fits the onboarding lane (design part 6 §8): preparing a product's canon joins its conversion plan.
 
 ## State
-Decided B/B2 (1 Dec). Options history above kept. Building process4's canon reading model in the stages above
-(reversible, on his marked word). The product-canon-prep session is designed; its one sub-choice (i/ii/iii) is
-surfaced to the owner, non-blocking, pairs with the civicsmith move/onboarding. Decision is his (changes
+**BUILT 1 Dec (PROCESS #41), merged to main:** design part 5 states the model (PR 533); PROCESS B2 (core ~41 KB,
+PR 533); ARCH B — 02c/06d/09 on demand (PR 534); the admin-tool fold into the design's operating text (part 6 §5,
+part 4 §4; PR 535). Other roles under the maximum take up the pattern on need (velocity). Design part 2 kept whole
+(under the single-text max; its sections are already map-locatable homes, so partial reading works without a split).
+**Still open with the owner:** the product-canon-prep session mechanism, sub-choice (i)/(ii)/(iii) — needed at the
+civicsmith move/onboarding, non-blocking. Options history above kept. Decision is his (changes
 design part 5, needs his marked word). Pairs with the admin-tool design fold, which should be written the
 chosen way. Non-blocking for the civicsmith restart. Grounds: `scale-thread-29nov.md`,
 `reading-set-arch-over-01dec.md`, `reading-sets.json`, build text 7.

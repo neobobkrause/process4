@@ -368,10 +368,15 @@ split and map it. PROCESS owns the preparation method; the product-repo session 
 mechanism — who starts that session and how PROCESS guides it across repositories — is PROCESS's next design work, put to the
 owner, and fits the onboarding lane (design part 6 §8).
 
-This is a decision on the reading model and the direction; the concrete design (the design-document rewrite of part 5, the
-reading-sets split, the starting-text pattern, the sizes-gate scope, and the product-canon-prep session) is PROCESS's next
-work, built in reversible stages on this marked word. As with the administrator-tool and governing-document-writer entries
-above, the design document's operating text stays unchanged until each stage is built. Grounds:
+This is a decision on the reading model and the direction; the concrete design was built in reversible stages on this marked
+word. **Built 1 December 2026 (PROCESS #41):** design part 5 (§1, §2, §3) now states the model — a bounded core read in full
+at start and the rest of the canon read on demand (partial, delayed, avoided), map-guided, the sizes maximum measuring the
+core; PROCESS reads a bounded core (the design index plus the decision/research/build indexes and its starting text) and the
+design on demand (B2, its measured core from over the maximum to ~41,000 bytes); ARCH reads the coding standard, the
+version-move part (06d) and the hosting table (09) on demand (B); and the admin tool is folded into the design's operating
+text (part 6 §5 — the operational store, the governing-document map/writer and gate, the control panel; part 4 §4 cross-refers
+the store). The other roles are under the maximum and take up the pattern on need (the velocity rule — no change without
+measured need). Still open with the owner: the product-canon-prep session mechanism, sub-choice (i)/(ii)/(iii). Grounds:
 `process/research/reading-handoff-admin-tool-01dec.md`, `scale-thread-29nov.md`, `reading-set-arch-over-01dec.md`, build text 7.
 
 **The owner's words.** 1 December 2026, PROCESS #41's session. The direction: "What we need to support is a separate session
