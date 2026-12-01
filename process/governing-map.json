@@ -1394,9 +1394,9 @@
       "path": "process/design-decisions.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 56365,
+      "bytes": 56556,
       "header": null,
-      "lines": 650,
+      "lines": 652,
       "last_section": "Earlier decisions not yet migrated",
       "homes": [
         {
@@ -1476,27 +1476,27 @@
         },
         {
           "subject": "Publishing a release, and where secret values are kept",
-          "line": 469,
+          "line": 471,
           "key": "Publishing a release, and where secret values are kept"
         },
         {
           "subject": "Moving a product to a Process4 version",
-          "line": 510,
+          "line": 512,
           "key": "Moving a product to a Process4 version"
         },
         {
           "subject": "A tranche opens: from main, by ARCH, with its scope",
-          "line": 541,
+          "line": 543,
           "key": "A tranche opens: from main, by ARCH, with its scope"
         },
         {
           "subject": "A tranche ends: clean, merged with its flaws named, or dropped",
-          "line": 596,
+          "line": 598,
           "key": "A tranche ends: clean, merged with its flaws named, or dropped"
         },
         {
           "subject": "An urgent fix while a tranche is open",
-          "line": 636,
+          "line": 638,
           "key": "An urgent fix while a tranche is open"
         }
       ]
