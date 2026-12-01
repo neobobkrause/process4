@@ -14,6 +14,7 @@ import { pushPace } from './commands.mjs';
 import { writeUsesFiles } from './usescmd.mjs';
 import { DROP, decideScope, runModules } from './scope.mjs';
 import { TEST_MARK, noticeSeq, recordNeed, recordStands, testRecordOf } from './testrecord.mjs';
+import { sendJobEvent } from './jobevents.mjs';
 import { fail, git } from './util.mjs';
 
 const short = (sha) => String(sha).slice(0, 10);
@@ -160,6 +161,10 @@ export function testCmd(ctx, n, { runner = runModules } = {}) {
   };
   writeTestRecord(ctx, n, data, `Written by p4 test in the session that ran the tests. GitHub's required run reads it and runs none.`);
   ctx.log(`test record written on pull request ${n}: ${data.result} at ${short(head)}, ${data.passed} passed, ${data.failed} failed, ${data.fails_total} failed run(s) in all`);
+  // The live mirror: record the job's test run in the state service where one is configured (a no-op otherwise, fail-safe).
+  // Only a job's pull request is a job; a pull request ARCH tests that is not a job's is no job, so it sends nothing. The
+  // key's extra is the commit, so each head's run is its own event (matching `state import`); a rerun at the same head folds.
+  if (JOB.test(pr.head?.ref || '')) sendJobEvent(ctx, 'tests', n, { pr: n, passed: ok, count: data.passed }, { extra: head });
   if (!ok) {
     for (const r of results.filter((x) => !x.ok)) {
       ctx.log(`== ${r.name} failed; the last lines of its output:`);

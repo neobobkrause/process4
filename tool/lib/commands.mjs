@@ -182,11 +182,17 @@ export function push(ctx, a) {
     const pr = prOf2('record the block on');
     writeJobRecord(ctx, pr.number, { blocked: { by: by.length === 1 ? by[0] : by, why: words.reason } });
     ctx.log(`recorded on pull request ${pr.number}: blocked by ${by.join(' and ')}`);
+    // The live mirror (fail-safe, a no-op without a service): the job's block, so the store's open_no_session/owed views
+    // see it blocked. The body matches `state import`'s job.blocked (by, why).
+    if (JOB.test(name)) sendJobEvent(ctx, 'blocked', pr.number, { pr: pr.number, by: by.length === 1 ? by[0] : by, why: words.reason });
   }
   if (a.unblocked !== undefined) {
     const pr = prOf2('record on');
     writeJobRecord(ctx, pr.number, { unblocked: a.unblocked });
     ctx.log(`recorded on pull request ${pr.number}: going on (${a.unblocked})`);
+    // The live mirror (fail-safe, a no-op without a service): the block ended by ARCH's decision (design part 2 §3), so the
+    // store clears it. `state import` has no job.unblocked (it reads only the record's current block); the live path sends it.
+    if (JOB.test(name)) sendJobEvent(ctx, 'unblocked', pr.number, { pr: pr.number });
   }
   if (meaning.length || same.length) {
     const pr = prOf2(meaning.length ? 'declare the change of meaning on' : 'record the same domain and range on');
