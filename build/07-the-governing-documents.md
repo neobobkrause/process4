@@ -1,4 +1,4 @@
-Length: 72 lines. Last section: "5. Stages, and what is unproven".
+Length: 74 lines. Last section: "5. Stages, and what is unproven".
 
 # Process4 build text 7: the governing documents and the map
 
@@ -62,9 +62,11 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
 ## 5. Stages, and what is unproven
 
 - **A (built).** The map (`p4 doc map`) and the read-only check (`p4 doc check`), with their tests (`tool/test/govdoc.test.mjs`).
-- **B (to build).** The change operation: find the home, serve the neighbourhood, the session folds, the tool updates the map
-  and the length headers, commits by pull request. The folding stays the session's judgment; the tool guarantees where a
-  change goes and that the map stays true.
+- **B (in progress).** The change operation. The serve step is **built**: `p4 doc home "<subject>"` finds the subject's one
+  home in the map and prints its file, line range, section text and the file's other sections (the neighbourhood), so a change
+  is folded at its home, not appended. Still to build: the finalise step that rewrites the length headers to match and
+  regenerates the map after a fold (so `doc check` passes), and the commit-by-pull-request flow. The folding itself stays the
+  session's judgment; the tool guarantees where a change goes and that the map stays true.
 - **C (the gate, approved, to build).** The tool as the only way in: the edit tools denied on the governing paths, the
   required run refusing a map-inconsistent, two-home or over-size change, and the held-by-text rule in the starting texts.
 - **Unproven:** that folding served home-and-neighbourhood stays affordable and is used consistently (shown only in a real

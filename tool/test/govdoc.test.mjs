@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { buildMap, checkMap, findings, mapJson, governingSet, docMapCmd, docCheckCmd, MAP_FILE, SINGLE_TEXT_MAX } from '../lib/govdoc.mjs';
+import { buildMap, checkMap, findings, mapJson, governingSet, findHome, docMapCmd, docCheckCmd, docHomeCmd, MAP_FILE, SINGLE_TEXT_MAX } from '../lib/govdoc.mjs';
 
 function dir(files) {
   const root = mkdtempSync(join(tmpdir(), 'p4-doc-'));
@@ -117,6 +117,39 @@ test('docCheckCmd: flags with exit 0, --strict exits 1, clean says so', () => {
 test('length-header: a last-section title that itself holds quotes is read whole', () => {
   const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': '# A\n\nLength: 6 lines. Last section: "7. "Deep" quote".\n\n## 1. One\n## 7. "Deep" quote\n' });
   assert.deepEqual(checkMap(buildMap(root)), []);
+});
+
+const HOME_DESIGN = '# A\n\nLength: 8 lines. Last section: "3. Three".\n\n## 1. One\nbody one\n## 2. Two\nbody two\n## 3. Three\nbody three\n';
+
+test('findHome: exact match preferred, else substring, else none', () => {
+  const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': HOME_DESIGN });
+  const map = buildMap(root);
+  assert.equal(findHome(map, '2. Two').how, 'exact');
+  assert.equal(findHome(map, '2. Two').matches.length, 1);
+  assert.equal(findHome(map, 'two').how, 'substring'); // case-insensitive substring
+  assert.equal(findHome(map, 'two').matches[0].home.subject, '2. Two');
+  assert.equal(findHome(map, 'nothing here').matches.length, 0);
+});
+
+test('doc home: a unique home prints its file, range, section text and neighbourhood', () => {
+  const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': HOME_DESIGN });
+  const { ctx, out } = ctxFor(root);
+  assert.equal(docHomeCmd(ctx, '2. Two'), 0);
+  const text = out.join('\n');
+  assert.match(text, /home: design\/01-a\.md \(design\), lines 7-8/);
+  assert.match(text, /neighbourhood \(this file's sections\): 1\. One \| 2\. Two \| 3\. Three/);
+  assert.match(text, /## 2\. Two\nbody two/);
+  assert.doesNotMatch(text, /body three/); // only its own section
+});
+
+test('doc home: no match and ambiguous match both exit 1', () => {
+  const root = dir({ 'process.json': JSON.stringify({ governing: [{ group: 'design', kind: 'section', dir: 'design/' }, { group: 'build', kind: 'section', dir: 'build/' }] }), 'design/01-a.md': '## 1. Shared heading\nx\n', 'build/01-b.md': '## 1. Shared heading\ny\n' });
+  let { ctx, out } = ctxFor(root);
+  assert.equal(docHomeCmd(ctx, 'no such subject'), 1);
+  assert.match(out.join('\n'), /no home for/);
+  ({ ctx, out } = ctxFor(root));
+  assert.equal(docHomeCmd(ctx, '1. Shared heading'), 1); // two homes, one per group
+  assert.match(out.join('\n'), /matches 2 homes/);
 });
 
 test('the file kind: one home per starting text, no length requirement', () => {

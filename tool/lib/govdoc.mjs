@@ -143,6 +143,46 @@ export function findings(root, cfg = loadConfig(root)) {
   return out;
 }
 
+// The line range of a home's section: from its heading to the line before the next home in the same file, else the file's end.
+function sectionRange(doc, home) {
+  const next = doc.homes.filter((h) => h.line > home.line).sort((a, b) => a.line - b.line)[0];
+  return { start: home.line, end: next ? next.line - 1 : doc.lines };
+}
+
+// Find a subject's home in the map: an exact subject match first, else case-insensitive substring matches, each with its
+// document. Stage B's "find the home" (governing-documents-design-30nov.md, section 2). Returns { matches, how }.
+export function findHome(map, subject) {
+  const q = (subject || '').trim();
+  const all = map.documents.flatMap((doc) => doc.homes.map((home) => ({ doc, home })));
+  const exact = all.filter((x) => x.home.subject === q);
+  if (exact.length) return { matches: exact, how: 'exact' };
+  const ql = q.toLowerCase();
+  return { matches: ql ? all.filter((x) => x.home.subject.toLowerCase().includes(ql)) : [], how: 'substring' };
+}
+
+// p4 doc home <subject>: find the subject's one home and serve it — its file, its line range, the section text, and the
+// other sections of that file (the neighbourhood) — so the change is folded at its home, not appended. Reads the checkout
+// alone. The fold itself stays the session's judgment; this only serves where it goes (stage B).
+export function docHomeCmd(ctx, subject) {
+  if (!subject) fail('name the subject: p4 doc home "<subject>"');
+  const map = buildMap(ctx.root);
+  const { matches, how } = findHome(map, subject);
+  if (!matches.length) { ctx.log(`no home for "${subject}"; run p4 doc map, or check the subject against the map`); return 1; }
+  if (matches.length > 1) {
+    ctx.log(`"${subject}" matches ${matches.length} homes (${how}); name one exactly:`);
+    for (const m of matches) ctx.log(`  ${m.doc.path}: ${m.home.subject}`);
+    return 1;
+  }
+  const { doc, home } = matches[0];
+  const { start, end } = sectionRange(doc, home);
+  const lines = readFileSync(join(ctx.root, doc.path), 'utf8').split('\n');
+  ctx.log(`home: ${doc.path} (${doc.group}), lines ${start}-${end}`);
+  ctx.log(`neighbourhood (this file's sections): ${doc.homes.map((h) => h.subject).join(' | ')}`);
+  ctx.log('---');
+  ctx.log(lines.slice(start - 1, end).join('\n'));
+  return 0;
+}
+
 // p4 doc map: rewrite the map from the governing documents.
 export function docMapCmd(ctx) {
   const map = buildMap(ctx.root);

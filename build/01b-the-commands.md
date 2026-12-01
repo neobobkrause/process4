@@ -1,4 +1,4 @@
-Length: 64 lines. Last section: "4. The commands".
+Length: 66 lines. Last section: "4. The commands".
 
 # Process4 build text 1b: the tool's commands
 
@@ -60,5 +60,7 @@ One for each act in part 6, section 5. Common to all: arguments are checked for 
 29. **`doc map`**. Rewrites `process/governing-map.json`, the tool-kept map of the governing documents (design, decision record, build texts, starting texts; the set the process config's `governing` field names, else the default), from the documents: each document's bytes, its declared and actual length header, and its homes (a decision-record subject, a design or build section, a starting text). The map carries no date or tool version and is in a fixed order, so a regeneration that changed nothing is byte-identical (build text 7). Reads the checkout alone and writes nothing to GitHub; the session commits the map and `push` carries it.
 
 30. **`doc check [--strict]`**. Prints the structural findings in the governing documents and reads the checkout alone: a length header that disagrees with its file, a text over the single-text maximum, a subject (or a design or build section within one part) with two homes, and a map that is missing or out of step with the documents (build text 7). Flags only, exit 0; `--strict` exits 1 on any finding, for PROCESS's own use and for the gate (build text 7, stage C). It refuses nothing — the refusal is the approved gate, not yet built.
+
+31. **`doc home "<subject>"`**. Finds the subject's one home in the map and prints its file, its line range, the section text, and the other sections of that file (the neighbourhood), so a change is folded at its home rather than appended (build text 7, stage B). An exact subject match is used; failing that, the case-insensitive substring matches are listed to choose from, and no match or more than one exits 1. Reads the checkout alone; the fold itself stays the session's judgment.
 
 **The run's entry.** The workflow calls `p4.mjs run verdict` (build text 1, section 5), on GitHub's machines only, with `--job-block`, `--job-record` and `--test-record` naming the files it wrote. It is the tool's one `run` command.
