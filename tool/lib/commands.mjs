@@ -359,6 +359,7 @@ export function open(ctx, a) {
   git(['fetch', '-q', 'origin', `refs/heads/${base}`], { cwd: ctx.root });
   const store = recordStore(ctx);
   const { issue, records } = store.readRecords();
+  stopGate(ctx, records); // A5: no job pull request is opened while the owner's stop stands
   const waiting = records['waiting-work']?.data?.work || [];
   const round = records.round?.data || {};
   // Whether the module has had its conversion: a merged job pull request of kind conversion (build text 1b, command 9).
@@ -509,11 +510,34 @@ export function results(ctx, n) {
 }
 
 // The standing notes in force, or none where the repository has no shared state.
-function notesInForce(ctx) {
+function notesInForce(ctx, records) {
+  if (records) return liveNotes(records['standing-notes']?.data);
   const store = recordStore(ctx);
   const issue = store.findIssue();
   if (!issue) return [];
   return liveNotes(store.readAll(issue)['standing-notes']?.data);
+}
+
+// Reads every shared-state record once, fail-safe. Where no shared state exists yet (no issue), there is nothing to read, so
+// it returns {}. Where the state service is unreachable, a stop cannot be ruled out, so it declines rather than returning an
+// empty set that would let work proceed (design part 6 §7 A5). Any other read error propagates as a plain failure.
+function readState(ctx) {
+  const store = recordStore(ctx);
+  try {
+    const issue = store.findIssue();
+    return issue ? store.readAll(issue) : {};
+  } catch (e) {
+    if (e && e.unreachable) fail('the state service is unreachable, so the owner\'s stop cannot be ruled out; declining until it can be read (fail-safe, design part 6 §7 A5)');
+    throw e;
+  }
+}
+
+// A5 (design part 6 §7 "the two gates", approved by the owner 30 Nov 2026): the tool declines work while the owner's stop
+// stands. next-job, open (a job), merge and walk open call this first. `records` is passed where the caller already read the
+// state (so no second read); otherwise it self-reads, fail-safe. No stop record, or a cleared one, lets work proceed.
+export function stopGate(ctx, records) {
+  const stop = (records ?? readState(ctx))?.stop?.data;
+  if (stop && stop.stopped) fail(`the owner's stop stands${stop.words ? `: "${stop.words}"` : ''}; the tool declines work until it is lifted (A5)`);
 }
 
 // A job's merge waits for the modules it uses (design part 2, section 8; build text 1b, command 6). First its tests must
@@ -548,8 +572,10 @@ function jobWaits(ctx, pr, module) {
 // 6. merge <pr>: the owner's hold; for a job, its tests after every notice and the modules it uses; then one merge
 // commit guarded by the head commit id.
 export function merge(ctx, n) {
+  const records = readState(ctx); // read once, fail-safe, for both the stop gate (A5) and the held-merge note
+  stopGate(ctx, records); // A5: nothing is merged while the owner's stop stands
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
-  const held = notesInForce(ctx).find((x) => x.kind === 'held-merge' && Number(x.pull_request) === n);
+  const held = notesInForce(ctx, records).find((x) => x.kind === 'held-merge' && Number(x.pull_request) === n);
   if (held) { ctx.log(`held: the owner holds pull request ${n} ("${held.words}"); not merged`); return 0; }
   const module = pr.head?.ref?.match(JOB)?.[1];
   if (module) {
@@ -679,6 +705,7 @@ export function nextJob(ctx) {
   if (roleOf(ctx) === 'arch') paceFor(ctx, 'room');
   const store = recordStore(ctx);
   const { issue, records } = store.readRecords();
+  stopGate(ctx, records); // A5: no job is handed out while the owner's stop stands
   const view = readView(ctx, { records });
   const states = moduleStates(view);
   const s = slots(view, states);
