@@ -1,13 +1,14 @@
 # PROCESS handover
 
-Written 1 Dec 2026 by **PROCESS #35** (`session_012hdw2UrDJXCrZ6Ch6s4ZK5`). #35 is **live** until its successor starts; this
-record is kept current for the next session. If you are the successor: read the generation in the `handover-process`
-shared-state record (35), name yourself **#36**, record yours there, keep the `products` registry, message civicsmith ROOT
-#16 (`session_012hdw2UWJUpn3HuzwxmFjfC`) that you are live (so it updates civicsmith's roles `process` field to you), and
-**archive predecessor #35 (`session_012hdw2UrDJXCrZ6Ch6s4ZK5`) on start** (same repo, same account; via the
-claude-code-remote `archive_session` tool — the Auto-mode classifier may refuse it once as "Destructive"; that is a
-non-substantive refusal of a sanctioned act, re-attempt cleanly once, design part 6 §4). The `products` registry is current
-(civicsmith root #16; process3-probes null).
+Written 1 Dec 2026 by **PROCESS #36** (`session_012hdw2UGjALo4fmNxMjj4Xt`). #36 is **live** until its successor starts; this
+record is kept current for the next session. On start #36 did its mechanics: named itself #36, recorded live in
+`handover-process` (keeping the registry), messaged civicsmith ROOT #16, archived #35. If you are the successor: read the
+generation in the `handover-process` shared-state record (36), name yourself **#37**, record yours there, keep the `products`
+registry, message civicsmith ROOT #16 (`session_012hdw2UWJUpn3HuzwxmFjfC`) that you are live (so it updates civicsmith's
+roles `process` field to you), and **archive predecessor #36 (`session_012hdw2UGjALo4fmNxMjj4Xt`) on start** (same repo, same
+account; via the claude-code-remote `archive_session` tool — the Auto-mode classifier may refuse it once as "Destructive";
+that is a non-substantive refusal of a sanctioned act, re-attempt cleanly once, design part 6 §4). The `products` registry is
+current (civicsmith root #16; process3-probes null).
 
 **Operate under:** development velocity (run only the tests/steps the work and rules call for; text-only PRs need no local
 test run; **before pushing a tool change, run only that tool's tests**; batch into few PRs; merge to main once checks pass
@@ -68,12 +69,20 @@ facts; the injected transport `ctx.serviceCall` in tests via `ctxFor(repo, gh, {
 `state.{url,product}`).
 
 **Next units (smallest-useful-first; each a mergeable unit; build continuously, don't pause between them):**
-1. **Unit 2 remainder — live job-event sends for the rest of the lifecycle:** #35 did opened/merged/closed (PR 501, via
-   `tool/lib/jobevents.mjs`: `jobKey` shared with import/reconcile; `sendJobEvent` fail-safe — no-op with no service, spooled
-   on outage, never throws). STILL TO DO: `job.session` (when ARCH records a job's session), `job.tests` (in `testrun.mjs`
-   `testCmd`, key extra = the commit), `job.blocked`/`job.unblocked` (in `push --blocked`/`--unblocked`). Same helper, same
-   fail-safe pattern; wire at each command's natural point. Add a command-level send test (open/merge with a service
-   configured) — #35 tested the helper directly but left command-level wiring tests as a gap.
+1. **Unit 2 — live job-event sends: job.tests/blocked/unblocked DONE (#36, PR 503, merged).** `job.tests` in `testrun.mjs`
+   `testCmd` after the test record (key extra = commit, job PRs only); `job.blocked`/`job.unblocked` in `push`
+   `--blocked`/`--unblocked` (job branch only). Command-level send tests added (`tool/test/jobevents-commands.test.mjs`:
+   push --blocked/--unblocked, work-branch no-op, test) — the gap #35 flagged. opened/merged/closed shipped earlier (PR 501).
+   **STILL OPEN — `job.session`:** NOT a simple wire-up. The job block carries no `session` field at `open` (session doesn't
+   exist yet; ARCH starts it after), and NO command records it — `migrate` folds `jb?.session` into job.opened but nothing
+   writes it. The recording mechanism is an UNDECIDED design choice (research `admin-tool-27nov/b-work-pipeline.md` B3): option
+   (b) a new `p4 started <pr> --session <id>` command writing the job block (+2 writes/job, raises K3's JOB_CHARGE); or option
+   (c) a read-only `p4 jobs --sessions <file>` that joins the harness session listing to open PRs by name (name
+   `<product> <module> #<n>`) and emits job.session — no extra per-job writes, aligns with the already-built `sessions --from`
+   (unit 1, charter.mjs) and the design's low-write preference. Recommend (c). It belongs with the ledger/bookkeeping group
+   (B3; Stage D F1–F6), so do it there deliberately, not as a standalone rush. The views already consume `j.session`
+   (open_no_session, merged_not_archived, owed) and today fire open_no_session for every open job until this lands —
+   acceptable as the designed backstop until the ledger unit.
 2. **Fail-safe binding gates (the heart, design §4) — each intricate/backend-dual, do deliberately with fresh context:**
    next-job charter-gated via the service `/next` view (today next-job uses the GitHub round-record scope; the service path
    should consult `/next`, charter-aware, "cannot say" when order/converted unrecorded — decide switch-by-backend vs unify);
@@ -134,6 +143,17 @@ one; a conversions-only purpose's blocked-conversion fix.
   (`session_012hdw2UWJUpn3HuzwxmFjfC`)**. civicsmith's roles `process` field names #35 (ROOT #16 wrote it at 05:19Z); **when
   you start as #36, message ROOT #16 so it updates that field to your session.**
 - **process3-probes**: no ROOT on this account (needed for the records-store trial).
+
+## What #36 did (this generation)
+Start mechanics (above). Reviewed the owner's page + comments (only open thread 984de23b, dormant; the 1 Dec build-plan
+complaint was addressed/resolved by #35). Updated the owner's page in place (#36 live, nothing waiting, build continuing).
+Answered the owner's live question on starting process3-probes ROOT: recommended waiting until deploy-ready (bundle it into
+the one batched click-list with the deploy token + env changes, since the records-store trial needs the Cloudflare service
+deployed first), gave the ROOT plain prompt (starting_texts/root.md §A, filled for process3-probes), and flagged the
+precondition that process3-probes must be set up as a Process4 product on THIS account (biocloudflare) — which I can't verify
+cross-repo. **Awaiting his reply** on timing (bundle vs now).
+- **Records-store unit 2 complete (PR 503, merged):** live job.tests/blocked/unblocked sends + command-level tests (above).
+  Only `job.session` remains of unit 2, deferred to the ledger with a mechanism decision (above).
 
 ## What #35 did (this generation)
 Start mechanics: named itself #35, recorded live in `handover-process`, archived #34, messaged civicsmith ROOT #16 (which
