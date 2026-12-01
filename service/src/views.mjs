@@ -50,8 +50,12 @@ export function mergeQueue(s, { now, y = false } = {}) {
     }));
     const effective = y ? holders.filter((h) => h.under_y === 'holds') : holders;
     const unknown = y ? holders.filter((h) => h.under_y === 'unknown') : [];
-    const verdict = effective.length ? 'waits' : unknown.length ? 'unknown' : 'merges';
-    ready.push({ pr: j.pr, module: j.module, ready_since: st.since, waited_min: now ? mins(st.since, now) : null, verdict, holders });
+    // A module's transitive uses are known only where it was declared (module.declared). Where it is not, the view cannot be
+    // sure no provider holds this job, so it says 'unknown' rather than 'merges' — the merge gate then holds (fail-safe)
+    // instead of forcing a merge on an incomplete log.
+    const usesKnown = !!s.modules[j.module];
+    const verdict = !usesKnown ? 'unknown' : effective.length ? 'waits' : unknown.length ? 'unknown' : 'merges';
+    ready.push({ pr: j.pr, module: j.module, ready_since: st.since, waited_min: now ? mins(st.since, now) : null, verdict, uses_known: usesKnown, holders });
   }
   return { rule_y: y, ready: ready.sort((a, b) => ms(a.ready_since) - ms(b.ready_since)), not_ready: notReady };
 }

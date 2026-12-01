@@ -1,0 +1,68 @@
+// merge on the service backend (records store, design B3): the wait is decided by the service merge-queue view, not jobWaits.
+// It merges only on verdict 'merges'; 'waits', 'unknown' (an incomplete log, e.g. a module whose uses the store does not yet
+// hold) and a job the store does not list ready all hold — fail-safe. The GitHub path (jobWaits) is unchanged, covered
+// elsewhere. The owner's stop and a held merge are still read from the dual records (readState).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { merge } from '../lib/commands.mjs';
+import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+
+const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
+const serviceFiles = () => ({ ...productFiles(), 'process.json': config(STATE) });
+
+function fakeService({ records = { 'standing-notes': { data: { notes: [] }, words: '' } }, queue = { ready: [], not_ready: [] }, down = false } = {}) {
+  const posted = [];
+  const call = (_cfg, path, { method = 'GET', body } = {}) => {
+    if (down) { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
+    if (method === 'GET' && /\/records$/.test(path)) return records;
+    if (method === 'GET' && /\/merge-queue(\?|$)/.test(path)) return queue;
+    if (method === 'POST' && /\/events$/.test(path)) { posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false }; }
+    throw new Error(`fake service: no ${method} ${path}`);
+  };
+  return { call, posted };
+}
+
+function jobPR(gh) {
+  return gh.createPR('o/product', { head: 'job/orders.1', base: 'tranche', draft: false });
+}
+
+test('merge on the service backend merges when the view says "merges", and mirrors job.merged', () => {
+  const gh = fakeGitHub();
+  const pr = jobPR(gh);
+  const svc = fakeService({ queue: { ready: [{ pr: pr.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] } });
+  const { ctx, out } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
+  assert.equal(merge(ctx, pr.number), 0);
+  assert.ok(gh.s.calls.some((c) => c[0] === 'merge' && c[1] === pr.number), 'the pull request was merged');
+  assert.ok(svc.posted.some((e) => e.kind === 'job.merged' && e.body.pr === pr.number), 'job.merged was mirrored');
+  assert.match(out.join('\n'), /merged pull request/);
+});
+
+test('merge on the service backend holds when the view says "waits", naming the holders', () => {
+  const gh = fakeGitHub();
+  const pr = jobPR(gh);
+  const svc = fakeService({ queue: { ready: [{ pr: pr.number, module: 'orders', verdict: 'waits', uses_known: true, holders: [{ module: 'dates', pr: 99 }] }], not_ready: [] } });
+  const { ctx, out } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
+  assert.equal(merge(ctx, pr.number), 0);
+  assert.ok(!gh.s.calls.some((c) => c[0] === 'merge'), 'nothing was merged');
+  assert.match(out.join('\n'), /not merged: it waits for dates/);
+});
+
+test('merge on the service backend holds when the view says "unknown" because the module\'s uses are unrecorded', () => {
+  const gh = fakeGitHub();
+  const pr = jobPR(gh);
+  const svc = fakeService({ queue: { ready: [{ pr: pr.number, module: 'orders', verdict: 'unknown', uses_known: false, holders: [] }], not_ready: [] } });
+  const { ctx, out } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
+  assert.equal(merge(ctx, pr.number), 0);
+  assert.ok(!gh.s.calls.some((c) => c[0] === 'merge'));
+  assert.match(out.join('\n'), /not merged: the store does not yet know its module's uses/);
+});
+
+test('merge on the service backend holds when the store does not list the job ready (blocked/not standing)', () => {
+  const gh = fakeGitHub();
+  const pr = jobPR(gh);
+  const svc = fakeService({ queue: { ready: [], not_ready: [{ pr: pr.number, module: 'orders', why: 'blocked by dates' }] } });
+  const { ctx, out } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
+  assert.equal(merge(ctx, pr.number), 0);
+  assert.ok(!gh.s.calls.some((c) => c[0] === 'merge'));
+  assert.match(out.join('\n'), /not merged: blocked by dates/);
+});
