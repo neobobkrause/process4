@@ -9,6 +9,7 @@ import { readRecords, writeRecord } from './state.mjs';
 import { fail } from './util.mjs';
 import { loadTree } from './notice/model.mjs';
 import { usersMap } from './usesfile.mjs';
+import { stopGate } from './commands.mjs';
 
 export const WALK_LABEL = 'process4-walk';
 const KINDS = new Set(['internal', 'external']);
@@ -32,6 +33,7 @@ function roundOf(ctx) {
 // 19. walk open <internal|external>: opens the walk issue, records its number in the round record.
 export function walkOpen(ctx, kind) {
   if (!KINDS.has(kind)) fail('say walk open internal | external');
+  stopGate(ctx); // A5: no walk is opened while the owner's stop stands
   const { issue, records, round } = roundOf(ctx);
   const walks = round.walks || (round.walks = []);
   let walk = walks.find((w) => w.kind === kind);
