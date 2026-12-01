@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fold } from '../src/reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses } from '../src/views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard } from '../src/views.mjs';
 
 let seq = 0;
 const ev = (at, kind, body, actor = null) => ({ seq: ++seq, at: `2026-11-26T${at}:00.000Z`, kind, body, actor });
@@ -178,6 +178,35 @@ test('statuses: roles resolved by name to the live session with its generation; 
   const s2 = fold([ev('20:03', 'session.created', { session: 'A2', title: 'proddy ARCH #2' }), ev('20:05', 'session.created', { session: 'A3', title: 'proddy ARCH #3' })]);
   assert.deepEqual(statuses(s2, {}).roles.arch.conflict.sort(), ['A2', 'A3']);
   assert.equal(statuses(s2, {}).roles.arch.generation, 3);
+});
+
+test('dashboard: composes running/halted, tranche/round, focus, slots, job counts, roles and latest words', () => {
+  const s = fold([
+    mods(3, 3),
+    ev('20:00', 'slots.set', { number: 8 }),
+    ev('20:01', 'charter.set', { words: 'conversions only', kind: 'conversions-only' }),
+    ev('20:02', 'session.created', { session: 'A2', title: 'proddy ARCH #2' }),
+    ev('20:03', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion', session: 'J1' }),
+    ev('20:04', 'job.tests', { pr: 1, passed: true }),
+    ev('20:05', 'owner.words', { text: 'Decision: build it' }),
+  ]);
+  const d = dashboard(s, { now: '2026-11-26T21:00:00.000Z', round: { scope: { tranche: 't3' }, round: 2 } });
+  assert.equal(d.running, true);
+  assert.equal(d.stop, null);
+  assert.deepEqual([d.tranche, d.round], ['t3', 2]);
+  assert.deepEqual([d.focus.kind, d.focus.words], ['conversions-only', 'conversions only']);
+  assert.equal(d.slots.number, 8);
+  assert.equal(d.slots.in_use, 1);
+  assert.equal(d.jobs.open, 1);
+  assert.equal(d.roles.arch.session, 'A2');
+  assert.equal(d.words_recorded, 1);
+  assert.deepEqual([d.latest_words[0].marked, d.latest_words[0].text], [true, 'Decision: build it']);
+  // a stop makes it halted; the round record may be absent (tranche/round null)
+  const s2 = fold([ev('20:06', 'stop.set', { words: 'hold on' })]);
+  const d2 = dashboard(s2, { now: '2026-11-26T21:00:00.000Z' });
+  assert.equal(d2.running, false);
+  assert.equal(d2.stop.words, 'hold on');
+  assert.deepEqual([d2.tranche, d2.round], [null, null]);
 });
 
 test('brief: bounded; lists are cut to fit', () => {

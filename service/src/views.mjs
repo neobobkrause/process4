@@ -250,6 +250,43 @@ export function statuses(s, { now = null } = {}) {
   };
 }
 
+// The dashboard (D1; Stage D): the control panel's display half, composing the read-only views the store already derives onto
+// one object for the coordinator to render (design part 4 §1: the coordinator renders, the tool derives). It binds nothing and
+// is a new gate nowhere. The tranche and round identifiers come from the round record, which the worker reads from its records
+// table and passes in as `round` (they are the store's current values, not folded to an --asof time). The build plan's current
+// and next purposes are not yet a store concept (they ride with the Stage C binding), so the current focus is the charter.
+export function dashboard(s, { now = null, y = false, round = null } = {}) {
+  const st = statuses(s, { now });
+  const q = mergeQueue(s, { now, y });
+  const n = next(s, { now });
+  const a = anomalies(s, { now, y });
+  const l = ledger(s, { now });
+  const openJobs = Object.values(s.jobs).filter((j) => j.state === 'open');
+  return {
+    now,
+    running: !s.stop,
+    stop: s.stop ? { words: s.stop.words, at: s.stop.at } : null,
+    tranche: round?.scope?.tranche ?? round?.tranche ?? null,
+    round: round?.round ?? null,
+    focus: s.charter ? { kind: s.charter.kind, n: s.charter.n ?? null, words: s.charter.words } : null,
+    slots: st.slots,
+    jobs: {
+      open: openJobs.length,
+      ready: q.ready.filter((r) => r.verdict === 'merges').length,
+      waiting: q.ready.filter((r) => r.verdict !== 'merges').length,
+      blocked: openJobs.filter((j) => j.blocked).length,
+      merged: l.totals.merged,
+      closed: l.totals.closed,
+      next: n.next ? { module: n.next.module, kind: n.next.kind } : null,
+      next_why: n.next ? null : n.why,
+    },
+    roles: st.roles,
+    anomaly_counts: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, Array.isArray(v) ? v.length : v ? 1 : 0])),
+    words_recorded: s.words.length,
+    latest_words: s.words.slice(-3).reverse().map((w) => ({ at: w.at, marked: w.marked, text: w.text })),
+  };
+}
+
 // A role's brief: what it needs now, bounded to `max` bytes; lists are cut, with the count left out, to fit.
 export function brief(s, { role = 'arch', session = null, now, y = false, max = 8000 } = {}) {
   const a = anomalies(s, { now, y });

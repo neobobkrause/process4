@@ -3,7 +3,7 @@
 // never write.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd } from '../lib/reports.mjs';
+import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd, dashboardCmd } from '../lib/reports.mjs';
 import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
 // A state service held in memory: it answers GET /p/<product>/<view> with a canned value and records every call. Any
@@ -112,6 +112,18 @@ test('statuses reads /statuses as JSON and passes --now and --asof through; ever
   assert.ok(p.startsWith('GET /p/proddy/statuses?'), p);
   assert.ok(p.includes('now=2026-12-01T00%3A00%3A00Z') && p.includes('asof=2026-11-30T00%3A00%3A00Z'), p);
   assert.ok(out.join('\n').includes('"session": "A2"'));
+  assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
+});
+
+test('dashboard reads /dashboard as JSON, passes --y and --now (no --asof), every call a GET', () => {
+  const svc = fakeService({ dashboard: { running: true, tranche: 't3', round: 2, jobs: { open: 1 } } });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(dashboardCmd(ctx, { y: true, now: '2026-12-01T00:00:00Z', asof: '2026-11-30T00:00:00Z', _: [] }), 0);
+  const p = svc.seen[0];
+  assert.ok(p.startsWith('GET /p/proddy/dashboard?'), p);
+  assert.ok(p.includes('y=on') && p.includes('now=2026-12-01T00%3A00%3A00Z'), p);
+  assert.ok(!p.includes('asof'), `dashboard does not pass asof: ${p}`);
+  assert.ok(out.join('\n').includes('"tranche": "t3"'));
   assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
 });
 

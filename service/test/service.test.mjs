@@ -106,6 +106,20 @@ test('statuses: the route resolves a role by its session title and counts the sl
   assert.equal(st.slots.in_use, 1); // the one open, unblocked job
 });
 
+test('dashboard: the route composes the views and reads the tranche/round from the stored round record', async () => {
+  const c = w('dash');
+  await c.append('slots.set', { number: 8 });
+  await c.append('charter.set', { words: 'conversions only', kind: 'conversions-only' });
+  await c.append('session.created', { session: 'A2', title: 'dash ARCH #2' });
+  await c.writeRecord('round', { scope: { tranche: 't9' }, round: 4 }); // stored as { data, words }; the route unwraps .data
+  const d = await c.dashboard({ now: '2030-01-01T00:00:00.000Z' });
+  assert.equal(d.running, true);
+  assert.deepEqual([d.tranche, d.round], ['t9', 4]);
+  assert.equal(d.focus.kind, 'conversions-only');
+  assert.equal(d.slots.number, 8);
+  assert.equal(d.roles.arch.session, 'A2');
+});
+
 test('rebuild: refolding the log gives the same views', async () => {
   const c = w('rb');
   await c.append('module.declared', { modules: [{ name: 'a', order: 1, converted: true }, { name: 'b', order: 2, converted: true, uses: ['a'] }] });
