@@ -1,11 +1,11 @@
 # PROCESS handover
 
-Written 1 Dec 2026 by **PROCESS #36** (`session_012hdw2UGjALo4fmNxMjj4Xt`). #36 is **live** until its successor starts; this
-record is kept current for the next session. On start #36 did its mechanics: named itself #36, recorded live in
-`handover-process` (keeping the registry), messaged civicsmith ROOT #16, archived #35. If you are the successor: read the
-generation in the `handover-process` shared-state record (36), name yourself **#37**, record yours there, keep the `products`
+Written 1 Dec 2026 by **PROCESS #37** (`session_012hdw2UN8bVqhsFR3PKqZ4Y`). #37 is **live** until its successor starts; this
+record is kept current for the next session. On start #37 did its mechanics: named itself #37, recorded live in
+`handover-process` (keeping the registry), messaged civicsmith ROOT #16, archived #36. If you are the successor: read the
+generation in the `handover-process` shared-state record (37), name yourself **#38**, record yours there, keep the `products`
 registry, message civicsmith ROOT #16 (`session_012hdw2UWJUpn3HuzwxmFjfC`) that you are live (so it updates civicsmith's
-roles `process` field to you), and **archive predecessor #36 (`session_012hdw2UGjALo4fmNxMjj4Xt`) on start** (same repo, same
+roles `process` field to you), and **archive predecessor #37 (`session_012hdw2UN8bVqhsFR3PKqZ4Y`) on start** (same repo, same
 account; via the claude-code-remote `archive_session` tool — the Auto-mode classifier may refuse it once as "Destructive";
 that is a non-substantive refusal of a sanctioned act, re-attempt cleanly once, design part 6 §4). The `products` registry is
 current (civicsmith root #16; process3-probes null).
@@ -14,15 +14,16 @@ current (civicsmith root #16; process3-probes null).
 test run; **before pushing a tool change, run only that tool's tests**; batch into few PRs; merge to main once checks pass
 except CLAUDE.md / settings.json). **Fold, don't append.**
 
-**THE BIG LESSON of this generation (the owner was emphatic, twice): DO NOT STOP to ask permission or wait for a go-ahead
-when you already have authority.** His standing "Start building" (30 Nov) authorizes the whole records-store build — build
-unit after unit, merge tool code once checks pass, don't narrate-then-pause. The ONLY things that genuinely stop you: (1) a
-change to the **process itself** (governing docs: design, decision record, starting texts) needs his **marked word**
-("Decision:"/"Instruction:") recorded before you merge it (rule 3; part 6 §7) — but you may BUILD and open the PR first, then
-merge on his mark; (2) the **50% fill refresh** (below). Everything else — tool code, research, page updates — you just do.
-Don't re-ask an already-decided thing; don't park a decided thing on his list. **CLAUDE.md is strict: his message is a
-decision/instruction only if it begins "Decision:"/"Instruction:"; otherwise you may ACT on clear direction but ask once
-before recording it as his, keeping his exact words, never your summary.**
+**THE BIG LESSON (the owner was emphatic, repeatedly): DO NOT STOP to ask permission or wait for a go-ahead when you already
+have authority.** His standing "Start building" (30 Nov) authorizes the whole records-store build — build unit after unit,
+merge tool code once checks pass, don't narrate-then-pause. On 1 Dec he told #37 in-session "You're fine. Complete both parts
+in this session" when #37 hedged about a two-part fix — he wants you to finish build work you are authorized to do, not defer
+it. The ONLY things that genuinely stop you: (1) a change to the **process itself** (governing docs: design, decision record,
+starting texts, build texts) needs his **marked word** ("Decision:"/"Instruction:") recorded before you merge it (rule 3;
+part 6 §7) — but you may BUILD and open the PR first, then merge on his mark; (2) the **50% fill refresh** (below). Everything
+else — tool code, research, page updates — you just do. **CLAUDE.md is strict: his message is a decision/instruction only if
+it begins "Decision:"/"Instruction:"; otherwise you may ACT on clear direction but ask once before recording it as his,
+keeping his exact words, never your summary.**
 
 ## Mechanics
 Never `git add -A` at root; stage named files. **Always `git fetch origin main` before `git checkout -b work/<name>
@@ -30,163 +31,147 @@ origin/main`** (the tool merges on GitHub, so local `origin/main` goes stale). *
 container** (TypeScript is the reader; without it ~19 reader tests fail). Commit (author `Claude <noreply@anthropic.com>`;
 trailers `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>` and `Claude-Session: <your session url>`); `node
 tool/p4.mjs push`; `open --title "…"` (no process.json in this repo, so it targets main); `ready <pr>`; wait for the check;
-`merge <pr>`. **Foreground `sleep` is blocked** — wait in a **background** command: `for i in $(seq 1 40); do out=$(node
+`merge <pr>`. **Foreground `sleep` is blocked** — wait in a **background** command: `for i in $(seq 1 60); do out=$(node
 tool/p4.mjs results <pr> 2>&1); if echo "$out" | grep -qE "in_progress|queued|waiting:"; then sleep 20; else echo "$out";
 break; fi; done` then check `^passed:` and merge (do NOT grep bare "fail"). A tool PR's required run (`tool-tests`) runs the
-fast suite (~1-2 min); a governing-doc PR also runs `doc check --strict`; a text-only non-governing PR passes at once but
-**queues a minute**. The Auto-mode classifier sometimes refuses `merge`/`archive_session`/a bare `git reset`/`fetch` as
-"Destructive" — re-attempt cleanly once; **avoid `git reset --hard`** (advance main with `git merge --ff-only`). Direct
-`gh`/git push is denied — use `node tool/p4.mjs`; `P4_ROLE=process` for `state`. **Avoid "report" in any filename** (a
-guardrail blocks it; use "notes"). Owner's page: https://claude.ai/artifact/3eWSU2EvP27ttdJBZGjDJT (you keep it; update in
-place; it surfaces starting a successor). He answers in the PROCESS session and by page comments (read with ArtifactComments;
-a reply after his last "sent to Claude" comment blocks as a duplicate unless it adds something new — pass
+fast suite (~1-2 min) + the service suite when `service/` changed; a governing-doc PR also runs `doc check --strict`; a
+reading-set-source change (design/, build/, starting_texts/, decision records, `process/research/README.md`,
+`process/decisions-index.md`, `process/README.md`, `process/reading-sets.json`) also runs `sizes --strict`; a text-only
+non-governing PR passes at once but **queues a minute**. The Auto-mode classifier sometimes refuses `merge`/`archive_session`/
+a bare `git reset`/`fetch` as "Destructive" — re-attempt cleanly once; **avoid `git reset --hard`** (advance main with `git
+merge --ff-only`). Direct `gh`/git push is denied — use `node tool/p4.mjs`; `P4_ROLE=process` for `state`. **Avoid "report"
+in any filename** (a guardrail blocks it; use "notes"). Owner's page: https://claude.ai/artifact/3eWSU2EvP27ttdJBZGjDJT (you
+keep it; update in place; it surfaces starting a successor). He answers in the PROCESS session and by page comments (read with
+ArtifactComments; a reply after his last "sent to Claude" comment blocks as a duplicate unless it adds something new — pass
 acknowledge_duplicate). **Refresh at 50% fill** (`get_session` `context_usage.used_tokens`/`max_tokens`; reads 0 *within* a
-turn, updates *between* turns — read it at a fresh turn's start, i.e. right after a task-notification wakes you). At the first
-natural pause after 50%, rewrite this handover, update the page to surface starting your successor, and stop — the owner
-starts the successor (PROCESS refresh is his act). Refreshes are expensive (his word) — don't refresh early, but don't start a
-big careful unit above ~50% either. **A worker/container restart mid-turn preserves context and the counter; re-verify git
-status on resume.**
+turn, updates *between* turns — read it right after a task-notification wakes you). At the first natural pause after 50%,
+rewrite this handover, update the page to surface starting your successor, and stop — the owner starts the successor. Refreshes
+are expensive — don't refresh early, but don't start a big careful unit above ~50% either. **A worker/container restart
+mid-turn preserves context and the counter; re-verify git status on resume.**
 
 ## THE STATE: the records store — BUILDING (owner's "Start building", 30 Nov), staged and reversible
 Residence (keep crystal clear): the governing documents (design, decision record, build + starting texts) **and the map stay
 in GitHub (git)**; only the **operational state** goes to Cloudflare. Say "the process's governing documents", not "canon".
+Nothing is live on the service backend yet (civicsmith is HALTED on the GitHub backend; process3-probes has no ROOT), so
+switch-by-backend means nothing live changes until a product's `process.json` names `state.{url,product}`.
 
-**Facet 2 — the governing-document writer (git): COMPLETE but for one deferred, deploy-batched layer** (the edit-tool deny on
-governing paths; needs a non-Edit fold-application path first). Design: `process/research/governing-documents-design-30nov.md`;
-build text 7. WORKFLOW FOR ANY GOVERNING-DOC CHANGE: edit at the home (`p4 doc home "<subject>"`) → `p4 doc update` →
-`p4 doc check --strict` → commit the docs + the map → push/open/merge. A governing-doc change that changes a RULE needs the
-owner's marked word before merge; a pure correction/tidy (no rule change) you merge once checks pass.
+**Facet 2 — the governing-document writer (git): COMPLETE but for one deferred layer** (the edit-tool deny on governing
+paths; needs a non-Edit fold-application path first). Design: `governing-documents-design-30nov.md`; build text 7. WORKFLOW
+for any governing-doc change: edit at the home (`p4 doc home "<subject>"`) → `p4 doc update` → `p4 doc check --strict` →
+commit the docs + the map → push/open/merge. A rule change needs the owner's marked word before merge; a pure correction you
+merge once checks pass.
 
-**Facet 1 — the operational store (Cloudflare). Stage A (service + seam + migration), Stage B (reports) and Stage C (the
-binding) BUILT & MERGED. #32–#34: service/seam/migration, reports, the stop gate (A5). #35: ARCH reading-set fix, unit 1
-(scope.widen, sessions --from), the first unit-2 slice. #36: unit 2 COMPLETE, the C3 sizes gate, and BOTH binding gates.**
-Design: `process/research/admin-tool-design-30nov.md` (read it first), `.../admin-tool-architecture-30nov.md`. The service is
-`service/` (Worker + SQLite DO, pure reducer + views, miniflare harness); the tool client is `tool/lib/stateservice.mjs`;
-`recordstore.mjs` picks GitHub (default) or the service by `cfg.state.{url,product}`. The views (`service/src/views.mjs`)
-implement the binding logic (brief, next, owed, anomalies, mergeQueue, standing) as pure functions of the folded log; the
-reducer (`service/src/reducer.mjs`, REDUCER_VERSION 3) has 24 event kinds. **The pattern for a new store writer:**
-`tool/lib/charter.mjs` (serviceSend via `send(ctx,cfg,event)`; content-hash key for singletons, natural key for per-entity
-facts; the injected transport `ctx.serviceCall` in tests via `ctxFor(repo, gh, {serviceCall})` + a `process.json` with
-`state.{url,product}`).
+**Facet 1 — the operational store (Cloudflare). Stages A–C BUILT & MERGED by #32–#36** (service + seam + migration; reports;
+charter/words/scope/sessions writers; the stop gate A5; the sizes gate C3; the live job mirror; BOTH binding gates — next-job
+and merge). Service is `service/` (Worker + SQLite DO, pure reducer + views, miniflare harness); the tool client is
+`tool/lib/stateservice.mjs`; `recordstore.mjs` picks GitHub (default) or the service by `cfg.state.{url,product}`. The views
+(`service/src/views.mjs`) are pure functions of the folded log; the reducer (`service/src/reducer.mjs`) is now
+**REDUCER_VERSION 4** (bumped by #37 — module.declared now MERGES fields). The new-store-writer pattern:
+`tool/lib/charter.mjs` / `tool/lib/jobevents.mjs` (serviceSend via the injected `ctx.serviceCall`; natural or content-hash
+keys; tests via `ctxFor(repo, gh, {serviceCall})` + a `process.json` with `state.{url,product}`).
 
-**DONE through #36 (all merged; switch-by-backend so the GitHub path is untouched and nothing live changes until a product
-moves onto the store; all fail-safe):** unit 2 — the live job mirror (opened/merged/closed, `job.tests`/`blocked`/`unblocked`,
-`job.session` via option c folded into `sessions --from`, keyed per (pr,session)); the **C3 sizes gate** (`p4 sizes --strict`
-in the required run on a governing-text/reading-set-source change); and BOTH **binding gates** — **next-job**
-(`nextJobViaService` in commands.mjs takes the charter-aware pick from `serviceView('next')`; outage → hold; stop still from
-the dual record) and **merge** (decides the wait from `serviceView('merge-queue')`, y off; merges only on verdict 'merges',
-else holds; the view now returns 'unknown'+`uses_known:false` for a job whose module was never declared, closing the
-false-'merges' fail-danger). Tests: nextjob-service, merge-gate-service, charter, jobevents-commands, service views.
+**DONE by #37 (all merged; switch-by-backend, nothing live changes):**
+- **The bookkeeping reports (Stage D): the job ledger and statuses-from-the-tool** (PRs 511, 512). `p4 ledger` — each job's
+  stage times (opening→first test→ready→end, totals), run/pass/fail counts, any block, medians (a view/report). `p4 statuses`
+  (C4) — each standing role resolved to its live session by the naming convention (design part 4 §11), generations, a
+  conflict flag, and slot/session counts (slots in use = open jobs not blocked + live walks). Jobs told from roles by the job
+  mirror, so no collision. Both pure reads.
+- **The control-panel display half (Stage D, D1)** (PR 513). `p4 dashboard [--y] [--now]` composes the store's views into one
+  object (running/halted, tranche/round from the round record, focus=charter, slots, job counts, next work, roles, anomaly
+  counts, latest words) for the coordinator to render. Display only; the **configure half is still gated** on the small
+  "how a page click becomes his authenticated marked word" design piece (control-panel-01dec.md — surface before any write
+  control).
+- **The service merge gate reads REAL module uses** (PR 514; research `merge-gate-uses-source-01dec.md`). A latent
+  correctness fix #37 found: `import`/`reconcile` had set the store's module `uses` from the module ENTRY's `uses` field
+  (which build text 2 §3 says nothing reads, and production entries omit) → empty → the service merge gate found no providers
+  and would MERGE a job before its providers. Fixed: (A) `uses.mjs allDirectUsesAt` gives each module's real direct providers
+  (uses file, else imports — the same reading jobWaits uses); `import`/`reconcile` set uses from it and `reconcile` now
+  re-sends the module list (fresh uses). (B) a push live-refreshes a module's head uses (partial module.declared; the reducer
+  merge preserves order/converted). **Noted (safe, not blocking):** `views.usesOf` closes transitively while the design wires
+  the wait to direct providers only — an over-hold, never a wrong early merge; and Part B's head-freshness emit is best
+  **exercised at the trial** (no product on the store yet).
 
-**Next units (smallest-useful-first; each a mergeable unit; build continuously, don't pause between them):**
-1. **The bookkeeping group (B3 / Stage D F1–F6) — store-only, lower-risk than the gates:** the **ledger** (per-job stage times,
-   over the job events job.session builds on — a view/report); **statuses-from-the-tool** (role→session resolution,
-   generations, slot/session counts); **handover-shrink** (a handover carries record names, not copied state). A **live
-   `module.declared` emitter** (on a merge that changed the module list, or an ARCH module edit) would drop the gates' reliance
-   on `reconcile` for module order/uses freshness — an OPTIMISATION, not a safety gap (the merge gate already HOLDS when a
-   module isn't declared; `converted` is already live via job.merged).
-2. **Stage D — the dashboard/control panel display** (composes the Stage B reports; see control-panel below). Display half is
-   free; the configure half waits on the small "how a page click becomes his authenticated marked word" design piece (below).
-3. **Document facet 1 in the design/build texts** (dd3 deferred batch): a new build text for the records store + design touches,
-   folded at homes. Needs the owner's marked word (it changes governing docs/rules) AND **headroom first** — the C3 gate now
-   ENFORCES the limits and PROCESS's set is ~98% (see WATCH), so this cannot merge until headroom is made (trim research index /
-   move dd subjects to dd3; dd3 is ~57%). Doing the headroom trim may itself be the first move here.
-- **Document facet 1 in the design/build texts as the process change** (dd3): a new build text for the records store + design
-  touches, folded at homes. Deferred batch, not per-unit (per dd3: the design's operating text stays unchanged until a
-  gate/tool is built and in use). This WILL need the owner's marked word (it changes governing docs/rules).
-- **All build/deploy decisions settled (dd3, his "Decision: A1, A2, A3, B", 1 Dec):** account =
-  **biocloudflare@neologic.com** (good citizen; ~$0); trial on **process3-probes** (he starts its ROOT); the gate enforced by
-  the edit-tool deny; and he **pre-authorized all five of his acts** (the deploy token [give the full permission list], the
-  CLAUDE.md approvals/host change [he merges it], the edit-tool deny, start process3-probes ROOT, the later civicsmith move)
-  — surface them as **ONE batched click-list when a stage is deploy-ready (Stages A–B need no deploy); do NOT ask piecemeal.**
+**Next units — the pure-build runway is largely spent; what remains is mostly OWNER-GATED or the trial:**
+1. **Document facet 1 in the design/build texts** (dd3 deferred batch): a new build text for the records store + design
+   touches, folded at homes. Needs the owner's marked word (it changes governing docs/rules) AND **headroom first** — the C3
+   gate ENFORCES limits and PROCESS's reading set is now **172,310 B (98%, ~2,690 headroom)** (see WATCH). Doing the headroom
+   trim (research-index/decision-record) may be the first move.
+2. **The control-panel configure half** — gated on the "page click → authenticated marked word" design piece (put to the
+   owner with options, typed-route-only included). Not built blind.
+3. **The live module.declared emitter is now built** (push refresh, PR 514) — only its trial exercise remains.
+4. **Older item-by-item choices** (on the page, not blocking): Tool faults A/B/C (pdf-pixels host URL type); Small process
+   habits H/V/A (handover names records not copied state; read-before-stating; archive a job's session when its PR closes —
+   H/V/A are the owner-gated RULE forms, recommended, not yet decided; `status-from-the-system-27nov.md`,
+   `sizes-handovers-goals-27nov.md`).
+5. **The build plan of purposes** — DECIDED (option B, PR 477); hold/advance rides with the Stage C binding (charter/plan).
+   Its current/next purposes are **not yet a store concept** (the dashboard's "focus" is the charter until this is built).
 
-**WATCH: PROCESS's own reading set is near the limit — 171,854 bytes (98% of 175,000).** The research index
-(`process/research/README.md`) and the two decision records are in PROCESS's set (it reads `design: "all"` + those extras).
-Every research-index line and design-file growth nudges it up. Keep the research index TIGHT (fold, don't append) and the
-decision records trimmed (new subjects → dd3; dd1 and dd2 are near the 60 KB single-text max). `p4 sizes` is the authoritative
-measure. If PROCESS crosses 175,000, that's a measured fault to correct (trim the research index / move decision subjects to
-dd3). ARCH's set is now 161 KB (fixed this generation — see below).
+**All build/deploy decisions settled (dd3, his "Decision: A1, A2, A3, B", 1 Dec):** account = **biocloudflare@neologic.com**
+(good citizen; ~$0); trial on **process3-probes** (he starts its ROOT); the gate enforced by the edit-tool deny; and he
+**pre-authorized all five of his acts** (the deploy token [give the full permission list], the CLAUDE.md approvals/host
+change [he merges it], the edit-tool deny, start process3-probes ROOT, the later civicsmith move) — surface them as **ONE
+batched click-list when a stage is deploy-ready (Stages A–D need no deploy); do NOT ask piecemeal.**
 
-**The control panel (D1) — owner's widget set, captured 1 Dec (PR 484).** Research: `process/research/control-panel-01dec.md`.
-One interactive page to monitor and configure development. The **display half** rides with Stages B/D (composes the read-only
-reports). The **one open design question** (flagged, not decided): two widgets are controls (running/halted; set/reorder next
-purposes) that change the process on his word (= something typed to a role; a stray click must not halt/re-aim). Before
-building ANY write control, design how a page action becomes his authenticated marked word and put it to him with options.
-Display half free; configure half gated on that small design piece. Not a formal decision (he was describing what he wants).
-
-**The build plan of purposes — DECIDED (option B), recorded (PR 477); implementation rides with the Stage C binding** (the
-charter/plan/ledger hold and advance it). Open sub-details (part 10, not blocking): each purpose its own tranche vs spanning
-one; a conversions-only purpose's blocked-conversion fix.
+**WATCH: PROCESS's own reading set is 172,310 B (98% of 175,000) — ~2,690 B headroom, tighter than #36 left it.** PROCESS reads
+`design: "all"` + the research index (`process/research/README.md`), the decision records and their index, `process/README.md`.
+Every research-index line and design-file growth nudges it up; the C3 sizes gate REFUSES a PR that crosses 175,000. Keep the
+research index TIGHT (fold, don't append — #37 folded its finding into the records-store thread, not a new line) and decision
+records trimmed (new subjects → dd3; dd1 ~56 KB and dd2 ~58 KB near the 60 KB single-text max). `p4 sizes` is the measure. If
+you must grow the design (facet-1 documentation), make headroom FIRST. ARCH's set is 161 KB. `reading-set-arch-over-01dec.md`
+has the structural option (read build/02c as a reference, not always) if more headroom is needed — a process change, surface
+with options.
 
 ## Other open (still live, with the owner) — on the page
-- **Older item-by-item choices** (pre-scale-reframe), nothing blocking:
-  - **Tool faults A/B/C** (pdf-pixels: host URL type counted as a later-module use). Recommended all three as one tool change;
-    confirm against the 26-Nov tool corrections first.
-  - **Small process habits H/V/A** (handover names records not copied state; read-before-stating; archive a job's session when
-    its PR closes). Recommended H, V and A.
-  - **When convenient:** name the predecessor-archive act in CLAUDE.md approvals (he merges any CLAUDE.md change); page
-    ownership (design says a product coordinator keeps his page, but PROCESS keeps this one — which?); start process3-probes
-    ROOT (needed for the records-store trial); old-account cleanup (archive PROCESS #19; the "process3-probes watcher wake"
-    scheduled task still fires on THIS account — low priority).
 - **Open page comment thread 984de23b** stays OPEN (process3 approvals additions — owed; process3-probes inactive; no action
-  until revived).
+  until revived). All other page threads are resolved.
 - **civicsmith canon hypothesis** (owner, 30 Nov): product taxonomy likely drifts worse than the process design; a reason
   facet-2 is made general/configurable (it is). Confirming is PRODUCT work (read-only session on civicsmith-copy).
 - **Two tiny dd1 record checks** (low priority, use judgment, no owner choice): (1) reading limits recorded on
   `claude-opus-5-5` but sessions run `claude-opus-4-8` — check if a typo in dd1; (2) idle-compaction option B recorded "stays
   open" in dd1 though the design already says role sessions read their fill — mark it closed in dd1.
+- **When convenient:** name the predecessor-archive act in CLAUDE.md approvals (he merges any CLAUDE.md change); page
+  ownership (design says a product coordinator keeps his page, but PROCESS keeps this one — which?); old-account cleanup
+  (archive PROCESS #19; the "process3-probes watcher wake" scheduled task still fires on THIS account — low priority).
 
 ## Products
 - **civicsmith** (`neobobkrause/civicsmith-copy`, `p4-tranche`): HALTED on his word since 06:06Z 27 Nov, Process4 7916c03, t3
   round 2. Stays halted until the tool changes are fully merged, then moves to the latest Process4 and resumes. ROOT is **#16
-  (`session_012hdw2UWJUpn3HuzwxmFjfC`)**. civicsmith's roles `process` field names #36 (ROOT #16 confirmed it at 14:07Z); **when
-  you start as #37, message ROOT #16 so it updates that field to your session.**
-- **process3-probes**: no ROOT on this account (needed for the records-store trial). The owner asked #36 whether to start its
-  ROOT; #36 recommended bundling it into the one deploy-ready click-list (the trial needs the Cloudflare service deployed
-  first) and gave the ROOT plain prompt (starting_texts/root.md §A). He did not answer that timing question (he chose to
-  refresh). **STILL OPEN:** his reply on start-now vs bundle; and the precondition that process3-probes is set up as a Process4
-  product on THIS account (biocloudflare) — unverifiable cross-repo from PROCESS.
+  (`session_012hdw2UWJUpn3HuzwxmFjfC`)**. civicsmith's roles `process` field names #37 (ROOT #16 confirmed at 15:18Z); **when
+  you start as #38, message ROOT #16 so it updates that field to your session.**
+- **process3-probes**: no ROOT on this account (needed for the records-store trial). STILL OPEN: his reply on start-now vs
+  bundle into the one deploy-ready click-list; and the precondition that process3-probes is set up as a Process4 product on
+  THIS account (biocloudflare) — unverifiable cross-repo from PROCESS. #36 recommended bundling the ROOT start into the one
+  deploy click-list (the trial needs the Cloudflare service deployed first).
 
-## What #36 did (this generation)
-Start mechanics (above). Reviewed the owner's page + comments (only open thread 984de23b, dormant; the 1 Dec build-plan
-complaint was addressed/resolved by #35). Updated the owner's page in place (#36 live, nothing waiting, build continuing).
-Answered the owner's live question on starting process3-probes ROOT: recommended waiting until deploy-ready (bundle it into
-the one batched click-list with the deploy token + env changes, since the records-store trial needs the Cloudflare service
-deployed first), gave the ROOT plain prompt (starting_texts/root.md §A, filled for process3-probes), and flagged the
-precondition that process3-probes must be set up as a Process4 product on THIS account (biocloudflare) — which I can't verify
-cross-repo. **Awaiting his reply** on timing (bundle vs now).
-civicsmith ROOT #16 confirmed it wrote #36 into civicsmith's roles `process` field (14:07Z) — cross-repo resolution consistent.
-Then, continuing the build (owner reaffirmed "you still have plenty of room"):
-- **Records-store unit 2 — the live job mirror COMPLETE:** job.tests/blocked/unblocked + command-level tests (PR 503); job.session
-  via option (c) folded into `sessions --from` (PR 506). See "Next units" item 1.
-- **The C3 sizes gate (PR 505):** `p4 sizes --strict` in the required run on any governing-text/reading-set-source change.
-- **Both binding gates (PRs 508, 509):** next-job charter-gated via `/next` (508); merge gated by the merge-queue view, with the
-  false-'merges' fail-danger closed in the view (509). The whole binding core / "heart" is now built.
-- Kept the owner's page current (unit 2, C3 gate, both gates). **Note:** PROCESS reading set 98%, dd2 98% of their limits — the
-  C3 gate now enforces this, so growing the design (the deferred facet-1 documentation) needs headroom first.
-- **Refresh:** at ~50% context (502K/1M, the trigger the owner set), #36 put the keep-building-vs-refresh choice to him (he had
-  said "plenty of room" twice; his 20 Nov note says 50% leaves room to ~74%). He chose **Refresh now**. #36 rewrote this
-  handover, surfaced starting #37 on the page, and stopped. No work half-done; everything above is merged.
+## What #37 did (this generation)
+Start mechanics (above). Reviewed the owner's page + comments (only open thread 984de23b, dormant). Updated the page in place.
+Built, under "Start building", four merged units: the job ledger (PR 511), statuses-from-the-tool (PR 512), the control-panel
+display half (PR 513), and — found while studying the module.declared emitter — the service-merge-gate real-uses fix, both
+parts (PR 514; the owner said in-session "complete both parts in this session"). Recorded the merge-gate finding in research
+and folded one line into the index. Kept the page current. **Refresh:** at ~50% (499K/1M), both of the owner's directed parts
+merged and nothing half-done, #37 rewrote this handover, surfaced starting #38 on the page, and stopped.
 
 ## Earlier generations (brief)
-- **#35:** ARCH reading-set-over-max fix (owner's "Decision: option 1"; PRs 498–499); records-store unit 1 (scope.widen,
-  sessions --from; PR 500); unit 2 first slice (opened/merged/closed; PR 501). Refreshed to #36.
-- **#32–#34:** the Cloudflare service + seam + migration tooling; the at-a-glance reports; the first store writers (charter,
-  words); the stop gate (A5); the sizes report (C3's report half); the governing-document writer/map/gate (facet 2); the
-  control-panel capture; the build-plan-of-purposes record.
+- **#36:** records-store unit 2 (live job mirror complete), the C3 sizes gate, BOTH binding gates (next-job #508, merge #509).
+- **#35:** ARCH reading-set-over-max fix (owner's "Decision: option 1"); records-store unit 1; unit 2 first slice.
+- **#32–#34:** the Cloudflare service + seam + migration; the reports; the first store writers (charter, words); the stop gate
+  (A5); the sizes report (C3's report half); the governing-document writer/map/gate (facet 2); the control-panel capture; the
+  build-plan-of-purposes record.
 
 ## Implementation notes
-- **jobevents (unit 2):** `tool/lib/jobevents.mjs`, tests `tool/test/jobevents.test.mjs`. `sendJobEvent` no-ops when
-  `base(cfg)` has no url/product (process4's own repo; a GitHub-backend product), spools on outage, swallows other errors
-  (logs a note). `jobKey(kind, pr, extra)` = `import:job.<kind>:<pr>[:extra]` — the shared key; migrate.mjs now imports it.
-- **scope/sessions (unit 1):** in `charter.mjs`; tests in `charter.test.mjs`. `serviceCfg(ctx)` fails plainly with no service
-  (these REQUIRE a service, unlike jobevents which no-ops). `sessions --from` maps common listing field names and counts a
-  409 as refused (not fatal).
-- The injected-transport pattern: a fake `call(cfg, path, {method, body})` as `ctx.serviceCall`; `ctxFor(root, gh,
-  {serviceCall})` + a `process.json` with `state.{url,product}` wires it. See `charter.test.mjs`/`jobevents.test.mjs`.
+- **the merge-gate uses fix (#37):** `uses.mjs allDirectUsesAt(root, sha)` builds the tree once → each module's direct
+  providers (earlier-only). `migrate.mjs` `moduleList(ctx, view)` uses it (import + reconcile; reconcile now sends
+  module.declared). `jobevents.mjs sendModuleUses(ctx, modules)` emits a partial module.declared on push (fail-safe, no-op
+  without a service, skips a module with no uses file). Reducer module.declared MERGES (preserves order/converted on a
+  partial), REDUCER_VERSION 4. `p4.mjs`: `state import`/`reconcile` are READS_CODE (heap), and the CLI entry resolves
+  two-word command names for the heap flag.
+- **reports (#37):** `tool/lib/reports.mjs` (ledger/statuses/dashboard Cmd), `service/src/views.mjs` (ledger/statuses/
+  dashboard), routes in `service/src/worker.js`, client methods in `service/lib/client.mjs`. The dashboard route reads the
+  round record from the SQL records table and unwraps its `{ data, words }` form.
+- **jobevents:** `sendJobEvent` no-ops when `base(cfg)` has no url/product; spools on outage; swallows other errors.
 - Decision record spans 3 files, read via `decisions-index.md`; dd1 (~56 KB) and dd2 (~58 KB) near the 60 KB max — new
   subjects → dd3. Update the design in the SAME PR as each decision that changes a rule.
 - `Length: N lines` + "Last section" headers on design/, build/, starting_texts/ files: `doc check` enforces them; run `p4
   doc update` then `p4 doc check --strict` after any governing-doc edit, before committing.
-- Notice proof (`tool/test/notice-proof.test.mjs`) >120s — the scoped required run skips it outside its closure; locally run
-  `test:fast`. Starting texts <8,192 bytes and ≤10 rules (`process.md` 6,356; `arch.md` now 5,601).
+- Notice proof (`tool/test/notice-proof.test.mjs`) >120s — the scoped required run skips it outside its closure (notice/,
+  usesfile.mjs, config.mjs, util.mjs); locally run `test:fast`. Starting texts <8,192 bytes and ≤10 rules.
