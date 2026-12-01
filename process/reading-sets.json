@@ -1,0 +1,45 @@
+{
+  "note": "The reading sets of the process's roles (design part 5, section 2), kept by PROCESS beside the starting texts and measured against the set maximum by `p4 sizes` (the limit itself lives in the tool, from the design, so there is one source of truth). A set is the governing texts a role reads together in full. A design or build entry is a stem that resolves to the one file design/<stem>-*.md or build/<stem>-*.md; `design: \"all\"` is every design/*.md. `extra` lists whole files by path. `starting` names the role's starting text in starting_texts/. Research is read through an index (design part 5, section 3), so only the index is counted here, never the research files. Where a role has variants, the set is the maximal superset so the worst case is checked: `lane` is the UX lane (it also reads build 03, 03b); `walking-session` is the external walk (it also reads design 09). The harness files are the Claude Code part (07, 07b); Codex (08) would be measured on that harness. Kept in step with the starting texts and starting_texts/00-index.md section 2 by PROCESS when either changes.",
+  "sets": {
+    "root": {
+      "design": ["00", "01", "01b", "04", "04b", "04c", "05", "06", "06d", "07"],
+      "build": ["05"],
+      "starting": "root.md"
+    },
+    "watcher": {
+      "design": ["00", "01", "01b", "04", "04b", "04c", "05", "06", "06d", "07"],
+      "build": ["05"],
+      "starting": "watcher.md"
+    },
+    "coordinator": {
+      "design": ["00", "01", "01b", "02", "02b", "03", "03b", "04", "04b", "04c", "05", "05b", "06", "06b", "06d", "07"],
+      "build": ["02", "05"],
+      "starting": "coordinator.md"
+    },
+    "arch": {
+      "design": ["00", "01", "01b", "02", "02b", "03", "03b", "04", "04b", "05", "05b", "06", "06d", "07", "09"],
+      "build": ["02", "02c", "02d", "03", "03b", "05", "05b"],
+      "starting": "arch.md"
+    },
+    "process": {
+      "design": "all",
+      "extra": ["build/README.md", "process/decisions-index.md", "process/research/README.md", "process/README.md"],
+      "starting": "process.md"
+    },
+    "lane": {
+      "design": ["00", "01", "01b", "03", "04", "04b", "05", "06", "06e", "07", "07b"],
+      "build": ["05", "03", "03b"],
+      "starting": "lane.md"
+    },
+    "job": {
+      "design": ["00", "01", "02", "04", "05", "06", "07"],
+      "build": ["02", "02b", "02c", "03", "05b"],
+      "starting": "job.md"
+    },
+    "walking-session": {
+      "design": ["00", "01", "03", "06", "07", "09"],
+      "build": ["03", "03b"],
+      "starting": "walking-session.md"
+    }
+  }
+}
