@@ -1,4 +1,4 @@
-Length: 78 lines. Last section: "5. Stages, and what is unproven".
+Length: 89 lines. Last section: "5. Stages, and what is unproven".
 
 # Process4 build text 7: the governing documents and the map
 
@@ -6,8 +6,9 @@ The build spec for the governing-document writer, the records store's second fac
 `process/research/governing-documents-design-30nov.md`; the owner's decision, `process/design-decisions-3.md`, "The records
 store — the governing-document writer"). It makes the process's own tool the one way to change the governing documents, so a
 change is folded at its one home and the index can never go stale. **Status: proposed. Stages A (the map and the read-only
-check) and B (the change operation: serve and finalise) are built; stage C (the gate) is not. Nothing here is in force.**
-Where this text and the design (`design/`) differ, the design rules.
+check) and B (the change operation: serve and finalise) are built, and stage C's git layers (the required-run refusal and the
+held-by-text rule) are built; stage C's edit-tool deny is deferred to the operational-store deploy. Nothing here is in
+force.** Where this text and the design (`design/`) differ, the design rules.
 
 Marks: **Decided here:** a choice of this text. **Unproven:** never shown to work.
 
@@ -56,9 +57,10 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
   - **duplicate-home** — a decision-record subject, or a design or build section number within one part, in two files.
   - **map-missing / map-stale** — no map, or a committed map out of step with the documents.
 - **Decided here:** stage A **flags and refuses nothing** (exit 0); `--strict` exits 1 on any finding, for PROCESS's own use
-  and for the gate (stage C) to build on. The refusal in the required run, and the deny of the edit tools on the governing
-  paths, are the gate — a new refusal that crosses design part 6, section 7, approved by the owner (30 November 2026) and
-  built as stage C.
+  and for the gate. The refusal in the required run, and the deny of the edit tools on the governing paths, are the gate — a
+  new refusal that crosses design part 6, section 7, approved by the owner (30 November 2026). The required-run refusal
+  (`tool-tests` runs `doc check --strict` on a governing-document pull request) and the held-by-text rule are built as stage
+  C; the edit-tool deny is deferred to the operational-store deploy (section 5).
 
 ## 5. Stages, and what is unproven
 
@@ -71,8 +73,17 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
   **commit-by-pull-request flow** is the tool's ordinary one — `branch`, `push` (which carries the map as it carries a uses
   file), `open`, `merge` — not new machinery. The folding itself stays the session's judgment; the tool guarantees where a
   change goes, that the headers match and that the map stays true. Stage B adds no gate.
-- **C (the gate, approved, to build).** The tool as the only way in: the edit tools denied on the governing paths, the
-  required run refusing a map-inconsistent, two-home or over-size change, and the held-by-text rule in the starting texts.
+- **C (the gate — the required-run refusal and held-by-text built; the edit-tool deny deferred).** The gate makes the tool
+  the only way in, in three layers (the owner approved the new refusal, 30 November 2026). **Built:** the required run
+  (`tool-tests`) runs `p4 doc check --strict` on a governing-document pull request and refuses it (exit 1) on any finding —
+  a map out of step, a two-home subject, an over-size text, a length-header drift (layer 2, the refusal); and the
+  held-by-text rule in PROCESS's starting text, that only the tool changes the governing documents, folding each at its home
+  (`doc home`) and finalising with `doc update`, never appending (layer 3). **Deferred:** denying the edit tools (Edit,
+  Write, MultiEdit) on the governing paths in the environment settings (layer 1) is one of the owner's batched acts, enacted
+  with the operational-store deploy (the build go-ahead, `process/design-decisions-3.md`). It waits on one open point: a
+  session applies its fold with the edit tools today, so denying them removes how a fold is written — before layer 1 is
+  enacted, a way to apply a fold without the edit tools is needed (a `doc`-op write step, or the convention that a fold is
+  written through the file system in a shell command). Flagged, not resolved here.
 - **Unproven:** that folding served home-and-neighbourhood stays affordable and is used consistently (shown only in a real
   round); that the permission checker honours a path-scoped deny on the edit tools, and the structural refusal at a real rate
   (stage C). Stage A adds no gate and is reversible.
