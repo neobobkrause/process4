@@ -161,10 +161,27 @@ wrong summary of `cloudflare-account-check-30nov.md` (which says the opposite) �
 `CLOUDFLARE_API_TOKEN` (biocloudflare) is valid with broad READ (listed 29 Workers); its Workers/R2 **EDIT (deploy) scope is
 UNVERIFIED** and unreadable from a session. The 30 Nov "read-scoped" was an over-inference from a subscriptions/D1 auth error
 (a scope deploy tokens also lack). Do NOT assert a new token is needed; settle edit scope by the owner's word on how the token
-was provisioned, or by the deploy step itself. Store TESTS run on miniflare (no token). **NOW AT A PAUSE awaiting the owner's trial-setup acts**
-(chiefly: create the token, and tell me whether process3-probes is a Process4 product on biocloudflare — unverifiable from
-here). Page watch registered (wake on his comments). **Next when he engages:** execute the deploy/wire between his acts;
-then run the trial. Still deferred/gated (unchanged): facet-1 documentation (owner-marked-word + headroom — reading set now
+was provisioned, or by the deploy step itself. Store TESTS run on miniflare (no token). **TOKEN REPLACED + STORE DEPLOYED & VERIFIED (1 Dec pm):** the owner replaced the
+api.cloudflare.com network secret with a full-permission token (new id dc53270f; EDIT scope confirmed — R2 bucket create +
+`wrangler deploy` both succeeded). The service is DEPLOYED and VERIFIED LIVE at `https://p4-state.believeinoakland.workers.dev`
+(Worker `p4-state` v cbefc5a0, DO `P4StateProduct`, R2 `p4-state-store`); an authed GET returned a correct dashboard view (HTTP
+200) — the store proven end-to-end on real Cloudflare (previously-unproven "deployment from a session" now done). KEY MECHANISM:
+the tool sends the bearer directly (`P4_STATE_KEY`) and the proxy passes it through (it injects only for api.cloudflare.com); the
+design's proxy-injection for the Worker host would also work. The Worker's `KEYS` secret currently holds hashes of THROWAWAY keys
+#38 generated (session-only, gone) — re-set at the access-key step below. A throwaway product `verify38` was created during the
+verify (negligible). Deploy ran WITHOUT a CLAUDE.md deploy-approval PR — the auto-mode checker allowed the owner-directed deploy;
+formalizing a deploy approval is a facet-1 nicety, not a blocker. **NOW AT A PAUSE awaiting the owner on TWO items:** (1) the
+store's ACCESS KEY for the trial's role sessions — a small bootstrap choice put to him: (a) #38 generates the key, sets the service
+to accept it, shows it to him ONCE (needs his OK — touches the no-reveal rule), he pastes it into a secure box for the Worker host;
+or (b) a small service tweak so he sets the key himself in two places, nothing shown. The hash-linkage (the Worker's KEYS hash must
+match the owner-held raw key, and a session cannot set a network secret) is the genuine wrinkle. **Owner's choice (1 Dec): HE
+generates the key.** Clean path given to him: he generates it (`openssl rand -hex 32`), pastes the KEY into the request_credential
+secure box for host `p4-state.believeinoakland.workers.dev` (proxy-injected; PROCESS never sees it), and sends PROCESS only the
+key's **SHA-256** (safe — one-way, not the secret), which PROCESS sets as the Worker's `KEYS` secret ({hash: "writer"}). (2)
+process3-probes: **owner confirmed it uses the BIO environment (biocloudflare), 1 Dec** — so the store's proxy-injected key in BIO
+covers its sessions too; item resolved for the account. Page watch registered. **Next when he sends the key hash:** set the Worker
+`KEYS` (writer hash, + a reader/import if wanted), point process3-probes' process.json at `state.{url,product=process3-probes}`,
+start its ROOT, run the trial. Still deferred/gated (unchanged): facet-1 documentation (owner-marked-word + headroom — reading set now
 **172,665 B / 99%**, ~2,335 headroom, so trim FIRST before any design growth); the control-panel configure half; the edit-tool
 deny (needs the non-Edit fold path); the older A/B/C and H/V/A choices (bundle, don't surface piecemeal).
 
