@@ -1,0 +1,38 @@
+# The Process4 state service (records store, facet 1)
+
+This is Process4's **operational state store**: a single Cloudflare Worker fronting **one SQLite-backed Durable
+Object per product** (one for Process4 itself). It keeps what GitHub cannot — who, when, what is owed, the owner's
+words, the charter, session ids — and a mirror of GitHub facts.
+
+## How it works
+Each product's Durable Object holds an **append-only event log**. The derived state (the merge queue, anomalies, the
+next work, owed acts, a role's brief, records) is **folded from that log by a pure reducer** `(state, event) -> state`
+(`src/reducer.mjs`); the views (`src/views.mjs`) are pure functions of the folded state and a time. The object keeps
+the folded state in memory and in one snapshot row; a change to the reducer's meaning bumps `REDUCER_VERSION`, and the
+object refolds the whole log on its next start (the schema migration). Every view takes `now=` (for "how long") and
+`asof=` (the log folded up to a past time). The Worker checks a bearer key (SHA-256 against a role: reader, writer,
+import) and hands each request to the product's object, which stamps every event with its own clock and writes each
+one whole inside a single synchronous transaction, so concurrent writers cannot interleave.
+
+Ported faithfully from the proven local prototype at
+`process/research/admin-tool-27nov/prototype/`; the logic is identical, with Cloudflare resource names made
+good-citizen (see below).
+
+## Deploy
+Deployed later, and **only on the owner's acts**: which Cloudflare account, the deploy key, and the approvals wording
+that lets a session deploy and reach the host are the owner's. Nothing here deploys or reaches any network beyond
+localhost. `wrangler.toml` is for `wrangler dev --local` only.
+
+## Good-citizen naming (design 30 Nov, section 3)
+The shared account is busy and low-cost, so this service touches none of the existing `bio-*`, `p3dev`, or `agent-*`
+resources. Everything it owns is uniquely prefixed: the Worker `p4-state`, the Durable Object class `P4StateProduct`
+(binding `P4STATE_PRODUCT`, migration tag `v1`), and the R2 bucket `p4-state-store` (binding `P4STATE_R2`).
+
+## Run the tests locally
+The tests run the Worker on `workerd` through Miniflare — no Cloudflare account, no network beyond localhost.
+
+```
+cd service
+npm install     # miniflare only (pinned)
+npm test        # node --test over test/*.test.mjs
+```
