@@ -9,6 +9,7 @@ import { checkKey, create, readRecords, writeRecord } from './state.mjs';
 import { JOB, jobBlockOf, jobRecordOf, readView } from './round.mjs';
 import { testRecordOf } from './testrecord.mjs';
 import { base, serviceAppend, serviceEvents, serviceReadRecords } from './stateservice.mjs';
+import { jobKey } from './jobevents.mjs';
 import { fail, now } from './util.mjs';
 
 const sha256hex = (text) => createHash('sha256').update(text).digest('hex');
@@ -71,11 +72,11 @@ function jobFactEvents(ctx, view) {
     const jr = jobRecordOf(comments);
     const tr = testRecordOf(comments)?.data || null;
     const opened = pr.created_at || pr.merged_at || pr.closed_at || now();
-    events.push({ at: opened, key: `import:job.opened:${pr.number}`, kind: 'job.opened', body: { pr: pr.number, module, kind: jb?.kind || 'ordinary', session: jb?.session || null } });
-    if (tr && tr.commit) events.push({ at: tr.written || opened, key: `import:job.tests:${pr.number}:${tr.commit}`, kind: 'job.tests', body: { pr: pr.number, passed: tr.result === 'pass', count: tr.passed ?? null } });
-    if (jr?.data?.blocked) events.push({ at: jr.comment?.updated_at || jr.comment?.created_at || opened, key: `import:job.blocked:${pr.number}`, kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
-    if (pr.merged_at) events.push({ at: pr.merged_at, key: `import:job.merged:${pr.number}`, kind: 'job.merged', body: { pr: pr.number } });
-    else if (pr.state === 'closed') events.push({ at: pr.closed_at || opened, key: `import:job.closed:${pr.number}`, kind: 'job.closed', body: { pr: pr.number } });
+    events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module, kind: jb?.kind || 'ordinary', session: jb?.session || null } });
+    if (tr && tr.commit) events.push({ at: tr.written || opened, key: jobKey('tests', pr.number, tr.commit), kind: 'job.tests', body: { pr: pr.number, passed: tr.result === 'pass', count: tr.passed ?? null } });
+    if (jr?.data?.blocked) events.push({ at: jr.comment?.updated_at || jr.comment?.created_at || opened, key: jobKey('blocked', pr.number), kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
+    if (pr.merged_at) events.push({ at: pr.merged_at, key: jobKey('merged', pr.number), kind: 'job.merged', body: { pr: pr.number } });
+    else if (pr.state === 'closed') events.push({ at: pr.closed_at || opened, key: jobKey('closed', pr.number), kind: 'job.closed', body: { pr: pr.number } });
   }
   return events;
 }

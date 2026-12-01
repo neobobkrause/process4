@@ -28,6 +28,7 @@ import { loadTree } from './notice/model.mjs';
 import { writeOut } from './notify.mjs';
 import { usesReading, writeUsesFiles } from './usescmd.mjs';
 import { isUsesPath, readUses, usesPath } from './usesfile.mjs';
+import { actingSession, sendJobEvent } from './jobevents.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
 const CANCELLED = ['cancelled', 'skipped'];
@@ -385,6 +386,8 @@ export function open(ctx, a) {
   const n = Number(name.match(JOB)[2]);
   const pr = had || ctx.gh.createPR(ctx.slug, { head: name, base, title: `${module}: job ${n}`, body: `The job for ${module}. Its work is in the job block below.`, draft: true });
   ctx.gh.addComment(ctx.slug, pr.number, body);
+  // The live mirror: record the job's opening in the state service where one is configured (a no-op otherwise, fail-safe).
+  sendJobEvent(ctx, 'opened', pr.number, { pr: pr.number, module, kind: job.kind, session: null, started_by: actingSession() });
   if (mine.length) {
     store.writeRecord(issue, records, 'waiting-work', { ...records['waiting-work'].data, work: waiting.filter((w) => w.module !== module) });
   }
@@ -593,6 +596,8 @@ export function merge(ctx, n) {
   const r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`);
   if (!r?.merged) fail(`GitHub did not merge pull request ${n}: ${r?.message || 'no answer'}`);
   ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
+  // The live mirror: record the merge of a job in the state service where one is configured (a no-op otherwise, fail-safe).
+  if (module) sendJobEvent(ctx, 'merged', n, { pr: n, by: actingSession() });
   return 0;
 }
 
@@ -673,6 +678,8 @@ export function close(ctx, n, a) {
   }
   ctx.gh.closePR(ctx.slug, n);
   ctx.log(`closed pull request ${n} unmerged`);
+  // The live mirror: record the close of a job in the state service where one is configured (a no-op otherwise, fail-safe).
+  if (pr.head?.ref?.match(JOB)) sendJobEvent(ctx, 'closed', n, { pr: n });
   return 0;
 }
 
