@@ -1,6 +1,6 @@
 # Process4: the design
 
-Length: 104 lines. Last section: "6. Words used".
+Length: 105 lines. Last section: "6. Words used".
 
 **Status: proposed. Nothing here is in force and nothing here has run.**
 
@@ -80,6 +80,7 @@ How the tool, the forms, the walks and each role's starting text are made is wri
 - **Slot:** room for one job to run. Eight by default, counted across the account.
 - **Tranche:** one batch of product work, built on the tranche branch and reaching the main branch only as a whole.
 - **Round:** one pass within a tranche: jobs, then the internal walk, then a deployment and the external walk.
+- **Build plan and purpose:** a product's **build plan** is an ordered list of **purposes** the owner may state; a purpose is the focus a tranche's jobs take on (convert every module; refactor; the default — unmet requirements, flaws and notices), with a completion condition. The current purpose sets the tranche's scope and persists across tranches until ARCH judges it met; the tool advances the plan, falling to the default purpose when none remains or none was stated (part 2, section 3).
 - **Internal walk:** in the owner's words, it "uses the UX Screens document to confirm that the workflow matches the definition". It is made on the product as built, without deploying it.
 - **External walk:** in the owner's words, it "follows the UX journeys to confirm that all journeys can be completed successfully to produce proper results". It is made on a development deployment.
 - **The Screens document and the journeys:** the two documents the walks are measured against. A **walking session** makes a walk.

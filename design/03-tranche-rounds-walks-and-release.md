@@ -9,7 +9,7 @@ Part 3's other sections: 1, 4, 5, 6, 7 and 8 in `03b-`.
 1. **Jobs.** Every module that has work gets its job (part 2).
 2. **The internal walk.** When the round's jobs are done, walking sessions walk the product as built against the Screens document, in the areas ARCH names.
 3. **Deployment and the external walk.** Only when the internal walk lists no flaw is the product deployed to the development site. Walking sessions then follow the journeys there, in the areas ARCH names.
-4. Each flaw becomes work for a named module in the next round, "not the next tranche".
+4. Each flaw becomes work for a named module in the next round, "not the next tranche" — unless the current purpose does not take on flaws, when the flaw waits for the purpose that does (part 2, section 3, step 1).
 
 ## 3. The walks
 
