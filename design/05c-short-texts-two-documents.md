@@ -7,7 +7,7 @@ Part 5's other sections: 1, 2 and 6 in `05-`; 5 in `05b-`.
 ## 3. Keeping texts under the maximums
 
 - Each role's principles are concise, sufficient for the role to be performed correctly, and unambiguously clear. Whenever they are changed, every effort is made to keep them short enough to be read in full and not scanned. Where that cannot be done, the matter comes to the owner to find a solution. PROCESS brings it to him.
-- A role's research is background, not governing text. A lane, and PROCESS, reads in full an index of its research, one line for each file, and reads a research file, or gives it to a worker, when a question needs it (part 1, section 6). PROCESS reads the record of the owner's decisions about the design (section 5) and the build texts the same way, through an index of the record's subjects and one of each build text's sections (`process/decisions-index.md`, `build/README.md`).
+- A role reads on demand, guided by the map and the indexes, whatever is not in its core (section 1): the design beyond its core, the record of the owner's decisions, the build texts, and its research — each a whole file or a located home, read in full when a question needs it, never scanned. The indexes are `design/00-index.md`, `process/decisions-index.md`, `build/README.md`, each role's research index, and the governing-document map (part 6) over them all. Research is background, not governing text; a research file is read, or given to a worker, when a question needs it (part 1, section 6). Which design and build files are in a role's core, and which it reads on demand, is set in its starting text and kept with the role's reading set.
 - The size of a role's starting text is a rule, not a refusal among the tool's tests.
 
 ## 4. The two documents
