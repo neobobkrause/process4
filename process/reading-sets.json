@@ -17,8 +17,9 @@
       "starting": "coordinator.md"
     },
     "arch": {
+      "note": "ARCH reads build/02c (the coding standard) as a reference, in full, when a question needs it (classifying a facility, writing the facility list, settling a boundary) — design part 5 §3 — not in its always-read set.",
       "design": ["00", "01", "01b", "02", "02b", "03", "03b", "04", "04b", "05", "05b", "06", "06d", "07", "09"],
-      "build": ["02", "02c", "02d", "03", "03b", "05", "05b"],
+      "build": ["02", "02d", "03", "03b", "05", "05b"],
       "starting": "arch.md"
     },
     "process": {
