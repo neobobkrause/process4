@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { buildMap, checkMap, findings, mapJson, governingSet, findHome, docMapCmd, docCheckCmd, docHomeCmd, MAP_FILE, SINGLE_TEXT_MAX } from '../lib/govdoc.mjs';
+import { buildMap, checkMap, findings, mapJson, governingSet, findHome, docMapCmd, docCheckCmd, docHomeCmd, docUpdateCmd, fixHeader, MAP_FILE, SINGLE_TEXT_MAX } from '../lib/govdoc.mjs';
 
 function dir(files) {
   const root = mkdtempSync(join(tmpdir(), 'p4-doc-'));
@@ -150,6 +150,49 @@ test('doc home: no match and ambiguous match both exit 1', () => {
   ({ ctx, out } = ctxFor(root));
   assert.equal(docHomeCmd(ctx, '1. Shared heading'), 1); // two homes, one per group
   assert.match(out.join('\n'), /matches 2 homes/);
+});
+
+test('fixHeader: rewrites the line count and the last section, idempotent, header-less text untouched', () => {
+  // drifted header -> fixed to match (6 newlines, last section "2. Two")
+  const drifted = '# A\n\nLength: 99 lines. Last section: "9. Nine".\n\n## 1. One\n## 2. Two\n';
+  const fixed = fixHeader(drifted);
+  assert.match(fixed, /Length: 6 lines\. Last section: "2\. Two"\./);
+  assert.equal(fixHeader(fixed), fixed); // idempotent
+  assert.equal(fixHeader(CLEAN_DESIGN), CLEAN_DESIGN); // already correct -> unchanged
+  // a text with no header (the decision record) is returned unchanged
+  assert.equal(fixHeader('# R\n\n### Subject: One\nbody\n'), '# R\n\n### Subject: One\nbody\n');
+  // a last-section title that holds quotes is rewritten whole
+  const q = '# A\n\nLength: 1 lines. Last section: "old".\n\n## 7. "Deep" quote\n';
+  assert.match(fixHeader(q), /Last section: "7\. "Deep" quote"\./);
+});
+
+test('doc update: fixes headers, regenerates the map, then doc check passes; idempotent', () => {
+  const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': '# A\n\nLength: 99 lines. Last section: "9. Nine".\n\n## 1. One\n## 2. Two\n' });
+  const { ctx, out } = ctxFor(root);
+  assert.equal(docUpdateCmd(ctx), 0);
+  assert.match(out.join('\n'), /updated the length header of: design\/01-a\.md/);
+  assert.match(out.join('\n'), new RegExp(`rewrote ${MAP_FILE.replace('/', '\\/')}`));
+  assert.match(out.join('\n'), /structurally consistent/);
+  // the file now carries the right header, and the whole set checks clean
+  assert.match(readFileSync(join(root, 'design/01-a.md'), 'utf8'), /Length: 6 lines\. Last section: "2\. Two"\./);
+  assert.equal(docCheckCmd(ctxFor(root).ctx, { strict: true }), 0);
+  // second run changes nothing
+  const { ctx: c2, out: o2 } = ctxFor(root);
+  assert.equal(docUpdateCmd(c2), 0);
+  assert.match(o2.join('\n'), /every length header already matched/);
+  assert.match(o2.join('\n'), new RegExp(`${MAP_FILE.replace('/', '\\/')} already current`));
+});
+
+test('doc update: reports a finding it cannot fix (size-over-max) after fixing headers', () => {
+  const big = `# A\n\nLength: 99 lines. Last section: "x".\n\n## 1. One\n${'x'.repeat(SINGLE_TEXT_MAX + 10)}\n`;
+  const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': big });
+  const { ctx, out } = ctxFor(root);
+  assert.equal(docUpdateCmd(ctx), 0);
+  const text = out.join('\n');
+  assert.match(text, /cannot fix/);
+  assert.match(text, /size-over-max/);
+  // the header was still fixed (the line count now matches)
+  assert.doesNotMatch(text, /length-header/);
 });
 
 test('the file kind: one home per starting text, no length requirement', () => {

@@ -21,7 +21,7 @@ sections are.
 ## Build text 1b
 
 `01b-the-commands.md`: section 4 of build text 1.
-- 4. Every command, numbered 1 to 31 (`branch` to `doc home`), what each reads, writes and prints, and the required run's `run verdict`.
+- 4. Every command, numbered 1 to 32 (`branch` to `doc update`), what each reads, writes and prints, and the required run's `run verdict`.
 
 ## Build text 2
 
@@ -111,9 +111,9 @@ sections are.
 
 ## Build text 7
 
-`07-the-governing-documents.md`: the governing documents and the map (the records store's governing-document facet; stage A built).
+`07-the-governing-documents.md`: the governing documents and the map (the records store's governing-document facet; stages A and B built).
 - 1. The governing documents, and what the map is for.
 - 2. The governing-document set (configured per repository; the kinds).
 - 3. The map, written by the tool (`doc map`), deterministic.
 - 4. The check (`doc check`): the findings; flag-only, `--strict`; the refusal is the approved gate.
-- 5. Stages (A built; B the change-op; C the gate, approved), and what is unproven.
+- 5. Stages (A and B built: the map, the check, `doc home`, `doc update`; C the gate, approved), and what is unproven.

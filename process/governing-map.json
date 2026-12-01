@@ -55,12 +55,12 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 26344,
+      "bytes": 27174,
       "header": {
-        "lines": 66,
+        "lines": 68,
         "last": "4. The commands"
       },
-      "lines": 66,
+      "lines": 68,
       "last_section": "4. The commands",
       "homes": [
         {
@@ -442,12 +442,12 @@
       "path": "build/07-the-governing-documents.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6260,
+      "bytes": 6754,
       "header": {
-        "lines": 74,
+        "lines": 78,
         "last": "5. Stages, and what is unproven"
       },
-      "lines": 74,
+      "lines": 78,
       "last_section": "5. Stages, and what is unproven",
       "homes": [
         {
@@ -457,22 +457,22 @@
         },
         {
           "subject": "2. The governing-document set",
-          "line": 28,
+          "line": 29,
           "key": "07§2"
         },
         {
           "subject": "3. The map, written by the tool",
-          "line": 39,
+          "line": 40,
           "key": "07§3"
         },
         {
           "subject": "4. The check",
-          "line": 48,
+          "line": 49,
           "key": "07§4"
         },
         {
           "subject": "5. Stages, and what is unproven",
-          "line": 62,
+          "line": 63,
           "key": "07§5"
         }
       ]
@@ -481,7 +481,7 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6363,
+      "bytes": 6407,
       "header": {
         "lines": 119,
         "last": "Build text 7"
@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 32963,
+      "bytes": 33286,
       "header": null,
-      "lines": 337,
+      "lines": 340,
       "last_section": "Entries",
       "homes": [
         {
@@ -1385,7 +1385,7 @@
         },
         {
           "subject": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)",
-          "line": 308,
+          "line": 311,
           "key": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)"
         }
       ]

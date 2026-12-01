@@ -1,13 +1,13 @@
-Length: 74 lines. Last section: "5. Stages, and what is unproven".
+Length: 78 lines. Last section: "5. Stages, and what is unproven".
 
 # Process4 build text 7: the governing documents and the map
 
 The build spec for the governing-document writer, the records store's second facet (design part 5; the concrete design,
 `process/research/governing-documents-design-30nov.md`; the owner's decision, `process/design-decisions-3.md`, "The records
 store — the governing-document writer"). It makes the process's own tool the one way to change the governing documents, so a
-change is folded at its one home and the index can never go stale. **Status: proposed. Stage A (the map and the read-only
-check) is built; stages B and C are not. Nothing here is in force.** Where this text and the design (`design/`) differ, the
-design rules.
+change is folded at its one home and the index can never go stale. **Status: proposed. Stages A (the map and the read-only
+check) and B (the change operation: serve and finalise) are built; stage C (the gate) is not. Nothing here is in force.**
+Where this text and the design (`design/`) differ, the design rules.
 
 Marks: **Decided here:** a choice of this text. **Unproven:** never shown to work.
 
@@ -21,9 +21,10 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
   tool-kept file the indexes the documents already carry by hand (`design/00-index.md`, `process/decisions-index.md`,
   `build/README.md`), which drift because nothing keeps them true. The tool writes the map, never a hand; `p4 doc check`
   reports where a document and the map have drifted.
-- **The aim** (stages B and C, not yet built): every change to a governing document goes through one tool operation that
-  reads the map, finds the subject's home, serves that home and its neighbourhood to the session to fold the change in
-  (never append), and updates the map as it writes. There is no append, so drift and bloat cannot accumulate.
+- **The aim** (the gate, stage C, not yet built): every change to a governing document goes through the tool — `doc home`
+  serves the subject's home and its neighbourhood, the session folds the change in (never append), and `doc update` updates
+  the length headers and the map as it writes, before the ordinary commit flow carries it. There is no append, so drift and
+  bloat cannot accumulate; stage C makes the tool the only way in.
 
 ## 2. The governing-document set
 
@@ -62,11 +63,14 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
 ## 5. Stages, and what is unproven
 
 - **A (built).** The map (`p4 doc map`) and the read-only check (`p4 doc check`), with their tests (`tool/test/govdoc.test.mjs`).
-- **B (in progress).** The change operation. The serve step is **built**: `p4 doc home "<subject>"` finds the subject's one
-  home in the map and prints its file, line range, section text and the file's other sections (the neighbourhood), so a change
-  is folded at its home, not appended. Still to build: the finalise step that rewrites the length headers to match and
-  regenerates the map after a fold (so `doc check` passes), and the commit-by-pull-request flow. The folding itself stays the
-  session's judgment; the tool guarantees where a change goes and that the map stays true.
+- **B (built).** The change operation, as serve and finalise bracketing the session's fold. **Serve:** `p4 doc home
+  "<subject>"` finds the subject's one home in the map and prints its file, line range, section text and the file's other
+  sections (the neighbourhood), so a change is folded at its home, not appended. **Finalise:** `p4 doc update` rewrites each
+  length header to match its content and regenerates the map after a fold, so `doc check` passes, and reports any finding it
+  cannot fix mechanically (a text over the maximum, a two-home subject) for the session to fold or split. The
+  **commit-by-pull-request flow** is the tool's ordinary one — `branch`, `push` (which carries the map as it carries a uses
+  file), `open`, `merge` — not new machinery. The folding itself stays the session's judgment; the tool guarantees where a
+  change goes, that the headers match and that the map stays true. Stage B adds no gate.
 - **C (the gate, approved, to build).** The tool as the only way in: the edit tools denied on the governing paths, the
   required run refusing a map-inconsistent, two-home or over-size change, and the held-by-text rule in the starting texts.
 - **Unproven:** that folding served home-and-neighbourhood stays affordable and is used consistently (shown only in a real
