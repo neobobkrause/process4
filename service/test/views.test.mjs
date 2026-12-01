@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fold } from '../src/reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief } from '../src/views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger } from '../src/views.mjs';
 
 let seq = 0;
 const ev = (at, kind, body, actor = null) => ({ seq: ++seq, at: `2026-11-26T${at}:00.000Z`, kind, body, actor });
@@ -110,6 +110,37 @@ test('owed: ARCH owes the archive, notify and a merge that no longer waits; a jo
   const a = owed(s, { session: 'ARCH1', now: '2026-11-26T20:30:00.000Z' });
   assert.deepEqual(a.owed.map((x) => `${x.act} ${x.pr}`).sort(), ['archive 1', 'merge 2', 'notify 1']);
   assert.deepEqual(owed(s, { session: 'J3', now: '2026-11-26T20:30:00.000Z' }).owed.map((x) => x.act), ['test again']);
+});
+
+test('ledger: per-job stage times, run counts, a current block, and medians; open jobs run up to now', () => {
+  const s = fold([
+    mods(3, 3),
+    // a merged job: opened 21:00, first (failing) test 21:10, passing test 21:20 (ready), merged 21:35
+    ev('21:00', 'job.opened', { pr: 1, module: 'm1', kind: 'ordinary', session: 'J1' }),
+    ev('21:10', 'job.tests', { pr: 1, passed: false }),
+    ev('21:20', 'job.tests', { pr: 1, passed: true }),
+    ev('21:35', 'job.merged', { pr: 1 }),
+    // an open job, currently blocked since 21:15
+    ev('21:05', 'job.opened', { pr: 2, module: 'm2', kind: 'conversion', session: 'J2' }),
+    ev('21:15', 'job.blocked', { pr: 2, by: 'm1', why: 'needs the interface' }),
+  ]);
+  const l = ledger(s, { now: '2026-11-26T21:45:00.000Z' });
+  assert.deepEqual(l.jobs.map((j) => j.pr), [1, 2]); // sorted by opening time
+  const a = l.jobs[0];
+  assert.deepEqual([a.runs, a.passes, a.fails], [2, 1, 1]);
+  assert.equal(a.to_first_test_min, 10);
+  assert.equal(a.to_ready_min, 20); // ready at the passing run, 21:20
+  assert.equal(a.ready_to_end_min, 15); // 21:20 -> 21:35
+  assert.equal(a.total_min, 35); // 21:00 -> merged 21:35, not now
+  assert.equal(a.end_state, 'merged');
+  const b = l.jobs[1];
+  assert.equal(b.to_ready_min, null); // never passed
+  assert.equal(b.total_min, 40); // open: 21:05 -> now 21:45
+  assert.deepEqual([b.blocked.by, b.blocked.for_min], ['m1', 30]);
+  assert.deepEqual([l.totals.jobs, l.totals.open, l.totals.merged, l.totals.blocked], [2, 1, 1, 1]);
+  assert.equal(l.totals.median_total_min, 35); // only the one done job
+  // with no now, an open job's running total is left null rather than NaN
+  assert.equal(ledger(s).jobs[1].total_min, null);
 });
 
 test('brief: bounded; lists are cut to fit', () => {

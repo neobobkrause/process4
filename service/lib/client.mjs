@@ -15,6 +15,7 @@ function api(call, product) {
     owed: (session, o = {}) => call('GET', `/p/${product}/owed${qs({ session, ...o })}`),
     anomalies: (o = {}) => call('GET', `/p/${product}/anomalies${qs(o)}`),
     mergeQueue: (o = {}) => call('GET', `/p/${product}/merge-queue${qs(o)}`),
+    ledger: (o = {}) => call('GET', `/p/${product}/ledger${qs(o)}`),
     stats: () => call('GET', `/p/${product}/stats`),
     events: (o = {}) => call('GET', `/p/${product}/events${qs(o)}`),
   };

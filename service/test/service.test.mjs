@@ -81,6 +81,19 @@ test('records: writeRecord/readRecords as tool/lib/state.mjs has them; a round r
   console.log(`# round record of ${size} bytes written and read back whole`);
 });
 
+test('ledger: the route folds job lifecycle events into per-job stage times', async () => {
+  const c = w('led');
+  await c.append('module.declared', { modules: [{ name: 'a', order: 1, converted: true }] });
+  await c.append('job.opened', { pr: 1, module: 'a', session: 'S' });
+  await c.append('job.tests', { pr: 1, passed: true });
+  await c.append('job.merged', { pr: 1 });
+  const l = await c.ledger({ now: '2030-01-01T00:00:00.000Z' });
+  assert.equal(l.jobs.length, 1);
+  assert.equal(l.jobs[0].end_state, 'merged');
+  assert.equal(l.jobs[0].runs, 1);
+  assert.equal(l.totals.merged, 1);
+});
+
 test('rebuild: refolding the log gives the same views', async () => {
   const c = w('rb');
   await c.append('module.declared', { modules: [{ name: 'a', order: 1, converted: true }, { name: 'b', order: 2, converted: true, uses: ['a'] }] });
