@@ -460,7 +460,9 @@ option B of three (A the trial moves alone, the owner relays across the account 
 build cross-account coordination first).
 Idle compaction: civicsmith ARCH #26 was compacted after 76 idle minutes at 43 percent fill; option A of four (0 no change;
 A turn it off in the environment; B correct the claim that the fill cannot be read; C both), research
-`arch-compacted-fill-unread-25nov.md`. B was not chosen and stays open with him.
+`arch-compacted-fill-unread-25nov.md`. B was not chosen, and is now moot: the design already records that role
+sessions read their fill via `get_session` (part 7 §1, the reading measurement's finding 2 of 20 November 2026), so the
+claim B would correct no longer stands.
 
 **The owner's words.** "Instruction: When process4 development (and product development using process4) moves to another Claude account, the steps involved in starting development under the different account should include a check to make sure that the environment the sessions will be running under includes the proper settings for process4's permissions management strategy." — 19 November 2026.
 On the first account switch: "Decision: B — Move PROCESS to the new account too (to simplify this first account switch)" — 20 November 2026.
