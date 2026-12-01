@@ -6,12 +6,12 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 19712,
+      "bytes": 20327,
       "header": {
-        "lines": 110,
+        "lines": 111,
         "last": "8. Not settled here"
       },
-      "lines": 110,
+      "lines": 111,
       "last_section": "8. Not settled here",
       "homes": [
         {
@@ -41,12 +41,12 @@
         },
         {
           "subject": "7. Build order",
-          "line": 89,
+          "line": 90,
           "key": "01§7"
         },
         {
           "subject": "8. Not settled here",
-          "line": 103,
+          "line": 104,
           "key": "01§8"
         }
       ]
@@ -442,37 +442,37 @@
       "path": "build/07-the-governing-documents.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6754,
+      "bytes": 8133,
       "header": {
-        "lines": 78,
+        "lines": 89,
         "last": "5. Stages, and what is unproven"
       },
-      "lines": 78,
+      "lines": 89,
       "last_section": "5. Stages, and what is unproven",
       "homes": [
         {
           "subject": "1. The governing documents, and what the map is for",
-          "line": 14,
+          "line": 15,
           "key": "07§1"
         },
         {
           "subject": "2. The governing-document set",
-          "line": 29,
+          "line": 30,
           "key": "07§2"
         },
         {
           "subject": "3. The map, written by the tool",
-          "line": 40,
+          "line": 41,
           "key": "07§3"
         },
         {
           "subject": "4. The check",
-          "line": 49,
+          "line": 50,
           "key": "07§4"
         },
         {
           "subject": "5. Stages, and what is unproven",
-          "line": 63,
+          "line": 65,
           "key": "07§5"
         }
       ]
@@ -481,7 +481,7 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6407,
+      "bytes": 6456,
       "header": {
         "lines": 119,
         "last": "Build text 7"
@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 33286,
+      "bytes": 34052,
       "header": null,
-      "lines": 340,
+      "lines": 346,
       "last_section": "Entries",
       "homes": [
         {
@@ -1385,7 +1385,7 @@
         },
         {
           "subject": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)",
-          "line": 311,
+          "line": 317,
           "key": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)"
         }
       ]
@@ -1600,7 +1600,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6148,
+      "bytes": 6356,
       "header": {
         "lines": 34,
         "last": "Rules"

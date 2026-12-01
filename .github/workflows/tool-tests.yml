@@ -1,8 +1,17 @@
-# The required run of the process's own repository (build text 1, section 6). It reports on
-# every pull request, so that none is left waiting for a run that never reports. It runs the
-# tool's own tests only on a ready pull request that changes a file of the tool; a draft, and a
-# pull request that changes no file of the tool, pass at once (the owner's decision, 22 Nov 2026).
-# A file of the tool: tool/, shims/, the two starting texts the tool fills in, and this workflow.
+# The required run of the process's own repository (build text 1, section 6; build text 7, stage C).
+# It reports on every pull request, so that none is left waiting for a run that never reports. One
+# run, with one name, does two things on a ready pull request, and a draft passes at once:
+#   - The tool's own tests run when a file of the tool changed (the owner's decision, 22 Nov 2026).
+#     A file of the tool: tool/, shims/, the two starting texts the tool fills in, and this workflow.
+#   - The governing-document check (p4 doc check --strict) runs when a governing document changed,
+#     and REFUSES the pull request (exit 1) on any finding: a length header that disagrees with its
+#     file, a text over the single-text maximum, a subject with two homes, or a map out of step with
+#     the documents. This is the governing-document gate (build text 7, stage C; the owner approved
+#     the new refusal, 30 Nov 2026). A change made through the tool (doc home to fold at the home,
+#     doc update to finalise) leaves these consistent by construction; a change made another way that
+#     does not keep them consistent is refused, naming what is wrong. The governing documents of this
+#     repository: design/, process/design-decisions*.md, build/, starting_texts/, and the map
+#     process/governing-map.json. doc check reads the checkout alone and needs no npm install.
 #
 # The fast tests always run on a tool change. The slow notice proof (notice-proof.test.mjs, a
 # ~2-minute replay of 150 recorded changes) runs only when a change can affect it: a file in its
@@ -27,28 +36,43 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: did a file of the tool change, and is the notice proof in scope
+      - name: what changed — a file of the tool, the notice proof's closure, a governing document
         id: changed
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           if [ "$DRAFT" = "true" ]; then
-            echo "A draft: passed at once. The tool's tests run when it is marked ready, if a file of the tool changed." | tee -a "$GITHUB_STEP_SUMMARY"
-          elif git diff --name-only "$BASE" HEAD | grep -qE '^(tool/|shims/|starting_texts/(job|walking-session)\.md$|\.github/workflows/tool-tests\.yml$)'; then
+            echo "A draft: passed at once. The tool's tests and the governing-document check run when it is marked ready." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$BASE" HEAD)
+          any=
+          if echo "$changed" | grep -qE '^(tool/|shims/|starting_texts/(job|walking-session)\.md$|\.github/workflows/tool-tests\.yml$)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-            if git diff --name-only "$BASE" HEAD | grep -qE '^(tool/lib/notice/|tool/lib/usesfile\.mjs$|tool/lib/config\.mjs$|tool/lib/util\.mjs$|tool/package(-lock)?\.json$|tool/test/notice-proof\.test\.mjs$|tool/test/notice-replay\.mjs$|tool/test/usesfiles\.mjs$|tool/test/fixtures/notice-proof/|\.github/workflows/tool-tests\.yml$)'; then
+            any=1
+            if echo "$changed" | grep -qE '^(tool/lib/notice/|tool/lib/usesfile\.mjs$|tool/lib/config\.mjs$|tool/lib/util\.mjs$|tool/package(-lock)?\.json$|tool/test/notice-proof\.test\.mjs$|tool/test/notice-replay\.mjs$|tool/test/usesfiles\.mjs$|tool/test/fixtures/notice-proof/|\.github/workflows/tool-tests\.yml$)'; then
               echo "proof=true" >> "$GITHUB_OUTPUT"
             else
               echo "A file of the tool changed, but nothing in the notice proof's closure: the fast tests run; the ~2-minute notice proof is skipped (it cannot be affected)." | tee -a "$GITHUB_STEP_SUMMARY"
             fi
-          else
-            echo "No file of the tool changed: passed at once." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          if echo "$changed" | grep -qE '^(design/|build/|starting_texts/|process/design-decisions(-[0-9]+)?\.md$|process/governing-map\.json$)'; then
+            echo "gov=true" >> "$GITHUB_OUTPUT"
+            any=1
+          fi
+          if [ -z "$any" ]; then
+            echo "No file of the tool and no governing document changed: passed at once." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/setup-node@v4
-        if: steps.changed.outputs.run == 'true'
+        if: steps.changed.outputs.run == 'true' || steps.changed.outputs.gov == 'true'
         with:
           node-version: '22'
+      - name: the governing-document check (p4 doc check --strict)
+        if: steps.changed.outputs.gov == 'true'
+        run: |
+          echo "A governing document changed: checking structural consistency and the map (p4 doc check --strict)." | tee -a "$GITHUB_STEP_SUMMARY"
+          node tool/p4.mjs doc check --strict
       - name: the tool's tests
         if: steps.changed.outputs.run == 'true'
         env:

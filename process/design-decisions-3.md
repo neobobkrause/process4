@@ -299,11 +299,17 @@ is built. Stage A — the tool-kept map (`p4 doc map`, `process/governing-map.js
 — is built, as build text 7 (`build/07-the-governing-documents.md`), 30 November 2026. Stage B — the change operation, as serve
 and finalise bracketing the AI's fold: `p4 doc home` serves the subject's home and its neighbourhood, and `p4 doc update`
 finalises a fold by rewriting the length headers to match and regenerating the map (so `doc check` passes), the commit carried
-by the tool's ordinary `branch`/`push`/`open`/`merge` — is built, 1 December 2026. Stage C (the gate — the edit tools denied on
-the governing paths and the required run refusing an inconsistent change) remains; it carries the new refusal the owner
-approved. This entry leaves the design document's operating text unchanged until that gate is built, as with the administrator
-tool. The failure the gate guards is measured (the
-decision-record drift the fold experiment found; the bloat that pushed reading sets over the maximum).
+by the tool's ordinary `branch`/`push`/`open`/`merge` — is built, 1 December 2026. Stage C (the gate) carries the new refusal
+the owner approved, in three layers; two are built, 1 December 2026, and one is deferred. Built: the required run (`tool-tests`)
+runs `p4 doc check --strict` on a governing-document pull request and refuses it on any finding (layer 2, the refusal), and
+PROCESS's starting text holds the rule that only the tool changes the governing documents, folding each at its home and
+finalising with `doc update`, never appending (layer 3, held-by-text). Deferred: denying the edit tools (Edit, Write,
+MultiEdit) on the governing paths in the environment settings (layer 1) is one of the owner's batched acts, enacted with the
+operational-store deploy (the build go-ahead entry below); it waits on one open point — a session applies its fold with the
+edit tools today, so a way to apply a fold without them is needed before the deny is enacted (build text 7, stage C). The gate
+adds a refusal the owner approved; the design document's operating text is unchanged, as the gate alters how a change is made,
+not what the process does. The failure the gate guards is measured (the decision-record drift the fold experiment found; the
+bloat that pushed reading sets over the maximum).
 
 **The owner's words.** 30 November 2026, PROCESS #29's session, on the gate: "Decision: I approve the gate you've described."
 He directed the build the same day (unmarked): "Start building."
