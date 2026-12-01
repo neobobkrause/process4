@@ -1,0 +1,118 @@
+// The control panel's HTML renderer (tool/lib/panel.mjs): a pure function from the dashboard and anomalies views to the one
+// self-contained page. The tests assert the data reaches the page (values, not exact markup), that it is a whole document,
+// and that a near-empty store renders calm empty states without throwing.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { renderPanel } from '../lib/panel.mjs';
+
+// A fully-populated dashboard view, as service/src/views.mjs composes it.
+const fullDashboard = {
+  now: '2026-12-01T12:00:00Z',
+  running: true,
+  stop: null,
+  tranche: 't4',
+  round: 1,
+  focus: { kind: 'conversions-only', n: null, words: 'convert only' },
+  plan: {
+    current: { index: 0, kind: 'conversions-only', name: 'Convert every module', focus: 'conversion only — to the standard', condition: 'ends when ARCH judges every module converted', n: null },
+    next: [
+      { kind: 'ordinary', name: 'Refactor', focus: 'the structural changes you set', condition: 'ends when ARCH judges refactoring complete', n: null },
+      { kind: 'ordinary', name: 'Default — flaws & notices', focus: 'unmet requirements and flaws', condition: 'no set end', n: null },
+    ],
+    done: [],
+  },
+  slots: { number: 8, in_use: 6, free: 2 },
+  jobs: { open: 6, ready: 2, waiting: 1, blocked: 1, merged: 11, closed: 1, next: { module: 'office-readers', kind: 'conversion' }, next_why: null },
+  roles: {
+    root: { session: 'civicsmith ROOT', title: 'civicsmith ROOT #17', generation: 17, conflict: null },
+    arch: { session: 'civicsmith ARCH', title: 'civicsmith ARCH #5', generation: 5, conflict: null },
+    coordinator: { session: 'civicsmith coordinator', title: 'civicsmith coordinator #4', generation: 4, conflict: ['s1', 's2'] },
+  },
+  anomaly_counts: { merged_not_archived: 0, ready_waiting: 1, open_no_session: 0, over_slots: 0, outside_charter: 0, scope_vs_charter: 0 },
+  words_recorded: 3,
+  latest_words: [
+    { at: '2026-12-01T10:00:00Z', marked: true, text: 'Instruction: set a conversions-only purpose, start a fresh tranche.' },
+    { at: '2026-11-30T10:00:00Z', marked: true, text: 'Decision: the build plan of purposes, option B.' },
+    { at: '2026-11-29T10:00:00Z', marked: false, text: 'just a thought' },
+  ],
+};
+
+const fullAnomalies = {
+  merged_not_archived: [],
+  ready_waiting: [{ pr: 231, module: 'office-journeys', ready_since: '2026-12-01T11:46:00Z', waited_min: 14, verdict: 'waits', held_by: ['maps-core (233)'] }],
+  open_no_session: [],
+  over_slots: null,
+  outside_charter: [],
+  scope_vs_charter: [],
+};
+
+test('renderPanel is a whole, self-contained document with the title', () => {
+  const html = renderPanel({ dashboard: fullDashboard, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(html.startsWith('<!doctype html>'), 'starts with a doctype');
+  assert.ok(html.includes('<title>Development Control Panel</title>'), 'has the title');
+  assert.ok(html.trim().endsWith('</html>'), 'ends with </html>');
+  assert.ok(html.includes('<style>') && html.includes('<script>'), 'carries the CSS and JS');
+});
+
+test('renderPanel puts the live data onto the page', () => {
+  const html = renderPanel({ dashboard: fullDashboard, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(html.includes('civicsmith'), 'the product name');
+  assert.ok(html.includes('Convert every module'), 'the current purpose name');
+  assert.ok(html.includes('Refactor'), 'a next purpose name');
+  assert.ok(html.includes('civicsmith ARCH #5'), 'a role title with generation');
+  assert.ok(html.includes('office-readers'), 'the next job module');
+  assert.ok(html.includes('Instruction: set a conversions-only purpose'), 'a latest word');
+  assert.ok(html.includes('rendered 2026-12-01T12:00:00Z'), 'the rendered-now line');
+  assert.ok(html.includes('Instruction: stop civicsmith development.'), 'the halt command composed from the product');
+  assert.ok(html.includes('office-journeys'), 'an anomaly detail');
+  assert.ok(html.includes('conflict'), 'the coordinator role conflict is flagged');
+});
+
+test('renderPanel renders the halted state with the stop words', () => {
+  const halted = { ...fullDashboard, running: false, stop: { words: 'stop now please', at: '2026-12-01T09:00:00Z' } };
+  const html = renderPanel({ dashboard: halted, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(html.includes('statusbar halted'), 'the strip is halted');
+  assert.ok(html.includes('stop now please'), 'the stop words show');
+  assert.ok(!html.includes('id="haltBtn"'), 'no halt button while halted');
+});
+
+test('renderPanel degrades to calm empty states on a near-empty store, without throwing', () => {
+  const empty = {
+    now: null, running: true, stop: null, tranche: null, round: null, focus: null, plan: null,
+    slots: { number: null, in_use: 0, free: null },
+    jobs: { open: 0, ready: 0, waiting: 0, blocked: 0, merged: 0, closed: 0, next: null, next_why: 'nothing the charter allows is waiting' },
+    roles: {},
+    anomaly_counts: { merged_not_archived: 0, ready_waiting: 0, open_no_session: 0, over_slots: 0, outside_charter: 0, scope_vs_charter: 0 },
+    words_recorded: 0, latest_words: [],
+  };
+  const emptyAnom = { merged_not_archived: [], ready_waiting: [], open_no_session: [], over_slots: null, outside_charter: [], scope_vs_charter: [] };
+  let html;
+  assert.doesNotThrow(() => { html = renderPanel({ dashboard: empty, anomalies: emptyAnom, product: 'thinco' }); });
+  assert.ok(html.includes('<title>Development Control Panel</title>'));
+  assert.ok(html.trim().endsWith('</html>'));
+  assert.ok(html.includes('No build plan set'), 'calm empty plan');
+  assert.ok(html.includes('No purpose set'), 'calm empty focus');
+  assert.ok(html.includes('No standing roles recorded'), 'calm empty roles');
+  assert.ok(html.includes('All clear'), 'all-clear anomalies line');
+  assert.ok(html.includes('No words recorded yet'), 'calm empty words');
+  assert.ok(html.includes('nothing the charter allows is waiting'), 'the next-why shows when there is no next job');
+});
+
+test('renderPanel handles a wholly missing argument without throwing', () => {
+  let html;
+  assert.doesNotThrow(() => { html = renderPanel(); });
+  assert.ok(html.includes('<title>Development Control Panel</title>'));
+  assert.ok(html.trim().endsWith('</html>'));
+});
+
+test('renderPanel escapes interpolated text', () => {
+  const d = {
+    ...fullDashboard,
+    plan: { current: { index: 0, kind: 'ordinary', name: '<script>alert(1)</script>', focus: 'a & b', condition: '"quoted"', n: null }, next: [], done: [] },
+    latest_words: [{ at: '2026-12-01T10:00:00Z', marked: true, text: 'tom & jerry <b>' }],
+  };
+  const html = renderPanel({ dashboard: d, anomalies: fullAnomalies, product: 'a<b>c' });
+  assert.ok(!html.includes('<script>alert(1)</script>'), 'the raw script tag is escaped');
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), 'it appears escaped');
+  assert.ok(html.includes('tom &amp; jerry &lt;b&gt;'), 'the word is escaped');
+});

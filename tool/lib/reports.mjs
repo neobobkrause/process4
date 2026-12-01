@@ -6,6 +6,7 @@
 // (--asof folds the log as it stood at that time), as the service defines them.
 import { loadConfig } from './config.mjs';
 import { base, serviceView } from './stateservice.mjs';
+import { renderPanel } from './panel.mjs';
 import { fail } from './util.mjs';
 
 // The configured state service, or a plain failure where none is set (process.json's state, or the environment). base()
@@ -77,11 +78,17 @@ export function statusesCmd(ctx, a) {
   return printJSON(ctx, view(ctx, cfg, 'statuses', { now: a.now, asof: a.asof }));
 }
 
-// dashboard [--y] [--now <t>]: the control panel's display half (D1), one object composed from the store's views — running
-// or halted, the tranche and round, the focus (charter), the slots, the job counts and the next work, the roles, the anomaly
-// counts and the owner's latest words. The coordinator renders it to the owner's page; this prints it as JSON. A pure read;
-// binds nothing. The tranche/round identifiers are the store's current round record (not folded to --asof). Service only.
+// dashboard [--y] [--now <t>] [--html]: the control panel's display half (D1), one object composed from the store's views —
+// running or halted, the tranche and round, the focus (charter), the slots, the job counts and the next work, the roles, the
+// anomaly counts and the owner's latest words. The coordinator renders it to the owner's page; this prints it as JSON, or, with
+// --html, the full self-contained control-panel page (the owner-approved design, rendered from the live views — the dashboard
+// and the anomalies detail). A pure read; binds nothing. The tranche/round identifiers are the store's current round record
+// (not folded to --asof). Service only.
 export function dashboardCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
-  return printJSON(ctx, view(ctx, cfg, 'dashboard', { y: yes(a.y), now: a.now }));
+  const dash = view(ctx, cfg, 'dashboard', { y: yes(a.y), now: a.now });
+  if (!yes(a.html)) return printJSON(ctx, dash);
+  const an = view(ctx, cfg, 'anomalies', { y: yes(a.y), now: a.now });
+  ctx.log(renderPanel({ dashboard: dash, anomalies: an, product: base(cfg).product }));
+  return 0;
 }
