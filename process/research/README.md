@@ -19,6 +19,10 @@ pool and general test-selection all ride on it):
   full-T2 mapping; in-between capable design recommended).
 - `cloudflare-account-check-30nov.md`: the account read (`Biocloudflare@…`, paid; ≥8 SQLite DOs, 9 R2 buckets;
   good-citizen footprint; deploy + R2 token confirmed). Facts as of 30 Nov; re-read before relying.
+- `control-panel-01dec.md`: the owner's widget set for the development **control panel** (the dashboard D1): running/halted,
+  status (product, tranche/round, slots, jobs run/left, round purpose, focus), purpose/focus management. The display half rides
+  with Stages B/D; the "configure" half (how a page action becomes his authenticated marked word) is a small design piece to
+  put to him before any write control is built.
 - `governing-documents-design-30nov.md`: the **second facet** — the tool as the only way to change the governing documents
   (design, decision record, build/starting texts; configurable per repo), map-based (elevates the existing indexes),
   fold-not-append, **git-resident, not Cloudflare**. The gate (stage C) crosses rule 2 and needs the owner's word, like
