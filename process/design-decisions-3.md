@@ -413,14 +413,17 @@ are one platform gap (design part 6 §6; the precedent is the tool-reading corre
   the module's **own** storage is its own channel, like `@storedrows`, and is not held R2 ("decoding a value not from this
   module's own channel").
 
-**What was built, and what is left.** A, B, C and the **node:sqlite** part of D were built in the tool (the notice/checker
-subsystem, `tool/lib/notice/`; `tool/test/`), reviewed and re-tested, and merged (pull request 543, `a9dd465`, 2 December
-2026; the implementation delegated to a subagent and reviewed before merge). The **workerd `ctx.storage.sql` own-table form**
-of D — a module reading its own Durable-Object SQL tables with raw SQL and no get/list/put handle — is **not** built: it needs
-a new coding-standard form (modelled on `@storedrows`, extended to handle-less raw SQL) and the modelling of the workerd
-`SqlStorage` type, which is itself a who-is-told-affecting coding-standard addition and so a further design call to put to the
-owner (build text 2c and the tool; the build-text part on his marked word). It is within the spirit of his "D" but the form is
-a new design, so it was not guessed. Grounds: `process/research/civicsmith-worker-tool-gaps-02dec.md`.
+**What was built.** All four parts were built in the tool (the notice/checker subsystem, `tool/lib/notice/`; `tool/test/`),
+reviewed and re-tested. A, B, C and the **node:sqlite** part of D: pull request 543 (`a9dd465`, 2 December 2026; the
+implementation delegated to a subagent and reviewed before merge). The **workerd `ctx.storage.sql` own-table form** of D — a
+module reading its own Durable-Object SQL tables with raw SQL and no get/list/put handle: pull request 555 (`aff9046`,
+2 December 2026, by PROCESS #44; delegated to a worker, reviewed and re-tested before merge). On investigation this needed
+**no new coding-standard form** (the earlier expectation recorded here): R2's "own channel" is conceptual and the tool derives
+which mechanisms qualify (02c §10 and its Settings/Facilities notes), so modelling the workerd `SqlStorage` type — host-type
+picture work, like C — and recognising a module's own `ctx.storage.sql` reads by the same ownership data-flow as the node:sqlite
+part completed D tool-only, within the owner's existing decision, with no author-facing change and no under-telling risk
+(a foreign Durable Object is reached by a Fetcher/stub via fetch/RPC, never as a `DurableObjectStorage`). Grounds:
+`process/research/civicsmith-worker-tool-gaps-02dec.md`.
 
 **The owner's words.** 2 December 2026, PROCESS #42's session, on the options above put to him (A/B/C/D, recommended as one
 tool change): "Decision: A, B, C and D".
