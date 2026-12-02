@@ -96,7 +96,7 @@ interface NodeProcess {
 interface NodeMemoryUsage { rss: number; heapTotal: number; heapUsed: number; external: number; arrayBuffers: number; }
 interface NodeCpuUsage { user: number; system: number; }
 declare var process: NodeProcess;
-declare var console: { log(...a: unknown[]): void; error(...a: unknown[]): void; warn(...a: unknown[]): void; info(...a: unknown[]): void };
+declare var console: { log(...a: unknown[]): void; error(...a: unknown[]): void; warn(...a: unknown[]): void; info(...a: unknown[]): void; debug(...a: unknown[]): void };
 
 declare class URLSearchParams {
   constructor(init?: string | Record<string, string> | [string, string][]);
@@ -120,6 +120,8 @@ declare class URL {
   host: string;
   hostname: string;
   port: string;
+  username: string;
+  password: string;
   pathname: string;
   search: string;
   hash: string;
@@ -213,8 +215,16 @@ interface CompressionStream { readonly readable: ReadableStream<Uint8Array>; rea
 declare var CompressionStream: { prototype: CompressionStream; new (format: 'gzip' | 'deflate' | 'deflate-raw'): CompressionStream };
 interface DecompressionStream { readonly readable: ReadableStream<Uint8Array>; readonly writable: WritableStream<ArrayBuffer | ArrayBufferView>; }
 declare var DecompressionStream: { prototype: DecompressionStream; new (format: 'gzip' | 'deflate' | 'deflate-raw'): DecompressionStream };
-// The DOM standard's AbortSignal (globals.html), as a pipe's options take it.
-interface AbortSignal { readonly aborted: boolean; readonly reason: unknown; throwIfAborted(): void; }
+// The DOM standard's AbortSignal (globals.html), as a pipe's options take it. AbortSignal.timeout makes a signal that
+// aborts after a span; like a timer, it schedules an intra-process callback and reaches nowhere outside (classified `in`).
+interface AbortSignal { readonly aborted: boolean; readonly reason: unknown; throwIfAborted(): void; addEventListener(type: 'abort', listener: () => void): void; removeEventListener(type: 'abort', listener: () => void): void; }
+declare var AbortSignal: {
+  prototype: AbortSignal;
+  new (): AbortSignal;
+  abort(reason?: unknown): AbortSignal;
+  timeout(milliseconds: number): AbortSignal;
+  any(signals: AbortSignal[]): AbortSignal;
+};
 
 // Web Crypto (w3c.github.io/webcrypto), Node 22's crypto.subtle (webcrypto.html) and workerd's: the parts in common use.
 type NodeBufferSource = ArrayBuffer | ArrayBufferView;
@@ -254,5 +264,104 @@ declare var crypto: {
   readonly subtle: SubtleCrypto;
   DigestStream: { prototype: DigestStream; new (algorithm: string | { name: string }): DigestStream };
 };
-declare function fetch(input: string | URL, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string> }>;
+// The Fetch standard (WHATWG, fetch.spec.whatwg.org), Node 22's and workerd's globals (globals.html): Headers, Response
+// and Request build and read an HTTP message held in memory, in the process; `fetch` itself (below) reaches out. Declared
+// once as globals, so a module hits the same model whichever runtime (Node or workerd) it runs on.
+interface Headers {
+  get(name: string): string | null;
+  has(name: string): boolean;
+  set(name: string, value: string): void;
+  append(name: string, value: string): void;
+  delete(name: string): void;
+  forEach(callback: (value: string, key: string, parent: Headers) => void): void;
+  keys(): IterableIterator<string>;
+  values(): IterableIterator<string>;
+  entries(): IterableIterator<[string, string]>;
+  [Symbol.iterator](): IterableIterator<[string, string]>;
+}
+declare var Headers: { prototype: Headers; new (init?: Headers | Record<string, string> | readonly (readonly [string, string])[]): Headers };
+type NodeBodyInit = string | Uint8Array | ArrayBuffer | ArrayBufferView | Blob | ReadableStream | URLSearchParams | null;
+// Response's and Request's body members are written on each (not a shared base), so each is named by its own kind
+// (Response.text, Request.json): the body is read in memory, so these classify `in` with the rest of Response/Request.
+interface Response {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly statusText: string;
+  readonly headers: Headers;
+  readonly url: string;
+  readonly redirected: boolean;
+  readonly type: string;
+  readonly body: ReadableStream<Uint8Array> | null;
+  readonly bodyUsed: boolean;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  bytes(): Promise<Uint8Array>;
+  blob(): Promise<Blob>;
+  text(): Promise<string>;
+  json(): Promise<unknown>;
+  clone(): Response;
+}
+declare var Response: {
+  prototype: Response;
+  new (body?: NodeBodyInit, init?: { status?: number; statusText?: string; headers?: Headers | Record<string, string> | readonly (readonly [string, string])[] }): Response;
+  json(data: unknown, init?: { status?: number; statusText?: string; headers?: Headers | Record<string, string> }): Response;
+  redirect(url: string | URL, status?: number): Response;
+  error(): Response;
+};
+interface Request {
+  readonly method: string;
+  readonly url: string;
+  readonly headers: Headers;
+  readonly signal: AbortSignal;
+  readonly redirect: string;
+  readonly body: ReadableStream<Uint8Array> | null;
+  readonly bodyUsed: boolean;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  bytes(): Promise<Uint8Array>;
+  blob(): Promise<Blob>;
+  text(): Promise<string>;
+  json(): Promise<unknown>;
+  clone(): Request;
+}
+declare var Request: {
+  prototype: Request;
+  new (input: string | URL | Request, init?: { method?: string; headers?: Headers | Record<string, string> | readonly (readonly [string, string])[]; body?: NodeBodyInit; signal?: AbortSignal; redirect?: string }): Request;
+};
+// The Streams Standard's TransformStream (WHATWG, streams.spec.whatwg.org), Node 22's and workerd's globals
+// (webstreams.html): a writable and a readable paired by a transform, in the process.
+interface TransformStreamDefaultController<O = unknown> {
+  readonly desiredSize: number | null;
+  enqueue(chunk?: O): void;
+  error(reason?: unknown): void;
+  terminate(): void;
+}
+interface TransformStream<I = unknown, O = unknown> {
+  readonly readable: ReadableStream<O>;
+  readonly writable: WritableStream<I>;
+}
+declare var TransformStream: {
+  prototype: TransformStream;
+  new <I = unknown, O = unknown>(transformer?: { start?(controller: TransformStreamDefaultController<O>): unknown; transform?(chunk: I, controller: TransformStreamDefaultController<O>): unknown; flush?(controller: TransformStreamDefaultController<O>): unknown },
+    writableStrategy?: { highWaterMark?: number; size?(chunk: I): number }, readableStrategy?: { highWaterMark?: number; size?(chunk: O): number }): TransformStream<I, O>;
+};
+// workerd's FixedLengthStream (developers.cloudflare.com/workers/runtime-apis/streams): a TransformStream of a known length.
+interface FixedLengthStream extends TransformStream<ArrayBuffer | ArrayBufferView | string, Uint8Array> {}
+declare var FixedLengthStream: { prototype: FixedLengthStream; new (length: number | bigint): FixedLengthStream };
+// WebAssembly (webassembly.github.io/spec, the JS API), Node 22's and workerd's: compiling and instantiating a module
+// from bytes, both the value (WebAssembly.instantiate) and the types (WebAssembly.Instance), in the process.
+declare namespace WebAssembly {
+  interface Module {}
+  interface Instance { readonly exports: Record<string, unknown>; }
+  interface Memory { readonly buffer: ArrayBuffer; grow(delta: number): number; }
+  interface Table { readonly length: number; get(index: number): unknown; set(index: number, value: unknown): void; grow(delta: number): number; }
+  interface Global<T = unknown> { value: T; valueOf(): T; }
+  function instantiate(bytes: ArrayBuffer | ArrayBufferView, importObject?: Record<string, Record<string, unknown>>): Promise<{ module: Module; instance: Instance }>;
+  function instantiate(moduleObject: Module, importObject?: Record<string, Record<string, unknown>>): Promise<Instance>;
+  function compile(bytes: ArrayBuffer | ArrayBufferView): Promise<Module>;
+  function validate(bytes: ArrayBuffer | ArrayBufferView): boolean;
+  const Module: { prototype: Module; new (bytes: ArrayBuffer | ArrayBufferView): Module };
+  const Instance: { prototype: Instance; new (moduleObject: Module, importObject?: Record<string, Record<string, unknown>>): Instance };
+  const Memory: { prototype: Memory; new (descriptor: { initial: number; maximum?: number; shared?: boolean }): Memory };
+  const Table: { prototype: Table; new (descriptor: { element: string; initial: number; maximum?: number }): Table };
+}
+declare function fetch(input: string | URL | Request, init?: { method?: string; headers?: Headers | Record<string, string>; body?: NodeBodyInit; signal?: AbortSignal }): Promise<Response>;
 declare var performance: { now(): number };

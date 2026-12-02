@@ -102,6 +102,19 @@ declare module 'node:fs' {
   };
   export default fs;
 }
+// fs.html (Node 22), promises API: open (a FileHandle) and rename, beside the others.
+interface NodeFileHandle {
+  readFile(options: string | { encoding: string }): Promise<string>;
+  readFile(): Promise<Buffer>;
+  writeFile(data: string | Uint8Array, options?: string | { encoding?: string }): Promise<void>;
+  read(buffer: Uint8Array, offset?: number, length?: number, position?: number | null): Promise<{ bytesRead: number; buffer: Uint8Array }>;
+  write(data: string | Uint8Array): Promise<{ bytesWritten: number; buffer: string | Uint8Array }>;
+  stat(): Promise<NodeStats>;
+  truncate(length?: number): Promise<void>;
+  sync(): Promise<void>;
+  close(): Promise<void>;
+  readonly fd: number;
+}
 declare module 'node:fs/promises' {
   export function readFile(path: NodePathLike, options: string | { encoding: string }): Promise<string>;
   export function readFile(path: NodePathLike): Promise<Buffer>;
@@ -110,6 +123,8 @@ declare module 'node:fs/promises' {
   export function mkdir(path: NodePathLike, options?: { recursive?: boolean }): Promise<string | undefined>;
   export function mkdtemp(prefix: string): Promise<string>;
   export function rm(path: NodePathLike, options?: NodeRmOptions): Promise<void>;
+  export function rename(from: NodePathLike, to: NodePathLike): Promise<void>;
+  export function open(path: NodePathLike, flags?: string | number, mode?: string | number): Promise<NodeFileHandle>;
   export function stat(path: NodePathLike): Promise<NodeStats>;
 }
 declare module 'node:path' {
@@ -185,6 +200,9 @@ declare module 'node:worker_threads' {
 }
 declare module 'node:module' {
   export function createRequire(path: string | URL): ((id: string) => any) & { resolve(id: string): string };
+  // module.register (module.html): installs a module-loader hook, process-wide; no product may use it (S2, refs.mjs NEVER).
+  // Declared so a use is recognised and placed by its rule, not read as a missing export (a gap in the description).
+  export function register(specifier: string | URL, parentURL?: string | URL, options?: { data?: unknown; transferList?: unknown[] }): void;
   export const builtinModules: string[];
 }
 declare module 'node:diagnostics_channel' {
@@ -335,7 +353,9 @@ declare module 'node:http' {
 }
 
 // sqlite.html (Node 22.5 and later): a database opened in the process (DatabaseSync) and its prepared statements.
-type NodeSQLInputValue = null | number | bigint | string | ArrayBufferView;
+// A bound blob is a Uint8Array (a byte view), not the writable ArrayBufferView shape, so a real Uint8Array is bound
+// without a writable-member place (R6).
+type NodeSQLInputValue = null | number | bigint | string | Uint8Array;
 type NodeSQLOutputValue = null | number | bigint | string | Uint8Array;
 interface NodeStatementSync {
   run(...anonymousParameters: NodeSQLInputValue[]): { changes: number | bigint; lastInsertRowid: number | bigint };
@@ -347,6 +367,8 @@ interface NodeStatementSync {
   readonly sourceSQL: string;
   readonly expandedSQL: string;
   setReadBigInts(enabled: boolean): void;
+  // statement.columns() (sqlite.html): the metadata of the columns the statement returns.
+  columns(): { column: string | null; database: string | null; name: string; table: string | null; type: string | null }[];
 }
 declare module 'node:sqlite' {
   export class DatabaseSync {
