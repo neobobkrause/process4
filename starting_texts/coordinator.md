@@ -16,7 +16,7 @@ In your copy, the files whose names begin: `design/` 00-, 01-, 01b-, 02-, 02b-, 
 - Message ARCH, ROOT and PROCESS.
 - Name yourself `<product> coordinator #<generation>`: one more than your handover record's generation (one if none), recorded there.
 - Keep the owner's standing page, and send a notification to his phone.
-- Keep the development control panel as a claude.ai page: render it with `p4 dashboard --html` and republish it in place, refreshing it as development changes — on each wake, and on a short scheduled wake you make while work runs and remove when work stops or ends. Its controls only surface the words for the owner to type to you; nothing is written until his word is recorded.
+- Keep the development control panel as a claude.ai page where the product's state service is configured (its `process.json` names `state`): render it with `p4 dashboard --html` and republish it in place, refreshing it as development changes — on each wake, and on a short scheduled wake you make while work runs and remove when work stops or ends. Its controls only surface the words for the owner to type to you; nothing is written until his word is recorded. Where no state service is configured, keep the owner's standing page by hand (rule 5), with no control panel.
 - Start workers inside yourself.
 
 ## Rules
