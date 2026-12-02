@@ -28,7 +28,7 @@ import { earlierUsesAt } from './uses.mjs';
 import { loadTree } from './notice/model.mjs';
 import { writeOut } from './notify.mjs';
 import { usesReading, writeUsesFiles } from './usescmd.mjs';
-import { isUsesPath, readUses, usesPath } from './usesfile.mjs';
+import { hasUsesAt, isUsesPath, readUses, usesPath } from './usesfile.mjs';
 import { actingSession, sendJobEvent, sendModuleUses } from './jobevents.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
@@ -375,7 +375,7 @@ export function open(ctx, a) {
   const round = records.round?.data || {};
   // Whether the module has had its conversion: a merged job pull request of kind conversion (build text 1b, command 9).
   const prsInto = ctx.gh.allPRs(ctx.slug, base).filter((p) => p.base?.ref === base && JOB.test(p.head?.ref || ''));
-  const converted = (m) => hasConverted(prsInto, convertedBlocks(ctx, prsInto, (k) => jobBlockOf(ctx.gh.comments(ctx.slug, k))?.data || null), m);
+  const converted = (m) => hasConverted(prsInto, convertedBlocks(ctx, prsInto, (k) => jobBlockOf(ctx.gh.comments(ctx.slug, k))?.data || null), m, (mm) => hasUsesAt(ctx.root, cfg, mm, 'FETCH_HEAD'));
   const w = workOf({ requirements: { [module]: readAt(ctx.root, requirementsFile(cfg, module), 'FETCH_HEAD') }, waiting, round, converted }, module);
   const { mine, notices, kind, waits } = w;
   // A conversion's work is the conversion alone; the module's other work waits for its next job.

@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { close, finishedCmd, nextJob, open, push, roundDoneCmd, branch, stateWrite } from '../lib/commands.mjs';
+import { hasConverted } from '../lib/round.mjs';
 import { parseBlock } from '../lib/github.mjs';
 import { mark } from '../lib/state.mjs';
 import { git } from '../lib/util.mjs';
@@ -284,4 +285,18 @@ test('a conversion is work only within the tranche\'s scope: where the scope nam
   t.out.length = 0;
   finishedCmd(t.ctx, 'orders');
   assert.match(t.out.join('\n'), /^finished/);
+});
+
+test('a dropped tranche un-converts a module whose uses file the drop deleted, but keeps one still present (fault, 2 Dec)', () => {
+  const conv = { number: 1, merged_at: '2026-12-01T00:00:00Z', head: { ref: 'job/setup-words.1' } };
+  const dropPr = { number: 2, merged_at: '2026-12-02T00:00:00Z', head: { ref: 'drop/t3' } };
+  const blockOf = (n) => (n === 1 ? { kind: 'conversion' } : null);
+  // No drop merged: the merged conversion stands, uses file unread.
+  assert.equal(hasConverted([conv], blockOf, 'setup-words', () => false), true);
+  // A drop merged and the module's uses file is gone (reverted to main's): not converted, so next-job re-offers it.
+  assert.equal(hasConverted([conv, dropPr], blockOf, 'setup-words', () => false), false);
+  // A drop merged but the uses file is still present (converted on main, or re-converted since): converted.
+  assert.equal(hasConverted([conv, dropPr], blockOf, 'setup-words', () => true), true);
+  // Never converted (no merged conversion): false regardless.
+  assert.equal(hasConverted([dropPr], blockOf, 'setup-words', () => true), false);
 });
