@@ -115,6 +115,9 @@ const IN_NODE = (name) => {
     'NodeSpawnOptions', 'NodeSpawnResult', 'NodePathLike', 'NodeProcessVersions', 'NodeMemoryUsage', 'NodeCpuUsage', 'NodeKeyInput', 'NodeCipher',
     'NodeDecipher', 'NodeZlibInput', 'NodeZlibOptions', 'NodeBrotliOptions', 'NodeZlibStream', 'NodeBufferSource', 'NodeAlgorithmIdentifier', 'NodeJsonWebKey',
     'NodeSQLInputValue', 'NodeSQLOutputValue', 'NodeHeaderValue', 'NodeRequestOptions', 'NodeZlibConstants', 'NodeWebCrypto.subtle',
+    // workerd's Durable Object SQL row value (developers.cloudflare.com/durable-objects/api/sql-api): plain data a row
+    // holds, as NodeSQLOutputValue is for node:sqlite (the owner's decision D, 2 Dec 2026, deeper piece).
+    'SqlStorageValue',
     'atob', 'btoa', 'Blob', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'ReadableStreamReadResult',
     'ReadableStreamReadValueResult', 'ReadableStreamReadDoneResult', 'WritableStream', 'WritableStreamDefaultWriter', 'StreamPipeOptions',
     'CompressionStream', 'DecompressionStream', 'AbortSignal', 'CryptoKey', 'DigestStream', 'crypto.subtle', 'crypto.DigestStream',
@@ -141,6 +144,10 @@ const TESTS = (name) => /^(?:node:)?test(\.|$)/.test(name) || starts(name, ['Nod
 // process-wide channels and hooks (diagnostics_channel, async_hooks, perf_hooks, trace_events, wasi, sqlite, sea); and
 // any facility of a Node module not reviewed above.
 const NODE_HOST = (name) => /^node:/.test(name) || /^(fs|fs\/promises|path|url|os|child_process|worker_threads|module|crypto|events|readline|process|assert|buffer|http|zlib)(\.|$)/.test(name)
+  // workerd's Durable Object SQL storage (developers.cloudflare.com/durable-objects/api/sql-api): the DO's durable,
+  // per-instance SQLite, read and written outside the code — out, as node:sqlite's DatabaseSync is (the owner's
+  // decision D, 2 Dec 2026, deeper piece). The row value it holds (SqlStorageValue) is plain data: in, above.
+  || starts(name, ['DurableObjectState', 'DurableObjectStorage', 'SqlStorage', 'SqlStorageCursor'])
   || /^Node[A-Z]/.test(name) || starts(name, ['process', 'console', 'fetch', 'performance', 'crypto',
     'ImportMeta', 'ImportAssertions', 'ImportAttributes', 'ImportCallOptions', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder',
     'SubtleCrypto',

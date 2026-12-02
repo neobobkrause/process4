@@ -330,6 +330,54 @@ export class Store {
   assert.deepEqual(outside(r, 'R2').map((o) => o.line), [15]);
 });
 
+test('D (deeper): a module decoding its own Durable Object (ctx.storage.sql) stored JSON is its own channel (no R2); a caller\'s value still is not', () => {
+  // The deferred, deeper part of D (process/research/civicsmith-worker-tool-gaps-02dec.md): a Worker module that reads
+  // its OWN tables directly via workerd ctx.storage.sql (raw Durable-Object SQLite), with no get/list/put handle. The
+  // state (ctx/state) is handed to the Durable Object by the runtime, so a DurableObjectState in the module's own files
+  // is by definition the module's own storage; its rows are the module's own channel, exactly as node:sqlite's and
+  // @storedrows rows are. Recognised tool-only (a modelled host type + ownership data-flow), with no new author form.
+  const root = caseProduct({ 'src/u/index.mjs': `/** @typedef {{ theme: string }} Settings */
+export class Store {
+  /** @type {DurableObjectState} */
+  ctx;
+  /** @param {DurableObjectState} ctx */
+  constructor(ctx) { this.ctx = ctx; this.ctx.storage.sql.exec('create table kv (k text primary key, v text)'); }
+  /** @param {string} k @param {Settings} value @returns {void} */
+  put(k, value) { this.ctx.storage.sql.exec('insert into kv (k, v) values (?, ?)', k, JSON.stringify(value)); }
+  /** @param {string} k @returns {Settings | undefined} */
+  get(k) {
+    const row = this.ctx.storage.sql.exec('select v from kv where k = ?', k).one();
+    if (typeof row.v !== 'string') return undefined;
+    return /** @type {Settings} */ (JSON.parse(row.v));
+  }
+  /** @returns {(Settings | undefined)[]} */
+  all() {
+    const rows = this.ctx.storage.sql.exec('select v from kv').toArray();
+    return rows.map((r) => typeof r.v === 'string' ? /** @type {Settings} */ (JSON.parse(r.v)) : undefined);
+  }
+  /** @param {unknown} blob @returns {Settings} */
+  fromCaller(blob) { return /** @type {Settings} */ (JSON.parse(String(blob))); }
+}
+/** @param {DurableObjectState} state @param {string} k @returns {Settings | undefined} */
+export function readOne(state, k) {
+  const row = state.storage.sql.exec('select v from kv where k = ?', k).one();
+  if (typeof row.v !== 'string') return undefined;
+  return /** @type {Settings} */ (JSON.parse(row.v));
+}
+` });
+  const r = read(root, 'u');
+  // own-storage decodes are own channel: get() via .one() (line 13), all() via .toArray().map (line 18), and the
+  // ctx/state PARAMETER of a plain function (readOne, line 27) — only the decode of the caller's value (fromCaller,
+  // line 21) raises R2. A foreign Durable Object's storage is not expressible: a stub to another DO is a Fetcher,
+  // reached by fetch/RPC (a Response or RPC value), never a DurableObjectStorage, so there is no cross-module provider
+  // to under-tell here.
+  assert.deepEqual(outside(r, 'R2').map((o) => o.line), [21]);
+  // the Durable Object SQL storage is modelled and classified as reaching out (out), as node:sqlite's DatabaseSync is
+  const cls = hostFacilities();
+  for (const f of ['DurableObjectState.storage', 'DurableObjectStorage.sql', 'SqlStorage.exec', 'SqlStorageCursor.one', 'SqlStorageCursor.toArray']) assert.equal(cls.get(f), 'out', f);
+  assert.equal(cls.get('SqlStorageValue'), 'in');
+});
+
 test('B: a host-declared type stays the host\'s even where a package augments it, whichever declaration the checker lists first', () => {
   // URL is declared by the host; a package augments it (adds a member). The checker may list either declaration first.
   const hostFile = fileURLToPath(new URL('../lib/notice/node.d.ts', import.meta.url));
