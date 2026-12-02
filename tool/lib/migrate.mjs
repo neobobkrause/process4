@@ -73,22 +73,36 @@ export function exportState(ctx, a) {
 // terminal merge or close. Each carries its GitHub time (`at`) and a natural idempotency key, shared by import and
 // reconcile so a fact already in the store collapses to a duplicate — the service's dedup hash is of kind+body+actor, not
 // the time, so the same fact sent with a time (import) or without one (reconcile) is the same event. `view` is readView's.
-function jobFactEvents(ctx, view) {
+// A terminal (merged or closed) job PR's lifecycle facts are all on the PR object itself (created_at, merged_at,
+// closed_at, state) — its `job.opened` and `job.merged`/`job.closed` need no comments-read. Only an OPEN job PR's
+// per-PR detail is read from its comments: the job block (kind/session), the test record and the blocked record, which
+// belong to the round's live, open jobs and are not shown for historical PRs on the dashboard. This matters at scale: a
+// product with a long tranche has hundreds of terminal job PRs, and one comments-read each — serial, paced at ~22 REST
+// points/min — makes `state import`/`reconcile` crawl; open jobs are a handful. A terminal PR's `job.opened` carries the
+// default kind/session (the same default the open path uses when a PR has no job block), and the module's converted
+// state is unaffected: it is carried by the `module.declared` event (moduleList's `view.converted`, read from the job
+// blocks of merged PRs) and never depends on a terminal `job.opened`'s kind. Every emitted event keeps the same natural
+// idempotency key and body shape it had, so re-runs still dedupe.
+export function jobFactEvents(ctx, view) {
   const events = [];
   for (const pr of view.prs) {
     const m = (pr.head?.ref || '').match(JOB);
     if (!m) continue;
     const module = m[1];
-    const comments = ctx.gh.comments(ctx.slug, pr.number);
-    const jb = jobBlockOf(comments)?.data || null;
-    const jr = jobRecordOf(comments);
-    const tr = testRecordOf(comments)?.data || null;
     const opened = pr.created_at || pr.merged_at || pr.closed_at || now();
-    events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module, kind: jb?.kind || 'ordinary', session: jb?.session || null } });
-    if (tr && tr.commit) events.push({ at: tr.written || opened, key: jobKey('tests', pr.number, tr.commit), kind: 'job.tests', body: { pr: pr.number, passed: tr.result === 'pass', count: tr.passed ?? null } });
-    if (jr?.data?.blocked) events.push({ at: jr.comment?.updated_at || jr.comment?.created_at || opened, key: jobKey('blocked', pr.number), kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
-    if (pr.merged_at) events.push({ at: pr.merged_at, key: jobKey('merged', pr.number), kind: 'job.merged', body: { pr: pr.number } });
-    else if (pr.state === 'closed') events.push({ at: pr.closed_at || opened, key: jobKey('closed', pr.number), kind: 'job.closed', body: { pr: pr.number } });
+    if (pr.state === 'open') {
+      const comments = ctx.gh.comments(ctx.slug, pr.number);
+      const jb = jobBlockOf(comments)?.data || null;
+      const jr = jobRecordOf(comments);
+      const tr = testRecordOf(comments)?.data || null;
+      events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module, kind: jb?.kind || 'ordinary', session: jb?.session || null } });
+      if (tr && tr.commit) events.push({ at: tr.written || opened, key: jobKey('tests', pr.number, tr.commit), kind: 'job.tests', body: { pr: pr.number, passed: tr.result === 'pass', count: tr.passed ?? null } });
+      if (jr?.data?.blocked) events.push({ at: jr.comment?.updated_at || jr.comment?.created_at || opened, key: jobKey('blocked', pr.number), kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
+    } else {
+      events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module, kind: 'ordinary', session: null } });
+      if (pr.merged_at) events.push({ at: pr.merged_at, key: jobKey('merged', pr.number), kind: 'job.merged', body: { pr: pr.number } });
+      else if (pr.state === 'closed') events.push({ at: pr.closed_at || opened, key: jobKey('closed', pr.number), kind: 'job.closed', body: { pr: pr.number } });
+    }
   }
   return events;
 }
