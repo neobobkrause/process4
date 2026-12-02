@@ -264,6 +264,30 @@ test('dashboard: the owner stop and slot number come from the shared-state recor
   assert.equal(d2.stop, null);
 });
 
+test('dashboard R4.1: the stop record halts the derived views — no next module, a ready job not flagged as stuck', () => {
+  // The stop lives only in the `stop` RECORD (no stop.set event), so the event-folded state reads "running". The dashboard
+  // must thread the record stop into the derived views, or it shows work proceeding under a halt: a `next` module to pick up
+  // and a ready job flagged as stuck. R4.1.
+  const s = fold([
+    mods(3, 0),                                                  // three modules, none converted
+    ev('20:03', 'slots.set', { number: 8 }),
+    ev('20:04', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion', session: 'J1' }),
+    ev('20:05', 'job.tests', { pr: 1, passed: true }),           // m1 ready; nothing holds it (m1 uses nothing)
+  ]);
+  const run = dashboard(s, { now: '2026-11-26T22:00:00.000Z' });
+  assert.equal(run.running, true);
+  assert.equal(run.jobs.ready, 1);
+  assert.ok(run.jobs.next && run.jobs.next.module);              // a next module is named while running
+  assert.equal(run.anomaly_counts.ready_waiting, 1);            // the un-held ready job reads as stuck while running
+  // the owner's stop record stands: next is null-with-stop and the ready job is no longer an anomaly (the stop holds it)
+  const stop = { stopped: true, since: '2026-12-02T15:26Z', words: 'Instruction: stop all work' };
+  const d = dashboard(s, { now: '2026-11-26T22:00:00.000Z', stop });
+  assert.equal(d.running, false);
+  assert.equal(d.jobs.next, null);
+  assert.match(d.jobs.next_why, /stop stands/);
+  assert.equal(d.anomaly_counts.ready_waiting, 0);
+});
+
 test('plan.set stores the plan and syncs the charter to the current purpose; plan.advance moves current and re-derives', () => {
   const purposes = [
     { kind: 'conversions-only', name: 'Convert every module', focus: 'conversions', condition: 'every module converted' },
