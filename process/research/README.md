@@ -49,6 +49,14 @@ control-panel act (PR 528) ran `p4 dashboard --html` unconditionally, which exit
 by hand (rule 5). `starting_texts/` → needs the owner's marked word to merge. Also records: the halt is a per-product `stop`
 record and the version move does not clear it (the owner's 2 Dec question) — resume came from the instruction's "resume".
 
+**Branch reuse after a drop** (civicsmith t4, 2 Dec) — `branch-reuse-after-drop-02dec.md`: after a drop, surviving
+`job/<module>.<n>` branches made next-job (numbering from the view's now-gone pull requests) hand out a used number, and
+`branch` silently reused the stale branch (job/test-support.7, 465 commits back, dropped code). **FIXED** (PROCESS #43): a
+`freshJobName` helper skips any number an origin branch already holds, so a job always starts fresh from the tranche tip
+(both next-job paths; 443 tests green). Chose the naming fix over a `branch` topological staleness guard (behind-but-valid
+retry and stale-dropped branch are topologically indistinguishable; `merge`/ARCH diff-check is the content backstop). Keep
+ARCH's diff-check until civicsmith re-moves. PROCESS authority; mine to merge.
+
 **Scale** — `scale-thread-29nov.md`: the scale synthesis (the scale invariant; Class A externalise-and-slice vs Class B
 genuine-global-ripple; decision-folding and single-home). Read first for scale work.
 

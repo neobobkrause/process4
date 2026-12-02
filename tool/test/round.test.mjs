@@ -43,6 +43,15 @@ function startJob(t, module) {
   return t.gh.s.prs.at(-1);
 }
 
+test('next-job skips a job number whose job/<module>.<n> branch still exists on origin (a dropped tranche left it), so a new job never reuses a stale branch', () => {
+  const t = product();
+  // A dropped tranche leaves its job branches on origin (no session deletes a branch); the plain next number would
+  // name one, and `branch` would reuse it, landing the job on dropped code. next-job must skip it. (fault: branch reuse after a drop)
+  git(['push', '-q', 'origin', 'main:refs/heads/job/dates.2'], { cwd: t.root });
+  t.out.length = 0; nextJob(t.ctx);
+  assert.deepEqual(t.out.slice(0, 2), ['module: dates', 'branch: job/dates.3']);
+});
+
 test('next-job picks the earliest ready module, one for each call, and stops at the share', () => {
   const t = product();
   nextJob(t.ctx);
