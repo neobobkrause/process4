@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ts, tagsOf, tagText, lineOf, docsOf, forEachNode } from './ts.mjs';
-import { makeCanon } from './canon.mjs';
+import { makeCanon, memberKey } from './canon.mjs';
 
 /** Does the module carry interface comments at all? (Mechanical: any JSDoc tag that states a kind.) */
 export function hasInterfaceComments(mod) {
@@ -113,10 +113,10 @@ export function makeLister(program, tree) {
             }
           } else if (C.isHandle(t)) {
             const props = checker.getPropertiesOfType(t);
-            const names = props.map((p) => p.name).sort();
+            const names = props.map((p) => memberKey(p)).sort();
             entries[name] = { kind: 'handle kind', handsBack: { k: 'names', names }, bounds: [], where };
             for (const p of props) {
-              const e = `${name}.${p.name}`;
+              const e = `${name}.${memberKey(p)}`;
               const mt = checker.getNonNullableType(checker.getTypeOfSymbol(p));
               const sigs = mt.getCallSignatures();
               const a = newCtx(), h = newCtx();
@@ -126,7 +126,7 @@ export function makeLister(program, tree) {
                 accepts = { k: 'params', items: c.params, ...(c.tparams ? { tparams: c.tparams } : {}) };
                 handsBack = c.ret;
               } else handsBack = C.canon(mt, h);
-              entries[e] = { kind: 'method', accepts, handsBack, bounds: [...boundsFor(bounds, p.name, names), ...nestedBounds(a), ...nestedBounds(h)], where };
+              entries[e] = { kind: 'method', accepts, handsBack, bounds: [...boundsFor(bounds, memberKey(p), names), ...nestedBounds(a), ...nestedBounds(h)], where };
               // Iteration 3 (rule 12): a member that may be missing says so.
               const raw = checker.getTypeOfSymbol(p);
               if (p.flags & ts.SymbolFlags.Optional || (raw.flags & ts.TypeFlags.Union && raw.types.some((x) => x.flags & ts.TypeFlags.Undefined))) entries[e].optional = true;
@@ -165,8 +165,8 @@ export function makeLister(program, tree) {
           entries[name] = { kind: 'class', accepts: { k: 'params', items: c.params }, handsBack: c.ret, bounds: [...ownBounds, ...nestedBounds(a), ...nestedBounds(h)], where };
           // Iteration 5 (rule 27): each member of the class, static or not, is an entry of its own.
           const members = [
-            ...checker.getPropertiesOfType(t).filter((p) => p.name !== 'prototype').map((p) => [`${name}.${p.name}`, p]),
-            ...checker.getPropertiesOfType(checker.getDeclaredTypeOfSymbol(sym)).map((p) => [`${name}#${p.name}`, p]),
+            ...checker.getPropertiesOfType(t).filter((p) => p.name !== 'prototype').map((p) => [`${name}.${memberKey(p)}`, p]),
+            ...checker.getPropertiesOfType(checker.getDeclaredTypeOfSymbol(sym)).map((p) => [`${name}#${memberKey(p)}`, p]),
           ];
           for (const [e, p] of members) {
             const mt = checker.getTypeOfSymbol(p);

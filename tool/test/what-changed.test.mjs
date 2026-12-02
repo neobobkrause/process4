@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadTree } from '../lib/notice/model.mjs';
-import { changedItems } from '../lib/notice/notice.mjs';
+import { changedItems, memberChanges } from '../lib/notice/notice.mjs';
 import { moduleMeans } from '../lib/notice/means.mjs';
 import { loadReader } from '../lib/notice/ts.mjs';
 import { config, write } from './helpers.mjs';
@@ -294,4 +294,25 @@ export function box(f) { return f.left ? new Box() : new Box(); }
     assert.deepEqual(it.instances, [...new Set(by.flatMap((x) => x.instances))].sort(), name);
   }
   assert.ok(m.items.Fork.instances.length, 'Fork is named by an item that builds an instance');
+});
+
+test('A: a member reached by a symbol key is identified by its key, so adding an unrelated member does not report it changed', () => {
+  // the owner's decision A (2 Dec 2026): before, the checker named a symbol-keyed member `__@iterator@<id>`, whose id
+  // shifts when an unrelated member is added, making the tool report the keyed member as changed when it did not.
+  const before = `/** @typedef {{ size: number, [Symbol.toStringTag]: string }} Bag */
+/** @returns {Bag} */
+export function make() { return /** @type {Bag} */ ({ size: 0, [Symbol.toStringTag]: 'Bag' }); }
+`;
+  const after = before.replace('{ size: number,', '{ size: number, extra: string,');
+  const mb = moduleMeans(product({ p: before }), 'p').items;
+  const ma = moduleMeans(product({ p: after }), 'p').items;
+  // only the unrelated member is added; the symbol-keyed member is stable, neither added, removed nor changed
+  assert.deepEqual(memberChanges(mb.Bag, ma.Bag), { added: ['extra'], removed: [], changed: [], optional: [] });
+  // and its key is written stably by its symbol, not by a shifting number
+  const keys = Object.keys((ma.Bag.handsBack ?? ma.Bag.accepts).props);
+  assert.ok(keys.includes('[Symbol.toStringTag]') && !keys.some((k) => /__@/.test(k)), JSON.stringify(keys));
+  // a handle kind's symbol-keyed members are named the same stable way (listing.mjs)
+  const hb = `/** @typedef {{ at(i: number): number, [Symbol.iterator](): Iterator<number> }} Seq */\n/** @returns {Seq} */\nexport function seq() { return /** @type {Seq} */ (null); }\n`;
+  const handle = moduleMeans(product({ p: hb }), 'p').items.Seq;
+  assert.ok(handle.handsBack.names.includes('[Symbol.iterator]') && !handle.handsBack.names.some((k) => /__@/.test(k)), JSON.stringify(handle.handsBack.names));
 });
