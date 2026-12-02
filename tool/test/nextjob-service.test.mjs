@@ -66,6 +66,19 @@ test('next-job on the service backend prints the view\'s reason and hands out no
   assert.match(out.join('\n'), /none handed out: no free slot \(8 in use of 8\)/);
 });
 
+test('next-job on the service backend skips a job number whose branch still exists on origin (a dropped tranche left it)', () => {
+  const root = repo();
+  // a surviving branch from a dropped tranche: git keeps it, so its number must not be reused (fault: branch reuse after a drop)
+  git(['push', '-q', 'origin', 'main:refs/heads/job/orders.1'], { cwd: root });
+  const svc = fakeService({
+    records: baseRecords(),
+    next: { next: { module: 'orders', kind: 'ordinary', work: ['R2'] }, charter: { kind: 'ordinary', n: null, words: null }, why: 'ok' },
+  });
+  const { ctx, out } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(nextJob(ctx), 0);
+  assert.match(out.join('\n'), /branch: job\/orders\.2/);
+});
+
 test('next-job on the service backend holds (fail-safe) when the service is unreachable', () => {
   const svc = fakeService({ down: true });
   const { ctx, out } = ctxFor(repo(), fakeGitHub(), { serviceCall: svc.call });

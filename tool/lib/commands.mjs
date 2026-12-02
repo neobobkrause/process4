@@ -22,7 +22,7 @@ import { recordsOf, scopeForPR, usesOnly } from './testrun.mjs';
 
 import {
   JOB, JOB_MARK, RECORD_MARK, REQUIRED, chooseNext, describe, finished as isFinished, isBlocked, jobBlockOf, jobRecordOf, MEANING_MARK, meaningsOf,
-  convertedBlocks, hasConverted, moduleStates, nextJobName, openJob, readView, roundDone as isRoundDone, slots, workLines, workOf,
+  convertedBlocks, hasConverted, jobBranch, moduleStates, nextJobName, openJob, readView, roundDone as isRoundDone, slots, workLines, workOf,
 } from './round.mjs';
 import { earlierUsesAt } from './uses.mjs';
 import { loadTree } from './notice/model.mjs';
@@ -48,6 +48,21 @@ function intoBranch(ctx, cfg, into) {
   const d = ctx.gh.repo(ctx.slug).default_branch;
   ctx.log(`no process.json in the working tree: into the default branch ${d}; name another with --into <branch>`);
   return d;
+}
+
+// The next job's branch name for a module. nextJobName numbers from the module's job pull requests in the view;
+// after a drop those pull requests are gone from the view but their job/<module>.<n> branches remain on origin (no
+// session deletes a branch), so the plain number can name a surviving stale branch and `branch` would reuse it,
+// landing the job on dropped code. So skip any number an origin branch already holds: the job always starts on a
+// fresh branch `branch` makes from the tranche tip (fault: branch reuse after a drop).
+function freshJobName(ctx, view, module) {
+  const name = nextJobName(view, module);
+  const refs = git(['ls-remote', '--heads', 'origin', `refs/heads/job/${module}.*`], { cwd: ctx.root });
+  const re = new RegExp(`^refs/heads/job/${module.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.(\\d+)$`);
+  const nums = (refs || '').split('\n').map((l) => (re.exec(l.split(/\s+/)[1] || '') || [])[1]).filter(Boolean).map(Number);
+  const floor = nums.length ? Math.max(...nums) : 0;
+  const n = Number(name.slice(name.lastIndexOf('.') + 1));
+  return n > floor ? name : jobBranch(module, floor + 1);
 }
 
 const currentBranch = (root) => git(['branch', '--show-current'], { cwd: root }) || fail('the checkout is on no branch');
@@ -758,7 +773,7 @@ function nextJobViaService(ctx, cfg) {
   const write = (modules) => store.writeRecord(issue, records, 'round', { ...view.round, modules });
   if (!nv.next) { write(states); ctx.log(`none handed out: ${nv.why}`); return 0; }
   const module = nv.next.module;
-  const name = nextJobName(view, module);
+  const name = freshJobName(ctx, view, module);
   const entry = { module, state: 'open', pull_request: null, branch: name };
   const work = Array.isArray(nv.next.work) && nv.next.work.length ? nv.next.work : workLines(workOf(view, module));
   ctx.log(`module: ${module}`);
@@ -802,7 +817,7 @@ export function nextJob(ctx) {
     ctx.log(`then: open --branch ${pr.head.ref} prints its starting instructions`);
   } else {
     const w = workOf(view, pick.module);
-    const name = nextJobName(view, pick.module);
+    const name = freshJobName(ctx, view, pick.module);
     entry = { module: pick.module, state: 'open', pull_request: null, branch: name };
     ctx.log(`module: ${pick.module}`);
     ctx.log(`branch: ${name}`);
