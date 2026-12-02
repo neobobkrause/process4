@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { close, finishedCmd, nextJob, open, push, roundDoneCmd, branch, stateWrite } from '../lib/commands.mjs';
-import { hasConverted } from '../lib/round.mjs';
+import { dropMergedAt, hasConverted } from '../lib/round.mjs';
 import { parseBlock } from '../lib/github.mjs';
 import { mark } from '../lib/state.mjs';
 import { git } from '../lib/util.mjs';
@@ -296,16 +296,34 @@ test('a conversion is work only within the tranche\'s scope: where the scope nam
   assert.match(t.out.join('\n'), /^finished/);
 });
 
-test('a dropped tranche un-converts a module whose uses file the drop deleted, but keeps one still present (fault, 2 Dec)', () => {
-  const conv = { number: 1, merged_at: '2026-12-01T00:00:00Z', head: { ref: 'job/setup-words.1' } };
+test('after a drop a module is converted only by a conversion merged since the drop (fault PR 540, refined by ARCH #38, 2 Dec)', () => {
+  // blockOf gives a pull request's job-block kind: 1 and 3 are conversions, 4 is an ordinary/told job.
+  const blockOf = (n) => (n === 1 || n === 3 ? { kind: 'conversion' } : { kind: 'ordinary' });
+  const convBefore = { number: 1, merged_at: '2026-12-01T00:00:00Z', head: { ref: 'job/setup-words.1' } };
   const dropPr = { number: 2, merged_at: '2026-12-02T00:00:00Z', head: { ref: 'drop/t3' } };
-  const blockOf = (n) => (n === 1 ? { kind: 'conversion' } : null);
-  // No drop merged: the merged conversion stands, uses file unread.
-  assert.equal(hasConverted([conv], blockOf, 'setup-words', () => false), true);
-  // A drop merged and the module's uses file is gone (reverted to main's): not converted, so next-job re-offers it.
-  assert.equal(hasConverted([conv, dropPr], blockOf, 'setup-words', () => false), false);
-  // A drop merged but the uses file is still present (converted on main, or re-converted since): converted.
-  assert.equal(hasConverted([conv, dropPr], blockOf, 'setup-words', () => true), true);
-  // Never converted (no merged conversion): false regardless.
-  assert.equal(hasConverted([dropPr], blockOf, 'setup-words', () => true), false);
+  const convAfter = { number: 3, merged_at: '2026-12-03T00:00:00Z', head: { ref: 'job/setup-words.5' } };
+  const toldAfter = { number: 4, merged_at: '2026-12-03T00:00:00Z', head: { ref: 'job/setup-words.6' } };
+  const dropAt = dropMergedAt([convBefore, dropPr, convAfter]);
+  // No drop: a merged conversion stands.
+  assert.equal(hasConverted([convBefore], blockOf, 'setup-words', null), true);
+  // Drop merged, a conversion merged since: converted.
+  assert.equal(hasConverted([convBefore, convAfter], blockOf, 'setup-words', dropAt), true);
+  // Drop merged, only the pre-drop conversion and a told/ordinary job since (id-spaces): not converted — re-offer it.
+  assert.equal(hasConverted([convBefore, toldAfter], blockOf, 'setup-words', dropAt), false);
+  // Drop merged, nothing since (freshly dropped): not converted.
+  assert.equal(hasConverted([convBefore], blockOf, 'setup-words', dropAt), false);
+  // Never converted (no merged conversion): false regardless of a drop.
+  assert.equal(hasConverted([toldAfter], blockOf, 'setup-words', dropAt), false);
+});
+
+test('dropMergedAt finds the drop in the FULL pull-request list, which PR 540 wrongly filtered out (fault, 2 Dec)', () => {
+  const jobPr = { number: 1, merged_at: '2026-12-01T00:00:00Z', head: { ref: 'job/setup-words.1' } };
+  const drop1 = { number: 2, merged_at: '2026-12-02T00:00:00Z', head: { ref: 'drop/t3' } };
+  const drop2 = { number: 5, merged_at: '2026-12-04T00:00:00Z', head: { ref: 'drop/t4' } };
+  const openDrop = { number: 6, merged_at: null, head: { ref: 'drop/t5' } };
+  // The latest MERGED drop, read from a list that still holds job pull requests (the drop is not job-filtered away).
+  assert.equal(dropMergedAt([jobPr, drop1, drop2, openDrop]), '2026-12-04T00:00:00Z');
+  // No drop merged: null, so a merged conversion stands.
+  assert.equal(dropMergedAt([jobPr, openDrop]), null);
+  assert.equal(dropMergedAt([]), null);
 });
