@@ -7,8 +7,8 @@ change (design part 6, section 7).
 
 ## What is kept here
 
-- `design-decisions.md` and `design-decisions-2.md` — the record of the owner's
-  decisions about the Process4 design, one entry per subject, in two files; both are read. PROCESS is its only writer (design part 5, section 5). See the first file
+- `design-decisions.md`, `design-decisions-2.md` and `design-decisions-3.md` — the record of the owner's
+  decisions about the Process4 design, one entry per subject, in three files; all are read. PROCESS is its only writer (design part 5, section 5). See the first file
   for how it is ordered and the rule that the owner's exact dated words are kept
   and never edited.
 - `decisions-index.md` — one line for each subject of the record, with the file that holds it. PROCESS reads this index in
@@ -21,6 +21,10 @@ change (design part 6, section 7).
 - `research/` — PROCESS's working notes and research. PROCESS records its
   research here before it proposes a change, so the grounds of every proposal
   can be read (design part 6, section 7; rule 3 of PROCESS's starting text).
+- `requirements-register.md` — the requirements register (the owner's "Decision: enact
+  option B", 2 December 2026): per area, what Process4 must guarantee, with each
+  requirement's verification status. A PROCESS reference, read on demand and kept current
+  like the design; the verification discipline (design part 6, section 7).
 
 ## What is not kept here
 
