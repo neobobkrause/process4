@@ -288,6 +288,49 @@ test('dashboard R4.1: the stop record halts the derived views — no next module
   assert.equal(d.anomaly_counts.ready_waiting, 0);
 });
 
+test('dashboard R4.4: "this round" counts are scoped to the round boundary when the round record marks it, else to date', () => {
+  // The store attributes a job to a round only where the round record marks the round's start (round.since). Two jobs end
+  // before a round starts, one after, one stays open.
+  const s = fold([
+    mods(4, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion' }),
+    ev('20:05', 'job.merged', { pr: 1 }),
+    ev('20:06', 'job.opened', { pr: 2, module: 'm2', kind: 'ordinary' }),
+    ev('20:07', 'job.closed', { pr: 2 }),
+    ev('21:00', 'job.opened', { pr: 3, module: 'm3', kind: 'conversion' }),
+    ev('21:05', 'job.merged', { pr: 3 }),
+    ev('21:06', 'job.opened', { pr: 4, module: 'm4', kind: 'ordinary', session: 'J4' }),
+  ]);
+  // no round boundary: counts are to date (window 'overall') — every merged/closed job counts
+  const overall = dashboard(s, { now: '2026-11-26T22:00:00.000Z', round: { round: 2 } });
+  assert.equal(overall.jobs.window, 'overall');
+  assert.equal(overall.jobs.since, null);
+  assert.deepEqual([overall.jobs.merged, overall.jobs.closed], [2, 1]);
+  // a round that started at 20:30: only jobs that ended at/after it count (pr3 merged; nothing closed); open is live either way
+  const scoped = dashboard(s, { now: '2026-11-26T22:00:00.000Z', round: { round: 2, since: '2026-11-26T20:30:00.000Z' } });
+  assert.equal(scoped.jobs.window, 'round');
+  assert.equal(scoped.jobs.since, '2026-11-26T20:30:00.000Z');
+  assert.deepEqual([scoped.jobs.merged, scoped.jobs.closed, scoped.jobs.open], [1, 0, 1]);
+  // the boundary may also sit in round.scope.since
+  const viaScope = dashboard(s, { now: '2026-11-26T22:00:00.000Z', round: { round: 2, scope: { since: '2026-11-26T20:30:00.000Z' } } });
+  assert.deepEqual([viaScope.jobs.window, viaScope.jobs.merged], ['round', 1]);
+});
+
+test('dashboard R4.3: feeds mark which store-only facts are fed, so the panel can tell "not fed yet" from empty', () => {
+  // a bare import: module/job events but no plan, charter or session feed (plan set / charter set / sessions --from not run)
+  const bare = fold([mods(3, 0), ev('20:03', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion' })]);
+  assert.deepEqual(dashboard(bare, { now: '2026-11-26T21:00:00.000Z' }).feeds, { any: true, plan: false, charter: false, roles: false });
+  // a genuinely empty store: no events at all
+  assert.deepEqual(dashboard(fold([]), {}).feeds, { any: false, plan: false, charter: false, roles: false });
+  // once fed: a plan (which syncs the charter) and a role session
+  const fed = fold([
+    mods(3, 0),
+    ev('20:01', 'plan.set', { purposes: [{ kind: 'conversions-only', name: 'Convert' }] }),
+    ev('20:02', 'session.created', { session: 'A2', title: 'proddy ARCH #2' }),
+  ]);
+  assert.deepEqual(dashboard(fed, { now: '2026-11-26T21:00:00.000Z' }).feeds, { any: true, plan: true, charter: true, roles: true });
+});
+
 test('plan.set stores the plan and syncs the charter to the current purpose; plan.advance moves current and re-derives', () => {
   const purposes = [
     { kind: 'conversions-only', name: 'Convert every module', focus: 'conversions', condition: 'every module converted' },

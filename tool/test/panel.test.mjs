@@ -112,6 +112,36 @@ test('renderPanel degrades to calm empty states on a near-empty store, without t
   assert.ok(html.includes('nothing the charter allows is waiting'), 'the next-why shows when there is no next job');
 });
 
+test('renderPanel labels the round tile honestly: "This round" with a round window, else "Overall / to date" (R4.4)', () => {
+  const scoped = { ...fullDashboard, jobs: { ...fullDashboard.jobs, window: 'round' } };
+  const h1 = renderPanel({ dashboard: scoped, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(h1.includes('>This round<'), 'the round tile reads "This round" when the counts are scoped to the round');
+  assert.ok(h1.includes('finished this round'), 'the note says this round');
+  // no window (lifetime data) -> honest "Overall / to date", never a "This round" claim over whole-log totals
+  const overall = { ...fullDashboard, jobs: { ...fullDashboard.jobs, window: 'overall' } };
+  const h2 = renderPanel({ dashboard: overall, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(h2.includes('>Overall<'), 'the round tile reads "Overall" without a round boundary');
+  assert.ok(h2.includes('to date'), 'the note says to date');
+  assert.ok(!h2.includes('>This round<'), 'it never claims "This round" over to-date totals');
+});
+
+test('renderPanel shows "not fed yet" for plan/charter and roles when the store has events but the feeds have not run (R4.3)', () => {
+  const notFed = {
+    ...fullDashboard, plan: null, focus: null, roles: {},
+    feeds: { any: true, plan: false, charter: false, roles: false },
+  };
+  const html = renderPanel({ dashboard: notFed, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(html.includes('Not fed yet'), 'the focus box says not fed yet');
+  assert.ok(html.includes('plan set'), 'it names the plan set command');
+  assert.ok(html.includes('sessions --from'), 'the roles block names the sessions feed');
+  assert.ok(!html.includes('No build plan or charter is recorded'), 'not the bare "none recorded" empty state');
+  // a genuinely fresh store (no events) keeps the calm empty states, not "not fed yet"
+  const fresh = { ...notFed, feeds: { any: false, plan: false, charter: false, roles: false } };
+  const h2 = renderPanel({ dashboard: fresh, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(!h2.includes('Not fed yet'), 'a fresh store does not say not fed yet');
+  assert.ok(h2.includes('No standing roles recorded'), 'a fresh store keeps the calm empty roles state');
+});
+
 test('renderPanel handles a wholly missing argument without throwing', () => {
   let html;
   assert.doesNotThrow(() => { html = renderPanel(); });
