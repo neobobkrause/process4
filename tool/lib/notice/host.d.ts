@@ -380,6 +380,34 @@ declare module 'node:sqlite' {
   }
   export type StatementSync = NodeStatementSync;
 }
+// workerd's Durable Object SQL storage (developers.cloudflare.com/durable-objects/api/storage-api, /sql-api): the raw,
+// per-instance SQLite a Durable Object reads and writes through ctx.storage.sql, with no get/list/put handle. sql.exec
+// runs a statement and hands back a cursor over the rows it read; the cursor's one(), toArray(), raw(), next() and
+// iteration read those rows back. Modelled as host-declared (the owner's decision D, 2 Dec 2026, deeper piece), so a
+// module reading its own Durable Object storage has a known host type, as node:sqlite's DatabaseSync gives one for a
+// database opened in the process. The state (ctx/state) is handed to the Durable Object by the runtime; its stored rows
+// are the module's own channel (refs.mjs, ownChannel/ownSqlCursor), as node:sqlite's and @storedrows rows are.
+type SqlStorageValue = ArrayBuffer | string | number | null;
+interface SqlStorageCursor<T extends Record<string, SqlStorageValue> = Record<string, SqlStorageValue>> {
+  next(): IteratorResult<T>;
+  toArray(): T[];
+  one(): T;
+  raw(): IterableIterator<SqlStorageValue[]>;
+  readonly columnNames: string[];
+  readonly rowsRead: number;
+  readonly rowsWritten: number;
+  [Symbol.iterator](): IterableIterator<T>;
+}
+interface SqlStorage {
+  exec<T extends Record<string, SqlStorageValue> = Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]): SqlStorageCursor<T>;
+  readonly databaseSize: number;
+}
+interface DurableObjectStorage {
+  readonly sql: SqlStorage;
+}
+interface DurableObjectState {
+  readonly storage: DurableObjectStorage;
+}
 declare module 'node:events' {
   export class EventEmitter {
     on(event: string, listener: (...args: any[]) => void): EventEmitter;

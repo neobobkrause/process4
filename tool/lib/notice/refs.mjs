@@ -266,6 +266,9 @@ const HOLDER_MEMBERS = new Set(['length', 'size', 'at', 'get', 'has', 'keys', 'v
 const CALLBACK_MEMBERS = new Set(['map', 'filter', 'find', 'findLast', 'findIndex', 'findLastIndex', 'some', 'every', 'forEach', 'flatMap', 'reduce', 'reduceRight', 'then', 'catch', 'finally', 'sort', 'toSorted']);
 /** The reads of a prepared statement of the module's own database (node:sqlite): what it hands back is the module's own. */
 const SQL_READS = new Set(['get', 'all', 'iterate']);
+/** The reads of a Durable Object SQL cursor of the module's own storage (workerd ctx.storage.sql.exec(...)): one(),
+ * toArray(), raw() and next() hand back what the module wrote, as a node:sqlite statement's get/all/iterate do. */
+const SQL_STORAGE_READS = new Set(['one', 'toArray', 'raw', 'next']);
 
 /**
  * @param tree the product (model.mjs)
@@ -778,6 +781,10 @@ export function readReferences(tree, moduleId, opts = {}) {
       // rows read back from a database the module itself owns (node:sqlite): its own channel, as @storedrows rows are.
       // The store (a DatabaseSync the module declares) and the statement it prepares stand for what the module wrote.
       if (ts.isPropertyAccessExpression(e.expression) && SQL_READS.has(e.expression.name.text) && ownStatement(e.expression.expression)) return true;
+      // rows read back from the Durable Object SQL storage the module itself owns (workerd ctx.storage.sql): its own
+      // channel, as node:sqlite rows are. The cursor a .exec(sql) hands back stands for what the module wrote; one(),
+      // toArray(), raw() and next() read those rows.
+      if (ts.isPropertyAccessExpression(e.expression) && SQL_STORAGE_READS.has(e.expression.name.text) && ownSqlCursor(e.expression.expression)) return true;
       // rows of a shared table the module itself owns (@storedrows), named through the store's carrier
       const c = carrierOf(checker, e);
       if (c?.kind === 'table' && c.names?.length) return c.names.every((t) => ownTables().has(t));
@@ -908,6 +915,38 @@ export function readReferences(tree, moduleId, opts = {}) {
     if (ts.isIdentifier(e)) {
       const d = resolve(checker.getSymbolAtLocation(e))?.valueDeclaration;
       if (d && ts.isVariableDeclaration(d) && d.initializer && (d.parent.flags & ts.NodeFlags.Const)) return ownStatement(d.initializer, depth + 1);
+    }
+    return false;
+  }
+  /** Whether an expression's kind is one the host declares, by its name (DurableObjectState and its kin): the same test
+   *  ownDatabase makes for DatabaseSync, factored out for the Durable Object SQL chain. */
+  const hostTypeNamed = (e, name) => { const t = typeAt(e); const s = t?.symbol; return !!s && s.name === name && (s.declarations ?? []).some((d) => isHostFile(d.getSourceFile())); };
+  /** The SqlStorage of a Durable Object the module itself owns, reached as ctx.storage.sql from the module's own
+   *  DurableObjectState. Unlike a node:sqlite database (ownDatabase), the state may be the ctx/state PARAMETER of the
+   *  module's own constructor or fetch: workerd hands each Durable Object its own state, so a DurableObjectState in the
+   *  module's own files is by definition the module's own storage — there is no caller-handed foreign DO storage to read
+   *  (a stub to another Durable Object is a Fetcher, reached by fetch/RPC, not a DurableObjectStorage). */
+  function ownDurableSql(e) {
+    while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
+    if (!ts.isPropertyAccessExpression(e) || e.name.text !== 'sql' || !hostTypeNamed(e, 'SqlStorage')) return false;
+    const storage = e.expression;
+    if (!ts.isPropertyAccessExpression(storage) || storage.name.text !== 'storage' || !hostTypeNamed(storage, 'DurableObjectStorage')) return false;
+    const state = storage.expression;
+    if (!hostTypeNamed(state, 'DurableObjectState')) return false;
+    const s = ts.isPropertyAccessExpression(state) ? checker.getSymbolAtLocation(state.name) : ts.isIdentifier(state) ? checker.getSymbolAtLocation(state) : undefined;
+    const d = s?.valueDeclaration;
+    return !!d && !d.getSourceFile().isDeclarationFile && tree.moduleOfFile(d.getSourceFile().fileName) === mod.id
+      && (ts.isVariableDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d) || ts.isPropertyAccessExpression(d) || ts.isBinaryExpression(d) || ts.isParameter(d));
+  }
+  /** A Durable Object SQL cursor of the module's own storage (ctx.storage.sql.exec(sql)), written in place or held
+   *  under a const name — mirrors ownStatement for node:sqlite. Its rows are the module's own channel. */
+  function ownSqlCursor(e, depth = 0) {
+    if (!e || depth > 6) return false;
+    while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
+    if (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === 'exec') return ownDurableSql(e.expression.expression);
+    if (ts.isIdentifier(e)) {
+      const d = resolve(checker.getSymbolAtLocation(e))?.valueDeclaration;
+      if (d && ts.isVariableDeclaration(d) && d.initializer && (d.parent.flags & ts.NodeFlags.Const)) return ownSqlCursor(d.initializer, depth + 1);
     }
     return false;
   }
