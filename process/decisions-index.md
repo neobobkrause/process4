@@ -51,3 +51,4 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The reading model — a bounded core plus reference reading (partial, delayed, avoided); preparing a product's canon — `design-decisions-3.md`
 - The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D) — `design-decisions-3.md`
 - The state service is a named bring-up step, assigned to ROOT — `design-decisions-3.md`
+- An update to the process does not change a product's development running or stopped state — `design-decisions-3.md`
