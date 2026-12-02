@@ -469,6 +469,30 @@ export function ready(ctx, n) {
 
 export const CONVERSION_MARK = 'process4-conversion';
 
+// The conversion report fits one comment, as a notice comment and a job block do (NOTICE_LIMIT, under GitHub's 65,536):
+// its `waits` (one line per place still outside the standard) and `copies` can run long for a barely-converted module.
+// The tool refuses nothing for size (design part 6 §5), so where the whole report is too large it keeps the largest prefix
+// of each list that fits and records how many it left out, rather than fail the write (the fault jurisdictions #7 hit on a
+// Worker conversion: HTTP 422, "Body is too long"). `waits` is trimmed first (the longer list), then `copies`.
+export function fitReport(data) {
+  const fits = (d) => block(CONVERSION_MARK, d).length < NOTICE_LIMIT;
+  let d = data;
+  for (const key of ['waits', 'copies']) {
+    if (fits(d)) break;
+    const full = Array.isArray(d[key]) ? d[key] : [];
+    if (!full.length) continue;
+    const at = (k) => {
+      const x = { ...d, [key]: full.slice(0, k) };
+      if (k < full.length) x[`${key}_cut`] = `${full.length - k} of ${full.length} left out: too large for one comment`;
+      return x;
+    };
+    let lo = 0; let hi = full.length;
+    while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (fits(at(mid))) lo = mid; else hi = mid - 1; }
+    d = at(lo);
+  }
+  return d;
+}
+
 /**
  * The conversion's report (build text 1b, command 4; build text 5, section 5), written once a conversion job is marked
  * ready, for the owner's review, and rewritten in place: from the module's uses file at the head, and from the base as
@@ -505,7 +529,7 @@ function conversionReport(ctx, pr, module) {
     cost: 'unmeasured',
   };
   if (!head) data.note = `the head holds no uses file of ${module} that can be read`;
-  const body = block(CONVERSION_MARK, data);
+  const body = block(CONVERSION_MARK, fitReport(data));
   const had = ctx.gh.comments(ctx.slug, pr.number).find((c) => parseBlock(c.body, CONVERSION_MARK));
   if (had) ctx.gh.editComment(ctx.slug, had.id, body); else ctx.gh.addComment(ctx.slug, pr.number, body);
   ctx.log(`the conversion's report is written on pull request ${pr.number}: ${Object.entries(converted).map(([r, k]) => `${r} ${k}`).join(', ') || 'no place converted'}; ${data.waits.length} place(s) still outside`);
