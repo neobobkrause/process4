@@ -46,14 +46,26 @@ this way).
 - Detect the drop from the FULL PR list (not job-filtered): the latest merged PR whose head starts with `drop/`. Pass it
   (`drop`, or its `merged_at`) into `hasConverted` from every call site: `readView` (round.mjs ~143), `notify.mjs:239`
   (`isConverted`), `commands.mjs:378` (job-block `converted`).
-- New rule in `hasConverted`: `convPRs` = merged conversion-kind PRs for the module. If none → false. If no drop → true.
-  After a drop: `converted = hasUses(module) AND ( some convPR merged SINCE the drop, OR no job PR merged for the module
-  since the drop at all )`. Cases: freshly dropped (uses file gone) → false → conversion; **id-spaces** (told job since the
-  drop, no conversion since) → false → conversion (overwrites the told uses file; no manual act); re-converted since drop →
-  true; prior-tranche/main (uses file present, nothing merged since the drop) → true.
-- Tests (round.test.mjs): no drop; drop+uses-gone→not converted; drop+told-job-uses-file-present→not converted;
-  drop+re-conversion→converted; prior-main (uses present, nothing since drop)→converted. Run **test:fast AND notice-proof**
-  (isConverted feeds who-is-told). PROCESS authority (tool fix), yours to merge. civicsmith collects it by a re-move.
+- Rule in `hasConverted` (**refined by ARCH #38 — use this, not my first draft**): if no merged conversion-kind PR for the
+  module ever → false. If no drop → true (a merged conversion stands). **After a drop: converted = a conversion-kind PR of
+  the module merged SINCE the drop** (`merged_at > dropAt`). Nothing about uses-file presence — because a uses file can be
+  written after a drop by a non-conversion source and must not count (ARCH's catch: **journey-check**'s uses file landed via
+  a non-job bulk PR 1813/1814 after the drop, no conversion since, and main has no uses file for it; my earlier "no job since
+  the drop → converted" clause would have wrongly kept it converted). The `hasUses` parameter becomes unnecessary (a
+  conversion since the drop implies its uses file). This matches PR 540's accepted principle: re-offering a no-op conversion
+  is self-correcting, far better than silently skipping. For a product whose main holds prior-tranche conversions (civicsmith
+  does not), such a module simply gets a cheap re-offered conversion — acceptable.
+- Cases: freshly dropped (no conversion since) → not converted → conversion; **id-spaces** (told job 1848 since the drop, no
+  conversion since) → not converted → conversion, overwrites the told uses file, no manual act; **journey-check** (uses file
+  from a non-job PR since the drop, no conversion since) → not converted → conversion; re-converted since the drop
+  (doctypes, ocr-worker, sheet-worker, file-scanner, op-grades, member-roster, record-core, membership, …) → converted;
+  told/ordinary job after a real conversion (member-roster's 1821) → still converted.
+- Tests (round.test.mjs): no drop; drop + conversion since → converted; drop + only a told/ordinary job since → not
+  converted; drop + uses file from a non-job source since, no conversion → not converted; drop + nothing since → not
+  converted. Run **test:fast AND notice-proof** (isConverted feeds who-is-told). PROCESS authority (tool fix), yours to
+  merge. civicsmith collects it by a re-move. (ARCH is already closing the held told PRs 1850–1854 and opening no jobs until
+  the re-move; note 3 from ARCH: test-support + the reverted modules show "finished" in round t4/1 though unconverted — the
+  fix restores them.)
 - **I told ARCH #38** (via coordinator #18 `session_012hdw2VE1EDABJjecGppjWA`): the fix auto-rejudges id-spaces; meanwhile
   HOLD and CLOSE the held told PRs (subresources 1850, ooxml 1851, csv-reader 1852, office-readers 1853, odf-reader 1854);
   reverted modules get their conversions after the re-move. Tell the coordinator when it's merged so the owner can time the
