@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 42013,
+      "bytes": 43680,
       "header": null,
-      "lines": 426,
+      "lines": 444,
       "last_section": "Entries",
       "homes": [
         {
@@ -1397,6 +1397,11 @@
           "subject": "The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D)",
           "line": 392,
           "key": "The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D)"
+        },
+        {
+          "subject": "The state service is a named bring-up step, assigned to ROOT",
+          "line": 428,
+          "key": "The state service is a named bring-up step, assigned to ROOT"
         }
       ]
     },

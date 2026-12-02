@@ -424,3 +424,21 @@ a new design, so it was not guessed. Grounds: `process/research/civicsmith-worke
 
 **The owner's words.** 2 December 2026, PROCESS #42's session, on the options above put to him (A/B/C/D, recommended as one
 tool change): "Decision: A, B, C and D".
+
+### Subject: The state service is a named bring-up step, assigned to ROOT
+
+**The rule as it now stands.** Setting up a product's state service — the operational store (part 6 §5) the development
+dashboard reads — is a named step of bringing a product up, not an afterthought left to be remembered. Its process config
+names the service (`state`, build text 2d §7), and ROOT populates it from the current GitHub state with `p4 state import` on
+its start (re-runnable; `p4 reconcile` where the store and GitHub diverge). A product is brought up without the store only
+where the owner explicitly chooses to skip it, recorded in his decisions, never by silent omission; without it there is no
+development dashboard. Design part 6 §8 states it; ROOT's starting text names the act in its acts and its start sequence.
+
+**Why.** civicsmith reached its development stop with no dashboard: the store had been skipped at its restart (the owner's
+"skip the store import", relayed 00:29Z 2 Dec), and nothing in the design or any role's starting text made store setup a
+named, assigned step, so the omission was silent and `p4 state import` — named in the tool as ROOT's act — sat in no role's
+charter (ARCH #38 and ROOT #16/#17 met this as a process fault, 2 Dec). This closes the assignment/ordering gap behind it; it
+adds no test, gate, review or stop — it names and assigns an act that already existed in the tool.
+
+**The owner's words.** 2 December 2026, on his standing page, on the option "Named & assigned step (recommended)" put to him
+(the choices: no change / named-&-assigned step / always required): "Decision: as recommended". Built as pull request 557.
