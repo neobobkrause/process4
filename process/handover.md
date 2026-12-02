@@ -48,25 +48,24 @@ notice-proof 10/10. Recorded in `changes` (PR 552) and `process/research/drop-co
   1850, ooxml 1851, csv-reader 1852, office-readers 1853, odf-reader 1854) and opening no jobs until the re-move. #44 has told
   the coordinator the fix is merged. The re-move waits on the owner's resume (see the gate).
 
-## THE DASHBOARD (the owner's gate)
-The dev dashboard is served from the **state service (store)**, which the owner **skipped at civicsmith's restart**
-(marked "Skip the store import", relayed 00:29Z). So civicsmith has no dashboard. The store is **verified live** (I ran
-`GET https://p4-state.believeinoakland.workers.dev/p/civicsmith/state` → HTTP 200, empty, seq 0 — keyed by product, no
-provisioning). Setup (during the stop, NOT mid-round — it switches civicsmith onto the store backend): add
-`state:{url,product:"civicsmith"}` to civicsmith's process.json → ROOT/role runs `p4 state import` → coordinator renders
-`p4 dashboard --html` and publishes the live page.
-- **Route (important):** this is a civicsmith product action. **ROOT #16 correctly refused to act on MY message** — only
-  the owner's NEW marked **Instruction:** to **coordinator #18** can reverse his "skip the store". So bring the owner the
-  dashboard as a clean plain decision: the impact + the one instruction to give coordinator #18. Do NOT route store/config
-  changes through ROOT on PROCESS's say-so.
-- **Open process question I was mid-checking:** `p4 state import` may not be named in any role's starting text (root.md
-  lists only state read / state write --create / state write). If the store-setup/import act is unassigned to a role,
-  that's a process gap — assign it and make store setup part of **bring-up** (see the owed process fix below).
-
-## OWED PROCESS FIX (the owner's point, vindicated)
-Make **store/dashboard setup a required part of bringing a product up** (before development), so it can't be silently
-skipped — and assign the `state import`/setup act to a role. This is the ordering gap behind the missing dashboard. Bring
-him options at the right altitude (impact, not mechanics). Design part 6 §8 (onboarding) is the home.
+## THE DASHBOARD + STORE-SETUP PROCESS FIX — process fix DONE (#44, PR 557); dashboard awaits the owner's re-move
+Both halves of the owner's gate are resolved on the process side; one civicsmith product action is left, which is his word.
+- **The owner's dashboard Instruction** (to coordinator #18, ~09:15Z 2 Dec, recorded in civicsmith's decisions): "Turn on
+  the development dashboard for civicsmith — set up the state store now, import the current state, and keep the dashboard live."
+- **The owed process fix — MERGED (PR 557, main tip 33ea7ba)** on his marked word "Decision: as recommended" (the
+  named-&-assigned option): store setup is now a named bring-up step and ROOT is chartered for `p4 state import`/`reconcile`
+  (design 06e §8; root.md acts + rule 2). Closes the gap that `state import` sat in no role's charter — ARCH #38 and ROOT
+  #16/#17 raised it as a process fault. Recorded in `changes` (557) and dd3 ("The state service is a named bring-up step").
+- **One owner action left for the dashboard:** tell coordinator #18 to **move civicsmith to the latest Process4 version**
+  (33ea7ba+, which carries every tool fix AND the store-setup charter). That one re-move adopts all fixes and lets
+  civicsmith's now-chartered ROOT set up the store; the dashboard goes live; then he verifies and resumes. On his page; the
+  re-move is his word to the coordinator (a version move). Coordinator #18 told the new version is ready.
+- **Execution order (ARCH #38's plan, I confirmed it correct):** on the new version, run `p4 state import` FIRST via
+  P4_STATE_URL/P4_PRODUCT env (no config), confirm with `p4 state export` vs the GitHub records, THEN merge the process.json
+  config PR adding `state.url` (recordstore.mjs switches every session's reads to the store as soon as process.json names it,
+  so the store must already hold the state), THEN render + publish the dashboard. Store endpoint verified live for civicsmith.
+  Watch: if the permission checker refuses `state import` even with ROOT chartered, that is a civicsmith-approvals question —
+  surface it to the owner, do not work round it.
 
 ## DONE (#44): DEEPER "D" — own-SQL-table reads (was YOUR technical call)
 civicsmith Worker modules read their **own** Durable-Object SQL tables at runtime (`ctx.storage.sql`), which stayed flagged so
