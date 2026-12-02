@@ -1,6 +1,6 @@
 # Part 6 (continued): Process4 develops itself
 
-Length: 16 lines. Last section: "8. Process4 develops itself".
+Length: 17 lines. Last section: "8. Process4 develops itself".
 
 Part 6's other sections: 1, 3, 4 and 6 in `06-`; 2 in `06b-`; 5 in `06c-`; 7 in `06d-`.
 
@@ -11,6 +11,7 @@ Part 6's other sections: 1, 3, 4 and 6 in `06-`; 2 in `06b-`; 5 in `06c-`; 7 in 
 - **Where the lane starts.** With GitHub: the steps the owner needs to set up the product's repository and connect the harness to GitHub. A GitHub token is made only where sessions do not act on GitHub through that connection (part 1, section 3).
 - **How the lane reads the product.** The lane does not read or act on the product's repository, accounts or services itself. The owner starts a read-only session on the product's repository with the lane's brief. That session changes nothing, and its report reaches the lane: by message where that repository's approvals allow it, and through the owner otherwise.
 - **Preparing the product's canon.** To bring a product's own foundation and governing texts under the reading model (part 5, section 1), the owner starts a write-enabled session on the product's repository with a brief the lane writes, and PROCESS guides it by message as it works: it folds each subject to one home, splits a text over the maximum, lets the tool build the map, and sets the product's core and reference sets, reporting back to the lane. It is the write-enabled counterpart of the read-only reading above, and changes the product's canon and nothing else. The governing-document tool is configured for the product's canon in its process config (section 5). PROCESS does not start or act in the product's repository itself; the owner starts the session and PROCESS guides it across repositories.
+- **The state service.** Setting up the product's state service — the operational store (section 5) the development dashboard reads — is a named step of bringing a product up, not an afterthought. Its process config names the service (`state`, build text 2d, section 7), and ROOT populates it from the current GitHub state with `p4 state import` on its start (re-runnable). A product is brought up without the store only where the owner explicitly chooses to skip it, recorded in his decisions, never by silent omission; without it there is no development dashboard (the coordinator keeps his page by hand, part 4, section 1).
 - **Settings.** Every change that onboarding needs to a setting of GitHub or of the hosting account is the owner's own click, from the lane's page. No session is given the means to change those settings (section 3).
 - **Unproven:** an onboarding lane carried through to a product's ROOT starting.
 - When a new model version arrives, PROCESS puts one question to the owner: which parts of the process, and which working rules that exist because of the permission checker, may no longer be needed. Nothing is removed or tried unless he says so.

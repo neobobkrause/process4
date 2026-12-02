@@ -1078,12 +1078,12 @@
       "path": "design/06e-process4-develops-itself.md",
       "group": "design",
       "kind": "section",
-      "bytes": 2962,
+      "bytes": 3593,
       "header": {
-        "lines": 16,
+        "lines": 17,
         "last": "8. Process4 develops itself"
       },
-      "lines": 16,
+      "lines": 17,
       "last_section": "8. Process4 develops itself",
       "homes": [
         {
@@ -1629,12 +1629,12 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4621,
+      "bytes": 4969,
       "header": {
-        "lines": 36,
+        "lines": 37,
         "last": "Rules"
       },
-      "lines": 36,
+      "lines": 37,
       "last_section": "Rules",
       "homes": [
         {
