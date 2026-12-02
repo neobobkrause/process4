@@ -33,43 +33,20 @@ He has **instructed civicsmith to stop development once the current conversion r
 will NOT resume civicsmith until he sees **(a) a working development dashboard** and **(b) all remaining problems fixed**.
 Deliver both, then report for his verification.
 
-## TOP PRIORITY — NOT BUILT YET: the drop/converted fix is INEFFECTIVE (fully specified; build it)
-**PR 540 does not work.** civicsmith ARCH #38 found it (via coordinator #18), confirmed in the code: `hasConverted`
-(`tool/lib/round.mjs:81`) discounts a reverted conversion only where `prs` holds a merged `drop/*` PR — but `prs`
-(`round.mjs:143`, and `notify.mjs:239`) is `allPRs(...).filter(jobOf)` = **job PRs only**, so the drop/* PR is filtered
-out and the drop is **never seen**. So after the t3 drop every t3 conversion still counts as converted → reverted modules
-get **told jobs instead of conversions** → **this is the real source of the notices in the conversions-only round**, and a
-told job writes a first uses file + merges, locking the module "converted" for good (id-spaces' told PR 1848 merged ~05:00Z
-this way).
-
-**The fix (designed + told to ARCH; auto-handles id-spaces, no manual uses-file surgery):**
-- Detect the drop from the FULL PR list (not job-filtered): the latest merged PR whose head starts with `drop/`. Pass it
-  (`drop`, or its `merged_at`) into `hasConverted` from every call site: `readView` (round.mjs ~143), `notify.mjs:239`
-  (`isConverted`), `commands.mjs:378` (job-block `converted`).
-- Rule in `hasConverted` (**refined by ARCH #38 — use this, not my first draft**): if no merged conversion-kind PR for the
-  module ever → false. If no drop → true (a merged conversion stands). **After a drop: converted = a conversion-kind PR of
-  the module merged SINCE the drop** (`merged_at > dropAt`). Nothing about uses-file presence — because a uses file can be
-  written after a drop by a non-conversion source and must not count (ARCH's catch: **journey-check**'s uses file landed via
-  a non-job bulk PR 1813/1814 after the drop, no conversion since, and main has no uses file for it; my earlier "no job since
-  the drop → converted" clause would have wrongly kept it converted). The `hasUses` parameter becomes unnecessary (a
-  conversion since the drop implies its uses file). This matches PR 540's accepted principle: re-offering a no-op conversion
-  is self-correcting, far better than silently skipping. For a product whose main holds prior-tranche conversions (civicsmith
-  does not), such a module simply gets a cheap re-offered conversion — acceptable.
-- Cases: freshly dropped (no conversion since) → not converted → conversion; **id-spaces** (told job 1848 since the drop, no
-  conversion since) → not converted → conversion, overwrites the told uses file, no manual act; **journey-check** (uses file
-  from a non-job PR since the drop, no conversion since) → not converted → conversion; re-converted since the drop
-  (doctypes, ocr-worker, sheet-worker, file-scanner, op-grades, member-roster, record-core, membership, …) → converted;
-  told/ordinary job after a real conversion (member-roster's 1821) → still converted.
-- Tests (round.test.mjs): no drop; drop + conversion since → converted; drop + only a told/ordinary job since → not
-  converted; drop + uses file from a non-job source since, no conversion → not converted; drop + nothing since → not
-  converted. Run **test:fast AND notice-proof** (isConverted feeds who-is-told). PROCESS authority (tool fix), yours to
-  merge. civicsmith collects it by a re-move. (ARCH is already closing the held told PRs 1850–1854 and opening no jobs until
-  the re-move; note 3 from ARCH: test-support + the reverted modules show "finished" in round t4/1 though unconverted — the
-  fix restores them.)
-- **I told ARCH #38** (via coordinator #18 `session_012hdw2VE1EDABJjecGppjWA`): the fix auto-rejudges id-spaces; meanwhile
-  HOLD and CLOSE the held told PRs (subresources 1850, ooxml 1851, csv-reader 1852, office-readers 1853, odf-reader 1854);
-  reverted modules get their conversions after the re-move. Tell the coordinator when it's merged so the owner can time the
-  re-move.
+## DONE (#44): the drop/converted fix is built and merged (PR 552, `bf6551b`)
+**The effective fix is merged.** PR 540 (#42) was ineffective: `hasConverted` discounted a reverted conversion only where
+`prs` held a merged `drop/*` PR, but `prs` is job-filtered (`.filter(jobOf)`; `drop/*` is not a job), so the drop PR was
+stripped before `hasConverted` saw it and the drop was never detected. #44 fixed it per ARCH #38's refined spec: `dropMergedAt`
+reads the drop from the FULL PR list at each call site (`readView`, `notify.mjs` `isConverted`, `commands.mjs` job-block), and
+after a drop a module is converted only where a conversion-kind PR for it merged since the drop (`merged_at > dropAt`);
+uses-file presence is not consulted (journey-check's uses file landed from a non-job source after the drop). test:fast 444,
+notice-proof 10/10. Recorded in `changes` (PR 552) and `process/research/drop-converted-fault-02dec.md`.
+- **civicsmith collects it by a re-move** to this version (the owner's word, at resume). On the re-move the reverted modules
+  read unconverted and `next-job` offers their conversions; wrong notices stop. id-spaces (told PR 1848 since the drop) is
+  auto-rejudged → re-offered conversion, no manual uses-file surgery.
+- **ARCH #38** (via coordinator #18 `session_012hdw2VE1EDABJjecGppjWA`) was holding/closing the held told PRs (subresources
+  1850, ooxml 1851, csv-reader 1852, office-readers 1853, odf-reader 1854) and opening no jobs until the re-move. #44 has told
+  the coordinator the fix is merged. The re-move waits on the owner's resume (see the gate).
 
 ## THE DASHBOARD (the owner's gate)
 The dev dashboard is served from the **state service (store)**, which the owner **skipped at civicsmith's restart**
@@ -108,8 +85,8 @@ not SQL mechanics). Spec: `process/research/civicsmith-worker-tool-gaps-02dec.md
   can't be read (the fail-safe was firing on ordinary test machinery — a test spawning its own worker / importing a built
   output / re-importing itself). Completes the owner's approved Group 1 fold. Validated vs needs.json: toldWithoutNeed
   629→540 (−89), neededAndMissed stays 0. First attempt (code-only reach) under-told and was reverted — the notice-proof
-  gate caught it. Research: `process/research/notice-over-telling-02dec.md`. **OWED: record PR 549 in the `changes`
-  record** (PROCESS-authority, no marked word) — not yet done.
+  gate caught it. Research: `process/research/notice-over-telling-02dec.md`. (PR 549 and PR 552 are now recorded in the
+  `changes` record by #44.)
 
 ## civicsmith
 - **neobobkrause/civicsmith-copy**, `p4-tranche`, on Process4 **69cb208a** (has 540[ineffective]/543/547; the re-move from

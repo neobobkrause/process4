@@ -38,10 +38,13 @@ pool and general test-selection all ride on it):
   (head-freshness emit) verify at the trial; transitive-vs-direct over-hold noted (safe).
 
 **The drop/converted fault** (civicsmith t3 drop, 2 Dec) — `drop-converted-fault-02dec.md`: after a tranche drop the tool
-still counted t3-merged conversions as converted (code reverted, uses file deleted), so `next-job` skipped ~33 modules and
-notices went out as if converted (design part 3 §5). Fixed in the tool: `hasConverted` requires the uses file present once a
-`drop/*` PR has merged (normal operation unchanged; prior-tranche modules kept). Built, 433 tests green; civicsmith picks it
-up by **re-moving to the fixed version** (owner's word) — then the ~33 are re-offered.
+still counted dropped-tranche conversions as converted (code reverted, uses file deleted), so `next-job` skipped reverted
+modules and notices went out as if converted (design part 3 §5). **FIXED** (#44, PR 552, `bf6551b`): PR 540's uses-file fix
+was **ineffective** — the `drop/*` PR was job-filtered out of the pull-request list before `hasConverted` saw it, so the drop
+was never detected. The real fix reads the drop from the FULL list (`dropMergedAt`) and, after a drop, counts a module
+converted only where a conversion-kind PR merged since the drop (`merged_at > dropAt`); uses-file presence is not consulted
+(ARCH #38's catch: a uses file can land after a drop from a non-conversion source — journey-check's did). test:fast 444,
+notice-proof 10/10. civicsmith picks it up by **re-moving to the fixed version** (owner's word).
 
 **The coordinator-panel/store fault** (civicsmith, 2 Dec) — `coordinator-panel-store-fault-02dec.md`: the coordinator's
 control-panel act (PR 528) ran `p4 dashboard --html` unconditionally, which exits 1 for a product with no state service
