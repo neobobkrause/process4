@@ -105,8 +105,9 @@ test where one exists.
 
 ## Area 11 — Requirement-encoding test coverage
 - R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — covered: gating, scope, test-record, drop/converted,
-  the dashboard stop/slot reads (R4.1/R4.2), the feeds "not fed yet" signal (R4.3), the round-window counts (R4.4), and the
-  panel's halted bar / resume / slot controls (R4.5/R5.1/R5.3, panel.test). Missing: the import companion-feed round-trip, the
+  the dashboard stop/slot reads (R4.1/R4.2), the feeds "not fed yet" signal (R4.3), the round-window counts (R4.4), the
+  panel's halted bar / resume / slot controls (R4.5/R5.1/R5.3, panel.test), the round-open boundary and the scheduled round-stop
+  arming (nextjob-service.test), and the records-check gate's verdict (selftest.test). Missing: the import companion-feed round-trip, the
   plan/charter re-set path, the configure-half client JS (needs a DOM), the retest-order measure, the orphaned-command
   detection. (#48)
 

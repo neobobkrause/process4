@@ -516,3 +516,30 @@ grounds, including the three-block design and the deferral of C: `process/resear
 **The owner's words.** 2 December 2026, in PROCESS #48's session: "Decision: B now, then a true one-click switch as part of the
 configure-half design." (Option B is the scheduled round-stop with a surface-and-type switch and the `round open` boundary; C,
 the true one-click switch, is deferred to the configure-half design.)
+
+### Subject: The records-check gate for a suite over three minutes
+
+**The gate as it now stands.** The process's own `tool-tests` required run re-ran every suite on a clean machine, duplicating
+the run PROCESS already makes before pushing. For its one suite over three minutes — the notice proof (~2 minutes; over three
+once `npm ci` and the fast suite are counted) — the run now reads a result instead of re-running it: `p4 self-test` runs the
+proof once in the session and writes a SHA-named record comment (`<!-- process4-self-test-record -->`, build text 5 §5); the
+`tool-tests` workflow reads it with the read-only `pull-requests: read` scope and runs `p4 self-test verdict`, which runs no
+proof and passes where the record is for the head commit and says it passed, else refuses (build text 1 §6). The suites at or
+under three minutes still re-run on the clean machine (cheap and dependency-sensitive). This extends the product result-check
+model (a pull request's tests run once in the session; the required run reads the result, build text 1 §5) to the process's own
+slow suite; it adds no gate — it changes how the existing gate certifies that one suite (rule 2, on the owner's decision).
+
+**Why.** The owner asked whether the required gate must re-run tests PROCESS already ran, since for a suite over three minutes
+the re-run is the slow part. The product path already reads a result rather than re-running; the process's own repository was the
+exception. The comment-based record needed the `tool-tests` workflow to read a pull-request comment — a read-only scope the
+standing approvals forbade — so a narrow CLAUDE.md relaxation (allowing a records-check gate to add a read-only scope, never a
+write scope) was made first and the owner merged it (PR 576). Grounds: `process/research/records-check-gate-02dec.md`.
+
+**The owner's words.** 2 December 2026, in PROCESS #48's session: "Decision: develop a records-check gate for suites over 3
+minutes; keep re-running suites at or under 3 minutes"; then "Decision: the Comment-based approach"; then, authorising the build
+through completion once he had merged the CLAUDE.md change, "Decision: approve the CLAUDE.md read-only-scope wording in PR 576 as
+drafted, and authorize PROCESS to build, merge and bring live the comment-based records-check gate — the SHA-named self-test
+record comment, the tool-tests workflow reading it (with pull-requests: read) for the notice-proof while the ≤3-minute suites
+keep re-running, and the design/build-text folds, decision record and tests — proceeding through completion without further
+approval once I have merged PR 576." The CLAUDE.md wording he approved, 2 December 2026: "I approve the edit" (the
+read-only-scope clause of CLAUDE.md, placed unchanged in PR 576, which the owner merged).

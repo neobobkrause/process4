@@ -21,6 +21,7 @@ import { parseBlock } from './lib/github.mjs';
 import { JOB_MARK, RECORD_MARK } from './lib/round.mjs';
 import { TEST_MARK } from './lib/testrecord.mjs';
 import { testCmd, verdict } from './lib/testrun.mjs';
+import { selfTest, selfTestVerdict, SELFTEST_MARK } from './lib/selftest.mjs';
 import { Fail, fail, git, parseArgs, repoRoot, repoSlug, sleep } from './lib/util.mjs';
 
 const pr = (a) => {
@@ -107,6 +108,13 @@ const commands = {
   'doc home': (ctx, a) => docHomeCmd(ctx, a._[0]),
   'doc update': (ctx) => docUpdateCmd(ctx),
   sizes: (ctx, a) => sizesCmd(ctx, a),
+  // The records-check gate (build text 1, section 6): self-test runs the notice proof once in the session and writes the
+  // SHA-named record comment; self-test verdict, on GitHub's machines, reads it and runs the proof none.
+  'self-test': (ctx, a) => selfTest(ctx, a._[0]),
+  'self-test verdict': (ctx, a) => {
+    if (typeof a.head !== 'string' || !/^[0-9a-f]{40}$/.test(a.head)) fail('say --head <the head commit>');
+    return selfTestVerdict(ctx.root, { head: a.head, record: readBlockFile(a.record, SELFTEST_MARK), log: ctx.log });
+  },
   // The required run's one job, on GitHub's machines only (build text 1, section 5): runs no test, reads the test record.
   'run verdict': (ctx, a) => {
     if (typeof a.head !== 'string' || !/^[0-9a-f]{40}$/.test(a.head)) fail('say --head <the head commit>');
@@ -174,6 +182,8 @@ export const HELP = {
   'doc home': 'doc home "<subject>": finds the subject\'s one home in the map and prints its file, its line range, the section text, and the other sections of that file (the neighbourhood), so a change is folded at its home rather than appended. An exact subject match, else case-insensitive substring matches listed to choose from. Reads the checkout alone; the fold itself stays the session\'s judgment (stage B).',
   sizes: 'sizes [--strict]: the C3 sizes report (flag-only). Prints every governing single text against the 60,000-byte single-text maximum, every role\'s starting text against the 8,192-byte / 10-rule maximum, and every reading set (process/reading-sets.json) against the 175,000-byte set maximum, marking each OVER, near (>= 90%) or ok. Reads the checkout alone; --strict exits 1 on any over.',
   'doc update': 'doc update: the finalise step after a fold (stage B). Rewrites each governing document\'s length header to match its content and regenerates the map, so doc check passes; then reports any finding it cannot fix mechanically — a text over the maximum, or a subject folded into two homes — for the session to resolve by folding or splitting. Refuses nothing and adds no gate. Reads and writes the checkout alone; the session then commits the documents and the map by the ordinary flow (branch, push, open, merge).',
+  'self-test': 'self-test [<pr>]: the records-check gate for a suite over three minutes (build text 1, section 6). Runs the notice proof once in this session (committed, pushed, at the pull request\'s head) and writes the SHA-named self-test record comment the required run reads instead of re-running the proof; the fast suites keep re-running on the clean machine. Exit 1 on a failure, with a record that says so.',
+  'self-test verdict': 'self-test verdict --head <sha> --record <file>: on GitHub\'s machines only, the records-check — runs no proof; reads the self-test record (the workflow writes the record comment to the file) and passes where it is for the notice-proof suite, says it passed, and is for the head commit; fails otherwise (run p4 self-test).',
   'run verdict': 'run verdict --base <sha> --base-ref <b> --branch <b> --draft <true|false> --head <sha> [--job-block <file>] [--job-record <file>] [--test-record <file>]: on GitHub\'s machines only, the required run: runs no test; reads the job block (ARCH\'s), the job\'s record (the job\'s) and the test record; passes where no test record is needed (scope nothing, every notice that reached the job one its record says needs no change, and for a told job its record of nothing to change; a draft passes at once), or where the test record stands for the head commit after every notice the job\'s record does not answer; fails otherwise, saying why.',
 };
 
