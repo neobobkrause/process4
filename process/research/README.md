@@ -46,6 +46,15 @@ converted only where a conversion-kind PR merged since the drop (`merged_at > dr
 (ARCH #38's catch: a uses file can land after a drop from a non-conversion source — journey-check's did). test:fast 444,
 notice-proof 10/10. civicsmith picks it up by **re-moving to the fixed version** (owner's word).
 
+**The over-broad stop gate** (civicsmith, 2 Dec) — `stop-gate-over-broad-02dec.md`: `merge`'s A5 `stopGate` refused EVERY
+merge while the owner's stop stood, not only a job's (measured: coordinator #19's `p4 merge 1878`, the record of the owner's
+"stop development", refused on 0339eb19). So while stopped the tool could not record the owner's stop, nor land the version-
+move/state-config merges — the dashboard cut-over "all while stopped" could not run. Against design part 4 §10 (stop
+"interrupts each job") and part 6 §7 (an update's merges land while stopped). **FIXED** (PROCESS #45): `merge` gates only a
+JOB PR; a non-job merge (record, config, version move) is administration, not development, and proceeds while stopped.
+`open`/`next-job`/`walk` unchanged. test:fast 447, stopgate split job-gated/non-job-ungated. PROCESS authority (corrects a
+broken tool). civicsmith moves to the new tip to pick it up (also carries PR 560/562).
+
 **The coordinator-panel/store fault** (civicsmith, 2 Dec) — `coordinator-panel-store-fault-02dec.md`: the coordinator's
 control-panel act (PR 528) ran `p4 dashboard --html` unconditionally, which exits 1 for a product with no state service
 (the store is optional per product). Fix built: keep the panel only where `process.json` names `state`, else keep the page

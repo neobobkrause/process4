@@ -626,13 +626,16 @@ function jobWaits(ctx, pr, module) {
 // 6. merge <pr>: the owner's hold; for a job, its tests after every notice and the modules it uses; then one merge
 // commit guarded by the head commit id.
 export function merge(ctx, n) {
-  const records = readState(ctx); // read once, fail-safe, for both the stop gate (A5) and the held-merge note
-  stopGate(ctx, records); // A5: nothing is merged while the owner's stop stands
+  const records = readState(ctx); // read once, fail-safe, for both the held-merge note and the job stop gate (A5)
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   const held = notesInForce(ctx, records).find((x) => x.kind === 'held-merge' && Number(x.pull_request) === n);
   if (held) { ctx.log(`held: the owner holds pull request ${n} ("${held.words}"); not merged`); return 0; }
   const module = pr.head?.ref?.match(JOB)?.[1];
   if (module) {
+    // A5: a job's development does not merge while the owner's stop stands (design part 4 §10, "interrupts each job"). An
+    // administrative merge — a record of the owner's words (the stop itself among them), the version-move config, the state
+    // config — is not development; it lands while stopped so an update can proceed and the stop can be recorded (part 6 §7).
+    stopGate(ctx, records);
     const cfg = loadConfig(ctx.root) || {};
     if (base(cfg).url) {
       // The service backend decides the wait from the merge-queue view (y off, matching the design: any open provider job
