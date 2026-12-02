@@ -125,11 +125,11 @@ export class P4StateProduct extends DurableObject {
         case 'GET /ledger': return json(ledger(s, { now }));
         case 'GET /statuses': return json(statuses(s, { now }));
         case 'GET /dashboard': {
-          // The round record is stored as { data, words } (tool/lib/stateservice.mjs writeRecord); its content is .data.
-          const rr = this.sql.exec('SELECT data FROM records WHERE key = ?', 'round').toArray()[0];
-          const stored = rr ? JSON.parse(rr.data) : null;
-          const round = stored ? (stored.data ?? stored) : null;
-          return json(dashboard(s, { now, y, round }));
+          // round, the owner's stop and the slot number live in the shared-state RECORDS (stored as { data, words } by
+          // tool/lib/stateservice.mjs writeRecord; their content is .data), not in events — so the dashboard reads them from
+          // the records table and passes them in. (running/stop and slots have no stop.set/slots.set event source.)
+          const rec = (key) => { const r = this.sql.exec('SELECT data FROM records WHERE key = ?', key).toArray()[0]; if (!r) return null; const v = JSON.parse(r.data); return v?.data ?? v; };
+          return json(dashboard(s, { now, y, round: rec('round'), stop: rec('stop'), notes: rec('standing-notes') }));
         }
         case 'GET /records': {
           if (q.key) { const r = this.sql.exec('SELECT key, data, seq, at FROM records WHERE key = ?', q.key).toArray()[0]; return r ? json({ ...r, data: JSON.parse(r.data) }) : json({ error: `no record ${q.key}` }, 404); }

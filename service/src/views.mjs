@@ -271,22 +271,44 @@ export function planView(s) {
 // is a new gate nowhere. The tranche and round identifiers come from the round record, which the worker reads from its records
 // table and passes in as `round` (they are the store's current values, not folded to an --asof time). The build plan of
 // purposes (`plan`) is the store's; the current focus (charter) follows the current purpose, so both are shown.
-export function dashboard(s, { now = null, y = false, round = null } = {}) {
+// The current slot number from a standing-notes record ({ notes: [...] } or a bare array): the latest `slot-number` note by
+// `written`, or null where none. The owner's stop and the slot number live in the shared-state RECORDS, not in events.
+function slotNumberFromNotes(notes) {
+  const list = Array.isArray(notes?.notes) ? notes.notes : Array.isArray(notes) ? notes : null;
+  if (!list) return null;
+  const slot = list.filter((n) => n && n.kind === 'slot-number').sort((a, b) => String(b.written).localeCompare(String(a.written)))[0];
+  const n = slot ? Number(slot.number) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+export function dashboard(s, { now = null, y = false, round = null, stop = null, notes = null } = {}) {
   const st = statuses(s, { now });
   const q = mergeQueue(s, { now, y });
   const n = next(s, { now });
   const a = anomalies(s, { now, y });
   const l = ledger(s, { now });
   const openJobs = Object.values(s.jobs).filter((j) => j.state === 'open');
+  // The owner's stop and the slot number live in the shared-state RECORDS (written by `state write stop`/`standing-notes`),
+  // not in events — the store has no stop.set/slots.set event source — so the worker reads them from the records table and
+  // passes them in, the same way `round` is. Where no record is passed (older callers, tests), the event-derived state is
+  // the fallback. Roles come from the session facts the `sessions` feed provides (statuses), which the import does not carry.
+  const stopped = stop ? !!stop.stopped : !!s.stop;
+  const stopInfo = stopped
+    ? (stop ? { words: stop.words || '', at: stop.since || stop.at || null } : { words: s.stop.words, at: s.stop.at })
+    : null;
+  const slotNumber = slotNumberFromNotes(notes);
+  const slots = slotNumber != null
+    ? { number: slotNumber, in_use: st.slots.in_use, free: Math.max(0, slotNumber - st.slots.in_use) }
+    : st.slots;
   return {
     now,
-    running: !s.stop,
-    stop: s.stop ? { words: s.stop.words, at: s.stop.at } : null,
+    running: !stopped,
+    stop: stopInfo,
     tranche: round?.scope?.tranche ?? round?.tranche ?? null,
     round: round?.round ?? null,
     focus: s.charter ? { kind: s.charter.kind, n: s.charter.n ?? null, words: s.charter.words } : null,
     plan: planView(s),
-    slots: st.slots,
+    slots,
     jobs: {
       open: openJobs.length,
       ready: q.ready.filter((r) => r.verdict === 'merges').length,
