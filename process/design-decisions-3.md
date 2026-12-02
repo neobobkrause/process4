@@ -365,8 +365,11 @@ canon grows.
 (civicsmith's taxonomy, or another's) is prepared for this model by a **separate session with that product's repository
 mounted, guided by PROCESS**, using the governing-document tool configured for that product's canon (build text 7 §2) to fold,
 split and map it. PROCESS owns the preparation method; the product-repo session carries it out and reports back. The concrete
-mechanism — who starts that session and how PROCESS guides it across repositories — is PROCESS's next design work, put to the
-owner, and fits the onboarding lane (design part 6 §8).
+mechanism is settled under this marked word: the owner starts a write-enabled session on the product's repository with a brief
+the onboarding lane writes, and PROCESS guides it by message as it folds each subject to one home, splits a text over the
+maximum, lets the tool build the map, and sets the product's core and reference sets (option (i), the variant the owner
+recommended-accepted and the most conservative — he starts it himself, mirroring the read-only onboarding reading). It is
+written into design part 6 §8 as the write-enabled counterpart of that read-only reading, and fits the onboarding lane.
 
 This is a decision on the reading model and the direction; the concrete design was built in reversible stages on this marked
 word. **Built 1 December 2026 (PROCESS #41):** design part 5 (§1, §2, §3) now states the model — a bounded core read in full
@@ -376,8 +379,10 @@ design on demand (B2, its measured core from over the maximum to ~41,000 bytes);
 version-move part (06d) and the hosting table (09) on demand (B); and the admin tool is folded into the design's operating
 text (part 6 §5 — the operational store, the governing-document map/writer and gate, the control panel; part 4 §4 cross-refers
 the store). The other roles are under the maximum and take up the pattern on need (the velocity rule — no change without
-measured need). Still open with the owner: the product-canon-prep session mechanism, sub-choice (i)/(ii)/(iii). Grounds:
-`process/research/reading-handoff-admin-tool-01dec.md`, `scale-thread-29nov.md`, `reading-set-arch-over-01dec.md`, build text 7.
+measured need). **Built 2 December 2026 (PROCESS #42):** the product-canon-prep session mechanism is written into design part
+6 §8 as option (i), owner-started (PR 537, merged on this marked B/B2 word after the owner confirmed the support was included
+in his approval). Grounds: `process/research/reading-handoff-admin-tool-01dec.md`, `scale-thread-29nov.md`,
+`reading-set-arch-over-01dec.md`, build text 7.
 
 **The owner's words.** 1 December 2026, PROCESS #41's session. The direction: "What we need to support is a separate session
 with the product's (civicsmith's) repo mounted that is guided by PROCESS as it makes changes to its canon to support partial,
