@@ -1,6 +1,6 @@
 # Part 4. Roles and sessions
 
-Length: 64 lines. Last section: "11. Smaller rules a session needs".
+Length: 65 lines. Last section: "11. Smaller rules a session needs".
 
 Part 4's other sections: 1, 2, 3, 5, 7 and 9 in `04b-`; 6 in `04c-`.
 
@@ -45,6 +45,7 @@ Part 4's other sections: 1, 2, 3, 5, 7 and 9 in `04b-`; 6 in `04c-`.
 - **A stop nothing called for** is a process fault. Some need no change to Process4, for example a stop caused by a compaction; then the stopped session is woken or replaced. Each such case may be studied and reported to PROCESS. While Process4 is on trial every such stop is reported to PROCESS; the simpler handling applies once it is beyond trial.
 - **The process itself has a fault:** part 6, section 6.
 - **A stop on the owner's word.** He tells the coordinator, which writes the stop record and tells ARCH, which interrupts each job. It is lifted the same way: he tells the coordinator, which clears the record and tells ARCH, which wakes or replaces each job from its pull request. A stop takes effect in the turn in which a session receives it. ROOT reads the stop record at every wake, so that the hourly wake does not undo it.
+- **A stop scheduled to a round's end.** The owner may schedule his stop for the end of a round he names, from the control panel. The coordinator records it as a standing note; when that round completes — the tool opens the next round (part 3, section 2) — the tool arms the ordinary stop with his words, so the round finishes and the next round does not start, and it is lifted like any stop. It is his own stop, scheduled to a boundary, not a new gate. The switch is surface-and-type for now; a true one-click switch is part of the configure-half of the control panel, still to be built (the owner's word, 2 December).
 
 ## 11. Smaller rules a session needs
 

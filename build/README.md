@@ -82,7 +82,7 @@ sections are.
 
 `05-the-records-and-following.md`: the records, and what the tool follows (section 5 in 5b, 6 and 7 in 5c).
 - 1. The shared-state issue: label, marks, finding, reading, writing, a failed write, one writer each.
-- 2. The eight records and their JSON forms (roles with `process`, lanes, wakes, stop, standing notes, round with scope, waiting work, handover with `generation`).
+- 2. The eight records and their JSON forms (roles with `process`, lanes, wakes, stop, standing notes, round with scope and `since`, waiting work, handover with `generation`).
 - 3. What ends each kind of standing note.
 - 4. The process's repository: its three records and the `products` registry.
 - 8. Unproven, and not settled.

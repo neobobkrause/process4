@@ -203,6 +203,34 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
     <div class="step-note">The panel switches to &ldquo;Halted&rdquo; only once the coordinator records your stop — nothing changes until then. <button class="link" id="previewHalt">Preview the halted view</button> · <button class="link" id="haltCancel">Close</button></div>
   </div>`;
 
+  // Scheduled stop at a round's end (R5.1 / the owner's Decision B): a surface-and-type switch. When one is pending the bar
+  // shows it with a clear control; otherwise it offers to schedule one, composing the instruction from a round number
+  // (default the current round). A click never acts — it shows the exact words to type, like every control here.
+  const curRound = d.round != null ? d.round : 1;
+  const rstop = d.round_stop || null;
+  const schedCmd = `Instruction: stop ${prod} development at the end of round ${esc(curRound)}.`;
+  const clearCmd = `Instruction: clear the scheduled stop on ${prod} development.`;
+  const roundStopHtml = rstop ? `
+  <div class="roundstop pending" id="roundStopBar">
+    <div class="rs-txt"><span class="rs-pill">Scheduled</span> Development will stop at the end of <b>round ${esc(rstop.round)}</b>${rstop.words ? ` — &ldquo;${esc(rstop.words)}&rdquo;` : ''}. The tool stops it when that round's jobs are done.</div>
+    <button class="btn" id="rsClearBtn">Clear…</button>
+  </div>
+  <div class="step go" id="rsClearStep" hidden>
+    <div class="step-h">To clear the scheduled stop, type this in the coordinator's session:</div>
+    <div class="step-cmd"><code id="rsClearCmd">${esc(clearCmd)}</code><button class="btn mini" id="rsClearCopy">Copy</button></div>
+    <div class="step-note">Nothing changes until your word is recorded. <button class="link" id="rsClearCancel">Close</button></div>
+  </div>` : `
+  <div class="roundstop" id="roundStopBar">
+    <div class="rs-txt">Stop development at the end of a round — set it now and the tool stops the work when that round's jobs are done.</div>
+    <button class="link" id="rsSetBtn">Schedule a stop…</button>
+  </div>
+  <div class="step" id="rsSetStep" hidden>
+    <div class="step-h">Stop at the end of a round — type this in the coordinator's session:</div>
+    <div class="rs-row">round <input id="rsIn" type="number" min="1" value="${esc(curRound)}" data-prod="${esc(prod)}"><button class="btn mini" id="rsCopy">Copy</button></div>
+    <code id="rsCmd">${esc(schedCmd)}</code>
+    <div class="step-note">Nothing changes until your word is recorded; the tool stops development when that round's jobs are done. <button class="link" id="rsCancel">Close</button></div>
+  </div>`;
+
   // Next job for the monitor.
   const nextHtml = j.next ? `<div class="nextjob">
         <span class="arrow">Next →</span>
@@ -268,6 +296,8 @@ ${CSS}
   </header>
 
   <!-- RUNNING / HALTED -->${statusHtml}
+
+  <!-- SCHEDULED STOP AT A ROUND'S END -->${roundStopHtml}
 
   <!-- KPI TILES -->
   <div class="tiles">
@@ -507,6 +537,16 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
 .slot-row input{width:5em;font:400 14px var(--body);color:var(--fg);background:var(--card2);border:1px solid var(--line-strong);border-radius:7px;padding:5px 8px}
 .slot-row input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
 
+.roundstop{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;
+  border:1px solid var(--line);border-radius:10px;background:var(--card);padding:11px 15px;margin:-10px 0 24px;font-size:13.5px}
+.roundstop.pending{border-left:3px solid var(--warn)}
+.roundstop .rs-txt{flex:1;min-width:14rem;color:var(--fg)}
+.roundstop .rs-pill{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--warn);
+  border:1px solid var(--warn);border-radius:999px;padding:1px 8px;margin-right:7px}
+.rs-row{display:flex;gap:8px;align-items:center;margin-bottom:2px}
+.rs-row input{width:5em;font:400 14px var(--body);color:var(--fg);background:var(--card2);border:1px solid var(--line-strong);border-radius:7px;padding:5px 8px}
+.rs-row input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
+
 .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
 .tile{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:15px 16px}
 .tile .k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
@@ -665,6 +705,18 @@ const JS = `(function(){
   function composeSlot(){if(!slotIn||!slotCmd)return;var p=slotIn.getAttribute('data-prod')||'the product';var n=slotIn.value||'…';slotCmd.textContent='Instruction: set '+p+' job slots to '+n+'.';}
   if(slotIn)slotIn.addEventListener('input',composeSlot);
   var copySlot=$('copySlot'); if(copySlot)copySlot.addEventListener('click',function(){copy(slotCmd.textContent,this);});
+
+  // Scheduled stop at a round's end — surface the words; the round number composes the instruction (surface-and-type).
+  var rsSetBtn=$('rsSetBtn'),rsSetStep=$('rsSetStep'),rsIn=$('rsIn'),rsCmd=$('rsCmd');
+  if(rsSetBtn&&rsSetStep)rsSetBtn.addEventListener('click',function(){rsSetStep.hidden=!rsSetStep.hidden;});
+  var rsCancel=$('rsCancel'); if(rsCancel&&rsSetStep)rsCancel.addEventListener('click',function(){rsSetStep.hidden=true;});
+  function composeRs(){if(!rsIn||!rsCmd)return;var p=rsIn.getAttribute('data-prod')||'the product';var n=rsIn.value||'…';rsCmd.textContent='Instruction: stop '+p+' development at the end of round '+n+'.';}
+  if(rsIn)rsIn.addEventListener('input',composeRs);
+  var rsCopy=$('rsCopy'); if(rsCopy)rsCopy.addEventListener('click',function(){copy(rsCmd.textContent,this);});
+  var rsClearBtn=$('rsClearBtn'),rsClearStep=$('rsClearStep');
+  if(rsClearBtn&&rsClearStep)rsClearBtn.addEventListener('click',function(){rsClearStep.hidden=!rsClearStep.hidden;});
+  var rsClearCancel=$('rsClearCancel'); if(rsClearCancel&&rsClearStep)rsClearCancel.addEventListener('click',function(){rsClearStep.hidden=true;});
+  var rsClearCopy=$('rsClearCopy'); if(rsClearCopy)rsClearCopy.addEventListener('click',function(){copy($('rsClearCmd').textContent,this);});
 
   // Preview the halted view (only offered while running).
   var bar=$('statusbar'),lbl=$('stateLbl'),meta=$('stateMeta'),previewHalt=$('previewHalt'),ph=false;

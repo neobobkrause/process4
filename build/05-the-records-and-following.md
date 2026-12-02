@@ -1,4 +1,4 @@
-Length: 119 lines. Last section: "8. Unproven, and not settled here".
+Length: 122 lines. Last section: "8. Unproven, and not settled here".
 
 # Process4 build text 5: the records, and what the tool follows
 
@@ -59,12 +59,12 @@ Keys (each record's one writer: the design, part 4, section 4): `roles`, `lanes`
   { "kind": "full-external-walk", "tranche": "t1", "written": "2026-11-20T10:35Z", "words": "Instruction: walk everything" } ] }
 ```
 
-**Round.** A module's `state` is `has work`, `open`, `finished` or `blocked`. `finished` and `blocked` are worked out afresh from GitHub at each write: a job's pull request merged, or closed with its nothing-to-change record; a blocked record on an open one. An area's `outcome` is `not yet`, `clean`, `flawed` or `not walked`; a walk's is `not yet`, `without flaws` or `with flaws`, as ARCH writes it. `sessions` are the walking sessions, `live` until ARCH archives each; `copy` is the name and address of an external walker's deployment.
+**Round.** `round` is the round number and `since` the round's start (an ISO time), both stamped by `round open` (build text 1b, command 13) when ARCH opens the round, so the end of a round is a boundary the tool can act on and the dashboard scopes "this round" to; where `since` is absent (a round not opened by the tool) the dashboard shows the counts to date instead (R4.4). A module's `state` is `has work`, `open`, `finished` or `blocked`. `finished` and `blocked` are worked out afresh from GitHub at each write: a job's pull request merged, or closed with its nothing-to-change record; a blocked record on an open one. An area's `outcome` is `not yet`, `clean`, `flawed` or `not walked`; a walk's is `not yet`, `without flaws` or `with flaws`, as ARCH writes it. `sessions` are the walking sessions, `live` until ARCH archives each; `copy` is the name and address of an external walker's deployment.
 
 Where ARCH records the tranche's scope (the design, part 2, section 3), `scope` is `{ "tranche": "<this tranche>", "holds": ["<module> R<n>", "<module>", ...] }`. While `tranche` names this round's tranche, a requirement not yet met is work only where `holds` names it or its whole module, and a conversion only where `holds` names the module or one of its requirements; every other requirement and conversion waits for a later tranche; notices, walk flaws and flaws a job reports are always work. ARCH rewrites it with `state write round` as the tranche goes on, and in the same act as a split moves requirement lines to a new module. No `scope`, or one naming another tranche, counts every requirement. `next-job` keeps it when it rewrites the record.
 
 ```json
-{ "tranche": "t1", "round": 2, "scope": { "tranche": "t1", "holds": ["orders R3", "dates"] },
+{ "tranche": "t1", "round": 2, "since": "2026-11-20T10:00Z", "scope": { "tranche": "t1", "holds": ["orders R3", "dates"] },
   "modules": [ { "module": "orders", "state": "open", "pull_request": 41 },
                { "module": "dates", "state": "blocked", "by": "pricing", "why": "priceOf refuses a valid date" } ],
   "walks": [ { "kind": "internal", "full": false, "issue": 57, "outcome": "not yet",
@@ -98,6 +98,9 @@ Where ARCH records the tranche's scope (the design, part 2, section 3), `scope` 
 | `module-first` | That module's job merging | A job pull request of that module merged after the note's `written` |
 | `slot-number` | A later slot number | The file holds another `slot-number` note with a later `written` |
 | `full-external-walk` | That walk recorded | The round record holds an external walk with `"full": true` and an outcome other than `not yet` |
+| `stop-after-round` | The named round reaching its end (the tool arms the owner's stop), or the owner clearing it | `round open` (and, defensively, `next-job`) writes the `stop` record with the note's words and drops the note once the named round has completed; the coordinator drops it on the owner's "clear" word |
+
+The `stop-after-round` note is the owner's scheduled stop at a round's end (design part 4, section 10, the owner's word 2 Dec): `{ "kind": "stop-after-round", "round": <n>, "words": "<the owner's instruction>", "written": "<when>" }`. The coordinator writes it from his marked instruction (the control panel composes it, surface-and-type). When the named round completes (`round open` advancing past it, or `next-job` finding the round already past it), the tool writes the ordinary `stop` record with these words and removes the note; from then every gate honours the stop and the resume control lifts it. It is the owner's own stop, scheduled to a boundary, not a new gate.
 
 **Decided here:** `state write standing-notes` leaves each ended note out of what it writes, and a command that reads a note whose ending has come true treats it as gone. Costs: a held merge ends only by the coordinator's write, since nothing on GitHub shows the owner's word.
 

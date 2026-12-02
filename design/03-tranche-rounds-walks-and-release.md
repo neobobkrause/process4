@@ -1,10 +1,12 @@
 # Part 3. The tranche, rounds, walks, and release
 
-Length: 35 lines. Last section: "3. The walks".
+Length: 37 lines. Last section: "3. The walks".
 
 Part 3's other sections: 1, 4, 5, 6, 7 and 8 in `03b-`.
 
 ## 2. A round
+
+ARCH opens each round with the tool (no owner approval), which stamps the round's start and number; the end of a round is then a boundary the tool can act on, and the owner may schedule his stop to it (part 4, section 10).
 
 1. **Jobs.** Every module that has work gets its job (part 2).
 2. **The internal walk.** When the round's jobs are done, walking sessions walk the product as built against the Screens document, in the areas ARCH names.
