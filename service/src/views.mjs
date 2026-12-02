@@ -307,6 +307,20 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
   const slots = slotNumber != null
     ? { number: slotNumber, in_use: st.slots.in_use, free: Math.max(0, slotNumber - st.slots.in_use) }
     : st.slots;
+  // R4.4: the "this round" counts must reflect the current round, not the whole log. The store has no round concept of its
+  // own (a job carries no round number), so a round boundary can only come from the round record ARCH writes. Where it marks
+  // the round's start (`round.since`, an ISO time), scope the terminal counts to jobs that ended at/after it (window 'round').
+  // Where it does not, the store cannot attribute a job to a round, so the counts are to date and say so (window 'overall')
+  // — honest in both states, and precise once ARCH stamps the round's start. Open jobs are the live work either way.
+  const roundSince = round?.since || round?.scope?.since || null;
+  const atOrAfter = (t) => !roundSince || (t ? ms(t) >= ms(roundSince) : false);
+  const windowMerged = roundSince ? Object.values(sv.jobs).filter((j) => j.state === 'merged' && atOrAfter(j.merged_at)).length : l.totals.merged;
+  const windowClosed = roundSince ? Object.values(sv.jobs).filter((j) => j.state === 'closed' && atOrAfter(j.closed_at)).length : l.totals.closed;
+  // R4.3: which store-only facts have been fed. The import carries only what GitHub holds (R2.1); the build plan, the charter
+  // and the session facts (roles) are store-only, re-established after a bring-up by ARCH (plan set / charter set /
+  // sessions --from). A feed that is absent while the store already has events means "not fed yet" — distinct from a store
+  // that is genuinely empty — so the panel can say so and name the command, instead of a bare empty state (R4.3).
+  const feeds = { any: sv.seq > 0, plan: s.plan != null, charter: s.charter != null, roles: Object.keys(st.roles).length > 0 };
   return {
     now,
     running: !stopped,
@@ -315,14 +329,17 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
     round: round?.round ?? null,
     focus: s.charter ? { kind: s.charter.kind, n: s.charter.n ?? null, words: s.charter.words } : null,
     plan: planView(s),
+    feeds,
     slots,
     jobs: {
       open: openJobs.length,
       ready: q.ready.filter((r) => r.verdict === 'merges').length,
       waiting: q.ready.filter((r) => r.verdict !== 'merges').length,
       blocked: openJobs.filter((j) => j.blocked).length,
-      merged: l.totals.merged,
-      closed: l.totals.closed,
+      merged: windowMerged,
+      closed: windowClosed,
+      window: roundSince ? 'round' : 'overall',
+      since: roundSince,
       next: n.next ? { module: n.next.module, kind: n.next.kind } : null,
       next_why: n.next ? null : n.why,
     },

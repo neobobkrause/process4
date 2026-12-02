@@ -40,15 +40,25 @@ test where one exists.
   views: no `next` module, no stuck-job anomaly under a halt (PR 569; deployed; verified on the live store). **Test:** views.test
   "dashboard R4.1".
 - R4.2 The slot number comes from the standing-notes record. **MET** (PR 568). Test: views.test.
-- R4.3 Every field reflects true store state. **PARTIAL** — after a bare import, roles/plan/focus read empty until ARCH's first
-  `sessions --from`/`plan set`; nothing yet distinguishes "not fed yet" from "empty" (#48).
-- R4.4 Counts reflect the current round. **GAP(H)** — the "this round" tile shows lifetime totals (panel.mjs). (#48)
-- R4.5 Job status honest under a stop. **GAP(H)** — the "working" bar ignores the halt (panel.mjs). (#48)
+- R4.3 Every field reflects true store state. **MET** — the dashboard carries a `feeds` indicator (plan/charter/roles fed?), so
+  the panel shows "not fed yet — ARCH runs `plan set` / `sessions --from`" when the store has events but a store-only feed is
+  absent, distinct from a genuinely empty store (#48). **Test:** views.test "dashboard R4.3", panel.test (not-fed-yet vs fresh).
+- R4.4 Counts reflect the current round. **MET** — the "this round" counts are scoped to the round boundary when the round
+  record marks it (`round.since`), window 'round'; where it does not, the store cannot attribute a job to a round, so the tile
+  reads "Overall / to date" (window 'overall') rather than claim "this round" over whole-log totals — honest either way (#48).
+  **Test:** views.test "dashboard R4.4", panel.test (round-tile label). The store has no round of its own (a job carries no
+  round number), so precise per-round counts need ARCH to stamp the round's start; a tool `round open` command that does this at
+  the source is an open owner design question (option B, 2 Dec) — the honest degradation above holds in the meantime.
+- R4.5 Job status honest under a stop. **MET** — under a stop no job is "working"; the open-jobs bar reads "held (stopped)" with
+  the muted colour, never an active working segment (PR 571, panel.mjs). **Test:** panel.test (halted bar).
 
 ## Area 5 — Control panel (configure, not just monitor)
-- R5.1 Run-status control: halt and resume. **PARTIAL GAP(H)** — halt built; resume/lift control missing (panel.mjs). (#48)
+- R5.1 Run-status control: halt and resume. **MET** — halt and a resume/lift control are both offered (surface-and-type); the
+  halted strip carries the lift button and the composed "lift the stop" instruction (PR 571, panel.mjs). **Test:** panel.test
+  (halted resume control). A *scheduled* stop keyed to a round's end (a dashboard switch) is an open owner feature (option B/C, 2 Dec).
 - R5.2 Purpose/focus management (edit/add/reorder). **MET** (surface-and-type; panel.mjs).
-- R5.3 Slot-max control. **GAP(H)** — display-only; no control (panel.mjs). (#48)
+- R5.3 Slot-max control. **MET** — the job-slots tile offers a "change the slot limit" control that composes the slot
+  instruction from the product and the current number (surface-and-type) (PR 571, panel.mjs). **Test:** panel.test (slot control).
 - R5.4 Controls are surface-and-type (a click can't change development; it shows the words to type). **MET** (panel.mjs).
 - R5.5 The configure-half behaviour is tested. **GAP(M)** — client JS untested (no DOM). (#48)
 
@@ -90,8 +100,10 @@ test where one exists.
 
 ## Area 11 — Requirement-encoding test coverage
 - R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — covered: gating, scope, test-record, drop/converted,
-  the dashboard stop/slot reads (R4.1/R4.2). Missing: the import companion-feed round-trip, the plan/charter re-set path, the
-  configure-half, the retest-order measure, the orphaned-command detection. (#48)
+  the dashboard stop/slot reads (R4.1/R4.2), the feeds "not fed yet" signal (R4.3), the round-window counts (R4.4), and the
+  panel's halted bar / resume / slot controls (R4.5/R5.1/R5.3, panel.test). Missing: the import companion-feed round-trip, the
+  plan/charter re-set path, the configure-half client JS (needs a DOM), the retest-order measure, the orphaned-command
+  detection. (#48)
 
 ## The bring-up / cut-over checklist (R2.1, R3.1, R6.3, R9.1)
 When a product moves onto the state service, or re-imports, or cuts its sessions over to one backend:

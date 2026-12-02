@@ -78,9 +78,12 @@ function anomaliesHtml(an) {
 // The standing-roles block, in a stable display order with any extra roles after.
 const ROLE_ORDER = ['root', 'watcher', 'arch', 'coordinator', 'process'];
 const ROLE_LABEL = { root: 'ROOT', watcher: 'Watcher', arch: 'ARCH', coordinator: 'Coordinator', process: 'PROCESS' };
-function rolesHtml(roles) {
+function rolesHtml(roles, feeds) {
   const r = roles || {};
   const keys = [...ROLE_ORDER.filter((k) => k in r), ...Object.keys(r).filter((k) => !ROLE_ORDER.includes(k))];
+  // R4.3: no roles AND the store has events but the session feed has not run → "not fed yet", not "none". The session facts
+  // are store-only; ARCH feeds them with `sessions --from` after a bring-up, so name that rather than imply there are none.
+  if (!keys.length && feeds?.any && !feeds?.roles) return `<span class="r" style="grid-column:1 / -1;color:var(--muted)">Not fed yet — ARCH runs <code>sessions --from</code> to populate the roles from the session listing.</span>`;
   if (!keys.length) return `<span class="r" style="grid-column:1 / -1;color:var(--muted)">No standing roles recorded.</span>`;
   return keys.map((k) => {
     const v = r[k] || {};
@@ -108,6 +111,12 @@ function focusBoxHtml(d) {
         <div class="fline"><span class="fl">Focus</span> charter kind: ${esc(d.focus.kind)}${d.focus.n != null ? ` (n=${esc(d.focus.n)})` : ''}</div>
       </div>`;
   }
+  // R4.3: no plan and no charter AND the store has events but the plan/charter feed has not run → "not fed yet", not "none".
+  // The build plan and charter are store-only (import does not carry them); ARCH sets the plan after a bring-up.
+  if (d.feeds?.any && !d.feeds?.plan && !d.feeds?.charter) {
+    return `<div class="focus"><div class="kind"><span class="pill">Purpose</span> Not fed yet</div>
+        <div class="fline">The store is imported but no build plan or charter has been set. ARCH sets the plan (<code>plan set</code>) to aim the work; until then this reads empty, which is expected, not a fault.</div></div>`;
+  }
   return `<div class="focus"><div class="kind"><span class="pill">Purpose</span> No purpose set</div>
         <div class="fline">No build plan or charter is recorded. Set one at the coordinator to aim the work.</div></div>`;
 }
@@ -126,13 +135,19 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
   const slotsNote = slots.number != null ? `${esc(slots.in_use ?? 0)} in use, ${esc(slots.free ?? 0)} free` : `${esc(slots.in_use ?? 0)} in use`;
 
   // KPI: this round. finished = merged + closed; a round total is derivable from the jobs this round (open + merged + closed).
+  // R4.4: the store attributes a job to a round only where the round record marks the round's start — the dashboard then sends
+  // window 'round' and the merged/closed counts are scoped to it. Where it does not (no round boundary), the counts are to date,
+  // so the tile is titled "Overall" and the note says "to date" — never "This round" over whole-log totals.
   const merged = j.merged ?? 0, closed = j.closed ?? 0, open = j.open ?? 0;
+  const roundScoped = j.window === 'round';
+  const roundTitle = roundScoped ? 'This round' : 'Overall';
   const finished = merged + closed;
   const roundTotal = open + merged + closed;
   const roundV = roundTotal > 0 ? `${esc(finished)}<small> / ${esc(roundTotal)}</small>` : `${esc(finished)}`;
   const roundPct = roundTotal > 0 ? Math.round((finished / roundTotal) * 100) : 0;
   const roundMeter = roundTotal > 0 ? `<div class="meter"><i style="width:${roundPct}%"></i></div>` : '';
-  const roundNote = roundTotal > 0 ? `jobs finished · ${esc(open)} with work left` : `${esc(finished)} finished`;
+  const span = roundScoped ? 'this round' : 'to date';
+  const roundNote = roundTotal > 0 ? `jobs finished ${span} · ${esc(open)} with work left` : `${esc(finished)} finished ${span}`;
 
   // KPI: open jobs. working is the remainder once ready/waiting/blocked are taken out.
   const ready = j.ready ?? 0, waiting = j.waiting ?? 0, blocked = j.blocked ?? 0;
@@ -270,7 +285,7 @@ ${CSS}
       </div>
     </div>
     <div class="tile" id="tileRound">
-      <div class="k">This round</div>
+      <div class="k">${roundTitle}</div>
       <div class="v">${roundV}</div>
       ${roundMeter}
       <div class="note">${roundNote}</div>
@@ -324,7 +339,7 @@ ${CSS}
 
     <!-- JOBS (monitor) -->
     <section class="card">
-      <h2>Jobs this round</h2>
+      <h2>Open jobs${roundScoped ? ' · merged/closed this round' : ' · merged/closed to date'}</h2>
       <div class="segbar" role="img" aria-label="${workSeg}, ready, waiting, blocked">
         ${seg(workSeg, working)}
         ${seg('ready', ready)}
@@ -347,7 +362,7 @@ ${CSS}
     <section class="card">
       <h2>Standing roles</h2>
       <div class="roles">
-        ${rolesHtml(d.roles)}
+        ${rolesHtml(d.roles, d.feeds)}
       </div>
     </section>
 
