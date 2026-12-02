@@ -23,35 +23,42 @@ The drop already does the right thing to the **tree** (uses file gone, code = ma
 ignores the tree. The store/reconcile path (`migrate.mjs:24`) uses the same `view.converted`, so it has the same root; the
 live bite is the GitHub path because civicsmith is not on the store.
 
-## The fix (tool correctness; matches design part 3 §5; adds no gate — rule 2) — IMPLEMENTED
-`hasConverted` keeps "a merged conversion PR exists," and **where a drop has merged into the tranche** it additionally
-requires the module's uses file to still be present on the tranche tip. The conversion writes the uses file; every later
-job rewrites it; a drop deletes it (back to main's, which for a pre-standard module is none). Gating the uses-file check on
-a merged `drop/*` PR means:
-- **No drop (every existing case):** behaviour is exactly as before — the merged conversion stands, the uses file is unread.
-  So all existing tests pass unchanged and no fake needs a uses file.
-- **After a drop:** a module is converted only if its uses file is present — gone → reverted → re-offered (the ~33); present
-  → converted on main or re-converted since (handles a module converted in a **prior** tranche that merged to main, which a
-  drop does not touch — a merged-timestamp rule would have wrongly voided it).
-It only ever *removes* converted-ness vs. today, and only after a drop. No new gate/test/stop (rule 2).
-- `usesfile.mjs`: `hasUsesAt(root, cfg, module, ref) = readAt(...usesPath...) !== null` (reuses the null-on-missing
-  primitive `readUses` relies on).
-- `round.mjs`: `hasConverted(prs, blockOf, module, hasUses?)` — if a merged `drop/*` PR is among `prs` and `hasUses` is
-  given, converted = `hasUses(module)`; else the merged conversion stands. `readView` passes
-  `(m) => hasUsesAt(ctx.root, cfg, m, 'FETCH_HEAD')`.
-- `commands.mjs` (job-block `converted`) and `notify.mjs` (`isConverted`): pass the same predicate (notify at the merge
-  commit `after`).
-- Tool test (round.test.mjs): no drop → converted; drop + uses file gone → not converted; drop + uses file present →
-  converted; never-converted → false. Full fast suite green (433).
+## The first fix was ineffective (PR 540, #42) — why
+PR 540 kept "a merged conversion PR exists" and, **where a merged `drop/*` PR was among `prs`**, required the module's uses
+file to still be present. But all three call sites pass a **job-filtered** list to `hasConverted` (`round.mjs` `.filter(jobOf)`;
+`notify.mjs`/`commands.mjs` the `JOB.test`/base filters), and a `drop/*` branch is **not** a job (`JOB = /^job\/…/`), so the
+drop PR was stripped before `hasConverted` ever saw it. The `prs.some(startsWith('drop/'))` test was therefore always false:
+the drop was never detected, every pre-drop conversion still counted as converted, and the fault stood. ARCH #38 found this
+via coordinator #18. (PR 540's own tests passed because they fed the drop PR straight into `hasConverted`, the one place
+production never does.)
+
+## The real fix (tool correctness; matches design part 3 §5; adds no gate — rule 2) — IMPLEMENTED (PR 552, #44, `bf6551b`)
+Detect the drop from the **FULL** pull-request list into the tranche, not the job-filtered one, and judge converted-ness by
+**when** a conversion merged relative to the drop — uses-file presence is not consulted at all:
+- `round.mjs`: new `dropMergedAt(allPrs)` = the merge time of the latest merged `drop/*` PR in the full list, or null.
+  `hasConverted(prs, blockOf, module, dropAt)` = a merged conversion-kind PR for the module exists, and (no drop → true;
+  after a drop → a conversion-kind PR for it merged since the drop, `merged_at > dropAt`). The `hasUses` parameter is gone.
+- `readView` (round.mjs), `notify.mjs` (`isConverted`) and `commands.mjs` (job-block `converted`) each compute `dropAt` from
+  the full list before job-filtering, and pass it in.
+- **Why not uses-file presence** (ARCH #38's catch): a uses file can be written after a drop by a **non-conversion** source —
+  journey-check's uses file landed via a non-job bulk PR after the drop, no conversion since, and main has none; the uses-file
+  rule would have wrongly kept it converted. "A conversion merged since the drop" is the correct, self-correcting signal.
+- **No drop (every existing case):** `dropAt` is null → a merged conversion stands, exactly as before. So all existing tests
+  pass unchanged and the who-is-told fixtures are unaffected (notice-proof 10/10).
+- Tool tests (round.test.mjs): `hasConverted` across the drop cases (conversion since → converted; only a told/ordinary job
+  since → not; nothing since → not; never-converted → false), and `dropMergedAt` reading the drop from a list that still
+  holds job PRs (the regression PR 540 missed). test:fast 444 green.
 
 ## Remediation path (the owner's one action)
-The fix lands as a new main commit; civicsmith pins b931c938, so it picks the fix up only by **moving to the latest version
-again** (ARCH: bump `process.json`, the usual move). On that re-move, the ~33 dropped modules read unconverted (their uses
-files are gone) and `next-job` offers their conversions; wrong notices stop. The ~170 in flight are unaffected. The
-re-move is a product action on the owner's word (the move decision: his one instruction in the coordinator's session).
+The fix is merged to main (`bf6551b`); civicsmith pins an earlier version, so it picks the fix up only by **moving to the
+latest version again** (ARCH: bump `process.json`, the usual move). On that re-move the reverted modules read unconverted
+(no conversion merged since the drop) and `next-job` offers their conversions; wrong notices stop. Modules in flight are
+unaffected. The re-move is a product action on the owner's word (his one instruction in the coordinator's session), and it
+also carries the other #43/#44 tool fixes.
 
 ## Edge considered
-A converted module that legitimately had no uses file would read not-converted and be re-offered a (cheap, ~no-op)
-conversion. Conversion writes a uses file from the module's code even for an empty-providers module, so this is the drop
-case in practice; the test covers it, and re-offering a no-op conversion is self-correcting, far better than silently
-skipping 33 modules.
+A module converted in a **prior** tranche whose conversion merged to main (before any drop) is unaffected by a later drop:
+its conversion's `merged_at` predates the drop, but so does no later drop touch main's conversion — in a product whose main
+holds prior conversions it would read not-converted after a drop and be re-offered a cheap no-op conversion, which is
+self-correcting and far better than silently skipping. civicsmith's main holds no prior-tranche conversions, so this does not
+arise for it.
