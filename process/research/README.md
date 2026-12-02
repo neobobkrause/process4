@@ -57,6 +57,18 @@ record and the version move does not clear it (the owner's 2 Dec question) — r
 retry and stale-dropped branch are topologically indistinguishable; `merge`/ARCH diff-check is the content backstop). Keep
 ARCH's diff-check until civicsmith re-moves. PROCESS authority; mine to merge.
 
+**Notice over-telling** (civicsmith court-citations #4, confirmed on 69cb208a, 2 Dec) — `notice-over-telling-02dec.md`:
+a `^` (outside-standard) place was told of **every earlier module** whenever `transitiveReach` returned `cannot` — tripped by
+ordinary **test** machinery anywhere in the closure (a test spawning the module's own worker by a variable path, importing a
+built output/data file, or re-importing itself). This contradicts the owner's approved Group 1 fold ("`^` reaches only
+transitive providers, not every earlier module; `*` only for an unresolved computed import"), so a bug (completes the fold),
+PROCESS authority. **FIXED** (#43): dropped the `reachCannot` broadening of `^` places — a `^` place reaches only its readable
+transitive providers (code **and** tests' clean imports), only a genuine `*` place stays broad. A wrong first try (code-only
+reach) under-told reports (its test cleanly uses bookings) and was reverted; the notice-proof gate caught it. Validated vs
+needs.json: toldWithoutNeed 629→540 (−89, all `meter`'s over-tells), **neededAndMissed stays 0**, meter still told where
+needed (6 cases); fast suite 443 green, notice-proof 10/10. civicsmith collects it on its final re-move. The 2b point-3
+breadth question is moot for this cause.
+
 **Scale** — `scale-thread-29nov.md`: the scale synthesis (the scale invariant; Class A externalise-and-slice vs Class B
 genuine-global-ripple; decision-folding and single-home). Read first for scale work.
 

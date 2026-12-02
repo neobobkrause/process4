@@ -644,18 +644,17 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       }
     }
   }
-  // The transitive import reach of each module, memoized per tree, for resolving a `^` (PROVIDERS) place (Rule 1).
+  // The transitive import reach of each module, memoized per tree, for resolving a `^` (PROVIDERS) place to the user's
+  // own transitive providers (Rule 1). A reach the tool could not fully read no longer widens a `^` place to every
+  // earlier module (the owner's Group 1 fold); only an unresolved computed import (a `*` place) does.
   const reachCaches = new Map();
   const reachOfUser = (u) => {
     const reach = new Set();
-    let cannot = false;
     for (const t of [A, B].filter((x) => x.byId.has(u))) {
       if (!reachCaches.has(t)) reachCaches.set(t, new Map());
-      const r = transitiveReach(t, t.byId.get(u), reachCaches.get(t));
-      for (const m of r.reach) reach.add(m);
-      if (r.cannot) cannot = true;
+      for (const m of transitiveReach(t, t.byId.get(u), reachCaches.get(t)).reach) reach.add(m);
     }
-    return { reach, cannot };
+    return { reach };
   };
   for (const user of order) {
     const before = [...byModule.keys()].filter((m) => indexOf(m) < indexOf(user));
@@ -713,7 +712,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       const marks = uses.some((u) => typeof u.value === 'string');
       // A `^` (PROVIDERS) place reaches only the user's own transitive providers (Rule 1); where its reach could not be
       // fully read, it is told of any earlier module, as `*`.
-      const { reach: userReach, cannot: reachCannot } = reachOfUser(user);
+      const { reach: userReach } = reachOfUser(user);
       for (const m of before) {
         for (const c of byModule.get(m)) {
           // An item whose means differ only inside kinds that changed member by member is told through those kinds where
@@ -755,14 +754,18 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
         }
         // A place outside the standard hears of any change to the files of a module it may refer to, until a job
         // converts it. Where it cannot name the module: `^` (PROVIDERS) reaches only the user's transitive providers
-        // (Rule 1); `*` (an unresolved computed import), or no `mayRefer`, reaches every earlier module (design part 2,
-        // section 7, rule 2 for the tool). One whose `mayRefer` is empty refers to no other module, nor does an R14 place
-        // (placeMayRefer), in a file of any tool's writing.
+        // (Rule 1), never every earlier module — the owner's Group 1 fold: "an outside-standard place reaches only its
+        // module's transitive providers, not every earlier module; `mayRefer: '*'` only for an unresolved computed
+        // import". So only `*` (an unresolved computed import), or no `mayRefer`, reaches every earlier module (design
+        // part 2, section 7, rule 2 for the tool); a `^` place that cannot read its full reach (e.g. a test spawns the
+        // module's own program or imports a built output/data file/itself) still reaches only the providers it could
+        // read, not every earlier module (civicsmith court-citations, 2 Dec 2026). One whose `mayRefer` is empty refers
+        // to no other module, nor does an R14 place (placeMayRefer), in a file of any tool's writing.
         if (m === provider ? hearsAny : true) {
           for (const o of outside) {
             const may = placeMayRefer(o);
             const providersPlace = may.includes(PROVIDERS);
-            const anyEarlier = may.includes('*') || (providersPlace && reachCannot);
+            const anyEarlier = may.includes('*');
             if (!anyEarlier && !may.includes(m) && !(providersPlace && userReach.has(m))) continue;
             reasons.push({ module: m, items: itemsOf(m), found: 'any change', changes: [], outside: `${o.rule ?? 'outside'} ${o.file}:${o.line ?? ''}`,
               why: `${anyChange(m)}; a place outside the coding standard that may refer to ${anyEarlier ? 'any earlier module' : providersPlace ? `${m}, a module it imports` : may.join(', ')}`,
