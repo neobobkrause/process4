@@ -109,6 +109,10 @@ coding standard's design and proofs ("Decision: C, the full standard, with the f
 
 ## Resolved (folded; outcomes in the decision record, files kept in `process/research/`)
 
+- **2 Dec** — the Worker/Durable-Object platform cluster (`civicsmith-worker-tool-gaps-02dec.md`) is COMPLETE on the owner's
+  "Decision: A, B, C and D": A/B/C and node:sqlite-D in PR 543 (#42), and the workerd `ctx.storage.sql` own-table part of D
+  (PR 543's backlog item 1) in PR 555 (#44) — all tool-only, no new coding-standard rule text. Civicsmith clears its
+  Worker own-storage holds on its re-move. See that file for the residual (for-of/`String()` not traced, matching node:sqlite).
 - **30 Nov** — required-run scoping as a one-slow-test carve-out (`test-selection-30nov.md`, above). The fold/map experiment
   (`fold-experiment-30nov/`, `experiment-conclusion-30nov.md` first) — A1+A2 COMPLETE: the design is at its folded floor
   (~1–2 KB recoverable of 143 KB); the real redundancy/staleness lives in the decision record's and glossary's restatement

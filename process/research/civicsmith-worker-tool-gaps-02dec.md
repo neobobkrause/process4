@@ -31,11 +31,23 @@ This is the standing "Tool faults A/B/C" item on the owner's page, now measured 
   2838, 2844). Fix direction: the own-channel test should recognise the module's own SQL storage as its own channel, like
   `@storedrows`.
 
-## Posture / status
-Surfaced to the owner as one grouped decision (page: the tool type-gap section, now "a wall", plus the SQL-channel part). All
-"stop part of the work, not all" (design part 6 §6): Worker modules' affected places cannot clear until the fix lands and
-civicsmith re-moves; non-Worker work proceeds. **Not yet built** — the group is sizeable (host-type model + two reading rules
-+ the own-channel/SQL recognition), so build on his marked word; if PROCESS is near its refresh point when he decides, a fresh
-PROCESS builds it (the decision + this note carry it). Relevant tool areas to start from: the checker library / host-facility
-list (build text 2c §10, `tool/lib/usesfile.mjs` facilities, `tool/test/host-gaps.test.mjs`); the own-channel/R2 logic and
-`@storedrows` handling. Re-read the write-ups and the A/B/C page item before building.
+## Posture / status — COMPLETE
+The owner marked **"Decision: A, B, C and D"** (2 Dec; changes record / dd3 "The Worker/Durable-Object platform model"). Built
+and merged in two parts, both tool-only (host-type model + own-channel recognition; no new coding-standard rule text, no new
+author-facing form; rule 2 kept):
+- **A, B, C and the node:sqlite part of D** — PR 543 (#42, `a9dd465`): host types filled (Response/Request/WebAssembly/…),
+  host-declared types stay the host's whatever a package adds, and a node:sqlite database the module owns reads its own
+  channel. `tool/lib/notice/host.d.ts`, `facilities.json`, `refs.mjs`, `tool/test/host-gaps.test.mjs`.
+- **The workerd `ctx.storage.sql` own-table part of D** (the piece PR 543 flagged as backlog item 1) — PR 555 (#44,
+  `aff9046`): `SqlStorage`/`SqlStorageCursor`/`DurableObjectStorage`/`DurableObjectState` modelled host-declared, and
+  `ownChannel` recognises `<cursor>.one()/toArray()/raw()/next()` from the module's own `ctx.storage.sql.exec(...)`, reusing
+  the node:sqlite machinery. The `ctx`/`state` parameter counts (workerd hands each DO its own state; a foreign DO is a
+  Fetcher/stub via fetch/RPC, never a `DurableObjectStorage`), so it only clears own-channel R2 and cannot under-tell.
+  test:fast 445, notice-proof 10/10.
+
+civicsmith's Worker modules clear their own-storage R2/R16 holds and can fully convert once it re-moves to `aff9046` (the
+owner's word, at resume). **Residual (matches the node:sqlite path exactly, not a regression; extend both together later if
+needed):** for-of/spread iteration of a cursor and `String(x)`-wrapped decodes are not traced; the common civicsmith patterns
+(`.one()`, `.toArray().map(...)`, a const-held cursor) are covered. Only `DurableObjectState.storage` and
+`DurableObjectStorage.sql` are modelled (not `id`/`blockConcurrencyWhile`/`storage.get/put/list`); other DO members hit the
+ordinary unknown-host behaviour, unchanged.

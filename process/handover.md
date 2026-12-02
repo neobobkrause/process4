@@ -68,12 +68,16 @@ Make **store/dashboard setup a required part of bringing a product up** (before 
 skipped — and assign the `state import`/setup act to a role. This is the ordering gap behind the missing dashboard. Bring
 him options at the right altitude (impact, not mechanics). Design part 6 §8 (onboarding) is the home.
 
-## DEEPER "D" — own-SQL-table reads (YOUR technical call, present impact only)
-civicsmith Worker modules read their **own** Durable-Object SQL tables at runtime; the tool can't classify these reads
-during development, so ~50/module stay flagged → those modules can't fully convert. The node:sqlite part of "D" is built;
-this workerd `ctx.storage.sql` own-table part is not. **Decide the technical form yourself** (prefer tool-only recognition
-like node:sqlite; a coding-standard/build-text 2c change would need his marked word to MERGE — present as impact + yes/no,
-not SQL mechanics). Spec: `process/research/civicsmith-worker-tool-gaps-02dec.md`.
+## DONE (#44): DEEPER "D" — own-SQL-table reads (was YOUR technical call)
+civicsmith Worker modules read their **own** Durable-Object SQL tables at runtime (`ctx.storage.sql`), which stayed flagged so
+those modules couldn't fully convert. #44 judged it tool-only (no new coding-standard rule text — R2's own-channel is
+conceptual and the tool derives mechanisms; no new author form), completing the owner's marked "Decision: A, B, C and D", and
+merged it (PR 555, `aff9046`): `ownChannel` recognises `<cursor>.one()/toArray()/raw()/next()` from the module's own
+`ctx.storage.sql.exec(...)`, reusing the node:sqlite machinery; the `ctx`/`state` parameter counts (a foreign DO is a stub via
+fetch/RPC, never a `DurableObjectStorage`), so it only clears own-channel R2 and cannot under-tell. test:fast 445,
+notice-proof 10/10. Implementation delegated to a worker, reviewed and re-tested before merge. Recorded in `changes` (PR 555)
+and `process/research/civicsmith-worker-tool-gaps-02dec.md` (now marked COMPLETE, with the residual: for-of/`String()` not
+traced, matching the node:sqlite path). civicsmith clears its holds on the re-move.
 
 ## DONE THIS SESSION (#43)
 - Start (gen 43; ROOT #16 messaged; #41→no, archived #42).
