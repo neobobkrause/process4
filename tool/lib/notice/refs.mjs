@@ -61,8 +61,11 @@ const isLanguageFile = (f) => /\/typescript\/lib\/lib\.[^/]*\.d\.ts$/.test(f.spl
 export function isHostFacility(sym, pkg = packageOf(sym)) {
   if (pkg === WORKERD) return true;
   if (pkg !== HOST) return false;
-  const f = sym?.declarations?.[0]?.getSourceFile().fileName ?? '';
-  return !!f && !isLanguageFile(f);
+  // node's (or the language the host extends), not purely the language's: declared in the tool's host description
+  // (node.d.ts/host.d.ts, under the tool folder but not the TypeScript library). Read across every declaration, so a
+  // package that augments the type (adds a member) does not hide that the host declares it (the owner's decision B).
+  const root = TOOL_ROOT.split(path.sep).join('/');
+  return (sym?.declarations ?? []).some((d) => { const f = (d.getSourceFile().fileName ?? '').split(path.sep).join('/'); return !!f && f.startsWith(root) && !isLanguageFile(f); });
 }
 /**
  * The package that gives a facility, by where its declaration is (build text 2c, "Facilities": the tool classifies the
@@ -73,15 +76,23 @@ export function isHostFacility(sym, pkg = packageOf(sym)) {
  * Record makes), is no facility: null.
  */
 export function packageOf(sym) {
-  const f = (sym?.declarations?.[0]?.getSourceFile().fileName ?? '').split(path.sep).join('/');
-  if (!f) return null;
-  if (f.startsWith(TOOL_ROOT.split(path.sep).join('/'))) return HOST;
-  const at = f.lastIndexOf('/node_modules/');
-  if (at < 0) return null;
-  let name = packageName(f.slice(at + '/node_modules/'.length));
-  if (name === WORKERD_TYPES) return WORKERD;
-  if (name.startsWith('@types/')) { name = name.slice(7); name = name.includes('__') ? `@${name.replace('__', '/')}` : name; }
-  return name === 'node' ? HOST : name;
+  const files = (sym?.declarations ?? []).map((d) => (d.getSourceFile().fileName ?? '').split(path.sep).join('/')).filter(Boolean);
+  if (!files.length) return null;
+  const root = TOOL_ROOT.split(path.sep).join('/');
+  // The owner's decision B (2 Dec 2026): a type the host or the language declares stays the host's, even where a package
+  // augments it (adds a member). The host's and the language's declarations are under the tool folder (the tool's own
+  // description and the pinned TypeScript library); workerd's are @cloudflare/workers-types. These win over a package's
+  // augmentation, whichever declaration the checker happens to list first.
+  if (files.some((f) => f.startsWith(root))) return HOST;
+  for (const f of files) {
+    const at = f.lastIndexOf('/node_modules/');
+    if (at < 0) continue; // a declaration in the product's own files (or none): no facility of a package
+    let name = packageName(f.slice(at + '/node_modules/'.length));
+    if (name === WORKERD_TYPES) return WORKERD;
+    if (name.startsWith('@types/')) { name = name.slice(7); name = name.includes('__') ? `@${name.replace('__', '/')}` : name; }
+    return name === 'node' ? HOST : name;
+  }
+  return null;
 }
 
 /**
@@ -253,6 +264,8 @@ const NAMING = new Set(['import', 'type named', 're-export', 'receive', 'constru
  * read apart: the result of the access, or a function written in place whose parameters take them. */
 const HOLDER_MEMBERS = new Set(['length', 'size', 'at', 'get', 'has', 'keys', 'values', 'entries', 'slice', 'pop', 'shift', 'reverse', 'toReversed']);
 const CALLBACK_MEMBERS = new Set(['map', 'filter', 'find', 'findLast', 'findIndex', 'findLastIndex', 'some', 'every', 'forEach', 'flatMap', 'reduce', 'reduceRight', 'then', 'catch', 'finally', 'sort', 'toSorted']);
+/** The reads of a prepared statement of the module's own database (node:sqlite): what it hands back is the module's own. */
+const SQL_READS = new Set(['get', 'all', 'iterate']);
 
 /**
  * @param tree the product (model.mjs)
@@ -762,6 +775,9 @@ export function readReferences(tree, moduleId, opts = {}) {
       if (f && PROGRAMS.test(f)) return ownProgram(e, PROGRAMS.exec(f)[1]);
       // a value the module put into a map of its own (a variable or field it declares, never one its caller hands it)
       if (ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === 'get' && ownMap(e.expression.expression)) return true;
+      // rows read back from a database the module itself owns (node:sqlite): its own channel, as @storedrows rows are.
+      // The store (a DatabaseSync the module declares) and the statement it prepares stand for what the module wrote.
+      if (ts.isPropertyAccessExpression(e.expression) && SQL_READS.has(e.expression.name.text) && ownStatement(e.expression.expression)) return true;
       // rows of a shared table the module itself owns (@storedrows), named through the store's carrier
       const c = carrierOf(checker, e);
       if (c?.kind === 'table' && c.names?.length) return c.names.every((t) => ownTables().has(t));
@@ -870,6 +886,30 @@ export function readReferences(tree, moduleId, opts = {}) {
     const d = s?.valueDeclaration;
     return !!d && !d.getSourceFile().isDeclarationFile && tree.moduleOfFile(d.getSourceFile().fileName) === mod.id
       && (ts.isVariableDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d) || ts.isPropertyAccessExpression(d) || ts.isBinaryExpression(d));
+  }
+  /** A database the module itself owns (a node:sqlite DatabaseSync): written in place here, or a variable or field of its
+   * own files, never one its caller hands it (as ownMap is for a Map). Its stored rows are the module's own channel. */
+  function ownDatabase(e) {
+    while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
+    const t = typeAt(e);
+    const ms = t?.symbol;
+    if (!ms || ms.name !== 'DatabaseSync' || !(ms.declarations ?? []).some((d) => isHostFile(d.getSourceFile()))) return false;
+    if (ts.isNewExpression(e)) return true; // new DatabaseSync(...) the module opens here
+    const s = ts.isPropertyAccessExpression(e) ? checker.getSymbolAtLocation(e.name) : ts.isIdentifier(e) ? checker.getSymbolAtLocation(e) : undefined;
+    const d = s?.valueDeclaration;
+    return !!d && !d.getSourceFile().isDeclarationFile && tree.moduleOfFile(d.getSourceFile().fileName) === mod.id
+      && (ts.isVariableDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d) || ts.isPropertyAccessExpression(d) || ts.isBinaryExpression(d));
+  }
+  /** A prepared statement of the module's own database (db.prepare(sql)), written in place or held under a const name. */
+  function ownStatement(e, depth = 0) {
+    if (!e || depth > 6) return false;
+    while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
+    if (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === 'prepare') return ownDatabase(e.expression.expression);
+    if (ts.isIdentifier(e)) {
+      const d = resolve(checker.getSymbolAtLocation(e))?.valueDeclaration;
+      if (d && ts.isVariableDeclaration(d) && d.initializer && (d.parent.flags & ts.NodeFlags.Const)) return ownStatement(d.initializer, depth + 1);
+    }
+    return false;
   }
   let ownTableNames = null;
   const ownTables = () => (ownTableNames ??= new Set(mod.public.some((f) => program.getSourceFile(f)) ? Object.keys(listingOf(mod.id).entries).filter((k) => k.startsWith('table:')).map((k) => k.slice(6)) : []));
