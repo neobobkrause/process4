@@ -10,6 +10,7 @@ import { JOB, jobBlockOf, jobRecordOf, readView } from './round.mjs';
 import { testRecordOf } from './testrecord.mjs';
 import { base, serviceAppend, serviceEvents, serviceReadRecords } from './stateservice.mjs';
 import { jobKey } from './jobevents.mjs';
+import { setBulk } from './pace.mjs';
 import { allDirectUsesAt } from './uses.mjs';
 import { fail, git, now } from './util.mjs';
 
@@ -102,35 +103,40 @@ function jobFactEvents(ctx, view) {
 // whole batch is sent in ascending time order: the module list first, the records last. The AI's judgment is untouched —
 // this copies facts GitHub already holds.
 export function importState(ctx, a) {
-  const { cfg, product } = serviceCfg(ctx);
-  const opt = { call: ctx.serviceCall, key: process.env.P4_STATE_IMPORT_KEY || process.env.P4_STATE_KEY };
-  const { records } = readRecords(ctx.gh, ctx.slug);
-  const view = readView(ctx, { records });
-  const events = jobFactEvents(ctx, view);
-  const times = events.map((e) => e.at).filter(Boolean).sort();
-  const earliest = times[0] || now();
-  const latest = times[times.length - 1] || now();
-  const modules = moduleList(ctx, view);
-  events.push({ at: earliest, first: true, key: `import:modules:${sha256hex(JSON.stringify(modules))}`, kind: 'module.declared', body: { modules } });
-  for (const [name, rec] of Object.entries(records)) {
-    const value = { data: rec.data, words: rec.words || '' };
-    events.push({ at: latest, key: `record.put:${name}:${sha256hex(JSON.stringify(value))}`, kind: 'record.put', body: { key: name, data: value } });
-  }
-  // Sequence order must be time order; the module list sorts before equal-time job events, the records after.
-  events.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.first ? -1 : y.first ? 1 : 0));
-  let created = 0;
-  let dup = 0;
-  for (const e of events) {
-    let r;
-    try {
-      r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body, at: e.at }, opt);
-    } catch (err) {
-      fail(`import stopped at ${e.kind} (${e.key}): ${err.message}. ${created + dup} event(s) were sent; if a GitHub fact changed since an earlier import, run reconcile, else re-run import`);
+  setBulk(true);
+  try {
+    const { cfg, product } = serviceCfg(ctx);
+    const opt = { call: ctx.serviceCall, key: process.env.P4_STATE_IMPORT_KEY || process.env.P4_STATE_KEY };
+    const { records } = readRecords(ctx.gh, ctx.slug);
+    const view = readView(ctx, { records });
+    const events = jobFactEvents(ctx, view);
+    const times = events.map((e) => e.at).filter(Boolean).sort();
+    const earliest = times[0] || now();
+    const latest = times[times.length - 1] || now();
+    const modules = moduleList(ctx, view);
+    events.push({ at: earliest, first: true, key: `import:modules:${sha256hex(JSON.stringify(modules))}`, kind: 'module.declared', body: { modules } });
+    for (const [name, rec] of Object.entries(records)) {
+      const value = { data: rec.data, words: rec.words || '' };
+      events.push({ at: latest, key: `record.put:${name}:${sha256hex(JSON.stringify(value))}`, kind: 'record.put', body: { key: name, data: value } });
     }
-    if (r?.duplicate) dup++; else created++;
+    // Sequence order must be time order; the module list sorts before equal-time job events, the records after.
+    events.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.first ? -1 : y.first ? 1 : 0));
+    let created = 0;
+    let dup = 0;
+    for (const e of events) {
+      let r;
+      try {
+        r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body, at: e.at }, opt);
+      } catch (err) {
+        fail(`import stopped at ${e.kind} (${e.key}): ${err.message}. ${created + dup} event(s) were sent; if a GitHub fact changed since an earlier import, run reconcile, else re-run import`);
+      }
+      if (r?.duplicate) dup++; else created++;
+    }
+    ctx.log(`imported ${view.prs.length} job pull request(s) and ${Object.keys(records).length} record(s) into the ${product} state service: ${created} new event(s), ${dup} already present`);
+    return 0;
+  } finally {
+    setBulk(false);
   }
-  ctx.log(`imported ${view.prs.length} job pull request(s) and ${Object.keys(records).length} record(s) into the ${product} state service: ${created} new event(s), ${dup} already present`);
-  return 0;
 }
 
 // reconcile
@@ -145,26 +151,31 @@ export function importState(ctx, a) {
 // tranche advances — unchanged, it collapses to a duplicate (handover: the gates rely on reconcile for module uses
 // freshness). It touches no shared-state record (those are not PR facts).
 export function reconcileState(ctx) {
-  const { cfg, product } = serviceCfg(ctx);
-  const opt = { call: ctx.serviceCall }; // the writer key; no `at`, so the import key is not needed
-  const view = readView(ctx);
-  const events = jobFactEvents(ctx, view);
-  const modules = moduleList(ctx, view);
-  events.push({ key: `import:modules:${sha256hex(JSON.stringify(modules))}`, kind: 'module.declared', body: { modules } });
-  let sent = 0;
-  let matched = 0;
-  let conflicts = 0;
-  for (const e of events) {
-    let r;
-    try {
-      r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body }, opt); // no `at`: the service stamps it now
-    } catch (err) {
-      conflicts += 1;
-      ctx.log(`could not reconcile ${e.kind} (${e.key}): ${err.message}`);
-      continue;
+  setBulk(true);
+  try {
+    const { cfg, product } = serviceCfg(ctx);
+    const opt = { call: ctx.serviceCall }; // the writer key; no `at`, so the import key is not needed
+    const view = readView(ctx);
+    const events = jobFactEvents(ctx, view);
+    const modules = moduleList(ctx, view);
+    events.push({ key: `import:modules:${sha256hex(JSON.stringify(modules))}`, kind: 'module.declared', body: { modules } });
+    let sent = 0;
+    let matched = 0;
+    let conflicts = 0;
+    for (const e of events) {
+      let r;
+      try {
+        r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body }, opt); // no `at`: the service stamps it now
+      } catch (err) {
+        conflicts += 1;
+        ctx.log(`could not reconcile ${e.kind} (${e.key}): ${err.message}`);
+        continue;
+      }
+      if (r?.duplicate) matched += 1; else sent += 1;
     }
-    if (r?.duplicate) matched += 1; else sent += 1;
+    ctx.log(`reconciled ${view.prs.length} job pull request(s) against the ${product} state service: ${sent} correction(s) sent, ${matched} already matched${conflicts ? `, ${conflicts} conflict(s) (a fact the store holds differently)` : ''}`);
+    return conflicts ? 1 : 0;
+  } finally {
+    setBulk(false);
   }
-  ctx.log(`reconciled ${view.prs.length} job pull request(s) against the ${product} state service: ${sent} correction(s) sent, ${matched} already matched${conflicts ? `, ${conflicts} conflict(s) (a fact the store holds differently)` : ''}`);
-  return conflicts ? 1 : 0;
 }
