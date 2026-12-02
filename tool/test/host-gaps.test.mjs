@@ -3,14 +3,17 @@
 // build text 2c (J); the host facilities they reported, described and classified (N).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { loadTree } from '../lib/notice/model.mjs';
 import { check } from '../lib/notice/check.mjs';
-import { hostFacilities } from '../lib/notice/refs.mjs';
+import { hostFacilities, packageOf, isHostFacility } from '../lib/notice/refs.mjs';
 import { usesReading } from '../lib/usescmd.mjs';
 import { caseProduct, read } from './refs-helpers.mjs';
 
 const outside = (r, rule) => r.outside.filter((o) => !rule || o.rule === rule);
 const at = (r, rule) => outside(r, rule).map((o) => `${o.rule} ${o.line}${o.unknownHost ? ' host' : ''}`);
+// a place that is only a facility genuinely reaching out (not a gap in the host model): left aside when a case is "clean"
+const notReachOut = (r) => r.outside.filter((o) => !(o.rule === 'R14' && /reaches out/.test(o.what)));
 
 test('N: new TextDecoder("utf-16le", { fatal: true }) and .decode(bytes, { stream: true }) read clean, in the reading and the check', () => {
   const root = caseProduct({ 'src/u/index.mjs': `/** @param {Uint8Array} bytes @returns {string} */
@@ -216,4 +219,142 @@ export function nums(xs) { return xs.filter((x) => typeof x === 'number'); }
 export const isNum = (x) => typeof x === 'number';
 ` });
   assert.deepEqual(at(read(root, 'u'), 'R3'), ['R3 4']);
+});
+
+// The owner's decision C, D, A and B (2 Dec 2026): the tool's model of the Cloudflare Worker + Node platform, filled in
+// and corrected from civicsmith's conversions (process/research/civicsmith-worker-tool-gaps-02dec.md).
+
+test('C: the Worker and host globals read clean — Response, Request, Headers, URL.username/password, AbortSignal.timeout, WebAssembly (value and type), TransformStream, FixedLengthStream, console.debug, subtle digest', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `/** @param {Request} req @returns {Promise<Response>} */
+export async function handle(req) {
+  const h = new Headers({ 'content-type': 'application/json' });
+  h.set('x', h.get('content-type') ?? '');
+  const u = new URL(req.url); const who = u.username + ':' + u.password;
+  const sig = AbortSignal.timeout(1000);
+  const bytes = await req.arrayBuffer();
+  const dig = await crypto.subtle.digest('SHA-256', bytes);
+  const mod = await WebAssembly.instantiate(bytes, {});
+  /** @type {WebAssembly.Instance} */
+  const inst = mod.instance;
+  const t = new TransformStream(); const fx = new FixedLengthStream(bytes.byteLength);
+  console.debug(who, sig.aborted, dig.byteLength, inst.exports, t.readable, fx.writable);
+  return Response.json({ ok: true }, { status: 200, headers: h });
+}
+` });
+  const r = read(root, 'u');
+  // no complaint rests on the host's description (no "Cannot find name"/"Cannot use namespace as a value", no spurious any)
+  assert.deepEqual(at(r, 'S4'), []);
+  assert.deepEqual(at(r, 'R1'), []);
+  // nothing left as a place but the facilities that genuinely reach out (console, crypto)
+  assert.deepEqual(notReachOut(r), []);
+  const c = check(loadTree(root), 'u');
+  assert.deepEqual(c.refusals, []);
+  assert.deepEqual(c.cannotTell, []);
+  const cls = hostFacilities();
+  for (const f of ['Response', 'Response.status', 'Response.json', 'Request', 'Request.arrayBuffer', 'Headers', 'Headers.get', 'URL.username', 'URL.password',
+    'AbortSignal.timeout', 'WebAssembly', 'WebAssembly.instantiate', 'WebAssembly.Instance', 'TransformStream', 'FixedLengthStream', 'SubtleCrypto.digest', 'Proxy']) {
+    assert.equal(cls.get(f), 'in', f);
+  }
+});
+
+test('C: Response is recognised whichever runtime the module is written for (a worker that only builds a Response)', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `/** @returns {Response} */
+export function notFound() { return new Response('nope', { status: 404, headers: { 'content-type': 'text/plain' } }); }
+` });
+  const r = read(root, 'u');
+  assert.deepEqual(notReachOut(r), []);
+  assert.deepEqual(r.uses, []);
+});
+
+test('C: node:fs/promises open and rename, and node:module register, are recognised — placed by their own rule, not read as a missing export', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `import { open, rename } from 'node:fs/promises';
+import { register } from 'node:module';
+import { fileURLToPath } from 'node:url';
+/** @returns {Promise<number>} */
+export async function f() {
+  const p = fileURLToPath(new URL('./d/x', import.meta.url));
+  const fh = await open(p, 'r'); const st = await fh.stat(); await fh.close();
+  await rename(p, p + '2');
+  register('./hook.mjs', import.meta.url);
+  return st.size;
+}
+` });
+  const r = read(root, 'u');
+  // the description now has open/rename/register, so no "has no exported member" and no host-description gap
+  assert.deepEqual(at(r, 'S4'), []);
+  assert.ok(!r.outside.some((o) => o.unknownHost), JSON.stringify(r.outside.filter((o) => o.unknownHost)));
+  // register is forbidden (S2) and placed by that rule, not swallowed as an unknown export
+  assert.ok(outside(r, 'S2').some((o) => /node:module.register/.test(o.what)), JSON.stringify(outside(r, 'S2')));
+  const cls = hostFacilities();
+  assert.equal(cls.get('node:fs/promises.open'), 'out');
+  assert.equal(cls.get('node:fs/promises.rename'), 'out');
+});
+
+test('C: node:sqlite StatementSync.columns() is recognised, and a Uint8Array bind parameter raises no R6', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `import { DatabaseSync } from 'node:sqlite';
+export class Blobs {
+  db = new DatabaseSync(':memory:');
+  /** @param {Uint8Array} bytes @returns {void} */
+  save(bytes) { this.db.prepare('insert into b values (?)').run(bytes); }
+  /** @returns {(string | null)[]} */
+  cols() { return this.db.prepare('select * from b').columns().map((c) => c.column); }
+}
+` });
+  const r = read(root, 'u');
+  assert.deepEqual(at(r, 'S4'), []);     // columns() is described
+  assert.deepEqual(at(r, 'R6'), []);     // a real Uint8Array bound as a blob is not a writable-view place
+  assert.deepEqual(at(r, 'R1'), []);
+  assert.equal(hostFacilities().get('NodeStatementSync.columns'), 'out');
+});
+
+test('D: a module decoding its own node:sqlite-stored JSON is its own channel (no R2); a value from outside still is not', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `import { DatabaseSync } from 'node:sqlite';
+/** @typedef {{ theme: string }} Settings */
+export class Store {
+  db = new DatabaseSync(':memory:');
+  constructor() { this.db.exec('create table kv (k text primary key, v text)'); }
+  /** @param {string} k @param {Settings} value @returns {void} */
+  put(k, value) { this.db.prepare('insert into kv (k, v) values (?, ?)').run(k, JSON.stringify(value)); }
+  /** @param {string} k @returns {Settings | undefined} */
+  get(k) {
+    const row = this.db.prepare('select v from kv where k = ?').get(k);
+    if (!row || typeof row.v !== 'string') return undefined;
+    return /** @type {Settings} */ (JSON.parse(row.v));
+  }
+  /** @param {unknown} blob @returns {Settings} */
+  fromCaller(blob) { return /** @type {Settings} */ (JSON.parse(String(blob))); }
+}
+` });
+  const r = read(root, 'u');
+  // the own-storage decode (get, line 12) raises no R2; only the decode of the caller's value (fromCaller, line 15) does
+  assert.deepEqual(outside(r, 'R2').map((o) => o.line), [15]);
+});
+
+test('B: a host-declared type stays the host\'s even where a package augments it, whichever declaration the checker lists first', () => {
+  // URL is declared by the host; a package augments it (adds a member). The checker may list either declaration first.
+  const hostFile = fileURLToPath(new URL('../lib/notice/node.d.ts', import.meta.url));
+  const pkg = '/proj/node_modules/urlx/index.d.ts';
+  const decl = (f) => ({ getSourceFile: () => ({ fileName: f }) });
+  for (const [label, decls] of [['host first', [decl(hostFile), decl(pkg)]], ['package first (the pdf-pixels case)', [decl(pkg), decl(hostFile)]]]) {
+    const sym = { declarations: decls };
+    assert.equal(packageOf(sym), 'node', label);   // stays the host's, never 'urlx'
+    assert.equal(isHostFacility(sym), true, label);
+  }
+  // the fix narrows nothing it should not: a type only a package declares is still that package's
+  assert.equal(packageOf({ declarations: [decl(pkg)] }), 'urlx');
+});
+
+test('B: a module using the host URL that a package has augmented checks clean, not counted as using the package', () => {
+  const root = caseProduct({
+    'node_modules/urlx/package.json': JSON.stringify({ name: 'urlx', types: 'index.d.ts' }),
+    'node_modules/urlx/index.d.ts': 'export {};\ndeclare global { interface URL { toPretty(): string; } }\n',
+    'src/u/index.mjs': `import 'urlx';
+/** @param {string} s @returns {string} */
+export function host(s) { const u = new URL(s); return u.hostname + (u.username ? '@' : ''); }
+`,
+  });
+  const r = read(root, 'u');
+  assert.deepEqual(notReachOut(r), []);
+  assert.ok(!r.packages.some((p) => p.package !== 'node'), JSON.stringify(r.packages));
+  assert.ok(r.facilities.includes('URL') && !r.facilities.some((f) => /urlx:/.test(f)), JSON.stringify(r.facilities));
 });

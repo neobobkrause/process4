@@ -888,15 +888,15 @@ test('a note on a Node facility the tool does not know is printed by `uses` and 
     'process/modules/order.txt': 'u\n',
     'process/modules/u.json': { name: 'u', files: ['src/u/'], tests: ['test/u/'], public: ['src/u/index.mjs'] },
     // node:dgram: a module the tool's description of Node does not have; statfsSync: a member of node:fs it does not
-    // have; Proxy: the language's, which the classification leaves out on purpose (a place R14 keeps)
+    // have; fetch: a host facility the classification knows reaches out (a place R14 keeps)
     'src/u/index.mjs': `import dgram from 'node:dgram';
 import * as fs from 'node:fs';
 /** @returns {unknown} */
 export const sock = () => dgram.createSocket('udp4');
 /** @returns {unknown} */
 export const free = () => fs.statfsSync('/');
-/** @returns {object} */
-export const trap = () => new Proxy({}, {});
+/** @returns {void} */
+export const reach = () => { void fetch('https://x/'); };
 `,
   });
   const tree = loadTree(root);
@@ -904,7 +904,7 @@ export const trap = () => new Proxy({}, {});
   const notes = reading.outside.filter((o) => o.unknownHost).map((o) => `${o.rule} ${o.line}`);
   // the values of kind any that only the gaps make (R1) are notes on the host too (the owner's decision H, 27 Nov 2026)
   assert.deepEqual(notes, ['R14 1', 'R1 4', 'R1 6', 'S4 6']);
-  // the file keeps every other place, Proxy's among them
+  // the file keeps every other place, the reach-out facility's among them
   const kept = (list) => list.map((o) => `${o.rule} ${o.line}`);
   assert.deepEqual(kept(data.outside), kept(reading.outside.filter((o) => !o.unknownHost)));
   assert.ok(kept(data.outside).includes('R14 8') && !kept(data.outside).includes('R1 4'), kept(data.outside).join(', '));
@@ -913,7 +913,7 @@ export const trap = () => new Proxy({}, {});
   const text = out.join('\n');
   assert.match(text, /R14 src\/u\/index\.mjs:1 \(code\) uses node:dgram, which the tool has no description of \[a Node or workerd facility the tool does not know: not kept in the uses file\]/);
   assert.match(text, /S4 src\/u\/index\.mjs:6 \(code\) the checker: Property 'statfsSync' does not exist .*\[a Node or workerd facility the tool does not know: not kept in the uses file\]/);
-  assert.match(text, /R14 src\/u\/index\.mjs:8 \(code\) uses Proxy, a facility of the host the tool's classification leaves out\n/);
+  assert.match(text, /R14 src\/u\/index\.mjs:8 \(code\) uses fetch, which reaches out, outside a boundary module\n/);
   assert.deepEqual(kept(readUses(root, 'u').outside), kept(data.outside));
 });
 
@@ -1067,8 +1067,8 @@ export function trap() { return new Proxy({}, {}); }
   assert.ok(r1.packages.some((p) => p.package === 'node' && p.facility === 'node:crypto.createHash.update'));
   assert.ok(r1.packages.some((p) => p.package === 'node' && p.facility === 'node:crypto.createHash.update.digest'));
   assert.ok(!r14.some((x) => /createHash/.test(x)), r14.join('; '));
-  // Proxy: the host's, left out of its classification (study-references.md, row 23): a place that waits on the module, not ARCH
-  assert.deepEqual(r14, ['12 uses Proxy, a facility of the host the tool\'s classification leaves out | this module']);
+  // Proxy is now a recognised host facility, classified `in` (the owner's decision C, 2 Dec 2026): no place at all
+  assert.deepEqual(r14, []);
   // off the list, a package's facility waits on ARCH, by the list's name
   const off = read(caseProduct({ ...PKGS, 'src/u/index.mjs': CODE, 'process/modules/facilities.json': facilityList([]) }), 'u');
   assert.ok(off.outside.some((o) => o.rule === 'R14' && o.what === 'uses miniflare:Miniflare.dispose, a facility of miniflare the facility list does not name' && o.waitsOn === 'ARCH: the facility list'));

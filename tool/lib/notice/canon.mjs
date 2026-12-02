@@ -16,6 +16,15 @@ import { ts } from './ts.mjs';
 
 const P = (n) => ({ k: 'prim', n });
 
+/**
+ * A member's stable name, for the canonical form and the listing (the owner's decision A, 2 Dec 2026). A member reached
+ * by a special key — a well-known symbol (`[Symbol.iterator]`) or a unique symbol — is named by the checker as
+ * `__@<name>@<id>`, where `<id>` is a declaration number that shifts when an unrelated member is added or removed. Naming
+ * it by that number makes the tool report the member as changed when it did not change (a phantom notice). Here it is
+ * named `[Symbol.<name>]` instead, stable across such additions; every other member keeps its own name.
+ */
+export const memberKey = (p) => { const e = String(p.escapedName ?? p.name ?? ''); const m = /^__@([^@]+)@\d+$/.exec(e); return m ? `[Symbol.${m[1]}]` : (p.name ?? e); };
+
 export function makeCanon(checker, tree) {
   const isProductDecl = (d) => d && !d.getSourceFile().isDeclarationFile && tree.moduleOfFile(d.getSourceFile().fileName);
 
@@ -158,12 +167,12 @@ export function makeCanon(checker, tree) {
     const props = checker.getPropertiesOfType(t);
     if (calls.length && !props.length) return calls.length === 1 ? canonSig(calls[0], ctx) : { k: 'overloads', of: calls.map((s) => canonSig(s, ctx)) };
     const out = { k: 'obj', props: {} };
-    for (const p of [...props].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    for (const p of [...props].sort((a, b) => (memberKey(a) < memberKey(b) ? -1 : 1))) {
       notePrimitiveKind(p.declarations?.[0], ctx);
       const opt = !!(p.flags & ts.SymbolFlags.Optional);
       let pt = checker.getTypeOfSymbol(p);
       if (opt) pt = removeOptionalMark(pt, p);
-      out.props[p.name] = readOnly(p) ? { opt, ro: true, t: canon(pt, ctx) } : { opt, t: canon(pt, ctx) };
+      out.props[memberKey(p)] = readOnly(p) ? { opt, ro: true, t: canon(pt, ctx) } : { opt, t: canon(pt, ctx) };
     }
     const idx = checker.getIndexInfosOfType(t);
     if (idx.length) out.index = idx.map((i) => ({ key: canon(i.keyType, ctx), t: canon(i.type, ctx) }));

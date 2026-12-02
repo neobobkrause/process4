@@ -50,6 +50,9 @@ const IN_LANGUAGE = [
   // the library's type operators: they compute nothing at run time
   'Record', 'Partial', 'Required', 'Readonly', 'Pick', 'Omit', 'Exclude', 'Extract', 'NonNullable', 'Parameters', 'ConstructorParameters', 'ReturnType',
   'InstanceType', 'Awaited', 'ThisType', 'ThisParameterType', 'OmitThisParameter', 'NoInfer', 'Uppercase', 'Lowercase', 'Capitalize', 'Uncapitalize',
+  // Proxy wraps an object with handler traps: all computation on the object and the handler, in the process, reaching
+  // nowhere outside it (the owner's decision C, 2 Dec 2026: filled into the tool's picture of the host).
+  'Proxy', 'ProxyConstructor', 'ProxyHandler',
 ];
 // ---- out: what in those intrinsics reads state outside the code (ECMA-262 and ECMA-402) ----
 // Source: ECMA-262 21.4 (Date: the current time value, LocalTZA and the host's local time), 21.3.2.27 (Math.random),
@@ -114,7 +117,11 @@ const IN_NODE = (name) => {
     'NodeSQLInputValue', 'NodeSQLOutputValue', 'NodeHeaderValue', 'NodeRequestOptions', 'NodeZlibConstants', 'NodeWebCrypto.subtle',
     'atob', 'btoa', 'Blob', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'ReadableStreamReadResult',
     'ReadableStreamReadValueResult', 'ReadableStreamReadDoneResult', 'WritableStream', 'WritableStreamDefaultWriter', 'StreamPipeOptions',
-    'CompressionStream', 'DecompressionStream', 'AbortSignal', 'CryptoKey', 'DigestStream', 'crypto.subtle', 'crypto.DigestStream'])
+    'CompressionStream', 'DecompressionStream', 'AbortSignal', 'CryptoKey', 'DigestStream', 'crypto.subtle', 'crypto.DigestStream',
+    // The Fetch, Streams and WebAssembly standards' globals Node 22 and workerd both give (globals.html, webstreams.html):
+    // HTTP messages, a transform stream and WASM modules held and computed in the process (the owner's decision C, 2 Dec
+    // 2026). `fetch` itself reaches out and stays `out` (NODE_HOST, below). FixedLengthStream is workerd's.
+    'Response', 'Request', 'Headers', 'NodeBodyInit', 'TransformStream', 'TransformStreamDefaultController', 'FixedLengthStream', 'WebAssembly'])
     // the host's objects themselves: a use of a member is classified by the member
     || ['process', 'console', 'crypto', 'performance']
     .includes(name)
