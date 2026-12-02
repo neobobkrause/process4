@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { CONVERSION_MARK, JOB_MARK, RECORD_MARK, branch, close, latestVersion, merge, open, push, ready, results, stateWrite } from '../lib/commands.mjs';
+import { CONVERSION_MARK, JOB_MARK, RECORD_MARK, branch, close, fitReport, latestVersion, merge, open, push, ready, results, stateWrite } from '../lib/commands.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
-import { cutReason, writeNotice } from '../lib/noticecomments.mjs';
+import { NOTICE_LIMIT, cutReason, writeNotice } from '../lib/noticecomments.mjs';
 import { mark } from '../lib/state.mjs';
 import { TEST_MARK, noticeAfterTests, recordNeed, recordStands } from '../lib/testrecord.mjs';
 import { usesOnly } from '../lib/testrun.mjs';
@@ -253,6 +253,19 @@ test('ready on a conversion job writes the conversion\'s report: places gone by 
   const rep = gh.s.comments.map((c) => parseBlock(c.body, CONVERSION_MARK)).find(Boolean).data;
   assert.deepEqual(rep, { converted: { S5: 2 }, copies: ['test/orders/days.json /first dates d'], waits: ['R1 src/orders/index.mjs:3: dates: a reader of its days'], time: '2h 10m', cost: 'unmeasured' });
   assert.match(out.join('\n'), /the conversion's report is written on pull request 1: S5 2; 1 place\(s\) still outside/);
+});
+
+test('the conversion report is cut to fit one comment when its waits are too long (fault jurisdictions #7: HTTP 422)', () => {
+  const small = { converted: { S5: 1 }, copies: ['a'], waits: ['R1 x:1: y'], time: '0h 1m', cost: 'unmeasured' };
+  assert.equal(fitReport(small), small); // fits already: returned unchanged
+  // A barely-converted Worker module: thousands of outside places overflow GitHub's 65,536-char comment.
+  const waits = Array.from({ length: 5000 }, (_, i) => `R16 src/worker/index.mjs:${i}: workerd SqlStorage row ${i} decoded from the module's own storage`);
+  const big = { converted: 'unknown: the base could not be read', copies: [], waits, time: '3h 0m', cost: 'unmeasured' };
+  assert.ok(block(CONVERSION_MARK, big).length >= NOTICE_LIMIT); // the unbounded report would be refused
+  const fit = fitReport(big);
+  assert.ok(block(CONVERSION_MARK, fit).length < NOTICE_LIMIT); // the bounded one fits
+  assert.ok(fit.waits.length > 0 && fit.waits.length < waits.length); // kept a prefix, not all, not none
+  assert.match(fit.waits_cut, new RegExp(`${waits.length - fit.waits.length} of ${waits.length} left out`)); // full count kept
 });
 
 test('ready marks ready and reads it back', () => {
