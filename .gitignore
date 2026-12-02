@@ -1,0 +1,3 @@
+# Claude Code agent worktrees: transient, machine-local checkouts created for
+# background workers (Agent tool isolation). Never commit these.
+.claude/worktrees/
