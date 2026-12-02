@@ -43,6 +43,12 @@ notices went out as if converted (design part 3 §5). Fixed in the tool: `hasCon
 `drop/*` PR has merged (normal operation unchanged; prior-tranche modules kept). Built, 433 tests green; civicsmith picks it
 up by **re-moving to the fixed version** (owner's word) — then the ~33 are re-offered.
 
+**The coordinator-panel/store fault** (civicsmith, 2 Dec) — `coordinator-panel-store-fault-02dec.md`: the coordinator's
+control-panel act (PR 528) ran `p4 dashboard --html` unconditionally, which exits 1 for a product with no state service
+(the store is optional per product). Fix built: keep the panel only where `process.json` names `state`, else keep the page
+by hand (rule 5). `starting_texts/` → needs the owner's marked word to merge. Also records: the halt is a per-product `stop`
+record and the version move does not clear it (the owner's 2 Dec question) — resume came from the instruction's "resume".
+
 **Scale** — `scale-thread-29nov.md`: the scale synthesis (the scale invariant; Class A externalise-and-slice vs Class B
 genuine-global-ripple; decision-folding and single-home). Read first for scale work.
 
