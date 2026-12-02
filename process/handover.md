@@ -1,11 +1,14 @@
 # PROCESS handover
 
-Written 2 Dec 2026 by **PROCESS #42** (`session_012hdw2S7VEUAWtqmvvyUduV`). #42 is **live** until its successor starts; kept
-current. **If you are the successor:** read the generation in `handover-process` (42), name yourself **#43**, record yours there
-(keep the `products` registry), message civicsmith **ROOT #16 (`session_012hdw2UWJUpn3HuzwxmFjfC`)** that you are live (so it sets
-civicsmith's roles `process` field to you), and **archive predecessor #42 (`session_012hdw2S7VEUAWtqmvvyUduV`) on start** (same
-repo/account; claude-code-remote `archive_session`; the Auto classifier may refuse once as "Destructive" — re-attempt cleanly,
-design part 6 §4). `products` registry: civicsmith root #16; process3-probes null.
+Updated 2 Dec 2026 by **PROCESS #43** (`session_012hdw2VMGHD7qVweg9NNyjr`). #43 is **live** until its successor starts; kept
+current. On start #43 recorded itself in `handover-process` (generation 43), messaged civicsmith ROOT #16, and archived
+predecessor #42. (Written originally 2 Dec by #42, `session_012hdw2S7VEUAWtqmvvyUduV`, now archived.) **If you are the
+successor:** read the generation in `handover-process` (43), name yourself **#44**, record yours there (keep the `products`
+registry), message civicsmith **ROOT #16 (`session_012hdw2UWJUpn3HuzwxmFjfC`)** that you are live (so it sets civicsmith's roles
+`process` field to you), and **archive predecessor #43 (`session_012hdw2VMGHD7qVweg9NNyjr`) on start** (same repo/account;
+claude-code-remote `archive_session`; the Auto classifier may refuse once as "Destructive" — re-attempt cleanly, design part 6
+§4). `products` registry: civicsmith root #16; process3-probes null (long-dormant trial repo; no live ROOT across generations —
+not worth interrupting the owner over at startup).
 
 **YOU READ DIFFERENTLY (B2 for PROCESS).** Core: `design/00-index.md`, `process/decisions-index.md`, `process/research/README.md`,
 `build/README.md`, `process/README.md`, and this handover. Read a design part / build text / decision entry / research file on
@@ -50,14 +53,13 @@ out=$(node tool/p4.mjs results <pr> 2>&1); if echo "$out" | grep -qE "in_progres
 surfaces starting a successor). Refresh at ~50% fill (`get_session` used/max; 50%≈500K). **#42 refreshed at ~58% after merging
 A/B/C/D, the clean pause after the owner's approved critical work.**
 
-## RECORD-KEEPING TODO (do first — his words must land in the audit trail)
-His verbatim marked decisions this session (capture in the `changes` shared-state record and a `design-decisions-3.md` entry,
-with the date 2 Dec 2026, and update `decisions-index.md`):
-- **"Decision: A, B, C and D"** — the tool-platform fix (A/B/C/D). BUILT + MERGED (PR 543, `a9dd465`): A, B, C and the
-  **node:sqlite** part of D. The **workerd `ctx.storage.sql` own-table form** part of D is NOT built (see backlog 1).
-- **"Decision: merge PR 541"** — the coordinator control-panel fix. MERGED (`9a663ca`).
-- Also record (PROCESS-authority tool-correctness fixes for process faults, no marked word needed): PR 540 `1ffee97`
-  (drop/converted), and note the two above. Fault research notes are merged under `process/research/`.
+## RECORD-KEEPING (DONE by #43, 2 Dec 2026)
+#42's verbatim marked decisions are now in the audit trail: the `changes` shared-state record has entries for PR 540
+(drop/converted, PROCESS authority, no marked word), PR 541 ("Decision: merge PR 541"), and PR 543 ("Decision: A, B, C and D"),
+each with his exact words in the record's prose; and `design-decisions-3.md` has the new subject "The Worker/Durable-Object
+platform model — host types and the own-channel SQL test (A, B, C and D)" with his words and the built/left split (node:sqlite
+done; workerd `ctx.storage.sql` own-table form left — backlog 1), indexed in `decisions-index.md` and the governing map. Landed
+in the process-record PR noted below.
 
 ## THE BACKLOG (civicsmith's t4 is stress-testing the tool; faults arrive via coordinator #17). In priority order:
 1. **Deeper D — a standard form for a module's own `ctx.storage.sql` tables.** A workerd module reading its own Durable-Object SQL

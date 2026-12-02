@@ -49,3 +49,4 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The records store — the governing-document writer (tool-as-sole-writer, map-based; the gate approved) — `design-decisions-3.md`
 - The records store — the build go-ahead (account, trial, gate enactment, the owner's acts) — `design-decisions-3.md`
 - The reading model — a bounded core plus reference reading (partial, delayed, avoided); preparing a product's canon — `design-decisions-3.md`
+- The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D) — `design-decisions-3.md`
