@@ -331,6 +331,14 @@ test('dashboard R4.3: feeds mark which store-only facts are fed, so the panel ca
   assert.deepEqual(dashboard(fed, { now: '2026-11-26T21:00:00.000Z' }).feeds, { any: true, plan: true, charter: true, roles: true });
 });
 
+test('dashboard surfaces a pending scheduled round-stop from the standing notes (the round-stop switch)', () => {
+  const s = fold([mods(3, 0)]);
+  const notes = { notes: [{ kind: 'stop-after-round', round: 4, words: 'stop after round 4', written: '2026-12-02T09:00Z' }] };
+  assert.deepEqual(dashboard(s, { now: '2026-11-26T21:00:00.000Z', notes }).round_stop, { round: 4, words: 'stop after round 4' });
+  assert.equal(dashboard(s, { now: '2026-11-26T21:00:00.000Z', notes: { notes: [] } }).round_stop, null);
+  assert.equal(dashboard(s, { now: '2026-11-26T21:00:00.000Z' }).round_stop, null);
+});
+
 test('plan.set stores the plan and syncs the charter to the current purpose; plan.advance moves current and re-derives', () => {
   const purposes = [
     { kind: 'conversions-only', name: 'Convert every module', focus: 'conversions', condition: 'every module converted' },

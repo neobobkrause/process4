@@ -142,6 +142,20 @@ test('renderPanel shows "not fed yet" for plan/charter and roles when the store 
   assert.ok(h2.includes('No standing roles recorded'), 'a fresh store keeps the calm empty roles state');
 });
 
+test('renderPanel offers a schedule-a-stop control, and shows a pending scheduled round-stop with a clear control', () => {
+  // none pending: offers to schedule, composing the instruction from the current round (surface-and-type)
+  const d = { ...fullDashboard, round: 3, round_stop: null };
+  const h = renderPanel({ dashboard: d, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(h.includes('id="rsSetBtn"'), 'a schedule-a-stop control is offered');
+  assert.ok(h.includes('Instruction: stop civicsmith development at the end of round 3.'), 'composed from the product and the current round');
+  // pending: shows the scheduled round and a clear control
+  const d2 = { ...fullDashboard, round: 3, round_stop: { round: 5, words: 'stop after round 5' } };
+  const h2 = renderPanel({ dashboard: d2, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(h2.includes('round 5'), 'the scheduled round shows');
+  assert.ok(h2.includes('id="rsClearBtn"'), 'a clear control is offered while one is pending');
+  assert.ok(h2.includes('Instruction: clear the scheduled stop on civicsmith development.'), 'the clear command is composed');
+});
+
 test('renderPanel handles a wholly missing argument without throwing', () => {
   let html;
   assert.doesNotThrow(() => { html = renderPanel(); });

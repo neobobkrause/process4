@@ -9,6 +9,14 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**The round boundary and the scheduled round-stop switch** — `round-stop-switch-02dec.md`: the owner's "Decision: B now, then a
+true one-click switch as part of the configure-half design" (2 Dec). **B built** (#48): `round open` makes the round a
+tool-stamped boundary (`since` + number, no owner approval; R4.4 exact), and the owner can schedule his stop to a round's end
+via a `stop-after-round` standing note, armed at the boundary by `round open`/`next-job`, set from a surface-and-type panel
+switch (design part 4 §10, build text 5 §3). **C — a true one-click switch — is deferred** to the configure-half design
+(`control-panel-01dec.md`: how a panel click becomes the owner's authenticated marked word), which also upgrades the
+halt/resume/slot controls.
+
 **The verification discipline (option B)** — Process4 applies its own rigor to itself (the owner's "Decision: enact option B",
 2 Dec). The living register is `process/requirements-register.md` (per area, what the process must guarantee + status); the
 catch-up audit that opened it is `verification-discipline-02dec.md` (evidence by file:line). #47 landed R4.1 (dashboard honest

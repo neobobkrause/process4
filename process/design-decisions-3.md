@@ -494,3 +494,25 @@ the register here. The remaining gaps are tracked in the register, each to be co
 
 **The owner's words.** 2 December 2026, in PROCESS #47's session: "Decision: enact option B". Built as pull request 569 (the
 first fixes) and this pull request (the discipline, the register and this entry).
+
+### Subject: The round boundary and the scheduled round-stop (the owner's round-stop switch)
+
+**The feature as it now stands.** ARCH opens each round with the tool (`round open`, build text 1b command 13), which stamps
+the round's start (`since`) and number — no owner approval — so the end of a round is a boundary the tool can act on and the
+dashboard scopes "this round" to (R4.4; design part 3 §2, build text 5 §2). The owner may schedule his stop for the end of a
+round he names, from the control panel: the coordinator records a `stop-after-round` standing note (build text 5 §3); when that
+round completes — the tool opening the next round, or, defensively, `next-job` finding the round already past it — the tool arms
+the ordinary `stop` record with his words and drops the note, so the round finishes and the next round does not start, and it is
+lifted like any stop (design part 4 §10). It is the owner's own stop, scheduled to a boundary, not a new gate (rule 2, with his
+approval). The switch is surface-and-type for now (a click shows the exact words to type to the coordinator); a true one-click
+switch is deferred to the configure-half design of the control panel.
+
+**Why.** The owner asked whether ARCH hand-writing the round record "shouldn't" be so, and for the ability to "click a switch
+in the dashboard to stop development when it gets to the end of a specific round"; opening a round, he said, should not need his
+approval. Hand-authoring left no reliable round boundary, so "this round" counts and "the end of round N" were undefined. The
+fix makes the boundary a tool act (`round open`) and hangs the scheduled stop on it, reusing the existing stop machinery. The
+grounds, including the three-block design and the deferral of C: `process/research/round-stop-switch-02dec.md`.
+
+**The owner's words.** 2 December 2026, in PROCESS #48's session: "Decision: B now, then a true one-click switch as part of the
+configure-half design." (Option B is the scheduled round-stop with a surface-and-type switch and the `round open` boundary; C,
+the true one-click switch, is deferred to the configure-half design.)

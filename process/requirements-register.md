@@ -47,15 +47,20 @@ test where one exists.
   record marks it (`round.since`), window 'round'; where it does not, the store cannot attribute a job to a round, so the tile
   reads "Overall / to date" (window 'overall') rather than claim "this round" over whole-log totals — honest either way (#48).
   **Test:** views.test "dashboard R4.4", panel.test (round-tile label). The store has no round of its own (a job carries no
-  round number), so precise per-round counts need ARCH to stamp the round's start; a tool `round open` command that does this at
-  the source is an open owner design question (option B, 2 Dec) — the honest degradation above holds in the meantime.
+  round number), so the round boundary comes from the round record ARCH now stamps with `round open` (command 13; the owner's
+  Decision B, 2 Dec): it stamps `round.since`, making the counts exact; where a round was not opened by the tool the honest
+  degradation above holds. **Test:** nextjob-service.test (round open stamps since).
 - R4.5 Job status honest under a stop. **MET** — under a stop no job is "working"; the open-jobs bar reads "held (stopped)" with
   the muted colour, never an active working segment (PR 571, panel.mjs). **Test:** panel.test (halted bar).
 
 ## Area 5 — Control panel (configure, not just monitor)
 - R5.1 Run-status control: halt and resume. **MET** — halt and a resume/lift control are both offered (surface-and-type); the
   halted strip carries the lift button and the composed "lift the stop" instruction (PR 571, panel.mjs). **Test:** panel.test
-  (halted resume control). A *scheduled* stop keyed to a round's end (a dashboard switch) is an open owner feature (option B/C, 2 Dec).
+  (halted resume control). A *scheduled* stop keyed to a round's end is built (the owner's Decision B, 2 Dec): the
+  `stop-after-round` standing note, armed at the boundary by `round open`/`next-job`, and a surface-and-type switch in the panel
+  (design part 4 §10; build text 5 §3). **Test:** nextjob-service.test (round open / next-job arm the stop), panel.test
+  (schedule/clear control), views.test (dashboard surfaces round_stop). A true one-click switch (C) is deferred to the
+  configure-half design.
 - R5.2 Purpose/focus management (edit/add/reorder). **MET** (surface-and-type; panel.mjs).
 - R5.3 Slot-max control. **MET** — the job-slots tile offers a "change the slot limit" control that composes the slot
   instruction from the product and the current number (surface-and-type) (PR 571, panel.mjs). **Test:** panel.test (slot control).

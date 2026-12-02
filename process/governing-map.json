@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 27174,
+      "bytes": 28254,
       "header": {
         "lines": 68,
         "last": "4. The commands"
@@ -311,12 +311,12 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 10847,
+      "bytes": 12239,
       "header": {
-        "lines": 119,
+        "lines": 122,
         "last": "8. Unproven, and not settled here"
       },
-      "lines": 119,
+      "lines": 122,
       "last_section": "8. Unproven, and not settled here",
       "homes": [
         {
@@ -336,12 +336,12 @@
         },
         {
           "subject": "4. In the process's repository",
-          "line": 104,
+          "line": 107,
           "key": "05§4"
         },
         {
           "subject": "8. Unproven, and not settled here",
-          "line": 114,
+          "line": 117,
           "key": "05§8"
         }
       ]
@@ -481,7 +481,7 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6456,
+      "bytes": 6468,
       "header": {
         "lines": 119,
         "last": "Build text 7"
@@ -750,12 +750,12 @@
       "path": "design/03-tranche-rounds-walks-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 4022,
+      "bytes": 4246,
       "header": {
-        "lines": 35,
+        "lines": 37,
         "last": "3. The walks"
       },
-      "lines": 35,
+      "lines": 37,
       "last_section": "3. The walks",
       "homes": [
         {
@@ -765,7 +765,7 @@
         },
         {
           "subject": "3. The walks",
-          "line": 14,
+          "line": 16,
           "key": "03§3"
         }
       ]
@@ -818,12 +818,12 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 11144,
+      "bytes": 11769,
       "header": {
-        "lines": 64,
+        "lines": 65,
         "last": "11. Smaller rules a session needs"
       },
-      "lines": 64,
+      "lines": 65,
       "last_section": "11. Smaller rules a session needs",
       "homes": [
         {
@@ -843,7 +843,7 @@
         },
         {
           "subject": "11. Smaller rules a session needs",
-          "line": 49,
+          "line": 50,
           "key": "04§11"
         }
       ]
@@ -1040,7 +1040,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5226,
+      "bytes": 5348,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 48632,
+      "bytes": 50771,
       "header": null,
-      "lines": 496,
+      "lines": 518,
       "last_section": "Entries",
       "homes": [
         {
@@ -1412,6 +1412,11 @@
           "subject": "The verification discipline (option B) and the requirements register",
           "line": 475,
           "key": "The verification discipline (option B) and the requirements register"
+        },
+        {
+          "subject": "The round boundary and the scheduled round-stop (the owner's round-stop switch)",
+          "line": 498,
+          "key": "The round boundary and the scheduled round-stop (the owner's round-stop switch)"
         }
       ]
     },

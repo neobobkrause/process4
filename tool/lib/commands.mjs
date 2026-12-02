@@ -790,6 +790,10 @@ function nextJobViaService(ctx, cfg) {
   let issue; let records; let nv;
   try {
     ({ issue, records } = store.readRecords());
+    // The owner's scheduled stop at a round's end: if the round has already passed the named one, arm it (defensive — the
+    // canonical arming is at `round open`, the round boundary). completedRound is the last fully-finished round.
+    const firedRS = armRoundStop(store, issue, records, (Number.isInteger(records.round?.data?.round) ? records.round.data.round - 1 : 0), new Date(ctx.nowMs()).toISOString(), 'the owner');
+    if (firedRS) { ctx.log(`the owner's scheduled stop at the end of round ${firedRS.round} has come; development is stopped; none handed out.`); return 0; }
     stopGate(ctx, records); // A5: no job while the owner's stop stands (the dual record; /next may not hold it)
     nv = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall });
   } catch (e) {
@@ -824,6 +828,9 @@ export function nextJob(ctx) {
   if (base(cfg).url) return nextJobViaService(ctx, cfg);
   const store = recordStore(ctx);
   const { issue, records } = store.readRecords();
+  // The owner's scheduled stop at a round's end (defensive; the canonical arming is at `round open`).
+  const firedRS = armRoundStop(store, issue, records, (Number.isInteger(records.round?.data?.round) ? records.round.data.round - 1 : 0), new Date(ctx.nowMs()).toISOString(), 'the owner');
+  if (firedRS) { ctx.log(`the owner's scheduled stop at the end of round ${firedRS.round} has come; development is stopped; none handed out.`); return 0; }
   stopGate(ctx, records); // A5: no job is handed out while the owner's stop stands
   const view = readView(ctx, { records });
   const states = moduleStates(view);
@@ -894,6 +901,56 @@ export function roundDoneCmd(ctx) {
   const r = isRoundDone(view, moduleStates(view));
   ctx.log(r.done ? 'done' : 'not done');
   for (const l of r.lines) ctx.log(`  ${l}`);
+  return 0;
+}
+
+// 13. round open [--tranche <name>]: ARCH opens a round (no owner approval — the owner's word, 2 Dec). It stamps the round's
+// start so that "the end of a round" is a boundary the tool can act on and the dashboard can scope "this round" to (R4.4),
+// ending the hand-authoring of the round number and start. With --tranche it opens a new tranche's first round (round 1,
+// no module entries yet); otherwise it advances the round within the current tranche by one, carrying the module states
+// forward. It stamps `since` = now and preserves the tranche's scope (a new tranche's stale scope is ignored by scopeOf,
+// which keys scope to the round's tranche, so ARCH sets a new tranche's scope as before). It writes only the round record,
+// which stays the status mirror the other commands read.
+// The owner's scheduled stop at the end of a round (a `stop-after-round` standing note; design part 4 §10, the owner's word
+// 2 Dec). When the named round M has completed (`completedRound` >= M), the tool arms the owner's stop — it writes the `stop`
+// record with the note's words and drops the note from the standing notes — so from then every gate (stopGate) honours it and
+// the dashboard shows halted; the resume control lifts it. It is the owner's own stop, scheduled to a boundary, not a new
+// gate. Returns the fired note, or null when none is due. `standing-notes` keeps its shape ({ notes: [...] } or a bare array).
+function armRoundStop(store, issue, records, completedRound, nowIso, actor) {
+  const nd = records['standing-notes']?.data;
+  const list = Array.isArray(nd?.notes) ? nd.notes : Array.isArray(nd) ? nd : [];
+  const fired = list.find((n) => n && n.kind === 'stop-after-round' && Number.isInteger(Number(n.round)) && Number(n.round) <= completedRound);
+  if (!fired) return null;
+  store.writeRecord(issue, records, 'stop', { stopped: true, words: fired.words || `stop at the end of round ${fired.round}`, since: nowIso, by: actor || 'the owner' });
+  const rest = list.filter((n) => n !== fired);
+  store.writeRecord(issue, records, 'standing-notes', Array.isArray(nd?.notes) ? { ...nd, notes: rest } : rest);
+  return fired;
+}
+
+export function roundOpenCmd(ctx, a) {
+  const store = recordStore(ctx);
+  const { issue, records } = store.readRecords();
+  const view = readView(ctx, { records });
+  const prev = view.round || {};
+  const newTranche = typeof a.tranche === 'string' && a.tranche ? a.tranche : null;
+  const tranche = newTranche || prev.tranche || null;
+  if (!tranche) fail('no tranche: name it with --tranche <name> to open the first round');
+  const nowIso = new Date(ctx.nowMs()).toISOString();
+  // The round being left is complete when ARCH opens the next one; arm the owner's scheduled stop (if any) at that boundary
+  // instead of opening the next round. A new tranche is a fresh deliberate act and does not fire an old tranche's scheduled stop.
+  const completed = Number.isInteger(prev.round) ? prev.round : 0;
+  const fired = newTranche ? null : armRoundStop(store, issue, records, completed, nowIso, 'the owner');
+  if (fired) {
+    ctx.log(`the owner's scheduled stop at the end of round ${fired.round} has come; development is stopped (lift the stop to open the next round).`);
+    return 0;
+  }
+  const round = newTranche ? 1 : (Number.isInteger(prev.round) ? prev.round + 1 : 1);
+  const since = nowIso;
+  const modules = newTranche ? [] : moduleStates(view);
+  store.writeRecord(issue, records, 'round', { ...prev, tranche, round, since, modules });
+  ctx.log(`opened ${tranche} round ${round} (since ${since})`);
+  const scoped = prev.scope && prev.scope.tranche === tranche && Array.isArray(prev.scope.holds);
+  ctx.log(scoped ? `scope: ${prev.scope.holds.length} held` : 'scope: none recorded for this tranche (every requirement in)');
   return 0;
 }
 

@@ -283,6 +283,15 @@ function slotNumberFromNotes(notes) {
   return Number.isFinite(n) ? n : null;
 }
 
+// The owner's pending scheduled stop at a round's end (a `stop-after-round` standing note; design part 4 §10): the latest one
+// by `written`, or null where none. Surfaced so the panel can show it and offer the surface-and-type switch.
+function roundStopFromNotes(notes) {
+  const list = Array.isArray(notes?.notes) ? notes.notes : Array.isArray(notes) ? notes : null;
+  if (!list) return null;
+  const n = list.filter((x) => x && x.kind === 'stop-after-round' && Number.isInteger(Number(x.round))).sort((a, b) => String(b.written).localeCompare(String(a.written)))[0];
+  return n ? { round: Number(n.round), words: n.words || null } : null;
+}
+
 export function dashboard(s, { now = null, y = false, round = null, stop = null, notes = null } = {}) {
   // The owner's stop and the slot number live in the shared-state RECORDS (written by `state write stop`/`standing-notes`),
   // not in events — the store has no stop.set/slots.set event source — so the worker reads them from the records table and
@@ -330,6 +339,7 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
     focus: s.charter ? { kind: s.charter.kind, n: s.charter.n ?? null, words: s.charter.words } : null,
     plan: planView(s),
     feeds,
+    round_stop: roundStopFromNotes(notes),
     slots,
     jobs: {
       open: openJobs.length,

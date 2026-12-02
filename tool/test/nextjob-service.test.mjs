@@ -3,7 +3,7 @@
 // and covered by round.test.mjs / commands.test.mjs; these cover the service branch only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nextJob } from '../lib/commands.mjs';
+import { nextJob, roundOpenCmd } from '../lib/commands.mjs';
 import { git } from '../lib/util.mjs';
 import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
@@ -84,6 +84,62 @@ test('next-job on the service backend holds (fail-safe) when the service is unre
   const { ctx, out } = ctxFor(repo(), fakeGitHub(), { serviceCall: svc.call });
   assert.equal(nextJob(ctx), 0);
   assert.match(out.join('\n'), /unreachable, so the next job cannot be chosen; none handed out \(fail-safe\)/);
+});
+
+test('round open advances the round within the tranche and stamps the round\'s start (since)', () => {
+  const svc = fakeService({ records: baseRecords() }); // tranche t3, round 1
+  const { ctx, out } = ctxFor(repo(), fakeGitHub(), { serviceCall: svc.call, nowMs: () => Date.parse('2026-12-02T10:00:00Z') });
+  assert.equal(roundOpenCmd(ctx, {}), 0);
+  assert.match(out.join('\n'), /opened t3 round 2 \(since 2026-12-02T10:00:00/);
+  const put = svc.posted.find((e) => e.kind === 'record.put' && e.body.key === 'round');
+  assert.ok(put, 'the round record was written');
+  assert.deepEqual([put.body.data.data.tranche, put.body.data.data.round, put.body.data.data.since], ['t3', 2, '2026-12-02T10:00:00.000Z']);
+});
+
+test('round open --tranche opens a new tranche at round 1, start stamped, no module entries yet', () => {
+  const svc = fakeService({ records: baseRecords() });
+  const { ctx, out } = ctxFor(repo(), fakeGitHub(), { serviceCall: svc.call, nowMs: () => Date.parse('2026-12-02T11:00:00Z') });
+  assert.equal(roundOpenCmd(ctx, { tranche: 't4' }), 0);
+  assert.match(out.join('\n'), /opened t4 round 1/);
+  const put = svc.posted.find((e) => e.kind === 'record.put' && e.body.key === 'round');
+  assert.deepEqual([put.body.data.data.tranche, put.body.data.data.round], ['t4', 1]);
+  assert.deepEqual(put.body.data.data.modules, []);
+  assert.equal(put.body.data.data.since, '2026-12-02T11:00:00.000Z');
+});
+
+test('round open arms the owner\'s scheduled stop at the named round\'s end instead of opening the next round', () => {
+  const recs = baseRecords({ 'standing-notes': { data: { notes: [{ kind: 'stop-after-round', round: 1, words: 'stop after round 1', written: '2026-12-02T09:00Z' }] } }, words: '' });
+  const svc = fakeService({ records: recs }); // current round 1; opening round 2 crosses the end of round 1
+  const { ctx, out } = ctxFor(repo(), fakeGitHub(), { serviceCall: svc.call, nowMs: () => Date.parse('2026-12-02T12:00:00Z') });
+  assert.equal(roundOpenCmd(ctx, {}), 0);
+  assert.match(out.join('\n'), /scheduled stop at the end of round 1 has come; development is stopped/);
+  const stopPut = svc.posted.find((e) => e.kind === 'record.put' && e.body.key === 'stop');
+  assert.ok(stopPut && stopPut.body.data.data.stopped === true, 'the stop was armed');
+  assert.equal(stopPut.body.data.data.words, 'stop after round 1');
+  assert.ok(!svc.posted.some((e) => e.kind === 'record.put' && e.body.key === 'round'), 'the next round was not opened');
+  const notesPut = svc.posted.find((e) => e.kind === 'record.put' && e.body.key === 'standing-notes');
+  assert.ok(notesPut && (notesPut.body.data.data.notes || []).every((n) => n.kind !== 'stop-after-round'), 'the fired note was dropped');
+});
+
+test('round open opens the next round normally when the scheduled stop names a later round', () => {
+  const recs = baseRecords({ 'standing-notes': { data: { notes: [{ kind: 'stop-after-round', round: 5, words: 'stop after round 5', written: '2026-12-02T09:00Z' }] } }, words: '' });
+  const svc = fakeService({ records: recs });
+  const { ctx, out } = ctxFor(repo(), fakeGitHub(), { serviceCall: svc.call, nowMs: () => Date.parse('2026-12-02T12:00:00Z') });
+  assert.equal(roundOpenCmd(ctx, {}), 0);
+  assert.match(out.join('\n'), /opened t3 round 2/);
+  assert.ok(!svc.posted.some((e) => e.kind === 'record.put' && e.body.key === 'stop'), 'no stop armed for a later round');
+});
+
+test('next-job arms the scheduled stop when the round is already past the named one (defensive)', () => {
+  const recs = baseRecords({
+    round: { data: { tranche: 't3', round: 3, modules: [] }, words: '' },
+    'standing-notes': { data: { notes: [{ kind: 'stop-after-round', round: 2, words: 'stop after round 2', written: '2026-12-02T09:00Z' }] } },
+  });
+  const svc = fakeService({ records: recs, next: { next: { module: 'orders', kind: 'ordinary' }, charter: { kind: 'ordinary' }, why: 'x' } });
+  const { ctx, out } = ctxFor(repo(), fakeGitHub(), { serviceCall: svc.call, nowMs: () => Date.parse('2026-12-02T12:00:00Z') });
+  assert.equal(nextJob(ctx), 0);
+  assert.match(out.join('\n'), /scheduled stop at the end of round 2 has come; development is stopped; none handed out/);
+  assert.ok(svc.posted.some((e) => e.kind === 'record.put' && e.body.key === 'stop' && e.body.data.data.stopped === true), 'the stop was armed');
 });
 
 test('next-job on the service backend still refuses while the owner\'s stop stands (the dual record)', () => {
