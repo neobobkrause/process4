@@ -82,7 +82,9 @@ export function anomalies(s, { now, y = false, grace = 10 } = {}) {
   }
   for (const r of mergeQueue(s, { now, y }).ready) {
     if (r.verdict !== 'merges') out.ready_waiting.push({ pr: r.pr, module: r.module, ready_since: r.ready_since, waited_min: r.waited_min, verdict: r.verdict, held_by: r.holders.map((h) => `${h.module}${h.pr != null && !String(h.pr).includes('@') ? ` (${h.pr})` : ''}${y ? ` [${h.under_y}]` : ''}`) });
-    else if (r.waited_min >= grace) out.ready_waiting.push({ pr: r.pr, module: r.module, ready_since: r.ready_since, waited_min: r.waited_min, verdict: 'nothing holds it; not merged', held_by: [] });
+    // A ready job that nothing holds is not an anomaly while the owner's stop stands: the stop gates its merge, so the wait
+    // is expected, not a stuck job. (The stop reaches this view through the state the dashboard threads in; R4.1.)
+    else if (!s.stop && r.waited_min >= grace) out.ready_waiting.push({ pr: r.pr, module: r.module, ready_since: r.ready_since, waited_min: r.waited_min, verdict: 'nothing holds it; not merged', held_by: [] });
   }
   if (s.slots) {
     const n = openJobs(s).filter(holdsSlot).length;
@@ -282,12 +284,6 @@ function slotNumberFromNotes(notes) {
 }
 
 export function dashboard(s, { now = null, y = false, round = null, stop = null, notes = null } = {}) {
-  const st = statuses(s, { now });
-  const q = mergeQueue(s, { now, y });
-  const n = next(s, { now });
-  const a = anomalies(s, { now, y });
-  const l = ledger(s, { now });
-  const openJobs = Object.values(s.jobs).filter((j) => j.state === 'open');
   // The owner's stop and the slot number live in the shared-state RECORDS (written by `state write stop`/`standing-notes`),
   // not in events — the store has no stop.set/slots.set event source — so the worker reads them from the records table and
   // passes them in, the same way `round` is. Where no record is passed (older callers, tests), the event-derived state is
@@ -296,6 +292,17 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
   const stopInfo = stopped
     ? (stop ? { words: stop.words || '', at: stop.since || stop.at || null } : { words: s.stop.words, at: s.stop.at })
     : null;
+  // R4.1: because the store has no stop.set event, s.stop is null even while the owner's stop (the record) stands, so the
+  // derived views below would otherwise show work proceeding under a halt — a `next` module, an un-held ready job flagged as
+  // stuck. Thread the record stop into the state the views read, so `next` returns null-with-stop and the anomalies are
+  // stop-aware. The dashboard must never show the process working while it is halted.
+  const sv = stopped && !s.stop ? { ...s, stop: { words: stopInfo.words, at: stopInfo.at } } : s;
+  const st = statuses(sv, { now });
+  const q = mergeQueue(sv, { now, y });
+  const n = next(sv, { now });
+  const a = anomalies(sv, { now, y });
+  const l = ledger(sv, { now });
+  const openJobs = Object.values(sv.jobs).filter((j) => j.state === 'open');
   const slotNumber = slotNumberFromNotes(notes);
   const slots = slotNumber != null
     ? { number: slotNumber, in_use: st.slots.in_use, free: Math.max(0, slotNumber - st.slots.in_use) }
