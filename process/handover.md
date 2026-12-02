@@ -79,11 +79,12 @@ in the process-record PR noted below.
    openings) stalls ~40 min until the share frees, then recurs on every big notice. Self-recovering, nothing lost, but this is
    now the TOP backlog item. Also seen: a transient GitHub write failure "unexpected end of JSON input" on the large notify
    write (notice owed; re-run notify — it then budget-waits, expected). The real fix is reducing point-3 over-telling.**
-3. **Branch reuse after a drop (tool bug, safety edge).** After a drop, dropped-tranche branches remain; `next-job` names by
-   PR-count and `branch` silently reuses an existing branch, so a job can land on a stale post-drop branch (job/test-support.7, 465
-   commits back, dropped-t3 code) — if merged, dropped code re-enters the tranche. Caught (job closed; ARCH now diff-checks before
-   merge). Fix: `branch`/next-job must start from the tranche tip and never silently reuse/land on a stale branch. Tool fix, yours
-   to merge. KEEP ARCH's diff-check mitigation until it lands.
+3. **Branch reuse after a drop (tool bug, safety edge) — DONE (#43, PR 547 `69cb208`).** Fixed: a `freshJobName` helper skips any
+   number an origin `job/<module>.<n>` branch already holds, so a job always starts fresh from the tranche tip (both next-job
+   paths; 443 fast tests green). No `branch` topological staleness guard — a behind-but-valid retry and a stale dropped branch are
+   topologically indistinguishable, so merge/ARCH diff-check stays the content backstop (reasoning in
+   `process/research/branch-reuse-after-drop-02dec.md`). civicsmith collects it at its next re-move; **KEEP ARCH's diff-check
+   mitigation until then.** Recorded in the `changes` record.
 4. Expect more host-facility gaps as more Worker modules convert — fold into small follow-up C passes (tool, yours).
 
 ## civicsmith (the re-move is the owner's action, now worthwhile)
