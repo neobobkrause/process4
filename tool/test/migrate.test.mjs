@@ -125,6 +125,34 @@ function fakeImportService() {
   return { call, posted, records };
 }
 
+// A state service reached with an ordinary WRITER key (not an import key), as a real proxy-injected key is: it refuses any
+// event that carries its own time with the real Worker's 403, and stamps the time itself when none is given. It records
+// only the events it accepts, so `posted` holds exactly what landed.
+function fakeWriterService() {
+  const byKey = new Map();
+  const records = {};
+  const posted = [];
+  let seq = 0;
+  const call = (cfg, path, { method = 'GET', body } = {}) => {
+    if (method === 'POST' && path.endsWith('/events')) {
+      if (body.at) throw new Error('the state service answered 403: only an import key may give an event its time; the object stamps it');
+      posted.push(body);
+      const hash = JSON.stringify([body.kind, body.body, body.actor ?? null]);
+      if (byKey.has(body.key)) {
+        if (byKey.get(body.key) !== hash) throw new Error('the state service answered 409: a key was used for a different event');
+        return { seq, at: 'svc-now', duplicate: true };
+      }
+      byKey.set(body.key, hash);
+      seq += 1;
+      if (body.kind === 'record.put') records[body.body.key] = body.body.data;
+      return { seq, at: 'svc-now', duplicate: false };
+    }
+    if (method === 'GET' && path.endsWith('/records')) return { ...records };
+    throw new Error(`fake service: no ${method} ${path}`);
+  };
+  return { call, posted, records };
+}
+
 // A product with two converted modules, a merged job (with a passing test record) and an open job, the GitHub shared-state
 // issue made with its records, and process.json naming the state service.
 function importRepo() {
@@ -178,6 +206,29 @@ test('state import loads the records, the module list (converted) and each job P
   // the module list is first, a record is last
   assert.equal(svc.posted[0].kind, 'module.declared');
   assert.equal(svc.posted.at(-1).kind, 'record.put');
+  assert.ok(out.some((l) => l.includes('new event(s)')));
+});
+
+test('state import falls back to service-stamped time on the writer-key 403, keeping fold order', () => {
+  const svc = fakeWriterService(); // refuses an event that carries its own time (no import key here)
+  const { root, gh } = importRepo();
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  assert.equal(importState(ctx, {}), 0); // succeeds despite the 403 on each stamped attempt
+  // every event landed, and none carried a time — the service stamped each
+  assert.ok(svc.posted.length > 0);
+  assert.ok(svc.posted.every((e) => e.at == null));
+  // the same facts as a stamped import: the module list, four job.opened, three job.merged, every record
+  const kinds = svc.posted.map((e) => e.kind);
+  assert.equal(kinds.filter((k) => k === 'module.declared').length, 1);
+  assert.equal(kinds.filter((k) => k === 'job.opened').length, 4);
+  assert.equal(kinds.filter((k) => k === 'job.merged').length, 3);
+  assert.equal(kinds.filter((k) => k === 'record.put').length, PRODUCT_RECORDS.length);
+  // fold order preserved: the events were SENT in time order (module list first, a record last)
+  assert.equal(svc.posted[0].kind, 'module.declared');
+  assert.equal(svc.posted.at(-1).kind, 'record.put');
+  // the records round-tripped, and the fallback was announced
+  assert.deepEqual(svc.records.roles.data, { process: 'session_p', arch: 'session_a' });
+  assert.ok(out.some((l) => /service stamp/.test(l)));
   assert.ok(out.some((l) => l.includes('new event(s)')));
 });
 

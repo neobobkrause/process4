@@ -1,8 +1,9 @@
 # `p4 state import`/`reconcile` scale fault (2 Dec 2026)
 
-**Status: read-reduction fix built + merged by PROCESS #45 (PR TBD). A second, smaller cold-cache cost is understood and
-measured-not-guessed; a follow-up lever is identified if needed. Corrects broken behaviour (impractically slow at scale);
-adds no gate. PROCESS authority (tool).**
+**Status: read-reduction fix built by PROCESS #45 on work/import-read-reduction (PR 566, open, waiting on CI). The write-time
+403 found at the live import is fixed by PROCESS #46, stacked on the same branch (see "The write-time 403" below). A second,
+smaller cold-cache cost is understood and measured-not-guessed; a follow-up lever is identified if needed. Corrects broken
+behaviour (impractically slow at scale; could not write at all on a writer key); adds no gate. PROCESS authority (tool).**
 
 ## The fault
 On a product with a large tranche-branch PR history (civicsmith: well over a hundred job PRs across its tranches),
@@ -41,7 +42,29 @@ clean lever is to let the **one-time bootstrap use a larger read share while dev
 for the budget then) — a separate, careful change, not done speculatively. Not batching via GraphQL: the harness allows REST
 `gh api` only.
 
+## The write-time 403 (the blocker found at the live import) and its fix (PROCESS #46)
+Once the read-reduction let the import reach its write phase, it failed on the very first event: the store answered **403
+"only an import key may give an event its time; the object stamps it"** (`service/src/worker.js`: `if (input.at && role !==
+'import')`). `importState` stamps each event with its own historical `at` (so the fold order is time order), but the
+proxy-injected bearer on this environment is an ordinary **writer** key, not an import key, so the store refuses any
+caller-set time — **0 events were written**. (The import-key path is for an env that holds P4_STATE_IMPORT_KEY; this one does
+not.)
+
+**Fix (owner approved the approach):** `importState`'s send loop falls back gracefully. On that specific 403 it resends the
+event **without `at`** (the service stamps now) and continues without `at` for the rest; a different error, or a 403 after the
+fallback, still stops the import as before. The events are still **sent in time order** (the batch is sorted before the loop),
+so the service's own sequence — and so the fold — is preserved. `reconcile` and the live write path already omit `at` for the
+same reason, so only `import` needed it. An env with a real import key is unchanged (it keeps the stamped path).
+
+**Impact:** pre-existing jobs' recorded *timings* become approximate (the `ledger` view only); the fail-safe views already
+tolerate an uncertain time (reads as unknown, never a wrong forced merge — build text 5 §8). Current-state views, counts and
+converted-state are **unaffected** (converted rides on `module.declared`; counts come from event presence, not from `at`).
+test:fast 449/449 (new unit test: a writer-key service refuses the time, the import succeeds, every event lands with no `at`,
+fold order kept). Worker-built on work/import-read-reduction (stacked on d5348c0), PROCESS-reviewed + re-tested.
+
 ## Deployment (no second version move)
-civicsmith stays pinned to a54a19e. ROOT runs the FIXED import from a fresh clone of the new main commit X
-(`node $HOME/process4/X/tool/p4.mjs state import`, P4_STATE_URL/P4_PRODUCT in env). A real move to X can follow later so
-reconcile is fast too. Stop stays in force throughout; ARCH holds PR 1855 until ROOT confirms the store is current.
+civicsmith stays pinned to a54a19e. While CI is backed up (no PR 566 merge to main yet), ROOT runs the FIXED import from a
+fresh clone of the **work/import-read-reduction branch tip** X (`node $HOME/process4/X/tool/p4.mjs state import`,
+P4_STATE_URL/P4_PRODUCT in env) — the tool is a plain clone, no Actions needed. Once PR 566 merges, a real move to that main
+commit can follow later so reconcile is fast too. Stop stays in force throughout; ARCH holds PR 1855 until ROOT confirms the
+store is current.

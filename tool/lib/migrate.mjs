@@ -112,8 +112,9 @@ export function jobFactEvents(ctx, view) {
 // shared-state records, the module list (with each module's converted state), and every job pull request's GitHub facts
 // (opened, tests, blocked, merged or closed). Every event carries a natural idempotency key, so a re-run of unchanged
 // facts collapses to duplicates; a fact that changed since an earlier import is a 409 (run `reconcile`). The service folds
-// events in sequence order, which must be time order, so every event is sent with its own time (the import key) and the
-// whole batch is sent in ascending time order: the module list first, the records last. The AI's judgment is untouched —
+// events in sequence order, which must be time order, so the whole batch is sent in ascending time order: the module list
+// first, the records last. With an import key each event carries its own time; with an ordinary writer key the service
+// refuses the time (403) and the loop lets the service stamp each (the order, and so the fold, is still preserved). The AI's judgment is untouched —
 // this copies facts GitHub already holds.
 export function importState(ctx, a) {
   const { cfg, product } = serviceCfg(ctx);
@@ -134,12 +135,28 @@ export function importState(ctx, a) {
   events.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.first ? -1 : y.first ? 1 : 0));
   let created = 0;
   let dup = 0;
+  // The service honours an event's own `at` only for an import key. Where the configured key is an ordinary writer key it
+  // answers 403 "only an import key may give an event its time"; fall back to letting the service stamp each event's time
+  // (now), for this event and the rest. The events are still SENT in time order (sorted above), so the fold order is
+  // preserved; only pre-existing facts' recorded times become approximate, which the fail-safe views already tolerate (an
+  // uncertain time reads as unknown, never a wrong forced merge — build text 5 §8). The ledger view's historical timings
+  // are the only approximate part; current-state views, counts and converted-state are unaffected. An env with an import
+  // key keeps the stamped path. reconcile already omits `at` for the same reason.
+  let stampable = true;
+  const stopped = (e, err, n) => fail(`import stopped at ${e.kind} (${e.key}): ${err.message}. ${n} event(s) were sent; if a GitHub fact changed since an earlier import, run reconcile, else re-run import`);
   for (const e of events) {
     let r;
     try {
-      r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body, at: e.at }, opt);
+      r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body, ...(stampable ? { at: e.at } : {}) }, opt);
     } catch (err) {
-      fail(`import stopped at ${e.kind} (${e.key}): ${err.message}. ${created + dup} event(s) were sent; if a GitHub fact changed since an earlier import, run reconcile, else re-run import`);
+      if (!stampable || !/only an import key may give an event its time/.test(err.message || '')) stopped(e, err, created + dup);
+      stampable = false;
+      ctx.log("the state key may not set an event's time; letting the service stamp each — pre-existing job timings become approximate (the ledger view only)");
+      try {
+        r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body }, opt);
+      } catch (err2) {
+        stopped(e, err2, created + dup);
+      }
     }
     if (r?.duplicate) dup++; else created++;
   }
