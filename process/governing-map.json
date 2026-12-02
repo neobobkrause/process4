@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 43680,
+      "bytes": 43989,
       "header": null,
-      "lines": 444,
+      "lines": 447,
       "last_section": "Entries",
       "homes": [
         {
@@ -1400,7 +1400,7 @@
         },
         {
           "subject": "The state service is a named bring-up step, assigned to ROOT",
-          "line": 428,
+          "line": 431,
           "key": "The state service is a named bring-up step, assigned to ROOT"
         }
       ]
