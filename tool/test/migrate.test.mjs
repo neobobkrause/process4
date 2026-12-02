@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { exportState, importState, reconcileState } from '../lib/migrate.mjs';
+import { exportState, importState, jobFactEvents, reconcileState } from '../lib/migrate.mjs';
 import { PRODUCT_RECORDS, create, readRecords, writeRecord } from '../lib/state.mjs';
 import { block } from '../lib/github.mjs';
-import { JOB_MARK } from '../lib/round.mjs';
+import { jobKey } from '../lib/jobevents.mjs';
+import { JOB_MARK, RECORD_MARK } from '../lib/round.mjs';
 import { TEST_MARK } from '../lib/testrecord.mjs';
 import { git } from '../lib/util.mjs';
 import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles, write } from './helpers.mjs';
@@ -124,6 +125,34 @@ function fakeImportService() {
   return { call, posted, records };
 }
 
+// A state service reached with an ordinary WRITER key (not an import key), as a real proxy-injected key is: it refuses any
+// event that carries its own time with the real Worker's 403, and stamps the time itself when none is given. It records
+// only the events it accepts, so `posted` holds exactly what landed.
+function fakeWriterService() {
+  const byKey = new Map();
+  const records = {};
+  const posted = [];
+  let seq = 0;
+  const call = (cfg, path, { method = 'GET', body } = {}) => {
+    if (method === 'POST' && path.endsWith('/events')) {
+      if (body.at) throw new Error('the state service answered 403: only an import key may give an event its time; the object stamps it');
+      posted.push(body);
+      const hash = JSON.stringify([body.kind, body.body, body.actor ?? null]);
+      if (byKey.has(body.key)) {
+        if (byKey.get(body.key) !== hash) throw new Error('the state service answered 409: a key was used for a different event');
+        return { seq, at: 'svc-now', duplicate: true };
+      }
+      byKey.set(body.key, hash);
+      seq += 1;
+      if (body.kind === 'record.put') records[body.body.key] = body.body.data;
+      return { seq, at: 'svc-now', duplicate: false };
+    }
+    if (method === 'GET' && path.endsWith('/records')) return { ...records };
+    throw new Error(`fake service: no ${method} ${path}`);
+  };
+  return { call, posted, records };
+}
+
 // A product with two converted modules, a merged job (with a passing test record) and an open job, the GitHub shared-state
 // issue made with its records, and process.json naming the state service.
 function importRepo() {
@@ -157,11 +186,13 @@ test('state import loads the records, the module list (converted) and each job P
   const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
   assert.equal(importState(ctx, {}), 0);
   const kinds = svc.posted.map((e) => e.kind);
-  // module list, four job.opened (two conversions + two live), three job.merged, one job.tests, and every record
+  // module list, four job.opened (two conversions + two live), three job.merged, and every record. No job.tests: the
+  // only test record is on the merged dates job, and a terminal PR's comments (its test/block/kind detail) are no longer
+  // read — those facts are all on the PR object, and the detail is not shown for historical PRs.
   assert.equal(kinds.filter((k) => k === 'module.declared').length, 1);
   assert.equal(kinds.filter((k) => k === 'job.opened').length, 4);
   assert.equal(kinds.filter((k) => k === 'job.merged').length, 3);
-  assert.equal(kinds.filter((k) => k === 'job.tests').length, 1);
+  assert.equal(kinds.filter((k) => k === 'job.tests').length, 0);
   assert.equal(kinds.filter((k) => k === 'record.put').length, PRODUCT_RECORDS.length);
   // the module list carries each module's converted state, worked out from the merged conversion jobs
   const mod = svc.posted.find((e) => e.kind === 'module.declared');
@@ -176,6 +207,63 @@ test('state import loads the records, the module list (converted) and each job P
   assert.equal(svc.posted[0].kind, 'module.declared');
   assert.equal(svc.posted.at(-1).kind, 'record.put');
   assert.ok(out.some((l) => l.includes('new event(s)')));
+});
+
+test('state import falls back to service-stamped time on the writer-key 403, keeping fold order', () => {
+  const svc = fakeWriterService(); // refuses an event that carries its own time (no import key here)
+  const { root, gh } = importRepo();
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  assert.equal(importState(ctx, {}), 0); // succeeds despite the 403 on each stamped attempt
+  // every event landed, and none carried a time — the service stamped each
+  assert.ok(svc.posted.length > 0);
+  assert.ok(svc.posted.every((e) => e.at == null));
+  // the same facts as a stamped import: the module list, four job.opened, three job.merged, every record
+  const kinds = svc.posted.map((e) => e.kind);
+  assert.equal(kinds.filter((k) => k === 'module.declared').length, 1);
+  assert.equal(kinds.filter((k) => k === 'job.opened').length, 4);
+  assert.equal(kinds.filter((k) => k === 'job.merged').length, 3);
+  assert.equal(kinds.filter((k) => k === 'record.put').length, PRODUCT_RECORDS.length);
+  // fold order preserved: the events were SENT in time order (module list first, a record last)
+  assert.equal(svc.posted[0].kind, 'module.declared');
+  assert.equal(svc.posted.at(-1).kind, 'record.put');
+  // the records round-tripped, and the fallback was announced
+  assert.deepEqual(svc.records.roles.data, { process: 'session_p', arch: 'session_a' });
+  assert.ok(out.some((l) => /service stamp/.test(l)));
+  assert.ok(out.some((l) => l.includes('new event(s)')));
+});
+
+test('jobFactEvents reads comments only for open job PRs; terminal PRs yield opened + merged/closed from the PR object', () => {
+  const gh = fakeGitHub();
+  // An open job PR carries its live detail in comments: a job block (kind/session), a test record, a blocked record.
+  gh.addComment('o/product', 12, block(JOB_MARK, { module: 'orders', kind: 'told', session: 'session_z' }));
+  gh.addComment('o/product', 12, block(TEST_MARK, { commit: 'h'.repeat(40), result: 'pass', passed: 5, written: '2026-11-12T00:30Z' }));
+  gh.addComment('o/product', 12, block(RECORD_MARK, { blocked: { by: 'dates', why: 'needs dates' } }));
+  const prs = [
+    { number: 10, state: 'closed', created_at: '2026-11-10T00:00:00Z', merged_at: '2026-11-10T01:00:00Z', head: { ref: 'job/dates.2' } }, // merged
+    { number: 11, state: 'closed', created_at: '2026-11-11T00:00:00Z', closed_at: '2026-11-11T02:00:00Z', head: { ref: 'job/dates.3' } }, // closed, unmerged
+    { number: 12, state: 'open', created_at: '2026-11-12T00:00:00Z', head: { ref: 'job/orders.2' } }, // open
+    { number: 13, state: 'open', created_at: '2026-11-13T00:00:00Z', head: { ref: 'drop/tranche' } }, // not a job: skipped before any read
+  ];
+  const read = [];
+  const ctx = { slug: 'o/product', gh: { ...gh, comments: (slug, n) => { read.push(n); return gh.comments(slug, n); } } };
+  const events = jobFactEvents(ctx, { prs });
+  // only the open job PR's comments are read; the merged, the closed and the non-job PRs are not
+  assert.deepEqual(read, [12]);
+  const byKey = Object.fromEntries(events.map((e) => [e.key, e]));
+  // the merged terminal PR: opened (defaulted kind/session) + merged, under the shared idempotency keys, no comments
+  assert.deepEqual(byKey[jobKey('opened', 10)].body, { pr: 10, module: 'dates', kind: 'ordinary', session: null });
+  assert.deepEqual(byKey[jobKey('merged', 10)].body, { pr: 10 });
+  assert.ok(!byKey[jobKey('tests', 10, 'h'.repeat(40))]); // historical test detail is not re-read for a terminal PR
+  // the closed-unmerged terminal PR: opened + closed, under the shared keys
+  assert.ok(byKey[jobKey('opened', 11)]);
+  assert.deepEqual(byKey[jobKey('closed', 11)].body, { pr: 11 });
+  assert.ok(!byKey[jobKey('merged', 11)]);
+  // the open job PR: full detail from its comments — real kind/session, its test record and its blocked record
+  assert.deepEqual(byKey[jobKey('opened', 12)].body, { pr: 12, module: 'orders', kind: 'told', session: 'session_z' });
+  assert.deepEqual(byKey[jobKey('tests', 12, 'h'.repeat(40))].body, { pr: 12, passed: true, count: 5 });
+  assert.deepEqual(byKey[jobKey('blocked', 12)].body, { pr: 12, by: 'dates', why: 'needs dates' });
+  // the non-job PR yields nothing
+  assert.ok(!events.some((e) => e.body.pr === 13));
 });
 
 test('state import is re-runnable: a second run sends only duplicates', () => {

@@ -73,22 +73,36 @@ export function exportState(ctx, a) {
 // terminal merge or close. Each carries its GitHub time (`at`) and a natural idempotency key, shared by import and
 // reconcile so a fact already in the store collapses to a duplicate — the service's dedup hash is of kind+body+actor, not
 // the time, so the same fact sent with a time (import) or without one (reconcile) is the same event. `view` is readView's.
-function jobFactEvents(ctx, view) {
+// A terminal (merged or closed) job PR's lifecycle facts are all on the PR object itself (created_at, merged_at,
+// closed_at, state) — its `job.opened` and `job.merged`/`job.closed` need no comments-read. Only an OPEN job PR's
+// per-PR detail is read from its comments: the job block (kind/session), the test record and the blocked record, which
+// belong to the round's live, open jobs and are not shown for historical PRs on the dashboard. This matters at scale: a
+// product with a long tranche has hundreds of terminal job PRs, and one comments-read each — serial, paced at ~22 REST
+// points/min — makes `state import`/`reconcile` crawl; open jobs are a handful. A terminal PR's `job.opened` carries the
+// default kind/session (the same default the open path uses when a PR has no job block), and the module's converted
+// state is unaffected: it is carried by the `module.declared` event (moduleList's `view.converted`, read from the job
+// blocks of merged PRs) and never depends on a terminal `job.opened`'s kind. Every emitted event keeps the same natural
+// idempotency key and body shape it had, so re-runs still dedupe.
+export function jobFactEvents(ctx, view) {
   const events = [];
   for (const pr of view.prs) {
     const m = (pr.head?.ref || '').match(JOB);
     if (!m) continue;
     const module = m[1];
-    const comments = ctx.gh.comments(ctx.slug, pr.number);
-    const jb = jobBlockOf(comments)?.data || null;
-    const jr = jobRecordOf(comments);
-    const tr = testRecordOf(comments)?.data || null;
     const opened = pr.created_at || pr.merged_at || pr.closed_at || now();
-    events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module, kind: jb?.kind || 'ordinary', session: jb?.session || null } });
-    if (tr && tr.commit) events.push({ at: tr.written || opened, key: jobKey('tests', pr.number, tr.commit), kind: 'job.tests', body: { pr: pr.number, passed: tr.result === 'pass', count: tr.passed ?? null } });
-    if (jr?.data?.blocked) events.push({ at: jr.comment?.updated_at || jr.comment?.created_at || opened, key: jobKey('blocked', pr.number), kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
-    if (pr.merged_at) events.push({ at: pr.merged_at, key: jobKey('merged', pr.number), kind: 'job.merged', body: { pr: pr.number } });
-    else if (pr.state === 'closed') events.push({ at: pr.closed_at || opened, key: jobKey('closed', pr.number), kind: 'job.closed', body: { pr: pr.number } });
+    if (pr.state === 'open') {
+      const comments = ctx.gh.comments(ctx.slug, pr.number);
+      const jb = jobBlockOf(comments)?.data || null;
+      const jr = jobRecordOf(comments);
+      const tr = testRecordOf(comments)?.data || null;
+      events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module, kind: jb?.kind || 'ordinary', session: jb?.session || null } });
+      if (tr && tr.commit) events.push({ at: tr.written || opened, key: jobKey('tests', pr.number, tr.commit), kind: 'job.tests', body: { pr: pr.number, passed: tr.result === 'pass', count: tr.passed ?? null } });
+      if (jr?.data?.blocked) events.push({ at: jr.comment?.updated_at || jr.comment?.created_at || opened, key: jobKey('blocked', pr.number), kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
+    } else {
+      events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module, kind: 'ordinary', session: null } });
+      if (pr.merged_at) events.push({ at: pr.merged_at, key: jobKey('merged', pr.number), kind: 'job.merged', body: { pr: pr.number } });
+      else if (pr.state === 'closed') events.push({ at: pr.closed_at || opened, key: jobKey('closed', pr.number), kind: 'job.closed', body: { pr: pr.number } });
+    }
   }
   return events;
 }
@@ -98,8 +112,9 @@ function jobFactEvents(ctx, view) {
 // shared-state records, the module list (with each module's converted state), and every job pull request's GitHub facts
 // (opened, tests, blocked, merged or closed). Every event carries a natural idempotency key, so a re-run of unchanged
 // facts collapses to duplicates; a fact that changed since an earlier import is a 409 (run `reconcile`). The service folds
-// events in sequence order, which must be time order, so every event is sent with its own time (the import key) and the
-// whole batch is sent in ascending time order: the module list first, the records last. The AI's judgment is untouched —
+// events in sequence order, which must be time order, so the whole batch is sent in ascending time order: the module list
+// first, the records last. With an import key each event carries its own time; with an ordinary writer key the service
+// refuses the time (403) and the loop lets the service stamp each (the order, and so the fold, is still preserved). The AI's judgment is untouched —
 // this copies facts GitHub already holds.
 export function importState(ctx, a) {
   const { cfg, product } = serviceCfg(ctx);
@@ -120,12 +135,28 @@ export function importState(ctx, a) {
   events.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.first ? -1 : y.first ? 1 : 0));
   let created = 0;
   let dup = 0;
+  // The service honours an event's own `at` only for an import key. Where the configured key is an ordinary writer key it
+  // answers 403 "only an import key may give an event its time"; fall back to letting the service stamp each event's time
+  // (now), for this event and the rest. The events are still SENT in time order (sorted above), so the fold order is
+  // preserved; only pre-existing facts' recorded times become approximate, which the fail-safe views already tolerate (an
+  // uncertain time reads as unknown, never a wrong forced merge — build text 5 §8). The ledger view's historical timings
+  // are the only approximate part; current-state views, counts and converted-state are unaffected. An env with an import
+  // key keeps the stamped path. reconcile already omits `at` for the same reason.
+  let stampable = true;
+  const stopped = (e, err, n) => fail(`import stopped at ${e.kind} (${e.key}): ${err.message}. ${n} event(s) were sent; if a GitHub fact changed since an earlier import, run reconcile, else re-run import`);
   for (const e of events) {
     let r;
     try {
-      r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body, at: e.at }, opt);
+      r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body, ...(stampable ? { at: e.at } : {}) }, opt);
     } catch (err) {
-      fail(`import stopped at ${e.kind} (${e.key}): ${err.message}. ${created + dup} event(s) were sent; if a GitHub fact changed since an earlier import, run reconcile, else re-run import`);
+      if (!stampable || !/only an import key may give an event its time/.test(err.message || '')) stopped(e, err, created + dup);
+      stampable = false;
+      ctx.log("the state key may not set an event's time; letting the service stamp each — pre-existing job timings become approximate (the ledger view only)");
+      try {
+        r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body }, opt);
+      } catch (err2) {
+        stopped(e, err2, created + dup);
+      }
     }
     if (r?.duplicate) dup++; else created++;
   }

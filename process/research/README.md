@@ -55,6 +55,15 @@ JOB PR; a non-job merge (record, config, version move) is administration, not de
 `open`/`next-job`/`walk` unchanged. test:fast 447, stopgate split job-gated/non-job-ungated. PROCESS authority (corrects a
 broken tool). civicsmith moves to the new tip to pick it up (also carries PR 560/562).
 
+**The import/reconcile scale fault** (civicsmith dashboard cut-over, 2 Dec) — `import-scale-02dec.md`: `p4 state import`
+(ROOT's one-time store bootstrap) and `reconcile` crawl at scale (civicsmith's first import ran ~26 min without finishing,
+stopped twice, idempotent). Not rate-limiting — ~N serial GitHub reads at ROOT's ~22/min share. Two bottlenecks: (1)
+`jobFactEvents` read comments for EVERY job PR — **FIXED** (PROCESS #45): read comments only for OPEN job PRs; terminal PRs'
+facts come from the PR object (converted-state via `module.declared` and merged/closed counts preserved; test:fast 448). (2)
+converted-state (`readView`→`mergedKinds`) reads N(merged) kinds, cold on a fresh ROOT container — inherent, caches after;
+**measured not guessed**, with a lever (let the one-time bootstrap use a larger read share while stopped) held in reserve.
+Deployment: ROOT runs the fixed import from a fresh clone of the new tip; civicsmith stays pinned to a54a19e (no second move).
+
 **The coordinator-panel/store fault** (civicsmith, 2 Dec) — `coordinator-panel-store-fault-02dec.md`: the coordinator's
 control-panel act (PR 528) ran `p4 dashboard --html` unconditionally, which exits 1 for a product with no state service
 (the store is optional per product). Fix built: keep the panel only where `process.json` names `state`, else keep the page
