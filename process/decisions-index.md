@@ -52,3 +52,4 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D) — `design-decisions-3.md`
 - The state service is a named bring-up step, assigned to ROOT — `design-decisions-3.md`
 - An update to the process does not change a product's development running or stopped state — `design-decisions-3.md`
+- The verification discipline (option B) and the requirements register — `design-decisions-3.md`

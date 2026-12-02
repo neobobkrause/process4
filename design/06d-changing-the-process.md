@@ -1,6 +1,6 @@
 # Part 6 (continued): how the process is changed
 
-Length: 25 lines. Last section: "7. How the process is changed".
+Length: 26 lines. Last section: "7. How the process is changed".
 
 Part 6's other sections: 1, 3, 4 and 6 in `06-`; 2 in `06b-`; 5 in `06c-`; 8 in `06e-`.
 
@@ -14,6 +14,7 @@ What follows from them:
 
 - A change must not add a new test, gate, review or stop. It may only correct or remove what is broken.
 - "No change" is always among the options. His written instructions: "caution is a cost, paid only against a measured failure or your word", and "the default answer to a finding with nothing measured behind it is no change".
+- **The verification discipline** (the owner's "Decision: enact option B", 2 December 2026): Process4 applies its own rigor to itself. PROCESS keeps a requirements register — per area, what the process must guarantee (`process/requirements-register.md`) — and verifies each change against the relevant requirements on the real paths, not happy-path units, encoding a requirement as a test wherever one is feasible so a regression is caught in CI, not by the owner. This is rigor on how Process4 is developed, not a gate on a product's own work: it adds no test, gate, review or stop to the product-development process (the bullet above).
 - Any change to Process4 is explained to the owner, who decides whether and how the process is updated.
 - No session building a product may change the process, add a test, check, gate or review to it, or adopt a changed process on its own. ARCH moves a product to a changed process only with the owner's prior approval, by the means PROCESS proposes.
 - The means: the owner, in the coordinator's session, instructs it to move a product to the latest Process4 version — or to a named version. That one instruction is his prior approval, and he needs give no commit id and do nothing more. The coordinator records his words and tells ARCH; ARCH resolves the latest version with the tool (`latest-version`: the newest commit of the process repository's main, which holds only merged, tested changes), updates the product's process config to that commit by pull request, and merges it. Where the new version's required-run workflow differs from the product's copy, ARCH then replaces the copy by a second pull request, merged after the first (part 2, section 9). The sessions then refresh onto it when part 3, section 1 says (ROOT fetches the new copy and refreshes ARCH, the coordinator and the watcher from it, and goes on itself; ARCH restarts any open job from its branch), losing no work. The coordinator tells the owner, in one line, when every session is on the new version.

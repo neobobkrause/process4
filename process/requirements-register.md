@@ -1,0 +1,106 @@
+# Process4 requirements register
+
+PROCESS keeps this register (the owner's "Decision: enact option B", 2 December 2026). It states, per area, what Process4
+must guarantee, with the current verification status of each requirement. It is the discipline's first part (design part 6
+§7): Process4 applies its own rigor to itself, so a change is verified against the relevant requirements on the real paths,
+and each requirement carries a test where one is feasible. The register is a PROCESS reference, read on demand (design part 5
+§3), not one of the governing documents a role follows; PROCESS keeps it current like the design, in the same step as each
+change. It is not a new gate on product work (rule 2): it is how a change to Process4 is checked.
+
+The catch-up audit that opened it is `process/research/verification-discipline-02dec.md` (the evidence, by file:line).
+Status: **MET** / **GAP** / **PARTIAL**, with severity **H/M/L** for what is not met. "Test" names the requirement-encoding
+test where one exists.
+
+## Area 1 — Store/service durability & reducer
+- R1.1 A redeploy preserves the Durable Object's SQLite data; a `REDUCER_VERSION` bump refolds the whole log. **MET** (worker.js).
+- R1.2 Replays are idempotent (natural/content keys; dedup by kind+body+actor, not time). **MET** (jobevents, migrate, worker).
+- R1.3 A refold can reconstruct all state from the event log. **GAP(L)** — record bodies are table-only (live `record.put`); a
+  refold rebuilds the record pointers but not the bodies if the table were lost. Register as "records durability is table-only".
+
+## Area 2 — Import / bring-up
+- R2.1 A documented bring-up leaves dashboard/next/statuses/anomalies/brief correct, or enumerates the companion feeds required.
+  **PARTIAL** — `import` carries only the facts GitHub holds (modules, job lifecycle, the eight records). The charter, the build
+  plan and the session facts are **store-only** concepts GitHub never held, so import cannot carry them; they are re-established
+  after a bring-up by ARCH (`plan set`/`charter set`/`sessions --from`, ARCH rule 5) — the documented re-set path (see the
+  bring-up checklist below). **Test:** none yet for the companion-feed round-trip (#48).
+- R2.2 Import is re-runnable/idempotent; a changed fact 409s with "run reconcile". **MET** (migrate). Test: migrate tests.
+- R2.3 Import preserves time order; resilient to a writer key (no import key). **MET** — the writer-key 403 fallback (resend
+  without `at`) is on main (PR 566).
+- R2.4 After import, anomalies must not report pre-import history the import can't resolve. **GAP(M)** — no import boundary;
+  `merged_not_archived` fires for every historical job (no `session.archived` fed). Mitigated once `sessions --from` runs.
+
+## Area 3 — Backend cut-over
+- R3.1 A documented procedure moves all of a product's sessions to one backend safely (no split-brain; watcher
+  wake-consistency). **PARTIAL** — the bring-up/cut-over checklist is below; a fuller fold into a build text is for #48. Backend
+  is per-session from `process.json`, so a partial move is a split-brain: every session must reach the version that names the
+  one backend before development resumes.
+
+## Area 4 — Dashboard view correctness
+- R4.1 Never show the process working while a stop stands. **MET** — the dashboard threads the stop record into the derived
+  views: no `next` module, no stuck-job anomaly under a halt (PR 569; deployed; verified on the live store). **Test:** views.test
+  "dashboard R4.1".
+- R4.2 The slot number comes from the standing-notes record. **MET** (PR 568). Test: views.test.
+- R4.3 Every field reflects true store state. **PARTIAL** — after a bare import, roles/plan/focus read empty until ARCH's first
+  `sessions --from`/`plan set`; nothing yet distinguishes "not fed yet" from "empty" (#48).
+- R4.4 Counts reflect the current round. **GAP(H)** — the "this round" tile shows lifetime totals (panel.mjs). (#48)
+- R4.5 Job status honest under a stop. **GAP(H)** — the "working" bar ignores the halt (panel.mjs). (#48)
+
+## Area 5 — Control panel (configure, not just monitor)
+- R5.1 Run-status control: halt and resume. **PARTIAL GAP(H)** — halt built; resume/lift control missing (panel.mjs). (#48)
+- R5.2 Purpose/focus management (edit/add/reorder). **MET** (surface-and-type; panel.mjs).
+- R5.3 Slot-max control. **GAP(H)** — display-only; no control (panel.mjs). (#48)
+- R5.4 Controls are surface-and-type (a click can't change development; it shows the words to type). **MET** (panel.mjs).
+- R5.5 The configure-half behaviour is tested. **GAP(M)** — client JS untested (no DOM). (#48)
+
+## Area 6 — Build plan of purposes / gating
+- R6.1 The plan holds ordered purposes each with a completion condition; the tool advances only when met; next-job/merge
+  respect the current purpose. **MET service-side** (reducer, views, commands; tested). The merge gate never filters by purpose
+  (by design); the GitHub-backend next-job has no plan gating (service backend only).
+- R6.2 The build-plan/charter commands are reachable by a running role. **MET** — ARCH's starting text names `charter set`,
+  `plan set`, `plan advance`, `scope widen` and `sessions`, and rule 5 instructs it to set and advance the plan (PR 569). This
+  closes the orphaned-command gap that left the owner's purpose plan unsettable.
+- R6.3 Plan/charter survives import/cut-over. **MET by the re-set path** — store-only, not carried by import (R2.1); a
+  `/admin/rebuild` refold preserves them (they are in the event log); after a fresh bring-up ARCH re-sets them (rule 5). **Test:**
+  none yet for the re-set path (#48).
+
+## Area 7 — Conversion/completion confirmation
+- R7.1 Converted-state is reliable, including after a drop. **MET on the GitHub path** (drop/converted + merge-gate-uses-source
+  fixed). **GAP(M) on the service path** — the reducer has no drop kind; a drop leaves the store wrong until reconcile/import. (#48)
+- R7.2 The completion condition gates advancement and is confirmable. **PARTIAL GAP(M)** — the condition is display-only;
+  `plan advance` is unconditional; no automatic "every module converted" signal — ARCH judges it (ties R6.2). (#48)
+
+## Area 8 — Product test-efficiency (the refactoring-round benefits)
+- R8.1 All tests in the tested modules run. **MET** (scope; tested).
+- R8.2 Only tests related to the last changes run (the seven steps). **MET** (scope; tested per step).
+- R8.3 Passed tests are not re-run (the test record is reused across heads). **MET** (testrun, testrecord; tested).
+- R8.4 Jobs merge in an order that minimizes retesting. **PARTIAL GAP(M)** — provider-dependency holds + FIFO ready order; no
+  computed retest-minimizing order, and nothing confirms the retest reduction. The owner wants this measured at the refactor
+  round. (#48)
+
+## Area 9 — Roles / sessions feed
+- R9.1 A defined role runs `sessions --from` so roles + open_no_session/merged_not_archived populate. **MET** — ARCH owns the
+  feed (its starting text names `sessions`; rule 5 instructs it to feed the listing, PR 569). The session facts are store-only
+  (not carried by import); ARCH feeds them after a bring-up and as it manages sessions.
+
+## Area 10 — Dead/unreachable machinery
+- R10.1 Every view branch has a producer. **GAP(M)** — work.waiting/offered, notice.arrived, notify.done, merge.refused have no
+  producer; the next()/owed() branches that read them are dead. (#48)
+- R10.2 The two scope systems are reconciled. **GAP(M)** — the GitHub round-record scope vs the service charter/plan; next-job
+  still writes the round record but its scope is not derived from the purpose. (#48)
+
+## Area 11 — Requirement-encoding test coverage
+- R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — covered: gating, scope, test-record, drop/converted,
+  the dashboard stop/slot reads (R4.1/R4.2). Missing: the import companion-feed round-trip, the plan/charter re-set path, the
+  configure-half, the retest-order measure, the orphaned-command detection. (#48)
+
+## The bring-up / cut-over checklist (R2.1, R3.1, R6.3, R9.1)
+When a product moves onto the state service, or re-imports, or cuts its sessions over to one backend:
+1. **One backend.** Every session must reach the version of `process.json` that names the one backend before development
+   resumes; a partial move is a split-brain (the backend is per-session). The version move (design part 6 §7) brings each
+   session onto it; the watcher takes over only after two missed hourly wakes (part 4 §6), so a brief cut-over does not trip it.
+2. **Import.** ROOT runs `state import` (re-runnable); it carries the modules, the job lifecycle and the eight GitHub records.
+3. **Re-set the store-only facts.** The charter, the build plan of purposes and the session facts are store-only — import does
+   not carry them. ARCH sets the plan and charter (`plan set`/`charter set`) and feeds the session listing (`sessions --from`);
+   until it does, the dashboard's plan/focus/roles read empty and the anomalies are noisy (not a fault — not yet fed).
+4. **Verify on the real path.** Read the live dashboard and confirm running/stop, slots, plan, focus and roles are correct
+   before lifting any stop.
