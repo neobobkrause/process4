@@ -137,7 +137,12 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
   // KPI: open jobs. working is the remainder once ready/waiting/blocked are taken out.
   const ready = j.ready ?? 0, waiting = j.waiting ?? 0, blocked = j.blocked ?? 0;
   const working = Math.max(0, open - ready - waiting - blocked);
-  const openNote = `${esc(working)} working · ${esc(ready)} ready · ${esc(waiting)} waiting · ${esc(blocked)} blocked`;
+  // R4.5: honour the stop. While the owner's stop stands no job is working — the remainder is held, not active —
+  // so the bar and its legend read "held (stopped)" and use the muted colour, never a running "working" segment.
+  const halted = d.running === false;
+  const workLabel = halted ? `held (stopped)` : 'working';
+  const workSeg = halted ? 'held' : 'working';
+  const openNote = `${esc(working)} ${workLabel} · ${esc(ready)} ready · ${esc(waiting)} waiting · ${esc(blocked)} blocked`;
 
   // KPI: anomalies. sum of the counts; the note names the kind with the most.
   const counts = d.anomaly_counts || {};
@@ -148,8 +153,9 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
     anomNote = top ? `${esc(top[1])} ${esc(NOTE[top[0]] || top[0])}` : `${esc(anomTotal)} to look at`;
   }
 
-  // Status strip. Running shows the Halt control and step; halted shows the stop words.
+  // Status strip. Running shows the Halt control and step; halted shows the stop words and the Lift (resume) control.
   const haltCmd = `Instruction: stop ${prod} development.`;
+  const liftCmd = `Instruction: lift the stop on ${prod} development.`;
   const statusHtml = d.running === false && d.stop ? `
   <div class="statusbar halted" id="statusbar">
     <div class="state">
@@ -159,6 +165,12 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
         <div class="meta" id="stateMeta">A stop stands: &ldquo;${esc(d.stop.words)}&rdquo;${d.stop.at ? ` (${esc(d.stop.at)})` : ''}. next-job, open, merge and walks decline.</div>
       </div>
     </div>
+    <button class="btn go" id="resumeBtn">Lift the stop…</button>
+  </div>
+  <div class="step go" id="resumeStep" hidden>
+    <div class="step-h">To lift the stop and resume development, type this in the coordinator's session:</div>
+    <div class="step-cmd"><code id="resumeCmd">${esc(liftCmd)}</code><button class="btn mini" id="copyResume">Copy</button></div>
+    <div class="step-note">The panel switches to &ldquo;Running&rdquo; only once the coordinator records your lift — nothing changes until then. <button class="link" id="resumeCancel">Close</button></div>
   </div>` : `
   <div class="statusbar" id="statusbar">
     <div class="state">
@@ -249,6 +261,13 @@ ${CSS}
       <div class="v">${slotsV}</div>
       <div class="meter"><i style="width:${slotPct}%"></i></div>
       <div class="note">${slotsNote}</div>
+      <button class="link slotctl" id="slotBtn">Change the slot limit…</button>
+      <div class="slotstep" id="slotStep" hidden>
+        <div class="step-h">Set the slot limit — type this to the coordinator:</div>
+        <div class="slot-row"><input id="slotIn" type="number" min="1" max="64" value="${esc(slots.number ?? 8)}" data-prod="${esc(prod)}"><button class="btn mini" id="copySlot">Copy</button></div>
+        <code id="slotCmd">Instruction: set ${esc(prod)} job slots to ${esc(slots.number ?? 8)}.</code>
+        <div class="step-note">Nothing changes until the coordinator records your word. <button class="link" id="slotCancel">Close</button></div>
+      </div>
     </div>
     <div class="tile" id="tileRound">
       <div class="k">This round</div>
@@ -306,14 +325,14 @@ ${CSS}
     <!-- JOBS (monitor) -->
     <section class="card">
       <h2>Jobs this round</h2>
-      <div class="segbar" role="img" aria-label="working, ready, waiting, blocked">
-        ${seg('working', working)}
+      <div class="segbar" role="img" aria-label="${workSeg}, ready, waiting, blocked">
+        ${seg(workSeg, working)}
         ${seg('ready', ready)}
         ${seg('waiting', waiting)}
         ${seg('blocked', blocked)}
       </div>
       <div class="legend">
-        <span class="it"><span class="sw seg-working"></span><span class="n">${esc(working)}</span> <span class="mut">working</span></span>
+        <span class="it"><span class="sw seg-${workSeg}"></span><span class="n">${esc(working)}</span> <span class="mut">${workLabel}</span></span>
         <span class="it"><span class="sw seg-ready"></span><span class="n">${esc(ready)}</span> <span class="mut">ready to merge</span></span>
         <span class="it"><span class="sw seg-waiting"></span><span class="n">${esc(waiting)}</span> <span class="mut">waiting on a provider</span></span>
         <span class="it"><span class="sw seg-blocked"></span><span class="n">${esc(blocked)}</span> <span class="mut">blocked</span></span>
@@ -465,6 +484,13 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
 .step-cmd{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .step-cmd code{background:var(--card2);border:1px solid var(--line);border-radius:7px;padding:7px 10px;font-size:13px}
 .step-note{color:var(--muted);font-size:12.5px;line-height:1.55}
+.step.go{border-left-color:var(--good)}
+.slotctl{display:inline-block;margin-top:8px;font-size:12px}
+.slotstep{margin-top:10px;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:7px}
+.slotstep code{display:block;background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:12px;overflow-wrap:anywhere}
+.slot-row{display:flex;gap:8px;align-items:center}
+.slot-row input{width:5em;font:400 14px var(--body);color:var(--fg);background:var(--card2);border:1px solid var(--line-strong);border-radius:7px;padding:5px 8px}
+.slot-row input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
 
 .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
 .tile{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:15px 16px}
@@ -500,7 +526,8 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
 .segbar{display:flex;height:16px;border-radius:5px;overflow:hidden;gap:2px;margin:4px 0 14px}
 .segbar > span{display:block;transition:flex .5s}
 .seg-working{background:var(--info)} .seg-ready{background:var(--good)}
-.seg-waiting{background:var(--warn)} .seg-blocked{background:var(--bad)}
+.seg-waiting{background:var(--warn)} .seg-blocked{background:var(--bad)} .seg-held{background:var(--muted)}
+.sw.seg-held{background:var(--muted)}
 .legend{display:flex;flex-wrap:wrap;gap:8px 16px}
 .legend .it{display:flex;align-items:center;gap:7px;font-size:13px}
 .legend .sw{width:11px;height:11px;border-radius:3px;flex:none}
@@ -609,6 +636,20 @@ const JS = `(function(){
   if(haltBtn&&step)haltBtn.addEventListener('click',function(){step.hidden=!step.hidden;});
   var haltCancel=$('haltCancel'); if(haltCancel&&step)haltCancel.addEventListener('click',function(){step.hidden=true;});
   var copyHalt=$('copyHalt'); if(copyHalt)copyHalt.addEventListener('click',function(){copy($('haltCmd').textContent,this);});
+
+  // Lift the stop — surface the exact words (surface-and-type). Present only while halted.
+  var rstep=$('resumeStep'),resumeBtn=$('resumeBtn');
+  if(resumeBtn&&rstep)resumeBtn.addEventListener('click',function(){rstep.hidden=!rstep.hidden;});
+  var resumeCancel=$('resumeCancel'); if(resumeCancel&&rstep)resumeCancel.addEventListener('click',function(){rstep.hidden=true;});
+  var copyResume=$('copyResume'); if(copyResume)copyResume.addEventListener('click',function(){copy($('resumeCmd').textContent,this);});
+
+  // Slot limit — surface the words; the number composes the instruction (surface-and-type).
+  var slotBtn=$('slotBtn'),slotStep=$('slotStep'),slotIn=$('slotIn'),slotCmd=$('slotCmd');
+  if(slotBtn&&slotStep)slotBtn.addEventListener('click',function(){slotStep.hidden=!slotStep.hidden;});
+  var slotCancel=$('slotCancel'); if(slotCancel&&slotStep)slotCancel.addEventListener('click',function(){slotStep.hidden=true;});
+  function composeSlot(){if(!slotIn||!slotCmd)return;var p=slotIn.getAttribute('data-prod')||'the product';var n=slotIn.value||'…';slotCmd.textContent='Instruction: set '+p+' job slots to '+n+'.';}
+  if(slotIn)slotIn.addEventListener('input',composeSlot);
+  var copySlot=$('copySlot'); if(copySlot)copySlot.addEventListener('click',function(){copy(slotCmd.textContent,this);});
 
   // Preview the halted view (only offered while running).
   var bar=$('statusbar'),lbl=$('stateLbl'),meta=$('stateMeta'),previewHalt=$('previewHalt'),ph=false;
