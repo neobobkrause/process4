@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 38594,
+      "bytes": 42013,
       "header": null,
-      "lines": 390,
+      "lines": 426,
       "last_section": "Entries",
       "homes": [
         {
@@ -1392,6 +1392,11 @@
           "subject": "The reading model — a bounded core plus reference reading (partial, delayed, avoided)",
           "line": 348,
           "key": "The reading model — a bounded core plus reference reading (partial, delayed, avoided)"
+        },
+        {
+          "subject": "The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D)",
+          "line": 392,
+          "key": "The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D)"
         }
       ]
     },

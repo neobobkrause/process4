@@ -388,3 +388,39 @@ in his approval). Grounds: `process/research/reading-handoff-admin-tool-01dec.md
 with the product's (civicsmith's) repo mounted that is guided by PROCESS as it makes changes to its canon to support partial,
 delayed, and avoided reading." The decision: "Decision: B, with B2 - but done to be supportive of partial, delayed, and avoided
 reading."
+
+### Subject: The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D)
+
+**The rule as it now stands.** The tool's picture of the host, and its who-is-told semantics, model the Cloudflare
+Worker + Durable-Object-SQL platform a product may run on, so that a conforming conversion's use of the host's own facilities
+is own-channel and clears the standard rather than being listed as outside it. Four parts, decided as one group because they
+are one platform gap (design part 6 §6; the precedent is the tool-reading corrections of 26 November, pull requests
+369/376/379, each taken on the owner's marked word because it changes who-is-told semantics):
+
+- **A — a member reached by a special key is named by that key, not by a shifting number.** A host or package member reached
+  through a well-known key (not a positional index that moves as a type gains members) is identified by that key, so the tool
+  does not miscount it when a package adds to a host type (first seen in pdf-pixels, where a package extends the host's `URL`).
+- **B — what the host declares stays the host's, whatever a package adds.** A facility the host declares remains a host
+  facility (own-channel) even where a package augments the same type, so a package addition cannot turn a host member into an
+  outside-standard place.
+- **C — the gaps in the tool's picture of the host are filled.** The checker library gains the Worker-platform facilities its
+  conversions need — among them `Request`, `Response`, `Headers`, `WebAssembly` (and `WebAssembly.Instance`), `Proxy`,
+  `TransformStream`/`FixedLengthStream`, further `URL` members, `AbortSignal.timeout`, crypto `digest()`, `fs/promises`
+  open/rename, `node:module` register and `console.debug` — so every Worker module's answers and requests are typed rather
+  than `any`. (Before this, ~170 R1/S4 places per fuller Worker module could not be cleared by any conversion; every Worker
+  module hit the same wall.)
+- **D — the own-channel test recognises a module's own stored SQL rows as its own channel.** Decoding a value read back from
+  the module's **own** storage is its own channel, like `@storedrows`, and is not held R2 ("decoding a value not from this
+  module's own channel").
+
+**What was built, and what is left.** A, B, C and the **node:sqlite** part of D were built in the tool (the notice/checker
+subsystem, `tool/lib/notice/`; `tool/test/`), reviewed and re-tested, and merged (pull request 543, `a9dd465`, 2 December
+2026; the implementation delegated to a subagent and reviewed before merge). The **workerd `ctx.storage.sql` own-table form**
+of D — a module reading its own Durable-Object SQL tables with raw SQL and no get/list/put handle — is **not** built: it needs
+a new coding-standard form (modelled on `@storedrows`, extended to handle-less raw SQL) and the modelling of the workerd
+`SqlStorage` type, which is itself a who-is-told-affecting coding-standard addition and so a further design call to put to the
+owner (build text 2c and the tool; the build-text part on his marked word). It is within the spirit of his "D" but the form is
+a new design, so it was not guessed. Grounds: `process/research/civicsmith-worker-tool-gaps-02dec.md`.
+
+**The owner's words.** 2 December 2026, PROCESS #42's session, on the options above put to him (A/B/C/D, recommended as one
+tool change): "Decision: A, B, C and D".
