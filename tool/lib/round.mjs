@@ -3,6 +3,7 @@
 // section 10; build text 1b, section 4; build text 5, sections 2, 3 and 5). Everything is
 // worked out afresh from GitHub's record of pull requests and the shared state.
 import { loadModules, needConfig, notYetMet, readAt, requirementsFile } from './config.mjs';
+import { hasUsesAt } from './usesfile.mjs';
 import { parseBlock } from './github.mjs';
 import { liveNotes } from './state.mjs';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -70,7 +71,16 @@ export const CONVERSION = 'conversion: bring the module into the coding standard
  * Whether a module has had its conversion: a job pull request of kind `conversion` for it has merged (build text 1b,
  * command 9). `prs` are the job pull requests into the tranche branch; `blockOf(n)` reads a pull request's job block.
  */
-export const hasConverted = (prs, blockOf, module) => prs.some((p) => p.merged_at && jobOf(p)?.module === module && blockOf(p.number)?.kind === 'conversion');
+export const hasConverted = (prs, blockOf, module, hasUses) => {
+  const conv = prs.some((p) => p.merged_at && jobOf(p)?.module === module && blockOf(p.number)?.kind === 'conversion');
+  if (!conv) return false;
+  // A dropped tranche reverts every module's code and tests to main's and deletes its uses file (design part 3, section
+  // 5), but it does not un-merge the conversion pull requests. So once a drop has merged into the tranche, a module's
+  // merged conversion counts only where its uses file is still present (gone → it was reverted and is not converted;
+  // present → it is converted on main, or was re-converted since the drop). With no drop, the merged conversion stands.
+  if (hasUses && prs.some((p) => p.merged_at && (p.head?.ref || '').startsWith('drop/'))) return hasUses(module);
+  return true;
+};
 
 /**
  * The kind of a merged job pull request's job block, which nothing changes once it has merged, kept in a small file in
@@ -142,7 +152,7 @@ export function readView(ctx, { records } = {}) {
   const kinds = convertedBlocks(ctx, prs, jobBlock);
   return {
     cfg, base, modules, requirements, prs, merged, round, records: recs,
-    converted: (module) => hasConverted(prs, kinds, module),
+    converted: (module) => hasConverted(prs, kinds, module, (m) => hasUsesAt(ctx.root, cfg, m, 'FETCH_HEAD')),
     waiting: recs['waiting-work']?.data?.work || [],
     notes: liveNotes(notesData, ends),
     jobBlock,
