@@ -17,7 +17,7 @@ import { NOTICE_LIMIT, fitReasons, writeNotice } from './noticecomments.mjs';
 import { JOB, JOB_MARK, MEANING_MARK, describe as workLine, hasConverted, jobBlockOf, meaningsOf } from './round.mjs';
 import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { findIssue, readAll, readRecords, writeRecord } from './state.mjs';
-import { isUsesPath } from './usesfile.mjs';
+import { hasUsesAt, isUsesPath } from './usesfile.mjs';
 import { fail, git, run } from './util.mjs';
 
 const MODULE = /^[a-z0-9-]+$/;
@@ -236,7 +236,7 @@ export function notifyCmd(ctx, n) {
       const blocks = new Map();
       const blockOf = (k) => { if (!blocks.has(k)) blocks.set(k, jobBlockOf(ctx.gh.comments(ctx.slug, k))?.data ?? null); return blocks.get(k); };
       const yes = new Map();
-      isConverted = (m) => { if (!yes.has(m)) yes.set(m, hasConverted(jobPRs, blockOf, m)); return yes.get(m); };
+      isConverted = (m) => { if (!yes.has(m)) yes.set(m, hasConverted(jobPRs, blockOf, m, (mm) => hasUsesAt(ctx.root, treeA.cfg, mm, after))); return yes.get(m); };
     }
     // The told modules that may have had their conversion are looked at one by one; one with no merged conversion is
     // left untold too.

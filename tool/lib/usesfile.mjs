@@ -43,6 +43,13 @@ export const usesPath = (cfg, module) => `${modulesDir(cfg)}${module}.uses.json`
 /** Is this path (relative to the product's top) a uses file? */
 export const isUsesPath = (cfg, rel) => rel.startsWith(modulesDir(cfg)) && rel.endsWith('.uses.json');
 
+/**
+ * Whether a module has a uses file at a commit (default the working tree). The conversion writes it and every later job
+ * rewrites it; a dropped tranche puts it back to main's, which for a pre-standard module is none (design part 3, section
+ * 5), so its presence tracks whether the module is converted on that branch and is correct after a drop.
+ */
+export const hasUsesAt = (root, cfg, module, ref) => readAt(root, usesPath(cfg ?? configOf(root, ref), module), ref) !== null;
+
 /** A module's uses file, read from the folder (or, with ref, from that commit), or null where it has none yet. */
 export function readUses(root, module, { cfg, ref } = {}) {
   const text = readAt(root, usesPath(cfg ?? configOf(root, ref), module), ref);

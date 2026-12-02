@@ -37,6 +37,12 @@ pool and general test-selection all ride on it):
   direct providers from the tree, reconcile refreshes the list, and a push live-refreshes a module's head uses. Part B
   (head-freshness emit) verify at the trial; transitive-vs-direct over-hold noted (safe).
 
+**The drop/converted fault** (civicsmith t3 drop, 2 Dec) — `drop-converted-fault-02dec.md`: after a tranche drop the tool
+still counted t3-merged conversions as converted (code reverted, uses file deleted), so `next-job` skipped ~33 modules and
+notices went out as if converted (design part 3 §5). Fixed in the tool: `hasConverted` requires the uses file present once a
+`drop/*` PR has merged (normal operation unchanged; prior-tranche modules kept). Built, 433 tests green; civicsmith picks it
+up by **re-moving to the fixed version** (owner's word) — then the ~33 are re-offered.
+
 **Scale** — `scale-thread-29nov.md`: the scale synthesis (the scale invariant; Class A externalise-and-slice vs Class B
 genuine-global-ripple; decision-folding and single-home). Read first for scale work.
 
