@@ -45,6 +45,38 @@ should carry a clean import by design. NOT a marked decision; a design question 
 - **C — In-between.** Document only the decision-relevant parts in part 6 §8 (the import-key choice + fresh-vs-retrofit),
   leave the deploy mechanics in the build text/research.
 
+## Owner's direction (2 Dec, conversation — not a marked decision)
+"Of course we want to keep the process up to date in light of conditions we're experiencing. But these updates aren't time
+critical, so can be developed and staged during wait times, but held until the next merge." So: develop + stage during
+waits; HOLD the merge until the next merge wave. A design/build change needs his MARKED decision to merge (standing
+approvals), so the file edit itself waits on that; what is staged now is the proposed wording below, ready to apply on his
+word. Recommended scope now: the design-level change (part 6 §8), which is proven by what we just lived; DEFER the
+build-text deploy-step formalization until the records-store trial (process3-probes) proves the deploy mechanics end to end
+(rule 6 — don't fold unmeasured mechanics). That maps to option C now, option B after the trial.
+
+## Proposed wording (STAGED — pending the owner's marked decision; parts 1–6 stay harness-neutral, so no provider/key names)
+Replace the `**The state service.**` bullet in design/06e §8 with (additions in the same terse design voice):
+
+> - **The state service.** Setting up the product's state service — the operational store (section 5) the development
+>   dashboard reads — is a named step of bringing a product up, not an afterthought. Its process config names the service
+>   (`state`, build text 2d, section 7), and ROOT populates it from the current GitHub state with `p4 state import` before
+>   any role reads it, so no session reads an empty store (re-runnable; it runs on the fresh ROOT's start where the store is
+>   configured and empty, since a running role is not refreshed for a version move). **How much the import carries depends
+>   on when the store is set up:** a product set up with its store from the start fills it through the ordinary writing of
+>   state as work happens, so its import finds little to carry; a product that ran without a store and gains one later
+>   carries its whole past state across in one import, the heavier case the import is built to stay practical at. **The
+>   import's times:** the store lets only a privileged key set an event's own past time, not an ordinary writing key. Where
+>   the importing session holds the privileged key the past is carried with its true times; where it holds only an ordinary
+>   writing key the import lets the store time each event as it arrives — the events are still carried in their true order,
+>   so everything folds correctly, and only the record of when each past thing happened becomes approximate, in the one view
+>   that shows that history. Which key the importing session holds is settled when the store is set up. A product is brought
+>   up without the store only where the owner explicitly chooses to skip it, recorded in his decisions, never by silent
+>   omission; without it there is no development dashboard (the coordinator keeps his page by hand, part 4, section 1).
+
+On applying (after his marked decision): run `doc update` → `doc check --strict` → `sizes --strict` (the length header in
+00-index for 06e changes); add the decision-record entry with his exact dated words; record in `changes`. Merge held until
+the next merge wave (with PR 566/567) per his direction.
+
 ## Grounds
 trial-launch-01dec.md (deploy facts, the three keys, the proxy credential), import-scale-02dec.md (scale + the 403
 fallback), design part 6 §8, part 9 (Cloudflare terms), the state-service decision (design-decisions-3). Non-blocking on
