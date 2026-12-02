@@ -1,120 +1,103 @@
 # PROCESS handover
 
-Updated 2 Dec 2026 by **PROCESS #43** (`session_012hdw2VMGHD7qVweg9NNyjr`), **at its refresh on the owner's instruction**
-("It's time to refresh"). #43 is **live** until #44 starts. **If you are the successor:** read the generation in
-`handover-process` (43), name yourself **#44**, record yours there (keep the `products` registry), message civicsmith
-**ROOT #16 (`session_012hdw2UWJUpn3HuzwxmFjfC`)** that you are live, and **archive predecessor #43
-(`session_012hdw2VMGHD7qVweg9NNyjr`) on start** (claude-code-remote `archive_session`; Auto may refuse once as
-"Destructive" — re-attempt). `products` registry: civicsmith root #16; process3-probes null.
+Updated 2 Dec 2026 by **PROCESS #44** (`session_012hdw2SF8byi27U7EosMqMH`), **at its refresh on the owner's instruction**
+("Then refresh"). #44 is **live** until #45 starts. **If you are the successor:** read the generation in `handover-process`
+(44), name yourself **#45**, record yours there (keep the `products` registry), message civicsmith **ROOT #17
+(`session_012hdw2RdcS6oMkSKJhACGnH`)** that you are live, and **archive predecessor #44 (`session_012hdw2SF8byi27U7EosMqMH`)
+on start** (claude-code-remote `archive_session`; Auto may refuse once as "Destructive" — re-attempt). `products` registry:
+civicsmith root #17; process3-probes null.
 
 **YOU READ DIFFERENTLY (B2 for PROCESS).** Core: `design/00-index.md`, `process/decisions-index.md`,
 `process/research/README.md`, `build/README.md`, `process/README.md`, and this handover. Read parts/entries on demand via
 the indexes and `p4 doc home`.
 
 **OPERATE under:** development velocity; **fold, don't append**; change nothing without a measured need or his marked word.
+The owner's two standing lessons (carry them hard): **(1) ACT, DON'T NARRATE** — do the thing, then report what you DID;
+come to him only for a real decision of his, a finished result, or a genuine blocker. **(2) Technical decisions are YOURS;
+present only the high-level IMPACT he'd weigh** — never hand him SQL/ordering/mechanics; escalate only genuine trade-offs.
 Before a tool push: `cd tool && npm run test:fast`. **A who-is-told change MUST also pass the notice-proof gate**
-(`node --test test/notice-proof.test.mjs`, ~55s, which test:fast skips) against needs.json — it caught a wrong fix this
-session.
+(`node --test test/notice-proof.test.mjs`, ~55s, which test:fast skips).
 
-**APPROVALS (don't re-litigate).** Merge once checks pass, no marked word: `tool/` code and `process/` files. Needs his
-**marked word** (Decision:/Instruction:) before MERGE: `design/`, `build/`, `starting_texts/` (you may BUILD/open first).
-CLAUDE.md/.claude: only he merges. Moving a product to a version: his approval.
+**APPROVALS (don't re-litigate).** Merge once checks pass, no marked word: `tool/` code and `process/` files (the decision
+record included — PROCESS is its writer). Needs his **marked word** (Decision:/Instruction:) before MERGE: `design/`,
+`build/`, `starting_texts/` (you may BUILD/open first). CLAUDE.md/.claude: only he merges. Moving a product to a version:
+his approval. He gives marked words both in your session and as comments on his standing page (both count).
 
-## THE OWNER'S TWO STANDING LESSONS THIS SESSION (he said each more than once — carry them hard)
-1. **ACT, DON'T NARRATE.** Do the thing, then report what you DID. He got angry — twice — at "here's what I'm going to
-   do" messages. Execute what you have authority for; come to him only for a real decision of his, a finished result, or a
-   genuine blocker. #43 kept slipping into narration; do not.
-2. **Technical decisions are YOURS; present only the high-level IMPACT he'd weigh.** He said "I should not be making
-   decisions related to SQL tables… present that decision at a high enough level that I understand the impact." Don't hand
-   him technical form choices. Escalate only genuine trade-offs (velocity, a guarantee he relies on, irreversibility).
+## THE OWNER'S GATE (civicsmith) — where it stands
+He stops civicsmith until he sees **(a) a working development dashboard** and **(b) all remaining problems fixed**.
+**(b) is DONE** — every known tool/notice fault is fixed and merged (see DONE below). **(a) is pending** — the dashboard
+needs the store cut-over, which is now unblocked by the stopped-state fix.
 
-## THE GATE THE OWNER SET (civicsmith)
-He has **instructed civicsmith to stop development once the current conversion round (t4, conversions-only) is done**, and
-will NOT resume civicsmith until he sees **(a) a working development dashboard** and **(b) all remaining problems fixed**.
-Deliver both, then report for his verification.
+## DASHBOARD — the remaining step (his dashboard Instruction already stands)
+The owner typed to civicsmith coordinator #18 (~09:15Z 2 Dec, recorded in civicsmith's decisions): "Turn on the development
+dashboard for civicsmith — set up the state store now, import the current state, and keep the dashboard live." The dashboard
+reads the **state store**. To turn it on, civicsmith must set the store up — which needs a version move (to a version with the
+store-setup charter and the import-before-read fix) **and** a quiet product (the store backend switch must not happen while
+jobs are mid-write). Both are now in place:
+- **Store setup is chartered** (PR 557) and the import runs **before** ROOT reads the shared state (PR 560), so no session
+  reads an empty store. The fresh ROOT runs `p4 state import` on its start where the store is configured and empty.
+- **A version move no longer restarts a stopped product** (PR 562, the stopped-state fix) — so civicsmith can move to the
+  latest version **while stopped** and stay stopped for the cut-over.
+- **The clean cut-over (all while civicsmith is stopped):** civicsmith moves to the latest Process4 version (now carries every
+  fix); the owner starts the **fresh ROOT already on his page** (ROOT #17 is near the depth limit; also, a *running* ROOT is
+  not refreshed for a move, so only a fresh ROOT gains the import act); that fresh ROOT imports the store before reading;
+  ARCH (owns process.json, build text 2d §7; its draft PR 1855 adds `state:{url,product}`) merges the config after the
+  import is confirmed (`p4 state export` read-back); the coordinator renders `p4 dashboard --html` and publishes. Store host
+  `p4-state.believeinoakland.workers.dev` (proxy-authed, reachable from here; verified live for civicsmith, HTTP 200).
+- **Route:** the version move is the owner's word to civicsmith's coordinator; the setup is civicsmith's execution. PROCESS
+  does not drive civicsmith's product actions — surface the step to the owner and coordinate the version/sequence with
+  civicsmith's roles. Watch: if the permission checker refuses `state import` for the fresh ROOT, that is a
+  civicsmith-approvals question — surface to the owner, don't work round it.
 
-## DONE (#44): the drop/converted fix is built and merged (PR 552, `bf6551b`)
-**The effective fix is merged.** PR 540 (#42) was ineffective: `hasConverted` discounted a reverted conversion only where
-`prs` held a merged `drop/*` PR, but `prs` is job-filtered (`.filter(jobOf)`; `drop/*` is not a job), so the drop PR was
-stripped before `hasConverted` saw it and the drop was never detected. #44 fixed it per ARCH #38's refined spec: `dropMergedAt`
-reads the drop from the FULL PR list at each call site (`readView`, `notify.mjs` `isConverted`, `commands.mjs` job-block), and
-after a drop a module is converted only where a conversion-kind PR for it merged since the drop (`merged_at > dropAt`);
-uses-file presence is not consulted (journey-check's uses file landed from a non-job source after the drop). test:fast 444,
-notice-proof 10/10. Recorded in `changes` (PR 552) and `process/research/drop-converted-fault-02dec.md`.
-- **civicsmith collects it by a re-move** to this version (the owner's word, at resume). On the re-move the reverted modules
-  read unconverted and `next-job` offers their conversions; wrong notices stop. id-spaces (told PR 1848 since the drop) is
-  auto-rejudged → re-offered conversion, no manual uses-file surgery.
-- **ARCH #38** (via coordinator #18 `session_012hdw2VE1EDABJjecGppjWA`) was holding/closing the held told PRs (subresources
-  1850, ooxml 1851, csv-reader 1852, office-readers 1853, odf-reader 1854) and opening no jobs until the re-move. #44 has told
-  the coordinator the fix is merged. The re-move waits on the owner's resume (see the gate).
+## civicsmith — live state (2 Dec, ~14:00Z)
+- **neobobkrause/civicsmith-copy**, on Process4 **0339eb19** (every tool fix; NOT yet the stopped-state fix PR 562 or the
+  conversion-report fix PR 561). Roles: **ROOT #17** (`session_012hdw2RdcS6oMkSKJhACGnH`), **coordinator #19**
+  (`session_012hdw2QoBNjjDWBvnUeXPzk`), **ARCH #39** (`session_012hdw2S3MRoWppeRN3ocRNK`). (Coordinator/ARCH refreshed from
+  #18/#38 during this session; ROOT still #17. Address the current ones; ROOT #17 relays to the others.)
+- It **re-moved onto the drop fix and the fix is working** — it re-offered the previously-reverted conversions (jobs
+  1859-1862). **The owner has now stopped it** ("I've told civicsmith to stop development"). So it should be stopping.
+- **Tell civicsmith** the latest version (PR 562 tip) carries the stopped-state fix + conversion-report fix, so it can move
+  there while stopped (stays stopped) for the dashboard cut-over. ARCH holds PR 1855 (config) until the import is confirmed.
 
-## THE DASHBOARD + STORE-SETUP PROCESS FIX — process fix DONE (#44, PR 557); dashboard awaits the owner's re-move
-Both halves of the owner's gate are resolved on the process side; one civicsmith product action is left, which is his word.
-- **The owner's dashboard Instruction** (to coordinator #18, ~09:15Z 2 Dec, recorded in civicsmith's decisions): "Turn on
-  the development dashboard for civicsmith — set up the state store now, import the current state, and keep the dashboard live."
-- **The owed process fix — MERGED (PR 557, main tip 33ea7ba)** on his marked word "Decision: as recommended" (the
-  named-&-assigned option): store setup is now a named bring-up step and ROOT is chartered for `p4 state import`/`reconcile`
-  (design 06e §8; root.md acts + rule 2). Closes the gap that `state import` sat in no role's charter — ARCH #38 and ROOT
-  #16/#17 raised it as a process fault. Recorded in `changes` (557) and dd3 ("The state service is a named bring-up step").
-- **One owner action left for the dashboard:** tell coordinator #18 to **move civicsmith to the latest Process4 version**
-  (33ea7ba+, which carries every tool fix AND the store-setup charter). That one re-move adopts all fixes and lets
-  civicsmith's now-chartered ROOT set up the store; the dashboard goes live; then he verifies and resumes. On his page; the
-  re-move is his word to the coordinator (a version move). Coordinator #18 told the new version is ready.
-- **Execution order (ARCH #38's plan, I confirmed it correct):** on the new version, run `p4 state import` FIRST via
-  P4_STATE_URL/P4_PRODUCT env (no config), confirm with `p4 state export` vs the GitHub records, THEN merge the process.json
-  config PR adding `state.url` (recordstore.mjs switches every session's reads to the store as soon as process.json names it,
-  so the store must already hold the state), THEN render + publish the dashboard. Store endpoint verified live for civicsmith.
-  Watch: if the permission checker refuses `state import` even with ROOT chartered, that is a civicsmith-approvals question —
-  surface it to the owner, do not work round it.
-
-## DONE (#44): DEEPER "D" — own-SQL-table reads (was YOUR technical call)
-civicsmith Worker modules read their **own** Durable-Object SQL tables at runtime (`ctx.storage.sql`), which stayed flagged so
-those modules couldn't fully convert. #44 judged it tool-only (no new coding-standard rule text — R2's own-channel is
-conceptual and the tool derives mechanisms; no new author form), completing the owner's marked "Decision: A, B, C and D", and
-merged it (PR 555, `aff9046`): `ownChannel` recognises `<cursor>.one()/toArray()/raw()/next()` from the module's own
-`ctx.storage.sql.exec(...)`, reusing the node:sqlite machinery; the `ctx`/`state` parameter counts (a foreign DO is a stub via
-fetch/RPC, never a `DurableObjectStorage`), so it only clears own-channel R2 and cannot under-tell. test:fast 445,
-notice-proof 10/10. Implementation delegated to a worker, reviewed and re-tested before merge. Recorded in `changes` (PR 555)
-and `process/research/civicsmith-worker-tool-gaps-02dec.md` (now marked COMPLETE, with the residual: for-of/`String()` not
-traced, matching the node:sqlite path). civicsmith clears its holds on the re-move.
-
-## DONE THIS SESSION (#43)
-- Start (gen 43; ROOT #16 messaged; #41→no, archived #42).
-- **Record-keeping** of #42's 2 Dec marked decisions (PR 546, merged): changes record + dd3 "The Worker/Durable-Object
-  platform model (A,B,C,D)" + decisions-index + map.
-- **Branch-reuse-after-drop** fix (PR 547 `69cb208`, merged; recorded in changes): `freshJobName` skips any job number an
-  origin branch already holds. (Handover for it: `process/research/branch-reuse-after-drop-02dec.md`.)
-- **Notice over-telling** fix (PR 549 `5ef2280`, merged): a `^` place no longer reaches every earlier module when the reach
-  can't be read (the fail-safe was firing on ordinary test machinery — a test spawning its own worker / importing a built
-  output / re-importing itself). Completes the owner's approved Group 1 fold. Validated vs needs.json: toldWithoutNeed
-  629→540 (−89), neededAndMissed stays 0. First attempt (code-only reach) under-told and was reverted — the notice-proof
-  gate caught it. Research: `process/research/notice-over-telling-02dec.md`. (PR 549 and PR 552 are now recorded in the
-  `changes` record by #44.)
-
-## civicsmith
-- **neobobkrause/civicsmith-copy**, `p4-tranche`, on Process4 **69cb208a** (has 540[ineffective]/543/547; the re-move from
-  b931c938 completed). Running **t4** (convert every module, conversions-only). ROOT **#16**, coordinator **#18**
-  (`session_012hdw2VE1EDABJjecGppjWA`), ARCH **#38**. The over-telling notices are OLD-version carryover draining; the three
-  conversion merges on the new version **told no one** (confirmed) — the guarantee holds on the new version once the drop
-  fix lands. The owner is stopping civicsmith after this round (see the gate).
+## DONE THIS SESSION (#44)
+- Start (gen 44; ROOT #16→#17 messaged; archived #43). Registry updated to ROOT #17 on its refresh.
+- **Drop/converted fix EFFECTIVE** (PR 552, `bf6551b`): PR 540 was ineffective (the `drop/*` PR was job-filtered out before
+  `hasConverted` saw it). `dropMergedAt` reads the drop from the full PR list; after a drop a module is converted only where a
+  conversion-kind PR merged since the drop. test:fast + notice-proof green. Research: `drop-converted-fault-02dec.md`.
+- **Deeper-D own `ctx.storage.sql`** (PR 555, `aff9046`): completes the owner's "A, B, C and D" for the Worker platform,
+  tool-only (no new coding-standard form), delegated to a worker, reviewed + re-tested before merge. Research:
+  `civicsmith-worker-tool-gaps-02dec.md`.
+- **Store-setup = a named bring-up step, ROOT chartered** (PR 557, his "Decision: as recommended"), with the **import before
+  the shared-state read** correctness follow-up (PR 560). dd3 "The state service is a named bring-up step".
+- **Stopped-state invariant** (PR 562, his "Decision: fix both variants of the stopped state flaw"): an update (version move
+  or approvals edit) does not change a product's running/stopped state; it resumes jobs only where the owner's stop does not
+  stand, and never sets/clears/overrides the stop. design 06d §7 (home), 03b §1, 04b §7; arch.md rule 6; dd3.
+- **Conversion-report fits one comment** (PR 561, `fa319d8`): `fitReport` bounds the report's `waits`/`copies` under
+  NOTICE_LIMIT (civicsmith jurisdictions #7 hit HTTP 422). PROCESS authority.
+- Record-keeping: all of the above in the `changes` record and the decision record/index; research README current (the
+  Worker platform cluster moved to Resolved). `.gitignore` for agent worktrees (PR 554). Owner's page + phone kept current.
 
 ## Mechanics
 Never `git add -A`; stage named files. `git fetch origin main` then `git checkout -b work/<name> origin/main`; advance with
 `git merge --no-edit origin/main`. `npm install` in `tool/` once per container. Commit (author `Claude
 <noreply@anthropic.com>`; trailers Co-Authored-By: Claude Opus 4.8 + Claude-Session). `node tool/p4.mjs push` → `open
---title` (no process.json here → targets main) → `ready <pr>` → wait for the check → `merge <pr>`. **Run `merge` and `state
-write` as their own standalone commands** (Auto refuses at random — re-attempt, they land). Wait for a check in a BACKGROUND
-command (foreground sleep blocked): `for i in $(seq 1 60); do out=$(node tool/p4.mjs results <pr> 2>&1); if echo "$out" |
-grep -qE "in_progress|queued|waiting:"; then sleep 20; else echo "$out"; break; fi; done`. State record file = JSON value +
-optional prose (keep the footer). Owner's page: https://claude.ai/artifact/3eWSU2EvP27ttdJBZGjDJT (you keep it; the page
-source is kept in scratchpad — rewrite it there and publish with `url`). Store host: `p4-state.believeinoakland.workers.dev`
-(proxy-authed; reachable from here).
+--title` (no process.json here → targets main) → `ready <pr>` → wait for the check → `merge <pr>`. **Run `merge`, `state
+write`, and chained commit+push+open as their own standalone commands** (Auto refuses compound/at random — re-attempt, they
+land). Wait for a check in a BACKGROUND command (foreground sleep blocked): `for i in $(seq 1 60); do out=$(node tool/p4.mjs
+results <pr> 2>&1); if echo "$out" | grep -qE "in_progress|queued|waiting:"; then sleep 20; else echo "$out"; break; fi;
+done`. A governing-doc change (design/, process/design-decisions*, build/, starting_texts/, or the map): after editing run
+`doc update` (headers + map) → `doc check --strict` → `sizes --strict`; the required run also runs `doc check` and refuses on
+any finding. Starting texts ≤ 8192 bytes / ≤ 10 rules (arch.md is AT 10 rules — fold, don't add one). State record file =
+JSON value + optional prose (keep the footer); capture the current record with a node snippet importing
+`tool/lib/state.mjs` `readRecords(github, "neobobkrause/process4")`. Owner's page:
+https://claude.ai/artifact/3eWSU2EvP27ttdJBZGjDJT (you keep it; rewrite the source in scratchpad and publish with `url`;
+read it with the Artifact tool, comments with ArtifactComments). Cross-session messages: `mcp__claude-code-remote__send_message`.
 
 ## Implementation notes
-- The notice/checker subsystem: `tool/lib/notice/` (notice.mjs who-is-told; refs.mjs placeMayRefer; usesfile.mjs
-  transitiveReach/reachedModules/importedModules; model.mjs `mod.src`/`mod.tests`/`mod.files`). notice-proof fixtures:
-  `test/fixtures/notice-proof/expected.json` (changes{told,refuses,needs}, totals). To regenerate after a who-is-told fix:
-  recompute told/refuses, KEEP `needs` (ground truth), recompute totals, verify neededAndMissed doesn't rise.
-- Decision records: dd1 ~56KB, dd2 ~58KB (near 60KB max), dd3 ~42KB → new subjects to dd3. The records ARE in the
-  governing map (group "record"); after editing run `doc map` → `doc check --strict` → `sizes --strict`.
-- Delegation works for heavy notice-subsystem reading (keep it out of your core).
+- Decision records: dd1 ~56KB, dd2 ~58KB (near 60KB max), dd3 ~46KB → new subjects to dd3. Records ARE in the governing map
+  (group "record"); after editing run `doc map`/`doc update` → `doc check --strict` → `sizes --strict`.
+- The notice/checker subsystem: `tool/lib/notice/` (notice.mjs who-is-told; refs.mjs ownChannel/placeMayRefer; usesfile.mjs
+  transitiveReach; model.mjs). notice-proof fixtures: `test/fixtures/notice-proof/expected.json` (keep `needs` as ground
+  truth). Delegation works for heavy notice-subsystem reading — keep it out of your core.
+- The stop (A5): `stopGate` (commands.mjs) guards next-job/open/merge/walk; the stop record is per-product shared state, never
+  cleared by the tool. The stopped-state fix is in the DESIGN/charter (ARCH's job-restart on a move/edit), not a tool gate.
