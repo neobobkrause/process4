@@ -3,7 +3,6 @@
 // section 10; build text 1b, section 4; build text 5, sections 2, 3 and 5). Everything is
 // worked out afresh from GitHub's record of pull requests and the shared state.
 import { loadModules, needConfig, notYetMet, readAt, requirementsFile } from './config.mjs';
-import { hasUsesAt } from './usesfile.mjs';
 import { parseBlock } from './github.mjs';
 import { liveNotes } from './state.mjs';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -68,19 +67,33 @@ const conversionInScope = (holds, module) => !holds || [...holds].some((h) => h 
 export const CONVERSION = 'conversion: bring the module into the coding standard';
 
 /**
- * Whether a module has had its conversion: a job pull request of kind `conversion` for it has merged (build text 1b,
- * command 9). `prs` are the job pull requests into the tranche branch; `blockOf(n)` reads a pull request's job block.
+ * Whether a module has had its conversion that still stands (build text 1b, command 9). `prs` are the job pull requests
+ * into the tranche branch; `blockOf(n)` reads a pull request's job block; `dropAt` is the merge time of the latest merged
+ * tranche-drop pull request (head `drop/*`), or null where none has merged (`dropMergedAt`, read from the FULL pull-request
+ * list, not the job-filtered one — a drop pull request is not a job and the job filter would otherwise drop it unseen).
+ *
+ * A merged conversion-kind job pull request for the module makes it converted. A dropped tranche reverts every module's
+ * code, tests and uses file to main's (design part 3, section 5) without un-merging the conversion pull requests, so after a
+ * drop a module counts as converted only where a conversion-kind pull request for it merged after the drop
+ * (`merged_at > dropAt`). Uses-file presence is not consulted: a uses file can be written after a drop by a non-conversion
+ * source (a bulk edit, a told job), which must not count as a conversion. Re-offering a no-op conversion is self-correcting.
  */
-export const hasConverted = (prs, blockOf, module, hasUses) => {
-  const conv = prs.some((p) => p.merged_at && jobOf(p)?.module === module && blockOf(p.number)?.kind === 'conversion');
-  if (!conv) return false;
-  // A dropped tranche reverts every module's code and tests to main's and deletes its uses file (design part 3, section
-  // 5), but it does not un-merge the conversion pull requests. So once a drop has merged into the tranche, a module's
-  // merged conversion counts only where its uses file is still present (gone → it was reverted and is not converted;
-  // present → it is converted on main, or was re-converted since the drop). With no drop, the merged conversion stands.
-  if (hasUses && prs.some((p) => p.merged_at && (p.head?.ref || '').startsWith('drop/'))) return hasUses(module);
-  return true;
+export const hasConverted = (prs, blockOf, module, dropAt) => {
+  const convs = prs.filter((p) => p.merged_at && jobOf(p)?.module === module && blockOf(p.number)?.kind === 'conversion');
+  if (!convs.length) return false;
+  if (!dropAt) return true;
+  return convs.some((p) => p.merged_at > dropAt);
 };
+
+/**
+ * The merge time of the latest merged tranche-drop pull request (head `drop/*`) in `allPrs`, or null where none has merged.
+ * `allPrs` must be the FULL list of pull requests into the tranche branch, not the job-filtered one: a drop pull request is
+ * not a job, so job-filtering before this would hide it and the drop would never be seen (the fault PR 540 carried).
+ */
+export const dropMergedAt = (allPrs) => (allPrs || []).reduce(
+  (latest, p) => (p.merged_at && (p.head?.ref || '').startsWith('drop/') && (!latest || p.merged_at > latest) ? p.merged_at : latest),
+  null,
+);
 
 /**
  * The kind of a merged job pull request's job block, which nothing changes once it has merged, kept in a small file in
@@ -140,7 +153,9 @@ export function readView(ctx, { records } = {}) {
   git(['fetch', '-q', 'origin', `refs/heads/${base}`], { cwd: ctx.root });
   const modules = loadModules(ctx.root, cfg, 'FETCH_HEAD');
   const requirements = Object.fromEntries(modules.map((m) => [m.name, readAt(ctx.root, requirementsFile(cfg, m.name), 'FETCH_HEAD')]));
-  const prs = ctx.gh.allPRs(ctx.slug, base).filter((p) => jobOf(p));
+  const allPrs = ctx.gh.allPRs(ctx.slug, base);
+  const prs = allPrs.filter((p) => jobOf(p));
+  const dropAt = dropMergedAt(allPrs);
   const merged = prs.filter((p) => p.merged_at).map((p) => ({ module: jobOf(p).module, merged_at: p.merged_at }));
   const recs = records || {};
   const round = recs.round?.data || {};
@@ -152,7 +167,7 @@ export function readView(ctx, { records } = {}) {
   const kinds = convertedBlocks(ctx, prs, jobBlock);
   return {
     cfg, base, modules, requirements, prs, merged, round, records: recs,
-    converted: (module) => hasConverted(prs, kinds, module, (m) => hasUsesAt(ctx.root, cfg, m, 'FETCH_HEAD')),
+    converted: (module) => hasConverted(prs, kinds, module, dropAt),
     waiting: recs['waiting-work']?.data?.work || [],
     notes: liveNotes(notesData, ends),
     jobBlock,
