@@ -236,6 +236,34 @@ test('dashboard: composes running/halted, tranche/round, focus, slots, job count
   assert.deepEqual([d2.tranche, d2.round], [null, null]);
 });
 
+test('dashboard: the owner stop and slot number come from the shared-state records (no stop.set/slots.set event source)', () => {
+  // The real world (and what `state import` populates): the stop is a `stop` record and the slot number a `standing-notes`
+  // record; neither emits an event, so the event-folded state has no stop and no slots. The worker passes the records in.
+  const s = fold([
+    mods(3, 3),
+    ev('20:03', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion', session: 'J1' }), // one open job -> in_use 1
+  ]);
+  // no record passed: the event-derived fallback — running, slot number unknown (the old, blind behaviour)
+  const blind = dashboard(s, { now: '2026-11-26T21:00:00.000Z' });
+  assert.equal(blind.running, true);
+  assert.equal(blind.slots.number, null);
+  // the records passed in (as the worker reads them from the records table) drive running/stop and the slot number
+  const stop = { stopped: true, since: '2026-12-02T15:26Z', words: 'Instruction: stop all work' };
+  const notes = { notes: [
+    { kind: 'held-merge', pull_request: 7, written: '2026-12-02T10:00Z' },
+    { kind: 'slot-number', number: 6, written: '2026-11-20T10:30Z' },
+    { kind: 'slot-number', number: 8, written: '2026-12-01T09:00Z' }, // the latest slot-number note wins
+  ] };
+  const d = dashboard(s, { now: '2026-11-26T21:00:00.000Z', stop, notes });
+  assert.equal(d.running, false);
+  assert.deepEqual([d.stop.words, d.stop.at], ['Instruction: stop all work', '2026-12-02T15:26Z']);
+  assert.deepEqual([d.slots.number, d.slots.in_use, d.slots.free], [8, 1, 7]);
+  // a cleared stop record -> running again, stop null
+  const d2 = dashboard(s, { now: '2026-11-26T21:00:00.000Z', stop: { stopped: false }, notes });
+  assert.equal(d2.running, true);
+  assert.equal(d2.stop, null);
+});
+
 test('plan.set stores the plan and syncs the charter to the current purpose; plan.advance moves current and re-derives', () => {
   const purposes = [
     { kind: 'conversions-only', name: 'Convert every module', focus: 'conversions', condition: 'every module converted' },
