@@ -36,6 +36,11 @@ pool and general test-selection all ride on it):
   entry's ignored field (empty), so the gate found no providers (wrong early merges). Fixed (#37): import/reconcile read real
   direct providers from the tree, reconcile refreshes the list, and a push live-refreshes a module's head uses. Part B
   (head-freshness emit) verify at the trial; transitive-vs-direct over-hold noted (safe).
+- `onboarding-store-import-02dec.md`: **standardising the store bring-up + clean import in onboarding** (owner's 2 Dec
+  question). The import step is already named (design part 6 §8, PR 557/560) and the reactive fixes are all shared/versioned
+  TOOL fixes; the gaps are the import-key provisioning (exact vs approximate historical times, and how the import session
+  gets the key), the per-product store deploy as a build-text step, and the fresh-vs-retrofit distinction. Options A /
+  B (recommended) / C ready for the owner. Non-blocking on the civicsmith cut-over.
 
 **The drop/converted fault** (civicsmith t3 drop, 2 Dec) — `drop-converted-fault-02dec.md`: after a tranche drop the tool
 still counted dropped-tranche conversions as converted (code reverted, uses file deleted), so `next-job` skipped reverted
