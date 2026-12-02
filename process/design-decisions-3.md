@@ -432,10 +432,12 @@ tool change): "Decision: A, B, C and D".
 
 **The rule as it now stands.** Setting up a product's state service — the operational store (part 6 §5) the development
 dashboard reads — is a named step of bringing a product up, not an afterthought left to be remembered. Its process config
-names the service (`state`, build text 2d §7), and ROOT populates it from the current GitHub state with `p4 state import` on
-its start (re-runnable; `p4 reconcile` where the store and GitHub diverge). A product is brought up without the store only
-where the owner explicitly chooses to skip it, recorded in his decisions, never by silent omission; without it there is no
-development dashboard. Design part 6 §8 states it; ROOT's starting text names the act in its acts and its start sequence.
+names the service (`state`, build text 2d §7), and ROOT populates it from the current GitHub state with `p4 state import`
+**before any role reads the store, so no session reads an empty one** (re-runnable; `p4 reconcile` where the store and GitHub
+diverge). Because a running role is not refreshed for a version move, the fresh ROOT the owner starts on the new version is
+the one that populates the store, as its first act before it reads the shared state. A product is brought up without the store
+only where the owner explicitly chooses to skip it, recorded in his decisions, never by silent omission; without it there is
+no development dashboard. Design part 6 §8 states it; ROOT's starting text names the act (rule 1, before the shared-state read).
 
 **Why.** civicsmith reached its development stop with no dashboard: the store had been skipped at its restart (the owner's
 "skip the store import", relayed 00:29Z 2 Dec), and nothing in the design or any role's starting text made store setup a
@@ -444,4 +446,7 @@ charter (ARCH #38 and ROOT #16/#17 met this as a process fault, 2 Dec). This clo
 adds no test, gate, review or stop — it names and assigns an act that already existed in the tool.
 
 **The owner's words.** 2 December 2026, on his standing page, on the option "Named & assigned step (recommended)" put to him
-(the choices: no change / named-&-assigned step / always required): "Decision: as recommended". Built as pull request 557.
+(the choices: no change / named-&-assigned step / always required): "Decision: as recommended". Built as pull request 557; a
+correctness follow-up moved the import before ROOT's shared-state read (so no role reads an empty store) after ROOT #17 and
+ARCH #38 caught that pull request 557 ran it too late — merged under this same decision, as it completes the approved step
+rather than changing it.

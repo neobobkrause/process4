@@ -1078,7 +1078,7 @@
       "path": "design/06e-process4-develops-itself.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3593,
+      "bytes": 3774,
       "header": {
         "lines": 17,
         "last": "8. Process4 develops itself"
@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 43989,
+      "bytes": 44525,
       "header": null,
-      "lines": 447,
+      "lines": 452,
       "last_section": "Entries",
       "homes": [
         {
@@ -1634,7 +1634,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4969,
+      "bytes": 5166,
       "header": {
         "lines": 37,
         "last": "Rules"
