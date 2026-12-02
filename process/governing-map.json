@@ -774,7 +774,7 @@
       "path": "design/03b-the-tranche-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6969,
+      "bytes": 7226,
       "header": {
         "lines": 46,
         "last": "8. Support beyond the process"
@@ -852,7 +852,7 @@
       "path": "design/04b-roles-and-refresh.md",
       "group": "design",
       "kind": "section",
-      "bytes": 10215,
+      "bytes": 10500,
       "header": {
         "lines": 78,
         "last": "9. What the owner can see"
@@ -1059,12 +1059,12 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 4272,
+      "bytes": 5054,
       "header": {
-        "lines": 24,
+        "lines": 25,
         "last": "7. How the process is changed"
       },
-      "lines": 24,
+      "lines": 25,
       "last_section": "7. How the process is changed",
       "homes": [
         {
@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 44525,
+      "bytes": 46442,
       "header": null,
-      "lines": 452,
+      "lines": 473,
       "last_section": "Entries",
       "homes": [
         {
@@ -1402,6 +1402,11 @@
           "subject": "The state service is a named bring-up step, assigned to ROOT",
           "line": 431,
           "key": "The state service is a named bring-up step, assigned to ROOT"
+        },
+        {
+          "subject": "An update to the process does not change a product's development running or stopped state",
+          "line": 454,
+          "key": "An update to the process does not change a product's development running or stopped state"
         }
       ]
     },
@@ -1539,7 +1544,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5738,
+      "bytes": 6036,
       "header": {
         "lines": 27,
         "last": "Rules"

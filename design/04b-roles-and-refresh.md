@@ -68,7 +68,7 @@ The questions ARCH puts to a lane, and its answers, are not kept as a running re
 ## 7. The one way back
 
 - After any full stop there is one way back: the owner starts ROOT, and ROOT rebuilds everything from the shared state and the repository.
-- An edit to the owner's approvals goes with a restart of ROOT by this way. What it does to a running round: the owner first tells the coordinator to stop, and open jobs push and stop; he lands the edit (part 6, section 2) and starts ROOT; ROOT starts the standing roles afresh; ARCH starts a new session for each module with an open pull request, continuing from its branch. The round goes on from the round record.
+- An edit to the owner's approvals goes with a restart of ROOT by this way. What it does to a running round: to land the edit with no work lost, open jobs push and stop; he lands the edit (part 6, section 2) and starts ROOT; ROOT starts the standing roles afresh; ARCH starts a new session for each module with an open pull request, continuing from its branch. The round goes on from the round record — but, as with a version move, the edit does not change the development running or stopped state: ARCH resumes a job to active development only where the owner's stop does not stand (part 6, section 7). The push and stop that lands the edit is the edit's own operational step, not the owner's stop.
 - A restarted ROOT first archives every session still named in the roles and lanes records, except PROCESS, which the owner starts and refreshes (section 5), and every open job's session, and then starts the roles afresh.
 - A switch of account adds only the owner's own acts in the new account (part 1, section 3; part 7, section 5). **Unproven:** an account switch that loses no work.
 

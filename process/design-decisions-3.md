@@ -450,3 +450,24 @@ adds no test, gate, review or stop — it names and assigns an act that already 
 correctness follow-up moved the import before ROOT's shared-state read (so no role reads an empty store) after ROOT #17 and
 ARCH #38 caught that pull request 557 ran it too late — merged under this same decision, as it completes the approved step
 rather than changing it.
+
+### Subject: An update to the process does not change a product's development running or stopped state
+
+**The rule as it now stands.** An update to the process a product runs on — a version move, or an edit to the owner's
+approvals — does not change whether the product's development is running or stopped. The owner's stop is his alone to set and
+lift; no update sets, clears or overrides it. An update refreshes the sessions and restarts any open job onto the new version
+or approvals, losing no work, but resumes a job to active development only where the owner's stop does not stand; where it
+stands, the jobs are brought onto the new version or approvals and stay stopped until he lifts it. Any pause an update takes
+to land safely (open jobs push and stop) is the update's own operational step, not the owner's stop. Design part 6 §7 states
+the invariant; part 3 §1 (the version move) and part 4 §7 (the approvals edit) carry it; ARCH's starting text (rule 6) names it.
+
+**Why.** The design restarted a product's open jobs on every update — a version move (part 3 §1, part 6 §7: "ARCH restarts
+any open job from its branch") and an approvals edit (part 4 §7) — unconditionally, so an update resumed development the owner
+had halted. The owner reported halting civicsmith repeatedly, with each version update restarting it, and named the fix: "an
+update to a new process4 version should not change the development running state of a product." The fix corrects the
+unconditional restart to honour the owner's stop; it adds no test, gate, review or stop (rule 2) — it makes an update respect
+the stop that already existed.
+
+**The owner's words.** 2 December 2026, in PROCESS #44's session: "Decision: fix both variants of the stopped state flaw",
+on the two variants PROCESS had put to him — the version move and the approvals edit, which share the restart mechanism.
+Built as pull request 562.
