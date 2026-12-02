@@ -68,12 +68,26 @@ test('renderPanel puts the live data onto the page', () => {
   assert.ok(html.includes('conflict'), 'the coordinator role conflict is flagged');
 });
 
-test('renderPanel renders the halted state with the stop words', () => {
+test('renderPanel renders the halted state with the stop words, a resume control, and an honest working bar', () => {
   const halted = { ...fullDashboard, running: false, stop: { words: 'stop now please', at: '2026-12-01T09:00:00Z' } };
   const html = renderPanel({ dashboard: halted, anomalies: fullAnomalies, product: 'civicsmith' });
   assert.ok(html.includes('statusbar halted'), 'the strip is halted');
   assert.ok(html.includes('stop now please'), 'the stop words show');
   assert.ok(!html.includes('id="haltBtn"'), 'no halt button while halted');
+  // R5.1: a resume/lift control is offered while halted (surface-and-type).
+  assert.ok(html.includes('id="resumeBtn"'), 'a lift-the-stop control is offered while halted');
+  assert.ok(html.includes('Instruction: lift the stop on civicsmith development.'), 'the lift command is composed from the product');
+  // R4.5: under a stop no job is "working" — the bar reads "held (stopped)", not an active working segment.
+  assert.ok(html.includes('held (stopped)'), 'the open-jobs bar reads held while halted');
+  assert.ok(html.includes('seg-held'), 'the held segment colour is used while halted');
+});
+
+test('renderPanel offers a slot-limit control composed from the product and the current number (R5.3)', () => {
+  const html = renderPanel({ dashboard: fullDashboard, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(html.includes('id="slotBtn"'), 'a change-the-slot-limit control is offered');
+  assert.ok(html.includes('Instruction: set civicsmith job slots to 8.'), 'the slot command is composed from the product and the current number');
+  // While running the open-jobs bar reads "working", not held.
+  assert.ok(html.includes('>working<') || html.includes('working</span>'), 'the working label shows while running');
 });
 
 test('renderPanel degrades to calm empty states on a near-empty store, without throwing', () => {
