@@ -72,7 +72,11 @@ with the date 2 Dec 2026, and update `decisions-index.md`):
    the narrowing gate: `measure.mjs` vs `needs.json`, `precision-26nov/`). (b) setup-words (first module = everyone's transitive
    provider) changing only its GENERATED data file tells ~40 "^"-place modules per merge, repeatedly (point 3 tells on any file
    change, item or not) → a point-3 breadth/cost DESIGN issue → the owner's decision; put options. These wasted several told-job
-   starts; ARCH says nothing is held.
+   starts; ARCH says nothing is held. **ESCALATED (03:33Z): now throughput-blocking — one notice to ~45 "^"-place modules
+   (record-grammar's merge, PR 1837) ≈ ARCH's whole hourly write share (350/hr), so civicsmith's round (merges, notices, job
+   openings) stalls ~40 min until the share frees, then recurs on every big notice. Self-recovering, nothing lost, but this is
+   now the TOP backlog item. Also seen: a transient GitHub write failure "unexpected end of JSON input" on the large notify
+   write (notice owed; re-run notify — it then budget-waits, expected). The real fix is reducing point-3 over-telling.**
 3. **Branch reuse after a drop (tool bug, safety edge).** After a drop, dropped-tranche branches remain; `next-job` names by
    PR-count and `branch` silently reuses an existing branch, so a job can land on a stale post-drop branch (job/test-support.7, 465
    commits back, dropped-t3 code) — if merged, dropped code re-enters the tranche. Caught (job closed; ARCH now diff-checks before
