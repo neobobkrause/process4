@@ -21,6 +21,15 @@ create_session allow; **B** roles out of Auto (reintroduces prompts); **C** no c
 the CLI 2.1.334→2.1.335 bump as the "why now". Surfaced in chat + on the standing page; awaiting his marked word on A and his
 hand on the rescue.
 
+**The conversions-only charter vs. provider work a conversion waits on** — `charter-provider-work-03dec.md`: ARCH #43 (via
+coordinator #23, 3 Dec) — under a conversions-only charter `charterAllows` (tool/lib/round.mjs:282) hands out only conversion
+(and told/notice) kind, so a provider CORRECTION a blocked conversion waits on (docprofile→legistar-reader) is never dispatched;
+the purpose's completion needs that conversion, `scope widen` is the wrong axis, and ARCH can't `plan advance` (condition unmet) —
+a deadlock for that chain, non-blocking to other work. Intentional on both sides (design part 2 §3; R10.1/R10.2), so a design
+question, not a snap fix. Preliminary options: 1 no change (ARCH advances the purpose early); 2 narrow charterAllows loosening for
+a waited-on provider job (needs a reliable "waits-on" read; owner's word); 3 a build-plan provider-fix phase. RECORDED + acked to
+coordinator; NEEDS deeper research before proposing; queued behind the classifier matter.
+
 **The control panel's configure-half (the one-click switch)** — `configure-half-03dec.md`: the owner's "get going on the one-click
 control panel" (3 Dec), building on his "Decision: B now, then a true one-click switch as part of the configure-half design"
 (2 Dec). The crux: the permission checker refuses a relayed standing-note write, so a click must become his OWN authenticated
