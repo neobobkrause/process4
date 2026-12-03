@@ -24,19 +24,20 @@
 #     this workflow changed, so the service stays covered as later stages extend it. Nothing here
 #     deploys; the tests reach no network beyond localhost.
 #
-# The fast tests always run on a tool change (at or under three minutes). The slow notice proof
-# (notice-proof.test.mjs, a ~2-minute replay of 150 recorded changes; with npm ci and the fast suite
-# on top the run crosses three minutes) is handled by the RECORDS-CHECK GATE (the owner's "Decision:
-# develop a records-check gate for suites over 3 minutes" and "Decision: the Comment-based approach",
-# 2 Dec 2026): when a file in its closure changed, PROCESS runs the proof once in the session
-# (p4 self-test) and writes a SHA-named record comment, and this run reads that comment (pull-requests:
-# read) and runs p4 self-test verdict, which runs no proof and passes where the record is for the head
-# commit and says it passed. So the proof is certified once in the session, not re-run on the clean
-# machine; the fast suites still re-run here. The notice closure (what makes the proof need certifying)
-# is tool/lib/notice/, and the files it reaches outside it (usesfile.mjs, config.mjs, util.mjs), the
-# proof's own test, replay and fixtures, the tool's package files (the pinned type reader), and this
-# workflow. The fast notice tests (who-is-told, notify, refs, related) run on every tool change
-# regardless, so a change outside the closure is still covered.
+# Every suite re-runs on the clean machine while it is at or under three minutes (the owner's rule;
+# "Decision: A, as recommended", 2 Dec 2026). The RECORDS-CHECK GATE (the owner's "Decision: develop a
+# records-check gate for suites over 3 minutes" and "Decision: the Comment-based approach", 2 Dec 2026)
+# is built and ready for a suite that grows past three minutes, but dormant: no current suite exceeds it
+# — the notice proof (notice-proof.test.mjs, a replay of 150 recorded changes) measures ~57s. So the
+# notice proof still re-runs here (full npm test) when a file in its closure changed. When a suite does
+# exceed three minutes, set RECORDS_CHECK to true in the tests step: PROCESS then runs the proof once in
+# the session (p4 self-test) and writes a SHA-named record comment, and this run reads it (pull-requests:
+# read, kept in place for that) and runs p4 self-test verdict instead of re-running it. The notice
+# closure (what makes the proof re-run, or need certifying once records-checked) is tool/lib/notice/, and
+# the files it reaches outside it (usesfile.mjs, config.mjs, util.mjs), the proof's own test, replay and
+# fixtures, the tool's package files (the pinned type reader), and this workflow. The fast notice tests
+# (who-is-told, notify, refs, related) run on every tool change regardless, so a change outside the
+# closure is still covered.
 name: tool-tests
 on:
   pull_request:
@@ -105,10 +106,17 @@ jobs:
         run: |
           echo "A governing text or a reading-set source changed: checking every single text, starting text and reading set against its limit (p4 sizes --strict)." | tee -a "$GITHUB_STEP_SUMMARY"
           node tool/p4.mjs sizes --strict
-      - name: the tool's tests (fast suites re-run; the notice proof is certified by its self-test record)
+      - name: the tool's tests (every suite re-runs until one exceeds three minutes; then the records-check gate certifies it)
         if: steps.changed.outputs.run == 'true'
         env:
           PROOF: ${{ steps.changed.outputs.proof }}
+          # The records-check gate is built and ready (p4 self-test / p4 self-test verdict, build text 1 §6), but no current
+          # suite exceeds three minutes — the notice proof measures ~57s (2 Dec 2026) — so by the owner's rule ("keep re-running
+          # suites at or under 3 minutes"; "Decision: A, as recommended") every suite re-runs on the clean machine. To activate
+          # the records-check for a suite that grows past three minutes, set RECORDS_CHECK to true: PROCESS then runs p4 self-test
+          # before marking ready, and this run reads the record (pull-requests: read) and runs p4 self-test verdict instead of
+          # re-running the proof. The gate's correctness is covered by tool/test/selftest.test.mjs.
+          RECORDS_CHECK: 'false'
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -116,18 +124,22 @@ jobs:
         run: |
           git config --global user.email tool-tests@example.com
           git config --global user.name tool-tests
-          # The fast suites always re-run on the clean machine (at or under three minutes).
-          ( cd tool && npm ci --no-audit --no-fund && npm run test:fast )
-          # The notice proof (over three minutes) is certified by the SHA-named self-test record comment the session wrote
-          # (the records-check gate; the owner's "Decision: develop a records-check gate for suites over 3 minutes", 2 Dec 2026).
-          # The gate reads the record with pull-requests: read and runs no proof; the fast suites above still re-ran.
-          if [ "$PROOF" = "true" ]; then
+          ( cd tool && npm ci --no-audit --no-fund )
+          if [ "$PROOF" = "true" ] && [ "$RECORDS_CHECK" = "true" ]; then
+            # Records-check (a suite over three minutes): the fast suites re-run; the proof is certified by its SHA-named
+            # self-test record comment, which the session wrote (p4 self-test). The gate reads it and runs no proof.
+            ( cd tool && npm run test:fast )
             if ! gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
                 --jq '.[] | select(.body | startswith("<!-- process4-self-test-record -->")) | .body' > "$RUNNER_TEMP/self-test-record.txt"; then
               : > "$RUNNER_TEMP/self-test-record.txt"
             fi
             unset GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
             node tool/p4.mjs self-test verdict --head "$HEAD_SHA" --record "$RUNNER_TEMP/self-test-record.txt"
+          elif [ "$PROOF" = "true" ]; then
+            # The notice proof is at or under three minutes (measured ~57s): re-run it on the clean machine, with the fast suites.
+            ( cd tool && npm test )
+          else
+            ( cd tool && npm run test:fast )
           fi
       - name: the state service's tests (records store, facet 1)
         if: steps.changed.outputs.svc == 'true'

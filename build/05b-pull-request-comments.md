@@ -56,7 +56,7 @@ The test record, `<!-- process4-test-record -->`, is written only by the session
 - `modules` names the modules whose tests ran; with scope `whole module`, those whose whole tests ran on the merged result of the head into the base. `notify` reads it for the whole-tests exception (section 6), where the record is a pass made at a commit from which the merge commit differs in uses files at most.
 - `fails_total` counts the fail results across every run on the pull request, with no reset; `failed-runs` reads it (the design, part 4, section 10).
 
-The self-test record, `<!-- process4-self-test-record -->`, is the records-check gate's record for the process's own notice proof — a suite over three minutes (build text 1, section 6; the owner's "Decision: the Comment-based approach", 2 December 2026). It is written only by `p4 self-test`, in the session that ran the proof, and rewritten in place:
+The self-test record, `<!-- process4-self-test-record -->`, is the records-check gate's record for a suite over three minutes (build text 1, section 6; the owner's "Decision: the Comment-based approach" and "Decision: A", 2 December 2026). The gate is ready but dormant — no current suite exceeds three minutes (the notice proof measures ~57s) — so none is written today; when a suite grows past three minutes, `p4 self-test` writes it, in the session that ran the suite, rewritten in place:
 
 ```json
 { "suite": "notice-proof", "commit": "<head sha>", "passed": true, "runtime_s": 128, "node": "v22.23.5", "written": "2026-12-02T10:00Z" }
