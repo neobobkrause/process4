@@ -67,12 +67,15 @@ test where one exists.
   pages is his typed word, PR 588) and the coordinator starting text (declare the `user`/`comments` capabilities; read the panel's
   comments on refresh; write the note on an owner-authored control comment, never a session's). Proven by two rehearsals (a stand-in
   honoured his authenticated panel comment and refused a relayed instruction). Reaches a product on its version move.
-- R5.2 Purpose/focus management. **MET** — the panel's **Round purpose & focus** tile and each purpose card take the owner's
-  **intent** in plain words and send it (one-click authenticated, or surface-and-type); the coordinator drafts the precise,
-  unambiguous name/focus/completion condition that meet his intent and the process4 requirements (a condition ARCH can judge met),
-  proposes it, and sets it on his approval, passing it to ARCH (#52, the owner's "Decision: yes", 3 Dec: "the coordinator should
-  propose text for these fields that meet the intent and requirements"; design part 4 §10; starting_texts/coordinator.md). Reorder
-  stays surface-and-type. **Test:** panel-oneclick.test (purpose intent tile; revise-a-purpose-by-intent card).
+- R5.2 Purpose/focus management. **MET** — a dedicated **Purpose plan** card (separate from the per-round stop, since a purpose is
+  a phase, not a round) shows the current purpose and the queued-next ones with reorder arrows, a **"+ Add a purpose"** control and
+  click-a-card-to-revise. Add and revise take the owner's **intent** in plain words and send it (one-click authenticated, or
+  surface-and-type); the coordinator drafts the precise, unambiguous name/focus/completion condition that meet his intent and the
+  process4 requirements (a condition ARCH can judge met), proposes it, and sets it on his approval, passing it to ARCH (#52, the
+  owner's "Decision: yes", 3 Dec: "the coordinator should propose text for these fields that meet the intent and requirements";
+  design part 4 §10; starting_texts/coordinator.md). Reorder stays surface-and-type. **Test:** panel-oneclick.test (add-a-purpose
+  intent; revise-a-purpose-by-intent card). The owner (3 Dec) flagged that "Round purpose & focus" read as per-round; #52 renamed it
+  the Purpose plan and split it from the round-stop tile, with a plain purpose-vs-round explainer.
 - R5.3 Slot-max control. **MET** — a prominent, directly-clickable **Job slots** tile composes the slot instruction from the
   product and the number and sends it (one-click authenticated, or surface-and-type) (#52; PR 571, panel.mjs). **Test:** panel.test
   (slot tile), panel-oneclick.test (slot tile send).
@@ -82,7 +85,7 @@ test where one exists.
   `tool-tests` run stays green) and checks the one-click send on every control: it reveals only for the signed-in owner with the
   `comments` capability, posts the exact composed instruction through `comments.create`, confirms, and otherwise (no runtime /
   non-owner / null capability / declined consent) falls back to surface-and-type. #52 added the prominent direct tiles (slot,
-  round-stop) and the purpose **intent** tile + revise-by-intent card (owner intent posted, not final field text). The build (the
+  stop-after-a-round) and the Purpose-plan add/revise dialog (owner intent posted, not final field text). The build (the
   owner's "Decision: B, authenticate", 3 Dec, dd3; "Decision: yes" for the tiles, 3 Dec; `configure-half-03dec.md`): the
   `user`+`comments` capabilities carry the owner's authenticated comment to the coordinator, who writes the note or, for a purpose,
   drafts and proposes the wording. **Coordinator activation** (declare the capabilities, watch, act on the owner-authored comment)

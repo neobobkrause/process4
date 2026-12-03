@@ -3,12 +3,14 @@
 // binds nothing and reads nothing; `p4 dashboard --html` (tool/lib/reports.mjs) fetches the two views and calls this. The big
 // CSS and JS are template constants; only the dynamic data is interpolated, and every interpolated text value is HTML-escaped
 // (the data is ours, but escape for correctness and to never break the page). The configure controls are prominent one-click
-// tiles (the owner's 3 Dec "Decision: yes"): direct tiles for the slot max and the scheduled round-stop, and an intent tile for
-// the round's purpose/focus/completion where the owner expresses intent and the coordinator drafts the precise wording. Each
-// tile keeps the surface-and-type fallback and the owner-gated one-click (the configure-half): a click shows the exact words to
-// type, and for the signed-in owner a button sends them as his own authenticated comment to the coordinator, who records it —
-// nothing acts on its own. Everything degrades to a calm empty state when a field is null or empty, so it never crashes on a
-// thin store.
+// tiles (the owner's 3 Dec "Decision: yes"), in two cards: Quick controls — direct tiles for the slot max and the
+// stop-after-a-round; and the Purpose plan — the ordered phases that aim the work (add / reorder / revise). A purpose is a
+// phase, not a round (the owner does not add or order rounds; ARCH runs those), so the two are kept apart. Adding or revising a
+// purpose goes by intent: the owner describes what he wants and the coordinator drafts the precise wording and proposes it.
+// Each control keeps the surface-and-type fallback and the owner-gated one-click (the configure-half): a click shows the exact
+// words to type, and for the signed-in owner a button sends them as his own authenticated comment to the coordinator, who
+// records it — nothing acts on its own. Everything degrades to a calm empty state when a field is null or empty, so it never
+// crashes on a thin store.
 
 // HTML-escape one value for text or an attribute. Null/undefined become empty.
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -209,15 +211,12 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
     <div class="step-note">The panel switches to &ldquo;Halted&rdquo; only once the coordinator records your stop — nothing changes until then. <button class="link" id="previewHalt">Preview the halted view</button> · <button class="link" id="haltCancel">Close</button></div>
   </div>`;
 
-  // Configure — the prominent one-click tiles the owner asked for (3 Dec, "Decision: yes"): the controls to reconfigure a round
-  // (the scheduled round-stop and the round's purpose/focus) and to change the slot max, shown as directly-clickable tiles
-  // rather than tucked behind a link. Two kinds: DIRECT one-click tiles for the simple values (slot max, round-stop set/clear) —
-  // the composed instruction is sent as the owner's authenticated comment; and an INTENT tile for the purpose/focus/completion,
-  // where the owner expresses intent in plain words and the coordinator drafts the precise, unambiguous field text and proposes
-  // it for his approval (he never hand-writes the final field text — "proper development results require that the text ...
-  // accurately reflect the intent and be unambiguous"). Every tile keeps the surface-and-type fallback and the null-safe,
-  // owner-gated reveal: the one-click button appears only for the signed-in owner with the comments capability; otherwise the
-  // copy-and-type words stand alone. Nothing acts on a click but the owner's own authenticated send.
+  // Quick controls — the prominent one-click tiles the owner asked for (3 Dec, "Decision: yes"): the two directly-clickable
+  // binary levers, the slot max and the stop-after-a-round. Each sends its composed instruction as the owner's authenticated
+  // comment, keeping the surface-and-type fallback and the null-safe owner-gated reveal: the one-click button appears only for
+  // the signed-in owner with the comments capability; otherwise the copy-and-type words stand alone. The PURPOSES that aim the
+  // work are a separate card (the purpose plan, below) — a purpose is a phase of the build, not a round, so it is managed on its
+  // own and not confused with the per-round stop; the owner expresses intent and the coordinator drafts the precise wording.
   const curRound = d.round != null ? d.round : 1;
   const rstop = d.round_stop || null;
   const slotDefault = slots.number ?? 8;
@@ -225,7 +224,7 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
   const clearCmd = `Instruction: clear the scheduled stop on ${prod} development.`;
   const rstopTile = rstop ? `
       <div class="cfgtile" id="cfgRoundStop">
-        <div class="k">Scheduled round-stop</div>
+        <div class="k">Scheduled stop</div>
         <div class="cfg-now"><span class="rs-pill">Scheduled</span> Stop after <b>round ${esc(rstop.round)}</b></div>
         <div class="cfg-defn">${rstop.words ? `&ldquo;${esc(rstop.words)}&rdquo; — ` : ''}the tool stops development when that round's jobs are done.</div>
         <code id="rsClearCmd">${esc(clearCmd)}</code>
@@ -236,7 +235,7 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
       </div>` : `
       <div class="cfgtile" id="cfgRoundStop">
         <div class="k">Stop after a round</div>
-        <div class="cfg-defn">Set a round and the tool stops development when that round's jobs are done — a clean boundary, no mid-job halt.</div>
+        <div class="cfg-defn">A <b>round</b> is one build-and-walk pass; ARCH runs them automatically. Name a round and the tool stops development when that round's jobs are done — a clean boundary, no mid-job halt.</div>
         <div class="cfg-row"><label>Stop after round <input id="rsIn" type="number" min="1" value="${esc(curRound)}" data-prod="${esc(prod)}"></label></div>
         <code id="rsCmd">${esc(schedCmd)}</code>
         <div class="cfg-actions">
@@ -245,10 +244,10 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
         </div>
       </div>`;
   const configureHtml = `
-  <!-- CONFIGURE: prominent one-click tiles -->
+  <!-- QUICK CONTROLS: prominent one-click tiles (slots, stop-after-a-round) -->
   <section class="card span configure" id="configure">
-    <h2>Reconfigure — one click</h2>
-    <p class="defn">The controls to steer a round. Signed in as the owner, each sends with one click as your own authenticated comment to the coordinator, who records it; otherwise a click shows the exact words to type. Nothing changes until your word is recorded. <b>Halt</b> and <b>lift</b> are on the status bar above.</p>
+    <h2>Quick controls — one click</h2>
+    <p class="defn">Signed in as the owner, each sends with one click as your own authenticated comment to the coordinator, who records it; otherwise a click shows the exact words to type. Nothing changes until your word is recorded. <b>Halt</b> and <b>lift</b> are on the status bar above; the <b>purposes</b> that aim the work are below.</p>
     <div class="cfgtiles">
       <div class="cfgtile" id="cfgSlots">
         <div class="k">Job slots</div>
@@ -262,16 +261,6 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
         </div>
       </div>
       ${rstopTile}
-      <div class="cfgtile wide" id="cfgPurpose">
-        <div class="k">Round purpose &amp; focus</div>
-        <div class="cfg-defn">Describe what this round should achieve, in your own words. The coordinator drafts the precise purpose, focus and completion condition from your intent — unambiguous, and a condition ARCH can judge met — and proposes them for your approval. You don't hand-write the field text.</div>
-        <textarea id="intentIn" rows="3" placeholder="e.g. Aim the next round at the citation-formatting flaws the walk found; finish when every journey's citations render correctly."></textarea>
-        <code id="intentCmd">Instruction: draft the next purpose — intent: ….</code>
-        <div class="cfg-actions">
-          <div class="oneclick" hidden><button class="btn mini" data-cmd="intentCmd" data-oc-done="Sent. The coordinator drafts the precise purpose, focus and completion from your intent and proposes them for your approval.">Send my intent</button><span class="oc-status"></span></div>
-          <button class="btn mini" id="copyIntent">Copy words</button>
-        </div>
-      </div>
     </div>
   </section>`;
 
@@ -299,8 +288,35 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
   if (cur || nexts.length) {
     purposesHtml = [cur ? purposeCard(cur, 'current') : '', ...nexts.map((p, i) => purposeCard(p, 'next', i))].filter(Boolean).join('\n        ');
   } else {
-    purposesHtml = `<p class="defn" style="margin:0">No build plan set. Add a first purpose to aim the work.</p>`;
+    purposesHtml = `<p class="defn" style="margin:0">No purposes set. Add the first one to aim the work.</p>`;
   }
+
+  // The purpose plan (configure): the ordered list of purposes that aim the work — the current one and the ones queued next —
+  // with reorder, add and revise. A purpose is a phase (focus + completion condition) that governs the current round and
+  // continues across rounds and tranches until ARCH judges its condition met; it is not a round (the owner does not add or
+  // order rounds — ARCH runs those). Add and revise go by INTENT: the owner describes what he wants in plain words and the
+  // coordinator drafts the precise, unambiguous wording and proposes it; reorder is the one deterministic list instruction.
+  const purposePlanHtml = `
+  <!-- PURPOSE PLAN: the phases that aim the work (add / reorder / revise, by intent) -->
+  <section class="card span configure" id="purposePlan">
+    <h2>Purpose plan — the phases that aim the work</h2>
+    <p class="defn">A <b>purpose</b> is a phase of the build — a <b>focus</b> and a <b>completion condition</b> (e.g. &ldquo;convert every module&rdquo;, then &ldquo;refactor the store seam&rdquo;). It governs the current round and <b>keeps running across as many rounds and tranches as it takes</b>, until ARCH judges its condition met. You shape these phases; the system runs the rounds under them. <b>Add a purpose</b>, <b>reorder</b> what comes next with the arrows, or <b>click a card</b> to revise one — you describe the intent, the coordinator drafts the exact wording and proposes it for your approval.</p>
+    <div class="addrow">
+      <button class="btn" id="addBtn">+ Add a purpose…</button>
+    </div>
+    <div id="purposes">
+        ${purposesHtml}
+      </div>
+      <div class="applyline" id="applyLine" hidden>
+        <span>To apply this order, send it to the coordinator:</span>
+        <code id="applyCmd"></code>
+        <button class="btn mini" id="copyApply">Copy words</button>
+      </div>
+      <div class="authnote">
+        <span>⚿</span>
+        <div><b>How these controls work.</b> A control never changes development on its own. Signed in as the owner, a binary control (halt, lift, the slot max, the scheduled stop) sends with one click as your own authenticated comment; adding or revising a purpose sends your <b>intent</b> for the coordinator to draft the precise wording and propose it; otherwise a click shows the exact words to type. Either way the panel updates only once your word is recorded, so a stray click can never halt or re-aim the work.</div>
+      </div>
+  </section>`;
 
   // Jobs segbar legend.
   const seg = (cls, n) => `<span class="seg-${cls}" style="flex:${Math.max(0, n)}"></span>`;
@@ -330,7 +346,7 @@ ${CSS}
   <header>
     <div class="title">
       <h1>Development Control Panel</h1>
-      <div class="sub">What the coordinator renders for you, live from the records store — the <b>Reconfigure</b> tiles steer the work with one click; the rest shows state.</div>
+      <div class="sub">What the coordinator renders for you, live from the records store — the <b>Quick controls</b> and the <b>Purpose plan</b> let you steer with one click; the rest shows state.</div>
     </div>
     <div class="hgroup">
       <span class="prodchip"><span class="d"></span>${esc(prod)}</span>
@@ -367,6 +383,7 @@ ${CSS}
     </div>
   </div>
 ${configureHtml}
+${purposePlanHtml}
 
   <div class="grid">
 
@@ -380,24 +397,6 @@ ${configureHtml}
       </dl>
       <div style="height:14px"></div>
       ${nextHtml}
-    </section>
-
-    <!-- PURPOSE PLAN (monitor + reorder + revise-by-intent) -->
-    <section class="card">
-      <h2>The purpose plan</h2>
-      <p class="defn">A <b>purpose</b> is the phase this build is in; its <b>focus</b> is what every job attends to while that purpose runs. The tool advances to the next purpose when ARCH judges the current one's completion condition met — across as many rounds and tranches as that takes. <b>Click a card to describe a change to that purpose</b> — the coordinator drafts the precise wording and proposes it. Reorder what comes next with the arrows. Add a purpose from the <b>Reconfigure</b> tiles above.</p>
-      <div id="purposes">
-        ${purposesHtml}
-      </div>
-      <div class="applyline" id="applyLine" hidden>
-        <span>To apply this order, type to the coordinator:</span>
-        <code id="applyCmd"></code>
-        <button class="btn mini" id="copyApply">Copy</button>
-      </div>
-      <div class="authnote">
-        <span>⚿</span>
-        <div><b>How these controls work.</b> A control never changes development on its own. Signed in as the owner, a binary control (halt, lift, the slot max, the scheduled round-stop) sends with one click as your own authenticated comment; a purpose change sends your <b>intent</b> for the coordinator to draft the precise wording and propose it; otherwise a click shows the exact words to type. Either way the panel updates only once your word is recorded, so a stray click can never halt or re-aim the work.</div>
-      </div>
     </section>
 
     <!-- JOBS (monitor) -->
@@ -450,7 +449,7 @@ ${configureHtml}
   <div class="footnote">
     <b>It updates on its own.</b> The coordinator refreshes this page from the store as development changes — a job merges, a slot frees, a purpose advances, an anomaly appears — so you never reload it.
     <br><br>
-    <b>Monitor vs configure.</b> Everything here is read from the records store, so it is always what the system actually holds, never a session's memory. The <b>Reconfigure</b> tiles and the <b>Halt</b> button are <b>controls</b>; <span id="ocFootnote" data-oc="because you are signed in as the owner, each binary control (halt, lift, the slot max, the scheduled round-stop) sends with one click — the panel posts it as your own authenticated comment to the coordinator, who records it — and a purpose change sends your intent for the coordinator to draft the precise wording and propose it. Nothing is written until the coordinator records your word.">by your choice they are surface-and-type — a click shows you the exact words to type to the coordinator, and the panel updates only once your word is recorded, so nothing here changes development on its own.</span> The rest only shows state.
+    <b>Monitor vs configure.</b> Everything here is read from the records store, so it is always what the system actually holds, never a session's memory. The <b>Quick controls</b>, the <b>Purpose plan</b> and the <b>Halt</b> button are <b>controls</b>; <span id="ocFootnote" data-oc="because you are signed in as the owner, each binary control (halt, lift, the slot max, the scheduled stop) sends with one click — the panel posts it as your own authenticated comment to the coordinator, who records it — and adding or revising a purpose sends your intent for the coordinator to draft the precise wording and propose it. Nothing is written until the coordinator records your word.">by your choice they are surface-and-type — a click shows you the exact words to type to the coordinator, and the panel updates only once your word is recorded, so nothing here changes development on its own.</span> The rest only shows state.
   </div>
 
 </div>
@@ -459,7 +458,7 @@ ${configureHtml}
 <div class="modal" id="editModal" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
     <h3 id="dlgTitle">Revise this purpose</h3>
-    <div class="dsub">Describe what you want this purpose to become or achieve, in your own words. The coordinator drafts the precise name, focus and completion condition from your intent — unambiguous, and a condition ARCH can judge met — and proposes them for your approval. You don't type the final field text, and nothing changes until your word is recorded.</div>
+    <div class="dsub">Describe what you want the purpose to achieve, in your own words. The coordinator drafts the precise name, focus and completion condition from your intent — unambiguous, and a condition ARCH can judge met — and proposes them for your approval. You don't type the final field text, and nothing changes until your word is recorded.</div>
     <div class="dlg-cur" id="dlgCur"></div>
     <label>Your intent<textarea id="fIntent" rows="3" placeholder="e.g. Keep this purpose but tighten its completion so it only finishes once the court-citation journeys pass end to end."></textarea></label>
     <div class="dlg-surface">
@@ -764,13 +763,6 @@ const JS = `(function(){
   var rsCopy=$('rsCopy'); if(rsCopy)rsCopy.addEventListener('click',function(){copy(rsCmd.textContent,this);});
   var rsClearCopy=$('rsClearCopy'); if(rsClearCopy)rsClearCopy.addEventListener('click',function(){copy($('rsClearCmd').textContent,this);});
 
-  // Round purpose & focus (configure tile) — the owner's plain-words intent composes the instruction; the coordinator drafts
-  // the precise field text and proposes it. Send the intent with one click, or copy it to type.
-  var intentIn=$('intentIn'),intentCmd=$('intentCmd');
-  function composeIntent(){if(!intentIn||!intentCmd)return;var v=(intentIn.value||'').trim();intentCmd.textContent='Instruction: draft the next purpose — intent: '+(v||'…')+'.';}
-  if(intentIn)intentIn.addEventListener('input',composeIntent);
-  var copyIntent=$('copyIntent'); if(copyIntent)copyIntent.addEventListener('click',function(){copy(intentCmd.textContent,this);});
-
   // Preview the halted view (only offered while running).
   var bar=$('statusbar'),lbl=$('stateLbl'),meta=$('stateMeta'),previewHalt=$('previewHalt'),ph=false;
   if(previewHalt&&bar&&lbl&&meta)previewHalt.addEventListener('click',function(){
@@ -780,17 +772,27 @@ const JS = `(function(){
     this.textContent=ph?'Back to running view':'Preview the halted view';
   });
 
-  // Revise-a-purpose dialog — opened by clicking a purpose card. The owner describes his INTENT; the composed instruction asks
-  // the coordinator to draft the precise wording and propose it. He never types the final field text here.
+  // Add / revise a purpose dialog — opened by "+ Add a purpose" or by clicking a purpose card. The owner describes his INTENT
+  // in plain words; the composed instruction asks the coordinator to draft the precise wording and propose it. He never types
+  // the final field text here. "add" drafts the next purpose; "revise" names the purpose being changed.
   var modal=$('editModal');
-  var fIntent=$('fIntent'),dlgCur=$('dlgCur'),dlgCmd=$('dlgCmd'),curName='';
+  var fIntent=$('fIntent'),dlgCur=$('dlgCur'),dlgCmd=$('dlgCmd'),dlgTitle=$('dlgTitle'),mode='revise',curName='';
   function composeDlg(){
     var v=(fIntent.value||'').trim();
-    dlgCmd.textContent="Instruction: revise the purpose '"+curName+"' — intent: "+(v||'…')+'.';
+    dlgCmd.textContent=(mode==='add')
+      ? 'Instruction: draft the next purpose — intent: '+(v||'…')+'.'
+      : "Instruction: revise the purpose '"+curName+"' — intent: "+(v||'…')+'.';
+  }
+  function openAdd(){
+    mode='add';if(dlgTitle)dlgTitle.textContent='Add a purpose';
+    if(dlgCur)dlgCur.textContent='New purpose — added at the end of the plan';
+    fIntent.value='';
+    composeDlg();modal.hidden=false;fIntent.focus();
   }
   function openEdit(card){
+    mode='revise';if(dlgTitle)dlgTitle.textContent='Revise this purpose';
     curName=card.getAttribute('data-name')||'';
-    dlgCur.textContent='Purpose: '+(curName||'(unnamed)');
+    if(dlgCur)dlgCur.textContent='Purpose: '+(curName||'(unnamed)');
     fIntent.value='';
     composeDlg();modal.hidden=false;fIntent.focus();
   }
@@ -802,6 +804,7 @@ const JS = `(function(){
     modal.addEventListener('click',function(e){if(e.target===modal)closeModal();});
     document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!modal.hidden)closeModal();});
   }
+  var addBtn=$('addBtn'); if(addBtn)addBtn.addEventListener('click',openAdd);
 
   // Purpose cards: click to revise (intent dialog); the up/down controls reorder and surface the apply instruction.
   var list=$('purposes'),applyLine=$('applyLine'),applyCmd=$('applyCmd'),def=null;

@@ -105,7 +105,7 @@ test('renderPanel degrades to calm empty states on a near-empty store, without t
   assert.doesNotThrow(() => { html = renderPanel({ dashboard: empty, anomalies: emptyAnom, product: 'thinco' }); });
   assert.ok(html.includes('<title>Development Control Panel</title>'));
   assert.ok(html.trim().endsWith('</html>'));
-  assert.ok(html.includes('No build plan set'), 'calm empty plan');
+  assert.ok(html.includes('No purposes set'), 'calm empty plan');
   assert.ok(html.includes('No purpose set'), 'calm empty focus');
   assert.ok(html.includes('No standing roles recorded'), 'calm empty roles');
   assert.ok(html.includes('All clear'), 'all-clear anomalies line');
