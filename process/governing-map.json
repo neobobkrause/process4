@@ -311,7 +311,7 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 12308,
+      "bytes": 12483,
       "header": {
         "lines": 122,
         "last": "8. Unproven, and not settled here"
@@ -818,7 +818,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 12269,
+      "bytes": 12794,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 57817,
+      "bytes": 59318,
       "header": null,
-      "lines": 580,
+      "lines": 591,
       "last_section": "Entries",
       "homes": [
         {
@@ -1420,7 +1420,7 @@
         },
         {
           "subject": "The records-check gate for a suite over three minutes",
-          "line": 550,
+          "line": 561,
           "key": "The records-check gate for a suite over three minutes"
         }
       ]
@@ -1578,7 +1578,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5766,
+      "bytes": 6355,
       "header": {
         "lines": 32,
         "last": "Rules"

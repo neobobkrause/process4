@@ -95,16 +95,66 @@ test('owner + comments: the one-click send turns on, posts the exact instruction
   await p.close();
 });
 
-test('owner + comments: the slot send posts the composed instruction with the edited number', async (t) => {
+test('owner + comments: the slot tile send posts the composed instruction with the edited number', async (t) => {
   if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
   const p = await page({ runtime: true, isOwner: true, comments: true });
-  await p.waitForFunction(() => document.querySelector('#slotStep .oneclick') && !document.querySelector('#slotStep .oneclick').hidden);
-  await p.click('#slotBtn');
+  // the slot control is a prominent, always-visible tile (no link to open); its one-click box reveals for the owner
+  await p.waitForFunction(() => document.querySelector('#cfgSlots .oneclick') && !document.querySelector('#cfgSlots .oneclick').hidden);
   await p.fill('#slotIn', '12');
-  await p.click('#slotStep .oneclick button[data-cmd="slotCmd"]');
+  await p.click('#cfgSlots .oneclick button[data-cmd="slotCmd"]');
   await p.waitForFunction(() => (window.__posted || []).length === 1);
   const posted = await p.evaluate(() => window.__posted);
   assert.deepEqual(posted, ['Instruction: set civicsmith job slots to 12.'], 'the composed slot instruction with the edited number is posted');
+  await p.close();
+});
+
+test('owner + comments: the round-stop tile send posts the scheduled-stop instruction with the edited round', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: true, isOwner: true, comments: true });
+  // no round-stop is scheduled in `dash`, so the tile offers to schedule one from a round number
+  await p.waitForFunction(() => document.querySelector('#cfgRoundStop .oneclick') && !document.querySelector('#cfgRoundStop .oneclick').hidden);
+  await p.fill('#rsIn', '5');
+  await p.click('#cfgRoundStop .oneclick button[data-cmd="rsCmd"]');
+  await p.waitForFunction(() => (window.__posted || []).length === 1);
+  const posted = await p.evaluate(() => window.__posted);
+  assert.deepEqual(posted, ['Instruction: stop civicsmith development at the end of round 5.'], 'the composed round-stop instruction is posted');
+  await p.close();
+});
+
+test('owner + comments: the purpose tile sends the owner intent, not final field text', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: true, isOwner: true, comments: true });
+  await p.waitForFunction(() => document.querySelector('#cfgPurpose .oneclick') && !document.querySelector('#cfgPurpose .oneclick').hidden);
+  await p.fill('#intentIn', 'tighten the completion so it finishes only once the citation journeys pass');
+  await p.click('#cfgPurpose .oneclick button[data-cmd="intentCmd"]');
+  await p.waitForFunction(() => (window.__posted || []).length === 1);
+  const posted = await p.evaluate(() => window.__posted);
+  assert.deepEqual(posted, ['Instruction: draft the next purpose — intent: tighten the completion so it finishes only once the citation journeys pass.'],
+    'the owner intent is posted for the coordinator to draft the precise fields');
+  // the one-click confirmation names the coordinator-drafts-and-proposes path (the data-oc-done message)
+  assert.match(await p.textContent('#cfgPurpose .oc-status'), /drafts the precise purpose/);
+  await p.close();
+});
+
+test('owner + comments: clicking a purpose card revises it by intent, naming the purpose', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  // a plan with a current purpose so a card is present to click
+  const withPlan = { ...dash, plan: { current: { name: 'Convert everything', focus: 'conversion', condition: 'all modules converted' }, next: [] } };
+  const p = await browser.newPage();
+  await p.addInitScript(stub, { runtime: true, isOwner: true, comments: true });
+  const body = renderPanel({ dashboard: withPlan, anomalies: null, product: 'civicsmith' });
+  await p.route('**/*', (route) => route.request().url() === 'https://panel.test/'
+    ? route.fulfill({ contentType: 'text/html', body }) : route.abort());
+  await p.goto('https://panel.test/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => document.querySelector('#editModal .oneclick') && !document.querySelector('#editModal .oneclick').hidden);
+  await p.click('#purposes .purpose'); // the current card
+  assert.ok(await p.isVisible('#editModal'), 'the revise dialog opens');
+  await p.fill('#fIntent', 'make the condition stricter');
+  await p.click('#editModal .oneclick button[data-cmd="dlgCmd"]');
+  await p.waitForFunction(() => (window.__posted || []).length === 1);
+  const posted = await p.evaluate(() => window.__posted);
+  assert.deepEqual(posted, ["Instruction: revise the purpose 'Convert everything' — intent: make the condition stricter."],
+    'the revise-by-intent instruction names the purpose and carries the intent');
   await p.close();
 });
 
