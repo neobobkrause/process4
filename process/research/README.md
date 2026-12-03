@@ -9,6 +9,18 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**The account switch of 3 Dec (PROCESS #56)** — `account-switch-03dec.md`: measured on the first real switch — the
+environment's settings carry over by its setup script (no change needed); a new-account session can NOT see or archive an
+old-account one ("not found"; build text 6 §7 item 2); the state service's key does NOT carry over (the store answers 401 from
+the new environment; civicsmith's bring-up needs it). Store-key options to the owner: **A** re-enter the existing writer key via
+the secure form; **B** rotate keys; **C** no change. Folds of build text 6 §2/§7 proposed on his word.
+
+**Two civicsmith faults (3 Dec)** — `civicsmith-faults-03dec.md`: **(2) host description gaps — FIXED (#56):** `node:util`
+(promisify and its pure kin `in`; deprecate/parseArgs `out`) and `NodeTestContext`'s hooks/signal described and classified
+(host.d.ts, facilities-build.mjs, facilities.json; host-gaps test; test:fast 489). **(1) a job on an older tool** — an ARCH
+miss at a version move (ARCH rule 6 already requires bringing open jobs onto the new version), not a tool fault; options to the
+owner: **1** no change; **2 (recommended)** a `p4` print when the running copy's commit differs from process.json's.
+
 **The Auto-mode classifier refusals** — `classifier-refusals-03dec.md`: the owner (3 Dec) — GitHub refusals now hit JOBS
 (subresources #5), "constantly" after a month clear; work at risk; find the root cause, don't guess. PROVEN from transcripts:
 it is the **Claude Code auto-mode classifier** (`reason_type: classifier`, `refused_by: auto_mode`, `remedy: allow_rule`),

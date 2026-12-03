@@ -434,13 +434,45 @@ declare module 'node:process' {
   export const versions: NodeProcessVersions;
   export default p;
 }
+interface NodeUtilTypes {
+  isPromise(value: unknown): boolean; isDate(value: unknown): boolean; isRegExp(value: unknown): boolean;
+  isTypedArray(value: unknown): boolean; isUint8Array(value: unknown): boolean; isAsyncFunction(value: unknown): boolean;
+  isMap(value: unknown): boolean; isSet(value: unknown): boolean; isNativeError(value: unknown): boolean;
+}
+declare module 'node:util' {
+  export function promisify<F extends (...args: never[]) => unknown>(original: F): (...args: unknown[]) => Promise<unknown>;
+  export function callbackify(original: (...args: never[]) => Promise<unknown>): (...args: unknown[]) => void;
+  export function format(format?: unknown, ...args: unknown[]): string;
+  export function inspect(object: unknown, options?: { depth?: number | null; colors?: boolean; compact?: boolean | number; sorted?: boolean; breakLength?: number }): string;
+  export function isDeepStrictEqual(a: unknown, b: unknown): boolean;
+  export function inherits(constructor: Function, superConstructor: Function): void;
+  export function deprecate<F extends Function>(fn: F, message: string, code?: string): F;
+  export function parseArgs(config?: { args?: string[]; options?: object; strict?: boolean; allowPositionals?: boolean }): { values: Record<string, unknown>; positionals: string[] };
+  export const types: NodeUtilTypes;
+  export { TextEncoder, TextDecoder };
+  const util: {
+    promisify: typeof promisify; callbackify: typeof callbackify; format: typeof format; inspect: typeof inspect;
+    isDeepStrictEqual: typeof isDeepStrictEqual; inherits: typeof inherits; deprecate: typeof deprecate; parseArgs: typeof parseArgs;
+    types: typeof types; TextEncoder: typeof TextEncoder; TextDecoder: typeof TextDecoder;
+  };
+  export default util;
+}
 declare module 'node:vm' {
   export function runInNewContext(code: string, context?: object): unknown;
   export class Script { constructor(code: string); runInThisContext(): unknown; }
 }
 interface NodeTestContext {
   name: string;
+  fullName: string;
+  filePath: string | undefined;
+  signal: AbortSignal;
   test(name: string, fn: (t: NodeTestContext) => unknown): Promise<void>;
+  // a subtest's hooks, on the context (test.html#contextbeforefn-options and its kin)
+  before(fn: (t: NodeTestContext) => unknown): void;
+  after(fn: (t: NodeTestContext) => unknown): void;
+  beforeEach(fn: (t: NodeTestContext) => unknown): void;
+  afterEach(fn: (t: NodeTestContext) => unknown): void;
+  runOnly(shouldRunOnlyTests: boolean): void;
   diagnostic(message: string): void;
   skip(message?: string): void;
   todo(message?: string): void;
@@ -495,3 +527,4 @@ declare module 'events' { export * from 'node:events'; }
 declare module 'readline' { export * from 'node:readline'; }
 declare module 'zlib' { export * from 'node:zlib'; }
 declare module 'http' { export * from 'node:http'; }
+declare module 'util' { export * from 'node:util'; import util from 'node:util'; export default util; }

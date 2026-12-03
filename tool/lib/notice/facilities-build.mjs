@@ -79,6 +79,10 @@ const IN_DATE = (name) => name === 'Date' || name === 'DateConstructor' || name 
 //   (crypto.html#cryptorandombytessize-callback), and so is sign, whose signature is random for some keys (ECDSA,
 //   RSA-PSS: crypto.html#cryptosignalgorithm-data-key-callback); webcrypto as an object, and its subtle, by member.
 // - node:zlib: compressing and decompressing what it is handed, at once or as a stream in the process (zlib.html).
+// - node:util (util.html): promisify and callbackify wrap the function they are handed (the wrapped function's own use
+//   is classified where it is named); format, inspect, isDeepStrictEqual and types compute on their arguments; inherits
+//   sets a prototype; TextEncoder and TextDecoder as the globals. Except deprecate, which emits a process-wide warning
+//   (process.emitWarning), and parseArgs, which reads process.argv when handed no args: out.
 // - Web Crypto's SubtleCrypto (webcrypto.html; w3c.github.io/webcrypto), crypto.subtle: digest, importKey, exportKey,
 //   verify and decrypt compute on what they are handed; sign and encrypt are out (random for some algorithms: ECDSA,
 //   RSA-PSS, RSA-OAEP), and so is every member not reviewed. workerd's crypto.DigestStream: a digest of what is written.
@@ -97,9 +101,10 @@ const IN_DATE = (name) => name === 'Date' || name === 'DateConstructor' || name 
 //   allocUnsafe, whose memory is not initialised, is never on a list (refs.mjs, NEVER).
 const IN_NODE = (name) => {
   if (/^(?:node:)?buffer$/.test(name) || /^(?:node:buffer\.)?Buffer(Constructor)?(\.|$)/.test(name)) return true;
-  const m = /^(?:node:)?(path|url|assert|assert\/strict|events|crypto|zlib)(?:\.(.+))?$/.exec(name);
+  const m = /^(?:node:)?(path|url|assert|assert\/strict|events|crypto|zlib|util)(?:\.(.+))?$/.exec(name);
   if (m) {
     const [, mod, member = ''] = m;
+    if (mod === 'util') return !['deprecate', 'parseArgs'].includes(member.split('.')[0]);
     if (mod === 'path') return !['resolve', 'relative', 'toNamespacedPath'].includes(member.split('.').pop());
     if (mod === 'url') return member !== 'pathToFileURL';
     if (mod === 'events') return !/^(defaultMaxListeners|setMaxListeners|captureRejections)/.test(member.split('.').pop());
@@ -113,7 +118,7 @@ const IN_NODE = (name) => {
   }
   return starts(name, ['URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'NodeAssert', 'assert', 'NodeDirent', 'NodeStats', 'NodeReadOptions', 'NodeRmOptions',
     'NodeSpawnOptions', 'NodeSpawnResult', 'NodePathLike', 'NodeProcessVersions', 'NodeMemoryUsage', 'NodeCpuUsage', 'NodeKeyInput', 'NodeCipher',
-    'NodeDecipher', 'NodeZlibInput', 'NodeZlibOptions', 'NodeBrotliOptions', 'NodeZlibStream', 'NodeBufferSource', 'NodeAlgorithmIdentifier', 'NodeJsonWebKey',
+    'NodeDecipher', 'NodeUtilTypes', 'NodeZlibInput', 'NodeZlibOptions', 'NodeBrotliOptions', 'NodeZlibStream', 'NodeBufferSource', 'NodeAlgorithmIdentifier', 'NodeJsonWebKey',
     'NodeSQLInputValue', 'NodeSQLOutputValue', 'NodeHeaderValue', 'NodeRequestOptions', 'NodeZlibConstants', 'NodeWebCrypto.subtle',
     // workerd's Durable Object SQL row value (developers.cloudflare.com/durable-objects/api/sql-api): plain data a row
     // holds, as NodeSQLOutputValue is for node:sqlite (the owner's decision D, 2 Dec 2026, deeper piece).
