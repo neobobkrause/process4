@@ -1,0 +1,141 @@
+// The control panel's configure-half client behaviour (R5.5): the owner's one-click send, layered on surface-and-type.
+// The renderer (panel.test.mjs) checks the HTML; this checks the JS that runs in the page — that the one-click send turns on
+// ONLY for the signed-in owner with the comments capability, that it posts the exact instruction through claude.use('comments')
+// .create (acting as the viewer, never the page forging a write), and that every other case falls back to copy-and-type.
+//
+// It drives the real page in Chromium via Playwright, which is installed globally in the build/dev environment but NOT in the
+// tool's own dependencies. So it resolves Playwright through the global require and SKIPS cleanly when the browser cannot be
+// launched (CI runs node --test with only `typescript` installed) — it never breaks the required run; it proves the behaviour
+// wherever a browser is available (the dogfood env, a developer machine).
+import assert from 'node:assert/strict';
+import { test, before, after } from 'node:test';
+import { createRequire } from 'node:module';
+import { renderPanel } from '../lib/panel.mjs';
+
+let browser = null, why = '';
+before(async () => {
+  try {
+    const require = createRequire(import.meta.url);
+    const m = await import(require.resolve('playwright'));
+    const chromium = m.chromium || (m.default && m.default.chromium);
+    browser = await chromium.launch({ args: ['--no-sandbox'] });
+  } catch (e) { browser = null; why = e && e.message ? e.message : String(e); }
+});
+after(async () => { if (browser) await browser.close(); });
+
+// A dashboard with the controls present: running (halt), a slot tile, and no scheduled round-stop (the schedule control).
+const dash = {
+  now: '2026-12-03T00:00:00Z', running: true, stop: null, tranche: 't4', round: 3, round_stop: null,
+  focus: null, plan: null, slots: { number: 8, in_use: 6, free: 2 },
+  jobs: { open: 6, ready: 2, waiting: 1, blocked: 1, merged: 11, closed: 1, next: null, next_why: null },
+  roles: {}, anomaly_counts: {}, latest_words: [],
+};
+const html = () => renderPanel({ dashboard: dash, anomalies: null, product: 'civicsmith' });
+
+// The page-side stub of the artifact runtime. cfg: {runtime, isOwner, comments, createCode}. It records every create() call
+// on window.__posted so the test can assert what was sent, and can make create() reject with a given error code.
+function stub(cfg) {
+  if (!cfg.runtime) { delete window.claude; return; }
+  window.__posted = [];
+  const user = { isOwner: () => Promise.resolve(!!cfg.isOwner) };
+  const comments = cfg.comments ? {
+    anchorFor: (el) => Promise.resolve({ path: 'p', x: 0, y: 0 }),
+    create: (opts) => {
+      window.__posted.push(opts && opts.text);
+      if (cfg.createCode) { const e = new Error(cfg.createCode); e.code = cfg.createCode; return Promise.reject(e); }
+      return Promise.resolve({ threadId: 't1', commentId: 'c1' });
+    },
+  } : null;
+  window.claude = { use: (name) => Promise.resolve(name === 'user' ? user : name === 'comments' ? comments : null) };
+}
+
+// Serve the page over a routed URL and navigate to it: addInitScript runs on goto (not on setContent), so the runtime stub is
+// in place before the page's own scripts run.
+async function page(cfg) {
+  const p = await browser.newPage();
+  await p.addInitScript(stub, cfg);
+  const body = html();
+  // Serve the panel; abort every other request (the Google-Fonts <link>) so no external fetch can stall the load.
+  await p.route('**/*', (route) => route.request().url() === 'https://panel.test/'
+    ? route.fulfill({ contentType: 'text/html', body })
+    : route.abort());
+  await p.goto('https://panel.test/', { waitUntil: 'domcontentloaded' });
+  return p;
+}
+
+test('no artifact runtime: the one-click send stays hidden; surface-and-type stands alone', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: false });
+  // the oneclick boxes exist in the markup but never reveal without the runtime
+  const anyShown = await p.evaluate(() => [...document.querySelectorAll('.oneclick')].some((b) => !b.hidden));
+  assert.equal(anyShown, false, 'no one-click box is revealed');
+  // the copy-and-type step still works: open the halt step and the command is there
+  await p.click('#haltBtn');
+  assert.ok(await p.isVisible('#haltCmd'), 'the halt command words are shown');
+  assert.equal((await p.textContent('#haltCmd')).trim(), 'Instruction: stop civicsmith development.');
+  // the footnote keeps its surface-and-type wording
+  assert.match(await p.textContent('#ocFootnote'), /surface-and-type/);
+  await p.close();
+});
+
+test('owner + comments: the one-click send turns on, posts the exact instruction, and confirms', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: true, isOwner: true, comments: true });
+  // the boxes reveal once the capabilities resolve
+  await p.waitForFunction(() => [...document.querySelectorAll('.oneclick')].every((b) => !b.hidden) && document.querySelectorAll('.oneclick').length > 0);
+  // the footnote and the step header are swapped to the one-click wording
+  assert.match(await p.textContent('#ocFootnote'), /one click/);
+  // open the halt step, then send
+  await p.click('#haltBtn');
+  await p.click('#haltStep .oneclick button[data-cmd="haltCmd"]');
+  await p.waitForFunction(() => (window.__posted || []).length === 1);
+  const posted = await p.evaluate(() => window.__posted);
+  assert.deepEqual(posted, ['Instruction: stop civicsmith development.'], 'the exact halt instruction is posted via create()');
+  assert.match(await p.textContent('#haltStep .oc-status'), /Sent as your instruction/);
+  await p.close();
+});
+
+test('owner + comments: the slot send posts the composed instruction with the edited number', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: true, isOwner: true, comments: true });
+  await p.waitForFunction(() => document.querySelector('#slotStep .oneclick') && !document.querySelector('#slotStep .oneclick').hidden);
+  await p.click('#slotBtn');
+  await p.fill('#slotIn', '12');
+  await p.click('#slotStep .oneclick button[data-cmd="slotCmd"]');
+  await p.waitForFunction(() => (window.__posted || []).length === 1);
+  const posted = await p.evaluate(() => window.__posted);
+  assert.deepEqual(posted, ['Instruction: set civicsmith job slots to 12.'], 'the composed slot instruction with the edited number is posted');
+  await p.close();
+});
+
+test('non-owner: the one-click send stays hidden even with the comments capability', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: true, isOwner: false, comments: true });
+  // give the page a moment to resolve capabilities, then confirm nothing revealed
+  await p.waitForTimeout(150);
+  const anyShown = await p.evaluate(() => [...document.querySelectorAll('.oneclick')].some((b) => !b.hidden));
+  assert.equal(anyShown, false, 'a non-owner never gets the one-click send');
+  assert.match(await p.textContent('#ocFootnote'), /surface-and-type/, 'the footnote keeps the surface-and-type wording for a non-owner');
+  await p.close();
+});
+
+test('comments unavailable: the one-click send stays hidden for the owner', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: true, isOwner: true, comments: false });
+  await p.waitForTimeout(150);
+  const anyShown = await p.evaluate(() => [...document.querySelectorAll('.oneclick')].some((b) => !b.hidden));
+  assert.equal(anyShown, false, 'without the comments capability there is no one-click send');
+  await p.close();
+});
+
+test('consent declined: the send reports it was not posted and re-enables, keeping copy-and-type', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: true, isOwner: true, comments: true, createCode: 'consent_required' });
+  await p.waitForFunction(() => document.querySelector('#haltStep .oneclick') && !document.querySelector('#haltStep .oneclick').hidden);
+  await p.click('#haltBtn');
+  await p.click('#haltStep .oneclick button[data-cmd="haltCmd"]');
+  await p.waitForFunction(() => /Not sent/.test((document.querySelector('#haltStep .oc-status') || {}).textContent || ''));
+  const btnDisabled = await p.evaluate(() => document.querySelector('#haltStep .oneclick button[data-cmd="haltCmd"]').disabled);
+  assert.equal(btnDisabled, false, 'the send button is re-enabled so the owner can retry or copy');
+  await p.close();
+});

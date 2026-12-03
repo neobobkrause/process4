@@ -55,3 +55,44 @@ wording that reads best composed and confirmed. Upgrade them later if B proves o
 reuses a channel already proven to work, invents no secret, and opens no forgeable write path — so it satisfies the design's
 authenticity rule rather than working around it. It needs the owner's ruling on the proposition above before any write control
 is built (rule 10).
+
+## The ruling and the build (#51)
+The owner ruled **"Decision: B, authenticate"** (3 Dec, in #50's session; dd3). #51 built the **client side** of the configure-half.
+
+**The channel, confirmed (what "the panel's authenticated owner→session channel" is concretely).** The artifact-runtime
+capabilities (`describe_capabilities`): **`user`** — `isOwner()` tells the page, with no setup, whether the signed-in viewer is
+the owner (claude.ai's own identity); **`comments`** full form `{comments:{}}` — `anchorFor(el)` + `create({anchor,text})` post a
+comment **acting as the viewer, under a consent prompt on the first write** (public-link / email-invitee viewers resolve `null`).
+So a control click on the owner's own owner-only panel calls `create` with the composed instruction; claude.ai **attributes the
+comment to the signed-in viewer** (the page cannot forge authorship), and the owner's consent is its authentication gesture. The
+comment lands on the panel artifact (the coordinator's), **waking the coordinator** (the same comment→wake PROCESS already uses on
+the standing page), which reads the owner-authored comment and writes the standing note — the owner's own word, not a relay
+(part 1 §4; part 4 §4/§10). The forgeable direct store write (option C) is not used.
+
+**Built in `tool/lib/panel.mjs` (worker-free: `p4 dashboard --html` renders locally; the coordinator publishes the artifact).**
+The binary controls (halt, lift, the round-stop set/clear, the slot number) each gained a **"Send as my instruction"** button,
+layered on the existing surface-and-type step and **null-safe**: it reveals only after the page confirms, on load, that the
+artifact runtime is present, the viewer is the owner (`user.isOwner()`), and `comments.create` is available; otherwise (a plain
+HTML file, a non-owner, a `null` capability, a declined consent) the copy-and-type step stands alone. Errors (`consent_required`,
+`forbidden`, `rate_limited`, …) fall back to copy-and-type with a plain message. The free-text purpose edits stay surface-and-type
+(the owner's scope: binary controls first). Tested in `tool/test/panel-oneclick.test.mjs` (R5.5) — a Playwright DOM harness that
+drives the real page in Chromium and **self-skips** when no browser is present, so the required `tool-tests` run (node --test with
+only `typescript` installed) stays green while the behaviour is proven wherever a browser exists.
+
+**Bug found and fixed in the same pass (the browser test's first catch).** The panel's `#editModal` edit overlay — and every
+`.step`/`.slotstep` — set their own `display:` in author CSS, which **overrides the user-agent `[hidden]` rule** (author beats UA),
+so the full-screen modal was always shown and **intercepted every click**: the panel's controls were never actually clickable.
+Never caught because no browser test existed. Fixed with `[hidden]{display:none!important}` so the attribute is authoritative.
+
+**Still to activate (needs the owner's marked word — his authority surface): the coordinator's handling.** `starting_texts/
+coordinator.md` must tell the coordinator to **declare `{user:{}, comments:{}}`** on the panel artifact, **watch** it, and, when an
+owner-**authored** comment carrying a control instruction wakes it, treat it as his marked word and write the note — distinguishing
+his own authenticated comment from a relay (a comment authored by a session), exactly as the checker does for typed vs relayed.
+Until then the one-click is inert (capabilities undeclared → `claude.use` null → surface-and-type), which is why the client change
+is safe to ship first. Wording drafted for his sign-off; with it, the design part 4 §10 / dd3 "confirmed when built" sentence is
+folded to name this channel, and the mechanism is folded into a build text.
+
+**UNPROVEN (part 10, like the part 3 §6 release-approval).** The client side is proven (capabilities resolve; `create` posts as
+the viewer). What is **not yet proven live** is that the permission checker accepts the **coordinator's standing-note write** when
+it is woken by the owner's artifact comment — i.e. that claude.ai treats the owner-authored comment as his own word for that write,
+not a relay. Provable only with the owner acting on a live panel and the coordinator writing; flag to the owner, do not assume.

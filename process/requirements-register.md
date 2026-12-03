@@ -60,16 +60,24 @@ test where one exists.
   (halted resume control). A *scheduled* stop keyed to a round's end is built (the owner's Decision B, 2 Dec): the
   `stop-after-round` standing note, armed at the boundary by `round open`/`next-job`, and a surface-and-type switch in the panel
   (design part 4 §10; build text 5 §3). **Test:** nextjob-service.test (round open / next-job arm the stop), panel.test
-  (schedule/clear control), views.test (dashboard surfaces round_stop). A true one-click switch is now unblocked: the owner's
-  "Decision: B, authenticate" (3 Dec, dd3) settles how a click becomes his own authenticated word; the build is the next step.
+  (schedule/clear control), views.test (dashboard surfaces round_stop). The true one-click switch is **built client-side** (#51):
+  the round-stop set/clear controls (and halt/lift/slot) gained an owner-authenticated "Send as my instruction" button (the owner's
+  "Decision: B, authenticate", 3 Dec, dd3). It activates when the coordinator declares the capabilities and handles the owner's
+  comment (pending his marked word on the wording).
 - R5.2 Purpose/focus management (edit/add/reorder). **MET** (surface-and-type; panel.mjs).
 - R5.3 Slot-max control. **MET** — the job-slots tile offers a "change the slot limit" control that composes the slot
   instruction from the product and the current number (surface-and-type) (PR 571, panel.mjs). **Test:** panel.test (slot control).
 - R5.4 Controls are surface-and-type (a click can't change development; it shows the words to type). **MET** (panel.mjs).
-- R5.5 The configure-half behaviour is tested. **GAP(M)** — client JS untested (no DOM). The authentication is now decided
-  (Decision: B, 3 Dec, dd3; `configure-half-03dec.md`): a one-click control authenticated by the owner's identity on his
-  owner-only panel, delivered through the panel's owner→session channel, the coordinator writing it. Its build + tests (a DOM
-  harness, e.g. Playwright in this env) are the next step. (#50)
+- R5.5 The configure-half behaviour is tested. **MET** (#51) — `tool/test/panel-oneclick.test.mjs` drives the real page in Chromium
+  (Playwright, resolved through the global require and **self-skipping** when no browser is present, so the required `tool-tests`
+  run stays green) and checks the one-click send: it reveals only for the signed-in owner with the `comments` capability, posts the
+  exact composed instruction through `comments.create`, confirms, and otherwise (no runtime / non-owner / null capability / declined
+  consent) falls back to surface-and-type. The build itself (the owner's "Decision: B, authenticate", 3 Dec, dd3;
+  `configure-half-03dec.md`): the `user`+`comments` capabilities carry the owner's authenticated comment to the coordinator, who
+  writes the note. **Coordinator activation** (declare the capabilities, watch, write on the owner-authored comment) is pending his
+  marked word on the wording. **UNPROVEN** until live: the checker accepting the coordinator's write when woken by the owner's
+  comment (like part 3 §6). This pass also fixed a click-blocking modal-overlay bug the browser test caught (`[hidden]` now
+  authoritative, panel.mjs).
 
 ## Area 6 — Build plan of purposes / gating
 - R6.1 The plan holds ordered purposes each with a completion condition; the tool advances only when met; next-job/merge
