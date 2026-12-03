@@ -169,6 +169,18 @@ function pushLines(a, by, meanings, sames) {
 // does"); written in the job's record alone, which the required run reads. First the uses file of each module the push changes, and of a job's own module, is
 // rewritten from the code as pushed and committed, so the push carries it (design part 2, section 7; usescmd.mjs). No
 // check of the file is made.
+// After a push: warn when the working tree still has uncommitted changes to TRACKED files, which `git push` (HEAD) did not
+// carry — the tool commits only the uses files it writes, so a session's own edits are pushed only once it has committed them
+// (the owner's "Decision: build the job-commit fix", 3 December 2026; the job-commit gap). A print, not a gate: the push has
+// already happened and is not undone, so this adds no stop (rule 2); it only tells the session what was left behind. Untracked
+// files are left out, so a module's built outputs (never committed, job rule 10) raise no false alarm.
+function warnUncommitted(ctx) {
+  const dirty = git(['status', '--porcelain', '--untracked-files=no'], { cwd: ctx.root }).split('\n').filter(Boolean);
+  if (!dirty.length) return;
+  ctx.log(`warning: ${dirty.length} tracked file(s) have uncommitted changes that this push did NOT carry (the tool pushes only committed work and the uses files it writes). If they are your work, commit them with git and push again; never commit built files (rule 10):`);
+  for (const line of dirty) ctx.log(`  ${line}`);
+}
+
 export function push(ctx, a) {
   const name = currentBranch(ctx.root);
   const cfg = loadConfig(ctx.root);
@@ -193,6 +205,7 @@ export function push(ctx, a) {
   pushPace(ctx);
   git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root });
   ctx.log(`pushed ${git(['rev-parse', 'HEAD'], { cwd: ctx.root })} to ${name}`);
+  warnUncommitted(ctx);
   // The live mirror (fail-safe, a no-op without a service): refresh the store's uses for each module whose uses file this
   // push rewrote, so the merge gate reads the job's head providers, not only the tranche tip import/reconcile captured.
   sendModuleUses(ctx, changedUses);
