@@ -32,11 +32,14 @@ const dash = {
 };
 const html = () => renderPanel({ dashboard: dash, anomalies: null, product: 'civicsmith' });
 
-// The page-side stub of the artifact runtime. cfg: {runtime, isOwner, comments, createCode}. It records every create() call
-// on window.__posted so the test can assert what was sent, and can make create() reject with a given error code.
+// The page-side stub of the artifact runtime. cfg: {runtime, isOwner, comments, createCode, canSend, sendCode}. It records
+// every create() call on window.__posted and every sendToClaude() call on window.__sent so the test can assert which verb
+// was used and what was sent, and can make either reject with a given error code. The sendToClaude/canSendToClaude verbs are
+// added only when cfg.canSend is set, so the existing tests (no canSend) exercise the plain create() path unchanged.
 function stub(cfg) {
   if (!cfg.runtime) { delete window.claude; return; }
   window.__posted = [];
+  window.__sent = [];
   const user = { isOwner: () => Promise.resolve(!!cfg.isOwner) };
   const comments = cfg.comments ? {
     anchorFor: (el) => Promise.resolve({ path: 'p', x: 0, y: 0 }),
@@ -46,6 +49,14 @@ function stub(cfg) {
       return Promise.resolve({ threadId: 't1', commentId: 'c1' });
     },
   } : null;
+  if (comments && cfg.canSend) {
+    comments.canSendToClaude = () => Promise.resolve(cfg.canSend);
+    comments.sendToClaude = (opts) => {
+      window.__sent.push(opts && opts.text);
+      if (cfg.sendCode) { const e = new Error(cfg.sendCode); e.code = cfg.sendCode; return Promise.reject(e); }
+      return Promise.resolve({ threadId: 't1', commentId: 'c1' });
+    };
+  }
   window.claude = { use: (name) => Promise.resolve(name === 'user' ? user : name === 'comments' ? comments : null) };
 }
 
@@ -92,6 +103,33 @@ test('owner + comments: the one-click send turns on, posts the exact instruction
   const posted = await p.evaluate(() => window.__posted);
   assert.deepEqual(posted, ['Instruction: stop civicsmith development.'], 'the exact halt instruction is posted via create()');
   assert.match(await p.textContent('#haltStep .oc-status'), /Sent as your instruction/);
+  await p.close();
+});
+
+test('owner + comments + Claude reachable: the send uses sendToClaude (posts AND wakes), not a silent create', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: true, isOwner: true, comments: true, canSend: 'available' });
+  await p.waitForFunction(() => document.querySelector('#haltStep .oneclick') && !document.querySelector('#haltStep .oneclick').hidden);
+  await p.click('#haltBtn');
+  await p.click('#haltStep .oneclick button[data-cmd="haltCmd"]');
+  await p.waitForFunction(() => (window.__sent || []).length === 1);
+  assert.deepEqual(await p.evaluate(() => window.__sent), ['Instruction: stop civicsmith development.'], 'the instruction goes through sendToClaude, which wakes the coordinator');
+  assert.deepEqual(await p.evaluate(() => window.__posted), [], 'nothing is posted through the silent create() path when Claude is reachable');
+  assert.match(await p.textContent('#haltStep .oc-status'), /notified now/, 'the confirmation says the coordinator is notified now');
+  await p.close();
+});
+
+test('owner + comments, sendToClaude unavailable mid-send: it falls back to a plain create, no double-post', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  // canSendToClaude says available, but sendToClaude then rejects claude_unavailable (nothing posted): fall back to create.
+  const p = await page({ runtime: true, isOwner: true, comments: true, canSend: 'available', sendCode: 'claude_unavailable' });
+  await p.waitForFunction(() => document.querySelector('#haltStep .oneclick') && !document.querySelector('#haltStep .oneclick').hidden);
+  await p.click('#haltBtn');
+  await p.click('#haltStep .oneclick button[data-cmd="haltCmd"]');
+  await p.waitForFunction(() => (window.__posted || []).length === 1);
+  assert.deepEqual(await p.evaluate(() => window.__sent), ['Instruction: stop civicsmith development.'], 'sendToClaude was attempted once');
+  assert.deepEqual(await p.evaluate(() => window.__posted), ['Instruction: stop civicsmith development.'], 'the word is not lost: create() posts it exactly once');
+  assert.match(await p.textContent('#haltStep .oc-status'), /records it next/, 'the confirmation falls back to the polled wording');
   await p.close();
 });
 

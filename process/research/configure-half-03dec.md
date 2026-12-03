@@ -96,3 +96,36 @@ folded to name this channel, and the mechanism is folded into a build text.
 the viewer). What is **not yet proven live** is that the permission checker accepts the **coordinator's standing-note write** when
 it is woken by the owner's artifact comment — i.e. that claude.ai treats the owner-authored comment as his own word for that write,
 not a relay. Provable only with the owner acting on a live panel and the coordinator writing; flag to the owner, do not assume.
+
+## The stopped-state wake gap and the instant-wake fix (3 Dec 2026, PROCESS #53)
+
+**The assumption above (line ~68, "waking the coordinator") was wrong, and it is the flaw.** Measured on civicsmith coordinator
+#23 (3 Dec): a comment posted via `comments.create` is a **page comment** (source `page`, `sent_by_user:false`, the thread not
+activated for Claude) — it does **not** wake the session; the coordinator reads it only when it next polls. The coordinator
+schedules that poll only *while work runs* and drops it when work stops (coordinator.md). So while development is **stopped** —
+exactly when "Lift the stop" is the control the owner reaches for — the coordinator holds no poll, and his click sits unseen: he
+clicked lift at 17:40Z and it was acted on at 17:47Z only because he typed to the coordinator to ask why nothing had happened. (A
+secondary slip, self-corrected: the coordinator's first stop-clear bundled three shell commands and the harness auto-mode
+classifier refused the bundle as a destructive action; its clean single-command re-attempt succeeded — the panel path itself
+worked — but it had already told the owner, wrongly, that the panel comment "didn't count as his word." The refusal was the
+generic destructive-command block, not the authorship checker.)
+
+**The mechanism that closes it (`describe_capabilities('comments')`).** The full `comments` grant also carries
+**`sendToClaude(target)`** — "post a comment AND send it to Claude, which replies in the thread," editors only, from a viewer
+gesture — and **`canSendToClaude()`** → `available` | `writers_only` | `no_session` | `off`. `sendToClaude` posts the **same
+owner-attributed comment** (same unforgeable authorship as `create`) **and wakes the Claude session associated with the artifact**
+— the coordinator, which publishes/keeps the panel watched — **at once, including while stopped**. So the gap closes by sending the
+one-click control through `sendToClaude` when `canSendToClaude()` is `available`, keeping `create` (no wake, read on the next
+refresh) as the fallback; `claude_unavailable` guarantees nothing was posted, so falling back to `create` never double-posts.
+
+**The fix (#53).** `tool/lib/panel.mjs` (`ocSend`) now probes `canSendToClaude()` and sends via `sendToClaude` when available,
+else `create`; `starting_texts/coordinator.md` has the coordinator keep the panel watched so the sent control wakes it, even while
+stopped (re-established on each start/refresh). Folded: design part 4 §10 (the control reaches the coordinator as a message that
+wakes it, §8), part 7 (the Claude Code carrier row for the panel's `sendToClaude`/`create` channel), dd3 (his marked decision),
+register R5.1/R5.5. **Proven:** the client half — `tool/test/panel-oneclick.test.mjs` now checks that `sendToClaude` is used when
+Claude is reachable and that a `claude_unavailable` mid-send falls back to `create` without double-posting (479 fast tests green,
+browser tests run). **UNPROVEN until a live rehearsal:** that the owner's one-click `sendToClaude` wake actually lands on the
+running coordinator (and the checker accepts the woken write) — to prove with a stand-in coordinator and one owner click, as the
+#51 rehearsals did.
+
+**The owner's words.** 3 December 2026, in PROCESS #53's session: "Decision: build the instant-wake (sendToClaude) fix".

@@ -69,7 +69,13 @@ test where one exists.
   "Decision: B, authenticate", 3 Dec, dd3). Honoured by the governance (CLAUDE.md: an authenticated action on his own owner-only
   pages is his typed word, PR 588) and the coordinator starting text (declare the `user`/`comments` capabilities; read the panel's
   comments on refresh; write the note on an owner-authored control comment, never a session's). Proven by two rehearsals (a stand-in
-  honoured his authenticated panel comment and refused a relayed instruction). Reaches a product on its version move.
+  honoured his authenticated panel comment and refused a relayed instruction). Reaches a product on its version move. A control the owner sends
+to Claude now **wakes the coordinator at once** (his "Decision: build the instant-wake (sendToClaude) fix", 3 Dec, #53): the
+one-click send uses `sendToClaude` (posts his comment and wakes the coordinator, which keeps the panel watched so the wake lands),
+with the no-wake `create` the fallback, read on the next refresh. This closes a stopped-state gap measured on civicsmith — while
+development is stopped the coordinator held no poll, so "Lift the stop" (the control used only while stopped) sat unseen until
+something else woke it. **Test:** panel-oneclick.test (sendToClaude used when Claude is reachable; the claude_unavailable fall-back
+to create). Design part 4 §10 / part 7; starting_texts/coordinator.md (keep the panel watched so the sent control wakes you).
 - R5.2 Purpose/focus management. **MET** — a dedicated **Purpose plan** card (separate from the per-round stop, since a purpose is
   a phase, not a round) shows the current purpose and the queued-next ones with reorder arrows, a **"+ Add a purpose"** control and
   click-a-card-to-revise. Add and revise take the owner's **intent** in plain words and send it (one-click authenticated, or
@@ -88,15 +94,17 @@ test where one exists.
 - R5.5 The configure-half behaviour is tested. **MET** (#51, extended #52) — `tool/test/panel-oneclick.test.mjs` drives the real page
   in Chromium (Playwright, resolved through the global require and **self-skipping** when no browser is present, so the required
   `tool-tests` run stays green) and checks the one-click send on every control: it reveals only for the signed-in owner with the
-  `comments` capability, posts the exact composed instruction through `comments.create`, confirms, and otherwise (no runtime /
+  `comments` capability, posts the exact composed instruction (via `sendToClaude` when Claude is reachable — which also wakes the
+  coordinator — else the no-wake `comments.create`), confirms, and otherwise (no runtime /
   non-owner / null capability / declined consent) falls back to surface-and-type. #52 added the prominent direct tiles (slot,
   stop-after-a-round) and the Purpose-plan add/revise dialog (owner intent posted, not final field text). The build (the
   owner's "Decision: B, authenticate", 3 Dec, dd3; "Decision: yes" for the tiles, 3 Dec; `configure-half-03dec.md`): the
   `user`+`comments` capabilities carry the owner's authenticated comment to the coordinator, who writes the note or, for a purpose,
   drafts and proposes the wording. **Coordinator activation** (declare the capabilities, watch, act on the owner-authored comment)
-  is in the coordinator starting text (#51 PR 589; #52 added the purpose-intent path). **UNPROVEN** until live: the checker accepting
-  the coordinator's write when woken by the owner's comment (like part 3 §6). An earlier pass fixed a click-blocking modal-overlay
-  bug the browser test caught (`[hidden]` now authoritative, panel.mjs).
+  is in the coordinator starting text (#51 PR 589; #52 added the purpose-intent path; #53 added the instant-wake `sendToClaude`
+  send and the continuous panel watch). **UNPROVEN** until live: that the owner's one-click `sendToClaude` wake actually lands on
+  the running coordinator (to prove in a rehearsal, like part 3 §6), and that the checker accepts the coordinator's write when so
+  woken. An earlier pass fixed a click-blocking modal-overlay bug the browser test caught (`[hidden]` now authoritative, panel.mjs).
 
 ## Area 6 — Build plan of purposes / gating
 - R6.1 The plan holds ordered purposes each with a completion condition; the tool advances only when met; next-job/merge
