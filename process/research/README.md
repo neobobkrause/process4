@@ -30,6 +30,14 @@ question, not a snap fix. Preliminary options: 1 no change (ARCH advances the pu
 a waited-on provider job (needs a reliable "waits-on" read; owner's word); 3 a build-plan provider-fix phase. RECORDED + acked to
 coordinator; NEEDS deeper research before proposing; queued behind the classifier matter.
 
+**The tool attributes a host global to a node_modules .d.ts** — `node-modules-dts-global-03dec.md`: pdf-pixels #8 (civicsmith
+PR 1905, via coordinator #23, 3 Dec) — `p4 check pdf-pixels` raises 63 false order faults because the means/uses reader reads
+esbuild's `pdf-worker/node_modules/esbuild/lib/main.d.ts` (`declare global { interface URL {} }`) as pdf-worker declaring the
+host global `URL`, so every plain `new URL(...)` looks like a use of pdf-worker (later in order). Same node_modules-handling root
+as the `model.mjs` walk/symlink bug (the standing-page "symlink crash"); likely fold together — exclude node_modules/installed
+.d.ts from the global-attribution reader, as `walk` already does for enumeration. NON-BLOCKING (pdf-pixels recorded blocked).
+RECORDED + acked; needs tracing in notice/refs.mjs + the TS reader before proposing.
+
 **The control panel's configure-half (the one-click switch)** — `configure-half-03dec.md`: the owner's "get going on the one-click
 control panel" (3 Dec), building on his "Decision: B now, then a true one-click switch as part of the configure-half design"
 (2 Dec). The crux: the permission checker refuses a relayed standing-note write, so a click must become his OWN authenticated
