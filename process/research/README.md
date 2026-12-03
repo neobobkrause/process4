@@ -159,6 +159,14 @@ implications behind the fold (grounds; supersedes the raw audit `conservative-ru
 `measure.mjs` against `needs.json` (the notice-proof alone is necessary, not sufficient). `uses-metadata-25nov/`: the
 coding standard's design and proofs ("Decision: C, the full standard, with the first pass of 8").
 
+**Bulk reads yield to a role's writes** (civicsmith cut-over, 2 Dec) — `pacer-write-yield-02dec.md`: a bulk `state import`/
+`reconcile`'s serial reads filled ROOT's per-minute REST-points share and starved ROOT's own writes (handover sat ~6 min; not
+a GitHub limit — primary idle). **BUILT** (PROCESS #45, owner's request) and **MERGED** (#49, rebased onto main past PR 566): a
+`setBulk` flag in `pace.mjs` makes bulk-op reads reserve `POINTS_WRITE_RESERVE` (5) points so a write always fits; writes and
+ordinary reads keep the full share; `importState`/`reconcileState` wrap in setBulk(true)/finally (as thin wrappers over
+`doImportState`/`doReconcileState`, so main's writer-key 403 fallback body is untouched). test:fast green. Distinct from the
+import read-reduction (PR 566). The separate "bulk uses more idle budget while stopped" lever was considered, not built.
+
 ## Resolved (folded; outcomes in the decision record, files kept in `process/research/`)
 
 - **2 Dec** — the Worker/Durable-Object platform cluster (`civicsmith-worker-tool-gaps-02dec.md`) is COMPLETE on the owner's

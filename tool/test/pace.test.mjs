@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branch, jobText, merge, nextJob, open, stateWrite } from '../lib/commands.mjs';
-import { JOB_CHARGE, SHARES, note, paceState, roleFor, roomAt, take } from '../lib/pace.mjs';
+import { JOB_CHARGE, SHARES, note, paceState, roleFor, roomAt, setBulk, take } from '../lib/pace.mjs';
 import { mergedKinds } from '../lib/round.mjs';
 import { mark, readRecords, writeRecord } from '../lib/state.mjs';
 import { Fail, git, makeGh, methodOf } from '../lib/util.mjs';
@@ -105,6 +105,38 @@ test('REST points: a watcher\'s 11 a minute, a write 5 and a read 1', () => {
   assert.deepEqual(c.waits, []);
   take({ kind: 'read', role: 'watcher', file: f, nowMs: c.nowMs, wait: c.wait });
   assert.deepEqual(c.waits, [1]);
+});
+
+test('a bulk read yields points headroom so a role\'s write is not starved', () => {
+  // ROOT's 22 points a minute; a bulk op's reads keep 5 points (one write) of headroom, so reads cap at 17.
+  const reserve = 5;
+  const cap = SHARES.root.points - reserve; // 17
+  try {
+    setBulk(true);
+    // 17 bulk reads at one instant all fit under the 17-point cap: none waits
+    const c = clock();
+    const f = file();
+    for (let i = 0; i < cap; i++) take({ kind: 'read', role: 'root', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    assert.deepEqual(c.waits, []);
+    // an 18th bulk read now hits the cap and would wait, but a write still has room (17 + 5 = 22 <= 22): it does not wait
+    take({ kind: 'write', role: 'root', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    assert.deepEqual(c.waits, []);
+    // the same 18th read, as a bulk read, does wait (the reserve holds it off the last 5 points)
+    const d = clock();
+    const g = file();
+    for (let i = 0; i < cap; i++) take({ kind: 'read', role: 'root', file: g, nowMs: d.nowMs, wait: d.wait, say: d.say });
+    assert.deepEqual(d.waits, []);
+    take({ kind: 'read', role: 'root', file: g, nowMs: d.nowMs, wait: d.wait, say: d.say });
+    assert.equal(d.waits.length, 1);
+    // off bulk mode, a plain read may again use the full 22-point share: an 18th read at one instant is immediate
+    setBulk(false);
+    const e = clock();
+    const h = file();
+    for (let i = 0; i <= cap; i++) take({ kind: 'read', role: 'root', file: h, nowMs: e.nowMs, wait: e.wait, say: e.say });
+    assert.deepEqual(e.waits, []);
+  } finally {
+    setBulk(false);
+  }
 });
 
 test('pushes: the role\'s share a minute to one repository, each repository apart', () => {
