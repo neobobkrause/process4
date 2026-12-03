@@ -39,7 +39,43 @@ part 2 §3; R10.1/R10.2) — this restriction is INTENTIONAL, not a tool bug in 
 3. **Build-plan shape.** Treat a provider-fix phase as an explicit purpose the plan sequences before/around conversions, so
    corrections flow in their own purpose. A build-plan/design answer, owner's word.
 
+## Owner input (3 Dec 2026, PROCESS #55 session)
+
+The owner saw the four blocked jobs on the control panel and asked whether, since the providers they wait on would be fixed in
+a later round, the blocked jobs should be deferred to that round and either (a) not counted against the slot limit or (b) have
+their work saved and the jobs archived — his preference: "reducing the slots available and keeping the jobs — so that none of
+the work they've done is lost." This is a defer strategy (research option 1 + option 3 blended), the alternative to fixing the
+provider now (option 2 / charter option A).
+
+**Verified facts that already answer his safety concern:**
+- **Blocked jobs already do not hold slots.** `holdsSlot = (j) => j.state === 'open' && !j.blocked` (service/src/views.mjs:5);
+  `statuses`/`next` count slots-in-use over non-blocked open jobs only. Live civicsmith: 8 slots, 6 in use, 4 blocked, 10 open →
+  in_use 6 = the non-blocked open jobs. So the blocked jobs are not throttling throughput; 2 slots are free.
+- **Their work is not lost.** A blocked job pushes its work to its PR branch, then records the block and stops (job.md rule 7),
+  so the branch/PR holds it; the session ending loses nothing — contingent on the job having committed before pushing, which is
+  exactly the job-commit gap (matter B, `job-commit-gap-03dec.md`). His instinct and that fix point the same way.
+- **Side effect today:** the blocked PRs read as `open_no_session` anomalies (3 live) once their sessions end — they look stuck/
+  neglected, not deliberately deferred.
+
+**The real crux is purpose-completion semantics, not slots or work.** The build plan currently has one purpose, "convert every
+module," and nothing after it, so the providers are not in fact "scheduled to be fixed later" yet — that phase would have to be
+added. And that purpose cannot COMPLETE while the four modules are unconverted, so ARCH cannot `plan advance` to a later round
+(the deadlock already recorded). To defer the blocked conversions cleanly the purpose must be allowed to complete with provider-
+blocked conversions explicitly carried over to a later provider-fix purpose.
+
+**So two coherent strategies, put to the owner (rule 1):**
+- **A — fix now (option 2):** loosen charterAllows so the provider correction a blocked conversion waits on is dispatched this
+  round; the four unblock and finish; "convert every module" completes cleanly. Smallest change; one purpose; build-ready.
+- **Defer (his instinct; option 1+3):** add a later provider-fix purpose, let the conversion purpose complete with provider-
+  blocked modules marked DEFERRED to it (keep their work — already safe; leave slots free — already free; mark them deferred so
+  they stop reading as `open_no_session`). Needs two small pieces: a "complete-with-deferrals" completion rule for a conversion
+  purpose, and the later purpose in the plan. Design-touching (part 2 §3; the completion condition), so the owner's word, and a
+  short design write-up first.
+
+Awaiting his marked direction: `Decision: build A`, `Decision: design the deferral approach`, or both (A now, deferral as the
+general rule). Surfaced in chat 3 Dec.
+
 ## Status
-NON-BLOCKING (does not stop other work). Recorded 3 Dec; acknowledged to coordinator #23. Queued behind the live Auto-mode
-classifier matter. Needs deeper research (how the tool would identify "waits-on" provider work for option 2; the design
-implications for part 2 §3 / R10.1/R10.2) BEFORE options go to the owner. Do not propose until researched and recorded fully.
+NON-BLOCKING (does not stop other work). Recorded 3 Dec; acknowledged to coordinator #23. Options (A / defer) now put to the
+owner with the verified slot/work facts; awaiting his marked direction. The deferral path still needs the short design write-up
+(the completion-with-deferrals rule; part 2 §3 / R10.1/R10.2 implications) before it is built; option A is build-ready.

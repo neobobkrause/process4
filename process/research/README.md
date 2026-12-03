@@ -27,8 +27,13 @@ coordinator #23, 3 Dec) — under a conversions-only charter `charterAllows` (to
 the purpose's completion needs that conversion, `scope widen` is the wrong axis, and ARCH can't `plan advance` (condition unmet) —
 a deadlock for that chain, non-blocking to other work. Intentional on both sides (design part 2 §3; R10.1/R10.2), so a design
 question, not a snap fix. Preliminary options: 1 no change (ARCH advances the purpose early); 2 narrow charterAllows loosening for
-a waited-on provider job (needs a reliable "waits-on" read; owner's word); 3 a build-plan provider-fix phase. RECORDED + acked to
-coordinator; NEEDS deeper research before proposing; queued behind the classifier matter.
+a waited-on provider job (needs a reliable "waits-on" read; owner's word); 3 a build-plan provider-fix phase. OWNER INPUT (3 Dec,
+#55): he weighed deferring the blocked jobs to a later round, keeping their work and freeing their slots. VERIFIED: blocked jobs
+already DON'T hold slots (holdsSlot, views.mjs:5; live 6 in use of 8, 4 blocked excluded) and their work is preserved on the PR
+branch (contingent on matter B); side effect: they read as open_no_session. CRUX is purpose-completion, not slots/work: "convert
+every module" can't complete with 4 unconverted, so ARCH can't plan-advance. Two strategies put to him: **A** fix now (loosen
+charterAllows, build-ready); **Defer** add a later provider-fix purpose + a complete-with-deferrals rule (short design write-up
+first, owner's word). Awaiting his marked direction (A / design deferral / both).
 
 **The job-commit gap** — `job-commit-gap-03dec.md`: provenance-routes #2 / PR 1913 (civicsmith, via coordinator #23, 3 Dec),
 #54's queued matter B. PROVEN from the code: `p4 push` pushes `HEAD` only (commands.mjs:194) and `writeUsesFiles` commits
