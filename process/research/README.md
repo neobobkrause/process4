@@ -9,6 +9,16 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**The service `next()` vs. the GitHub selector (R10.1 dead branches + R10.2 two scope systems)** — `service-next-and-scope-03dec.md`:
+the owner's 3 Dec decisions (remove the dead branches if unused; consolidate the two scope representations). The map shows both are
+one root — the service `next()` reimplements selection from an incomplete source set, so `s.waiting`/`s.offered`/`s.refusals` are
+unfed (no producer for the six `work.*`/`notice.*`/`notify.*`/`merge.refused` kinds; `s.refusals` has no reader), and the service
+path can drive **conversion rounds only** (it cannot surface flaws + unmet requirements for a refactor/default round — the
+`waiting-work` record it would need is carried into the store but read by no service view). Options to the owner: **R** remove
+(conversion-only), **C (recommended)** have the service next-job reuse the proven GitHub `chooseNext`/`workOf` (reads the one
+authoritative record set the store already carries) with the charter as the gate — removes the branches, consolidates scope, makes
+refactor rounds work — or **S** build the store out to parity. Awaiting his direction (a design change to how the service picks work).
+
 **The records-check gate (suites over 3 minutes)** — `records-check-gate-02dec.md`: the owner's "Decision: develop a
 records-check gate for suites over 3 minutes; keep re-running suites at or under 3 minutes" (2 Dec). Extend the proven product
 result-check model (tests run once in the session; the required check reads a SHA-bound record via `run verdict`, build text 1
