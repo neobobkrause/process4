@@ -84,11 +84,13 @@ test('renderPanel renders the halted state with the stop words, a resume control
 
 test('renderPanel offers a slot-limit control composed from the product and the current number (R5.3)', () => {
   const html = renderPanel({ dashboard: fullDashboard, anomalies: fullAnomalies, product: 'civicsmith' });
-  assert.ok(html.includes('id="cfgSlots"'), 'a prominent slot-max configure tile is offered');
-  assert.ok(html.includes('id="slotCmd"'), 'the slot tile carries the composed-instruction element');
+  // The Job slots tile is clickable and opens the slot-change dialog, which carries the composed instruction.
+  assert.ok(html.includes('class="tile act" id="tileSlots"'), 'the Job slots tile is clickable');
+  assert.ok(html.includes('id="slotModal"'), 'a slot-change dialog is offered');
+  assert.ok(html.includes('id="slotCmd"'), 'the dialog carries the composed-instruction element');
   assert.ok(html.includes('Instruction: set civicsmith job slots to 8.'), 'the slot command is composed from the product and the current number');
-  // While running the open-jobs bar reads "working", not held.
-  assert.ok(html.includes('>working<') || html.includes('working</span>'), 'the working label shows while running');
+  // While running the open-jobs note reads "working", not held.
+  assert.ok(html.includes('working') && !html.includes('held (stopped)'), 'the working label shows while running');
 });
 
 test('renderPanel degrades to calm empty states on a near-empty store, without throwing', () => {
@@ -143,12 +145,14 @@ test('renderPanel shows "not fed yet" for plan/charter and roles when the store 
   assert.ok(h2.includes('No standing roles recorded'), 'a fresh store keeps the calm empty roles state');
 });
 
-test('renderPanel offers a schedule-a-stop control, and shows a pending scheduled round-stop with a clear control', () => {
-  // none pending: offers to schedule, composing the instruction from the current round (surface-and-type)
+test('renderPanel offers a compact stop-at-end-of-this-round checkbox, and a clear control when one is pending', () => {
+  // none pending: the compact stop line is a checkbox fixed to THIS round (no arbitrary round-N input), composing the instruction
   const d = { ...fullDashboard, round: 3, round_stop: null };
   const h = renderPanel({ dashboard: d, anomalies: fullAnomalies, product: 'civicsmith' });
-  assert.ok(h.includes('id="cfgRoundStop"'), 'a prominent round-stop configure tile is offered');
-  assert.ok(h.includes('id="rsCmd"'), 'the round-stop tile carries the schedule-instruction element');
+  assert.ok(h.includes('id="stopLine"'), 'the compact scheduled-stop line is offered');
+  assert.ok(h.includes('id="rsCheck"'), 'it is a checkbox');
+  assert.ok(!h.includes('id="rsIn"'), 'the arbitrary round-number input is dropped');
+  assert.ok(h.includes('id="rsCmd"'), 'it carries the schedule-instruction element');
   assert.ok(h.includes('Instruction: stop civicsmith development at the end of round 3.'), 'composed from the product and the current round');
   // pending: shows the scheduled round and a clear control
   const d2 = { ...fullDashboard, round: 3, round_stop: { round: 5, words: 'stop after round 5' } };
@@ -156,6 +160,20 @@ test('renderPanel offers a schedule-a-stop control, and shows a pending schedule
   assert.ok(h2.includes('round 5'), 'the scheduled round shows');
   assert.ok(h2.includes('id="rsClearCmd"'), 'a clear control is offered while one is pending');
   assert.ok(h2.includes('Instruction: clear the scheduled stop on civicsmith development.'), 'the clear command is composed');
+  // while halted, the compact schedule line is not shown (the stop already stands)
+  const d3 = { ...fullDashboard, running: false, stop: { words: 'stop', at: 'x' }, round_stop: null };
+  const h3 = renderPanel({ dashboard: d3, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(!h3.includes('id="rsCheck"'), 'no schedule checkbox while halted');
+});
+
+test('renderPanel makes the Open-jobs and Anomalies tiles drill down, listing jobs with status', () => {
+  const mq = { ready: [{ pr: 41, module: 'orders', verdict: 'merges', waited_min: 3, held_by: [] }], not_ready: [{ pr: 42, module: 'dates', why: 'blocked by pricing' }] };
+  const h = renderPanel({ dashboard: fullDashboard, anomalies: fullAnomalies, mergeQueue: mq, product: 'civicsmith' });
+  assert.ok(h.includes('class="tile act" id="tileOpen"'), 'the Open jobs tile is clickable');
+  assert.ok(h.includes('id="jobsModal"'), 'the open-jobs drill-down dialog is present');
+  assert.ok(h.includes('>orders<') && h.includes('>dates<'), 'each open job is listed by module');
+  assert.ok(h.includes('>ready<') && h.includes('>blocked<'), 'each job shows its status');
+  assert.ok(h.includes('id="anomModal"'), 'the anomalies drill-down dialog is present');
 });
 
 test('renderPanel handles a wholly missing argument without throwing', () => {

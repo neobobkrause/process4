@@ -131,6 +131,7 @@ test('dashboard --html fetches the dashboard and anomalies views and prints the 
   const svc = fakeService({
     dashboard: { now: '2026-12-01T00:00:00Z', running: true, stop: null, tranche: 't3', round: 2, focus: null, plan: null, slots: { number: 8, in_use: 3, free: 5 }, jobs: { open: 3, ready: 1, waiting: 0, blocked: 0, merged: 4, closed: 0, next: { module: 'orders', kind: 'conversion' }, next_why: null }, roles: {}, anomaly_counts: { ready_waiting: 0, open_no_session: 0, merged_not_archived: 0, over_slots: 0, outside_charter: 0, scope_vs_charter: 0 }, words_recorded: 0, latest_words: [] },
     anomalies: { merged_not_archived: [], ready_waiting: [], open_no_session: [], over_slots: null, outside_charter: [], scope_vs_charter: [] },
+    'merge-queue': { rule_y: false, ready: [{ pr: 41, module: 'orders', verdict: 'merges', waited_min: 3, held_by: [] }], not_ready: [{ pr: 42, module: 'dates', why: 'in progress' }] },
   });
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.equal(dashboardCmd(ctx, { html: true, now: '2026-12-01T00:00:00Z', _: [] }), 0);
@@ -139,9 +140,10 @@ test('dashboard --html fetches the dashboard and anomalies views and prints the 
   assert.ok(text.includes('<title>Development Control Panel</title>'));
   assert.ok(text.includes('Instruction: stop proddy development.'), 'the halt command uses the product');
   assert.ok(text.includes('orders'), 'the next job reaches the page');
-  // Both views were read, each as a GET.
+  // The three views were read, each as a GET (the merge-queue feeds the Open-jobs drill-down).
   assert.ok(svc.seen.some((s) => s.startsWith('GET /p/proddy/dashboard?')), svc.seen.join(' '));
   assert.ok(svc.seen.some((s) => s.startsWith('GET /p/proddy/anomalies?')), svc.seen.join(' '));
+  assert.ok(svc.seen.some((s) => s.startsWith('GET /p/proddy/merge-queue?')), svc.seen.join(' '));
   assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
 });
 
