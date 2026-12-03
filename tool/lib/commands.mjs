@@ -29,7 +29,7 @@ import { loadTree } from './notice/model.mjs';
 import { writeOut } from './notify.mjs';
 import { usesReading, writeUsesFiles } from './usescmd.mjs';
 import { isUsesPath, readUses, usesPath } from './usesfile.mjs';
-import { actingSession, sendJobEvent, sendModuleUses } from './jobevents.mjs';
+import { actingSession, sendJobEvent, sendModuleUses, sendTrancheDropped } from './jobevents.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
 const CANCELLED = ['cancelled', 'skipped'];
@@ -671,6 +671,9 @@ export function merge(ctx, n) {
   ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
   // The live mirror: record the merge of a job in the state service where one is configured (a no-op otherwise, fail-safe).
   if (module) sendJobEvent(ctx, 'merged', n, { pr: n, by: actingSession() });
+  // A drop pull request carries no module; tell the service so the store reverts the dropped tranche's converted-state at once
+  // rather than carrying it wrong until the next reconcile/import (register R7.1). Fail-safe, like the job mirror.
+  else { const dropped = pr.head?.ref?.match(DROP)?.[1]; if (dropped) sendTrancheDropped(ctx, dropped); }
   return 0;
 }
 

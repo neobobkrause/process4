@@ -34,12 +34,14 @@ halt/resume/slot controls.
 **The verification discipline (option B)** — Process4 applies its own rigor to itself (the owner's "Decision: enact option B",
 2 Dec). The living register is `process/requirements-register.md` (per area, what the process must guarantee + status); the
 catch-up audit that opened it is `verification-discipline-02dec.md` (evidence by file:line). #47 landed R4.1 (dashboard honest
-under a stop; deployed + verified on the live store) and R6.2/R9.1 (ARCH's starting text owns the build-plan and session-feed
-commands) in PR 569, and folded the discipline into design 06d + the decision record in its govdocs PR. REMAINING for #48 (in
-the register, severity-ranked): panel R4.4/R4.5/R5.1/R5.3 (per-round counts, stop-aware working bar, resume + slot-max
-controls); R2.4/R4.3 import boundary + "not fed yet"; R7.1 service drop-awareness; R7.2 completion signal; R8.4 retest-order
-measure; R10.1/R10.2 dead branches + scope reconciliation; R11.1 the missing tests; R1.3 records refold; and the fuller R3.1
-cut-over fold into a build text.
+under a stop) and R6.2/R9.1 (ARCH owns the build-plan/session-feed commands); #48 landed the dashboard-honesty wave (R4.3/R4.4/
+R4.5/R5.1/R5.3), the round boundary + scheduled round-stop, and the records-check gate (dormant). #49 closed **R7.1 on the service
+path** — a drop pull request's merge now mirrors `tranche.dropped` and the reducer reverts converted-state to only conversions
+merged since the drop (mirrors the GitHub hasConverted rule), so the live store is no longer wrong after a drop until a reconcile.
+REMAINING (in the register, severity-ranked): R2.4/R4.3 import anomaly boundary; R7.2 completion signal (ARCH judges by design);
+R8.4 retest-order (measure at the refactor round); R10.1/R10.2 dead branches + scope reconciliation (likely owner design
+questions, not removal); R5.5 configure-half client-JS tests; the R2.1/R6.3/R11.1 encoding tests; R1.3 records refold; the fuller
+R3.1 cut-over fold into a build text.
 
 **The administrator tool / records store** — civicsmith's critical path; the keystone (Rule 4, the write-budget live
 pool and general test-selection all ride on it):
