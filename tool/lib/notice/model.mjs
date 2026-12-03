@@ -80,11 +80,16 @@ export function loadTree(root) {
     }
   }
   const owners = new Map();
+  // A path under a node_modules or .git folder is never a product module's own code — walk() leaves those out of a
+  // module's files the same way. A declaration the reader resolves into one (a package's .d.ts that augments a host
+  // global, such as esbuild's `declare global { interface URL {} }`) must not be attributed to the module whose folder
+  // happens to hold that node_modules, or plain uses of the host global become false order faults against it.
+  const underVendor = (r) => /(^|\/)(node_modules|\.git)\//.test(r);
   const moduleOfFile = (file) => {
     if (owners.has(file)) return owners.get(file);
     const rel = path.relative(root, file);
     const r = rel.split(path.sep).join('/');
-    const m = rel.startsWith('..') || path.isAbsolute(rel) || isLeftOut(r) ? null : owner(entries, r)?.name ?? null;
+    const m = rel.startsWith('..') || path.isAbsolute(rel) || underVendor(r) || isLeftOut(r) ? null : owner(entries, r)?.name ?? null;
     owners.set(file, m);
     return m;
   };
