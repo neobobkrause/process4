@@ -272,20 +272,46 @@ export function slots(view, states) {
   return { share, inUse: jobs + walkers, from: note ? `the owner's slot number (${note.words || note.number})` : 'process.json' };
 }
 
+// The providers a currently-blocked, in-scope conversion waits on: for each open conversion job whose block still holds, the
+// modules named in its `blocked.by` (for a first-n charter, only where the blocked conversion's own module is in the first n;
+// a provider is earlier in the order than its user, so it is itself in the first n). Under a conversions-only or first-n
+// charter these providers may be worked even when their own work is not a conversion, so a conversion blocked on a provider's
+// correction is not deadlocked by the charter (design part 2 §3; the owner's "Decision: A", 3 December 2026). It loosens only
+// and is auto-closing: a provider drops out the moment no blocked conversion names it (its block ends when the correction
+// merges, or its conversion job closes). An ordinary charter — and the GitHub backend, which passes none — needs none.
+export function providersBlockingConversion(view, charter) {
+  const out = new Set();
+  if (!charter || charter.kind === 'ordinary') return out;
+  const scope = charter.kind === 'first-n'
+    ? new Set(view.modules.filter((m) => m.order != null).sort((a, b) => a.order - b.order).slice(0, charter.n || 0).map((m) => m.name))
+    : null;
+  for (const m of view.modules) {
+    if (scope && !scope.has(m.name)) continue;
+    const pr = openJob(view, m.name);
+    if (!pr || view.jobBlock(pr.number)?.kind !== 'conversion') continue; // only a conversion blocked on a provider counts
+    const b = blockOf(view, pr);
+    if (b?.holds) for (const by of [].concat(b.by)) out.add(by);
+  }
+  return out;
+}
+
 // A charter (the state-service backend's current purpose) gates which of a module's work may be handed out now, on top of the
 // round-record scope. A first-n charter restricts to the first n modules by order; a conversions-only or first-n charter allows
 // only conversion work (and a told module's notice work where the charter's `notices` is 'work'). An ordinary charter — and the
 // GitHub backend, which passes none — gate nothing, so the proven selector drives every kind of work and refactor and default
 // rounds work on both backends. The round-record scope (scopeOf) stays the one scope axis; the charter is the orthogonal
 // kind/first-n filter the build plan sets (design part 2, section 3; R10.1/R10.2). A job handed out again after a block is
-// existing work, not a new start, so the charter does not re-gate it.
-export function charterAllows(charter, view, module, w) {
+// existing work, not a new start, so the charter does not re-gate it. One narrowing of the kind-filter: a provider a currently-
+// blocked in-scope conversion waits on (`unblockers`, from providersBlockingConversion) is allowed its work whatever its kind,
+// so the conversion purpose is not deadlocked by a provider correction it needs (the owner's "Decision: A", 3 December 2026).
+export function charterAllows(charter, view, module, w, unblockers = null) {
   if (!charter || charter.kind === 'ordinary') return true;
   const kindOk = w.kind === 'conversion' || (w.kind === 'told' && charter.notices === 'work');
-  if (charter.kind === 'conversions-only') return kindOk;
+  const unblocks = !!unblockers && unblockers.has(module);
+  if (charter.kind === 'conversions-only') return kindOk || unblocks;
   if (charter.kind === 'first-n') {
     const firstN = view.modules.filter((m) => m.order != null).sort((a, b) => a.order - b.order).slice(0, charter.n || 0).map((m) => m.name);
-    return firstN.includes(module) && kindOk;
+    return (firstN.includes(module) && kindOk) || unblocks;
   }
   return true;
 }
@@ -308,7 +334,8 @@ function rankReady(view, ready) {
 // 'none the charter ... allows'; `above` the ground of a told start above the slot number; `later` the told modules that wait.
 export function chooseNext(view, states, s, charter) {
   const all = readyWork(view, states);
-  const ready = rankReady(view, charter ? all.filter((x) => x.ready_again || charterAllows(charter, view, x.module, workOf(view, x.module))) : all);
+  const unblockers = charter ? providersBlockingConversion(view, charter) : null;
+  const ready = rankReady(view, charter ? all.filter((x) => x.ready_again || charterAllows(charter, view, x.module, workOf(view, x.module), unblockers)) : all);
   if (!ready.length) return { pick: null, why: all.length ? `none the charter (${charter.kind}) allows` : 'none ready', later: [] };
   if (s.inUse < s.share) return { pick: ready[0], later: [] };
   const order = new Map(view.modules.map((m) => [m.name, m.order]));

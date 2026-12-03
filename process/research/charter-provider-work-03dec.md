@@ -76,6 +76,9 @@ Awaiting his marked direction: `Decision: build A`, `Decision: design the deferr
 general rule). Surfaced in chat 3 Dec.
 
 ## Status
-NON-BLOCKING (does not stop other work). Recorded 3 Dec; acknowledged to coordinator #23. Options (A / defer) now put to the
-owner with the verified slot/work facts; awaiting his marked direction. The deferral path still needs the short design write-up
-(the completion-with-deferrals rule; part 2 §3 / R10.1/R10.2 implications) before it is built; option A is build-ready.
+RESOLVED — the owner's "Decision: A" (3 Dec 2026). BUILT (#55): `providersBlockingConversion` + a loosened `charterAllows`
+(tool/lib/round.mjs) so `next-job` dispatches a provider correction an open, in-scope, blocked conversion waits on, under a
+conversions-only or first-n charter; widens only, auto-closing (round.test.mjs: option-A unit tests). Folded: design part 2 §3;
+decision record (dd4). Outcome in the decision record. civicsmith picks it up on its next version move (carries the new tip);
+the deadlock then clears as ARCH places the docprofile/membership corrections and `next-job` hands them out. The defer
+alternative was not taken (kept here for the record).
