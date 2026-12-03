@@ -9,15 +9,15 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
-**The service `next()` vs. the GitHub selector (R10.1 dead branches + R10.2 two scope systems)** — `service-next-and-scope-03dec.md`:
-the owner's 3 Dec decisions (remove the dead branches if unused; consolidate the two scope representations). The map shows both are
-one root — the service `next()` reimplements selection from an incomplete source set, so `s.waiting`/`s.offered`/`s.refusals` are
-unfed (no producer for the six `work.*`/`notice.*`/`notify.*`/`merge.refused` kinds; `s.refusals` has no reader), and the service
-path can drive **conversion rounds only** (it cannot surface flaws + unmet requirements for a refactor/default round — the
-`waiting-work` record it would need is carried into the store but read by no service view). Options to the owner: **R** remove
-(conversion-only), **C (recommended)** have the service next-job reuse the proven GitHub `chooseNext`/`workOf` (reads the one
-authoritative record set the store already carries) with the charter as the gate — removes the branches, consolidates scope, makes
-refactor rounds work — or **S** build the store out to parity. Awaiting his direction (a design change to how the service picks work).
+**The control panel's configure-half (the one-click switch)** — `configure-half-03dec.md`: the owner's "get going on the one-click
+control panel" (3 Dec), building on his "Decision: B now, then a true one-click switch as part of the configure-half design"
+(2 Dec). The crux: the permission checker refuses a relayed standing-note write, so a click must become his OWN authenticated
+marked word, not a page's say-so. Options to him (rule 1): **A** no change (surface-and-type, already built); **B (recommended)**
+authenticate by his claude.ai identity on his owner-only panel — a click delivers his instruction through the panel's authenticated
+owner→session channel (the artifact comment/wake already proven), and the coordinator writes it; no new secret, no forgeable
+page→store write; binary controls (halt/lift/round-stop/slot) first, free-text purpose edits later; **C** an owner-held store key
+(literal direct write) — no safe custody path here (the proxy injects session keys, not the browser's), so not recommended.
+Awaiting his ruling on the B proposition before any write control is built (rule 10).
 
 **The records-check gate (suites over 3 minutes)** — `records-check-gate-02dec.md`: the owner's "Decision: develop a
 records-check gate for suites over 3 minutes; keep re-running suites at or under 3 minutes" (2 Dec). Extend the proven product
@@ -179,6 +179,12 @@ import read-reduction (PR 566). The separate "bulk uses more idle budget while s
 
 ## Resolved (folded; outcomes in the decision record, files kept in `process/research/`)
 
+- **3 Dec** — the service `next()` vs. the GitHub selector (`service-next-and-scope-03dec.md`): the owner's "Decision: Reuse the
+  proven picker over the store records" (3 Dec). SHIPPED #50 (PR 584, worker v6): the service next-job reuses the proven
+  chooseNext/workOf over the stored records with the charter as an orthogonal kind-filter; the dead event parallel (work.*,
+  merge.refused; waiting/offered/refusals) is removed (R10.1) and the round-record scope is the one scope axis (R10.2); refactor/
+  default rounds now work on the service backend. Outcome in the decision record (the tranche-opens entry, dd1) and the register
+  (R10.1/R10.2 MET).
 - **3 Dec** — onboarding clean store bring-up/import (`onboarding-store-import-02dec.md`): the import-key choice (exact vs.
   approximate historical times) and the fresh-store-vs-retrofit distinction, folded into design part 6 §8 on the owner's
   "Decision: C" (3 Dec, his standing page) — the decision-relevant parts now; the per-product deploy mechanics stay in
