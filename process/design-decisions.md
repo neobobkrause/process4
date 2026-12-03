@@ -594,6 +594,10 @@ On the build plan of purposes: "Decision: the build plan of purposes, option B" 
 The options put: 0 no change; A a single current purpose the owner states each time; B the build plan — an ordered sequence of
 purposes with completion conditions, the tool advancing automatically, the default when none remains (recommended, his
 direction). Grounds: `process/research/build-plan-purposes-27nov.md`.
+On whether the completion condition needs an automatic "every module converted" signal to gate advancement, or ARCH's
+determination is enough (register R7.2): "Decision: ARCH's judgment is sufficient" — 3 December 2026 (on his standing page). This
+confirms the design as it stands — advancement is the tool's computation on ARCH's determination, not an automatic gate — so no
+change; adding an automatic completion gate would be a new gate (rule 2), and is not wanted.
 
 ### Subject: A tranche ends: clean, merged with its flaws named, or dropped
 
