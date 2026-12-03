@@ -169,6 +169,11 @@ import read-reduction (PR 566). The separate "bulk uses more idle budget while s
 
 ## Resolved (folded; outcomes in the decision record, files kept in `process/research/`)
 
+- **3 Dec** — onboarding clean store bring-up/import (`onboarding-store-import-02dec.md`): the import-key choice (exact vs.
+  approximate historical times) and the fresh-store-vs-retrofit distinction, folded into design part 6 §8 on the owner's
+  "Decision: C" (3 Dec, his standing page) — the decision-relevant parts now; the per-product deploy mechanics stay in
+  research/the build text until the records-store trial proves them (option B, after the trial). Outcome in the decision record
+  (the state-service bring-up entry, dd3). The staged `work/onboarding-*` branches are superseded by the fold on current main.
 - **2 Dec** — the Worker/Durable-Object platform cluster (`civicsmith-worker-tool-gaps-02dec.md`) is COMPLETE on the owner's
   "Decision: A, B, C and D": A/B/C and node:sqlite-D in PR 543 (#42), and the workerd `ctx.storage.sql` own-table part of D
   (PR 543's backlog item 1) in PR 555 (#44) — all tool-only, no new coding-standard rule text. Civicsmith clears its
