@@ -17,7 +17,14 @@ authenticate by his claude.ai identity on his owner-only panel — a click deliv
 owner→session channel (the artifact comment/wake already proven), and the coordinator writes it; no new secret, no forgeable
 page→store write; binary controls (halt/lift/round-stop/slot) first, free-text purpose edits later; **C** an owner-held store key
 (literal direct write) — no safe custody path here (the proxy injects session keys, not the browser's), so not recommended.
-Awaiting his ruling on the B proposition before any write control is built (rule 10).
+He ruled **"Decision: B, authenticate"** (3 Dec). **#51 BUILT the client side:** the channel is the `user` (`isOwner`) + `comments`
+(`create`, acting as the viewer under consent — claude.ai attributes the comment to the owner, unforgeable) capabilities; each
+binary control gained a null-safe "Send as my instruction" button layered on surface-and-type (`tool/lib/panel.mjs`), tested by a
+self-skipping Playwright harness (R5.5, `panel-oneclick.test.mjs`). Also fixed a bug the browser test caught — the `#editModal`
+overlay (author `display:` beat UA `[hidden]`) was intercepting every click; `[hidden]{display:none!important}`. **Still to
+activate (owner's marked word):** the coordinator declares `{user,comments}`, watches the panel, and writes the note on an
+owner-authored control comment (distinguished from a relay) — `starting_texts/coordinator.md`, wording drafted for sign-off.
+UNPROVEN until live: the checker accepting the coordinator's write when woken by the owner's comment (like part 3 §6).
 
 **The records-check gate (suites over 3 minutes)** — `records-check-gate-02dec.md`: the owner's "Decision: develop a
 records-check gate for suites over 3 minutes; keep re-running suites at or under 3 minutes" (2 Dec). Extend the proven product

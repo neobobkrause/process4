@@ -183,8 +183,9 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
     <button class="btn go" id="resumeBtn">Lift the stop…</button>
   </div>
   <div class="step go" id="resumeStep" hidden>
-    <div class="step-h">To lift the stop and resume development, type this in the coordinator's session:</div>
+    <div class="step-h" data-oc-h="To lift the stop and resume development, send it to the coordinator with one click — or copy it to type yourself:">To lift the stop and resume development, type this in the coordinator's session:</div>
     <div class="step-cmd"><code id="resumeCmd">${esc(liftCmd)}</code><button class="btn mini" id="copyResume">Copy</button></div>
+    <div class="oneclick" hidden><button class="btn go mini" data-cmd="resumeCmd">Send as my instruction</button><span class="oc-status"></span></div>
     <div class="step-note">The panel switches to &ldquo;Running&rdquo; only once the coordinator records your lift — nothing changes until then. <button class="link" id="resumeCancel">Close</button></div>
   </div>` : `
   <div class="statusbar" id="statusbar">
@@ -198,8 +199,9 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
     <button class="btn danger" id="haltBtn">Halt development…</button>
   </div>
   <div class="step" id="haltStep" hidden>
-    <div class="step-h">To halt development, type this in the coordinator's session:</div>
+    <div class="step-h" data-oc-h="To halt development, send it to the coordinator with one click — or copy it to type yourself:">To halt development, type this in the coordinator's session:</div>
     <div class="step-cmd"><code id="haltCmd">${esc(haltCmd)}</code><button class="btn mini" id="copyHalt">Copy</button></div>
+    <div class="oneclick" hidden><button class="btn danger mini" data-cmd="haltCmd">Send as my instruction</button><span class="oc-status"></span></div>
     <div class="step-note">The panel switches to &ldquo;Halted&rdquo; only once the coordinator records your stop — nothing changes until then. <button class="link" id="previewHalt">Preview the halted view</button> · <button class="link" id="haltCancel">Close</button></div>
   </div>`;
 
@@ -216,8 +218,9 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
     <button class="btn" id="rsClearBtn">Clear…</button>
   </div>
   <div class="step go" id="rsClearStep" hidden>
-    <div class="step-h">To clear the scheduled stop, type this in the coordinator's session:</div>
+    <div class="step-h" data-oc-h="To clear the scheduled stop, send it to the coordinator with one click — or copy it to type yourself:">To clear the scheduled stop, type this in the coordinator's session:</div>
     <div class="step-cmd"><code id="rsClearCmd">${esc(clearCmd)}</code><button class="btn mini" id="rsClearCopy">Copy</button></div>
+    <div class="oneclick" hidden><button class="btn go mini" data-cmd="rsClearCmd">Send as my instruction</button><span class="oc-status"></span></div>
     <div class="step-note">Nothing changes until your word is recorded. <button class="link" id="rsClearCancel">Close</button></div>
   </div>` : `
   <div class="roundstop" id="roundStopBar">
@@ -225,9 +228,10 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
     <button class="link" id="rsSetBtn">Schedule a stop…</button>
   </div>
   <div class="step" id="rsSetStep" hidden>
-    <div class="step-h">Stop at the end of a round — type this in the coordinator's session:</div>
+    <div class="step-h" data-oc-h="Stop at the end of a round — send it to the coordinator with one click, or copy it to type yourself:">Stop at the end of a round — type this in the coordinator's session:</div>
     <div class="rs-row">round <input id="rsIn" type="number" min="1" value="${esc(curRound)}" data-prod="${esc(prod)}"><button class="btn mini" id="rsCopy">Copy</button></div>
     <code id="rsCmd">${esc(schedCmd)}</code>
+    <div class="oneclick" hidden><button class="btn mini" data-cmd="rsCmd">Send as my instruction</button><span class="oc-status"></span></div>
     <div class="step-note">Nothing changes until your word is recorded; the tool stops development when that round's jobs are done. <button class="link" id="rsCancel">Close</button></div>
   </div>`;
 
@@ -308,9 +312,10 @@ ${CSS}
       <div class="note">${slotsNote}</div>
       <button class="link slotctl" id="slotBtn">Change the slot limit…</button>
       <div class="slotstep" id="slotStep" hidden>
-        <div class="step-h">Set the slot limit — type this to the coordinator:</div>
+        <div class="step-h" data-oc-h="Set the slot limit — send it to the coordinator with one click, or copy it to type yourself:">Set the slot limit — type this to the coordinator:</div>
         <div class="slot-row"><input id="slotIn" type="number" min="1" max="64" value="${esc(slots.number ?? 8)}" data-prod="${esc(prod)}"><button class="btn mini" id="copySlot">Copy</button></div>
         <code id="slotCmd">Instruction: set ${esc(prod)} job slots to ${esc(slots.number ?? 8)}.</code>
+        <div class="oneclick" hidden><button class="btn mini" data-cmd="slotCmd">Send as my instruction</button><span class="oc-status"></span></div>
         <div class="step-note">Nothing changes until the coordinator records your word. <button class="link" id="slotCancel">Close</button></div>
       </div>
     </div>
@@ -417,7 +422,7 @@ ${CSS}
   <div class="footnote">
     <b>It updates on its own.</b> The coordinator refreshes this page from the store as development changes — a job merges, a slot frees, a purpose advances, an anomaly appears — so you never reload it.
     <br><br>
-    <b>Monitor vs configure.</b> Everything here is read from the records store, so it is always what the system actually holds, never a session's memory. The green-topped card and the <b>Halt</b> button are <b>controls</b>; by your choice they are surface-and-type — a click shows you the exact words to type to the coordinator, and the panel updates only once your word is recorded, so nothing here changes development on its own. The rest only shows state.
+    <b>Monitor vs configure.</b> Everything here is read from the records store, so it is always what the system actually holds, never a session's memory. The green-topped card and the <b>Halt</b> button are <b>controls</b>; <span id="ocFootnote" data-oc="because you are signed in as the owner, each binary control (halt, lift, the slot limit, the scheduled round-stop) can be sent with one click — the panel posts it as your own authenticated comment to the coordinator, who records it. Nothing is written until the coordinator records your word, and the free-text purpose edits stay copy-and-type.">by your choice they are surface-and-type — a click shows you the exact words to type to the coordinator, and the panel updates only once your word is recorded, so nothing here changes development on its own.</span> The rest only shows state.
   </div>
 
 </div>
@@ -482,6 +487,10 @@ const CSS = `:root{
   color-scheme:dark;
 }
 *{box-sizing:border-box}
+/* The hidden attribute must win: several classes here set their own display (.modal, .step, .slotstep, .oneclick), which would
+   otherwise override the user-agent [hidden] rule (author beats UA) and leave the edit overlay and every step showing, blocking
+   clicks. Make [hidden] authoritative so a hidden element stays hidden until its script removes the attribute. */
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--fg);font:400 15px/1.5 var(--body);
   -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
 .wrap{max-width:70rem;margin:0 auto;
@@ -635,6 +644,14 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
 .authnote{display:flex;gap:11px;background:var(--warn-soft);border:1px solid var(--line);
   border-left:3px solid var(--warn);border-radius:9px;padding:12px 14px;margin-top:4px;font-size:13px}
 .authnote b{font-family:var(--display)}
+.authnote.oneclick-on{background:var(--good-soft);border-left-color:var(--good)}
+
+/* configure-half: the owner's one-click send. Hidden until the page confirms, on load, that the signed-in
+   viewer is the owner and the comments capability is available; otherwise the surface-and-type step stands alone. */
+.oneclick{display:flex;flex-wrap:wrap;gap:9px 11px;align-items:center;margin-top:2px}
+.oc-status{font-size:12.5px;color:var(--muted);line-height:1.5;flex:1;min-width:12rem}
+.oc-status.ok{color:var(--good)} .oc-status.err{color:var(--bad)}
+.oc-or{font-size:12px;color:var(--muted)}
 
 .anom{display:flex;align-items:flex-start;gap:10px;font-size:13.5px;padding:10px 0;border-bottom:1px solid var(--line)}
 .anom:last-child{border-bottom:0}
@@ -790,4 +807,53 @@ const JS = `(function(){
   var sync=$('syncLine');
   if(sync){var rendered=sync.getAttribute('data-rendered')||'',secs=0;
     setInterval(function(){secs+=1;sync.textContent=rendered+(rendered?' · ':'')+'synced '+secs+'s ago';},1000);}
+
+  // Configure-half (the owner's Decision: B, authenticate, 3 Dec). Each binary control can be SENT with one click as the
+  // owner's own authenticated comment to the coordinator, who then records it — never the page writing on its own say-so.
+  // Purely additive over surface-and-type and null-safe: it turns on only after the page confirms, on load, that the artifact
+  // runtime is present, the signed-in viewer is the OWNER (user.isOwner()), and the comments capability is available. Absent
+  // any of these — a plain HTML file, a non-owner, a view where the capability resolves null — the copy-and-type step stands
+  // alone. claude.ai attributes the comment to the signed-in viewer, so the page cannot forge the owner's word, and create()
+  // posts only from this deliberate click (never on load). The coordinator still verifies the owner authored it before writing.
+  function ocStatus(el,cls,msg){if(!el)return;el.className='oc-status'+(cls?(' '+cls):'');el.textContent=msg;}
+  function ocSend(comments,btn,status){
+    var src=$(btn.getAttribute('data-cmd'));var text=src?(src.textContent||'').trim():'';
+    if(!text){ocStatus(status,'err','Nothing to send.');return;}
+    btn.disabled=true;ocStatus(status,'','Sending as your instruction…');
+    Promise.resolve().then(function(){return comments.anchorFor(btn);})
+      .then(function(anchor){return comments.create({anchor:anchor,text:text});})
+      .then(function(){ocStatus(status,'ok','Sent as your instruction. The coordinator records it next; this panel updates when it does.');})
+      .catch(function(e){
+        btn.disabled=false;var code=e&&e.code;
+        if(code==='consent_required')ocStatus(status,'err','Not sent — you did not allow the panel to comment as you. Copy the words above and type them instead.');
+        else if(code==='forbidden'){ocStatus(status,'err','This view cannot post as you — copy the words above and type them instead.');btn.disabled=true;}
+        else if(code==='rate_limited')ocStatus(status,'err','Too many just now — wait a moment, or copy the words above and type them.');
+        else ocStatus(status,'err','Could not send'+(code?(' ('+code+')'):'')+'. Copy the words above and type them instead.');
+      });
+  }
+  function ocEnable(comments){
+    var fn=$('ocFootnote');if(fn&&fn.getAttribute('data-oc'))fn.textContent=fn.getAttribute('data-oc');
+    [].forEach.call(document.querySelectorAll('[data-oc-h]'),function(h){var t=h.getAttribute('data-oc-h');if(t)h.textContent=t;});
+    var note=document.querySelector('.authnote');if(note)note.classList.add('oneclick-on');
+    [].forEach.call(document.querySelectorAll('.oneclick'),function(box){
+      box.hidden=false;
+      var btn=box.querySelector('button[data-cmd]'),status=box.querySelector('.oc-status');
+      if(!btn)return;
+      var or=document.createElement('span');or.className='oc-or';or.textContent='or copy above to type it yourself';box.appendChild(or);
+      btn.addEventListener('click',function(){ocSend(comments,btn,status);});
+    });
+  }
+  if(window.claude&&typeof claude.use==='function'){
+    Promise.resolve().then(function(){
+      var pU;try{pU=claude.use('user');}catch(e){pU=null;}
+      var pC;try{pC=claude.use('comments');}catch(e){pC=null;}
+      return Promise.all([Promise.resolve(pU).catch(function(){return null;}),Promise.resolve(pC).catch(function(){return null;})]);
+    }).then(function(r){
+      var user=r[0],comments=r[1];
+      if(!comments||typeof comments.create!=='function'||typeof comments.anchorFor!=='function')return;
+      return Promise.resolve().then(function(){
+        try{return user&&typeof user.isOwner==='function'?user.isOwner():false;}catch(e){return false;}
+      }).then(function(owner){if(owner)ocEnable(comments);},function(){});
+    }).catch(function(){});
+  }
 })();`;
