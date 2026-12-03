@@ -35,8 +35,15 @@ PR 1905, via coordinator #23, 3 Dec) — `p4 check pdf-pixels` raises 63 false o
 esbuild's `pdf-worker/node_modules/esbuild/lib/main.d.ts` (`declare global { interface URL {} }`) as pdf-worker declaring the
 host global `URL`, so every plain `new URL(...)` looks like a use of pdf-worker (later in order). **FIXED (#54):**
 `moduleOfFile` (model.mjs) now returns null for any `node_modules/`/`.git/` path, mirroring `walk()`'s exclusion, so a package
-`.d.ts` under `<module>/node_modules` is no longer attributed to the module (test:fast 482 + new tool/test/model.test.mjs). The
-`model.mjs` walk/symlink crash is a SEPARATE bug (different function, still open). NON-BLOCKING (pdf-pixels was recorded blocked).
+`.d.ts` under `<module>/node_modules` is no longer attributed to the module (test:fast 482 + new tool/test/model.test.mjs).
+NON-BLOCKING (pdf-pixels was recorded blocked).
+
+**The reader's walks loop on a cyclic directory symlink** — `symlink-walk-cycle-03dec.md`: pdf-reader #8 (civicsmith, 3 Dec) —
+`p4 check` overflowed the stack in `model.mjs` `walk` on a worktree whose `node_modules` symlinked back into the checkout; the
+container filesystem reports the symlink as a real directory through readdir, so the walk descends into the cycle. **FIXED (#54):**
+a real-path cycle guard in `model.mjs` `walk` (enter each real directory once, whatever the filesystem reports the entry kind as)
++ `otherFiles` (refs.mjs) `statSync`→`lstatSync` so it never follows a symlink. Could NOT be reproduced locally (this FS reports
+the symlink correctly); guard is correct-by-construction; `tool/test/symlink-walk.test.mjs` + test:fast 484 green. NON-BLOCKING.
 
 **The control panel's configure-half (the one-click switch)** — `configure-half-03dec.md`: the owner's "get going on the one-click
 control panel" (3 Dec), building on his "Decision: B now, then a true one-click switch as part of the configure-half design"
