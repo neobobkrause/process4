@@ -520,8 +520,13 @@ round he names, from the control panel: the coordinator records a `stop-after-ro
 round completes — the tool opening the next round, or, defensively, `next-job` finding the round already past it — the tool arms
 the ordinary `stop` record with his words and drops the note, so the round finishes and the next round does not start, and it is
 lifted like any stop (design part 4 §10). It is the owner's own stop, scheduled to a boundary, not a new gate (rule 2, with his
-approval). The switch is surface-and-type for now (a click shows the exact words to type to the coordinator); a true one-click
-switch is deferred to the configure-half design of the control panel.
+approval). The switch is surface-and-type until the configure-half is built; the owner has now settled how a one-click control is
+authenticated (his Decision: B, 3 December): a control the owner operates on his own owner-only control panel is his own marked
+word — proven by his claude.ai identity acting on that page and delivered to the coordinator through the panel's authenticated
+owner→session channel, which writes the note — never a session writing on a page's say-so (the permission checker still refuses a
+relayed write, part 1 §4). The binary controls (halt, lift, the round-stop switch, the slot number) are authenticated this way
+first; the free-text purpose edits stay surface-and-type until then. The exact channel mechanism is confirmed when it is built.
+Grounds: `process/research/configure-half-03dec.md`.
 
 **Why.** The owner asked whether ARCH hand-writing the round record "shouldn't" be so, and for the ability to "click a switch
 in the dashboard to stop development when it gets to the end of a specific round"; opening a round, he said, should not need his
@@ -532,6 +537,12 @@ grounds, including the three-block design and the deferral of C: `process/resear
 **The owner's words.** 2 December 2026, in PROCESS #48's session: "Decision: B now, then a true one-click switch as part of the
 configure-half design." (Option B is the scheduled round-stop with a surface-and-type switch and the `round open` boundary; C,
 the true one-click switch, is deferred to the configure-half design.)
+On the configure-half's authentication (how a one-click control becomes his own authenticated marked word — Option A no change /
+B authenticate by his identity on his owner-only panel / C an owner-held store key): "Decision: B, authenticate" — 3 December
+2026, in PROCESS #50's session. (Option B: a control the owner operates on his own owner-only panel is his own marked word,
+proven by his claude.ai identity and delivered to the coordinator through the panel's authenticated owner→session channel, which
+writes the note; no new secret and no forgeable page→store write. The binary controls first; the exact channel mechanism is
+confirmed at build. Grounds: `configure-half-03dec.md`; options put to him on his standing page.)
 
 ### Subject: The records-check gate for a suite over three minutes
 

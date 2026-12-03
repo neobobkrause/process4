@@ -818,7 +818,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 11769,
+      "bytes": 12273,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 56092,
+      "bytes": 57463,
       "header": null,
-      "lines": 566,
+      "lines": 577,
       "last_section": "Entries",
       "homes": [
         {
@@ -1420,7 +1420,7 @@
         },
         {
           "subject": "The records-check gate for a suite over three minutes",
-          "line": 536,
+          "line": 547,
           "key": "The records-check gate for a suite over three minutes"
         }
       ]
