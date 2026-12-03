@@ -30,6 +30,16 @@ question, not a snap fix. Preliminary options: 1 no change (ARCH advances the pu
 a waited-on provider job (needs a reliable "waits-on" read; owner's word); 3 a build-plan provider-fix phase. RECORDED + acked to
 coordinator; NEEDS deeper research before proposing; queued behind the classifier matter.
 
+**The job-commit gap** — `job-commit-gap-03dec.md`: provenance-routes #2 / PR 1913 (civicsmith, via coordinator #23, 3 Dec),
+#54's queued matter B. PROVEN from the code: `p4 push` pushes `HEAD` only (commands.mjs:194) and `writeUsesFiles` commits
+**only the uses files** from the committed tree (usescmd.mjs:163,179-180), so a job's uncommitted working-tree source/test
+edits are silently never pushed — work-loss if the container is reclaimed. `job.md` never tells a job to `git commit` first
+(rule 5/2). Role-agnostic (also lane/coordinator/arch). Auto-commit is unsafe (would sweep built files, rule 10). Options to
+the owner (rule 1): **(i)** a `job.md` instruction to `git commit` edits before `p4 push` (starting-text, his marked word);
+**(ii)** a `p4 push` WARNING when tracked working-tree files have uncommitted changes the push won't carry (a print, not a
+gate — PROCESS authority, rule 2); **(iii)** no change. RECOMMEND (i)+(ii). RECORDED; options surfaced (chat + standing page);
+awaiting his marked word; non-blocking (avoided whenever a job commits).
+
 **The tool attributes a host global to a node_modules .d.ts** — `node-modules-dts-global-03dec.md`: pdf-pixels #8 (civicsmith
 PR 1905, via coordinator #23, 3 Dec) — `p4 check pdf-pixels` raises 63 false order faults because the means/uses reader reads
 esbuild's `pdf-worker/node_modules/esbuild/lib/main.d.ts` (`declare global { interface URL {} }`) as pdf-worker declaring the
