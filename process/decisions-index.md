@@ -56,3 +56,4 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The round boundary, the scheduled round-stop, and the control panel's configure-half authentication (Decision: B) — `design-decisions-3.md`
 - The records-check gate for a suite over three minutes — `design-decisions-3.md`
 - The Auto-mode classifier and the allow-rule mitigation — `design-decisions-4.md`
+- The control panel shows the build plan's progress — `design-decisions-4.md`

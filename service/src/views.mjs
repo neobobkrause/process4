@@ -269,6 +269,36 @@ export function planView(s) {
   };
 }
 
+// How far the current conversion purpose has got (null when it is not measurable): for a conversions-only or first-n charter,
+// the modules the charter scopes (all ordered modules, or the first n) and how many are converted, with the current purpose's
+// name. A conversion purpose completes when every scoped module is converted, so converted-of-total is its honest progress —
+// the count the panel needs to say "how many of the plan's jobs are done". `in_progress` and `blocked` break down the rest by
+// their open job (a module with an open conversion job, or one whose open job is blocked); `not_started` is the remainder with
+// no open job. A pure view: it reads the modules and jobs the store already holds and stores nothing. Null for an ordinary
+// charter (its completion is not module-conversion, so a converted count would misread as progress) or with no ordered modules.
+export function planProgress(s) {
+  const c = s.charter;
+  if (!c || (c.kind !== 'conversions-only' && c.kind !== 'first-n')) return null;
+  const known = Object.entries(s.modules).map(([name, m]) => ({ name, ...m })).filter((m) => m.order != null).sort((a, b) => a.order - b.order);
+  const scope = c.kind === 'first-n' ? known.slice(0, c.n || 0) : known;
+  if (!scope.length) return null;
+  const openConv = new Set(openJobs(s).filter((j) => j.kind === 'conversion' && !j.blocked).map((j) => j.module));
+  const blockedMods = new Set(openJobs(s).filter((j) => j.blocked).map((j) => j.module));
+  const converted = scope.filter((m) => m.converted === true).length;
+  const inProgress = scope.filter((m) => openConv.has(m.name)).length;
+  const blocked = scope.filter((m) => blockedMods.has(m.name)).length;
+  const purpose = s.plan && s.plan.purposes ? (s.plan.purposes[s.plan.current] || null) : null;
+  return {
+    purpose: purpose ? purpose.name : null,
+    kind: c.kind,
+    total: scope.length,
+    converted,
+    in_progress: inProgress,
+    blocked,
+    not_started: Math.max(0, scope.length - converted - inProgress - blocked),
+  };
+}
+
 // The dashboard (D1; Stage D): the control panel's display half, composing the read-only views the store already derives onto
 // one object for the coordinator to render (design part 4 §1: the coordinator renders, the tool derives). It binds nothing and
 // is a new gate nowhere. The tranche and round identifiers come from the round record, which the worker reads from its records
@@ -349,6 +379,7 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
     round: round?.round ?? null,
     focus: s.charter ? { kind: s.charter.kind, n: s.charter.n ?? null, words: s.charter.words } : null,
     plan: planView(s),
+    plan_progress: planProgress(s),
     feeds,
     round_stop: roundStopFromNotes(notes),
     purpose_stop: purposeStopFromNotes(notes),
