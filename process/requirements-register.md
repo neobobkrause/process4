@@ -58,28 +58,37 @@ test where one exists.
 - R5.1 Run-status control: halt and resume. **MET** — halt and a resume/lift control are both offered (surface-and-type); the
   halted strip carries the lift button and the composed "lift the stop" instruction (PR 571, panel.mjs). **Test:** panel.test
   (halted resume control). A *scheduled* stop keyed to a round's end is built (the owner's Decision B, 2 Dec): the
-  `stop-after-round` standing note, armed at the boundary by `round open`/`next-job`, and a surface-and-type switch in the panel
+  `stop-after-round` standing note, armed at the boundary by `round open`/`next-job`, and a prominent one-click tile in the panel
   (design part 4 §10; build text 5 §3). **Test:** nextjob-service.test (round open / next-job arm the stop), panel.test
-  (schedule/clear control), views.test (dashboard surfaces round_stop). The true one-click switch is **built and activated** (#51):
-  the round-stop set/clear controls (and halt/lift/slot) gained an owner-authenticated "Send as my instruction" button (the owner's
+  (round-stop tile), panel-oneclick.test (round-stop tile send), views.test (dashboard surfaces round_stop). The true one-click
+  switch is **built and activated** (#51) and made a **prominent, directly-clickable tile** (#52, the owner's "Decision: yes", 3 Dec):
+  the round-stop set/clear controls (and halt/lift/slot) carry an owner-authenticated "Send as my instruction" button (the owner's
   "Decision: B, authenticate", 3 Dec, dd3). Honoured by the governance (CLAUDE.md: an authenticated action on his own owner-only
   pages is his typed word, PR 588) and the coordinator starting text (declare the `user`/`comments` capabilities; read the panel's
   comments on refresh; write the note on an owner-authored control comment, never a session's). Proven by two rehearsals (a stand-in
   honoured his authenticated panel comment and refused a relayed instruction). Reaches a product on its version move.
-- R5.2 Purpose/focus management (edit/add/reorder). **MET** (surface-and-type; panel.mjs).
-- R5.3 Slot-max control. **MET** — the job-slots tile offers a "change the slot limit" control that composes the slot
-  instruction from the product and the current number (surface-and-type) (PR 571, panel.mjs). **Test:** panel.test (slot control).
+- R5.2 Purpose/focus management. **MET** — the panel's **Round purpose & focus** tile and each purpose card take the owner's
+  **intent** in plain words and send it (one-click authenticated, or surface-and-type); the coordinator drafts the precise,
+  unambiguous name/focus/completion condition that meet his intent and the process4 requirements (a condition ARCH can judge met),
+  proposes it, and sets it on his approval, passing it to ARCH (#52, the owner's "Decision: yes", 3 Dec: "the coordinator should
+  propose text for these fields that meet the intent and requirements"; design part 4 §10; starting_texts/coordinator.md). Reorder
+  stays surface-and-type. **Test:** panel-oneclick.test (purpose intent tile; revise-a-purpose-by-intent card).
+- R5.3 Slot-max control. **MET** — a prominent, directly-clickable **Job slots** tile composes the slot instruction from the
+  product and the number and sends it (one-click authenticated, or surface-and-type) (#52; PR 571, panel.mjs). **Test:** panel.test
+  (slot tile), panel-oneclick.test (slot tile send).
 - R5.4 Controls are surface-and-type (a click can't change development; it shows the words to type). **MET** (panel.mjs).
-- R5.5 The configure-half behaviour is tested. **MET** (#51) — `tool/test/panel-oneclick.test.mjs` drives the real page in Chromium
-  (Playwright, resolved through the global require and **self-skipping** when no browser is present, so the required `tool-tests`
-  run stays green) and checks the one-click send: it reveals only for the signed-in owner with the `comments` capability, posts the
-  exact composed instruction through `comments.create`, confirms, and otherwise (no runtime / non-owner / null capability / declined
-  consent) falls back to surface-and-type. The build itself (the owner's "Decision: B, authenticate", 3 Dec, dd3;
-  `configure-half-03dec.md`): the `user`+`comments` capabilities carry the owner's authenticated comment to the coordinator, who
-  writes the note. **Coordinator activation** (declare the capabilities, watch, write on the owner-authored comment) is pending his
-  marked word on the wording. **UNPROVEN** until live: the checker accepting the coordinator's write when woken by the owner's
-  comment (like part 3 §6). This pass also fixed a click-blocking modal-overlay bug the browser test caught (`[hidden]` now
-  authoritative, panel.mjs).
+- R5.5 The configure-half behaviour is tested. **MET** (#51, extended #52) — `tool/test/panel-oneclick.test.mjs` drives the real page
+  in Chromium (Playwright, resolved through the global require and **self-skipping** when no browser is present, so the required
+  `tool-tests` run stays green) and checks the one-click send on every control: it reveals only for the signed-in owner with the
+  `comments` capability, posts the exact composed instruction through `comments.create`, confirms, and otherwise (no runtime /
+  non-owner / null capability / declined consent) falls back to surface-and-type. #52 added the prominent direct tiles (slot,
+  round-stop) and the purpose **intent** tile + revise-by-intent card (owner intent posted, not final field text). The build (the
+  owner's "Decision: B, authenticate", 3 Dec, dd3; "Decision: yes" for the tiles, 3 Dec; `configure-half-03dec.md`): the
+  `user`+`comments` capabilities carry the owner's authenticated comment to the coordinator, who writes the note or, for a purpose,
+  drafts and proposes the wording. **Coordinator activation** (declare the capabilities, watch, act on the owner-authored comment)
+  is in the coordinator starting text (#51 PR 589; #52 added the purpose-intent path). **UNPROVEN** until live: the checker accepting
+  the coordinator's write when woken by the owner's comment (like part 3 §6). An earlier pass fixed a click-blocking modal-overlay
+  bug the browser test caught (`[hidden]` now authoritative, panel.mjs).
 
 ## Area 6 — Build plan of purposes / gating
 - R6.1 The plan holds ordered purposes each with a completion condition; the tool advances only when met; next-job/merge

@@ -2,9 +2,13 @@
 // the coordinator shows the owner — the owner-approved control-panel design, live from the records store, not a sample. It
 // binds nothing and reads nothing; `p4 dashboard --html` (tool/lib/reports.mjs) fetches the two views and calls this. The big
 // CSS and JS are template constants; only the dynamic data is interpolated, and every interpolated text value is HTML-escaped
-// (the data is ours, but escape for correctness and to never break the page). Monitor on the left of each pair, configure on
-// the right; the controls are surface-and-type — a click shows the exact words to type to the coordinator, nothing acts on its
-// own. Everything degrades to a calm empty state when a field is null or empty, so the page never crashes on a thin store.
+// (the data is ours, but escape for correctness and to never break the page). The configure controls are prominent one-click
+// tiles (the owner's 3 Dec "Decision: yes"): direct tiles for the slot max and the scheduled round-stop, and an intent tile for
+// the round's purpose/focus/completion where the owner expresses intent and the coordinator drafts the precise wording. Each
+// tile keeps the surface-and-type fallback and the owner-gated one-click (the configure-half): a click shows the exact words to
+// type, and for the signed-in owner a button sends them as his own authenticated comment to the coordinator, who records it —
+// nothing acts on its own. Everything degrades to a calm empty state when a field is null or empty, so it never crashes on a
+// thin store.
 
 // HTML-escape one value for text or an attribute. Null/undefined become empty.
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -205,35 +209,71 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
     <div class="step-note">The panel switches to &ldquo;Halted&rdquo; only once the coordinator records your stop — nothing changes until then. <button class="link" id="previewHalt">Preview the halted view</button> · <button class="link" id="haltCancel">Close</button></div>
   </div>`;
 
-  // Scheduled stop at a round's end (R5.1 / the owner's Decision B): a surface-and-type switch. When one is pending the bar
-  // shows it with a clear control; otherwise it offers to schedule one, composing the instruction from a round number
-  // (default the current round). A click never acts — it shows the exact words to type, like every control here.
+  // Configure — the prominent one-click tiles the owner asked for (3 Dec, "Decision: yes"): the controls to reconfigure a round
+  // (the scheduled round-stop and the round's purpose/focus) and to change the slot max, shown as directly-clickable tiles
+  // rather than tucked behind a link. Two kinds: DIRECT one-click tiles for the simple values (slot max, round-stop set/clear) —
+  // the composed instruction is sent as the owner's authenticated comment; and an INTENT tile for the purpose/focus/completion,
+  // where the owner expresses intent in plain words and the coordinator drafts the precise, unambiguous field text and proposes
+  // it for his approval (he never hand-writes the final field text — "proper development results require that the text ...
+  // accurately reflect the intent and be unambiguous"). Every tile keeps the surface-and-type fallback and the null-safe,
+  // owner-gated reveal: the one-click button appears only for the signed-in owner with the comments capability; otherwise the
+  // copy-and-type words stand alone. Nothing acts on a click but the owner's own authenticated send.
   const curRound = d.round != null ? d.round : 1;
   const rstop = d.round_stop || null;
+  const slotDefault = slots.number ?? 8;
   const schedCmd = `Instruction: stop ${prod} development at the end of round ${esc(curRound)}.`;
   const clearCmd = `Instruction: clear the scheduled stop on ${prod} development.`;
-  const roundStopHtml = rstop ? `
-  <div class="roundstop pending" id="roundStopBar">
-    <div class="rs-txt"><span class="rs-pill">Scheduled</span> Development will stop at the end of <b>round ${esc(rstop.round)}</b>${rstop.words ? ` — &ldquo;${esc(rstop.words)}&rdquo;` : ''}. The tool stops it when that round's jobs are done.</div>
-    <button class="btn" id="rsClearBtn">Clear…</button>
-  </div>
-  <div class="step go" id="rsClearStep" hidden>
-    <div class="step-h" data-oc-h="To clear the scheduled stop, send it to the coordinator with one click — or copy it to type yourself:">To clear the scheduled stop, type this in the coordinator's session:</div>
-    <div class="step-cmd"><code id="rsClearCmd">${esc(clearCmd)}</code><button class="btn mini" id="rsClearCopy">Copy</button></div>
-    <div class="oneclick" hidden><button class="btn go mini" data-cmd="rsClearCmd">Send as my instruction</button><span class="oc-status"></span></div>
-    <div class="step-note">Nothing changes until your word is recorded. <button class="link" id="rsClearCancel">Close</button></div>
-  </div>` : `
-  <div class="roundstop" id="roundStopBar">
-    <div class="rs-txt">Stop development at the end of a round — set it now and the tool stops the work when that round's jobs are done.</div>
-    <button class="link" id="rsSetBtn">Schedule a stop…</button>
-  </div>
-  <div class="step" id="rsSetStep" hidden>
-    <div class="step-h" data-oc-h="Stop at the end of a round — send it to the coordinator with one click, or copy it to type yourself:">Stop at the end of a round — type this in the coordinator's session:</div>
-    <div class="rs-row">round <input id="rsIn" type="number" min="1" value="${esc(curRound)}" data-prod="${esc(prod)}"><button class="btn mini" id="rsCopy">Copy</button></div>
-    <code id="rsCmd">${esc(schedCmd)}</code>
-    <div class="oneclick" hidden><button class="btn mini" data-cmd="rsCmd">Send as my instruction</button><span class="oc-status"></span></div>
-    <div class="step-note">Nothing changes until your word is recorded; the tool stops development when that round's jobs are done. <button class="link" id="rsCancel">Close</button></div>
-  </div>`;
+  const rstopTile = rstop ? `
+      <div class="cfgtile" id="cfgRoundStop">
+        <div class="k">Scheduled round-stop</div>
+        <div class="cfg-now"><span class="rs-pill">Scheduled</span> Stop after <b>round ${esc(rstop.round)}</b></div>
+        <div class="cfg-defn">${rstop.words ? `&ldquo;${esc(rstop.words)}&rdquo; — ` : ''}the tool stops development when that round's jobs are done.</div>
+        <code id="rsClearCmd">${esc(clearCmd)}</code>
+        <div class="cfg-actions">
+          <div class="oneclick" hidden><button class="btn go mini" data-cmd="rsClearCmd">Clear the stop — send as my instruction</button><span class="oc-status"></span></div>
+          <button class="btn mini" id="rsClearCopy">Copy words</button>
+        </div>
+      </div>` : `
+      <div class="cfgtile" id="cfgRoundStop">
+        <div class="k">Stop after a round</div>
+        <div class="cfg-defn">Set a round and the tool stops development when that round's jobs are done — a clean boundary, no mid-job halt.</div>
+        <div class="cfg-row"><label>Stop after round <input id="rsIn" type="number" min="1" value="${esc(curRound)}" data-prod="${esc(prod)}"></label></div>
+        <code id="rsCmd">${esc(schedCmd)}</code>
+        <div class="cfg-actions">
+          <div class="oneclick" hidden><button class="btn mini" data-cmd="rsCmd">Schedule the stop — send as my instruction</button><span class="oc-status"></span></div>
+          <button class="btn mini" id="rsCopy">Copy words</button>
+        </div>
+      </div>`;
+  const configureHtml = `
+  <!-- CONFIGURE: prominent one-click tiles -->
+  <section class="card span configure" id="configure">
+    <h2>Reconfigure — one click</h2>
+    <p class="defn">The controls to steer a round. Signed in as the owner, each sends with one click as your own authenticated comment to the coordinator, who records it; otherwise a click shows the exact words to type. Nothing changes until your word is recorded. <b>Halt</b> and <b>lift</b> are on the status bar above.</p>
+    <div class="cfgtiles">
+      <div class="cfgtile" id="cfgSlots">
+        <div class="k">Job slots</div>
+        <div class="cfg-now">Now: <b>${esc(slots.number ?? '—')}</b>${slots.number != null ? ` <span class="cfg-sub">(${esc(slots.in_use ?? 0)} in use)</span>` : ''}</div>
+        <div class="cfg-defn">How many jobs may run at once, across the account.</div>
+        <div class="cfg-row"><label>Set to <input id="slotIn" type="number" min="1" max="64" value="${esc(slotDefault)}" data-prod="${esc(prod)}"></label></div>
+        <code id="slotCmd">Instruction: set ${esc(prod)} job slots to ${esc(slotDefault)}.</code>
+        <div class="cfg-actions">
+          <div class="oneclick" hidden><button class="btn go mini" data-cmd="slotCmd">Set slots — send as my instruction</button><span class="oc-status"></span></div>
+          <button class="btn mini" id="copySlot">Copy words</button>
+        </div>
+      </div>
+      ${rstopTile}
+      <div class="cfgtile wide" id="cfgPurpose">
+        <div class="k">Round purpose &amp; focus</div>
+        <div class="cfg-defn">Describe what this round should achieve, in your own words. The coordinator drafts the precise purpose, focus and completion condition from your intent — unambiguous, and a condition ARCH can judge met — and proposes them for your approval. You don't hand-write the field text.</div>
+        <textarea id="intentIn" rows="3" placeholder="e.g. Aim the next round at the citation-formatting flaws the walk found; finish when every journey's citations render correctly."></textarea>
+        <code id="intentCmd">Instruction: draft the next purpose — intent: ….</code>
+        <div class="cfg-actions">
+          <div class="oneclick" hidden><button class="btn mini" data-cmd="intentCmd" data-oc-done="Sent. The coordinator drafts the precise purpose, focus and completion from your intent and proposes them for your approval.">Send my intent</button><span class="oc-status"></span></div>
+          <button class="btn mini" id="copyIntent">Copy words</button>
+        </div>
+      </div>
+    </div>
+  </section>`;
 
   // Next job for the monitor.
   const nextHtml = j.next ? `<div class="nextjob">
@@ -290,7 +330,7 @@ ${CSS}
   <header>
     <div class="title">
       <h1>Development Control Panel</h1>
-      <div class="sub">What the coordinator renders for you, live from the records store — monitor on the left of each pair, configure on the right.</div>
+      <div class="sub">What the coordinator renders for you, live from the records store — the <b>Reconfigure</b> tiles steer the work with one click; the rest shows state.</div>
     </div>
     <div class="hgroup">
       <span class="prodchip"><span class="d"></span>${esc(prod)}</span>
@@ -301,8 +341,6 @@ ${CSS}
 
   <!-- RUNNING / HALTED -->${statusHtml}
 
-  <!-- SCHEDULED STOP AT A ROUND'S END -->${roundStopHtml}
-
   <!-- KPI TILES -->
   <div class="tiles">
     <div class="tile" id="tileSlots">
@@ -310,14 +348,6 @@ ${CSS}
       <div class="v">${slotsV}</div>
       <div class="meter"><i style="width:${slotPct}%"></i></div>
       <div class="note">${slotsNote}</div>
-      <button class="link slotctl" id="slotBtn">Change the slot limit…</button>
-      <div class="slotstep" id="slotStep" hidden>
-        <div class="step-h" data-oc-h="Set the slot limit — send it to the coordinator with one click, or copy it to type yourself:">Set the slot limit — type this to the coordinator:</div>
-        <div class="slot-row"><input id="slotIn" type="number" min="1" max="64" value="${esc(slots.number ?? 8)}" data-prod="${esc(prod)}"><button class="btn mini" id="copySlot">Copy</button></div>
-        <code id="slotCmd">Instruction: set ${esc(prod)} job slots to ${esc(slots.number ?? 8)}.</code>
-        <div class="oneclick" hidden><button class="btn mini" data-cmd="slotCmd">Send as my instruction</button><span class="oc-status"></span></div>
-        <div class="step-note">Nothing changes until the coordinator records your word. <button class="link" id="slotCancel">Close</button></div>
-      </div>
     </div>
     <div class="tile" id="tileRound">
       <div class="k">${roundTitle}</div>
@@ -336,6 +366,7 @@ ${CSS}
       <div class="note">${anomNote}</div>
     </div>
   </div>
+${configureHtml}
 
   <div class="grid">
 
@@ -351,10 +382,10 @@ ${CSS}
       ${nextHtml}
     </section>
 
-    <!-- PURPOSE MANAGEMENT (configure) -->
-    <section class="card configure">
-      <h2>Purpose &amp; focus — configure</h2>
-      <p class="defn">A <b>purpose</b> is the phase this build is in; its <b>focus</b> is what every job attends to while that purpose runs. The tool advances to the next purpose when ARCH judges the current one's completion condition met — across as many rounds and tranches as that takes. <b>Click any card to edit its purpose, focus or completion.</b></p>
+    <!-- PURPOSE PLAN (monitor + reorder + revise-by-intent) -->
+    <section class="card">
+      <h2>The purpose plan</h2>
+      <p class="defn">A <b>purpose</b> is the phase this build is in; its <b>focus</b> is what every job attends to while that purpose runs. The tool advances to the next purpose when ARCH judges the current one's completion condition met — across as many rounds and tranches as that takes. <b>Click a card to describe a change to that purpose</b> — the coordinator drafts the precise wording and proposes it. Reorder what comes next with the arrows. Add a purpose from the <b>Reconfigure</b> tiles above.</p>
       <div id="purposes">
         ${purposesHtml}
       </div>
@@ -363,12 +394,9 @@ ${CSS}
         <code id="applyCmd"></code>
         <button class="btn mini" id="copyApply">Copy</button>
       </div>
-      <div class="addrow">
-        <button class="btn" id="addBtn">+ Add purpose…</button>
-      </div>
       <div class="authnote">
         <span>⚿</span>
-        <div><b>How these controls work — surface-and-type.</b> A control never changes development on its own. Editing a card, halting, or reordering shows you the exact words to type to the coordinator — the route you use today — and the panel updates only once your word is recorded. So a stray or mistaken click can never halt or re-aim the work.</div>
+        <div><b>How these controls work.</b> A control never changes development on its own. Signed in as the owner, a binary control (halt, lift, the slot max, the scheduled round-stop) sends with one click as your own authenticated comment; a purpose change sends your <b>intent</b> for the coordinator to draft the precise wording and propose it; otherwise a click shows the exact words to type. Either way the panel updates only once your word is recorded, so a stray click can never halt or re-aim the work.</div>
       </div>
     </section>
 
@@ -422,23 +450,23 @@ ${CSS}
   <div class="footnote">
     <b>It updates on its own.</b> The coordinator refreshes this page from the store as development changes — a job merges, a slot frees, a purpose advances, an anomaly appears — so you never reload it.
     <br><br>
-    <b>Monitor vs configure.</b> Everything here is read from the records store, so it is always what the system actually holds, never a session's memory. The green-topped card and the <b>Halt</b> button are <b>controls</b>; <span id="ocFootnote" data-oc="because you are signed in as the owner, each binary control (halt, lift, the slot limit, the scheduled round-stop) can be sent with one click — the panel posts it as your own authenticated comment to the coordinator, who records it. Nothing is written until the coordinator records your word, and the free-text purpose edits stay copy-and-type.">by your choice they are surface-and-type — a click shows you the exact words to type to the coordinator, and the panel updates only once your word is recorded, so nothing here changes development on its own.</span> The rest only shows state.
+    <b>Monitor vs configure.</b> Everything here is read from the records store, so it is always what the system actually holds, never a session's memory. The <b>Reconfigure</b> tiles and the <b>Halt</b> button are <b>controls</b>; <span id="ocFootnote" data-oc="because you are signed in as the owner, each binary control (halt, lift, the slot max, the scheduled round-stop) sends with one click — the panel posts it as your own authenticated comment to the coordinator, who records it — and a purpose change sends your intent for the coordinator to draft the precise wording and propose it. Nothing is written until the coordinator records your word.">by your choice they are surface-and-type — a click shows you the exact words to type to the coordinator, and the panel updates only once your word is recorded, so nothing here changes development on its own.</span> The rest only shows state.
   </div>
 
 </div>
 
-<!-- edit dialog -->
+<!-- revise-a-purpose dialog (intent, not final field text) -->
 <div class="modal" id="editModal" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
-    <h3 id="dlgTitle">Edit purpose</h3>
-    <div class="dsub">Change the wording, then type the composed instruction to the coordinator. Nothing changes until your word is recorded.</div>
-    <label>Purpose<input id="fName" type="text"></label>
-    <label>Focus<textarea id="fFocus" rows="2"></textarea></label>
-    <label>Completion condition<textarea id="fCond" rows="2"></textarea></label>
+    <h3 id="dlgTitle">Revise this purpose</h3>
+    <div class="dsub">Describe what you want this purpose to become or achieve, in your own words. The coordinator drafts the precise name, focus and completion condition from your intent — unambiguous, and a condition ARCH can judge met — and proposes them for your approval. You don't type the final field text, and nothing changes until your word is recorded.</div>
+    <div class="dlg-cur" id="dlgCur"></div>
+    <label>Your intent<textarea id="fIntent" rows="3" placeholder="e.g. Keep this purpose but tighten its completion so it only finishes once the court-citation journeys pass end to end."></textarea></label>
     <div class="dlg-surface">
-      <div class="dlg-h">Type this in the coordinator's session:</div>
+      <div class="dlg-h" data-oc-h="Send your intent to the coordinator with one click — or copy it to type yourself:">Type this in the coordinator's session:</div>
       <code id="dlgCmd"></code>
-      <button class="btn mini" id="dlgCopy">Copy</button>
+      <div class="oneclick" hidden><button class="btn mini" data-cmd="dlgCmd" data-oc-done="Sent. The coordinator drafts the precise wording from your intent and proposes it for your approval.">Send my intent</button><span class="oc-status"></span></div>
+      <button class="btn mini" id="dlgCopy">Copy words</button>
     </div>
     <div class="dlg-actions">
       <button class="btn" id="dlgCancel">Close</button>
@@ -539,22 +567,27 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
 .step-cmd code{background:var(--card2);border:1px solid var(--line);border-radius:7px;padding:7px 10px;font-size:13px}
 .step-note{color:var(--muted);font-size:12.5px;line-height:1.55}
 .step.go{border-left-color:var(--good)}
-.slotctl{display:inline-block;margin-top:8px;font-size:12px}
-.slotstep{margin-top:10px;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:7px}
-.slotstep code{display:block;background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:12px;overflow-wrap:anywhere}
-.slot-row{display:flex;gap:8px;align-items:center}
-.slot-row input{width:5em;font:400 14px var(--body);color:var(--fg);background:var(--card2);border:1px solid var(--line-strong);border-radius:7px;padding:5px 8px}
-.slot-row input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
-
-.roundstop{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;
-  border:1px solid var(--line);border-radius:10px;background:var(--card);padding:11px 15px;margin:-10px 0 24px;font-size:13.5px}
-.roundstop.pending{border-left:3px solid var(--warn)}
-.roundstop .rs-txt{flex:1;min-width:14rem;color:var(--fg)}
-.roundstop .rs-pill{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--warn);
+.rs-pill{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--warn);
   border:1px solid var(--warn);border-radius:999px;padding:1px 8px;margin-right:7px}
-.rs-row{display:flex;gap:8px;align-items:center;margin-bottom:2px}
-.rs-row input{width:5em;font:400 14px var(--body);color:var(--fg);background:var(--card2);border:1px solid var(--line-strong);border-radius:7px;padding:5px 8px}
-.rs-row input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
+
+/* configure — the prominent one-click tiles (slot max, round-stop, purpose intent) */
+.cfgtiles{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.cfgtile{border:1px solid var(--line);border-radius:11px;background:var(--card2);padding:14px 15px;display:grid;gap:8px;align-content:start}
+.cfgtile.wide{grid-column:1 / -1}
+.cfgtile .k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.cfgtile .cfg-now{font-size:14px;font-weight:500}
+.cfgtile .cfg-now b{font-family:var(--display);font-weight:700}
+.cfgtile .cfg-sub{color:var(--muted);font-weight:400;font-size:12.5px}
+.cfgtile .cfg-defn{color:var(--muted);font-size:12.5px;line-height:1.5}
+.cfg-row{display:flex;gap:8px;align-items:center;font-size:13.5px}
+.cfg-row input{width:5em;font:400 14px var(--body);color:var(--fg);background:var(--card);border:1px solid var(--line-strong);border-radius:7px;padding:5px 8px}
+.cfg-row input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
+.cfgtile textarea{font:400 13.5px/1.45 var(--body);color:var(--fg);background:var(--card);border:1px solid var(--line-strong);
+  border-radius:8px;padding:9px 11px;width:100%;resize:vertical}
+.cfgtile textarea:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
+.cfgtile code{display:block;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:7px 10px;
+  font-size:12px;overflow-wrap:anywhere;line-height:1.5}
+.cfg-actions{display:flex;flex-wrap:wrap;gap:9px 11px;align-items:center}
 
 .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
 .tile{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:15px 16px}
@@ -672,6 +705,8 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
   max-height:90vh;overflow:auto;display:grid;gap:13px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
 .dialog h3{font-family:var(--display);font-size:1.2rem}
 .dialog .dsub{color:var(--muted);font-size:12.5px;margin-top:-6px}
+.dlg-cur{font-family:var(--display);font-weight:600;font-size:13.5px;background:var(--accent-soft);
+  border:1px solid var(--line);border-radius:8px;padding:8px 11px}
 .dialog label{display:grid;gap:5px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .dialog input,.dialog textarea{font:400 14px/1.45 var(--body);color:var(--fg);background:var(--card2);
   border:1px solid var(--line-strong);border-radius:8px;padding:9px 11px;width:100%;resize:vertical}
@@ -687,6 +722,7 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
 
 @media (max-width:760px){
   .tiles{grid-template-columns:repeat(2,1fr)}
+  .cfgtiles{grid-template-columns:1fr}
   .grid{grid-template-columns:1fr}
   .hgroup{align-items:flex-start}
   .synced{text-align:left}
@@ -715,25 +751,25 @@ const JS = `(function(){
   var resumeCancel=$('resumeCancel'); if(resumeCancel&&rstep)resumeCancel.addEventListener('click',function(){rstep.hidden=true;});
   var copyResume=$('copyResume'); if(copyResume)copyResume.addEventListener('click',function(){copy($('resumeCmd').textContent,this);});
 
-  // Slot limit — surface the words; the number composes the instruction (surface-and-type).
-  var slotBtn=$('slotBtn'),slotStep=$('slotStep'),slotIn=$('slotIn'),slotCmd=$('slotCmd');
-  if(slotBtn&&slotStep)slotBtn.addEventListener('click',function(){slotStep.hidden=!slotStep.hidden;});
-  var slotCancel=$('slotCancel'); if(slotCancel&&slotStep)slotCancel.addEventListener('click',function(){slotStep.hidden=true;});
+  // Slot max (configure tile) — the number composes the instruction; the owner sends it with one click, or copies the words.
+  var slotIn=$('slotIn'),slotCmd=$('slotCmd');
   function composeSlot(){if(!slotIn||!slotCmd)return;var p=slotIn.getAttribute('data-prod')||'the product';var n=slotIn.value||'…';slotCmd.textContent='Instruction: set '+p+' job slots to '+n+'.';}
   if(slotIn)slotIn.addEventListener('input',composeSlot);
   var copySlot=$('copySlot'); if(copySlot)copySlot.addEventListener('click',function(){copy(slotCmd.textContent,this);});
 
-  // Scheduled stop at a round's end — surface the words; the round number composes the instruction (surface-and-type).
-  var rsSetBtn=$('rsSetBtn'),rsSetStep=$('rsSetStep'),rsIn=$('rsIn'),rsCmd=$('rsCmd');
-  if(rsSetBtn&&rsSetStep)rsSetBtn.addEventListener('click',function(){rsSetStep.hidden=!rsSetStep.hidden;});
-  var rsCancel=$('rsCancel'); if(rsCancel&&rsSetStep)rsCancel.addEventListener('click',function(){rsSetStep.hidden=true;});
+  // Scheduled round-stop (configure tile) — the round number composes the set instruction; clear is fixed. Send or copy.
+  var rsIn=$('rsIn'),rsCmd=$('rsCmd');
   function composeRs(){if(!rsIn||!rsCmd)return;var p=rsIn.getAttribute('data-prod')||'the product';var n=rsIn.value||'…';rsCmd.textContent='Instruction: stop '+p+' development at the end of round '+n+'.';}
   if(rsIn)rsIn.addEventListener('input',composeRs);
   var rsCopy=$('rsCopy'); if(rsCopy)rsCopy.addEventListener('click',function(){copy(rsCmd.textContent,this);});
-  var rsClearBtn=$('rsClearBtn'),rsClearStep=$('rsClearStep');
-  if(rsClearBtn&&rsClearStep)rsClearBtn.addEventListener('click',function(){rsClearStep.hidden=!rsClearStep.hidden;});
-  var rsClearCancel=$('rsClearCancel'); if(rsClearCancel&&rsClearStep)rsClearCancel.addEventListener('click',function(){rsClearStep.hidden=true;});
   var rsClearCopy=$('rsClearCopy'); if(rsClearCopy)rsClearCopy.addEventListener('click',function(){copy($('rsClearCmd').textContent,this);});
+
+  // Round purpose & focus (configure tile) — the owner's plain-words intent composes the instruction; the coordinator drafts
+  // the precise field text and proposes it. Send the intent with one click, or copy it to type.
+  var intentIn=$('intentIn'),intentCmd=$('intentCmd');
+  function composeIntent(){if(!intentIn||!intentCmd)return;var v=(intentIn.value||'').trim();intentCmd.textContent='Instruction: draft the next purpose — intent: '+(v||'…')+'.';}
+  if(intentIn)intentIn.addEventListener('input',composeIntent);
+  var copyIntent=$('copyIntent'); if(copyIntent)copyIntent.addEventListener('click',function(){copy(intentCmd.textContent,this);});
 
   // Preview the halted view (only offered while running).
   var bar=$('statusbar'),lbl=$('stateLbl'),meta=$('stateMeta'),previewHalt=$('previewHalt'),ph=false;
@@ -744,38 +780,30 @@ const JS = `(function(){
     this.textContent=ph?'Back to running view':'Preview the halted view';
   });
 
-  // Edit dialog — opened by clicking a purpose card (direct action, not a separate button).
+  // Revise-a-purpose dialog — opened by clicking a purpose card. The owner describes his INTENT; the composed instruction asks
+  // the coordinator to draft the precise wording and propose it. He never types the final field text here.
   var modal=$('editModal');
-  var fName=$('fName'),fFocus=$('fFocus'),fCond=$('fCond');
-  var dlgCmd=$('dlgCmd'),dlgTitle=$('dlgTitle');
-  var mode='edit';
+  var fIntent=$('fIntent'),dlgCur=$('dlgCur'),dlgCmd=$('dlgCmd'),curName='';
   function composeDlg(){
-    var verb=(mode==='add')?'add a new purpose at the end of the plan':'set this purpose to';
-    dlgCmd.textContent='Instruction: '+verb+' — name: '+(fName.value||'…')+'; focus: '+(fFocus.value||'…')+'; completion: '+(fCond.value||'…')+'.';
+    var v=(fIntent.value||'').trim();
+    dlgCmd.textContent="Instruction: revise the purpose '"+curName+"' — intent: "+(v||'…')+'.';
   }
   function openEdit(card){
-    mode='edit';dlgTitle.textContent='Edit purpose';
-    fName.value=card.getAttribute('data-name')||'';
-    fFocus.value=card.getAttribute('data-focus')||'';
-    fCond.value=card.getAttribute('data-cond')||'';
-    composeDlg();modal.hidden=false;fName.focus();
-  }
-  function openAdd(){
-    mode='add';dlgTitle.textContent='Add purpose';
-    fName.value='';fFocus.value='';fCond.value='';
-    composeDlg();modal.hidden=false;fName.focus();
+    curName=card.getAttribute('data-name')||'';
+    dlgCur.textContent='Purpose: '+(curName||'(unnamed)');
+    fIntent.value='';
+    composeDlg();modal.hidden=false;fIntent.focus();
   }
   function closeModal(){modal.hidden=true;}
   if(modal){
-    [fName,fFocus,fCond].forEach(function(el){el.addEventListener('input',composeDlg);});
+    fIntent.addEventListener('input',composeDlg);
     $('dlgCopy').addEventListener('click',function(){copy(dlgCmd.textContent,this);});
     $('dlgCancel').addEventListener('click',closeModal);
     modal.addEventListener('click',function(e){if(e.target===modal)closeModal();});
     document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!modal.hidden)closeModal();});
   }
-  var addBtn=$('addBtn'); if(addBtn)addBtn.addEventListener('click',openAdd);
 
-  // Purpose cards: click to edit; the up/down controls reorder and surface the apply instruction.
+  // Purpose cards: click to revise (intent dialog); the up/down controls reorder and surface the apply instruction.
   var list=$('purposes'),applyLine=$('applyLine'),applyCmd=$('applyCmd'),def=null;
   function names(){return [].slice.call(list.querySelectorAll('.purpose:not(.current)')).map(function(n){return n.getAttribute('data-name');});}
   function renumber(){
@@ -820,9 +848,10 @@ const JS = `(function(){
     var src=$(btn.getAttribute('data-cmd'));var text=src?(src.textContent||'').trim():'';
     if(!text){ocStatus(status,'err','Nothing to send.');return;}
     btn.disabled=true;ocStatus(status,'','Sending as your instruction…');
+    var done=btn.getAttribute('data-oc-done')||'Sent as your instruction. The coordinator records it next; this panel updates when it does.';
     Promise.resolve().then(function(){return comments.anchorFor(btn);})
       .then(function(anchor){return comments.create({anchor:anchor,text:text});})
-      .then(function(){ocStatus(status,'ok','Sent as your instruction. The coordinator records it next; this panel updates when it does.');})
+      .then(function(){ocStatus(status,'ok',done);})
       .catch(function(e){
         btn.disabled=false;var code=e&&e.code;
         if(code==='consent_required')ocStatus(status,'err','Not sent — you did not allow the panel to comment as you. Copy the words above and type them instead.');

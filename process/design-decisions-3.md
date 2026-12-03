@@ -524,10 +524,14 @@ approval). The configure-half is built and proven (his Decision: B, 3 December):
 control panel is his own marked word — his standing rule, added to CLAUDE.md on 3 December, makes an authenticated action on his
 owner-only pages a message he typed himself — delivered to the coordinator through the panel's authenticated owner→session channel
 (the panel's `user`/`comments` capabilities carry his own comment; the coordinator reads it on refresh and writes the note), never
-on a session's, which is never his word (part 1 §4; CLAUDE.md). The binary controls (halt, lift, the round-stop switch, the slot
-number) are authenticated this way; the free-text purpose edits stay surface-and-type. The channel was proven by two rehearsals
-(#51): a coordinator stand-in honoured his authenticated panel comment and refused a relayed instruction.
-Grounds: `process/research/configure-half-03dec.md`.
+on a session's, which is never his word (part 1 §4; CLAUDE.md). The configure controls are prominent, directly-clickable one-click
+tiles (his Decision: yes, 3 December): the binary controls — halt, lift, the round-stop switch, the slot number — he sets directly
+this authenticated way; a round's purpose, focus and completion condition he does not hand-author — he expresses his intent in
+plain words, sends it the same authenticated way, and the coordinator drafts the precise, unambiguous wording that meets his intent
+and the process4 requirements (a completion condition ARCH can judge met), proposes it, and sets it only on his approval, passing it
+to ARCH (design part 4 §10, part 2 §3; starting_texts/coordinator.md). The channel was proven by two rehearsals (#51): a coordinator
+stand-in honoured his authenticated panel comment and refused a relayed instruction; the tiles' client behaviour is proven by the
+panel browser test (R5.5, #52). Grounds: `process/research/configure-half-03dec.md`.
 
 **Why.** The owner asked whether ARCH hand-writing the round record "shouldn't" be so, and for the ability to "click a switch
 in the dashboard to stop development when it gets to the end of a specific round"; opening a round, he said, should not need his
@@ -544,8 +548,15 @@ B authenticate by his identity on his owner-only panel / C an owner-held store k
 proven by his claude.ai identity and delivered to the coordinator through the panel's authenticated owner→session channel, which
 writes the note; no new secret and no forgeable page→store write. The binary controls first.) Built and proven by two rehearsals
 (#51). The CLAUDE.md clause that honours it — an authenticated action on his own owner-only Process4 pages counts as a message he
-typed himself — was added on his marked word, 3 December (PR 588; his exact words are in the changes record). Grounds:
-`configure-half-03dec.md`; options put to him on his standing page.
+typed himself — was added on his marked word, 3 December (PR 588; his exact words are in the changes record).
+On the prominent one-click tiles and the coordinator drafting the purpose text (3 December 2026, in PROCESS #51's session): he
+first said, "What I'm not seeing in the page are the one-click tiles that I need to be able to click on to configure/reconfigure a
+round, change the slot max, etc."; then, confirming the two levers (the scheduled round-stop and the round's purpose/focus), "Yes,
+your two levers are what I'm referring to for reconfiguring a round. But proper development results require that the text in
+purpose, condition, and focus to accurately reflect the intent and be unambiguous. So the coordinator should propose text for these
+fields that meet the intent and requirements."; and, approving the build above, "Decision: yes". So the binary controls are direct
+one-click tiles and the purpose/focus/completion go through intent → the coordinator drafts and proposes → he approves (#52).
+Grounds: `configure-half-03dec.md`; options put to him on his standing page.
 
 ### Subject: The records-check gate for a suite over three minutes
 

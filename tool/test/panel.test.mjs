@@ -84,7 +84,8 @@ test('renderPanel renders the halted state with the stop words, a resume control
 
 test('renderPanel offers a slot-limit control composed from the product and the current number (R5.3)', () => {
   const html = renderPanel({ dashboard: fullDashboard, anomalies: fullAnomalies, product: 'civicsmith' });
-  assert.ok(html.includes('id="slotBtn"'), 'a change-the-slot-limit control is offered');
+  assert.ok(html.includes('id="cfgSlots"'), 'a prominent slot-max configure tile is offered');
+  assert.ok(html.includes('id="slotCmd"'), 'the slot tile carries the composed-instruction element');
   assert.ok(html.includes('Instruction: set civicsmith job slots to 8.'), 'the slot command is composed from the product and the current number');
   // While running the open-jobs bar reads "working", not held.
   assert.ok(html.includes('>working<') || html.includes('working</span>'), 'the working label shows while running');
@@ -146,13 +147,14 @@ test('renderPanel offers a schedule-a-stop control, and shows a pending schedule
   // none pending: offers to schedule, composing the instruction from the current round (surface-and-type)
   const d = { ...fullDashboard, round: 3, round_stop: null };
   const h = renderPanel({ dashboard: d, anomalies: fullAnomalies, product: 'civicsmith' });
-  assert.ok(h.includes('id="rsSetBtn"'), 'a schedule-a-stop control is offered');
+  assert.ok(h.includes('id="cfgRoundStop"'), 'a prominent round-stop configure tile is offered');
+  assert.ok(h.includes('id="rsCmd"'), 'the round-stop tile carries the schedule-instruction element');
   assert.ok(h.includes('Instruction: stop civicsmith development at the end of round 3.'), 'composed from the product and the current round');
   // pending: shows the scheduled round and a clear control
   const d2 = { ...fullDashboard, round: 3, round_stop: { round: 5, words: 'stop after round 5' } };
   const h2 = renderPanel({ dashboard: d2, anomalies: fullAnomalies, product: 'civicsmith' });
   assert.ok(h2.includes('round 5'), 'the scheduled round shows');
-  assert.ok(h2.includes('id="rsClearBtn"'), 'a clear control is offered while one is pending');
+  assert.ok(h2.includes('id="rsClearCmd"'), 'a clear control is offered while one is pending');
   assert.ok(h2.includes('Instruction: clear the scheduled stop on civicsmith development.'), 'the clear command is composed');
 });
 
