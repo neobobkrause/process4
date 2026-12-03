@@ -1078,7 +1078,7 @@
       "path": "design/06e-process4-develops-itself.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3774,
+      "bytes": 4745,
       "header": {
         "lines": 17,
         "last": "8. Process4 develops itself"
@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 54141,
+      "bytes": 56092,
       "header": null,
-      "lines": 550,
+      "lines": 566,
       "last_section": "Entries",
       "homes": [
         {
@@ -1405,22 +1405,22 @@
         },
         {
           "subject": "An update to the process does not change a product's development running or stopped state",
-          "line": 454,
+          "line": 470,
           "key": "An update to the process does not change a product's development running or stopped state"
         },
         {
           "subject": "The verification discipline (option B) and the requirements register",
-          "line": 475,
+          "line": 491,
           "key": "The verification discipline (option B) and the requirements register"
         },
         {
           "subject": "The round boundary and the scheduled round-stop (the owner's round-stop switch)",
-          "line": 498,
+          "line": 514,
           "key": "The round boundary and the scheduled round-stop (the owner's round-stop switch)"
         },
         {
           "subject": "The records-check gate for a suite over three minutes",
-          "line": 520,
+          "line": 536,
           "key": "The records-check gate for a suite over three minutes"
         }
       ]
