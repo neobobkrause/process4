@@ -37,6 +37,21 @@ test('merge on the service backend merges when the view says "merges", and mirro
   assert.match(out.join('\n'), /merged pull request/);
 });
 
+test('R7.1: merging a drop pull request mirrors tranche.dropped to the service (keyed by the tranche)', () => {
+  const gh = fakeGitHub();
+  const pr = gh.createPR('o/product', { head: 'drop/t3', base: 'tranche', draft: false });
+  const svc = fakeService();
+  const { ctx, out } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
+  assert.equal(merge(ctx, pr.number), 0);
+  assert.ok(gh.s.calls.some((c) => c[0] === 'merge' && c[1] === pr.number), 'the drop pull request was merged');
+  const ev = svc.posted.find((e) => e.kind === 'tranche.dropped');
+  assert.ok(ev, 'tranche.dropped was mirrored');
+  assert.equal(ev.key, 'tranche.dropped:t3');
+  assert.deepEqual(ev.body, { tranche: 't3' });
+  assert.ok(!svc.posted.some((e) => e.kind === 'job.merged'), 'a drop is not a job merge');
+  assert.match(out.join('\n'), /merged pull request/);
+});
+
 test('merge on the service backend holds when the view says "waits", naming the holders', () => {
   const gh = fakeGitHub();
   const pr = jobPR(gh);

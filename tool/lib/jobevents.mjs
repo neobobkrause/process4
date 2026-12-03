@@ -34,6 +34,25 @@ export function sendJobEvent(ctx, kind, pr, body, { extra } = {}) {
   }
 }
 
+// The live drop mirror (records store; register R7.1): when a drop pull request merges, tell the state service, so the store
+// reverts the dropped tranche's converted-state at once rather than carrying it wrong until the next reconcile/import. The
+// reducer uses the event's stamped time to keep only conversions merged since the drop (mirrors the GitHub path's hasConverted).
+// Keyed by the tranche name so a re-send collapses (a tranche's drop branch cannot be remade). Fail-safe like sendJobEvent: a
+// no-op where no service is configured; an outage spools; any other error is reported and swallowed (reconcile also repairs,
+// since import/reconcile fold the post-drop converted-state from GitHub).
+export function sendTrancheDropped(ctx, tranche) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product || !tranche) return { skipped: true };
+  try {
+    const r = serviceSend(cfg, { key: `tranche.dropped:${tranche}`, kind: 'tranche.dropped', body: { tranche } }, { call: ctx.serviceCall });
+    return r?.spooled ? { spooled: true } : { sent: true };
+  } catch (e) {
+    ctx.log(`note: the tranche.dropped event for ${tranche} did not reach the state service (${e.message}); reconcile will repair it`);
+    return { error: e.message };
+  }
+}
+
 // The live uses refresh (records store; the module.declared freshness the handover names): when a push rewrites a module's
 // uses file, send a partial module.declared carrying only that module's name and its direct providers (from the uses file at
 // HEAD, just committed), so the merge gate reads the job's head providers before the merge — not only the tranche tip that

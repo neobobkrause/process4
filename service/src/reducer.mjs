@@ -7,6 +7,7 @@ export const KINDS = new Set([
   'module.declared', 'charter.set', 'stop.set', 'stop.lift', 'scope.widen', 'slots.set', 'owner.words',
   'plan.set', 'plan.advance',
   'job.opened', 'job.session', 'job.tests', 'job.blocked', 'job.unblocked', 'job.merged', 'job.closed',
+  'tranche.dropped',
   'merge.refused', 'notice.arrived', 'notify.done', 'work.waiting', 'work.offered', 'work.taken',
   'session.created', 'session.archived', 'record.put', 'hook.post_tool_use',
 ]);
@@ -33,6 +34,7 @@ export function validate(kind, b) {
     case 'charter.set': req(typeof b.words === 'string' && CHARTER_KINDS.includes(b.kind), 'charter: {words, kind: first-n|conversions-only|ordinary}'); break;
     case 'plan.set': req(Array.isArray(b.purposes) && b.purposes.every((p) => p && typeof p.name === 'string' && CHARTER_KINDS.includes(p.kind)), 'plan.set: {purposes: [{kind, name, focus?, condition?, n?}], current?}'); break;
     case 'plan.advance': break; // no required fields; an optional `to` (a whole number) names the index to move to
+    case 'tranche.dropped': req(typeof b.tranche === 'string' && b.tranche, 'tranche.dropped: {tranche}'); break;
     case 'job.opened': req(b.pr != null && typeof b.module === 'string', 'job.opened: {pr, module, kind}'); break;
     case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); break;
     case 'record.put': req(typeof b.key === 'string', 'record.put: {key, data}'); break;
@@ -117,6 +119,18 @@ export function apply(s, ev) {
       break;
     }
     case 'job.closed': { const j = job(s, b.pr); if (j) { j.state = 'closed'; j.closed_at = at; j.close_bound = b.bound || 'exact'; } break; }
+    case 'tranche.dropped': {
+      // A dropped tranche reverts its modules' code to main's, so a conversion merged in that tranche no longer stands. Mirror
+      // the GitHub path (drop/converted fix #44, round.mjs hasConverted): after a drop, a module is converted only where its
+      // conversion merged SINCE the drop. converted_at is the merge time the reducer recorded (the object stamps live events in
+      // time order), so comparing it to this event's `at` is a time compare; a module converted at or before the drop reverts to
+      // not-converted until a later job.merged re-sets it. The drop never held on the service path before (the live mirror sent
+      // no drop event), leaving the store wrong until a reconcile/import — this closes that (register R7.1).
+      for (const m of Object.values(s.modules)) {
+        if (!(m.converted_at && m.converted_at > at)) { m.converted = false; delete m.converted_at; }
+      }
+      break;
+    }
     case 'merge.refused': s.refusals.push({ at, pr: b.pr, held_by: b.held_by || [], said: b.said || '' }); break;
     case 'notice.arrived': {
       const open = Object.values(s.jobs).filter((j) => j.state === 'open' && j.module === b.module);

@@ -79,8 +79,11 @@ test where one exists.
   none yet for the re-set path (#48).
 
 ## Area 7 — Conversion/completion confirmation
-- R7.1 Converted-state is reliable, including after a drop. **MET on the GitHub path** (drop/converted + merge-gate-uses-source
-  fixed). **GAP(M) on the service path** — the reducer has no drop kind; a drop leaves the store wrong until reconcile/import. (#48)
+- R7.1 Converted-state is reliable, including after a drop. **MET** — the GitHub path (drop/converted + merge-gate-uses-source
+  fixed) and now the service path too: a drop pull request's merge mirrors a `tranche.dropped` event (jobevents `sendTrancheDropped`,
+  `merge`), and the reducer reverts converted-state to only conversions merged since the drop (`converted_at > dropAt`), mirroring
+  the GitHub rule (round.mjs hasConverted). It reaches a product on its version move + the worker deploy; import/reconcile already
+  fold the correct post-drop state. **Test:** views.test "R7.1" (reducer revert), merge-gate-service.test "R7.1" (the mirror). (#49)
 - R7.2 The completion condition gates advancement and is confirmable. **PARTIAL GAP(M)** — the condition is display-only;
   `plan advance` is unconditional; no automatic "every module converted" signal — ARCH judges it (ties R6.2). (#48)
 
@@ -107,9 +110,9 @@ test where one exists.
 - R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — covered: gating, scope, test-record, drop/converted,
   the dashboard stop/slot reads (R4.1/R4.2), the feeds "not fed yet" signal (R4.3), the round-window counts (R4.4), the
   panel's halted bar / resume / slot controls (R4.5/R5.1/R5.3, panel.test), the round-open boundary and the scheduled round-stop
-  arming (nextjob-service.test), and the records-check gate's verdict (selftest.test). Missing: the import companion-feed round-trip, the
-  plan/charter re-set path, the configure-half client JS (needs a DOM), the retest-order measure, the orphaned-command
-  detection. (#48)
+  arming (nextjob-service.test), the records-check gate's verdict (selftest.test), and the service-path drop revert + its mirror
+  (R7.1, views.test + merge-gate-service.test). Missing: the import companion-feed round-trip, the plan/charter re-set path, the
+  configure-half client JS (needs a DOM), the retest-order measure, the orphaned-command detection. (#49)
 
 ## The bring-up / cut-over checklist (R2.1, R3.1, R6.3, R9.1)
 When a product moves onto the state service, or re-imports, or cuts its sessions over to one backend:

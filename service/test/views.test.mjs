@@ -77,6 +77,30 @@ test('anomalies: merged not archived, open with no session, over slots, outside 
   assert.equal(anomalies(s2, { now: '2026-11-26T21:00:00.000Z' }).merged_not_archived.length, 0);
 });
 
+test('R7.1: a tranche.dropped reverts converted-state for conversions at or before the drop, keeping those merged since', () => {
+  // Mirrors the GitHub path (round.mjs hasConverted, drop/converted fix #44): after a drop, a module is converted only where
+  // its conversion merged since the drop. m1 converted before the drop reverts; m2 converted after the drop stands; m3 never
+  // converted stays not-converted. Without this the live store carried a dropped conversion as converted until reconcile/import.
+  const s = fold([
+    mods(3, 0),
+    ev('20:05', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion', session: 'A' }),
+    ev('20:06', 'job.merged', { pr: 1 }),
+    ev('20:10', 'tranche.dropped', { tranche: 't3' }),
+    ev('20:15', 'job.opened', { pr: 2, module: 'm2', kind: 'conversion', session: 'B' }),
+    ev('20:16', 'job.merged', { pr: 2 }),
+  ]);
+  assert.equal(s.modules.m1.converted, false, 'the pre-drop conversion reverts');
+  assert.equal(s.modules.m1.converted_at, undefined, 'its stale converted time is cleared');
+  assert.equal(s.modules.m2.converted, true, 'a conversion merged after the drop stands');
+  assert.equal(s.modules.m3.converted, false, 'a module never converted stays not-converted');
+  // A freshly dropped tranche with nothing converted since leaves every module not-converted.
+  const fresh = fold([mods(2, 0), ev('20:05', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion' }), ev('20:06', 'job.merged', { pr: 1 }), ev('20:10', 'tranche.dropped', { tranche: 't4' })]);
+  assert.equal(fresh.modules.m1.converted, false);
+  // validate: a tranche.dropped needs a tranche name.
+  assert.doesNotThrow(() => validate('tranche.dropped', { tranche: 't3' }));
+  assert.throws(() => validate('tranche.dropped', {}), /tranche.dropped: \{tranche\}/);
+});
+
 test('next: conversions-only gives conversions in order and holds flaws; ordinary gives the flaw; first-n stops when done', () => {
   const base = [mods(4, 2), ev('20:01', 'work.waiting', { module: 'm1', kind: 'flaw', ref: 'm1#3' }), ev('20:02', 'work.waiting', { module: 'm2', kind: 'notice', ref: 'n1' })];
   const conv = next(fold([...base, ev('20:03', 'charter.set', { words: 'conversions only', kind: 'conversions-only' })]));
