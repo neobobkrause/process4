@@ -280,7 +280,13 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
   <div class="modal" id="jobsModal" hidden>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="jobsDlgTitle">
       <h3 id="jobsDlgTitle">Open jobs</h3>
-      <div class="dsub">${esc(open)} open · ${esc(ready)} ready · ${esc(waiting)} waiting · ${esc(blocked)} blocked. ${esc(merged)} merged, ${esc(closed)} closed (nothing to change) ${roundScoped ? 'this round' : 'to date'}.</div>
+      <div class="dsub">${esc(open)} open · ${esc(merged)} merged, ${esc(closed)} closed (nothing to change) ${roundScoped ? 'this round' : 'to date'}.</div>
+      <div class="joblegend">
+        <span class="jk"><span class="jdot seg-ready"></span>ready to merge</span>
+        <span class="jk"><span class="jdot seg-waiting"></span>waiting on a provider</span>
+        <span class="jk"><span class="jdot seg-working"></span>working</span>
+        <span class="jk"><span class="jdot seg-blocked"></span>blocked</span>
+      </div>
       <div class="joblist">
         ${openJobsListHtml(mergeQueue)}
       </div>
@@ -585,6 +591,9 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
 .stopline code{background:var(--card2);border:1px solid var(--line);border-radius:7px;padding:6px 9px;font-size:12px;overflow-wrap:anywhere}
 
 /* the Open-jobs drill-down list */
+.joblegend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:2px 0 10px;font-size:12px;color:var(--muted)}
+.joblegend .jk{display:flex;align-items:center;gap:6px}
+.joblegend .jdot{margin-top:0}
 .joblist{display:grid;gap:2px;max-height:48vh;overflow:auto}
 .jobrow{display:flex;align-items:flex-start;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line)}
 .jobrow:last-child{border-bottom:0}

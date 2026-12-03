@@ -179,6 +179,7 @@ test('renderPanel makes the Open-jobs and Anomalies tiles drill down, listing jo
   const h = renderPanel({ dashboard: fullDashboard, anomalies: fullAnomalies, mergeQueue: mq, product: 'civicsmith' });
   assert.ok(h.includes('class="tile act" id="tileOpen"'), 'the Open jobs tile is clickable');
   assert.ok(h.includes('id="jobsModal"'), 'the open-jobs drill-down dialog is present');
+  assert.ok(h.includes('class="joblegend"') && h.includes('ready to merge') && h.includes('blocked'), 'a colour key is shown at the top');
   assert.ok(h.includes('>orders<') && h.includes('>dates<'), 'each open job is listed by module');
   assert.ok(h.includes('>ready<') && h.includes('>blocked<'), 'each job shows its status');
   assert.ok(h.includes('id="anomModal"'), 'the anomalies drill-down dialog is present');
