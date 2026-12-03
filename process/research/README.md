@@ -14,9 +14,14 @@ records-check gate for suites over 3 minutes; keep re-running suites at or under
 result-check model (tests run once in the session; the required check reads a SHA-bound record via `run verdict`, build text 1
 §5) to the process's **own** `tool-tests` gate: a suite over 3 minutes (today, the ~2-min notice-proof plus overhead) is
 certified by a tool-written SHA-bound self-test record the gate reads; suites at or under 3 minutes keep re-running on the clean
-machine (cheap, dependency-sensitive). The note has the build-ready design, the trust posture (SHA binding, tool authorship,
-environment recorded; the slow suite it targets is a deterministic replay) and the folds. **DESIGNED (#48); build pending** — to
-build next (the full build is comparable to Decision B, so it may fall to #49).
+machine (cheap, dependency-sensitive). The note has the design, the trust posture (SHA binding, tool authorship) and the folds. **BUILT (#48) as ready-but-dormant
+infrastructure** (the owner's "Decision: A, as recommended"), comment-based: `p4 self-test` runs a suite once and writes the
+SHA-named record comment (`<!-- process4-self-test-record -->`); `p4 self-test verdict`, on GitHub's machines, reads it (with
+`pull-requests: read`, allowed by the narrow CLAUDE.md relaxation the owner merged, PR 576) and passes where the record is for the
+head and says it passed. **Dormant today:** the dogfood measured the notice proof — the only candidate — at ~57s, under the
+3-minute line, so by the owner's rule every suite re-runs on the clean machine; the gate activates (the workflow's `RECORDS_CHECK`
++ `p4 self-test`) when a suite grows past three minutes. Folded into build text 1 §6, 5 §5, design part 6 §5, the decision record;
+tested in `tool/test/selftest.test.mjs`.
 
 **The round boundary and the scheduled round-stop switch** — `round-stop-switch-02dec.md`: the owner's "Decision: B now, then a
 true one-click switch as part of the configure-half design" (2 Dec). **B built** (#48): `round open` makes the round a
