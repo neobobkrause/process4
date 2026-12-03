@@ -101,20 +101,25 @@ test('R7.1: a tranche.dropped reverts converted-state for conversions at or befo
   assert.throws(() => validate('tranche.dropped', {}), /tranche.dropped: \{tranche\}/);
 });
 
-test('next: conversions-only gives conversions in order and holds flaws; ordinary gives the flaw; first-n stops when done', () => {
-  const base = [mods(4, 2), ev('20:01', 'work.waiting', { module: 'm1', kind: 'flaw', ref: 'm1#3' }), ev('20:02', 'work.waiting', { module: 'm2', kind: 'notice', ref: 'n1' })];
+test('next: surfaces the earliest conversion the charter allows; a converted module\'s work is the tool\'s to pick', () => {
+  // The store can see conversions (converted-ness + order); a converted module's work (unmet requirements, flaws, notices) needs
+  // the repo, so next() names no converted-module work — the tool's next-job (chooseNext/workOf) picks it. mods(4,2): m1,m2 conv.
+  const base = [mods(4, 2)];
   const conv = next(fold([...base, ev('20:03', 'charter.set', { words: 'conversions only', kind: 'conversions-only' })]));
-  assert.deepEqual(conv.next, { module: 'm3', kind: 'conversion' });
-  assert.deepEqual(conv.held.map((h) => h.ref), ['m1#3', 'n1']);
-  const told = next(fold([...base, ev('20:03', 'charter.set', { words: 'conversions only; notices are work', kind: 'conversions-only', notices: 'work' })]));
-  assert.deepEqual(told.next, { module: 'm2', kind: 'told', work: ['n1'] });
-  const ord = next(fold(base));
-  assert.deepEqual(ord.next, { module: 'm1', kind: 'ordinary', work: ['m1#3'] });
+  assert.deepEqual(conv.next, { module: 'm3', kind: 'conversion' }); // m3 is the earliest unconverted
+  assert.deepEqual([conv.charter.kind, conv.charter.notices], ['conversions-only', 'hold']); // the charter (with notices) is surfaced
+  // every module converted: no conversion is waiting -> next null, and next() says the tool chooses the converted-module work
+  const allConverted = next(fold([mods(3, 3)]));
+  assert.equal(allConverted.next, null);
+  assert.match(allConverted.why, /no conversion is waiting; next-job \(the tool\) chooses/);
+  // first-n stops once its modules are all converted
   const firstN = next(fold([...base, ev('20:03', 'charter.set', { words: 'the first 2, then stop', kind: 'first-n', n: 2 })]));
   assert.equal(firstN.next, null);
   assert.match(firstN.why, /charter is done/);
+  // the owner's stop halts it
   const stopped = next(fold([...base, ev('20:04', 'stop.set', { words: 'stop' })]));
   assert.match(stopped.why, /stop stands/);
+  // an unordered module (no charter) -> cannot say
   const unordered = next(fold([...base, ev('20:05', 'module.declared', { modules: [{ name: 'x', order: null }] })]));
   assert.match(unordered.why, /order is not recorded/);
 });

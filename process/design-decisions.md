@@ -598,6 +598,15 @@ On whether the completion condition needs an automatic "every module converted" 
 determination is enough (register R7.2): "Decision: ARCH's judgment is sufficient" — 3 December 2026 (on his standing page). This
 confirms the design as it stands — advancement is the tool's computation on ARCH's determination, not an automatic gate — so no
 change; adding an automatic completion gate would be a new gate (rule 2), and is not wanted.
+On how the next job is picked on the state-service backend (resolving R10.1, the dead selection branches, and R10.2, two scope
+representations): "Decision: Reuse the proven picker over the store records" — 3 December 2026 (chat, in PROCESS #49's session).
+The service backend now runs the same proven records-reading selector the GitHub backend uses (`next-job` over the stored round,
+waiting-work and module records, reading the repo for unmet requirements and flaws), with the current purpose's charter as an
+orthogonal kind-filter on top; the round-record scope (point 3) stays the one scope axis (R10.2). The store's own, never-fed
+work-selection event parallel is removed (R10.1): the never-produced kinds `work.waiting`/`work.offered`/`work.taken`/
+`merge.refused` and the state they fed. This makes refactor and default rounds work on the service backend — a converted
+module's work needs the repo, which the store's own view cannot read — and confirms the design as it stands (one picker; the
+build plan sets scope, point 4): no design change, a tool-correctness alignment.
 
 ### Subject: A tranche ends: clean, merged with its flaws named, or dropped
 

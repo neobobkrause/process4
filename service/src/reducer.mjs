@@ -1,21 +1,27 @@
 // The state a product's object derives from its event log. Pure: (state, event) -> state, no clock, no I/O.
 // The object keeps the folded state in memory and in one snapshot row; a change to this file's meaning bumps
 // REDUCER_VERSION, and the object then refolds the whole log on its next start (the schema migration).
-export const REDUCER_VERSION = 5;
+// v6: the dead work-selection event parallel is removed (the owner's "reuse the proven picker over the store records", 3 Dec;
+// R10.1). The next job is picked by the tool's records-reading selector (tool/lib/round.mjs chooseNext/workOf over the stored
+// records, with repo access), so the store no longer folds a second, unfed work list: the never-produced kinds work.waiting/
+// work.offered/work.taken/merge.refused and the state they fed (waiting/offered/refusals) are gone. notice.arrived and
+// notify.done stay — they feed a job's notice_at and notify_done, which the owed and merge-queue views read (tracking). A bump
+// refolds the whole log on the object's next start; the removed kinds were never produced, so the refold's meaning is unchanged.
+export const REDUCER_VERSION = 6;
 
 export const KINDS = new Set([
   'module.declared', 'charter.set', 'stop.set', 'stop.lift', 'scope.widen', 'slots.set', 'owner.words',
   'plan.set', 'plan.advance',
   'job.opened', 'job.session', 'job.tests', 'job.blocked', 'job.unblocked', 'job.merged', 'job.closed',
   'tranche.dropped',
-  'merge.refused', 'notice.arrived', 'notify.done', 'work.waiting', 'work.offered', 'work.taken',
+  'notice.arrived', 'notify.done',
   'session.created', 'session.archived', 'record.put', 'hook.post_tool_use',
 ]);
 
 export const initial = () => ({
   v: REDUCER_VERSION, seq: 0, last_at: null,
-  modules: {}, jobs: {}, sessions: {}, waiting: [], offered: [],
-  charter: null, charter_log: [], scope_log: [], stop: null, slots: null, words: [], refusals: [], records: {},
+  modules: {}, jobs: {}, sessions: {},
+  charter: null, charter_log: [], scope_log: [], stop: null, slots: null, words: [], records: {},
   plan: null,
   hooks: { seen: 0, unknown: 0 },
 });
@@ -105,7 +111,6 @@ export function apply(s, ev) {
         started_by: b.started_by || null, opened: openedOf(b, at), tests: [], notice_at: null, blocked: null,
         merged_at: null, closed_at: null, merged_by: null, notify_done: false, label: b.label || null,
       };
-      s.waiting = s.waiting.filter((w) => !(w.module === b.module && (b.takes || []).includes(w.ref)));
       break;
     }
     case 'job.session': { const j = job(s, b.pr); if (j) j.session = b.session; break; }
@@ -131,17 +136,13 @@ export function apply(s, ev) {
       }
       break;
     }
-    case 'merge.refused': s.refusals.push({ at, pr: b.pr, held_by: b.held_by || [], said: b.said || '' }); break;
     case 'notice.arrived': {
-      const open = Object.values(s.jobs).filter((j) => j.state === 'open' && j.module === b.module);
-      for (const j of open) j.notice_at = at;
-      if (!open.length) s.waiting.push({ ref: b.ref || `notice:${b.from || '?'}@${at}`, module: b.module, kind: 'notice', words: `notice from ${b.from || 'unknown'}`, at });
+      // A notice reaching an open job makes it run its tests again (standing()/owed "test again"). A notice for a module with no
+      // open job is carried by the waiting-work RECORD the tool reads at next-job (round.mjs), not folded into store state.
+      for (const j of Object.values(s.jobs).filter((j) => j.state === 'open' && j.module === b.module)) j.notice_at = at;
       break;
     }
     case 'notify.done': { const j = job(s, b.pr); if (j) j.notify_done = true; break; }
-    case 'work.waiting': s.waiting.push({ ref: b.ref, module: b.module, kind: b.kind || 'flaw', words: b.words || '', at, bound: b.bound || 'exact' }); break;
-    case 'work.offered': s.offered.push({ at, module: b.module, kind: b.kind || 'ordinary', items: b.items || [], words: b.words || '' }); break;
-    case 'work.taken': s.waiting = s.waiting.filter((w) => w.ref !== b.ref); break;
     case 'session.created': s.sessions[b.session] = { role: b.role || null, created: at, by: b.by || ev.actor, archived: null, title: b.title || '' }; break;
     case 'session.archived': (s.sessions[b.session] ||= { role: null, created: null, by: null, archived: null }).archived = at; break;
     case 'record.put': s.records[b.key] = { seq: ev.seq, at }; break; // the data itself lives in its own table

@@ -37,14 +37,14 @@ test('idempotency: the same key twice records once; the same key with another bo
 
 test('concurrent writers: 200 parallel events, none lost or doubled; 200 parallel with 100 keys sent twice record 100', async () => {
   const c = w('conc');
-  const res = await Promise.all(Array.from({ length: 200 }, (_, i) => c.append('work.waiting', { module: `m${i % 7}`, kind: 'flaw', ref: `f${i}` }, { key: `conc-key-${i}` })));
+  const res = await Promise.all(Array.from({ length: 200 }, (_, i) => c.append('owner.words', { text: `f${i}` }, { key: `conc-key-${i}` })));
   const seqs = res.map((x) => x.seq).sort((a, b) => a - b);
   assert.deepEqual(seqs, Array.from({ length: 200 }, (_, i) => i + 1));
   const all = await c.events({ limit: 1000 });
   assert.equal(all.length, 200);
   assert.equal(new Set(all.map((e) => e.key)).size, 200);
   const c2 = w('conc2');
-  const res2 = await Promise.all(Array.from({ length: 200 }, (_, i) => c2.append('work.waiting', { module: 'm', kind: 'flaw', ref: `g${i % 100}` }, { key: `dup-key-${i % 100}` })));
+  const res2 = await Promise.all(Array.from({ length: 200 }, (_, i) => c2.append('owner.words', { text: `g${i % 100}` }, { key: `dup-key-${i % 100}` })));
   assert.equal(res2.filter((x) => x.duplicate).length, 100);
   assert.equal((await c2.stats()).events, 100);
 });
@@ -137,7 +137,7 @@ test('restart and migration: the log survives a restart; a new reducer version r
   const persist = join(dir, 'do');
   const one = await startService({ persist });
   const c = connect({ url: one.url, key: one.keys.writer, product: 'mig' });
-  for (let i = 0; i < 20; i++) await c.append('work.waiting', { module: 'm', kind: 'flaw', ref: `r${i}` });
+  for (let i = 0; i < 20; i++) await c.append('owner.words', { text: `r${i}` });
   await one.stop();
   const two = await startService({ persist });
   const s2 = await connect({ url: two.url, key: two.keys.reader, product: 'mig' }).stats();

@@ -94,14 +94,16 @@ export function anomalies(s, { now, y = false, grace = 10 } = {}) {
   return out;
 }
 
-// The next work the charter allows, given the module order, which modules are converted, open jobs, the waiting work
-// and the slots. "Cannot say" where the order or a module's conversion is not recorded.
+// The next conversion to pick, given the module order, which modules are converted, the open jobs and the slots — a display for
+// the brief and the dashboard, not the authoritative pick. On the state-service backend the authoritative next job is chosen by
+// the tool (tool/lib/round.mjs chooseNext/workOf), which reads the repo: a converted module's work (unmet requirements, flaws,
+// notices) needs the code and the uses files the store does not hold, so this view names only conversions, which the store can
+// see (converted-ness + order). The charter is surfaced for the display; the tool applies it as the gate. "Cannot say" where the
+// order or a module's conversion is not recorded.
 export function next(s, { now } = {}) {
   const c = s.charter || { kind: 'ordinary', words: null };
-  const base = { charter: { kind: c.kind, n: c.n ?? null, words: c.words } };
-  const held = s.waiting.filter((w) => !allowed(c, w)).map((w) => ({ module: w.module, kind: w.kind, ref: w.ref, why: `the charter (${c.kind}) does not allow ${w.kind} work` }));
-  const offered = s.offered.map((o) => ({ at: o.at, module: o.module, kind: o.kind, items: o.items, charter_allows: allowed(c, { kind: o.kind === 'told' ? 'notice' : o.kind }) }));
-  const res = (x) => ({ ...base, ...x, held, offered_check: offered });
+  const base = { charter: { kind: c.kind, n: c.n ?? null, words: c.words, notices: c.notices ?? 'hold' } };
+  const res = (x) => ({ ...base, ...x });
   if (s.stop) return res({ next: null, why: `the owner's stop stands: "${s.stop.words}"` });
   const mods = Object.entries(s.modules).map(([name, m]) => ({ name, ...m }));
   const known = mods.filter((m) => m.order != null).sort((a, b) => a.order - b.order);
@@ -120,18 +122,17 @@ export function next(s, { now } = {}) {
     if (open.has(m.name)) continue;
     if (m.converted == null) { work.push({ module: m.name, unknown: 'whether it is converted is not recorded' }); continue; }
     if (!m.converted) { work.push({ module: m.name, kind: 'conversion' }); continue; }
-    const mine = s.waiting.filter((w) => w.module === m.name && allowed(c, w));
-    if (mine.length) work.push({ module: m.name, kind: mine.every((w) => w.kind === 'notice') ? 'told' : 'ordinary', work: mine.map((w) => w.ref) });
+    // a converted module's work is the tool's to pick (it reads the repo); this view names no converted-module work.
   }
   const first = work[0];
   if (c.kind !== 'first-n' && unordered.length) return res({ next: null, why: `cannot say: the module order is not recorded for ${unordered.length} module(s): ${unordered.slice(0, 8).join(', ')}${unordered.length > 8 ? ', ...' : ''}`, candidates: work.slice(0, 5) });
-  if (!first) return res({ next: null, why: 'nothing the charter allows is waiting' });
+  if (!first) return res({ next: null, why: `${!s.charter ? 'no charter recorded: ' : ''}no conversion is waiting; next-job (the tool) chooses a converted module's work from the repo` });
   if (first.unknown) return res({ next: null, why: `cannot say: ${first.module}: ${first.unknown}` });
   if (s.slots) {
     const inUse = openJobs(s).filter(holdsSlot).length;
     if (inUse >= s.slots.number) return res({ next: null, why: `no free slot (${inUse} in use of ${s.slots.number})`, would_be: first });
   }
-  return res({ next: first, why: c.kind === 'ordinary' && !s.charter ? 'no charter recorded: every kind of work is given, earliest first' : `the earliest work the charter (${c.kind}) allows` });
+  return res({ next: first, why: `${!s.charter ? 'no charter recorded: ' : ''}the earliest conversion${s.charter ? ` the charter (${c.kind}) allows` : ''}, earliest first` });
 }
 
 // What a session still owes, from the records: archives of the sessions it started whose jobs ended, notify after its
@@ -372,8 +373,7 @@ export function brief(s, { role = 'arch', session = null, now, y = false, max = 
     L.push(s.charter ? `charter (${s.charter.kind}${s.charter.n ? ` ${s.charter.n}` : ''}), the owner's words exactly: "${s.charter.words}"` : 'charter: none recorded');
     L.push(s.stop ? `STOP: "${s.stop.words}" (${s.stop.at})` : 'stop: none');
     if (role === 'arch' || role === 'coordinator') {
-      L.push(`next: ${n.next ? `${n.next.module} (${n.next.kind})` : n.why}`);
-      if (n.held.length) L.push(`held by the charter: ${n.held.length}`, ...cut(n.held, (h) => `  ${h.module}: ${h.kind} ${h.ref}`));
+      L.push(`next conversion: ${n.next ? `${n.next.module} (${n.next.kind})` : n.why}`);
       L.push(`merge queue (rule Y ${y ? 'on' : 'off'}): ${q.ready.length} ready`, ...cut(q.ready, (r) => `  ${r.module} (${r.pr}): ${r.verdict}, ready ${r.waited_min} min${r.holders.length ? `; held by ${r.holders.map((h) => h.module).join(', ')}` : ''}`));
       L.push(`anomalies: ${Object.entries(a).map(([key, v]) => `${key} ${Array.isArray(v) ? v.length : v ? 1 : 0}`).join(', ')}`);
       for (const key of ['ready_waiting', 'merged_not_archived', 'open_no_session', 'outside_charter', 'scope_vs_charter']) if (a[key].length) L.push(`  ${key}:`, ...cut(a[key], (x) => `    ${JSON.stringify(x)}`));

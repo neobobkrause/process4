@@ -1,11 +1,13 @@
-// next-job on the service backend (records store, design B3): the charter-aware pick comes from the service /next view, the
-// owner's stop is still read from the dual stop record, and a service outage holds (fail-safe). The GitHub path is unchanged
-// and covered by round.test.mjs / commands.test.mjs; these cover the service branch only.
+// next-job on the service backend (records store, design B3): the pick comes from the proven records-reading selector
+// (chooseNext/workOf over readView, with repo access) — the same one the GitHub backend uses — with the store's current-purpose
+// charter as an orthogonal kind-filter on top (the owner's "reuse the proven picker over the store records", 3 Dec; R10.1/R10.2).
+// This makes refactor rounds work on this backend. The owner's stop is read from the dual stop record, and a service outage holds
+// (fail-safe). The GitHub path is unchanged and covered by round.test.mjs / commands.test.mjs; these cover the service branch only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { nextJob, roundOpenCmd } from '../lib/commands.mjs';
 import { git } from '../lib/util.mjs';
-import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
 const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
 const serviceFiles = () => ({ ...productFiles(), 'process.json': config(STATE) });
@@ -38,45 +40,76 @@ const baseRecords = (over = {}) => ({
   ...over,
 });
 
-test('next-job on the service backend hands out the /next view\'s charter-aware pick and writes the round record', () => {
+test('next-job on the service backend drives a conversion round: the proven selector picks the earliest unconverted module', () => {
+  // dates is first in order and unconverted, so the proven selector (not the removed /next view) picks its conversion. The
+  // /next call now carries only the charter (the store's current purpose); the pick itself is the tool's, over the records.
   const svc = fakeService({
     records: baseRecords(),
-    next: { next: { module: 'orders', kind: 'ordinary', work: ['R2'] }, charter: { kind: 'ordinary', n: null, words: null }, why: 'the earliest work the charter (ordinary) allows' },
+    next: { charter: { kind: 'conversions-only', n: null, words: 'convert every module', notices: 'hold' } },
   });
   const { ctx, out } = ctxFor(repo(), fakeGitHub(), { serviceCall: svc.call });
   assert.equal(nextJob(ctx), 0);
   const text = out.join('\n');
-  assert.match(text, /module: orders/);
-  assert.match(text, /branch: job\/orders\.1/);
-  assert.match(text, /work: R2/);
-  assert.match(text, /kind: ordinary/);
-  // the round record was written (a record.put event for round, carrying the orders entry)
+  assert.match(text, /module: dates/);
+  assert.match(text, /branch: job\/dates\.1/);
+  assert.match(text, /kind: conversion/);
+  // the round record was written (a record.put event for round, carrying the dates entry)
   const roundPut = svc.posted.find((e) => e.kind === 'record.put' && e.body.key === 'round');
   assert.ok(roundPut, 'the round record was written');
+  assert.ok(roundPut.body.data.data.modules.some((m) => m.module === 'dates' && m.state === 'open'));
+});
+
+test('next-job on the service backend drives a REFACTOR round: a converted module\'s unmet requirement becomes ordinary work', () => {
+  // The fault this change fixes: the removed /next view could not surface a converted module's work (unmet requirements, flaws),
+  // so a refactor/default round stalled. Now the tool's proven selector reads the repo and the records, so the round hands out work.
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']); // both converted in a prior tranche; orders.md still has R2 not yet met
+  const svc = fakeService({ records: baseRecords(), next: { charter: { kind: 'ordinary', n: null, words: 'Refactor', notices: 'hold' } } });
+  const { ctx, out } = ctxFor(repo(), gh, { serviceCall: svc.call });
+  assert.equal(nextJob(ctx), 0);
+  const text = out.join('\n');
+  assert.match(text, /module: orders/);         // orders has R2 not yet met (dates has none)
+  assert.match(text, /branch: job\/orders\.2/); // its conversion was job 1
+  assert.match(text, /kind: ordinary/);
+  assert.match(text, /work: R2/);
+  const roundPut = svc.posted.find((e) => e.kind === 'record.put' && e.body.key === 'round');
   assert.ok(roundPut.body.data.data.modules.some((m) => m.module === 'orders' && m.state === 'open'));
 });
 
-test('next-job on the service backend prints the view\'s reason and hands out nothing when /next gives no pick', () => {
-  const svc = fakeService({
-    records: baseRecords(),
-    next: { next: null, charter: { kind: 'first-n', n: 8, words: 'first eight' }, why: 'no free slot (8 in use of 8)' },
-  });
-  const { ctx, out } = ctxFor(repo(), fakeGitHub(), { serviceCall: svc.call });
+test('next-job on the service backend hands out a flaw from the waiting-work record in a refactor round', () => {
+  // A converted module with no unmet requirement of its own still gets work from the waiting-work record (a walk flaw), which the
+  // tool reads from the store records via readView — the record carried into the store is now read, not dead weight.
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']);
+  const recs = baseRecords({ 'waiting-work': { data: { work: [{ ref: 'dates #4', module: 'dates', kind: 'flaw', from: 'a walk', words: 'a defect a walk found' }] }, words: '' } });
+  const svc = fakeService({ records: recs, next: { charter: { kind: 'ordinary', n: null, words: 'Refactor', notices: 'hold' } } });
+  const { ctx, out } = ctxFor(repo(), gh, { serviceCall: svc.call });
   assert.equal(nextJob(ctx), 0);
-  assert.match(out.join('\n'), /none handed out: no free slot \(8 in use of 8\)/);
+  const text = out.join('\n');
+  assert.match(text, /module: dates/);          // dates is earlier in order, so its flaw work ranks first
+  assert.match(text, /kind: ordinary/);
+  assert.match(text, /a defect a walk found/);
+});
+
+test('next-job on the service backend hands out nothing when the charter holds every module with work', () => {
+  // every module converted; orders has an unmet requirement (ordinary work), but a conversions-only charter holds it — the
+  // charter is the orthogonal kind-filter on top of the proven selector (R10.2).
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']);
+  const svc = fakeService({ records: baseRecords(), next: { charter: { kind: 'conversions-only', n: null, words: 'conversions only', notices: 'hold' } } });
+  const { ctx, out } = ctxFor(repo(), gh, { serviceCall: svc.call });
+  assert.equal(nextJob(ctx), 0);
+  assert.match(out.join('\n'), /none the charter \(conversions-only\) allows/);
 });
 
 test('next-job on the service backend skips a job number whose branch still exists on origin (a dropped tranche left it)', () => {
   const root = repo();
   // a surviving branch from a dropped tranche: git keeps it, so its number must not be reused (fault: branch reuse after a drop)
-  git(['push', '-q', 'origin', 'main:refs/heads/job/orders.1'], { cwd: root });
-  const svc = fakeService({
-    records: baseRecords(),
-    next: { next: { module: 'orders', kind: 'ordinary', work: ['R2'] }, charter: { kind: 'ordinary', n: null, words: null }, why: 'ok' },
-  });
+  git(['push', '-q', 'origin', 'main:refs/heads/job/dates.1'], { cwd: root });
+  const svc = fakeService({ records: baseRecords(), next: { charter: { kind: 'conversions-only', n: null, words: 'x', notices: 'hold' } } });
   const { ctx, out } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
   assert.equal(nextJob(ctx), 0);
-  assert.match(out.join('\n'), /branch: job\/orders\.2/);
+  assert.match(out.join('\n'), /branch: job\/dates\.2/);
 });
 
 test('next-job on the service backend holds (fail-safe) when the service is unreachable', () => {

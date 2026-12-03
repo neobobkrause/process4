@@ -782,67 +782,24 @@ function usesFileDiffers(ctx, pr, module) {
   return !!git(['diff', '--name-only', mb.stdout.trim(), head, '--', usesPath(cfg, module)], { cwd: ctx.root });
 }
 
-// next-job on the service backend (the records store, design B3): the charter-aware pick comes from the service /next view
-// (service/src/views.mjs), which honours the charter's scope, the module order, converted-ness, waiting work and the slots,
-// and says "cannot say" where the order or a module's conversion is not recorded. The owner's stop is still read from the
-// (dual) stop record, since /next's folded stop may be empty where the coordinator wrote the stop as a record. Fail-safe:
-// where the service cannot be reached, no job is handed out — on this backend the store is the scope source and the tool does
-// not guess from GitHub. The round record is still written, as the status mirror the other commands read.
-function nextJobViaService(ctx, cfg) {
-  const store = recordStore(ctx);
-  let issue; let records; let nv;
-  try {
-    ({ issue, records } = store.readRecords());
-    // The owner's scheduled stop at a round's end: if the round has already passed the named one, arm it (defensive — the
-    // canonical arming is at `round open`, the round boundary). completedRound is the last fully-finished round.
-    const firedRS = armRoundStop(store, issue, records, (Number.isInteger(records.round?.data?.round) ? records.round.data.round - 1 : 0), new Date(ctx.nowMs()).toISOString(), 'the owner');
-    if (firedRS) { ctx.log(`the owner's scheduled stop at the end of round ${firedRS.round} has come; development is stopped; none handed out.`); return 0; }
-    stopGate(ctx, records); // A5: no job while the owner's stop stands (the dual record; /next may not hold it)
-    nv = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall });
-  } catch (e) {
-    if (!(e && e.unreachable)) throw e; // a real refusal (the stop gate, a 4xx) stands; only an outage holds fail-safe
-    ctx.log('the state service is unreachable, so the next job cannot be chosen; none handed out (fail-safe)');
-    return 0;
-  }
-  const view = readView(ctx, { records });
-  const states = moduleStates(view);
-  const write = (modules) => store.writeRecord(issue, records, 'round', { ...view.round, modules });
-  if (!nv.next) { write(states); ctx.log(`none handed out: ${nv.why}`); return 0; }
-  const module = nv.next.module;
-  const name = freshJobName(ctx, view, module);
-  const entry = { module, state: 'open', pull_request: null, branch: name };
-  const work = Array.isArray(nv.next.work) && nv.next.work.length ? nv.next.work : workLines(workOf(view, module));
-  ctx.log(`module: ${module}`);
-  ctx.log(`branch: ${name}`);
-  ctx.log(`work: ${work.join('; ')}`);
-  ctx.log(`kind: ${nv.next.kind}`);
-  ctx.log(`then: branch ${name}; open --module ${module} prints its starting instructions`);
-  write(states.some((x) => x.module === module) ? states.map((x) => (x.module === module ? entry : x)) : [...states, entry]);
-  ctx.log(`charter (${nv.charter.kind}${nv.charter.n ? ` ${nv.charter.n}` : ''}): ${nv.why}`);
-  return 0;
-}
-
-// 9. next-job: one job for each call. Rewrites the round record and prints what open needs.
-export function nextJob(ctx) {
-  // ARCH's hour spent (K3): it waits for room for one more job's charge before handing one out.
-  if (roleOf(ctx) === 'arch') paceFor(ctx, 'room');
-  // On the service backend the charter-aware /next view decides; the GitHub path below is unchanged.
-  const cfg = loadConfig(ctx.root) || {};
-  if (base(cfg).url) return nextJobViaService(ctx, cfg);
-  const store = recordStore(ctx);
-  const { issue, records } = store.readRecords();
-  // The owner's scheduled stop at a round's end (defensive; the canonical arming is at `round open`).
-  const firedRS = armRoundStop(store, issue, records, (Number.isInteger(records.round?.data?.round) ? records.round.data.round - 1 : 0), new Date(ctx.nowMs()).toISOString(), 'the owner');
-  if (firedRS) { ctx.log(`the owner's scheduled stop at the end of round ${firedRS.round} has come; development is stopped; none handed out.`); return 0; }
-  stopGate(ctx, records); // A5: no job is handed out while the owner's stop stands
+// Hand out the next job (or none), write the round record, and print what `open` needs — shared by both backends, so one
+// selector (chooseNext/workOf over readView) drives both. `charter` is the state-service backend's current purpose (undefined
+// on the GitHub backend, which gates nothing), passed to chooseNext; the round-record scope stays the one scope axis (design
+// part 2, section 3). The round record is written either way, as the status mirror the other commands read.
+function handOutNext(ctx, store, issue, records, charter) {
   const view = readView(ctx, { records });
   const states = moduleStates(view);
   const s = slots(view, states);
-  const { pick, above, why, later, latest } = chooseNext(view, states, s);
+  const { pick, above, why, later, latest } = chooseNext(view, states, s, charter);
   const write = (modules) => store.writeRecord(issue, records, 'round', { ...view.round, modules });
   const wait = () => { if (later.length) ctx.log(`waiting their turn (after ${latest ? `${latest.module}, the latest running job` : 'no running job'}): ${later.join(', ')}, each with a notice waiting`); };
-  if (why === 'none ready') { write(states); ctx.log(`none ready; slots in use ${s.inUse} of ${s.share}`); return 0; }
-  if (!pick) { write(states); ctx.log(`no free slot: ${s.inUse} in use of ${s.share}, from ${s.from}`); wait(); return 0; }
+  if (!pick) {
+    write(states);
+    if (why === 'none ready') ctx.log(`none ready; slots in use ${s.inUse} of ${s.share}`);
+    else if (why === 'no free slot') { ctx.log(`no free slot: ${s.inUse} in use of ${s.share}, from ${s.from}`); wait(); }
+    else ctx.log(`${why}; slots in use ${s.inUse} of ${s.share}`); // the charter holds every module with work now
+    return 0;
+  }
   let entry;
   if (pick.ready_again) {
     const pr = view.prs.find((p) => p.number === pick.pull_request);
@@ -869,6 +826,48 @@ export function nextJob(ctx) {
   ctx.log(`slots in use ${s.inUse + 1} of ${s.share}`);
   if (above) wait();
   return 0;
+}
+
+// next-job on the state-service backend (the records store, design B3): the pick comes from the proven records-reading selector
+// (chooseNext/workOf over readView, with repo access) — the same one the GitHub backend uses — with the store's current-purpose
+// charter as an orthogonal kind-filter on top (the owner's "reuse the proven picker over the store records", 3 Dec; R10.1/R10.2).
+// This makes refactor and default rounds work on this backend: a converted module's unmet requirements and flaws need the repo,
+// which the service view cannot read. The owner's stop is read from the (dual) stop record. Fail-safe: where the service cannot
+// be reached, no job is handed out.
+function nextJobViaService(ctx, cfg) {
+  const store = recordStore(ctx);
+  let issue; let records; let charter;
+  try {
+    ({ issue, records } = store.readRecords());
+    // The owner's scheduled stop at a round's end: if the round has already passed the named one, arm it (defensive — the
+    // canonical arming is at `round open`, the round boundary). completedRound is the last fully-finished round.
+    const firedRS = armRoundStop(store, issue, records, (Number.isInteger(records.round?.data?.round) ? records.round.data.round - 1 : 0), new Date(ctx.nowMs()).toISOString(), 'the owner');
+    if (firedRS) { ctx.log(`the owner's scheduled stop at the end of round ${firedRS.round} has come; development is stopped; none handed out.`); return 0; }
+    stopGate(ctx, records); // A5: no job while the owner's stop stands (the dual record)
+    // The current purpose's charter gates the pick (the pick itself is the tool's, over the records); null where none is set.
+    charter = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall }).charter;
+  } catch (e) {
+    if (!(e && e.unreachable)) throw e; // a real refusal (the stop gate, a 4xx) stands; only an outage holds fail-safe
+    ctx.log('the state service is unreachable, so the next job cannot be chosen; none handed out (fail-safe)');
+    return 0;
+  }
+  return handOutNext(ctx, store, issue, records, charter);
+}
+
+// 9. next-job: one job for each call. Rewrites the round record and prints what open needs.
+export function nextJob(ctx) {
+  // ARCH's hour spent (K3): it waits for room for one more job's charge before handing one out.
+  if (roleOf(ctx) === 'arch') paceFor(ctx, 'room');
+  // On the state-service backend the store's charter gates the pick; the GitHub path below gates nothing (same selector).
+  const cfg = loadConfig(ctx.root) || {};
+  if (base(cfg).url) return nextJobViaService(ctx, cfg);
+  const store = recordStore(ctx);
+  const { issue, records } = store.readRecords();
+  // The owner's scheduled stop at a round's end (defensive; the canonical arming is at `round open`).
+  const firedRS = armRoundStop(store, issue, records, (Number.isInteger(records.round?.data?.round) ? records.round.data.round - 1 : 0), new Date(ctx.nowMs()).toISOString(), 'the owner');
+  if (firedRS) { ctx.log(`the owner's scheduled stop at the end of round ${firedRS.round} has come; development is stopped; none handed out.`); return 0; }
+  stopGate(ctx, records); // A5: no job is handed out while the owner's stop stands
+  return handOutNext(ctx, store, issue, records, undefined);
 }
 
 const roundView = (ctx) => { const store = recordStore(ctx); return readView(ctx, { records: store.findIssue() ? store.readRecords().records : {} }); };
