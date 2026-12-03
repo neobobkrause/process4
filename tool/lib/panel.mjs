@@ -386,6 +386,7 @@ ${CSS}
     <div class="hgroup">
       <span class="prodchip"><span class="d"></span>${esc(prod)}</span>
       <span class="live"><span class="dot"></span>Live</span>
+      <button class="refresh" id="refreshBtn" type="button" title="Refresh now — re-render with the current state">↻ Refresh</button>
       <div class="synced" id="syncLine" data-rendered="${esc(renderedLine)}">${esc(renderedLine)} · synced just now</div>
     </div>
   </header>
@@ -535,10 +536,11 @@ body{margin:0;background:var(--bg);color:var(--fg);font:400 15px/1.5 var(--body)
 h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance}
 a{color:var(--accent)}
 
-header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:8px}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-start;justify-content:space-between;margin-bottom:8px}
+.title{flex:1 1 320px;min-width:0}
 .title h1{font-size:1.7rem;font-weight:700;letter-spacing:-.01em}
 .title .sub{color:var(--muted);font-size:13.5px;margin-top:4px}
-.hgroup{display:flex;flex-direction:column;align-items:flex-end;gap:7px}
+.hgroup{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:7px 9px}
 .prodchip{display:inline-flex;align-items:center;gap:7px;font-family:var(--display);font-weight:600;
   font-size:13px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 11px}
 .prodchip .d{width:8px;height:8px;border-radius:2px;background:var(--accent)}
@@ -546,7 +548,12 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
   color:var(--good);background:var(--good-soft);border-radius:999px;padding:3px 10px}
 .live .dot{width:7px;height:7px;border-radius:50%;background:var(--good);animation:pulse 1.8s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
-.synced{color:var(--muted);font-size:12px;text-align:right}
+.synced{color:var(--muted);font-size:12px;text-align:right;flex-basis:100%;margin:0}
+.refresh{display:inline-flex;align-items:center;gap:6px;font-family:var(--display);font-weight:600;font-size:12px;
+  color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 11px;cursor:pointer;
+  transition:border-color .15s,color .15s}
+.refresh:hover{border-color:var(--accent);color:var(--accent)}
+.refresh[aria-busy="true"]{opacity:.6;pointer-events:none}
 
 .statusbar{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;
   border:1px solid var(--line);border-left:4px solid var(--good);border-radius:12px;
@@ -745,7 +752,7 @@ button.tile{margin:0;text-align:left;font:inherit;color:inherit;width:100%;displ
 @media (max-width:760px){
   .tiles{grid-template-columns:repeat(2,1fr)}
   .grid{grid-template-columns:1fr}
-  .hgroup{align-items:flex-start}
+  .hgroup{justify-content:flex-start}
   .synced{text-align:left}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
@@ -879,6 +886,27 @@ const JS = `(function(){
   if(sync){var rendered=sync.getAttribute('data-rendered')||'',secs=0;
     setInterval(function(){secs+=1;sync.textContent=rendered+(rendered?' · ':'')+'synced '+secs+'s ago';},1000);}
 
+  // Refresh: the panel is a static render, so a click re-fetches it. When the owner can reach the coordinator (sendToClaude),
+  // it first wakes the coordinator to re-render with the current state, then reloads to show it; otherwise it reloads the
+  // latest publish. Harmless for any viewer (a reload); the wake path is editor-only and falls back to a plain reload.
+  var rb=$('refreshBtn');
+  if(rb)rb.addEventListener('click',function(){
+    if(rb.getAttribute('aria-busy')==='true')return;
+    rb.setAttribute('aria-busy','true');rb.textContent='↻ Refreshing…';
+    var reload=function(){location.reload();};
+    var c=window.__ocComments;
+    if(c&&typeof c.sendToClaude==='function'&&typeof c.canSendToClaude==='function'){
+      Promise.resolve().then(function(){return c.canSendToClaude();}).then(function(can){
+        if(can==='available'){
+          return Promise.resolve().then(function(){return c.anchorFor(rb);})
+            .then(function(a){return c.sendToClaude({anchor:a,text:'Refresh the control panel: re-render it with the current state.'});})
+            .then(function(){rb.textContent='↻ Re-rendering… reloading';setTimeout(reload,7000);});
+        }
+        setTimeout(reload,300);
+      }).catch(function(){setTimeout(reload,300);});
+    } else { setTimeout(reload,300); }
+  });
+
   // Configure-half (the owner's Decision: B, authenticate, 3 Dec). Each binary control can be SENT with one click as the
   // owner's own authenticated comment to the coordinator, who then records it — never the page writing on its own say-so.
   // Purely additive over surface-and-type and null-safe: it turns on only after the page confirms, on load, that the artifact
@@ -938,6 +966,7 @@ const JS = `(function(){
       return Promise.all([Promise.resolve(pU).catch(function(){return null;}),Promise.resolve(pC).catch(function(){return null;})]);
     }).then(function(r){
       var user=r[0],comments=r[1];
+      if(comments)window.__ocComments=comments;
       if(!comments||typeof comments.create!=='function'||typeof comments.anchorFor!=='function')return;
       return Promise.resolve().then(function(){
         try{return user&&typeof user.isOwner==='function'?user.isOwner():false;}catch(e){return false;}

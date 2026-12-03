@@ -1597,7 +1597,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5985,
+      "bytes": 6289,
       "header": {
         "lines": 26,
         "last": "Rules"
@@ -1673,7 +1673,7 @@
       "path": "starting_texts/walking-session.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 3678,
+      "bytes": 3923,
       "header": {
         "lines": 28,
         "last": "Rules"
