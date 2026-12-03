@@ -23,7 +23,17 @@ uses reader as `walk` already does for enumeration, and/or never attribute a hos
 node_modules declaration merges into it. Needs tracing in the means/uses reader (notice/refs.mjs, the TS reader, config
 language_reader source/exclude globs) before a fix or options.
 
+## FIXED (#54)
+Traced: the order fault's provider module comes only from `moduleOfFile` (model.mjs), and `URL` is already a host global
+(refs.mjs HOST_GLOBALS). `moduleOfFile` mapped any path under a module's folder to that module — including the module's
+`node_modules` — even though `walk()` excludes node_modules from the module's own files. So a package `.d.ts` the reader
+resolved into `<module>/node_modules` (esbuild's `declare global { interface URL {} }`) was attributed to the module, and
+plain `new URL(...)` uses became false order faults against it. **Fix:** `moduleOfFile` now returns null for any path with a
+`node_modules/` or `.git/` segment, mirroring `walk()`'s exclusion (narrow — the module's real files still attribute). PROCESS
+authority (corrects broken tool behaviour, adds no gate; rule 2). Tests: new `tool/test/model.test.mjs` (3) + `test:fast` 482
+green. On main once the PR merges; civicsmith picks it up on its next version move.
+
 ## Status
-NON-BLOCKING (pdf-pixels recorded blocked; other work continues). Recorded 3 Dec; acknowledged to coordinator #23. One of three
-process/tool faults surfaced this day (with the symlink walk and the conversions-only-charter deadlock); the symlink one and this
-one share a node_modules-handling root and may fold together. Queued; needs tracing before PROCESS proposes.
+NON-BLOCKING (pdf-pixels was recorded blocked; other work continued). Recorded + fixed 3 Dec; acknowledged to coordinator #23.
+The **symlink-walk crash** is a SEPARATE bug in a different function (`walk`, not `moduleOfFile`) and is still open — same
+node_modules theme, but not the same fix; it needs the real worker-worktree layout to reproduce before a fix.

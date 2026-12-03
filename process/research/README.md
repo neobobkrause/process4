@@ -33,10 +33,10 @@ coordinator; NEEDS deeper research before proposing; queued behind the classifie
 **The tool attributes a host global to a node_modules .d.ts** — `node-modules-dts-global-03dec.md`: pdf-pixels #8 (civicsmith
 PR 1905, via coordinator #23, 3 Dec) — `p4 check pdf-pixels` raises 63 false order faults because the means/uses reader reads
 esbuild's `pdf-worker/node_modules/esbuild/lib/main.d.ts` (`declare global { interface URL {} }`) as pdf-worker declaring the
-host global `URL`, so every plain `new URL(...)` looks like a use of pdf-worker (later in order). Same node_modules-handling root
-as the `model.mjs` walk/symlink bug (the standing-page "symlink crash"); likely fold together — exclude node_modules/installed
-.d.ts from the global-attribution reader, as `walk` already does for enumeration. NON-BLOCKING (pdf-pixels recorded blocked).
-RECORDED + acked; needs tracing in notice/refs.mjs + the TS reader before proposing.
+host global `URL`, so every plain `new URL(...)` looks like a use of pdf-worker (later in order). **FIXED (#54):**
+`moduleOfFile` (model.mjs) now returns null for any `node_modules/`/`.git/` path, mirroring `walk()`'s exclusion, so a package
+`.d.ts` under `<module>/node_modules` is no longer attributed to the module (test:fast 482 + new tool/test/model.test.mjs). The
+`model.mjs` walk/symlink crash is a SEPARATE bug (different function, still open). NON-BLOCKING (pdf-pixels was recorded blocked).
 
 **The control panel's configure-half (the one-click switch)** — `configure-half-03dec.md`: the owner's "get going on the one-click
 control panel" (3 Dec), building on his "Decision: B now, then a true one-click switch as part of the configure-half design"
