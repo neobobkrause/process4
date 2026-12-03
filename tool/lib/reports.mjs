@@ -89,6 +89,9 @@ export function dashboardCmd(ctx, a) {
   const dash = view(ctx, cfg, 'dashboard', { y: yes(a.y), now: a.now });
   if (!yes(a.html)) return printJSON(ctx, dash);
   const an = view(ctx, cfg, 'anomalies', { y: yes(a.y), now: a.now });
-  ctx.log(renderPanel({ dashboard: dash, anomalies: an, product: base(cfg).product }));
+  // The per-job detail for the Open-jobs drill-down: the merge queue lists every open job — `ready` (ready to merge or waiting
+  // on a provider) and `not_ready` (working, or blocked) — so the panel can show each job and its status without a store change.
+  const mq = view(ctx, cfg, 'merge-queue', { y: yes(a.y), now: a.now });
+  ctx.log(renderPanel({ dashboard: dash, anomalies: an, mergeQueue: mq, product: base(cfg).product }));
   return 0;
 }

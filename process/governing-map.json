@@ -818,7 +818,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 12960,
+      "bytes": 12958,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -1343,7 +1343,7 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 58094,
+      "bytes": 58092,
       "header": null,
       "lines": 583,
       "last_section": "Entries",

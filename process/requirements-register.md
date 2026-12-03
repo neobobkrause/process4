@@ -58,11 +58,12 @@ test where one exists.
 - R5.1 Run-status control: halt and resume. **MET** — halt and a resume/lift control are both offered (surface-and-type); the
   halted strip carries the lift button and the composed "lift the stop" instruction (PR 571, panel.mjs). **Test:** panel.test
   (halted resume control). A *scheduled* stop keyed to a round's end is built (the owner's Decision B, 2 Dec): the
-  `stop-after-round` standing note, armed at the boundary by `round open`/`next-job`, and a prominent one-click tile in the panel
+  `stop-after-round` standing note, armed at the boundary by `round open`/`next-job`, and a compact one-click control in the panel
   (design part 4 §10; build text 5 §3). **Test:** nextjob-service.test (round open / next-job arm the stop), panel.test
-  (round-stop tile), panel-oneclick.test (round-stop tile send), views.test (dashboard surfaces round_stop). The true one-click
-  switch is **built and activated** (#51) and made a **prominent, directly-clickable tile** (#52, the owner's "Decision: yes", 3 Dec):
-  the round-stop set/clear controls (and halt/lift/slot) carry an owner-authenticated "Send as my instruction" button (the owner's
+  (stop checkbox / clear), panel-oneclick.test (stop checkbox send), views.test (dashboard surfaces round_stop). The true one-click
+  switch is **built and activated** (#51) and surfaced as **one-click controls** (#52, the owner's "Decision: yes", 3 Dec): the
+  scheduled stop is a compact **checkbox by the run status — stop at the end of *this* round** (the arbitrary round-N input dropped,
+  the owner's 3 Dec call), and it and halt/lift/slot carry an owner-authenticated "Send as my instruction" button (the owner's
   "Decision: B, authenticate", 3 Dec, dd3). Honoured by the governance (CLAUDE.md: an authenticated action on his own owner-only
   pages is his typed word, PR 588) and the coordinator starting text (declare the `user`/`comments` capabilities; read the panel's
   comments on refresh; write the note on an owner-authored control comment, never a session's). Proven by two rehearsals (a stand-in
@@ -75,10 +76,12 @@ test where one exists.
   owner's "Decision: yes", 3 Dec: "the coordinator should propose text for these fields that meet the intent and requirements";
   design part 4 §10; starting_texts/coordinator.md). Reorder stays surface-and-type. **Test:** panel-oneclick.test (add-a-purpose
   intent; revise-a-purpose-by-intent card). The owner (3 Dec) flagged that "Round purpose & focus" read as per-round; #52 renamed it
-  the Purpose plan and split it from the round-stop tile, with a plain purpose-vs-round explainer.
-- R5.3 Slot-max control. **MET** — a prominent, directly-clickable **Job slots** tile composes the slot instruction from the
-  product and the number and sends it (one-click authenticated, or surface-and-type) (#52; PR 571, panel.mjs). **Test:** panel.test
-  (slot tile), panel-oneclick.test (slot tile send).
+  the Purpose plan, split it from the stop control, and put the explainer behind a collapsible "How this works".
+- R5.3 Slot-max control. **MET** — clicking the monitor **Job slots** tile opens a change dialog that composes the slot instruction
+  from the product and the number and sends it (one-click authenticated, or surface-and-type) (#52; PR 571, panel.mjs). **Test:**
+  panel.test (slot dialog), panel-oneclick.test (slot dialog send). The **Open jobs** and **Anomalies** tiles likewise drill down
+  on click — Open jobs lists each job with its status (from the merge-queue view), Anomalies shows what the records flag — so the
+  tiles carry the detail and the panel stays compact (#52).
 - R5.4 Controls are surface-and-type (a click can't change development; it shows the words to type). **MET** (panel.mjs).
 - R5.5 The configure-half behaviour is tested. **MET** (#51, extended #52) — `tool/test/panel-oneclick.test.mjs` drives the real page
   in Chromium (Playwright, resolved through the global require and **self-skipping** when no browser is present, so the required

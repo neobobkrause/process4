@@ -519,7 +519,7 @@ scopes "this round" to (R4.4; design part 3 §2, build text 5 §2). From the con
 round's end: the coordinator records a `stop-after-round` note (build text 5 §3); when that round completes (`round open`, or
 defensively `next-job`) the tool arms the ordinary `stop` with his words and drops the note, so the round finishes and the next
 does not start, lifted like any stop (design part 4 §10). It is his own stop at a boundary, not a new gate (rule 2, with his
-approval). The configure-half is built and proven: the panel's controls are prominent one-click tiles, and a click the owner makes
+approval). The configure-half is built and proven: the panel's controls are prominent and one-click, and a click the owner makes
 on his own owner-only panel is his own marked word — his CLAUDE.md standing rule (added on his word, 3 Dec, PR 588) makes an
 authenticated action on his owner-only pages a message he typed himself. The panel's `user`/`comments` capabilities carry his own
 comment to the coordinator, which reads it on refresh and writes the note — never a session's, which is never his word (part 1 §4).

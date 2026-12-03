@@ -127,8 +127,32 @@ function focusBoxHtml(d) {
         <div class="fline">No build plan or charter is recorded. Set one at the coordinator to aim the work.</div></div>`;
 }
 
-// The full page. `dashboard` is the dashboard view, `anomalies` the anomalies view, `product` the product name.
-export function renderPanel({ dashboard, anomalies, product } = {}) {
+// A row in the Open-jobs drill-down: module, pull request, a status word and a short detail. Built from the merge-queue view.
+function jobRow(module, pr, status, detail) {
+  const cls = { working: 'working', ready: 'ready', waiting: 'waiting', blocked: 'blocked' }[status] || 'working';
+  return `<div class="jobrow"><span class="jdot seg-${cls}"></span><div class="jtxt"><b>${esc(module)}</b>${pr != null && !String(pr).includes('@') ? ` <span class="jpr">${esc(pr)}</span>` : ''} <span class="jstat">${esc(status)}</span>${detail ? `<div class="jwhy">${esc(detail)}</div>` : ''}</div></div>`;
+}
+
+// The Open-jobs drill-down list from the merge-queue view: `ready` holds jobs ready-to-merge (verdict 'merges') or waiting on a
+// provider; `not_ready` holds working jobs and blocked ones (its `why` says which). Empty → a calm line.
+function openJobsListHtml(mq) {
+  const q = mq || {};
+  const rows = [];
+  for (const r of q.ready || []) {
+    if (r.verdict === 'merges') rows.push(jobRow(r.module, r.pr, 'ready', r.waited_min != null ? `ready ${r.waited_min} min; nothing holds it` : 'ready to merge'));
+    else rows.push(jobRow(r.module, r.pr, 'waiting', (r.held_by && r.held_by.length) ? `held by ${r.held_by.join(', ')}` : r.verdict));
+  }
+  for (const r of q.not_ready || []) {
+    const blocked = typeof r.why === 'string' && /^blocked/i.test(r.why);
+    rows.push(jobRow(r.module, r.pr, blocked ? 'blocked' : 'working', r.why || null));
+  }
+  if (!rows.length) return `<div class="jobnone">No open jobs right now.</div>`;
+  return rows.join('\n        ');
+}
+
+// The full page. `dashboard` is the dashboard view, `anomalies` the anomalies view, `mergeQueue` the open jobs with status, and
+// `product` the product name.
+export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) {
   const d = dashboard || {};
   const j = d.jobs || {};
   const slots = d.slots || {};
@@ -162,7 +186,6 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
   // so the bar and its legend read "held (stopped)" and use the muted colour, never a running "working" segment.
   const halted = d.running === false;
   const workLabel = halted ? `held (stopped)` : 'working';
-  const workSeg = halted ? 'held' : 'working';
   const openNote = `${esc(working)} ${workLabel} · ${esc(ready)} ready · ${esc(waiting)} waiting · ${esc(blocked)} blocked`;
 
   // KPI: anomalies. sum of the counts; the note names the kind with the most.
@@ -211,58 +234,70 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
     <div class="step-note">The panel switches to &ldquo;Halted&rdquo; only once the coordinator records your stop — nothing changes until then. <button class="link" id="previewHalt">Preview the halted view</button> · <button class="link" id="haltCancel">Close</button></div>
   </div>`;
 
-  // Quick controls — the prominent one-click tiles the owner asked for (3 Dec, "Decision: yes"): the two directly-clickable
-  // binary levers, the slot max and the stop-after-a-round. Each sends its composed instruction as the owner's authenticated
-  // comment, keeping the surface-and-type fallback and the null-safe owner-gated reveal: the one-click button appears only for
-  // the signed-in owner with the comments capability; otherwise the copy-and-type words stand alone. The PURPOSES that aim the
-  // work are a separate card (the purpose plan, below) — a purpose is a phase of the build, not a round, so it is managed on its
-  // own and not confused with the per-round stop; the owner expresses intent and the coordinator drafts the precise wording.
+  // The scheduled stop — the owner's own stop at a round boundary — as a compact control by the run status, not a tile: a
+  // checkbox to stop at the end of THIS round (the arbitrary round-N input is dropped, the owner's 3 Dec call), or, when one is
+  // already scheduled, the clear control. It sends the composed instruction as his authenticated comment, or copy-and-type.
+  // (A stop at the end of the current PURPOSE is a separate, newer boundary; it is added only on his marked word.)
   const curRound = d.round != null ? d.round : 1;
   const rstop = d.round_stop || null;
   const slotDefault = slots.number ?? 8;
   const schedCmd = `Instruction: stop ${prod} development at the end of round ${esc(curRound)}.`;
   const clearCmd = `Instruction: clear the scheduled stop on ${prod} development.`;
-  const rstopTile = rstop ? `
-      <div class="cfgtile" id="cfgRoundStop">
-        <div class="k">Scheduled stop</div>
-        <div class="cfg-now"><span class="rs-pill">Scheduled</span> Stop after <b>round ${esc(rstop.round)}</b></div>
-        <div class="cfg-defn">${rstop.words ? `&ldquo;${esc(rstop.words)}&rdquo; — ` : ''}the tool stops development when that round's jobs are done.</div>
-        <code id="rsClearCmd">${esc(clearCmd)}</code>
-        <div class="cfg-actions">
-          <div class="oneclick" hidden><button class="btn go mini" data-cmd="rsClearCmd">Clear the stop — send as my instruction</button><span class="oc-status"></span></div>
-          <button class="btn mini" id="rsClearCopy">Copy words</button>
-        </div>
-      </div>` : `
-      <div class="cfgtile" id="cfgRoundStop">
-        <div class="k">Stop after a round</div>
-        <div class="cfg-defn">A <b>round</b> is one build-and-walk pass; ARCH runs them automatically. Name a round and the tool stops development when that round's jobs are done — a clean boundary, no mid-job halt.</div>
-        <div class="cfg-row"><label>Stop after round <input id="rsIn" type="number" min="1" value="${esc(curRound)}" data-prod="${esc(prod)}"></label></div>
-        <code id="rsCmd">${esc(schedCmd)}</code>
-        <div class="cfg-actions">
-          <div class="oneclick" hidden><button class="btn mini" data-cmd="rsCmd">Schedule the stop — send as my instruction</button><span class="oc-status"></span></div>
-          <button class="btn mini" id="rsCopy">Copy words</button>
-        </div>
-      </div>`;
-  const configureHtml = `
-  <!-- QUICK CONTROLS: prominent one-click tiles (slots, stop-after-a-round) -->
-  <section class="card span configure" id="configure">
-    <h2>Quick controls — one click</h2>
-    <p class="defn">Signed in as the owner, each sends with one click as your own authenticated comment to the coordinator, who records it; otherwise a click shows the exact words to type. Nothing changes until your word is recorded. <b>Halt</b> and <b>lift</b> are on the status bar above; the <b>purposes</b> that aim the work are below.</p>
-    <div class="cfgtiles">
-      <div class="cfgtile" id="cfgSlots">
-        <div class="k">Job slots</div>
-        <div class="cfg-now">Now: <b>${esc(slots.number ?? '—')}</b>${slots.number != null ? ` <span class="cfg-sub">(${esc(slots.in_use ?? 0)} in use)</span>` : ''}</div>
-        <div class="cfg-defn">How many jobs may run at once, across the account.</div>
-        <div class="cfg-row"><label>Set to <input id="slotIn" type="number" min="1" max="64" value="${esc(slotDefault)}" data-prod="${esc(prod)}"></label></div>
-        <code id="slotCmd">Instruction: set ${esc(prod)} job slots to ${esc(slotDefault)}.</code>
-        <div class="cfg-actions">
-          <div class="oneclick" hidden><button class="btn go mini" data-cmd="slotCmd">Set slots — send as my instruction</button><span class="oc-status"></span></div>
-          <button class="btn mini" id="copySlot">Copy words</button>
-        </div>
-      </div>
-      ${rstopTile}
+  const stopLineHtml = d.running === false ? '' : (rstop ? `
+  <div class="stopline scheduled" id="stopLine">
+    <div class="sl-txt"><span class="rs-pill">Scheduled</span> Development stops at the end of <b>round ${esc(rstop.round)}</b>${rstop.words ? ` — &ldquo;${esc(rstop.words)}&rdquo;` : ''}.</div>
+    <div class="sl-act">
+      <code id="rsClearCmd">${esc(clearCmd)}</code>
+      <div class="oneclick" hidden><button class="btn go mini" data-cmd="rsClearCmd">Clear — send as my instruction</button><span class="oc-status"></span></div>
+      <button class="btn mini" id="rsClearCopy">Copy</button>
     </div>
-  </section>`;
+  </div>` : `
+  <div class="stopline" id="stopLine">
+    <label class="sl-check"><input type="checkbox" id="rsCheck" data-prod="${esc(prod)}"> Stop development at the end of <b>this round</b> (round ${esc(curRound)})</label>
+    <div class="sl-cmd" id="rsCmdWrap" hidden>
+      <code id="rsCmd">${esc(schedCmd)}</code>
+      <div class="oneclick" hidden><button class="btn mini" data-cmd="rsCmd">Schedule — send as my instruction</button><span class="oc-status"></span></div>
+      <button class="btn mini" id="rsCopy">Copy</button>
+    </div>
+  </div>`);
+
+  // The drill-down dialogs, opened by clicking the Job slots, Open jobs and Anomalies tiles.
+  const slotModalHtml = `
+  <div class="modal" id="slotModal" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="slotDlgTitle">
+      <h3 id="slotDlgTitle">Change job slots</h3>
+      <div class="dsub">How many jobs may run at once, across the account. Nothing changes until your word is recorded.</div>
+      <label>Job slots<input id="slotIn" type="number" min="1" max="64" value="${esc(slotDefault)}" data-prod="${esc(prod)}"></label>
+      <div class="dlg-surface">
+        <div class="dlg-h" data-oc-h="Send it to the coordinator with one click — or copy it to type yourself:">Type this in the coordinator's session:</div>
+        <code id="slotCmd">Instruction: set ${esc(prod)} job slots to ${esc(slotDefault)}.</code>
+        <div class="oneclick" hidden><button class="btn mini" data-cmd="slotCmd">Send as my instruction</button><span class="oc-status"></span></div>
+        <button class="btn mini" id="copySlot">Copy words</button>
+      </div>
+      <div class="dlg-actions"><button class="btn" id="slotDlgCancel">Close</button></div>
+    </div>
+  </div>`;
+  const jobsModalHtml = `
+  <div class="modal" id="jobsModal" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="jobsDlgTitle">
+      <h3 id="jobsDlgTitle">Open jobs</h3>
+      <div class="dsub">${esc(open)} open · ${esc(ready)} ready · ${esc(waiting)} waiting · ${esc(blocked)} blocked. ${esc(merged)} merged, ${esc(closed)} closed (nothing to change) ${roundScoped ? 'this round' : 'to date'}.</div>
+      <div class="joblist">
+        ${openJobsListHtml(mergeQueue)}
+      </div>
+      <div class="dlg-actions"><button class="btn" id="jobsDlgCancel">Close</button></div>
+    </div>
+  </div>`;
+  const anomModalHtml = `
+  <div class="modal" id="anomModal" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="anomDlgTitle">
+      <h3 id="anomDlgTitle">What the records show is off</h3>
+      <div id="anomDlgList">
+        ${anomaliesHtml(anomalies)}
+      </div>
+      <div class="dlg-actions"><button class="btn" id="anomDlgCancel">Close</button></div>
+    </div>
+  </div>`;
 
   // Next job for the monitor.
   const nextHtml = j.next ? `<div class="nextjob">
@@ -300,26 +335,21 @@ export function renderPanel({ dashboard, anomalies, product } = {}) {
   <!-- PURPOSE PLAN: the phases that aim the work (add / reorder / revise, by intent) -->
   <section class="card span configure" id="purposePlan">
     <h2>Purpose plan — the phases that aim the work</h2>
-    <p class="defn">A <b>purpose</b> is a phase of the build — a <b>focus</b> and a <b>completion condition</b> (e.g. &ldquo;convert every module&rdquo;, then &ldquo;refactor the store seam&rdquo;). It governs the current round and <b>keeps running across as many rounds and tranches as it takes</b>, until ARCH judges its condition met. You shape these phases; the system runs the rounds under them. <b>Add a purpose</b>, <b>reorder</b> what comes next with the arrows, or <b>click a card</b> to revise one — you describe the intent, the coordinator drafts the exact wording and proposes it for your approval.</p>
+    <p class="defn">The ordered <b>purposes</b> that aim the work: the current phase and the ones queued next. Add one, reorder what's next with the arrows, or click a card to revise — you give the intent, the coordinator drafts the wording and proposes it for your approval.
+      <details class="howto"><summary>How this works</summary><div>A <b>purpose</b> is a phase of the build — a <b>focus</b> and a <b>completion condition</b> (e.g. &ldquo;convert every module&rdquo;, then &ldquo;refactor the store seam&rdquo;). It governs the current round and keeps running across as many rounds and tranches as it takes, until ARCH judges its condition met. You shape these phases; ARCH runs the rounds under them — you don't add or order rounds. A control never changes development on its own: signed in as the owner, adding or revising a purpose sends your intent for the coordinator to draft the precise wording and propose it; otherwise a click shows the exact words to type. Nothing is written until your word is recorded.</div></details>
+    </p>
     <div class="addrow">
       <button class="btn" id="addBtn">+ Add a purpose…</button>
     </div>
     <div id="purposes">
-        ${purposesHtml}
-      </div>
-      <div class="applyline" id="applyLine" hidden>
-        <span>To apply this order, send it to the coordinator:</span>
-        <code id="applyCmd"></code>
-        <button class="btn mini" id="copyApply">Copy words</button>
-      </div>
-      <div class="authnote">
-        <span>⚿</span>
-        <div><b>How these controls work.</b> A control never changes development on its own. Signed in as the owner, a binary control (halt, lift, the slot max, the scheduled stop) sends with one click as your own authenticated comment; adding or revising a purpose sends your <b>intent</b> for the coordinator to draft the precise wording and propose it; otherwise a click shows the exact words to type. Either way the panel updates only once your word is recorded, so a stray click can never halt or re-aim the work.</div>
-      </div>
+      ${purposesHtml}
+    </div>
+    <div class="applyline" id="applyLine" hidden>
+      <span>To apply this order, send it to the coordinator:</span>
+      <code id="applyCmd"></code>
+      <button class="btn mini" id="copyApply">Copy words</button>
+    </div>
   </section>`;
-
-  // Jobs segbar legend.
-  const seg = (cls, n) => `<span class="seg-${cls}" style="flex:${Math.max(0, n)}"></span>`;
 
   // Latest words.
   const wordsHtml = (d.latest_words && d.latest_words.length)
@@ -346,7 +376,7 @@ ${CSS}
   <header>
     <div class="title">
       <h1>Development Control Panel</h1>
-      <div class="sub">What the coordinator renders for you, live from the records store — the <b>Quick controls</b> and the <b>Purpose plan</b> let you steer with one click; the rest shows state.</div>
+      <div class="sub">What the coordinator renders for you, live from the records store — the tiles and the <b>Purpose plan</b> let you steer with one click; click a tile to drill in. The rest shows state.</div>
     </div>
     <div class="hgroup">
       <span class="prodchip"><span class="d"></span>${esc(prod)}</span>
@@ -357,32 +387,33 @@ ${CSS}
 
   <!-- RUNNING / HALTED -->${statusHtml}
 
-  <!-- KPI TILES -->
+  <!-- SCHEDULED STOP (compact, by the run status) -->${stopLineHtml}
+
+  <!-- KPI TILES (clickable: slots → change; open jobs / anomalies → drill-down) -->
   <div class="tiles">
-    <div class="tile" id="tileSlots">
-      <div class="k">Job slots</div>
+    <button type="button" class="tile act" id="tileSlots" title="Change the slot limit">
+      <div class="k">Job slots <span class="tilecue">change ›</span></div>
       <div class="v">${slotsV}</div>
       <div class="meter"><i style="width:${slotPct}%"></i></div>
       <div class="note">${slotsNote}</div>
-    </div>
+    </button>
     <div class="tile" id="tileRound">
       <div class="k">${roundTitle}</div>
       <div class="v">${roundV}</div>
       ${roundMeter}
       <div class="note">${roundNote}</div>
     </div>
-    <div class="tile" id="tileOpen">
-      <div class="k">Open jobs</div>
+    <button type="button" class="tile act" id="tileOpen" title="List the open jobs">
+      <div class="k">Open jobs <span class="tilecue">list ›</span></div>
       <div class="v">${esc(open)}</div>
       <div class="note">${openNote}</div>
-    </div>
-    <div class="tile" id="tileAnom">
-      <div class="k">Anomalies</div>
+    </button>
+    <button type="button" class="tile act" id="tileAnom" title="Show what the records flag"${anomTotal > 0 ? '' : ' disabled'}>
+      <div class="k">Anomalies${anomTotal > 0 ? ' <span class="tilecue">show ›</span>' : ''}</div>
       <div class="v"${anomTotal > 0 ? ' style="color:var(--warn)"' : ''}>${esc(anomTotal)}</div>
       <div class="note">${anomNote}</div>
-    </div>
+    </button>
   </div>
-${configureHtml}
 ${purposePlanHtml}
 
   <div class="grid">
@@ -399,40 +430,11 @@ ${purposePlanHtml}
       ${nextHtml}
     </section>
 
-    <!-- JOBS (monitor) -->
-    <section class="card">
-      <h2>Open jobs${roundScoped ? ' · merged/closed this round' : ' · merged/closed to date'}</h2>
-      <div class="segbar" role="img" aria-label="${workSeg}, ready, waiting, blocked">
-        ${seg(workSeg, working)}
-        ${seg('ready', ready)}
-        ${seg('waiting', waiting)}
-        ${seg('blocked', blocked)}
-      </div>
-      <div class="legend">
-        <span class="it"><span class="sw seg-${workSeg}"></span><span class="n">${esc(working)}</span> <span class="mut">${workLabel}</span></span>
-        <span class="it"><span class="sw seg-ready"></span><span class="n">${esc(ready)}</span> <span class="mut">ready to merge</span></span>
-        <span class="it"><span class="sw seg-waiting"></span><span class="n">${esc(waiting)}</span> <span class="mut">waiting on a provider</span></span>
-        <span class="it"><span class="sw seg-blocked"></span><span class="n">${esc(blocked)}</span> <span class="mut">blocked</span></span>
-      </div>
-      <div class="terminal">
-        <div><b>${esc(merged)}</b> merged</div>
-        <div><b>${esc(closed)}</b> closed (nothing to change)</div>
-      </div>
-    </section>
-
     <!-- ROLES (monitor) -->
     <section class="card">
       <h2>Standing roles</h2>
       <div class="roles">
         ${rolesHtml(d.roles, d.feeds)}
-      </div>
-    </section>
-
-    <!-- ANOMALIES (monitor) -->
-    <section class="card span">
-      <h2>What the records show is off</h2>
-      <div id="anomList">
-        ${anomaliesHtml(anomalies)}
       </div>
     </section>
 
@@ -449,7 +451,7 @@ ${purposePlanHtml}
   <div class="footnote">
     <b>It updates on its own.</b> The coordinator refreshes this page from the store as development changes — a job merges, a slot frees, a purpose advances, an anomaly appears — so you never reload it.
     <br><br>
-    <b>Monitor vs configure.</b> Everything here is read from the records store, so it is always what the system actually holds, never a session's memory. The <b>Quick controls</b>, the <b>Purpose plan</b> and the <b>Halt</b> button are <b>controls</b>; <span id="ocFootnote" data-oc="because you are signed in as the owner, each binary control (halt, lift, the slot max, the scheduled stop) sends with one click — the panel posts it as your own authenticated comment to the coordinator, who records it — and adding or revising a purpose sends your intent for the coordinator to draft the precise wording and propose it. Nothing is written until the coordinator records your word.">by your choice they are surface-and-type — a click shows you the exact words to type to the coordinator, and the panel updates only once your word is recorded, so nothing here changes development on its own.</span> The rest only shows state.
+    <b>Monitor vs configure.</b> Everything here is read from the records store, so it is always what the system actually holds, never a session's memory. The <b>Halt</b> button, the <b>Job slots</b> tile, the <b>scheduled stop</b> and the <b>Purpose plan</b> are <b>controls</b>; <span id="ocFootnote" data-oc="because you are signed in as the owner, each binary control (halt, lift, the slot max, the scheduled stop) sends with one click — the panel posts it as your own authenticated comment to the coordinator, who records it — and adding or revising a purpose sends your intent for the coordinator to draft the precise wording and propose it. Nothing is written until the coordinator records your word.">by your choice they are surface-and-type — a click shows you the exact words to type to the coordinator, and the panel updates only once your word is recorded, so nothing here changes development on its own.</span> The rest only shows state.
   </div>
 
 </div>
@@ -472,6 +474,7 @@ ${purposePlanHtml}
     </div>
   </div>
 </div>
+${slotModalHtml}${jobsModalHtml}${anomModalHtml}
 
 <script>
 ${JS}
@@ -569,28 +572,47 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
 .rs-pill{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--warn);
   border:1px solid var(--warn);border-radius:999px;padding:1px 8px;margin-right:7px}
 
-/* configure — the prominent one-click tiles (slot max, round-stop, purpose intent) */
-.cfgtiles{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.cfgtile{border:1px solid var(--line);border-radius:11px;background:var(--card2);padding:14px 15px;display:grid;gap:8px;align-content:start}
-.cfgtile.wide{grid-column:1 / -1}
-.cfgtile .k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
-.cfgtile .cfg-now{font-size:14px;font-weight:500}
-.cfgtile .cfg-now b{font-family:var(--display);font-weight:700}
-.cfgtile .cfg-sub{color:var(--muted);font-weight:400;font-size:12.5px}
-.cfgtile .cfg-defn{color:var(--muted);font-size:12.5px;line-height:1.5}
-.cfg-row{display:flex;gap:8px;align-items:center;font-size:13.5px}
-.cfg-row input{width:5em;font:400 14px var(--body);color:var(--fg);background:var(--card);border:1px solid var(--line-strong);border-radius:7px;padding:5px 8px}
-.cfg-row input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
-.cfgtile textarea{font:400 13.5px/1.45 var(--body);color:var(--fg);background:var(--card);border:1px solid var(--line-strong);
-  border-radius:8px;padding:9px 11px;width:100%;resize:vertical}
-.cfgtile textarea:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
-.cfgtile code{display:block;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:7px 10px;
-  font-size:12px;overflow-wrap:anywhere;line-height:1.5}
-.cfg-actions{display:flex;flex-wrap:wrap;gap:9px 11px;align-items:center}
+/* the compact scheduled-stop control, by the run status */
+.stopline{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;border:1px solid var(--line);border-radius:10px;
+  background:var(--card);padding:10px 14px;margin:-10px 0 24px;font-size:13.5px}
+.stopline.scheduled{border-left:3px solid var(--warn)}
+.sl-check{display:flex;align-items:center;gap:9px;cursor:pointer}
+.sl-check input{width:16px;height:16px;accent-color:var(--accent)}
+.sl-txt{flex:1;min-width:14rem}
+.sl-cmd,.sl-act{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;width:100%}
+.stopline code{background:var(--card2);border:1px solid var(--line);border-radius:7px;padding:6px 9px;font-size:12px;overflow-wrap:anywhere}
+
+/* the Open-jobs drill-down list */
+.joblist{display:grid;gap:2px;max-height:48vh;overflow:auto}
+.jobrow{display:flex;align-items:flex-start;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line)}
+.jobrow:last-child{border-bottom:0}
+.jdot{flex:none;width:9px;height:9px;border-radius:3px;margin-top:5px}
+.jtxt{font-size:13.5px}
+.jtxt b{font-family:var(--display);font-weight:600}
+.jpr{color:var(--muted);font-size:12.5px}
+.jstat{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-left:4px}
+.jwhy{color:var(--muted);font-size:12.5px;margin-top:2px}
+.jobnone{color:var(--muted);font-size:13.5px;padding:8px 0}
+
+/* the collapsible "How this works" disclosure */
+.howto{margin-top:6px}
+.howto summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:12.5px;list-style:none}
+.howto summary::-webkit-details-marker{display:none}
+.howto summary::before{content:"\\25B8 "}
+.howto[open] summary::before{content:"\\25BE "}
+.howto > div{margin-top:8px;color:var(--muted);font-size:12.5px;line-height:1.55}
 
 .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
 .tile{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:15px 16px}
-.tile .k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+button.tile{margin:0;text-align:left;font:inherit;color:inherit;width:100%;display:block}
+.tile.act{cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.tile.act:hover{border-color:var(--accent)}
+.tile.act:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tile.act[disabled]{cursor:default}
+.tile .k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600;
+  display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.tilecue{color:var(--accent);font-size:11px;letter-spacing:0;text-transform:none;font-weight:600;opacity:0;transition:opacity .15s}
+.tile.act:hover .tilecue,.tile.act:focus-visible .tilecue{opacity:1}
 .tile .v{font-family:var(--display);font-weight:700;font-size:2rem;line-height:1.05;margin-top:7px}
 .tile .v small{font-size:1rem;color:var(--muted);font-weight:500}
 .tile .note{font-size:12.5px;color:var(--muted);margin-top:4px}
@@ -619,19 +641,9 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
 .defn{color:var(--muted);font-size:13px;margin:-2px 0 15px;line-height:1.55}
 .defn b{color:var(--fg)}
 
-.segbar{display:flex;height:16px;border-radius:5px;overflow:hidden;gap:2px;margin:4px 0 14px}
-.segbar > span{display:block;transition:flex .5s}
+/* the open-jobs status colours, used by the drill-down list's dots */
 .seg-working{background:var(--info)} .seg-ready{background:var(--good)}
 .seg-waiting{background:var(--warn)} .seg-blocked{background:var(--bad)} .seg-held{background:var(--muted)}
-.sw.seg-held{background:var(--muted)}
-.legend{display:flex;flex-wrap:wrap;gap:8px 16px}
-.legend .it{display:flex;align-items:center;gap:7px;font-size:13px}
-.legend .sw{width:11px;height:11px;border-radius:3px;flex:none}
-.legend .n{font-weight:600}
-.legend .mut{color:var(--muted)}
-.terminal{display:flex;gap:22px;margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}
-.terminal div{font-size:13px;color:var(--muted)}
-.terminal b{font-family:var(--display);font-size:1.15rem;color:var(--fg);display:block}
 
 .roles{display:grid;grid-template-columns:1fr auto;gap:10px 14px;font-size:14px}
 .roles .r{color:var(--muted)}
@@ -721,7 +733,6 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
 
 @media (max-width:760px){
   .tiles{grid-template-columns:repeat(2,1fr)}
-  .cfgtiles{grid-template-columns:1fr}
   .grid{grid-template-columns:1fr}
   .hgroup{align-items:flex-start}
   .synced{text-align:left}
@@ -750,17 +761,32 @@ const JS = `(function(){
   var resumeCancel=$('resumeCancel'); if(resumeCancel&&rstep)resumeCancel.addEventListener('click',function(){rstep.hidden=true;});
   var copyResume=$('copyResume'); if(copyResume)copyResume.addEventListener('click',function(){copy($('resumeCmd').textContent,this);});
 
-  // Slot max (configure tile) — the number composes the instruction; the owner sends it with one click, or copies the words.
+  // A reusable modal: a trigger opens it; a Close button, a backdrop click or Escape closes it.
+  function wireModal(modalId,openId,cancelId,onOpen){
+    var m=$(modalId),open=$(openId),cancel=$(cancelId);
+    function close(){if(m)m.hidden=true;}
+    if(open&&m)open.addEventListener('click',function(){m.hidden=false;if(onOpen)onOpen();});
+    if(cancel)cancel.addEventListener('click',close);
+    if(m)m.addEventListener('click',function(e){if(e.target===m)close();});
+  }
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'){[].forEach.call(document.querySelectorAll('.modal'),function(m){if(!m.hidden)m.hidden=true;});}});
+
+  // Job slots — click the tile to open the change dialog; the number composes the instruction, sent with one click or copied.
   var slotIn=$('slotIn'),slotCmd=$('slotCmd');
   function composeSlot(){if(!slotIn||!slotCmd)return;var p=slotIn.getAttribute('data-prod')||'the product';var n=slotIn.value||'…';slotCmd.textContent='Instruction: set '+p+' job slots to '+n+'.';}
   if(slotIn)slotIn.addEventListener('input',composeSlot);
   var copySlot=$('copySlot'); if(copySlot)copySlot.addEventListener('click',function(){copy(slotCmd.textContent,this);});
+  wireModal('slotModal','tileSlots','slotDlgCancel',function(){if(slotIn){slotIn.focus();slotIn.select&&slotIn.select();}});
 
-  // Scheduled round-stop (configure tile) — the round number composes the set instruction; clear is fixed. Send or copy.
-  var rsIn=$('rsIn'),rsCmd=$('rsCmd');
-  function composeRs(){if(!rsIn||!rsCmd)return;var p=rsIn.getAttribute('data-prod')||'the product';var n=rsIn.value||'…';rsCmd.textContent='Instruction: stop '+p+' development at the end of round '+n+'.';}
-  if(rsIn)rsIn.addEventListener('input',composeRs);
-  var rsCopy=$('rsCopy'); if(rsCopy)rsCopy.addEventListener('click',function(){copy(rsCmd.textContent,this);});
+  // Open jobs and Anomalies — click the tile to open the read-only drill-down dialog.
+  wireModal('jobsModal','tileOpen','jobsDlgCancel');
+  wireModal('anomModal','tileAnom','anomDlgCancel');
+
+  // Scheduled stop — the checkbox reveals the composed "stop at the end of this round" instruction (fixed to the current round,
+  // no arbitrary round number); send with one click or copy. When a stop is already scheduled, the clear control shows instead.
+  var rsCheck=$('rsCheck'),rsCmdWrap=$('rsCmdWrap');
+  if(rsCheck&&rsCmdWrap)rsCheck.addEventListener('change',function(){rsCmdWrap.hidden=!rsCheck.checked;});
+  var rsCopy=$('rsCopy'); if(rsCopy)rsCopy.addEventListener('click',function(){copy($('rsCmd').textContent,this);});
   var rsClearCopy=$('rsClearCopy'); if(rsClearCopy)rsClearCopy.addEventListener('click',function(){copy($('rsClearCmd').textContent,this);});
 
   // Preview the halted view (only offered while running).

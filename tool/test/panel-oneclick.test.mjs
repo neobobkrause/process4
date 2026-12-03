@@ -95,29 +95,31 @@ test('owner + comments: the one-click send turns on, posts the exact instruction
   await p.close();
 });
 
-test('owner + comments: the slot tile send posts the composed instruction with the edited number', async (t) => {
+test('owner + comments: the slot dialog send posts the composed instruction with the edited number', async (t) => {
   if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
   const p = await page({ runtime: true, isOwner: true, comments: true });
-  // the slot control is a prominent, always-visible tile (no link to open); its one-click box reveals for the owner
-  await p.waitForFunction(() => document.querySelector('#cfgSlots .oneclick') && !document.querySelector('#cfgSlots .oneclick').hidden);
+  // clicking the Job slots tile opens the change dialog; its one-click box reveals for the owner
+  await p.waitForFunction(() => document.querySelector('#slotModal .oneclick') && !document.querySelector('#slotModal .oneclick').hidden);
+  await p.click('#tileSlots');
+  assert.ok(await p.isVisible('#slotModal'), 'the slot dialog opens');
   await p.fill('#slotIn', '12');
-  await p.click('#cfgSlots .oneclick button[data-cmd="slotCmd"]');
+  await p.click('#slotModal .oneclick button[data-cmd="slotCmd"]');
   await p.waitForFunction(() => (window.__posted || []).length === 1);
   const posted = await p.evaluate(() => window.__posted);
   assert.deepEqual(posted, ['Instruction: set civicsmith job slots to 12.'], 'the composed slot instruction with the edited number is posted');
   await p.close();
 });
 
-test('owner + comments: the round-stop tile send posts the scheduled-stop instruction with the edited round', async (t) => {
+test('owner + comments: the stop checkbox send posts the stop-at-end-of-this-round instruction', async (t) => {
   if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
   const p = await page({ runtime: true, isOwner: true, comments: true });
-  // no round-stop is scheduled in `dash`, so the tile offers to schedule one from a round number
-  await p.waitForFunction(() => document.querySelector('#cfgRoundStop .oneclick') && !document.querySelector('#cfgRoundStop .oneclick').hidden);
-  await p.fill('#rsIn', '5');
-  await p.click('#cfgRoundStop .oneclick button[data-cmd="rsCmd"]');
+  // dash has round 3 and no scheduled stop: the checkbox is fixed to THIS round, no round-number input
+  await p.waitForFunction(() => document.querySelector('#stopLine .oneclick') && !document.querySelector('#stopLine .oneclick').hidden);
+  await p.check('#rsCheck'); // reveals the composed instruction + send/copy
+  await p.click('#stopLine .oneclick button[data-cmd="rsCmd"]');
   await p.waitForFunction(() => (window.__posted || []).length === 1);
   const posted = await p.evaluate(() => window.__posted);
-  assert.deepEqual(posted, ['Instruction: stop civicsmith development at the end of round 5.'], 'the composed round-stop instruction is posted');
+  assert.deepEqual(posted, ['Instruction: stop civicsmith development at the end of round 3.'], 'the composed stop-at-end-of-this-round instruction is posted');
   await p.close();
 });
 
