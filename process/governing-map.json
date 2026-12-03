@@ -677,7 +677,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 31397,
+      "bytes": 31813,
       "header": {
         "lines": 143,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -1429,9 +1429,9 @@
       "path": "process/design-decisions-4.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 6371,
+      "bytes": 9338,
       "header": null,
-      "lines": 65,
+      "lines": 94,
       "last_section": "Entries",
       "homes": [
         {
@@ -1443,6 +1443,11 @@
           "subject": "The control panel shows the build plan's progress",
           "line": 46,
           "key": "The control panel shows the build plan's progress"
+        },
+        {
+          "subject": "A conversion purpose hands out a provider correction a blocked conversion waits on",
+          "line": 67,
+          "key": "A conversion purpose hands out a provider correction a blocked conversion waits on"
         }
       ]
     },

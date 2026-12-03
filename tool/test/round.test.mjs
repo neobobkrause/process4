@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { close, finishedCmd, nextJob, open, push, roundDoneCmd, branch, stateWrite } from '../lib/commands.mjs';
-import { dropMergedAt, hasConverted } from '../lib/round.mjs';
+import { dropMergedAt, hasConverted, charterAllows, providersBlockingConversion } from '../lib/round.mjs';
 import { parseBlock } from '../lib/github.mjs';
 import { mark } from '../lib/state.mjs';
 import { git } from '../lib/util.mjs';
@@ -326,4 +326,73 @@ test('dropMergedAt finds the drop in the FULL pull-request list, which PR 540 wr
   // No drop merged: null, so a merged conversion stands.
   assert.equal(dropMergedAt([jobPr, openDrop]), null);
   assert.equal(dropMergedAt([]), null);
+});
+
+// A minimal view for the charter unit tests (option A): modules in order, open job PRs, their job blocks (kind) and job
+// records (blocked), and the merged list blockOf reads to end a block. Only job PRs appear in view.prs (as readView filters).
+function charterView({ modules, converted = [], prs = [], jobBlocks = {}, jobRecords = {}, merged = [] }) {
+  return {
+    modules,
+    converted: (m) => converted.includes(m),
+    prs,
+    merged,
+    round: {},
+    jobBlock: (n) => jobBlocks[n] ?? null,
+    jobRecord: (n) => jobRecords[n] ?? null,
+  };
+}
+
+test('charter option A: a provider a blocked in-scope conversion waits on is allowed its non-conversion work', () => {
+  // orders (unconverted, in scope) has an open conversion job blocked on dates (a converted provider that needs a correction).
+  // Under conversions-only the charter would refuse dates' ordinary work and deadlock orders; option A allows dates because a
+  // blocked conversion waits on it (the owner's "Decision: A", 3 Dec 2026). The loosening only adds to the kind-filter.
+  const view = charterView({
+    modules: [{ name: 'dates', order: 1 }, { name: 'orders', order: 2 }, { name: 'pricing', order: 3 }],
+    converted: ['dates'],
+    prs: [{ number: 10, state: 'open', head: { ref: 'job/orders.1' } }],
+    jobBlocks: { 10: { kind: 'conversion' } },
+    jobRecords: { 10: { blocked: { by: 'dates' }, at: '2026-12-03T19:00:00Z' } },
+  });
+  const charter = { kind: 'conversions-only', notices: 'hold' };
+  const unblockers = providersBlockingConversion(view, charter);
+  assert.deepEqual([...unblockers], ['dates']);
+  assert.equal(charterAllows(charter, view, 'dates', { kind: 'ordinary' }, unblockers), true);   // the provider correction
+  assert.equal(charterAllows(charter, view, 'pricing', { kind: 'ordinary' }, unblockers), false); // an unrelated ordinary module
+  assert.equal(charterAllows(charter, view, 'orders', { kind: 'conversion' }, unblockers), true);  // a conversion, as before
+});
+
+test('charter option A is auto-closing: once the block ends (provider merged after it), the exception drops', () => {
+  const view = charterView({
+    modules: [{ name: 'dates', order: 1 }, { name: 'orders', order: 2 }],
+    converted: ['dates'],
+    prs: [{ number: 10, state: 'open', head: { ref: 'job/orders.1' } }],
+    jobBlocks: { 10: { kind: 'conversion' } },
+    jobRecords: { 10: { blocked: { by: 'dates' }, at: '2026-12-03T19:00:00Z' } },
+    merged: [{ module: 'dates', merged_at: '2026-12-03T20:00:00Z' }], // merged after the block → block ended
+  });
+  const charter = { kind: 'conversions-only', notices: 'hold' };
+  const unblockers = providersBlockingConversion(view, charter);
+  assert.equal(unblockers.has('dates'), false);
+  assert.equal(charterAllows(charter, view, 'dates', { kind: 'ordinary' }, unblockers), false);
+});
+
+test('charter option A: a non-conversion blocked job does not open the exception, and first-n bounds it to its scope', () => {
+  // an ordinary (not conversion) open job blocked on dates must not pull dates' work into a conversions-only round
+  const vOrdinary = charterView({
+    modules: [{ name: 'dates', order: 1 }, { name: 'orders', order: 2 }],
+    converted: ['dates', 'orders'],
+    prs: [{ number: 11, state: 'open', head: { ref: 'job/orders.2' } }],
+    jobBlocks: { 11: { kind: 'ordinary' } },
+    jobRecords: { 11: { blocked: { by: 'dates' }, at: '2026-12-03T19:00:00Z' } },
+  });
+  assert.equal(providersBlockingConversion(vOrdinary, { kind: 'conversions-only' }).has('dates'), false);
+  // first-n: a blocked conversion whose module is outside the first n does not open the exception
+  const vLate = charterView({
+    modules: [{ name: 'dates', order: 1 }, { name: 'orders', order: 2 }, { name: 'late', order: 9 }],
+    converted: ['dates'],
+    prs: [{ number: 12, state: 'open', head: { ref: 'job/late.1' } }],
+    jobBlocks: { 12: { kind: 'conversion' } },
+    jobRecords: { 12: { blocked: { by: 'dates' }, at: '2026-12-03T19:00:00Z' } },
+  });
+  assert.equal(providersBlockingConversion(vLate, { kind: 'first-n', n: 2 }).has('dates'), false);
 });

@@ -32,8 +32,10 @@ a waited-on provider job (needs a reliable "waits-on" read; owner's word); 3 a b
 already DON'T hold slots (holdsSlot, views.mjs:5; live 6 in use of 8, 4 blocked excluded) and their work is preserved on the PR
 branch (contingent on matter B); side effect: they read as open_no_session. CRUX is purpose-completion, not slots/work: "convert
 every module" can't complete with 4 unconverted, so ARCH can't plan-advance. Two strategies put to him: **A** fix now (loosen
-charterAllows, build-ready); **Defer** add a later provider-fix purpose + a complete-with-deferrals rule (short design write-up
-first, owner's word). Awaiting his marked direction (A / design deferral / both).
+charterAllows); **Defer** add a later provider-fix purpose + a complete-with-deferrals rule. **RESOLVED — "Decision: A"
+(3 Dec).** BUILT (#55): providersBlockingConversion + loosened charterAllows (round.mjs) so next-job dispatches a provider
+correction a blocked in-scope conversion waits on; widens only, auto-closing; folded design part 2 §3 + dd4. civicsmith picks
+it up on its version move.
 
 **The job-commit gap** — `job-commit-gap-03dec.md`: provenance-routes #2 / PR 1913 (civicsmith, via coordinator #23, 3 Dec),
 #54's queued matter B. PROVEN from the code: `p4 push` pushes `HEAD` only (commands.mjs:194) and `writeUsesFiles` commits

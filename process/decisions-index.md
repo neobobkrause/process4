@@ -57,3 +57,4 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The records-check gate for a suite over three minutes — `design-decisions-3.md`
 - The Auto-mode classifier and the allow-rule mitigation — `design-decisions-4.md`
 - The control panel shows the build plan's progress — `design-decisions-4.md`
+- A conversion purpose hands out a provider correction a blocked conversion waits on — `design-decisions-4.md`
