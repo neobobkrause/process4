@@ -1429,9 +1429,9 @@
       "path": "process/design-decisions-4.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 9338,
+      "bytes": 11396,
       "header": null,
-      "lines": 94,
+      "lines": 116,
       "last_section": "Entries",
       "homes": [
         {
@@ -1448,6 +1448,11 @@
           "subject": "A conversion purpose hands out a provider correction a blocked conversion waits on",
           "line": 67,
           "key": "A conversion purpose hands out a provider correction a blocked conversion waits on"
+        },
+        {
+          "subject": "A job commits its own work before it pushes (the job-commit gap)",
+          "line": 96,
+          "key": "A job commits its own work before it pushes (the job-commit gap)"
         }
       ]
     },
@@ -1623,7 +1628,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6557,
+      "bytes": 6947,
       "header": {
         "lines": 26,
         "last": "Rules"

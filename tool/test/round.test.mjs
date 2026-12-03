@@ -396,3 +396,26 @@ test('charter option A: a non-conversion blocked job does not open the exception
   });
   assert.equal(providersBlockingConversion(vLate, { kind: 'first-n', n: 2 }).has('dates'), false);
 });
+
+test('push warns when tracked changes were left uncommitted, and is quiet when the tree is clean (the job-commit fix)', () => {
+  // The owner's "Decision: build the job-commit fix" (3 Dec 2026): p4 push pushes only HEAD and the tool commits only the
+  // uses files, so a job's uncommitted edits are left behind. push now prints a warning naming the tracked files it did not
+  // carry (a print, not a gate). A clean tree stays quiet; an untracked (built) file raises no warning.
+  const t = product();
+  startJob(t, 'dates');
+  git(['fetch', '-q', 'origin', 'job/dates.2'], { cwd: t.root });
+  git(['checkout', '-q', '-b', 'job/dates.2', 'FETCH_HEAD'], { cwd: t.root });
+  // clean: the job committed nothing of its own; the push is quiet about uncommitted work
+  t.out.length = 0;
+  push(t.ctx, { _: [] });
+  assert.doesNotMatch(t.out.join('\n'), /uncommitted changes/);
+  // the job edits a tracked file but forgets to commit it; a built (untracked) file is also present
+  writeFileSync(join(t.root, 'process/modules/dates.md'), '- **R1** [met] one\n');
+  writeFileSync(join(t.root, 'built.out'), 'generated\n');
+  t.out.length = 0;
+  push(t.ctx, { _: [] });
+  const text = t.out.join('\n');
+  assert.match(text, /warning: .*uncommitted changes that this push did NOT carry/);
+  assert.match(text, /process\/modules\/dates\.md/);        // the tracked edit is named
+  assert.doesNotMatch(text, /built\.out/);                  // the untracked (built) file is not flagged
+});

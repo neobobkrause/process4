@@ -58,3 +58,4 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The Auto-mode classifier and the allow-rule mitigation — `design-decisions-4.md`
 - The control panel shows the build plan's progress — `design-decisions-4.md`
 - A conversion purpose hands out a provider correction a blocked conversion waits on — `design-decisions-4.md`
+- A job commits its own work before it pushes (the job-commit gap) — `design-decisions-4.md`

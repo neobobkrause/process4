@@ -78,5 +78,7 @@ added print and one starting-text line.
   8,192 bytes / ten rules (it is currently 26 lines — the line joins rule 5 or rule 2, not a new rule); record his exact
   dated words in the decision record and add the decisions-index line; merge on his marked word.
 
-Status: RECORDED. Options surfaced to the owner (chat + standing page). Awaiting his marked word here (`Decision:`).
-Non-blocking (the gap is avoided whenever a job commits; it is a work-loss hazard, not a stall).
+Status: RESOLVED — the owner's "Decision: build the job-commit fix" (3 Dec 2026). BUILT (#55): (i) `job.md` now tells a job to
+`git commit` its new and changed source/tests before every `p4 push`; (ii) `p4 push` prints a warning (`warnUncommitted`,
+commands.mjs) when tracked changes were left uncommitted — a print, not a gate. Folded `starting_texts/job.md` + the decision
+record (dd4). Both reach civicsmith's jobs on its next version move. Non-blocking (a work-loss hazard, not a stall).
