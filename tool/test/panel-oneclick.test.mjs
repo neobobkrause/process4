@@ -121,18 +121,21 @@ test('owner + comments: the round-stop tile send posts the scheduled-stop instru
   await p.close();
 });
 
-test('owner + comments: the purpose tile sends the owner intent, not final field text', async (t) => {
+test('owner + comments: "Add a purpose" sends the owner intent, not final field text', async (t) => {
   if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
   const p = await page({ runtime: true, isOwner: true, comments: true });
-  await p.waitForFunction(() => document.querySelector('#cfgPurpose .oneclick') && !document.querySelector('#cfgPurpose .oneclick').hidden);
-  await p.fill('#intentIn', 'tighten the completion so it finishes only once the citation journeys pass');
-  await p.click('#cfgPurpose .oneclick button[data-cmd="intentCmd"]');
+  // the add/revise dialog's one-click reveals for the owner; "+ Add a purpose" opens it in add mode
+  await p.waitForFunction(() => document.querySelector('#editModal .oneclick') && !document.querySelector('#editModal .oneclick').hidden);
+  await p.click('#addBtn');
+  assert.ok(await p.isVisible('#editModal'), 'the add dialog opens');
+  await p.fill('#fIntent', 'tighten the completion so it finishes only once the citation journeys pass');
+  await p.click('#editModal .oneclick button[data-cmd="dlgCmd"]');
   await p.waitForFunction(() => (window.__posted || []).length === 1);
   const posted = await p.evaluate(() => window.__posted);
   assert.deepEqual(posted, ['Instruction: draft the next purpose — intent: tighten the completion so it finishes only once the citation journeys pass.'],
     'the owner intent is posted for the coordinator to draft the precise fields');
   // the one-click confirmation names the coordinator-drafts-and-proposes path (the data-oc-done message)
-  assert.match(await p.textContent('#cfgPurpose .oc-status'), /drafts the precise purpose/);
+  assert.match(await p.textContent('#editModal .oc-status'), /drafts the precise/);
   await p.close();
 });
 

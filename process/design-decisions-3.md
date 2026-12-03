@@ -526,12 +526,14 @@ owner-only pages a message he typed himself — delivered to the coordinator thr
 (the panel's `user`/`comments` capabilities carry his own comment; the coordinator reads it on refresh and writes the note), never
 on a session's, which is never his word (part 1 §4; CLAUDE.md). The configure controls are prominent, directly-clickable one-click
 tiles (his Decision: yes, 3 December): the binary controls — halt, lift, the round-stop switch, the slot number — he sets directly
-this authenticated way; a round's purpose, focus and completion condition he does not hand-author — he expresses his intent in
-plain words, sends it the same authenticated way, and the coordinator drafts the precise, unambiguous wording that meets his intent
-and the process4 requirements (a completion condition ARCH can judge met), proposes it, and sets it only on his approval, passing it
-to ARCH (design part 4 §10, part 2 §3; starting_texts/coordinator.md). The channel was proven by two rehearsals (#51): a coordinator
-stand-in honoured his authenticated panel comment and refused a relayed instruction; the tiles' client behaviour is proven by the
-panel browser test (R5.5, #52). Grounds: `process/research/configure-half-03dec.md`.
+this authenticated way. The purposes that aim the work are a separate **Purpose plan** card, not a per-round control (a purpose is
+a phase, not a round, so the owner flagged the first "Round purpose & focus" label as confusing, 3 Dec, and #52 renamed and split
+it): he adds, reorders and revises purposes; a purpose's focus and completion condition he does not hand-author — he expresses his
+intent in plain words, sends it the same authenticated way, and the coordinator drafts the precise, unambiguous wording that meets
+his intent and the process4 requirements (a completion condition ARCH can judge met), proposes it, and sets it only on his approval,
+passing it to ARCH (design part 4 §10, part 2 §3; starting_texts/coordinator.md). The channel was proven by two rehearsals (#51): a
+coordinator stand-in honoured his authenticated panel comment and refused a relayed instruction; the tiles' client behaviour is
+proven by the panel browser test (R5.5, #52). Grounds: `process/research/configure-half-03dec.md`.
 
 **Why.** The owner asked whether ARCH hand-writing the round record "shouldn't" be so, and for the ability to "click a switch
 in the dashboard to stop development when it gets to the end of a specific round"; opening a round, he said, should not need his
