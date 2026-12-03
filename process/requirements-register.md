@@ -86,8 +86,10 @@ test where one exists.
   the GitHub rule (round.mjs hasConverted). Merged to main (PR 578); import/reconcile already fold the correct post-drop state.
   The **live worker deploy is deferred** — the store-deploy grant is PR 572, pending the owner's merge; it reaches a product on
   its version move + that deploy. **Test:** views.test "R7.1" (reducer revert), merge-gate-service.test "R7.1" (the mirror). (#49)
-- R7.2 The completion condition gates advancement and is confirmable. **PARTIAL GAP(M)** — the condition is display-only;
-  `plan advance` is unconditional; no automatic "every module converted" signal — ARCH judges it (ties R6.2). (#48)
+- R7.2 The completion condition gates advancement and is confirmable. **MET by design** — the owner decided ARCH's judgment is
+  sufficient ("Decision: ARCH's judgment is sufficient", 3 Dec): the condition is ARCH's to determine and `plan advance` is the
+  tool's computation on that determination, not an automatic gate (design part, build-plan-of-purposes entry, dd1). An automatic
+  "every module converted" signal would be a new gate (rule 2) and is not wanted. (#49)
 
 ## Area 8 — Product test-efficiency (the refactoring-round benefits)
 - R8.1 All tests in the tested modules run. **MET** (scope; tested).
