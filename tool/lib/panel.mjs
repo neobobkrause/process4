@@ -234,32 +234,31 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
     <div class="step-note">The panel switches to &ldquo;Halted&rdquo; only once the coordinator records your stop — nothing changes until then. <button class="link" id="previewHalt">Preview the halted view</button> · <button class="link" id="haltCancel">Close</button></div>
   </div>`;
 
-  // The scheduled stop — the owner's own stop at a round boundary — as a compact control by the run status, not a tile: a
-  // checkbox to stop at the end of THIS round (the arbitrary round-N input is dropped, the owner's 3 Dec call), or, when one is
-  // already scheduled, the clear control. It sends the composed instruction as his authenticated comment, or copy-and-type.
-  // (A stop at the end of the current PURPOSE is a separate, newer boundary; it is added only on his marked word.)
+  // The scheduled stop — the owner's own stop at a boundary — as a compact control by the run status, not a tile. Two boundaries
+  // (the owner's 3 Dec calls): the end of THIS round, and the end of THIS purpose (the arbitrary round-N input is dropped). Each
+  // is a checkbox that reveals the composed instruction, sent as his authenticated comment or copy-and-type; when one is already
+  // scheduled it shows instead, and a single Clear removes any scheduled stop. Shown only while running.
   const curRound = d.round != null ? d.round : 1;
   const rstop = d.round_stop || null;
+  const pstop = d.purpose_stop || null;
+  const curPurposeName = d.plan?.current?.name || null;
   const slotDefault = slots.number ?? 8;
   const schedCmd = `Instruction: stop ${prod} development at the end of round ${esc(curRound)}.`;
+  const schedPurposeCmd = `Instruction: stop ${prod} development at the end of the current purpose.`;
   const clearCmd = `Instruction: clear the scheduled stop on ${prod} development.`;
-  const stopLineHtml = d.running === false ? '' : (rstop ? `
-  <div class="stopline scheduled" id="stopLine">
-    <div class="sl-txt"><span class="rs-pill">Scheduled</span> Development stops at the end of <b>round ${esc(rstop.round)}</b>${rstop.words ? ` — &ldquo;${esc(rstop.words)}&rdquo;` : ''}.</div>
-    <div class="sl-act">
-      <code id="rsClearCmd">${esc(clearCmd)}</code>
-      <div class="oneclick" hidden><button class="btn go mini" data-cmd="rsClearCmd">Clear — send as my instruction</button><span class="oc-status"></span></div>
-      <button class="btn mini" id="rsClearCopy">Copy</button>
-    </div>
-  </div>` : `
-  <div class="stopline" id="stopLine">
-    <label class="sl-check"><input type="checkbox" id="rsCheck" data-prod="${esc(prod)}"> Stop development at the end of <b>this round</b> (round ${esc(curRound)})</label>
-    <div class="sl-cmd" id="rsCmdWrap" hidden>
-      <code id="rsCmd">${esc(schedCmd)}</code>
-      <div class="oneclick" hidden><button class="btn mini" data-cmd="rsCmd">Schedule — send as my instruction</button><span class="oc-status"></span></div>
-      <button class="btn mini" id="rsCopy">Copy</button>
-    </div>
-  </div>`);
+  const stopRows = [];
+  if (rstop) stopRows.push(`<div class="sl-sched"><span class="rs-pill">Scheduled</span> Stops at the end of <b>round ${esc(rstop.round)}</b>${rstop.words ? ` — &ldquo;${esc(rstop.words)}&rdquo;` : ''}.</div>`);
+  else stopRows.push(`<div class="sl-opt"><label class="sl-check"><input type="checkbox" id="rsCheck"> at the end of <b>this round</b> (round ${esc(curRound)})</label>
+      <div class="sl-cmd" id="rsCmdWrap" hidden><code id="rsCmd">${esc(schedCmd)}</code><div class="oneclick" hidden><button class="btn mini" data-cmd="rsCmd">Schedule — send as my instruction</button><span class="oc-status"></span></div><button class="btn mini" id="rsCopy">Copy</button></div></div>`);
+  if (pstop) stopRows.push(`<div class="sl-sched"><span class="rs-pill">Scheduled</span> Stops at the end of <b>${pstop.purpose ? `the &ldquo;${esc(pstop.purpose)}&rdquo; purpose` : 'the current purpose'}</b>.</div>`);
+  else if (curPurposeName) stopRows.push(`<div class="sl-opt"><label class="sl-check"><input type="checkbox" id="rspCheck"> at the end of <b>this purpose</b> (${esc(curPurposeName)})</label>
+      <div class="sl-cmd" id="rspCmdWrap" hidden><code id="rspCmd">${esc(schedPurposeCmd)}</code><div class="oneclick" hidden><button class="btn mini" data-cmd="rspCmd">Schedule — send as my instruction</button><span class="oc-status"></span></div><button class="btn mini" id="rspCopy">Copy</button></div></div>`);
+  if (rstop || pstop) stopRows.push(`<div class="sl-cmd sl-clear"><code id="rsClearCmd">${esc(clearCmd)}</code><div class="oneclick" hidden><button class="btn go mini" data-cmd="rsClearCmd">Clear the scheduled stop — send as my instruction</button><span class="oc-status"></span></div><button class="btn mini" id="rsClearCopy">Copy</button></div>`);
+  const stopLineHtml = d.running === false ? '' : `
+  <div class="stopline${(rstop || pstop) ? ' scheduled' : ''}" id="stopLine">
+    <div class="sl-head">Stop development at the end of…</div>
+    ${stopRows.join('\n    ')}
+  </div>`;
 
   // The drill-down dialogs, opened by clicking the Job slots, Open jobs and Anomalies tiles.
   const slotModalHtml = `
@@ -281,7 +280,13 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
   <div class="modal" id="jobsModal" hidden>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="jobsDlgTitle">
       <h3 id="jobsDlgTitle">Open jobs</h3>
-      <div class="dsub">${esc(open)} open · ${esc(ready)} ready · ${esc(waiting)} waiting · ${esc(blocked)} blocked. ${esc(merged)} merged, ${esc(closed)} closed (nothing to change) ${roundScoped ? 'this round' : 'to date'}.</div>
+      <div class="dsub">${esc(open)} open · ${esc(merged)} merged, ${esc(closed)} closed (nothing to change) ${roundScoped ? 'this round' : 'to date'}.</div>
+      <div class="joblegend">
+        <span class="jk"><span class="jdot seg-ready"></span>ready to merge</span>
+        <span class="jk"><span class="jdot seg-waiting"></span>waiting on a provider</span>
+        <span class="jk"><span class="jdot seg-working"></span>working</span>
+        <span class="jk"><span class="jdot seg-blocked"></span>blocked</span>
+      </div>
       <div class="joblist">
         ${openJobsListHtml(mergeQueue)}
       </div>
@@ -573,16 +578,22 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
   border:1px solid var(--warn);border-radius:999px;padding:1px 8px;margin-right:7px}
 
 /* the compact scheduled-stop control, by the run status */
-.stopline{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;border:1px solid var(--line);border-radius:10px;
-  background:var(--card);padding:10px 14px;margin:-10px 0 24px;font-size:13.5px}
+.stopline{display:grid;gap:9px;border:1px solid var(--line);border-radius:10px;
+  background:var(--card);padding:11px 14px;margin:-10px 0 24px;font-size:13.5px}
 .stopline.scheduled{border-left:3px solid var(--warn)}
+.sl-head{font-weight:600;color:var(--muted);font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+.sl-opt{display:grid;gap:7px}
 .sl-check{display:flex;align-items:center;gap:9px;cursor:pointer}
 .sl-check input{width:16px;height:16px;accent-color:var(--accent)}
-.sl-txt{flex:1;min-width:14rem}
-.sl-cmd,.sl-act{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;width:100%}
+.sl-sched{color:var(--fg)}
+.sl-cmd{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+.sl-clear{margin-top:2px}
 .stopline code{background:var(--card2);border:1px solid var(--line);border-radius:7px;padding:6px 9px;font-size:12px;overflow-wrap:anywhere}
 
 /* the Open-jobs drill-down list */
+.joblegend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:2px 0 10px;font-size:12px;color:var(--muted)}
+.joblegend .jk{display:flex;align-items:center;gap:6px}
+.joblegend .jdot{margin-top:0}
 .joblist{display:grid;gap:2px;max-height:48vh;overflow:auto}
 .jobrow{display:flex;align-items:flex-start;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line)}
 .jobrow:last-child{border-bottom:0}
@@ -782,11 +793,14 @@ const JS = `(function(){
   wireModal('jobsModal','tileOpen','jobsDlgCancel');
   wireModal('anomModal','tileAnom','anomDlgCancel');
 
-  // Scheduled stop — the checkbox reveals the composed "stop at the end of this round" instruction (fixed to the current round,
-  // no arbitrary round number); send with one click or copy. When a stop is already scheduled, the clear control shows instead.
-  var rsCheck=$('rsCheck'),rsCmdWrap=$('rsCmdWrap');
-  if(rsCheck&&rsCmdWrap)rsCheck.addEventListener('change',function(){rsCmdWrap.hidden=!rsCheck.checked;});
+  // Scheduled stop — each boundary checkbox (this round, this purpose) reveals its composed instruction (fixed to the current
+  // round / current purpose, no arbitrary number); send with one click or copy. A single Clear shows when either is scheduled.
+  [['rsCheck','rsCmdWrap'],['rspCheck','rspCmdWrap']].forEach(function(pair){
+    var c=$(pair[0]),w=$(pair[1]);
+    if(c&&w)c.addEventListener('change',function(){w.hidden=!c.checked;});
+  });
   var rsCopy=$('rsCopy'); if(rsCopy)rsCopy.addEventListener('click',function(){copy($('rsCmd').textContent,this);});
+  var rspCopy=$('rspCopy'); if(rspCopy)rspCopy.addEventListener('click',function(){copy($('rspCmd').textContent,this);});
   var rsClearCopy=$('rsClearCopy'); if(rsClearCopy)rsClearCopy.addEventListener('click',function(){copy($('rsClearCmd').textContent,this);});
 
   // Preview the halted view (only offered while running).

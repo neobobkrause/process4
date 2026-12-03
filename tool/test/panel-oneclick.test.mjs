@@ -123,6 +123,25 @@ test('owner + comments: the stop checkbox send posts the stop-at-end-of-this-rou
   await p.close();
 });
 
+test('owner + comments: the stop-at-end-of-this-purpose checkbox send posts its instruction', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  // a plan with a current purpose so the purpose checkbox renders
+  const withPlan = { ...dash, plan: { current: { name: 'Convert everything', focus: 'f', condition: 'c' }, next: [] } };
+  const p = await browser.newPage();
+  await p.addInitScript(stub, { runtime: true, isOwner: true, comments: true });
+  const body = renderPanel({ dashboard: withPlan, anomalies: null, mergeQueue: { ready: [], not_ready: [] }, product: 'civicsmith' });
+  await p.route('**/*', (route) => route.request().url() === 'https://panel.test/'
+    ? route.fulfill({ contentType: 'text/html', body }) : route.abort());
+  await p.goto('https://panel.test/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => document.querySelector('#rspCmdWrap .oneclick') && !document.querySelector('#rspCmdWrap .oneclick').hidden);
+  await p.check('#rspCheck');
+  await p.click('#rspCmdWrap .oneclick button[data-cmd="rspCmd"]');
+  await p.waitForFunction(() => (window.__posted || []).length === 1);
+  const posted = await p.evaluate(() => window.__posted);
+  assert.deepEqual(posted, ['Instruction: stop civicsmith development at the end of the current purpose.'], 'the composed stop-at-end-of-this-purpose instruction is posted');
+  await p.close();
+});
+
 test('owner + comments: "Add a purpose" sends the owner intent, not final field text', async (t) => {
   if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
   const p = await page({ runtime: true, isOwner: true, comments: true });

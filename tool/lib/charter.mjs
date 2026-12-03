@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { loadConfig } from './config.mjs';
 import { base, serviceSend, serviceView } from './stateservice.mjs';
+import { recordStore } from './recordstore.mjs';
 import { JOB } from './round.mjs';
 import { jobKey } from './jobevents.mjs';
 import { fail } from './util.mjs';
@@ -86,13 +87,37 @@ export function planSetCmd(ctx, a) {
   return 0;
 }
 
+// The owner's scheduled stop at the end of the current purpose (a `stop-after-purpose` standing note; design part 4 §10, the
+// owner's word 3 Dec). A purpose completing is ARCH advancing the plan; when a `stop-after-purpose` note stands the tool arms
+// the owner's stop — it writes the `stop` record with the note's words and drops the note — and does NOT advance, so the
+// purpose finishes and the next does not start, exactly like the round-stop at a round boundary (lift the stop to advance). It
+// is the owner's own stop at a boundary, not a new gate. Returns the fired note, or null when none stands.
+function armPurposeStop(store, issue, records, nowIso, actor) {
+  const nd = records['standing-notes']?.data;
+  const list = Array.isArray(nd?.notes) ? nd.notes : Array.isArray(nd) ? nd : [];
+  const fired = list.find((n) => n && n.kind === 'stop-after-purpose');
+  if (!fired) return null;
+  store.writeRecord(issue, records, 'stop', { stopped: true, words: fired.words || `stop at the end of the ${fired.purpose ? `"${fired.purpose}" ` : ''}purpose`, since: nowIso, by: actor || 'the owner' });
+  const rest = list.filter((n) => n !== fired);
+  store.writeRecord(issue, records, 'standing-notes', Array.isArray(nd?.notes) ? { ...nd, notes: rest } : rest);
+  return fired;
+}
+
 // plan advance [--to <n>]: moves the build plan's current purpose on (to the next, or to --to <n>), which re-derives the charter
 // from the new current purpose — or sets the default purpose once the plan is exhausted (the reducer clamps the index). Keyed by
-// the body's content hash, so an identical re-send collapses; a service outage spools the write.
+// the body's content hash, so an identical re-send collapses; a service outage spools the write. First arms the owner's
+// scheduled stop at the end of the current purpose, if one stands, instead of advancing (design part 4 §10).
 export function planAdvanceCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   const to = a.to != null ? Number(a.to) : undefined;
   if (to !== undefined && !Number.isInteger(to)) fail('say --to <n> as a whole number');
+  const store = recordStore(ctx);
+  const { issue, records } = store.readRecords();
+  const fired = armPurposeStop(store, issue, records, new Date(ctx.nowMs()).toISOString(), 'the owner');
+  if (fired) {
+    ctx.log("the owner's scheduled stop at the end of the current purpose has come; development is stopped (lift the stop to advance the plan).");
+    return 0;
+  }
   const body = to !== undefined ? { to } : {};
   const r = send(ctx, cfg, { key: `plan.advance:${sha256hex(JSON.stringify(body))}`, kind: 'plan.advance', body });
   ctx.log(r?.spooled ? 'the service was unreachable; the advance is spooled and will be sent on the next contact'

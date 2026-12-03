@@ -14,7 +14,7 @@ process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-charter-spool-'));
 
 // A fake service: accepts POST /events (returns a fresh seq, or a duplicate), answers GET /state, and records what it got.
 // Set `down` to make POST throw an unreachable error, so the spool catches it (as syncCall's own unreachable does).
-function fakeService({ state = {}, down = false, conflictKey = null } = {}) {
+function fakeService({ state = {}, records = {}, down = false, conflictKey = null } = {}) {
   const posted = [];
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
     if (method === 'POST' && /\/events$/.test(path)) {
@@ -24,6 +24,7 @@ function fakeService({ state = {}, down = false, conflictKey = null } = {}) {
       return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false };
     }
     if (method === 'GET' && /\/state$/.test(path)) return state;
+    if (method === 'GET' && /\/records$/.test(path)) return records;
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted };
@@ -153,6 +154,35 @@ test('plan advance sends a plan.advance event; --to carries the index; a content
   assert.equal(planAdvanceCmd(ctx, { to: '2', _: [] }), 0);
   assert.deepEqual(svc.posted[1].body, { to: 2 });
   assert.ok(out.some((l) => l.includes('advanced the build plan (to 2)')));
+});
+
+test('plan advance arms the owner\'s stop-after-purpose instead of advancing, and drops the note', () => {
+  clearSpool('proddy');
+  const records = {
+    round: { data: { tranche: 't3', round: 1, modules: [] }, words: '' },
+    'standing-notes': { data: { notes: [{ kind: 'stop-after-purpose', purpose: 'Convert everything', words: 'stop at the end of the convert purpose', written: '2026-12-03T09:00Z' }] }, words: '' },
+  };
+  const svc = fakeService({ records });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(planAdvanceCmd(ctx, { _: [] }), 0);
+  // the advance is held — no plan.advance event is sent
+  assert.ok(!svc.posted.some((e) => e.kind === 'plan.advance'), 'the advance is not sent');
+  // the owner's stop was armed
+  const stopPut = svc.posted.find((e) => e.kind === 'record.put' && e.body.key === 'stop');
+  assert.ok(stopPut && stopPut.body.data.data.stopped === true, 'the stop record was armed');
+  assert.equal(stopPut.body.data.data.words, 'stop at the end of the convert purpose', 'with the note\'s words');
+  // the fired note was dropped
+  const notesPut = svc.posted.find((e) => e.kind === 'record.put' && e.body.key === 'standing-notes');
+  assert.ok(notesPut && (notesPut.body.data.data.notes || []).every((n) => n.kind !== 'stop-after-purpose'), 'the fired note was dropped');
+  assert.ok(out.some((l) => l.includes('scheduled stop at the end of the current purpose')));
+});
+
+test('plan advance proceeds normally when no stop-after-purpose stands', () => {
+  clearSpool('proddy');
+  const svc = fakeService({ records: { 'standing-notes': { data: { notes: [] }, words: '' } } });
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(planAdvanceCmd(ctx, { _: [] }), 0);
+  assert.ok(svc.posted.some((e) => e.kind === 'plan.advance'), 'the advance is sent');
 });
 
 test('plan set and plan advance fail plainly with no state service', () => {

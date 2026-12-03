@@ -293,6 +293,16 @@ function roundStopFromNotes(notes) {
   return n ? { round: Number(n.round), words: n.words || null } : null;
 }
 
+// The owner's pending scheduled stop at the end of the current purpose (a `stop-after-purpose` standing note; design part 4 §10,
+// the owner's word 3 Dec): the latest one by `written`, or null where none. The tool arms it when the plan advances past the
+// purpose it was set on. Surfaced so the panel can show it and offer the switch.
+function purposeStopFromNotes(notes) {
+  const list = Array.isArray(notes?.notes) ? notes.notes : Array.isArray(notes) ? notes : null;
+  if (!list) return null;
+  const n = list.filter((x) => x && x.kind === 'stop-after-purpose').sort((a, b) => String(b.written).localeCompare(String(a.written)))[0];
+  return n ? { purpose: n.purpose || null, words: n.words || null } : null;
+}
+
 export function dashboard(s, { now = null, y = false, round = null, stop = null, notes = null } = {}) {
   // The owner's stop and the slot number live in the shared-state RECORDS (written by `state write stop`/`standing-notes`),
   // not in events — the store has no stop.set/slots.set event source — so the worker reads them from the records table and
@@ -341,6 +351,7 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
     plan: planView(s),
     feeds,
     round_stop: roundStopFromNotes(notes),
+    purpose_stop: purposeStopFromNotes(notes),
     slots,
     jobs: {
       open: openJobs.length,
