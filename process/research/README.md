@@ -9,6 +9,27 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**The Auto-mode classifier refusals** — `classifier-refusals-03dec.md`: the owner (3 Dec) — GitHub refusals now hit JOBS
+(subresources #5), "constantly" after a month clear; work at risk; find the root cause, don't guess. PROVEN from transcripts:
+it is the **Claude Code auto-mode classifier** (`reason_type: classifier`, `refused_by: auto_mode`, `remedy: allow_rule`),
+Auto-mode-only, reading process4's node-indirection (`node tool/p4.mjs` routing GitHub so direct gh/git can be denied) as
+`[Undermining Oversight]`; a matching allow rule short-circuits it (my `state write` passed where #53's identical write was
+refused). PR 596 fixes PROCESS-here only (wrong repo/role/command-shape for jobs). subresources #5's c558fc13 (half a
+conversion) is only in its container — rescue = switch that session Auto→Accept-edits and push. Options to the owner (rule 1):
+**A (recommended)** allow rules per product repo, per role, matching the real invocation + standalone-p4 convention +
+create_session allow; **B** roles out of Auto (reintroduces prompts); **C** no change (work keeps stalling). Likely-not-proven:
+the CLI 2.1.334→2.1.335 bump as the "why now". Surfaced in chat + on the standing page; awaiting his marked word on A and his
+hand on the rescue.
+
+**The conversions-only charter vs. provider work a conversion waits on** — `charter-provider-work-03dec.md`: ARCH #43 (via
+coordinator #23, 3 Dec) — under a conversions-only charter `charterAllows` (tool/lib/round.mjs:282) hands out only conversion
+(and told/notice) kind, so a provider CORRECTION a blocked conversion waits on (docprofile→legistar-reader) is never dispatched;
+the purpose's completion needs that conversion, `scope widen` is the wrong axis, and ARCH can't `plan advance` (condition unmet) —
+a deadlock for that chain, non-blocking to other work. Intentional on both sides (design part 2 §3; R10.1/R10.2), so a design
+question, not a snap fix. Preliminary options: 1 no change (ARCH advances the purpose early); 2 narrow charterAllows loosening for
+a waited-on provider job (needs a reliable "waits-on" read; owner's word); 3 a build-plan provider-fix phase. RECORDED + acked to
+coordinator; NEEDS deeper research before proposing; queued behind the classifier matter.
+
 **The control panel's configure-half (the one-click switch)** — `configure-half-03dec.md`: the owner's "get going on the one-click
 control panel" (3 Dec), building on his "Decision: B now, then a true one-click switch as part of the configure-half design"
 (2 Dec). The crux: the permission checker refuses a relayed standing-note write, so a click must become his OWN authenticated
