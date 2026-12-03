@@ -406,3 +406,34 @@ export function host(s) { const u = new URL(s); return u.hostname + (u.username 
   assert.ok(!r.packages.some((p) => p.package !== 'node'), JSON.stringify(r.packages));
   assert.ok(r.facilities.includes('URL') && !r.facilities.some((f) => /urlx:/.test(f)), JSON.stringify(r.facilities));
 });
+
+test('N (civicsmith file-safety #4, 3 Dec): node:util promisify and the test context hooks are described and classified', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `import { promisify, isDeepStrictEqual, types, format, deprecate } from 'node:util';
+import util from 'node:util';
+/** @param {(cb: (e: unknown, v: string) => void) => void} f @returns {Promise<string>} */
+export async function all(f) {
+  const p = promisify(f);
+  const same = isDeepStrictEqual({ a: 1 }, { a: 1 }) && types.isPromise(p()) && util.inspect({ a: 1 }) !== format('%s', 'x');
+  const old = deprecate(() => same, 'old');
+  return String(await p()) + String(old());
+}
+`, 'test/u/index.test.mjs': `import { test } from 'node:test';
+import { all } from '../../src/u/index.mjs';
+test('all', async (t) => {
+  t.before(() => {}); t.after(() => {}); t.beforeEach(() => {}); t.afterEach(() => {});
+  t.diagnostic(t.fullName); t.signal.aborted;
+  await all((cb) => cb(null, 'v'));
+});
+` });
+  const r = read(root, 'u');
+  // only a genuine reach-out (deprecate's process-wide warning) is left; no gap in the host's description
+  assert.deepEqual(notReachOut(r).map((o) => `${o.rule} ${o.line} ${o.what}`), []);
+  assert.deepEqual(check(loadTree(root), 'u').refusals, []);
+  const cls = hostFacilities();
+  for (const f of ['node:util.promisify', 'node:util.isDeepStrictEqual', 'node:util.types', 'NodeUtilTypes.isPromise', 'node:util.format', 'node:util.inspect', 'util.promisify']) {
+    assert.equal(cls.get(f), 'in', f);
+  }
+  for (const f of ['node:util.deprecate', 'node:util.parseArgs']) assert.equal(cls.get(f), 'out', f);
+  for (const f of ['NodeTestContext.before', 'NodeTestContext.after', 'NodeTestContext.beforeEach', 'NodeTestContext.afterEach', 'NodeTestContext.diagnostic',
+    'NodeTestContext.signal', 'NodeTestContext.fullName']) assert.equal(cls.get(f), 'tests', f);
+});
