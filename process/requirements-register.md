@@ -60,13 +60,16 @@ test where one exists.
   (halted resume control). A *scheduled* stop keyed to a round's end is built (the owner's Decision B, 2 Dec): the
   `stop-after-round` standing note, armed at the boundary by `round open`/`next-job`, and a surface-and-type switch in the panel
   (design part 4 §10; build text 5 §3). **Test:** nextjob-service.test (round open / next-job arm the stop), panel.test
-  (schedule/clear control), views.test (dashboard surfaces round_stop). A true one-click switch (C) is deferred to the
-  configure-half design.
+  (schedule/clear control), views.test (dashboard surfaces round_stop). A true one-click switch is now unblocked: the owner's
+  "Decision: B, authenticate" (3 Dec, dd3) settles how a click becomes his own authenticated word; the build is the next step.
 - R5.2 Purpose/focus management (edit/add/reorder). **MET** (surface-and-type; panel.mjs).
 - R5.3 Slot-max control. **MET** — the job-slots tile offers a "change the slot limit" control that composes the slot
   instruction from the product and the current number (surface-and-type) (PR 571, panel.mjs). **Test:** panel.test (slot control).
 - R5.4 Controls are surface-and-type (a click can't change development; it shows the words to type). **MET** (panel.mjs).
-- R5.5 The configure-half behaviour is tested. **GAP(M)** — client JS untested (no DOM). (#48)
+- R5.5 The configure-half behaviour is tested. **GAP(M)** — client JS untested (no DOM). The authentication is now decided
+  (Decision: B, 3 Dec, dd3; `configure-half-03dec.md`): a one-click control authenticated by the owner's identity on his
+  owner-only panel, delivered through the panel's owner→session channel, the coordinator writing it. Its build + tests (a DOM
+  harness, e.g. Playwright in this env) are the next step. (#50)
 
 ## Area 6 — Build plan of purposes / gating
 - R6.1 The plan holds ordered purposes each with a completion condition; the tool advances only when met; next-job/merge
