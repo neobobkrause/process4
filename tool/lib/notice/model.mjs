@@ -24,13 +24,21 @@ export function globTest(patterns) {
   return (rel) => res.some((r) => r.test(rel));
 }
 
-/** Every file under the folder, as paths relative to it with '/', sorted. */
-function walk(root, rel = '') {
+/** Every file under the folder, as paths relative to it with '/', sorted. `seen` holds the real paths of the directories
+ *  already entered, so a directory cycle is broken: a symlink pointing back up the tree is entered once and not followed
+ *  round and round. Some container filesystems report such a symlink as a real directory through readdir's d_type, so the
+ *  guard is on the real path, not on the entry kind, which the filesystem may get wrong (civicsmith pdf-reader #8, 3 Dec
+ *  2026: `p4 check` overflowed the stack on a worktree whose `node_modules` symlinked back into the checkout). */
+function walk(root, rel = '', seen = new Set()) {
+  const dir = path.join(root, rel);
+  let real; try { real = fs.realpathSync(dir); } catch { return []; }
+  if (seen.has(real)) return [];
+  seen.add(real);
   const out = [];
-  for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.name === 'node_modules' || e.name === '.git') continue;
     const r = rel ? `${rel}/${e.name}` : e.name;
-    if (e.isDirectory()) out.push(...walk(root, r));
+    if (e.isDirectory()) out.push(...walk(root, r, seen));
     else if (e.isFile()) out.push(r);
   }
   return out;

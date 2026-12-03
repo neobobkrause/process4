@@ -2113,7 +2113,9 @@ function otherFiles(tree, mod) {
   const seen = new Set();
   const walk = (rel) => {
     const abs = path.join(tree.root, rel);
-    let st; try { st = fs.statSync(abs); } catch { return; }
+    // lstat, not stat: a directory symlink is not followed (it is neither a directory to descend nor the module's own
+    // file), the same way model.mjs's walk leaves symlinks out — so a symlink looping back up the tree cannot recurse.
+    let st; try { st = fs.lstatSync(abs); } catch { return; }
     if (st.isDirectory()) { for (const e of fs.readdirSync(abs)) if (e !== 'node_modules' && e !== '.git') walk(rel ? `${rel.replace(/\/$/, '')}/${e}` : e); return; }
     if (!st.isFile() || code.has(rel) || seen.has(rel) || st.size > 1 << 20) return;
     seen.add(rel);
