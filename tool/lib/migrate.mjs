@@ -10,6 +10,7 @@ import { JOB, jobBlockOf, jobRecordOf, readView } from './round.mjs';
 import { testRecordOf } from './testrecord.mjs';
 import { base, serviceAppend, serviceEvents, serviceReadRecords } from './stateservice.mjs';
 import { jobKey } from './jobevents.mjs';
+import { setBulk } from './pace.mjs';
 import { allDirectUsesAt } from './uses.mjs';
 import { fail, git, now } from './util.mjs';
 
@@ -117,6 +118,12 @@ export function jobFactEvents(ctx, view) {
 // refuses the time (403) and the loop lets the service stamp each (the order, and so the fold, is still preserved). The AI's judgment is untouched —
 // this copies facts GitHub already holds.
 export function importState(ctx, a) {
+  // A bulk operation: its many serial GitHub reads yield POINTS_WRITE_RESERVE points of headroom to the role's own writes
+  // while it runs, so an essential write never starves behind the import (pace.mjs setBulk; the measured write-starvation fix).
+  setBulk(true);
+  try { return doImportState(ctx, a); } finally { setBulk(false); }
+}
+function doImportState(ctx, a) {
   const { cfg, product } = serviceCfg(ctx);
   const opt = { call: ctx.serviceCall, key: process.env.P4_STATE_IMPORT_KEY || process.env.P4_STATE_KEY };
   const { records } = readRecords(ctx.gh, ctx.slug);
@@ -176,6 +183,11 @@ export function importState(ctx, a) {
 // tranche advances — unchanged, it collapses to a duplicate (handover: the gates rely on reconcile for module uses
 // freshness). It touches no shared-state record (those are not PR facts).
 export function reconcileState(ctx) {
+  // A bulk operation, like import: its reads yield write-headroom so a role's own writes never starve behind it (pace.mjs).
+  setBulk(true);
+  try { return doReconcileState(ctx); } finally { setBulk(false); }
+}
+function doReconcileState(ctx) {
   const { cfg, product } = serviceCfg(ctx);
   const opt = { call: ctx.serviceCall }; // the writer key; no `at`, so the import key is not needed
   const view = readView(ctx);
