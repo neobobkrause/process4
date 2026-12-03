@@ -355,6 +355,41 @@ test('dashboard R4.3: feeds mark which store-only facts are fed, so the panel ca
   assert.deepEqual(dashboard(fed, { now: '2026-11-26T21:00:00.000Z' }).feeds, { any: true, plan: true, charter: true, roles: true });
 });
 
+test('R2.1/R6.3/R9.1 bring-up round-trip: a bare import is honest-but-degraded; ARCH re-setting the plan and feeding sessions makes it correct', () => {
+  // The documented bring-up/cut-over path (requirements-register "bring-up checklist"): import carries only what GitHub holds
+  // (modules, the job lifecycle, the eight records), NOT the store-only charter/plan or the session facts (R2.1). So right after
+  // a bare import the dashboard is honest-but-degraded: no plan/charter/roles fed (R4.3), next() falls back to ordinary "every
+  // kind, earliest first" rather than the owner's sequence, and merged-not-archived is noisy because no session.archived was fed
+  // (R2.4, mitigated by the session feed). ARCH then re-sets the plan/charter and runs sessions --from (R6.3, R9.1), after which
+  // the views are correct. This encodes that civicsmith's imminent bring-up path works as documented.
+  const imported = fold([
+    mods(3, 1), // m1 converted (a prior tranche), m2/m3 not — the state import carries converted-state from GitHub
+    ev('20:03', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion', session: 'ARCH-prev' }),
+    ev('20:04', 'job.merged', { pr: 1 }),
+  ]);
+  // Degraded but honest: nothing store-only is fed.
+  assert.deepEqual(dashboard(imported, { now: '2026-11-26T21:00:00.000Z' }).feeds, { any: true, plan: false, charter: false, roles: false });
+  const n1 = next(imported, { now: '2026-11-26T21:00:00.000Z' });
+  assert.equal(n1.charter.words, null, 'no charter recorded after a bare import');
+  assert.deepEqual(n1.next, { module: 'm2', kind: 'conversion' }, 'without a charter, next falls back to the earliest unconverted module');
+  assert.match(n1.why, /no charter recorded/);
+  assert.deepEqual(anomalies(imported, { now: '2026-11-26T21:00:00.000Z' }).merged_not_archived.map((x) => x.pr), [1], 'noisy: the pre-import merge has no session.archived fed');
+  // ARCH re-sets the plan (syncs the charter) and feeds the session listing (sessions --from): the documented re-set.
+  const brought_up = fold([
+    mods(3, 1),
+    ev('20:03', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion', session: 'ARCH-prev' }),
+    ev('20:04', 'job.merged', { pr: 1 }),
+    ev('20:10', 'plan.set', { purposes: [{ kind: 'conversions-only', name: 'Convert every module', condition: 'every module converted' }, { kind: 'ordinary', name: 'Refactor' }] }),
+    ev('20:11', 'session.created', { session: 'ARCH-now', role: 'ARCH', title: 'proddy ARCH' }),
+    ev('20:12', 'session.archived', { session: 'ARCH-prev' }),
+  ]);
+  assert.deepEqual(dashboard(brought_up, { now: '2026-11-26T21:00:00.000Z' }).feeds, { any: true, plan: true, charter: true, roles: true }, 'fed after the re-set');
+  const n2 = next(brought_up, { now: '2026-11-26T21:00:00.000Z' });
+  assert.equal(n2.charter.kind, 'conversions-only', 'the plan drives the charter after the re-set');
+  assert.deepEqual(n2.next, { module: 'm2', kind: 'conversion' });
+  assert.equal(anomalies(brought_up, { now: '2026-11-26T21:00:00.000Z' }).merged_not_archived.length, 0, 'quiet once the session feed carries the archive');
+});
+
 test('dashboard surfaces a pending scheduled round-stop from the standing notes (the round-stop switch)', () => {
   const s = fold([mods(3, 0)]);
   const notes = { notes: [{ kind: 'stop-after-round', round: 4, words: 'stop after round 4', written: '2026-12-02T09:00Z' }] };
