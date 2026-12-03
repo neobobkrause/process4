@@ -272,23 +272,44 @@ export function slots(view, states) {
   return { share, inUse: jobs + walkers, from: note ? `the owner's slot number (${note.words || note.number})` : 'process.json' };
 }
 
-// 9. The ready modules, ranked: any module the owner put first, then the earliest in order.
-function rankReady(view, states) {
-  const ready = states.filter((s) => s.state === 'has work' && (s.ready_again || workOf(view, s.module).any));
+// A charter (the state-service backend's current purpose) gates which of a module's work may be handed out now, on top of the
+// round-record scope. A first-n charter restricts to the first n modules by order; a conversions-only or first-n charter allows
+// only conversion work (and a told module's notice work where the charter's `notices` is 'work'). An ordinary charter — and the
+// GitHub backend, which passes none — gate nothing, so the proven selector drives every kind of work and refactor and default
+// rounds work on both backends. The round-record scope (scopeOf) stays the one scope axis; the charter is the orthogonal
+// kind/first-n filter the build plan sets (design part 2, section 3; R10.1/R10.2). A job handed out again after a block is
+// existing work, not a new start, so the charter does not re-gate it.
+export function charterAllows(charter, view, module, w) {
+  if (!charter || charter.kind === 'ordinary') return true;
+  const kindOk = w.kind === 'conversion' || (w.kind === 'told' && charter.notices === 'work');
+  if (charter.kind === 'conversions-only') return kindOk;
+  if (charter.kind === 'first-n') {
+    const firstN = view.modules.filter((m) => m.order != null).sort((a, b) => a.order - b.order).slice(0, charter.n || 0).map((m) => m.name);
+    return firstN.includes(module) && kindOk;
+  }
+  return true;
+}
+
+// 9. The modules with work now.
+const readyWork = (view, states) => states.filter((s) => s.state === 'has work' && (s.ready_again || workOf(view, s.module).any));
+// 9. Ranked: any module the owner put first, then the earliest in order.
+function rankReady(view, ready) {
   const order = new Map(view.modules.map((m) => [m.name, m.order]));
   const first = view.notes.filter((n) => n.kind === 'module-first').map((n) => n.module);
   const rank = (s) => (first.includes(s.module) ? first.indexOf(s.module) - 1e6 : order.get(s.module) ?? 1e9);
-  return ready.sort((a, b) => rank(a) - rank(b));
+  return [...ready].sort((a, b) => rank(a) - rank(b));
 }
 
-// 9. The next job, with the slots (design part 2, section 5; build text 1b, command 9). New work starts, the ranked first,
-// only while the slots in use are below the slot number. Above it, only a told start: a module with a notice waiting
-// for it and no open job, earlier in the order than the latest running (open, not blocked) job's module, starts at
-// once; a later one waits its turn. Returns { pick, above, why, later }: `pick` null with `why` 'none ready' or
-// 'no free slot'; `above` the ground of a told start above the slot number; `later` the told modules that wait.
-export function chooseNext(view, states, s) {
-  const ready = rankReady(view, states);
-  if (!ready.length) return { pick: null, why: 'none ready', later: [] };
+// 9. The next job, with the slots (design part 2, section 5; build text 1b, command 9). `charter` is the state-service backend's
+// current purpose, which gates which work is handed out (the GitHub backend passes none and so gates nothing). New work starts,
+// the ranked first, only while the slots in use are below the slot number. Above it, only a told start: a module with a notice
+// waiting for it and no open job, earlier in the order than the latest running (open, not blocked) job's module, starts at
+// once; a later one waits its turn. Returns { pick, above, why, later }: `pick` null with `why` 'none ready', 'no free slot' or
+// 'none the charter ... allows'; `above` the ground of a told start above the slot number; `later` the told modules that wait.
+export function chooseNext(view, states, s, charter) {
+  const all = readyWork(view, states);
+  const ready = rankReady(view, charter ? all.filter((x) => x.ready_again || charterAllows(charter, view, x.module, workOf(view, x.module))) : all);
+  if (!ready.length) return { pick: null, why: all.length ? `none the charter (${charter.kind}) allows` : 'none ready', later: [] };
   if (s.inUse < s.share) return { pick: ready[0], later: [] };
   const order = new Map(view.modules.map((m) => [m.name, m.order]));
   const latest = states.filter((x) => x.state === 'open').sort((a, b) => (order.get(b.module) ?? 0) - (order.get(a.module) ?? 0))[0];

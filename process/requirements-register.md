@@ -105,18 +105,27 @@ test where one exists.
   (not carried by import); ARCH feeds them after a bring-up and as it manages sessions.
 
 ## Area 10 — Dead/unreachable machinery
-- R10.1 Every view branch has a producer. **GAP(M)** — work.waiting/offered, notice.arrived, notify.done, merge.refused have no
-  producer; the next()/owed() branches that read them are dead. (#48)
-- R10.2 The two scope systems are reconciled. **GAP(M)** — the GitHub round-record scope vs the service charter/plan; next-job
-  still writes the round record but its scope is not derived from the purpose. (#48)
+- R10.1 Every view branch has a producer. **MET** — the owner's "Decision: Reuse the proven picker over the store records"
+  (3 Dec): the never-produced work-selection kinds (`work.waiting`/`work.offered`/`work.taken`/`merge.refused`) and the state
+  they fed (`waiting`/`offered`/`refusals`) are removed, and the service `next()` view no longer reads them (it names only the
+  conversions the store can see; the tool picks converted-module work). `notice.arrived`/`notify.done` are KEPT — they feed a
+  job's `notice_at`/`notify_done`, which the owed and merge-queue views read (used in tracking, so not dead by the owner's own
+  R10.1 condition). REDUCER_VERSION 5→6 (refold; the removed kinds were never produced, so the refold's meaning is unchanged).
+  **Test:** nextjob-service.test (the real picker, conversion + refactor + charter-hold), views.test "next". (#50)
+- R10.2 The two scope systems are reconciled. **MET** — the round-record scope stays the one scope axis (scopeOf → workOf); the
+  current purpose's charter is an orthogonal kind-filter on top (conversions-only/first-n), not a second scope. The service
+  next-job runs the same records-reading selector (chooseNext/workOf) the GitHub path uses, so one selector reads one scope
+  representation on both backends. This also makes **refactor and default rounds work on the service backend** (previously the
+  store's own `next()` drove conversion rounds only — a converted module's unmet requirements and flaws need the repo). (#50)
 
 ## Area 11 — Requirement-encoding test coverage
 - R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — covered: gating, scope, test-record, drop/converted,
   the dashboard stop/slot reads (R4.1/R4.2), the feeds "not fed yet" signal (R4.3), the round-window counts (R4.4), the
   panel's halted bar / resume / slot controls (R4.5/R5.1/R5.3, panel.test), the round-open boundary and the scheduled round-stop
   arming (nextjob-service.test), the records-check gate's verdict (selftest.test), the service-path drop revert + its mirror
-  (R7.1, views.test + merge-gate-service.test), and the import→re-set bring-up round-trip (R2.1/R6.3/R9.1, views.test). Missing:
-  the configure-half client JS (needs a DOM), the retest-order measure, the orphaned-command detection. (#49)
+  (R7.1, views.test + merge-gate-service.test), the import→re-set bring-up round-trip (R2.1/R6.3/R9.1, views.test), and the
+  service-backend picker across a conversion round, a refactor round, a flaw from the waiting-work record and a charter-hold
+  (R10.1/R10.2, nextjob-service.test). Missing: the configure-half client JS (needs a DOM), the retest-order measure. (#50)
 
 ## The bring-up / cut-over checklist (R2.1, R3.1, R6.3, R9.1)
 When a product moves onto the state service, or re-imports, or cuts its sessions over to one backend:

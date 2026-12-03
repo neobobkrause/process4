@@ -1429,9 +1429,9 @@
       "path": "process/design-decisions.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 57031,
+      "bytes": 58119,
       "header": null,
-      "lines": 656,
+      "lines": 665,
       "last_section": "Earlier decisions not yet migrated",
       "homes": [
         {
@@ -1526,12 +1526,12 @@
         },
         {
           "subject": "A tranche ends: clean, merged with its flaws named, or dropped",
-          "line": 602,
+          "line": 611,
           "key": "A tranche ends: clean, merged with its flaws named, or dropped"
         },
         {
           "subject": "An urgent fix while a tranche is open",
-          "line": 642,
+          "line": 651,
           "key": "An urgent fix while a tranche is open"
         }
       ]
