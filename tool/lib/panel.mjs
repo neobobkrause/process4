@@ -101,20 +101,38 @@ function rolesHtml(roles, feeds) {
   }).join('\n        ');
 }
 
+// The build-plan progress line (null when not measurable): for a conversion purpose, how many of the charter's modules are
+// converted, with the remainder broken down. It answers "how many of the plan's jobs are done" — the readout the owner asked
+// for (his 3 Dec "Decision: 1, A"). A meter makes the share legible; the breakdown parts are shown only when non-zero.
+function planProgressHtml(pp) {
+  if (!pp || !pp.total) return '';
+  const pct = Math.round((pp.converted / pp.total) * 100);
+  const parts = [];
+  if (pp.in_progress) parts.push(`${esc(pp.in_progress)} in progress`);
+  if (pp.blocked) parts.push(`${esc(pp.blocked)} blocked`);
+  if (pp.not_started) parts.push(`${esc(pp.not_started)} to start`);
+  const tail = parts.length ? ` · ${parts.join(' · ')}` : '';
+  return `<div class="fline"><span class="fl">Progress</span> ${esc(pp.converted)} of ${esc(pp.total)} modules converted (${pct}%)${tail}</div>
+        <div class="meter"><i style="width:${pct}%"></i></div>`;
+}
+
 // The monitor focus box (This tranche & round): the current purpose, or the charter as a fallback, or a calm empty state.
 function focusBoxHtml(d) {
   const cur = d.plan?.current || null;
+  const prog = planProgressHtml(d.plan_progress);
   if (cur) {
     return `<div class="focus">
         <div class="kind"><span class="pill">Purpose</span> ${esc(cur.name)}</div>
         <div class="fline"><span class="fl">Focus</span> ${cur.focus ? esc(cur.focus) : 'not set'}</div>
         <div class="fline"><span class="fl">Completion</span> ${cur.condition ? esc(cur.condition) : 'not set'}</div>
+        ${prog}
       </div>`;
   }
   if (d.focus) {
     return `<div class="focus">
         <div class="kind"><span class="pill">Purpose</span> ${esc(d.focus.words || d.focus.kind)}</div>
         <div class="fline"><span class="fl">Focus</span> charter kind: ${esc(d.focus.kind)}${d.focus.n != null ? ` (n=${esc(d.focus.n)})` : ''}</div>
+        ${prog}
       </div>`;
   }
   // R4.3: no plan and no charter AND the store has events but the plan/charter feed has not run → "not fed yet", not "none".

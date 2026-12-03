@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fold, validate } from '../src/reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView } from '../src/views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView, planProgress } from '../src/views.mjs';
 
 let seq = 0;
 const ev = (at, kind, body, actor = null) => ({ seq: ++seq, at: `2026-11-26T${at}:00.000Z`, kind, body, actor });
@@ -263,6 +263,31 @@ test('dashboard: composes running/halted, tranche/round, focus, slots, job count
   assert.equal(d2.running, false);
   assert.equal(d2.stop.words, 'hold on');
   assert.deepEqual([d2.tranche, d2.round], [null, null]);
+});
+
+test('plan_progress: a conversion purpose reports converted-of-total with the remainder broken down', () => {
+  // The readout the owner asked for (his 3 Dec "Decision: 1, A"): how many of the plan's modules are converted, and the rest
+  // split into in-progress, blocked and not-started. mods(5,2): m1,m2 converted. m3 has an open conversion job (in progress);
+  // m4's open job is blocked; m5 has no job (to start).
+  const s = fold([
+    mods(5, 2),
+    ev('20:01', 'charter.set', { words: 'conversions only', kind: 'conversions-only' }),
+    ev('20:02', 'job.opened', { pr: 1, module: 'm3', kind: 'conversion', session: 'J1' }),
+    ev('20:03', 'job.opened', { pr: 2, module: 'm4', kind: 'conversion', session: 'J2' }),
+    ev('20:04', 'job.blocked', { pr: 2, by: 'm2', why: 'needs m2 widened' }),
+  ]);
+  const pp = planProgress(s);
+  assert.deepEqual([pp.total, pp.converted, pp.in_progress, pp.blocked, pp.not_started], [5, 2, 1, 1, 1]);
+  assert.equal(pp.kind, 'conversions-only');
+  // it rides on the dashboard object
+  const d = dashboard(s, { now: '2026-11-26T21:00:00.000Z' });
+  assert.deepEqual([d.plan_progress.converted, d.plan_progress.total], [2, 5]);
+  // first-n scopes the count to the first n modules
+  const sN = fold([mods(5, 2), ev('20:01', 'charter.set', { words: 'first 3', kind: 'first-n', n: 3 })]);
+  assert.equal(planProgress(sN).total, 3);
+  // an ordinary charter is not measured as conversion progress (its completion is not module-conversion), and no charter is null
+  assert.equal(planProgress(fold([mods(5, 2), ev('20:01', 'charter.set', { words: 'ordinary', kind: 'ordinary' })])), null);
+  assert.equal(planProgress(fold([mods(5, 2)])), null);
 });
 
 test('dashboard: the owner stop and slot number come from the shared-state records (no stop.set/slots.set event source)', () => {

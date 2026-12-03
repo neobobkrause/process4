@@ -21,6 +21,7 @@ const fullDashboard = {
     ],
     done: [],
   },
+  plan_progress: { purpose: 'Convert every module', kind: 'conversions-only', total: 61, converted: 42, in_progress: 6, blocked: 4, not_started: 9 },
   slots: { number: 8, in_use: 6, free: 2 },
   jobs: { open: 6, ready: 2, waiting: 1, blocked: 1, merged: 11, closed: 1, next: { module: 'office-readers', kind: 'conversion' }, next_why: null },
   roles: {
@@ -61,6 +62,7 @@ test('renderPanel puts the live data onto the page', () => {
   assert.ok(html.includes('Refactor'), 'a next purpose name');
   assert.ok(html.includes('civicsmith ARCH #5'), 'a role title with generation');
   assert.ok(html.includes('office-readers'), 'the next job module');
+  assert.ok(html.includes('42 of 61 modules converted'), 'the build-plan progress readout (Decision: 1, A)');
   assert.ok(html.includes('Instruction: set a conversions-only purpose'), 'a latest word');
   assert.ok(html.includes('rendered 2026-12-01T12:00:00Z'), 'the rendered-now line');
   assert.ok(html.includes('Instruction: stop civicsmith development.'), 'the halt command composed from the product');

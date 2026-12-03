@@ -1429,15 +1429,20 @@
       "path": "process/design-decisions-4.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4347,
+      "bytes": 6371,
       "header": null,
-      "lines": 44,
+      "lines": 65,
       "last_section": "Entries",
       "homes": [
         {
           "subject": "The Auto-mode classifier and the allow-rule mitigation",
           "line": 10,
           "key": "The Auto-mode classifier and the allow-rule mitigation"
+        },
+        {
+          "subject": "The control panel shows the build plan's progress",
+          "line": 46,
+          "key": "The control panel shows the build plan's progress"
         }
       ]
     },
