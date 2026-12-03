@@ -519,18 +519,16 @@ scopes "this round" to (R4.4; design part 3 §2, build text 5 §2). From the con
 boundary — the end of the current round or the current purpose: the coordinator records a `stop-after-round` or `stop-after-purpose`
 note (build text 5 §3); at that boundary (`round open` for a round, `plan advance` for a purpose — the purpose completing is ARCH
 advancing the plan) the tool arms the ordinary `stop` with his words and drops the note, so that round or purpose finishes and the
-next does not start, lifted like any stop (design part 4 §10). It is his own stop at a boundary, not a new gate (rule 2, with his
-approval). The configure-half is built and proven: the panel's controls are prominent and one-click, and a click the owner makes
-on his own owner-only panel is his own marked word — his CLAUDE.md standing rule (added on his word, 3 Dec, PR 588) makes an
-authenticated action on his owner-only pages a message he typed himself. The panel's `user`/`comments` capabilities carry his own
-comment to the coordinator, which reads it on refresh and writes the note — never a session's, which is never his word (part 1 §4).
-He sets the binary controls — halt, lift, the scheduled stop (round or purpose boundary), the slot number — directly this way. The purposes that aim the
-work are a separate **Purpose plan** card, since a purpose is a phase, not a round (part 2 §3): he adds, reorders and revises
-purposes, and a purpose's focus and completion condition he does not hand-author — he sends his intent and the coordinator drafts
-the precise, unambiguous wording (a completion condition ARCH can judge met), proposes it, and sets it only on his approval,
-passing it to ARCH (design part 4 §10; starting_texts/coordinator.md). Proven by two rehearsals (#51; a stand-in honoured his
-authenticated click and refused a relayed instruction) and the panel browser test (R5.5). Grounds:
-`process/research/configure-half-03dec.md`.
+next does not start, lifted like any stop (design part 4 §10). His own stop at a boundary, not a new gate (rule 2). The configure-half is built and
+proven: a one-click control the owner makes on his own owner-only panel is his own marked word — his CLAUDE.md rule (PR 588) makes
+an authenticated action on his owner-only pages a message he typed himself — carried by the panel's `user`/`comments` capabilities
+to the coordinator, which writes the note, never a session's (part 1 §4). A control he sends to Claude **wakes the coordinator at
+once, even while stopped** (`sendToClaude` posts his comment and wakes it; the no-wake `create`, read on the next refresh, is the
+fallback; part 7), so it acts without a poll. He sets the binary controls — halt, lift, the scheduled stop, the slot number —
+directly; the purposes that aim the work are a separate **Purpose plan** card (a purpose is a phase, not a round; part 2 §3): he
+adds, reorders and revises them by **intent**, and the coordinator drafts the precise, unambiguous name/focus/completion condition
+(one ARCH can judge met), proposes it, and sets it only on his approval, passing it to ARCH (starting_texts/coordinator.md). Proven
+by two rehearsals (#51) and the panel browser test (R5.5); grounds: `process/research/configure-half-03dec.md`.
 
 **Why.** The owner asked whether ARCH hand-writing the round record "shouldn't" be so, and for the ability to "click a switch
 in the dashboard to stop development when it gets to the end of a specific round"; opening a round, he said, should not need his
@@ -553,6 +551,11 @@ grounds, including the three-block design and the deferral of C: `process/resear
 - 3 December 2026 (#52), adding the second stop boundary: "Decision: add stop-at-end-of-purpose". (The scheduled stop gains a
   second checkbox — stop at the end of the current purpose — armed when the plan advances past it, `plan advance`. It is the same
   owner-stop-at-a-boundary, so within rule 2; the arbitrary round-N input was dropped the same day on his call.)
+- 3 December 2026 (#53), closing the stopped-state wake gap: "Decision: build the instant-wake (sendToClaude) fix". (Measured on
+  civicsmith: the coordinator read the panel only on a poll, and while development is stopped it held no poll, so a control — above
+  all Lift the stop, used only while stopped — sat unseen until something else woke it. The one-click send now uses `sendToClaude`,
+  which posts his comment and wakes the coordinator at once; `create` is the no-wake fallback. Correcting a broken control, within
+  rule 2. Grounds: `configure-half-03dec.md`.)
 
 ### Subject: The records-check gate for a suite over three minutes
 

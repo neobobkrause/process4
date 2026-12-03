@@ -818,7 +818,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 13172,
+      "bytes": 13305,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -1097,12 +1097,12 @@
       "path": "design/07-harness-claude-code.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5148,
+      "bytes": 5688,
       "header": {
-        "lines": 49,
+        "lines": 50,
         "last": "2. Reading, as measured"
       },
-      "lines": 49,
+      "lines": 50,
       "last_section": "2. Reading, as measured",
       "homes": [
         {
@@ -1112,7 +1112,7 @@
         },
         {
           "subject": "2. Reading, as measured",
-          "line": 43,
+          "line": 44,
           "key": "07§2"
         }
       ]
@@ -1343,9 +1343,9 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 58632,
+      "bytes": 59055,
       "header": null,
-      "lines": 587,
+      "lines": 590,
       "last_section": "Entries",
       "homes": [
         {
@@ -1420,7 +1420,7 @@
         },
         {
           "subject": "The records-check gate for a suite over three minutes",
-          "line": 557,
+          "line": 560,
           "key": "The records-check gate for a suite over three minutes"
         }
       ]
@@ -1578,7 +1578,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6605,
+      "bytes": 6878,
       "header": {
         "lines": 32,
         "last": "Rules"

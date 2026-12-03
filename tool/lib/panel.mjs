@@ -884,24 +884,40 @@ const JS = `(function(){
   // Purely additive over surface-and-type and null-safe: it turns on only after the page confirms, on load, that the artifact
   // runtime is present, the signed-in viewer is the OWNER (user.isOwner()), and the comments capability is available. Absent
   // any of these — a plain HTML file, a non-owner, a view where the capability resolves null — the copy-and-type step stands
-  // alone. claude.ai attributes the comment to the signed-in viewer, so the page cannot forge the owner's word, and create()
-  // posts only from this deliberate click (never on load). The coordinator still verifies the owner authored it before writing.
+  // alone. claude.ai attributes the comment to the signed-in viewer, so the page cannot forge the owner's word; the coordinator
+  // still verifies the owner authored it before writing. INSTANT-WAKE (the owner's Decision: build the instant-wake
+  // (sendToClaude) fix, 3 Dec): when the artifact can reach a Claude session (canSendToClaude 'available'), the send goes
+  // through sendToClaude, which posts the SAME owner-attributed comment AND wakes the coordinator at once — so a control acts
+  // immediately, above all "Lift the stop" while development is stopped, when the coordinator holds no poll. Where Claude
+  // cannot be reached (no session, not an editor, the verb absent, or the runtime older), it falls back to create(), a plain
+  // comment the coordinator reads on its next refresh; claude_unavailable guarantees nothing was posted, so that fall-back
+  // never double-posts. Both verbs post only from this deliberate click, never on load. Every other outcome keeps the words to type.
   function ocStatus(el,cls,msg){if(!el)return;el.className='oc-status'+(cls?(' '+cls):'');el.textContent=msg;}
   function ocSend(comments,btn,status){
     var src=$(btn.getAttribute('data-cmd'));var text=src?(src.textContent||'').trim():'';
     if(!text){ocStatus(status,'err','Nothing to send.');return;}
     btn.disabled=true;ocStatus(status,'','Sending as your instruction…');
     var done=btn.getAttribute('data-oc-done')||'Sent as your instruction. The coordinator records it next; this panel updates when it does.';
-    Promise.resolve().then(function(){return comments.anchorFor(btn);})
-      .then(function(anchor){return comments.create({anchor:anchor,text:text});})
-      .then(function(){ocStatus(status,'ok',done);})
-      .catch(function(e){
-        btn.disabled=false;var code=e&&e.code;
-        if(code==='consent_required')ocStatus(status,'err','Not sent — you did not allow the panel to comment as you. Copy the words above and type them instead.');
-        else if(code==='forbidden'){ocStatus(status,'err','This view cannot post as you — copy the words above and type them instead.');btn.disabled=true;}
-        else if(code==='rate_limited')ocStatus(status,'err','Too many just now — wait a moment, or copy the words above and type them.');
-        else ocStatus(status,'err','Could not send'+(code?(' ('+code+')'):'')+'. Copy the words above and type them instead.');
-      });
+    var woke=btn.getAttribute('data-oc-woke')||'Sent as your instruction — the coordinator is notified now and acts on it.';
+    var reachP=(typeof comments.canSendToClaude==='function')
+      ?Promise.resolve().then(function(){return comments.canSendToClaude();}).catch(function(){return 'off';})
+      :Promise.resolve('off');
+    Promise.all([Promise.resolve().then(function(){return comments.anchorFor(btn);}),reachP]).then(function(a){
+      var anchor=a[0],reach=a[1];
+      if(reach==='available'&&typeof comments.sendToClaude==='function'){
+        return comments.sendToClaude({anchor:anchor,text:text}).then(function(){ocStatus(status,'ok',woke);},function(e){
+          if(e&&e.code==='claude_unavailable')return comments.create({anchor:anchor,text:text}).then(function(){ocStatus(status,'ok',done);});
+          throw e;
+        });
+      }
+      return comments.create({anchor:anchor,text:text}).then(function(){ocStatus(status,'ok',done);});
+    }).catch(function(e){
+      btn.disabled=false;var code=e&&e.code;
+      if(code==='consent_required')ocStatus(status,'err','Not sent — you did not allow the panel to comment as you. Copy the words above and type them instead.');
+      else if(code==='forbidden'){ocStatus(status,'err','This view cannot post as you — copy the words above and type them instead.');btn.disabled=true;}
+      else if(code==='rate_limited')ocStatus(status,'err','Too many just now — wait a moment, or copy the words above and type them.');
+      else ocStatus(status,'err','Could not send'+(code?(' ('+code+')'):'')+'. Copy the words above and type them instead.');
+    });
   }
   function ocEnable(comments){
     var fn=$('ocFootnote');if(fn&&fn.getAttribute('data-oc'))fn.textContent=fn.getAttribute('data-oc');

@@ -21,10 +21,13 @@ He ruled **"Decision: B, authenticate"** (3 Dec). **#51 BUILT the client side:**
 (`create`, acting as the viewer under consent — claude.ai attributes the comment to the owner, unforgeable) capabilities; each
 binary control gained a null-safe "Send as my instruction" button layered on surface-and-type (`tool/lib/panel.mjs`), tested by a
 self-skipping Playwright harness (R5.5, `panel-oneclick.test.mjs`). Also fixed a bug the browser test caught — the `#editModal`
-overlay (author `display:` beat UA `[hidden]`) was intercepting every click; `[hidden]{display:none!important}`. **Still to
-activate (owner's marked word):** the coordinator declares `{user,comments}`, watches the panel, and writes the note on an
-owner-authored control comment (distinguished from a relay) — `starting_texts/coordinator.md`, wording drafted for sign-off.
-UNPROVEN until live: the checker accepting the coordinator's write when woken by the owner's comment (like part 3 §6).
+overlay (author `display:` beat UA `[hidden]`) was intercepting every click; `[hidden]{display:none!important}`. **#51/#52
+ACTIVATED** the coordinator side (declare `{user,comments}`, watch, act on an owner-authored control comment, never a relay;
+`starting_texts/coordinator.md`). **#53 INSTANT-WAKE** (his "Decision: build the instant-wake (sendToClaude) fix", 3 Dec): a
+`create` page comment does NOT wake, so while development is stopped a control — above all Lift the stop — sat unseen until the next
+poll (measured on civicsmith #23); the one-click now sends via `sendToClaude` (post + wake), `create` the no-wake fallback, and the
+coordinator keeps the panel watched so the wake lands. UNPROVEN until live: that the `sendToClaude` wake lands on the running
+coordinator, and the checker accepts the woken write (like part 3 §6).
 
 **The records-check gate (suites over 3 minutes)** — `records-check-gate-02dec.md`: the owner's "Decision: develop a
 records-check gate for suites over 3 minutes; keep re-running suites at or under 3 minutes" (2 Dec). Extend the proven product

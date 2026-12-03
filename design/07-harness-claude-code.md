@@ -1,6 +1,6 @@
 # Part 7. The harness table for Claude Code
 
-Length: 49 lines. Last section: "2. Reading, as measured".
+Length: 50 lines. Last section: "2. Reading, as measured".
 
 Part 7's other sections: 3, 4 and 5 in `07b-`.
 
@@ -27,6 +27,7 @@ Everything in this part is specific to Claude Code.
 | A notification to the owner | A push notification to his phone |
 | The owner's standing page; a lane's design pages | Pages on claude.ai |
 | The owner speaking to a role | He opens that role's session and types |
+| The owner's one-click control-panel action (the configure-half; part 4, section 10) | His own comment on his owner-only panel, through the page's `comments` capability, turned on only for the signed-in owner (`user.isOwner`) with the full `comments` grant. `sendToClaude` posts the comment and wakes the coordinator at once, even while development is stopped; `create` posts a comment that does not wake, read on the coordinator's next refresh. claude.ai attributes the comment to the signed-in owner, so the page cannot forge his word |
 | Grouping sessions under a product | A tag naming the product, set on each session when it is started. Sessions can be listed by tag. Workers are not sessions and so carry none. Not measured |
 | The owner seeing each open job | Each job's session carries its standard name (part 4, section 11), so each open job is told apart by its module, and the list of sessions shows each one's name and whether it is working, waiting or finished. Whether the list he sees meets the rule is not measured |
 | Naming a session | A session's name is set with the harness's set-session-title. The owner-started ROOT and PROCESS name themselves. It works in Auto mode |
