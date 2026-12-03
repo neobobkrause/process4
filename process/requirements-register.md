@@ -60,10 +60,12 @@ test where one exists.
   (halted resume control). A *scheduled* stop keyed to a round's end is built (the owner's Decision B, 2 Dec): the
   `stop-after-round` standing note, armed at the boundary by `round open`/`next-job`, and a surface-and-type switch in the panel
   (design part 4 §10; build text 5 §3). **Test:** nextjob-service.test (round open / next-job arm the stop), panel.test
-  (schedule/clear control), views.test (dashboard surfaces round_stop). The true one-click switch is **built client-side** (#51):
+  (schedule/clear control), views.test (dashboard surfaces round_stop). The true one-click switch is **built and activated** (#51):
   the round-stop set/clear controls (and halt/lift/slot) gained an owner-authenticated "Send as my instruction" button (the owner's
-  "Decision: B, authenticate", 3 Dec, dd3). It activates when the coordinator declares the capabilities and handles the owner's
-  comment (pending his marked word on the wording).
+  "Decision: B, authenticate", 3 Dec, dd3). Honoured by the governance (CLAUDE.md: an authenticated action on his own owner-only
+  pages is his typed word, PR 588) and the coordinator starting text (declare the `user`/`comments` capabilities; read the panel's
+  comments on refresh; write the note on an owner-authored control comment, never a session's). Proven by two rehearsals (a stand-in
+  honoured his authenticated panel comment and refused a relayed instruction). Reaches a product on its version move.
 - R5.2 Purpose/focus management (edit/add/reorder). **MET** (surface-and-type; panel.mjs).
 - R5.3 Slot-max control. **MET** — the job-slots tile offers a "change the slot limit" control that composes the slot
   instruction from the product and the current number (surface-and-type) (PR 571, panel.mjs). **Test:** panel.test (slot control).
