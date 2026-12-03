@@ -57,13 +57,15 @@ test where one exists.
 ## Area 5 — Control panel (configure, not just monitor)
 - R5.1 Run-status control: halt and resume. **MET** — halt and a resume/lift control are both offered (surface-and-type); the
   halted strip carries the lift button and the composed "lift the stop" instruction (PR 571, panel.mjs). **Test:** panel.test
-  (halted resume control). A *scheduled* stop keyed to a round's end is built (the owner's Decision B, 2 Dec): the
-  `stop-after-round` standing note, armed at the boundary by `round open`/`next-job`, and a compact one-click control in the panel
-  (design part 4 §10; build text 5 §3). **Test:** nextjob-service.test (round open / next-job arm the stop), panel.test
-  (stop checkbox / clear), panel-oneclick.test (stop checkbox send), views.test (dashboard surfaces round_stop). The true one-click
-  switch is **built and activated** (#51) and surfaced as **one-click controls** (#52, the owner's "Decision: yes", 3 Dec): the
-  scheduled stop is a compact **checkbox by the run status — stop at the end of *this* round** (the arbitrary round-N input dropped,
-  the owner's 3 Dec call), and it and halt/lift/slot carry an owner-authenticated "Send as my instruction" button (the owner's
+  (halted resume control). A *scheduled* stop keyed to a boundary is built: the `stop-after-round` note (the owner's Decision B,
+  2 Dec), armed by `round open`/`next-job`, and the `stop-after-purpose` note (the owner's "Decision: add stop-at-end-of-purpose",
+  3 Dec, dd3), armed when the plan advances past the current purpose (`plan advance` writes the `stop` and does not advance) — both
+  the owner's own stop at a boundary, not a new gate (design part 4 §10; build text 5 §3). **Test:** nextjob-service.test (round
+  open / next-job arm the round-stop), charter.test (plan advance arms the purpose-stop), panel.test (stop checkboxes / clear),
+  panel-oneclick.test (stop checkbox send), views.test (dashboard surfaces round_stop / purpose_stop). The true one-click switch is
+  **built and activated** (#51) and surfaced as **one-click controls** (#52, the owner's "Decision: yes", 3 Dec): the scheduled
+  stop is a pair of compact **checkboxes by the run status — stop at the end of *this* round, or *this* purpose** (the arbitrary
+  round-N input dropped, the owner's 3 Dec call), and they and halt/lift/slot carry an owner-authenticated "Send as my instruction" button (the owner's
   "Decision: B, authenticate", 3 Dec, dd3). Honoured by the governance (CLAUDE.md: an authenticated action on his own owner-only
   pages is his typed word, PR 588) and the coordinator starting text (declare the `user`/`comments` capabilities; read the panel's
   comments on refresh; write the note on an owner-authored control comment, never a session's). Proven by two rehearsals (a stand-in

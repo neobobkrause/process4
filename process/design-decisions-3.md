@@ -515,15 +515,16 @@ first fixes) and this pull request (the discipline, the register and this entry)
 
 **The feature as it now stands.** ARCH opens each round with the tool (`round open`, build text 1b command 13), stamping the
 round's start (`since`) and number with no owner approval, so a round's end is a boundary the tool acts on and the dashboard
-scopes "this round" to (R4.4; design part 3 §2, build text 5 §2). From the control panel the owner schedules his stop at a named
-round's end: the coordinator records a `stop-after-round` note (build text 5 §3); when that round completes (`round open`, or
-defensively `next-job`) the tool arms the ordinary `stop` with his words and drops the note, so the round finishes and the next
-does not start, lifted like any stop (design part 4 §10). It is his own stop at a boundary, not a new gate (rule 2, with his
+scopes "this round" to (R4.4; design part 3 §2, build text 5 §2). From the control panel the owner schedules his stop at a
+boundary — the end of the current round or the current purpose: the coordinator records a `stop-after-round` or `stop-after-purpose`
+note (build text 5 §3); at that boundary (`round open` for a round, `plan advance` for a purpose — the purpose completing is ARCH
+advancing the plan) the tool arms the ordinary `stop` with his words and drops the note, so that round or purpose finishes and the
+next does not start, lifted like any stop (design part 4 §10). It is his own stop at a boundary, not a new gate (rule 2, with his
 approval). The configure-half is built and proven: the panel's controls are prominent and one-click, and a click the owner makes
 on his own owner-only panel is his own marked word — his CLAUDE.md standing rule (added on his word, 3 Dec, PR 588) makes an
 authenticated action on his owner-only pages a message he typed himself. The panel's `user`/`comments` capabilities carry his own
 comment to the coordinator, which reads it on refresh and writes the note — never a session's, which is never his word (part 1 §4).
-He sets the binary controls — halt, lift, the round-stop switch, the slot number — directly this way. The purposes that aim the
+He sets the binary controls — halt, lift, the scheduled stop (round or purpose boundary), the slot number — directly this way. The purposes that aim the
 work are a separate **Purpose plan** card, since a purpose is a phase, not a round (part 2 §3): he adds, reorders and revises
 purposes, and a purpose's focus and completion condition he does not hand-author — he sends his intent and the coordinator drafts
 the precise, unambiguous wording (a completion condition ARCH can judge met), proposes it, and sets it only on his approval,
@@ -537,7 +538,7 @@ approval. Hand-authoring left no reliable round boundary, so "this round" counts
 fix makes the boundary a tool act (`round open`) and hangs the scheduled stop on it, reusing the existing stop machinery. The
 grounds, including the three-block design and the deferral of C: `process/research/round-stop-switch-02dec.md`.
 
-**The owner's words.** Three marked decisions build this, each over options put to him on his standing page (grounds:
+**The owner's words.** Four marked decisions build this, each over options put to him on his standing page (grounds:
 `configure-half-03dec.md`):
 - 2 December 2026 (#48), on the switch: "Decision: B now, then a true one-click switch as part of the configure-half design." (B
   is the scheduled stop on the `round open` boundary; C, the true one-click switch, deferred to the configure-half.)
@@ -549,6 +550,9 @@ grounds, including the three-block design and the deferral of C: `process/resear
   what I'm referring to for reconfiguring a round. But proper development results require that the text in purpose, condition, and
   focus to accurately reflect the intent and be unambiguous. So the coordinator should propose text for these fields that meet the
   intent and requirements."; "Decision: yes".
+- 3 December 2026 (#52), adding the second stop boundary: "Decision: add stop-at-end-of-purpose". (The scheduled stop gains a
+  second checkbox — stop at the end of the current purpose — armed when the plan advances past it, `plan advance`. It is the same
+  owner-stop-at-a-boundary, so within rule 2; the arbitrary round-N input was dropped the same day on his call.)
 
 ### Subject: The records-check gate for a suite over three minutes
 

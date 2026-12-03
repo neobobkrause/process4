@@ -403,6 +403,14 @@ test('dashboard surfaces a pending scheduled round-stop from the standing notes 
   assert.equal(dashboard(s, { now: '2026-11-26T21:00:00.000Z' }).round_stop, null);
 });
 
+test('dashboard surfaces a pending scheduled purpose-stop from the standing notes (stop-at-end-of-purpose)', () => {
+  const s = fold([mods(3, 0)]);
+  const notes = { notes: [{ kind: 'stop-after-purpose', purpose: 'Convert everything', words: 'stop at the end of the convert purpose', written: '2026-12-03T09:00Z' }] };
+  assert.deepEqual(dashboard(s, { now: '2026-11-26T21:00:00.000Z', notes }).purpose_stop, { purpose: 'Convert everything', words: 'stop at the end of the convert purpose' });
+  assert.equal(dashboard(s, { now: '2026-11-26T21:00:00.000Z', notes: { notes: [] } }).purpose_stop, null);
+  assert.equal(dashboard(s, { now: '2026-11-26T21:00:00.000Z' }).purpose_stop, null);
+});
+
 test('plan.set stores the plan and syncs the charter to the current purpose; plan.advance moves current and re-derives', () => {
   const purposes = [
     { kind: 'conversions-only', name: 'Convert every module', focus: 'conversions', condition: 'every module converted' },

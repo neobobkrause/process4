@@ -150,16 +150,24 @@ test('renderPanel offers a compact stop-at-end-of-this-round checkbox, and a cle
   const d = { ...fullDashboard, round: 3, round_stop: null };
   const h = renderPanel({ dashboard: d, anomalies: fullAnomalies, product: 'civicsmith' });
   assert.ok(h.includes('id="stopLine"'), 'the compact scheduled-stop line is offered');
-  assert.ok(h.includes('id="rsCheck"'), 'it is a checkbox');
+  assert.ok(h.includes('id="rsCheck"'), 'it has a this-round checkbox');
+  assert.ok(h.includes('id="rspCheck"'), 'it has a this-purpose checkbox');
   assert.ok(!h.includes('id="rsIn"'), 'the arbitrary round-number input is dropped');
-  assert.ok(h.includes('id="rsCmd"'), 'it carries the schedule-instruction element');
-  assert.ok(h.includes('Instruction: stop civicsmith development at the end of round 3.'), 'composed from the product and the current round');
-  // pending: shows the scheduled round and a clear control
+  assert.ok(h.includes('id="rsCmd"'), 'it carries the round schedule-instruction element');
+  assert.ok(h.includes('Instruction: stop civicsmith development at the end of round 3.'), 'the round command is composed from the current round');
+  assert.ok(h.includes('id="rspCmd"'), 'it carries the purpose schedule-instruction element');
+  assert.ok(h.includes('Instruction: stop civicsmith development at the end of the current purpose.'), 'the purpose command is composed');
+  // pending round-stop: shows the scheduled round and a clear control
   const d2 = { ...fullDashboard, round: 3, round_stop: { round: 5, words: 'stop after round 5' } };
   const h2 = renderPanel({ dashboard: d2, anomalies: fullAnomalies, product: 'civicsmith' });
   assert.ok(h2.includes('round 5'), 'the scheduled round shows');
   assert.ok(h2.includes('id="rsClearCmd"'), 'a clear control is offered while one is pending');
   assert.ok(h2.includes('Instruction: clear the scheduled stop on civicsmith development.'), 'the clear command is composed');
+  // pending purpose-stop: shows the scheduled purpose and a clear control
+  const d4 = { ...fullDashboard, round: 3, purpose_stop: { purpose: 'Convert every module', words: 'stop after convert' } };
+  const h4 = renderPanel({ dashboard: d4, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(h4.includes('Convert every module') && h4.includes('purpose'), 'the scheduled purpose shows');
+  assert.ok(h4.includes('id="rsClearCmd"'), 'a clear control is offered for a pending purpose-stop');
   // while halted, the compact schedule line is not shown (the stop already stands)
   const d3 = { ...fullDashboard, running: false, stop: { words: 'stop', at: 'x' }, round_stop: null };
   const h3 = renderPanel({ dashboard: d3, anomalies: fullAnomalies, product: 'civicsmith' });
