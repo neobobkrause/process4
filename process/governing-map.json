@@ -6,12 +6,12 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 21430,
+      "bytes": 23010,
       "header": {
-        "lines": 111,
+        "lines": 113,
         "last": "8. Not settled here"
       },
-      "lines": 111,
+      "lines": 113,
       "last_section": "8. Not settled here",
       "homes": [
         {
@@ -31,22 +31,22 @@
         },
         {
           "subject": "5. The tests of a pull request, and the required run",
-          "line": 52,
+          "line": 54,
           "key": "01§5"
         },
         {
           "subject": "6. The tool's own tests",
-          "line": 82,
+          "line": 84,
           "key": "01§6"
         },
         {
           "subject": "7. Build order",
-          "line": 90,
+          "line": 92,
           "key": "01§7"
         },
         {
           "subject": "8. Not settled here",
-          "line": 104,
+          "line": 106,
           "key": "01§8"
         }
       ]
@@ -1121,12 +1121,12 @@
       "path": "design/07b-unproven-acts-settings.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7630,
+      "bytes": 9211,
       "header": {
-        "lines": 45,
+        "lines": 46,
         "last": "5. The permissions-management settings"
       },
-      "lines": 45,
+      "lines": 46,
       "last_section": "5. The permissions-management settings",
       "homes": [
         {
@@ -1426,6 +1426,22 @@
       ]
     },
     {
+      "path": "process/design-decisions-4.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 4347,
+      "header": null,
+      "lines": 44,
+      "last_section": "Entries",
+      "homes": [
+        {
+          "subject": "The Auto-mode classifier and the allow-rule mitigation",
+          "line": 10,
+          "key": "The Auto-mode classifier and the allow-rule mitigation"
+        }
+      ]
+    },
+    {
       "path": "process/design-decisions.md",
       "group": "record",
       "kind": "subject",
@@ -1559,7 +1575,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6642,
+      "bytes": 6910,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -1578,7 +1594,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6878,
+      "bytes": 7146,
       "header": {
         "lines": 32,
         "last": "Rules"
@@ -1597,7 +1613,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6289,
+      "bytes": 6557,
       "header": {
         "lines": 26,
         "last": "Rules"
@@ -1616,7 +1632,7 @@
       "path": "starting_texts/lane.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4113,
+      "bytes": 4381,
       "header": {
         "lines": 28,
         "last": "Rules"
@@ -1635,7 +1651,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6625,
+      "bytes": 6898,
       "header": {
         "lines": 34,
         "last": "Rules"
@@ -1654,7 +1670,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5166,
+      "bytes": 5434,
       "header": {
         "lines": 37,
         "last": "Rules"
@@ -1673,7 +1689,7 @@
       "path": "starting_texts/walking-session.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 3923,
+      "bytes": 4191,
       "header": {
         "lines": 28,
         "last": "Rules"
@@ -1692,7 +1708,7 @@
       "path": "starting_texts/watcher.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 3171,
+      "bytes": 3439,
       "header": {
         "lines": 28,
         "last": "Rules"

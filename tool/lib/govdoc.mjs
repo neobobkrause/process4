@@ -19,7 +19,7 @@ export const MAP_FILE = 'process/governing-map.json';
 // default applies, and a repository without these folders simply has an empty set (groupFiles returns none).
 const DEFAULT_SET = [
   { group: 'design', kind: 'section', dir: 'design/' },
-  { group: 'record', kind: 'subject', files: ['process/design-decisions.md', 'process/design-decisions-2.md', 'process/design-decisions-3.md'] },
+  { group: 'record', kind: 'subject', files: ['process/design-decisions.md', 'process/design-decisions-2.md', 'process/design-decisions-3.md', 'process/design-decisions-4.md'] },
   { group: 'build', kind: 'section', dir: 'build/' },
   { group: 'starting', kind: 'file', dir: 'starting_texts/' },
 ];
