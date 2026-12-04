@@ -54,7 +54,7 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - An update to the process does not change a product's development running or stopped state — `design-decisions-3.md`
 - The verification discipline (option B) and the requirements register — `design-decisions-3.md`
 - The round boundary, the scheduled round-stop, and the control panel's configure-half authentication (Decision: B) — `design-decisions-3.md`
-- The records-check gate for a suite over three minutes — `design-decisions-3.md`
+- The records-check gate: GitHub reads recorded test results and re-runs none — `design-decisions-3.md`
 - The Auto-mode classifier and the allow-rule mitigation — `design-decisions-4.md`
 - The control panel shows the build plan's progress — `design-decisions-4.md`
 - A conversion purpose hands out a provider correction a blocked conversion waits on, and lets a conversion correct its own module's failing test — `design-decisions-4.md`

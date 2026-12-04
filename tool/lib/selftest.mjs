@@ -1,15 +1,16 @@
-// The records-check gate for a suite over three minutes (the owner's "Decision: develop a records-check gate for suites over 3
-// minutes; keep re-running suites at or under 3 minutes", and "Decision: the Comment-based approach", 2 Dec 2026). It extends
-// the product result-check model — a pull request's tests "run once, in the session … and GitHub's required run only reads the
-// result" (build text 1 §5) — to the process's OWN `tool-tests` gate, for its one suite that pushes the run past three minutes:
-// the notice proof (a ~2-minute replay; with `npm ci` and the fast suite on top, the run crosses three minutes). The fast
-// suites stay re-run on the clean machine (cheap and dependency-sensitive); only the notice proof is certified by a record.
+// The records-check gate for every suite of the process's own repository (the owner's "Decision: GitHub always checks test
+// results and never reruns tests that have already passed", 4 Dec 2026, which reverses his 2 Dec rule of re-running suites at
+// or under three minutes). It applies the product result-check model — a pull request's tests "run once, in the session … and
+// GitHub's required run only reads the result" (build text 1 §5) — to the process's OWN `tool-tests` gate, for all three of
+// its suites: the tool's fast suite, the notice proof, and the state service's suite.
 //
-// Like the product test record, the record is a pull-request comment (owner's choice of the comment-based approach, which the
-// workflow reads with the read-only `pull-requests: read` scope allowed for a records-check gate, CLAUDE.md): `self-test` runs
-// the proof once in the session and writes the comment, naming the head commit it certifies; the `tool-tests` workflow reads it
-// and runs `self-test verdict`, which runs no proof and passes where the record is for this suite, says it passed, and is for
-// the head commit. Any new commit changes the head, so the record no longer matches and the proof must be run again — fail-safe.
+// The record is a pull-request comment (owner's "Decision: the Comment-based approach", 2 Dec 2026), which the workflow reads
+// with the read-only `pull-requests: read` scope allowed for a records-check gate (CLAUDE.md): `self-test` runs each suite the
+// change needs once in the session and writes the comment, naming the head commit it certifies and each suite's result; the
+// `tool-tests` workflow reads it and runs `self-test verdict`, which runs no test and passes where the record is for the head
+// commit and every suite the change needs passed. Which suites a change needs lives here alone (suitesFor), read by both sides
+// from the same diff, so the session and the gate cannot disagree. Any new commit changes the head, so the record no longer
+// matches and the suites must be run again — fail-safe.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,9 +18,45 @@ import { block, parseBlock } from './github.mjs';
 import { fail, git } from './util.mjs';
 
 export const SELFTEST_MARK = 'process4-self-test-record';
-export const SELFTEST_SUITE = 'notice-proof';
 const short = (s) => String(s).slice(0, 10);
 const utc = (ms) => new Date(ms).toISOString().replace(/:\d\d(\.\d+)?Z$/, 'Z');
+const SHA = /^[0-9a-f]{40}$/;
+const GATE = 'tool-tests';
+const NPM_CI = ['npm', ['ci', '--no-audit', '--no-fund']];
+
+// Each suite, in the order run: the files whose change needs it, and the commands that run it, in its folder. The patterns
+// are the workflow's of 2 Dec. The fast suite installs the tool's one pinned package first, so the lockfile is what passed.
+// The notice proof's closure: tool/lib/notice/, the files it reaches outside it, the proof's own test, replay and fixtures,
+// the tool's package files (the pinned type reader), and the workflow.
+export const SUITES = {
+  'tool-fast': {
+    when: /^(tool\/|shims\/|starting_texts\/(job|walking-session)\.md$|\.github\/workflows\/tool-tests\.yml$)/,
+    dir: 'tool', steps: [NPM_CI, ['npm', ['run', 'test:fast']]],
+  },
+  'notice-proof': {
+    when: /^(tool\/lib\/notice\/|tool\/lib\/usesfile\.mjs$|tool\/lib\/config\.mjs$|tool\/lib\/util\.mjs$|tool\/package(-lock)?\.json$|tool\/test\/notice-proof\.test\.mjs$|tool\/test\/notice-replay\.mjs$|tool\/test\/usesfiles\.mjs$|tool\/test\/fixtures\/notice-proof\/|\.github\/workflows\/tool-tests\.yml$)/,
+    dir: 'tool', steps: [['node', ['--test', 'test/notice-proof.test.mjs']]],
+  },
+  service: {
+    when: /^(service\/|\.github\/workflows\/tool-tests\.yml$)/,
+    dir: 'service', steps: [NPM_CI, ['npm', ['test']]],
+  },
+};
+
+/** The suites a change needs, in run order, from its changed paths. The notice proof only where the fast suite is needed too. */
+export function suitesFor(paths) {
+  const hit = (s) => (paths || []).some((p) => SUITES[s].when.test(p));
+  return Object.keys(SUITES).filter((s) => hit(s) && (s !== 'notice-proof' || hit('tool-fast')));
+}
+
+/**
+ * The paths the pull request changes: from where its head left the base (the merge base) to its head, so that commits added to
+ * the base since do not count, and the session and the gate, given the same base and head, read the same list.
+ */
+export function changedPaths(root, base, head) {
+  const out = git(['diff', '--name-only', `${base}...${head}`], { cwd: root });
+  return out ? out.split('\n') : [];
+}
 
 /** The self-test record among a pull request's comments (the first marked), with its comment id, or null. */
 export function selfTestRecordOf(comments) {
@@ -27,57 +64,113 @@ export function selfTestRecordOf(comments) {
   return null;
 }
 
-// Run the notice proof once in the session, timing it. Injected in tests. Returns { passed, runtime_s, output }.
-function runProof(root) {
+// Run one suite once in the session, timing it. Injected in tests. Returns { passed, runtime_s, output }.
+function runSuite(suite, root) {
   const t0 = Date.now();
-  const r = spawnSync('node', ['--test', 'test/notice-proof.test.mjs'], { cwd: join(root, 'tool'), encoding: 'utf8', timeout: 20 * 60 * 1000 });
-  return { passed: r.status === 0, runtime_s: Math.round((Date.now() - t0) / 1000), output: `${r.stdout || ''}${r.stderr || ''}` };
+  let output = '';
+  let passed = true;
+  for (const [cmd, args] of SUITES[suite].steps) {
+    const r = spawnSync(cmd, args, { cwd: join(root, SUITES[suite].dir), encoding: 'utf8', timeout: 20 * 60 * 1000, maxBuffer: 256 * 1024 * 1024 });
+    output += `${r.stdout || ''}${r.stderr || ''}${r.error ? `${r.error.message}\n` : ''}`;
+    if (r.status !== 0) { passed = false; break; }
+  }
+  return { passed, runtime_s: Math.round((Date.now() - t0) / 1000), output };
+}
+
+// The pull request's base commit in this checkout, fetched by its branch where the clone does not hold it yet.
+function baseHere(cwd, pr) {
+  const has = () => git(['cat-file', '-e', `${pr.base.sha}^{commit}`], { cwd, allowFail: true }).code === 0;
+  if (!has()) git(['fetch', '--quiet', 'origin', pr.base.ref], { cwd, allowFail: true });
+  return has() ? pr.base.sha : fail(`the base commit ${short(pr.base.sha)} of pull request ${pr.number} is not in this checkout; fetch ${pr.base.ref}, then run self-test`);
 }
 
 /**
- * `self-test [<pr>]`: run the notice proof once in the session and write the SHA-named record comment the gate reads instead of
- * re-running the proof. PROCESS runs it on a pushed, committed checkout at the pull request's head, before marking ready. Exit 1
- * (and a record that says it failed, so the gate refuses) on a failure.
+ * `self-test [<pr>]`: run each suite the pull request needs once in the session and write the SHA-named record comment the gate
+ * reads instead of re-running them. PROCESS runs it on a pushed, committed checkout at the pull request's head, before marking
+ * ready. Exit 1 (and a record that says which failed, so the gate refuses) on a failure. Where the change needs no suite, it
+ * says so and writes nothing: the gate needs no record then.
  */
-export function selfTest(ctx, n, { run = runProof } = {}) {
+export function selfTest(ctx, n, { run = runSuite } = {}) {
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: ctx.root });
   const pr = (n ? ctx.gh.getPR(ctx.slug, n) : ctx.gh.prForBranch(ctx.slug, branch)) || fail('name the pull request, or open one for this branch first');
   const cwd = ctx.root;
   if (git(['status', '--porcelain'], { cwd })) fail('the checkout has changes not committed; commit first, push, then run self-test');
   const here = git(['rev-parse', 'HEAD'], { cwd });
   if (here !== pr.head.sha) fail(`the checkout is at ${short(here)}, but pull request ${pr.number}'s head is ${short(pr.head.sha)}; push first, then run self-test`);
-  ctx.log(`running the ${SELFTEST_SUITE} once to certify ${short(pr.head.sha)} (the gate reads the record instead of re-running it) …`);
-  const { passed, runtime_s, output } = run(cwd);
-  const data = { suite: SELFTEST_SUITE, commit: pr.head.sha, passed, runtime_s, node: process.version, written: utc(ctx.nowMs()) };
-  const body = block(SELFTEST_MARK, data, `Written by p4 self-test in the session that ran the ${SELFTEST_SUITE}. The required run reads it and runs the proof none.`);
+  const needed = suitesFor(changedPaths(cwd, baseHere(cwd, pr), pr.head.sha));
+  if (!needed.length) {
+    ctx.log(`pull request ${pr.number} changes no file any suite covers: no suite is needed, and the gate needs no record`);
+    return 0;
+  }
+  const suites = [];
+  const failed = [];
+  for (const suite of needed) {
+    ctx.log(`running ${suite} once to certify ${short(pr.head.sha)} (the gate reads the record and does not re-run it) …`);
+    const { passed, runtime_s, output } = run(suite, cwd);
+    suites.push({ suite, passed, runtime_s });
+    ctx.log(`${suite} ${passed ? 'passed' : 'FAILED'} in ${runtime_s}s`);
+    if (!passed) failed.push({ suite, output });
+  }
+  const data = { commit: pr.head.sha, suites, node: process.version, written: utc(ctx.nowMs()) };
+  const body = block(SELFTEST_MARK, data, `Written by p4 self-test in the session that ran ${needed.join(', ')}. The required run reads it and re-runs no test.`);
   const had = selfTestRecordOf(ctx.gh.comments(ctx.slug, pr.number));
   if (had) ctx.gh.editComment(ctx.slug, had.id, body); else ctx.gh.addComment(ctx.slug, pr.number, body);
-  if (!passed) {
-    ctx.log(`the ${SELFTEST_SUITE} FAILED in ${runtime_s}s; the record says so, so the gate will refuse. The last lines:`);
-    ctx.log(output.trimEnd().split('\n').slice(-40).join('\n'));
+  if (failed.length) {
+    for (const f of failed) {
+      ctx.log(`${f.suite} FAILED; the record says so, so the gate will refuse. The last lines:`);
+      ctx.log(f.output.trimEnd().split('\n').slice(-40).join('\n'));
+    }
     return 1;
   }
-  ctx.log(`the ${SELFTEST_SUITE} passed in ${runtime_s}s on ${process.version}; wrote the self-test record on pull request ${pr.number} for ${short(pr.head.sha)}`);
-  ctx.log('mark the pull request ready; the gate reads the record and does not re-run the proof');
+  ctx.log(`${needed.join(', ')} passed on ${process.version}; wrote the self-test record on pull request ${pr.number} for ${short(pr.head.sha)}`);
+  if (pr.draft) ctx.log('mark the pull request ready; the gate reads the record and re-runs no test');
+  else askGateRerun(ctx, pr.head.sha);
   return 0;
 }
 
+// On a ready pull request, a gate run that started before the record was written read none and failed: ask GitHub to run the
+// newest `tool-tests` run on the head again, so it reads the record (as `p4 test` does for a product, testrun.mjs askRerun). A
+// run that passed is left; a refusal (a run still going) is said and passed over.
+function askGateRerun(ctx, head) {
+  const runs = (ctx.gh.runsForHead(ctx.slug, head) || []).filter((r) => r.name === GATE)
+    .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)) || (y.id - x.id));
+  const r = runs[0];
+  if (!r) { ctx.log(`no ${GATE} run on ${short(head)} yet; the next one reads the record`); return; }
+  if (r.status === 'completed' && r.conclusion === 'success') { ctx.log(`the newest ${GATE} run on ${short(head)} has passed already: ${r.html_url}`); return; }
+  if (ctx.gh.rerunRun(ctx.slug, r.id)) ctx.log(`asked GitHub to run ${GATE} again on ${short(head)}, to read the record: ${r.html_url}`);
+  else ctx.log(`GitHub refused to run ${GATE} again on ${short(head)} (${r.status}${r.conclusion ? `, ${r.conclusion}` : ''}); ask again when it ends: ${r.html_url}`);
+}
+
 /**
- * `self-test verdict --head <sha> --record <file>`: on GitHub's machines, the records-check for the notice proof. It runs no
- * proof: it reads the record (the workflow writes the record comment's body to the file) and passes where the record is for this
- * suite, says it passed, and is for the head commit. Otherwise it fails, saying why (`run p4 self-test`). Writes the step summary.
+ * `self-test verdict --base <sha> --head <sha> --record <file>`: on GitHub's machines, the records-check for every suite. It runs
+ * no test: it works out the suites the change needs from the checkout (suitesFor, from base to head), reads the record (the
+ * workflow writes the record comment's body to the file), and passes where none is needed, or where the record is for the head
+ * commit and lists every needed suite as passed. Otherwise it fails, saying why (`run p4 self-test`). Writes the step summary.
+ * `paths` is injected in tests in place of the checkout's diff.
  */
-export function selfTestVerdict(root, { head, record, log = console.log, summary = process.env.GITHUB_STEP_SUMMARY } = {}) {
-  if (!/^[0-9a-f]{40}$/.test(head || '')) fail('say --head <the head commit>');
-  const lines = [`## self-test (${SELFTEST_SUITE})`, ''];
-  let ok; let why;
-  if (!record) { ok = false; why = `no self-test record for ${short(head)}; run p4 self-test (it runs the ${SELFTEST_SUITE} once and writes the record), then mark ready`; }
-  else if (record.suite !== SELFTEST_SUITE) { ok = false; why = `the self-test record is for suite ${record.suite}, not ${SELFTEST_SUITE}`; }
-  else if (!record.passed) { ok = false; why = `the self-test record says the ${SELFTEST_SUITE} did not pass; run p4 self-test again`; }
-  else if (record.commit !== head) { ok = false; why = `the self-test record is for ${short(record.commit)}, not the head ${short(head)}; run p4 self-test at the head`; }
-  else { ok = true; why = `the ${SELFTEST_SUITE} was certified for ${short(head)} — run once in the session (${record.runtime_s}s on ${record.node}, written ${record.written}); the gate reads the record and does not re-run it`; }
-  lines.push(`${ok ? 'Passed' : 'Failed'}: ${why}.`);
+export function selfTestVerdict(root, { base, head, record, paths, log = console.log, summary = process.env.GITHUB_STEP_SUMMARY } = {}) {
+  if (!SHA.test(head || '')) fail('say --head <the head commit>');
+  if (!paths && !SHA.test(base || '')) fail('say --base <the base commit>');
+  const needed = suitesFor(paths || changedPaths(root, base, head));
+  const lines = ['## self-test (records-check: no test re-runs here)', ''];
+  const again = 'run p4 self-test at the head, then mark ready';
+  const entry = (s) => (Array.isArray(record?.suites) ? record.suites.find((e) => e?.suite === s) : null);
+  let why = null;
+  if (!needed.length) lines.push(`Passed: the change touches no file any suite covers; no suite is needed for ${short(head)}.`);
+  else if (!record) why = `no self-test record for ${short(head)}, which needs ${needed.join(', ')}; ${again}`;
+  else if (record.commit !== head) why = `the self-test record is for ${short(record.commit)}, not the head ${short(head)}; ${again}`;
+  else {
+    const missing = needed.filter((s) => !entry(s));
+    const failed = needed.filter((s) => entry(s) && entry(s).passed !== true);
+    if (missing.length) why = `the self-test record for ${short(head)} does not list ${missing.join(', ')}, which the change needs; ${again}`;
+    else if (failed.length) why = `the self-test record says ${failed.join(', ')} did not pass for ${short(head)}; fix it, then ${again}`;
+    else {
+      lines.push(`Passed: every suite the change needs was run once in the session and certified for ${short(head)} (on ${record.node}, written ${record.written}); none is re-run here.`, '');
+      for (const s of needed) lines.push(`- ${s}: passed in ${entry(s).runtime_s}s`);
+    }
+  }
+  if (why) lines.push(`Failed: ${why}.`);
   if (summary) appendFileSync(summary, `${lines.join('\n')}\n`);
   log(lines.join('\n'));
-  return ok ? 0 : fail(why);
+  return why ? fail(why) : 0;
 }

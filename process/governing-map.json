@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24560,
+      "bytes": 24186,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29855,
+      "bytes": 30026,
       "header": {
         "lines": 70,
         "last": "4. The commands"
@@ -350,12 +350,12 @@
       "path": "build/05b-pull-request-comments.md",
       "group": "build",
       "kind": "section",
-      "bytes": 10381,
+      "bytes": 9770,
       "header": {
-        "lines": 67,
+        "lines": 65,
         "last": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's"
       },
-      "lines": 67,
+      "lines": 65,
       "last_section": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's",
       "homes": [
         {
@@ -481,7 +481,7 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6468,
+      "bytes": 6527,
       "header": {
         "lines": 119,
         "last": "Build text 7"
@@ -1040,7 +1040,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5621,
+      "bytes": 5573,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1343,7 +1343,7 @@
       "path": "process/design-decisions-3.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 59055,
+      "bytes": 59058,
       "header": null,
       "lines": 590,
       "last_section": "Entries",
@@ -1419,9 +1419,9 @@
           "key": "The round boundary and the scheduled round-stop (the owner's round-stop switch)"
         },
         {
-          "subject": "The records-check gate for a suite over three minutes",
+          "subject": "The records-check gate: GitHub reads recorded test results and re-runs none",
           "line": 560,
-          "key": "The records-check gate for a suite over three minutes"
+          "key": "The records-check gate: GitHub reads recorded test results and re-runs none"
         }
       ]
     },
@@ -1691,7 +1691,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6836,
+      "bytes": 6955,
       "header": {
         "lines": 34,
         "last": "Rules"

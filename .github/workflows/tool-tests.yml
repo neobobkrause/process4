@@ -1,8 +1,18 @@
 # The required run of the process's own repository (build text 1, section 6; build text 7, stage C).
 # It reports on every pull request, so that none is left waiting for a run that never reports. One
 # run, with one name, does three things on a ready pull request, and a draft passes at once:
-#   - The tool's own tests run when a file of the tool changed (the owner's decision, 22 Nov 2026).
-#     A file of the tool: tool/, shims/, the two starting texts the tool fills in, and this workflow.
+#   - The records-check of every test suite. GitHub always checks test results and never re-runs a
+#     test that has already passed (the owner's "Decision: GitHub always checks test results and never
+#     reruns tests that have already passed", 4 Dec 2026, which reverses his 2 Dec rule of re-running
+#     suites at or under three minutes). PROCESS runs each suite the change needs once in the session
+#     (p4 self-test, at the pull request's head) and writes a SHA-named record comment; this run reads
+#     it (pull-requests: read) and runs p4 self-test verdict, which runs no test and installs nothing.
+#     It passes where no suite is needed, or where the record is for the head commit and lists every
+#     needed suite as passed. Which suites a change needs lives in the tool alone (suitesFor in
+#     tool/lib/selftest.mjs): the tool's fast suite (tool/, shims/, the two starting texts the tool
+#     fills in, this workflow), the notice proof (also a file in its closure), and the state service's
+#     suite (service/, this workflow). Any new commit changes the head, so the record must be written
+#     again — fail-safe.
 #   - The governing-document check (p4 doc check --strict) runs when a governing document changed,
 #     and REFUSES the pull request (exit 1) on any finding: a length header that disagrees with its
 #     file, a text over the single-text maximum, a subject with two homes, or a map out of step with
@@ -19,25 +29,6 @@
 #     30 Nov 2026). Its sources are the governing documents above plus process/reading-sets.json,
 #     process/research/README.md, process/decisions-index.md and process/README.md, since those too
 #     sit in a reading set. sizes reads the checkout alone and needs no npm install.
-#   - The state service's tests (service/test, run on workerd through Miniflare) run when a file of
-#     the state service changed (service/, the records store's operational store, facet 1), or when
-#     this workflow changed, so the service stays covered as later stages extend it. Nothing here
-#     deploys; the tests reach no network beyond localhost.
-#
-# Every suite re-runs on the clean machine while it is at or under three minutes (the owner's rule;
-# "Decision: A, as recommended", 2 Dec 2026). The RECORDS-CHECK GATE (the owner's "Decision: develop a
-# records-check gate for suites over 3 minutes" and "Decision: the Comment-based approach", 2 Dec 2026)
-# is built and ready for a suite that grows past three minutes, but dormant: no current suite exceeds it
-# — the notice proof (notice-proof.test.mjs, a replay of 150 recorded changes) measures ~57s. So the
-# notice proof still re-runs here (full npm test) when a file in its closure changed. When a suite does
-# exceed three minutes, set RECORDS_CHECK to true in the tests step: PROCESS then runs the proof once in
-# the session (p4 self-test) and writes a SHA-named record comment, and this run reads it (pull-requests:
-# read, kept in place for that) and runs p4 self-test verdict instead of re-running it. The notice
-# closure (what makes the proof re-run, or need certifying once records-checked) is tool/lib/notice/, and
-# the files it reaches outside it (usesfile.mjs, config.mjs, util.mjs), the proof's own test, replay and
-# fixtures, the tool's package files (the pinned type reader), and this workflow. The fast notice tests
-# (who-is-told, notify, refs, related) run on every tool change regardless, so a change outside the
-# closure is still covered.
 name: tool-tests
 on:
   pull_request:
@@ -56,44 +47,26 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: what changed — a file of the tool, the notice proof's closure, a governing document, the service
+      - name: what changed — a governing document, a reading-set source (the suites a change needs, the tool works out)
         id: changed
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           if [ "$DRAFT" = "true" ]; then
-            echo "A draft: passed at once. The tool's tests and the governing-document check run when it is marked ready." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "A draft: passed at once. The records-check and the governing-document check run when it is marked ready." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
           changed=$(git diff --name-only "$BASE" HEAD)
-          any=
-          if echo "$changed" | grep -qE '^(tool/|shims/|starting_texts/(job|walking-session)\.md$|\.github/workflows/tool-tests\.yml$)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            any=1
-            if echo "$changed" | grep -qE '^(tool/lib/notice/|tool/lib/usesfile\.mjs$|tool/lib/config\.mjs$|tool/lib/util\.mjs$|tool/package(-lock)?\.json$|tool/test/notice-proof\.test\.mjs$|tool/test/notice-replay\.mjs$|tool/test/usesfiles\.mjs$|tool/test/fixtures/notice-proof/|\.github/workflows/tool-tests\.yml$)'; then
-              echo "proof=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "A file of the tool changed, but nothing in the notice proof's closure: the fast tests run; the ~2-minute notice proof is skipped (it cannot be affected)." | tee -a "$GITHUB_STEP_SUMMARY"
-            fi
-          fi
           if echo "$changed" | grep -qE '^(design/|build/|starting_texts/|process/design-decisions(-[0-9]+)?\.md$|process/governing-map\.json$)'; then
             echo "gov=true" >> "$GITHUB_OUTPUT"
-            any=1
           fi
           if echo "$changed" | grep -qE '^(design/|build/|starting_texts/|process/design-decisions(-[0-9]+)?\.md$|process/governing-map\.json$|process/reading-sets\.json$|process/research/README\.md$|process/decisions-index\.md$|process/README\.md$)'; then
             echo "sizes=true" >> "$GITHUB_OUTPUT"
-            any=1
-          fi
-          if echo "$changed" | grep -qE '^(service/|\.github/workflows/tool-tests\.yml$)'; then
-            echo "svc=true" >> "$GITHUB_OUTPUT"
-            any=1
-          fi
-          if [ -z "$any" ]; then
-            echo "No file of the tool, no governing document, and no service file changed: passed at once." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/setup-node@v4
-        if: steps.changed.outputs.run == 'true' || steps.changed.outputs.gov == 'true' || steps.changed.outputs.sizes == 'true' || steps.changed.outputs.svc == 'true'
+        if: steps.changed.outputs.ready == 'true'
         with:
           node-version: '22'
       - name: the governing-document check (p4 doc check --strict)
@@ -106,43 +79,20 @@ jobs:
         run: |
           echo "A governing text or a reading-set source changed: checking every single text, starting text and reading set against its limit (p4 sizes --strict)." | tee -a "$GITHUB_STEP_SUMMARY"
           node tool/p4.mjs sizes --strict
-      - name: the tool's tests (every suite re-runs until one exceeds three minutes; then the records-check gate certifies it)
-        if: steps.changed.outputs.run == 'true'
+      - name: the records-check of every test suite (p4 self-test verdict — reads the record, re-runs no test)
+        if: steps.changed.outputs.ready == 'true'
         env:
-          PROOF: ${{ steps.changed.outputs.proof }}
-          # The records-check gate is built and ready (p4 self-test / p4 self-test verdict, build text 1 §6), but no current
-          # suite exceeds three minutes — the notice proof measures ~57s (2 Dec 2026) — so by the owner's rule ("keep re-running
-          # suites at or under 3 minutes"; "Decision: A, as recommended") every suite re-runs on the clean machine. To activate
-          # the records-check for a suite that grows past three minutes, set RECORDS_CHECK to true: PROCESS then runs p4 self-test
-          # before marking ready, and this run reads the record (pull-requests: read) and runs p4 self-test verdict instead of
-          # re-running the proof. The gate's correctness is covered by tool/test/selftest.test.mjs.
-          RECORDS_CHECK: 'false'
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          git config --global user.email tool-tests@example.com
-          git config --global user.name tool-tests
-          ( cd tool && npm ci --no-audit --no-fund )
-          if [ "$PROOF" = "true" ] && [ "$RECORDS_CHECK" = "true" ]; then
-            # Records-check (a suite over three minutes): the fast suites re-run; the proof is certified by its SHA-named
-            # self-test record comment, which the session wrote (p4 self-test). The gate reads it and runs no proof.
-            ( cd tool && npm run test:fast )
-            if ! gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
-                --jq '.[] | select(.body | startswith("<!-- process4-self-test-record -->")) | .body' > "$RUNNER_TEMP/self-test-record.txt"; then
-              : > "$RUNNER_TEMP/self-test-record.txt"
-            fi
-            unset GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
-            node tool/p4.mjs self-test verdict --head "$HEAD_SHA" --record "$RUNNER_TEMP/self-test-record.txt"
-          elif [ "$PROOF" = "true" ]; then
-            # The notice proof is at or under three minutes (measured ~57s): re-run it on the clean machine, with the fast suites.
-            ( cd tool && npm test )
-          else
-            ( cd tool && npm run test:fast )
+          # The record PROCESS wrote with p4 self-test; none (or an unreadable one) leaves the file empty, and the verdict then
+          # refuses wherever a suite is needed. The tokens are gone before the tool runs.
+          if ! gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+              --jq '.[] | select(.body | startswith("<!-- process4-self-test-record -->")) | .body' > "$RUNNER_TEMP/self-test-record.txt"; then
+            : > "$RUNNER_TEMP/self-test-record.txt"
           fi
-      - name: the state service's tests (records store, facet 1)
-        if: steps.changed.outputs.svc == 'true'
-        run: |
-          echo "A file of the state service changed: running its tests on workerd (Miniflare)." | tee -a "$GITHUB_STEP_SUMMARY"
-          cd service && npm ci --no-audit --no-fund && npm test
+          unset GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          node tool/p4.mjs self-test verdict --base "$BASE" --head "$HEAD_SHA" --record "$RUNNER_TEMP/self-test-record.txt"
