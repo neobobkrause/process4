@@ -26,6 +26,10 @@ export const ARCHIVE_RE = /-archive(-\d+)?\.md$/;
 const DEFAULT_SET = [
   { group: 'design', kind: 'section', dir: 'design/' },
   { group: 'record', kind: 'subject', files: ['process/design-decisions.md', 'process/design-decisions-2.md', 'process/design-decisions-3.md', 'process/design-decisions-4.md'] },
+  // The record one file per subject (the owner's S2, 4 Dec 2026): `process/decisions/<subject>.md`, each one `### Subject:`
+  // home, behind process/decisions-index.md. The same group as the files above while they remain, so a subject in both is
+  // a two-home subject.
+  { group: 'record', kind: 'subject', dir: 'process/decisions/' },
   { group: 'build', kind: 'section', dir: 'build/' },
   { group: 'starting', kind: 'file', dir: 'starting_texts/' },
   // The indexes a role reads at start (the discipline gate, process/research/discipline-gate-04dec.md): each entry is a home,
