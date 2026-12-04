@@ -9,6 +9,12 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**ARCH's reading load and why it grows (4 Dec)** — `arch-reading-04dec/` (README first; a-anatomy, b-growth, c-effect): the owner's
+deep dive. A start costs ARCH 34–48% of its handover budget (process texts ~57K tokens, product record + full state ~55–63K,
+unbounded); 53% of its process texts are routine, 18% event-only, 29% others'/tool; +3,650 B/day, crosses 175,000 ~7 Dec;
+reading is not the slowness; half the refreshes are version moves; the fill gauge lags (#53 auto-compacted). Options O0–O4 with
+the owner (recommended O1 event files to reference + O2 bounded product reads + O3 true fill reading + O4 integrate).
+
 **The version warning moved restarted jobs backward (4 Dec)** — `version-warning-backward-04dec.md`: ARCH #53 (via coordinator
 #30): seven jobs restarted on pre-move branches followed the print onto their branch's older c79fe32 (the no-op tool). The print
 compared with the working tree's process.json. FIXED: compare with the tranche branch's, never tell a session to move itself; dd4 folded.
