@@ -6,11 +6,11 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { JOB_MARK, push } from '../lib/commands.mjs';
+import { JOB_MARK, branch, open, push } from '../lib/commands.mjs';
 import { testCmd } from '../lib/testrun.mjs';
-import { block } from '../lib/github.mjs';
+import { block, parseBlock } from '../lib/github.mjs';
 import { git } from '../lib/util.mjs';
-import { commit, config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
 process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-jobevents-cmd-spool-'));
 
@@ -91,4 +91,48 @@ test('test sends job.tests with passed and the commit as the key\'s extra', () =
   assert.ok(ev, 'a job.tests event was posted');
   assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}`);
   assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1 });
+});
+
+// v8: the live open mirror sends the CANONICAL shared fact job.opened {pr, module} (byte-identical to the import/reconcile
+// send under the shared key, so it collapses instead of 409ing), plus the live-only kind and starting session on their own
+// separate keys job.kind {pr, kind} / job.starter {pr, started_by} ("Decision: B", 4 Dec 2026).
+test('open sends a canonical job.opened plus separate job.kind and job.starter', () => {
+  const was = process.env.CLAUDE_CODE_REMOTE_SESSION_ID;
+  process.env.CLAUDE_CODE_REMOTE_SESSION_ID = 'session_aaaaaaaaaaaaaaaa';
+  try {
+    const root = makeRepo({ ...serviceFiles(), 'process/modules/orders.md': '- **R1** [met] one\n' });
+    git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+    const gh = fakeGitHub();
+    converted(gh, ['dates', 'orders']); // orders is converted, so its next job is not a conversion
+    const posted = [];
+    // a notice waiting for orders makes the job's kind 'told'; the record is served from the fake service
+    const records = {
+      'waiting-work': { data: { work: [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7, uses: [{ module: 'dates', entry: 'd' }] }] }, words: '' },
+      round: { data: {}, words: '' },
+    };
+    const call = (_cfg, path, { method = 'GET', body } = {}) => {
+      if (method === 'GET' && /\/records$/.test(path)) return records;
+      if (method === 'POST' && /\/events$/.test(path)) { posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false }; }
+      throw new Error(`fake service: no ${method} ${path}`);
+    };
+    const { ctx } = ctxFor(root, gh, { serviceCall: call });
+    branch(ctx, 'job/orders/1');
+    assert.equal(open(ctx, { _: [], module: 'orders' }), 0);
+    const jobBlock = gh.s.comments.map((c) => parseBlock(c.body, JOB_MARK)).find(Boolean).data;
+    assert.equal(jobBlock.kind, 'told');
+    const pr = gh.s.prs.find((p) => p.head.ref === 'job/orders/1');
+    const opened = posted.find((e) => e.kind === 'job.opened');
+    const kindEv = posted.find((e) => e.kind === 'job.kind');
+    const starterEv = posted.find((e) => e.kind === 'job.starter');
+    // the shared fact is canonical: exactly {pr, module}, no kind/session/started_by
+    assert.deepEqual(opened.body, { pr: pr.number, module: 'orders' });
+    assert.equal(opened.key, `import:job.opened:${pr.number}`);
+    // the kind and starter ride their own separate keys
+    assert.deepEqual(kindEv.body, { pr: pr.number, kind: 'told' });
+    assert.equal(kindEv.key, `import:job.kind:${pr.number}`);
+    assert.deepEqual(starterEv.body, { pr: pr.number, started_by: 'session_aaaaaaaaaaaaaaaa' });
+    assert.equal(starterEv.key, `import:job.starter:${pr.number}`);
+  } finally {
+    if (was === undefined) delete process.env.CLAUDE_CODE_REMOTE_SESSION_ID; else process.env.CLAUDE_CODE_REMOTE_SESSION_ID = was;
+  }
 });

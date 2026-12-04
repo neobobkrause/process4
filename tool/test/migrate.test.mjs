@@ -188,10 +188,12 @@ test('state import loads the records, the module list (converted) and each job P
   const kinds = svc.posted.map((e) => e.kind);
   // module list, four job.opened (two conversions + two live), three job.merged, and every record. No job.tests: the
   // only test record is on the merged dates job, and a terminal PR's comments (its test/block/kind detail) are no longer
-  // read — those facts are all on the PR object, and the detail is not shown for historical PRs.
+  // read — those facts are all on the PR object, and the detail is not shown for historical PRs. The one open PR (orders.2)
+  // emits a job.kind (its kind on its own separate key); the terminal PRs emit none.
   assert.equal(kinds.filter((k) => k === 'module.declared').length, 1);
   assert.equal(kinds.filter((k) => k === 'job.opened').length, 4);
   assert.equal(kinds.filter((k) => k === 'job.merged').length, 3);
+  assert.equal(kinds.filter((k) => k === 'job.kind').length, 1);
   assert.equal(kinds.filter((k) => k === 'job.tests').length, 0);
   assert.equal(kinds.filter((k) => k === 'record.put').length, PRODUCT_RECORDS.length);
   // the module list carries each module's converted state, worked out from the merged conversion jobs
@@ -250,16 +252,22 @@ test('jobFactEvents reads comments only for open job PRs; terminal PRs yield ope
   // only the open job PR's comments are read; the merged, the closed and the non-job PRs are not
   assert.deepEqual(read, [12]);
   const byKey = Object.fromEntries(events.map((e) => [e.key, e]));
-  // the merged terminal PR: opened (defaulted kind/session) + merged, under the shared idempotency keys, no comments
-  assert.deepEqual(byKey[jobKey('opened', 10)].body, { pr: 10, module: 'dates', kind: 'ordinary', session: null });
+  // the merged terminal PR: the canonical opened {pr, module} + merged {pr}, under the shared idempotency keys, no comments;
+  // a terminal PR emits no job.kind (its kind is irrelevant; the live-sent job.kind from when it was open persists)
+  assert.deepEqual(byKey[jobKey('opened', 10)].body, { pr: 10, module: 'dates' });
   assert.deepEqual(byKey[jobKey('merged', 10)].body, { pr: 10 });
+  assert.ok(!byKey[jobKey('kind', 10)]); // no job.kind for a terminal PR
   assert.ok(!byKey[jobKey('tests', 10, 'h'.repeat(40))]); // historical test detail is not re-read for a terminal PR
-  // the closed-unmerged terminal PR: opened + closed, under the shared keys
+  // the closed-unmerged terminal PR: canonical opened + closed, under the shared keys, and no job.kind
   assert.ok(byKey[jobKey('opened', 11)]);
   assert.deepEqual(byKey[jobKey('closed', 11)].body, { pr: 11 });
   assert.ok(!byKey[jobKey('merged', 11)]);
-  // the open job PR: full detail from its comments — real kind/session, its test record and its blocked record
-  assert.deepEqual(byKey[jobKey('opened', 12)].body, { pr: 12, module: 'orders', kind: 'told', session: 'session_z' });
+  assert.ok(!byKey[jobKey('kind', 11)]);
+  // the open job PR: the canonical opened {pr, module}, its kind on its own separate job.kind key, plus its test and
+  // blocked records from its comments. Import/reconcile send no job.starter (GitHub carries no session info).
+  assert.deepEqual(byKey[jobKey('opened', 12)].body, { pr: 12, module: 'orders' });
+  assert.deepEqual(byKey[jobKey('kind', 12)].body, { pr: 12, kind: 'told' });
+  assert.ok(!byKey[jobKey('starter', 12)]);
   assert.deepEqual(byKey[jobKey('tests', 12, 'h'.repeat(40))].body, { pr: 12, passed: true, count: 5 });
   assert.deepEqual(byKey[jobKey('blocked', 12)].body, { pr: 12, by: 'dates', why: 'needs dates' });
   // the non-job PR yields nothing

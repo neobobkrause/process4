@@ -427,7 +427,12 @@ export function open(ctx, a) {
   const pr = had || ctx.gh.createPR(ctx.slug, { head: name, base, title: `${module}: job ${n}`, body: `The job for ${module}. Its work is in the job block below.`, draft: true });
   ctx.gh.addComment(ctx.slug, pr.number, body);
   // The live mirror: record the job's opening in the state service where one is configured (a no-op otherwise, fail-safe).
-  sendJobEvent(ctx, 'opened', pr.number, { pr: pr.number, module, kind: job.kind, session: null, started_by: actingSession() });
+  // The shared keyed fact job.opened is canonical ({pr, module}) so it is byte-identical to the import/reconcile send and
+  // collapses to one event; the live-only metadata (the job's kind, the acting session that started it) rides its own
+  // separate keys, so it never collides with the shared fact ("Decision: B", 4 Dec 2026).
+  sendJobEvent(ctx, 'opened', pr.number, { pr: pr.number, module });
+  sendJobEvent(ctx, 'kind', pr.number, { pr: pr.number, kind: job.kind });
+  sendJobEvent(ctx, 'starter', pr.number, { pr: pr.number, started_by: actingSession() });
   if (mine.length) {
     store.writeRecord(issue, records, 'waiting-work', { ...records['waiting-work'].data, work: waiting.filter((w) => w.module !== module) });
   }
@@ -683,7 +688,9 @@ export function merge(ctx, n) {
   if (!r?.merged) fail(`GitHub did not merge pull request ${n}: ${r?.message || 'no answer'}`);
   ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
   // The live mirror: record the merge of a job in the state service where one is configured (a no-op otherwise, fail-safe).
-  if (module) sendJobEvent(ctx, 'merged', n, { pr: n, by: actingSession() });
+  // job.merged is the canonical shared fact ({pr}) so it collapses with the import/reconcile send; the merging session rides
+  // its own separate key job.mergedby, so the divergent metadata never 409s the shared fact ("Decision: B", 4 Dec 2026).
+  if (module) { sendJobEvent(ctx, 'merged', n, { pr: n }); sendJobEvent(ctx, 'mergedby', n, { pr: n, by: actingSession() }); }
   // A drop pull request carries no module; tell the service so the store reverts the dropped tranche's converted-state at once
   // rather than carrying it wrong until the next reconcile/import (register R7.1). Fail-safe, like the job mirror.
   else { const dropped = pr.head?.ref?.match(DROP)?.[1]; if (dropped) sendTrancheDropped(ctx, dropped); }
