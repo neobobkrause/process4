@@ -57,7 +57,7 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The records-check gate for a suite over three minutes — `design-decisions-3.md`
 - The Auto-mode classifier and the allow-rule mitigation — `design-decisions-4.md`
 - The control panel shows the build plan's progress — `design-decisions-4.md`
-- A conversion purpose hands out a provider correction a blocked conversion waits on — `design-decisions-4.md`
+- A conversion purpose hands out a provider correction a blocked conversion waits on, and lets a conversion correct its own module's failing test — `design-decisions-4.md`
 - A job commits its own work before it pushes (the job-commit gap) — `design-decisions-4.md`
 - The tool warns when it runs from a version other than the product names — `design-decisions-4.md`
 - The restart audit's smaller fixes: borrowing while stopped, and the text folds — `design-decisions-4.md`
