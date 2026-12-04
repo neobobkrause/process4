@@ -9,6 +9,13 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**civicsmith's restart friction (4 Dec)** — `restart-friction-04dec.md`: the owner asked PROCESS to work through the roles'
+transcripts. F1: the `P4_ROLE=… node …p4.mjs` allow rules NEVER match (the harness strips only known-safe env assignments
+before an allow rule; every p4 line runs on the classifier) — options A `--role` in the command, B A + a fixed copy path,
+C no change. F2: a service record could not return to an earlier value (A→B→A folded into a duplicate; civicsmith's lift
+"wrote" but stayed stopped) — FIXED (#56, PROCESS authority). F3 `$HOME` makes a role's reading fail silently; F5 tool
+output/help (PROCESS); F6 pacing while stopped; F7 unclear texts/stale records; F8 harness. Options with the owner.
+
 **The account switch of 3 Dec (PROCESS #56)** — `account-switch-03dec.md`: measured on the first real switch — the
 environment's settings carry over by its setup script (no change needed); a new-account session can NOT see or archive an
 old-account one ("not found"; build text 6 §7 item 2); the state service's key does NOT carry over (the store answers 401 from
