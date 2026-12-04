@@ -633,12 +633,12 @@
       "path": "design/01b-purpose-and-the-owner.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7544,
+      "bytes": 7539,
       "header": {
-        "lines": 58,
+        "lines": 59,
         "last": "5. How things are put to the owner"
       },
-      "lines": 58,
+      "lines": 59,
       "last_section": "5. How things are put to the owner",
       "homes": [
         {
@@ -1827,9 +1827,9 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5565,
+      "bytes": 5545,
       "header": null,
-      "lines": 69,
+      "lines": 70,
       "last_section": null,
       "homes": [
         {
@@ -2128,14 +2128,14 @@
           "key": "process/decisions-index.md§the pacer flexes to actual load and pushes"
         },
         {
-          "subject": "The control panel says how old it is,",
+          "subject": "The control panel's age, real-lapse count, and roles",
           "line": 65,
-          "key": "process/decisions-index.md§the control panel says how old it is"
+          "key": "process/decisions-index.md§the control panel s age real lapse count"
         },
         {
-          "subject": "ARCH's reading load: a bounded core, bounded product",
+          "subject": "ARCH's reading load: bounded core, product reads, true",
           "line": 66,
-          "key": "process/decisions-index.md§arch s reading load a bounded core bounded"
+          "key": "process/decisions-index.md§arch s reading load bounded core product reads"
         },
         {
           "subject": "The discipline gate: every start-read document governed, never",
@@ -2151,6 +2151,11 @@
           "subject": "Workers by default for PROCESS, ARCH and lanes",
           "line": 69,
           "key": "process/decisions-index.md§workers by default for process arch and lanes"
+        },
+        {
+          "subject": "Putting things to the owner in plain words",
+          "line": 70,
+          "key": "process/decisions-index.md§putting things to the owner in plain words"
         }
       ]
     },
@@ -2561,6 +2566,22 @@
           "subject": "Onboarding and setting up a product",
           "line": 1,
           "key": "Onboarding and setting up a product"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner-clarity.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1560,
+      "header": null,
+      "lines": 17,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Putting things to the owner — plain words and step-by-step instructions",
+          "line": 1,
+          "key": "Putting things to the owner — plain words and step-by-step instructions"
         }
       ]
     },
