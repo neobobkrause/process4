@@ -20,7 +20,7 @@ Everything in this part is specific to Claude Code.
 | Secret values, the deploy token and a product's production signing keys among them | Settings of Claude's cloud environment, entered by the owner. The only route measured to work |
 | Instruction files loaded at start | `CLAUDE.md` and `settings.json`. The product's `CLAUDE.md` stays under thirty lines |
 | Worker | A helper the session starts inside itself. A worker cannot start workers |
-| Fill level | A session reads how full its context is from the harness's own usage data (`get_session`, field `context_usage`), the route the role sessions use. A bare headless `claude -p` reader cannot see it and guesses (early, the safe way) |
+| Fill level | A session reads how full its context is as the usage of its own newest model message: `list_events` on its own session (kind `assistant`, a small limit), summing `input_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`, over its context window. Not `get_session`'s `context_usage`, which lags by turns and can read 0 (measured: an ARCH read 33 percent at 57 and ran on to compaction). A bare headless `claude -p` reader cannot see it and guesses (early, the safe way) |
 | Compaction | A full context is shrunk automatically, which loses what was read. The environment turns off the compaction of a session left idle for about an hour, far below the fill level (section 5) |
 | The time a session can run one thing | Two hours for one command the session runs in the background, which it waits for within its turn; ten minutes for one in the foreground. A command a worker starts ends with the worker. A command started in the foreground and then moved to the background can be cut at thirty minutes. Whether a background command goes on while the session waits between turns is not known |
 | Archiving | A session can be archived and unarchived |
@@ -35,7 +35,7 @@ Everything in this part is specific to Claude Code.
 | Model and effort passed on | The starter names both when it starts a session. Not measured |
 | Planned replacement | The parent starts a fresh session and archives the old one |
 | The limit on depth | Eight. A session at depth eight cannot start a session or make a scheduled wake. A session reads its own depth with `get_session` (field `lineage`). A session made by a scheduled task has no parent, but starts with no repository and without the tools to start or message sessions, so it cannot hold a role. The limit bounds how many times a watcher can take over before the owner starts a fresh ROOT (part 4, section 6) |
-| The shared state | Not carried by the harness. It is on GitHub (part 4, section 4) |
+| The shared state | Not carried by the harness. It is on GitHub, or in the product's state service where its config names one (part 4, section 4) |
 | Connecting the harness to GitHub | The owner connects his GitHub to Claude and installs Claude's GitHub App on the repository |
 | A session's browser | A browser on the session's own machine. |
 | A session's copy of the process | A plain clone of the process's public repository into a folder outside the session's working files. Sessions run with full rights, so the file system does not stop a write to it; that no session edits it is held by text |

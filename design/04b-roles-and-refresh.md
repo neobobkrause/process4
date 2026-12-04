@@ -55,7 +55,7 @@ The questions ARCH puts to a lane, and its answers, are not kept as a running re
 
 ## 5. Refresh and replacement
 
-- Each long-lived role is refreshed on purpose, at the first natural pause in its work after its fill reaches the stated fill level (part 5). Where it cannot read its fill, it is refreshed at a natural pause. A pause alone does not call for a refresh. It asks its parent. Its successor starts only from the shared state and the repository.
+- Each long-lived role is refreshed on purpose, at the first natural pause in its work after its fill reaches the stated fill level (part 5). It reads its fill from the usage of its own newest message, as its harness's part says, not from a figure that lags; where it cannot read its fill, it is refreshed at a natural pause. A pause alone does not call for a refresh. It asks its parent. Its successor starts only from the shared state and the repository.
 - Before it asks, the role rewrites its handover record.
 - The parent of ARCH and the coordinator is ROOT; PROCESS is started and refreshed by the owner (part 6, section 7). The parent of a product's lane is ARCH. ROOT replaces the watcher, and ROOT itself is refreshed by the watcher (section 6).
 - ROOT records in the roles record the address of each standing session it starts or refreshes, so another session can resolve the role to it (section 4; section 11). PROCESS runs in a separate repository, and a product's sessions cannot read its state across repositories (part 7, section 3); so the live PROCESS is recorded in the product's own roles record, in its `process` field, by ROOT — from a message PROCESS sends ROOT on start — and the coordinator reads it there, with no cross-repository read (part 6, section 7).
