@@ -1642,15 +1642,20 @@
       "path": "process/areas/research-sessions.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 151,
+      "bytes": 484,
       "header": null,
-      "lines": 2,
+      "lines": 6,
       "last_section": null,
       "homes": [
         {
           "subject": "(preamble)",
           "line": 1,
           "key": "process/areas/research-sessions.md§(preamble)"
+        },
+        {
+          "subject": "The watcher stays the watcher and starts each ROOT (4 Dec)",
+          "line": 4,
+          "key": "process/areas/research-sessions.md§the watcher stays the watcher and starts each root 4 dec"
         }
       ]
     },
