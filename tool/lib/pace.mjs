@@ -55,6 +55,32 @@ export const STOPPED_SHARES = Object.fromEntries(Object.keys(STANDING).map((role
 /** A role's shares: borrowed while its product's development is stopped, its own otherwise. */
 export const sharesFor = (role, stopped = false) => (stopped && STOPPED_SHARES[role]) || SHARES[role] || SHARES.job;
 
+/**
+ * Flexing the backstopped per-minute limits to the live fleet, so a quiet fleet is not held to its share of the PEAK
+ * concurrency (the design "flex to actual load", 4 Dec 2026). The static SHARES divide each limit across the PEAK fleet; when
+ * fewer sessions are live, a role may safely use more of the per-minute REST-points and content-writes budgets, because any
+ * brief overshoot from a stale roster is caught by the reactive backstop (primaryUntil/notBefore reach the whole machine, so
+ * it cannot persist). Pushes (a git push gives no header, so pace.mjs has no backstop for them) and the hourly limit (a job's
+ * hour is charged to ARCH's, JOB_CHARGE, so flexing a job's hour would decouple it from that charge) are NEVER flexed this way.
+ * PEAK is the fleet the static shares sum to; BUDGET[m] is that sum (points 854, minute 76 — about 95% of GitHub's 900 and 80).
+ * A role's flexed share is static x BUDGET / W, where W sums each present role's static share over the live counts (clamped to
+ * [0, peak]; the computing role's own count forced to at least one, so a brand-new session not yet in the roster still counts
+ * itself; a role the roster omits taken at its peak, so an unknown role is assumed present, never absent). Present counts never
+ * exceed peak, so W <= BUDGET and a flexed share is never below the static one; and when every machine divides by the same W,
+ * the live sessions' shares sum to exactly BUDGET (<= the limit). An undercounting roster makes W too small on the machine that
+ * undercounts, so it over-allocates a per-minute budget — caught by the backstop, so it cannot persistently exceed the limit.
+ */
+const PEAK = { arch: 1, job: 8, coordinator: 1, root: 1, watcher: 1, walker: 4, process: 1, lane: 4 };
+const FLEX_METRICS = ['minute', 'points'];
+export const BUDGET = Object.fromEntries(FLEX_METRICS.map((m) => [m, Object.entries(PEAK).reduce((n, [r, k]) => n + SHARES[r][m] * k, 0)]));
+export function flexedShare(role, m, live) {
+  if (!live || !FLEX_METRICS.includes(m) || !SHARES[role]) return null;
+  const count = (r) => Math.max(0, Math.min(Number.isFinite(live[r]) ? live[r] : (PEAK[r] ?? 0), PEAK[r] ?? 0));
+  let w = 0;
+  for (const r of Object.keys(PEAK)) w += (r === role ? Math.max(count(r), 1) : count(r)) * SHARES[r][m];
+  return w > 0 ? (SHARES[role][m] * BUDGET[m]) / w : null;
+}
+
 let stopProbe = null;
 let stopSeen = null;
 /** Whether the product's development is stopped, asked only when a request would otherwise wait (p4.mjs sets it). */
@@ -66,6 +92,23 @@ function stoppedNow() {
   try { stopSeen = !!probe(); } catch { stopSeen = false; }
   stopProbe = probe;
   return stopSeen;
+}
+
+let liveProbe = null;
+let liveSeen;
+/**
+ * The live fleet (a map role -> live count) used to flex the backstopped per-minute limits, asked only when a request would
+ * otherwise wait (p4.mjs sets it from the state service's /statuses view). Null where no roster is available — the PROCESS
+ * single-session repository, and products on the GitHub backend — which keeps the static shares (today's safe division).
+ */
+export const setLiveProbe = (fn) => { liveProbe = fn; liveSeen = undefined; };
+function liveNow() {
+  if (liveSeen !== undefined || !liveProbe) return liveSeen ?? null;
+  const probe = liveProbe;
+  liveProbe = null; // the probe's own reads are paced; it is never asked again from inside itself
+  try { const v = probe(); liveSeen = v && typeof v === 'object' ? v : null; } catch { liveSeen = null; }
+  liveProbe = probe;
+  return liveSeen;
 }
 
 /** ARCH's hour carries, for each job it opens with `open --module`, one job's hourly share (K3). */
@@ -161,22 +204,29 @@ const pushWindow = (share) => (share >= 1 ? { ms: MINUTE, count: Math.floor(shar
  * kind: 'read' (a GET), 'write' (any other gh call), 'push' (a git push to the repository `slug`), 'charge' (ARCH's
  * charge for a job it opens: room in its hour for JOB_CHARGE) or 'room' (the same room, waited for, nothing taken).
  */
-function limits(s, { kind, role, slug, now, stopped = false }) {
+function limits(s, { kind, role, slug, now, stopped = false, live = null }) {
   const sh = sharesFor(role, stopped);
   const out = [];
+  // The per-minute backstopped limits (REST points, content writes a minute) flex to the live fleet where a roster is
+  // available; where it is not (live null), the flexed share is null and the static/borrowed share stands. The hourly limit
+  // and pushes are never flexed. `flexed` marks a share whose number moved, for the waiting line.
+  const eff = (m) => { const f = flexedShare(role, m, live); return f == null ? { val: sh[m], flexed: false } : { val: f, flexed: Math.round(f) !== Math.round(sh[m]) }; };
+  const named = (e, tail) => `${Math.round(e.val * 100) / 100}${e.flexed ? ' (flexed to the live fleet)' : ''} ${tail}`;
   const hourEvents = () => [...s.writes.filter((t) => t > now - HOUR).map((t) => [t, 1]), ...s.charges.filter(([t]) => t > now - HOUR)];
   if (kind === 'read' || kind === 'write') {
     out.push([s.primaryUntil, "GitHub's primary limit (x-ratelimit-remaining 0) until its reset"]);
     const pts = kind === 'write' ? 5 : 1;
+    const points = eff('points');
     // while a bulk op runs (state import/reconcile), its reads keep clear of POINTS_WRITE_RESERVE points so a write always
     // fits; a write, or an ordinary read, uses the role's full nominal share. The message always names the full share.
-    const effShare = bulk && kind === 'read' ? Math.max(1, sh.points - POINTS_WRITE_RESERVE) : sh.points;
-    out.push([roomAt(s.points.filter(([t]) => t > now - MINUTE), MINUTE, effShare, pts), `the ${role} share of REST points, ${sh.points} a minute on this machine`]);
+    const effShare = bulk && kind === 'read' ? Math.max(1, points.val - POINTS_WRITE_RESERVE) : points.val;
+    out.push([roomAt(s.points.filter(([t]) => t > now - MINUTE), MINUTE, effShare, pts), `the ${role} share of REST points, ${named(points, 'a minute on this machine')}`]);
   }
   if (kind === 'write') {
+    const minute = eff('minute');
     out.push([s.notBefore, "GitHub's refusal (a secondary rate limit) on this machine"]);
     out.push([s.last ? s.last + GAP : 0, 'one second between writes']);
-    out.push([roomAt(s.writes.filter((t) => t > now - MINUTE).map((t) => [t, 1]), MINUTE, sh.minute, 1), `the ${role} share of content writes, ${sh.minute} a minute on this machine`]);
+    out.push([roomAt(s.writes.filter((t) => t > now - MINUTE).map((t) => [t, 1]), MINUTE, minute.val, 1), `the ${role} share of content writes, ${named(minute, 'a minute on this machine')}`]);
     out.push([roomAt(hourEvents(), HOUR, sh.hour, 1), `the ${role} share of content writes, ${sh.hour} an hour on this machine`]);
   }
   if (kind === 'charge' || kind === 'room') {
@@ -207,13 +257,15 @@ export function take({ kind, role = currentRole(), slug = null, file = PACE_FILE
   const first = nowMs();
   let said = false;
   let stopped = false;
+  let live = null;
+  let probed = false;
   for (let i = 0; ; i++) {
     let until = 0;
     let why = '';
     withLock(file, () => {
       const s = load(file);
       const now = nowMs();
-      const all = limits(s, { kind, role, slug, now, stopped });
+      const all = limits(s, { kind, role, slug, now, stopped, live });
       for (const [t, name] of all) if (t > until) { until = t; why = name; }
       // the second between writes, after a write that itself waited, is named by what that write waited for
       const behind = all.find(([t, name]) => name !== 'one second between writes' && t > now && t >= until - GAP);
@@ -224,8 +276,17 @@ export function take({ kind, role = currentRole(), slug = null, file = PACE_FILE
       }
     });
     if (!until) return;
-    // a request that would wait asks once whether development is stopped; if so it is judged again on the borrowed shares
-    if (!stopped && STOPPED_SHARES[role] && stoppedNow()) { stopped = true; continue; }
+    // a request that would wait asks once (only then, to keep the no-wait path free of roster reads) whether development is
+    // stopped (to borrow the idle jobs' shares, race-free) and what the live fleet is (to flex the backstopped per-minute
+    // limits); it is then judged again on those shares. Both probes cache, so the asks happen at most once on this machine.
+    if (!probed) {
+      probed = true;
+      let changed = false;
+      if (!stopped && STOPPED_SHARES[role] && stoppedNow()) { stopped = true; changed = true; }
+      const l = liveNow();
+      if (l && l !== live) { live = l; changed = true; }
+      if (changed) continue;
+    }
     if (until - first > LONGEST || i > 10000) throw new Fail(`waiting for ${why} would take ${Math.ceil((until - first) / 60000)} minutes: run the command again after ${utc(until)}`);
     if (!said && until - nowMs() > SAY_AFTER) { say(`p4: waiting ${Math.ceil((until - nowMs()) / 1000)} s for ${why}`); said = true; }
     wait(until - nowMs());

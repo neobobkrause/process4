@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branch, jobText, merge, nextJob, open, stateWrite } from '../lib/commands.mjs';
-import { JOB_CHARGE, SHARES, STOPPED_SHARES, note, paceState, roleFor, roomAt, setBulk, setStopProbe, sharesFor, take } from '../lib/pace.mjs';
+import { BUDGET, JOB_CHARGE, SHARES, STOPPED_SHARES, flexedShare, note, paceState, roleFor, roomAt, setBulk, setLiveProbe, setStopProbe, sharesFor, take } from '../lib/pace.mjs';
+import { liveFleet } from '../p4.mjs';
 import { mergedKinds } from '../lib/round.mjs';
 import { mark, readRecords, writeRecord } from '../lib/state.mjs';
 import { Fail, git, makeGh, methodOf } from '../lib/util.mjs';
@@ -354,4 +355,108 @@ test('a push that would wait asks once whether development is stopped, and waits
   } finally {
     setStopProbe(null);
   }
+});
+
+// Flexing the backstopped per-minute limits to the live fleet (the design "flex to actual load"): a quiet fleet is not held
+// to its slice of the PEAK concurrency, while the aggregate stays at the budget and the reactive backstop still clamps.
+test('flex: an idle fleet gets a much larger per-minute share, where the static share is its slice of the peak', () => {
+  try {
+    // coordinator alone (every other role idle) may use the whole 854-point / 76-write-a-minute budget, not its static 43 / 4
+    const idle = { arch: 0, coordinator: 1, root: 0, watcher: 0, walker: 0, job: 0, process: 0, lane: 0 };
+    assert.equal(Math.round(flexedShare('coordinator', 'points', idle)), BUDGET.points);
+    assert.equal(Math.round(flexedShare('coordinator', 'minute', idle)), BUDGET.minute);
+    assert.equal(flexedShare('coordinator', 'hour', idle), null, 'the hour is never flexed');
+    assert.equal(flexedShare('coordinator', 'pushes', idle), null, 'pushes are never flexed');
+
+    // flex off: the 44th read of a minute waits on the static 43
+    const a = clock();
+    const fa = file();
+    for (let i = 0; i < SHARES.coordinator.points; i++) take({ kind: 'read', role: 'coordinator', file: fa, nowMs: a.nowMs, wait: a.wait, say: a.say });
+    take({ kind: 'read', role: 'coordinator', file: fa, nowMs: a.nowMs, wait: a.wait, say: a.say });
+    assert.equal(a.waits.length, 1);
+    // flex on (coordinator alone): a hundred reads in the same instant all fit, none waits, and the line names the flex
+    setLiveProbe(() => idle);
+    const b = clock();
+    const fb = file();
+    for (let i = 0; i < 100; i++) take({ kind: 'read', role: 'coordinator', file: fb, nowMs: b.nowMs, wait: b.wait, say: b.say });
+    assert.deepEqual(b.waits, []);
+    // the 855th (one point each) finally waits for the window, naming the flexed 854 share
+    for (let i = 100; i < BUDGET.points; i++) take({ kind: 'read', role: 'coordinator', file: fb, nowMs: b.nowMs, wait: b.wait, say: b.say });
+    take({ kind: 'read', role: 'coordinator', file: fb, nowMs: b.nowMs, wait: b.wait, say: b.say });
+    assert.equal(b.waits.length, 1);
+    assert.match(b.said.at(-1), /the coordinator share of REST points, 854 \(flexed to the live fleet\) a minute on this machine/);
+  } finally {
+    setLiveProbe(null);
+  }
+});
+
+test('flex: a full live fleet divides to the static shares, so the aggregate stays at the budget (<= the limit)', () => {
+  const full = { arch: 1, coordinator: 1, root: 1, watcher: 1, walker: 4, job: 8, process: 1, lane: 4 }; // the PEAK fleet
+  assert.equal(BUDGET.points, 854);
+  assert.equal(BUDGET.minute, 76);
+  for (const role of Object.keys(SHARES)) {
+    for (const m of ['points', 'minute']) {
+      // at peak the flexed share is the static share, so there is no loosening and no regression
+      assert.ok(Math.abs(flexedShare(role, m, full) - SHARES[role][m]) < 1e-9, `${role} ${m}`);
+    }
+  }
+  // the whole live fleet's flexed shares sum to exactly the budget, whichever present mix, so the aggregate is never over
+  for (const m of ['points', 'minute']) {
+    const agg = Object.entries(full).reduce((t, [r, k]) => t + k * flexedShare(r, m, full), 0);
+    assert.ok(Math.abs(agg - BUDGET[m]) < 1e-6, `${m}: ${agg}`);
+  }
+  // an OVERcounting roster is clamped to the peak, so a flexed share never drops below the static one
+  const over = { arch: 9, coordinator: 9, root: 9, watcher: 9, walker: 99, job: 99, process: 9, lane: 99 };
+  for (const role of Object.keys(SHARES)) assert.ok(flexedShare(role, 'points', over) >= SHARES[role].points - 1e-9, role);
+});
+
+test('flex: undercount cannot persistently exceed — pushes ignore the roster, and the backstop still clamps an over-allocation', () => {
+  try {
+    const idle = { arch: 0, coordinator: 1, root: 0, watcher: 0, walker: 0, job: 0, process: 0, lane: 0 };
+    setLiveProbe(() => idle);
+    // (a) pushes are never flexed by the roster: the coordinator keeps its static one-every-6.15-min cadence, so a stale
+    //     roster that undercounts live pushers cannot make the backstop-less push limit overshoot.
+    const c = clock();
+    const f = file();
+    take({ kind: 'push', role: 'coordinator', slug: 'o/a', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    take({ kind: 'push', role: 'coordinator', slug: 'o/a', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    assert.deepEqual(c.waits, [369231]);
+    assert.match(c.said[0], /one every 6\.15 minutes$/);
+    // (b) for the backstopped limits, even if an undercount lets a machine take the whole flexed budget, GitHub's primary
+    //     refusal (remaining 0) still pauses every request of the machine until the reset — so an overshoot cannot persist.
+    const d = clock();
+    const g = file();
+    const reset = Math.floor((T0 + 300000) / 1000);
+    note({ file: g, nowMs: d.nowMs, primaryUntil: reset * 1000 });
+    take({ kind: 'read', role: 'coordinator', file: g, nowMs: d.nowMs, wait: d.wait, say: d.say });
+    assert.equal(d.t, reset * 1000);
+  } finally {
+    setLiveProbe(null);
+  }
+});
+
+test('flex: the secondary-limit (notBefore) backstop still holds a write while a live probe is set', () => {
+  try {
+    setLiveProbe(() => ({ arch: 0, coordinator: 1, root: 0, watcher: 0, walker: 0, job: 0, process: 0, lane: 0 }));
+    const c = clock();
+    const f = file();
+    note({ file: f, nowMs: c.nowMs, notBefore: T0 + 120000 });
+    take({ kind: 'write', role: 'coordinator', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    assert.equal(c.t, T0 + 120000);
+    assert.match(c.said[0], /GitHub's refusal \(a secondary rate limit\) on this machine/);
+  } finally {
+    setLiveProbe(null);
+  }
+});
+
+test('liveFleet maps the /statuses view to live counts, and is null-safe (static shares on a garbled answer)', () => {
+  assert.equal(liveFleet(null), null);
+  assert.equal(liveFleet({}), null);
+  assert.deepEqual(
+    liveFleet({ roles: { coordinator: { session: 'x' }, arch: { session: 'y' } }, counts: { open_jobs: 3, walk_sessions: 2 } }),
+    { arch: 1, coordinator: 1, root: 0, watcher: 0, job: 3, walker: 2 },
+  );
+  // roles the view does not resolve (lanes, PROCESS) are left out, so pace.mjs takes them at their peak (conservative)
+  const m = liveFleet({ roles: {}, counts: {} });
+  assert.deepEqual(m, { arch: 0, coordinator: 0, root: 0, watcher: 0 });
 });
