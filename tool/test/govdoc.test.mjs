@@ -202,6 +202,20 @@ test('the file kind: one home per starting text, no length requirement', () => {
   assert.deepEqual(checkMap(map), []);
 });
 
+// A heading inside a fenced block is an example, no home: a section's or a subject's lines run on past it.
+test('a fenced heading is no home, in a section or a subject file', () => {
+  const sec = ['## 8. Records', '', 'The form:', '', '```', '## Slots', '### Subject: Slots', '```', '', '## 9. Next', ''].join('\n');
+  const sub = ['### Subject: Money', '', '```', '### Subject: Example', '```', ''].join('\n');
+  const root = dir({ 'process.json': JSON.stringify({ governing: [
+    { group: 'build', kind: 'section', files: ['build/02-forms.md'] },
+    { group: 'record', kind: 'subject', files: ['process/decisions/money.md'] },
+  ] }), 'build/02-forms.md': sec, 'process/decisions/money.md': sub });
+  const map = buildMap(root);
+  const homes = Object.fromEntries(map.documents.map((d) => [d.path, d.homes.map((h) => [h.line, h.subject])]));
+  assert.deepEqual(homes['build/02-forms.md'], [[1, '8. Records'], [10, '9. Next']]);
+  assert.deepEqual(homes['process/decisions/money.md'], [[1, 'Money']]);
+});
+
 // The index kind (the discipline gate): each entry of an index a role reads at start is a home.
 const INDEX = [
   '# The index', '', 'Read it in full.', '',
