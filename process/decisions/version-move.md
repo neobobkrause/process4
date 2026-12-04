@@ -7,8 +7,8 @@
    nothing further of him. The coordinator records his words and tells ARCH.
 2. **ARCH's steps.** ARCH resolves the latest with the tool's `latest-version` (the newest commit of the process
    repository's main, which holds only merged, tested changes), sets the product's process config to that commit by pull
-   request, and merges it. Where the new version's required-run workflow (`shims/module-tests.yml`) differs from the
-   product's copy, ARCH replaces the copy by a second pull request, merged after the first: the required run judges each
+   request, and merges it. Where the new version's shims (the required-run workflow `shims/module-tests.yml`, the fetch
+   script `shims/p4-fetch.mjs`) differ from the product's copies, ARCH replaces them by a second pull request, merged after the first: the required run judges each
    pull request with the tool at the version its base names, so the new workflow cannot pass on the pull request that
    moves the version. Then the sessions refresh onto it, losing no work (design part 6, section 7; part 3, section 1; part
    4, section 1; the coordinator's and ARCH's starting texts, ARCH's rule 6; build text 1b, command 25).

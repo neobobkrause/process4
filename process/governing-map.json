@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24176,
+      "bytes": 24163,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -1054,7 +1054,7 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5688,
+      "bytes": 5686,
       "header": {
         "lines": 26,
         "last": "7. How the process is changed"
@@ -1116,7 +1116,7 @@
       "path": "design/07b-unproven-acts-settings.md",
       "group": "design",
       "kind": "section",
-      "bytes": 10709,
+      "bytes": 10661,
       "header": {
         "lines": 46,
         "last": "5. The permissions-management settings"
@@ -1601,9 +1601,9 @@
       "path": "process/areas/research-sessions-archive.md",
       "group": "areas",
       "kind": "archive",
-      "bytes": 3591,
+      "bytes": 4051,
       "header": null,
-      "lines": 34,
+      "lines": 39,
       "last_section": null,
       "homes": [
         {
@@ -1630,6 +1630,11 @@
           "subject": "Sessions reach for `gh` first (4 Dec)",
           "line": 32,
           "key": "process/areas/research-sessions-archive.md§sessions reach for gh first 4 dec"
+        },
+        {
+          "subject": "A job's fetch line refused by the auto-mode classifier (4 Dec)",
+          "line": 36,
+          "key": "process/areas/research-sessions-archive.md§a job s fetch line refused by the auto mode classifier 4 dec"
         }
       ]
     },
@@ -1637,20 +1642,15 @@
       "path": "process/areas/research-sessions.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 594,
+      "bytes": 151,
       "header": null,
-      "lines": 7,
+      "lines": 2,
       "last_section": null,
       "homes": [
         {
           "subject": "(preamble)",
           "line": 1,
           "key": "process/areas/research-sessions.md§(preamble)"
-        },
-        {
-          "subject": "A job's fetch line refused by the auto-mode classifier (4 Dec)",
-          "line": 4,
-          "key": "process/areas/research-sessions.md§a job s fetch line refused by the auto mode classifier 4 dec"
         }
       ]
     },
@@ -2217,9 +2217,9 @@
       "path": "process/decisions/classifier.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 8830,
+      "bytes": 10233,
       "header": null,
-      "lines": 74,
+      "lines": 86,
       "last_section": null,
       "homes": [
         {
@@ -3049,7 +3049,7 @@
       "path": "process/decisions/version-move.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2667,
+      "bytes": 2713,
       "header": null,
       "lines": 30,
       "last_section": null,
@@ -3201,7 +3201,7 @@
       "path": "starting_texts/00-index.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 8941,
+      "bytes": 8901,
       "header": {
         "lines": 55,
         "last": "3. Silent in the design"
@@ -3315,7 +3315,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5740,
+      "bytes": 5659,
       "header": {
         "lines": 37,
         "last": "Rules"

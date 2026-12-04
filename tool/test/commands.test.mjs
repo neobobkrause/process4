@@ -125,7 +125,7 @@ test('open --module writes the job block from the requirements and waiting work,
   assert.deepEqual(ww.work.map((w) => w.module), ['dates']);
   const text = out.join('\n');
   assert.match(text, /You are the job for the module orders of o\/product\. Your branch is job\/orders\/1; your pull request is https:\/\/gh\/pr\//);
-  assert.match(text, /First command, the fetch line: C=a{40};/);
+  assert.match(text, /First command, the fetch line: node process\/p4-fetch\.mjs\./);
   assert.doesNotMatch(text, /<fetch line>|<module>|<branch>|<pull request>/);
   // A job reads its block with the same command.
   out.length = 0;
