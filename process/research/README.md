@@ -9,6 +9,11 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**The store kept a job blocked after its blocker merged (4 Dec)** — `store-block-ends-04dec.md`: ARCH #53 (via coordinator #30):
+12 civicsmith conversions refused merge "blocked by" though their blockers had merged. The reducer ended a block only on
+job.unblocked; the design/GitHub path end it when each blocker merges after the block. FIXED (tool fault, PROCESS authority):
+`endBlocks` on job.merged, REDUCER_VERSION 7 (refold ends the 12 at once); server-side, no version move.
+
 **The pacer redesign — flex to actual load (4 Dec)** — `pacer-redesign-04dec.md`: the owner asked to fix the pacer's
 divide-by-peak-concurrency (coordinator's ~6-min push wait); process3 had no pacer at all. The fix splits by GitHub's backstop:
 the REST-points and content-writes-per-minute limits flex to the live `/statuses` fleet (**Option A — BUILT** on
