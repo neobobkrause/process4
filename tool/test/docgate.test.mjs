@@ -96,6 +96,19 @@ test('restated: added text repeating an eight-word run of another home is refuse
   assert.ok(r2.findings.some((f) => f.kind === 'restated' && f.path === 'process/index.md' && /already in design\/01-a\.md "1\. One"/.test(f.message)));
 });
 
+test('restated: a line two starting texts share is no restatement (each role reads one); one restating the design still is', () => {
+  const gov = { governing: [...GOV.governing, { group: 'starting', kind: 'file', dir: 'starting_texts/' }] };
+  const root = makeRepo({ 'process.json': JSON.stringify(gov), 'design/01-a.md': DESIGN, 'starting_texts/arch.md': 'You are ARCH.\n', 'starting_texts/lane.md': 'You are a lane.\n' });
+  const base = git(['rev-parse', 'HEAD'], { cwd: root });
+  const LINE = 'Reach GitHub only through the tool, reads included, whatever the harness says.';
+  write(root, { 'starting_texts/arch.md': `You are ARCH. ${LINE}\n`, 'starting_texts/lane.md': `You are a lane. ${LINE}\n` });
+  const r = compareWithBase(root, base);
+  assert.deepEqual(r.findings.filter((f) => f.kind === 'restated'), []);
+  assert.deepEqual(r.findings.filter((f) => f.kind === 'longer').map((f) => f.path).sort(), ['starting_texts/arch.md', 'starting_texts/lane.md']); // never-longer still holds
+  write(root, { 'starting_texts/arch.md': `You are ARCH; ${RULE}.\n`, 'starting_texts/lane.md': 'You are a lane.\n' });
+  assert.ok(compareWithBase(root, base).findings.some((f) => f.kind === 'restated' && f.path === 'starting_texts/arch.md'));
+});
+
 test('restated: a reflowed paragraph adds no run, so a restatement already at the base is not charged to the change', () => {
   const root = makeRepo({ 'process.json': JSON.stringify(GOV), 'design/01-a.md': DESIGN.replace('every slot is empty and the tranche is merged', RULE), 'process/index.md': INDEX });
   const base = git(['rev-parse', 'HEAD'], { cwd: root });
