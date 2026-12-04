@@ -1429,9 +1429,9 @@
       "path": "process/design-decisions-4.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 11396,
+      "bytes": 14516,
       "header": null,
-      "lines": 116,
+      "lines": 146,
       "last_section": "Entries",
       "homes": [
         {
@@ -1441,18 +1441,23 @@
         },
         {
           "subject": "The control panel shows the build plan's progress",
-          "line": 46,
+          "line": 55,
           "key": "The control panel shows the build plan's progress"
         },
         {
           "subject": "A conversion purpose hands out a provider correction a blocked conversion waits on",
-          "line": 67,
+          "line": 76,
           "key": "A conversion purpose hands out a provider correction a blocked conversion waits on"
         },
         {
           "subject": "A job commits its own work before it pushes (the job-commit gap)",
-          "line": 96,
+          "line": 105,
           "key": "A job commits its own work before it pushes (the job-commit gap)"
+        },
+        {
+          "subject": "The tool warns when it runs from a version other than the product names",
+          "line": 127,
+          "key": "The tool warns when it runs from a version other than the product names"
         }
       ]
     },
@@ -1590,7 +1595,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6910,
+      "bytes": 6851,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -1609,7 +1614,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7146,
+      "bytes": 7087,
       "header": {
         "lines": 32,
         "last": "Rules"
@@ -1628,7 +1633,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6947,
+      "bytes": 6888,
       "header": {
         "lines": 26,
         "last": "Rules"
@@ -1647,7 +1652,7 @@
       "path": "starting_texts/lane.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4381,
+      "bytes": 4322,
       "header": {
         "lines": 28,
         "last": "Rules"
@@ -1666,7 +1671,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6898,
+      "bytes": 6839,
       "header": {
         "lines": 34,
         "last": "Rules"
@@ -1685,7 +1690,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5434,
+      "bytes": 5375,
       "header": {
         "lines": 37,
         "last": "Rules"
@@ -1704,7 +1709,7 @@
       "path": "starting_texts/walking-session.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4191,
+      "bytes": 4132,
       "header": {
         "lines": 28,
         "last": "Rules"
@@ -1723,7 +1728,7 @@
       "path": "starting_texts/watcher.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 3439,
+      "bytes": 3380,
       "header": {
         "lines": 28,
         "last": "Rules"
