@@ -12,7 +12,8 @@ import { usesCmd, toolVersion } from './lib/usescmd.mjs';
 import { loadConfig, versionWarning } from './lib/config.mjs';
 import { docMapCmd, docCheckCmd, docHomeCmd, docUpdateCmd } from './lib/govdoc.mjs';
 import { sizesCmd } from './lib/sizes.mjs';
-import { roleFor, useRole } from './lib/pace.mjs';
+import { roleFor, setStopProbe, useRole } from './lib/pace.mjs';
+import { recordStore } from './lib/recordstore.mjs';
 import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from './lib/walk.mjs';
 import { releasePrepare, releasePublish } from './lib/release.mjs';
 import { exportState, importState, reconcileState } from './lib/migrate.mjs';
@@ -204,6 +205,11 @@ export function context(name, overrides = {}) {
     ...overrides,
   };
   useRole(ctx.role);
+  // In a product, a request that would wait asks once whether development is stopped, to borrow the idle jobs' shares
+  // (pace.mjs, STOPPED_SHARES): the stop record, read through the product's record store.
+  if (ctx.slug && existsSync(`${root}/process.json`)) {
+    setStopProbe(() => !!recordStore(ctx).readRecords().records?.stop?.data?.stopped);
+  }
   return ctx;
 }
 
