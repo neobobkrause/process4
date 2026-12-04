@@ -62,8 +62,30 @@ view would be an enhancement, not a correction of something broken (nothing is b
   way the anomaly view surfaces all 17, so a role/human clears them from that list on resume; the
   owed routing is a convenience, not the only path. No change (rule 6: no measured harm).
 
+## 3. Follow-ups raised live (owner relaying ROOT; panel vs. store) — also no flaw
+
+- **Context correction:** the halt was **lifted 21:08Z** (store stop record: `stopped:false`, owner's Instruction via
+  coordinator #33: "set the slot max to 0, then restart development so that the in-flight jobs are completed and build plan
+  accounting of dependencies and blocked jobs reviewed and cleaned up"). #61's handover (20:57Z) still said stopped; it went
+  stale when the owner lifted ~1 min after #62 started. civicsmith is now **running in drain mode** (slot max ~0).
+- **ROOT's "panel shows stale blocks (provenance 1911 by membership, 18 open)".** The live store (21:39Z) is **current**:
+  381 merged, 6 open, and the ONLY job with `blocked` set across 633 is capture 1964. Merges are mirrored into the store at
+  `p4 merge` (sendJobEvent), not via `reconcile` — so the store needs no reconcile; `reconcile` would not change the page.
+  The cause was a stale **published render** of the panel (a static `dashboard --html` snapshot), not a stale service view.
+  The panel's own staleness design (panel-staleness-04dec.md, option B, owner-approved) is **sound**: it stamps the render
+  time and shows an "out of date" banner when a render is >15 min old *while development runs* (panel.mjs ~L950); the
+  running-gate is deliberate (stopped ⇒ data does not change). With development running again the banner is not suppressed.
+  **No panel flaw.** Fix = coordinator re-render (not reconcile). By the owner's later screenshot the panel had re-rendered
+  current (6 open · 381 merged).
+- **"Open Jobs tile (6) vs. the sessions sidebar (more)."** The tile is **correct** (verified: the 6 open jobs are entities
+  1928, content 1962, capture 1964, events 1965, reading-pipeline 1968, acquisition 1989). The extra sidebar modules
+  (doctypes 1955, legistar-reader 1966, lines 1951, roster-reader 1898) all have their latest job **merged** — they are
+  unarchived ended-job harness sessions (§2 again) plus old stalled sessions (red ✗). The tile tracks open *jobs* (store);
+  the sidebar tracks harness *sessions*, which lag until archived. No under-counting, no flaw. (Observation: the store has
+  not linked sessions to 5 of the 6 open jobs — the session feed lags — but this does not affect job counts.)
+
 ## Disposition
-No process change for either item. Reported to the owner 4 Dec (clarity discipline): item 1 is a
+No process change for any of these items. Reported to the owner 4 Dec (clarity discipline): item 1 is a
 real interface block for civicsmith ARCH, not stale; item 2 is paused housekeeping the view already
 surfaces. The one open choice offered to him: whether to carry the block `why` into the merge-queue
 view (default no change).
