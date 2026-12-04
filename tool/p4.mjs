@@ -2,9 +2,10 @@
 // The Process4 tool: one program, a fresh process for each command, run from the read-only copy.
 // Usage: node <copy>/tool/p4.mjs <command> [arguments]
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { getHeapStatistics } from 'node:v8';
+import { fileURLToPath } from 'node:url';
 import * as c from './lib/commands.mjs';
 import { github } from './lib/github.mjs';
 import { checkCmd, listingCmd, notifyCmd, relatedCmd } from './lib/notify.mjs';
@@ -275,7 +276,14 @@ export function heapFlag(name, { total = totalmem(), limit = getHeapStatistics()
   return limit / 1048576 >= mb ? null : `--max-old-space-size=${mb}`;
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+// Resolve symlinks on BOTH sides before comparing. The fetch line invokes the tool through a symlink
+// (/root/process4/current -> the real copy), and Node realpaths import.meta.url but keeps argv[1]'s symlink
+// spelling, so a raw href comparison is false under the symlink and main() would silently never run (exit 0,
+// no output). realpathSync on both makes the symlinked and the direct invocations compare equal; an import
+// (argv[1] is the test runner, not this file) still compares unequal, so importing p4.mjs never runs main().
+let invokedDirectly = false;
+try { invokedDirectly = !!process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]); } catch { invokedDirectly = false; }
+if (invokedDirectly) {
   // Resolve a two-word command name (e.g. "state import") the way main() does, so the heap flag applies to it too.
   const words = process.argv.slice(2).filter((x, i, all) => !x.startsWith('-') && all[i - 1] !== '--as');
   const flag = heapFlag(commands[words.slice(0, 2).join(' ')] ? words.slice(0, 2).join(' ') : words[0]);
