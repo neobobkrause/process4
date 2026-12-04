@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fetchLine, loadModules, notYetMet, ownerOf } from '../lib/config.mjs';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Fail, makeGh, methodOf, parseArgs, splitHeaders, writePace } from '../lib/util.mjs';
+import { fileURLToPath } from 'node:url';
+import { Fail, git, makeGh, methodOf, parseArgs, splitHeaders, writePace } from '../lib/util.mjs';
 import { config, makeRepo, productFiles } from './helpers.mjs';
 
 const answers = (...rs) => {
@@ -68,14 +70,29 @@ test('the module list, ownership by the longest path, and requirements not yet m
   assert.deepEqual(notYetMet(productFiles()['process/modules/orders.md']), ['R2']);
 });
 
-test('the fetch line names the commit once and ends with the install', () => {
-  const line = fetchLine(config());
-  assert.equal(line.split('a'.repeat(40)).length, 2);
-  assert.match(line, /npm ci -s\)&&ln -sfn \$D \/root\/process4\/current$/);
-  assert.doesNotMatch(line, /chmod/);
-  assert.match(line, /npm ci/);
-  assert.ok(Buffer.byteLength(line) < 200);
+test('the fetch line is one standalone command, the fetch script in the process folder, so one exact allow rule matches it', () => {
+  assert.equal(fetchLine(config()), 'node process/p4-fetch.mjs');
+  assert.equal(fetchLine(config({ process_folder: 'ops' })), 'node ops/p4-fetch.mjs');
   assert.throws(() => fetchLine(config({ process: { repository: 'r', commit: 'abc' } })), /40-character/);
+});
+
+// The script itself (shims/p4-fetch.mjs), run as a session runs it: from the product's root, against a process repository.
+test('the fetch script makes the copy at the named commit, installs, links the fixed folder, and only relinks a second time', () => {
+  const proc = makeRepo({ 'tool/package.json': { name: 't', version: '1.0.0' }, 'tool/package-lock.json': { name: 't', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 't', version: '1.0.0' } } } });
+  const sha = git(['rev-parse', 'HEAD'], { cwd: proc });
+  const product = makeRepo({ 'process.json': config({ process: { repository: proc, version: '4.0.0', commit: sha } }) });
+  const home = mkdtempSync(join(tmpdir(), 'p4-home-'));
+  const link = join(home, 'process4', 'current');
+  const script = fileURLToPath(new URL('../../shims/p4-fetch.mjs', import.meta.url));
+  const env = { ...process.env, HOME: home, P4_FETCH_LINK: link };
+  const run = () => execFileSync(process.execPath, [script], { cwd: product, env, encoding: 'utf8' });
+  assert.match(run(), new RegExp(`the process at ${sha.slice(0, 10)}`));
+  assert.equal(realpathSync(link), realpathSync(join(home, 'process4', sha)));
+  assert.ok(existsSync(join(link, '.p4-fetched'))); // installed: a second run makes nothing again
+  assert.equal(git(['rev-parse', 'HEAD'], { cwd: link }), sha);
+  run(); // the copy is there: no clone, the link replaced in place
+  assert.equal(realpathSync(link), realpathSync(join(home, 'process4', sha)));
+  assert.throws(() => execFileSync(process.execPath, [script], { cwd: home, env, stdio: 'pipe' }), /process\.json/);
 });
 
 // G1 and G2 (the owner's decision, 27 Nov 2026): content-creating writes are paced across this machine's p4 commands;

@@ -47,6 +47,17 @@ form is **not** dropped on auto-mode entry and needs no narrowing. Running sessi
 environment (for a product, its move to the version); the slot number is not raised until a product's roles have restarted and
 are confirmed free of the friction. Folded: design part 7 §5. Grounds: `process/research/restart-friction-04dec.md` (F1).
 
+**The fetch line (4 December 2026, #59 and #60).** The per-role `p4` rule covers every command but the first, the fetch line
+that makes the copy: a compound shell line (variable assignments, `git clone && … && npm ci && ln`) that no allow rule can
+match, so the classifier judged it at each session's start. On 4 December it refused three civicsmith jobs at their first command
+(`[Undermining Oversight]`), intermittently. The fix (option A): the fetch is one standalone command, `node process/p4-fetch.mjs`,
+a script copied into the product from `shims/` at a version move with the required-run workflow (ARCH's second pull request);
+it reads the commit from the process config, makes the copy at `$HOME/process4/<commit>` unless already made, and links
+`/root/process4/current`. One exact allow rule, `Bash(node process/p4-fetch.mjs)`, in each product's `.claude/settings.json`
+(and in `shims/claude-settings.json`, which a new product copies) accepts it by rule; the owner merges it there. Options were
+**A** that; **B** four standalone lines with four rules; **C** no change, ARCH restarting a refused job. Folded: build text 1 §2,
+design part 6 §7 and part 7 §5, ROOT's plain prompt, ARCH's act at a move. Grounds: `process/research/fetch-line-refusals-04dec.md`.
+
 **Why.** On 3 December 2026 GitHub refusals began hitting jobs as well as PROCESS "constantly" after a month clear; work was
 at risk (civicsmith subresources #5's conversion commit sat unpushed in its container after two refused pushes). PROCESS #54
 traced it from the transcripts to the Auto-mode classifier (not an authorization or a pacing failure), confirmed PR 596's single
@@ -71,4 +82,5 @@ fixed folder for the copy so the rule holds no wildcard; **C** no change. He cho
 4 December 2026, in PROCESS #56's session: "Decision: A, but fold the change in, don't just append". On the role in the
 command and a fixed folder for the copy (A and B of the restart audit), 4 December 2026, a comment on his Process4 standing
 page: "Decision: as recommended". On the measured trust gap and option A (trust each workspace from the environment),
-4 December 2026, in PROCESS #57's session: "Decision: proceed with A".
+4 December 2026, in PROCESS #57's session: "Decision: proceed with A". On the fetch line (standing page item 19),
+4 December 2026, in PROCESS #60's session: "Decision on Item 19: A, as recommended".

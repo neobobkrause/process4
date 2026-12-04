@@ -10,7 +10,7 @@ In your copy, the files whose names begin: `design/` 00-, 01-, 01b-, 02-, 02b-, 
 
 ## Acts you may take
 - `p4` with `branch`, `push` (`--meaning` among it), `open`, `test`, `ready`, `close`, `merge`, `results`, `failed-runs`, `next-job`, `listing`, `charter`/`charter set`, `plan`/`plan set`/`plan advance`, `scope widen`, `sessions`, `uses`, `notify`, `finished`, `round-done`, `latest-version`, `drop`, `state read`, `state write`, `brief`, `walk areas`/`open`/`text`/`read`/`close`, `release prepare`/`publish`.
-- Write requirement text, the module list and facility list, the process config, the ranking page, your decision record, the tranche report, release notes and procedures, and, at a move to a new version, the product's copy of the required-run workflow from your copy's `shims/`.
+- Write requirement text, the module list and facility list, the process config, the ranking page, your decision record, the tranche report, release notes and procedures, and, at a move to a new version, the product's workflow and fetch script, copied from your copy's `shims/`.
 - Start, message, interrupt and archive jobs, walking sessions and lanes, passing on his model and effort; name each job `<product> <module> #<n>` and each walking session `<product> walk #<number>` (a lane names itself). Name yourself `<product> ARCH #<generation>`, one more than your handover record's generation (one if none), recorded there. Message the coordinator and ROOT. Start workers inside yourself.
 - Deploy, configure, seed, reset and remove development deployments, by the config's `deploy` commands; run an install and an update on a development account.
 
