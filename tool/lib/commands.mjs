@@ -691,14 +691,15 @@ export function merge(ctx, n) {
 }
 
 // 16. state read [<record>] [--repository <owner/name>]
-export function stateRead(ctx, key, a) {
+export function stateRead(ctx, keys, a) {
   const slug = typeof a.repository === 'string' ? a.repository.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') : ctx.slug;
-  if (key) checkKey(key);
+  const named = (Array.isArray(keys) ? keys : [keys]).filter(Boolean);
+  for (const k of named) checkKey(k);
   // `--repository` reads ANOTHER repository's GitHub shared state directly; the service backend is for the current product
   // only, so a named repository always comes from its GitHub issue comments.
   const { issue, records } = typeof a.repository === 'string' ? readRecords(ctx.gh, slug) : recordStore(ctx).readRecords();
   ctx.log(issue.number ? `issue ${issue.number} of ${slug}` : `the state service for ${slug}`);
-  for (const k of key ? [key] : Object.keys(records)) {
+  for (const k of named.length ? named : Object.keys(records)) {
     const r = records[k] || { data: {}, words: '' };
     ctx.log(`== ${k}\n${JSON.stringify(r.data, null, 2)}${r.words ? `\n\n${r.words}` : ''}`);
   }

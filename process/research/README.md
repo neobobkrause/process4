@@ -9,6 +9,12 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**ARCH's reading load and why it grows (4 Dec)** — `arch-reading-04dec/` (README first; a-anatomy, b-growth, c-effect): the owner's
+deep dive. A start costs ARCH 34–48% of its handover budget (process texts ~57K tokens, product record + full state ~55–63K,
+unbounded); 53% of its process texts are routine, 18% event-only, 29% others'/tool; +3,650 B/day, crosses 175,000 ~7 Dec;
+reading is not the slowness; half the refreshes are version moves; the fill gauge lags (#53 auto-compacted). RESOLVED —
+"Decision: O1, O2, O3 and O4" (4 Dec); dd4 entry. O1–O3 in PR 622, O4 (the restatement/history cleanup) beside it.
+
 **A conversion blocked by its own module's pre-existing failing test (4 Dec)** — `conversion-own-flaw-04dec.md`: ARCH #53 (via
 coordinator #30): reading-pipeline's conversion fails a pre-existing memory test the conversions-only purpose won't take; the
 purpose cannot complete, and the closed job can be re-handed out. Options A (fix within the purpose, like 3 Dec's Decision A),

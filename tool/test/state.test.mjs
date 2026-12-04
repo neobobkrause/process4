@@ -36,6 +36,13 @@ test('a record is rewritten in place and read back; a handover keeps its plain w
   assert.deepEqual(h, { data: { role: 'arch' }, words: 'Round 2 is open; orders waits.' });
   stateRead(ctx, 'wakes', { _: [] });
   assert.match(out.join('\n'), /root_last_woke/);
+  // several records named in one line print those only, in the order named (ARCH's bounded start read)
+  out.length = 0;
+  stateRead(ctx, ['handover-arch', 'wakes'], { _: [] });
+  const printed = out.join('\n');
+  assert.ok(printed.indexOf('== handover-arch') < printed.indexOf('== wakes'));
+  assert.doesNotMatch(printed, /== (roles|stop|lanes)\b/);
+  assert.throws(() => stateRead(ctx, ['wakes', 'no-such-record'], { _: [] }));
 });
 
 test('a record whose comment is gone is made afresh', () => {
