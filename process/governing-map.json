@@ -1585,15 +1585,20 @@
       "path": "process/areas/research-rounds.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 147,
+      "bytes": 494,
       "header": null,
-      "lines": 2,
+      "lines": 6,
       "last_section": null,
       "homes": [
         {
           "subject": "(preamble)",
           "line": 1,
           "key": "process/areas/research-rounds.md§(preamble)"
+        },
+        {
+          "subject": "**A recorded block vs. a stale block** —",
+          "line": 4,
+          "key": "process/areas/research-rounds.md§a recorded block vs a stale block coordinator"
         }
       ]
     },
@@ -1652,15 +1657,20 @@
       "path": "process/areas/research-sessions.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 151,
+      "bytes": 490,
       "header": null,
-      "lines": 2,
+      "lines": 6,
       "last_section": null,
       "homes": [
         {
           "subject": "(preamble)",
           "line": 1,
           "key": "process/areas/research-sessions.md§(preamble)"
+        },
+        {
+          "subject": "**Merged/ended-job sessions not archived under a halt** —",
+          "line": 4,
+          "key": "process/areas/research-sessions.md§merged ended job sessions not archived under a"
         }
       ]
     },
