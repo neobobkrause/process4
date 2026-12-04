@@ -112,10 +112,14 @@ function indexHomes(path, text) {
 
 // The homes one file offers, by kind: a decision-record subject (`### Subject: X`), a design or build section (`## N. …`,
 // keyed by part and number so a part's companions are one space), a starting text (one home, the role), or an index's
-// entries (indexHomes), as is an area index's and an archive's.
+// entries (indexHomes), as is an area index's and an archive's. A heading inside a fenced block (an example) is no home.
 export function homesOf(path, text, kind) {
   if (kind === 'index' || kind === 'area' || kind === 'archive') return indexHomes(path, text);
-  const lines = text.split('\n');
+  let fence = false;
+  const lines = text.split('\n').map((l) => {
+    if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return ''; }
+    return fence ? '' : l;
+  });
   const homes = [];
   if (kind === 'subject') {
     lines.forEach((l, i) => { const m = /^### Subject:\s*(.+?)\s*$/.exec(l); if (m) homes.push({ subject: m[1], line: i + 1, key: m[1] }); });
