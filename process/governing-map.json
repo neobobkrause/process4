@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 23638,
+      "bytes": 24024,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -55,12 +55,12 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 28254,
+      "bytes": 29855,
       "header": {
-        "lines": 68,
+        "lines": 70,
         "last": "4. The commands"
       },
-      "lines": 68,
+      "lines": 70,
       "last_section": "4. The commands",
       "homes": [
         {
@@ -393,12 +393,12 @@
       "path": "build/06-the-account-switch.md",
       "group": "build",
       "kind": "section",
-      "bytes": 10546,
+      "bytes": 10873,
       "header": {
-        "lines": 159,
+        "lines": 162,
         "last": "7. Unproven, and not settled here"
       },
-      "lines": 159,
+      "lines": 162,
       "last_section": "7. Unproven, and not settled here",
       "homes": [
         {
@@ -423,17 +423,17 @@
         },
         {
           "subject": "5. What is read to show it lost no work",
-          "line": 120,
+          "line": 123,
           "key": "06§5"
         },
         {
           "subject": "6. Where this sits with the owner",
-          "line": 141,
+          "line": 144,
           "key": "06§6"
         },
         {
           "subject": "7. Unproven, and not settled here",
-          "line": 151,
+          "line": 154,
           "key": "06§7"
         }
       ]
@@ -1429,9 +1429,9 @@
       "path": "process/design-decisions-4.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 15579,
+      "bytes": 18785,
       "header": null,
-      "lines": 154,
+      "lines": 188,
       "last_section": "Entries",
       "homes": [
         {
@@ -1458,6 +1458,11 @@
           "subject": "The tool warns when it runs from a version other than the product names",
           "line": 135,
           "key": "The tool warns when it runs from a version other than the product names"
+        },
+        {
+          "subject": "The restart audit's smaller fixes: borrowing while stopped, and the text folds",
+          "line": 156,
+          "key": "The restart audit's smaller fixes: borrowing while stopped, and the text folds"
         }
       ]
     },
@@ -1595,7 +1600,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6929,
+      "bytes": 7034,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -1614,7 +1619,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7165,
+      "bytes": 7239,
       "header": {
         "lines": 32,
         "last": "Rules"
@@ -1690,7 +1695,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5436,
+      "bytes": 5772,
       "header": {
         "lines": 37,
         "last": "Rules"

@@ -38,6 +38,36 @@ export const SHARES = {
   process: { minute: 5, hour: 28, points: 65, pushes: 0.65 },
   lane: { minute: 1, hour: 9, points: 11, pushes: 0.1625 },
 };
+/**
+ * While a product's development is stopped no job runs, so the jobs' shares (eight jobs) sit idle. The standing roles of a
+ * product (ARCH, the coordinator, ROOT, the watcher and the lanes) then borrow that pool, each in proportion to its own
+ * share of each limit, so the total stays where the owner's 95% put it (the owner's "Decision: A and B, fix $HOME, borrow
+ * while stopped, fold the texts", 4 Dec 2026). A walking session, a job and PROCESS (another repository) borrow nothing.
+ */
+const JOBS = 8;
+const STANDING = { arch: 1, coordinator: 1, root: 1, watcher: 1, lane: 4 };
+const METRICS = ['minute', 'hour', 'points', 'pushes'];
+export const STOPPED_SHARES = Object.fromEntries(Object.keys(STANDING).map((role) => [role, Object.fromEntries(METRICS.map((m) => {
+  const base = Object.entries(STANDING).reduce((n, [r, k]) => n + SHARES[r][m] * k, 0);
+  const extra = (JOBS * SHARES.job[m] * SHARES[role][m]) / base;
+  return [m, m === 'pushes' ? Math.floor((SHARES[role][m] + extra) * 1e4) / 1e4 : SHARES[role][m] + Math.floor(extra)];
+}))]));
+/** A role's shares: borrowed while its product's development is stopped, its own otherwise. */
+export const sharesFor = (role, stopped = false) => (stopped && STOPPED_SHARES[role]) || SHARES[role] || SHARES.job;
+
+let stopProbe = null;
+let stopSeen = null;
+/** Whether the product's development is stopped, asked only when a request would otherwise wait (p4.mjs sets it). */
+export const setStopProbe = (fn) => { stopProbe = fn; stopSeen = null; };
+function stoppedNow() {
+  if (stopSeen !== null || !stopProbe) return !!stopSeen;
+  const probe = stopProbe;
+  stopProbe = null; // the probe's own reads are paced; it is never asked again from inside itself
+  try { stopSeen = !!probe(); } catch { stopSeen = false; }
+  stopProbe = probe;
+  return stopSeen;
+}
+
 /** ARCH's hour carries, for each job it opens with `open --module`, one job's hourly share (K3). */
 export const JOB_CHARGE = SHARES.job.hour;
 /** The longest wait one command bears; beyond it the command fails, naming when to run it again (as G2). */
@@ -131,8 +161,8 @@ const pushWindow = (share) => (share >= 1 ? { ms: MINUTE, count: Math.floor(shar
  * kind: 'read' (a GET), 'write' (any other gh call), 'push' (a git push to the repository `slug`), 'charge' (ARCH's
  * charge for a job it opens: room in its hour for JOB_CHARGE) or 'room' (the same room, waited for, nothing taken).
  */
-function limits(s, { kind, role, slug, now }) {
-  const sh = SHARES[role] || SHARES.job;
+function limits(s, { kind, role, slug, now, stopped = false }) {
+  const sh = sharesFor(role, stopped);
   const out = [];
   const hourEvents = () => [...s.writes.filter((t) => t > now - HOUR).map((t) => [t, 1]), ...s.charges.filter(([t]) => t > now - HOUR)];
   if (kind === 'read' || kind === 'write') {
@@ -155,7 +185,7 @@ function limits(s, { kind, role, slug, now }) {
   if (kind === 'push') {
     const w = pushWindow(sh.pushes);
     const times = (s.pushes[slug || '?'] || []).filter((t) => t > now - w.ms).map((t) => [t, 1]);
-    out.push([roomAt(times, w.ms, w.count, 1), `the ${role} share of pushes to ${slug || 'the repository'}, ${sh.pushes < 1 ? `one every ${w.ms / MINUTE} minutes` : `${w.count} a minute`}`]);
+    out.push([roomAt(times, w.ms, w.count, 1), `the ${role} share of pushes to ${slug || 'the repository'}, ${sh.pushes < 1 ? `one every ${(w.ms / MINUTE).toFixed(2)} minutes` : `${w.count} a minute`}${stopped ? ' (borrowed while development is stopped)' : ''}`]);
   }
   return out;
 }
@@ -176,13 +206,14 @@ function record(s, { kind, slug, now }) {
 export function take({ kind, role = currentRole(), slug = null, file = PACE_FILE, nowMs = Date.now, wait = realSleep, say = (l) => console.error(l) } = {}) {
   const first = nowMs();
   let said = false;
+  let stopped = false;
   for (let i = 0; ; i++) {
     let until = 0;
     let why = '';
     withLock(file, () => {
       const s = load(file);
       const now = nowMs();
-      const all = limits(s, { kind, role, slug, now });
+      const all = limits(s, { kind, role, slug, now, stopped });
       for (const [t, name] of all) if (t > until) { until = t; why = name; }
       // the second between writes, after a write that itself waited, is named by what that write waited for
       const behind = all.find(([t, name]) => name !== 'one second between writes' && t > now && t >= until - GAP);
@@ -193,6 +224,8 @@ export function take({ kind, role = currentRole(), slug = null, file = PACE_FILE
       }
     });
     if (!until) return;
+    // a request that would wait asks once whether development is stopped; if so it is judged again on the borrowed shares
+    if (!stopped && STOPPED_SHARES[role] && stoppedNow()) { stopped = true; continue; }
     if (until - first > LONGEST || i > 10000) throw new Fail(`waiting for ${why} would take ${Math.ceil((until - first) / 60000)} minutes: run the command again after ${utc(until)}`);
     if (!said && until - nowMs() > SAY_AFTER) { say(`p4: waiting ${Math.ceil((until - nowMs()) / 1000)} s for ${why}`); said = true; }
     wait(until - nowMs());

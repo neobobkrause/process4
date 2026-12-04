@@ -20,13 +20,13 @@ In your copy (`/root/process4/current`), the files whose names begin: `design/` 
 - Make your own hourly scheduled wake.
 - Message a session; archive a session, and remove the scheduled wake of a session you archive.
 - Name yourself `<product> ROOT #<generation>`: one more than your handover record's generation (one if none), recorded there. The watcher, ARCH and the coordinator name themselves.
-- Record the live PROCESS in the roles record's `process` field from the message PROCESS sends you on its start; on your own start, if `process` names a PROCESS, message it your address so it can keep reaching you.
+- Record the live PROCESS in the roles record's `process` field from the message PROCESS sends you on its start; on your own start, if `process` names a PROCESS, message it your address so it can keep reaching you; where that PROCESS no longer answers (after an account switch), message your address to the highest-numbered `PROCESS #<n>` in your account's session listing, and record it once it answers.
 - `p4 state read`; `p4 state write --create`, once; `p4 state write` for the roles record, the wakes record and your handover record.
 - Set up the product's state service where `process.json` (or your environment) names one: `p4 state import` to populate it from the current GitHub state before you read the shared state where the store is empty (re-runnable), and `p4 reconcile` where the store and GitHub diverge. Where none is named, there is none to set up.
 - Start workers inside yourself.
 
 ## Rules
-1. Your first act is to fetch the newest copy of your branch; stop if you cannot. Then, where your state service is configured and holds no records yet (a first setup), populate it with `p4 state import` before you read any shared-state record, so you read the populated store and not an empty one. Then read the roles record. If it names sessions, this is a restart: first archive every session named in the roles and lanes records but PROCESS, and every open job's session.
+1. Your first act is to fetch the newest copy of your branch; stop if you cannot. Then, where your state service is configured and holds no records yet (a first setup), populate it with `p4 state import` before you read any shared-state record, so you read the populated store and not an empty one. Then read the roles record. If it names sessions, this is a restart: first archive every session named in the roles and lanes records but PROCESS, and every open job's session; where your state service is configured, record any you cannot archive as ended there, in one `p4 sessions --from` run marking their ids archived.
 2. Then start the watcher, then ARCH and the coordinator, and make your hourly wake.
 3. At each wake, write the time in the wakes record and read the stop record. Your wake does not undo a stop on the owner's word.
 4. A stopped session is first woken by a message from you. If it has not answered by your next wake, replace it, or ask ARCH to where ARCH started it.

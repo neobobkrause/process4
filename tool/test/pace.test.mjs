@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branch, jobText, merge, nextJob, open, stateWrite } from '../lib/commands.mjs';
-import { JOB_CHARGE, SHARES, note, paceState, roleFor, roomAt, setBulk, take } from '../lib/pace.mjs';
+import { JOB_CHARGE, SHARES, STOPPED_SHARES, note, paceState, roleFor, roomAt, setBulk, setStopProbe, sharesFor, take } from '../lib/pace.mjs';
 import { mergedKinds } from '../lib/round.mjs';
 import { mark, readRecords, writeRecord } from '../lib/state.mjs';
 import { Fail, git, makeGh, methodOf } from '../lib/util.mjs';
@@ -321,4 +321,37 @@ test('each starting text\'s p4 line gives its role as --as <role>, the filled jo
   assert.match(job, /`p4` means `node \/root\/process4\/current\/tool\/p4\.mjs --as job`/);
   assert.ok(Buffer.byteLength(job) <= 8192);
   // the filled walking text: walk.test.mjs
+});
+
+// The owner's "Decision: A and B, fix $HOME, borrow while stopped, fold the texts" (4 Dec 2026): while development is stopped,
+// no job runs, so the standing roles borrow the eight jobs' idle shares, in proportion, and the total stays at the 95%.
+test('while stopped, the standing roles borrow the idle jobs\' shares, and together take no more than the jobs held', () => {
+  const standing = { arch: 1, coordinator: 1, root: 1, watcher: 1, lane: 4 };
+  for (const m of ['minute', 'hour', 'points', 'pushes']) {
+    const extra = Object.entries(standing).reduce((n, [r, k]) => n + (STOPPED_SHARES[r][m] - SHARES[r][m]) * k, 0);
+    assert.ok(extra >= 0 && extra <= 8 * SHARES.job[m] + 1e-9, `${m}: ${extra}`);
+    for (const r of Object.keys(standing)) assert.ok(STOPPED_SHARES[r][m] >= SHARES[r][m], `${r} ${m}`);
+  }
+  for (const r of ['job', 'walker', 'process']) assert.equal(sharesFor(r, true), SHARES[r]);
+  assert.equal(sharesFor('coordinator', false), SHARES.coordinator);
+});
+
+test('a push that would wait asks once whether development is stopped, and waits on the borrowed share if so', () => {
+  let asked = 0;
+  try {
+    for (const [stopped, expect] of [[false, 369231], [true, 150451]]) {
+      const c = clock();
+      const f = file();
+      asked = 0;
+      setStopProbe(() => { asked++; return stopped; });
+      take({ kind: 'push', role: 'coordinator', slug: 'o/a', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+      take({ kind: 'push', role: 'coordinator', slug: 'o/a', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+      assert.deepEqual(c.waits, [expect], `stopped ${stopped}`);
+      assert.equal(asked, 1, 'the stop is asked only when a request would wait, and once');
+      if (stopped) assert.match(c.said[0], /one every 2\.51 minutes \(borrowed while development is stopped\)/);
+      else assert.match(c.said[0], /one every 6\.15 minutes$/);
+    }
+  } finally {
+    setStopProbe(null);
+  }
 });
