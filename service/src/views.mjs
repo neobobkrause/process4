@@ -71,8 +71,13 @@ export function anomalies(s, { now, y = false, grace = 10 } = {}) {
   const out = { merged_not_archived: [], ready_waiting: [], open_no_session: [], over_slots: null, outside_charter: [], scope_vs_charter: [] };
   for (const j of Object.values(s.jobs)) {
     const ended = j.merged_at || j.closed_at;
-    if (ended && (!j.session || !s.sessions[j.session]?.archived) && mins(ended, now) >= grace) {
-      out.merged_not_archived.push({ pr: j.pr, module: j.module, ended, for_min: mins(ended, now), session: j.session || 'not recorded' });
+    // Only a job whose session the store knows (a session fact recorded for it) and has not recorded archived is a lapse to
+    // flag. A job with no session, or one whose session was never recorded (the jobs imported from GitHub carry none), is
+    // history the store cannot archive, not a lapse: counting it kept the tile at ~600 for good and hid a real one (the owner's
+    // "Decision: as recommended", 4 Dec 2026; process/research/panel-staleness-04dec.md).
+    const known = j.session ? s.sessions[j.session] : null;
+    if (ended && known && !known.archived && mins(ended, now) >= grace) {
+      out.merged_not_archived.push({ pr: j.pr, module: j.module, ended, for_min: mins(ended, now), session: j.session });
     }
     if (j.state === 'open') {
       if (!j.session && mins(j.opened.at, now) >= grace) out.open_no_session.push({ pr: j.pr, module: j.module, label: j.label, opened: j.opened.at, for_min: mins(j.opened.at, now) });
@@ -255,6 +260,37 @@ export function statuses(s, { now = null, notes = null } = {}) {
   };
 }
 
+// The standing roles as the roles RECORD names them (the shared-state `roles` record, ROOT's single-writer authority;
+// design part 4 §4). statuses() infers holders from the session-fact log, which keeps sessions ended at refreshes and account
+// switches unarchived, so it names old holders with conflicts that do not exist; the record does not. Each role key the
+// record holds (root, watcher, arch, coordinator, process) maps to its session: a plain session id, or an object carrying
+// session/id/address. The title and generation come from the session fact for that session where one exists (the record may
+// carry its own generation); otherwise only the session id is known. A role the record leaves empty ('none', null) is shown
+// with no session. Never a conflict: the record names one holder per role. Null record → no roles. A pure view.
+const NO_HOLDER = new Set(['', 'none', 'null', '-', '—']);
+export function rolesFromRecord(s, record) {
+  const data = record && typeof record === 'object' && !Array.isArray(record) ? record : null;
+  const out = {};
+  if (!data) return out;
+  for (const [key, v] of Object.entries(data)) {
+    const role = String(key).toLowerCase();
+    if (!ROLE_WORDS.has(role)) continue;
+    const raw = v && typeof v === 'object' ? (v.session ?? v.id ?? v.address ?? null) : v;
+    const id = raw == null || NO_HOLDER.has(String(raw).trim().toLowerCase()) ? null : String(raw).trim();
+    const fact = id ? s.sessions?.[id] : null;
+    const factRole = fact ? roleOf(fact) : null;
+    const recGen = v && typeof v === 'object' ? Number(v.generation ?? v.gen) : NaN;
+    out[role] = {
+      session: id,
+      title: fact?.title || null,
+      generation: factRole?.gen ?? (Number.isFinite(recGen) ? recGen : null),
+      conflict: null,
+      source: 'record',
+    };
+  }
+  return out;
+}
+
 // The build plan of purposes the store holds (null when none): the current purpose, the purposes still ahead (next) and those
 // already past (done). Each entry carries the purpose's kind, name, focus, condition and n; the current one its index too. A
 // pure view — it stores nothing. The current purpose drives the charter (gating reads the charter unchanged), so this is the
@@ -339,21 +375,33 @@ function purposeStopFromNotes(notes) {
   return n ? { purpose: n.purpose || null, words: n.words || null } : null;
 }
 
-export function dashboard(s, { now = null, y = false, round = null, stop = null, notes = null } = {}) {
-  // The owner's stop and the slot number live in the shared-state RECORDS (written by `state write stop`/`standing-notes`),
-  // not in events — the store has no stop.set/slots.set event source — so the worker reads them from the records table and
-  // passes them in, the same way `round` is. Where no record is passed (older callers, tests), the event-derived state is
-  // the fallback. Roles come from the session facts the `sessions` feed provides (statuses), which the import does not carry.
+// The owner's stop as the views should read it: the `stop` RECORD where the worker passes it (the store has no stop.set event
+// source), else the event-derived s.stop. R4.1: because there is no stop.set event, s.stop is null even while the owner's stop
+// (the record) stands, so the derived views would otherwise show work proceeding under a halt — a `next` module, an un-held
+// ready job flagged as stuck. This threads the record stop into the state the views read. `sv` is that state, `stopInfo` the
+// stop's words and time (null while running). The dashboard and the anomalies route both use it, so the panel's anomaly tile
+// (the dashboard's counts) and its "show" list (the anomalies route) agree while halted.
+export function withStop(s, stop = null) {
   const stopped = stop ? !!stop.stopped : !!s.stop;
   const stopInfo = stopped
     ? (stop ? { words: stop.words || '', at: stop.since || stop.at || null } : { words: s.stop.words, at: s.stop.at })
     : null;
-  // R4.1: because the store has no stop.set event, s.stop is null even while the owner's stop (the record) stands, so the
-  // derived views below would otherwise show work proceeding under a halt — a `next` module, an un-held ready job flagged as
-  // stuck. Thread the record stop into the state the views read, so `next` returns null-with-stop and the anomalies are
-  // stop-aware. The dashboard must never show the process working while it is halted.
   const sv = stopped && !s.stop ? { ...s, stop: { words: stopInfo.words, at: stopInfo.at } } : s;
+  return { sv, stopped, stopInfo };
+}
+
+export function dashboard(s, { now = null, y = false, round = null, stop = null, notes = null, roles: rolesRecord } = {}) {
+  // The owner's stop and the slot number live in the shared-state RECORDS (written by `state write stop`/`standing-notes`),
+  // not in events — the store has no stop.set/slots.set event source — so the worker reads them from the records table and
+  // passes them in, the same way `round` is. Where no record is passed (older callers, tests), the event-derived state is
+  // the fallback. The dashboard must never show the process working while it is halted (R4.1; withStop).
+  // Roles: the worker passes the `roles` RECORD (null where none is written), and the standing roles are resolved from it
+  // (rolesFromRecord) — the record is the authority; the session-fact inference (statuses) names old holders with false
+  // conflicts. Only a caller that passes no `roles` at all (older callers, tests) falls back to the inferred roles.
+  const { sv, stopped, stopInfo } = withStop(s, stop);
   const st = statuses(sv, { now });
+  const fromRecord = rolesRecord !== undefined;
+  const roles = fromRecord ? rolesFromRecord(sv, rolesRecord) : st.roles;
   const q = mergeQueue(sv, { now, y });
   const n = next(sv, { now });
   const a = anomalies(sv, { now, y });
@@ -372,11 +420,12 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
   const atOrAfter = (t) => !roundSince || (t ? ms(t) >= ms(roundSince) : false);
   const windowMerged = roundSince ? Object.values(sv.jobs).filter((j) => j.state === 'merged' && atOrAfter(j.merged_at)).length : l.totals.merged;
   const windowClosed = roundSince ? Object.values(sv.jobs).filter((j) => j.state === 'closed' && atOrAfter(j.closed_at)).length : l.totals.closed;
-  // R4.3: which store-only facts have been fed. The import carries only what GitHub holds (R2.1); the build plan, the charter
-  // and the session facts (roles) are store-only, re-established after a bring-up by ARCH (plan set / charter set /
-  // sessions --from). A feed that is absent while the store already has events means "not fed yet" — distinct from a store
-  // that is genuinely empty — so the panel can say so and name the command, instead of a bare empty state (R4.3).
-  const feeds = { any: sv.seq > 0, plan: s.plan != null, charter: s.charter != null, roles: Object.keys(st.roles).length > 0 };
+  // R4.3: which store-only facts have been fed. The import carries only what GitHub holds (R2.1); the build plan and the
+  // charter are store-only, re-established after a bring-up by ARCH (plan set / charter set). The roles are fed by the roles
+  // record (ROOT writes it; the import carries it) or, for a caller passing no record, by the session facts (sessions --from).
+  // A feed that is absent while the store already has events means "not fed yet" — distinct from a store that is genuinely
+  // empty — so the panel can say so and name what feeds it, instead of a bare empty state (R4.3).
+  const feeds = { any: sv.seq > 0, plan: s.plan != null, charter: s.charter != null, roles: Object.keys(roles).length > 0 };
   return {
     now,
     running: !stopped,
@@ -402,7 +451,8 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
       next: n.next ? { module: n.next.module, kind: n.next.kind } : null,
       next_why: n.next ? null : n.why,
     },
-    roles: st.roles,
+    roles,
+    roles_source: fromRecord ? 'record' : 'sessions',
     anomaly_counts: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, Array.isArray(v) ? v.length : v ? 1 : 0])),
     words_recorded: s.words.length,
     latest_words: s.words.slice(-3).reverse().map((w) => ({ at: w.at, marked: w.marked, text: w.text })),

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fold, validate } from '../src/reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView, planProgress } from '../src/views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView, planProgress, rolesFromRecord, withStop } from '../src/views.mjs';
 
 let seq = 0;
 const ev = (at, kind, body, actor = null) => ({ seq: ++seq, at: `2026-11-26T${at}:00.000Z`, kind, body, actor });
@@ -61,6 +61,7 @@ test('anomalies: merged not archived, open with no session, over slots, outside 
     mods(4, 0),
     ev('20:01', 'charter.set', { words: 'Instruction: convert every module in order, conversions only', kind: 'conversions-only' }),
     ev('20:02', 'slots.set', { number: 1 }),
+    ev('20:04', 'session.created', { session: 'A', title: 'proddy m1 #1' }),
     ev('20:05', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion', session: 'A' }),
     ev('20:06', 'job.merged', { pr: 1 }),
     ev('20:07', 'job.opened', { pr: 2, module: 'm2', kind: 'conversion' }),
@@ -75,6 +76,39 @@ test('anomalies: merged not archived, open with no session, over slots, outside 
   assert.equal(a.scope_vs_charter.length, 1);
   const s2 = fold([...[mods(1, 0), ev('20:05', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion', session: 'A' }), ev('20:06', 'job.merged', { pr: 1 })], ev('20:07', 'session.archived', { session: 'A' })]);
   assert.equal(anomalies(s2, { now: '2026-11-26T21:00:00.000Z' }).merged_not_archived.length, 0);
+});
+
+// The owner's "Decision: as recommended" (4 Dec 2026; process/research/panel-staleness-04dec.md): merged-not-archived counts
+// only a job whose session the store has recorded and not archived. A job with no session (the ~590 imported from GitHub) or
+// one naming a session the store never recorded is history, not a lapse, and is not counted; nor is one ended inside grace.
+test('anomalies: merged-not-archived counts only jobs whose session is recorded and not archived', () => {
+  const s = fold([
+    mods(6, 0),
+    ev('20:00', 'session.created', { session: 'LIVE', title: 'proddy m1 #1' }),
+    ev('20:00', 'session.created', { session: 'DONE', title: 'proddy m2 #1' }),
+    // a recorded, unarchived session whose job merged: the one real lapse
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion', session: 'LIVE' }),
+    ev('20:02', 'job.merged', { pr: 1 }),
+    // a recorded session, archived: no lapse
+    ev('20:01', 'job.opened', { pr: 2, module: 'm2', kind: 'conversion', session: 'DONE' }),
+    ev('20:02', 'job.merged', { pr: 2 }),
+    ev('20:03', 'session.archived', { session: 'DONE' }),
+    // imported history: no session at all, merged and closed
+    ev('20:01', 'job.opened', { pr: 3, module: 'm3', kind: 'conversion' }),
+    ev('20:02', 'job.merged', { pr: 3 }),
+    ev('20:01', 'job.opened', { pr: 4, module: 'm4', kind: 'ordinary' }),
+    ev('20:02', 'job.closed', { pr: 4 }),
+    // a session id the store never recorded (no session fact): history it cannot archive
+    ev('20:01', 'job.opened', { pr: 5, module: 'm5', kind: 'conversion', session: 'GHOST' }),
+    ev('20:02', 'job.merged', { pr: 5 }),
+  ]);
+  const a = anomalies(s, { now: '2026-11-26T21:00:00.000Z' });
+  assert.deepEqual(a.merged_not_archived.map((x) => x.pr), [1]);
+  assert.equal(a.merged_not_archived[0].session, 'LIVE');
+  // inside the grace minutes it is not yet flagged
+  assert.equal(anomalies(s, { now: '2026-11-26T20:05:00.000Z' }).merged_not_archived.length, 0);
+  // the dashboard's count (the panel's tile) is the same list's length
+  assert.equal(dashboard(s, { now: '2026-11-26T21:00:00.000Z' }).anomaly_counts.merged_not_archived, 1);
 });
 
 test('R7.1: a tranche.dropped reverts converted-state for conversions at or before the drop, keeping those merged since', () => {
@@ -389,8 +423,8 @@ test('R2.1/R6.3/R9.1 bring-up round-trip: a bare import is honest-but-degraded; 
   // The documented bring-up/cut-over path (requirements-register "bring-up checklist"): import carries only what GitHub holds
   // (modules, the job lifecycle, the eight records), NOT the store-only charter/plan or the session facts (R2.1). So right after
   // a bare import the dashboard is honest-but-degraded: no plan/charter/roles fed (R4.3), next() falls back to ordinary "every
-  // kind, earliest first" rather than the owner's sequence, and merged-not-archived is noisy because no session.archived was fed
-  // (R2.4, mitigated by the session feed). ARCH then re-sets the plan/charter and runs sessions --from (R6.3, R9.1), after which
+  // kind, earliest first" rather than the owner's sequence; merged-not-archived stays quiet for the imported history, whose
+  // sessions the store never recorded (R2.4; scoped 4 Dec 2026). ARCH then re-sets the plan/charter and runs sessions --from (R6.3, R9.1), after which
   // the views are correct. This encodes that civicsmith's imminent bring-up path works as documented.
   const imported = fold([
     mods(3, 1), // m1 converted (a prior tranche), m2/m3 not — the state import carries converted-state from GitHub
@@ -403,7 +437,8 @@ test('R2.1/R6.3/R9.1 bring-up round-trip: a bare import is honest-but-degraded; 
   assert.equal(n1.charter.words, null, 'no charter recorded after a bare import');
   assert.deepEqual(n1.next, { module: 'm2', kind: 'conversion' }, 'without a charter, next falls back to the earliest unconverted module');
   assert.match(n1.why, /no charter recorded/);
-  assert.deepEqual(anomalies(imported, { now: '2026-11-26T21:00:00.000Z' }).merged_not_archived.map((x) => x.pr), [1], 'noisy: the pre-import merge has no session.archived fed');
+  // the pre-import merge names a session the store never recorded: history, not a lapse, so it is not flagged (4 Dec 2026)
+  assert.equal(anomalies(imported, { now: '2026-11-26T21:00:00.000Z' }).merged_not_archived.length, 0, 'an unrecorded session is history, not a lapse');
   // ARCH re-sets the plan (syncs the charter) and feeds the session listing (sessions --from): the documented re-set.
   const brought_up = fold([
     mods(3, 1),
@@ -549,4 +584,68 @@ test('a block ends when each module it names merges after it was recorded, as on
   assert.equal(s3.jobs['3'].blocked.by, 'm1');
   // and the merge gate no longer holds the unblocked job as blocked
   assert.ok(!mergeQueue(s, {}).not_ready.some((x) => x.pr === 3 && /blocked/.test(x.why)));
+});
+
+// The owner's "Decision: as recommended" (4 Dec 2026; process/research/panel-staleness-04dec.md): the panel's Standing roles
+// card resolves each role from the roles RECORD (ROOT's single-writer authority), not from the session-fact inference, which
+// named old holders (sessions ended at refreshes and account switches, never recorded archived) with conflicts that did not
+// exist. Title and generation come from the session fact where one exists; else the session id alone. Never a conflict.
+test('dashboard roles: resolved from the roles record, with title/generation from a session fact, and no false conflicts', () => {
+  const s = fold([
+    // the old cohort, never recorded archived: statuses() infers these, with conflicts
+    ev('20:00', 'session.created', { session: 'C26', title: 'proddy coordinator #26' }),
+    ev('20:00', 'session.created', { session: 'C27', title: 'proddy coordinator #27' }),
+    ev('20:00', 'session.created', { session: 'W41', title: 'proddy watcher #41' }),
+    ev('20:00', 'session.created', { session: 'W40', title: 'proddy watcher #40' }),
+    ev('20:00', 'session.created', { session: 'R20', title: 'proddy ROOT #20' }),
+    // the current holders: one with a session fact, the rest without
+    ev('20:01', 'session.created', { session: 'C29', title: 'proddy coordinator #29' }),
+  ]);
+  const inferred = statuses(s, {}).roles;
+  assert.ok(inferred.watcher.conflict, 'the inference shows a conflict the record does not have');
+  const record = { root: 'R21', watcher: { session: 'W45', generation: 45 }, arch: 'A51', coordinator: 'C29', process: 'none', lanes: 'ignored', updated: '2026-12-04' };
+  const d = dashboard(s, { now: '2026-12-04T05:33:00.000Z', roles: record });
+  assert.equal(d.roles_source, 'record');
+  assert.deepEqual(Object.keys(d.roles).sort(), ['arch', 'coordinator', 'process', 'root', 'watcher'], 'only role keys; other fields are not roles');
+  // a holder with a session fact keeps its title and generation
+  assert.deepEqual(d.roles.coordinator, { session: 'C29', title: 'proddy coordinator #29', generation: 29, conflict: null, source: 'record' });
+  // no session fact: the session id, and a generation only where the record itself carries one
+  assert.deepEqual([d.roles.root.session, d.roles.root.title, d.roles.root.generation], ['R21', null, null]);
+  assert.deepEqual([d.roles.watcher.session, d.roles.watcher.title, d.roles.watcher.generation], ['W45', null, 45]);
+  assert.equal(d.roles.arch.session, 'A51');
+  // an empty holder ('none') is shown with no session
+  assert.equal(d.roles.process.session, null);
+  // never a conflict, whatever the session facts say
+  assert.ok(Object.values(d.roles).every((r) => r.conflict === null));
+  assert.equal(d.feeds.roles, true);
+  // no roles record written (the worker passes null): no roles, and the feed reads not fed — not the inferred old cohort
+  const none = dashboard(s, { now: '2026-12-04T05:33:00.000Z', roles: null });
+  assert.deepEqual(none.roles, {});
+  assert.equal(none.feeds.roles, false);
+  // a caller passing no roles at all (older callers) keeps the inferred roles
+  const legacy = dashboard(s, { now: '2026-12-04T05:33:00.000Z' });
+  assert.equal(legacy.roles_source, 'sessions');
+  assert.deepEqual(legacy.roles, inferred);
+  // rolesFromRecord is null-safe and ignores a garbled record
+  assert.deepEqual(rolesFromRecord(s, null), {});
+  assert.deepEqual(rolesFromRecord(s, ['x']), {});
+  assert.deepEqual(rolesFromRecord(s, 'x'), {});
+  // the record is not the pacer's input: statuses (liveFleet's /statuses) is unchanged by it
+  assert.deepEqual(statuses(s, {}).roles, inferred);
+});
+
+test('withStop: the stop record makes the anomalies stop-aware, as the dashboard is, so the tile and its list agree', () => {
+  const s = fold([mods(2, 2), ev('20:00', 'job.opened', { pr: 1, module: 'm2', session: 'J' }), ev('20:05', 'job.tests', { pr: 1, passed: true })]);
+  const now = '2026-11-26T22:00:00.000Z';
+  assert.equal(anomalies(s, { now }).ready_waiting.length, 1, 'running: a ready job nothing holds is flagged');
+  const stop = { stopped: true, words: 'Instruction: stop.', since: '2026-11-26T21:00:00.000Z' };
+  const { sv, stopped, stopInfo } = withStop(s, stop);
+  assert.equal(stopped, true);
+  assert.deepEqual(stopInfo, { words: 'Instruction: stop.', at: '2026-11-26T21:00:00.000Z' });
+  const list = anomalies(sv, { now });
+  assert.equal(list.ready_waiting.length, 0, 'halted: the stop gates the merge, so the wait is expected');
+  assert.equal(dashboard(s, { now, stop }).anomaly_counts.ready_waiting, list.ready_waiting.length, 'the tile counts what the list shows');
+  // no record, or a record saying running: the event state as it is
+  assert.equal(withStop(s, null).sv, s);
+  assert.equal(withStop(s, { stopped: false }).stopped, false);
 });

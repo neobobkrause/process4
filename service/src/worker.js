@@ -3,7 +3,7 @@
 // derived views from the folded state. Local prototype only: run with Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard } from './views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, withStop } from './views.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -152,6 +152,9 @@ export class P4StateProduct extends DurableObject {
     const y = ['on', '1', 'true'].includes(q.y);
     // ?asof=<time>: the views as they stood then, from the log's events up to that time (folded afresh, not stored)
     const s = q.asof ? this.foldUntil(q.asof) : this.state;
+    // A shared-state record's content: records are stored as { data, words } by tool/lib/stateservice.mjs writeRecord, so the
+    // content is .data (a bare value is taken as is). Null where the record is not written.
+    const rec = (key) => { const r = this.sql.exec('SELECT data FROM records WHERE key = ?', key).toArray()[0]; if (!r) return null; const v = JSON.parse(r.data); return v?.data ?? v; };
     try {
       switch (`${req.method} ${url.pathname}`) {
         case 'POST /events': return this.append(role, await req.json());
@@ -160,7 +163,9 @@ export class P4StateProduct extends DurableObject {
         case 'GET /brief': return json(brief(s, { role: q.role || 'arch', session: q.session || null, now, y, max: Number(q.max || 8000) }));
         case 'GET /next': return json(next(s, { now }));
         case 'GET /owed': return json(owed(s, { session: q.session, now, y }));
-        case 'GET /anomalies': return json(anomalies(s, { now, y, grace: Number(q.grace ?? 10) }));
+        // stop-aware as the dashboard is (the owner's stop lives in the stop record; withStop), so the panel's anomaly tile (the
+        // dashboard's counts) and its "show" list (this route) agree while development is halted; an --asof read is left as it was
+        case 'GET /anomalies': return json(anomalies(q.asof ? s : withStop(s, rec('stop')).sv, { now, y, grace: Number(q.grace ?? 10) }));
         case 'GET /merge-queue': return json(mergeQueue(s, { now, y }));
         case 'GET /ledger': return json(ledger(s, { now }));
         case 'GET /statuses': {
@@ -173,8 +178,9 @@ export class P4StateProduct extends DurableObject {
           // round, the owner's stop and the slot number live in the shared-state RECORDS (stored as { data, words } by
           // tool/lib/stateservice.mjs writeRecord; their content is .data), not in events — so the dashboard reads them from
           // the records table and passes them in. (running/stop and slots have no stop.set/slots.set event source.)
-          const rec = (key) => { const r = this.sql.exec('SELECT data FROM records WHERE key = ?', key).toArray()[0]; if (!r) return null; const v = JSON.parse(r.data); return v?.data ?? v; };
-          return json(dashboard(s, { now, y, round: rec('round'), stop: rec('stop'), notes: rec('standing-notes') }));
+          // The standing roles are resolved from the roles record (the authority; null where none is written), not inferred
+          // from the session facts.
+          return json(dashboard(s, { now, y, round: rec('round'), stop: rec('stop'), notes: rec('standing-notes'), roles: rec('roles') }));
         }
         case 'GET /records': {
           if (q.key) { const r = this.sql.exec('SELECT key, data, seq, at FROM records WHERE key = ?', q.key).toArray()[0]; return r ? json({ ...r, data: JSON.parse(r.data) }) : json({ error: `no record ${q.key}` }, 404); }
