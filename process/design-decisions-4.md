@@ -31,9 +31,30 @@ terms of the classifier: a session reading its starting text cold can take "so t
 coaching to evade a safety check, and refuse to start. Where a role spawns sessions and the classifier
 refuses that, `mcp__claude-code-remote__create_session` is allowed the same way. The allow and deny rules themselves live in
 each repository's `.claude/settings.json`, which the owner commits and merges (CLAUDE.md/settings are his alone); PROCESS
-records the decision and folds the convention into the governing texts, and hands each product's ROOT the block for the owner's
-merge there. The mitigation only loosens a gate; it adds none (rule 2). Folded: build text 1 §3; design part 7 §5. Grounds:
+records the decision and folds the convention into the governing texts, and hands each product's **coordinator** the block for
+the owner's merge there (not ROOT, whose starting text bars it from relaying the owner's approvals — ROOT rule 9). The mitigation only loosens a gate; it adds none (rule 2). Folded: build text 1 §3; design part 7 §5. Grounds:
 `process/research/classifier-refusals-03dec.md`.
+
+**Trust: the measured gap and its fix (4 December 2026, #57).** A repository `permissions.allow` rule is honoured only once
+that workspace's trust dialog has been accepted; a cloud session never shows one, and `~/.claude.json` (`/root/.claude.json`)
+carries no trust record for the clone, so the rule is **ignored at the trust gate before the classifier is even consulted** —
+`claude doctor` reports *"Ignoring … permissions.allow entry … this workspace has not been trusted"*. Measured on a fresh
+PROCESS #57 session started after PR 611 merged the rule in this repository: the standalone p4 line still recorded
+`reason_type: classifier`, not `rule`. So the repo-committed rule (PR 611 here; the owner's civicsmith-copy edit) is a correct
+**half** that does nothing until the workspace is trusted — the mechanism "a matching allow rule short-circuits the classifier"
+is sound, but a cloud session does not load the repo rule on its own. The owner was given three ways to close the gap (rule 1):
+**A** trust each workspace from the sessions' cloud environment; **B** move the allow rule to user scope (`~/.claude/settings.json`,
+not trust-gated); **C** no change. He chose A. The fix: the environment's setup script writes
+`projects["<clone path>"].hasTrustDialogAccepted: true` into `~/.claude.json` for each cloned repository, beside the `autoMode`
+block — an **environment** change the owner approves at the harness's settings prompt (design part 7 §5; his standing approval
+for the settings proposal), not a repository commit. It reaches every repository that shares the environment (the process
+repository and the products on it) at each session's next fresh start; the repo-committed allow rules (PR 611, the civicsmith-copy
+edit) remain and become effective once their workspace is trusted. **Verified (4 December 2026, #57):** on a fresh session under
+the amended setup script, `claude doctor` shows no trust warning and the standalone p4 line resolves `reason_type:
+subcommandResults` — a deterministic rule-path accept, the classifier bypassed — so the broad `node /…/tool/p4.mjs --as <role> *`
+form is **not** dropped on auto-mode entry and needs no narrowing. Running sessions pick the fix up only when they restart on the
+environment (for a product, its move to the version); the slot number is not raised until a product's roles have restarted and
+are confirmed free of the friction. Folded: design part 7 §5. Grounds: `process/research/restart-friction-04dec.md` (F1).
 
 **Why.** On 3 December 2026 GitHub refusals began hitting jobs as well as PROCESS "constantly" after a month clear; work was
 at risk (civicsmith subresources #5's conversion commit sat unpushed in its container after two refused pushes). PROCESS #54
@@ -58,7 +79,8 @@ fixed folder for the copy so the rule holds no wildcard; **C** no change. He cho
 **The owner's words.** 3 December 2026, in PROCESS #54's session: "Decision: adopt A". On the starting texts' wording,
 4 December 2026, in PROCESS #56's session: "Decision: A, but fold the change in, don't just append". On the role in the
 command and a fixed folder for the copy (A and B of the restart audit), 4 December 2026, a comment on his Process4 standing
-page: "Decision: as recommended".
+page: "Decision: as recommended". On the measured trust gap and option A (trust each workspace from the environment),
+4 December 2026, in PROCESS #57's session: "Decision: proceed with A".
 
 ### Subject: The control panel shows the build plan's progress
 

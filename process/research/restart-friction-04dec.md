@@ -64,6 +64,17 @@ Both A and B are an environment change the owner approves at the harness prompt 
 settings proposal). dd4's classifier entry and design 7b §5 (which say the repo `permissions.allow` is read and works) need the
 trust requirement folded in once he chooses — HELD until his word.
 
+**F1 — RESOLVED (4 Dec, PROCESS #57).** The owner's "Decision: proceed with A" (4 Dec, #57 session). BUILT: the BioDefault
+setup script now writes `projects["<clone path>"].hasTrustDialogAccepted: true` into `~/.claude.json` for each cloned repo
+(idempotent; owner-approved at the harness settings prompt). VERIFIED on a fresh session (archived one-shot worker): `claude
+doctor` shows no "has not been trusted" warning and the standalone p4 line resolves `reason_type: subcommandResults` — a
+rule-path accept, classifier bypassed; the broad `node tool/p4.mjs --as <role> *` form is NOT dropped on auto-mode entry, so no
+narrowing is needed. Folded into dd4's classifier entry and design 7b §5. Reaches running sessions only on restart; a product
+collects it on its move to the version, after which its slot number may be raised. civicsmith-copy shares BioDefault, so the one
+change fixes it too. The repo-committed allow rules (PR 611 here; the owner's civicsmith-copy edit) stay and become effective
+once their workspace is trusted. The approvals-route wording (dd4) corrected: a settings/approvals block routes to a product's
+coordinator, not ROOT (ROOT rule 9).
+
 **F2. A service record could not return to an earlier value (tool fault — FIXED here).** `serviceWriteRecord` keyed each
 `record.put` by its content hash alone, so A→B→A folded into the first A's event: the service wrote nothing and the tool printed
 "wrote". Measured: coordinator #26's lift `{stopped:false}` twice "wrote 37 bytes" and the stop still read true (00:11Z); it got
