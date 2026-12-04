@@ -62,3 +62,4 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The tool warns when it runs from a version other than the product names — `design-decisions-4.md`
 - The restart audit's smaller fixes: borrowing while stopped, and the text folds — `design-decisions-4.md`
 - The pacer flexes to actual load, and pushes take a lease from the state service — `design-decisions-4.md`
+- The control panel says how old it is, counts only real lapses, and names the roles from the roles record — `design-decisions-4.md`

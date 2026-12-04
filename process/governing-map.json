@@ -1429,9 +1429,9 @@
       "path": "process/design-decisions-4.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 27400,
+      "bytes": 29210,
       "header": null,
-      "lines": 263,
+      "lines": 283,
       "last_section": "Entries",
       "homes": [
         {
@@ -1468,6 +1468,11 @@
           "subject": "The pacer flexes to actual load, and pushes take a lease from the state service",
           "line": 232,
           "key": "The pacer flexes to actual load, and pushes take a lease from the state service"
+        },
+        {
+          "subject": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record",
+          "line": 265,
+          "key": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record"
         }
       ]
     },
