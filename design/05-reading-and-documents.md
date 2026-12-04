@@ -20,7 +20,7 @@ A Codex re-measurement is owed before these figures govern there (part 8).
 | Value | Figure | What it rests on |
 |---|---|---|
 | The largest single text read in full | 60,000 bytes on Claude Code; 24,000 bytes on Codex until Codex is measured | Set per harness (part 7, section 2). |
-| The largest core read in full together | 175,000 bytes | A role's start read (section 1), held to its budget below this; what is read on demand may grow without bound. Both harnesses. |
+| The largest core read in full together | 175,000 bytes | A role's start read (section 1), held to its budget below this, which is a fallback where a role has none. Both harnesses. |
 | A role's starting text | 8,192 bytes, and at most ten rules | Applies on both harnesses. |
 | The fill level for a refresh | 50 percent | Where a harness shows no fill level, as on Codex, the refresh comes only at a natural pause (part 8). |
 

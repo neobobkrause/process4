@@ -57,7 +57,7 @@ rule as it now stands; the record keeps the owner's exact dated words and the re
 - The records-check gate: GitHub reads recorded test results and re-runs none — `records-check.md`
 - The Auto-mode classifier and the allow-rule mitigation — `classifier.md`
 - The control panel shows the build plan's progress — `panel-plan.md`
-- A conversion purpose hands out a provider correction a blocked conversion waits on, and lets a conversion correct its own module's failing test — `conversion-purpose.md`
+- A conversion purpose hands out a provider correction and lets a conversion fix its own failing test — `conversion-purpose.md`
 - A job commits its own work before it pushes (the job-commit gap) — `job-commit.md`
 - The tool warns when it runs from a version other than the product names — `version-warning.md`
 - The restart audit's smaller fixes: borrowing while stopped, and the text folds — `restart-fixes.md`
@@ -68,3 +68,4 @@ rule as it now stands; the record keeps the owner's exact dated words and the re
 - GitHub only through `p4`: one line in each starting text — `gh-first.md`
 - Workers by default for PROCESS, ARCH and lanes — `workers.md`
 - Putting things to the owner in plain words — `owner-clarity.md`
+- The checks inventory — `checks-inventory.md`

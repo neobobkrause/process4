@@ -111,6 +111,20 @@ test('budgets: a role over its budget is refused under --strict; under it passes
   assert.throws(() => measureSizes(root, null, { budgetsFile: true }), /say --budgets <file>/);
 });
 
+// The 175,000-byte set maximum is a fallback only for a budget-less role; a budgeted role is governed solely by its budget
+// (the owner's "Decision: as recommended", 4 Dec 2026). So a budgeted role over the set maximum reports over-budget alone.
+test('the set maximum is a fallback: a budgeted role over it reports over-budget only; a budget-less role over it still reports reading-set-over-max', () => {
+  const root = fixture();
+  const hugeBytes = measureSizes(root).sets.find((s) => s.role === 'huge').bytes; // 'huge' and 'everything' both exceed SET_MAX
+  const file = join(root, 'b.json');
+  writeFileSync(file, JSON.stringify({ huge: hugeBytes - 1 })); // 'huge' budgeted (and over its budget); 'everything' left budget-less
+  const m = measureSizes(root, null, { budgetsFile: file });
+  const over = m.findings.filter((f) => f.kind === 'reading-set-over-max').map((f) => f.path);
+  assert.ok(!over.includes('huge'), 'a budgeted role gets no reading-set-over-max');
+  assert.ok(over.includes('everything'), 'a budget-less role still gets reading-set-over-max');
+  assert.ok(m.findings.some((f) => f.kind === 'over-budget' && f.path === 'huge'));
+});
+
 test('budgets: read from process/budgets.json by default, and a strict run exits 1 on the over alone', () => {
   const root = makeRepo({
     'design/01-a.md': '# a\n\n## 1. one\n',

@@ -1,4 +1,4 @@
-Length: 123 lines. Last section: "7. A product under the gate".
+Length: 121 lines. Last section: "7. A product under the gate".
 
 # Process4 build text 7: the governing documents and the map
 
@@ -50,8 +50,6 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
 - **`p4 doc check [--strict] [--base <commit>]`** reports these; `--strict` exits 1 on any, as the required run uses it:
   - **length-header** — the `Length: N lines. Last section: "X".` header disagrees with the file (the last-section value
     runs to the final quote on the line).
-  - **size-over-max** — a text over the single-text maximum (60,000 bytes on Claude Code; design part 5, section 2), held
-    or shrunk, never raised to make room.
   - **area-over-max** — an area index over its limit: split it into two areas (section 6).
   - **duplicate-home** — a decision-record subject, or a design or build section number within one part, in two files.
   - **map-missing / map-stale** — no map, or a committed map out of step with the documents.
