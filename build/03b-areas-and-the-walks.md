@@ -8,7 +8,7 @@ Marks: **Decided here:** a choice made in this text. **Unproven:** never shown t
 
 ## 2. Areas
 
-The design fixes what an area is: for the internal walk a screen or a named group of screens, for the external walk a journey.
+What an area is: the design, part 3, section 3.
 
 **Decided here:** the walks' documents are kept as one page for each group of screens and one page for each journey, each under the single-text maximum, with an index page. A group's name is its page's name. Gives: a walking session reads the pages of its areas in full and nothing else, and a group needs no second definition. Costs: the UX lane must shape the documents this way.
 

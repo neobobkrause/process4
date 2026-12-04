@@ -17,7 +17,7 @@ follows: journey <page> / step <number>        (external)
 expects: <the document's own words for what must be so>
 ```
 
-- **Who and when.** The module's job writes the step in the same pull request that meets or changes the requirement. A job given a flaw corrects or adds the step that shows it. ARCH, writing requirement text, names the screen or journey step a requirement serves, by the text's ending (build text 2, section 4), so the job knows what to follow.
+- **Who and when.** The module's job writes the step in the same pull request that meets or changes the requirement. A job given a flaw corrects or adds the step that shows it. A requirement's ending names the screen or journey step it serves (build text 2, section 4), so the job knows what to follow.
 - A step runs only in a walk. A job may run its own step on its own machine while it works; nothing requires it and nothing reads the result.
 - The program that runs steps and serves the product on one machine is itself product code in a module ARCH names. A journey's order comes from the step numbers in its page.
 

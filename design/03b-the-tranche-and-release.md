@@ -6,9 +6,9 @@ Part 3's other sections: 2 and 3 in `03-`.
 
 ## 1. Opening a tranche
 
-- A tranche opens because the product has work to do — requirements added or changed, issues raised by its lanes, flaws found by walks or by jobs, and notices between modules. The owner may give the product a build plan of purposes (part 2, section 3, step 1), whose current purpose sets what the tranche takes on; otherwise there is no single purpose to state. No owner review or approval is needed before a tranche opens: ARCH opens it and draws its scope from the current purpose, recording it where the tranche holds less than all the work (part 2, section 3, step 1).
+- A tranche opens because the product has work to do — requirements added or changed, issues raised by its lanes, flaws found by walks or by jobs, and notices between modules. No owner review or approval is needed before a tranche opens: ARCH opens it and sets its scope (part 2, section 3, step 1).
 - The tranche is built on the tranche branch. The main branch never moves while a tranche runs. There is one lasting tranche branch. After a tranche merges into the main branch, the next tranche goes on from the same branch.
-- A product moves to a changed process version only on the owner's approval (part 6, section 7). A version move loses no work — where no job is open it is made at once; where jobs are open it is made at the next round boundary, or, on the owner's word to move now, open jobs stop and restart from their branches on the new version (as after an approvals edit, part 4, section 7). A move does not change the development running or stopped state: a restarted job resumes active development only where the owner's stop does not stand; where it stands, the jobs are on the new version and stay stopped until he lifts it (part 6, section 7).
+- A product moves to a changed process version only on the owner's approval (part 6, section 7). A version move loses no work — where no job is open it is made at once; where jobs are open it is made at the next round boundary, or, on the owner's word to move now, open jobs stop and restart from their branches on the new version (as after an approvals edit, part 4, section 7). A move does not change the development running or stopped state (part 6, section 7).
 - While a tranche runs, ARCH prepares what the next round or tranche needs.
 
 ## 4. After each round
@@ -43,4 +43,4 @@ The coordinator gives the owner a short account: the tranche's scope where one i
 ## 8. Support beyond the process
 
 - For each product the process keeps a short written procedure for each of three things: promoting a release to installed sites; rolling one back; and handling a problem reported from an installed site.
-- The owner, or whoever runs the product, carries the procedures out. Each is written for the owner as clicks on pages named by their full address; none asks him to edit a file or type a command. No session carries them out.
+- The owner, or whoever runs the product, carries the procedures out. Each is written for the owner in the form of his acts (part 1, section 3). No session carries them out.
