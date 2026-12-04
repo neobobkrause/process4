@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24024,
+      "bytes": 24560,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -1429,9 +1429,9 @@
       "path": "process/design-decisions-4.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 21546,
+      "bytes": 24917,
       "header": null,
-      "lines": 210,
+      "lines": 243,
       "last_section": "Entries",
       "homes": [
         {
@@ -1463,6 +1463,11 @@
           "subject": "The restart audit's smaller fixes: borrowing while stopped, and the text folds",
           "line": 178,
           "key": "The restart audit's smaller fixes: borrowing while stopped, and the text folds"
+        },
+        {
+          "subject": "The pacer flexes to actual load, and pushes take a lease from the state service",
+          "line": 212,
+          "key": "The pacer flexes to actual load, and pushes take a lease from the state service"
         }
       ]
     },

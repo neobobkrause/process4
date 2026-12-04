@@ -14,8 +14,11 @@ const MAX_BODY = 256 * 1024; // one event; a Durable Object's SQLite takes at mo
 // and a `git push` answers with no rate-limit header, so no machine can see the limit coming; each machine alone can only
 // hold its role's static slice of the peak fleet. The product's one object runs each request alone, so it can hand out
 // the six race-free across every machine of the product: a push asks first, and goes only on a grant.
+// Six in any 63.2 s is 5.7 a minute: about 95 percent of GitHub's six, the margin the owner set for every limit ("Decision:
+// A", 27 November 2026; the static push shares also sum to 5.7). The longer window also leaves room for a push that
+// reaches GitHub a little after its grant.
 const PUSH_CAP = 6;
-const PUSH_WINDOW = 60000;
+const PUSH_WINDOW = 63200;
 const SLUG = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const short = (v) => (typeof v === 'string' && v.length <= 100 ? v : null);
 

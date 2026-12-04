@@ -470,7 +470,7 @@ const push = (c, f, role = 'coordinator', slug = 'o/a') => take({ kind: 'push', 
 test('push lease: a granted lease pushes at once, where the static share would have the coordinator wait 6.15 minutes', () => {
   try {
     const asked = [];
-    setPushLeaseProbe((q) => { asked.push(q); return { go: true, at: T0, granted: asked.length, cap: 6, windowMs: 60000 }; });
+    setPushLeaseProbe((q) => { asked.push(q); return { go: true, at: T0, granted: asked.length, cap: 6, windowMs: 63200 }; });
     const c = clock();
     const f = file();
     for (let i = 0; i < 3; i++) push(c, f);

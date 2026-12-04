@@ -187,22 +187,22 @@ test('push lease: keys as the other writes — none or a wrong key refused, a re
   assert.equal((await w('pl-auth').stats()).events, 0);
 });
 
-test('push lease: six a minute are granted; the seventh is refused with the time the oldest ages out; the window slides', async () => {
+test('push lease: six in the window are granted; the seventh is refused with the time the oldest ages out; the window slides', async () => {
   const p = 'pl-cap';
   for (let i = 0; i < 6; i++) {
     const a = await leaseAt(p, 'o/a', T + i * 1000);
     assert.deepEqual([a.go, a.granted, a.cap], [true, i + 1, 6]);
   }
   const no = await leaseAt(p, 'o/a', T + 10000);
-  assert.deepEqual(no, { go: false, retryAt: T + 60000, waitMs: 50000, cap: 6, windowMs: 60000 });
-  assert.equal((await leaseAt(p, 'o/a', T + 59999)).go, false);
+  assert.deepEqual(no, { go: false, retryAt: T + 63200, waitMs: 53200, cap: 6, windowMs: 63200 });
+  assert.equal((await leaseAt(p, 'o/a', T + 63199)).go, false);
   // at the retry time the oldest grant has aged out: one more goes, and the next waits for the second oldest
-  assert.equal((await leaseAt(p, 'o/a', T + 60000)).go, true);
-  const next = await leaseAt(p, 'o/a', T + 60000);
-  assert.deepEqual([next.go, next.retryAt], [false, T + 61000]);
-  // a minute after the last grant every slot is free again
-  for (let i = 0; i < 6; i++) assert.equal((await leaseAt(p, 'o/a', T + 120000 + i)).go, true);
-  assert.equal((await leaseAt(p, 'o/a', T + 120010)).go, false);
+  assert.equal((await leaseAt(p, 'o/a', T + 63200)).go, true);
+  const next = await leaseAt(p, 'o/a', T + 63200);
+  assert.deepEqual([next.go, next.retryAt], [false, T + 64200]);
+  // a window after the last grant every slot is free again
+  for (let i = 0; i < 6; i++) assert.equal((await leaseAt(p, 'o/a', T + 130000 + i)).go, true);
+  assert.equal((await leaseAt(p, 'o/a', T + 130010)).go, false);
 });
 
 test('push lease: each repository has its own six, and each product its own object', async () => {
@@ -215,7 +215,7 @@ test('push lease: each repository has its own six, and each product its own obje
 test('push lease: concurrent asks from many machines get exactly six grants', async () => {
   const res = await Promise.all(Array.from({ length: 40 }, () => lease(svc.keys.writer, 'pl-conc', { slug: 'o/a', role: 'job' }).then((r) => r.json())));
   assert.equal(res.filter((a) => a.go).length, 6);
-  for (const a of res.filter((x) => !x.go)) assert.ok(a.waitMs > 0 && a.waitMs <= 60000 && Number.isFinite(a.retryAt));
+  for (const a of res.filter((x) => !x.go)) assert.ok(a.waitMs > 0 && a.waitMs <= 63200 && Number.isFinite(a.retryAt));
 });
 
 test('push lease: the grants survive a restart of the object, so a restart cannot grant a seventh push in the minute', async () => {
@@ -241,5 +241,5 @@ test('push lease: the tool\'s synchronous client asks through its child, as a pu
   for (let i = 0; i < 6; i++) assert.equal(servicePushLease(cfg, 'o/a', 'coordinator', { call }).go, true);
   const no = servicePushLease(cfg, 'o/a', 'coordinator', { call });
   assert.equal(no.go, false);
-  assert.ok(no.waitMs > 0 && no.waitMs <= 60000);
+  assert.ok(no.waitMs > 0 && no.waitMs <= 63200);
 });
