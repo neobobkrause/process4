@@ -218,7 +218,7 @@ export function main(argv, overrides) {
   const two = a._.slice(0, 2).join(' ');
   const name = commands[two] ? two : a._[0];
   const log = overrides?.log || console.log;
-  if (argv.includes('--help') || argv.includes('-h')) {
+  if (argv.includes('--help') || argv.includes('-h') || (a._.length === 1 && a._[0] === 'help')) {
     if (HELP[name]) log(HELP[name]);
     else for (const k of Object.keys(commands)) log(HELP[k] || k);
     return 0;

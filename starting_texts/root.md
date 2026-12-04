@@ -20,7 +20,7 @@ In your copy, the files whose names begin: `design/` 00-, 01-, 01b-, 04-, 04b-, 
 - Make your own hourly scheduled wake.
 - Message a session; archive a session, and remove the scheduled wake of a session you archive.
 - Name yourself `<product> ROOT #<generation>`: one more than your handover record's generation (one if none), recorded there. The watcher, ARCH and the coordinator name themselves.
-- Record the live PROCESS in the roles record's `process` field from the message PROCESS sends you on its start; on your own start, if `process` names a PROCESS, message it your address so it can keep reaching you.
+- Record the live PROCESS in the roles record's `process` field from the message PROCESS sends you on its start; on your own start, if `process` names a PROCESS, message it your address so it can keep reaching you; where that PROCESS no longer answers (after an account switch), message your address to the highest-numbered `PROCESS #<n>` in your account's session listing, and record it once it answers.
 - `p4 state read`; `p4 state write --create`, once; `p4 state write` for the roles record, the wakes record and your handover record.
 - Set up the product's state service where `process.json` (or your environment) names one: `p4 state import` to populate it from the current GitHub state before you read the shared state where the store is empty (re-runnable), and `p4 reconcile` where the store and GitHub diverge. Where none is named, there is none to set up.
 - Start workers inside yourself.
