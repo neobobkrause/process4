@@ -557,26 +557,23 @@ grounds, including the three-block design and the deferral of C: `process/resear
   which posts his comment and wakes the coordinator at once; `create` is the no-wake fallback. Correcting a broken control, within
   rule 2. Grounds: `configure-half-03dec.md`.)
 
-### Subject: The records-check gate for a suite over three minutes
+### Subject: The records-check gate: GitHub reads recorded test results and re-runs none
 
-**The gate as it now stands.** The process's own `tool-tests` required run re-ran every suite on a clean machine, duplicating
-the run PROCESS already makes before pushing. The records-check gate was built to let the run read a result instead of
-re-running a suite over three minutes, extending the product result-check model (a pull request's tests run once in the session;
-the required run reads the result, build text 1 §5): `p4 self-test` runs a suite once in the session and writes a SHA-named
-record comment (`<!-- process4-self-test-record -->`, build text 5 §5); `p4 self-test verdict`, on GitHub's machines, reads it
-(with the read-only `pull-requests: read` scope CLAUDE.md allows a records-check gate) and passes where the record is for the
-head commit and says it passed, else refuses (build text 1 §6). **It is dormant today.** The dogfood measured the notice proof —
-the only candidate — at ~57 seconds, under the three-minute line; so by the owner's rule ("keep re-running suites at or under 3
-minutes") every suite re-runs on the clean machine and the gate certifies nothing yet. It is kept ready, with the read scope in
-place, to activate (the workflow's `RECORDS_CHECK`, and `p4 self-test`) when a suite grows past three minutes. It adds no gate —
-it changes how the existing gate would certify a slow suite, on the owner's decision (rule 2); its correctness is covered by
-`tool/test/selftest.test.mjs`.
+**The gate as it now stands.** The process's own `tool-tests` required run re-runs no test suite. Each suite a change needs —
+the tool's fast tests, the notice proof (a file in its closure changed) and the state service's tests (`service/` changed) — runs
+once, in PROCESS's session, by `p4 self-test`, which writes one SHA-named record comment (`<!-- process4-self-test-record -->`,
+build text 5 §5) listing each suite's result. On GitHub's machines `p4 self-test verdict` works out the same suites from the change,
+reads the record (with the read-only `pull-requests: read` scope CLAUDE.md allows a records-check gate), and passes only where the
+record is for the head commit and every needed suite passed; else it refuses. A new commit needs a new record. This is the
+product result-check model (build text 1 §5) applied to the process's own repository (build text 1 §6; design part 6 §5). The
+governing-document check and the sizes gate read files and run no test, so they still run there. It adds no gate: it changes how
+the existing gate certifies (rule 2); covered by `tool/test/selftest.test.mjs`.
 
-**Why.** The owner asked whether the required gate must re-run tests PROCESS already ran, since for a suite over three minutes
-the re-run is the slow part. The product path already reads a result rather than re-running; the process's own repository was the
-exception. The comment-based record needed the `tool-tests` workflow to read a pull-request comment — a read-only scope the
-standing approvals forbade — so a narrow CLAUDE.md relaxation (allowing a records-check gate to add a read-only scope, never a
-write scope) was made first and the owner merged it (PR 576). Grounds: `process/research/records-check-gate-02dec.md`.
+**Why.** Re-running on GitHub repeated the run PROCESS had already made. On 2 December the gate was built for a suite over three
+minutes only and left dormant when the notice proof measured ~57 s; on 4 December the owner ruled that GitHub re-run no test that
+has passed, whatever its length. The comment-based record needed the workflow to read a pull-request comment — a read-only scope
+the standing approvals forbade — so a narrow CLAUDE.md relaxation was made first and the owner merged it (PR 576). Grounds:
+`process/research/records-check-gate-02dec.md`.
 
 **The owner's words.** 2 December 2026, in PROCESS #48's session: "Decision: develop a records-check gate for suites over 3
 minutes; keep re-running suites at or under 3 minutes"; then "Decision: the Comment-based approach"; then, authorising the build
@@ -587,4 +584,7 @@ keep re-running, and the design/build-text folds, decision record and tests — 
 approval once I have merged PR 576." The CLAUDE.md wording he approved, 2 December 2026: "I approve the edit" (the
 read-only-scope clause of CLAUDE.md, placed unchanged in PR 576, which the owner merged). On the dogfood measurement — the notice
 proof at ~57 seconds, under the three-minute threshold — PROCESS put to him that no current suite qualifies, and he chose to land
-the gate as ready-but-dormant infrastructure: "Decision: A, as recommended" (2 December 2026).
+the gate as ready-but-dormant infrastructure: "Decision: A, as recommended" (2 December 2026). Then, 4 December 2026, in PROCESS #58's session (not
+marked): "Again, there's no reason for tests to be rerun on github. Change so that github always checks test results and never
+reruns tests that have already passed."; and, in PROCESS #59's session, 4 December 2026: "Decision: GitHub always checks test
+results and never reruns tests that have already passed".

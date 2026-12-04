@@ -129,7 +129,7 @@ poll (measured on civicsmith #23); the one-click now sends via `sendToClaude` (p
 coordinator keeps the panel watched so the wake lands. UNPROVEN until live: that the `sendToClaude` wake lands on the running
 coordinator, and the checker accepts the woken write (like part 3 §6).
 
-**The records-check gate (suites over 3 minutes)** — `records-check-gate-02dec.md`: the owner's "Decision: develop a
+**The records-check gate** — `records-check-gate-02dec.md`: **NOW EVERY SUITE (4 Dec)** on the owner's "Decision: GitHub always checks test results and never reruns tests that have already passed": `p4 self-test` runs each needed suite once and records it; `tool-tests` re-runs none (dd3 entry rewritten). History: the owner's "Decision: develop a
 records-check gate for suites over 3 minutes; keep re-running suites at or under 3 minutes" (2 Dec). Extend the proven product
 result-check model (tests run once in the session; the required check reads a SHA-bound record via `run verdict`, build text 1
 §5) to the process's **own** `tool-tests` gate: a suite over 3 minutes (today, the ~2-min notice-proof plus overhead) is

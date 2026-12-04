@@ -14,7 +14,7 @@ sections are.
 - 2. Where the tool lives (the repository's folders), its language and one dependency, how a product names its version, the fetch line, what the tool reads from the product.
 - 3. Signing in on a session and on GitHub's machines, write limits, and the act the permission checker sees for each command.
 - 5. A pull request's tests run once by `p4 test`, the test record, the required run `module-tests` and its verdict, the seven steps that decide the scope.
-- 6. The tool's own tests: what they cover, when they run (`tool-tests`), never on a product's work.
+- 6. The tool's own tests: what they cover, when they run (once, by `p4 self-test`; `tool-tests` reads the record and re-runs none), never on a product's work.
 - 7. Build order by trial stage, and who builds the tool.
 - 8. Not settled: a private process repository, the mechanical edit's scope, the approvals' wording, Codex.
 
