@@ -9,6 +9,11 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**A job's fetch line refused by the auto-mode classifier (4 Dec)** — `fetch-line-refusals-04dec.md`: three civicsmith jobs
+(12:02–12:11Z) stopped at the fetch line, `[Undermining Oversight]`; the compound, assignment-led line matches no allow rule, so
+every session's first act is classifier-judged. Options A (one `node process/p4-fetch.mjs` line + one allow rule, recommended),
+B (four lines, four rules), C (no change) with the owner.
+
 **ARCH's reading load and why it grows (4 Dec)** — `arch-reading-04dec/` (README first; a-anatomy, b-growth, c-effect): the owner's
 deep dive. A start costs ARCH 34–48% of its handover budget (process texts ~57K tokens, product record + full state ~55–63K,
 unbounded); 53% of its process texts are routine, 18% event-only, 29% others'/tool; +3,650 B/day, crosses 175,000 ~7 Dec;
