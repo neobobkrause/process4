@@ -72,3 +72,21 @@ the same way before its first round (design part 6 §8).
    records, budgets file; the workflow passes `--base`.
 3. The approvals text reserving the budgets file to the owner (drafted for him; he merges).
 4. The product side: `shims/module-tests.yml` runs the gate; the P brief; the guided civicsmith session; civicsmith moves once.
+
+## Revision after the owner's questions (4 Dec, ~14:10Z): two-level indexes, archiving by status
+
+The owner asked whether the index or the data behind it may grow; whether a fixed problem's index should have a maximum number of
+entries; how an AI with limited context decides which entry to drop; and whether home-and-neighbourhood is the right mechanism.
+PROCESS's answer, from practice (B-tree/catalogue hierarchies; ADR status lifecycles — never deleted, marked superseded with a
+link; MemGPT-style tiered agent memory, whose weak point is LLM-judged importance and "memory blindness" when archived items lose
+their pointer):
+- The data behind an index grows without bound; only the start-read level is budgeted.
+- Every start-read index has **two levels**: a top index of **areas** (a fixed problem has a near-fixed set of areas, so this
+  level has a natural maximum; a new top entry only for a genuinely new area) and one index per area, read on demand, where
+  new items go. An area index over its size limit **splits** (mechanical).
+- What leaves the live index is decided by **status**, not judged importance: an entry whose thread is resolved or superseded
+  is moved by the tool to its area's archive, keeping a pointer — nothing disappears, it moves down a level.
+- Judgment is kept **local**: placement (which area, which home) uses home-and-neighbourhood; the gate checks fit (rules 1–5);
+  the tool archives by status and splits by size; the owner sets the budgets. Where a change cannot fit, the area splits or the
+  question goes to the owner — no session is asked to balance globally.
+The owner was asked to mark: "Decision: build the discipline gate as described, with two-level indexes and status-based archiving".
