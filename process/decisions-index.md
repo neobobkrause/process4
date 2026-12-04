@@ -44,7 +44,7 @@ rule as it now stands; the record keeps the owner's exact dated words and the re
 - Development velocity (the prototyping and measurement discipline among it) — `velocity.md`
 - GitHub's limits — `github-limits.md`
 - The over-conservative-rules fold (Groups 1–6) — `conservative-fold.md`
-- The administrator tool — its store (Cloudflare) and its architecture (the in-between capable design) — `admin-tool.md`
+- The administrator tool — its store (Cloudflare) and its architecture — `admin-tool.md`
 - The fold/map experiment, and what it resolved — `fold-experiment.md`
 - The records store — the governing-document writer (tool-as-sole-writer, map-based; the gate approved) — `doc-writer.md`
 - The records store — the build go-ahead (account, trial, gate enactment, the owner's acts) — `store-go-ahead.md`
@@ -62,8 +62,9 @@ rule as it now stands; the record keeps the owner's exact dated words and the re
 - The tool warns when it runs from a version other than the product names — `version-warning.md`
 - The restart audit's smaller fixes: borrowing while stopped, and the text folds — `restart-fixes.md`
 - The pacer flexes to actual load, and pushes take a lease from the state service — `pacer.md`
-- The control panel says how old it is, counts only real lapses, and names the roles from the roles record — `panel-age.md`
-- ARCH's reading load: a bounded core, bounded product reads, the true fill reading, and integration — `arch-reading.md`
+- The control panel's age, real-lapse count, and roles from the roles record — `panel-age.md`
+- ARCH's reading load: bounded core, product reads, true fill, integration — `arch-reading.md`
 - The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes — `discipline-gate.md`
 - GitHub only through `p4`: one line in each starting text — `gh-first.md`
 - Workers by default for PROCESS, ARCH and lanes — `workers.md`
+- Putting things to the owner in plain words — `owner-clarity.md`
