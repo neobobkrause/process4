@@ -9,6 +9,10 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**The version warning moved restarted jobs backward (4 Dec)** — `version-warning-backward-04dec.md`: ARCH #53 (via coordinator
+#30): seven jobs restarted on pre-move branches followed the print onto their branch's older c79fe32 (the no-op tool). The print
+compared with the working tree's process.json. FIXED: compare with the tranche branch's, never tell a session to move itself; dd4 folded.
+
 **The store kept a job blocked after its blocker merged (4 Dec)** — `store-block-ends-04dec.md`: ARCH #53 (via coordinator #30):
 12 civicsmith conversions refused merge "blocked by" though their blockers had merged. The reducer ended a block only on
 job.unblocked; the design/GitHub path end it when each blocker merges after the block. FIXED (tool fault, PROCESS authority):
