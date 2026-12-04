@@ -45,7 +45,7 @@ rule as it now stands; the record keeps the owner's exact dated words and the re
 - GitHub's limits — `github-limits.md`
 - The over-conservative-rules fold (Groups 1–6) — `conservative-fold.md`
 - The administrator tool — its store (Cloudflare) and its architecture (the in-between capable design) — `admin-tool.md`
-- The fold/map experiment, and what it resolved (keep the current design; keep the two-product slot provision) — `fold-experiment.md`
+- The fold/map experiment, and what it resolved — `fold-experiment.md`
 - The records store — the governing-document writer (tool-as-sole-writer, map-based; the gate approved) — `doc-writer.md`
 - The records store — the build go-ahead (account, trial, gate enactment, the owner's acts) — `store-go-ahead.md`
 - The reading model — a bounded core plus reference reading (partial, delayed, avoided); preparing a product's canon — `reading-model.md`
@@ -65,3 +65,4 @@ rule as it now stands; the record keeps the owner's exact dated words and the re
 - The control panel says how old it is, counts only real lapses, and names the roles from the roles record — `panel-age.md`
 - ARCH's reading load: a bounded core, bounded product reads, the true fill reading, and integration — `arch-reading.md`
 - The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes — `discipline-gate.md`
+- GitHub only through `p4`: one line in each starting text — `gh-first.md`
