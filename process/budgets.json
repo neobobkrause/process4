@@ -1,0 +1,11 @@
+{
+  "note": "Each role's start-read budget in bytes (the owner's \"Decision: N1, P, S2\", 4 Dec 2026), set at its size once the process's own indexes went to two levels and the decision record to one file per subject. Only the owner raises one (CLAUDE.md reserves this file to his merge); p4 sizes --strict refuses a change that leaves a role over its budget.",
+  "root": 87446,
+  "watcher": 85149,
+  "coordinator": 147656,
+  "arch": 135786,
+  "process": 34690,
+  "lane": 110924,
+  "job": 133902,
+  "walking-session": 50221
+}
