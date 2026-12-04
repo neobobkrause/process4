@@ -1,0 +1,159 @@
+// The discipline gate's comparison (process/research/discipline-gate-04dec.md, refusals 1 to 3): `p4 doc check --base <sha>`
+// compares the working tree with the base commit, home by home, over the governed set. A rule stated in a governing text
+// was not enough to keep the texts from growing (read-budget-04dec.md: governing changes removed 9% of what they added), so
+// the tool measures it: a home present at the base may not be longer at the head (fold, never append); a home absent at
+// the base is a new area and allowed (reported, with its bytes, which the budgets count); and text a change adds may not
+// repeat an eight-word run found in another home (one home per rule). Reads the checkout and the base through git alone.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { loadConfig, readAt } from './config.mjs';
+import { findings as structural, governingSet, groupFiles, homesOf, wordsOf } from './govdoc.mjs';
+import { fail, git } from './util.mjs';
+
+// The run length the growth study measured restatement by (arch-reading-04dec/b-growth.md).
+export const RUN_WORDS = 8;
+
+// The tool writes these lines, so neither a home's length nor its restatements count them.
+const HEADER = /^Length:\s*\d+\s*lines?\./;
+// Boilerplate every text carries by form, which would otherwise read as a restatement of every other text.
+const BOILERPLATE = /^(Length:\s*\d+\s*lines?\.|\*\*Status:|Marks:)/;
+// A line that opens a new run space: a heading, a list item, a table row. A run never spans two of them.
+const OPENS = /^\s*(#{1,6} |[-*+] |\d+[.)] |\|)/;
+
+// A file's homes with their lines. Each kind's homes (homesOf), plus, where the first home is not on line 1, a preamble
+// home, so the lines above the first section (a title, a status line) are measured too. Keys repeated in one file are
+// numbered so each home is compared with its own base.
+export function segments(path, text, kind) {
+  const lines = text.split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  const homes = homesOf(path, text, kind).slice().sort((a, b) => a.line - b.line);
+  if (!homes.length || homes[0].line > 1) homes.unshift({ subject: '(preamble)', line: 1, key: '(preamble)' });
+  const seen = new Map();
+  return homes.map((h, i) => {
+    const n = (seen.get(h.key) || 0) + 1;
+    seen.set(h.key, n);
+    const end = i + 1 < homes.length ? homes[i + 1].line - 1 : lines.length;
+    return { key: n > 1 ? `${h.key} (${n})` : h.key, subject: h.subject, line: h.line, lines: lines.slice(h.line - 1, end) };
+  });
+}
+
+// A home's bytes, less its length-header line and the blank lines that close it: the blank line before a new home belongs
+// to neither, so adding a home after another does not lengthen it.
+export function segBytes(seg) {
+  let end = seg.lines.length;
+  while (end > 0 && !seg.lines[end - 1].trim()) end--;
+  return seg.lines.slice(0, end).reduce((n, l) => (HEADER.test(l) ? n : n + Buffer.byteLength(l, 'utf8') + 1), 0);
+}
+
+// A home's eight-word runs, normalised (wordsOf). Fenced blocks and boilerplate lines are left out, and a run never spans a
+// blank line, a heading, a list item or a table row, so it stays inside one statement.
+export function runsOf(lines, n = RUN_WORDS) {
+  const runs = new Set();
+  let words = [];
+  const flush = () => { for (let i = 0; i + n <= words.length; i++) runs.add(words.slice(i, i + n).join(' ')); words = []; };
+  let fence = false;
+  for (const l of lines) {
+    if (/^\s*(```|~~~)/.test(l)) { flush(); fence = !fence; continue; }
+    if (fence || !l.trim() || BOILERPLATE.test(l)) { flush(); continue; }
+    if (OPENS.test(l)) flush();
+    words.push(...wordsOf(l));
+  }
+  flush();
+  return runs;
+}
+
+// The governed documents at the head, with their kind. The set is the base's (its process config, else the default): a
+// change cannot take a file out of the gate that judges it.
+function governed(root, base) {
+  const cfg = loadConfig(root, base) ?? loadConfig(root);
+  const docs = [];
+  const taken = new Set();
+  for (const g of governingSet(cfg)) {
+    for (const path of groupFiles(root, g)) if (!taken.has(path)) { taken.add(path); docs.push({ path, kind: g.kind }); }
+  }
+  return docs;
+}
+
+// The comparison. Returns { base, findings, info }: findings are `longer` and `restated` (each { kind, path, message }), info
+// the new and gone homes. The decision record (kind `subject`) is exempt on both sides: its entries keep the owner's dated
+// words, which are only ever added, and quote the design by nature; they are read on demand, so they are not budgeted.
+export function compareWithBase(root, base) {
+  if (typeof base !== 'string' || !base) fail('say --base <commit>');
+  const r = git(['rev-parse', '--verify', '--quiet', `${base}^{commit}`], { cwd: root, allowFail: true });
+  if (r.code !== 0) fail(`cannot read the base ${base}: no such commit here (fetch it first)`);
+  const sha = r.stdout.trim();
+  const docs = governed(root, sha).filter((d) => d.kind !== 'subject');
+  const head = docs.map((d) => ({ ...d, segs: segments(d.path, readFileSync(join(root, d.path), 'utf8'), d.kind) }));
+  // Where each run lives at the head: run -> the homes that hold it.
+  const where = new Map();
+  for (const d of head) {
+    for (const s of d.segs) {
+      s.runs = runsOf(s.lines);
+      for (const run of s.runs) { const at = where.get(run) || []; at.push({ path: d.path, key: s.key, subject: s.subject }); where.set(run, at); }
+    }
+  }
+  const findings = [];
+  const info = [];
+  for (const d of head) {
+    const old = readAt(root, d.path, sha);
+    const baseSegs = new Map((old === null ? [] : segments(d.path, old, d.kind)).map((s) => [s.key, { ...s, runs: runsOf(s.lines) }]));
+    const pair = new Map(d.segs.map((s) => [s, baseSegs.get(s.key)]));
+    for (const s of d.segs) if (pair.get(s)) baseSegs.delete(s.key);
+    // A home whose key changed (a renamed heading, a reworded bold lead) is the same home where it keeps at least half of a
+    // gone home's runs in its file; else a rename would pass any growth off as a new area.
+    for (const s of d.segs) {
+      if (pair.get(s)) continue;
+      let best = null;
+      let score = 0;
+      for (const b of baseSegs.values()) {
+        if (!b.runs.size) continue;
+        let n = 0;
+        for (const run of b.runs) if (s.runs.has(run)) n++;
+        if (n / b.runs.size >= 0.5 && n / b.runs.size > score) { best = b; score = n / b.runs.size; }
+      }
+      if (best) { pair.set(s, best); baseSegs.delete(best.key); }
+    }
+    for (const s of d.segs) {
+      const b = pair.get(s);
+      const bytes = segBytes(s);
+      const was = b && b.key !== s.key ? ` (was "${b.subject}")` : '';
+      if (!b) info.push({ kind: 'new', path: d.path, message: `new home "${s.subject}", ${bytes} bytes (a new area; its bytes count against the budgets)` });
+      else if (bytes > segBytes(b)) {
+        findings.push({ kind: 'longer', path: d.path, message: `"${s.subject}"${was} grew from ${segBytes(b)} to ${bytes} bytes (+${bytes - segBytes(b)}); fold the change so the home is no longer than before` });
+      }
+      // Text the change added to this home: its runs that the home did not hold at the base. A reflowed line adds none.
+      const had = b ? b.runs : new Set();
+      const other = new Map(); // `${path}\0${key}` -> { at, runs }
+      for (const run of s.runs) {
+        if (had.has(run)) continue;
+        for (const at of where.get(run) || []) {
+          if (at.path === d.path && at.key === s.key) continue;
+          const k = `${at.path}\u0000${at.key}`;
+          if (!other.has(k)) other.set(k, { at, runs: [] });
+          other.get(k).runs.push(run);
+        }
+      }
+      for (const { at, runs } of other.values()) {
+        findings.push({ kind: 'restated', path: d.path, message: `"${s.subject}" adds ${runs.length} ${RUN_WORDS}-word run${runs.length === 1 ? '' : 's'} already in ${at.path} "${at.subject}" (e.g. "${runs[0]}"); say it once, at that home` });
+      }
+    }
+    for (const b of baseSegs.values()) info.push({ kind: 'gone', path: d.path, message: `home "${b.subject}" is gone (${segBytes(b)} bytes)` });
+  }
+  return { base: sha, findings, info };
+}
+
+// p4 doc check [--strict] --base <commit>: the structural findings (doc check), then the comparison with the base. The new
+// and gone homes are printed as information; a longer home and a restatement are findings, and --strict exits 1 on any.
+export function docGateCmd(ctx, a) {
+  const fs = structural(ctx.root);
+  const { base, findings, info } = compareWithBase(ctx.root, a.base);
+  for (const x of info) ctx.log(`${x.kind}: ${x.path}: ${x.message}`);
+  const all = [...fs, ...findings];
+  for (const x of all) ctx.log(`${x.kind}: ${x.path}: ${x.message}`);
+  if (!all.length) {
+    ctx.log(`the governing documents are structurally consistent, the map is current, and against ${base.slice(0, 10)} no home grew and no added text restates another home`);
+    return 0;
+  }
+  ctx.log(`${all.length} finding${all.length === 1 ? '' : 's'} against ${base.slice(0, 10)}`);
+  return a.strict ? 1 : 0;
+}

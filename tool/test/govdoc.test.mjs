@@ -201,3 +201,39 @@ test('the file kind: one home per starting text, no length requirement', () => {
   assert.deepEqual(map.documents.map((d) => d.homes[0].subject).sort(), ['arch', 'root']);
   assert.deepEqual(checkMap(map), []);
 });
+
+// The index kind (the discipline gate): each entry of an index a role reads at start is a home.
+const INDEX = [
+  '# The index', '', 'Read it in full.', '',
+  '## Live threads', '',
+  '**A thread (4 Dec)** — `a.md`: first line,',
+  '**not an entry** because it continues the paragraph.', '',
+  '**Another thread** — `b.md`.', '',
+  '```', '**inside a fence** is no entry', '- nor is this', '```', '',
+  '- **3 Dec** — one two three four five six seven eight nine',
+  '- **3 Dec** — one two three four five six seven eight ten',
+  '- a plain bullet', '',
+].join('\n');
+
+test('the index kind: preamble, headings, top-level bullets and bold-led paragraphs, keyed by path', () => {
+  const root = dir({ 'process.json': JSON.stringify({ governing: [{ group: 'indexes', kind: 'index', files: ['p/README.md'] }] }), 'p/README.md': INDEX });
+  const [d] = buildMap(root).documents;
+  assert.deepEqual(d.homes.map((h) => [h.line, h.key]), [
+    [1, 'p/README.md§(preamble)'],
+    [5, 'p/README.md§live threads'],
+    [7, 'p/README.md§a thread 4 dec'],
+    [10, 'p/README.md§another thread'],
+    [17, 'p/README.md§3 dec one two three four five six'],
+    [18, 'p/README.md§3 dec one two three four five six (2)'], // the same first eight words: numbered, one key each
+    [19, 'p/README.md§a plain bullet'],
+  ]);
+  assert.equal(d.homes[2].subject, 'A thread (4 Dec)');
+  assert.deepEqual(checkMap(buildMap(root)), []); // no length header is asked of an index
+});
+
+test('the default set governs the indexes; a repository that governs nothing needs no map', () => {
+  const g = governingSet(null).find((x) => x.group === 'indexes');
+  assert.equal(g.kind, 'index');
+  assert.deepEqual(g.files, ['process/research/README.md', 'process/decisions-index.md', 'process/README.md']);
+  assert.deepEqual(findings(dir({ 'README.md': 'x\n' })), []);
+});

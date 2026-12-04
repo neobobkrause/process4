@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { loadConfig } from './config.mjs';
+import { fail } from './util.mjs';
 
 // The single-text maximum, Claude Code, in bytes (design part 5, section 2). The maximums are held or shrunk by the map's
 // enforcement, never raised to make room (governing-documents-design, section 4).
@@ -22,6 +23,10 @@ const DEFAULT_SET = [
   { group: 'record', kind: 'subject', files: ['process/design-decisions.md', 'process/design-decisions-2.md', 'process/design-decisions-3.md', 'process/design-decisions-4.md'] },
   { group: 'build', kind: 'section', dir: 'build/' },
   { group: 'starting', kind: 'file', dir: 'starting_texts/' },
+  // The indexes a role reads at start (the discipline gate, process/research/discipline-gate-04dec.md): each entry is a home,
+  // so an entry may not grow and a new one is a new area. build/README.md is not here: it is already governed in `build`,
+  // whose `## Build text N` sections are its homes, and one file in two groups would be counted twice.
+  { group: 'indexes', kind: 'index', files: ['process/research/README.md', 'process/decisions-index.md', 'process/README.md'] },
 ];
 
 // The configured governing set (process.json `governing`) or the default.
@@ -30,7 +35,7 @@ export function governingSet(cfg) {
 }
 
 // A group's .md files, sorted: an explicit `files` list (those that exist), or every .md in `dir`.
-function groupFiles(root, g) {
+export function groupFiles(root, g) {
   if (Array.isArray(g.files)) return g.files.filter((f) => existsSync(join(root, f))).sort();
   if (g.dir) {
     const dir = g.dir.replace(/\/?$/, '/');
@@ -62,9 +67,42 @@ function declaredHeader(text) {
 // (`04b-...` -> "04", `02c-...` -> "02"), so the lettered companions of one part share it.
 const partKey = (path) => basename(path).match(/^(\d+)/)?.[1] ?? basename(path);
 
+// A text's words for keys and runs: lowercased, every run of other than letters and digits one space.
+export const wordsOf = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+
+// An index's homes (kind `index`): the preamble (the lines before the first entry), each `##` heading, each top-level `- `
+// bullet (keyed by its first eight words) and each paragraph that opens with `**` at column 0 (keyed by the bold text). A
+// `**` line that only continues a wrapped paragraph is not an entry, nor is anything inside a fenced block. Keys carry the
+// path, so two indexes never share a home, and a key repeated within a file is numbered, so each home has one key.
+function indexHomes(path, text) {
+  const lines = text.split('\n');
+  const homes = [];
+  const seen = new Map();
+  const add = (subject, line, norm) => {
+    const k = norm || '(empty)';
+    const n = (seen.get(k) || 0) + 1;
+    seen.set(k, n);
+    homes.push({ subject, line, key: `${path}§${n > 1 ? `${k} (${n})` : k}` });
+  };
+  let fence = false;
+  lines.forEach((l, i) => {
+    if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return; }
+    if (fence) return;
+    const opens = i === 0 || !lines[i - 1].trim() || /^#/.test(lines[i - 1]);
+    let m;
+    if ((m = /^#{2,6} +(.+?)\s*$/.exec(l))) add(m[1], i + 1, wordsOf(m[1]).join(' '));
+    else if (/^- \S/.test(l)) add(l.slice(2).trim().split(/\s+/).slice(0, 8).join(' '), i + 1, wordsOf(l.slice(2)).slice(0, 8).join(' '));
+    else if (opens && (m = /^\*\*(.+?)\*\*/.exec(l))) add(m[1], i + 1, wordsOf(m[1]).join(' '));
+  });
+  if (!homes.length || homes[0].line > 1) homes.unshift({ subject: '(preamble)', line: 1, key: `${path}§(preamble)` });
+  return homes;
+}
+
 // The homes one file offers, by kind: a decision-record subject (`### Subject: X`), a design or build section (`## N. …`,
-// keyed by part and number so a part's companions are one space), or a starting text (one home, the role).
-function homesOf(path, text, kind) {
+// keyed by part and number so a part's companions are one space), a starting text (one home, the role), or an index's
+// entries (indexHomes).
+export function homesOf(path, text, kind) {
+  if (kind === 'index') return indexHomes(path, text);
   const lines = text.split('\n');
   const homes = [];
   if (kind === 'subject') {
@@ -138,7 +176,8 @@ export function findings(root, cfg = loadConfig(root)) {
   const map = buildMap(root, cfg);
   const out = checkMap(map);
   const path = join(root, MAP_FILE);
-  if (!existsSync(path)) out.push({ kind: 'map-missing', path: MAP_FILE, message: `no map; run p4 doc map` });
+  // A repository that governs nothing (a product naming no set) needs no map, so its absence is no finding there.
+  if (!existsSync(path)) { if (map.documents.length) out.push({ kind: 'map-missing', path: MAP_FILE, message: `no map; run p4 doc map` }); }
   else if (readFileSync(path, 'utf8') !== mapJson(map)) out.push({ kind: 'map-stale', path: MAP_FILE, message: `out of step with the governing documents; run p4 doc map` });
   return out;
 }

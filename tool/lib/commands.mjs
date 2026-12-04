@@ -7,7 +7,7 @@ import { CONFIG_FILE, fetchLine, loadConfig, loadModules, needConfig, ownerOf, r
 import { block, parseBlock } from './github.mjs';
 import { NOTICE_LIMIT, cutReason, noticeReasons } from './noticecomments.mjs';
 import {
-  PROCESS_RECORDS, PRODUCT_RECORDS, checkKey, laneRefusal, liveNotes,
+  HANDOVER_MAX, PROCESS_RECORDS, PRODUCT_RECORDS, checkKey, laneRefusal, liveNotes,
   noteEnded, parseRecordFile, readRecords,
 } from './state.mjs';
 // The records store is reached through recordStore(ctx), which picks the GitHub backend (state.mjs) or the state service
@@ -724,7 +724,12 @@ export function stateWrite(ctx, key, a) {
   checkKey(key);
   if (typeof a.from !== 'string' || !existsSync(a.from)) fail('say --from <file>');
   let { data, words } = parseRecordFile(readFileSync(a.from, 'utf8'));
-  if (!issue) ({ issue, records } = store.readRecords());
+  // A handover is read at every start, so it is held to a cap, as the texts are to their budgets (the discipline gate).
+  if (key.startsWith('handover-')) {
+    const size = Buffer.byteLength(JSON.stringify(data), 'utf8') + Buffer.byteLength(words, 'utf8');
+    if (size > HANDOVER_MAX) fail(`the ${key} record is ${size} bytes (its JSON and words), over the ${HANDOVER_MAX}-byte handover cap; fold it — keep what the next session must act on, and point to the rest`);
+  }
+  if (!issue)({ issue, records } = store.readRecords());
   if (key === 'lanes') { const why = laneRefusal(records.lanes?.data, data); if (why) fail(why); }
   if (key === 'standing-notes' && Array.isArray(data.notes)) {
     const cfg = loadConfig(ctx.root);
