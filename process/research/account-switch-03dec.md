@@ -54,7 +54,7 @@ environment needs a network secret for host `p4-state.believeinoakland.workers.d
 Worker's `KEYS`; the owner saved the writer key as BioDefault's network secret for the store's host; verified (writer and reader
 200, a bogus key 401; civicsmith's dashboard reads from the new environment). Old keys are dead.
 
-## Folds proposed, not made
+## Folds (made, on "Decision: add them to the account switch notes", 3 Dec)
 
 Build text 6 §7 item 2 can move from "Unproven" to the measured answer, and §2 can name the store key beside the deploy
 token. Each is a governing-document change, folded on his word.

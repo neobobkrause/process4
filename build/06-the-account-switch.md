@@ -1,9 +1,9 @@
-Length: 153 lines. Last section: "7. Unproven, and not settled here".
+Length: 159 lines. Last section: "7. Unproven, and not settled here".
 
 # Process4 build text 6: the account switch
 
-Beside the design (`design/`, "the design"). **Status: proposed. Nothing here has
-run.** It answers item 11 of the design's part 10, section 2 ("The steps of an account
+Beside the design (`design/`, "the design"). **Status: proposed. Run once, on 3 December
+2026, for Process4 and civicsmith; what that showed is folded in below, each marked Measured.** It answers item 11 of the design's part 10, section 2 ("The steps of an account
 switch, and what is read to show that it lost no work"), and build text 4, stage 7.
 It adds no rule to the design, and no test, gate,
 review or stop. It elaborates the design's part 4, section 7 ("the one way back") for the
@@ -55,7 +55,12 @@ trial (stage 7, item 15).
 - The connection of Claude to GitHub as the sessions' account, and the Claude GitHub App
   on both repositories (the design, part 7, section 4, acts 5).
 - The secret values in the new account's cloud environment: the deploy token and any
-  others (the design, part 1, section 3; part 7, section 4, act 6; part 9).
+  others (the design, part 1, section 3; part 7, section 4, act 6; part 9). Among them the
+  state service's key, for a product whose process config names a state service: the store's
+  host takes a network secret on the environment, which does not carry over, and every role
+  reads the store from its start. **Measured** (3 December 2026): without it every read is
+  refused as unauthorized. Where the old key's value is not held, PROCESS makes new keys and
+  sets their fingerprints on the service, and the owner saves the new writer key.
 - The permissions-management settings the new account's environment must carry (the
   design, part 7, section 5): the `autoMode` block that tells the checker the process's
   and products' repositories and the roles' cross-session, cross-repository acts are
@@ -74,8 +79,8 @@ part 7, section 5. The owner does these; no session can (the design, part 1, sec
 3. Connect Claude to GitHub as the sessions' account, and install the Claude GitHub App on
    both repositories (act 5).
 4. Make or carry the deploy token and enter the secret values in the new account's cloud
-   environment (act 6; part 9), and, for a journey that uses AI, connect the AI account
-   (part 1, section 3).
+   environment (act 6; part 9), the state service's key among them (section 2), and, for a
+   journey that uses AI, connect the AI account (part 1, section 3).
 5. **A session confirms the new account's cloud environment carries the permissions-management
    settings,** and where they are missing proposes the change, which the owner approves with a click (the design, part 7, section 5). This is the check the account switch adds. Without it the checker refuses the
    roles' cross-session and cross-repository acts (part 7, section 5), and the restart
@@ -96,9 +101,11 @@ account:
    (`starting_texts/root.md`, rule 1).
 2. ROOT reads the roles and lanes records. They name old-account sessions; this is a
    restart. ROOT archives every session still named in the roles and lanes records but
-   PROCESS, and every open job's session (the design, part 4, section 7). **Unproven:** whether a
-   session under the new account can archive a session that ran under the old one; where
-   it cannot, those sessions are left to end on their own and ROOT notes it.
+   PROCESS, and every open job's session (the design, part 4, section 7). **Measured** (3 December
+   2026): a session under the new account can neither see nor archive a session that ran
+   under the old one (the harness answers "not found"), PROCESS's predecessor among them. Those
+   sessions are left to end on their own, or the owner archives them from the old account,
+   and ROOT notes it.
 3. ROOT starts the standing roles afresh — the watcher, ARCH and the coordinator — and
    records each one's address in the roles record (the design, part 4, section 5).
 4. The coordinator reads the stop record; the owner lifts the stop the usual way once the
@@ -144,10 +151,9 @@ that the restart reads clean after a real switch.
 ## 7. Unproven, and not settled here
 
 1. Everything here: the account switch has never been shown to lose no work.
-2. Whether a new-account session can archive an old-account session (section 4, step 2).
-3. Whether the new account's permission checker passes the roles' sanctioned cross-session
+2. Whether the new account's permission checker passes the roles' sanctioned cross-session
    and cross-repository acts at a real rate (the design, part 7, section 5, is probabilistic;
    only `permissions.deny` is an absolute gate).
-4. What is read of the hosting account to show a product's development deployment carries
+3. What is read of the hosting account to show a product's development deployment carries
    over, or is remade, after a switch of the hosting account (the design, part 9, section 3).
-5. The Codex side of an account switch, which is not known (the design, part 8).
+4. The Codex side of an account switch, which is not known (the design, part 8).

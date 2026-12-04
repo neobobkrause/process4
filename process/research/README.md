@@ -15,7 +15,7 @@ old-account one ("not found"; build text 6 §7 item 2); the state service's key 
 the new environment; civicsmith's bring-up needs it). Store key: **B taken** (keys rotated, writer key saved, verified). The slow
 post-switch version move: restarted ARCH #46 refused its own starting text, reading the classifier clause as coaching to evade a
 safety check — **RESOLVED, "Decision: A, but fold the change in" (4 Dec):** the clause cut from all eight starting texts, folded
-into dd4's classifier entry. Folds of build text 6 §2/§7 still proposed, on his word.
+into dd4's classifier entry. Findings FOLDED into build text 6 §2/§3/§4/§7, design 7b §3 and dd1's accounts entry on his "Decision: add them to the account switch notes" (3 Dec).
 
 **Two civicsmith faults (3 Dec)** — `civicsmith-faults-03dec.md`: **(2) host description gaps — FIXED (#56):** `node:util`
 (promisify and its pure kin `in`; deprecate/parseArgs `out`) and `NodeTestContext`'s hooks/signal described and classified

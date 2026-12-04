@@ -393,12 +393,12 @@
       "path": "build/06-the-account-switch.md",
       "group": "build",
       "kind": "section",
-      "bytes": 9892,
+      "bytes": 10546,
       "header": {
-        "lines": 153,
+        "lines": 159,
         "last": "7. Unproven, and not settled here"
       },
-      "lines": 153,
+      "lines": 159,
       "last_section": "7. Unproven, and not settled here",
       "homes": [
         {
@@ -413,27 +413,27 @@
         },
         {
           "subject": "3. The owner's side, in order (before ROOT)",
-          "line": 64,
+          "line": 69,
           "key": "06§3"
         },
         {
           "subject": "4. The sessions' side, in order (the one way back)",
-          "line": 90,
+          "line": 95,
           "key": "06§4"
         },
         {
           "subject": "5. What is read to show it lost no work",
-          "line": 113,
+          "line": 120,
           "key": "06§5"
         },
         {
           "subject": "6. Where this sits with the owner",
-          "line": 134,
+          "line": 141,
           "key": "06§6"
         },
         {
           "subject": "7. Unproven, and not settled here",
-          "line": 144,
+          "line": 151,
           "key": "06§7"
         }
       ]
@@ -1121,7 +1121,7 @@
       "path": "design/07b-unproven-acts-settings.md",
       "group": "design",
       "kind": "section",
-      "bytes": 9211,
+      "bytes": 9293,
       "header": {
         "lines": 46,
         "last": "5. The permissions-management settings"
@@ -1465,9 +1465,9 @@
       "path": "process/design-decisions.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 58119,
+      "bytes": 58627,
       "header": null,
-      "lines": 665,
+      "lines": 669,
       "last_section": "Earlier decisions not yet migrated",
       "homes": [
         {
@@ -1547,27 +1547,27 @@
         },
         {
           "subject": "Publishing a release, and where secret values are kept",
-          "line": 471,
+          "line": 475,
           "key": "Publishing a release, and where secret values are kept"
         },
         {
           "subject": "Moving a product to a Process4 version",
-          "line": 512,
+          "line": 516,
           "key": "Moving a product to a Process4 version"
         },
         {
           "subject": "A tranche opens: from main, by ARCH, with its scope",
-          "line": 543,
+          "line": 547,
           "key": "A tranche opens: from main, by ARCH, with its scope"
         },
         {
           "subject": "A tranche ends: clean, merged with its flaws named, or dropped",
-          "line": 611,
+          "line": 615,
           "key": "A tranche ends: clean, merged with its flaws named, or dropped"
         },
         {
           "subject": "An urgent fix while a tranche is open",
-          "line": 651,
+          "line": 655,
           "key": "An urgent fix while a tranche is open"
         }
       ]
