@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 30026,
+      "bytes": 29774,
       "header": {
         "lines": 70,
         "last": "4. The commands"
@@ -311,7 +311,7 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 12849,
+      "bytes": 12843,
       "header": {
         "lines": 123,
         "last": "8. Unproven, and not settled here"
@@ -442,38 +442,43 @@
       "path": "build/07-the-governing-documents.md",
       "group": "build",
       "kind": "section",
-      "bytes": 8133,
+      "bytes": 9332,
       "header": {
-        "lines": 89,
-        "last": "5. Stages, and what is unproven"
+        "lines": 103,
+        "last": "6. The discipline gate: fold, budgets, two-level indexes, archiving"
       },
-      "lines": 89,
-      "last_section": "5. Stages, and what is unproven",
+      "lines": 103,
+      "last_section": "6. The discipline gate: fold, budgets, two-level indexes, archiving",
       "homes": [
         {
           "subject": "1. The governing documents, and what the map is for",
-          "line": 15,
+          "line": 14,
           "key": "07§1"
         },
         {
           "subject": "2. The governing-document set",
-          "line": 30,
+          "line": 28,
           "key": "07§2"
         },
         {
           "subject": "3. The map, written by the tool",
-          "line": 41,
+          "line": 39,
           "key": "07§3"
         },
         {
           "subject": "4. The check",
-          "line": 50,
+          "line": 48,
           "key": "07§4"
         },
         {
           "subject": "5. Stages, and what is unproven",
-          "line": 65,
+          "line": 60,
           "key": "07§5"
+        },
+        {
+          "subject": "6. The discipline gate: fold, budgets, two-level indexes, archiving",
+          "line": 77,
+          "key": "07§6"
         }
       ]
     },
@@ -481,12 +486,12 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6527,
+      "bytes": 6518,
       "header": {
-        "lines": 119,
+        "lines": 120,
         "last": "Build text 7"
       },
-      "lines": 119,
+      "lines": 120,
       "last_section": "Build text 7",
       "homes": [
         {
@@ -915,7 +920,7 @@
       "path": "design/05-reading-and-documents.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3198,
+      "bytes": 3174,
       "header": {
         "lines": 31,
         "last": "6. Each product's ranking page"
@@ -963,7 +968,7 @@
       "path": "design/05c-short-texts-two-documents.md",
       "group": "design",
       "kind": "section",
-      "bytes": 2059,
+      "bytes": 2043,
       "header": {
         "lines": 18,
         "last": "4. The two documents"
@@ -1040,7 +1045,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5573,
+      "bytes": 5568,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1059,7 +1064,7 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5696,
+      "bytes": 5688,
       "header": {
         "lines": 26,
         "last": "7. How the process is changed"
@@ -1318,9 +1323,9 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5704,
+      "bytes": 5842,
       "header": null,
-      "lines": 66,
+      "lines": 67,
       "last_section": null,
       "homes": [
         {
@@ -1627,6 +1632,11 @@
           "subject": "ARCH's reading load: a bounded core, bounded product",
           "line": 66,
           "key": "process/decisions-index.md§arch s reading load a bounded core bounded"
+        },
+        {
+          "subject": "The discipline gate: every start-read document governed, never",
+          "line": 67,
+          "key": "process/decisions-index.md§the discipline gate every start read document governed"
         }
       ]
     },
@@ -1811,9 +1821,9 @@
       "path": "process/design-decisions-4.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 32361,
+      "bytes": 35720,
       "header": null,
-      "lines": 313,
+      "lines": 345,
       "last_section": "Entries",
       "homes": [
         {
@@ -1860,6 +1870,11 @@
           "subject": "ARCH's reading load — a bounded core, bounded product reads, the true fill reading, and integration",
           "line": 285,
           "key": "ARCH's reading load — a bounded core, bounded product reads, the true fill reading, and integration"
+        },
+        {
+          "subject": "The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes",
+          "line": 315,
+          "key": "The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes"
         }
       ]
     },

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { buildMap, checkMap, findings, mapJson, governingSet, findHome, docMapCmd, docCheckCmd, docHomeCmd, docUpdateCmd, fixHeader, MAP_FILE, SINGLE_TEXT_MAX } from '../lib/govdoc.mjs';
+import { buildMap, checkMap, findings, mapJson, governingSet, findHome, docMapCmd, docCheckCmd, docHomeCmd, docUpdateCmd, fixHeader, MAP_FILE, SINGLE_TEXT_MAX, AREA_INDEX_MAX } from '../lib/govdoc.mjs';
 
 function dir(files) {
   const root = mkdtempSync(join(tmpdir(), 'p4-doc-'));
@@ -236,4 +236,21 @@ test('the default set governs the indexes; a repository that governs nothing nee
   assert.equal(g.kind, 'index');
   assert.deepEqual(g.files, ['process/research/README.md', 'process/decisions-index.md', 'process/README.md']);
   assert.deepEqual(findings(dir({ 'README.md': 'x\n' })), []);
+});
+
+// The second level (two-level indexes): an area group's files are area indexes, its `-archive` files archives; both have
+// an index's homes. An area index over its limit is split; an archive is held only to the single-text maximum.
+test('the area kind: area indexes and their archives, an index\'s homes, and the split rule', () => {
+  const areas = { governing: [{ group: 'areas', kind: 'area', dir: 'p/areas/' }] };
+  const big = `# Gate\n\n${'- an entry of the area, long enough to count.\n'.repeat(Math.ceil(AREA_INDEX_MAX / 44))}`;
+  const root = dir({ 'process.json': JSON.stringify(areas), 'p/areas/gate.md': '# Gate\n\n- one\n', 'p/areas/gate-archive.md': `# Archive\n\n${'- old **RESOLVED**\n'.repeat(Math.ceil(AREA_INDEX_MAX / 18))}`, 'p/areas/gate-archive-2.md': '# A2\n' });
+  const map = buildMap(root);
+  assert.deepEqual(map.documents.map((d) => [d.path, d.kind]), [['p/areas/gate-archive-2.md', 'archive'], ['p/areas/gate-archive.md', 'archive'], ['p/areas/gate.md', 'area']]);
+  assert.deepEqual(map.documents[2].homes.map((h) => h.key), ['p/areas/gate.md§(preamble)', 'p/areas/gate.md§one']);
+  assert.deepEqual(checkMap(map), []); // an archive past the area limit is no finding
+  writeFileSync(join(root, 'p/areas/gate.md'), big);
+  const fs = checkMap(buildMap(root));
+  assert.deepEqual(fs.map((f) => f.kind), ['area-over-max']);
+  assert.match(fs[0].message, /over the 12000-byte area-index limit; split it into two areas/);
+  assert.equal(governingSet(null).find((g) => g.group === 'areas').dir, 'process/areas/');
 });

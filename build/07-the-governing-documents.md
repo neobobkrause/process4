@@ -1,42 +1,40 @@
-Length: 89 lines. Last section: "5. Stages, and what is unproven".
+Length: 103 lines. Last section: "6. The discipline gate: fold, budgets, two-level indexes, archiving".
 
 # Process4 build text 7: the governing documents and the map
 
-The build spec for the governing-document writer, the records store's second facet (design part 5; the concrete design,
-`process/research/governing-documents-design-30nov.md`; the owner's decision, `process/design-decisions-3.md`, "The records
-store — the governing-document writer"). It makes the process's own tool the one way to change the governing documents, so a
-change is folded at its one home and the index can never go stale. **Status: proposed. Stages A (the map and the read-only
-check) and B (the change operation: serve and finalise) are built, and stage C's git layers (the required-run refusal and the
-held-by-text rule) are built; stage C's edit-tool deny is deferred to the operational-store deploy. Nothing here is in
-force.** Where this text and the design (`design/`) differ, the design rules.
+The build spec for the governing-document writer, the records store's second facet (design part 5; the designs
+`process/research/governing-documents-design-30nov.md` and `discipline-gate-04dec.md`; the decision record's "The records
+store — the governing-document writer" and "The discipline gate"). It makes the process's own tool the one way to change the
+governing documents, so a change is folded at its one home, never lengthens it, and the index can never go stale. **Status:
+proposed. Built: stages A and B, the git layers of C, and the discipline gate (section 6); C's edit-tool deny is deferred.
+Nothing here is in force.** Where this text and the design (`design/`) differ, the design rules.
 
 Marks: **Decided here:** a choice of this text. **Unproven:** never shown to work.
 
 ## 1. The governing documents, and what the map is for
 
-- **The governing documents** of a repository are the texts a session must read in full and follow: for the process's own
-  repository, the design (`design/`), the decision record (`process/design-decisions*.md`), the build texts (`build/`) and
-  the starting texts (`starting_texts/`). They drift and bloat when a change is appended instead of folded at its one home.
+- **The governing documents** of a repository are the texts a session must read in full and follow, and every document a
+  role reads at start: for the process's own repository, the design (`design/`), the decision record
+  (`process/design-decisions*.md`), the build texts (`build/`), the starting texts (`starting_texts/`) and the indexes
+  (section 2). They drift and bloat when a change is appended instead of folded at its one home.
 - **The map** (`process/governing-map.json`) is one tool-kept index over all of them: for each document, its bytes, its
-  declared and actual length header, and its **homes** — the places a subject lives. It raises into one authoritative,
-  tool-kept file the indexes the documents already carry by hand (`design/00-index.md`, `process/decisions-index.md`,
-  `build/README.md`), which drift because nothing keeps them true. The tool writes the map, never a hand; `p4 doc check`
-  reports where a document and the map have drifted.
-- **The aim** (the gate, stage C, not yet built): every change to a governing document goes through the tool — `doc home`
-  serves the subject's home and its neighbourhood, the session folds the change in (never append), and `doc update` updates
-  the length headers and the map as it writes, before the ordinary commit flow carries it. There is no append, so drift and
-  bloat cannot accumulate; stage C makes the tool the only way in.
+  declared and actual length header, and its **homes** — the places a subject lives. It raises into one tool-kept file the
+  indexes the documents carry by hand (`design/00-index.md`, `process/decisions-index.md`, `build/README.md`), which drift
+  because nothing keeps them true. The tool writes the map, never a hand.
+- **The aim**: the tool is the one way in — the session folds a change at the home `doc home` serves, with its
+  neighbourhood, and `doc update` then rewrites headers and map. Placing a change at its home did not by
+  itself keep the texts from growing (`process/research/read-budget-04dec.md`), so the gate measures it (section 6).
 
 ## 2. The governing-document set
 
-- **Decided here:** the set is configured per repository, in the process config's `governing` field — a list of groups, each
-  with a `group` name, a `kind`, and either a `dir` (every `.md` in it) or an explicit `files` list. Where the config names
-  none, the default is the process repository's own set above. So the same tool later keeps a product's foundation (such as
-  civicsmith's taxonomy), named in that product's config. A repository without the default folders has an empty set.
-- **The kinds**, each fixing how a file's homes are read: `section` — each level-2 heading (`## N. …`), keyed by the file's
-  part or text number so a part's lettered companions share one numbering (a design or build text); `subject` — each
-  `### Subject: X` (the decision record); `file` — one home, the file itself (a starting text).
-- Ordinary research and notes are **not** governing and stay free; gating them would be drag for no drift risk.
+- **Decided here:** the set is configured per repository, in the process config's `governing` field — groups, each with a
+  `group` name, a `kind`, and a `dir` (every `.md` in it) or a `files` list. Where the config names none, the default is the
+  process repository's own set. A product names its own foundation and indexes there.
+- **The kinds**, each fixing how a file's homes are read: `section` — each `## N. …` heading, keyed by the part or text
+  number so a part's lettered companions share one numbering; `subject` — each `### Subject: X` (the decision record);
+  `file` — the file itself (a starting text); `index` — each heading, top-level bullet and bold-led paragraph of an index read
+  at start (`process/research/README.md`, `process/decisions-index.md`, `process/README.md`); `area` — the same, in the
+  second-level indexes and their archives (`process/areas/`; section 6). Research files stay free.
 
 ## 3. The map, written by the tool
 
@@ -49,41 +47,57 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
 
 ## 4. The check
 
-- **`p4 doc check [--strict]`** prints the structural findings and reads the checkout alone:
-  - **length-header** — a file's `Length: N lines. Last section: "X".` header disagrees with the file (the last-section value
-    runs to the final quote on the line, so a title that itself holds quotes is read whole).
-  - **size-over-max** — a text over the single-text maximum (60,000 bytes on Claude Code; design part 5, section 2). The
-    maximum is held or shrunk by the writer, never raised to make room.
+- **`p4 doc check [--strict] [--base <commit>]`** reports these; `--strict` exits 1 on any, as the required run uses it:
+  - **length-header** — the `Length: N lines. Last section: "X".` header disagrees with the file (the last-section value
+    runs to the final quote on the line).
+  - **size-over-max** — a text over the single-text maximum (60,000 bytes on Claude Code; design part 5, section 2), held
+    or shrunk, never raised to make room.
+  - **area-over-max** — an area index over its limit: split it into two areas (section 6).
   - **duplicate-home** — a decision-record subject, or a design or build section number within one part, in two files.
   - **map-missing / map-stale** — no map, or a committed map out of step with the documents.
-- **Decided here:** stage A **flags and refuses nothing** (exit 0); `--strict` exits 1 on any finding, for PROCESS's own use
-  and for the gate. The refusal in the required run, and the deny of the edit tools on the governing paths, are the gate — a
-  new refusal that crosses design part 6, section 7, approved by the owner (30 November 2026). The required-run refusal
-  (`tool-tests` runs `doc check --strict` on a governing-document pull request) and the held-by-text rule are built as stage
-  C; the edit-tool deny is deferred to the operational-store deploy (section 5).
+  - With `--base`, **longer** and **restated**, home by home against that commit (section 6).
 
 ## 5. Stages, and what is unproven
 
-- **A (built).** The map (`p4 doc map`) and the read-only check (`p4 doc check`), with their tests (`tool/test/govdoc.test.mjs`).
-- **B (built).** The change operation, as serve and finalise bracketing the session's fold. **Serve:** `p4 doc home
-  "<subject>"` finds the subject's one home in the map and prints its file, line range, section text and the file's other
-  sections (the neighbourhood), so a change is folded at its home, not appended. **Finalise:** `p4 doc update` rewrites each
-  length header to match its content and regenerates the map after a fold, so `doc check` passes, and reports any finding it
-  cannot fix mechanically (a text over the maximum, a two-home subject) for the session to fold or split. The
-  **commit-by-pull-request flow** is the tool's ordinary one — `branch`, `push` (which carries the map as it carries a uses
-  file), `open`, `merge` — not new machinery. The folding itself stays the session's judgment; the tool guarantees where a
-  change goes, that the headers match and that the map stays true. Stage B adds no gate.
-- **C (the gate — the required-run refusal and held-by-text built; the edit-tool deny deferred).** The gate makes the tool
-  the only way in, in three layers (the owner approved the new refusal, 30 November 2026). **Built:** the required run
-  (`tool-tests`) runs `p4 doc check --strict` on a governing-document pull request and refuses it (exit 1) on any finding —
-  a map out of step, a two-home subject, an over-size text, a length-header drift (layer 2, the refusal); and the
-  held-by-text rule in PROCESS's starting text, that only the tool changes the governing documents, folding each at its home
-  (`doc home`) and finalising with `doc update`, never appending (layer 3). **Deferred:** denying the edit tools (Edit,
-  Write, MultiEdit) on the governing paths in the environment settings (layer 1) is one of the owner's batched acts, enacted
-  with the operational-store deploy (the build go-ahead, `process/design-decisions-3.md`). It waits on one open point: a
-  session applies its fold with the edit tools today, so denying them removes how a fold is written — before layer 1 is
-  enacted, a way to apply a fold without the edit tools is needed (a `doc`-op write step, or the convention that a fold is
-  written through the file system in a shell command). Flagged, not resolved here.
-- **Unproven:** that folding served home-and-neighbourhood stays affordable and is used consistently (shown only in a real
-  round); that the permission checker honours a path-scoped deny on the edit tools, and the structural refusal at a real rate
-  (stage C). Stage A adds no gate and is reversible.
+- **A (built).** The map (`p4 doc map`) and the check (`p4 doc check`), tested in `tool/test/govdoc.test.mjs`.
+- **B (built).** Serve and finalise around the session's fold: `p4 doc home "<subject>"` prints the subject's one home, its
+  line range and text, and the file's other sections (the neighbourhood); `p4 doc update` rewrites the length headers and
+  the map after a fold and reports what it cannot fix (a text over the maximum, a two-home subject) for the session to fold
+  or split. The commit is the ordinary flow (`branch`, `push`, `open`, `merge`); the fold stays the session's judgment.
+- **C (the gate, owner-approved 30 November 2026; layers 2 and 3 built, layer 1 deferred).** Layer 2: the required run
+  (`tool-tests`) refuses a governing-document pull request on any finding of section 4. Layer 3: PROCESS's starting text
+  holds that only the tool changes the governing documents. Layer 1, denying the edit tools on the governing paths, waits for
+  the operational-store deploy (`process/design-decisions-3.md`, the build go-ahead), and first for a way to write a fold
+  without them, since a session writes its fold with them today. Flagged, not resolved here.
+- **The discipline gate (built).** Section 6's tool parts, its run in `tool-tests` by the base's tool, and the handover cap. Not
+  yet done: the process's own indexes and records moved to two levels, and the budgets file reserved to the owner's merge.
+- **Unproven:** that folding at home and neighbourhood stays affordable and is used consistently (shown only in a real
+  round); that the permission checker honours a path-scoped deny on the edit tools; the refusals at a real rate.
+
+## 6. The discipline gate: fold, budgets, two-level indexes, archiving
+
+- **Whose word.** The owner's "Decision: N1, P, S2" and "Decision: build the discipline gate as described, with two-level
+  indexes and status-based archiving" (4 December 2026; the decision record's "The discipline gate"). Every document a role
+  reads at start is governed, in every repository that runs the tool, and held as below.
+- **The five refusals.** The required run runs `p4 doc check --strict --base <the base>` on the **base's** tool, so a pull
+  request cannot weaken the gate that judges it. Home by home: (1) **never longer** — a home present at the base may not
+  have more bytes at the head, the lines the tool writes (length headers, archive pointers) left out; a renamed home that
+  keeps half its eight-word runs is the same home; (2) a home absent at the base is a **new area**, allowed and reported with
+  its bytes, which the budgets count; (3) **no restatement** — added text may not repeat an eight-word run of another
+  governed home, which the finding names; (4) **one home per subject**, and a current map (section 4); (5) **budgets** —
+  `p4 sizes --strict` refuses a role whose start read is over its budget (`process/budgets.json`, else the config's
+  `budgets`; only the owner raises one). The decision record is exempt from 1 and 3: the owner's dated words are only added,
+  and an entry is read on demand.
+- **Two-level indexes.** A start-read index (kind `index`) is a top index of **areas**, one entry each, a new entry only for a
+  new area. An entry may point to an **area index** (kind `area`; `process/areas/` by default, else a configured group), read
+  on demand, where the items go. Area indexes and archives are governed (refusals 1 and 3) but in no reading set, so they are
+  not budgeted: the data behind an index grows; only what is read at start is held.
+- **Split by size. Decided here:** an area index over 12,000 bytes (`AREA_INDEX_MAX` in `tool/lib/govdoc.mjs`, the one place)
+  is the finding `area-over-max`: split it into two areas, each a new top-index entry.
+- **Archive by status. Decided here:** an entry (a top-level bullet or a bold-led paragraph) is closed when it carries a bold
+  status word in capitals, `**RESOLVED` or `**SUPERSEDED`. `p4 doc archive` moves each closed entry, whole, from its area
+  index to the end of `<area>-archive.md` (then `-archive-2.md` and on, each opened when the last would pass the single-text
+  maximum), leaves one pointer line (`Archived entries: …`) under the area index's title, and rewrites the map. Nothing is
+  judged, rewritten or lost; an entry moves down a level. Placement stays the session's judgment; fit is the gate's.
+- **The shared state.** Read at start, so held by the tool's own write: a handover's cap, and each role reading only its own
+  records (build text 5, section 1).

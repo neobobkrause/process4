@@ -14,6 +14,11 @@ import { fail } from './util.mjs';
 // enforcement, never raised to make room (governing-documents-design, section 4).
 export const SINGLE_TEXT_MAX = 60000;
 export const MAP_FILE = 'process/governing-map.json';
+// An area index's limit (two-level indexes, build text 7, section 4): one over it is split into two areas. Its archives are
+// not held to it; they grow, read on demand, to the single-text maximum, and `doc archive` then opens the next.
+export const AREA_INDEX_MAX = 12000;
+// An area's archive files, beside it: `<area>-archive.md`, then `<area>-archive-2.md` and on.
+export const ARCHIVE_RE = /-archive(-\d+)?\.md$/;
 
 // The governing-document set of the process's own repository (design part 5; part 0, section 1). A product names its own
 // set in its process config (`governing`), so the same tool later keeps a product's foundation; where it names none, this
@@ -27,12 +32,17 @@ const DEFAULT_SET = [
   // so an entry may not grow and a new one is a new area. build/README.md is not here: it is already governed in `build`,
   // whose `## Build text N` sections are its homes, and one file in two groups would be counted twice.
   { group: 'indexes', kind: 'index', files: ['process/research/README.md', 'process/decisions-index.md', 'process/README.md'] },
+  // The second level: the area indexes a top index points to, read on demand, and their archives (kind `area`).
+  { group: 'areas', kind: 'area', dir: 'process/areas/' },
 ];
 
 // The configured governing set (process.json `governing`) or the default.
 export function governingSet(cfg) {
   return cfg && Array.isArray(cfg.governing) && cfg.governing.length ? cfg.governing : DEFAULT_SET;
 }
+
+// A file's kind within its group: in an `area` group, a file named as an archive is kind `archive`.
+export const kindOf = (g, path) => (g.kind === 'area' && ARCHIVE_RE.test(path) ? 'archive' : g.kind);
 
 // A group's .md files, sorted: an explicit `files` list (those that exist), or every .md in `dir`.
 export function groupFiles(root, g) {
@@ -100,9 +110,9 @@ function indexHomes(path, text) {
 
 // The homes one file offers, by kind: a decision-record subject (`### Subject: X`), a design or build section (`## N. …`,
 // keyed by part and number so a part's companions are one space), a starting text (one home, the role), or an index's
-// entries (indexHomes).
+// entries (indexHomes), as is an area index's and an archive's.
 export function homesOf(path, text, kind) {
-  if (kind === 'index') return indexHomes(path, text);
+  if (kind === 'index' || kind === 'area' || kind === 'archive') return indexHomes(path, text);
   const lines = text.split('\n');
   const homes = [];
   if (kind === 'subject') {
@@ -129,15 +139,16 @@ export function buildMap(root, cfg = loadConfig(root)) {
   for (const g of governingSet(cfg)) {
     for (const path of groupFiles(root, g)) {
       const text = readFileSync(join(root, path), 'utf8');
+      const kind = kindOf(g, path);
       documents.push({
         path,
         group: g.group,
-        kind: g.kind,
+        kind,
         bytes: Buffer.byteLength(text, 'utf8'),
         header: declaredHeader(text),
         lines: lineCount(text),
         last_section: lastSection(text),
-        homes: homesOf(path, text, g.kind),
+        homes: homesOf(path, text, kind),
       });
     }
   }
@@ -148,8 +159,8 @@ export function buildMap(root, cfg = loadConfig(root)) {
 // The map's one canonical text, for writing and for the staleness comparison.
 export const mapJson = (map) => `${JSON.stringify(map, null, 2)}\n`;
 
-// The structural findings: length-header drift, an over-size text, and a two-home subject (scoped by group, so a design
-// section 1 and a build section 1 are not confused). Each finding is { kind, path, message }. It refuses nothing.
+// The structural findings: length-header drift, an over-size text, an area index over its limit, and a two-home subject
+// (scoped by group, so a design section 1 and a build section 1 are not confused). Each finding is { kind, path, message }.
 export function checkMap(map) {
   const findings = [];
   const seen = new Map(); // `${group}\u0000${homeKey}` -> the path that first held it
@@ -161,6 +172,9 @@ export function checkMap(map) {
       }
     }
     if (d.bytes > map.max_bytes) findings.push({ kind: 'size-over-max', path: d.path, message: `${d.bytes} bytes, over the ${map.max_bytes}-byte single-text maximum` });
+    if (d.kind === 'area' && d.bytes > AREA_INDEX_MAX) {
+      findings.push({ kind: 'area-over-max', path: d.path, message: `${d.bytes} bytes, over the ${AREA_INDEX_MAX}-byte area-index limit; split it into two areas (after p4 doc archive has moved out what is resolved or superseded)` });
+    }
     for (const h of d.homes) {
       const k = `${d.group}\u0000${h.key}`;
       const prev = seen.get(k);

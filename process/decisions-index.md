@@ -64,3 +64,4 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - The pacer flexes to actual load, and pushes take a lease from the state service — `design-decisions-4.md`
 - The control panel says how old it is, counts only real lapses, and names the roles from the roles record — `design-decisions-4.md`
 - ARCH's reading load: a bounded core, bounded product reads, the true fill reading, and integration — `design-decisions-4.md`
+- The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes — `design-decisions-4.md`

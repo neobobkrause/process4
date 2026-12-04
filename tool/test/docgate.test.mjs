@@ -3,8 +3,10 @@
 // is its first commit, the head its working tree.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareWithBase, docGateCmd, runsOf, segBytes, segments } from '../lib/docgate.mjs';
-import { docMapCmd } from '../lib/govdoc.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { archivePath, compareWithBase, docArchiveCmd, docGateCmd, pointerLine, runsOf, segBytes, segments, splitByStatus } from '../lib/docgate.mjs';
+import { SINGLE_TEXT_MAX, docMapCmd, findings } from '../lib/govdoc.mjs';
 import { git } from '../lib/util.mjs';
 import { ctxFor, fakeGitHub, makeRepo, write } from './helpers.mjs';
 
@@ -127,4 +129,74 @@ test('doc check --base: prints the findings and refuses under --strict; a clean 
   assert.match(t.out.join('\n'), /longer: design\/01-a\.md: "2\. Two" grew/);
   assert.throws(() => docGateCmd(t.ctx, { strict: true, base: 'nope' }), /cannot read the base nope/);
   assert.throws(() => docGateCmd(t.ctx, { strict: true, base: true }), /say --base <commit>/);
+});
+
+// Two-level indexes: an area index (kind `area`) behind a top index, archived by status.
+const AREAS = { governing: [...GOV.governing, { group: 'areas', kind: 'area', dir: 'process/areas/' }] };
+const AREA = [
+  '# The gate area', '', 'Items of the gate, one entry each.', '',
+  '**Never longer (4 Dec)** — `a.md`: a home may not grow. **RESOLVED** — dd4.', '',
+  '**Budgets (4 Dec)** — `b.md`: each role held to a budget; open.', '',
+  '- **Splitting (4 Dec)** — `c.md`: an area over its limit splits;', '  **SUPERSEDED** by the two-level design.',
+  '- **Archiving (4 Dec)** — `d.md`: by status; open.', '',
+].join('\n');
+const read = (root, p) => readFileSync(join(root, p), 'utf8');
+
+test('splitByStatus: an entry marked **RESOLVED or **SUPERSEDED moves whole; the rest stays, with one pointer line', () => {
+  const { text, moved } = splitByStatus('process/areas/gate.md', AREA);
+  assert.deepEqual(moved.map((e) => e[0].slice(0, 22)), ['**Never longer (4 Dec)', '- **Splitting (4 Dec)*']);
+  assert.equal(moved[1].length, 2); // the continuation line goes with its entry
+  assert.equal(text, ['# The gate area', pointerLine('process/areas/gate.md'), '', 'Items of the gate, one entry each.', '',
+    '**Budgets (4 Dec)** — `b.md`: each role held to a budget; open.', '', '- **Archiving (4 Dec)** — `d.md`: by status; open.', ''].join('\n'));
+  assert.match(pointerLine('process/areas/gate.md'), /^Archived entries: `gate-archive\*\.md`/);
+  // a lower-case or unbolded word is no mark, a heading is never moved, and a second run adds no second pointer
+  assert.deepEqual(splitByStatus('a.md', '# A\n\n## Resolved **RESOLVED**\n\n- resolved, RESOLVED\n').moved, []);
+  const again = splitByStatus('process/areas/gate.md', `${text}\n**New** — **RESOLVED**.\n`);
+  assert.equal(again.text, text);
+  assert.equal(again.moved.length, 1);
+});
+
+test('doc archive: moves the marked entries to the area\'s archive, rewrites the map, and passes the gate', () => {
+  const root = makeRepo({ 'process.json': JSON.stringify(AREAS), 'design/01-a.md': DESIGN, 'process/dd.md': RECORD, 'process/index.md': INDEX, 'process/areas/gate.md': AREA });
+  docMapCmd(ctxFor(root, fakeGitHub()).ctx);
+  git(['add', '-A'], { cwd: root });
+  git(['commit', '-qm', 'map'], { cwd: root });
+  const base = git(['rev-parse', 'HEAD'], { cwd: root });
+  const t = ctxFor(root, fakeGitHub());
+  assert.equal(docArchiveCmd(t.ctx), 0);
+  assert.match(t.out.join('\n'), /process\/areas\/gate\.md: moved 2 entries to process\/areas\/gate-archive\.md/);
+  const arch = read(root, 'process/areas/gate-archive.md');
+  assert.match(arch, /^# Archive: `gate\.md`\n\nArchived entries of `gate\.md`/);
+  assert.match(arch, /\*\*Never longer \(4 Dec\)\*\*[^]*\n\n- \*\*Splitting \(4 Dec\)\*\*[^]*SUPERSEDED\*\* by the two-level design\.\n$/);
+  assert.doesNotMatch(read(root, 'process/areas/gate.md'), /RESOLVED|SUPERSEDED/);
+  assert.deepEqual(findings(root), []); // the map is current
+  // the moved entries are new homes in the archive, the pointer line counts for nothing: no home grew, nothing restated
+  const r = compareWithBase(root, base);
+  assert.deepEqual(r.findings, []);
+  assert.deepEqual(r.info.map((x) => `${x.kind} ${x.path}`).sort(), [
+    'gone process/areas/gate.md', 'gone process/areas/gate.md',
+    'new process/areas/gate-archive.md', 'new process/areas/gate-archive.md', 'new process/areas/gate-archive.md',
+  ]);
+  // a second run, with nothing marked, moves nothing and writes nothing
+  const t2 = ctxFor(root, fakeGitHub());
+  assert.equal(docArchiveCmd(t2.ctx), 0);
+  assert.match(t2.out.join('\n'), /nothing moved/);
+});
+
+test('doc archive: an archive that would pass the single-text maximum is left as it is and the next one opened', () => {
+  const head = '# Archive: `gate.md`\n\nArchived entries of `gate.md`.\n\n';
+  const line = '- an old entry, long since resolved. **RESOLVED**\n';
+  const full = `${head}${line.repeat(Math.floor((SINGLE_TEXT_MAX - 10 - head.length) / line.length))}`; // within 60 bytes of the maximum
+  assert.ok(Buffer.byteLength(full) <= SINGLE_TEXT_MAX && Buffer.byteLength(full) > SINGLE_TEXT_MAX - 60);
+  const root = makeRepo({ 'process.json': JSON.stringify(AREAS), 'process/areas/gate.md': AREA, 'process/areas/gate-archive.md': full });
+  assert.equal(docArchiveCmd(ctxFor(root, fakeGitHub()).ctx), 0);
+  assert.equal(read(root, 'process/areas/gate-archive.md'), full);
+  assert.match(read(root, archivePath('process/areas/gate.md', 2)), /^# Archive: `gate\.md`\n\nArchived entries[^]*Never longer[^]*Splitting/);
+});
+
+test('an area index is governed: an entry may not grow, nor restate another home; it is in no reading set', () => {
+  const root = makeRepo({ 'process.json': JSON.stringify(AREAS), 'design/01-a.md': DESIGN, 'process/dd.md': RECORD, 'process/index.md': INDEX, 'process/areas/gate.md': AREA });
+  const base = git(['rev-parse', 'HEAD'], { cwd: root });
+  write(root, { 'process/areas/gate.md': AREA.replace('by status; open.', `by status; open; ${RULE}.`) });
+  assert.deepEqual(kinds(compareWithBase(root, base)), ['longer', 'restated']);
 });

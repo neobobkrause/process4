@@ -4,19 +4,22 @@
 // the tool measures it: a home present at the base may not be longer at the head (fold, never append); a home absent at
 // the base is a new area and allowed (reported, with its bytes, which the budgets count); and text a change adds may not
 // repeat an eight-word run found in another home (one home per rule). Reads the checkout and the base through git alone.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { loadConfig, readAt } from './config.mjs';
-import { findings as structural, governingSet, groupFiles, homesOf, wordsOf } from './govdoc.mjs';
+import {
+  ARCHIVE_RE, MAP_FILE, SINGLE_TEXT_MAX, buildMap, findings as structural, governingSet, groupFiles, homesOf, kindOf, mapJson, wordsOf,
+} from './govdoc.mjs';
 import { fail, git } from './util.mjs';
 
 // The run length the growth study measured restatement by (arch-reading-04dec/b-growth.md).
 export const RUN_WORDS = 8;
 
-// The tool writes these lines, so neither a home's length nor its restatements count them.
-const HEADER = /^Length:\s*\d+\s*lines?\./;
+// The tool writes these lines (a length header; an archive's pointer and description), so neither a home's length nor its
+// restatements count them.
+const HEADER = /^(Length:\s*\d+\s*lines?\.|Archived entries\b)/;
 // Boilerplate every text carries by form, which would otherwise read as a restatement of every other text.
-const BOILERPLATE = /^(Length:\s*\d+\s*lines?\.|\*\*Status:|Marks:)/;
+const BOILERPLATE = /^(Length:\s*\d+\s*lines?\.|Archived entries\b|\*\*Status:|Marks:)/;
 // A line that opens a new run space: a heading, a list item, a table row. A run never spans two of them.
 const OPENS = /^\s*(#{1,6} |[-*+] |\d+[.)] |\|)/;
 
@@ -69,7 +72,7 @@ function governed(root, base) {
   const docs = [];
   const taken = new Set();
   for (const g of governingSet(cfg)) {
-    for (const path of groupFiles(root, g)) if (!taken.has(path)) { taken.add(path); docs.push({ path, kind: g.kind }); }
+    for (const path of groupFiles(root, g)) if (!taken.has(path)) { taken.add(path); docs.push({ path, kind: kindOf(g, path) }); }
   }
   return docs;
 }
@@ -156,4 +159,84 @@ export function docGateCmd(ctx, a) {
   }
   ctx.log(`${all.length} finding${all.length === 1 ? '' : 's'} against ${base.slice(0, 10)}`);
   return a.strict ? 1 : 0;
+}
+
+// Archiving by status (two-level indexes, build text 7, section 4). What leaves a live area index is decided by status, not
+// judged: an entry (a top-level bullet or a bold-led paragraph) that carries a bold status word, `**RESOLVED` or
+// `**SUPERSEDED`, in capitals, anywhere in it. `doc archive` moves each such entry, whole, from its area index to the end of
+// that area's archive (`<area>-archive.md`, then `-archive-2.md` and on, each opened when the last would pass the single-text
+// maximum), and leaves in the area index one pointer line to its archives — one per area, never one per entry. Mechanical:
+// nothing is judged, rewritten or lost; an entry moves down a level.
+export const STATUS_MARK = /\*\*(RESOLVED|SUPERSEDED)\b/;
+const ENTRY = /^(- \S|\*\*)/;
+
+const stem = (path) => basename(path).replace(/\.md$/, '');
+export const archivePath = (path, n = 1) => path.replace(/\.md$/, n > 1 ? `-archive-${n}.md` : '-archive.md');
+export const pointerLine = (path) => `Archived entries: \`${stem(path)}-archive*.md\`, moved there by \`p4 doc archive\` (resolved or superseded; read on demand).`;
+const archiveHead = (path) => [`# Archive: \`${basename(path)}\``, '', `Archived entries of \`${basename(path)}\` (resolved or superseded), moved here by \`p4 doc archive\`; read on demand.`, ''];
+
+const trimEnd = (lines) => { const out = lines.slice(); while (out.length && !out[out.length - 1].trim()) out.pop(); return out; };
+
+// An area index split by status: the text that stays (with its pointer line) and the entries that move, each its lines.
+// Pure. Where nothing carries the mark, the text is returned unchanged.
+export function splitByStatus(path, text) {
+  const keep = [];
+  const moved = [];
+  for (const s of segments(path, text, 'area')) {
+    if (ENTRY.test(s.lines[0]) && s.lines.some((l) => STATUS_MARK.test(l))) moved.push(trimEnd(s.lines));
+    else keep.push(...s.lines);
+  }
+  if (!moved.length) return { text, moved };
+  const lines = trimEnd(keep);
+  if (!lines.some((l) => HEADER.test(l) && l.startsWith('Archived entries'))) {
+    // the pointer goes on the line under the title (so the title's home gains no blank line), or at the top
+    if (/^# /.test(lines[0] || '')) lines.splice(1, 0, pointerLine(path));
+    else lines.unshift(pointerLine(path), '');
+  }
+  return { text: `${lines.join('\n')}\n`, moved };
+}
+
+// Append entries to an area's archives, opening the next archive where the last would pass the single-text maximum.
+// Returns the archive paths written. Each entry is added whole; an entry is never split across two archives.
+function appendToArchive(root, path, entries) {
+  let n = 1;
+  while (existsSync(join(root, archivePath(path, n + 1)))) n++;
+  const read = (k) => (existsSync(join(root, archivePath(path, k))) ? trimEnd(readFileSync(join(root, archivePath(path, k)), 'utf8').split('\n')) : archiveHead(path).slice(0, -1));
+  const written = new Map();
+  let lines = read(n);
+  for (const e of entries) {
+    const next = [...lines, '', ...e];
+    if (Buffer.byteLength(`${next.join('\n')}\n`, 'utf8') > SINGLE_TEXT_MAX && lines.length > archiveHead(path).length - 1) {
+      written.set(archivePath(path, n), lines);
+      n++;
+      lines = [...archiveHead(path).slice(0, -1), '', ...e];
+    } else lines = next;
+  }
+  written.set(archivePath(path, n), lines);
+  for (const [p, ls] of written) writeFileSync(join(root, p), `${ls.join('\n')}\n`);
+  return [...written.keys()];
+}
+
+// p4 doc archive: in every area index of the governed set, move each entry marked resolved or superseded to the area's
+// archive, then rewrite the map. Reads and writes the checkout alone; the session commits the result by the ordinary flow.
+export function docArchiveCmd(ctx) {
+  const cfg = loadConfig(ctx.root);
+  let total = 0;
+  for (const g of governingSet(cfg)) {
+    if (g.kind !== 'area') continue;
+    for (const path of groupFiles(ctx.root, g)) {
+      if (ARCHIVE_RE.test(path)) continue;
+      const full = join(ctx.root, path);
+      const { text, moved } = splitByStatus(path, readFileSync(full, 'utf8'));
+      if (!moved.length) continue;
+      writeFileSync(full, text);
+      const to = appendToArchive(ctx.root, path, moved);
+      total += moved.length;
+      ctx.log(`${path}: moved ${moved.length} entr${moved.length === 1 ? 'y' : 'ies'} to ${to.join(', ')}`);
+    }
+  }
+  if (!total) { ctx.log('no area index holds an entry marked resolved or superseded; nothing moved'); return 0; }
+  writeFileSync(join(ctx.root, MAP_FILE), mapJson(buildMap(ctx.root, cfg)));
+  ctx.log(`rewrote ${MAP_FILE}`);
+  return 0;
 }
