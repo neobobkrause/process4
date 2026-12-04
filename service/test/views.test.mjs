@@ -175,6 +175,62 @@ test('owed: ARCH owes the archive, notify and a merge that no longer waits; a jo
   assert.deepEqual(owed(s, { session: 'J3', now: '2026-11-26T20:30:00.000Z' }).owed.map((x) => x.act), ['test again']);
 });
 
+// v8: the shared keyed facts are canonical and the live-only metadata rides its own kinds (job.kind/job.starter/job.mergedby).
+test('v8: the canonical shared facts plus the separate metadata events set kind/started_by/merged_by, in either order', () => {
+  // The live shape: a canonical job.opened {pr, module}, then its kind and starter on their own keys; a canonical job.merged
+  // {pr}, with the merging session on job.mergedby. The order of the metadata events relative to the shared fact must not matter.
+  const s = fold([
+    mods(2, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm1' }),
+    ev('20:00', 'job.kind', { pr: 1, kind: 'conversion' }),
+    ev('20:00', 'job.starter', { pr: 1, started_by: 'ARCH1' }),
+    ev('20:05', 'job.merged', { pr: 1 }),
+    ev('20:05', 'job.mergedby', { pr: 1, by: 'ARCH1' }),
+    // the reverse order for a second job: metadata arrives before the shared fact it decorates
+    ev('20:01', 'job.opened', { pr: 2, module: 'm2' }),
+    ev('20:02', 'job.mergedby', { pr: 2, by: 'ARCH2' }),
+    ev('20:02', 'job.merged', { pr: 2 }),
+  ]);
+  assert.equal(s.jobs['1'].kind, 'conversion');
+  assert.equal(s.jobs['1'].started_by, 'ARCH1');
+  assert.equal(s.jobs['1'].merged_by, 'ARCH1');
+  // a conversion job that merged marks its module converted — the canonical job.opened + separate job.kind still drive it
+  assert.equal(s.modules.m1.converted, true);
+  // job 2: job.mergedby arrived first; job.merged must not overwrite the already-set merged_by with null/actor
+  assert.equal(s.jobs['2'].merged_by, 'ARCH2');
+});
+
+test('v8 backward compat: an old-shape job.opened (kind/session/started_by) and job.merged (by) still fold correctly', () => {
+  const s = fold([
+    mods(2, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion', session: 'J1', started_by: 'ARCH1' }),
+    ev('20:05', 'job.merged', { pr: 1, by: 'ARCH1' }),
+  ]);
+  assert.equal(s.jobs['1'].kind, 'conversion');
+  assert.equal(s.jobs['1'].session, 'J1');
+  assert.equal(s.jobs['1'].started_by, 'ARCH1');
+  assert.equal(s.jobs['1'].merged_by, 'ARCH1');
+  assert.equal(s.modules.m1.converted, true);
+});
+
+test('v8 owed routing: an imported job (canonical opened, no starter) has started_by null and its archive routes to ARCH', () => {
+  // Import/reconcile send only the canonical job.opened {pr, module} and job.merged {pr} — no job.starter/job.mergedby, since
+  // GitHub carries no session info. So started_by and merged_by stay null, and ARCH (the fallback) owes the archive and notify.
+  const s = fold([
+    mods(2, 2),
+    ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }),
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), // imported: no session, no starter
+    ev('20:01', 'job.kind', { pr: 1, kind: 'ordinary' }),
+    ev('20:02', 'job.merged', { pr: 1 }),
+  ]);
+  assert.equal(s.jobs['1'].started_by, null);
+  assert.equal(s.jobs['1'].merged_by, null);
+  const a = owed(s, { session: 'ARCH1', now: '2026-11-26T20:30:00.000Z' });
+  // an imported job (started_by null) routes its archive to ARCH (isArch && !starter); its notify likewise (merged_by null)
+  assert.ok(a.owed.some((x) => x.act === 'archive' && x.pr === 1), 'ARCH owes the archive of the imported job');
+  assert.ok(a.owed.some((x) => x.act === 'notify' && x.pr === 1), 'ARCH owes the notify of the imported job');
+});
+
 test('module.declared merges: a partial uses refresh keeps order and converted; a full declare replaces', () => {
   // A full declaration (import/reconcile) carries order/uses/converted; a partial one (a push's live uses refresh) carries
   // only name+uses and must not reset the order or converted state already known.

@@ -35,6 +35,26 @@ test('idempotency: the same key twice records once; the same key with another bo
   assert.equal((await c.stats()).events, 1);
 });
 
+test('v8 canonical shared facts: the live and import job.opened/job.merged bodies are byte-identical, so the shared key collapses (no 409)', async () => {
+  // The root-cause regression guard ("Decision: B", 4 Dec 2026). The live mirror (tool/lib/commands.mjs) and import/reconcile
+  // (tool/lib/migrate.mjs jobFactEvents) write the SAME keyed fact; before v8 they wrote different bodies (started_by/by/kind/
+  // session), so the second write 409'd and reconcile failed on every live-opened PR (civicsmith: 105 conflicts). Now the
+  // shared body is canonical, so whichever sender writes second collapses to a duplicate. These bodies are built exactly as the
+  // two senders build them; if a sender regains a divergent field this test 409s.
+  const c = w('canon');
+  const liveOpened = { pr: 7, module: 'orders' };   // commands.mjs open: { pr: pr.number, module }
+  const importOpened = { pr: 7, module: 'orders' };  // migrate.mjs jobFactEvents: { pr: pr.number, module }
+  const a = await c.append('job.opened', liveOpened, { key: 'import:job.opened:7' });
+  const b = await c.append('job.opened', importOpened, { key: 'import:job.opened:7' });
+  assert.equal(b.duplicate, true, 'the import-shape job.opened collapses onto the live-shape one');
+  assert.equal(a.seq, b.seq);
+  const liveMerged = { pr: 7 };   // commands.mjs merge: { pr: n }
+  const importMerged = { pr: 7 };  // migrate.mjs jobFactEvents: { pr: pr.number }
+  await c.append('job.merged', liveMerged, { key: 'import:job.merged:7' });
+  const m = await c.append('job.merged', importMerged, { key: 'import:job.merged:7' });
+  assert.equal(m.duplicate, true, 'the import-shape job.merged collapses onto the live-shape one');
+});
+
 test('concurrent writers: 200 parallel events, none lost or doubled; 200 parallel with 100 keys sent twice record 100', async () => {
   const c = w('conc');
   const res = await Promise.all(Array.from({ length: 200 }, (_, i) => c.append('owner.words', { text: `f${i}` }, { key: `conc-key-${i}` })));

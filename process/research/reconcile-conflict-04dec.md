@@ -78,4 +78,19 @@ events. Chosen schema (implemented via a worker; reviewed, merged and the state 
 - Reducer: new event cases + defensive reads kept on `job.opened`/`job.merged` so existing (old-shape) events still fold;
   `REDUCER_VERSION` bumped (clean deterministic refold on deploy).
 It is a tool + state-service change, so it reaches each product only at its next version move; civicsmith's existing
-105-conflict drift clears with the fresh import that move brings. No development impact; not urgent.
+105-conflict drift clears with the fresh import that move brings.
+
+**Severity refinement (ARCH #56, via coordinator #33, ~22:01Z):** not purely display-only. On the service backend
+`merge` reads the store's merge-queue verdict (commands.mjs ~653-668), so a drifted store could in principle cause a
+*spurious merge wait* (a stall), never a wrong merge (a false wait only stalls; GitHub's required run is separate).
+PROCESS's read tempers it: the body-drift is in metadata (started_by/by/kind/session), not in the open/merged *state*,
+which live reads showed correct (381 merged, only capture 1964 blocked) — so a real false-wait would require a MISSING
+job.merged event (which reconcile adds under a fresh `{pr}` key, no conflict), a distinct finding. ARCH will send any
+concrete false-wait instance. Either way fix B removes the drift at the source.
+
+**Built (PROCESS #62, via a worker):** `service/src/reducer.mjs` (REDUCER_VERSION 7→8; new kinds job.kind/job.starter/
+job.mergedby; order-independent merged_by; defensive reads kept for old events), `tool/lib/commands.mjs` (open/merge send
+the canonical fact + the separate metadata events), `tool/lib/migrate.mjs` (canonical bodies + job.kind for open PRs).
+Tests: tool 551/0, service 56/0, incl. a service collapse regression guard (live-shape then import-shape under the shared
+key → duplicate, not 409), backward-compat and owed-to-ARCH tests. Deployed by PROCESS as the final step (the store's
+reducer must recognise the new kinds before any product on the new tool sends them).

@@ -11,12 +11,18 @@
 // keeps (tool/lib/round.mjs blockOf; build text 5 §5). Before v7 a block ended only on job.unblocked, so a job whose blocker
 // had merged stayed blocked in the store and its merge was refused (civicsmith, 4 Dec: 12 conversions frozen). The refold
 // applies the rule to the whole log, so blocks whose blockers have already merged end at once.
-export const REDUCER_VERSION = 7;
+// v8: the shared job lifecycle facts (job.opened, job.merged, job.closed) carry only their canonical body — job.opened {pr,
+// module}, job.merged/closed {pr} — so the live mirror and import/reconcile send a byte-identical body under the shared key
+// and the fact collapses to one event instead of 409ing on a divergent body ("Decision: B", 4 Dec 2026; civicsmith had 105
+// such conflicts). The divergent, live-only metadata now rides its own separate kinds: job.kind {pr, kind}, job.starter {pr,
+// started_by}, job.mergedby {pr, by}. The existing cases keep their defensive reads of the old fields so events already in the
+// log still fold to the same state; the refold is clean and deterministic.
+export const REDUCER_VERSION = 8;
 
 export const KINDS = new Set([
   'module.declared', 'charter.set', 'stop.set', 'stop.lift', 'scope.widen', 'slots.set', 'owner.words',
   'plan.set', 'plan.advance',
-  'job.opened', 'job.session', 'job.tests', 'job.blocked', 'job.unblocked', 'job.merged', 'job.closed',
+  'job.opened', 'job.kind', 'job.starter', 'job.mergedby', 'job.session', 'job.tests', 'job.blocked', 'job.unblocked', 'job.merged', 'job.closed',
   'tranche.dropped',
   'notice.arrived', 'notify.done',
   'session.created', 'session.archived', 'record.put', 'hook.post_tool_use',
@@ -59,7 +65,10 @@ export function validate(kind, b) {
     case 'plan.set': req(Array.isArray(b.purposes) && b.purposes.every((p) => p && typeof p.name === 'string' && CHARTER_KINDS.includes(p.kind)), 'plan.set: {purposes: [{kind, name, focus?, condition?, n?}], current?}'); break;
     case 'plan.advance': break; // no required fields; an optional `to` (a whole number) names the index to move to
     case 'tranche.dropped': req(typeof b.tranche === 'string' && b.tranche, 'tranche.dropped: {tranche}'); break;
-    case 'job.opened': req(b.pr != null && typeof b.module === 'string', 'job.opened: {pr, module, kind}'); break;
+    case 'job.opened': req(b.pr != null && typeof b.module === 'string', 'job.opened: {pr, module}'); break;
+    case 'job.kind': req(b.pr != null && typeof b.kind === 'string', 'job.kind: {pr, kind}'); break;
+    case 'job.starter': req(b.pr != null, 'job.starter: {pr, started_by}'); break;
+    case 'job.mergedby': req(b.pr != null, 'job.mergedby: {pr, by}'); break;
     case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); break;
     case 'record.put': req(typeof b.key === 'string', 'record.put: {key, data}'); break;
     case 'owner.words': req(typeof b.text === 'string', 'owner.words: {text}'); break;
@@ -131,13 +140,22 @@ export function apply(s, ev) {
       };
       break;
     }
+    // The live-only metadata that rides its own keys (v8): kind, the starting session and the merging session. The job.opened
+    // case above still defaults these from an old-shape body, so an old log folds unchanged; a new job.opened {pr, module}
+    // leaves them at their defaults until these events set them, in any order.
+    case 'job.kind': { const j = job(s, b.pr); if (j) j.kind = b.kind; break; }
+    case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; break; }
+    case 'job.mergedby': { const j = job(s, b.pr); if (j) j.merged_by = b.by || null; break; }
     case 'job.session': { const j = job(s, b.pr); if (j) j.session = b.session; break; }
     case 'job.tests': { const j = job(s, b.pr); if (j) j.tests.push({ at, passed: b.passed, count: b.count || null }); break; }
     case 'job.blocked': { const j = job(s, b.pr); if (j) j.blocked = { by: b.by, why: b.why || '', at }; break; }
     case 'job.unblocked': { const j = job(s, b.pr); if (j) j.blocked = null; break; }
     case 'job.merged': {
       const j = job(s, b.pr);
-      if (j) { j.state = 'merged'; j.merged_at = at; j.merged_by = b.by || ev.actor; j.merge_bound = b.bound || 'exact'; }
+      // merged_by is order-independent (v8): a new job.merged {pr} carries no `by`, so it falls back to a merged_by a
+      // job.mergedby already set, else the event's actor — and it never overwrites an already-set value with null. An old
+      // job.merged {pr, by} still folds by its own `by`.
+      if (j) { j.state = 'merged'; j.merged_at = at; j.merged_by = b.by || j.merged_by || ev.actor; j.merge_bound = b.bound || 'exact'; }
       if (j && j.kind === 'conversion' && s.modules[j.module]) { s.modules[j.module].converted = true; s.modules[j.module].converted_at = at; }
       if (j) endBlocks(s, j.module, at);
       break;

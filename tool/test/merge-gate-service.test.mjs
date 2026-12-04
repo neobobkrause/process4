@@ -33,7 +33,17 @@ test('merge on the service backend merges when the view says "merges", and mirro
   const { ctx, out } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
   assert.equal(merge(ctx, pr.number), 0);
   assert.ok(gh.s.calls.some((c) => c[0] === 'merge' && c[1] === pr.number), 'the pull request was merged');
-  assert.ok(svc.posted.some((e) => e.kind === 'job.merged' && e.body.pr === pr.number), 'job.merged was mirrored');
+  // v8: the live mirror sends the canonical shared fact job.merged {pr} (byte-identical to the import/reconcile send, so it
+  // collapses on the shared key) plus the merging session on its own separate key job.mergedby {pr, by}.
+  const merged = svc.posted.find((e) => e.kind === 'job.merged');
+  assert.ok(merged, 'job.merged was mirrored');
+  assert.deepEqual(merged.body, { pr: pr.number });
+  assert.equal(merged.key, `import:job.merged:${pr.number}`);
+  const mergedby = svc.posted.find((e) => e.kind === 'job.mergedby');
+  assert.ok(mergedby, 'job.mergedby was mirrored on its own key');
+  assert.equal(mergedby.key, `import:job.mergedby:${pr.number}`);
+  assert.equal(mergedby.body.pr, pr.number);
+  assert.ok('by' in mergedby.body);
   assert.match(out.join('\n'), /merged pull request/);
 });
 
