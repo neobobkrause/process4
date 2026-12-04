@@ -107,7 +107,7 @@ Shown to the owner: 19 Nov 2026.
 
 `Rule now` is rewritten in place when a decision changes it. The dated lines are his exact words, never edited; a new one goes below the last. `Shown to the owner` is the date he saw the rewritten entry, or `not yet`.
 
-**ARCH's decisions,** `process/decisions-arch.md`, written only by ARCH. Same order by subject:
+**ARCH's decisions,** `process/decisions-arch.md`, written only by ARCH. It opens with `## Index`, one line for each subject (`- Money: amounts are whole pence everywhere`), kept in step with the entries in the same change; ARCH reads the index at start and an entry when a question touches it. Then the entries, in the same order by subject:
 
 ```
 ## Money

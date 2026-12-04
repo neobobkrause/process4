@@ -74,7 +74,7 @@
       "path": "build/02-the-forms.md",
       "group": "build",
       "kind": "section",
-      "bytes": 8322,
+      "bytes": 8569,
       "header": {
         "lines": 128,
         "last": "9. What could not be settled"
@@ -852,7 +852,7 @@
       "path": "design/04b-roles-and-refresh.md",
       "group": "design",
       "kind": "section",
-      "bytes": 10500,
+      "bytes": 10617,
       "header": {
         "lines": 78,
         "last": "9. What the owner can see"
@@ -944,7 +944,7 @@
       "path": "design/05b-records-of-decisions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 1024,
+      "bytes": 1171,
       "header": {
         "lines": 13,
         "last": "5. The records of decisions"
@@ -1097,7 +1097,7 @@
       "path": "design/07-harness-claude-code.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5688,
+      "bytes": 6007,
       "header": {
         "lines": 50,
         "last": "2. Reading, as measured"
@@ -1429,9 +1429,9 @@
       "path": "process/design-decisions-4.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 29210,
+      "bytes": 32361,
       "header": null,
-      "lines": 283,
+      "lines": 313,
       "last_section": "Entries",
       "homes": [
         {
@@ -1473,6 +1473,11 @@
           "subject": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record",
           "line": 265,
           "key": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record"
+        },
+        {
+          "subject": "ARCH's reading load — a bounded core, bounded product reads, the true fill reading, and integration",
+          "line": 285,
+          "key": "ARCH's reading load — a bounded core, bounded product reads, the true fill reading, and integration"
         }
       ]
     },
@@ -1591,7 +1596,7 @@
       "path": "starting_texts/00-index.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 8870,
+      "bytes": 8956,
       "header": {
         "lines": 55,
         "last": "3. Silent in the design"
@@ -1610,7 +1615,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7263,
+      "bytes": 7626,
       "header": {
         "lines": 27,
         "last": "Rules"
