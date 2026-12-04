@@ -84,7 +84,7 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
   have more bytes at the head, the lines the tool writes (length headers, archive pointers) left out; a renamed home that
   keeps half its eight-word runs is the same home; (2) a home absent at the base is a **new area**, allowed and reported with
   its bytes, which the budgets count; (3) **no restatement** — added text may not repeat an eight-word run of another
-  governed home, which the finding names; (4) **one home per subject**, and a current map (section 4); (5) **budgets** —
+  governed home (two starting texts excepted: each role reads one); (4) **one home per subject**, and a current map (section 4); (5) **budgets** —
   `p4 sizes --strict` refuses a role whose start read is over its budget (`process/budgets.json`, else the config's
   `budgets`; only the owner raises one). The decision record is exempt from 1 and 3: the owner's dated words are only added,
   and an entry is read on demand.
@@ -98,7 +98,7 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
   status word in capitals, `**RESOLVED` or `**SUPERSEDED`. `p4 doc archive` moves each closed entry, whole, from its area
   index to the end of `<area>-archive.md` (then `-archive-2.md` and on, each opened when the last would pass the single-text
   maximum), leaves one pointer line (`Archived entries: …`) under the area index's title, and rewrites the map. Nothing is
-  judged, rewritten or lost; an entry moves down a level. Placement stays the session's judgment; fit is the gate's.
+  judged, rewritten or lost. Placement stays the session's judgment; fit is the gate's.
 - **The shared state.** Read at start, so held by the tool's own write: a handover's cap, and each role reading only its own
   records (build text 5, section 1).
 

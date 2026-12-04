@@ -20,6 +20,9 @@ export const RUN_WORDS = 8;
 const HEADER = /^(Length:\s*\d+\s*lines?\.|Archived entries\b)/;
 // Boilerplate every text carries by form, which would otherwise read as a restatement of every other text.
 const BOILERPLATE = /^(Length:\s*\d+\s*lines?\.|Archived entries\b|\*\*Status:|Marks:)/;
+// The starting texts (the owner's "Decision: B1", 4 Dec 2026): each role reads only its own, so a line two of them share
+// is no restatement; never-longer and the budgets still hold them, and each is still judged against every other home.
+const STARTING = /^starting_texts\//;
 // A line that opens a new run space: a heading, a list item, a table row. A run never spans two of them.
 const OPENS = /^\s*(#{1,6} |[-*+] |\d+[.)] |\|)/;
 
@@ -131,6 +134,7 @@ export function compareWithBase(root, base) {
         if (had.has(run)) continue;
         for (const at of where.get(run) || []) {
           if (at.path === d.path && at.key === s.key) continue;
+          if (STARTING.test(at.path) && STARTING.test(d.path)) continue; // each role reads one starting text: no role reads it twice
           const k = `${at.path}\u0000${at.key}`;
           if (!other.has(k)) other.set(k, { at, runs: [] });
           other.get(k).runs.push(run);
