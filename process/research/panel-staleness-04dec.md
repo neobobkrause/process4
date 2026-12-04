@@ -29,3 +29,16 @@ running. Etc."
   needs a store key in the page; no safe custody path (see `configure-half-03dec.md`), not recommended.
 - **Anomaly tile.** A: no change. B: count "merged, not archived" only for jobs whose session is recorded and not archived
   (an imported job with no session is history, not a lapse); a correction, adds no gate.
+
+## Added (05:32Z): the roles card names the old cohort, with false conflicts
+Coordinator #29 reported, from the owner's panel: the "Standing roles" card shows coordinator #26 ("conflict: 3 claims"),
+watcher #41 ("conflict: 2 claims"), ARCH #47, ROOT #20 and PROCESS #56. Measured on the live `/statuses` view (05:33Z): exactly
+that, with `live_sessions` 27. The roles record — the single-writer, authoritative one — names ROOT #21, watcher #45, ARCH #51,
+coordinator #29 and PROCESS #58. Cause: `statuses()` (service/src/views.mjs ~L225) infers each role from the session-fact log
+(unarchived sessions whose titles name a role), and sessions ended at refreshes and the two account switches were never recorded
+archived, while the newer ones are not all recorded created. So the card shows stale holders and conflicts that do not exist.
+Same root as the anomaly tile's count. (Option A's live fleet reads the same view, but only as "role present", which is safe:
+extra presence only lowers the flexed share.)
+
+Option: **Roles** — the card resolves each role from the roles record; the session facts stay for the anomalies (scoped as
+above). A correction of a broken readout; adds no gate. Or no change.
