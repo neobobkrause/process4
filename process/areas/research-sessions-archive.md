@@ -41,3 +41,7 @@ B (four lines, four rules), C (no change) with the owner.
 **The watcher stays the watcher and starts each ROOT (4 Dec)** **RESOLVED** (F) — `watcher-parent-04dec.md`: a persistent watcher as
 ROOT's parent keeps ROOT's depth constant; only a watcher refresh costs a level. Never offered on 27 Nov (an omission).
 Options 0 (D stands), E (watcher is ROOT's parent), F (E, plus the watcher's start read cut).
+
+**Workers by default in PROCESS, ARCH and lanes (4 Dec)** **RESOLVED** (W2) — `workers-04dec.md`: ARCH #53 used none and hit 50% in 61 min;
+PROCESS #60's workers cost it ~4.4k chars for 99k–202k of work each. Options 0, W1 (workers by default for reading and
+investigation), W2 (W1 plus writing workers in their own worktrees).

@@ -1,18 +1,17 @@
 # Part 5. Reading in full, and the documents
 
-Length: 31 lines. Last section: "6. Each product's ranking page".
+Length: 30 lines. Last section: "6. Each product's ranking page".
 
 Part 5's other sections: 5 in `05b-`; 3 and 4 in `05c-`.
 
 ## 1. Reading in full, and on demand
 
-- A session acts only on what it has read in full or measured. A whole governing file, or a single home within one — a section the map locates — read end to end, is read in full; a part skimmed or searched is not.
+- A session acts only on what it has read in full or measured (a worker's answer with its evidence is measured: part 1, section 6). A whole governing file, or one home in it the map locates, read end to end, is read in full; a part skimmed or searched is not.
 - Each session reads its **start read** in full at start: a bounded **core** (the map, the text it directly follows or authors, and the pointers to more), the top level of its two-level indexes (section 3), and its own records of the shared state. It reads the rest **on demand**, guided by the map, in three ways: a single home read in full (**partial**), a whole file read in full when a question touches it (**delayed**), and unread where not needed (**avoided**).
 - Every document read at start is governed (part 6, section 5): a change folds at its one home, never lengthening it, and each role's start read has a budget below the maximum (section 2) that only the owner raises. Nothing can ensure a full reading; keeping below the maximum reliably results in one. The canon and the data behind the indexes grow without bound; only the start read is held.
-- The map (part 6; build text 7) makes reading on demand safe: it locates every subject's one home, so a session pulls the right whole unit, not a guess, and the length header each file carries, checked against the map, guards against a cut read. A session that cannot place what it needs reads the whole file.
+- The map (part 6; build text 7) makes reading on demand safe: it locates every subject's one home, so a session pulls the right whole unit, not a guess, and the length and last-section header each file carries, checked against the map, guards against a cut read. A session that cannot place what it needs reads the whole file.
 - The maximums and the fill level are chosen by one yardstick: after a session has read its start read, there is room for a worthwhile piece of correct work and a handover before the fill level.
 - Sessions are refreshed so that compaction is never needed. In the owner's words, the process has "session refresh requirements that rigorously eleminate the need for compaction".
-- Each governing text says at its top how long it is and what its last section is.
 
 ## 2. The four values
 
