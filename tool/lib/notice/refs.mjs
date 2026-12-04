@@ -1399,7 +1399,7 @@ export function readReferences(tree, moduleId, opts = {}) {
 
       // R19 (narrowing relied on only for a const or a never-assigned parameter) is lifted to guidance: narrowing is
       // intra-module, so it opens no untold cross-module dependency, and the owner's Group 1-6 fold removed it as a place
-      // (build text 2c; design-decisions-3.md).
+      // (build text 2c; process/decisions/conservative-fold.md).
 
       // ---- calls ----
       if (ts.isCallExpression(n) || ts.isNewExpression(n)) call(n, isTest);

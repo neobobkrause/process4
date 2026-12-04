@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24186,
+      "bytes": 24176,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -442,7 +442,7 @@
       "path": "build/07-the-governing-documents.md",
       "group": "build",
       "kind": "section",
-      "bytes": 9332,
+      "bytes": 9244,
       "header": {
         "lines": 103,
         "last": "6. The discipline gate: fold, budgets, two-level indexes, archiving"
@@ -1257,9 +1257,9 @@
       "path": "process/README.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2477,
+      "bytes": 2337,
       "header": null,
-      "lines": 40,
+      "lines": 39,
       "last_section": "What is not kept here",
       "homes": [
         {
@@ -1273,49 +1273,548 @@
           "key": "process/README.md§what is kept here"
         },
         {
-          "subject": "`design-decisions.md`, `design-decisions-2.md` and `design-decisions-3.md` — the record of",
+          "subject": "`decisions/` — the record of the owner's design",
           "line": 10,
-          "key": "process/README.md§design decisions md design decisions 2 md and"
+          "key": "process/README.md§decisions the record of the owner s design"
         },
         {
           "subject": "`decisions-index.md` — one line for each subject of",
-          "line": 14,
+          "line": 13,
           "key": "process/README.md§decisions index md one line for each subject"
         },
         {
           "subject": "`handover.md` — an interim handover for the next",
-          "line": 16,
+          "line": 15,
           "key": "process/README.md§handover md an interim handover for the next"
         },
         {
-          "subject": "`research/` — PROCESS's working notes and research. PROCESS",
-          "line": 21,
-          "key": "process/README.md§research process s working notes and research process"
+          "subject": "`research/` — PROCESS's working notes and research, recorded",
+          "line": 20,
+          "key": "process/README.md§research process s working notes and research recorded"
         },
         {
           "subject": "`requirements-register.md` — the requirements register (the owner's \"Decision:",
-          "line": 24,
+          "line": 23,
           "key": "process/README.md§requirements register md the requirements register the owner"
         },
         {
           "subject": "What is not kept here",
-          "line": 29,
+          "line": 28,
           "key": "process/README.md§what is not kept here"
         },
         {
           "subject": "The owner's standing approvals and the list of",
-          "line": 31,
+          "line": 30,
           "key": "process/README.md§the owner s standing approvals and the list"
         },
         {
           "subject": "The design document, the build texts and the",
-          "line": 34,
+          "line": 33,
           "key": "process/README.md§the design document the build texts and the"
         },
         {
           "subject": "The shared-state records that live on GitHub as",
-          "line": 39,
+          "line": 38,
           "key": "process/README.md§the shared state records that live on github"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-early-archive.md",
+      "group": "areas",
+      "kind": "archive",
+      "bytes": 2621,
+      "header": null,
+      "lines": 34,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-early-archive.md§(preamble)"
+        },
+        {
+          "subject": "**27 Nov** — status-from-the-system; sizes/handovers/goals; t3 turned conversions→fixes",
+          "line": 5,
+          "key": "process/areas/research-early-archive.md§27 nov status from the system sizes handovers"
+        },
+        {
+          "subject": "**26 Nov** — who-is-told made load-bearing and narrowed:",
+          "line": 9,
+          "key": "process/areas/research-early-archive.md§26 nov who is told made load bearing"
+        },
+        {
+          "subject": "**25 Nov** — the tidy study; idle-compaction off",
+          "line": 14,
+          "key": "process/areas/research-early-archive.md§25 nov the tidy study idle compaction off"
+        },
+        {
+          "subject": "**24 Nov** — the update plan (\"Decision: the",
+          "line": 19,
+          "key": "process/areas/research-early-archive.md§24 nov the update plan decision the update"
+        },
+        {
+          "subject": "**23 Nov** — the 23 Nov change group",
+          "line": 22,
+          "key": "process/areas/research-early-archive.md§23 nov the 23 nov change group folded"
+        },
+        {
+          "subject": "**22 Nov** — check on real code (\"Decision:",
+          "line": 26,
+          "key": "process/areas/research-early-archive.md§22 nov check on real code decision 3b"
+        },
+        {
+          "subject": "**20–21 Nov** — the Process4-repo approvals draft (as",
+          "line": 29,
+          "key": "process/areas/research-early-archive.md§20 21 nov the process4 repo approvals draft"
+        },
+        {
+          "subject": "**19 Nov** — the trial's faults and fixes",
+          "line": 33,
+          "key": "process/areas/research-early-archive.md§19 nov the trial s faults and fixes"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-gates.md",
+      "group": "areas",
+      "kind": "area",
+      "bytes": 3382,
+      "header": null,
+      "lines": 30,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-gates.md§(preamble)"
+        },
+        {
+          "subject": "The records-check gate",
+          "line": 3,
+          "key": "process/areas/research-gates.md§the records check gate"
+        },
+        {
+          "subject": "The verification discipline (option B)",
+          "line": 17,
+          "key": "process/areas/research-gates.md§the verification discipline option b"
+        },
+        {
+          "subject": "General test-selection",
+          "line": 29,
+          "key": "process/areas/research-gates.md§general test selection"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-notices-archive.md",
+      "group": "areas",
+      "kind": "archive",
+      "bytes": 4515,
+      "header": null,
+      "lines": 45,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-notices-archive.md§(preamble)"
+        },
+        {
+          "subject": "Two civicsmith faults (3 Dec)",
+          "line": 5,
+          "key": "process/areas/research-notices-archive.md§two civicsmith faults 3 dec"
+        },
+        {
+          "subject": "The tool attributes a host global to a node_modules .d.ts",
+          "line": 12,
+          "key": "process/areas/research-notices-archive.md§the tool attributes a host global to a node modules d ts"
+        },
+        {
+          "subject": "The reader's walks loop on a cyclic directory symlink",
+          "line": 20,
+          "key": "process/areas/research-notices-archive.md§the reader s walks loop on a cyclic directory symlink"
+        },
+        {
+          "subject": "Notice over-telling",
+          "line": 27,
+          "key": "process/areas/research-notices-archive.md§notice over telling"
+        },
+        {
+          "subject": "The over-conservative-rules fold",
+          "line": 39,
+          "key": "process/areas/research-notices-archive.md§the over conservative rules fold"
+        },
+        {
+          "subject": "**2 Dec** — the Worker/Durable-Object platform cluster (`civicsmith-worker-tool-gaps-02dec.md`)",
+          "line": 42,
+          "key": "process/areas/research-notices-archive.md§2 dec the worker durable object platform cluster"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-notices.md",
+      "group": "areas",
+      "kind": "area",
+      "bytes": 484,
+      "header": null,
+      "lines": 6,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-notices.md§(preamble)"
+        },
+        {
+          "subject": "The notice-narrowing gate",
+          "line": 4,
+          "key": "process/areas/research-notices.md§the notice narrowing gate"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-reading-archive.md",
+      "group": "areas",
+      "kind": "archive",
+      "bytes": 3356,
+      "header": null,
+      "lines": 34,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-reading-archive.md§(preamble)"
+        },
+        {
+          "subject": "ARCH's reading load and why it grows (4 Dec)",
+          "line": 5,
+          "key": "process/areas/research-reading-archive.md§arch s reading load and why it grows 4 dec"
+        },
+        {
+          "subject": "ARCH reading set over the max",
+          "line": 11,
+          "key": "process/areas/research-reading-archive.md§arch reading set over the max"
+        },
+        {
+          "subject": "The handoff set vs. read-as-needed, given the admin tool",
+          "line": 17,
+          "key": "process/areas/research-reading-archive.md§the handoff set vs read as needed given the admin tool"
+        },
+        {
+          "subject": "**30 Nov** — required-run scoping as a one-slow-test",
+          "line": 30,
+          "key": "process/areas/research-reading-archive.md§30 nov required run scoping as a one"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-reading.md",
+      "group": "areas",
+      "kind": "area",
+      "bytes": 1297,
+      "header": null,
+      "lines": 15,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-reading.md§(preamble)"
+        },
+        {
+          "subject": "`governing-documents-design-30nov.md`: the **second facet** — the tool as",
+          "line": 4,
+          "key": "process/areas/research-reading.md§governing documents design 30nov md the second facet"
+        },
+        {
+          "subject": "Scale",
+          "line": 9,
+          "key": "process/areas/research-reading.md§scale"
+        },
+        {
+          "subject": "The discipline gate (4 Dec)",
+          "line": 12,
+          "key": "process/areas/research-reading.md§the discipline gate 4 dec"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-rounds-archive.md",
+      "group": "areas",
+      "kind": "archive",
+      "bytes": 5809,
+      "header": null,
+      "lines": 57,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-rounds-archive.md§(preamble)"
+        },
+        {
+          "subject": "A conversion blocked by its own module's pre-existing failing test (4 Dec)",
+          "line": 5,
+          "key": "process/areas/research-rounds-archive.md§a conversion blocked by its own module s pre existing failing test 4 dec"
+        },
+        {
+          "subject": "The conversions-only charter vs. provider work a conversion waits on",
+          "line": 10,
+          "key": "process/areas/research-rounds-archive.md§the conversions only charter vs provider work a conversion waits on"
+        },
+        {
+          "subject": "The drop/converted fault",
+          "line": 26,
+          "key": "process/areas/research-rounds-archive.md§the drop converted fault"
+        },
+        {
+          "subject": "Branch reuse after a drop",
+          "line": 35,
+          "key": "process/areas/research-rounds-archive.md§branch reuse after a drop"
+        },
+        {
+          "subject": "The build plan of purposes",
+          "line": 43,
+          "key": "process/areas/research-rounds-archive.md§the build plan of purposes"
+        },
+        {
+          "subject": "**3 Dec** — the service `next()` vs. the",
+          "line": 46,
+          "key": "process/areas/research-rounds-archive.md§3 dec the service next vs the github"
+        },
+        {
+          "subject": "**3 Dec** — onboarding clean store bring-up/import (`onboarding-store-import-02dec.md`):",
+          "line": 53,
+          "key": "process/areas/research-rounds-archive.md§3 dec onboarding clean store bring up import"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-rounds.md",
+      "group": "areas",
+      "kind": "area",
+      "bytes": 147,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-rounds.md§(preamble)"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-sessions-archive.md",
+      "group": "areas",
+      "kind": "archive",
+      "bytes": 3211,
+      "header": null,
+      "lines": 30,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-sessions-archive.md§(preamble)"
+        },
+        {
+          "subject": "civicsmith's restart friction (4 Dec)",
+          "line": 5,
+          "key": "process/areas/research-sessions-archive.md§civicsmith s restart friction 4 dec"
+        },
+        {
+          "subject": "The account switch of 3 Dec (PROCESS #56)",
+          "line": 12,
+          "key": "process/areas/research-sessions-archive.md§the account switch of 3 dec process 56"
+        },
+        {
+          "subject": "The Auto-mode classifier refusals",
+          "line": 20,
+          "key": "process/areas/research-sessions-archive.md§the auto mode classifier refusals"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-sessions.md",
+      "group": "areas",
+      "kind": "area",
+      "bytes": 594,
+      "header": null,
+      "lines": 7,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-sessions.md§(preamble)"
+        },
+        {
+          "subject": "A job's fetch line refused by the auto-mode classifier (4 Dec)",
+          "line": 4,
+          "key": "process/areas/research-sessions.md§a job s fetch line refused by the auto mode classifier 4 dec"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-store-archive.md",
+      "group": "areas",
+      "kind": "archive",
+      "bytes": 1831,
+      "header": null,
+      "lines": 19,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-store-archive.md§(preamble)"
+        },
+        {
+          "subject": "The control panel shows stale figures (4 Dec)",
+          "line": 5,
+          "key": "process/areas/research-store-archive.md§the control panel shows stale figures 4 dec"
+        },
+        {
+          "subject": "The store kept a job blocked after its blocker merged (4 Dec)",
+          "line": 10,
+          "key": "process/areas/research-store-archive.md§the store kept a job blocked after its blocker merged 4 dec"
+        },
+        {
+          "subject": "The coordinator-panel/store fault",
+          "line": 15,
+          "key": "process/areas/research-store-archive.md§the coordinator panel store fault"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-store.md",
+      "group": "areas",
+      "kind": "area",
+      "bytes": 5766,
+      "header": null,
+      "lines": 54,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-store.md§(preamble)"
+        },
+        {
+          "subject": "The control panel's configure-half (the one-click switch)",
+          "line": 4,
+          "key": "process/areas/research-store.md§the control panel s configure half the one click switch"
+        },
+        {
+          "subject": "The round boundary and the scheduled round-stop switch",
+          "line": 24,
+          "key": "process/areas/research-store.md§the round boundary and the scheduled round stop switch"
+        },
+        {
+          "subject": "The administrator tool / records store",
+          "line": 32,
+          "key": "process/areas/research-store.md§the administrator tool records store"
+        },
+        {
+          "subject": "`trial-launch-01dec.md`: the launch path for the records-store trial",
+          "line": 34,
+          "key": "process/areas/research-store.md§trial launch 01dec md the launch path for"
+        },
+        {
+          "subject": "`admin-tool-design-30nov.md`: the concrete load-bearing design (function set; the",
+          "line": 37,
+          "key": "process/areas/research-store.md§admin tool design 30nov md the concrete load"
+        },
+        {
+          "subject": "`admin-tool-27nov/`: the whole-design study (parts A–C, synthesis D;",
+          "line": 40,
+          "key": "process/areas/research-store.md§admin tool 27nov the whole design study parts"
+        },
+        {
+          "subject": "`admin-tool-architecture-30nov.md`: the architecture finalisation (the five Claude shortcomings;",
+          "line": 41,
+          "key": "process/areas/research-store.md§admin tool architecture 30nov md the architecture finalisation"
+        },
+        {
+          "subject": "`cloudflare-account-check-30nov.md`: the account read (`Biocloudflare@…`, paid; ≥8 SQLite",
+          "line": 43,
+          "key": "process/areas/research-store.md§cloudflare account check 30nov md the account read"
+        },
+        {
+          "subject": "`control-panel-01dec.md`: the owner's widget set for the development",
+          "line": 47,
+          "key": "process/areas/research-store.md§control panel 01dec md the owner s widget"
+        },
+        {
+          "subject": "`merge-gate-uses-source-01dec.md`: a latent service-merge-gate gap — `import`/`reconcile` set",
+          "line": 51,
+          "key": "process/areas/research-store.md§merge gate uses source 01dec md a latent"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-tool-archive.md",
+      "group": "areas",
+      "kind": "archive",
+      "bytes": 5187,
+      "header": null,
+      "lines": 49,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-tool-archive.md§(preamble)"
+        },
+        {
+          "subject": "The version warning moved restarted jobs backward (4 Dec)",
+          "line": 5,
+          "key": "process/areas/research-tool-archive.md§the version warning moved restarted jobs backward 4 dec"
+        },
+        {
+          "subject": "The pacer redesign — flex to actual load (4 Dec)",
+          "line": 9,
+          "key": "process/areas/research-tool-archive.md§the pacer redesign flex to actual load 4 dec"
+        },
+        {
+          "subject": "The job-commit gap",
+          "line": 14,
+          "key": "process/areas/research-tool-archive.md§the job commit gap"
+        },
+        {
+          "subject": "The over-broad stop gate",
+          "line": 25,
+          "key": "process/areas/research-tool-archive.md§the over broad stop gate"
+        },
+        {
+          "subject": "The import/reconcile scale fault",
+          "line": 34,
+          "key": "process/areas/research-tool-archive.md§the import reconcile scale fault"
+        },
+        {
+          "subject": "Bulk reads yield to a role's writes",
+          "line": 43,
+          "key": "process/areas/research-tool-archive.md§bulk reads yield to a role s writes"
+        }
+      ]
+    },
+    {
+      "path": "process/areas/research-tool.md",
+      "group": "areas",
+      "kind": "area",
+      "bytes": 147,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/areas/research-tool.md§(preamble)"
         }
       ]
     },
@@ -1323,7 +1822,7 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5842,
+      "bytes": 5485,
       "header": null,
       "lines": 67,
       "last_section": null,
@@ -1344,19 +1843,19 @@
           "key": "process/decisions-index.md§the owner never edits a file or types"
         },
         {
-          "subject": "The design document carries no history — `design-decisions.md`",
+          "subject": "The design document carries no history — `no-history.md`",
           "line": 9,
-          "key": "process/decisions-index.md§the design document carries no history design decisions"
+          "key": "process/decisions-index.md§the design document carries no history no history"
         },
         {
-          "subject": "The terms \"provider\" and \"user\" — `design-decisions.md`",
+          "subject": "The terms \"provider\" and \"user\" — `terms.md`",
           "line": 10,
-          "key": "process/decisions-index.md§the terms provider and user design decisions md"
+          "key": "process/decisions-index.md§the terms provider and user terms md"
         },
         {
-          "subject": "Session names — `design-decisions.md`",
+          "subject": "Session names — `session-names.md`",
           "line": 11,
-          "key": "process/decisions-index.md§session names design decisions md"
+          "key": "process/decisions-index.md§session names session names md"
         },
         {
           "subject": "PROCESS: who starts it and how others find",
@@ -1374,9 +1873,9 @@
           "key": "process/decisions-index.md§when a role is refreshed and its wake"
         },
         {
-          "subject": "Archiving a superseded PROCESS session — `design-decisions-3.md`",
+          "subject": "Archiving a superseded PROCESS session — `process-archive.md`",
           "line": 15,
-          "key": "process/decisions-index.md§archiving a superseded process session design decisions 3"
+          "key": "process/decisions-index.md§archiving a superseded process session process archive md"
         },
         {
           "subject": "The GitHub write budget: one product-wide allowance —",
@@ -1391,7 +1890,7 @@
         {
           "subject": "Codex — Claude Code first, Codex later —",
           "line": 18,
-          "key": "process/decisions-index.md§codex claude code first codex later design decisions"
+          "key": "process/decisions-index.md§codex claude code first codex later codex md"
         },
         {
           "subject": "The reading values and how they are measured",
@@ -1399,9 +1898,9 @@
           "key": "process/decisions-index.md§the reading values and how they are measured"
         },
         {
-          "subject": "What a role reads — `design-decisions.md`",
+          "subject": "What a role reads — `role-reads.md`",
           "line": 20,
-          "key": "process/decisions-index.md§what a role reads design decisions md"
+          "key": "process/decisions-index.md§what a role reads role reads md"
         },
         {
           "subject": "The smaller readings (part 10, section 1, item",
@@ -1409,9 +1908,9 @@
           "key": "process/decisions-index.md§the smaller readings part 10 section 1 item"
         },
         {
-          "subject": "Onboarding and setting up a product — `design-decisions.md`",
+          "subject": "Onboarding and setting up a product — `onboarding.md`",
           "line": 22,
-          "key": "process/decisions-index.md§onboarding and setting up a product design decisions"
+          "key": "process/decisions-index.md§onboarding and setting up a product onboarding md"
         },
         {
           "subject": "Claude accounts, the environment's settings (idle compaction off",
@@ -1426,7 +1925,7 @@
         {
           "subject": "Moving a product to a Process4 version —",
           "line": 25,
-          "key": "process/decisions-index.md§moving a product to a process4 version design"
+          "key": "process/decisions-index.md§moving a product to a process4 version version"
         },
         {
           "subject": "A tranche opens: from main, by ARCH, with",
@@ -1444,9 +1943,9 @@
           "key": "process/decisions-index.md§an urgent fix while a tranche is open"
         },
         {
-          "subject": "The form of a job's branch — `design-decisions-2.md`",
+          "subject": "The form of a job's branch — `job-branch.md`",
           "line": 29,
-          "key": "process/decisions-index.md§the form of a job s branch design"
+          "key": "process/decisions-index.md§the form of a job s branch job"
         },
         {
           "subject": "A job's commands: naming the pull request, and",
@@ -1464,44 +1963,44 @@
           "key": "process/decisions-index.md§a job s tests the test record and"
         },
         {
-          "subject": "When the tool's own tests run — `design-decisions-2.md`",
+          "subject": "When the tool's own tests run — `tool-tests-run.md`",
           "line": 33,
-          "key": "process/decisions-index.md§when the tool s own tests run design"
+          "key": "process/decisions-index.md§when the tool s own tests run tool"
         },
         {
-          "subject": "What the check refuses — `design-decisions-2.md`",
+          "subject": "What the check refuses — `check-refuses.md`",
           "line": 34,
-          "key": "process/decisions-index.md§what the check refuses design decisions 2 md"
+          "key": "process/decisions-index.md§what the check refuses check refuses md"
         },
         {
-          "subject": "Who a change tells — `design-decisions-2.md`",
+          "subject": "Who a change tells — `who-is-told.md`",
           "line": 35,
-          "key": "process/decisions-index.md§who a change tells design decisions 2 md"
+          "key": "process/decisions-index.md§who a change tells who is told md"
         },
         {
-          "subject": "How `notify` reads the product — `design-decisions-2.md`",
+          "subject": "How `notify` reads the product — `notify-reads.md`",
           "line": 36,
-          "key": "process/decisions-index.md§how notify reads the product design decisions 2"
+          "key": "process/decisions-index.md§how notify reads the product notify reads md"
         },
         {
-          "subject": "How a notice reaches a user — `design-decisions-2.md`",
+          "subject": "How a notice reaches a user — `notice-reaches.md`",
           "line": 37,
-          "key": "process/decisions-index.md§how a notice reaches a user design decisions"
+          "key": "process/decisions-index.md§how a notice reaches a user notice reaches"
         },
         {
-          "subject": "The walks' five matters — `design-decisions-2.md`",
+          "subject": "The walks' five matters — `walks.md`",
           "line": 38,
-          "key": "process/decisions-index.md§the walks five matters design decisions 2 md"
+          "key": "process/decisions-index.md§the walks five matters walks md"
         },
         {
-          "subject": "Cleaning up Process4 before further improvements — `design-decisions-2.md`",
+          "subject": "Cleaning up Process4 before further improvements — `cleanup.md`",
           "line": 39,
-          "key": "process/decisions-index.md§cleaning up process4 before further improvements design decisions"
+          "key": "process/decisions-index.md§cleaning up process4 before further improvements cleanup md"
         },
         {
-          "subject": "What PROCESS reads in full — `design-decisions-2.md`",
+          "subject": "What PROCESS reads in full — `process-reads.md`",
           "line": 40,
-          "key": "process/decisions-index.md§what process reads in full design decisions 2"
+          "key": "process/decisions-index.md§what process reads in full process reads md"
         },
         {
           "subject": "The limit on depth, and a fresh ROOT",
@@ -1524,12 +2023,12 @@
           "key": "process/decisions-index.md§development velocity the prototyping and measurement discipline among"
         },
         {
-          "subject": "GitHub's limits — `design-decisions-2.md`",
+          "subject": "GitHub's limits — `github-limits.md`",
           "line": 45,
-          "key": "process/decisions-index.md§github s limits design decisions 2 md"
+          "key": "process/decisions-index.md§github s limits github limits md"
         },
         {
-          "subject": "The over-conservative-rules fold (Groups 1–6) — `design-decisions-3.md`",
+          "subject": "The over-conservative-rules fold (Groups 1–6) — `conservative-fold.md`",
           "line": 46,
           "key": "process/decisions-index.md§the over conservative rules fold groups 1 6"
         },
@@ -1641,351 +2140,988 @@
       ]
     },
     {
-      "path": "process/design-decisions-2.md",
+      "path": "process/decisions/README.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 58592,
+      "bytes": 2879,
       "header": null,
-      "lines": 622,
-      "last_section": "Entries",
+      "lines": 39,
+      "last_section": "Earlier decisions not yet migrated",
+      "homes": []
+    },
+    {
+      "path": "process/decisions/accounts.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3883,
+      "header": null,
+      "lines": 37,
+      "last_section": null,
       "homes": [
         {
-          "subject": "The form of a job's branch",
-          "line": 9,
-          "key": "The form of a job's branch"
-        },
-        {
-          "subject": "A job's commands: naming the pull request, and `ready`",
-          "line": 24,
-          "key": "A job's commands: naming the pull request, and `ready`"
-        },
-        {
-          "subject": "The round: slots, merge order, blocked jobs and a flaw handed back",
-          "line": 50,
-          "key": "The round: slots, merge order, blocked jobs and a flaw handed back"
-        },
-        {
-          "subject": "A job's tests, the test record and the required check",
-          "line": 87,
-          "key": "A job's tests, the test record and the required check"
-        },
-        {
-          "subject": "When the tool's own tests run",
-          "line": 143,
-          "key": "When the tool's own tests run"
-        },
-        {
-          "subject": "What the check refuses",
-          "line": 160,
-          "key": "What the check refuses"
-        },
-        {
-          "subject": "Who a change tells",
-          "line": 202,
-          "key": "Who a change tells"
-        },
-        {
-          "subject": "How `notify` reads the product",
-          "line": 349,
-          "key": "How `notify` reads the product"
-        },
-        {
-          "subject": "How a notice reaches a user",
-          "line": 389,
-          "key": "How a notice reaches a user"
-        },
-        {
-          "subject": "The walks' five matters",
-          "line": 433,
-          "key": "The walks' five matters"
-        },
-        {
-          "subject": "Cleaning up Process4 before further improvements",
-          "line": 457,
-          "key": "Cleaning up Process4 before further improvements"
-        },
-        {
-          "subject": "What PROCESS reads in full",
-          "line": 475,
-          "key": "What PROCESS reads in full"
-        },
-        {
-          "subject": "The limit on depth, and a fresh ROOT",
-          "line": 488,
-          "key": "The limit on depth, and a fresh ROOT"
-        },
-        {
-          "subject": "A record that outgrows one comment, and a starting job's block",
-          "line": 521,
-          "key": "A record that outgrows one comment, and a starting job's block"
-        },
-        {
-          "subject": "The tool's reading of a product under the standard",
-          "line": 538,
-          "key": "The tool's reading of a product under the standard"
-        },
-        {
-          "subject": "GitHub's limits",
-          "line": 579,
-          "key": "GitHub's limits"
+          "subject": "Claude accounts, the environment's settings (idle compaction off among them), and an account switch",
+          "line": 1,
+          "key": "Claude accounts, the environment's settings (idle compaction off among them), and an account switch"
         }
       ]
     },
     {
-      "path": "process/design-decisions-3.md",
+      "path": "process/decisions/admin-tool.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 59058,
+      "bytes": 8939,
       "header": null,
-      "lines": 590,
-      "last_section": "Entries",
+      "lines": 81,
+      "last_section": null,
       "homes": [
-        {
-          "subject": "The over-conservative-rules fold (Groups 1–6)",
-          "line": 11,
-          "key": "The over-conservative-rules fold (Groups 1–6)"
-        },
-        {
-          "subject": "Development velocity",
-          "line": 84,
-          "key": "Development velocity"
-        },
-        {
-          "subject": "Archiving a superseded PROCESS session",
-          "line": 130,
-          "key": "Archiving a superseded PROCESS session"
-        },
-        {
-          "subject": "The GitHub write budget: one product-wide allowance",
-          "line": 147,
-          "key": "The GitHub write budget: one product-wide allowance"
-        },
         {
           "subject": "The administrator tool — its store and its architecture",
-          "line": 171,
+          "line": 1,
           "key": "The administrator tool — its store and its architecture"
-        },
-        {
-          "subject": "The fold/map experiment, and what it resolved",
-          "line": 253,
-          "key": "The fold/map experiment, and what it resolved"
-        },
-        {
-          "subject": "The records store — the governing-document writer",
-          "line": 278,
-          "key": "The records store — the governing-document writer"
-        },
-        {
-          "subject": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)",
-          "line": 317,
-          "key": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)"
-        },
-        {
-          "subject": "The reading model — a bounded core plus reference reading (partial, delayed, avoided)",
-          "line": 348,
-          "key": "The reading model — a bounded core plus reference reading (partial, delayed, avoided)"
-        },
-        {
-          "subject": "The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D)",
-          "line": 392,
-          "key": "The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D)"
-        },
-        {
-          "subject": "The state service is a named bring-up step, assigned to ROOT",
-          "line": 431,
-          "key": "The state service is a named bring-up step, assigned to ROOT"
-        },
-        {
-          "subject": "An update to the process does not change a product's development running or stopped state",
-          "line": 470,
-          "key": "An update to the process does not change a product's development running or stopped state"
-        },
-        {
-          "subject": "The verification discipline (option B) and the requirements register",
-          "line": 491,
-          "key": "The verification discipline (option B) and the requirements register"
-        },
-        {
-          "subject": "The round boundary and the scheduled round-stop (the owner's round-stop switch)",
-          "line": 514,
-          "key": "The round boundary and the scheduled round-stop (the owner's round-stop switch)"
-        },
-        {
-          "subject": "The records-check gate: GitHub reads recorded test results and re-runs none",
-          "line": 560,
-          "key": "The records-check gate: GitHub reads recorded test results and re-runs none"
         }
       ]
     },
     {
-      "path": "process/design-decisions-4.md",
+      "path": "process/decisions/arch-reading.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 35720,
+      "bytes": 3150,
       "header": null,
-      "lines": 345,
-      "last_section": "Entries",
+      "lines": 29,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "ARCH's reading load — a bounded core, bounded product reads, the true fill reading, and integration",
+          "line": 1,
+          "key": "ARCH's reading load — a bounded core, bounded product reads, the true fill reading, and integration"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/check-refuses.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3669,
+      "header": null,
+      "lines": 41,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "What the check refuses",
+          "line": 1,
+          "key": "What the check refuses"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/classifier.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 8830,
+      "header": null,
+      "lines": 74,
+      "last_section": null,
       "homes": [
         {
           "subject": "The Auto-mode classifier and the allow-rule mitigation",
-          "line": 10,
+          "line": 1,
           "key": "The Auto-mode classifier and the allow-rule mitigation"
-        },
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/cleanup.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1489,
+      "header": null,
+      "lines": 17,
+      "last_section": null,
+      "homes": [
         {
-          "subject": "The control panel shows the build plan's progress",
-          "line": 85,
-          "key": "The control panel shows the build plan's progress"
-        },
+          "subject": "Cleaning up Process4 before further improvements",
+          "line": 1,
+          "key": "Cleaning up Process4 before further improvements"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/codex.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 753,
+      "header": null,
+      "lines": 10,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Codex — Claude Code first, Codex later",
+          "line": 1,
+          "key": "Codex — Claude Code first, Codex later"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/conservative-fold.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 7411,
+      "header": null,
+      "lines": 72,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The over-conservative-rules fold (Groups 1–6)",
+          "line": 1,
+          "key": "The over-conservative-rules fold (Groups 1–6)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/conversion-purpose.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 4459,
+      "header": null,
+      "lines": 41,
+      "last_section": null,
+      "homes": [
         {
           "subject": "A conversion purpose hands out a provider correction a blocked conversion waits on, and lets a conversion correct its own module's failing test",
-          "line": 106,
+          "line": 1,
           "key": "A conversion purpose hands out a provider correction a blocked conversion waits on, and lets a conversion correct its own module's failing test"
-        },
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/depth-limit.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3176,
+      "header": null,
+      "lines": 32,
+      "last_section": null,
+      "homes": [
         {
-          "subject": "A job commits its own work before it pushes (the job-commit gap)",
-          "line": 148,
-          "key": "A job commits its own work before it pushes (the job-commit gap)"
-        },
-        {
-          "subject": "The tool warns when it runs from a version other than the product names",
-          "line": 170,
-          "key": "The tool warns when it runs from a version other than the product names"
-        },
-        {
-          "subject": "The restart audit's smaller fixes: borrowing while stopped, and the text folds",
-          "line": 198,
-          "key": "The restart audit's smaller fixes: borrowing while stopped, and the text folds"
-        },
-        {
-          "subject": "The pacer flexes to actual load, and pushes take a lease from the state service",
-          "line": 232,
-          "key": "The pacer flexes to actual load, and pushes take a lease from the state service"
-        },
-        {
-          "subject": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record",
-          "line": 265,
-          "key": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record"
-        },
-        {
-          "subject": "ARCH's reading load — a bounded core, bounded product reads, the true fill reading, and integration",
-          "line": 285,
-          "key": "ARCH's reading load — a bounded core, bounded product reads, the true fill reading, and integration"
-        },
+          "subject": "The limit on depth, and a fresh ROOT",
+          "line": 1,
+          "key": "The limit on depth, and a fresh ROOT"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/discipline-gate.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3358,
+      "header": null,
+      "lines": 31,
+      "last_section": null,
+      "homes": [
         {
           "subject": "The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes",
-          "line": 315,
+          "line": 1,
           "key": "The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes"
         }
       ]
     },
     {
-      "path": "process/design-decisions.md",
+      "path": "process/decisions/doc-writer.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 58627,
+      "bytes": 4077,
       "header": null,
-      "lines": 669,
-      "last_section": "Earlier decisions not yet migrated",
+      "lines": 38,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The records store — the governing-document writer",
+          "line": 1,
+          "key": "The records store — the governing-document writer"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/fold-experiment.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2257,
+      "header": null,
+      "lines": 24,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The fold/map experiment, and what it resolved",
+          "line": 1,
+          "key": "The fold/map experiment, and what it resolved"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/github-limits.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 4486,
+      "header": null,
+      "lines": 44,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "GitHub's limits",
+          "line": 1,
+          "key": "GitHub's limits"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/job-branch.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1057,
+      "header": null,
+      "lines": 14,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The form of a job's branch",
+          "line": 1,
+          "key": "The form of a job's branch"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/job-commands.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2141,
+      "header": null,
+      "lines": 25,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A job's commands: naming the pull request, and `ready`",
+          "line": 1,
+          "key": "A job's commands: naming the pull request, and `ready`"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/job-commit.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2057,
+      "header": null,
+      "lines": 21,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A job commits its own work before it pushes (the job-commit gap)",
+          "line": 1,
+          "key": "A job commits its own work before it pushes (the job-commit gap)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/job-tests.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 5491,
+      "header": null,
+      "lines": 55,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A job's tests, the test record and the required check",
+          "line": 1,
+          "key": "A job's tests, the test record and the required check"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/lane-entry.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1059,
+      "header": null,
+      "lines": 14,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Writing a lane's entry before the lane starts",
+          "line": 1,
+          "key": "Writing a lane's entry before the lane starts"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/marked-words.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2949,
+      "header": null,
+      "lines": 31,
+      "last_section": null,
       "homes": [
         {
           "subject": "How the owner's marked words reach the record",
-          "line": 44,
+          "line": 1,
           "key": "How the owner's marked words reach the record"
-        },
-        {
-          "subject": "The owner never edits a file or types a command",
-          "line": 76,
-          "key": "The owner never edits a file or types a command"
-        },
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/no-history.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1776,
+      "header": null,
+      "lines": 16,
+      "last_section": null,
+      "homes": [
         {
           "subject": "The design document carries no history",
-          "line": 118,
+          "line": 1,
           "key": "The design document carries no history"
-        },
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/notice-reaches.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3914,
+      "header": null,
+      "lines": 43,
+      "last_section": null,
+      "homes": [
         {
-          "subject": "The terms \"provider\" and \"user\"",
-          "line": 135,
-          "key": "The terms \"provider\" and \"user\""
-        },
+          "subject": "How a notice reaches a user",
+          "line": 1,
+          "key": "How a notice reaches a user"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/notify-reads.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3640,
+      "header": null,
+      "lines": 39,
+      "last_section": null,
+      "homes": [
         {
-          "subject": "Session names",
-          "line": 143,
-          "key": "Session names"
-        },
-        {
-          "subject": "PROCESS: who starts it and how others find it",
-          "line": 169,
-          "key": "PROCESS: who starts it and how others find it"
-        },
-        {
-          "subject": "A refused act, an act that cannot be done, and naming a role to message it",
-          "line": 202,
-          "key": "A refused act, an act that cannot be done, and naming a role to message it"
-        },
-        {
-          "subject": "When a role is refreshed, and its wake",
-          "line": 235,
-          "key": "When a role is refreshed, and its wake"
-        },
-        {
-          "subject": "Writing a lane's entry before the lane starts",
-          "line": 258,
-          "key": "Writing a lane's entry before the lane starts"
-        },
-        {
-          "subject": "Codex — Claude Code first, Codex later",
-          "line": 273,
-          "key": "Codex — Claude Code first, Codex later"
-        },
-        {
-          "subject": "The reading values and how they are measured",
-          "line": 284,
-          "key": "The reading values and how they are measured"
-        },
-        {
-          "subject": "What a role reads",
-          "line": 332,
-          "key": "What a role reads"
-        },
-        {
-          "subject": "The smaller readings (part 10, section 1, item 7)",
-          "line": 365,
-          "key": "The smaller readings (part 10, section 1, item 7)"
-        },
+          "subject": "How `notify` reads the product",
+          "line": 1,
+          "key": "How `notify` reads the product"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/onboarding.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 5287,
+      "header": null,
+      "lines": 56,
+      "last_section": null,
+      "homes": [
         {
           "subject": "Onboarding and setting up a product",
-          "line": 380,
+          "line": 1,
           "key": "Onboarding and setting up a product"
-        },
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner-no-edits.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3569,
+      "header": null,
+      "lines": 41,
+      "last_section": null,
+      "homes": [
         {
-          "subject": "Claude accounts, the environment's settings (idle compaction off among them), and an account switch",
-          "line": 437,
-          "key": "Claude accounts, the environment's settings (idle compaction off among them), and an account switch"
-        },
+          "subject": "The owner never edits a file or types a command",
+          "line": 1,
+          "key": "The owner never edits a file or types a command"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/pacer.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3370,
+      "header": null,
+      "lines": 32,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The pacer flexes to actual load, and pushes take a lease from the state service",
+          "line": 1,
+          "key": "The pacer flexes to actual load, and pushes take a lease from the state service"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/panel-age.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1809,
+      "header": null,
+      "lines": 19,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record",
+          "line": 1,
+          "key": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/panel-plan.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2023,
+      "header": null,
+      "lines": 20,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The control panel shows the build plan's progress",
+          "line": 1,
+          "key": "The control panel shows the build plan's progress"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/process-archive.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1361,
+      "header": null,
+      "lines": 16,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Archiving a superseded PROCESS session",
+          "line": 1,
+          "key": "Archiving a superseded PROCESS session"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/process-reads.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1074,
+      "header": null,
+      "lines": 12,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "What PROCESS reads in full",
+          "line": 1,
+          "key": "What PROCESS reads in full"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/process-start.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2810,
+      "header": null,
+      "lines": 32,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "PROCESS: who starts it and how others find it",
+          "line": 1,
+          "key": "PROCESS: who starts it and how others find it"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/reading-model.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 4541,
+      "header": null,
+      "lines": 43,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The reading model — a bounded core plus reference reading (partial, delayed, avoided)",
+          "line": 1,
+          "key": "The reading model — a bounded core plus reference reading (partial, delayed, avoided)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/reading-values.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3739,
+      "header": null,
+      "lines": 47,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The reading values and how they are measured",
+          "line": 1,
+          "key": "The reading values and how they are measured"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/record-overflow.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1411,
+      "header": null,
+      "lines": 16,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A record that outgrows one comment, and a starting job's block",
+          "line": 1,
+          "key": "A record that outgrows one comment, and a starting job's block"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/records-check.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3372,
+      "header": null,
+      "lines": 31,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The records-check gate: GitHub reads recorded test results and re-runs none",
+          "line": 1,
+          "key": "The records-check gate: GitHub reads recorded test results and re-runs none"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/refresh.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1909,
+      "header": null,
+      "lines": 22,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "When a role is refreshed, and its wake",
+          "line": 1,
+          "key": "When a role is refreshed, and its wake"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/refused-act.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2719,
+      "header": null,
+      "lines": 32,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A refused act, an act that cannot be done, and naming a role to message it",
+          "line": 1,
+          "key": "A refused act, an act that cannot be done, and naming a role to message it"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/release.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3633,
+      "header": null,
+      "lines": 40,
+      "last_section": null,
+      "homes": [
         {
           "subject": "Publishing a release, and where secret values are kept",
-          "line": 475,
+          "line": 1,
           "key": "Publishing a release, and where secret values are kept"
-        },
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/restart-fixes.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3205,
+      "header": null,
+      "lines": 33,
+      "last_section": null,
+      "homes": [
         {
-          "subject": "Moving a product to a Process4 version",
-          "line": 516,
-          "key": "Moving a product to a Process4 version"
-        },
+          "subject": "The restart audit's smaller fixes: borrowing while stopped, and the text folds",
+          "line": 1,
+          "key": "The restart audit's smaller fixes: borrowing while stopped, and the text folds"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/role-reads.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2887,
+      "header": null,
+      "lines": 32,
+      "last_section": null,
+      "homes": [
         {
-          "subject": "A tranche opens: from main, by ARCH, with its scope",
-          "line": 547,
-          "key": "A tranche opens: from main, by ARCH, with its scope"
-        },
+          "subject": "What a role reads",
+          "line": 1,
+          "key": "What a role reads"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/round-stop.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 5101,
+      "header": null,
+      "lines": 45,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The round boundary and the scheduled round-stop (the owner's round-stop switch)",
+          "line": 1,
+          "key": "The round boundary and the scheduled round-stop (the owner's round-stop switch)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/round.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3411,
+      "header": null,
+      "lines": 36,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The round: slots, merge order, blocked jobs and a flaw handed back",
+          "line": 1,
+          "key": "The round: slots, merge order, blocked jobs and a flaw handed back"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/session-names.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2257,
+      "header": null,
+      "lines": 25,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Session names",
+          "line": 1,
+          "key": "Session names"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/smaller-readings.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1281,
+      "header": null,
+      "lines": 14,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The smaller readings (part 10, section 1, item 7)",
+          "line": 1,
+          "key": "The smaller readings (part 10, section 1, item 7)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/standard-reading.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 4083,
+      "header": null,
+      "lines": 40,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The tool's reading of a product under the standard",
+          "line": 1,
+          "key": "The tool's reading of a product under the standard"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/state-bring-up.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 4153,
+      "header": null,
+      "lines": 38,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The state service is a named bring-up step, assigned to ROOT",
+          "line": 1,
+          "key": "The state service is a named bring-up step, assigned to ROOT"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/store-go-ahead.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2688,
+      "header": null,
+      "lines": 30,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)",
+          "line": 1,
+          "key": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/terms.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 656,
+      "header": null,
+      "lines": 7,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The terms \"provider\" and \"user\"",
+          "line": 1,
+          "key": "The terms \"provider\" and \"user\""
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/tool-tests-run.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1263,
+      "header": null,
+      "lines": 16,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "When the tool's own tests run",
+          "line": 1,
+          "key": "When the tool's own tests run"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/tranche-ends.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3626,
+      "header": null,
+      "lines": 39,
+      "last_section": null,
+      "homes": [
         {
           "subject": "A tranche ends: clean, merged with its flaws named, or dropped",
-          "line": 615,
+          "line": 1,
           "key": "A tranche ends: clean, merged with its flaws named, or dropped"
-        },
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/tranche-opens.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 7104,
+      "header": null,
+      "lines": 67,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A tranche opens: from main, by ARCH, with its scope",
+          "line": 1,
+          "key": "A tranche opens: from main, by ARCH, with its scope"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/update-keeps-stop.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1916,
+      "header": null,
+      "lines": 20,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "An update to the process does not change a product's development running or stopped state",
+          "line": 1,
+          "key": "An update to the process does not change a product's development running or stopped state"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/urgent-fix.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 480,
+      "header": null,
+      "lines": 7,
+      "last_section": null,
+      "homes": [
         {
           "subject": "An urgent fix while a tranche is open",
-          "line": 655,
+          "line": 1,
           "key": "An urgent fix while a tranche is open"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/velocity.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 4478,
+      "header": null,
+      "lines": 45,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Development velocity",
+          "line": 1,
+          "key": "Development velocity"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/verification.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2189,
+      "header": null,
+      "lines": 22,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The verification discipline (option B) and the requirements register",
+          "line": 1,
+          "key": "The verification discipline (option B) and the requirements register"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/version-move.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2667,
+      "header": null,
+      "lines": 30,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Moving a product to a Process4 version",
+          "line": 1,
+          "key": "Moving a product to a Process4 version"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/version-warning.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2898,
+      "header": null,
+      "lines": 27,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The tool warns when it runs from a version other than the product names",
+          "line": 1,
+          "key": "The tool warns when it runs from a version other than the product names"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/walks.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2279,
+      "header": null,
+      "lines": 23,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The walks' five matters",
+          "line": 1,
+          "key": "The walks' five matters"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/who-is-told.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 15555,
+      "header": null,
+      "lines": 146,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Who a change tells",
+          "line": 1,
+          "key": "Who a change tells"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/worker-platform.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 3727,
+      "header": null,
+      "lines": 38,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D)",
+          "line": 1,
+          "key": "The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/write-budget.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2162,
+      "header": null,
+      "lines": 23,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The GitHub write budget: one product-wide allowance",
+          "line": 1,
+          "key": "The GitHub write budget: one product-wide allowance"
         }
       ]
     },
@@ -1993,10 +3129,10 @@
       "path": "process/research/README.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 36045,
+      "bytes": 1724,
       "header": null,
-      "lines": 345,
-      "last_section": "Resolved (folded; outcomes in the decision record, files kept in `process/research/`)",
+      "lines": 23,
+      "last_section": null,
       "homes": [
         {
           "subject": "(preamble)",
@@ -2004,289 +3140,44 @@
           "key": "process/research/README.md§(preamble)"
         },
         {
-          "subject": "Live threads (open, or still referenced)",
-          "line": 10,
-          "key": "process/research/README.md§live threads open or still referenced"
+          "subject": "**Reading and the governing documents** — `research-reading.md`: what",
+          "line": 9,
+          "key": "process/research/README.md§reading and the governing documents research reading md"
         },
         {
-          "subject": "A job's fetch line refused by the auto-mode classifier (4 Dec)",
-          "line": 12,
-          "key": "process/research/README.md§a job s fetch line refused by the auto mode classifier 4 dec"
+          "subject": "**Sessions, the harness and the classifier** — `research-sessions.md`:",
+          "line": 11,
+          "key": "process/research/README.md§sessions the harness and the classifier research sessions"
         },
         {
-          "subject": "ARCH's reading load and why it grows (4 Dec)",
+          "subject": "**The tool's faults and GitHub's limits** — `research-tool.md`:",
+          "line": 13,
+          "key": "process/research/README.md§the tool s faults and github s limits"
+        },
+        {
+          "subject": "**The state store and the control panel** —",
+          "line": 15,
+          "key": "process/research/README.md§the state store and the control panel research"
+        },
+        {
+          "subject": "**The notice, the reader and the coding standard**",
           "line": 17,
-          "key": "process/research/README.md§arch s reading load and why it grows 4 dec"
+          "key": "process/research/README.md§the notice the reader and the coding standard"
         },
         {
-          "subject": "A conversion blocked by its own module's pre-existing failing test (4 Dec)",
+          "subject": "**Rounds, tranches and onboarding** — `research-rounds.md`: handing out",
+          "line": 19,
+          "key": "process/research/README.md§rounds tranches and onboarding research rounds md handing"
+        },
+        {
+          "subject": "**The process's own gates and tests** — `research-gates.md`:",
+          "line": 21,
+          "key": "process/research/README.md§the process s own gates and tests research"
+        },
+        {
+          "subject": "**Before 30 November** — `research-early-archive.md`: the dated batches",
           "line": 23,
-          "key": "process/research/README.md§a conversion blocked by its own module s pre existing failing test 4 dec"
-        },
-        {
-          "subject": "The control panel shows stale figures (4 Dec)",
-          "line": 28,
-          "key": "process/research/README.md§the control panel shows stale figures 4 dec"
-        },
-        {
-          "subject": "The version warning moved restarted jobs backward (4 Dec)",
-          "line": 33,
-          "key": "process/research/README.md§the version warning moved restarted jobs backward 4 dec"
-        },
-        {
-          "subject": "The store kept a job blocked after its blocker merged (4 Dec)",
-          "line": 37,
-          "key": "process/research/README.md§the store kept a job blocked after its blocker merged 4 dec"
-        },
-        {
-          "subject": "The pacer redesign — flex to actual load (4 Dec)",
-          "line": 42,
-          "key": "process/research/README.md§the pacer redesign flex to actual load 4 dec"
-        },
-        {
-          "subject": "civicsmith's restart friction (4 Dec)",
-          "line": 47,
-          "key": "process/research/README.md§civicsmith s restart friction 4 dec"
-        },
-        {
-          "subject": "The account switch of 3 Dec (PROCESS #56)",
-          "line": 54,
-          "key": "process/research/README.md§the account switch of 3 dec process 56"
-        },
-        {
-          "subject": "Two civicsmith faults (3 Dec)",
-          "line": 62,
-          "key": "process/research/README.md§two civicsmith faults 3 dec"
-        },
-        {
-          "subject": "The Auto-mode classifier refusals",
-          "line": 69,
-          "key": "process/research/README.md§the auto mode classifier refusals"
-        },
-        {
-          "subject": "The conversions-only charter vs. provider work a conversion waits on",
-          "line": 81,
-          "key": "process/research/README.md§the conversions only charter vs provider work a conversion waits on"
-        },
-        {
-          "subject": "The job-commit gap",
-          "line": 97,
-          "key": "process/research/README.md§the job commit gap"
-        },
-        {
-          "subject": "only the uses files",
-          "line": 99,
-          "key": "process/research/README.md§only the uses files"
-        },
-        {
-          "subject": "The tool attributes a host global to a node_modules .d.ts",
-          "line": 108,
-          "key": "process/research/README.md§the tool attributes a host global to a node modules d ts"
-        },
-        {
-          "subject": "The reader's walks loop on a cyclic directory symlink",
-          "line": 116,
-          "key": "process/research/README.md§the reader s walks loop on a cyclic directory symlink"
-        },
-        {
-          "subject": "The control panel's configure-half (the one-click switch)",
-          "line": 123,
-          "key": "process/research/README.md§the control panel s configure half the one click switch"
-        },
-        {
-          "subject": "The records-check gate",
-          "line": 143,
-          "key": "process/research/README.md§the records check gate"
-        },
-        {
-          "subject": "The round boundary and the scheduled round-stop switch",
-          "line": 157,
-          "key": "process/research/README.md§the round boundary and the scheduled round stop switch"
-        },
-        {
-          "subject": "The verification discipline (option B)",
-          "line": 165,
-          "key": "process/research/README.md§the verification discipline option b"
-        },
-        {
-          "subject": "The administrator tool / records store",
-          "line": 177,
-          "key": "process/research/README.md§the administrator tool records store"
-        },
-        {
-          "subject": "`trial-launch-01dec.md`: the launch path for the records-store trial",
-          "line": 179,
-          "key": "process/research/README.md§trial launch 01dec md the launch path for"
-        },
-        {
-          "subject": "`admin-tool-design-30nov.md`: the concrete load-bearing design (function set; the",
-          "line": 182,
-          "key": "process/research/README.md§admin tool design 30nov md the concrete load"
-        },
-        {
-          "subject": "`admin-tool-27nov/`: the whole-design study (parts A–C, synthesis D;",
-          "line": 185,
-          "key": "process/research/README.md§admin tool 27nov the whole design study parts"
-        },
-        {
-          "subject": "`admin-tool-architecture-30nov.md`: the architecture finalisation (the five Claude shortcomings;",
-          "line": 186,
-          "key": "process/research/README.md§admin tool architecture 30nov md the architecture finalisation"
-        },
-        {
-          "subject": "`cloudflare-account-check-30nov.md`: the account read (`Biocloudflare@…`, paid; ≥8 SQLite",
-          "line": 188,
-          "key": "process/research/README.md§cloudflare account check 30nov md the account read"
-        },
-        {
-          "subject": "`control-panel-01dec.md`: the owner's widget set for the development",
-          "line": 192,
-          "key": "process/research/README.md§control panel 01dec md the owner s widget"
-        },
-        {
-          "subject": "`governing-documents-design-30nov.md`: the **second facet** — the tool as",
-          "line": 196,
-          "key": "process/research/README.md§governing documents design 30nov md the second facet"
-        },
-        {
-          "subject": "`merge-gate-uses-source-01dec.md`: a latent service-merge-gate gap — `import`/`reconcile` set",
-          "line": 200,
-          "key": "process/research/README.md§merge gate uses source 01dec md a latent"
-        },
-        {
-          "subject": "The drop/converted fault",
-          "line": 205,
-          "key": "process/research/README.md§the drop converted fault"
-        },
-        {
-          "subject": "The over-broad stop gate",
-          "line": 214,
-          "key": "process/research/README.md§the over broad stop gate"
-        },
-        {
-          "subject": "The import/reconcile scale fault",
-          "line": 223,
-          "key": "process/research/README.md§the import reconcile scale fault"
-        },
-        {
-          "subject": "The coordinator-panel/store fault",
-          "line": 232,
-          "key": "process/research/README.md§the coordinator panel store fault"
-        },
-        {
-          "subject": "Branch reuse after a drop",
-          "line": 238,
-          "key": "process/research/README.md§branch reuse after a drop"
-        },
-        {
-          "subject": "Notice over-telling",
-          "line": 246,
-          "key": "process/research/README.md§notice over telling"
-        },
-        {
-          "subject": "Scale",
-          "line": 258,
-          "key": "process/research/README.md§scale"
-        },
-        {
-          "subject": "The build plan of purposes",
-          "line": 261,
-          "key": "process/research/README.md§the build plan of purposes"
-        },
-        {
-          "subject": "General test-selection",
-          "line": 264,
-          "key": "process/research/README.md§general test selection"
-        },
-        {
-          "subject": "ARCH reading set over the max",
-          "line": 267,
-          "key": "process/research/README.md§arch reading set over the max"
-        },
-        {
-          "subject": "The handoff set vs. read-as-needed, given the admin tool",
-          "line": 273,
-          "key": "process/research/README.md§the handoff set vs read as needed given the admin tool"
-        },
-        {
-          "subject": "The over-conservative-rules fold",
-          "line": 286,
-          "key": "process/research/README.md§the over conservative rules fold"
-        },
-        {
-          "subject": "The notice-narrowing gate",
-          "line": 289,
-          "key": "process/research/README.md§the notice narrowing gate"
-        },
-        {
-          "subject": "Bulk reads yield to a role's writes",
-          "line": 293,
-          "key": "process/research/README.md§bulk reads yield to a role s writes"
-        },
-        {
-          "subject": "Resolved (folded; outcomes in the decision record, files kept in `process/research/`)",
-          "line": 301,
-          "key": "process/research/README.md§resolved folded outcomes in the decision record files kept in process research"
-        },
-        {
-          "subject": "**3 Dec** — the service `next()` vs. the",
-          "line": 303,
-          "key": "process/research/README.md§3 dec the service next vs the github"
-        },
-        {
-          "subject": "**3 Dec** — onboarding clean store bring-up/import (`onboarding-store-import-02dec.md`):",
-          "line": 309,
-          "key": "process/research/README.md§3 dec onboarding clean store bring up import"
-        },
-        {
-          "subject": "**2 Dec** — the Worker/Durable-Object platform cluster (`civicsmith-worker-tool-gaps-02dec.md`)",
-          "line": 314,
-          "key": "process/research/README.md§2 dec the worker durable object platform cluster"
-        },
-        {
-          "subject": "**30 Nov** — required-run scoping as a one-slow-test",
-          "line": 318,
-          "key": "process/research/README.md§30 nov required run scoping as a one"
-        },
-        {
-          "subject": "**27 Nov** — status-from-the-system; sizes/handovers/goals; t3 turned conversions→fixes",
-          "line": 323,
-          "key": "process/research/README.md§27 nov status from the system sizes handovers"
-        },
-        {
-          "subject": "**26 Nov** — who-is-told made load-bearing and narrowed:",
-          "line": 326,
-          "key": "process/research/README.md§26 nov who is told made load bearing"
-        },
-        {
-          "subject": "**25 Nov** — the tidy study; idle-compaction off",
-          "line": 330,
-          "key": "process/research/README.md§25 nov the tidy study idle compaction off"
-        },
-        {
-          "subject": "**24 Nov** — the update plan (\"Decision: the",
-          "line": 334,
-          "key": "process/research/README.md§24 nov the update plan decision the update"
-        },
-        {
-          "subject": "**23 Nov** — the 23 Nov change group",
-          "line": 336,
-          "key": "process/research/README.md§23 nov the 23 nov change group folded"
-        },
-        {
-          "subject": "**22 Nov** — check on real code (\"Decision:",
-          "line": 339,
-          "key": "process/research/README.md§22 nov check on real code decision 3b"
-        },
-        {
-          "subject": "**20–21 Nov** — the Process4-repo approvals draft (as",
-          "line": 341,
-          "key": "process/research/README.md§20 21 nov the process4 repo approvals draft"
-        },
-        {
-          "subject": "**19 Nov** — the trial's faults and fixes",
-          "line": 344,
-          "key": "process/research/README.md§19 nov the trial s faults and fixes"
+          "key": "process/research/README.md§before 30 november research early archive md the"
         }
       ]
     },

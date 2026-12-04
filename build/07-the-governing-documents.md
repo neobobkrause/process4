@@ -15,7 +15,7 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
 
 - **The governing documents** of a repository are the texts a session must read in full and follow, and every document a
   role reads at start: for the process's own repository, the design (`design/`), the decision record
-  (`process/design-decisions*.md`), the build texts (`build/`), the starting texts (`starting_texts/`) and the indexes
+  (`process/decisions/`), the build texts (`build/`), the starting texts (`starting_texts/`) and the indexes
   (section 2). They drift and bloat when a change is appended instead of folded at its one home.
 - **The map** (`process/governing-map.json`) is one tool-kept index over all of them: for each document, its bytes, its
   declared and actual length header, and its **homes** — the places a subject lives. It raises into one tool-kept file the
@@ -67,10 +67,10 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
 - **C (the gate, owner-approved 30 November 2026; layers 2 and 3 built, layer 1 deferred).** Layer 2: the required run
   (`tool-tests`) refuses a governing-document pull request on any finding of section 4. Layer 3: PROCESS's starting text
   holds that only the tool changes the governing documents. Layer 1, denying the edit tools on the governing paths, waits for
-  the operational-store deploy (`process/design-decisions-3.md`, the build go-ahead), and first for a way to write a fold
+  the operational-store deploy (`process/decisions/store-go-ahead.md`), and first for a way to write a fold
   without them, since a session writes its fold with them today. Flagged, not resolved here.
 - **The discipline gate (built).** Section 6's tool parts, its run in `tool-tests` by the base's tool, and the handover cap. Not
-  yet done: the process's own indexes and records moved to two levels, and the budgets file reserved to the owner's merge.
+  yet done: the budgets file, which only the owner merges.
 - **Unproven:** that folding at home and neighbourhood stays affordable and is used consistently (shown only in a real
   round); that the permission checker honours a path-scoped deny on the edit tools; the refusals at a real rate.
 

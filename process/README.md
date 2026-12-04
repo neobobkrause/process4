@@ -7,20 +7,19 @@ change (design part 6, section 7).
 
 ## What is kept here
 
-- `design-decisions.md`, `design-decisions-2.md` and `design-decisions-3.md` — the record of the owner's
-  decisions about the Process4 design, one entry per subject, in three files; all are read. PROCESS is its only writer (design part 5, section 5). See the first file
-  for how it is ordered and the rule that the owner's exact dated words are kept
-  and never edited.
-- `decisions-index.md` — one line for each subject of the record, with the file that holds it. PROCESS reads this index in
+- `decisions/` — the record of the owner's design decisions, one file per subject. PROCESS is its
+  only writer (design part 5, section 5). Its `README.md` says how it works and keeps the rule that the owner's exact
+  dated words are never edited.
+- `decisions-index.md` — one line for each subject of the record, with its file. PROCESS reads this index in
   full and opens an entry when a question touches it.
 - `handover.md` — an interim handover for the next PROCESS session. It is a
   bridge used only while nothing is in force and the tool is still being first
   built. Once the shared-state issue exists, the handover lives there, in the
   `handover-process` record (design part 4, section 4; build text 5, section 4),
   and this file is retired.
-- `research/` — PROCESS's working notes and research. PROCESS records its
-  research here before it proposes a change, so the grounds of every proposal
-  can be read (design part 6, section 7; rule 3 of PROCESS's starting text).
+- `research/` — PROCESS's working notes and research, recorded before it proposes
+  a change (part 6 §7). Its `README.md` names the areas; `areas/` holds
+  each area's index of live threads and its archive (build text 7 §6).
 - `requirements-register.md` — the requirements register (the owner's "Decision: enact
   option B", 2 December 2026): per area, what Process4 must guarantee, with each
   requirement's verification status. A PROCESS reference, read on demand and kept current

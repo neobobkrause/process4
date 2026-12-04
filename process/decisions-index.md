@@ -1,67 +1,67 @@
 # The owner's decisions about the Process4 design: the index
 
-PROCESS reads this index in full and opens an entry when a question touches it (design part 5, section 3). One line for each
-subject: its title and the file that holds it. The design states every decision as it now stands; the record keeps the
-owner's exact dated words and the reasons. Keep it current with each entry written.
+PROCESS reads this index in full and opens an entry when a question touches it (design part 5 §3). One line per
+subject: its title and its file in `process/decisions/`, whose `README.md` says how the record works. The design states each
+rule as it now stands; the record keeps the owner's exact dated words and the reasons.
 
-- How the owner's marked words reach the record — `design-decisions.md`
-- The owner never edits a file or types a command — `design-decisions.md`
-- The design document carries no history — `design-decisions.md`
-- The terms "provider" and "user" — `design-decisions.md`
-- Session names — `design-decisions.md`
-- PROCESS: who starts it and how others find it — `design-decisions.md`
-- A refused act, an act that cannot be done, and naming a role to message it — `design-decisions.md`
-- When a role is refreshed, and its wake — `design-decisions.md`
-- Archiving a superseded PROCESS session — `design-decisions-3.md`
-- The GitHub write budget: one product-wide allowance — `design-decisions-3.md`
-- Writing a lane's entry before the lane starts — `design-decisions.md`
-- Codex — Claude Code first, Codex later — `design-decisions.md`
-- The reading values and how they are measured — `design-decisions.md`
-- What a role reads — `design-decisions.md`
-- The smaller readings (part 10, section 1, item 7) — `design-decisions.md`
-- Onboarding and setting up a product — `design-decisions.md`
-- Claude accounts, the environment's settings (idle compaction off among them), and an account switch — `design-decisions.md`
-- Publishing a release, and where secret values are kept — `design-decisions.md`
-- Moving a product to a Process4 version — `design-decisions.md`
-- A tranche opens: from main, by ARCH, with its scope and the build plan of purposes — `design-decisions.md`
-- A tranche ends: clean, merged with its flaws named, or dropped — `design-decisions.md`
-- An urgent fix while a tranche is open — `design-decisions.md`
-- The form of a job's branch — `design-decisions-2.md`
-- A job's commands: naming the pull request, and `ready` — `design-decisions-2.md`
-- The round: slots, merge order, blocked jobs and a flaw handed back — `design-decisions-2.md`
-- A job's tests, the test record and the required check — `design-decisions-2.md`
-- When the tool's own tests run — `design-decisions-2.md`
-- What the check refuses — `design-decisions-2.md`
-- Who a change tells — `design-decisions-2.md`
-- How `notify` reads the product — `design-decisions-2.md`
-- How a notice reaches a user — `design-decisions-2.md`
-- The walks' five matters — `design-decisions-2.md`
-- Cleaning up Process4 before further improvements — `design-decisions-2.md`
-- What PROCESS reads in full — `design-decisions-2.md`
-- The limit on depth, and a fresh ROOT — `design-decisions-2.md`
-- A record that outgrows one comment, and a starting job's block — `design-decisions-2.md`
-- The tool's reading of a product under the standard — `design-decisions-2.md`
-- Development velocity (the prototyping and measurement discipline among it) — `design-decisions-3.md`
-- GitHub's limits — `design-decisions-2.md`
-- The over-conservative-rules fold (Groups 1–6) — `design-decisions-3.md`
-- The administrator tool — its store (Cloudflare) and its architecture (the in-between capable design) — `design-decisions-3.md`
-- The fold/map experiment, and what it resolved (keep the current design; keep the two-product slot provision) — `design-decisions-3.md`
-- The records store — the governing-document writer (tool-as-sole-writer, map-based; the gate approved) — `design-decisions-3.md`
-- The records store — the build go-ahead (account, trial, gate enactment, the owner's acts) — `design-decisions-3.md`
-- The reading model — a bounded core plus reference reading (partial, delayed, avoided); preparing a product's canon — `design-decisions-3.md`
-- The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D) — `design-decisions-3.md`
-- The state service is a named bring-up step, assigned to ROOT — `design-decisions-3.md`
-- An update to the process does not change a product's development running or stopped state — `design-decisions-3.md`
-- The verification discipline (option B) and the requirements register — `design-decisions-3.md`
-- The round boundary, the scheduled round-stop, and the control panel's configure-half authentication (Decision: B) — `design-decisions-3.md`
-- The records-check gate: GitHub reads recorded test results and re-runs none — `design-decisions-3.md`
-- The Auto-mode classifier and the allow-rule mitigation — `design-decisions-4.md`
-- The control panel shows the build plan's progress — `design-decisions-4.md`
-- A conversion purpose hands out a provider correction a blocked conversion waits on, and lets a conversion correct its own module's failing test — `design-decisions-4.md`
-- A job commits its own work before it pushes (the job-commit gap) — `design-decisions-4.md`
-- The tool warns when it runs from a version other than the product names — `design-decisions-4.md`
-- The restart audit's smaller fixes: borrowing while stopped, and the text folds — `design-decisions-4.md`
-- The pacer flexes to actual load, and pushes take a lease from the state service — `design-decisions-4.md`
-- The control panel says how old it is, counts only real lapses, and names the roles from the roles record — `design-decisions-4.md`
-- ARCH's reading load: a bounded core, bounded product reads, the true fill reading, and integration — `design-decisions-4.md`
-- The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes — `design-decisions-4.md`
+- How the owner's marked words reach the record — `marked-words.md`
+- The owner never edits a file or types a command — `owner-no-edits.md`
+- The design document carries no history — `no-history.md`
+- The terms "provider" and "user" — `terms.md`
+- Session names — `session-names.md`
+- PROCESS: who starts it and how others find it — `process-start.md`
+- A refused act, an act that cannot be done, and naming a role to message it — `refused-act.md`
+- When a role is refreshed, and its wake — `refresh.md`
+- Archiving a superseded PROCESS session — `process-archive.md`
+- The GitHub write budget: one product-wide allowance — `write-budget.md`
+- Writing a lane's entry before the lane starts — `lane-entry.md`
+- Codex — Claude Code first, Codex later — `codex.md`
+- The reading values and how they are measured — `reading-values.md`
+- What a role reads — `role-reads.md`
+- The smaller readings (part 10, section 1, item 7) — `smaller-readings.md`
+- Onboarding and setting up a product — `onboarding.md`
+- Claude accounts, the environment's settings (idle compaction off among them), and an account switch — `accounts.md`
+- Publishing a release, and where secret values are kept — `release.md`
+- Moving a product to a Process4 version — `version-move.md`
+- A tranche opens: from main, by ARCH, with its scope and the build plan of purposes — `tranche-opens.md`
+- A tranche ends: clean, merged with its flaws named, or dropped — `tranche-ends.md`
+- An urgent fix while a tranche is open — `urgent-fix.md`
+- The form of a job's branch — `job-branch.md`
+- A job's commands: naming the pull request, and `ready` — `job-commands.md`
+- The round: slots, merge order, blocked jobs and a flaw handed back — `round.md`
+- A job's tests, the test record and the required check — `job-tests.md`
+- When the tool's own tests run — `tool-tests-run.md`
+- What the check refuses — `check-refuses.md`
+- Who a change tells — `who-is-told.md`
+- How `notify` reads the product — `notify-reads.md`
+- How a notice reaches a user — `notice-reaches.md`
+- The walks' five matters — `walks.md`
+- Cleaning up Process4 before further improvements — `cleanup.md`
+- What PROCESS reads in full — `process-reads.md`
+- The limit on depth, and a fresh ROOT — `depth-limit.md`
+- A record that outgrows one comment, and a starting job's block — `record-overflow.md`
+- The tool's reading of a product under the standard — `standard-reading.md`
+- Development velocity (the prototyping and measurement discipline among it) — `velocity.md`
+- GitHub's limits — `github-limits.md`
+- The over-conservative-rules fold (Groups 1–6) — `conservative-fold.md`
+- The administrator tool — its store (Cloudflare) and its architecture (the in-between capable design) — `admin-tool.md`
+- The fold/map experiment, and what it resolved (keep the current design; keep the two-product slot provision) — `fold-experiment.md`
+- The records store — the governing-document writer (tool-as-sole-writer, map-based; the gate approved) — `doc-writer.md`
+- The records store — the build go-ahead (account, trial, gate enactment, the owner's acts) — `store-go-ahead.md`
+- The reading model — a bounded core plus reference reading (partial, delayed, avoided); preparing a product's canon — `reading-model.md`
+- The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D) — `worker-platform.md`
+- The state service is a named bring-up step, assigned to ROOT — `state-bring-up.md`
+- An update to the process does not change a product's development running or stopped state — `update-keeps-stop.md`
+- The verification discipline (option B) and the requirements register — `verification.md`
+- The round boundary, the scheduled round-stop, and the control panel's configure-half authentication (Decision: B) — `round-stop.md`
+- The records-check gate: GitHub reads recorded test results and re-runs none — `records-check.md`
+- The Auto-mode classifier and the allow-rule mitigation — `classifier.md`
+- The control panel shows the build plan's progress — `panel-plan.md`
+- A conversion purpose hands out a provider correction a blocked conversion waits on, and lets a conversion correct its own module's failing test — `conversion-purpose.md`
+- A job commits its own work before it pushes (the job-commit gap) — `job-commit.md`
+- The tool warns when it runs from a version other than the product names — `version-warning.md`
+- The restart audit's smaller fixes: borrowing while stopped, and the text folds — `restart-fixes.md`
+- The pacer flexes to actual load, and pushes take a lease from the state service — `pacer.md`
+- The control panel says how old it is, counts only real lapses, and names the roles from the roles record — `panel-age.md`
+- ARCH's reading load: a bounded core, bounded product reads, the true fill reading, and integration — `arch-reading.md`
+- The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes — `discipline-gate.md`

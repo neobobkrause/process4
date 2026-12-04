@@ -85,7 +85,7 @@ Never `git add -A`; stage named files. `git fetch origin main` then `git checkou
 write`, and chained commit+push+open as their own standalone commands** (Auto refuses compound/at random — re-attempt, they
 land). Wait for a check in a BACKGROUND command (foreground sleep blocked): `for i in $(seq 1 60); do out=$(node tool/p4.mjs
 results <pr> 2>&1); if echo "$out" | grep -qE "in_progress|queued|waiting:"; then sleep 20; else echo "$out"; break; fi;
-done`. A governing-doc change (design/, process/design-decisions*, build/, starting_texts/, or the map): after editing run
+done`. A governing-doc change (design/, process/decisions/, build/, starting_texts/, or the map): after editing run
 `doc update` (headers + map) → `doc check --strict` → `sizes --strict`; the required run also runs `doc check` and refuses on
 any finding. Starting texts ≤ 8192 bytes / ≤ 10 rules (arch.md is AT 10 rules — fold, don't add one). State record file =
 JSON value + optional prose (keep the footer); capture the current record with a node snippet importing

@@ -25,10 +25,8 @@ export const ARCHIVE_RE = /-archive(-\d+)?\.md$/;
 // default applies, and a repository without these folders simply has an empty set (groupFiles returns none).
 const DEFAULT_SET = [
   { group: 'design', kind: 'section', dir: 'design/' },
-  { group: 'record', kind: 'subject', files: ['process/design-decisions.md', 'process/design-decisions-2.md', 'process/design-decisions-3.md', 'process/design-decisions-4.md'] },
-  // The record one file per subject (the owner's S2, 4 Dec 2026): `process/decisions/<subject>.md`, each one `### Subject:`
-  // home, behind process/decisions-index.md. The same group as the files above while they remain, so a subject in both is
-  // a two-home subject.
+  // The record, one file per subject (the owner's S2, 4 Dec 2026): `process/decisions/<subject>.md`, each one
+  // `### Subject:` home, behind process/decisions-index.md.
   { group: 'record', kind: 'subject', dir: 'process/decisions/' },
   { group: 'build', kind: 'section', dir: 'build/' },
   { group: 'starting', kind: 'file', dir: 'starting_texts/' },
