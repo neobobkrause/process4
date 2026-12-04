@@ -176,12 +176,12 @@
       "path": "build/02d-the-process-config.md",
       "group": "build",
       "kind": "section",
-      "bytes": 4055,
+      "bytes": 4042,
       "header": {
-        "lines": 41,
+        "lines": 42,
         "last": "7. The process config"
       },
-      "lines": 41,
+      "lines": 42,
       "last_section": "7. The process config",
       "homes": [
         {
@@ -442,13 +442,13 @@
       "path": "build/07-the-governing-documents.md",
       "group": "build",
       "kind": "section",
-      "bytes": 9332,
+      "bytes": 11277,
       "header": {
-        "lines": 103,
-        "last": "6. The discipline gate: fold, budgets, two-level indexes, archiving"
+        "lines": 123,
+        "last": "7. A product under the gate"
       },
-      "lines": 103,
-      "last_section": "6. The discipline gate: fold, budgets, two-level indexes, archiving",
+      "lines": 123,
+      "last_section": "7. A product under the gate",
       "homes": [
         {
           "subject": "1. The governing documents, and what the map is for",
@@ -479,6 +479,11 @@
           "subject": "6. The discipline gate: fold, budgets, two-level indexes, archiving",
           "line": 77,
           "key": "07§6"
+        },
+        {
+          "subject": "7. A product under the gate",
+          "line": 105,
+          "key": "07§7"
         }
       ]
     },
@@ -486,12 +491,12 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6518,
+      "bytes": 6506,
       "header": {
-        "lines": 120,
+        "lines": 121,
         "last": "Build text 7"
       },
-      "lines": 120,
+      "lines": 121,
       "last_section": "Build text 7",
       "homes": [
         {
@@ -1083,7 +1088,7 @@
       "path": "design/06e-process4-develops-itself.md",
       "group": "design",
       "kind": "section",
-      "bytes": 4745,
+      "bytes": 4738,
       "header": {
         "lines": 17,
         "last": "8. Process4 develops itself"
@@ -2294,7 +2299,7 @@
       "path": "starting_texts/00-index.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 8956,
+      "bytes": 8941,
       "header": {
         "lines": 55,
         "last": "3. Silent in the design"
@@ -2313,7 +2318,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7626,
+      "bytes": 7623,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -2332,7 +2337,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7239,
+      "bytes": 7238,
       "header": {
         "lines": 32,
         "last": "Rules"
@@ -2370,7 +2375,7 @@
       "path": "starting_texts/lane.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4400,
+      "bytes": 4393,
       "header": {
         "lines": 28,
         "last": "Rules"
@@ -2408,7 +2413,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5772,
+      "bytes": 5752,
       "header": {
         "lines": 37,
         "last": "Rules"
@@ -2446,7 +2451,7 @@
       "path": "starting_texts/watcher.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 3458,
+      "bytes": 3455,
       "header": {
         "lines": 28,
         "last": "Rules"
