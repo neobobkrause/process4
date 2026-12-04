@@ -1,0 +1,43 @@
+### Subject: How a notice reaches a user
+
+**The rule as it now stands.**
+
+1. **Merging goes on.** After a merge, ARCH refills the slot in the same turn and starts `notify` for that merge as its own
+   background command of up to two hours, and goes on merging other ready jobs meanwhile (design part 2, section 3; ARCH's
+   starting text, rule 2).
+2. **A user whose job is open when `notify` ends** gets the notice at once: it goes into the job's block (its work and uses;
+   the block's notice count rises), ARCH messages the job, and a pass recorded before it no longer counts; the job deals
+   with the notice, runs `p4 test` again, and is ready again (design part 2, section 7). The notice keeps the block under
+   60,000 characters: its reasons lose their before and after where needed, and where that is not enough they become one
+   reason that runs the whole module's tests. Where the job's pull request merged or closed while its block was written, the
+   block is put back and the user is treated as having no open job.
+3. **A user with no open job**, one that merged before the notice was worked out among them, gets a told job, its next job.
+   The reasons are written once on the merged provider's pull request, in `<!-- process4-notice -->` comments each under
+   60,000 characters, as many as needed; the waiting-work entry names only the module, the provider and the merged pull
+   request; `open --module` copies the reasons into the job block and writes the block's `notices` (build text 5, sections
+   2 and 5; build text 1b, commands 3 and 11). A reason keeps its first six places and a count, so a notice is never lost for
+   its size; the places come from the told module's uses file.
+4. **No repeats.** A told user whose job pull request, open, merged or closed, already names the notice in its block, in its
+   `notices` or its work line, is skipped.
+5. **A refused write** to GitHub ends with GitHub's own words, its message and errors included (`tool/lib/notify.mjs`,
+   `noticecomments.mjs`, `util.mjs`).
+
+The cost: a user merged meanwhile may need a small told job afterwards; until then its merged code has not been judged
+against the provider's change, as for any user whose job was not open.
+
+Why: ARCH held nine ready jobs while `notify` ran most of an hour, because the design promised an open job its notice
+before it merged (option B of three: A no change; B merging goes on; C only make `notify` faster); a waiting-work write was
+refused for its size, losing notices; a notice reached a job merged the same moment; and re-runs repeated notices and opened
+duplicate told jobs. The waiting-work record and a starting job's block outgrowing one comment is choice 6, which waits
+(the subject "Cleaning up Process4 before further improvements"). Researched in
+`process/research/merges-held-for-notify-25nov.md`, `process/research/waiting-work-too-large-25nov.md`,
+`process/research/notify-1356-anything-to-stated-25nov.md` and `process/research/notify-rerun-repeats-25nov.md`.
+
+**The owner's words.** On merging while a notice is worked out: "You say that that holding is ARCH's own choice, but process4 must have instructed it to do so.
+This is just wasted time. We need to figure out what the process is telling ARCH that's making it wait and fix that." —
+25 November 2026 (conversation, in PROCESS #12's session). "Decision: B, as recommended" — 25 November 2026 (in PROCESS
+#12's session, right after the options for this item were put to him; PROCESS read it as this item, and asked him
+whether it also answers the other item on his page, the stale-branch test, which also recommends B; he said yes, the entry
+"A job's tests run on its branch brought up to the tranche").
+On an unknown kind becoming known, nothing lost to size or a race, and no repeats: "Decision: B, as recommended" — 25 November 2026 (in PROCESS #12's session, on the three fixes put
+to him together).

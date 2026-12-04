@@ -23,7 +23,7 @@
 #     It runs the BASE's tool (a worktree of HEAD^1), so a pull request cannot weaken the gate that
 #     judges it; where the base's tool has no discipline gate (tool/lib/docgate.mjs), the head's runs,
 #     once, and the step summary says so. The governing documents of this repository: design/,
-#     process/design-decisions*.md, build/, starting_texts/, the indexes process/research/README.md,
+#     process/decisions/, build/, starting_texts/, the indexes process/research/README.md,
 #     process/decisions-index.md and process/README.md, the area indexes and archives process/areas/,
 #     and the map process/governing-map.json. It reads the checkout and git alone; no npm install.
 #   - The sizes gate (p4 sizes --strict) runs when a governing text, a reading-set source or the
@@ -62,7 +62,7 @@ jobs:
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
           changed=$(git diff --name-only "$BASE" HEAD)
-          gov='^(design/|build/|starting_texts/|process/design-decisions(-[0-9]+)?\.md$|process/governing-map\.json$|process/research/README\.md$|process/decisions-index\.md$|process/README\.md$|process/areas/|process/budgets\.json$)'
+          gov='^(design/|build/|starting_texts/|process/decisions/|process/governing-map\.json$|process/research/README\.md$|process/decisions-index\.md$|process/README\.md$|process/areas/|process/budgets\.json$)'
           if echo "$changed" | grep -qE "$gov"; then
             echo "gov=true" >> "$GITHUB_OUTPUT"
           fi

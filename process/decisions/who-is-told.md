@@ -1,0 +1,146 @@
+### Subject: Who a change tells
+
+**The rule as it now stands.** The notice's rules are in design part 2, section 7; these are the owner's decisions on them.
+
+1. **Who uses what** is worked out by the tool from each module's code and tests, kept to the coding standard (S1 to S13,
+   R1 to R22 and the type checker's settings, build text 2c), and recorded in the module's uses file at every push of its
+   jobs and in every change ARCH makes to it. Who is told is a lookup of the changed items in the later modules' uses
+   files, directly or through a middle module that passes the item on. A place outside the standard is told of every
+   change of the modules it may refer to until a job converts it (where unnamed, its transitive providers, not every
+   earlier module: the Group 1-6 fold); a module with no uses file yet, of every change of an earlier module it imports. A module's first job under the standard is its conversion. Whether each facility of Node
+   and workerd stays inside the program or reaches outside it is fixed in the tool; ARCH names the product's boundary
+   modules and classifies the packages it uses, in its facility list. This replaces the rule that the
+   tool infers uses from plain code and that no list is kept by hand (design part 2, section 7, rule 1), and retires
+   decision 3B (below): no module is told only because the tool cannot follow it.
+   A uses file names the tool version that wrote it, as information only. It is rewritten only when its module's own
+   code or tests change, or when the module list moves items into or out of it; never because the Process4 version or
+   the facility list changed. Every version of the tool reads uses files written by earlier versions as their version
+   meant them. The tool's notes on Node features it does not know are not kept in the file (the owner's decision of 26
+   November 2026), nor is a place of any rule that stands only on such a gap; and such a gap never makes the check refuse
+   a module's code: it is "cannot tell" (decision H of 27 November 2026). A place outside the standard under R14, which concerns only facilities of Node, workerd, the language and
+   packages, refers to no product module and tells no one, in any file, older ones included; except a use of a bare name
+   the tool cannot resolve, which may be the product's own package, and, in an older file, a place waiting on ARCH's
+   facility list, which are read as written (the owner's decision A of 26 November 2026).
+2. **What changed** is each item's means, worked out before and after the merge: its stated types, expanded through every
+   type they name; its named types and read-only arguments; and, from its code over a closure that follows calls and data
+   within the module, the errors that can leave it, plain data or a class instance, `this`, the arguments it writes into,
+   the channels and settings it reads or writes, and whether it answers at once or later. Only a change of its stated
+   types or bounds tells: what it accepts and hands back, expanded, with its members, plain data or a class instance and
+   `this`; a started program's start arguments and output streams (its interface); a changed marked bound line; and a new
+   type error. The errors that can leave it, a value within its stated type, its other channels and settings, the
+   arguments it writes into and what its tests need are listed but tell no one, nor does one taken in from a provider.
+   So does an item whose meaning ARCH names in the work it places, or the job declares in its pull request: ARCH, the
+   lanes behind its requirements, and the job are how a change no type or bound shows reaches its users. Whether an item
+   still gives the same answers is not asked; an accidental change of meaning is a bug in the provider, caught first by
+   its own tests.
+3. **Describing is not changing; accepting more is.** An item's first means, at its conversion, tells no one; nor does a
+   new item. This carries decision 2 of 25 November (an unknown kind becoming known tells no one) and its union case
+   (decision 1B). Any change to what an item accepts, accepting more included, changes its domain and tells its users.
+   Where the job knows that an item the tool found changed has the same domain and range, it records that in its pull
+   request, with one line why, and that item tells no one; every other changed item, named or declared item, and module
+   told of any change is told as before. A told job that finds nothing to change closes and runs no test.
+4. **An item's name.** An item is named by its name within its module. Where two of a module's interface files export one
+   name for two different things, each is an item of its own named `<file>:<name>`, the file as the module list writes it;
+   the same thing exported again from a second file stays one item (decision 4B; build text 2b, section 6).
+5. **The reason printed.** A notice names each changed item the module uses, how it was found (its means, ARCH's work, the
+   job's declaration), the one-line why, and the places from the module's uses file: file, line, and for tests the test
+   case's name.
+6. **A conversion's merge tells no one.** It changes no behaviour, so no user has anything to re-check; `notify` reads
+   nothing for it. An accidental change of behaviour is caught by the provider's own tests at its interface and by the
+   walks (the owner's decision of 26 November 2026, replacing 2-B1 and its narrowing). **Before its conversion merges, a
+   module is told of nothing,** by any point; its conversion works on the tranche's newest code, and its merge clears the
+   notices already waiting for it (decision A of 27 November 2026).
+7. **A package or host version tells no one.** A package or the host that had no version before (the facility list's first
+   writing) tells no one (decision 1-A); and a real change of version also auto-notifies no one — the Group 2 fold removed
+   that retest (29 November) — so the exposure is caught at the using module's next job, the walks, and the release-time
+   install and update.
+
+Retired: decision 3B of 25 November (a user the tool cannot follow fully told only where its files name the entry), and
+the rule it narrowed, that such a user is told of every change that tells any user; both rested on inferring uses.
+
+Why: the tool inferred uses from plain JavaScript and told every module it could not follow; after one merge 197 modules
+were told, 194 only for that. It compared written descriptions, so a job that changed code and left its comment told no
+one: on the proof, 45 needed modules were missed under every earlier option, and 13 more real breaks the proof never
+listed. The owner asked for a fix built "directly from a deep understanding of JS's specific means by which a reference is
+made", load-bearing, and recorded by rewriting the existing entries. Options: 0 no change; A a file each job writes, with
+no standard; B the standard without the rules on types; C the full standard, with a first pass of 8 real modules
+(recommended). Researched in `process/research/uses-metadata-25nov.md` and `process/research/uses-metadata-25nov/`
+(the design document, https://claude.ai/artifact/FtqUWACJcaoWi9KZmubkAk, revision 58; `study-references.md`,
+`study-changes.md`, `every-reference.md`, `standard.md`, `proof.md`); the earlier fixes in
+`process/research/not-followed-told-everything-25nov.md`, `notify-1356-anything-to-stated-25nov.md`,
+`notify-1356-still-197-25nov.md`, `same-name-entries-25nov.md`, `notify-rerun-repeats-25nov.md` and
+`narrowing-decision-2-25nov/`, and `who-is-told-25nov.md`.
+Items 6 and 7: the trial on process3-probes (26 Nov) found the facility list's first writing read as a change of the
+host's version, telling all six modules (a tool fault against the design), and that converting a product sends O(n²)
+notices by point 3 (1,596 in civicsmith's first pass of 8, about 20,700 over 204 modules). Options: for the first, 0 no
+change, A the tool fixed; for the second, 0 no change, B1 a conversion tells no one by point 3, B2 notices dropped at the
+receiving module's conversion, B3 only the record in parts. Researched in `process/research/conversion-notices-26nov.md`
+and `trial-who-is-told-26nov.md`. A conversion that changes an item still tells by point 3, as the owner's page put it
+("A conversion that changes what a module offers still tells its users"). Item 6 rewritten 26 Nov 2026: the tool read conversions that only stated types as changing items (a type error gone
+counted as a change), so every unconverted importer was told, and five of civicsmith's notices were too large to send;
+the owner's view that a conversion run should notify no one. Researched in `process/research/notify-size-26nov.md`.
+Item 6's second sentence and item 1's host-gap words, 27 Nov 2026: after the account switch each ordinary merge on
+civicsmith told all 199 unconverted modules (698,539 places with "may refer to any earlier module", most in the modules'
+own unconverted code), queuing about 199 follow-up jobs, holding merges, and tripping GitHub's write limit; converted
+modules kept such places only from gaps in the tool's description of Node; and one gap refused correct code, stopping
+two jobs. Options: 0 no change; A (recommended); B hold ordinary work during the sweep. Researched in
+`process/research/unconverted-told-every-merge-26nov.md`.
+
+**The owner's words.** All 25 November 2026; the early provider's three fixes and the unknown kind's three are under "How
+`notify` reads the product" and "How a notice reaches a user".
+On the union case and the reason printed: "Decision: 1b" — 25 November 2026 (a comment on his standing page, on option 1B).
+On one name exported twice: "Decision:4b" — 25 November 2026 (a comment on his standing page, on option 4B).
+On a user the tool cannot follow fully: "Decision: 3b" — 25 November 2026 (a comment on his standing page, on option 3B);
+retired by the decision below.
+On how the fix is to be found (conversation, in PROCESS #15's session; all his words of that day are in
+`process/research/uses-metadata-25nov/design.md`, section 6): "It's important that the tool that identifies provider uses
+be rigorous so that we have a very high level of confidence that no references are being missed." — 25 November 2026.
+"Every reference means every reference, not every reference except a bounch of others" — 25 November 2026. "There's no
+need for the module jobs to run tests when no code is being run. That needs to be in the instructions given at the top of
+these jobs." — 25 November 2026.
+On the design: "Decision: C, the full standard, with the first pass of 8; build the conversion job, the notification
+tool, and the tool that keeps each module's uses file current on every module job." — 25 November 2026, 18:51 UTC (in
+PROCESS #16's session, on the design document above).
+On who classifies host facilities: "Decision: use the simplification: the tool carries Node's and workerd's facility
+classification; ARCH names the boundary modules and classifies the packages its product uses." — 25 November 2026, 20:26
+UTC (in PROCESS #16's session, on the options: no change, ARCH keeps the whole list per product; or this simplification).
+On what a change is (his definitions and rule, in the notice session of 14 November, recorded in neobobkrause/process3,
+`process4/owner_words/bob_words_14nov_notice_session.md` at commit 2a43eb5, message 3): "The interface to a provider is it's domain. The
+bounds of valid values passed to and received from a provider are it's range. So what I'm saying is that any change to
+either a provider's domain or range necessitates that its users be retested. But if both domain and range stay the same,
+then no retesting of users is needed." — 14 November 2026.
+On accepting more: "Decision: remove the rule that accepting more tells no one; any change to what a provider accepts tells
+its users." — 25 November 2026, 23:07 UTC (in PROCESS #17's session; researched in `process/research/precision-26nov/`,
+`misses.md` §3).
+On a job's record and a told job that changes nothing (in PROCESS #17's session, answering the two questions the design
+left open; PROCESS asked once whether to record them as decisions, and he answered "yes" — 25 November 2026, about 23:11 UTC):
+"1. a job's record that a changed item's domain and range are the same take that item off the notice so long as all other
+changes are still properly factored into the decision of who to notify and who not to notify
+2. a told module that finds nothing to change, should not still run its related tests before it closes" — 25 November
+2026, about 23:10 UTC.
+On a version first written, and a conversion's notices, with the record in parts below: "Decision: 1-A, 2-B1, 6B" — 26
+November 2026 (in PROCESS #18's session).
+On what tells (in PROCESS #19's session, after PROCESS #19 explained that the tool counts errors, values and side
+effects as changes): "Decision: only a change of an item's stated types or bounds tells; new errors, other values within
+the range, side effects and test prerequisites do not." — 26 November 2026. Then, on the measured build (changed items
+486 to 210 and told without need 309 to 254 on the converted proof; 14 more misses, 8 of an error class, 6 of a started
+program, these last from a brief that dropped a program's interface), option A, a started program's start arguments and
+output tell and four readings stand as built (a class instance and `this` tell; a message's stated channel tells; a
+constant with no stated type tells; changed code under a standing type error does not): "Decision: A" — 26 November
+2026; with the owner's note that ARCH and the lanes, not the tool alone, give jobs the perspective to declare what tells. Built: on the converted proof changed items that tell 486 to 216, told without need 309 to 255, missed 7 to 16 (the
+eight error-class cases, as decided, and one setting a started program reads).
+On the uses file and the tool's version (in PROCESS #19's session, after civicsmith's move to 72c177e spent about an
+hour rewriting all 203 uses files only because the tool's classification of Node features changed): "Decision: a uses
+file names the tool version that wrote it, as information only; it is rewritten only when its module's own code or tests
+change, or when the module list moves items into or out of it, never because the Process4 version or the facility list
+changed; every version of the tool reads uses files written by earlier versions as their version meant them; and the
+tool's notes on Node features it does not know are not kept in the file." — 26 November 2026.
+Then, on stored notes in older files still telling every earlier module (a tool fault: an R14 place was written as
+possibly referring to every earlier module), option A, such a place refers to no product module in any file: "Decision:
+A" — 26 November 2026, typed in PROCESS #19's session.
+On a conversion's notices (in PROCESS #19's session, after PROCESS #19 explained that a conversion run in module order
+can only tell modules not yet converted, and that the tool had read conversions as changing items): "Decision: a
+conversion's merge tells no one." — 26 November 2026.
+On notices before a module's conversion, GitHub's limits, and the tool's reading faults (A, G1, G2, H, J, N, put as one
+group in PROCESS #20's session and on his page): "Decision: A, G1, G2, H, J, N" — 27 November 2026, 00:22 UTC, typed as
+a comment on his page "Process4 Waiting for Bob", sent to PROCESS #20.

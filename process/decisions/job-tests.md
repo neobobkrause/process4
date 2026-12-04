@@ -1,0 +1,55 @@
+### Subject: A job's tests, the test record and the required check
+
+**The rule as it now stands.**
+
+1. **The required check** is `module-tests` on a product and `tool-tests` on the process's repository; the tool chooses it
+   per repository (`requiredCheck`). On a product, `module-tests` only reads the test record, in seconds, and runs no
+   product code. It reports on every pull request and passes at once where no module's code or tests changed, and on the
+   tranche's own pull request into main (design part 2, sections 6 and 9).
+2. **A job's tests run once, in the job.** The job runs `p4 test` in its own session, as one background command of up to two
+   hours, and waits for it within its turn. `p4 test` first brings the branch up to its base's newest commit: where the
+   tranche branch holds commits the head lacks, it merges the tranche into the checkout with a plain merge commit (never a
+   rebase), pushes it, and runs the tests there; where the two do not merge cleanly, it changes nothing, runs nothing, and
+   says to merge the tranche in first. A pull request into main, and a drop's, are left as they are. It then runs `check`
+   and the tests in scope, and writes one test record on the pull request, naming the head it tested: the commit, the
+   notice count, the scope, the files, the counts, pass or fail, and the fails across every run (design part 2, sections 3
+   and 6; build text 1b, command 27; `bringBaseIn` in `tool/lib/testrun.mjs`).
+3. **The scope.** The tool decides it: the whole module for an ordinary job; the related test files for a told job; nothing
+   where no running code changed, as for a conversion that only states types in comments or marks data files (the
+   owner's words under "Who a change tells"). For a told job, its own edits count among "the changed parts", so what it
+   touches is re-tested; the related tests are those holding the places its uses file names for the changed items, or
+   reaching them, chosen a whole test file at a time; and where the tool cannot follow a told module's code inside it, its
+   related tests are reached by the import graph, not that module's whole tests — the whole-module run is kept only as a
+   defensive fallback where the module's uses file is missing or unreadable (design part 2, sections 6 and 7; the owner's
+   Group 1 fold). Unproven: that the tool can trace a use to the tests that reach it.
+4. **Failed runs.** At the third failed run (two failed corrections) the module is recorded blocked and the matter goes to
+   ARCH as a design question; there is no replace-the-session-and-try-twice-more step and no fifth-run threshold (design
+   part 4, section 10; the owner's Group 4 fold). A session fault — compaction or death — stays handled by refresh-at-fill
+   and ROOT's wake.
+5. **A pull request that is not a job's** and changes module code or tests is tested the same way by ARCH's session, each
+   touched module whole. A test file the module list gives to another module, unchanged, is not run for the move. A module
+   whose tests take more than two hours is ARCH's to split (design part 2, section 6).
+
+Removed by the update of 24 November 2026: the run on GitHub's machines in two parts, its 45-minute limit, the second run
+of a job's tests, and the rule that product code under test holds no access token. Unproven: all of the update, until the
+trial on the trial product. A later step he named, not part of it: bringing declared uses in line with real uses.
+
+Why: His requirements of 23 Nov, in his words: "running a test only as much as is minimally necessary to confirm that the
+test passes"; "a test should not be running multiple times"; "a job marks itself ready once it's already passed its
+tests"; "There's no reason for a job not to get the [notice] immediately"; and that the round wait for the earliest
+running job a job depends on. The required run's 45-minute limit had cancelled tests that passed. A test at a head that
+lacked the tranche's newest merges failed falsely and counted toward the failed runs (option B of three: A no change; B the
+tool brings the tranche in first; C test a temporary merged copy). The required check's name was fix A of round 4.
+Researched in `process/research/update-plan-24nov.md` and `update-build-spec-24nov.md`, with the files they name, and
+`process/research/test-on-stale-branch-25nov.md`.
+
+**The owner's words.** On the required check's name (fix A): "Decision: adopt the round-4 fixes B, A and C in PR #14" — 19 November 2026.
+On a told job's tests, the three readings: "Decision: as recommended" — 20 November 2026.
+On the update: "Decision: the update plan as laid out" — 24 November 2026 (in PROCESS #10's session, on the plan
+`process/research/update-plan-24nov.md` with its item 6 moved to a later step: "Agreed, move change 6 to the later step.
+With that, please lay out the process4 change plan for one final read through before approving it."). On the second line
+of item 1: "Tests are code. They don't even reference the environment's secret values. So your concerns about that are a
+non-issue." — 24 November 2026 (conversation).
+On bringing the branch up to the tranche (option B): "Decision: B, as recommended" — 25 November 2026 (in PROCESS #12's session). PROCESS first recorded
+those words for the entry "Merging goes on while a notice is worked out" and asked whether they also answered this item;
+his answer, the same day: "Yes, B covered the stale-branch item too" — 25 November 2026.

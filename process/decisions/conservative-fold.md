@@ -1,0 +1,72 @@
+### Subject: The over-conservative-rules fold (Groups 1–6)
+
+**The rule as it now stands.** On the owner's instruction (29 November 2026) PROCESS researched the whole rule set for
+over-conservative rules to remove, with the implications fully traced against the design and build texts (the grounds:
+`process/research/conservative-rules-implications-29nov.md`, superseding the raw audit `conservative-rules-audit-29nov.md`;
+the owner's review document, artifact `SBJT4CqxpRfzxaGDYf9SvQ`). The result is selective, not sweeping: the removable
+over-caution is concentrated where it is backed by the measured civicsmith failure (the 199-module notice and the
+whole-module retests), while much of what the audit flagged is a correctness floor, a published-limit guard the owner asked
+to honour, an acceptance test, or a measured invariant, and is kept. The owner adopted the recommendations as a group. What
+the decision adopts, group by group — each folded in its own pull request, the rule as it now stands stated in the subject
+entry named:
+
+- **Group 1 (notice reach).** Narrow Rule 1 (an outside-standard place reaches only its module's transitive providers, not
+  every earlier module; `mayRefer: '*'` only for an unresolved computed import), Rule 2 (a told job's related tests chosen by
+  recorded places and the import graph, not the whole module: a mock's notice runs the tests that mock the changed member,
+  and a change the tool cannot follow a call into reaches its tests by the import graph; the no-uses-file whole-module branch,
+  dead for a told job, is kept only as a defensive fallback for a missing or unreadable uses file), and Rule 4 (an oversized
+  notice spills across comments rather than collapsing to the whole module). Keep Rules 3, 5, 6 and 7 — the preconditions
+  that make the narrows safe. (Subjects "Who a change tells", "How a notice reaches a user", "The round: slots, merge order,
+  blocked jobs and a flaw handed back".)
+- **Group 2 (over-detection).** Narrow the equivalent-rewrite over-report (the precision tightening) and mock telling (only
+  on a real interface change of the mocked member); keep the late-notice rule. The equivalent-rewrite precision was the
+  26-November "only a change of an item's stated types or bounds tells" tightening (already in force); under it the design's
+  blanket sentence that the tool "may find a change in an equivalent rewrite, never miss one in a different one" is removed as
+  inaccurate (30 November 2026), while the computed-means signals that still tell — a value becoming a class instance, an item
+  newly needing `this` — are kept, since dropping them would miss real changes whose stated type is unchanged (verified
+  against the converted proof), with a job's `--same` record the valve for the over-reports. Remove the auto-notify on a
+  package or host version bump — his resolved choice; the exposure is caught at the using
+  module's next job, the walks, and the release-time install and update. (Subjects "Who a change tells", "How `notify` reads
+  the product".)
+- **Group 3 (GitHub throughput).** Keep the throughput margins as mechanisms that each track a published GitHub limit; keep
+  the 30-minute cap freely tunable. (The per-role-shares-as-per-product-config part this group first proposed was later
+  dropped — one product at a time — see the subject "The GitHub write budget: one product-wide allowance", 30 November.)
+  Narrow the merge wait to direct providers (drop "and theirs in turn", design part 2, section 8); keep the no-uses-file
+  direct-import fallback.
+  (Subjects "The round: slots, merge order, blocked jobs and a flaw handed back", "GitHub's limits".)
+- **Group 4 (let-fail over catch-in-advance).** Remove "the fresh session first works out why the corrections were made, so
+  as to foresee the others" (design part 4, section 10). Narrow the failure-count handling: at the third failed run (two
+  failed corrections) the module is recorded blocked and the matter goes to ARCH as a design question, with no
+  replace-the-session-and-try-twice-more step and no fifth-run threshold; a session fault (compaction, death) stays handled
+  by refresh-at-fill and ROOT's wake. Narrow the account-switch one-for-one sweep to a trial-only confirmation, not a
+  standing per-switch gate (build text 6, section 5). Keep the walks and the fresh per-round deployment, **and keep the
+  internal walk as it stands** — the owner's resolved choice, no change to it. (Here; build text 6; the subject in
+  `design-decisions-2.md`.)
+- **Group 5 (coding-standard bans).** Lift R19 (narrowing — intra-module), R13 (same-base quantities — narrowed to where
+  requirements distinguish them or two coexist at an interface), and R21 for a purely intra-module top-level timer. Hold R20
+  (conditional / `infer` / indexed-access with a literal key) and R10 `@overload` behind the ban as language-reader work,
+  until the tool can read the construct. Keep R16/S4, the product `.d.ts` ban, template-literal and mapped-over-`keyof`
+  types, and R22 (a determinism rule implementing part 2, section 6). (Subject "What the check refuses".)
+- **Group 6 (process-internal gates).** Fold "three refusals in a row stop a session, which is replaced" into the existing
+  clean-re-attempt-and-escalate-to-owner path (design part 6, section 4), being redundant with it. Keep the rest — the
+  research-grounding, the trial-only stop reporting, settle-before-build, and the 6f set (the lane double-live refusal,
+  wake-cleanup-on-archive, ROOT fetch-or-stop, the locked state issue). (Subject "A refused act, an act that cannot be done,
+  and naming a role to message it", `design-decisions.md`.)
+
+A change here adds no test, gate, review or stop; every item is a removal or a narrowing (design part 6, section 7). The
+his-call items the research surfaced — an install and an update confirmed before a public release, and the external-walker
+count — are **not** in this decision and are not cut.
+
+Why: the design had grown over-conservative in ways that cost development velocity, most sharply the two measured civicsmith
+failures (the notice to ~199 unconverted modules and the whole-module retests), which halted its conversion. The owner's
+standing rule governs: "caution is a cost, paid only against a measured failure or your word." Each rule was kept only
+against a concrete uncaught failure or a load-bearing requirement, never out of caution. The groups were considered together
+as one set with their interactions (part 6, section 7): in Group 1 the rules kept (3, 6, 7) are the very preconditions that
+make the rules narrowed (1, 2, 4) safe, and no recommendation conflicts with the capabilities still under discussion (the
+administrator tool, the build-plan of purposes, a hosting store).
+
+**The owner's words.** As put to him, with the two sub-items in brackets for his choice: "Decision: adopt the Group 1–6
+recommendations as written in the rules-to-remove doc, with Group 4's internal walk [kept as-is, no added layer | the second
+layer dropped] and Group 2's package/host retest [removed | kept]." — 29 November 2026. Resolving the two brackets, in his
+follow-up the same day: "Refresh now; keep the internal walk as-is, package/host retest removed." — 29 November 2026. So
+Group 4's internal walk is kept as it stands (no change), and Group 2's package/host version-bump auto-notify is removed.

@@ -263,15 +263,14 @@ test('the area kind: area indexes and their archives, an index\'s homes, and the
   assert.equal(governingSet(null).find((g) => g.group === 'areas').dir, 'process/areas/');
 });
 
-// S2: the record one file per subject, in process/decisions/, governed with the old record files in one group, so a subject
-// held in both is a two-home subject.
-test('the default set governs process/decisions/ as the record, one group with the old record files', () => {
+// S2: the record one file per subject, in process/decisions/; a subject held in two of its files is a two-home subject.
+test('the default set governs process/decisions/ as the record, one subject per file', () => {
   const rec = governingSet(null).filter((g) => g.group === 'record');
-  assert.deepEqual(rec.map((g) => [g.kind, g.dir ?? null]), [['subject', null], ['subject', 'process/decisions/']]);
-  const root = dir({ 'process/design-decisions.md': '### Subject: Shared\nx\n', 'process/decisions/shared.md': '### Subject: Shared\ny\n', 'process/decisions/other.md': '### Subject: Other\nz\n' });
+  assert.deepEqual(rec.map((g) => [g.kind, g.dir]), [['subject', 'process/decisions/']]);
+  const root = dir({ 'process/decisions/shared.md': '### Subject: Shared\nx\n', 'process/decisions/shared-2.md': '### Subject: Shared\ny\n', 'process/decisions/other.md': '### Subject: Other\nz\n' });
   const map = buildMap(root);
-  assert.deepEqual(map.documents.map((d) => [d.path, d.group, d.kind]), [['process/decisions/other.md', 'record', 'subject'], ['process/decisions/shared.md', 'record', 'subject'], ['process/design-decisions.md', 'record', 'subject']]);
+  assert.deepEqual(map.documents.map((d) => [d.path, d.group, d.kind]), [['process/decisions/other.md', 'record', 'subject'], ['process/decisions/shared-2.md', 'record', 'subject'], ['process/decisions/shared.md', 'record', 'subject']]);
   const fs = checkMap(map);
   assert.deepEqual(kinds(fs), ['duplicate-home']);
-  assert.match(fs[0].message, /subject "Shared" also appears in process\/decisions\/shared\.md/);
+  assert.match(fs[0].message, /subject "Shared" also appears in process\/decisions\/shared-2\.md/);
 });
