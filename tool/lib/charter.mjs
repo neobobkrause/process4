@@ -205,7 +205,8 @@ function openJobPRs(ctx, cfg) {
 // supersedes the old (the key carries the session, the reducer takes the latest), and only live sessions are linked, so the
 // link follows the running session. No act on a session is taken here — the tool only records what the listing reports. An
 // entry whose created fact conflicts with one already recorded (a changed body under the same natural key, 409) is counted
-// and skipped, not fatal, so one odd row never loses the rest.
+// and, for a live entry, skipped, not fatal, so one odd row never loses the rest; an archived entry's archived fact is sent
+// all the same.
 export function sessionsCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   if (typeof a.from !== 'string' || !existsSync(a.from)) fail('say --from <file> (a JSON session listing: an array, or { "sessions": [...] })');
@@ -220,8 +221,16 @@ export function sessionsCmd(ctx, a) {
     if (!f) { tally.skipped++; continue; }
     try {
       const body = { session: f.id, ...(f.role ? { role: f.role } : {}), ...(f.title ? { title: f.title } : {}), ...(f.by ? { by: f.by } : {}) };
-      const r = send(ctx, cfg, { key: `session.created:${f.id}`, kind: 'session.created', body });
-      if (r?.spooled) tally.spooled++; else tally.created++;
+      // The created fact first; a conflicting one already recorded (409) does not stop the entry's archived fact, so a
+      // known-dead session is retired by its id alone, without reproducing the body it was first recorded with (civicsmith
+      // ARCH #47, 4 Dec 2026: old-account sessions it could not match stayed live in `statuses`).
+      try {
+        const r = send(ctx, cfg, { key: `session.created:${f.id}`, kind: 'session.created', body });
+        if (r?.spooled) tally.spooled++; else tally.created++;
+      } catch (err) {
+        if (!(/\b409\b/.test(err.message) && f.archived)) throw err;
+        tally.refused++;
+      }
       if (f.archived) {
         const ar = send(ctx, cfg, { key: `session.archived:${f.id}`, kind: 'session.archived', body: { session: f.id } });
         if (ar?.spooled) tally.spooled++; else tally.archived++;
