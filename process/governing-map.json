@@ -393,12 +393,12 @@
       "path": "build/06-the-account-switch.md",
       "group": "build",
       "kind": "section",
-      "bytes": 10546,
+      "bytes": 10873,
       "header": {
-        "lines": 159,
+        "lines": 162,
         "last": "7. Unproven, and not settled here"
       },
-      "lines": 159,
+      "lines": 162,
       "last_section": "7. Unproven, and not settled here",
       "homes": [
         {
@@ -423,17 +423,17 @@
         },
         {
           "subject": "5. What is read to show it lost no work",
-          "line": 120,
+          "line": 123,
           "key": "06§5"
         },
         {
           "subject": "6. Where this sits with the owner",
-          "line": 141,
+          "line": 144,
           "key": "06§6"
         },
         {
           "subject": "7. Unproven, and not settled here",
-          "line": 151,
+          "line": 154,
           "key": "06§7"
         }
       ]
@@ -1429,9 +1429,9 @@
       "path": "process/design-decisions-4.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 16850,
+      "bytes": 17722,
       "header": null,
-      "lines": 173,
+      "lines": 180,
       "last_section": "Entries",
       "homes": [
         {
@@ -1695,7 +1695,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5565,
+      "bytes": 5711,
       "header": {
         "lines": 37,
         "last": "Rules"

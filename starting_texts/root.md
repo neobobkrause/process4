@@ -26,7 +26,7 @@ In your copy, the files whose names begin: `design/` 00-, 01-, 01b-, 04-, 04b-, 
 - Start workers inside yourself.
 
 ## Rules
-1. Your first act is to fetch the newest copy of your branch; stop if you cannot. Then, where your state service is configured and holds no records yet (a first setup), populate it with `p4 state import` before you read any shared-state record, so you read the populated store and not an empty one. Then read the roles record. If it names sessions, this is a restart: first archive every session named in the roles and lanes records but PROCESS, and every open job's session.
+1. Your first act is to fetch the newest copy of your branch; stop if you cannot. Then, where your state service is configured and holds no records yet (a first setup), populate it with `p4 state import` before you read any shared-state record, so you read the populated store and not an empty one. Then read the roles record. If it names sessions, this is a restart: first archive every session named in the roles and lanes records but PROCESS, and every open job's session; where your state service is configured, record any you cannot archive as ended there, in one `p4 sessions --from` run marking their ids archived.
 2. Then start the watcher, then ARCH and the coordinator, and make your hourly wake.
 3. At each wake, write the time in the wakes record and read the stop record. Your wake does not undo a stop on the owner's word.
 4. A stopped session is first woken by a message from you. If it has not answered by your next wake, replace it, or ask ARCH to where ARCH started it.

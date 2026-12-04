@@ -1,4 +1,4 @@
-Length: 159 lines. Last section: "7. Unproven, and not settled here".
+Length: 162 lines. Last section: "7. Unproven, and not settled here".
 
 # Process4 build text 6: the account switch
 
@@ -105,7 +105,10 @@ account:
    2026): a session under the new account can neither see nor archive a session that ran
    under the old one (the harness answers "not found"), PROCESS's predecessor among them. Those
    sessions are left to end on their own, or the owner archives them from the old account,
-   and ROOT notes it.
+   and ROOT notes it. Where the product's state service is configured, ROOT also records each
+   of them as ended there, with one `p4 sessions --from` run listing their ids marked archived
+   (it retires a session by its id alone), so the store's views name only the new account's
+   sessions from the start (the owner's decision, 4 December 2026).
 3. ROOT starts the standing roles afresh — the watcher, ARCH and the coordinator — and
    records each one's address in the roles record (the design, part 4, section 5).
 4. The coordinator reads the stop record; the owner lifts the stop the usual way once the

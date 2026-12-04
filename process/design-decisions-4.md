@@ -160,14 +160,21 @@ a missed restart is seen at once by the session itself and by ARCH. He chose 2.
    roles record's PROCESS no longer answers after an account switch, messages its address to the highest-numbered PROCESS in
    its account's session listing and records it once it answers; build text 1b lists every command the tool has (items 33 to
    56), and `p4 help` prints every command's usage.
-3. **`$HOME`.** The texts name the process copy by its literal folder, `/root/process4/current` (the same decision's A and
+3. **The old account's sessions in the store.** At an account switch ROOT archives what it can and, where the state service
+   is configured, records every session it cannot reach (another account's) as ended there, with one `p4 sessions --from`
+   run listing their ids marked archived, so the store's views name only the new team from the start (build text 6 §4,
+   step 2; `starting_texts/root.md`). `sessions --from` retires a session by its id alone.
+4. **`$HOME`.** The texts name the process copy by its literal folder, `/root/process4/current` (the same decision's A and
    B, the classifier entry above), which the file-reading tool can open.
 
-**Why.** The restart audit (`process/research/restart-friction-04dec.md`, F3, F5, F6, F7): a coordinator's one-line record
+**Why.** The restart audit (`process/research/restart-friction-04dec.md`, F3, F5, F6, F7, F9): the store kept naming the old
+account's ARCH, coordinator and watcher as live, beside the new ones, until ARCH retired them by hand; a coordinator's one-line record
 waited four minutes for its push share while nothing else ran; coordinator #25 skipped its required reading when a `$HOME`
 path did not open; the lift, a lift typed to ARCH and PROCESS after a switch had no written act; and roles learned the
 state-service commands from the tool's source. PROCESS #56 put each to the owner with "no change" beside it (rule 1). None adds
 a test, gate, review or stop (rule 2).
 
 **The owner's words.** 4 December 2026, a comment on his Process4 standing page: "Decision: A and B, fix $HOME, borrow while
-stopped, fold the texts".
+stopped, fold the texts". On the old account's sessions in the store, after he wrote "The references to the old team sound
+like a shortcoming in the account switching support. This should be corrected." (4 December 2026, in PROCESS #56's session),
+a comment on the same page: "Decision: as recommended".
