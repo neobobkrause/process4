@@ -13,7 +13,8 @@ import { usesCmd, toolVersion } from './lib/usescmd.mjs';
 import { loadConfig, versionWarning } from './lib/config.mjs';
 import { docMapCmd, docCheckCmd, docHomeCmd, docUpdateCmd } from './lib/govdoc.mjs';
 import { sizesCmd } from './lib/sizes.mjs';
-import { roleFor, setStopProbe, useRole } from './lib/pace.mjs';
+import { roleFor, setLiveProbe, setPushLeaseProbe, setStopProbe, useRole } from './lib/pace.mjs';
+import { servicePushLease, serviceView } from './lib/stateservice.mjs';
 import { recordStore } from './lib/recordstore.mjs';
 import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from './lib/walk.mjs';
 import { releasePrepare, releasePublish } from './lib/release.mjs';
@@ -210,8 +211,30 @@ export function context(name, overrides = {}) {
   // (pace.mjs, STOPPED_SHARES): the stop record, read through the product's record store.
   if (ctx.slug && existsSync(`${root}/process.json`)) {
     setStopProbe(() => !!recordStore(ctx).readRecords().records?.stop?.data?.stopped);
+    // And, where the state service holds a live roster, flexes the backstopped per-minute limits to it (pace.mjs flexedShare):
+    // the /statuses view as a role -> live-count map, read only when a request would otherwise wait, fail-safe to the static
+    // shares (liveNow swallows a throw, and liveFleet returns null for an empty/garbled answer).
+    const cfg = loadConfig(ctx.root);
+    if (cfg?.state?.url || process.env.P4_STATE_URL) {
+      setLiveProbe(() => liveFleet(serviceView(cfg, 'statuses', {}, { call: ctx.serviceCall })));
+      // And hands out GitHub's six pushes a minute to the repository across the product's machines (pace.mjs, the push
+      // lease): each push asks the service's one object, race-free. Any failure falls back to the role's static share.
+      setPushLeaseProbe(({ slug, role }) => servicePushLease(cfg, slug, role, { call: ctx.serviceCall }));
+    }
   }
   return ctx;
+}
+
+// The live fleet pace.mjs flexes by: role -> live count from the state service's /statuses view. Roles the view does not
+// resolve (lanes, PROCESS) are left out, so pace.mjs takes them at their peak (an unseen role is assumed present, never
+// absent — conservative). Null for an empty or garbled answer, which keeps the static shares.
+export function liveFleet(st) {
+  if (!st || typeof st !== 'object' || (!st.roles && !st.counts)) return null;
+  const r = st.roles || {};
+  const c = st.counts || {};
+  const m = { arch: r.arch ? 1 : 0, coordinator: r.coordinator ? 1 : 0, root: r.root ? 1 : 0, watcher: r.watcher ? 1 : 0, job: c.open_jobs, walker: c.walk_sessions };
+  for (const k of Object.keys(m)) if (!Number.isFinite(m[k])) delete m[k];
+  return m;
 }
 
 export function main(argv, overrides) {

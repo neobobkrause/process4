@@ -14,6 +14,11 @@ object refolds the whole log on its next start (the schema migration). Every vie
 import) and hands each request to the product's object, which stamps every event with its own clock and writes each
 one whole inside a single synchronous transaction, so concurrent writers cannot interleave.
 
+The object also hands out **push leases** (`POST /p/<product>/push-lease`, `{slug}`): GitHub takes about six pushes a
+minute to one repository and a push answers with no rate-limit header, so the object, which runs each request alone,
+grants at most six in any 63.2 seconds (5.7 a minute, the 95 percent margin) per repository across all the product's machines (`{go: true}`, or `{go: false, retryAt,
+waitMs}`). The grants are kept in their own table, apart from the event log, and survive a restart.
+
 Ported faithfully from the proven local prototype at
 `process/research/admin-tool-27nov/prototype/`; the logic is identical, with Cloudflare resource names made
 good-citizen (see below).

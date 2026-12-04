@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branch, jobText, merge, nextJob, open, stateWrite } from '../lib/commands.mjs';
-import { JOB_CHARGE, SHARES, STOPPED_SHARES, note, paceState, roleFor, roomAt, setBulk, setStopProbe, sharesFor, take } from '../lib/pace.mjs';
+import { BUDGET, JOB_CHARGE, SHARES, STOPPED_SHARES, flexedShare, note, paceState, roleFor, roomAt, setBulk, setLiveProbe, setPushLeaseProbe, setStopProbe, sharesFor, take } from '../lib/pace.mjs';
+import { liveFleet } from '../p4.mjs';
+import { servicePushLease } from '../lib/stateservice.mjs';
 import { mergedKinds } from '../lib/round.mjs';
 import { mark, readRecords, writeRecord } from '../lib/state.mjs';
 import { Fail, git, makeGh, methodOf } from '../lib/util.mjs';
@@ -354,4 +356,206 @@ test('a push that would wait asks once whether development is stopped, and waits
   } finally {
     setStopProbe(null);
   }
+});
+
+// Flexing the backstopped per-minute limits to the live fleet (the design "flex to actual load"): a quiet fleet is not held
+// to its slice of the PEAK concurrency, while the aggregate stays at the budget and the reactive backstop still clamps.
+test('flex: an idle fleet gets a much larger per-minute share, where the static share is its slice of the peak', () => {
+  try {
+    // coordinator alone (every other role idle) may use the whole 854-point / 76-write-a-minute budget, not its static 43 / 4
+    const idle = { arch: 0, coordinator: 1, root: 0, watcher: 0, walker: 0, job: 0, process: 0, lane: 0 };
+    assert.equal(Math.round(flexedShare('coordinator', 'points', idle)), BUDGET.points);
+    assert.equal(Math.round(flexedShare('coordinator', 'minute', idle)), BUDGET.minute);
+    assert.equal(flexedShare('coordinator', 'hour', idle), null, 'the hour is never flexed');
+    assert.equal(flexedShare('coordinator', 'pushes', idle), null, 'pushes are never flexed');
+
+    // flex off: the 44th read of a minute waits on the static 43
+    const a = clock();
+    const fa = file();
+    for (let i = 0; i < SHARES.coordinator.points; i++) take({ kind: 'read', role: 'coordinator', file: fa, nowMs: a.nowMs, wait: a.wait, say: a.say });
+    take({ kind: 'read', role: 'coordinator', file: fa, nowMs: a.nowMs, wait: a.wait, say: a.say });
+    assert.equal(a.waits.length, 1);
+    // flex on (coordinator alone): a hundred reads in the same instant all fit, none waits, and the line names the flex
+    setLiveProbe(() => idle);
+    const b = clock();
+    const fb = file();
+    for (let i = 0; i < 100; i++) take({ kind: 'read', role: 'coordinator', file: fb, nowMs: b.nowMs, wait: b.wait, say: b.say });
+    assert.deepEqual(b.waits, []);
+    // the 855th (one point each) finally waits for the window, naming the flexed 854 share
+    for (let i = 100; i < BUDGET.points; i++) take({ kind: 'read', role: 'coordinator', file: fb, nowMs: b.nowMs, wait: b.wait, say: b.say });
+    take({ kind: 'read', role: 'coordinator', file: fb, nowMs: b.nowMs, wait: b.wait, say: b.say });
+    assert.equal(b.waits.length, 1);
+    assert.match(b.said.at(-1), /the coordinator share of REST points, 854 \(flexed to the live fleet\) a minute on this machine/);
+  } finally {
+    setLiveProbe(null);
+  }
+});
+
+test('flex: a full live fleet divides to the static shares, so the aggregate stays at the budget (<= the limit)', () => {
+  const full = { arch: 1, coordinator: 1, root: 1, watcher: 1, walker: 4, job: 8, process: 1, lane: 4 }; // the PEAK fleet
+  assert.equal(BUDGET.points, 854);
+  assert.equal(BUDGET.minute, 76);
+  for (const role of Object.keys(SHARES)) {
+    for (const m of ['points', 'minute']) {
+      // at peak the flexed share is the static share, so there is no loosening and no regression
+      assert.ok(Math.abs(flexedShare(role, m, full) - SHARES[role][m]) < 1e-9, `${role} ${m}`);
+    }
+  }
+  // the whole live fleet's flexed shares sum to exactly the budget, whichever present mix, so the aggregate is never over
+  for (const m of ['points', 'minute']) {
+    const agg = Object.entries(full).reduce((t, [r, k]) => t + k * flexedShare(r, m, full), 0);
+    assert.ok(Math.abs(agg - BUDGET[m]) < 1e-6, `${m}: ${agg}`);
+  }
+  // an OVERcounting roster is clamped to the peak, so a flexed share never drops below the static one
+  const over = { arch: 9, coordinator: 9, root: 9, watcher: 9, walker: 99, job: 99, process: 9, lane: 99 };
+  for (const role of Object.keys(SHARES)) assert.ok(flexedShare(role, 'points', over) >= SHARES[role].points - 1e-9, role);
+});
+
+test('flex: undercount cannot persistently exceed — pushes ignore the roster, and the backstop still clamps an over-allocation', () => {
+  try {
+    const idle = { arch: 0, coordinator: 1, root: 0, watcher: 0, walker: 0, job: 0, process: 0, lane: 0 };
+    setLiveProbe(() => idle);
+    // (a) pushes are never flexed by the roster: the coordinator keeps its static one-every-6.15-min cadence, so a stale
+    //     roster that undercounts live pushers cannot make the backstop-less push limit overshoot.
+    const c = clock();
+    const f = file();
+    take({ kind: 'push', role: 'coordinator', slug: 'o/a', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    take({ kind: 'push', role: 'coordinator', slug: 'o/a', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    assert.deepEqual(c.waits, [369231]);
+    assert.match(c.said[0], /one every 6\.15 minutes$/);
+    // (b) for the backstopped limits, even if an undercount lets a machine take the whole flexed budget, GitHub's primary
+    //     refusal (remaining 0) still pauses every request of the machine until the reset — so an overshoot cannot persist.
+    const d = clock();
+    const g = file();
+    const reset = Math.floor((T0 + 300000) / 1000);
+    note({ file: g, nowMs: d.nowMs, primaryUntil: reset * 1000 });
+    take({ kind: 'read', role: 'coordinator', file: g, nowMs: d.nowMs, wait: d.wait, say: d.say });
+    assert.equal(d.t, reset * 1000);
+  } finally {
+    setLiveProbe(null);
+  }
+});
+
+test('flex: the secondary-limit (notBefore) backstop still holds a write while a live probe is set', () => {
+  try {
+    setLiveProbe(() => ({ arch: 0, coordinator: 1, root: 0, watcher: 0, walker: 0, job: 0, process: 0, lane: 0 }));
+    const c = clock();
+    const f = file();
+    note({ file: f, nowMs: c.nowMs, notBefore: T0 + 120000 });
+    take({ kind: 'write', role: 'coordinator', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    assert.equal(c.t, T0 + 120000);
+    assert.match(c.said[0], /GitHub's refusal \(a secondary rate limit\) on this machine/);
+  } finally {
+    setLiveProbe(null);
+  }
+});
+
+test('liveFleet maps the /statuses view to live counts, and is null-safe (static shares on a garbled answer)', () => {
+  assert.equal(liveFleet(null), null);
+  assert.equal(liveFleet({}), null);
+  assert.deepEqual(
+    liveFleet({ roles: { coordinator: { session: 'x' }, arch: { session: 'y' } }, counts: { open_jobs: 3, walk_sessions: 2 } }),
+    { arch: 1, coordinator: 1, root: 0, watcher: 0, job: 3, walker: 2 },
+  );
+  // roles the view does not resolve (lanes, PROCESS) are left out, so pace.mjs takes them at their peak (conservative)
+  const m = liveFleet({ roles: {}, counts: {} });
+  assert.deepEqual(m, { arch: 0, coordinator: 0, root: 0, watcher: 0 });
+});
+
+// The push lease (the pacer redesign, option B; the owner's decision of 4 Dec 2026): where the product's state service hands
+// out GitHub's six pushes a minute to one repository, a push takes a lease from it instead of its static slice of the peak
+// fleet; on any failure of the service the static share holds, exactly as before.
+const push = (c, f, role = 'coordinator', slug = 'o/a') => take({ kind: 'push', role, slug, file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+
+test('push lease: a granted lease pushes at once, where the static share would have the coordinator wait 6.15 minutes', () => {
+  try {
+    const asked = [];
+    setPushLeaseProbe((q) => { asked.push(q); return { go: true, at: T0, granted: asked.length, cap: 6, windowMs: 63200 }; });
+    const c = clock();
+    const f = file();
+    for (let i = 0; i < 3; i++) push(c, f);
+    assert.deepEqual(c.waits, []);
+    assert.deepEqual(asked, Array.from({ length: 3 }, () => ({ slug: 'o/a', role: 'coordinator' })));
+    // each leased push is recorded in the machine's file too, so a later fallback to the static share still sees it
+    assert.deepEqual(paceState(f).pushes['o/a'], [T0, T0, T0]);
+  } finally {
+    setPushLeaseProbe(null);
+  }
+});
+
+test('push lease: a refused lease waits for the time the service names, saying so, then asks again and pushes', () => {
+  try {
+    const answers = [{ go: false, retryAt: T0 + 45000, waitMs: 45000, cap: 6 }, { go: true }];
+    let asked = 0;
+    setPushLeaseProbe(() => answers[asked++]);
+    const c = clock();
+    const f = file();
+    push(c, f);
+    assert.deepEqual(c.waits, [45000]);
+    assert.equal(asked, 2);
+    assert.match(c.said[0], /^p4: waiting 45 s for the product's push lease for o\/a \(GitHub's six pushes a minute to one repository, shared by its sessions\)$/);
+    assert.deepEqual(paceState(f).pushes['o/a'], [T0 + 45000]);
+    // with no waitMs, retryAt is read against this machine's clock; a lease that would take past LONGEST fails as G2 does
+    asked = 0;
+    answers.splice(0, 2, { go: false, retryAt: c.t + 20000 }, { go: true });
+    push(c, f);
+    assert.equal(c.waits.at(-1), 20000);
+    setPushLeaseProbe(() => ({ go: false, waitMs: 31 * 60000 }));
+    assert.throws(() => push(c, f), (e) => e instanceof Fail && /push lease for o\/a .* would take 31 minutes: run the command again after /.test(e.message));
+  } finally {
+    setPushLeaseProbe(null);
+  }
+});
+
+test('push lease: any failure of the probe falls back to the static share, unchanged, and is not asked again', () => {
+  for (const broken of [() => { throw new Fail('the state service did not answer'); }, () => null, () => ({ go: 'yes' }), () => ({ go: false }), () => 'garbled']) {
+    try {
+      let asked = 0;
+      setPushLeaseProbe(() => { asked++; return broken(); });
+      const c = clock();
+      const f = file();
+      push(c, f);
+      push(c, f);
+      // the coordinator's static 0.1625 a minute: one push every 6.15 minutes, as with no service at all
+      assert.deepEqual(c.waits, [369231], String(broken));
+      assert.match(c.said[0], /the coordinator share of pushes to o\/a, one every 6\.15 minutes$/);
+      assert.equal(asked, 1, 'a failed probe is not asked again by this command');
+    } finally {
+      setPushLeaseProbe(null);
+    }
+  }
+  // a failure after a wait falls back too, and the static share sees the pushes the lease granted before it
+  try {
+    const answers = [{ go: true }, { go: false, waitMs: 30000 }];
+    let asked = 0;
+    setPushLeaseProbe(() => { if (asked >= answers.length) throw new Error('gone'); return answers[asked++]; });
+    const c = clock();
+    const f = file();
+    push(c, f); // leased at T0
+    push(c, f); // refused, waits 30 s, the service is gone: the static share counts the leased push at T0
+    assert.deepEqual(c.waits, [30000, 369231 - 30000]);
+    assert.deepEqual(paceState(f).pushes['o/a'], [T0, T0 + 369231]);
+  } finally {
+    setPushLeaseProbe(null);
+  }
+});
+
+test('push lease: with no probe (the PROCESS repository, a GitHub-backend product) every push keeps its static share', () => {
+  setPushLeaseProbe(null);
+  const c = clock();
+  const f = file();
+  push(c, f);
+  push(c, f);
+  assert.deepEqual(c.waits, [369231]);
+});
+
+test('push lease: the client posts the repository and role to the product\'s push-lease route, with a short timeout', () => {
+  const calls = [];
+  const cfg = { state: { url: 'https://state.example', product: 'proddy' } };
+  const got = servicePushLease(cfg, 'o/a', 'coordinator', { call: (...a) => { calls.push(a); return { go: true }; } });
+  assert.deepEqual(got, { go: true });
+  assert.equal(calls[0][1], '/p/proddy/push-lease');
+  assert.deepEqual(calls[0][2].body, { slug: 'o/a', role: 'coordinator' });
+  assert.equal(calls[0][2].method, 'POST');
+  assert.ok(calls[0][2].timeoutMs <= 3000);
 });

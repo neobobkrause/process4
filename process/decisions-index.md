@@ -61,3 +61,4 @@ owner's exact dated words and the reasons. Keep it current with each entry writt
 - A job commits its own work before it pushes (the job-commit gap) — `design-decisions-4.md`
 - The tool warns when it runs from a version other than the product names — `design-decisions-4.md`
 - The restart audit's smaller fixes: borrowing while stopped, and the text folds — `design-decisions-4.md`
+- The pacer flexes to actual load, and pushes take a lease from the state service — `design-decisions-4.md`

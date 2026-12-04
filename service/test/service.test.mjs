@@ -165,3 +165,81 @@ test('sync client: the same calls from synchronous code, as the tool makes them'
   assert.equal(a.seq, 1);
   assert.ok(n.charter);
 });
+
+// The push lease (the pacer redesign, option B): the product's object hands out GitHub's six pushes a minute to one
+// repository, race-free across every machine, recorded on disk apart from the event log.
+const lease = (key, product, body) => fetch(`${svc.url}/p/${product}/push-lease`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const leaseAt = async (product, slug, now) => (await lease(svc.keys.import, product, { slug, role: 'coordinator', now })).json();
+const T = Date.now() + 86400000; // a given time a day ahead, clear of any real grant
+
+test('push lease: keys as the other writes — none or a wrong key refused, a reader refused, a writer granted', async () => {
+  assert.equal((await fetch(`${svc.url}/p/pl-auth/push-lease`, { method: 'POST', body: '{}' })).status, 401);
+  assert.equal((await lease('not-a-key-at-all-xxxxxx', 'pl-auth', { slug: 'o/a' })).status, 401);
+  assert.equal((await lease(svc.keys.reader, 'pl-auth', { slug: 'o/a' })).status, 403);
+  const ok = await lease(svc.keys.writer, 'pl-auth', { slug: 'o/a', role: 'coordinator', session: 'S1' });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).go, true);
+  // a writer may not give the lease its time (only an import key may, as for an event's time); a bad slug is refused
+  assert.equal((await lease(svc.keys.writer, 'pl-auth', { slug: 'o/a', now: T })).status, 403);
+  assert.equal((await lease(svc.keys.writer, 'pl-auth', { slug: 'not a repo' })).status, 400);
+  assert.equal((await lease(svc.keys.import, 'pl-auth', { slug: 'o/a', now: 'soon' })).status, 400);
+  // a lease is no event: the log is untouched
+  assert.equal((await w('pl-auth').stats()).events, 0);
+});
+
+test('push lease: six in the window are granted; the seventh is refused with the time the oldest ages out; the window slides', async () => {
+  const p = 'pl-cap';
+  for (let i = 0; i < 6; i++) {
+    const a = await leaseAt(p, 'o/a', T + i * 1000);
+    assert.deepEqual([a.go, a.granted, a.cap], [true, i + 1, 6]);
+  }
+  const no = await leaseAt(p, 'o/a', T + 10000);
+  assert.deepEqual(no, { go: false, retryAt: T + 63200, waitMs: 53200, cap: 6, windowMs: 63200 });
+  assert.equal((await leaseAt(p, 'o/a', T + 63199)).go, false);
+  // at the retry time the oldest grant has aged out: one more goes, and the next waits for the second oldest
+  assert.equal((await leaseAt(p, 'o/a', T + 63200)).go, true);
+  const next = await leaseAt(p, 'o/a', T + 63200);
+  assert.deepEqual([next.go, next.retryAt], [false, T + 64200]);
+  // a window after the last grant every slot is free again
+  for (let i = 0; i < 6; i++) assert.equal((await leaseAt(p, 'o/a', T + 130000 + i)).go, true);
+  assert.equal((await leaseAt(p, 'o/a', T + 130010)).go, false);
+});
+
+test('push lease: each repository has its own six, and each product its own object', async () => {
+  for (let i = 0; i < 6; i++) assert.equal((await leaseAt('pl-sep', 'o/a', T + i)).go, true);
+  assert.equal((await leaseAt('pl-sep', 'o/a', T + 10)).go, false);
+  assert.equal((await leaseAt('pl-sep', 'o/b', T + 10)).go, true);
+  assert.equal((await leaseAt('pl-sep2', 'o/a', T + 10)).go, true);
+});
+
+test('push lease: concurrent asks from many machines get exactly six grants', async () => {
+  const res = await Promise.all(Array.from({ length: 40 }, () => lease(svc.keys.writer, 'pl-conc', { slug: 'o/a', role: 'job' }).then((r) => r.json())));
+  assert.equal(res.filter((a) => a.go).length, 6);
+  for (const a of res.filter((x) => !x.go)) assert.ok(a.waitMs > 0 && a.waitMs <= 63200 && Number.isFinite(a.retryAt));
+});
+
+test('push lease: the grants survive a restart of the object, so a restart cannot grant a seventh push in the minute', async () => {
+  const dir = mkdtempSync(fileURLToPath(new URL('../.lease-', import.meta.url)));
+  const persist = join(dir, 'do');
+  try {
+    const one = await startService({ persist });
+    const ask = (s) => fetch(`${s.url}/p/pl-restart/push-lease`, { method: 'POST', headers: { authorization: `Bearer ${s.keys.writer}` }, body: JSON.stringify({ slug: 'o/a' }) }).then((r) => r.json());
+    for (let i = 0; i < 6; i++) assert.equal((await ask(one)).go, true);
+    await one.stop();
+    const two = await startService({ persist });
+    assert.equal((await ask(two)).go, false);
+    await two.stop();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('push lease: the tool\'s synchronous client asks through its child, as a push in p4 does', async () => {
+  const { servicePushLease, syncCall } = await import('../../tool/lib/stateservice.mjs');
+  const cfg = { state: { url: svc.url, product: 'pl-sync' } };
+  const call = (c, path, o) => syncCall(c, path, { ...o, key: svc.keys.writer });
+  for (let i = 0; i < 6; i++) assert.equal(servicePushLease(cfg, 'o/a', 'coordinator', { call }).go, true);
+  const no = servicePushLease(cfg, 'o/a', 'coordinator', { call });
+  assert.equal(no.go, false);
+  assert.ok(no.waitMs > 0 && no.waitMs <= 63200);
+});

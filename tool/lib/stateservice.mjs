@@ -130,6 +130,16 @@ export function serviceView(cfg, view, params = {}, { call = syncCall } = {}) {
   return call(cfg, `/p/${product}/${view}${q ? `?${q}` : ''}`, { method: 'GET' });
 }
 
+// Asks the product's state service for one push to the repository `slug` (POST /p/<product>/push-lease): the service hands
+// out GitHub's six pushes a minute to one repository across every machine of the product, race-free (pace.mjs, option B
+// of the pacer redesign). Answers { go: true, ... } or { go: false, retryAt, waitMs, ... }. A push waits on it, so the
+// timeout is short: a slow or absent service throws, and pace.mjs falls back to the role's static share. Never spooled.
+export const PUSH_LEASE_TIMEOUT = 2000;
+export function servicePushLease(cfg, slug, role, { call = syncCall, session = null } = {}) {
+  const { product } = base(cfg);
+  return call(cfg, `/p/${product}/push-lease`, { method: 'POST', body: { slug, role, ...(session ? { session } : {}) }, timeoutMs: PUSH_LEASE_TIMEOUT });
+}
+
 // The whole event log, oldest first, read a page at a time (the service returns events with seq above `after`, at most
 // `limit`). Used by migration to export the log and to replay it; it reads, never writes.
 export function serviceEvents(cfg, { call = syncCall, limit = 1000 } = {}) {
