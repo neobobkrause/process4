@@ -1,45 +1,129 @@
-// The records-check gate (build text 1 §6): self-test runs the notice proof once in the session and writes the SHA-named
-// record comment; self-test verdict, on GitHub's machines, reads it and runs the proof none. These cover the verdict's
-// pass/refuse logic and the record the run writes; the end-to-end read on CI is exercised by the gate's own pull request.
+// The records-check gate (build text 1 §6; "Decision: GitHub always checks test results and never reruns tests that have
+// already passed", 4 Dec 2026): self-test runs each suite the change needs once in the session and writes the SHA-named record
+// comment; self-test verdict, on GitHub's machines, reads it and runs no test. These cover which suites a change needs, the
+// verdict's pass/refuse logic and the record the run writes, with the suites' runner injected (no real suite runs here); the
+// end-to-end read on CI is exercised by the gate's own pull request.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { selfTest, selfTestVerdict, selfTestRecordOf, SELFTEST_SUITE } from '../lib/selftest.mjs';
-import { makeRepo } from './helpers.mjs';
+import { selfTest, selfTestVerdict, selfTestRecordOf, suitesFor, changedPaths } from '../lib/selftest.mjs';
+import { commit, makeRepo, write } from './helpers.mjs';
 import { git } from '../lib/util.mjs';
 
 const H = 'a'.repeat(40);
-const rec = (over = {}) => ({ suite: SELFTEST_SUITE, commit: H, passed: true, runtime_s: 130, node: 'v22', written: '2026-12-02T10:00Z', ...over });
+const B = 'b'.repeat(40);
+const all = ['tool-fast', 'notice-proof', 'service'];
+const pass = (suite, runtime_s = 40) => ({ suite, passed: true, runtime_s });
+const rec = (over = {}) => ({ commit: H, suites: all.map((s) => pass(s)), node: 'v22', written: '2026-12-04T10:00Z', ...over });
 const q = { log: () => {} };
+const WF = '.github/workflows/tool-tests.yml';
 
-test('self-test verdict passes only for a record of this suite, that passed, and that is for the head commit', () => {
-  assert.equal(selfTestVerdict(null, { head: H, record: rec(), ...q }), 0);
-  assert.throws(() => selfTestVerdict(null, { head: H, record: null, ...q }), /no self-test record/);
-  assert.throws(() => selfTestVerdict(null, { head: H, record: rec({ passed: false }), ...q }), /did not pass/);
-  assert.throws(() => selfTestVerdict(null, { head: H, record: rec({ commit: 'b'.repeat(40) }), ...q }), /not the head/);
-  assert.throws(() => selfTestVerdict(null, { head: H, record: rec({ suite: 'other' }), ...q }), /not notice-proof/);
-  assert.throws(() => selfTestVerdict(null, { head: 'not-a-sha', record: rec(), ...q }), /--head <the head commit>/);
+test('suitesFor: the suites a change needs, by the workflow\'s patterns, in run order', () => {
+  assert.deepEqual(suitesFor([]), []);
+  assert.deepEqual(suitesFor(['design/part-1.md', 'process/README.md', 'starting_texts/arch.md']), []);
+  assert.deepEqual(suitesFor(['tool/lib/charter.mjs']), ['tool-fast']);
+  assert.deepEqual(suitesFor(['shims/module-tests.yml']), ['tool-fast']);
+  assert.deepEqual(suitesFor(['starting_texts/job.md']), ['tool-fast']);
+  assert.deepEqual(suitesFor(['starting_texts/walking-session.md']), ['tool-fast']);
+  assert.deepEqual(suitesFor(['tool/lib/selftest.mjs']), ['tool-fast']); // the gate's own code is covered by the fast suite
+  for (const p of ['tool/lib/notice/who.mjs', 'tool/lib/usesfile.mjs', 'tool/lib/config.mjs', 'tool/lib/util.mjs', 'tool/package.json',
+    'tool/package-lock.json', 'tool/test/notice-proof.test.mjs', 'tool/test/notice-replay.mjs', 'tool/test/usesfiles.mjs',
+    'tool/test/fixtures/notice-proof/expected.json']) assert.deepEqual(suitesFor([p]), ['tool-fast', 'notice-proof'], p);
+  assert.deepEqual(suitesFor(['service/src/index.js']), ['service']);
+  assert.deepEqual(suitesFor([WF]), all);
+  assert.deepEqual(suitesFor(['service/x', 'tool/lib/util.mjs']), all);
+  assert.deepEqual(suitesFor(['tool/lib/notice']), ['tool-fast']); // a file, not the folder: not in the closure
 });
 
-test('self-test runs the proof once and writes a SHA-named record comment, rewritten in place; a failure records a non-pass', () => {
+test('changedPaths reads the change from where the head left the base, so later base commits do not count', () => {
   const root = makeRepo({ 'README.md': 'x' });
-  const head = git(['rev-parse', 'HEAD'], { cwd: root });
+  const base0 = git(['rev-parse', 'HEAD'], { cwd: root });
+  git(['checkout', '-q', '-b', 'work/x'], { cwd: root });
+  const head = commit(root, { 'tool/lib/charter.mjs': 'x' });
+  git(['checkout', '-q', 'main'], { cwd: root });
+  const base1 = commit(root, { 'service/src/index.js': 'x' });
+  assert.deepEqual(changedPaths(root, base0, head), ['tool/lib/charter.mjs']);
+  assert.deepEqual(changedPaths(root, base1, head), ['tool/lib/charter.mjs']);
+});
+
+test('self-test verdict passes for a record of the head that lists every needed suite as passed, and refuses otherwise', () => {
+  const v = (record, paths = [WF]) => selfTestVerdict(null, { head: H, record, paths, ...q });
+  assert.equal(v(rec()), 0);
+  // only the needed suites count: a tool-only change needs no service entry
+  assert.equal(v(rec({ suites: [pass('tool-fast')] }), ['tool/lib/charter.mjs']), 0);
+  // nothing needed: passes with no record at all
+  assert.equal(v(null, ['design/part-1.md']), 0);
+  assert.throws(() => v(null), /no self-test record .* needs tool-fast, notice-proof, service; run p4 self-test at the head/);
+  assert.throws(() => v(rec({ commit: B })), /is for bbbbbbbbbb, not the head aaaaaaaaaa; run p4 self-test at the head/);
+  assert.throws(() => v(rec({ suites: [pass('tool-fast'), pass('service')] })), /does not list notice-proof, which the change needs/);
+  assert.throws(() => v(rec({ suites: [pass('tool-fast')] }), ['tool/lib/x.mjs', 'service/x']), /does not list service/);
+  assert.throws(() => v(rec({ suites: undefined })), /does not list tool-fast, notice-proof, service/); // not the new shape
+  assert.throws(() => v(rec({ suites: [pass('tool-fast'), { suite: 'notice-proof', passed: false, runtime_s: 9 }, pass('service')] })), /says notice-proof did not pass/);
+  assert.throws(() => selfTestVerdict(null, { head: 'not-a-sha', record: rec(), paths: [], ...q }), /--head <the head commit>/);
+  assert.throws(() => selfTestVerdict(null, { head: H, record: rec(), ...q }), /--base <the base commit>/);
+});
+
+test('self-test verdict reads the needed suites from the checkout and writes the summary with each suite\'s runtime', () => {
+  const root = makeRepo({ 'README.md': 'x' });
+  const base = git(['rev-parse', 'HEAD'], { cwd: root });
+  const head = commit(root, { 'service/src/index.js': 'x' });
+  const out = [];
+  assert.equal(selfTestVerdict(root, { base, head, record: rec({ commit: head, suites: [pass('service', 12)] }), log: (l) => out.push(l) }), 0);
+  assert.match(out.join('\n'), /- service: passed in 12s/);
+  assert.throws(() => selfTestVerdict(root, { base, head, record: rec({ commit: head, suites: [pass('tool-fast')] }), log: () => {} }), /does not list service/);
+});
+
+test('self-test runs each needed suite once, in order, and writes one SHA-named record, rewritten in place; a failure records it', () => {
+  const root = makeRepo({ 'README.md': 'x' });
+  const base = git(['rev-parse', 'HEAD'], { cwd: root });
+  const head = commit(root, { 'tool/lib/util.mjs': 'x', 'service/src/index.js': 'x' });
   const comments = [];
+  const pr = { number: 7, head: { sha: head, ref: 'work/x' }, base: { sha: base, ref: 'main' } };
   const gh = {
-    prForBranch: () => ({ number: 7, head: { sha: head, ref: 'work/x' } }),
-    getPR: () => ({ number: 7, head: { sha: head, ref: 'work/x' } }),
+    prForBranch: () => pr,
+    getPR: () => pr,
     comments: () => comments,
     addComment: (_s, _n, body) => comments.push({ id: comments.length + 1, body }),
     editComment: (_s, id, body) => { comments.find((c) => c.id === id).body = body; },
+    // a ready pull request: the gate run that started before the record failed, so a pass asks GitHub to run it again
+    runsForHead: () => [{ id: 41, name: 'tool-tests', status: 'completed', conclusion: 'failure', created_at: '2026-12-04T09:59Z' },
+      { id: 40, name: 'other', status: 'completed', conclusion: 'failure', created_at: '2026-12-04T09:59Z' }],
+    rerunRun: (_s, id) => { reran.push(id); return true; },
   };
-  const ctx = { root, slug: 'o/p', gh, log: () => {}, nowMs: () => Date.parse('2026-12-02T10:00:00Z') };
-  // a passing proof: the record names the head and says passed; the gate then passes for that head
-  assert.equal(selfTest(ctx, null, { run: () => ({ passed: true, runtime_s: 125, output: 'ok' }) }), 0);
+  const reran = [];
+  const ctx = { root, slug: 'o/p', gh, log: () => {}, nowMs: () => Date.parse('2026-12-04T10:00:00Z') };
+  const ran = [];
+  const runner = (fails) => (suite) => { ran.push(suite); return { passed: suite !== fails, runtime_s: 30, output: `${suite} out` }; };
+  assert.equal(selfTest(ctx, null, { run: runner(null) }), 0);
+  assert.deepEqual(ran, all);
+  assert.deepEqual(reran, [41]); // only the tool-tests run, and only after a pass
   const d1 = selfTestRecordOf(comments);
-  assert.deepEqual([d1.suite, d1.commit, d1.passed, d1.runtime_s], [SELFTEST_SUITE, head, true, 125]);
-  assert.equal(selfTestVerdict(null, { head, record: selfTestRecordOf(comments), ...q }), 0);
-  // a failing proof rewrites the one record (exit 1) to say so, and the gate then refuses
-  assert.equal(selfTest(ctx, null, { run: () => ({ passed: false, runtime_s: 90, output: 'boom' }) }), 1);
+  assert.equal(d1.commit, head);
+  assert.deepEqual(d1.suites, all.map((s) => pass(s, 30)));
+  assert.equal(selfTestVerdict(root, { base, head, record: d1, ...q }), 0);
+  // a failing suite rewrites the one record (exit 1) to say so, and the gate then refuses
+  ran.length = 0;
+  assert.equal(selfTest(ctx, 7, { run: runner('notice-proof') }), 1);
+  assert.deepEqual(ran, all); // every needed suite still runs, so the record shows them all
   assert.equal(comments.length, 1); // rewritten in place, not a second comment
-  assert.equal(selfTestRecordOf(comments).passed, false);
-  assert.throws(() => selfTestVerdict(null, { head, record: selfTestRecordOf(comments), ...q }), /did not pass/);
+  assert.deepEqual(reran, [41]); // a failure asks for no re-run
+  assert.equal(selfTestRecordOf(comments).suites.find((s) => s.suite === 'notice-proof').passed, false);
+  assert.throws(() => selfTestVerdict(root, { base, head, record: selfTestRecordOf(comments), ...q }), /says notice-proof did not pass/);
+});
+
+test('self-test needs a clean checkout at the head, and where no suite is needed runs none and writes nothing', () => {
+  const root = makeRepo({ 'README.md': 'x' });
+  const base = git(['rev-parse', 'HEAD'], { cwd: root });
+  const head = commit(root, { 'design/part-1.md': 'x' });
+  const comments = [];
+  const pr = { number: 7, head: { sha: head, ref: 'work/x' }, base: { sha: base, ref: 'main' } };
+  const gh = { prForBranch: () => pr, getPR: () => pr, comments: () => comments, addComment: () => comments.push(1), editComment: () => {} };
+  const ctx = { root, slug: 'o/p', gh, log: () => {}, nowMs: () => 0 };
+  const never = () => { throw new Error('ran a suite'); };
+  assert.equal(selfTest(ctx, null, { run: never }), 0);
+  assert.equal(comments.length, 0);
+  assert.throws(() => selfTest({ ...ctx, gh: { ...gh, getPR: () => ({ ...pr, head: { sha: base } }) } }, 7, { run: never }), /push first/);
+  write(root, { 'x.txt': 'y' });
+  assert.throws(() => selfTest(ctx, null, { run: never }), /not committed/);
+  commit(root, { 'x.txt': 'y' }); // HEAD moves past the head
+  assert.throws(() => selfTest(ctx, null, { run: never }), /push first/);
 });

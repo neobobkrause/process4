@@ -62,10 +62,9 @@ function stub(cfg) {
 
 // Serve the page over a routed URL and navigate to it: addInitScript runs on goto (not on setContent), so the runtime stub is
 // in place before the page's own scripts run.
-async function page(cfg) {
+async function page(cfg, body = html()) {
   const p = await browser.newPage();
   await p.addInitScript(stub, cfg);
-  const body = html();
   // Serve the panel; abort every other request (the Google-Fonts <link>) so no external fetch can stall the load.
   await p.route('**/*', (route) => route.request().url() === 'https://panel.test/'
     ? route.fulfill({ contentType: 'text/html', body })
@@ -249,5 +248,67 @@ test('consent declined: the send reports it was not posted and re-enables, keepi
   await p.waitForFunction(() => /Not sent/.test((document.querySelector('#haltStep .oc-status') || {}).textContent || ''));
   const btnDisabled = await p.evaluate(() => document.querySelector('#haltStep .oneclick button[data-cmd="haltCmd"]').disabled);
   assert.equal(btnDisabled, false, 'the send button is re-enabled so the owner can retry or copy');
+  await p.close();
+});
+
+// The render's age (the owner's "Decision: as recommended", 4 Dec 2026): the status line counts from the render's own time,
+// and a render older than 15 minutes while development runs marks the page out of date, pointing at Refresh.
+const at = (minAgo) => new Date(Date.now() - minAgo * 60000).toISOString();
+const agedHtml = (minAgo, extra = {}) => renderPanel({ dashboard: { ...dash, now: at(minAgo), ...extra }, anomalies: null, product: 'civicsmith' });
+const staleState = (p) => p.evaluate(() => ({
+  line: document.getElementById('syncLine').textContent,
+  lineStale: document.getElementById('syncLine').classList.contains('stale'),
+  bar: !document.getElementById('staleBar').hidden,
+  live: document.getElementById('liveTxt').textContent,
+}));
+
+test('render age: an old render while running reads its true age and is marked out of date, pointing at Refresh', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: false }, agedHtml(125));
+  await p.waitForFunction(() => /ago$/.test(document.getElementById('syncLine').textContent));
+  const s = await staleState(p);
+  assert.match(s.line, /^rendered \S+ · 2 h 5 min ago$/, 'the age counts from the render, not the page load');
+  assert.deepEqual([s.lineStale, s.bar, s.live], [true, true, 'Out of date']);
+  assert.match(await p.textContent('#staleMsg'), /rendered 2 h 5 min ago while development is running/);
+  // the banner's Refresh is the page's Refresh (it starts the re-render/reload)
+  await p.route('**/*', (route) => route.abort()); // keep the reload from fetching anything
+  await p.click('#staleRefresh');
+  assert.equal(await p.getAttribute('#refreshBtn', 'aria-busy'), 'true');
+  await p.close();
+});
+
+test('render age: a fresh render ticks its age and is not marked out of date', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: false }, agedHtml(2));
+  await p.waitForFunction(() => /ago$/.test(document.getElementById('syncLine').textContent));
+  const s = await staleState(p);
+  assert.match(s.line, /^rendered \S+ · 2 min ago$/);
+  assert.deepEqual([s.lineStale, s.bar, s.live], [false, false, 'Live']);
+  await p.close();
+});
+
+test('render age: an old render while development is stopped shows its age but is not marked out of date', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const p = await page({ runtime: false }, agedHtml(90, { running: false, stop: { words: 'Instruction: stop.', at: null } }));
+  await p.waitForFunction(() => /ago$/.test(document.getElementById('syncLine').textContent));
+  const s = await staleState(p);
+  assert.match(s.line, /1 h 30 min ago$/);
+  assert.deepEqual([s.lineStale, s.bar], [false, false]);
+  await p.close();
+});
+
+test('render age: with no render time the line says so and nothing is marked or thrown', async (t) => {
+  if (!browser) return t.skip('Playwright/Chromium unavailable: ' + why);
+  const errors = [];
+  const p = await browser.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  const body = renderPanel({ dashboard: { ...dash, now: null }, anomalies: null, product: 'civicsmith' });
+  await p.route('**/*', (route) => route.request().url() === 'https://panel.test/' ? route.fulfill({ contentType: 'text/html', body }) : route.abort());
+  await p.goto('https://panel.test/', { waitUntil: 'domcontentloaded' });
+  await p.waitForTimeout(1200);
+  const s = await staleState(p);
+  assert.equal(s.line, 'render time not recorded');
+  assert.deepEqual([s.lineStale, s.bar, s.live], [false, false, 'Live']);
+  assert.deepEqual(errors, []);
   await p.close();
 });

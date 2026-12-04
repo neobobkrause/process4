@@ -3,7 +3,7 @@
 // and that a near-empty store renders calm empty states without throwing.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { renderPanel } from '../lib/panel.mjs';
+import { renderPanel, STALE_MIN } from '../lib/panel.mjs';
 
 // A fully-populated dashboard view, as service/src/views.mjs composes it.
 const fullDashboard = {
@@ -204,4 +204,48 @@ test('renderPanel escapes interpolated text', () => {
   assert.ok(!html.includes('<script>alert(1)</script>'), 'the raw script tag is escaped');
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), 'it appears escaped');
   assert.ok(html.includes('tom &amp; jerry &lt;b&gt;'), 'the word is escaped');
+});
+
+// The owner's "Decision: as recommended" (4 Dec 2026; process/research/panel-staleness-04dec.md): the status line states the
+// render's own time for the page's script to count the age from — never "synced Ns ago" counted from the page load — and the
+// page carries a hidden out-of-date banner pointing at Refresh, which the script reveals (panel-oneclick.test.mjs drives it).
+test('renderPanel carries the render time for a true age, and a hidden out-of-date banner pointing at Refresh', () => {
+  assert.equal(STALE_MIN, 15);
+  const html = renderPanel({ dashboard: fullDashboard, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(!/synced (just now|'|\d)/.test(html), 'no "synced Ns ago" counted from the page load');
+  assert.match(html, /id="syncLine" data-rendered-at="2026-12-01T12:00:00Z" data-running="1" data-stale-min="15">rendered 2026-12-01T12:00:00Z</);
+  assert.match(html, /<div class="stalebar" id="staleBar" role="status" hidden>/, 'the banner is in the page, hidden until the script finds the render old');
+  assert.ok(html.includes('id="staleRefresh"'), 'the banner points at Refresh');
+  // the script counts from the render time, not from a page-load counter
+  assert.ok(html.includes("getAttribute('data-rendered-at')"), 'the ticker reads the render time');
+  // halted: the page says so, and the script does not mark it out of date (data-running 0)
+  const halted = renderPanel({ dashboard: { ...fullDashboard, running: false, stop: { words: 'stop', at: null } }, product: 'civicsmith' });
+  assert.match(halted, /data-running="0"/);
+  // no render time: said plainly, with nothing to count from
+  const bare = renderPanel({ dashboard: { ...fullDashboard, now: null }, product: 'civicsmith' });
+  assert.match(bare, /data-rendered-at="" data-running="1" data-stale-min="15">render time not recorded</);
+  const garbled = renderPanel({ dashboard: { ...fullDashboard, now: 'not a time' }, product: 'civicsmith' });
+  assert.match(garbled, /data-rendered-at=""/);
+});
+
+test('renderPanel shows the roles as the roles record names them: no conflict, the session id where no title is known', () => {
+  const fromRecord = {
+    ...fullDashboard,
+    roles_source: 'record',
+    roles: {
+      root: { session: 'session_root21', title: null, generation: null, conflict: null, source: 'record' },
+      coordinator: { session: 'C29', title: 'civicsmith coordinator #29', generation: 29, conflict: null, source: 'record' },
+      process: { session: null, title: null, generation: null, conflict: null, source: 'record' },
+    },
+  };
+  const html = renderPanel({ dashboard: fromRecord, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(html.includes('session_root21'), 'the session id where no session fact names it');
+  assert.ok(html.includes('civicsmith coordinator #29'), 'the title where a session fact names it');
+  assert.ok(!html.includes('conflict:'), 'no conflict the record does not have');
+  assert.match(html, /PROCESS<\/span><span class="s"[^>]*>none recorded</, 'an empty holder reads none recorded');
+  // not fed with a record source: names the roles record, not the sessions feed
+  const notFed = { ...fromRecord, roles: {}, feeds: { any: true, plan: true, charter: true, roles: false } };
+  const h2 = renderPanel({ dashboard: notFed, anomalies: fullAnomalies, product: 'civicsmith' });
+  assert.ok(h2.includes('no roles record is written'));
+  assert.ok(!h2.includes('sessions --from'));
 });

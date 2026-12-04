@@ -12,8 +12,18 @@ new live thread.
 **ARCH's reading load and why it grows (4 Dec)** — `arch-reading-04dec/` (README first; a-anatomy, b-growth, c-effect): the owner's
 deep dive. A start costs ARCH 34–48% of its handover budget (process texts ~57K tokens, product record + full state ~55–63K,
 unbounded); 53% of its process texts are routine, 18% event-only, 29% others'/tool; +3,650 B/day, crosses 175,000 ~7 Dec;
-reading is not the slowness; half the refreshes are version moves; the fill gauge lags (#53 auto-compacted). Options O0–O4 with
-the owner (recommended O1 event files to reference + O2 bounded product reads + O3 true fill reading + O4 integrate).
+reading is not the slowness; half the refreshes are version moves; the fill gauge lags (#53 auto-compacted). RESOLVED —
+"Decision: O1, O2, O3 and O4" (4 Dec); dd4 entry. O1–O3 in PR 622, O4 (the restatement/history cleanup) beside it.
+
+**A conversion blocked by its own module's pre-existing failing test (4 Dec)** — `conversion-own-flaw-04dec.md`: ARCH #53 (via
+coordinator #30): reading-pipeline's conversion fails a pre-existing memory test the conversions-only purpose won't take; the
+purpose cannot complete, and the closed job can be re-handed out. Options A (fix within the purpose, like 3 Dec's Decision A),
+B (defer with a record), C (no change) with the owner.
+
+**The control panel shows stale figures (4 Dec)** — `panel-staleness-04dec.md`: the owner's screenshot (slots 0/0, 0 working)
+while the store read 8 slots, 6 in use. The page is a static render the coordinator re-publishes; #27's render was never refreshed
+by #28/#29. Its "synced Ns ago" counts from page load, not the render (false freshness); the anomaly tile counts ~590 imported
+jobs with no session as "merged, not archived". Coordinator reminded; options (stale-age marking; anomaly scope) with the owner.
 
 **The version warning moved restarted jobs backward (4 Dec)** — `version-warning-backward-04dec.md`: ARCH #53 (via coordinator
 #30): seven jobs restarted on pre-move branches followed the print onto their branch's older c79fe32 (the no-op tool). The print
@@ -25,12 +35,9 @@ job.unblocked; the design/GitHub path end it when each blocker merges after the 
 `endBlocks` on job.merged, REDUCER_VERSION 7 (refold ends the 12 at once); server-side, no version move.
 
 **The pacer redesign — flex to actual load (4 Dec)** — `pacer-redesign-04dec.md`: the owner asked to fix the pacer's
-divide-by-peak-concurrency (coordinator's ~6-min push wait); process3 had no pacer at all. The fix splits by GitHub's backstop:
-the REST-points and content-writes-per-minute limits flex to the live `/statuses` fleet (**Option A — BUILT** on
-`work/pacer-flex-load`, pace.test 24/24; safe — at peak flexed==static, an undercount is caught by primaryUntil/notBefore;
-degrades to static with no roster), but the **PUSH** limit (no response header to backstop) needs a central push-lease in the
-state-service Durable Object (**Option B — not built**, needs a service endpoint + deploy) to remove the 6-min wait. Options
-A / A+B / no change with the owner; his marked word (changes K1–K5).
+divide-by-peak-concurrency (the coordinator's ~6-min push wait). DONE on his "Decision: … fix the github limit enforcement" (A+B):
+A flexes the backstopped per-minute limits to the live fleet; B is a push lease in the state service (6 per 63.2 s per repository,
+the 95% margin). PR 615, main 33d6282; p4-state deployed. civicsmith takes it with its next move (queued for the end of round 1).
 
 **civicsmith's restart friction (4 Dec)** — `restart-friction-04dec.md`: the owner asked PROCESS to work through the roles'
 transcripts. F1: the `P4_ROLE=… node …p4.mjs` allow rules NEVER match (the harness strips only known-safe env assignments
@@ -128,7 +135,7 @@ poll (measured on civicsmith #23); the one-click now sends via `sendToClaude` (p
 coordinator keeps the panel watched so the wake lands. UNPROVEN until live: that the `sendToClaude` wake lands on the running
 coordinator, and the checker accepts the woken write (like part 3 §6).
 
-**The records-check gate (suites over 3 minutes)** — `records-check-gate-02dec.md`: the owner's "Decision: develop a
+**The records-check gate** — `records-check-gate-02dec.md`: **NOW EVERY SUITE (4 Dec)** on the owner's "Decision: GitHub always checks test results and never reruns tests that have already passed": `p4 self-test` runs each needed suite once and records it; `tool-tests` re-runs none (dd3 entry rewritten). History: the owner's "Decision: develop a
 records-check gate for suites over 3 minutes; keep re-running suites at or under 3 minutes" (2 Dec). Extend the proven product
 result-check model (tests run once in the session; the required check reads a SHA-bound record via `run verdict`, build text 1
 §5) to the process's **own** `tool-tests` gate: a suite over 3 minutes (today, the ~2-min notice-proof plus overhead) is

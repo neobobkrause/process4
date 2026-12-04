@@ -112,12 +112,36 @@ test('dashboard: the route composes the views and reads the tranche/round from t
   await c.append('charter.set', { words: 'conversions only', kind: 'conversions-only' });
   await c.append('session.created', { session: 'A2', title: 'dash ARCH #2' });
   await c.writeRecord('round', { scope: { tranche: 't9' }, round: 4 }); // stored as { data, words }; the route unwraps .data
+  // no roles record yet: the route shows no roles (not the session-fact inference), and the feed reads not fed
+  const before = await c.dashboard({ now: '2030-01-01T00:00:00.000Z' });
+  assert.deepEqual([before.roles, before.feeds.roles, before.roles_source], [{}, false, 'record']);
+  // the roles record (ROOT's authority) names the holders; the session fact gives ARCH its title and generation
+  await c.append('session.created', { session: 'A1', title: 'dash ARCH #1' }); // an old ARCH never recorded archived
+  await c.writeRecord('roles', { arch: 'A2', coordinator: 'C9' });
   const d = await c.dashboard({ now: '2030-01-01T00:00:00.000Z' });
   assert.equal(d.running, true);
   assert.deepEqual([d.tranche, d.round], ['t9', 4]);
   assert.equal(d.focus.kind, 'conversions-only');
   assert.equal(d.slots.number, 8);
-  assert.equal(d.roles.arch.session, 'A2');
+  assert.deepEqual(d.roles.arch, { session: 'A2', title: 'dash ARCH #2', generation: 2, conflict: null, source: 'record' });
+  assert.deepEqual([d.roles.coordinator.session, d.roles.coordinator.title], ['C9', null]);
+  // /statuses (the pacer's live-fleet input) still infers from the session facts, unchanged
+  assert.ok((await c.statuses({ now: '2030-01-01T00:00:00.000Z' })).roles.arch.conflict);
+});
+
+test('anomalies: the route reads the stop record, as the dashboard does, so the panel tile and its list agree', async () => {
+  const c = w('anomstop');
+  await c.append('module.declared', { modules: [{ name: 'm', order: 1, converted: true }] });
+  await c.append('job.opened', { pr: 1, module: 'm', session: 'J' });
+  await c.append('job.tests', { pr: 1, passed: true });
+  const now = '2030-01-01T00:00:00.000Z';
+  assert.equal((await c.anomalies({ now })).ready_waiting.length, 1);
+  await c.writeRecord('stop', { stopped: true, words: 'Instruction: stop.', since: '2029-12-31T00:00:00.000Z' });
+  const list = await c.anomalies({ now });
+  const d = await c.dashboard({ now });
+  assert.equal(d.running, false);
+  assert.equal(list.ready_waiting.length, 0);
+  assert.equal(d.anomaly_counts.ready_waiting, list.ready_waiting.length);
 });
 
 test('rebuild: refolding the log gives the same views', async () => {

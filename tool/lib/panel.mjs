@@ -37,6 +37,9 @@ function purposeCard(p, role, i) {
         </div>`;
 }
 
+// A render older than this many minutes, while development runs, marks the page out of date (the owner's 4 Dec decision).
+export const STALE_MIN = 15;
+
 // The human label and severity for an anomaly kind, and the detail-row text builders.
 const SEV = { ready_waiting: 'warn', open_no_session: 'bad', merged_not_archived: 'warn', over_slots: 'bad', outside_charter: 'bad', scope_vs_charter: 'warn' };
 const NOTE = {
@@ -81,20 +84,28 @@ function anomaliesHtml(an) {
   return rows.join('\n        ');
 }
 
-// The standing-roles block, in a stable display order with any extra roles after.
+// The standing-roles block, in a stable display order with any extra roles after. The dashboard resolves the roles from the
+// roles RECORD (roles_source 'record'; the owner's 4 Dec decision): one holder per role, its title and generation where a
+// session fact names it, else its session id. An older dashboard (roles_source absent or 'sessions') sends the roles inferred
+// from the session facts, conflicts included, and they are shown as sent.
 const ROLE_ORDER = ['root', 'watcher', 'arch', 'coordinator', 'process'];
 const ROLE_LABEL = { root: 'ROOT', watcher: 'Watcher', arch: 'ARCH', coordinator: 'Coordinator', process: 'PROCESS' };
-function rolesHtml(roles, feeds) {
+function rolesHtml(roles, feeds, source) {
   const r = roles || {};
   const keys = [...ROLE_ORDER.filter((k) => k in r), ...Object.keys(r).filter((k) => !ROLE_ORDER.includes(k))];
-  // R4.3: no roles AND the store has events but the session feed has not run → "not fed yet", not "none". The session facts
-  // are store-only; ARCH feeds them with `sessions --from` after a bring-up, so name that rather than imply there are none.
-  if (!keys.length && feeds?.any && !feeds?.roles) return `<span class="r" style="grid-column:1 / -1;color:var(--muted)">Not fed yet — ARCH runs <code>sessions --from</code> to populate the roles from the session listing.</span>`;
+  // R4.3: no roles AND the store has events but the roles are not fed → "not fed yet", not "none", naming what feeds them: the
+  // roles record (ROOT writes it), or, on an older dashboard, the session facts ARCH feeds with `sessions --from`.
+  if (!keys.length && feeds?.any && !feeds?.roles) {
+    return source === 'record'
+      ? `<span class="r" style="grid-column:1 / -1;color:var(--muted)">Not fed yet — no roles record is written; ROOT writes it as it starts the standing sessions.</span>`
+      : `<span class="r" style="grid-column:1 / -1;color:var(--muted)">Not fed yet — ARCH runs <code>sessions --from</code> to populate the roles from the session listing.</span>`;
+  }
   if (!keys.length) return `<span class="r" style="grid-column:1 / -1;color:var(--muted)">No standing roles recorded.</span>`;
   return keys.map((k) => {
     const v = r[k] || {};
     const label = ROLE_LABEL[k] || (k.charAt(0).toUpperCase() + k.slice(1));
-    const who = v.title || v.session || '—';
+    if (!v.title && !v.session) return `<span class="r">${esc(label)}</span><span class="s" style="color:var(--muted);font-weight:400">none recorded</span>`;
+    const who = v.title || v.session;
     const gen = v.generation != null ? ` <span class="gen">#${esc(v.generation)}</span>` : '';
     const conflict = v.conflict ? ` <span class="gen" style="color:var(--bad)">conflict: ${esc(v.conflict.length)} claims</span>` : '';
     return `<span class="r">${esc(label)}</span><span class="s">${esc(who)}${gen}${conflict}</span>`;
@@ -379,7 +390,14 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
     ? d.latest_words.map((w) => `<dd class="words">&ldquo;${esc(w.text)}&rdquo;${w.at ? ` <span style="color:var(--muted);font-style:normal"> — ${esc(w.at)}</span>` : ''}</dd>`).join('\n        ')
     : `<dd class="words" style="font-style:normal;color:var(--muted)">No words recorded yet.</dd>`;
 
-  const renderedLine = `rendered ${esc(now ?? 'just now')}`;
+  // The render's age (the owner's "Decision: as recommended", 4 Dec 2026; process/research/panel-staleness-04dec.md). The page
+  // is a static render, so the status line states when it was rendered and, ticking in the page, how long ago that was —
+  // counted from the render's own time (the dashboard's `now`), never from the page load, which made an old render read
+  // fresh. While development runs, a render older than STALE_MIN marks the page out of date and points at Refresh. All of it
+  // is client-side and display-only: it gates nothing. With no render time, the line says so and does not tick.
+  const renderedAt = now != null && Number.isFinite(Date.parse(now)) ? String(now) : '';
+  const renderedLine = now != null ? `rendered ${esc(now)}` : 'render time not recorded';
+  const running = d.running !== false;
 
   return `<!doctype html>
 <html lang="en">
@@ -403,11 +421,18 @@ ${CSS}
     </div>
     <div class="hgroup">
       <span class="prodchip"><span class="d"></span>${esc(prod)}</span>
-      <span class="live"><span class="dot"></span>Live</span>
+      <span class="live" id="liveChip"><span class="dot"></span><span id="liveTxt">Live</span></span>
       <button class="refresh" id="refreshBtn" type="button" title="Refresh now — re-render with the current state">↻ Refresh</button>
-      <div class="synced" id="syncLine" data-rendered="${esc(renderedLine)}">${esc(renderedLine)} · synced just now</div>
+      <div class="synced" id="syncLine" data-rendered-at="${esc(renderedAt)}" data-running="${running ? '1' : '0'}" data-stale-min="${STALE_MIN}">${renderedLine}</div>
     </div>
   </header>
+
+  <!-- OUT OF DATE (shown by the page's script when the render is older than ${STALE_MIN} minutes while development runs) -->
+  <div class="stalebar" id="staleBar" role="status" hidden>
+    <span class="stale-ic">!</span>
+    <div class="stale-txt"><b>This page is out of date.</b> <span id="staleMsg">It was rendered more than ${STALE_MIN} minutes ago while development is running, so its figures may no longer be current.</span> Refresh to have the coordinator re-render it.</div>
+    <button class="refresh" id="staleRefresh" type="button">↻ Refresh</button>
+  </div>
 
   <!-- RUNNING / HALTED -->${statusHtml}
 
@@ -458,7 +483,7 @@ ${purposePlanHtml}
     <section class="card">
       <h2>Standing roles</h2>
       <div class="roles">
-        ${rolesHtml(d.roles, d.feeds)}
+        ${rolesHtml(d.roles, d.feeds, d.roles_source)}
       </div>
     </section>
 
@@ -473,7 +498,7 @@ ${purposePlanHtml}
   </div>
 
   <div class="footnote">
-    <b>It updates on its own.</b> The coordinator refreshes this page from the store as development changes — a job merges, a slot frees, a purpose advances, an anomaly appears — so you never reload it.
+    <b>It updates on its own.</b> The coordinator refreshes this page from the store as development changes — a job merges, a slot frees, a purpose advances, an anomaly appears. The line under <b>Refresh</b> says how long ago this copy was rendered; if it falls more than ${STALE_MIN} minutes behind while development runs, the page says it is out of date, and <b>Refresh</b> asks the coordinator to re-render it.
     <br><br>
     <b>Monitor vs configure.</b> Everything here is read from the records store, so it is always what the system actually holds, never a session's memory. The <b>Halt</b> button, the <b>Job slots</b> tile, the <b>scheduled stop</b> and the <b>Purpose plan</b> are <b>controls</b>; <span id="ocFootnote" data-oc="because you are signed in as the owner, each binary control (halt, lift, the slot max, the scheduled stop) sends with one click — the panel posts it as your own authenticated comment to the coordinator, who records it — and adding or revising a purpose sends your intent for the coordinator to draft the precise wording and propose it. Nothing is written until the coordinator records your word.">by your choice they are surface-and-type — a click shows you the exact words to type to the coordinator, and the panel updates only once your word is recorded, so nothing here changes development on its own.</span> The rest only shows state.
   </div>
@@ -567,6 +592,15 @@ header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-start;justify-
 .live .dot{width:7px;height:7px;border-radius:50%;background:var(--good);animation:pulse 1.8s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
 .synced{color:var(--muted);font-size:12px;text-align:right;flex-basis:100%;margin:0}
+.synced.stale{color:var(--warn);font-weight:600}
+.live.stale{color:var(--warn);background:var(--warn-soft)}
+.live.stale .dot{background:var(--warn);animation:none}
+.stalebar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:18px 0 0;padding:12px 16px;
+  border:1px solid var(--warn);border-left:4px solid var(--warn);border-radius:12px;background:var(--warn-soft);font-size:13.5px}
+.stalebar[hidden]{display:none}
+.stalebar .stale-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;
+  border-radius:50%;background:var(--warn);color:#fff;font-weight:700;font-size:13px}
+.stalebar .stale-txt{flex:1 1 260px}
 .refresh{display:inline-flex;align-items:center;gap:6px;font-family:var(--display);font-weight:600;font-size:12px;
   color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 11px;cursor:pointer;
   transition:border-color .15s,color .15s}
@@ -775,8 +809,8 @@ button.tile{margin:0;text-align:left;font:inherit;color:inherit;width:100%;displ
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
 
-// The page's interactions — surface-and-type, the reorder apply line, the edit dialog, and the synced ticker (driven by the
-// page-load time). Static; it writes nothing real and reads nothing but the DOM. Guarded so the halt controls, absent when
+// The page's interactions — surface-and-type, the reorder apply line, the edit dialog, and the render-age ticker (counted
+// from the render's own time, with the out-of-date mark). Static; it writes nothing real and reads nothing but the DOM. Guarded so the halt controls, absent when
 // the store is already halted, never throw. The simulated-anomaly demo and the mockup banner/footnote are gone.
 const JS = `(function(){
   function flash(btn){var t=btn.textContent;btn.textContent='Copied';setTimeout(function(){btn.textContent=t;},1200);}
@@ -899,10 +933,34 @@ const JS = `(function(){
     def=names();renumber();
   }
 
-  // The "synced" line ticks from the page-load time.
+  // The render's age, ticking: counted from the render's own time (data-rendered-at, the dashboard's now), never from the page
+  // load. While development runs (data-running) a render older than data-stale-min minutes marks the page out of date: the
+  // line turns to the warning style, the Live chip reads "Out of date", and the banner points at Refresh. A missing or
+  // unreadable render time leaves the line as rendered; a clock behind the render's reads 0s, never a negative age.
   var sync=$('syncLine');
-  if(sync){var rendered=sync.getAttribute('data-rendered')||'',secs=0;
-    setInterval(function(){secs+=1;sync.textContent=rendered+(rendered?' · ':'')+'synced '+secs+'s ago';},1000);}
+  if(sync){
+    var at=Date.parse(sync.getAttribute('data-rendered-at')||''),base=sync.textContent;
+    var running=sync.getAttribute('data-running')==='1';
+    var staleMin=Number(sync.getAttribute('data-stale-min'))||15;
+    var bar=$('staleBar'),msg=$('staleMsg'),live=$('liveChip'),liveTxt=$('liveTxt');
+    var ago=function(ms){var s=Math.max(0,Math.floor(ms/1000));if(s<60)return s+'s';var m=Math.floor(s/60);if(m<60)return m+' min';
+      var h=Math.floor(m/60);if(h<48)return h+' h'+(m%60?' '+(m%60)+' min':'');var dd=Math.floor(h/24);return dd+' d'+(h%24?' '+(h%24)+' h':'');};
+    var tick=function(){
+      if(!isFinite(at))return;
+      var age=Date.now()-at,stale=running&&age>staleMin*60000;
+      sync.textContent=base+' · '+ago(age)+' ago';
+      sync.classList.toggle('stale',stale);
+      if(live)live.classList.toggle('stale',stale);
+      if(liveTxt)liveTxt.textContent=stale?'Out of date':'Live';
+      if(bar){
+        if(stale&&msg)msg.textContent='It was rendered '+ago(age)+' ago while development is running, so its figures may no longer be current.';
+        bar.hidden=!stale;
+      }
+    };
+    tick();setInterval(tick,1000);
+  }
+  var sr=$('staleRefresh'),rbx=$('refreshBtn');
+  if(sr&&rbx)sr.addEventListener('click',function(){rbx.click();});
 
   // Refresh: the panel is a static render, so a click re-fetches it. When the owner can reach the coordinator (sendToClaude),
   // it first wakes the coordinator to re-render with the current state, then reloads to show it; otherwise it reloads the
