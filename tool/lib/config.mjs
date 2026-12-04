@@ -82,11 +82,20 @@ export function fetchLine(cfg) {
 // Null where nothing is to be said: no process config (the process's own repository), no 40-character commit on either
 // side (a copy that is not a git checkout), the two the same, or GitHub's machines, where the required run deliberately
 // fetches the tool at the commit the BASE names (build text 1, section 5), so a version move's own pull request differs.
-export function versionWarning(cfg, running, env = process.env) {
+export function versionWarning(cfg, running, env = process.env, where = CONFIG_FILE) {
   const named = cfg?.process?.commit;
   const sha = /^[0-9a-f]{40}$/;
   if (env.GITHUB_ACTIONS === 'true' || !sha.test(named || '') || !sha.test(running || '') || named === running) return null;
-  return `warning: this copy of the tool is ${running.slice(0, 10)}, but ${CONFIG_FILE} names ${named.slice(0, 10)}. `
-    + 'After a version move every open session is brought onto the named version (ARCH rule 6; design part 6, section 7): '
-    + 'fetch the copy the fetch line names and run the tool from it.';
+  return `warning: this copy of the tool is ${running.slice(0, 10)}, but ${where} names ${named.slice(0, 10)}. `
+    + 'At a version move ARCH brings every open session onto that version by restarting it (ARCH rule 6; design part 6, '
+    + 'section 7); if this session was not restarted on it, tell ARCH. Never move your copy to another version yourself.';
+}
+
+// The process config the version warning compares with: the tranche branch's, as this machine last fetched it (a version move
+// lands there). A job's own branch can name an older version until the tranche is merged into it, so its working tree is not
+// the version to compare with: following it moved restarted civicsmith jobs back onto a broken older tool (4 Dec 2026). Null
+// where the tranche branch cannot be read, so the warning says nothing rather than compare with the wrong version.
+export function trancheConfig(root, cfg) {
+  if (!cfg?.tranche_branch) return null;
+  try { return loadConfig(root, `origin/${cfg.tranche_branch}`); } catch { return null; }
 }

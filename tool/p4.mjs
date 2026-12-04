@@ -10,7 +10,7 @@ import * as c from './lib/commands.mjs';
 import { github } from './lib/github.mjs';
 import { checkCmd, listingCmd, notifyCmd, relatedCmd } from './lib/notify.mjs';
 import { usesCmd, toolVersion } from './lib/usescmd.mjs';
-import { loadConfig, versionWarning } from './lib/config.mjs';
+import { loadConfig, trancheConfig, versionWarning } from './lib/config.mjs';
 import { docMapCmd, docCheckCmd, docHomeCmd, docUpdateCmd } from './lib/govdoc.mjs';
 import { sizesCmd } from './lib/sizes.mjs';
 import { roleFor, setLiveProbe, setPushLeaseProbe, setStopProbe, useRole } from './lib/pace.mjs';
@@ -259,7 +259,13 @@ export function main(argv, overrides) {
   try {
     const ctx = context(name, overrides);
     // a print, never a stop: a config the command itself cannot read is that command's own failure to report
-    if (!overrides?.root) { try { const w = versionWarning(loadConfig(ctx.root), toolVersion()); if (w) ctx.log(w); } catch { /* none */ } }
+    if (!overrides?.root) {
+      try {
+        const cfg = loadConfig(ctx.root);
+        const w = versionWarning(trancheConfig(ctx.root, cfg), toolVersion(), process.env, `the tranche branch (${cfg?.tranche_branch})`);
+        if (w) ctx.log(w);
+      } catch { /* none */ }
+    }
     const code = commands[name](ctx, a) ?? 0;
     if (code === 0) ctx.log('ok');
     return code;
