@@ -7,8 +7,10 @@ its handover record (design part 4, section 5; part 1, section 7; the refresh ru
 lane and PROCESS starting texts).
 
 Whoever archives a session also removes that session's scheduled wake, if it has one, so no wake fires into an archived
-session. At a takeover the watcher makes its own ROOT wake and removes the old ROOT's wake and its own watcher wake (design
-part 4, sections 5 and 6; ROOT's and the watcher's starting texts).
+session. At a succession the new ROOT makes its own wake and the watcher, archiving the old ROOT, removes its wake; at the
+watcher's refresh ROOT, archiving the old watcher, removes its wake and the successor makes its own (option F of 4
+December 2026, the subject "The limit on depth, and a fresh ROOT"; design part 4, sections 5 and 6; ROOT's and the
+watcher's starting texts).
 
 Why: "at a natural pause or at the fill level, whichever comes first" made every pause a refresh (civicsmith's ARCH was
 replaced four times in under an hour), against the owner's words that refreshes "are expensive and slow, and thus should be

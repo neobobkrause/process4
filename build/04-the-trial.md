@@ -64,7 +64,7 @@ Built: no command. The texts for ROOT, the watcher, ARCH and the coordinator. Hi
 Tried:
 1. A plain-started ROOT fetches the newest copy, comes up on his newest approvals and forbidden commands, also straight after he lands an edit, and starts the watcher, ARCH and the coordinator (item 1).
 2. The records take writes with no merge and are read in one call; rewriting a comment notifies no one; the size a comment holds (item 4, and the carrier's own trials). The records' forms are in build text 5.
-3. The hourly wake rouses ROOT. The watcher takes over from a ROOT that has died, and from one that asks (item 5).
+3. The hourly wake rouses ROOT. The watcher replaces a dead ROOT, and one that asks, with a new one (item 5).
 4. A successor starts only from the shared state and the repository: ARCH is replaced while a job is open, and the job obeys the new one (item 3).
 5. Finished sessions, once archived, do not use up the account's room (item 7).
 

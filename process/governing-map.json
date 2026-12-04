@@ -257,7 +257,7 @@
       "path": "build/04-the-trial.md",
       "group": "build",
       "kind": "section",
-      "bytes": 14115,
+      "bytes": 14110,
       "header": {
         "lines": 141,
         "last": "5. What the trial cannot show"
@@ -813,7 +813,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 13159,
+      "bytes": 13124,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -847,12 +847,12 @@
       "path": "design/04b-roles-and-refresh.md",
       "group": "design",
       "kind": "section",
-      "bytes": 10428,
+      "bytes": 10395,
       "header": {
-        "lines": 78,
+        "lines": 79,
         "last": "9. What the owner can see"
       },
-      "lines": 78,
+      "lines": 79,
       "last_section": "9. What the owner can see",
       "homes": [
         {
@@ -867,22 +867,22 @@
         },
         {
           "subject": "3. Lanes",
-          "line": 37,
+          "line": 38,
           "key": "04§3"
         },
         {
           "subject": "5. Refresh and replacement",
-          "line": 56,
+          "line": 57,
           "key": "04§5"
         },
         {
           "subject": "7. The one way back",
-          "line": 68,
+          "line": 69,
           "key": "04§7"
         },
         {
           "subject": "9. What the owner can see",
-          "line": 75,
+          "line": 76,
           "key": "04§9"
         }
       ]
@@ -891,12 +891,12 @@
       "path": "design/04c-root-and-the-watcher.md",
       "group": "design",
       "kind": "section",
-      "bytes": 2006,
+      "bytes": 1993,
       "header": {
-        "lines": 16,
+        "lines": 15,
         "last": "6. ROOT and the watcher"
       },
-      "lines": 16,
+      "lines": 15,
       "last_section": "6. ROOT and the watcher",
       "homes": [
         {
@@ -1054,7 +1054,7 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5686,
+      "bytes": 5683,
       "header": {
         "lines": 26,
         "last": "7. How the process is changed"
@@ -1092,7 +1092,7 @@
       "path": "design/07-harness-claude-code.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6007,
+      "bytes": 6005,
       "header": {
         "lines": 50,
         "last": "2. Reading, as measured"
@@ -1203,7 +1203,7 @@
       "path": "design/10-open-and-unproven.md",
       "group": "design",
       "kind": "section",
-      "bytes": 11166,
+      "bytes": 11155,
       "header": {
         "lines": 103,
         "last": "6. Risks with no trial"
@@ -1601,9 +1601,9 @@
       "path": "process/areas/research-sessions-archive.md",
       "group": "areas",
       "kind": "archive",
-      "bytes": 4051,
+      "bytes": 4401,
       "header": null,
-      "lines": 39,
+      "lines": 43,
       "last_section": null,
       "homes": [
         {
@@ -1635,6 +1635,11 @@
           "subject": "A job's fetch line refused by the auto-mode classifier (4 Dec)",
           "line": 36,
           "key": "process/areas/research-sessions-archive.md§a job s fetch line refused by the auto mode classifier 4 dec"
+        },
+        {
+          "subject": "The watcher stays the watcher and starts each ROOT (4 Dec)",
+          "line": 41,
+          "key": "process/areas/research-sessions-archive.md§the watcher stays the watcher and starts each root 4 dec"
         }
       ]
     },
@@ -1642,20 +1647,15 @@
       "path": "process/areas/research-sessions.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 484,
+      "bytes": 151,
       "header": null,
-      "lines": 6,
+      "lines": 2,
       "last_section": null,
       "homes": [
         {
           "subject": "(preamble)",
           "line": 1,
           "key": "process/areas/research-sessions.md§(preamble)"
-        },
-        {
-          "subject": "The watcher stays the watcher and starts each ROOT (4 Dec)",
-          "line": 4,
-          "key": "process/areas/research-sessions.md§the watcher stays the watcher and starts each root 4 dec"
         }
       ]
     },
@@ -2302,9 +2302,9 @@
       "path": "process/decisions/depth-limit.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3176,
+      "bytes": 4969,
       "header": null,
-      "lines": 32,
+      "lines": 48,
       "last_section": null,
       "homes": [
         {
@@ -2734,9 +2734,9 @@
       "path": "process/decisions/refresh.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1909,
+      "bytes": 2097,
       "header": null,
-      "lines": 22,
+      "lines": 24,
       "last_section": null,
       "homes": [
         {
@@ -3206,7 +3206,7 @@
       "path": "starting_texts/00-index.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 8901,
+      "bytes": 8855,
       "header": {
         "lines": 55,
         "last": "3. Silent in the design"
@@ -3320,7 +3320,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5659,
+      "bytes": 5656,
       "header": {
         "lines": 37,
         "last": "Rules"
@@ -3358,12 +3358,12 @@
       "path": "starting_texts/watcher.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 3437,
+      "bytes": 3041,
       "header": {
-        "lines": 28,
+        "lines": 25,
         "last": "Rules"
       },
-      "lines": 28,
+      "lines": 25,
       "last_section": "Rules",
       "homes": [
         {
