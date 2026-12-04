@@ -18,6 +18,63 @@ mitigation ("Decision: adopt A", 3 Dec; dd4) rests on a rule that cannot fire: e
 judgment, and one refusal stalls a role. (The dd4 entry's "measured" rule-accept of #54's write is not reproduced; it may have been
 read from a decision that was not the p4 line.) **A design question for the owner** — options below.
 
+**F1 — measured after the A+B fix (4 Dec, PROCESS #57).** The deeper premise is now in doubt. #57 started a FRESH
+session on the new account AFTER PR 611 merged the repo allow rule, confirmed `.claude/settings.json` holds
+`permissions.allow: ["Bash(node tool/p4.mjs *)"]`, and ran the standalone line `node tool/p4.mjs --as process state read
+handover-process` (no `P4_ROLE=`, no prefix, no pipe — exactly the shape A/B prescribe). Recorded `permission_decision`:
+`{decision: accept, reason_type: "classifier", source: "config"}` — **the classifier, not the rule.** Same session's `Read`
+calls record `reason_type: "rule"` (built-in defaults fire), so rule-accepts do happen; the p4 Bash rule did not. This rules
+out #56's "settings load only at session start" explanation and resolves option A's own "Unproven until measured: that auto
+mode keeps a node-script rule": as measured, **A/B does NOT produce `reason_type: rule`; the allow rule does not short-circuit
+the auto-mode classifier.** This contradicts what dd4's classifier entry and design 7b §5 assert as established ("a matching
+allow rule short-circuits it… the classifier never runs") — for which there is no reproduced positive evidence. Environment
+read: `~/.claude/settings.json` (the setup script's file) carries the `autoMode` block and `idleCompaction` but **no
+`permissions.allow`**; `launcher-settings.json` carries only harness `permissions.deny`; the p4 allow rule lives only in the
+repo file.
+
+**F1 — ROOT CAUSE CONFIRMED (4 Dec, #57): the WORKSPACE-TRUST gate.** `claude doctor` in this cloud session prints, verbatim:
+"Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run Claude Code
+interactively here once and accept the trust dialog, or set `projects["/home/user/process4"].hasTrustDialogAccepted: true` in
+/root/.claude.json." Claude Code applies a PROJECT `.claude/settings.json` `permissions.allow` entry only after the workspace's
+trust dialog is accepted (docs: permissions.md, "Project allow rules and workspace trust"); a cloud session has no interactive
+trust dialog and `/root/.claude.json` holds `projects: {}` (no entry for the repo), so the repo rule is **ignored at the trust
+gate — before auto mode ever evaluates it**, and every p4 line falls through to the classifier. This is the whole cause of the
+measured `reason_type: classifier`. Corollaries: (1) the design/dd4 claim "a matching allow rule short-circuits the classifier"
+is TRUE (decision order: allow/ask/deny resolve first, classifier only when nothing matches — permission-modes.md); the flaw is
+the premise that a repo-COMMITTED rule is *in effect* in a cloud session — it is not, without trust. (2) PR 611's repo-resident
+rule, and civicsmith's pending repo-settings PR, are both INERT in cloud — repo rules can't self-trust (HOLD the civicsmith PR).
+(3) `autoMode.classifyAllShell` is ruled out (unset in `~/.claude/settings.json`, absent from `launcher-settings.json`).
+Residual, to MEASURE after a load-fix (not guess): whether the broad `node tool/p4.mjs *` form then survives auto mode's
+"drop broad allow rules on entry" (permission-modes.md: `Bash(*)`, `Bash(python*)`, `Bash(timeout *)`, wildcard-leading rules
+dropped; "narrow rules like `Bash(npm test)` stay"); the rule's concrete `tool/p4.mjs` prefix suggests it survives, but it is
+undocumented — narrow per-subcommand if the measurement shows a drop.
+
+**F1 — the fix family (put to the owner; env/setup-script change, his approval-prompt click).** Because repo rules need trust
+and cloud sessions can't self-trust, the rule must be made to LOAD by a change to the sessions' cloud environment (the setup
+script writes `~/.claude/*`), not by a repo commit:
+- **A — trust the workspace (recommended; `claude doctor`'s own fix):** the setup script writes
+  `projects["<repo path>"].hasTrustDialogAccepted: true` into `/root/.claude.json` for the process repo and each product repo.
+  Keeps rules repo-resident and owner-merged (the existing design, PR 611 untouched); least disruptive; just adds the missing
+  trust. Then measure `reason_type` and narrow the rule only if auto mode drops the broad form.
+- **B — move the allow rule(s) to user scope:** put them in the env's `~/.claude/settings.json` (setup script), beside the
+  `autoMode` block — user-scope allow rules are not subject to the project-trust gate. Rules then live in the environment, not
+  the repos; one env serves all repos; abandons repo-committed/owner-merged rules.
+- **C — no change:** roles keep running on the classifier; intermittent refusals stall a role until retried.
+Both A and B are an environment change the owner approves at the harness prompt (design part 7 §5; his standing approval for the
+settings proposal). dd4's classifier entry and design 7b §5 (which say the repo `permissions.allow` is read and works) need the
+trust requirement folded in once he chooses — HELD until his word.
+
+**F1 — RESOLVED (4 Dec, PROCESS #57).** The owner's "Decision: proceed with A" (4 Dec, #57 session). BUILT: the BioDefault
+setup script now writes `projects["<clone path>"].hasTrustDialogAccepted: true` into `~/.claude.json` for each cloned repo
+(idempotent; owner-approved at the harness settings prompt). VERIFIED on a fresh session (archived one-shot worker): `claude
+doctor` shows no "has not been trusted" warning and the standalone p4 line resolves `reason_type: subcommandResults` — a
+rule-path accept, classifier bypassed; the broad `node tool/p4.mjs --as <role> *` form is NOT dropped on auto-mode entry, so no
+narrowing is needed. Folded into dd4's classifier entry and design 7b §5. Reaches running sessions only on restart; a product
+collects it on its move to the version, after which its slot number may be raised. civicsmith-copy shares BioDefault, so the one
+change fixes it too. The repo-committed allow rules (PR 611 here; the owner's civicsmith-copy edit) stay and become effective
+once their workspace is trusted. The approvals-route wording (dd4) corrected: a settings/approvals block routes to a product's
+coordinator, not ROOT (ROOT rule 9).
+
 **F2. A service record could not return to an earlier value (tool fault — FIXED here).** `serviceWriteRecord` keyed each
 `record.put` by its content hash alone, so A→B→A folded into the first A's event: the service wrote nothing and the tool printed
 "wrote". Measured: coordinator #26's lift `{stopped:false}` twice "wrote 37 bytes" and the stop still read true (00:11Z); it got
