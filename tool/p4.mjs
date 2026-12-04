@@ -13,8 +13,8 @@ import { usesCmd, toolVersion } from './lib/usescmd.mjs';
 import { loadConfig, versionWarning } from './lib/config.mjs';
 import { docMapCmd, docCheckCmd, docHomeCmd, docUpdateCmd } from './lib/govdoc.mjs';
 import { sizesCmd } from './lib/sizes.mjs';
-import { roleFor, setLiveProbe, setStopProbe, useRole } from './lib/pace.mjs';
-import { serviceView } from './lib/stateservice.mjs';
+import { roleFor, setLiveProbe, setPushLeaseProbe, setStopProbe, useRole } from './lib/pace.mjs';
+import { servicePushLease, serviceView } from './lib/stateservice.mjs';
 import { recordStore } from './lib/recordstore.mjs';
 import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from './lib/walk.mjs';
 import { releasePrepare, releasePublish } from './lib/release.mjs';
@@ -217,6 +217,9 @@ export function context(name, overrides = {}) {
     const cfg = loadConfig(ctx.root);
     if (cfg?.state?.url || process.env.P4_STATE_URL) {
       setLiveProbe(() => liveFleet(serviceView(cfg, 'statuses', {}, { call: ctx.serviceCall })));
+      // And hands out GitHub's six pushes a minute to the repository across the product's machines (pace.mjs, the push
+      // lease): each push asks the service's one object, race-free. Any failure falls back to the role's static share.
+      setPushLeaseProbe(({ slug, role }) => servicePushLease(cfg, slug, role, { call: ctx.serviceCall }));
     }
   }
   return ctx;

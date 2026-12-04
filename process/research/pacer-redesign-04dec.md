@@ -29,10 +29,10 @@ self-inflicted by static peak-slicing.
   854 points, 76 writes/min ≈ 95%); undercount over-allocates a backstopped budget and is caught by the backstop; no
   roster ⇒ null ⇒ today's static division (PROCESS repo and GitHub-backend products unchanged). pace.mjs `flexedShare`/
   `setLiveProbe`/`liveNow`, p4.mjs `liveFleet`/`setLiveProbe` wiring. **Does NOT touch the push wait.**
-- **B — a central push-lease in the state service Durable Object (the real fix for the 6-min PUSH wait; NOT built).** The DO's
-  append step is a single serialized block, so it can grant push leases up to 6/min/repo race-free, flexing pushes to actual
-  demand. Removes the coordinator's 6-min wait when the fleet is quiet. Cost: a new service event/endpoint + service tests + a
-  p4-state deploy; helps only products with a state service. Can be A+B, or B after A.
+- **B — a central push-lease in the state service Durable Object (the real fix for the 6-min PUSH wait; BUILT, not yet
+  deployed).** The DO's append step is a single serialized block, so it can grant push leases up to 6/min/repo race-free,
+  flexing pushes to actual demand. Removes the coordinator's 6-min wait when the fleet is quiet. Cost: a new service
+  event/endpoint + service tests + a p4-state deploy; helps only products with a state service. Can be A+B, or B after A.
 - **C — no change.** Keep static division.
 
 ## Judgement
@@ -43,3 +43,18 @@ but leaves the push wait. Only B fixes the push wait, and it is a real service c
 slot), so those shares are not provably idle; only the stop record gates jobs race-free (why the existing stopped-borrow is
 all-or-nothing). Nothing here adds a process gate/review/stop (rule 2); it only loosens pacing, and the aggregate stays ≤ the
 GitHub limits. Awaiting the owner's marked decision (A only / A+B / no change).
+
+## What B became (built after the owner's marked word, 4 Dec: "make the changes that fix the github limit enforcement", read as A+B)
+- **Service:** `POST /p/<product>/push-lease` `{slug, role?, session?}` (writer or import key; a reader is refused as for every
+  write). The object counts its grants for that repository in the last 60 s; under the cap (`PUSH_CAP` 6) it records a grant
+  at its own now and answers `{go: true, at, granted, cap, windowMs}`, else `{go: false, retryAt, waitMs, cap, windowMs}`
+  (retryAt: when enough of the oldest grants age out). Count and grant are one synchronous step, so concurrent asks cannot
+  over-grant. Grants sit in their own SQLite table `push_leases` (not the event log: a lease is pacing, not a fact of
+  development), pruned past the window, so a restart of the object keeps the window. Only an import key may give `now`.
+- **Tool:** `stateservice.mjs servicePushLease` (2 s timeout, never spooled); `pace.mjs setPushLeaseProbe`, set by `p4.mjs
+  context()` on the service backend only. A push asks for a lease, waits the service's `waitMs` (saying so past 10 s, failing
+  past LONGEST), and goes on a grant; each leased push is still recorded in the machine's file. On ANY probe failure
+  (unreachable, refusal, garbled) the push falls back to the role's static share, exactly as before, and the command asks no
+  more. The PROCESS repository and GitHub-backend products are unchanged.
+- **Deploy:** a plain `p4-state` deploy; the table is made by `CREATE TABLE IF NOT EXISTS` on the object's start, so no new
+  wrangler migration and no reducer-version bump. Until deployed, the route answers 404 and every push falls back to static.

@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branch, jobText, merge, nextJob, open, stateWrite } from '../lib/commands.mjs';
-import { BUDGET, JOB_CHARGE, SHARES, STOPPED_SHARES, flexedShare, note, paceState, roleFor, roomAt, setBulk, setLiveProbe, setStopProbe, sharesFor, take } from '../lib/pace.mjs';
+import { BUDGET, JOB_CHARGE, SHARES, STOPPED_SHARES, flexedShare, note, paceState, roleFor, roomAt, setBulk, setLiveProbe, setPushLeaseProbe, setStopProbe, sharesFor, take } from '../lib/pace.mjs';
 import { liveFleet } from '../p4.mjs';
+import { servicePushLease } from '../lib/stateservice.mjs';
 import { mergedKinds } from '../lib/round.mjs';
 import { mark, readRecords, writeRecord } from '../lib/state.mjs';
 import { Fail, git, makeGh, methodOf } from '../lib/util.mjs';
@@ -459,4 +460,102 @@ test('liveFleet maps the /statuses view to live counts, and is null-safe (static
   // roles the view does not resolve (lanes, PROCESS) are left out, so pace.mjs takes them at their peak (conservative)
   const m = liveFleet({ roles: {}, counts: {} });
   assert.deepEqual(m, { arch: 0, coordinator: 0, root: 0, watcher: 0 });
+});
+
+// The push lease (the pacer redesign, option B; the owner's decision of 4 Dec 2026): where the product's state service hands
+// out GitHub's six pushes a minute to one repository, a push takes a lease from it instead of its static slice of the peak
+// fleet; on any failure of the service the static share holds, exactly as before.
+const push = (c, f, role = 'coordinator', slug = 'o/a') => take({ kind: 'push', role, slug, file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+
+test('push lease: a granted lease pushes at once, where the static share would have the coordinator wait 6.15 minutes', () => {
+  try {
+    const asked = [];
+    setPushLeaseProbe((q) => { asked.push(q); return { go: true, at: T0, granted: asked.length, cap: 6, windowMs: 60000 }; });
+    const c = clock();
+    const f = file();
+    for (let i = 0; i < 3; i++) push(c, f);
+    assert.deepEqual(c.waits, []);
+    assert.deepEqual(asked, Array.from({ length: 3 }, () => ({ slug: 'o/a', role: 'coordinator' })));
+    // each leased push is recorded in the machine's file too, so a later fallback to the static share still sees it
+    assert.deepEqual(paceState(f).pushes['o/a'], [T0, T0, T0]);
+  } finally {
+    setPushLeaseProbe(null);
+  }
+});
+
+test('push lease: a refused lease waits for the time the service names, saying so, then asks again and pushes', () => {
+  try {
+    const answers = [{ go: false, retryAt: T0 + 45000, waitMs: 45000, cap: 6 }, { go: true }];
+    let asked = 0;
+    setPushLeaseProbe(() => answers[asked++]);
+    const c = clock();
+    const f = file();
+    push(c, f);
+    assert.deepEqual(c.waits, [45000]);
+    assert.equal(asked, 2);
+    assert.match(c.said[0], /^p4: waiting 45 s for the product's push lease for o\/a \(GitHub's six pushes a minute to one repository, shared by its sessions\)$/);
+    assert.deepEqual(paceState(f).pushes['o/a'], [T0 + 45000]);
+    // with no waitMs, retryAt is read against this machine's clock; a lease that would take past LONGEST fails as G2 does
+    asked = 0;
+    answers.splice(0, 2, { go: false, retryAt: c.t + 20000 }, { go: true });
+    push(c, f);
+    assert.equal(c.waits.at(-1), 20000);
+    setPushLeaseProbe(() => ({ go: false, waitMs: 31 * 60000 }));
+    assert.throws(() => push(c, f), (e) => e instanceof Fail && /push lease for o\/a .* would take 31 minutes: run the command again after /.test(e.message));
+  } finally {
+    setPushLeaseProbe(null);
+  }
+});
+
+test('push lease: any failure of the probe falls back to the static share, unchanged, and is not asked again', () => {
+  for (const broken of [() => { throw new Fail('the state service did not answer'); }, () => null, () => ({ go: 'yes' }), () => ({ go: false }), () => 'garbled']) {
+    try {
+      let asked = 0;
+      setPushLeaseProbe(() => { asked++; return broken(); });
+      const c = clock();
+      const f = file();
+      push(c, f);
+      push(c, f);
+      // the coordinator's static 0.1625 a minute: one push every 6.15 minutes, as with no service at all
+      assert.deepEqual(c.waits, [369231], String(broken));
+      assert.match(c.said[0], /the coordinator share of pushes to o\/a, one every 6\.15 minutes$/);
+      assert.equal(asked, 1, 'a failed probe is not asked again by this command');
+    } finally {
+      setPushLeaseProbe(null);
+    }
+  }
+  // a failure after a wait falls back too, and the static share sees the pushes the lease granted before it
+  try {
+    const answers = [{ go: true }, { go: false, waitMs: 30000 }];
+    let asked = 0;
+    setPushLeaseProbe(() => { if (asked >= answers.length) throw new Error('gone'); return answers[asked++]; });
+    const c = clock();
+    const f = file();
+    push(c, f); // leased at T0
+    push(c, f); // refused, waits 30 s, the service is gone: the static share counts the leased push at T0
+    assert.deepEqual(c.waits, [30000, 369231 - 30000]);
+    assert.deepEqual(paceState(f).pushes['o/a'], [T0, T0 + 369231]);
+  } finally {
+    setPushLeaseProbe(null);
+  }
+});
+
+test('push lease: with no probe (the PROCESS repository, a GitHub-backend product) every push keeps its static share', () => {
+  setPushLeaseProbe(null);
+  const c = clock();
+  const f = file();
+  push(c, f);
+  push(c, f);
+  assert.deepEqual(c.waits, [369231]);
+});
+
+test('push lease: the client posts the repository and role to the product\'s push-lease route, with a short timeout', () => {
+  const calls = [];
+  const cfg = { state: { url: 'https://state.example', product: 'proddy' } };
+  const got = servicePushLease(cfg, 'o/a', 'coordinator', { call: (...a) => { calls.push(a); return { go: true }; } });
+  assert.deepEqual(got, { go: true });
+  assert.equal(calls[0][1], '/p/proddy/push-lease');
+  assert.deepEqual(calls[0][2].body, { slug: 'o/a', role: 'coordinator' });
+  assert.equal(calls[0][2].method, 'POST');
+  assert.ok(calls[0][2].timeoutMs <= 3000);
 });

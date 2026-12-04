@@ -7,7 +7,9 @@
 //   gh call but a GET), held to its role's shares (MINUTE, HOUR); ARCH's hour also carries a charge of JOB_CHARGE for
 //   each job it opens, kept here only (nothing is written to GitHub for it);
 // - at least one second between content writes (GitHub's best practice; G1);
-// - 6 pushes a minute per repository: each role's share of a push a minute to one repository (PUSHES);
+// - 6 pushes a minute per repository: where the product's state service hands out push leases, a lease from it (the six
+//   shared race-free across the product's machines); else, or where it fails, each role's share of a push a minute to one
+//   repository (PUSHES);
 // - the primary limit, 5,000 an hour: where an answer says x-ratelimit-remaining 0, every request of the machine waits
 //   until x-ratelimit-reset (`primaryUntil`);
 // - a secondary limit's refusal: every write of the machine waits until the time the refusal gives (K4, `notBefore`).
@@ -109,6 +111,29 @@ function liveNow() {
   try { const v = probe(); liveSeen = v && typeof v === 'object' ? v : null; } catch { liveSeen = null; }
   liveProbe = probe;
   return liveSeen;
+}
+
+let pushLeaseProbe = null;
+let leaseBroken = false;
+/**
+ * Asks the product's state service for one push to a repository ({ slug, role } -> its answer; p4.mjs sets it on the
+ * service backend only). A git push answers with no rate-limit header, so no machine can see GitHub's six a minute coming;
+ * the service's one object can hand them out race-free across every machine, so a lone session pushes when it needs to
+ * instead of once in its static slice of the peak fleet. Unset — the PROCESS repository, a product on the GitHub backend —
+ * every push keeps its role's static share (pushWindow), as before.
+ */
+export const setPushLeaseProbe = (fn) => { pushLeaseProbe = fn; leaseBroken = false; };
+/** A refused lease is asked again no sooner than this, so a lease near its time does not spin the service. */
+const LEASE_MIN_WAIT = 250;
+/** The probe's answer as { go: true } or { waitMs }; null for anything else (a throw, a garbled answer). */
+function leaseNow(slug, role, nowMs) {
+  let a;
+  try { a = pushLeaseProbe({ slug, role }); } catch { return null; }
+  if (a?.go === true) return { go: true };
+  if (a?.go !== false) return null;
+  // the service's own wait, where it gives one, so a clock apart from the service's does not stretch or cut it
+  const ms = Number.isFinite(a.waitMs) ? a.waitMs : Number.isFinite(a.retryAt) ? a.retryAt - nowMs() : NaN;
+  return Number.isFinite(ms) ? { waitMs: Math.max(ms, LEASE_MIN_WAIT) } : null;
 }
 
 /** ARCH's hour carries, for each job it opens with `open --module`, one job's hourly share (K3). */
@@ -248,6 +273,30 @@ function record(s, { kind, slug, now }) {
 }
 
 /**
+ * A push under the service's lease: asks, waits for the time a refusal names (saying so past SAY_AFTER, failing past
+ * LONGEST, as every wait here does), asks again, and on a grant records the push in the file as every push is, so the
+ * static share still sees it should a later push fall back. False, having pushed nothing, where the probe fails or answers
+ * garbled at any point: the caller then holds the push to the role's static share, exactly as with no service, and this
+ * command asks the probe no more.
+ */
+function leasedPush({ role, slug, file, first, nowMs, wait, say }) {
+  const why = `the product's push lease for ${slug} (GitHub's six pushes a minute to one repository, shared by its sessions)`;
+  let said = false;
+  for (let i = 0; ; i++) {
+    const a = leaseNow(slug, role, nowMs);
+    if (!a) { leaseBroken = true; return false; }
+    if (a.go) {
+      withLock(file, () => { const s = load(file); const now = nowMs(); record(s, { kind: 'push', slug, now }); save(file, s, now); });
+      return true;
+    }
+    const until = nowMs() + a.waitMs;
+    if (until - first > LONGEST || i > 10000) throw new Fail(`waiting for ${why} would take ${Math.ceil((until - first) / 60000)} minutes: run the command again after ${utc(until)}`);
+    if (!said && a.waitMs > SAY_AFTER) { say(`p4: waiting ${Math.ceil(a.waitMs / 1000)} s for ${why}`); said = true; }
+    wait(a.waitMs);
+  }
+}
+
+/**
  * Waits until the request has room under every limit that applies to it, then takes its place, under the file's lock
  * (so parallel p4 commands never take the same place); the wait itself is outside the lock. Prints one line (`say`) when
  * the wait is longer than ten seconds, naming the share; fails, naming the time after which to run the command again,
@@ -255,6 +304,9 @@ function record(s, { kind, slug, now }) {
  */
 export function take({ kind, role = currentRole(), slug = null, file = PACE_FILE, nowMs = Date.now, wait = realSleep, say = (l) => console.error(l) } = {}) {
   const first = nowMs();
+  // where the product's state service hands out push leases, a push takes one instead of its static share; on any failure
+  // of the service it falls through to the static share below, unchanged
+  if (kind === 'push' && slug && pushLeaseProbe && !leaseBroken && leasedPush({ role, slug, file, first, nowMs, wait, say })) return;
   let said = false;
   let stopped = false;
   let live = null;

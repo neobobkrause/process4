@@ -10,6 +10,15 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
 const sha256 = async (text) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 const MAX_BODY = 256 * 1024; // one event; a Durable Object's SQLite takes at most 8 MB in a row (D1: 2 MB), and the snapshot row holds all state
 
+// The push lease (the pacer redesign, option B, 4 Dec 2026). GitHub takes about six pushes a minute to one repository,
+// and a `git push` answers with no rate-limit header, so no machine can see the limit coming; each machine alone can only
+// hold its role's static slice of the peak fleet. The product's one object runs each request alone, so it can hand out
+// the six race-free across every machine of the product: a push asks first, and goes only on a grant.
+const PUSH_CAP = 6;
+const PUSH_WINDOW = 60000;
+const SLUG = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+const short = (v) => (typeof v === 'string' && v.length <= 100 ? v : null);
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -40,6 +49,10 @@ export class P4StateProduct extends DurableObject {
       at TEXT NOT NULL, received TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT, body TEXT NOT NULL, hash TEXT NOT NULL)`);
     this.sql.exec('CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), v INTEGER, seq INTEGER, state TEXT)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, data TEXT, seq INTEGER, at TEXT)');
+    // The push grants of the last minute, kept on disk (not in memory) so a restart of the object cannot forget them and
+    // grant a seventh push in the same minute. Apart from the event log: a lease is pacing, not a fact of development.
+    this.sql.exec('CREATE TABLE IF NOT EXISTS push_leases (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, at INTEGER NOT NULL, role TEXT, session TEXT)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS push_leases_slug_at ON push_leases (slug, at)');
     const snap = this.sql.exec('SELECT v, seq, state FROM snapshot WHERE id = 1').toArray()[0];
     const top = this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS m FROM events').one().m;
     if (snap && snap.v === REDUCER_VERSION) {
@@ -105,6 +118,29 @@ export class P4StateProduct extends DurableObject {
     }
   }
 
+  // One push to the repository `slug`: granted (and recorded at the object's now) where fewer than PUSH_CAP were granted
+  // in the last PUSH_WINDOW, else refused with the time the oldest grant ages out. Nothing here awaits, so the count and the
+  // grant are one step no other request can enter. Only an import key may give `now` (as only it may give an event its
+  // time), for tests and replays; grants older than a window are pruned by the real clock, so a given time cannot erase
+  // the live window.
+  pushLease(role, input) {
+    const { slug, role: who = null, session = null, now: given } = input || {};
+    if (typeof slug !== 'string' || !SLUG.test(slug)) return json({ error: 'name the repository as owner/name' }, 400);
+    if (given !== undefined && role !== 'import') return json({ error: 'only an import key may give a lease its time; the object stamps it' }, 403);
+    if (given !== undefined && !Number.isFinite(given)) return json({ error: 'now is a time in ms' }, 400);
+    const real = Date.now();
+    const now = given ?? real;
+    this.sql.exec('DELETE FROM push_leases WHERE at <= ?', Math.min(now, real) - PUSH_WINDOW);
+    const recent = this.sql.exec('SELECT at FROM push_leases WHERE slug = ? AND at > ? AND at <= ? ORDER BY at', slug, now - PUSH_WINDOW, now).toArray().map((r) => r.at);
+    if (recent.length >= PUSH_CAP) {
+      // the window has room again when enough of the oldest grants age out to leave PUSH_CAP - 1
+      const retryAt = recent[recent.length - PUSH_CAP] + PUSH_WINDOW;
+      return json({ go: false, retryAt, waitMs: retryAt - now, cap: PUSH_CAP, windowMs: PUSH_WINDOW });
+    }
+    this.sql.exec('INSERT INTO push_leases (slug, at, role, session) VALUES (?, ?, ?, ?)', slug, now, short(who), short(session));
+    return json({ go: true, at: now, granted: recent.length + 1, cap: PUSH_CAP, windowMs: PUSH_WINDOW });
+  }
+
   async fetch(req) {
     const url = new URL(req.url);
     const role = req.headers.get('x-p4-role');
@@ -116,6 +152,7 @@ export class P4StateProduct extends DurableObject {
     try {
       switch (`${req.method} ${url.pathname}`) {
         case 'POST /events': return this.append(role, await req.json());
+        case 'POST /push-lease': return this.pushLease(role, await req.json());
         case 'GET /events': return json(this.sql.exec('SELECT seq, key, at, received, kind, actor, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?', Number(q.after || 0), Math.min(Number(q.limit || 500), 5000)).toArray().map((r) => ({ ...r, body: JSON.parse(r.body) })));
         case 'GET /brief': return json(brief(s, { role: q.role || 'arch', session: q.session || null, now, y, max: Number(q.max || 8000) }));
         case 'GET /next': return json(next(s, { now }));
