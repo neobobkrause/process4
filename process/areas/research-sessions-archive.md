@@ -28,3 +28,7 @@ conversion) is only in its container — rescue = switch that session Auto→Acc
 create_session allow; **B** roles out of Auto (reintroduces prompts); **C** no change (work keeps stalling). Likely-not-proven:
 the CLI 2.1.334→2.1.335 bump as the "why now". Surfaced in chat + on the standing page; awaiting his marked word on A and his
 hand on the rescue. **RESOLVED:** `decisions/classifier.md`.
+
+**Sessions reach for `gh` first (4 Dec)** **RESOLVED** (B1) — `gh-first-04dec.md`: the harness prompt says "use the gh CLI for ALL GitHub
+interactions", settings deny `gh *`, and no product starting text names the tool as the only door before the first act.
+Options A (no change), B (one folded sentence per starting text, recommended), C (a line in each product's CLAUDE.md).
