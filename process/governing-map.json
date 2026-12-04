@@ -1647,15 +1647,20 @@
       "path": "process/areas/research-sessions.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 151,
+      "bytes": 466,
       "header": null,
-      "lines": 2,
+      "lines": 6,
       "last_section": null,
       "homes": [
         {
           "subject": "(preamble)",
           "line": 1,
           "key": "process/areas/research-sessions.md§(preamble)"
+        },
+        {
+          "subject": "Workers by default in PROCESS, ARCH and lanes (4 Dec)",
+          "line": 4,
+          "key": "process/areas/research-sessions.md§workers by default in process arch and lanes 4 dec"
         }
       ]
     },
