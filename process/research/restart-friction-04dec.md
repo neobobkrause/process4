@@ -1,0 +1,74 @@
+# civicsmith's restart on the new account: the friction audit (4 Dec 2026)
+
+PROCESS #56, on the owner's ask (4 Dec): "You really should look at the transcripts of ARCH and coordinator… You need to
+work with these sessions/roles to determine whether they are flaws that can/should be fixed." Grounds: four workers read the
+whole transcripts of ROOT #20 (and the abandoned first ROOT attempt), watcher #40, ARCH #46, coordinator #25, and the
+refreshed cohort coordinator #26, ARCH #47, watcher #41; ROOT #20's own report; the harness documentation
+(code.claude.com/docs/en/permissions, "Wrappers"); and my own session's permission decisions. Friction took roughly
+13–22 of every 30–35 minutes of a role's time; no act was refused outright.
+
+## Findings, by cause
+
+**F1. The `p4` allow rules never match (all roles, both repositories).** Every `P4_ROLE=<role> node …/tool/p4.mjs …` line, standalone
+or not, carried `permission_decision: {decision: accept, reason_type: classifier}` — 67 of 67 Bash calls in ROOT/watcher, 41 of 41
+in the refreshed cohort, and my own `P4_ROLE=process node tool/p4.mjs latest-version` (00:19Z). Read/Grep show `reason_type: rule`,
+so rules are read. The harness documents why: "Claude Code also strips a leading assignment of certain known-safe environment
+variables… An allow rule won't match past an assignment of any other variable." `P4_ROLE` is not among them. So the classifier
+mitigation ("Decision: adopt A", 3 Dec; dd4) rests on a rule that cannot fire: every p4 command still runs on the classifier's
+judgment, and one refusal stalls a role. (The dd4 entry's "measured" rule-accept of #54's write is not reproduced; it may have been
+read from a decision that was not the p4 line.) **A design question for the owner** — options below.
+
+**F2. A service record could not return to an earlier value (tool fault — FIXED here).** `serviceWriteRecord` keyed each
+`record.put` by its content hash alone, so A→B→A folded into the first A's event: the service wrote nothing and the tool printed
+"wrote". Measured: coordinator #26's lift `{stopped:false}` twice "wrote 37 bytes" and the stop still read true (00:11Z); it got
+through only by adding a `since`. The same silently drops a standing note's removal back to an earlier list, a round record
+returning to an earlier shape, and any toggle. Fixed: an update that knows the record it read skips only a write equal to it (the
+GitHub backend's K1 rule) and otherwise sends a fresh event under a unique key; making the records keeps the content key.
+`tool/lib/stateservice.mjs`, `recordstore.mjs`; three tests in `tool/test/recordstore.test.mjs`. PROCESS authority (a broken tool).
+
+**F3. A role's required reading can fail silently on `$HOME`.** The texts name the copy as `$HOME/process4/<commit>/…`; `$HOME` is
+`/root` while sessions work in `/home/user/<repo>`, and the file-reading tool does not expand `$HOME`. Coordinator #25's first Read
+failed ("File does not exist") and it never read the design; acting without part 6 §7 it told ARCH to HOLD the move and put a
+needless question to the owner. A starting-text matter (owner's word).
+
+**F4. Seed prompts read as untrusted.** A seed from `create_session` reaches the model as a background event. ARCH #46 refused it
+(fixed by the classifier-clause fold, PR 606); ARCH #47 and watchers #40/#41 still spent 1–2.6 min verifying before the fetch line.
+Residual; option B of 4 Dec (name the starter in the seed) remains available.
+
+**F5. Tool output and help.** `p4 help` exits 1 with names only (`--help` works); `p4 words` has no read; `p4 state write` with no
+record says "no record is named undefined"; `dashboard --html` ends with `ok`, so the panel HTML must be stripped by hand; outputs
+carry headers and `ok` lines that break reuse; the pacing message prints raw floats ("one every 1.5384666666666666 minutes").
+PROCESS authority (tool corrections), no gate.
+
+**F6. Pacing with nothing else running.** A coordinator's one-line record waited 241 s ("one every 6.15385 minutes"), because
+`branch` is paced as a push and the role's share is small; ARCH waited 41 s. While development is stopped no other session writes.
+The shares are the owner's decision (GitHub limits, K1–K5): a design question.
+
+**F7. Unclear text, stale records.** The stop's lift names no command ("Lift it the same way"); ARCH does not know what to do with a
+lift typed to it (it relayed and idled); ROOT has no written way to find the new-account PROCESS after a switch (ROOT's own report);
+civicsmith's record keeps the 17th move's lift-for-a-move precedent; the coordinator's handover pointed at an old-account panel; the
+lanes record still names an old-account ux lane live; ARCH's handover is a 33 KB log of every generation, which ARCH rebuilds by
+script. Mostly starting-text and record matters (owner's word, or the product's own records).
+
+**F8. Harness and environment, not the process's.** Messages from other sessions wait for the end of a turn (the coordinator's HOLD and
+retraction reached ARCH 6 min late); a 170 s `git fetch` timeout; the harness's stop hook fires on an unpushed commit during a pacing
+wait; republishing another generation's artifact requires reading the whole live page first (25,000-token Read limit).
+
+## Options for the owner (rule 1, "no change" included)
+
+**On F1 (the allow rules):**
+- **A. Put the role in the command, not in an environment variable.** The tool takes `--role <role>` (P4_ROLE still read, for
+  sessions already running); every starting text's `p4` becomes `node <copy>/tool/p4.mjs --role <role>`; each repository's
+  `.claude/settings.json` allow rule becomes `Bash(node /root/process4/*/tool/p4.mjs *)` (product) or `Bash(node tool/p4.mjs *)`
+  (here), which the owner merges. Unproven until measured: that auto mode keeps a node-script rule with a wildcard path (it drops
+  "broad" interpreter rules); measure `reason_type: rule` after the merge.
+- **B. A fixed path for the copy.** As A, plus the fetch line also makes `/root/process4/current` point at the fetched copy, so the
+  rule has no wildcard in its path (`Bash(node /root/process4/current/tool/p4.mjs *)`), the narrowest form auto mode keeps.
+- **C. No change.** The roles run on the classifier, as they have; a refusal stalls one until it is retried.
+
+**On F3 ($HOME):** write the copy's path as `/root/process4/<commit>` in the starting texts (the cloud's home), or have the fetch
+line print the absolute path to read from; or no change.
+
+**On F6 (pacing):** let a role borrow the idle shares while development is stopped (or below a load), or no change.
+
+**On F7:** each a small starting-text fold (the lift's command, a lift typed to ARCH, PROCESS re-linking after a switch), put together.

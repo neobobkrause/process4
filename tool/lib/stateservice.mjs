@@ -4,7 +4,7 @@
 // connectSync does. The functions keep the shapes state.mjs hands back, so the call sites are the same whichever backend
 // is in force (recordstore.mjs chooses). The transport is injectable so tests drive it with no network or child.
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Fail, fail } from './util.mjs';
 import { flushSpool, spoolEvent } from './spool.mjs';
@@ -81,12 +81,19 @@ export function serviceReadRecords(cfg, { call = syncCall } = {}) {
   return { issue: null, records };
 }
 
-// Writes one record as a record.put event. The idempotency key is the content hash, so an identical rewrite folds into a
-// duplicate (the service writes nothing) and a change makes a fresh event. The stored value is the whole record
-// { data, words }, which the merged service keeps under the record's key unchanged. Returns that value.
-export function serviceWriteRecord(cfg, key, data, words = '', { call = syncCall } = {}) {
+// Writes one record as a record.put event. The stored value is the whole record { data, words }, which the merged service
+// keeps under the record's key unchanged. Returns that value.
+// With the record as the command read it (`prev`, an update): a value the same as that is not written again, as on the
+// GitHub backend (the owner's decision K1); any other value goes as a fresh event under a key of its own, so a record can
+// return to a value it held before (a stop lifted, set and lifted again; a standing note removed, leaving an earlier list).
+// A key made from the content alone folded such a write into the earlier event, so the service wrote nothing while the tool
+// said it wrote (civicsmith's lift, 4 Dec 2026). Without `prev` (making the records, serviceCreate) the key stays the content
+// hash, so a second run collapses to duplicates. A retry from the outage spool resends the spooled event under its own key.
+export function serviceWriteRecord(cfg, key, data, words = '', { call = syncCall, prev } = {}) {
   const value = { data, words };
-  const id = `record.put:${key}:${sha256hex(JSON.stringify(value))}`;
+  const hash = sha256hex(JSON.stringify(value));
+  if (prev && sha256hex(JSON.stringify({ data: prev.data ?? {}, words: prev.words ?? '' })) === hash) return value;
+  const id = prev ? `record.put:${key}:${hash}:${randomUUID()}` : `record.put:${key}:${hash}`;
   // The live write path: a service outage spools the record rather than losing it (flushed on the next contact).
   serviceSend(cfg, { key: id, kind: 'record.put', body: { key, data: value } }, { call });
   return value;

@@ -81,3 +81,49 @@ test('recordStore picks GitHub by default and the service when process.json name
   assert.deepEqual(store.readRecords().records.wakes.data, { root_last_woke: '2026-11-20T10:00Z' });
   assert.equal(gh.s.issues.length, 0); // the service path never touched GitHub
 });
+
+// civicsmith, 4 Dec 2026: the coordinator's `state write stop` of { stopped: false } printed "wrote" but the record still
+// read stopped: true, because a key made from the content alone folded the write into an earlier lift's event. An update
+// that knows the record it read is written as a fresh event, so a record can return to any value it held before.
+test('an update returns a record to a value it held before (stop lifted, set, lifted again; a note removed)', () => {
+  const svc = fakeService();
+  const opt = { call: svc.call };
+  const put = (key, data) => {
+    const { records } = serviceReadRecords(CFG, opt);
+    serviceWriteRecord(CFG, key, data, '', { ...opt, prev: records[key] });
+    return serviceReadRecords(CFG, opt).records[key].data;
+  };
+  assert.deepEqual(put('stop', { stopped: true, since: 'a' }), { stopped: true, since: 'a' });
+  assert.deepEqual(put('stop', { stopped: false }), { stopped: false });
+  assert.deepEqual(put('stop', { stopped: true, since: 'a' }), { stopped: true, since: 'a' });
+  assert.deepEqual(put('stop', { stopped: false }), { stopped: false }, 'the second lift lands');
+  assert.deepEqual(put('standing-notes', { notes: [] }), { notes: [] });
+  assert.deepEqual(put('standing-notes', { notes: [{ kind: 'slot-number', n: 0 }] }), { notes: [{ kind: 'slot-number', n: 0 }] });
+  assert.deepEqual(put('standing-notes', { notes: [] }), { notes: [] }, 'removing the note back to the earlier list lands');
+});
+
+test('an update the same as the record it read writes nothing; making the records stays idempotent by content', () => {
+  const svc = fakeService();
+  const opt = { call: svc.call };
+  serviceWriteRecord(CFG, 'stop', { stopped: false }, '', opt);
+  const n = svc.posted.length;
+  const { records } = serviceReadRecords(CFG, opt);
+  serviceWriteRecord(CFG, 'stop', { stopped: false }, '', { ...opt, prev: records.stop });
+  assert.equal(svc.posted.length, n, 'an identical rewrite is not sent (K1)');
+  serviceWriteRecord(CFG, 'stop', { stopped: false }, '', opt);
+  assert.equal(svc.posted.at(-1).key, svc.posted[0].key, 'without the record read, the key is the content hash, as before');
+});
+
+test('the service backend of recordStore passes the record it read, so a lift through state write lands', () => {
+  const svc = fakeService();
+  const opt = { call: svc.call };
+  serviceWriteRecord(CFG, 'stop', { stopped: false }, '', opt);
+  serviceWriteRecord(CFG, 'stop', { stopped: true, since: 'x' }, '', { ...opt, prev: serviceReadRecords(CFG, opt).records.stop });
+  const root = makeRepo(productFiles());
+  write(root, { 'process.json': config({ state: { url: 'https://svc.example/', product: 'proddy' } }) });
+  const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  const store = recordStore(ctx);
+  const { issue, records } = store.readRecords();
+  store.writeRecord(issue, records, 'stop', { stopped: false }, '');
+  assert.deepEqual(serviceReadRecords(CFG, opt).records.stop.data, { stopped: false });
+});
