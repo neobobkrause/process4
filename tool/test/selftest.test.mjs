@@ -84,12 +84,18 @@ test('self-test runs each needed suite once, in order, and writes one SHA-named 
     comments: () => comments,
     addComment: (_s, _n, body) => comments.push({ id: comments.length + 1, body }),
     editComment: (_s, id, body) => { comments.find((c) => c.id === id).body = body; },
+    // a ready pull request: the gate run that started before the record failed, so a pass asks GitHub to run it again
+    runsForHead: () => [{ id: 41, name: 'tool-tests', status: 'completed', conclusion: 'failure', created_at: '2026-12-04T09:59Z' },
+      { id: 40, name: 'other', status: 'completed', conclusion: 'failure', created_at: '2026-12-04T09:59Z' }],
+    rerunRun: (_s, id) => { reran.push(id); return true; },
   };
+  const reran = [];
   const ctx = { root, slug: 'o/p', gh, log: () => {}, nowMs: () => Date.parse('2026-12-04T10:00:00Z') };
   const ran = [];
   const runner = (fails) => (suite) => { ran.push(suite); return { passed: suite !== fails, runtime_s: 30, output: `${suite} out` }; };
   assert.equal(selfTest(ctx, null, { run: runner(null) }), 0);
   assert.deepEqual(ran, all);
+  assert.deepEqual(reran, [41]); // only the tool-tests run, and only after a pass
   const d1 = selfTestRecordOf(comments);
   assert.equal(d1.commit, head);
   assert.deepEqual(d1.suites, all.map((s) => pass(s, 30)));
@@ -99,6 +105,7 @@ test('self-test runs each needed suite once, in order, and writes one SHA-named 
   assert.equal(selfTest(ctx, 7, { run: runner('notice-proof') }), 1);
   assert.deepEqual(ran, all); // every needed suite still runs, so the record shows them all
   assert.equal(comments.length, 1); // rewritten in place, not a second comment
+  assert.deepEqual(reran, [41]); // a failure asks for no re-run
   assert.equal(selfTestRecordOf(comments).suites.find((s) => s.suite === 'notice-proof').passed, false);
   assert.throws(() => selfTestVerdict(root, { base, head, record: selfTestRecordOf(comments), ...q }), /says notice-proof did not pass/);
 });

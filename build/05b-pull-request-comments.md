@@ -1,4 +1,4 @@
-Length: 67 lines. Last section: "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's".
+Length: 65 lines. Last section: "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's".
 
 # Process4 build text 5b: the comments on pull requests
 
@@ -56,12 +56,10 @@ The test record, `<!-- process4-test-record -->`, is written only by the session
 - `modules` names the modules whose tests ran; with scope `whole module`, those whose whole tests ran on the merged result of the head into the base. `notify` reads it for the whole-tests exception (section 6), where the record is a pass made at a commit from which the merge commit differs in uses files at most.
 - `fails_total` counts the fail results across every run on the pull request, with no reset; `failed-runs` reads it (the design, part 4, section 10).
 
-The self-test record, `<!-- process4-self-test-record -->`, is the records-check gate's record for a suite over three minutes (build text 1, section 6; the owner's "Decision: the Comment-based approach" and "Decision: A", 2 December 2026). The gate is ready but dormant — no current suite exceeds three minutes (the notice proof measures ~57s) — so none is written today; when a suite grows past three minutes, `p4 self-test` writes it, in the session that ran the suite, rewritten in place:
+The self-test record, `<!-- process4-self-test-record -->`, is the process's own repository's: written by `p4 self-test` in PROCESS's session, rewritten in place, and read by its `tool-tests` run, which passes only where `commit` is the head and every suite the change needs is listed as passed (build text 1, section 6):
 
 ```json
-{ "suite": "notice-proof", "commit": "<head sha>", "passed": true, "runtime_s": 128, "node": "v22.23.5", "written": "2026-12-02T10:00Z" }
+{ "commit": "<head sha>", "suites": [ { "suite": "tool-fast", "passed": true, "runtime_s": 52 } ], "node": "v22.23.5", "written": "2026-12-04T15:00Z" }
 ```
-
-- The `tool-tests` run reads it (with the read-only `pull-requests: read` scope) and runs `p4 self-test verdict`, which runs no proof and passes where `suite` is `notice-proof`, `passed` is true, and `commit` is the head commit; otherwise it refuses (`run p4 self-test`). A new commit changes the head, so the record no longer names it and the proof is run again — fail-safe. The suites at or under three minutes still re-run on the clean machine.
 
 The notice comments, `<!-- process4-notice -->`, are on a merged provider's pull request, not a job's. `notify`, in ARCH's session, writes there the uses of each told user with no open job, once for each merge: each comment one JSON block `{ "from", "merged", "part", "users": { <module>: <its uses> } }`, under 60,000 characters, as many as needed, rewritten in place by a second run for the same merge. The waiting-work record names only the module, the provider and the merged pull request (section 2); `open --module` reads the uses from here.

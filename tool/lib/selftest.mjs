@@ -21,6 +21,7 @@ export const SELFTEST_MARK = 'process4-self-test-record';
 const short = (s) => String(s).slice(0, 10);
 const utc = (ms) => new Date(ms).toISOString().replace(/:\d\d(\.\d+)?Z$/, 'Z');
 const SHA = /^[0-9a-f]{40}$/;
+const GATE = 'tool-tests';
 const NPM_CI = ['npm', ['ci', '--no-audit', '--no-fund']];
 
 // Each suite, in the order run: the files whose change needs it, and the commands that run it, in its folder. The patterns
@@ -122,8 +123,22 @@ export function selfTest(ctx, n, { run = runSuite } = {}) {
     return 1;
   }
   ctx.log(`${needed.join(', ')} passed on ${process.version}; wrote the self-test record on pull request ${pr.number} for ${short(pr.head.sha)}`);
-  ctx.log('mark the pull request ready; the gate reads the record and re-runs no test');
+  if (pr.draft) ctx.log('mark the pull request ready; the gate reads the record and re-runs no test');
+  else askGateRerun(ctx, pr.head.sha);
   return 0;
+}
+
+// On a ready pull request, a gate run that started before the record was written read none and failed: ask GitHub to run the
+// newest `tool-tests` run on the head again, so it reads the record (as `p4 test` does for a product, testrun.mjs askRerun). A
+// run that passed is left; a refusal (a run still going) is said and passed over.
+function askGateRerun(ctx, head) {
+  const runs = (ctx.gh.runsForHead(ctx.slug, head) || []).filter((r) => r.name === GATE)
+    .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)) || (y.id - x.id));
+  const r = runs[0];
+  if (!r) { ctx.log(`no ${GATE} run on ${short(head)} yet; the next one reads the record`); return; }
+  if (r.status === 'completed' && r.conclusion === 'success') { ctx.log(`the newest ${GATE} run on ${short(head)} has passed already: ${r.html_url}`); return; }
+  if (ctx.gh.rerunRun(ctx.slug, r.id)) ctx.log(`asked GitHub to run ${GATE} again on ${short(head)}, to read the record: ${r.html_url}`);
+  else ctx.log(`GitHub refused to run ${GATE} again on ${short(head)} (${r.status}${r.conclusion ? `, ${r.conclusion}` : ''}); ask again when it ends: ${r.html_url}`);
 }
 
 /**
