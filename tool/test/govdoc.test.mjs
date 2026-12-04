@@ -231,6 +231,14 @@ test('the index kind: preamble, headings, top-level bullets and bold-led paragra
   assert.deepEqual(checkMap(buildMap(root)), []); // no length header is asked of an index
 });
 
+// A wrapped line that begins with `#` (a session number, `#54's …`) is not a heading, so a `**` line after it continues
+// the paragraph and opens no entry; else `doc archive` would split one entry in two.
+test('the index kind: a wrapped line beginning with # is no heading', () => {
+  const text = '# T\n\n**An entry** — x, by\n#54\'s word.\n**bold** inside it **RESOLVED.**\n\n## 2. A heading\n**Opens** an entry.\n';
+  const root = dir({ 'process.json': JSON.stringify({ governing: [{ group: 'indexes', kind: 'index', files: ['p/README.md'] }] }), 'p/README.md': text });
+  assert.deepEqual(buildMap(root).documents[0].homes.map((h) => h.line), [1, 3, 7, 8]);
+});
+
 test('the default set governs the indexes; a repository that governs nothing needs no map', () => {
   const g = governingSet(null).find((x) => x.group === 'indexes');
   assert.equal(g.kind, 'index');
@@ -253,4 +261,17 @@ test('the area kind: area indexes and their archives, an index\'s homes, and the
   assert.deepEqual(fs.map((f) => f.kind), ['area-over-max']);
   assert.match(fs[0].message, /over the 12000-byte area-index limit; split it into two areas/);
   assert.equal(governingSet(null).find((g) => g.group === 'areas').dir, 'process/areas/');
+});
+
+// S2: the record one file per subject, in process/decisions/, governed with the old record files in one group, so a subject
+// held in both is a two-home subject.
+test('the default set governs process/decisions/ as the record, one group with the old record files', () => {
+  const rec = governingSet(null).filter((g) => g.group === 'record');
+  assert.deepEqual(rec.map((g) => [g.kind, g.dir ?? null]), [['subject', null], ['subject', 'process/decisions/']]);
+  const root = dir({ 'process/design-decisions.md': '### Subject: Shared\nx\n', 'process/decisions/shared.md': '### Subject: Shared\ny\n', 'process/decisions/other.md': '### Subject: Other\nz\n' });
+  const map = buildMap(root);
+  assert.deepEqual(map.documents.map((d) => [d.path, d.group, d.kind]), [['process/decisions/other.md', 'record', 'subject'], ['process/decisions/shared.md', 'record', 'subject'], ['process/design-decisions.md', 'record', 'subject']]);
+  const fs = checkMap(map);
+  assert.deepEqual(kinds(fs), ['duplicate-home']);
+  assert.match(fs[0].message, /subject "Shared" also appears in process\/decisions\/shared\.md/);
 });

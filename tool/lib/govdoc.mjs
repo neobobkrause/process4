@@ -26,6 +26,10 @@ export const ARCHIVE_RE = /-archive(-\d+)?\.md$/;
 const DEFAULT_SET = [
   { group: 'design', kind: 'section', dir: 'design/' },
   { group: 'record', kind: 'subject', files: ['process/design-decisions.md', 'process/design-decisions-2.md', 'process/design-decisions-3.md', 'process/design-decisions-4.md'] },
+  // The record one file per subject (the owner's S2, 4 Dec 2026): `process/decisions/<subject>.md`, each one `### Subject:`
+  // home, behind process/decisions-index.md. The same group as the files above while they remain, so a subject in both is
+  // a two-home subject.
+  { group: 'record', kind: 'subject', dir: 'process/decisions/' },
   { group: 'build', kind: 'section', dir: 'build/' },
   { group: 'starting', kind: 'file', dir: 'starting_texts/' },
   // The indexes a role reads at start (the discipline gate, process/research/discipline-gate-04dec.md): each entry is a home,
@@ -98,7 +102,7 @@ function indexHomes(path, text) {
   lines.forEach((l, i) => {
     if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return; }
     if (fence) return;
-    const opens = i === 0 || !lines[i - 1].trim() || /^#/.test(lines[i - 1]);
+    const opens = i === 0 || !lines[i - 1].trim() || /^#{1,6} /.test(lines[i - 1]);
     let m;
     if ((m = /^#{2,6} +(.+?)\s*$/.exec(l))) add(m[1], i + 1, wordsOf(m[1]).join(' '));
     else if (/^- \S/.test(l)) add(l.slice(2).trim().split(/\s+/).slice(0, 8).join(' '), i + 1, wordsOf(l.slice(2)).slice(0, 8).join(' '));
