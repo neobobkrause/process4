@@ -231,6 +231,14 @@ test('the index kind: preamble, headings, top-level bullets and bold-led paragra
   assert.deepEqual(checkMap(buildMap(root)), []); // no length header is asked of an index
 });
 
+// A wrapped line that begins with `#` (a session number, `#54's …`) is not a heading, so a `**` line after it continues
+// the paragraph and opens no entry; else `doc archive` would split one entry in two.
+test('the index kind: a wrapped line beginning with # is no heading', () => {
+  const text = '# T\n\n**An entry** — x, by\n#54\'s word.\n**bold** inside it **RESOLVED.**\n\n## 2. A heading\n**Opens** an entry.\n';
+  const root = dir({ 'process.json': JSON.stringify({ governing: [{ group: 'indexes', kind: 'index', files: ['p/README.md'] }] }), 'p/README.md': text });
+  assert.deepEqual(buildMap(root).documents[0].homes.map((h) => h.line), [1, 3, 7, 8]);
+});
+
 test('the default set governs the indexes; a repository that governs nothing needs no map', () => {
   const g = governingSet(null).find((x) => x.group === 'indexes');
   assert.equal(g.kind, 'index');

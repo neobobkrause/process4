@@ -102,7 +102,7 @@ function indexHomes(path, text) {
   lines.forEach((l, i) => {
     if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return; }
     if (fence) return;
-    const opens = i === 0 || !lines[i - 1].trim() || /^#/.test(lines[i - 1]);
+    const opens = i === 0 || !lines[i - 1].trim() || /^#{1,6} /.test(lines[i - 1]);
     let m;
     if ((m = /^#{2,6} +(.+?)\s*$/.exec(l))) add(m[1], i + 1, wordsOf(m[1]).join(' '));
     else if (/^- \S/.test(l)) add(l.slice(2).trim().split(/\s+/).slice(0, 8).join(' '), i + 1, wordsOf(l.slice(2)).slice(0, 8).join(' '));
