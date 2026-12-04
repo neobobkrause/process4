@@ -123,7 +123,12 @@ export class P4StateProduct extends DurableObject {
         case 'GET /anomalies': return json(anomalies(s, { now, y, grace: Number(q.grace ?? 10) }));
         case 'GET /merge-queue': return json(mergeQueue(s, { now, y }));
         case 'GET /ledger': return json(ledger(s, { now }));
-        case 'GET /statuses': return json(statuses(s, { now }));
+        case 'GET /statuses': {
+          // the slot number lives in the standing-notes record, as for the dashboard below
+          const r = this.sql.exec('SELECT data FROM records WHERE key = ?', 'standing-notes').toArray()[0];
+          const v = r ? JSON.parse(r.data) : null;
+          return json(statuses(s, { now, notes: v?.data ?? v }));
+        }
         case 'GET /dashboard': {
           // round, the owner's stop and the slot number live in the shared-state RECORDS (stored as { data, words } by
           // tool/lib/stateservice.mjs writeRecord; their content is .data), not in events — so the dashboard reads them from

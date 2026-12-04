@@ -504,3 +504,13 @@ test('brief: bounded; lists are cut to fit', () => {
   assert.ok(small.bytes <= 4000, `${small.bytes}`);
   assert.ok(small.list_cap < 50);
 });
+
+// civicsmith ARCH #47, 4 Dec 2026: `p4 statuses` read slots.number null while a slot-number note stood, since the store has
+// no slots.set event; the dashboard read the note. statuses now reads the standing-notes record when it is passed in.
+test('statuses takes the slot number from the standing-notes record, as the dashboard does', () => {
+  const s = fold([]);
+  assert.equal(statuses(s, {}).slots.number, null);
+  const notes = { notes: [{ kind: 'slot-number', number: 3, written: '2026-12-03T10:00Z' }, { kind: 'slot-number', number: 0, written: '2026-12-03T22:17Z' }] };
+  assert.deepEqual(statuses(s, { notes }).slots, { number: 0, in_use: 0, free: 0 });
+  assert.equal(dashboard(s, { notes }).slots.number, 0);
+});

@@ -220,7 +220,9 @@ const isWalk = (x) => / walk #\d+$/.test(String(x.title || ''));
 // pure view/report; it stores and binds nothing. It resolves a standing role to its live session by the naming convention,
 // flags a conflict where more than one live session claims a role, gives each role's highest generation seen (archived
 // sessions included), and counts the slots in use (open jobs not blocked plus live walking sessions, design part 2 §5).
-export function statuses(s, { now = null } = {}) {
+// The slot number is the standing-notes record's latest `slot-number` note where the worker passes that record in (`notes`),
+// as the dashboard reads it; the store has no slots.set event source, so the event-derived s.slots is only the fallback.
+export function statuses(s, { now = null, notes = null } = {}) {
   const live = Object.entries(s.sessions).filter(([, v]) => !v.archived).map(([id, v]) => ({ id, ...v }));
   const jobSessions = new Set(Object.values(s.jobs).filter((j) => j.state === 'open' && j.session).map((j) => j.session));
   const gen = {};
@@ -244,7 +246,7 @@ export function statuses(s, { now = null } = {}) {
   const roleCount = Object.values(roles).reduce((n, r) => n + (r.conflict ? r.conflict.length : 1), 0);
   return {
     now, roles, generations: gen,
-    slots: s.slots ? { number: s.slots.number, in_use: inUse, free: Math.max(0, s.slots.number - inUse) } : { number: null, in_use: inUse, free: null },
+    slots: slotsOf(slotNumberFromNotes(notes) ?? s.slots?.number ?? null, inUse),
     counts: {
       live_sessions: live.length, role_sessions: roleCount, job_sessions: jobCount, walk_sessions: liveWalks.length,
       other_sessions: live.length - roleCount - jobCount - liveWalks.length,
@@ -306,6 +308,10 @@ export function planProgress(s) {
 // purposes (`plan`) is the store's; the current focus (charter) follows the current purpose, so both are shown.
 // The current slot number from a standing-notes record ({ notes: [...] } or a bare array): the latest `slot-number` note by
 // `written`, or null where none. The owner's stop and the slot number live in the shared-state RECORDS, not in events.
+function slotsOf(number, inUse) {
+  return number != null ? { number, in_use: inUse, free: Math.max(0, number - inUse) } : { number: null, in_use: inUse, free: null };
+}
+
 function slotNumberFromNotes(notes) {
   const list = Array.isArray(notes?.notes) ? notes.notes : Array.isArray(notes) ? notes : null;
   if (!list) return null;
