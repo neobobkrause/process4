@@ -1,6 +1,6 @@
 # The build texts: the index
 
-Length: 121 lines. Last section: "Build text 7".
+Length: 120 lines. Last section: "Build text 7".
 
 PROCESS reads this index in full and reads a build text, or gives it to a worker, when a question touches it; it reads a
 text in full before it changes it (design part 5, section 3). One line for each text and each section. Keep it current
@@ -31,8 +31,7 @@ sections are.
 - 3. The module list: the order file, each module's entry (`name`, `files`, `tests`, `public`), how the order is read.
 - 4. A module's requirements file: one line each, permanent numbers, `[met]`, who changes which part, the screen or journey ending.
 - 8. The ranking page, the owner's and ARCH's decision records, and a job's three comments.
-- 9. Not settled: the forms on a real product, another language, messages between running parts, a decision record past the
-  maximum.
+- 9. Not settled: the forms on a real product, another language, messages between running parts.
 
 ## Build text 2b
 

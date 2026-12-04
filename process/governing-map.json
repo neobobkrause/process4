@@ -74,12 +74,12 @@
       "path": "build/02-the-forms.md",
       "group": "build",
       "kind": "section",
-      "bytes": 8569,
+      "bytes": 8373,
       "header": {
-        "lines": 128,
+        "lines": 127,
         "last": "9. What could not be settled"
       },
-      "lines": 128,
+      "lines": 127,
       "last_section": "9. What could not be settled",
       "homes": [
         {
@@ -103,24 +103,9 @@
           "key": "02§4"
         },
         {
-          "subject": "Requirements",
-          "line": 74,
-          "key": "02§Requirements"
-        },
-        {
           "subject": "8. The ranking page, the two decision records, and a job's record",
           "line": 86,
           "key": "02§8"
-        },
-        {
-          "subject": "Slots",
-          "line": 102,
-          "key": "02§Slots"
-        },
-        {
-          "subject": "Money",
-          "line": 113,
-          "key": "02§Money"
         },
         {
           "subject": "9. What could not be settled",
@@ -491,12 +476,12 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6506,
+      "bytes": 6468,
       "header": {
-        "lines": 121,
+        "lines": 120,
         "last": "Build text 7"
       },
-      "lines": 121,
+      "lines": 120,
       "last_section": "Build text 7",
       "homes": [
         {
@@ -516,62 +501,62 @@
         },
         {
           "subject": "Build text 2b",
-          "line": 37,
+          "line": 36,
           "key": "README.md§Build text 2b"
         },
         {
           "subject": "Build text 2d",
-          "line": 43,
+          "line": 42,
           "key": "README.md§Build text 2d"
         },
         {
           "subject": "Build text 2c",
-          "line": 48,
+          "line": 47,
           "key": "README.md§Build text 2c"
         },
         {
           "subject": "Build text 3",
-          "line": 53,
+          "line": 52,
           "key": "README.md§Build text 3"
         },
         {
           "subject": "Build text 3b",
-          "line": 59,
+          "line": 58,
           "key": "README.md§Build text 3b"
         },
         {
           "subject": "Build text 3c",
-          "line": 67,
+          "line": 66,
           "key": "README.md§Build text 3c"
         },
         {
           "subject": "Build text 4",
-          "line": 72,
+          "line": 71,
           "key": "README.md§Build text 4"
         },
         {
           "subject": "Build text 5",
-          "line": 81,
+          "line": 80,
           "key": "README.md§Build text 5"
         },
         {
           "subject": "Build text 5b",
-          "line": 90,
+          "line": 89,
           "key": "README.md§Build text 5b"
         },
         {
           "subject": "Build text 5c",
-          "line": 95,
+          "line": 94,
           "key": "README.md§Build text 5c"
         },
         {
           "subject": "Build text 6",
-          "line": 101,
+          "line": 100,
           "key": "README.md§Build text 6"
         },
         {
           "subject": "Build text 7",
-          "line": 112,
+          "line": 111,
           "key": "README.md§Build text 7"
         }
       ]
@@ -954,7 +939,7 @@
       "path": "design/05b-records-of-decisions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 1171,
+      "bytes": 1102,
       "header": {
         "lines": 13,
         "last": "5. The records of decisions"
@@ -3247,7 +3232,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7182,
+      "bytes": 7181,
       "header": {
         "lines": 26,
         "last": "Rules"

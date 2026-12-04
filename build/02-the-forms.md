@@ -1,4 +1,4 @@
-Length: 128 lines. Last section: "9. What could not be settled".
+Length: 127 lines. Last section: "9. What could not be settled".
 
 # Process4 build text 2: the forms of the files the design names
 
@@ -22,8 +22,8 @@ Sections 5 and 6 (build text 2b) give the structured comment and the interface l
 | A module's requirements | `process/modules/<name>.md` | ARCH the text; the job the word `met` |
 | A module's uses file; the facility list | `process/modules/<name>.uses.json`; `process/modules/facilities.json` (section 10) | The tool, at each push; ARCH |
 | Ranking page | `process/ranking.md` | ARCH |
-| The owner's decisions on the product | `process/decisions-owner.md` | The coordinator |
-| ARCH's technical decisions | `process/decisions-arch.md` | ARCH |
+| The owner's decisions on the product | `process/decisions/owner.md` | The coordinator |
+| ARCH's technical decisions | `process/decisions/arch.md` | ARCH |
 | Procedures, release notes, tranche reports | `process/procedures/`, `process/releases/`, `process/reports/` | ARCH |
 | A job's kind, its record and its test record | Three comments on the job's own pull request (build text 5, section 5) | The tool: the job block in ARCH's session, the record and the test record in the job's |
 | The shared state's records | Comments on one issue (build text 5, sections 1 to 4) | One session each |
@@ -92,14 +92,14 @@ Next number: 4
 2. Principles: docs/principles.md
 3. Standards: docs/standards/
 4. Requirements: process/modules/<name>.md
-5. Design decisions: process/decisions-arch.md and each lane's folder
+5. Design decisions: process/decisions/arch.md and each lane's folder
 A lower one never overrides a higher one. A session that finds two in conflict follows the higher and tells ARCH.
 ```
 
-**The owner's decisions,** `process/decisions-owner.md`, written only by the coordinator. One entry for each subject, in subject order:
+**The two decision records.** Each is an index read at start, one line for each subject (`- Money: amounts are whole pence everywhere`), a new line only for a new subject, and one file per subject, opened when a question touches it. **The owner's decisions:** `process/decisions/owner.md` and `owner/<subject>.md`, written only by the coordinator:
 
 ```
-## Slots
+### Subject: Slots
 Rule now: ten jobs may run at once on this product.
 - 19 Nov 2026: "make it ten"
 Shown to the owner: 19 Nov 2026.
@@ -107,10 +107,10 @@ Shown to the owner: 19 Nov 2026.
 
 `Rule now` is rewritten in place when a decision changes it. The dated lines are his exact words, never edited; a new one goes below the last. `Shown to the owner` is the date he saw the rewritten entry, or `not yet`.
 
-**ARCH's decisions,** `process/decisions-arch.md`, written only by ARCH. It opens with `## Index`, one line for each subject (`- Money: amounts are whole pence everywhere`), kept in step with the entries in the same change; ARCH reads the index at start and an entry when a question touches it. Then the entries, in the same order by subject:
+**ARCH's decisions:** `process/decisions/arch.md` and `arch/<subject>.md`, written only by ARCH:
 
 ```
-## Money
+### Subject: Money
 Decision: amounts are whole pence everywhere; no module holds a fraction of a penny.
 Why: two modules rounded differently.
 Decided: 19 Nov 2026.
@@ -125,4 +125,3 @@ The `Decision` line is the one plain line the coordinator gives the owner. A cha
 1. **The forms of sections 5 and 6 on a real product** (build text 2b). Their recorded answers are among the tool's own tests (build text 1, section 6); none has run on a product.
 2. **A product in another language.** Sections 5 and 6 (build text 2b) are for plain JavaScript under TypeScript's reader. No other reader is built.
 3. **Messages between two separately running parts.** The mark is `@message` (build text 2b, section 5).
-4. **A decision record that outgrows the maximum.** The owner's dated words are never edited, so his record only grows. How it is split is the coordinator's and PROCESS's to settle.
