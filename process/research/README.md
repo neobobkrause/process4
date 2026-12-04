@@ -9,6 +9,14 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**The pacer redesign — flex to actual load (4 Dec)** — `pacer-redesign-04dec.md`: the owner asked to fix the pacer's
+divide-by-peak-concurrency (coordinator's ~6-min push wait); process3 had no pacer at all. The fix splits by GitHub's backstop:
+the REST-points and content-writes-per-minute limits flex to the live `/statuses` fleet (**Option A — BUILT** on
+`work/pacer-flex-load`, pace.test 24/24; safe — at peak flexed==static, an undercount is caught by primaryUntil/notBefore;
+degrades to static with no roster), but the **PUSH** limit (no response header to backstop) needs a central push-lease in the
+state-service Durable Object (**Option B — not built**, needs a service endpoint + deploy) to remove the 6-min wait. Options
+A / A+B / no change with the owner; his marked word (changes K1–K5).
+
 **civicsmith's restart friction (4 Dec)** — `restart-friction-04dec.md`: the owner asked PROCESS to work through the roles'
 transcripts. F1: the `P4_ROLE=… node …p4.mjs` allow rules NEVER match (the harness strips only known-safe env assignments
 before an allow rule; every p4 line runs on the classifier) — options A `--role` in the command, B A + a fixed copy path,
