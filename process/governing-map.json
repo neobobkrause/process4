@@ -1632,9 +1632,9 @@
       "path": "process/areas/research-sessions.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 594,
+      "bytes": 956,
       "header": null,
-      "lines": 7,
+      "lines": 11,
       "last_section": null,
       "homes": [
         {
@@ -1646,6 +1646,11 @@
           "subject": "A job's fetch line refused by the auto-mode classifier (4 Dec)",
           "line": 4,
           "key": "process/areas/research-sessions.md§a job s fetch line refused by the auto mode classifier 4 dec"
+        },
+        {
+          "subject": "Sessions reach for `gh` first (4 Dec)",
+          "line": 9,
+          "key": "process/areas/research-sessions.md§sessions reach for gh first 4 dec"
         }
       ]
     },
