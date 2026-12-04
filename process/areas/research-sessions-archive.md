@@ -37,3 +37,7 @@ Options A (no change), B (one folded sentence per starting text, recommended), C
 (12:02–12:11Z) stopped at the fetch line, `[Undermining Oversight]`; the compound, assignment-led line matches no allow rule, so
 every session's first act is classifier-judged. Options A (one `node process/p4-fetch.mjs` line + one allow rule, recommended),
 B (four lines, four rules), C (no change) with the owner.
+
+**The watcher stays the watcher and starts each ROOT (4 Dec)** **RESOLVED** (F) — `watcher-parent-04dec.md`: a persistent watcher as
+ROOT's parent keeps ROOT's depth constant; only a watcher refresh costs a level. Never offered on 27 Nov (an omission).
+Options 0 (D stands), E (watcher is ROOT's parent), F (E, plus the watcher's start read cut).

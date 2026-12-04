@@ -11,7 +11,7 @@ Limit for each: 8,192 bytes, measured on the role's instructions as filled in fo
 | File | For | Bytes | As filled | Rules | Last section |
 |---|---|---|---|---|---|
 | `root.md` | ROOT: the owner's plain prompt (part A) and what ROOT reads first (part B) | 4,642 | 4,815 | 9 | Rules |
-| `watcher.md` | The watcher | 3,189 | 3,270 | 9 | Rules |
+| `watcher.md` | The watcher | 3,041 | 3,122 | 6 | Rules |
 | `coordinator.md` | The coordinator | 4,622 | 4,672 | 10 | Rules |
 | `arch.md` | ARCH | 5,344 | 5,454 | 10 | Rules |
 | `process.md` | PROCESS | 6,056 | 6,056 | 10 | Rules |
@@ -27,12 +27,12 @@ The commands named are those of build text 1b, section 4. Every text but PROCESS
 
 A text's reading line names whole files by how their names begin (`design/04-`, `design/04b-`), so that a role reads only the files that hold what it acts on; a part or build text kept in more than one file keeps its section numbers (design part 0, section 4). Sizes in bytes of the design's files: 00 12,248; 01 4,267; 01b 7,544; 02 30,109; 02b 2,616; 03 3,893; 03b 6,780; 04 10,847; 04b 9,993; 04c 2,006; 05 1,935; 05b 1,024; 05c 1,791; 06 3,061; 06b 3,355; 06c 3,040; 06d 4,272; 06e 2,150; 07 5,148; 07b 7,630; 08 4,469; 09 2,075; 10 10,553. All of them: 140,806. Build files a role reads: 02 8,322; 02b 11,026; 02c 16,093; 02d 4,055; 03 5,154; 03b 7,805; 05 10,847; 05b 9,351. The set maximum is 175,000; the single-text maximum is 60,000 bytes on Claude Code (24,000 on Codex until it is measured). The largest single text a role reads is design file 02 (30,109), under the Claude Code figure and over the Codex one; the next is build file 02c (16,093), under both.
 
-Each role reads one harness part. The combined figure is given with 07, the larger; with 08 in its place it is 679 less, and for a lane, which reads 07 and 07b on Claude Code, 8,309 less. Combined bytes are of the files named; with the starting text added as it stands in the repository, the total follows.
+Each role but PROCESS and the watcher reads one harness part. The combined figure is given with 07, the larger; with 08 in its place it is 679 less, and for a lane, which reads 07 and 07b on Claude Code, 8,309 less. Combined bytes are of the files named; with the starting text added as it stands in the repository, the total follows.
 
 | Text | Design files | Build files | Combined bytes | With the starting text | Also told to read (sizes not known) |
 |---|---|---|---|---|---|
 | ROOT | 00, 01, 01b, 04, 04b, 04c, 05, 06, 06d, 07 or 08 | 05 | 72,168 | 76,810 | `reading`; own records, `brief` |
-| The watcher | 00, 01, 01b, 04, 04b, 04c, 05, 06, 06d, 07 or 08 | 05 | 72,168 | 75,357 | `reading`; own records, `brief`; after a takeover, `root.md` |
+| The watcher | 04c | none | 1,993 | 5,034 | `reading`; own records, `brief` |
 | The coordinator | 00, 01, 01b, 02, 02b, 03, 03b, 04, 04b, 04c, 05, 05b, 06, 06b, 06d, 07 or 08 | 02, 05 | 128,267 | 132,889 | `reading` (else the ranking page, the owner's decisions record); own records, `brief` |
 | ARCH | 00, 01, 01b, 02, 02b, 04, 04b, 05, 05b, 06, 07 or 08 | 02, 05, 05b | see `p4 sizes` | see `p4 sizes` | As references, read in full before the act that needs them (part 5 §3): design 03, 03b, 06d, 09 and build 01b, 02c, 02d, 03, 03b. `reading` (else the process config, ranking page, module list, the owner's decision record, its own record's index); own records, `brief` |
 | PROCESS | 00 | Their index, `build/README.md`; each text before changing it, and any when a question touches it | see `p4 sizes` | see `p4 sizes` | Its folder's README, the indexes of the owner's decisions and of its research; every other design file as a reference; its handover record |

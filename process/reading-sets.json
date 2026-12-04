@@ -7,8 +7,8 @@
       "starting": "root.md"
     },
     "watcher": {
-      "design": ["00", "01", "01b", "04", "04b", "04c", "05", "06", "06d", "07"],
-      "build": ["05"],
+      "note": "Option F of 4 Dec 2026 (the owner's \"Decision: F\"): the watcher reads only what it acts on, its starting text and design part 4, section 6.",
+      "design": ["04c"],
       "starting": "watcher.md"
     },
     "coordinator": {

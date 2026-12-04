@@ -40,7 +40,7 @@ Process4 has never run; its tool is built and passes its own tests. Nothing belo
 - **The shared state,** and a successor starting only from it.
 - **A ROOT started by a plain prompt** coming up on the owner's newest approvals and acting as ROOT.
 - **Replacing ARCH while jobs are open.**
-- **The watcher's takeover,** and ROOT's refresh by it.
+- **The watcher starting ROOT** and its own successor.
 - **Walks made by sessions:** a session's browser reaching the development site; a walk shared among sessions; the hosting account bearing the walkers.
 - **A walk ending without flaws.**
 - **A deployment made from a session** inside a round.
@@ -73,7 +73,7 @@ What the trial rehearses, each once unless a number is given:
 2. Twenty or more merges by the tool pass the permission checker.
 3. A freed slot is refilled within minutes, and jobs obey a replaced ARCH.
 4. The shared state takes writes without a merge and is read by a successor; the hourly wake rouses ROOT.
-5. The watcher takes over from a ROOT that has died, and from one that asks.
+5. The watcher starts a new ROOT when ROOT dies, and when it asks.
 6. A stop, a held merge, a module put first and a new slot number each work on the owner's word, and the hourly wake does not undo a stop.
 7. Finished sessions, once archived, do not use up the account's room.
 8. Several walking sessions share one walk by area; a session makes a deployment and an external walk within a round; the tranche branch merges into the main branch.
