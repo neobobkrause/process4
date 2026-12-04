@@ -1,4 +1,4 @@
-Length: 103 lines. Last section: "6. The discipline gate: fold, budgets, two-level indexes, archiving".
+Length: 123 lines. Last section: "7. A product under the gate".
 
 # Process4 build text 7: the governing documents and the map
 
@@ -101,3 +101,23 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
   judged, rewritten or lost; an entry moves down a level. Placement stays the session's judgment; fit is the gate's.
 - **The shared state.** Read at start, so held by the tool's own write: a handover's cap, and each role reading only its own
   records (build text 5, section 1).
+
+## 7. A product under the gate
+
+- **The config's fields** (build text 2d, section 7). `governing`: the product's governed set, in section 2's form; naming
+  it turns the gate on. `reading`: per role (`arch`, `coordinator`, `root`, `watcher`, `lane`), `{ "files": [ "<path>", … ] }`,
+  the product files that role reads in full at start, each governed or fixed in size; a file that grows as data (the module
+  order file, `process.json`) stays out and is read on demand. A lane reads the files outside every lane's folder and those
+  in its own; `lane` names them all, so its budget is the worst case. Each starting text reads its role's `reading`, and its
+  old list where the product names none. `budgets`: per role, the bytes its whole start read may hold, its `reading` plus
+  its process set in the copy, as `p4 sizes` adds them. **Decided here:** a product keeps its budgets in
+  `process/budgets.json`, which `p4 sizes` reads before the config's field, so its approvals reserve that one small file to
+  the owner's merge and leave `process.json` to ARCH. Only the owner raises a budget.
+- **The required run.** `module-tests` reads `governing` from the base's config. Where it is named, a ready pull request is
+  also judged by `doc check --strict --base <the base>` and `sizes --strict`, on the base's tool; where it is not, the gate
+  does not run, so a product not yet prepared is unaffected. A base whose version has no gate skips it and says so.
+- **The preparation.** Required before a product's first round (design part 6, section 8): one guided session folds each
+  subject to one home, splits the decision records to one file per subject behind an index, makes each start-read index two
+  levels, and writes the three fields and the map at the prepared sizes, in one pull request; from its merge the gate holds.
+  Its brief: `process/research/canon-prep-brief.md`.
+- **Unproven:** the gate on a product's run; that the prepared budgets leave room for a round's work.
