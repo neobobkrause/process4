@@ -1,6 +1,6 @@
 # The build texts: the index
 
-Length: 120 lines. Last section: "Build text 7".
+Length: 121 lines. Last section: "Build text 7".
 
 PROCESS reads this index in full and reads a build text, or gives it to a worker, when a question touches it; it reads a
 text in full before it changes it (design part 5, section 3). One line for each text and each section. Keep it current
@@ -116,5 +116,6 @@ sections are.
 - 2. The set (per repository; the kinds, `index` and `area` among them).
 - 3. The map (`doc map`), deterministic.
 - 4. The check (`doc check`, `--strict`, `--base`): the findings.
-- 5. Stages (A, B, C's git layers and the discipline gate built; the edit-tool deny deferred), and what is unproven.
-- 6. The discipline gate: the five refusals, two-level indexes, split by size, archive by status, the handover cap.
+- 5. Stages: built, deferred, unproven.
+- 6. The discipline gate: five refusals, two-level indexes, split by size, archive by status, handover cap.
+- 7. A product under the gate: its fields, required run and preparation.
