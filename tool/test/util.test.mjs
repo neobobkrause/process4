@@ -71,7 +71,7 @@ test('the module list, ownership by the longest path, and requirements not yet m
 test('the fetch line names the commit once and ends with the install', () => {
   const line = fetchLine(config());
   assert.equal(line.split('a'.repeat(40)).length, 2);
-  assert.match(line, /npm ci -s\)$/);
+  assert.match(line, /npm ci -s\)&&ln -sfn \$D \/root\/process4\/current$/);
   assert.doesNotMatch(line, /chmod/);
   assert.match(line, /npm ci/);
   assert.ok(Buffer.byteLength(line) < 200);

@@ -66,11 +66,15 @@ export function notYetMet(text) {
   return [...(text || '').matchAll(/^- \*\*(R\d+)\*\* \[not yet met\]/gm)].map((m) => m[1]);
 }
 
-// The fetch line (build text 1, section 2): the commit id named once, as a shell variable.
+// The fetch line (build text 1, section 2): the commit id named once, as a shell variable. It ends by linking the fixed
+// folder COPY to the copy it made, so every text names the copy, and each repository's allow rule names the tool, by one
+// literal path with no commit in it (the owner's "Decision: as recommended", 4 Dec 2026, A and B: on Claude Code's cloud
+// $HOME is /root).
+export const COPY = '/root/process4/current';
 export function fetchLine(cfg) {
   const { repository, commit } = cfg.process || {};
   if (!repository || !/^[0-9a-f]{40}$/.test(commit || '')) fail(`${CONFIG_FILE} must name process.repository and a 40-character process.commit`);
-  return `C=${commit};D=$HOME/process4/$C;git clone -q ${repository} $D&&git -C $D checkout -q $C&&(cd $D/tool&&npm ci -s)`;
+  return `C=${commit};D=$HOME/process4/$C;git clone -q ${repository} $D&&git -C $D checkout -q $C&&(cd $D/tool&&npm ci -s)&&ln -sfn $D ${COPY}`;
 }
 
 // The version a product names against the copy that runs (the owner's "Decision: As recommended", 3 December 2026, on

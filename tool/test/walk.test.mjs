@@ -161,7 +161,7 @@ test('walk text fills the walking-session template, leaving no placeholders', ()
   const text = t.out.join('\n');
   assert.match(text, /You are walking session 1 for o\/product/);
   // the filled text carries its role for the tool's pacing (K2), and keeps under 8,192 bytes
-  assert.match(text, /`p4` means `P4_ROLE=walker node /);
+  assert.match(text, /`p4` means `node \/root\/process4\/current\/tool\/p4\.mjs --as walker`/);
   assert.ok(Buffer.byteLength(text) <= 8192);
   assert.match(text, /the external walk/);
   assert.match(text, /The walk issue is 77/);

@@ -209,6 +209,10 @@ export function context(name, overrides = {}) {
 
 export function main(argv, overrides) {
   const a = parseArgs(argv.filter((x) => x !== '-h'));
+  // The role, given in the command as --as <role> (the owner's "Decision: as recommended", 4 Dec 2026): a leading
+  // P4_ROLE=<role> assignment keeps any allow rule from matching the line (the harness strips only known-safe variables), so
+  // the role travels as an argument. P4_ROLE is still read where --as is not given, for sessions started before.
+  if (typeof a.as === 'string') { process.env.P4_ROLE = a.as; delete a.as; }
   const two = a._.slice(0, 2).join(' ');
   const name = commands[two] ? two : a._[0];
   const log = overrides?.log || console.log;
@@ -247,7 +251,7 @@ export function heapFlag(name, { total = totalmem(), limit = getHeapStatistics()
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   // Resolve a two-word command name (e.g. "state import") the way main() does, so the heap flag applies to it too.
-  const words = process.argv.slice(2).filter((x) => !x.startsWith('-'));
+  const words = process.argv.slice(2).filter((x, i, all) => !x.startsWith('-') && all[i - 1] !== '--as');
   const flag = heapFlag(commands[words.slice(0, 2).join(' ')] ? words.slice(0, 2).join(' ') : words[0]);
   if (flag) {
     const r = spawnSync(process.execPath, [flag, process.argv[1], ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, P4_HEAP: '1' } });
