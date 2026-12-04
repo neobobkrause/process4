@@ -59,11 +59,11 @@ test('checkMap: a file with no header is not checked for length', () => {
   assert.deepEqual(checkMap(buildMap(root)), []);
 });
 
-test('checkMap: a text over the single-text maximum', () => {
+test('checkMap no longer flags an over-size single text (p4 sizes single-text-over-max covers it)', () => {
   const big = `# A\n\nLength: 3 lines. Last section: "1. One".\n\n## 1. One\n${'x'.repeat(SINGLE_TEXT_MAX + 10)}\n`;
   const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': big });
   const fs = checkMap(buildMap(root));
-  assert.ok(fs.some((f) => f.kind === 'size-over-max'));
+  assert.ok(!fs.some((f) => f.kind === 'size-over-max'));
 });
 
 test('checkMap: a decision-record subject with two homes', () => {
@@ -183,14 +183,13 @@ test('doc update: fixes headers, regenerates the map, then doc check passes; ide
   assert.match(o2.join('\n'), new RegExp(`${MAP_FILE.replace('/', '\\/')} already current`));
 });
 
-test('doc update: reports a finding it cannot fix (size-over-max) after fixing headers', () => {
+test('doc update: fixes headers and no longer reports an over-size single text (p4 sizes covers it)', () => {
   const big = `# A\n\nLength: 99 lines. Last section: "x".\n\n## 1. One\n${'x'.repeat(SINGLE_TEXT_MAX + 10)}\n`;
   const root = dir({ 'process.json': JSON.stringify(cfg1), 'design/01-a.md': big });
   const { ctx, out } = ctxFor(root);
   assert.equal(docUpdateCmd(ctx), 0);
   const text = out.join('\n');
-  assert.match(text, /cannot fix/);
-  assert.match(text, /size-over-max/);
+  assert.doesNotMatch(text, /size-over-max/);
   // the header was still fixed (the line count now matches)
   assert.doesNotMatch(text, /length-header/);
 });

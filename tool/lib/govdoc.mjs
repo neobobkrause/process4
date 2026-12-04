@@ -177,7 +177,8 @@ export function checkMap(map) {
         findings.push({ kind: 'length-header', path: d.path, message: `declares Last section: "${d.header.last}" but the last section is "${d.last_section}"` });
       }
     }
-    if (d.bytes > map.max_bytes) findings.push({ kind: 'size-over-max', path: d.path, message: `${d.bytes} bytes, over the ${map.max_bytes}-byte single-text maximum` });
+    // The single-text maximum is checked once, by p4 sizes (single-text-over-max); checkMap does not repeat it (the owner's
+    // "Decision: remove the duplicate size check", 4 Dec 2026). map.max_bytes stays as the recorded figure.
     if (d.kind === 'area' && d.bytes > AREA_INDEX_MAX) {
       findings.push({ kind: 'area-over-max', path: d.path, message: `${d.bytes} bytes, over the ${AREA_INDEX_MAX}-byte area-index limit; split it into two areas (after p4 doc archive has moved out what is resolved or superseded)` });
     }
@@ -265,7 +266,7 @@ export function fixHeader(text) {
 // p4 doc update: the finalise step after a fold (stage B). It rewrites each governing document's length header to match its
 // content and regenerates the map, so `doc check` passes — "the tool updates the map and the length headers as a side effect"
 // (governing-documents-design-30nov.md, section 2). The fold itself stays the session's judgment; this fixes only the
-// mechanical, one-right-answer parts. What it cannot fix — a text grown over its maximum, or a subject folded into two homes
+// mechanical, one-right-answer parts. What it cannot fix — an area index over its limit, or a subject folded into two homes
 // — it reports for the session to resolve (fold or split); it refuses nothing and adds no gate. Reads and writes the
 // checkout alone. The session then commits the changed documents and the map by the ordinary flow (branch, push, open, merge).
 export function docUpdateCmd(ctx) {

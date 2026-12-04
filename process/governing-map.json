@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24163,
+      "bytes": 24162,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -427,12 +427,12 @@
       "path": "build/07-the-governing-documents.md",
       "group": "build",
       "kind": "section",
-      "bytes": 11186,
+      "bytes": 11020,
       "header": {
-        "lines": 123,
+        "lines": 121,
         "last": "7. A product under the gate"
       },
-      "lines": 123,
+      "lines": 121,
       "last_section": "7. A product under the gate",
       "homes": [
         {
@@ -457,17 +457,17 @@
         },
         {
           "subject": "5. Stages, and what is unproven",
-          "line": 60,
+          "line": 58,
           "key": "07§5"
         },
         {
           "subject": "6. The discipline gate: fold, budgets, two-level indexes, archiving",
-          "line": 77,
+          "line": 75,
           "key": "07§6"
         },
         {
           "subject": "7. A product under the gate",
-          "line": 105,
+          "line": 103,
           "key": "07§7"
         }
       ]
@@ -910,7 +910,7 @@
       "path": "design/05-reading-and-documents.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3150,
+      "bytes": 3146,
       "header": {
         "lines": 30,
         "last": "6. Each product's ranking page"
@@ -1837,9 +1837,9 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5545,
+      "bytes": 5550,
       "header": null,
-      "lines": 70,
+      "lines": 71,
       "last_section": null,
       "homes": [
         {
@@ -2166,6 +2166,11 @@
           "subject": "Putting things to the owner in plain words",
           "line": 70,
           "key": "process/decisions-index.md§putting things to the owner in plain words"
+        },
+        {
+          "subject": "The checks inventory — `checks-inventory.md`",
+          "line": 71,
+          "key": "process/decisions-index.md§the checks inventory checks inventory md"
         }
       ]
     },
@@ -2240,6 +2245,22 @@
           "subject": "What the check refuses",
           "line": 1,
           "key": "What the check refuses"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/checks-inventory.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2951,
+      "header": null,
+      "lines": 29,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The checks inventory — a duplicate size check, a fallback set maximum, a kept re-check, a stale sentence",
+          "line": 1,
+          "key": "The checks inventory — a duplicate size check, a fallback set maximum, a kept re-check, a stale sentence"
         }
       ]
     },

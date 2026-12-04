@@ -86,6 +86,11 @@ export function ruleCount(text) {
 export function measureSizes(root, cfg = loadConfig(root), { budgetsFile, toolRoot = TOOL_ROOT } = {}) {
   const map = buildMap(root, cfg);
   const findings = [];
+  // The budgets decide the ceiling: a budgeted role is governed solely by its budget (over-budget), so the 175,000-byte
+  // set maximum (reading-set-over-max) is a fallback only for a role with no budget (the owner's "Decision: as recommended",
+  // 4 Dec 2026). Loaded here, before the set and product loops, so each suppresses the fallback for a budgeted role.
+  const named = loadBudgets(root, cfg, budgetsFile);
+  const budgeted = (role) => !!named && Object.prototype.hasOwnProperty.call(named, role);
   const single = map.documents.map((d) => {
     const over = d.bytes > SINGLE_TEXT_MAX;
     if (over) findings.push({ kind: 'single-text-over-max', path: d.path, message: `${d.bytes} bytes, over the ${SINGLE_TEXT_MAX}-byte single-text maximum` });
@@ -109,7 +114,7 @@ export function measureSizes(root, cfg = loadConfig(root), { budgetsFile, toolRo
       const files = setFiles(root, spec);
       const bytes = files.reduce((n, p) => n + bytesOf(root, p), 0);
       const over = bytes > SET_MAX;
-      if (over) findings.push({ kind: 'reading-set-over-max', path: role, message: `${bytes} bytes across ${files.length} files, over the ${SET_MAX}-byte set maximum` });
+      if (over && !budgeted(role)) findings.push({ kind: 'reading-set-over-max', path: role, message: `${bytes} bytes across ${files.length} files, over the ${SET_MAX}-byte set maximum` });
       sets.push({ role, bytes, max: SET_MAX, files: files.length, over });
     }
   }
@@ -127,14 +132,13 @@ export function measureSizes(root, cfg = loadConfig(root), { budgetsFile, toolRo
       const procBytes = pf ? pf.reduce((n, p) => n + bytesOf(toolRoot, p), 0) : null;
       const bytes = ownBytes + (procBytes ?? 0);
       const over = bytes > SET_MAX;
-      if (over) findings.push({ kind: 'reading-set-over-max', path: role, message: `${bytes} bytes (${ownBytes} product, ${procBytes ?? 0} process), over the ${SET_MAX}-byte set maximum` });
+      if (over && !budgeted(role)) findings.push({ kind: 'reading-set-over-max', path: role, message: `${bytes} bytes (${ownBytes} product, ${procBytes ?? 0} process), over the ${SET_MAX}-byte set maximum` });
       product.push({ role, bytes, max: SET_MAX, own_bytes: ownBytes, own_files: own.length, process_bytes: procBytes, process_files: pf?.length ?? 0, over });
     }
   }
   // The budgets: a role's whole start read (its product total where the config names one, else its process set) against its
   // budget. A budget naming no measured role is a fault to fix, not a budget met.
   const budgets = [];
-  const named = loadBudgets(root, cfg, budgetsFile);
   if (named) {
     const size = new Map([...sets.map((x) => [x.role, x.bytes]), ...product.map((x) => [x.role, x.bytes])]);
     for (const [role, budget] of Object.entries(named)) {
