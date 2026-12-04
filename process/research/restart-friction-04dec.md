@@ -55,7 +55,9 @@ session facts the `sessions --from` feed gives; the old-account sessions were ne
 with conflicts, and open_no_session/merged_not_archived listed old jobs. A hand-written feed entry with `"archived": true` already
 retires a session by id (no harness listing needed) — told to ARCH. Resolving roles from the roles record instead is a design
 question (C4). Also `statuses` read slots.number null while a slot-number note stood (the dashboard read the note): FIXED (#56,
-display only) — `/statuses` now reads the standing-notes record; service test; Worker redeployed.
+display only) — `/statuses` now reads the standing-notes record; service test; Worker redeployed. Then ARCH found the feed itself
+refused to retire a session whose stored `created` body it could not reproduce (the created fact's 409 skipped the archived
+fact): FIXED (#56) — `sessions --from` sends an archived entry's archived fact whatever its created fact answers.
 
 **F8. Harness and environment, not the process's.** Messages from other sessions wait for the end of a turn (the coordinator's HOLD and
 retraction reached ARCH 6 min late); a 170 s `git fetch` timeout; the harness's stop hook fires on an unpushed commit during a pacing

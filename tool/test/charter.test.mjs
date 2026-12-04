@@ -323,6 +323,18 @@ test('sessions --from counts a 409 as refused, not fatal', () => {
   assert.ok(out.some((l) => l.includes('1 created') && l.includes('1 refused')));
 });
 
+test('sessions --from retires an archived session by id even when its created fact conflicts (409)', () => {
+  clearSpool('proddy');
+  const svc = fakeService({ conflictKey: 'session.created:session_eeeeeeeeeeeeeeee' });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const f = listingFile([{ session: 'session_eeeeeeeeeeeeeeee', archived: true }]);
+  assert.equal(sessionsCmd(ctx, { from: f, _: [] }), 0);
+  const archived = svc.posted.filter((e) => e.kind === 'session.archived');
+  assert.equal(archived.length, 1);
+  assert.equal(archived[0].key, 'session.archived:session_eeeeeeeeeeeeeeee');
+  assert.ok(out.some((l) => l.includes('1 archived') && l.includes('1 refused')));
+});
+
 test('sessions --from fails without a readable file', () => {
   clearSpool('proddy');
   const svc = fakeService();
