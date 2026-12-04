@@ -609,12 +609,12 @@
       "path": "design/01-purpose-owner-and-decisions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5100,
+      "bytes": 5567,
       "header": {
-        "lines": 34,
+        "lines": 35,
         "last": "7. Known weaknesses of AI sessions"
       },
-      "lines": 34,
+      "lines": 35,
       "last_section": "7. Known weaknesses of AI sessions",
       "homes": [
         {
@@ -2796,9 +2796,9 @@
       "path": "process/decisions/refresh.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2097,
+      "bytes": 2669,
       "header": null,
-      "lines": 24,
+      "lines": 30,
       "last_section": null,
       "homes": [
         {
@@ -3196,9 +3196,9 @@
       "path": "process/decisions/workers.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2531,
+      "bytes": 3342,
       "header": null,
-      "lines": 25,
+      "lines": 32,
       "last_section": null,
       "homes": [
         {
@@ -3322,7 +3322,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7202,
+      "bytes": 7326,
       "header": {
         "lines": 32,
         "last": "Rules"
