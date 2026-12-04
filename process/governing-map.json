@@ -609,7 +609,7 @@
       "path": "design/01-purpose-owner-and-decisions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5108,
+      "bytes": 5100,
       "header": {
         "lines": 34,
         "last": "7. Known weaknesses of AI sessions"
@@ -910,12 +910,12 @@
       "path": "design/05-reading-and-documents.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3174,
+      "bytes": 3150,
       "header": {
-        "lines": 31,
+        "lines": 30,
         "last": "6. Each product's ranking page"
       },
-      "lines": 31,
+      "lines": 30,
       "last_section": "6. Each product's ranking page",
       "homes": [
         {
@@ -925,12 +925,12 @@
         },
         {
           "subject": "2. The four values",
-          "line": 17,
+          "line": 16,
           "key": "05§2"
         },
         {
           "subject": "6. Each product's ranking page",
-          "line": 28,
+          "line": 27,
           "key": "05§6"
         }
       ]
@@ -1092,7 +1092,7 @@
       "path": "design/07-harness-claude-code.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6005,
+      "bytes": 6003,
       "header": {
         "lines": 50,
         "last": "2. Reading, as measured"
@@ -1601,9 +1601,9 @@
       "path": "process/areas/research-sessions-archive.md",
       "group": "areas",
       "kind": "archive",
-      "bytes": 4401,
+      "bytes": 4734,
       "header": null,
-      "lines": 43,
+      "lines": 47,
       "last_section": null,
       "homes": [
         {
@@ -1640,6 +1640,11 @@
           "subject": "The watcher stays the watcher and starts each ROOT (4 Dec)",
           "line": 41,
           "key": "process/areas/research-sessions-archive.md§the watcher stays the watcher and starts each root 4 dec"
+        },
+        {
+          "subject": "Workers by default in PROCESS, ARCH and lanes (4 Dec)",
+          "line": 45,
+          "key": "process/areas/research-sessions-archive.md§workers by default in process arch and lanes 4 dec"
         }
       ]
     },
@@ -1647,20 +1652,15 @@
       "path": "process/areas/research-sessions.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 466,
+      "bytes": 151,
       "header": null,
-      "lines": 6,
+      "lines": 2,
       "last_section": null,
       "homes": [
         {
           "subject": "(preamble)",
           "line": 1,
           "key": "process/areas/research-sessions.md§(preamble)"
-        },
-        {
-          "subject": "Workers by default in PROCESS, ARCH and lanes (4 Dec)",
-          "line": 4,
-          "key": "process/areas/research-sessions.md§workers by default in process arch and lanes 4 dec"
         }
       ]
     },
@@ -1827,9 +1827,9 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5499,
+      "bytes": 5565,
       "header": null,
-      "lines": 68,
+      "lines": 69,
       "last_section": null,
       "homes": [
         {
@@ -2146,6 +2146,11 @@
           "subject": "GitHub only through `p4`: one line in each",
           "line": 68,
           "key": "process/decisions-index.md§github only through p4 one line in each"
+        },
+        {
+          "subject": "Workers by default for PROCESS, ARCH and lanes",
+          "line": 69,
+          "key": "process/decisions-index.md§workers by default for process arch and lanes"
         }
       ]
     },
@@ -3136,6 +3141,22 @@
       ]
     },
     {
+      "path": "process/decisions/workers.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2531,
+      "header": null,
+      "lines": 25,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Workers by default in PROCESS, ARCH and lanes",
+          "line": 1,
+          "key": "Workers by default in PROCESS, ARCH and lanes"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/write-budget.md",
       "group": "record",
       "kind": "subject",
@@ -3287,7 +3308,7 @@
       "path": "starting_texts/lane.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4363,
+      "bytes": 4362,
       "header": {
         "lines": 28,
         "last": "Rules"
@@ -3306,7 +3327,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6942,
+      "bytes": 6913,
       "header": {
         "lines": 34,
         "last": "Rules"

@@ -66,3 +66,4 @@ rule as it now stands; the record keeps the owner's exact dated words and the re
 - ARCH's reading load: a bounded core, bounded product reads, the true fill reading, and integration — `arch-reading.md`
 - The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes — `discipline-gate.md`
 - GitHub only through `p4`: one line in each starting text — `gh-first.md`
+- Workers by default for PROCESS, ARCH and lanes — `workers.md`
