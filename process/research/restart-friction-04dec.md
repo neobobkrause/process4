@@ -74,6 +74,8 @@ wait; republishing another generation's artifact requires reading the whole live
 - **B. A fixed path for the copy.** As A, plus the fetch line also makes `/root/process4/current` point at the fetched copy, so the
   rule has no wildcard in its path (`Bash(node /root/process4/current/tool/p4.mjs *)`), the narrowest form auto mode keeps.
 - **C. No change.** The roles run on the classifier, as they have; a refusal stalls one until it is retried.
+- **Taken: A and B** ("Decision: as recommended", 4 Dec, standing page). The flag is `--as <role>` (not `--role`, which `brief`
+  already uses). The fixed folder `/root/process4/current` also ends F3 for the copy's texts: they now name a literal path.
 
 **On F3 ($HOME):** write the copy's path as `/root/process4/<commit>` in the starting texts (the cloud's home), or have the fetch
 line print the absolute path to read from; or no change.

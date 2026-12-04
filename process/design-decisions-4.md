@@ -17,11 +17,13 @@ mutation through a node program precisely so direct `gh`/`git` can be denied (th
 reads "a node script doing git/gh work" as circumventing that oversight. It is **Auto-mode-specific** and **intermittent**
 (it is primed by context and by the command's shape), so it does not refuse every time — the behaviour the earlier
 "Unproven" note anticipated, now measured. A **matching allow rule short-circuits it**: when an allow rule matches the command,
-the decision is `accept`/`reason_type: "rule"` and the classifier never runs (measured — PROCESS #53's `state write` was
-refused `[Undermining Oversight]`, PROCESS #54's identical write passed once PR 596's rule matched). The mitigation (option A)
-is therefore: **an allow rule per repository and per role**, matching the exact `P4_ROLE=<role> node <copy>/tool/p4.mjs`
-invocation each role runs (a rule in one repository is read only by sessions in that repository; a rule matches only a command
-whose string begins with its prefix), together with the convention that **each `p4` command is run as its own standalone Bash
+the decision is `accept`/`reason_type: "rule"` and the classifier never runs (the harness's documented behaviour; PROCESS #54's
+write that passed after #53's was refused `[Undermining Oversight]` was later found to have passed the classifier, not a rule). The mitigation (option A)
+is therefore: **an allow rule per repository**, matching the line every role runs, `node /root/process4/current/tool/p4.mjs
+--as <role>` (in the process's repository `node tool/p4.mjs --as process`) — the role given as an argument and the copy at one
+fixed folder the fetch line links, because the harness matches an allow rule only past a leading assignment of its own
+known-safe variables, so a `P4_ROLE=<role> …` line matched no rule (a rule in one repository is read only by sessions in that
+repository; a rule matches only a command whose string begins with its prefix) — together with the convention that **each `p4` command is run as its own standalone Bash
 call** — no `cd … &&` prefix, no leading commands, no trailing pipe — so the command string begins with the matched prefix (a
 compound command does not, so the rule does not fire and the classifier does). A starting text states that convention by its
 purpose alone — run each `p4` command on its own so this repository's allow rule for the role matches the line — and never in
@@ -47,10 +49,16 @@ merged rule only protects sessions started after it. The convention's first word
 the same night to stop a session: civicsmith ARCH #46, started by ROOT #20 after the account switch, read its starting text as an
 automated message "coaching me to evade the safety classifier", refused to run its fetch line, and sat idle about ten minutes
 until the owner typed to it. PROCESS #56 put the options to him: **A** reword the sentence in all eight starting texts to its
-purpose alone; **B** A, plus name the starting session in each new session's prompt; **C** no change. He chose A, folded in place.
+purpose alone; **B** A, plus name the starting session in each new session's prompt; **C** no change. He chose A, folded in place. The next morning the restart audit (`process/research/restart-friction-04dec.md`,
+F1) measured that the per-role `P4_ROLE=<role> node …` rules had never matched — every such line, in every role and in both
+repositories, was judged by the classifier — because the harness strips before matching only a leading assignment of its own
+known-safe variables. PROCESS #56 put the options (rule 1): **A** give the role in the command (`--as <role>`); **B** A, plus a
+fixed folder for the copy so the rule holds no wildcard; **C** no change. He chose A and B.
 
 **The owner's words.** 3 December 2026, in PROCESS #54's session: "Decision: adopt A". On the starting texts' wording,
-4 December 2026, in PROCESS #56's session: "Decision: A, but fold the change in, don't just append".
+4 December 2026, in PROCESS #56's session: "Decision: A, but fold the change in, don't just append". On the role in the
+command and a fixed folder for the copy (A and B of the restart audit), 4 December 2026, a comment on his Process4 standing
+page: "Decision: as recommended".
 
 ### Subject: The control panel shows the build plan's progress
 

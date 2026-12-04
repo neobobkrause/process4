@@ -84,7 +84,7 @@ const realSleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),
 const utc = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
 
 /**
- * The role of this machine's p4 commands: P4_ROLE, as each starting text's `p4` line sets it. Where it is unset (or
+ * The role of this machine's p4 commands: P4_ROLE, which `p4 --as <role>` sets (each starting text's `p4` line). Where it is unset (or
  * names no role), `process` in a repository with no process.json at its root (the process repository), else `job`, the
  * smallest share a product's session has besides the standby ones.
  */

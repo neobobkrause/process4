@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 23010,
+      "bytes": 24024,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -1121,7 +1121,7 @@
       "path": "design/07b-unproven-acts-settings.md",
       "group": "design",
       "kind": "section",
-      "bytes": 9293,
+      "bytes": 9579,
       "header": {
         "lines": 46,
         "last": "5. The permissions-management settings"
@@ -1429,9 +1429,9 @@
       "path": "process/design-decisions-4.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 17722,
+      "bytes": 18785,
       "header": null,
-      "lines": 180,
+      "lines": 188,
       "last_section": "Entries",
       "homes": [
         {
@@ -1441,27 +1441,27 @@
         },
         {
           "subject": "The control panel shows the build plan's progress",
-          "line": 55,
+          "line": 63,
           "key": "The control panel shows the build plan's progress"
         },
         {
           "subject": "A conversion purpose hands out a provider correction a blocked conversion waits on",
-          "line": 76,
+          "line": 84,
           "key": "A conversion purpose hands out a provider correction a blocked conversion waits on"
         },
         {
           "subject": "A job commits its own work before it pushes (the job-commit gap)",
-          "line": 105,
+          "line": 113,
           "key": "A job commits its own work before it pushes (the job-commit gap)"
         },
         {
           "subject": "The tool warns when it runs from a version other than the product names",
-          "line": 127,
+          "line": 135,
           "key": "The tool warns when it runs from a version other than the product names"
         },
         {
           "subject": "The restart audit's smaller fixes: borrowing while stopped, and the text folds",
-          "line": 148,
+          "line": 156,
           "key": "The restart audit's smaller fixes: borrowing while stopped, and the text folds"
         }
       ]
@@ -1600,7 +1600,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6956,
+      "bytes": 7034,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -1619,7 +1619,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7161,
+      "bytes": 7239,
       "header": {
         "lines": 32,
         "last": "Rules"
@@ -1638,7 +1638,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6888,
+      "bytes": 6966,
       "header": {
         "lines": 26,
         "last": "Rules"
@@ -1657,7 +1657,7 @@
       "path": "starting_texts/lane.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4322,
+      "bytes": 4400,
       "header": {
         "lines": 28,
         "last": "Rules"
@@ -1676,7 +1676,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6839,
+      "bytes": 6836,
       "header": {
         "lines": 34,
         "last": "Rules"
@@ -1695,7 +1695,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5711,
+      "bytes": 5772,
       "header": {
         "lines": 37,
         "last": "Rules"
@@ -1714,7 +1714,7 @@
       "path": "starting_texts/walking-session.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4132,
+      "bytes": 4210,
       "header": {
         "lines": 28,
         "last": "Rules"
@@ -1733,7 +1733,7 @@
       "path": "starting_texts/watcher.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 3380,
+      "bytes": 3458,
       "header": {
         "lines": 28,
         "last": "Rules"

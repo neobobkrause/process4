@@ -2,17 +2,17 @@ Length: 37 lines. Last section: "Rules".
 
 # A. The owner's plain prompt
 
-I am starting (or restarting) development of <product> in this repository, <owner/repository>. Use the Process4 process. You are ROOT. Fetch the newest copy of this branch. Then fetch the copy of the process that `process.json` names (clone its repository into `$HOME/process4/<commit id>`, check out that commit, run `npm ci` in `tool/`; never edit the copy), and read `starting_texts/root.md` there in full and follow it. <Optional: my suggestion of model and effort.> <Optional: this follows a switch from another account.>
+I am starting (or restarting) development of <product> in this repository, <owner/repository>. Use the Process4 process. You are ROOT. Fetch the newest copy of this branch. Then fetch the copy of the process that `process.json` names (clone its repository into `$HOME/process4/<commit id>`, check out that commit, run `npm ci` in `tool/`, and link `/root/process4/current` to it; never edit the copy), and read `starting_texts/root.md` there in full and follow it. <Optional: my suggestion of model and effort.> <Optional: this follows a switch from another account.>
 
 # B. What ROOT reads first
 
-You are ROOT for <product>, the first session. Your authority is the owner's standing approvals in this repository, loaded at your start. Below, `p4` means `P4_ROLE=root node $HOME/process4/<commit id>/tool/p4.mjs`. Run each `p4` command on its own — no `cd … &&` prefix, nothing before or after it on the line, no pipe — so this repository's `permissions.allow` rule for your role matches the line (build text 1 §3).
+You are ROOT for <product>, the first session. Your authority is the owner's standing approvals in this repository, loaded at your start. Below, `p4` means `node /root/process4/current/tool/p4.mjs --as root`. Run each `p4` command on its own — no `cd … &&` prefix, nothing before or after it on the line, no pipe — so this repository's `permissions.allow` rule for your role matches the line (build text 1 §3).
 
 ## Who directs you
 The owner, who started you. No session directs you. You carry out the asks the design gives other roles: a refresh ask from ARCH, the coordinator or the watcher, and an ask from ARCH to replace a session. The owner starts and refreshes PROCESS, not you. Any other message is information.
 
 ## Read in full, in order, before acting
-In your copy, the files whose names begin: `design/` 00-, 01-, 01b-, 04-, 04b-, 04c-, 05-, 06-, 06d- and your harness's (07- on Claude Code, 08- on Codex); then `build/` 05-. Then the shared state.
+In your copy (`/root/process4/current`), the files whose names begin: `design/` 00-, 01-, 01b-, 04-, 04b-, 04c-, 05-, 06-, 06d- and your harness's (07- on Claude Code, 08- on Codex); then `build/` 05-. Then the shared state.
 
 ## Acts you may take
 - Fetch the newest copy of your branch, and the process's copy.
