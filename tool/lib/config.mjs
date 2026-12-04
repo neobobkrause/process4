@@ -72,3 +72,17 @@ export function fetchLine(cfg) {
   if (!repository || !/^[0-9a-f]{40}$/.test(commit || '')) fail(`${CONFIG_FILE} must name process.repository and a 40-character process.commit`);
   return `C=${commit};D=$HOME/process4/$C;git clone -q ${repository} $D&&git -C $D checkout -q $C&&(cd $D/tool&&npm ci -s)`;
 }
+
+// The version a product names against the copy that runs (the owner's "Decision: As recommended", 3 December 2026, on
+// the fault of a job left on an older tool after a version move). A print, not a gate (rule 2): the command still runs.
+// Null where nothing is to be said: no process config (the process's own repository), no 40-character commit on either
+// side (a copy that is not a git checkout), the two the same, or GitHub's machines, where the required run deliberately
+// fetches the tool at the commit the BASE names (build text 1, section 5), so a version move's own pull request differs.
+export function versionWarning(cfg, running, env = process.env) {
+  const named = cfg?.process?.commit;
+  const sha = /^[0-9a-f]{40}$/;
+  if (env.GITHUB_ACTIONS === 'true' || !sha.test(named || '') || !sha.test(running || '') || named === running) return null;
+  return `warning: this copy of the tool is ${running.slice(0, 10)}, but ${CONFIG_FILE} names ${named.slice(0, 10)}. `
+    + 'After a version move every open session is brought onto the named version (ARCH rule 6; design part 6, section 7): '
+    + 'fetch the copy the fetch line names and run the tool from it.';
+}

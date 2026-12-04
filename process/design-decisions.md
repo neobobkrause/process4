@@ -454,6 +454,9 @@ unnecessarily create yet another token." — 22 November 2026.
 3. **Idle compaction off.** The same setup script that writes the `autoMode` block also writes `"idleCompaction": false`
    into `~/.claude/settings.json`, so a session left idle for about an hour is not compacted and does not lose what it read
    (design part 7, sections 1 and 5). It takes effect for sessions started fresh. Unproven: that the harness honours it.
+4. **What the first real switch showed** (3 December 2026), folded into build text 6: a new-account session cannot see or
+   archive an old-account one, so those end on their own or the owner archives them there (section 4); and the state
+   service's key is a secret that does not carry over, entered with the deploy token before ROOT starts (sections 2, 3).
 
 Why: the check was added on the owner's explicit instruction, as a setup prerequisite. Moving PROCESS with the trial was
 option B of three (A the trial moves alone, the owner relays across the account line; B move PROCESS too, one account; C
@@ -467,6 +470,7 @@ claim B would correct no longer stands.
 **The owner's words.** "Instruction: When process4 development (and product development using process4) moves to another Claude account, the steps involved in starting development under the different account should include a check to make sure that the environment the sessions will be running under includes the proper settings for process4's permissions management strategy." — 19 November 2026.
 On the first account switch: "Decision: B — Move PROCESS to the new account too (to simplify this first account switch)" — 20 November 2026.
 On idle compaction, typed in PROCESS #18's session: "Instruction: Turn idle compaction off" — 26 November 2026.
+On the first real switch's findings, a comment on his Process4 standing page: "Decision: add them to the account switch notes" — 3 December 2026.
 
 ### Subject: Publishing a release, and where secret values are kept
 

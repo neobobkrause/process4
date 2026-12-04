@@ -12,14 +12,17 @@ new live thread.
 **The account switch of 3 Dec (PROCESS #56)** — `account-switch-03dec.md`: measured on the first real switch — the
 environment's settings carry over by its setup script (no change needed); a new-account session can NOT see or archive an
 old-account one ("not found"; build text 6 §7 item 2); the state service's key does NOT carry over (the store answers 401 from
-the new environment; civicsmith's bring-up needs it). Store-key options to the owner: **A** re-enter the existing writer key via
-the secure form; **B** rotate keys; **C** no change. Folds of build text 6 §2/§7 proposed on his word.
+the new environment; civicsmith's bring-up needs it). Store key: **B taken** (keys rotated, writer key saved, verified). The slow
+post-switch version move: restarted ARCH #46 refused its own starting text, reading the classifier clause as coaching to evade a
+safety check — **RESOLVED, "Decision: A, but fold the change in" (4 Dec):** the clause cut from all eight starting texts, folded
+into dd4's classifier entry. Findings FOLDED into build text 6 §2/§3/§4/§7, design 7b §3 and dd1's accounts entry on his "Decision: add them to the account switch notes" (3 Dec).
 
 **Two civicsmith faults (3 Dec)** — `civicsmith-faults-03dec.md`: **(2) host description gaps — FIXED (#56):** `node:util`
 (promisify and its pure kin `in`; deprecate/parseArgs `out`) and `NodeTestContext`'s hooks/signal described and classified
 (host.d.ts, facilities-build.mjs, facilities.json; host-gaps test; test:fast 489). **(1) a job on an older tool** — an ARCH
-miss at a version move (ARCH rule 6 already requires bringing open jobs onto the new version), not a tool fault; options to the
-owner: **1** no change; **2 (recommended)** a `p4` print when the running copy's commit differs from process.json's.
+miss at a version move (ARCH rule 6 already requires bringing open jobs onto the new version), not a tool fault. **RESOLVED —
+"Decision: As recommended" (3 Dec, option 2). BUILT (#56):** `p4` prints a warning when the running copy's commit differs from
+process.json's (`versionWarning`, config.mjs; silent on GitHub's machines); dd4.
 
 **The Auto-mode classifier refusals** — `classifier-refusals-03dec.md`: the owner (3 Dec) — GitHub refusals now hit JOBS
 (subresources #5), "constantly" after a month clear; work at risk; find the root cause, don't guess. PROVEN from transcripts:

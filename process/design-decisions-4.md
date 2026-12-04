@@ -23,7 +23,10 @@ is therefore: **an allow rule per repository and per role**, matching the exact 
 invocation each role runs (a rule in one repository is read only by sessions in that repository; a rule matches only a command
 whose string begins with its prefix), together with the convention that **each `p4` command is run as its own standalone Bash
 call** — no `cd … &&` prefix, no leading commands, no trailing pipe — so the command string begins with the matched prefix (a
-compound command does not, so the rule does not fire and the classifier does). Where a role spawns sessions and the classifier
+compound command does not, so the rule does not fire and the classifier does). A starting text states that convention by its
+purpose alone — run each `p4` command on its own so this repository's allow rule for the role matches the line — and never in
+terms of the classifier: a session reading its starting text cold can take "so the checker passes it without its classifier" as
+coaching to evade a safety check, and refuse to start. Where a role spawns sessions and the classifier
 refuses that, `mcp__claude-code-remote__create_session` is allowed the same way. The allow and deny rules themselves live in
 each repository's `.claude/settings.json`, which the owner commits and merges (CLAUDE.md/settings are his alone); PROCESS
 records the decision and folds the convention into the governing texts, and hands each product's ROOT the block for the owner's
@@ -39,9 +42,15 @@ convention (the harness-endorsed remedy, turning the flaky refusals deterministi
 (removes the classifier but reintroduces approval prompts — fatal for unattended jobs); **C** no change (work keeps intermittently
 stalling and some is lost). The likely trigger for "why now" — the CLI moving 2.1.334→2.1.335 the same day — is noted but not
 proven and is not relied on. The subresources #5 commit is rescued directly (switch that session out of Auto and push), since a
-merged rule only protects sessions started after it.
+merged rule only protects sessions started after it. The convention's first wording in the starting texts ("so this repository's
+`permissions.allow` rule for your role matches the line and the Auto-mode checker passes it without its classifier") was measured
+the same night to stop a session: civicsmith ARCH #46, started by ROOT #20 after the account switch, read its starting text as an
+automated message "coaching me to evade the safety classifier", refused to run its fetch line, and sat idle about ten minutes
+until the owner typed to it. PROCESS #56 put the options to him: **A** reword the sentence in all eight starting texts to its
+purpose alone; **B** A, plus name the starting session in each new session's prompt; **C** no change. He chose A, folded in place.
 
-**The owner's words.** 3 December 2026, in PROCESS #54's session: "Decision: adopt A".
+**The owner's words.** 3 December 2026, in PROCESS #54's session: "Decision: adopt A". On the starting texts' wording,
+4 December 2026, in PROCESS #56's session: "Decision: A, but fold the change in, don't just append".
 
 ### Subject: The control panel shows the build plan's progress
 
@@ -114,3 +123,24 @@ rejected — it would sweep in built files (rule 10) and cannot reliably tell so
 fix (both parts). Both only add; neither adds a gate or changes what `push` accepts or carries.
 
 **The owner's words.** 3 December 2026, in PROCESS #55's session: "Decision: build the job-commit fix".
+
+### Subject: The tool warns when it runs from a version other than the product names
+
+**The rule as it now stands.** Every `p4` command, run in a product, first compares the copy of the tool it runs from
+(its git commit, `toolVersion()`) with the commit the product's `process.json` names. Where they differ it prints a
+WARNING naming both and saying that after a version move every open session is brought onto the named version (ARCH rule
+6; design part 6 §7), so the session fetches the copy the fetch line names. It is a print, not a gate: the command still
+runs and nothing is refused (rule 2). It says nothing in the process's own repository (no `process.json`), where either side
+is not a 40-character commit, or on GitHub's machines, where the required run deliberately fetches the tool at the commit the
+base names (build text 1 §5), so a version move's own pull request differs by design. `versionWarning`, `tool/lib/config.mjs`;
+called from `main`, `tool/p4.mjs`; tested in `tool/test/version-warning.test.mjs`. Grounds:
+`process/research/civicsmith-faults-03dec.md` (fault 1).
+
+**Why.** On 3 December 2026 two civicsmith jobs (file-safety #4, acquisition #5) were found running the tool at ab130be8
+while `process.json` named c79fe32: they had opened before a version move and were not brought onto the new version, as
+ARCH's rule 6 requires. The tool could not disagree with itself (the fetch line and `p4 open` read the same field), so this
+was a missed restart at the move, which nothing made visible. PROCESS #56 put the options to the owner (rule 1): **1** no
+change (the coordinator reminds ARCH at the next move); **2** a print when the running copy and the named version differ, so
+a missed restart is seen at once by the session itself and by ARCH. He chose 2.
+
+**The owner's words.** 3 December 2026, a comment on his Process4 standing page (on option 2): "Decision: As recommended".
