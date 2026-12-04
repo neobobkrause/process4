@@ -195,7 +195,7 @@
       "path": "build/03-the-walks.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5154,
+      "bytes": 5112,
       "header": {
         "lines": 74,
         "last": "6. The record, a flaw and an observation"
@@ -219,7 +219,7 @@
       "path": "build/03b-areas-and-the-walks.md",
       "group": "build",
       "kind": "section",
-      "bytes": 7805,
+      "bytes": 7726,
       "header": {
         "lines": 74,
         "last": "7. \"Without flaws\", and what the tool needs"
@@ -311,7 +311,7 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 13154,
+      "bytes": 12849,
       "header": {
         "lines": 123,
         "last": "8. Unproven, and not settled here"
@@ -570,7 +570,7 @@
       "path": "design/00-index.md",
       "group": "design",
       "kind": "section",
-      "bytes": 12374,
+      "bytes": 11683,
       "header": {
         "lines": 105,
         "last": "6. Words used"
@@ -614,7 +614,7 @@
       "path": "design/01-purpose-owner-and-decisions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5416,
+      "bytes": 5108,
       "header": {
         "lines": 34,
         "last": "7. Known weaknesses of AI sessions"
@@ -677,7 +677,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 32163,
+      "bytes": 32037,
       "header": {
         "lines": 143,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -774,7 +774,7 @@
       "path": "design/03b-the-tranche-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7226,
+      "bytes": 6730,
       "header": {
         "lines": 46,
         "last": "8. Support beyond the process"
@@ -818,7 +818,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 13305,
+      "bytes": 13159,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -852,7 +852,7 @@
       "path": "design/04b-roles-and-refresh.md",
       "group": "design",
       "kind": "section",
-      "bytes": 10617,
+      "bytes": 10428,
       "header": {
         "lines": 78,
         "last": "9. What the owner can see"
