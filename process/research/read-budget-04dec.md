@@ -39,3 +39,14 @@ decided but never carried out. That was a huge mistake that we now need to fix. 
    else is read on demand through an index. The product names each role's core in its config, and its own required run measures
    it against the same budget. This is the 1 Dec preparation, carried out, plus the enforcement.
 3. **Decision records that never outgrow a file**: one file per subject, behind an index (the split question).
+
+## The other roles, measured (`arch-reading-04dec/d-other-roles.md`)
+
+Every long-lived role starts at 30–45% of its handover point on an ~84–86K baseline: the coordinator at 37–38% (process texts
+~50K tokens; shared state 36.6K, almost all the round record, which jumped to ~52K chars when it listed all 203 modules); ROOT
+at 45% (it also reads ~54K chars of texts outside its set and `p4 --help`); the watcher at 30–32%, for a job that is one hourly
+check. Reading is uneven (a coordinator read none of its texts, watchers 0–2 of 11; a coordinator read two stale lane handovers).
+Both ROOTs and one coordinator ran past 500K (ROOT #20 to 705K), the stale-gauge fault O3 corrects. Product documents growing
+fastest: `decisions-arch.md` ~20.7K chars/day (est.), `decisions-owner.md` ~6.6K chars/day (est.). PROCESS's own set grew
+43,430 → 69,391 bytes from 27 Nov to 4 Dec; the research index, cut to 6,383 bytes on 30 Nov, grew ~7.4K bytes a day to 36,045
+(52% of the set). No lane has run since 26 Nov.
