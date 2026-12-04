@@ -7,7 +7,11 @@
 // work.offered/work.taken/merge.refused and the state they fed (waiting/offered/refusals) are gone. notice.arrived and
 // notify.done stay — they feed a job's notice_at and notify_done, which the owed and merge-queue views read (tracking). A bump
 // refolds the whole log on the object's next start; the removed kinds were never produced, so the refold's meaning is unchanged.
-export const REDUCER_VERSION = 6;
+// v7: a job's block ends when a job of each module it names merges after the block was recorded — the rule the GitHub path
+// keeps (tool/lib/round.mjs blockOf; build text 5 §5). Before v7 a block ended only on job.unblocked, so a job whose blocker
+// had merged stayed blocked in the store and its merge was refused (civicsmith, 4 Dec: 12 conversions frozen). The refold
+// applies the rule to the whole log, so blocks whose blockers have already merged end at once.
+export const REDUCER_VERSION = 7;
 
 export const KINDS = new Set([
   'module.declared', 'charter.set', 'stop.set', 'stop.lift', 'scope.widen', 'slots.set', 'owner.words',
@@ -25,6 +29,20 @@ export const initial = () => ({
   plan: null,
   hooks: { seen: 0, unknown: 0 },
 });
+
+// A job's block holds until a job of each module it names merges after the block was recorded (build text 5 §5; the GitHub
+// path's blockOf). Called on each merge: the merged module is struck from every open job's block recorded before it, and a
+// block with nothing left to wait for ends.
+function endBlocks(s, module, at) {
+  for (const o of Object.values(s.jobs)) {
+    if (o.state !== 'open' || !o.blocked || !(Date.parse(at) > Date.parse(o.blocked.at))) continue;
+    const by = [].concat(o.blocked.by);
+    if (!by.includes(module)) continue;
+    const done = new Set([...(o.blocked.ended || []), module]);
+    if (by.every((m) => done.has(m))) o.blocked = null;
+    else o.blocked.ended = [...done];
+  }
+}
 
 // The gating kinds a charter and a purpose share (no new gating kind is added; a human purpose maps onto one of these).
 const CHARTER_KINDS = ['first-n', 'conversions-only', 'ordinary'];
@@ -121,6 +139,7 @@ export function apply(s, ev) {
       const j = job(s, b.pr);
       if (j) { j.state = 'merged'; j.merged_at = at; j.merged_by = b.by || ev.actor; j.merge_bound = b.bound || 'exact'; }
       if (j && j.kind === 'conversion' && s.modules[j.module]) { s.modules[j.module].converted = true; s.modules[j.module].converted_at = at; }
+      if (j) endBlocks(s, j.module, at);
       break;
     }
     case 'job.closed': { const j = job(s, b.pr); if (j) { j.state = 'closed'; j.closed_at = at; j.close_bound = b.bound || 'exact'; } break; }

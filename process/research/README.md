@@ -9,10 +9,26 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**A conversion blocked by its own module's pre-existing failing test (4 Dec)** — `conversion-own-flaw-04dec.md`: ARCH #53 (via
+coordinator #30): reading-pipeline's conversion fails a pre-existing memory test the conversions-only purpose won't take; the
+purpose cannot complete, and the closed job can be re-handed out. Options A (fix within the purpose, like 3 Dec's Decision A),
+B (defer with a record), C (no change) with the owner.
+
+<<<<<<< HEAD
 **The control panel shows stale figures (4 Dec)** — `panel-staleness-04dec.md`: the owner's screenshot (slots 0/0, 0 working)
 while the store read 8 slots, 6 in use. The page is a static render the coordinator re-publishes; #27's render was never refreshed
 by #28/#29. Its "synced Ns ago" counts from page load, not the render (false freshness); the anomaly tile counts ~590 imported
 jobs with no session as "merged, not archived". Coordinator reminded; options (stale-age marking; anomaly scope) with the owner.
+=======
+**The version warning moved restarted jobs backward (4 Dec)** — `version-warning-backward-04dec.md`: ARCH #53 (via coordinator
+#30): seven jobs restarted on pre-move branches followed the print onto their branch's older c79fe32 (the no-op tool). The print
+compared with the working tree's process.json. FIXED: compare with the tranche branch's, never tell a session to move itself; dd4 folded.
+
+**The store kept a job blocked after its blocker merged (4 Dec)** — `store-block-ends-04dec.md`: ARCH #53 (via coordinator #30):
+12 civicsmith conversions refused merge "blocked by" though their blockers had merged. The reducer ended a block only on
+job.unblocked; the design/GitHub path end it when each blocker merges after the block. FIXED (tool fault, PROCESS authority):
+`endBlocks` on job.merged, REDUCER_VERSION 7 (refold ends the 12 at once); server-side, no version move.
+>>>>>>> origin/main
 
 **The pacer redesign — flex to actual load (4 Dec)** — `pacer-redesign-04dec.md`: the owner asked to fix the pacer's
 divide-by-peak-concurrency (coordinator's ~6-min push wait); process3 had no pacer at all. The fix splits by GitHub's backstop:

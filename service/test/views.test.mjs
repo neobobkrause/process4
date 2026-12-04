@@ -514,3 +514,39 @@ test('statuses takes the slot number from the standing-notes record, as the dash
   assert.deepEqual(statuses(s, { notes }).slots, { number: 0, in_use: 0, free: 0 });
   assert.equal(dashboard(s, { notes }).slots.number, 0);
 });
+
+test('a block ends when each module it names merges after it was recorded, as on the GitHub path (blockOf)', () => {
+  const s = fold([
+    mods(4, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion' }),
+    ev('20:01', 'job.opened', { pr: 2, module: 'm2', kind: 'conversion' }),
+    ev('20:02', 'job.opened', { pr: 3, module: 'm3', kind: 'conversion' }),
+    ev('20:03', 'job.opened', { pr: 4, module: 'm4', kind: 'conversion' }),
+    ev('20:05', 'job.blocked', { pr: 3, by: 'm1', why: 'needs m1 widened' }),
+    ev('20:06', 'job.blocked', { pr: 4, by: ['m1', 'm2'], why: 'needs both' }),
+    ev('20:10', 'job.merged', { pr: 1 }),
+  ]);
+  assert.equal(s.jobs['3'].blocked, null); // its one blocker merged after the block
+  assert.deepEqual([].concat(s.jobs['4'].blocked.by), ['m1', 'm2']); // still waits on m2
+  const s2 = fold([
+    mods(4, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion' }),
+    ev('20:01', 'job.opened', { pr: 2, module: 'm2', kind: 'conversion' }),
+    ev('20:03', 'job.opened', { pr: 4, module: 'm4', kind: 'conversion' }),
+    ev('20:06', 'job.blocked', { pr: 4, by: ['m1', 'm2'], why: 'needs both' }),
+    ev('20:10', 'job.merged', { pr: 1 }),
+    ev('20:12', 'job.merged', { pr: 2 }),
+  ]);
+  assert.equal(s2.jobs['4'].blocked, null); // each blocker merged after the block
+  // a merge recorded before the block does not end it
+  const s3 = fold([
+    mods(4, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion' }),
+    ev('20:01', 'job.opened', { pr: 3, module: 'm3', kind: 'conversion' }),
+    ev('20:04', 'job.merged', { pr: 1 }),
+    ev('20:05', 'job.blocked', { pr: 3, by: 'm1', why: 'still wrong after m1' }),
+  ]);
+  assert.equal(s3.jobs['3'].blocked.by, 'm1');
+  // and the merge gate no longer holds the unblocked job as blocked
+  assert.ok(!mergeQueue(s, {}).not_ready.some((x) => x.pr === 3 && /blocked/.test(x.why)));
+});
