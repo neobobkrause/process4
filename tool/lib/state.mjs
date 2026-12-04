@@ -18,6 +18,8 @@ const keyOf = (body) => body?.split('\n')[0].match(/^<!-- process4-record: ([a-z
 // A record too large for one comment goes on in further comments, each marked with its part (build text 5, section 1).
 export const partMark = (key, part) => `process4-record: ${key}, part ${part}`;
 const partOf = (body) => { const m = body?.split('\n')[0].match(/^<!-- process4-record: ([a-z0-9-]+), part (\d+) -->$/); return m ? { key: m[1], part: Number(m[2]) } : null; };
+/** The most bytes a handover may hold, its JSON and its words together: it is read at every start (the discipline gate). */
+export const HANDOVER_MAX = 8000;
 /** The most characters one record comment holds; GitHub takes 65,536. */
 export const RECORD_LIMIT = 60000;
 

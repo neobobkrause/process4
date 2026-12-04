@@ -4,7 +4,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { measureSizes, ruleCount, sizesCmd, MAX_RULES, SET_MAX, SINGLE_TEXT_MAX, STARTING_TEXT_MAX } from '../lib/sizes.mjs';
-import { ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ctxFor, fakeGitHub, makeRepo, write } from './helpers.mjs';
 
 const rules = (n) => `## Rules\n${Array.from({ length: n }, (_, i) => `${i + 1}. rule ${i + 1}`).join('\n')}\n`;
 const pad = (s, n) => s + 'x'.repeat(Math.max(0, n - Buffer.byteLength(s, 'utf8')));
@@ -90,4 +92,51 @@ test('sizes with no overs exits 0 under --strict and says all within limit', () 
   const { ctx, out } = ctxFor(root, fakeGitHub());
   assert.equal(sizesCmd(ctx, { strict: true }), 0);
   assert.ok(out.join('\n').includes('within its limit'));
+});
+
+// The budgets (N1, the discipline gate): each role's start read against its budget, refused under --strict when over.
+test('budgets: a role over its budget is refused under --strict; under it passes; a budget with no set is a fault', () => {
+  const root = fixture();
+  const small = measureSizes(root).sets.find((s) => s.role === 'small').bytes;
+  const file = join(root, 'b.json');
+  writeFileSync(file, JSON.stringify({ note: 'the owner raises these', small: small - 1 }));
+  const { ctx, out } = ctxFor(root, fakeGitHub());
+  sizesCmd(ctx, { budgets: file });
+  assert.match(out.join('\n'), new RegExp(`OVER small: ${small} of ${small - 1}`));
+  assert.ok(measureSizes(root, null, { budgetsFile: file }).findings.some((f) => f.kind === 'over-budget' && f.path === 'small'));
+  writeFileSync(file, JSON.stringify({ small, ghost: 10 }));
+  const m = measureSizes(root, null, { budgetsFile: file });
+  assert.deepEqual(m.budgets, [{ role: 'small', bytes: small, budget: small, over: false }]);
+  assert.ok(m.findings.some((f) => f.kind === 'budget-no-set' && f.path === 'ghost'));
+  assert.throws(() => measureSizes(root, null, { budgetsFile: true }), /say --budgets <file>/);
+});
+
+test('budgets: read from process/budgets.json by default, and a strict run exits 1 on the over alone', () => {
+  const root = makeRepo({
+    'design/01-a.md': '# a\n\n## 1. one\n',
+    'starting_texts/role.md': `# role\n\n${rules(3)}`,
+    'process/reading-sets.json': JSON.stringify({ sets: { small: { design: ['01'], starting: 'role.md' } } }),
+    'process/budgets.json': JSON.stringify({ small: 10 }),
+  });
+  const { ctx, out } = ctxFor(root, fakeGitHub());
+  assert.equal(sizesCmd(ctx, { strict: true }), 1);
+  assert.match(out.join('\n'), /over-budget: small: \d+ bytes, over its 10-byte budget/);
+  write(root, { 'process/budgets.json': JSON.stringify({ small: 100000 }) });
+  assert.equal(sizesCmd(ctxFor(root, fakeGitHub()).ctx, { strict: true }), 0);
+});
+
+test('a product: each role reads its own files plus the process set from the copy, against the config\'s budgets', () => {
+  const copy = makeRepo({
+    'design/01-a.md': pad('# a\n', 1000),
+    'starting_texts/arch.md': pad(`# arch\n\n${rules(2)}`, 500),
+    'process/reading-sets.json': JSON.stringify({ sets: { arch: { design: ['01'], starting: 'arch.md' } } }),
+  });
+  const root = makeRepo({ 'process/decisions-index.md': pad('# d\n', 300), 'process/ranking.md': pad('# r\n', 200) });
+  const cfg = { process_folder: 'process/', reading: { arch: { files: ['process/decisions-index.md', 'process/ranking.md'] }, watcher: { files: ['process/ranking.md'] } }, budgets: { arch: 1999, watcher: 200 } };
+  const m = measureSizes(root, cfg, { toolRoot: copy });
+  const arch = m.product.find((x) => x.role === 'arch');
+  assert.deepEqual([arch.own_bytes, arch.process_bytes, arch.bytes], [500, 1500, 2000]);
+  assert.equal(m.product.find((x) => x.role === 'watcher').process_bytes, null); // the copy has no watcher set
+  assert.deepEqual(m.budgets.map((b) => [b.role, b.over]), [['arch', true], ['watcher', false]]);
+  assert.throws(() => measureSizes(root, { reading: { arch: { files: ['nope.md'] } } }, { toolRoot: copy }), /names nope\.md/);
 });

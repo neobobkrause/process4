@@ -6,6 +6,7 @@
 // (govdoc.mjs). The limits live here, from the design, so there is one source of truth. Reads the checkout alone; no GitHub.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.mjs';
 import { SINGLE_TEXT_MAX, buildMap } from './govdoc.mjs';
 import { fail } from './util.mjs';
@@ -17,6 +18,13 @@ export const SET_MAX = 175000;
 export const STARTING_TEXT_MAX = 8192;
 export const MAX_RULES = 10;
 export const READING_SETS_FILE = 'process/reading-sets.json';
+// The budgets (N1, the discipline gate): role -> bytes, the most a role's start read may hold. Read from this file in the
+// process folder where present, else from the process config's `budgets`; only the owner raises one.
+export const BUDGETS_FILE = 'budgets.json';
+
+// The checkout this tool runs from. In a product that is the process copy, whose reading sets hold the process texts each
+// role reads at start; a product's own files are added to them (the config's `reading`).
+const TOOL_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 const bytesOf = (root, path) => Buffer.byteLength(readFileSync(join(root, path), 'utf8'), 'utf8');
 
@@ -29,6 +37,21 @@ function stemFile(root, dir, stem) {
   const hits = readdirSync(d).filter((f) => re.test(f));
   if (hits.length !== 1) fail(`the reading-set stem ${dir}${stem}-*.md matched ${hits.length} files; expected exactly one`);
   return `${dir}${hits[0]}`;
+}
+
+// The budgets: an explicit file (--budgets), else the process folder's budgets.json, else the config's `budgets`. Keys that
+// are not a number of bytes (a `note`) are left out. Null where none is named.
+function loadBudgets(root, cfg, file) {
+  let raw = null;
+  if (file !== undefined) {
+    if (typeof file !== 'string' || !existsSync(file)) fail('say --budgets <file>');
+    raw = JSON.parse(readFileSync(file, 'utf8'));
+  } else {
+    const p = join(root, `${(cfg?.process_folder || 'process/').replace(/\/?$/, '/')}${BUDGETS_FILE}`);
+    raw = existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : cfg?.budgets ?? null;
+  }
+  if (!raw) return null;
+  return Object.fromEntries(Object.entries(raw).filter(([, v]) => Number.isFinite(v)));
 }
 
 const allDesign = (root) => readdirSync(join(root, 'design')).filter((f) => f.endsWith('.md')).sort().map((f) => `design/${f}`);
@@ -60,7 +83,7 @@ export function ruleCount(text) {
 
 // Measure every governing single text, every role's starting text, and every reading set against the limits. Pure: returns
 // the figures and the findings. The command prints them; the gate (a later unit) refuses on findings.
-export function measureSizes(root, cfg = loadConfig(root)) {
+export function measureSizes(root, cfg = loadConfig(root), { budgetsFile, toolRoot = TOOL_ROOT } = {}) {
   const map = buildMap(root, cfg);
   const findings = [];
   const single = map.documents.map((d) => {
@@ -90,14 +113,46 @@ export function measureSizes(root, cfg = loadConfig(root)) {
       sets.push({ role, bytes, max: SET_MAX, files: files.length, over });
     }
   }
-  return { single, starting, sets, findings };
+  // A product's roles (the config's `reading`): each role's own files, plus the process set it reads, from the copy the tool
+  // runs from where that copy holds the role's set. The sum is the role's whole start read, held to the set maximum.
+  const product = [];
+  if (cfg?.reading && typeof cfg.reading === 'object') {
+    const cp = join(toolRoot, READING_SETS_FILE);
+    const procSets = toolRoot !== root && existsSync(cp) ? JSON.parse(readFileSync(cp, 'utf8')).sets || {} : {};
+    for (const [role, spec] of Object.entries(cfg.reading)) {
+      const own = [...new Set(spec?.files || [])];
+      for (const p of own) if (!existsSync(join(root, p))) fail(`the reading of ${role} names ${p}, which this repository does not hold`);
+      const ownBytes = own.reduce((n, p) => n + bytesOf(root, p), 0);
+      const pf = procSets[role] ? setFiles(toolRoot, procSets[role]) : null;
+      const procBytes = pf ? pf.reduce((n, p) => n + bytesOf(toolRoot, p), 0) : null;
+      const bytes = ownBytes + (procBytes ?? 0);
+      const over = bytes > SET_MAX;
+      if (over) findings.push({ kind: 'reading-set-over-max', path: role, message: `${bytes} bytes (${ownBytes} product, ${procBytes ?? 0} process), over the ${SET_MAX}-byte set maximum` });
+      product.push({ role, bytes, max: SET_MAX, own_bytes: ownBytes, own_files: own.length, process_bytes: procBytes, process_files: pf?.length ?? 0, over });
+    }
+  }
+  // The budgets: a role's whole start read (its product total where the config names one, else its process set) against its
+  // budget. A budget naming no measured role is a fault to fix, not a budget met.
+  const budgets = [];
+  const named = loadBudgets(root, cfg, budgetsFile);
+  if (named) {
+    const size = new Map([...sets.map((x) => [x.role, x.bytes]), ...product.map((x) => [x.role, x.bytes])]);
+    for (const [role, budget] of Object.entries(named)) {
+      if (!size.has(role)) { findings.push({ kind: 'budget-no-set', path: role, message: `has a budget of ${budget} bytes but no reading set` }); continue; }
+      const bytes = size.get(role);
+      const over = bytes > budget;
+      if (over) findings.push({ kind: 'over-budget', path: role, message: `${bytes} bytes, over its ${budget}-byte budget by ${bytes - budget}; fold in the same core, or move text to a reference read on demand` });
+      budgets.push({ role, bytes, budget, over });
+    }
+  }
+  return { single, starting, sets, product, budgets, findings };
 }
 
 // p4 sizes [--strict]: the sizes report. Prints every single text, starting text and reading set with its size against its
 // limit, marking each OVER, near (>= 90%) or ok. Flag-only (exit 0); --strict exits 1 on any over, for PROCESS's own use and
 // for the gate (a later unit) to build on.
 export function sizesCmd(ctx, a) {
-  const { single, starting, sets, findings } = measureSizes(ctx.root);
+  const { single, starting, sets, product, budgets, findings } = measureSizes(ctx.root, loadConfig(ctx.root), { budgetsFile: a?.budgets });
   const pct = (b, m) => Math.round((b / m) * 100);
   const mark = (over, b, m) => (over ? 'OVER' : pct(b, m) >= 90 ? 'near' : 'ok');
   ctx.log(`single texts (max ${SINGLE_TEXT_MAX} bytes):`);
@@ -106,6 +161,17 @@ export function sizesCmd(ctx, a) {
   for (const d of starting) ctx.log(`  ${mark(d.over, d.bytes, d.max).padEnd(4)} ${d.path}: ${d.bytes} (${pct(d.bytes, d.max)}%), ${d.rules} rules`);
   ctx.log(`reading sets (max ${SET_MAX} bytes):`);
   for (const s of sets) ctx.log(`  ${mark(s.over, s.bytes, s.max).padEnd(4)} ${s.role}: ${s.bytes} (${pct(s.bytes, s.max)}%), ${s.files} files`);
+  if (product.length) {
+    ctx.log(`product reading (the role's product files plus its process set, max ${SET_MAX} bytes):`);
+    for (const s of product) {
+      const proc = s.process_bytes === null ? 'no process set in the copy (product files only)' : `${s.process_bytes} process in ${s.process_files} files`;
+      ctx.log(`  ${mark(s.over, s.bytes, s.max).padEnd(4)} ${s.role}: ${s.bytes} (${pct(s.bytes, s.max)}%) = ${s.own_bytes} product in ${s.own_files} files + ${proc}`);
+    }
+  }
+  if (budgets.length) {
+    ctx.log('budgets:');
+    for (const b of budgets) ctx.log(`  ${mark(b.over, b.bytes, b.budget).padEnd(4)} ${b.role}: ${b.bytes} of ${b.budget} (${pct(b.bytes, b.budget)}%)`);
+  }
   if (findings.length) { ctx.log(`${findings.length} over a limit:`); for (const f of findings) ctx.log(`  ${f.kind}: ${f.path}: ${f.message}`); }
   else ctx.log('every text and reading set is within its limit');
   return a?.strict && findings.length ? 1 : 0;

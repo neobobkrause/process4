@@ -732,3 +732,19 @@ test('open --module gives a job\'s pull request that has no block its block, and
   open(ctx, { _: [], module: 'orders' });
   assert.equal(gh.s.comments.filter((c) => c.on === pr.number && parseBlock(c.body, JOB_MARK)).length, 1);
 });
+
+test('state write refuses a handover over 8,000 bytes, its JSON and words together, naming the size; other records are not capped', () => {
+  const root = makeRepo();
+  const gh = fakeGitHub();
+  const { ctx, out } = ctxFor(root, gh);
+  const f = join(root, 'h.txt');
+  const json = JSON.stringify({ written: '2026-12-04T10:00Z' });
+  writeFileSync(f, `${json}\n${'w'.repeat(8000 - json.length)}\n`); // exactly 8,000: kept
+  assert.equal(stateWrite(ctx, 'handover-process', { _: [], create: true, process: true, from: f }), 0);
+  assert.match(out.join('\n'), /wrote handover-process/);
+  writeFileSync(f, `${json}\n${'w'.repeat(8001 - json.length)}\n`);
+  assert.throws(() => stateWrite(ctx, 'handover-process', { _: [], from: f }), /the handover-process record is 8001 bytes \(its JSON and words\), over the 8000-byte handover cap/);
+  assert.throws(() => stateWrite(ctx, 'handover-lane-ux', { _: [], from: f }), /8000-byte handover cap/);
+  writeFileSync(f, JSON.stringify({ changes: ['x'.repeat(9000)] }));
+  assert.equal(stateWrite(ctx, 'changes', { _: [], from: f }), 0);
+});
