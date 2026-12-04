@@ -110,3 +110,22 @@ test('the commands that read code run with most of the machine\'s memory; others
   assert.equal(heapFlag('notify', { total: 16 * GB, limit: 8 * GB, env: { P4_HEAP: '1' } }), null);
   assert.equal(heapFlag('merge', { total: 16 * GB, limit: 1 * GB, env: {} }), null);
 });
+
+// The owner's "Decision: as recommended" (4 Dec 2026, A and B): a leading P4_ROLE=<role> keeps an allow rule from matching
+// the line, so the role travels in the command as --as <role>; the old variable is still read where --as is not given.
+test('p4 --as <role> sets the role the command is paced by, and is not taken as a command word', async () => {
+  const { currentRole } = await import('../lib/pace.mjs');
+  const was = process.env.P4_ROLE;
+  try {
+    const root = makeRepo(productFiles());
+    const out = [];
+    assert.equal(main(['--as', 'arch', 'doc', 'check'], { root, log: (l) => out.push(l) }), 0);
+    assert.equal(currentRole(), 'arch');
+    assert.equal(process.env.P4_ROLE, 'arch');
+    assert.equal(main(['doc', 'check', '--as', 'coordinator'], { root, log: (l) => out.push(l) }), 0);
+    assert.equal(currentRole(), 'coordinator');
+    assert.equal(heapFlag('push', { total: 64 * 2 ** 30, limit: 2 ** 30, env: {} }) !== null, true);
+  } finally {
+    if (was === undefined) delete process.env.P4_ROLE; else process.env.P4_ROLE = was;
+  }
+});

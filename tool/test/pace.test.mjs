@@ -309,16 +309,16 @@ test('K5: next-job reads a merged job pull request\'s comments once, across call
   assert.ok(merged.every((n) => read[n] === 1), JSON.stringify(read));
 });
 
-test('each starting text\'s p4 line sets its role, the filled job and walking texts included, each under 8,192 bytes', () => {
+test('each starting text\'s p4 line gives its role as --as <role>, the filled job and walking texts included, each under 8,192 bytes', () => {
   const texts = new URL('../../starting_texts/', import.meta.url);
   const roles = { 'arch.md': 'arch', 'coordinator.md': 'coordinator', 'job.md': 'job', 'lane.md': 'lane', 'process.md': 'process', 'root.md': 'root', 'walking-session.md': 'walker', 'watcher.md': 'watcher' };
   for (const [f, role] of Object.entries(roles)) {
     const text = readFileSync(new URL(f, texts), 'utf8');
-    assert.match(text, new RegExp(`\`p4\` means \`P4_ROLE=${role} node `), f);
+    assert.match(text, new RegExp(`\`p4\` means \`node [^\`]*tool/p4\\.mjs --as ${role}\``), f);
     assert.ok(Buffer.byteLength(text) <= 8192, f);
   }
   const job = jobText({ slug: 'o/product' }, config(), { module: 'dates', branch: 'job/dates.2', url: 'https://github.com/o/product/pull/12' });
-  assert.match(job, /`p4` means `P4_ROLE=job node /);
+  assert.match(job, /`p4` means `node \/root\/process4\/current\/tool\/p4\.mjs --as job`/);
   assert.ok(Buffer.byteLength(job) <= 8192);
   // the filled walking text: walk.test.mjs
 });
