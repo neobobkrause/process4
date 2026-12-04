@@ -62,14 +62,14 @@ The set's total moves for two reasons: content grows inside its files, and files
 |---|---|---|---|
 | #1 `1e938be`, 18 Nov 17:06 PST | 12 files imported | 0 → 127,721 | **+33,965** over 7.0 days (4,850 B/day) |
 | #347 `29c05fe`, 25 Nov 17:14 PST | build/02c joins (15,039) | 161,686 → 176,510 | **+6,129** over 1.0 day |
-| #403 `ab72c8a`, 26 Nov 17:38 PST | C&D split: 10 "b" files and build/02, 02d join; 04c, 05c, 06b, 06c, 06e, 07b, build 03c and 05c content leaves the set | 182,639 → 172,783 (−9,856) | **+5,658** over 4.5 days (1,257 B/day; 28 Nov had no commits) |
+| #403 `ab72c8a`, 26 Nov 17:38 PST | C&D split: design 01b, 02b, 03b, 04b, 05b, 06d and build 02, 02d, 03b, 05b join (61,762 B, mostly text split out of files ARCH already read); the text that became 04c, 05c, 06b, 06c, 06e, 07b and build 03c, 05c (27,051 B at the split) leaves the set | 182,639 → 172,783 (−9,856) | **+5,658** over 4.5 days (1,257 B/day; 28 Nov had no commits) |
 | #499 `e05a6f2`, 1 Dec 05:35 PST | build/02c to reference (−17,148) | 178,441 → 161,055 | **+1,263** over 0.4 day |
 | #534 `53e1442`, 1 Dec 15:42 PST | design/06d and 09 to reference (−6,347) | 162,318 → 156,108 | **+9,380** over 2.53 days (**3,713 B/day**) to now |
 
 - **Content growth in total, outside membership events:** +56,395 bytes over 15.47 days, **3,646 bytes/day**. Over the
-  same days `design/` as a whole grew 113,295 → 161,255 (+47,960; ~3,100 B/day). It grew on every day that had a commit,
-  and never shrank on any day.
-- **Membership cuts bought 32,189 bytes** (#403 net −9,856, #499 −17,148, #534 −6,347). One membership addition cost
+  same days `design/` as a whole grew 113,295 → 161,255 (+47,960; ~3,100 B/day). It never shrank from one day's end to
+  the next.
+- **Membership cuts bought 33,351 bytes** (#403 net −9,856, #499 −17,148, #534 −6,347). One membership addition cost
   15,039 (#347). The headroom from the two 1 Dec cuts was 22,333 bytes (178,441 → 156,108). Content growth has used
   **9,380 of it (42%) in 2.5 days**.
 
@@ -134,12 +134,13 @@ single section in ARCH's set.
 
 Add #347, a membership event that is also a new mechanism: the notice machinery moved text into the new build/02c and
 put 02c into ARCH's list, a net +14,824 to the set. With it, **new mechanisms account for ~38,500 bytes**, the largest
-driver. Mechanisms, owner refinements and fault fixes together are 94% of everything added.
+driver. Mechanisms, owner refinements and fault fixes together are 79% of all bytes added (86% of positive net growth).
 
 **Since the last cut (1 Dec 15:42 PST → now, 18 PRs, +9,380):** new mechanism 10 PRs **+6,480 (69%)**, fault fix 2 PRs
-+1,256, harness detail 2 PRs +941, owner refinement 4 PRs +703. The mechanisms were the round-stop switch, stop at end of
-purpose, the records-check gate record, the control-panel tiles, configure-half and purpose plan, the state-service
-commands in arch.md, the admin-tool fold, and the charter exception.
++1,256, harness detail 2 PRs +941, owner refinement 4 PRs +703. The mechanisms were the round-stop switch (#574), the
+records-check gate record (#577), stop at end of purpose (#593), the state-service commands in arch.md (#569), the
+control-panel PRs (#586, #589, #590, #591, #592), and the admin-tool fold (#535). The two fault fixes were the
+stopped-state invariant (#562) and the charter exception (#603).
 
 ### 2.2 The notes, the history and the harness detail are small (text-marker check)
 
@@ -195,8 +196,7 @@ version (+1,147); #379 only stated types or bounds tell (+1,144); #577 records-c
 | design/01 | +5,562 | rationale 1,863; fault 1,811; owner decision 1,035; mechanism 923 |
 | arch.md | +2,558 | mechanism 1,746; owner decision 627; fault 531; cleanup −614 |
 
-(The per-PR category key is in `/tmp` working notes. The PR lists in 2.1 and 3.1 can be regenerated from
-`git log --first-parent main` with the method in section 0.)
+(Per-PR category key: Appendix A.)
 
 ## 3. Does "fold, don't append" hold?
 
@@ -218,8 +218,8 @@ in the 13 cleanup PRs). Ordinary changes removed little whatever the period: fau
 **Where the added text goes after the gate:** 64% of the growth (6,853 B) lengthens existing lines, which here are whole
 bullets or paragraphs. 36% (3,790 B) is new lines, and 3,165 of those bytes sit mid-section, not at a section's end. So the
 discipline holds **as placement**: changes land at their home, inside the relevant bullet. It does **not hold as
-integration**: almost nothing is rewritten shorter, and existing bullets grow longer. Since the gate, 10.4 KB has been
-folded in and 1.0 KB folded out.
+integration**: almost nothing is rewritten shorter, and existing bullets grow longer. Since the gate, 11.7 KB has been
+added and 1.0 KB removed.
 
 ### 3.2 Sections grow monotonically
 
@@ -285,7 +285,7 @@ neighbour part, starting text), and ARCH reads all of them.
    what they added. Recent examples: #619 lets a conversion correct its own module's failing test (+579, "Two exceptions
    keep … completable"); #603 adds "The one exception: a purpose that hands out only conversions…" (+416). A refinement
    usually adds a clause and seldom replaces one.
-5. **The 175,000 maximum is a ceiling, not a budget, and for 12 days nothing measured it.** The figure has been in design
+5. **The 175,000 maximum is a ceiling, not a budget, and no tool measured it until 1 Dec.** The figure has been in design
    part 5 §2 since 18 Nov. The set was first measured by tool on 1 Dec (`e7c811c`), after six days over (25 Nov–1 Dec,
    peak 182,639); the hand-kept figure in starting_texts/00-index §2 (167,439) was stale. The gate came in at 1 Dec 14:34Z
    (`13470f8`, `p4 sizes --strict` in `tool-tests`) and refuses only past 175,000. The "near" mark at ≥90% does nothing.
@@ -313,7 +313,7 @@ Headroom today: 175,000 − 165,488 = **9,512 bytes**. Since 1 Dec 14:34Z the C3
 |---|---|---|---|
 | Since the last cut (1 Dec 23:42Z → now; 18 PRs, ~7/day, ~520 B each) | 3,713 B/day | 2.6 | **~7 Dec 2026, ~02:00Z** (evening of 6 Dec PST) |
 | Whole-history content growth, membership excluded (15.5 days) | 3,646 B/day | 2.6 | ~7 Dec, ~03:00Z |
-| Today's 20 files held constant, end of 30 Nov → now | 3,029 B/day | 3.1 | ~7 Dec, ~15:00Z |
+| Today's 20 files held constant, end of 30 Nov → now | 3,447 B/day | 2.8 | ~7 Dec, ~06:00Z |
 | Today's 20 files held constant, end of 27 Nov → now (includes the commit-free 28 Nov) | 2,275 B/day | 4.2 | ~8 Dec, ~17:00Z |
 
 **Central estimate: 7 Dec 2026, range 6–8 Dec.** That is about 18 more ARCH-touching PRs at the recent size and pace.
@@ -329,3 +329,17 @@ A pause in process changes (as on 28 Nov) delays it day for day. The growth come
   sections only grow, and the same rule appears in up to four places.
 - The only brake is the refusal at 175,000. Each time it is hit, whole files move to reference. The last move bought 22 KB,
   and 42% of it went in 2.5 days. At the current rate the next refusal falls around 7 Dec.
+
+## Appendix A. Category key: each PR's primary category and net bytes to ARCH's set (non-membership PRs)
+
+- **New mechanism** (20): #19 (+1625), #74 (+2344), #104 (+509), #124 (+2903), #133 (+874), #204 (+346), #225 (+1032), #233 (+4638), #246 (+1398), #477 (+1572), #535 (+216), #569 (+606), #574 (+2241), #577 (+1099), #586 (+504), #589 (+65), #590 (+700), #591 (+188), #592 (-2), #593 (+863)
+- **Owner decision** (53): #35 (+467), #36 (+67), #37 (+151), #38 (+873), #39 (+30), #40 (-21), #41 (-13), #42 (+360), #43 (+345), #44 (+540), #45 (+62), #46 (+185), #47 (+39), #51 (+306), #55 (+278), #85 (+2137), #86 (+300), #89 (+73), #127 (+203), #128 (+201), #144 (+412), #176 (+147), #195 (-23), #242 (+400), #256 (+65), #264 (+991), #271 (+342), #283 (+1195), #298 (+334), #360 (+1377), #374 (-159), #379 (+1144), #382 (+1147), #383 (+374), #397 (+263), #400 (+77), #406 (+333), #437 (+229), #438 (+574), #439 (+294), #440 (+587), #441 (+250), #444 (+118), #445 (-354), #446 (+178), #448 (-88), #449 (+360), #451 (+626), #533 (+1263), #606 (-59), #610 (+78), #612 (+105), #619 (+579)
+- **Fault fix** (15): #13 (+402), #16 (+311), #24 (+3776), #32 (+1203), #53 (+545), #70 (+275), #77 (+2739), #172 (+225), #174 (+463), #185 (+988), #255 (+237), #275 (+214), #353 (+782), #562 (+840), #603 (+416)
+- **Harness detail** (6): #18 (+2834), #80 (+592), #107 (-141), #350 (+378), #594 (+673), #597 (+268)
+- **Measured/Unproven note** (2): #63 (+1809), #65 (+302)
+- **Rationale** (3): #381 (+746), #447 (+360), #468 (+757)
+- **Cleanup** (13): #3 (-13), #27 (-240), #34 (+34), #49 (+94), #50 (+114), #69 (-8447), #73 (-5), #300 (+52), #302 (-34), #303 (-388), #304 (-263), #305 (+172), #466 (-138)
+
+Membership events, outside this key: #1 (import), #347 (+14,824 incl. build/02c joining; counted as a new mechanism in
+§2.1), #403 (C&D split, −9,856), #499 (02c to reference, −17,148 + content −238), #534 (06d and 09 to reference,
+−6,347 + content +137).
