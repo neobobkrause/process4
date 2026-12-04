@@ -9,6 +9,11 @@ new live thread.
 
 ## Live threads (open, or still referenced)
 
+**The control panel shows stale figures (4 Dec)** — `panel-staleness-04dec.md`: the owner's screenshot (slots 0/0, 0 working)
+while the store read 8 slots, 6 in use. The page is a static render the coordinator re-publishes; #27's render was never refreshed
+by #28/#29. Its "synced Ns ago" counts from page load, not the render (false freshness); the anomaly tile counts ~590 imported
+jobs with no session as "merged, not archived". Coordinator reminded; options (stale-age marking; anomaly scope) with the owner.
+
 **The pacer redesign — flex to actual load (4 Dec)** — `pacer-redesign-04dec.md`: the owner asked to fix the pacer's
 divide-by-peak-concurrency (coordinator's ~6-min push wait); process3 had no pacer at all. The fix splits by GitHub's backstop:
 the REST-points and content-writes-per-minute limits flex to the live `/statuses` fleet (**Option A — BUILT** on
