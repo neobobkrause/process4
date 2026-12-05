@@ -1585,9 +1585,9 @@
       "path": "process/areas/research-rounds.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 494,
+      "bytes": 1197,
       "header": null,
-      "lines": 6,
+      "lines": 13,
       "last_section": null,
       "homes": [
         {
@@ -1599,6 +1599,11 @@
           "subject": "**A recorded block vs. a stale block** —",
           "line": 4,
           "key": "process/areas/research-rounds.md§a recorded block vs a stale block coordinator"
+        },
+        {
+          "subject": "**Build-plan management redesign: the per-module state machine** —",
+          "line": 7,
+          "key": "process/areas/research-rounds.md§build plan management redesign the per module state"
         }
       ]
     },
