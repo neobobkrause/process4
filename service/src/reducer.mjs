@@ -17,7 +17,20 @@
 // such conflicts). The divergent, live-only metadata now rides its own separate kinds: job.kind {pr, kind}, job.starter {pr,
 // started_by}, job.mergedby {pr, by}. The existing cases keep their defensive reads of the old fields so events already in the
 // log still fold to the same state; the refold is clean and deterministic.
-export const REDUCER_VERSION = 8;
+// v9: the build-plan redesign (PROCESS #64-65) — each DECLARED module carries one authoritative `build_state` (the 9 states)
+// plus the fields own_fail_count/reentry_pending/notice_open, moved only by the TOTAL transition function in transition.mjs
+// (the full state x event table). The lifecycle / change-signal / structural facts are now routed through `step`, which
+// replaces the old field-bag fold's silent discards: an impossible (state,event) flags instead of a silent `default:`; a
+// lifecycle fact before job.opened is flagged + queued (not folded blind); a metadata fact before job.opened is queued and
+// applied on open; a job.opened on a live pr flags (no wipe, unlike the old reducer:135); and a merge-after-close /
+// close-after-merge flags (contradictory-terminal) with the FIRST terminal standing (finding (b)). The existing field-bag
+// (jobs[], merged_at, state, blocked, tests, ...) is DUAL-WRITTEN unchanged, so every current view/test still reads it until
+// PR 6 switches the readers over. The merge transition's orchestration effects (freeze-frontier/free-slot/archive-session/
+// notice-to-users/derived-unblock) are RECORDED in s.effects_log for a PR-4 layer to consume; PR 3 does not yet fan them
+// across the plan or resolve the round boundary. The refold re-derives every build_state from the whole log on next start.
+import { step } from './transition.mjs';
+
+export const REDUCER_VERSION = 9;
 
 export const KINDS = new Set([
   'module.declared', 'charter.set', 'stop.set', 'stop.lift', 'scope.widen', 'slots.set', 'owner.words',
@@ -25,6 +38,10 @@ export const KINDS = new Set([
   'job.opened', 'job.kind', 'job.starter', 'job.mergedby', 'job.session', 'job.tests', 'job.blocked', 'job.unblocked', 'job.merged', 'job.closed',
   'tranche.dropped',
   'notice.arrived', 'notify.done',
+  // Change-signal and structural facts the per-module machine reacts to (build-plan redesign, v9). They carry the module they
+  // target; nothing emits them yet (the tool side and the orchestration that fans them land in later PRs), so adding them is
+  // additive — the refold of an existing log never encounters one.
+  'requirement.changed', 'test.evolved', 'walk.flaw', 'module.split', 'test.moved', 'iface.changed-by-job', 'providerref.changed',
   'session.created', 'session.archived', 'record.put', 'hook.post_tool_use',
 ]);
 
@@ -34,20 +51,68 @@ export const initial = () => ({
   charter: null, charter_log: [], scope_log: [], stop: null, slots: null, words: [], records: {},
   plan: null,
   hooks: { seen: 0, unknown: 0 },
+  // v9 (build-plan redesign): the per-module machine's by-products, kept alongside the field-bag.
+  effects_log: [],   // every transition that emitted an effect / flag / hold — a PR-4 layer consumes the orchestration effects
+  meta_queue: {},     // job.kind/starter/session/mergedby that arrived before their job.opened, by pr; applied on open
+  pre_opened: {},     // lifecycle facts (tests/blocked/unblocked/merged/closed) that arrived before their job.opened, by pr
 });
+
+const fx = (type, extra) => (extra ? { type, ...extra } : { type });
+
+// A module's build_state fields, read as a plain bag for `step` and written back.
+const fieldsOf = (m) => ({ own_fail_count: m.own_fail_count || 0, reentry_pending: !!m.reentry_pending, notice_open: !!m.notice_open });
+
+// A job's session liveness as the store knows it: live (recorded, not archived), dead (archived), or null (absent → the
+// transition HOLDs archive-session, fail-safe; finding (e)). PR 5 reconciles this against real session liveness.
+const livenessOf = (s, session) => { if (!session) return null; const v = s.sessions[session]; if (!v) return null; return v.archived ? 'dead' : 'live'; };
+
+// Does the module have an open job OTHER than this pr? (the job.closed guard: close with other work left → needs-work.)
+const hasOtherOpenWork = (s, module, pr) => Object.values(s.jobs).some((o) => o.module === module && String(o.pr) !== String(pr) && o.state === 'open');
+
+// Record a transition's effects/flags/holds for a PR-4 layer (only when it emitted something, to keep the log bounded).
+function recordEffects(s, ev, module, pr, kind, res) {
+  if ((res.effects && res.effects.length) || (res.flags && res.flags.length) || (res.holds && res.holds.length)) {
+    s.effects_log.push({ seq: ev.seq, at: ev.at, module: module || null, pr: pr ?? null, kind, effects: res.effects || [], flags: res.flags || [], holds: res.holds || [] });
+  }
+}
+
+// Route one event through the per-module machine for a DECLARED module, write back build_state + the three fields, and record
+// the effects. A module that was never declared (module.declared) carries no build_state — the field-bag still folds for it,
+// but the machine does not track it (and s.modules stays the declared-modules map the views' uses-known check reads).
+function routeStep(s, module, kind, body, cond, ev, pr = null) {
+  const m = s.modules[module];
+  if (!m) return null;
+  const res = step(m.build_state, fieldsOf(m), { kind, body }, cond);
+  m.build_state = res.build_state;
+  m.own_fail_count = res.fields.own_fail_count;
+  m.reentry_pending = res.fields.reentry_pending;
+  m.notice_open = res.fields.notice_open;
+  recordEffects(s, ev, module, pr, kind, res);
+  return res;
+}
+
+// A lifecycle fact (tests/blocked/unblocked/merged/closed) that reached the store before its job.opened: flag it and queue it
+// by pr (do NOT fold blind). job.opened replays the queue once the job exists.
+function queuePre(s, ev) {
+  const pr = String(ev.body.pr);
+  (s.pre_opened[pr] ||= []).push(ev);
+  s.effects_log.push({ seq: ev.seq, at: ev.at, module: null, pr: ev.body.pr, kind: ev.kind, effects: [], flags: ['lifecycle-before-opened'], holds: [] });
+}
 
 // A job's block holds until a job of each module it names merges after the block was recorded (build text 5 §5; the GitHub
 // path's blockOf). Called on each merge: the merged module is struck from every open job's block recorded before it, and a
 // block with nothing left to wait for ends.
 function endBlocks(s, module, at) {
+  const unblocked = [];
   for (const o of Object.values(s.jobs)) {
     if (o.state !== 'open' || !o.blocked || !(Date.parse(at) > Date.parse(o.blocked.at))) continue;
     const by = [].concat(o.blocked.by);
     if (!by.includes(module)) continue;
     const done = new Set([...(o.blocked.ended || []), module]);
-    if (by.every((m) => done.has(m))) o.blocked = null;
+    if (by.every((m) => done.has(m))) { o.blocked = null; unblocked.push(String(o.pr)); }
     else o.blocked.ended = [...done];
   }
+  return unblocked; // the prs whose block just ended (derived-unblock), so the machine can take each dependent back to in-progress
 }
 
 // The gating kinds a charter and a purpose share (no new gating kind is added; a human purpose maps onto one of these).
@@ -72,6 +137,13 @@ export function validate(kind, b) {
     case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); req(b.cause == null || ['own-instability', 'provider', 'held-flaw', 'unknown'].includes(b.cause), 'job.tests cause: own-instability|provider|held-flaw|unknown'); break;
     case 'record.put': req(typeof b.key === 'string', 'record.put: {key, data}'); break;
     case 'owner.words': req(typeof b.text === 'string', 'owner.words: {text}'); break;
+    case 'requirement.changed': req(typeof b.module === 'string', 'requirement.changed: {module, req?, met?}'); break;
+    case 'test.evolved': req(typeof b.module === 'string', 'test.evolved: {module}'); break;
+    case 'walk.flaw': req(typeof b.module === 'string', 'walk.flaw: {module, flaw?, link?}'); break;
+    case 'module.split': req(typeof b.module === 'string' && Array.isArray(b.into), 'module.split: {module, into: [names], move?}'); break;
+    case 'test.moved': req(typeof b.from === 'string' && typeof b.to === 'string', 'test.moved: {from, to}'); break;
+    case 'iface.changed-by-job': req(typeof b.module === 'string', 'iface.changed-by-job: {module, items?}'); break;
+    case 'providerref.changed': req(typeof b.module === 'string', 'providerref.changed: {module, uses?}'); break;
     default:
   }
 }
@@ -98,13 +170,36 @@ export function apply(s, ev) {
       // Merge, not replace: a full declaration (import/reconcile) carries order, uses and converted; a partial one — a push's
       // live uses refresh — carries only name and uses, and must not reset the order or converted state already known.
       for (const m of b.modules) {
-        const prev = s.modules[m.name] || {};
-        s.modules[m.name] = {
-          order: 'order' in m ? (m.order ?? null) : (prev.order ?? null),
-          uses: 'uses' in m ? (m.uses || []) : (prev.uses ?? []),
-          converted: 'converted' in m ? !!m.converted : !!prev.converted,
-          ...(prev.converted_at ? { converted_at: prev.converted_at } : {}),
+        const prev = s.modules[m.name] || null;
+        const converted = 'converted' in m ? !!m.converted : !!(prev && prev.converted);
+        const next = {
+          order: 'order' in m ? (m.order ?? null) : (prev ? (prev.order ?? null) : null),
+          uses: 'uses' in m ? (m.uses || []) : (prev ? (prev.uses ?? []) : []),
+          converted,
+          ...(prev && prev.converted_at ? { converted_at: prev.converted_at } : {}),
         };
+        // Seed / preserve the per-module machine (v9). A declaration is a field-bag refresh, NOT a build_state transition, so
+        // it carries the state forward like converted_at. A NEW module seeds fail-safe: converted ⇒ `needs-work` (in the plan
+        // until PR 4's DONE predicate + round boundary prove it `settled`), else `needs-conversion`. A declaration that newly
+        // asserts converted (a reconcile) on a module still at `needs-conversion` lifts it to `needs-work`.
+        if (prev && prev.build_state) {
+          let bs = prev.build_state;
+          // Only an EXPLICIT converted flip in the declaration moves build_state (a partial uses refresh omits `converted` and
+          // must leave it): a reconcile that newly converts a needs-conversion module lifts it to needs-work; one that un-converts
+          // a module (ground truth says not converted) returns it to needs-conversion. Terminal `superseded` is left alone.
+          if ('converted' in m && bs !== 'superseded') {
+            if (converted && bs === 'needs-conversion') bs = 'needs-work';
+            else if (!converted && bs !== 'needs-conversion') bs = 'needs-conversion';
+          }
+          next.build_state = bs;
+          next.own_fail_count = prev.own_fail_count || 0;
+          next.reentry_pending = !!prev.reentry_pending;
+          next.notice_open = !!prev.notice_open;
+        } else {
+          next.build_state = converted ? 'needs-work' : 'needs-conversion';
+          next.own_fail_count = 0; next.reentry_pending = false; next.notice_open = false;
+        }
+        s.modules[m.name] = next;
       }
       break;
     case 'charter.set':
@@ -137,34 +232,102 @@ export function apply(s, ev) {
       break;
     }
     case 'job.opened': {
-      s.jobs[String(b.pr)] = {
-        pr: b.pr, module: b.module, kind: b.kind || 'ordinary', state: 'open', session: b.session || null,
-        started_by: b.started_by || null, opened: openedOf(b, at), tests: [], notice_at: null, blocked: null,
-        merged_at: null, closed_at: null, merged_by: null, notify_done: false, label: b.label || null,
+      const pr = String(b.pr);
+      const existing = s.jobs[pr];
+      if (existing && existing.state === 'open') {
+        // The pr is already live: flag, do NOT wipe the row (unlike the old reducer which overwrote it). The module machine
+        // records a reopen-live-pr flag (in-progress / ready-to-merge) or parks it (frozen / settled).
+        if (s.modules[existing.module]) routeStep(s, existing.module, 'job.opened', b, { kind: existing.kind }, ev, b.pr);
+        break;
+      }
+      // Apply any metadata (kind/starter/session/mergedby) that arrived before this open, then clear the queue.
+      const meta = s.meta_queue[pr] || {};
+      s.jobs[pr] = {
+        pr: b.pr, module: b.module, kind: b.kind || meta.kind || 'ordinary', state: 'open', session: b.session || meta.session || null,
+        started_by: b.started_by || meta.started_by || null, opened: openedOf(b, at), tests: [], notice_at: null, blocked: null,
+        merged_at: null, closed_at: null, merged_by: meta.merged_by || null, notify_done: false, label: b.label || null,
       };
+      delete s.meta_queue[pr];
+      // The build_state transition (declared modules only). The kind the machine needs is the body/queued kind, or — where the
+      // v8 split means it rides its own job.kind not yet seen — inferred from the module's state: the first job on a
+      // needs-conversion module IS its conversion; otherwise ordinary.
+      if (s.modules[b.module]) {
+        const resolvedKind = b.kind || meta.kind || (s.modules[b.module].build_state === 'needs-conversion' ? 'conversion' : 'ordinary');
+        routeStep(s, b.module, 'job.opened', b, { kind: resolvedKind }, ev, b.pr);
+      }
+      // Replay any lifecycle facts that reached the store before this open (queued + flagged earlier). Restore seq/last_at after,
+      // so a replay of older events does not regress the fold's position.
+      const pre = s.pre_opened[pr];
+      if (pre) { delete s.pre_opened[pr]; const sq = s.seq; const la = s.last_at; for (const e of pre) apply(s, e); s.seq = sq; s.last_at = la; }
       break;
     }
-    // The live-only metadata that rides its own keys (v8): kind, the starting session and the merging session. The job.opened
-    // case above still defaults these from an old-shape body, so an old log folds unchanged; a new job.opened {pr, module}
-    // leaves them at their defaults until these events set them, in any order.
-    case 'job.kind': { const j = job(s, b.pr); if (j) j.kind = b.kind; break; }
-    case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; break; }
-    case 'job.mergedby': { const j = job(s, b.pr); if (j) j.merged_by = b.by || null; break; }
-    case 'job.session': { const j = job(s, b.pr); if (j) j.session = b.session; break; }
-    case 'job.tests': { const j = job(s, b.pr); if (j) j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown' }); break; }
-    case 'job.blocked': { const j = job(s, b.pr); if (j) j.blocked = { by: b.by, why: b.why || '', at }; break; }
-    case 'job.unblocked': { const j = job(s, b.pr); if (j) j.blocked = null; break; }
+    // The live-only metadata that rides its own keys (v8): kind, the starting session and the merging session. Where one reaches
+    // the store BEFORE its job.opened, it is queued by pr and applied on open (no longer a silent no-op); otherwise it sets the
+    // job row as before. None of these is a build_state transition (the machine reads the resolved kind at open and at merge).
+    case 'job.kind': { const j = job(s, b.pr); if (j) j.kind = b.kind; else (s.meta_queue[String(b.pr)] ||= {}).kind = b.kind; break; }
+    case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; else (s.meta_queue[String(b.pr)] ||= {}).started_by = b.started_by || null; break; }
+    case 'job.mergedby': { const j = job(s, b.pr); if (j) j.merged_by = b.by || null; else (s.meta_queue[String(b.pr)] ||= {}).merged_by = b.by || null; break; }
+    case 'job.session': { const j = job(s, b.pr); if (j) j.session = b.session; else (s.meta_queue[String(b.pr)] ||= {}).session = b.session; break; }
+    case 'job.tests': {
+      const j = job(s, b.pr);
+      if (!j) { queuePre(s, ev); break; }
+      j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown' });
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.tests', b, {}, ev, b.pr);
+      break;
+    }
+    case 'job.blocked': {
+      const j = job(s, b.pr);
+      if (!j) { queuePre(s, ev); break; }
+      j.block_count = (j.block_count || 0) + 1;
+      j.blocked = { by: b.by, why: b.why || '', at };
+      // A second block while already blocked-provider is the "blocked twice" design question (→ held-flaw).
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.blocked', b, { blocked_twice: j.block_count >= 2 }, ev, b.pr);
+      break;
+    }
+    case 'job.unblocked': {
+      const j = job(s, b.pr);
+      if (!j) { queuePre(s, ev); break; }
+      j.blocked = null;
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: false }, ev, b.pr);
+      break;
+    }
     case 'job.merged': {
       const j = job(s, b.pr);
+      if (!j) { queuePre(s, ev); break; }
+      // Contradictory terminal (finding (b)): the FIRST terminal stands. A merge after a close flags and does not overwrite.
+      if (j.state === 'closed') { if (s.modules[j.module]) recordEffects(s, ev, j.module, b.pr, 'job.merged', { flags: ['contradictory-terminal'] }); break; }
+      // An already-merged pr: idempotent — keep order-independent merged_by up to date, no re-transition.
+      if (j.state === 'merged') { j.merged_by = b.by || j.merged_by || ev.actor; break; }
       // merged_by is order-independent (v8): a new job.merged {pr} carries no `by`, so it falls back to a merged_by a
       // job.mergedby already set, else the event's actor — and it never overwrites an already-set value with null. An old
       // job.merged {pr, by} still folds by its own `by`.
-      if (j) { j.state = 'merged'; j.merged_at = at; j.merged_by = b.by || j.merged_by || ev.actor; j.merge_bound = b.bound || 'exact'; }
-      if (j && j.kind === 'conversion' && s.modules[j.module]) { s.modules[j.module].converted = true; s.modules[j.module].converted_at = at; }
-      if (j) endBlocks(s, j.module, at);
+      j.state = 'merged'; j.merged_at = at; j.merged_by = b.by || j.merged_by || ev.actor; j.merge_bound = b.bound || 'exact';
+      if (j.kind === 'conversion' && s.modules[j.module]) { s.modules[j.module].converted = true; s.modules[j.module].converted_at = at; }
+      const unblocked = endBlocks(s, j.module, at);
+      // This module's own merge → merged-frozen (+ freeze-frontier/free-slot/archive-session/notice→users via the machine).
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.merged', b, { kind: j.kind, of_this_module: true, session_liveness: livenessOf(s, j.session) }, ev, b.pr);
+      // Each dependent whose block just ended (derived-unblock) takes its own slot back: blocked-provider → in-progress. The
+      // wider fan-out (notice→users, the frontier freeze across the plan) is PR 4; here each dependent only moves its OWN state.
+      // Guard on blocked-provider so a provider merge never looks like the dependent's OWN merge (the one-job-per-module norm).
+      for (const upr of unblocked) {
+        const d = s.jobs[upr];
+        if (d && s.modules[d.module] && s.modules[d.module].build_state === 'blocked-provider') {
+          routeStep(s, d.module, 'job.merged', { pr: d.pr }, { kind: d.kind, of_this_module: false, unblocks: true }, ev, upr);
+        }
+      }
       break;
     }
-    case 'job.closed': { const j = job(s, b.pr); if (j) { j.state = 'closed'; j.closed_at = at; j.close_bound = b.bound || 'exact'; } break; }
+    case 'job.closed': {
+      const j = job(s, b.pr);
+      if (!j) { queuePre(s, ev); break; }
+      if (j.state === 'merged') { if (s.modules[j.module]) recordEffects(s, ev, j.module, b.pr, 'job.closed', { flags: ['contradictory-terminal'] }); break; }
+      if (j.state === 'closed') break; // idempotent
+      j.state = 'closed'; j.closed_at = at; j.close_bound = b.bound || 'exact';
+      // done:false is the PR-3 safe default (PR 4 feeds the DONE predicate); so a close lands in needs-work unless nothing else
+      // is open and DONE holds (settled). has_other_open_work keeps the module in the plan when another job is still in flight.
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.closed', b, { done: false, has_other_open_work: hasOtherOpenWork(s, j.module, b.pr), session_liveness: livenessOf(s, j.session) }, ev, b.pr);
+      break;
+    }
     case 'tranche.dropped': {
       // A dropped tranche reverts its modules' code to main's, so a conversion merged in that tranche no longer stands. Mirror
       // the GitHub path (drop/converted fix #44, round.mjs hasConverted): after a drop, a module is converted only where its
@@ -172,8 +335,12 @@ export function apply(s, ev) {
       // time order), so comparing it to this event's `at` is a time compare; a module converted at or before the drop reverts to
       // not-converted until a later job.merged re-sets it. The drop never held on the service path before (the live mirror sent
       // no drop event), leaving the store wrong until a reconcile/import — this closes that (register R7.1).
-      for (const m of Object.values(s.modules)) {
-        if (!(m.converted_at && m.converted_at > at)) { m.converted = false; delete m.converted_at; }
+      for (const [name, m] of Object.entries(s.modules)) {
+        const reverted = !(m.converted_at && m.converted_at > at);
+        if (reverted) { m.converted = false; delete m.converted_at; }
+        // The machine reverts a reverted module to needs-conversion (revert-conversion); a conversion that merged since the drop
+        // stands, so the module's build_state is unchanged there.
+        routeStep(s, name, 'tranche.dropped', b, { conversion_reverted: reverted }, ev, null);
       }
       break;
     }
@@ -181,9 +348,27 @@ export function apply(s, ev) {
       // A notice reaching an open job makes it run its tests again (standing()/owed "test again"). A notice for a module with no
       // open job is carried by the waiting-work RECORD the tool reads at next-job (round.mjs), not folded into store state.
       for (const j of Object.values(s.jobs).filter((j) => j.state === 'open' && j.module === b.module)) j.notice_at = at;
+      // The machine: a notice invalidates an open job's pass (notice_open), or re-enters a frozen/settled module (before_frontier
+      // is PR 4's frontier feed; default false ⇒ a settled module re-enters the current plan).
+      if (s.modules[b.module]) routeStep(s, b.module, 'notice.arrived', b, { before_frontier: false }, ev, null);
       break;
     }
     case 'notify.done': { const j = job(s, b.pr); if (j) j.notify_done = true; break; }
+    // Change-signal and structural facts (v9): routed through the machine for the module they name. before_frontier /
+    // provider_job_open are PR-4/PR-5 condition feeds (safe defaults here). module.split supersedes; test.moved targets `to`.
+    case 'requirement.changed':
+    case 'test.evolved':
+    case 'walk.flaw':
+    case 'iface.changed-by-job':
+    case 'providerref.changed':
+      if (s.modules[b.module]) routeStep(s, b.module, kind, b, { before_frontier: false, provider_job_open: false }, ev, null);
+      break;
+    case 'module.split':
+      if (s.modules[b.module]) routeStep(s, b.module, 'module.split', b, {}, ev, null);
+      break;
+    case 'test.moved':
+      if (s.modules[b.to]) routeStep(s, b.to, 'test.moved', b, { before_frontier: false }, ev, null);
+      break;
     case 'session.created': s.sessions[b.session] = { role: b.role || null, created: at, by: b.by || ev.actor, archived: null, title: b.title || '' }; break;
     case 'session.archived': (s.sessions[b.session] ||= { role: null, created: null, by: null, archived: null }).archived = at; break;
     case 'record.put': s.records[b.key] = { seq: ev.seq, at }; break; // the data itself lives in its own table
