@@ -369,6 +369,35 @@ function printJob(ctx, cfg, pr) {
   ctx.log(jobText(ctx, cfg, { module: job.data.module, branch: pr.head.ref, url: pr.html_url }));
 }
 
+// At a restart — a version move, an account switch, or a block that ended — a job's branch is brought onto its base's
+// (the tranche's) newest commit BEFORE the job reads its instructions, so a branch made before a version move carries the
+// new process.json (the new pinned version) when its restarted session bootstraps the tool from the fetch line. Without
+// this a pre-move branch restarts onto the old tool (config.mjs trancheConfig note, 4 Dec 2026; the owner's fix A). ARCH
+// runs `open` to hand a restarted session its text, so advancing here lands the version before that session's fetch line
+// reads it, which `bringBaseIn` at test time cannot (the fetch line has already run). Done without the session's checkout,
+// as `open` moves none: the base is merged into the branch with a plain merge commit (git merge-tree, never a rebase or a
+// force, as bringBaseIn merges a base in) and pushed. Where the two do not merge cleanly nothing is changed and ARCH is
+// told to merge by hand. Already up to date, a pull request into main, or a drop's, is left as it is; a re-run is a no-op.
+// Only a job branch is advanced (a work/ branch's base is left alone).
+function advanceOntoBase(ctx, pr) {
+  const branch = pr.head?.ref || '';
+  const baseRef = pr.base?.ref;
+  if (!JOB.test(branch) || !baseRef || baseRef === 'main' || DROP.test(branch)) return;
+  if (git(['fetch', '-q', 'origin', `refs/heads/${baseRef}`], { cwd: ctx.root, allowFail: true }).code !== 0) return;
+  const baseTip = git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
+  if (git(['fetch', '-q', 'origin', `refs/heads/${branch}`], { cwd: ctx.root, allowFail: true }).code !== 0) return;
+  const head = git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
+  if (git(['merge-base', '--is-ancestor', baseTip, head], { cwd: ctx.root, allowFail: true }).code === 0) return;
+  const mt = git(['merge-tree', '--write-tree', head, baseTip], { cwd: ctx.root, allowFail: true });
+  if (mt.code !== 0) fail(`${branch} does not merge cleanly with ${baseRef}; merge ${baseRef} into the branch by hand, resolve, push, then open it again (the branch is left as it is)`);
+  const tree = mt.stdout.split('\n')[0].trim();
+  const env = { GIT_AUTHOR_NAME: 'Claude', GIT_AUTHOR_EMAIL: 'noreply@anthropic.com', GIT_COMMITTER_NAME: 'Claude', GIT_COMMITTER_EMAIL: 'noreply@anthropic.com' };
+  const made = git(['commit-tree', tree, '-p', head, '-p', baseTip, '-m', `Merge ${baseRef} into ${branch} at a restart (bring it onto the current version)`], { cwd: ctx.root, env });
+  pushPace(ctx);
+  git(['push', '-q', 'origin', `${made}:refs/heads/${branch}`], { cwd: ctx.root });
+  ctx.log(`${branch} lacked ${baseRef}'s newest commit ${baseTip.slice(0, 10)}: merged it in and pushed ${made.slice(0, 10)} so the restart runs on the current version`);
+}
+
 // 3. open --module <name> | --title "<t>" [--into-main | --into <branch>] [--branch <b>]: a draft pull request.
 // With no pull request to open, prints the one open for the branch and its job block.
 export function open(ctx, a) {
@@ -383,7 +412,7 @@ export function open(ctx, a) {
   // A job's pull request that opened while GitHub refused its job block (too large, before blocks were cut to fit) is
   // given its block now; any other open pull request is only printed.
   const blockless = had && module && !ctx.gh.comments(ctx.slug, had.number).some((c) => parseBlock(c.body, JOB_MARK));
-  if (had && !blockless) { printJob(ctx, cfg, had); return 0; }
+  if (had && !blockless) { advanceOntoBase(ctx, had); printJob(ctx, cfg, had); return 0; }
   if (!module && typeof a.title !== 'string') fail('say --module <name> or --title "<title>"');
   const base = a['into-main'] ? 'main' : intoBranch(ctx, cfg, a.into);
   if (!module) {
