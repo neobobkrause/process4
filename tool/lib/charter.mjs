@@ -7,7 +7,7 @@
 // charter, words and scope keys are content hashes, so an identical re-send collapses to a duplicate while a change makes a
 // fresh event; a session fact's key is natural (session.created/archived:<id>), so the same fact collapses. Every service
 // call goes through the injectable transport (ctx.serviceCall).
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { loadConfig } from './config.mjs';
 import { base, serviceSend, serviceView } from './stateservice.mjs';
@@ -104,9 +104,13 @@ function armPurposeStop(store, issue, records, nowIso, actor) {
 }
 
 // plan advance [--to <n>]: moves the build plan's current purpose on (to the next, or to --to <n>), which re-derives the charter
-// from the new current purpose — or sets the default purpose once the plan is exhausted (the reducer clamps the index). Keyed by
-// the body's content hash, so an identical re-send collapses; a service outage spools the write. First arms the owner's
-// scheduled stop at the end of the current purpose, if one stands, instead of advancing (design part 4 §10).
+// from the new current purpose — or sets the default purpose once the plan is exhausted (the reducer clamps the index). Each
+// advance gets a FRESH per-call key (a UUID), NOT a content hash of the body: a bare advance's body is {}, so a content-hash key
+// was constant and a 2nd+ advance silently collapsed into the first (finding (c)) — so successive advances never took. With a
+// fresh key every separate advance folds (the reducer recomputes current := current+1, or --to), while the outage spool resends
+// the SAME spooled event under its own key, so a spool retry is a harmless duplicate the store collapses (the idempotency the
+// spool relies on, as serviceWriteRecord's update case does with randomUUID). A service outage spools the write. First arms the
+// owner's scheduled stop at the end of the current purpose, if one stands, instead of advancing (design part 4 §10).
 export function planAdvanceCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   const to = a.to != null ? Number(a.to) : undefined;
@@ -119,7 +123,7 @@ export function planAdvanceCmd(ctx, a) {
     return 0;
   }
   const body = to !== undefined ? { to } : {};
-  const r = send(ctx, cfg, { key: `plan.advance:${sha256hex(JSON.stringify(body))}`, kind: 'plan.advance', body });
+  const r = send(ctx, cfg, { key: `plan.advance:${randomUUID()}`, kind: 'plan.advance', body });
   ctx.log(r?.spooled ? 'the service was unreachable; the advance is spooled and will be sent on the next contact'
     : `advanced the build plan${to !== undefined ? ` (to ${to})` : ''}`);
   return 0;
