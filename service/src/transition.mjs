@@ -14,8 +14,14 @@
 //     job.merged FACT folds regardless) — they are accepted and ignored by the transitions, made load-bearing in PR 5.
 //
 // The orchestration effects (freeze-frontier / free-slot / archive-session / notice->users / derived-unblock /
-// design-question->ARCH / revert-conversion / make-successors) are RETURNED here; a PR-4 layer consumes them across
-// modules and resolves the round boundary. PR 3 only records them.
+// design-question->ARCH / revert-conversion / make-successors) are RETURNED here; the reducer's orchestration layer
+// (PR 4, reducer.mjs `consume`) consumes the merge transition's effects across modules and drives the round boundary.
+//
+// PR 4: `round.advanced` (the round boundary) honours the DONE predicate the reducer now feeds (`done`): a merged-frozen
+// module with no re-entry settles only where DONE holds, else it lands in needs-work (fail-safe — the spec's guard
+// "!reentry_pending and DONE"); a needs-work module (seeded fail-safe, or landed there unproven) settles at the boundary
+// where DONE holds — the "round boundary proves settled" of PR 3's ruling (2). The other states pass the boundary unchanged
+// (explicit no-op cells, so routing every module at a boundary raises no false `impossible`).
 
 export const BUILD_STATES = [
   'needs-conversion', 'needs-work', 'in-progress', 'blocked-provider', 'held-flaw',
@@ -43,9 +49,9 @@ export function step(buildState, fields0, event, conditions = {}) {
   const {
     kind: jobKind = body.kind,          // the job's kind (conversion | ordinary | told | ...), resolved by the reducer
     cause = body.cause,                 // the failure cause on job.tests (fed since PR 1); load-bearing here
-    done = false,                       // the DONE predicate — PR 4 feeds it; default false (stay in plan)
+    done = false,                       // the DONE predicate — fed by the reducer (PR 4); default false (stay in plan)
     has_other_open_work = false,        // for job.closed: the module still has other open work
-    before_frontier = false,            // this module is earlier than the merge-frontier (frozen) — PR 4 feeds it
+    before_frontier = false,            // this module is at/before the merge-frontier (frozen) — fed by the reducer (PR 4)
     unblocks = false,                   // derived-unblock: every module this job was blocked on has merged
     of_this_module = false,             // a job.merged for THIS module's own job (vs. a provider's merge)
     provider_job_open = false,          // a provider job naming an item this module uses is still open
@@ -107,6 +113,7 @@ export function step(buildState, fields0, event, conditions = {}) {
     : {}); // the conversion merged after the drop: it stands, no change
 
   const frozenSignal = () => ({ fields: F({ reentry_pending: true }) }); // merged-frozen: carry re-entry to the next round
+  const roundPasses = () => ({}); // the round boundary leaves a state that is not resolved at it unchanged (no flag)
   const beforeOpened = () => ({ flags: ['lifecycle-before-opened'] }); // a lifecycle fact before job.opened (states 1, 2)
 
   // --- the table, state by state; each handler returns a partial result ({to?, fields?, effects?, flags?, holds?}) ---
@@ -122,6 +129,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'walk.flaw': () => ({}),             // record the flaw as pending; it surfaces once converted
       'tranche.dropped': () => ({}),       // already unconverted
       'module.split': () => splitTo(false),
+      'round.advanced': roundPasses,
       'job.tests': beforeOpened, 'job.merged': beforeOpened, 'job.closed': beforeOpened,
       'job.blocked': beforeOpened, 'job.unblocked': beforeOpened,
     },
@@ -139,6 +147,8 @@ export function step(buildState, fields0, event, conditions = {}) {
       'providerref.changed': () => ({}),   // record; no state change (already in plan)
       'iface.changed-by-job': () => ({}),
       'test.moved': () => ({}),
+      // the round boundary proves a needs-work module settled where the DONE predicate holds (PR 3 ruling (2)); else it stays
+      'round.advanced': () => (done ? { to: 'settled' } : {}),
       'job.tests': beforeOpened, 'job.merged': beforeOpened, 'job.closed': beforeOpened,
       'job.blocked': beforeOpened, 'job.unblocked': beforeOpened,
     },
@@ -157,6 +167,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'job.opened': () => ({ flags: ['reopen-live-pr'] }), // do NOT wipe the row (unlike the old reducer:135)
       'tranche.dropped': () => dropped(['open-job-on-dropped-module']),
       'module.split': () => splitTo(true),
+      'round.advanced': roundPasses,
     },
     // 4. blocked-provider (slot freed)
     'blocked-provider': {
@@ -171,6 +182,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'job.closed': () => closeLanding(false), // the slot was already freed when it blocked (table 4: archive-session only)
       'tranche.dropped': () => dropped(),
       'module.split': () => splitTo(false),
+      'round.advanced': roundPasses,
     },
     // 5. held-flaw (a design question with ARCH; out of plan; slot freed)
     'held-flaw': {
@@ -182,6 +194,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'test.evolved': () => ({}),
       'module.split': () => splitTo(false),
       'tranche.dropped': () => dropped(),
+      'round.advanced': roundPasses,
     },
     // 6. ready-to-merge (holds a slot; a pass stands)
     'ready-to-merge': {
@@ -193,6 +206,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'job.blocked': () => ({ to: 'blocked-provider', effects: [fx('free-slot')] }),
       'job.closed': () => closeLanding(true), // a slot was held
       'module.split': () => splitTo(true),
+      'round.advanced': roundPasses,
     },
     // 7. merged-frozen (frozen for the current plan)
     'merged-frozen': {
@@ -201,7 +215,11 @@ export function step(buildState, fields0, event, conditions = {}) {
       'test.evolved': frozenSignal,
       'walk.flaw': frozenSignal,
       'test.moved': frozenSignal,
-      'round.advanced': () => (fields.reentry_pending ? { to: 'needs-work', fields: F({ reentry_pending: false }) } : { to: 'settled' }),
+      // the round boundary: re-entry ⇒ needs-work (next round's plan); else settled where DONE holds, else needs-work with a
+      // HOLD (DONE unproven — fail-safe, the module stays in the plan until a later boundary proves it)
+      'round.advanced': () => (fields.reentry_pending
+        ? { to: 'needs-work', fields: F({ reentry_pending: false }) }
+        : (done ? { to: 'settled' } : { to: 'needs-work', holds: ['done-unproven'] })),
       'module.split': () => splitTo(false),
       'tranche.dropped': () => dropped(),
       'job.opened': () => ({ fields: F({ reentry_pending: true }), flags: ['job-on-frozen-module'] }),
@@ -221,6 +239,7 @@ export function step(buildState, fields0, event, conditions = {}) {
     // 9. superseded (terminal, absorbing)
     'superseded': {
       'module.split': () => ({ flags: ['already-superseded'] }),
+      'round.advanced': roundPasses,
     },
   };
 

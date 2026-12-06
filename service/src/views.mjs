@@ -33,6 +33,65 @@ export function buildStates(s) {
   return out;
 }
 
+// The DERIVED build plan (v10, build-plan redesign PR 4): never a stored list — the modules NOT `settled` (the adopted
+// terminology: the per-round derived work-set), read off each module's build_state and filtered by the current purpose/focus
+// (the plan of purposes in the store drives the charter, which is the focus). In the plan are the states the table puts there
+// (needs-conversion, needs-work, in-progress, blocked-provider, ready-to-merge), in module order; held-flaw (ARCH-held) and
+// merged-frozen (frozen this round) are out of it until the round boundary resolves them, and are listed apart. A planned
+// module at/before the merge-frontier is marked `frozen` (it stays in this plan; a new signal for it waits for the next).
+// The focus filter mirrors the gating the tool applies (KIND_ALLOWED; first-n's first n by order; a provider a blocked in-scope
+// conversion waits on stays in focus — the owner's "Decision: A", 3 Dec): what the focus leaves for later is `outside_focus`.
+// Also the orchestration readouts the merge transition feeds: the round, the frontier, the slots held, the archives and the
+// notice fan-outs owed. A pure view; it binds nothing and is a new gate nowhere (PR 6 switches the readers onto it).
+const IN_PLAN = new Set(['needs-conversion', 'needs-work', 'in-progress', 'blocked-provider', 'ready-to-merge']);
+export function buildPlan(s) {
+  const c = s.charter || { kind: 'ordinary', n: null, notices: 'hold', words: null };
+  const purposes = s.plan?.purposes || [];
+  const cur = s.plan ? s.plan.current : null;
+  const p = cur != null ? purposes[cur] : null;
+  const mods = Object.entries(s.modules).filter(([, m]) => m.build_state != null).map(([name, m]) => ({ name, ...m }))
+    .sort((a, b) => ((a.order ?? Infinity) - (b.order ?? Infinity)) || a.name.localeCompare(b.name));
+  const open = openJobs(s);
+  const openOf = (name) => open.find((j) => j.module === name) || null;
+  const firstN = c.kind === 'first-n' ? new Set(mods.filter((m) => m.order != null).slice(0, c.n || 0).map((m) => m.name)) : null;
+  const blockingProviders = new Set();
+  if (c.kind !== 'ordinary') {
+    for (const j of open) if (j.kind === 'conversion' && j.blocked && (!firstN || firstN.has(j.module))) for (const by of [].concat(j.blocked.by)) blockingProviders.add(by);
+  }
+  // a module not yet converted has only its conversion to do (an open job on it IS its conversion — PR 3 ruling (3), where the
+  // v8 split leaves job.kind not yet seen); otherwise the open job's kind, a told job's work being its notice
+  const workOf = (m) => {
+    if (m.build_state === 'needs-conversion' || !m.converted) return 'conversion';
+    const k = openOf(m.name)?.kind || 'ordinary';
+    return k === 'told' ? 'notice' : k;
+  };
+  const inFocus = (m) => blockingProviders.has(m.name) || ((!firstN || firstN.has(m.name)) && allowed(c, { kind: workOf(m) }));
+  const f = s.frontier;
+  const frozen = (m) => !!(f && f.order != null && m.order != null && m.order <= f.order);
+  const plan = [];
+  const outside = [];
+  for (const m of mods.filter((x) => IN_PLAN.has(x.build_state))) {
+    if (!inFocus(m)) { outside.push(m.name); continue; }
+    plan.push({ module: m.name, order: m.order ?? null, build_state: m.build_state, work: workOf(m), frozen: frozen(m), reentry_pending: !!m.reentry_pending, notice_open: !!m.notice_open });
+  }
+  const count = (bs) => mods.filter((m) => m.build_state === bs).length;
+  return {
+    purpose: p ? { index: cur, kind: p.kind, name: p.name, focus: p.focus ?? null, condition: p.condition ?? null, n: p.n ?? null } : null,
+    focus: { kind: c.kind, n: c.n ?? null, notices: c.notices ?? 'hold', words: c.words ?? null },
+    round: s.round ? { tranche: s.round.tranche, round: s.round.round, since: s.round.since } : null,
+    frontier: f ? { module: f.module, order: f.order, pr: f.pr, at: f.at } : null,
+    plan,
+    outside_focus: outside,
+    held: mods.filter((m) => m.build_state === 'held-flaw').map((m) => ({ module: m.name, order: m.order ?? null })),
+    merged_frozen: mods.filter((m) => m.build_state === 'merged-frozen').map((m) => ({ module: m.name, order: m.order ?? null, reentry_pending: !!m.reentry_pending })),
+    settled: count('settled'),
+    superseded: count('superseded'),
+    slots: { in_use: Object.keys(s.slot_holders || {}).length, holders: Object.entries(s.slot_holders || {}).map(([module, h]) => ({ module, pr: h.pr })) },
+    archive_owed: Object.values(s.archive_owed || {}),
+    notices_owed: Object.values(s.notices_owed || {}),
+  };
+}
+
 // The modules a module uses, directly or through others.
 export function usesOf(s, module) {
   const seen = new Set();
