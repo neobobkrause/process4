@@ -556,24 +556,81 @@ authored home so the derivation stays a clean function of code. Needs his marked
 
 ---
 
+## Owner's marked decisions and the adopted model (6 Dec 2026)
+
+The owner marked all three open design calls on 6 Dec 2026, in PROCESS #65's session. **His exact words
+(verbatim — to be transcribed into the formal decision record by the folding session, rule 4):**
+- **(2) terminology:** "Decision: (2) I agree with the terminology you're using."
+- **(3) data boundary / tool interface / versioning window:** "(3) agreed" (same message as (2)).
+- **(1) the Done definition:** "Decision (1) agreed on your definition".
+
+All three fold into the design on these words: the terminology redefinition, the data-boundary / tool-interface /
+surgical-versioning-window principles (the "data boundary" section above, incl. the owner's direction), and the
+Done definition below. Still minor-open: the purpose-boundary vs merge-to-main (old open point 3).
+
+### The Done / `settled` definition — ADOPTED (owner's marked word, 6 Dec)
+
+The owner delegated the Done definition to PROCESS ("I'd throw that question back at you — so that there's no
+chance that I'm forgetting to mention some other reason that a module may need to be updated") and then marked
+PROCESS's exhaustive definition. **It supersedes the PROPOSED six-clause predicate above.**
+
+**A module is `settled` (out of the plan) exactly when ALL hold, at the tranche's newest commit:** (1) converted
+under the standard, still converted after any drop; (2) every in-scope requirement met; (3) own tests pass — a
+recorded standing pass at the current tip; (4) no unanswered notice; (5) no open flaw (walk or job-reported);
+(6) no open job, and no `reentry_pending`.
+
+**Exhaustive reasons a module needs updating (leaves / stays out of `settled`):**
+- **A — own work incomplete:** not converted (conversion in scope); an unmet in-scope requirement; own tests not
+  passing; an open job in flight.
+- **B — a provider it depends on changed:** a provider changed the stated types/bounds of an item it uses (an
+  unanswered notice); its own item changes *with* a provider's (a value computed from the changed item, or a
+  bound handed back — the "told" case); a provider reference or module-order change altered its declared uses.
+- **C — an outside change about it:** a new or changed requirement (the development loop); an evolved or added own
+  test; an open flaw (walk or job-reported); a split moved items it uses, or a test was moved into it.
+- **D — a reset:** a tranche drop reverted its conversion → re-convert.
+
+**Deliberately NOT a re-entry reason** (the intentional boundary, from earlier owner decisions): a provider change
+that is not a stated types/bounds change (a new error, a side effect, a value within the type, a changed
+setting/argument); a package or host version bump (G2a: no auto-notify); a Process4 version or facility-list
+change (no uses rewrite, no re-tell); a conversion merge (tells no module); comments/layout only. A provider that
+must change to serve a user's new need surfaces as a requirement or flaw on the provider (B/C), never silently —
+so every path in is one of A–D, with no "other" bucket.
+
+### Migration of already-converted modules (owner's directive, 6 Dec)
+
+~65 modules are already converted. When the store's uses-data home is ready, their existing uses-file data must be
+moved **into** the store. **Owner's directive: do this with a single worker or a parallel group of workers, NOT
+one Process4 job per module** — it is a bulk mechanical migration of derived data, not per-module product work.
+Carry this into the implementation plan.
+
+### Next (the build phase, for the folding session)
+
+On the recorded words above, as one program: **(1) record** all three decisions verbatim in the formal decision
+record (dd3) AND **fold** into design parts 2-3 + 00-index §6 definitions in the SAME step (rule 4) — the three
+loops, the merge-frontier invariant, walks-up-to-the-tranche, the Done/`settled` definition, the
+boundary / tool-interface / single-writer principles, and the surgical versioning window. **(2) implement:** the
+reducer becomes a total transition function; `job.test-run` carries `cause`; halt / liveness / gating-fed become
+fed conditions; the orchestration effects are emitted by the merge transition; the clean tool interface (the tool
+is the only writer as it is the only reader); the store is the one source of truth with GitHub-rebuild as
+disaster recovery; uses-data lives in the store with `copies` given an authored home; and the bulk migration of
+the ~65 converted modules by workers. This retires the lost accounting patches (F3-F8, G1-G3). Rule 2: corrects
+broken state handling, adds no new gate.
+
 ## Open points for the owner
 
-1. **The DONE predicate wording (section 6).** The six-clause predicate is PROCESS's proposal; the exact wording
-   of "settled / correct w.r.t. current requirements, provider interfaces and tests" is genuinely his, because it
-   defines when a module leaves the plan — and, with the terminology split, what "the build plan" now denotes.
-   Options include adjusting any clause or "no change to today's derivation".
-2. **The terminology redefinition itself.** "Build plan" moves from an ordered list of purposes (his 27 Nov
-   model) to the per-round derived work-set; "purpose" and "focus" split apart. This changes design text he has
-   been shaping, so the redefinition needs his marked word before it is folded.
+1. **The DONE predicate wording.** **RESOLVED — the owner adopted PROCESS's exhaustive definition, marked 6 Dec
+   ("Decision (1) agreed on your definition"); see "The Done / `settled` definition — ADOPTED" above.**
+2. **The terminology redefinition itself.** **RESOLVED — marked 6 Dec ("Decision: (2) I agree with the
+   terminology you're using").** "Build plan" = the per-round derived work-set; "purpose" and "focus" split apart;
+   walks move up to the tranche.
 3. **Whether a purpose boundary coincides with the tranche's merge to main** (still open from
    `build-plan-purposes-27nov.md` §7) — now framed by the staged/gated walks and the release deployment at the
-   tranche's end. Needed before the merge-to-main text can be written exactly.
+   tranche's end. Needed before the merge-to-main text can be written exactly. **Still open (minor).**
 
-4. **The data boundary and the tool-interface abstraction (6 Dec).** The owner's direction (recorded in "The data
-   boundary" section, sub-section "The owner's direction"): the tool interface is the abstraction boundary; the
-   store is the stable home (rebuild from GitHub is recovery, not routine); a surgical versioning window answers
-   the change-questions. His marked word is needed to fold these three principles — and the `copies` authored
-   home — into the design.
+4. **The data boundary and the tool-interface abstraction.** **RESOLVED — marked 6 Dec ("(3) agreed").** The tool
+   interface is the abstraction boundary; the store is the one source of truth, kept in step, no drift (rebuild
+   from GitHub is disaster recovery, not routine); a surgical versioning window answers the change-questions; and
+   `copies` gets an authored home. Folds with the rest.
 
 All other first-cut open points are resolved by PROCESS's rulings above.
 
