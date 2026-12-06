@@ -2683,9 +2683,9 @@
       "path": "process/decisions/panel-age.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1809,
+      "bytes": 3304,
       "header": null,
-      "lines": 19,
+      "lines": 33,
       "last_section": null,
       "homes": [
         {
@@ -3353,7 +3353,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7202,
+      "bytes": 7186,
       "header": {
         "lines": 32,
         "last": "Rules"
