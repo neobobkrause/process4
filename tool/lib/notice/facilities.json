@@ -1784,6 +1784,7 @@
   "node:zlib.brotliCompressSync",
   "node:zlib.brotliDecompressSync",
   "node:zlib.constants",
+  "node:zlib.crc32",
   "node:zlib.createBrotliCompress",
   "node:zlib.createBrotliDecompress",
   "node:zlib.createDeflate",

@@ -279,6 +279,7 @@ declare module 'node:zlib' {
   export function deflateRawSync(buffer: NodeZlibInput, options?: NodeZlibOptions): Buffer;
   export function inflateRawSync(buffer: NodeZlibInput, options?: NodeZlibOptions): Buffer;
   export function unzipSync(buffer: NodeZlibInput, options?: NodeZlibOptions): Buffer;
+  export function crc32(data: string | Uint8Array, value?: number): number;
   export function brotliCompressSync(buffer: NodeZlibInput, options?: NodeBrotliOptions): Buffer;
   export function brotliDecompressSync(buffer: NodeZlibInput, options?: NodeBrotliOptions): Buffer;
   export function createGzip(options?: NodeZlibOptions): NodeZlibStream;
