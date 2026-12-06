@@ -245,6 +245,8 @@ export function depends(s, { module = null, now = null } = {}) {
 // What has happened, newest first: each job's lifecycle (opened, each test run, its current block, its merge or close) and every
 // transition the machine recorded with an effect, flag or hold (s.effects_log, a bounded tail) — a lifecycle event and the
 // transition it caused are one entry. `since` (a time) keeps the newer ones; `limit` caps the list (the total is given).
+// PR 10 leaves it on these sources: it is the event-level history (runs, flags, holds, untracked jobs' lifecycle), which the
+// versioning window (history.mjs: declared modules' build_state moves, two rounds) does not hold; the change-questions read that.
 export function happened(s, { since = null, limit = 100 } = {}) {
   const cut = since && !Number.isNaN(ms(since)) ? ms(since) : null;
   const effects = new Map();
@@ -521,6 +523,10 @@ export function ledger(s, { now = null } = {}) {
   };
   const jobs = Object.values(s.jobs).map(row).sort((a, b) => ms(a.opened) - ms(b.opened));
   const done = jobs.filter((j) => j.ended);
+  // PR 10: the round the store knows (s.round, folded from the round record) scopes a "this round" window — the jobs that ended
+  // at/after its start — additive to the to-date totals; null where the store has recorded no round.
+  const r = s.round && s.round.since ? s.round : null;
+  const inRound = (j) => !!(r && j.ended && ms(j.ended) >= ms(r.since));
   const med = (xs) => { const v = xs.filter((x) => x != null).sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
   return {
     now,
@@ -534,6 +540,7 @@ export function ledger(s, { now = null } = {}) {
       median_ready_to_end_min: med(done.map((j) => j.ready_to_end_min)),
       median_total_min: med(done.map((j) => j.total_min)),
     },
+    round: r ? { tranche: r.tranche ?? null, round: r.round ?? null, since: r.since, merged: jobs.filter((j) => inRound(j) && j.end_state === 'merged').length, closed: jobs.filter((j) => inRound(j) && j.end_state === 'closed').length } : null,
     jobs,
   };
 }
@@ -763,7 +770,8 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
   // the round's start (`round.since`, an ISO time), scope the terminal counts to jobs that ended at/after it (window 'round').
   // Where it does not, the store cannot attribute a job to a round, so the counts are to date and say so (window 'overall')
   // — honest in both states, and precise once ARCH stamps the round's start. Open jobs are the live work either way.
-  const roundSince = round?.since || round?.scope?.since || null;
+  // PR 10: where the record passed in marks no start, the round the store folded (s.round, from the same record) scopes it.
+  const roundSince = round?.since || round?.scope?.since || s.round?.since || null;
   const atOrAfter = (t) => !roundSince || (t ? ms(t) >= ms(roundSince) : false);
   const windowMerged = roundSince ? Object.values(sv.jobs).filter((j) => j.state === 'merged' && atOrAfter(j.merged_at)).length : l.totals.merged;
   const windowClosed = roundSince ? Object.values(sv.jobs).filter((j) => j.state === 'closed' && atOrAfter(j.closed_at)).length : l.totals.closed;
@@ -777,8 +785,8 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
     now,
     running: !stopped,
     stop: stopInfo,
-    tranche: round?.scope?.tranche ?? round?.tranche ?? null,
-    round: round?.round ?? null,
+    tranche: round?.scope?.tranche ?? round?.tranche ?? s.round?.tranche ?? null,
+    round: round?.round ?? s.round?.round ?? null,
     focus: s.charter ? { kind: s.charter.kind, n: s.charter.n ?? null, words: s.charter.words } : null,
     gating: gatingUnknown(s) ? 'unknown' : 'known',
     plan: planView(s),

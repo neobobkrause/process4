@@ -10,7 +10,13 @@
 //                     effect, flag or hold, newest first (--since <t> keeps the newer);
 //   ahead             what happens next — the derived plan in module order with its holds (the halt, gating-unknown, the
 //                     merge-frontier, the focus), and what the round owes.
-// Each answer reads the service's views only (next, merge-queue, build-plan, depends, happened), binds nothing and is a new gate
+// PR 10 adds the three change-questions of the bounded versioning window (the store's s.history, retention pruned to them):
+//   why <module>      why it re-entered the plan — the signal(s) that took it out (or parked it), when and from what;
+//   moved             what moved since the current round began (--round <n>: a round the window still keeps), per module;
+//   told <pr>         what merge <pr> told whom — each user told, the items and places, and whether each answered.
+// `happened` keeps its own sources (the job rows and the capped effects log): it answers the event-level history — runs, flags,
+// holds, untracked jobs — which the window, holding only declared modules' build_state moves for two rounds, does not.
+// Each answer reads the service's views only (next, merge-queue, build-plan, depends, happened, why, moved, told), binds nothing and is a new gate
 // nowhere (rule 2): it reshapes reads. Where the store lacks what a question needs, the answer says "cannot say" and why, never a
 // guess (the fail-safe-unknown bias): an undeclared module, no modules, or a service too old to answer a view (404).
 import { serviceView } from './stateservice.mjs';
@@ -18,7 +24,8 @@ import { serviceCfg } from './reports.mjs';
 import { Fail, fail } from './util.mjs';
 
 export const ASK_MAX = 8000;
-export const QUESTIONS = ['next', 'depends', 'happened', 'ahead'];
+export const QUESTIONS = ['next', 'depends', 'happened', 'ahead', 'why', 'moved', 'told'];
+const USAGE = 'ask next | depends <module> | happened [--since <t>] | ahead | why <module> | moved [--round <n>] | told <pr>';
 
 // A "cannot say" the answer prints in place of the part it could not read.
 class CannotSay extends Error {}
@@ -177,13 +184,83 @@ function askAhead(read) {
   };
 }
 
+// --- the change-questions (PR 10): the bounded versioning window ---
+const causeWords = (c) => {
+  const items = c.items && c.items.length ? ` (items ${c.items.join(', ')}${c.items_n ? `, +${c.items_n - c.items.length} more` : ''})` : '';
+  const w = c.kind === 'notice.arrived' ? `a notice from ${c.provider ?? '?'}'s merge #${c.pr ?? '?'}${items}`
+    : c.kind === 'requirement.changed' ? `a requirement change${c.req ? `: ${c.req}` : ''}`
+      : c.kind === 'walk.flaw' ? `a walk flaw${c.flaw ? `: ${c.flaw}` : ''}${c.link ? ` (${c.link})` : ''}`
+        : c.kind === 'test.evolved' ? 'its tests evolved'
+          : c.kind === 'test.moved' ? `a test moved in from ${c.from ?? '?'}`
+            : c.kind === 'tranche.dropped' ? `tranche ${c.tranche ?? '?'} was dropped: its conversion reverted`
+              : c.kind === 'round.advanced' ? (c.hold === 'done-unproven' ? 'the round boundary could not prove it done (DONE unproven)' : 'the round boundary')
+                : c.kind === 'job.unblocked' ? `ARCH ended its held work${c.pr != null ? ` (pr ${c.pr})` : ''}`
+                  : c.kind === 'job.opened' ? `a job opened on it${c.pr != null ? ` (pr ${c.pr})` : ''}` : c.kind;
+  return `  ${c.at} ${w}${c.work ? ` — ${c.work}` : ''}`;
+};
+const roundWords = (r) => (r && r.round != null ? `${r.tranche ?? '?'} round ${r.round}` : null);
+
+// why <module>: why it re-entered the plan.
+function askWhy(read, module) {
+  const w = read('why', { module });
+  return (k) => {
+    const L = [`# ask why ${module}: why it re-entered the plan`];
+    if (!w.declared) { L.push(`cannot say: ${module} is not declared in the store (state import or reconcile declares the modules)`); return L.join('\n'); }
+    L.push(`${module}: ${w.build_state}${w.reentry_pending ? ', reentry pending (re-enters at the next round boundary)' : ''}`);
+    const e = w.reentry;
+    if (!e) { L.push("no re-entry recorded (the window keeps each module's latest re-entry)"); return L.join('\n'); }
+    const rw = roundWords(e.round);
+    L.push(e.status === 'pending'
+      ? `parked since ${e.parked_at} (from ${e.from}, at/before the merge-frontier): it re-enters at the next round boundary, for:`
+      : `re-entered the plan at ${e.entered_at}${rw ? ` (${rw})` : ''}: ${e.from} -> ${e.to}, ${e.by === 'round.advanced' ? 'at the round boundary' : `on ${e.by}`}, for:`);
+    L.push(...cut(k, e.causes || [], causeWords));
+    if (e.more) L.push(`  (+${e.more} older cause(s) aged out of the window)`);
+    return L.join('\n');
+  };
+}
+
+// moved [--round <n>]: what moved since the round began.
+function askMoved(read, round) {
+  const m = read('moved', { round, limit: 200 });
+  if (!m.found) throw new CannotSay(`${m.why}${(m.kept || []).length ? `; the window keeps ${m.kept.map((x) => roundWords(x) || 'the time before any round').join(', ')}` : ''}`);
+  const span = m.round != null ? `${roundWords(m)} began (${m.since})` : 'the store began (no round recorded)';
+  return (k) => {
+    const L = [`# ask moved${round != null ? ` --round ${round}` : ''}: what moved since ${span}${m.current ? '' : ', to the next round'} — ${m.total} move(s), to store event ${m.seq ?? '?'}`];
+    if (!m.total) L.push('nothing moved');
+    L.push(`by module: ${m.modules.length}`, ...cut(k, m.modules, (x) => `  ${x.module}: ${x.from} -> ${x.to} (${x.moves} move(s): ${x.kinds.join(', ')})${x.parked ? '; a re-entry parked' : ''}`));
+    L.push('moves, newest first:', ...cut(k, m.moves || [], (x) => `  ${x.at} ${x.module}${x.pr != null ? ` (${x.pr})` : ''}: ${x.parked && x.from === x.to ? `${x.from}, re-entry parked` : `${x.from} -> ${x.to}`} on ${x.kind}`));
+    if (m.more) L.push(`  (+${m.more} older not read)`);
+    if (m.aged) L.push(`  (+${m.aged} older aged out of the window)`);
+    return L.join('\n');
+  };
+}
+
+// told <pr>: what a merge told whom.
+const answeredWords = (a) => (!a ? 'NOT answered'
+  : `answered ${a.by === 'pass' ? `by a pass${a.pr != null ? ` (pr ${a.pr})` : ''}` : a.by === 'nothing-to-change' ? `by a nothing-to-change close${a.pr != null ? ` (pr ${a.pr})` : ''}` : a.by === 'settled' ? 'by settling' : a.by} at ${a.at}`);
+function askTold(read, pr) {
+  const t = read('told', { pr });
+  if (!t.found) throw new CannotSay(t.why || `merge ${pr} is not in the window`);
+  return (k) => {
+    const L = [`# ask told ${pr}: what merge #${pr} told whom`];
+    const rw = roundWords(t);
+    L.push(`merge #${t.pr} of ${t.module} (${t.kind || 'ordinary'}) at ${t.at}${rw ? `, ${rw}` : ''}`);
+    if (t.kind === 'conversion') L.push('a conversion merge tells no module');
+    L.push(`fan-out: ${t.done_at ? `done at ${t.done_at}` : t.owed ? 'still owed (its notify has not finished)' : 'not recorded as done'}`);
+    const list = (xs, n) => (xs.length ? `${xs.join(', ')}${n > xs.length ? `, +${n - xs.length} more` : ''}` : 'none named');
+    L.push(`told: ${t.told.length} user(s), ${t.answered} answered`, ...cut(k, t.told, (u) => `  ${u.module} (${u.state || 'undeclared'} when told, ${u.at}): items ${list(u.items || [], u.items_n || 0)}; places ${list(u.places || [], u.places_n || 0)}; ${answeredWords(u.answered)}`));
+    return L.join('\n');
+  };
+}
+
 // The answer to one question as text, within max bytes. `read` reads one view (its transport injectable through ctx).
-export function answer(read, question, { module = null, since = null, max = ASK_MAX } = {}) {
-  const title = `# ask ${question}${module ? ` ${module}` : ''}`;
+export function answer(read, question, { module = null, since = null, round = null, pr = null, max = ASK_MAX } = {}) {
+  const title = `# ask ${question}${module ? ` ${module}` : pr != null ? ` ${pr}` : ''}`;
   let render;
   try {
     render = question === 'next' ? askNext(read) : question === 'depends' ? askDepends(read, module)
-      : question === 'happened' ? askHappened(read, since) : askAhead(read);
+      : question === 'happened' ? askHappened(read, since) : question === 'why' ? askWhy(read, module)
+        : question === 'moved' ? askMoved(read, round) : question === 'told' ? askTold(read, pr) : askAhead(read);
   } catch (e) {
     if (e instanceof CannotSay) return fit(() => `${title}\ncannot say: ${e.message}`, max);
     throw e;
@@ -191,19 +268,23 @@ export function answer(read, question, { module = null, since = null, max = ASK_
   return fit(render, max);
 }
 
-// ask <next | depends <module> | happened [--since <t>] | ahead> [--max <n>] [--now <t>] [--asof <t>]: the question's answer, as
-// one bounded block of plain text. Service backend only.
+// ask <next | depends <module> | happened [--since <t>] | ahead | why <module> | moved [--round <n>] | told <pr>> [--max <n>]
+// [--now <t>] [--asof <t>]: the question's answer, as one bounded block of plain text. Service backend only.
 export function askCmd(ctx, a) {
   const question = a._[0];
-  if (!QUESTIONS.includes(question)) fail('ask next | depends <module> | happened [--since <t>] | ahead');
-  const module = question === 'depends' ? a._[1] : null;
-  if (question === 'depends' && !/^[A-Za-z0-9._-]+$/.test(module || '')) fail('say ask depends <module>');
+  if (!QUESTIONS.includes(question)) fail(USAGE);
+  const module = question === 'depends' || question === 'why' ? a._[1] : null;
+  if ((question === 'depends' || question === 'why') && !/^[A-Za-z0-9._-]+$/.test(module || '')) fail(`say ask ${question} <module>`);
+  const pr = question === 'told' ? Number(a._[1]) : null;
+  if (question === 'told' && !(Number.isInteger(pr) && pr > 0)) fail('say ask told <pr>, the merged pull request\'s number');
+  const round = question === 'moved' && a.round !== undefined ? (typeof a.round === 'string' && a.round.trim() ? Number(a.round) : NaN) : null;
+  if (round !== null && !(Number.isInteger(round) && round >= 0)) fail('say --round <n>, a whole round number');
   const max = a.max === undefined ? ASK_MAX : Number(a.max);
   if (!Number.isInteger(max) || max < 200) fail('say --max <n>, a whole number of bytes of at least 200');
   const since = a.since === undefined ? null : a.since;
   if (since !== null && (typeof since !== 'string' || Number.isNaN(Date.parse(since)))) fail('say --since <time>, an ISO time');
   const cfg = serviceCfg(ctx);
   const at = { ...(typeof a.now === 'string' ? { now: a.now } : {}), ...(typeof a.asof === 'string' ? { asof: a.asof } : {}) };
-  ctx.log(answer(reader(ctx, cfg, at), question, { module, since, max }));
+  ctx.log(answer(reader(ctx, cfg, at), question, { module, since, round, pr, max }));
   return 0;
 }
