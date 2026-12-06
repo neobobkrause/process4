@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fold, validate } from '../src/reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView, planProgress, rolesFromRecord, withStop } from '../src/views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView, planProgress, rolesFromRecord, withStop, buildPlan } from '../src/views.mjs';
 
 let seq = 0;
 const ev = (at, kind, body, actor = null) => ({ seq: ++seq, at: `2026-11-26T${at}:00.000Z`, kind, body, actor });
@@ -746,4 +746,34 @@ test('withStop: the stop record makes the anomalies stop-aware, as the dashboard
   // no record, or a record saying running: the event state as it is
   assert.equal(withStop(s, null).sv, s);
   assert.equal(withStop(s, { stopped: false }).stopped, false);
+});
+
+// The DERIVED build plan (build-plan redesign PR 4): the modules not settled, in module order, filtered by the current focus.
+test('build plan: derived from build_state (not settled, in the table\'s in-plan states) and filtered by the purpose/focus', () => {
+  const rr = (at, round, modules) => ev(at, 'record.put', { key: 'round', data: { data: { tranche: 't', round, since: at, modules }, words: '' } });
+  const base = [
+    mods(5, 2), // m1, m2 converted (seeded needs-work); m3..m5 needs-conversion
+    rr('20:01', 1, [{ module: 'm1', state: 'finished' }]), // the boundary proves m1 settled; m2 has no verdict: stays in the plan
+    ev('20:02', 'job.opened', { pr: 3, module: 'm3' }),     // m3's conversion: in-progress
+    ev('20:03', 'job.opened', { pr: 4, module: 'm4' }), ev('20:03', 'job.kind', { pr: 4, kind: 'conversion' }),
+    ev('20:04', 'job.blocked', { pr: 4, by: ['m2'] }),      // m4's conversion waits on m2
+  ];
+  // no charter: an ordinary focus, every module not settled, in order
+  let p = buildPlan(fold(base));
+  assert.deepEqual(p.plan.map((x) => [x.module, x.build_state, x.work]), [
+    ['m2', 'needs-work', 'ordinary'], ['m3', 'in-progress', 'conversion'], ['m4', 'blocked-provider', 'conversion'], ['m5', 'needs-conversion', 'conversion'],
+  ]);
+  assert.deepEqual([p.settled, p.outside_focus, p.focus.kind, p.round.round], [1, [], 'ordinary', 1]);
+  assert.deepEqual(p.slots.holders.map((h) => h.module), ['m3']);
+  // a conversions-only purpose: m2's ordinary work is left for later — except that the blocked conversion m4 waits on m2
+  // (the owner's "Decision: A"), so m2 stays in focus
+  const purpose = (kind, n) => ev('20:05', 'plan.set', { purposes: [{ kind, name: `p ${kind}`, ...(n ? { n } : {}) }] });
+  p = buildPlan(fold([...base, purpose('conversions-only')]));
+  assert.deepEqual(p.plan.map((x) => x.module), ['m2', 'm3', 'm4', 'm5']);
+  assert.deepEqual([p.purpose.name, p.focus.kind], ['p conversions-only', 'conversions-only']);
+  p = buildPlan(fold([...base, ev('20:04', 'job.unblocked', { pr: 4 }), purpose('conversions-only')]));
+  assert.deepEqual([p.plan.map((x) => x.module), p.outside_focus], [['m3', 'm4', 'm5'], ['m2']]);
+  // first-n: only the first n modules by order
+  p = buildPlan(fold([...base, ev('20:04', 'job.unblocked', { pr: 4 }), purpose('first-n', 3)]));
+  assert.deepEqual([p.plan.map((x) => x.module), p.outside_focus], [['m3'], ['m2', 'm4', 'm5']]);
 });

@@ -28,9 +28,24 @@
 // PR 6 switches the readers over. The merge transition's orchestration effects (freeze-frontier/free-slot/archive-session/
 // notice-to-users/derived-unblock) are RECORDED in s.effects_log for a PR-4 layer to consume; PR 3 does not yet fan them
 // across the plan or resolve the round boundary. The refold re-derives every build_state from the whole log on next start.
+// v10: the orchestration layer (build-plan redesign PR 4). The merge transition's effects are CONSUMED across modules, not only
+// recorded: `freeze-frontier` advances the current plan's merge-frontier (s.frontier: this module and every earlier one are
+// frozen — a change-signal for a settled module at/before it parks as reentry_pending for the next round instead of re-entering
+// the current plan); `free-slot` releases the module's slot (s.slot_holders, derived from the slot-holding states);
+// `archive-session` records the archive owed, keyed on the terminal transition that actually happened — merge or close, the
+// first terminal standing — never on merged_at||closed_at (s.archive_owed, cleared by the session's archive; finding (b));
+// `notice->users` records the merge's owed fan-out (s.notices_owed) — the fan-out itself is the tool's notify, which alone
+// knows the changed items, mirrored as notice.arrived{module, provider, pr, items[], places[]} and closed by notify.done; a
+// notice naming a CONVERSION merge is refused (flag) — a conversion merge tells no module. `derived-unblock` keeps the v7
+// endBlocks rule. The round boundary is folded: `round.advanced` is a kind, and is DERIVED from the round record ARCH's
+// `round open` writes (record.put 'round' with a new tranche/round): every module is routed through it, a merged-frozen one
+// resolving to settled (DONE) or needs-work (reentry_pending, or DONE unproven), a needs-work one settling where DONE holds
+// (PR 3's seed is fail-safe needs-work; the boundary proves settled), and the frontier resets for the new plan. The DONE
+// predicate (doneOf) and before_frontier are now FED to step. A pass recorded after a notice clears notice_open (the
+// standing() edge, A.6), so a notice no longer strands an open job in in-progress. The field-bag is still dual-written.
 import { step } from './transition.mjs';
 
-export const REDUCER_VERSION = 9;
+export const REDUCER_VERSION = 10;
 
 export const KINDS = new Set([
   'module.declared', 'charter.set', 'stop.set', 'stop.lift', 'scope.widen', 'slots.set', 'owner.words',
@@ -42,6 +57,8 @@ export const KINDS = new Set([
   // target; nothing emits them yet (the tool side and the orchestration that fans them land in later PRs), so adding them is
   // additive — the refold of an existing log never encounters one.
   'requirement.changed', 'test.evolved', 'walk.flaw', 'module.split', 'test.moved', 'iface.changed-by-job', 'providerref.changed',
+  // The round boundary (v10). Usually DERIVED from the round record (record.put 'round'); an explicit event is accepted too.
+  'round.advanced',
   'session.created', 'session.archived', 'record.put', 'hook.post_tool_use',
 ]);
 
@@ -55,6 +72,12 @@ export const initial = () => ({
   effects_log: [],   // every transition that emitted an effect / flag / hold — a PR-4 layer consumes the orchestration effects
   meta_queue: {},     // job.kind/starter/session/mergedby that arrived before their job.opened, by pr; applied on open
   pre_opened: {},     // lifecycle facts (tests/blocked/unblocked/merged/closed) that arrived before their job.opened, by pr
+  // v10 (build-plan redesign PR 4): the orchestration layer's own state, fed by the merge transition's effects.
+  round: null,        // the round the store knows: { tranche, round, since, at, resolved } (from the round record / round.advanced)
+  frontier: null,     // the current plan's merge-frontier: { module, order, pr, at } — it and every earlier module are frozen
+  slot_holders: {},   // module -> { pr, at }: the modules whose state holds a slot (in-progress / ready-to-merge)
+  archive_owed: {},   // pr -> { pr, module, session, on: merge|close, at, held }: the archive the terminal transition owes
+  notices_owed: {},   // pr -> { pr, module, at }: a non-conversion merge whose notice->users fan-out is not yet done
 });
 
 const fx = (type, extra) => (extra ? { type, ...extra } : { type });
@@ -68,6 +91,118 @@ const livenessOf = (s, session) => { if (!session) return null; const v = s.sess
 
 // Does the module have an open job OTHER than this pr? (the job.closed guard: close with other work left → needs-work.)
 const hasOtherOpenWork = (s, module, pr) => Object.values(s.jobs).some((o) => o.module === module && String(o.pr) !== String(pr) && o.state === 'open');
+
+const ms = (t) => Date.parse(t);
+const SLOT_STATES = new Set(['in-progress', 'ready-to-merge']);
+// The change-signals (re-entry reasons B/C of the adopted Done definition) the DONE predicate reads through `signal_at`.
+// iface.changed-by-job is the module's OWN change, not a reason it needs work, so it is not one.
+const SIGNALS = new Set(['notice.arrived', 'requirement.changed', 'test.evolved', 'walk.flaw', 'test.moved', 'providerref.changed']);
+
+// A module's jobs, newest first (by opening time, then pr number).
+const jobsOfModule = (s, module) => Object.values(s.jobs).filter((j) => j.module === module)
+  .sort((a, b) => (ms(b.opened.at) - ms(a.opened.at)) || (Number(b.pr) - Number(a.pr)));
+
+// The merge-frontier invariant: once a module merges, it and every earlier module are frozen for the CURRENT plan. A module
+// whose order is not recorded cannot be placed against the frontier, so it is not treated as frozen (it re-enters the plan).
+const beforeFrontier = (s, module) => {
+  const f = s.frontier; const m = s.modules[module];
+  return !!(f && f.order != null && m && m.order != null && m.order <= f.order);
+};
+
+// The adopted DONE / `settled` predicate (owner's marked word, 6 Dec), as far as the store can prove it. `evidence` is the
+// GitHub path's verdict for the module where the round record carries one (its `finished` — the AS-IS settled; true/false),
+// else null. Fail-safe: unproven ⇒ not done (the module stays in the plan).
+//   (1) converted; (4) no unanswered notice; (6) no open job and no reentry_pending; no change-signal (B/C) the store recorded
+//   after the module's newest job opened (a signal the job did not take up); then (2)/(5) requirements met / no open flaw and
+//   (3) own tests pass: the round record's `finished` proves them, a `has work` verdict refutes them; with no verdict the store
+//   proves (3) itself only by the module's newest job (other than a nothing-to-change close) having MERGED on a standing pass.
+function doneOf(s, module, evidence = null) {
+  const m = s.modules[module];
+  if (!m || !m.converted || m.notice_open || m.reentry_pending) return false;
+  const jobs = jobsOfModule(s, module);
+  if (jobs.some((j) => j.state === 'open')) return false;
+  const newest = jobs[0] || null;
+  if (m.signal_at && (!newest || ms(m.signal_at) > ms(newest.opened.at))) return false;
+  if (evidence === false) return false;
+  if (evidence === true) return true;
+  const proof = jobs.find((j) => !(j.state === 'closed' && j.nothing_to_change));
+  if (!proof || proof.state !== 'merged') return false;
+  const last = proof.tests[proof.tests.length - 1];
+  return !!(last && last.passed && !(proof.notice_at && ms(proof.notice_at) >= ms(last.at)));
+}
+
+// The round record's per-module verdicts (round open writes `modules: moduleStates(view)`): finished ⇒ true; has work / open /
+// blocked ⇒ false; anything else (or absent) ⇒ no verdict.
+function roundEvidence(modules) {
+  const out = {};
+  for (const e of Array.isArray(modules) ? modules : []) {
+    if (!e || typeof e.module !== 'string') continue;
+    out[e.module] = e.state === 'finished' ? true : ['has work', 'open', 'blocked'].includes(e.state) ? false : null;
+  }
+  return out;
+}
+
+// The orchestration layer (v10): consume a transition's effects across modules. Keyed on the transition that emitted them.
+function consume(s, ev, module, pr, kind, res) {
+  const m = s.modules[module];
+  for (const e of res.effects || []) {
+    if (e.type === 'freeze-frontier') {
+      // freeze this module and every earlier one for the current plan: the frontier only advances within a round
+      const o = m ? (m.order ?? null) : null;
+      if (!s.frontier || (o != null && (s.frontier.order == null || o > s.frontier.order))) s.frontier = { module, order: o, pr: pr ?? null, at: ev.at };
+    } else if (e.type === 'archive-session' && pr != null) {
+      // the archive owed, keyed on the terminal transition (merge or close) — never merged_at||closed_at.
+      const j = s.jobs[String(pr)];
+      if (j) oweArchive(s, j, kind === 'job.merged' ? 'merge' : 'close', ev.at);
+    } else if (e.type === 'notice->users' && kind === 'job.merged' && pr != null) {
+      s.notices_owed[String(pr)] = { pr, module, at: ev.at }; // a non-conversion merge owes its fan-out (the tool's notify)
+    }
+  }
+  // free-slot / take: the slot follows the slot-holding states (a free-slot effect always leaves one).
+  if (m) {
+    if (SLOT_STATES.has(m.build_state)) { if (!s.slot_holders[module]) s.slot_holders[module] = { pr: pr ?? null, at: ev.at }; }
+    else delete s.slot_holders[module];
+  }
+}
+
+// Record the archive a terminal transition owes. A session already archived owes nothing; a job with no session named is history
+// the store cannot archive, not a lapse (the owner's "Decision: as recommended", 4 Dec — imported jobs carry none), so it is not
+// listed; a session named but unknown to the store is owed but HELD (liveness absent; the machine flags stale-slot; PR 5).
+function oweArchive(s, j, on, at) {
+  const l = livenessOf(s, j.session);
+  if (!j.session || l === 'dead') { delete s.archive_owed[String(j.pr)]; return; }
+  s.archive_owed[String(j.pr)] = { pr: j.pr, module: j.module, session: j.session, on, at, held: l == null };
+}
+
+// A session's archive settles every archive owed for it; a session the store learns of lifts the hold on the archives owed for it.
+function archived(s, session) {
+  for (const [k, a] of Object.entries(s.archive_owed)) if (a.session === session) delete s.archive_owed[k];
+}
+function sessionKnown(s, session) {
+  for (const a of Object.values(s.archive_owed)) if (a.session === session) a.held = false;
+}
+
+// The round boundary (v10): route EVERY declared module through round.advanced with its DONE predicate fed, then reset the
+// frontier for the new plan. `id` is { tranche, round, since, modules }; a round record rewriting the round the store already
+// knows (or an older one) is not a boundary. A bare round.advanced (no round number) advances the known round by one.
+function roundBoundary(s, ev, id) {
+  const cur = s.round;
+  const tranche = id.tranche ?? (cur ? cur.tranche : null);
+  let round = Number.isInteger(id.round) ? id.round : null;
+  if (round != null && cur && cur.round != null && tranche === cur.tranche && round <= cur.round) return false;
+  if (round == null) round = cur && cur.round != null && tranche === cur.tranche ? cur.round + 1 : 1;
+  const evidence = roundEvidence(id.modules);
+  const resolved = { settled: [], needs_work: [] };
+  for (const name of Object.keys(s.modules)) {
+    const m = s.modules[name];
+    if (!m.build_state) continue;
+    const res = routeStep(s, name, 'round.advanced', { tranche, round }, { done: doneOf(s, name, name in evidence ? evidence[name] : null) }, ev, null);
+    if (res && res.changed) (res.build_state === 'settled' ? resolved.settled : resolved.needs_work).push(name);
+  }
+  s.round = { tranche, round, since: id.since || ev.at, at: ev.at, resolved };
+  s.frontier = null; // a new plan: nothing is frozen until its first merge
+  return true;
+}
 
 // Record a transition's effects/flags/holds for a PR-4 layer (only when it emitted something, to keep the log bounded).
 function recordEffects(s, ev, module, pr, kind, res) {
@@ -87,7 +222,12 @@ function routeStep(s, module, kind, body, cond, ev, pr = null) {
   m.own_fail_count = res.fields.own_fail_count;
   m.reentry_pending = res.fields.reentry_pending;
   m.notice_open = res.fields.notice_open;
+  // A change-signal the machine took (not an impossible pair) is remembered for the DONE predicate; a notice reaching an open
+  // job is the job's to answer (notice_open), not standing work.
+  if (SIGNALS.has(kind) && !res.flags.includes('impossible') && !(kind === 'requirement.changed' && body && body.met === true)
+    && !(kind === 'notice.arrived' && Object.values(s.jobs).some((j) => j.state === 'open' && j.module === module))) m.signal_at = ev.at;
   recordEffects(s, ev, module, pr, kind, res);
+  consume(s, ev, module, pr, kind, res);
   return res;
 }
 
@@ -144,6 +284,8 @@ export function validate(kind, b) {
     case 'test.moved': req(typeof b.from === 'string' && typeof b.to === 'string', 'test.moved: {from, to}'); break;
     case 'iface.changed-by-job': req(typeof b.module === 'string', 'iface.changed-by-job: {module, items?}'); break;
     case 'providerref.changed': req(typeof b.module === 'string', 'providerref.changed: {module, uses?}'); break;
+    case 'notice.arrived': req(typeof b.module === 'string', 'notice.arrived: {module, provider?, pr?, items?, places?}'); req((b.items == null || Array.isArray(b.items)) && (b.places == null || Array.isArray(b.places)), 'notice.arrived: items and places are lists'); break;
+    case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
 }
@@ -195,6 +337,7 @@ export function apply(s, ev) {
           next.own_fail_count = prev.own_fail_count || 0;
           next.reentry_pending = !!prev.reentry_pending;
           next.notice_open = !!prev.notice_open;
+          if (prev.signal_at) next.signal_at = prev.signal_at;
         } else {
           next.build_state = converted ? 'needs-work' : 'needs-conversion';
           next.own_fail_count = 0; next.reentry_pending = false; next.notice_open = false;
@@ -267,11 +410,21 @@ export function apply(s, ev) {
     case 'job.kind': { const j = job(s, b.pr); if (j) j.kind = b.kind; else (s.meta_queue[String(b.pr)] ||= {}).kind = b.kind; break; }
     case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; else (s.meta_queue[String(b.pr)] ||= {}).started_by = b.started_by || null; break; }
     case 'job.mergedby': { const j = job(s, b.pr); if (j) j.merged_by = b.by || null; else (s.meta_queue[String(b.pr)] ||= {}).merged_by = b.by || null; break; }
-    case 'job.session': { const j = job(s, b.pr); if (j) j.session = b.session; else (s.meta_queue[String(b.pr)] ||= {}).session = b.session; break; }
+    case 'job.session': {
+      const j = job(s, b.pr);
+      if (j) j.session = b.session; else (s.meta_queue[String(b.pr)] ||= {}).session = b.session;
+      // a job that already ended before its session was linked: the archive its (first) terminal transition owes is now keyed
+      if (j && s.modules[j.module] && (j.state === 'merged' || j.state === 'closed')) oweArchive(s, j, j.state === 'merged' ? 'merge' : 'close', (s.archive_owed[String(b.pr)] || {}).at || (j.state === 'merged' ? j.merged_at : j.closed_at));
+      break;
+    }
     case 'job.tests': {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
       j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown' });
+      // The standing() edge (A.6): a pass recorded AFTER the notice that reached the job answers it — notice_open clears, so the
+      // pass stands (ready-to-merge). A pass not after it (the notice at/after the run) still HOLDs (notice-unanswered).
+      const mm = s.modules[j.module];
+      if (mm && b.passed === true && mm.notice_open && (!j.notice_at || ms(at) > ms(j.notice_at))) mm.notice_open = false;
       if (s.modules[j.module]) routeStep(s, j.module, 'job.tests', b, {}, ev, b.pr);
       break;
     }
@@ -288,7 +441,7 @@ export function apply(s, ev) {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
       j.blocked = null;
-      if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: false }, ev, b.pr);
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: doneOf(s, j.module) }, ev, b.pr);
       break;
     }
     case 'job.merged': {
@@ -306,8 +459,9 @@ export function apply(s, ev) {
       const unblocked = endBlocks(s, j.module, at);
       // This module's own merge → merged-frozen (+ freeze-frontier/free-slot/archive-session/notice→users via the machine).
       if (s.modules[j.module]) routeStep(s, j.module, 'job.merged', b, { kind: j.kind, of_this_module: true, session_liveness: livenessOf(s, j.session) }, ev, b.pr);
-      // Each dependent whose block just ended (derived-unblock) takes its own slot back: blocked-provider → in-progress. The
-      // wider fan-out (notice→users, the frontier freeze across the plan) is PR 4; here each dependent only moves its OWN state.
+      // Each dependent whose block just ended (derived-unblock) takes its own slot back: blocked-provider → in-progress. (The
+      // merge's other effects — the frontier freeze, the slot, the archive owed, the owed notice fan-out — are consumed by the
+      // orchestration layer in routeStep.)
       // Guard on blocked-provider so a provider merge never looks like the dependent's OWN merge (the one-job-per-module norm).
       for (const upr of unblocked) {
         const d = s.jobs[upr];
@@ -323,9 +477,10 @@ export function apply(s, ev) {
       if (j.state === 'merged') { if (s.modules[j.module]) recordEffects(s, ev, j.module, b.pr, 'job.closed', { flags: ['contradictory-terminal'] }); break; }
       if (j.state === 'closed') break; // idempotent
       j.state = 'closed'; j.closed_at = at; j.close_bound = b.bound || 'exact';
-      // done:false is the PR-3 safe default (PR 4 feeds the DONE predicate); so a close lands in needs-work unless nothing else
-      // is open and DONE holds (settled). has_other_open_work keeps the module in the plan when another job is still in flight.
-      if (s.modules[j.module]) routeStep(s, j.module, 'job.closed', b, { done: false, has_other_open_work: hasOtherOpenWork(s, j.module, b.pr), session_liveness: livenessOf(s, j.session) }, ev, b.pr);
+      if (b.nothing_to_change === true) j.nothing_to_change = true;
+      // The DONE predicate is fed (v10): a nothing-to-change close settles only where the store can prove DONE with nothing
+      // else open; otherwise it lands in needs-work and a later round boundary proves it (fail-safe).
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.closed', b, { done: doneOf(s, j.module), has_other_open_work: hasOtherOpenWork(s, j.module, b.pr), session_liveness: livenessOf(s, j.session) }, ev, b.pr);
       break;
     }
     case 'tranche.dropped': {
@@ -345,33 +500,55 @@ export function apply(s, ev) {
       break;
     }
     case 'notice.arrived': {
+      // v10: the notice→users fan-out of a merge arrives as one notice.arrived per told user, {module, provider, pr, items[],
+      // places[]} (the tool's notify mirror). A conversion merge tells no module: a notice naming one is refused (flagged), and
+      // neither the job row nor the machine takes it.
+      const from = b.pr != null ? s.jobs[String(b.pr)] : null;
+      if (from && from.kind === 'conversion') {
+        s.effects_log.push({ seq: ev.seq, at, module: b.module, pr: b.pr, kind, effects: [], flags: ['notice-from-conversion'], holds: [] });
+        break;
+      }
       // A notice reaching an open job makes it run its tests again (standing()/owed "test again"). A notice for a module with no
-      // open job is carried by the waiting-work RECORD the tool reads at next-job (round.mjs), not folded into store state.
+      // open job is carried by the waiting-work RECORD the tool reads at next-job (round.mjs), and re-enters the machine below.
       for (const j of Object.values(s.jobs).filter((j) => j.state === 'open' && j.module === b.module)) j.notice_at = at;
-      // The machine: a notice invalidates an open job's pass (notice_open), or re-enters a frozen/settled module (before_frontier
-      // is PR 4's frontier feed; default false ⇒ a settled module re-enters the current plan).
-      if (s.modules[b.module]) routeStep(s, b.module, 'notice.arrived', b, { before_frontier: false }, ev, null);
+      // The machine: a notice invalidates an open job's pass (notice_open), or re-enters a settled module — into the current
+      // plan, or, where the module is at/before the merge-frontier (frozen), as reentry_pending for the next round.
+      if (s.modules[b.module]) routeStep(s, b.module, 'notice.arrived', b, { before_frontier: beforeFrontier(s, b.module) }, ev, null);
       break;
     }
-    case 'notify.done': { const j = job(s, b.pr); if (j) j.notify_done = true; break; }
-    // Change-signal and structural facts (v9): routed through the machine for the module they name. before_frontier /
-    // provider_job_open are PR-4/PR-5 condition feeds (safe defaults here). module.split supersedes; test.moved targets `to`.
+    case 'notify.done': { const j = job(s, b.pr); if (j) j.notify_done = true; delete s.notices_owed[String(b.pr)]; break; }
+    // Change-signal and structural facts (v9): routed through the machine for the module they name, with the merge-frontier fed
+    // (v10). provider_job_open is PR 5's condition feed (safe default here). module.split supersedes; test.moved targets `to`.
     case 'requirement.changed':
     case 'test.evolved':
     case 'walk.flaw':
     case 'iface.changed-by-job':
     case 'providerref.changed':
-      if (s.modules[b.module]) routeStep(s, b.module, kind, b, { before_frontier: false, provider_job_open: false }, ev, null);
+      if (s.modules[b.module]) routeStep(s, b.module, kind, b, { before_frontier: beforeFrontier(s, b.module), provider_job_open: false }, ev, null);
       break;
     case 'module.split':
       if (s.modules[b.module]) routeStep(s, b.module, 'module.split', b, {}, ev, null);
       break;
     case 'test.moved':
-      if (s.modules[b.to]) routeStep(s, b.to, 'test.moved', b, { before_frontier: false }, ev, null);
+      if (s.modules[b.to]) routeStep(s, b.to, 'test.moved', b, { before_frontier: beforeFrontier(s, b.to) }, ev, null);
       break;
-    case 'session.created': s.sessions[b.session] = { role: b.role || null, created: at, by: b.by || ev.actor, archived: null, title: b.title || '' }; break;
-    case 'session.archived': (s.sessions[b.session] ||= { role: null, created: null, by: null, archived: null }).archived = at; break;
-    case 'record.put': s.records[b.key] = { seq: ev.seq, at }; break; // the data itself lives in its own table
+    // The round boundary (v10): an explicit round.advanced, or — the live source — the round record ARCH's `round open` writes.
+    case 'round.advanced':
+      roundBoundary(s, ev, { tranche: b.tranche ?? null, round: Number.isInteger(b.round) ? b.round : null, since: b.since || null, modules: b.modules });
+      break;
+    case 'session.created': s.sessions[b.session] = { role: b.role || null, created: at, by: b.by || ev.actor, archived: null, title: b.title || '' }; sessionKnown(s, b.session); break;
+    case 'session.archived': (s.sessions[b.session] ||= { role: null, created: null, by: null, archived: null }).archived = at; archived(s, b.session); break;
+    case 'record.put': {
+      s.records[b.key] = { seq: ev.seq, at }; // the data itself lives in its own table
+      // v10: the round record ARCH's `round open` writes ({ data: { tranche, round, since, modules }, words }) is the round
+      // boundary's live source: a new tranche/round number is round.advanced, with the record's per-module verdicts as evidence.
+      if (b.key === 'round') {
+        const v = b.data && typeof b.data === 'object' ? b.data : null;
+        const r = v && v.data && typeof v.data === 'object' ? v.data : v;
+        if (r && Number.isInteger(r.round)) roundBoundary(s, ev, { tranche: typeof r.tranche === 'string' ? r.tranche : null, round: r.round, since: typeof r.since === 'string' ? r.since : null, modules: r.modules });
+      }
+      break;
+    }
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }
@@ -389,10 +566,10 @@ function fromHook(s, ev) {
   const failed = /"is_error"\s*:\s*true|\berror\b/i.test(answer) && !SESSION.test(answer);
   if (name.endsWith('__create_session')) {
     const id = answer.match(SESSION)?.[0];
-    if (id && !failed) s.sessions[id] = { role: b.tool_input?.role || null, created: ev.at, by: b.session_id || null, archived: null, title: b.tool_input?.title || '' };
+    if (id && !failed) { s.sessions[id] = { role: b.tool_input?.role || null, created: ev.at, by: b.session_id || null, archived: null, title: b.tool_input?.title || '' }; sessionKnown(s, id); }
   } else if (name.endsWith('__archive_session')) {
     const id = b.tool_input?.session_id;
-    if (id && !/\b(error|refused|not found)\b/i.test(answer)) (s.sessions[id] ||= { role: null, created: null, by: b.session_id || null, archived: null }).archived = ev.at;
+    if (id && !/\b(error|refused|not found)\b/i.test(answer)) { (s.sessions[id] ||= { role: null, created: null, by: b.session_id || null, archived: null }).archived = ev.at; archived(s, id); }
   } else if (!name.endsWith('__send_message')) s.hooks.unknown++;
 }
 

@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { actingSession, jobKey, sendJobEvent, sendModuleUses } from '../lib/jobevents.mjs';
+import { actingSession, jobKey, noticeBody, sendJobEvent, sendModuleUses, sendNotices } from '../lib/jobevents.mjs';
 import { clearSpool, readSpool } from '../lib/spool.mjs';
 import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
@@ -114,4 +114,54 @@ test('sendModuleUses sends a partial module.declared with a module\'s head provi
   const { ctx: ctx3 } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc3.call });
   assert.deepEqual(sendModuleUses(ctx3, ['dates']).sent, []);
   assert.equal(svc3.posted.length, 0);
+});
+
+// The notice→users fan-out mirror (build-plan redesign PR 4): notify tells the store each told user, with the items and places
+// of its reasons, then notify.done closes the merge's owed fan-out.
+const TOLD = [
+  { module: 'orders', kind: 'notice', from: 'dates', merged: 12, uses: [
+    { module: 'dates', item: 'parseDate', found: 'means', changes: ['range'], places: [{ file: 'src/orders.ts', line: 4 }, { file: 'src/orders.ts', line: 9 }] },
+    { module: 'dates', items: ['Day', 'parseDate'], found: 'any change', changes: [], outside: 'R3 src/x.ts:2', places: [{ file: 'src/x.ts', line: 2 }] },
+  ] },
+  { module: 'report', kind: 'notice', from: 'dates', merged: 12, uses: [{ module: 'dates', item: 'Day', places: [] }] },
+];
+
+test('noticeBody carries the told reasons\' items and places, deduplicated', () => {
+  assert.deepEqual(noticeBody(12, TOLD[0]), { module: 'orders', provider: 'dates', pr: 12, items: ['parseDate', 'Day'], places: ['src/orders.ts:4', 'src/orders.ts:9', 'src/x.ts:2'] });
+  assert.deepEqual(noticeBody(12, { module: 'm', from: 'p' }), { module: 'm', provider: 'p', pr: 12, items: [], places: [] });
+});
+
+test('sendNotices sends one notice.arrived per told user, then notify.done; a re-send keeps its keys; no-op without a service', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const r = sendNotices(ctx, 12, TOLD);
+  assert.deepEqual(r, { sent: ['orders', 'report'], done: true });
+  assert.deepEqual(svc.posted.map((e) => e.kind), ['notice.arrived', 'notice.arrived', 'notify.done']);
+  assert.deepEqual(svc.posted[1].body, { module: 'report', provider: 'dates', pr: 12, items: ['Day'], places: [] });
+  assert.ok(svc.posted[0].key.startsWith('notice.arrived:12:dates:orders:'));
+  assert.deepEqual(svc.posted[2], { key: 'notify.done:12', kind: 'notify.done', body: { pr: 12 }, actor: null });
+  const keys = svc.posted.map((e) => e.key);
+  sendNotices(ctx, 12, TOLD);
+  assert.deepEqual(svc.posted.slice(3).map((e) => e.key), keys); // the same merge's notices collapse on the service
+  // nobody told: notify.done alone (the fan-out is done)
+  const svc2 = fakeService();
+  const { ctx: ctx2 } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc2.call });
+  sendNotices(ctx2, 13, []);
+  assert.deepEqual(svc2.posted.map((e) => e.kind), ['notify.done']);
+  // no service configured
+  const svc3 = fakeService();
+  const { ctx: ctx3 } = ctxFor(makeRepo(productFiles()), fakeGitHub(), { serviceCall: svc3.call });
+  assert.deepEqual(sendNotices(ctx3, 12, TOLD), { skipped: true });
+  assert.equal(svc3.posted.length, 0);
+});
+
+test('sendNotices: a refused notice is reported and notify.done is held back, so the store keeps the fan-out owed', () => {
+  clearSpool('proddy');
+  const svc = fakeService({ throwError: 'the state service answered 400' });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const r = sendNotices(ctx, 12, TOLD.slice(0, 1));
+  assert.deepEqual(r, { sent: [], done: false });
+  assert.ok(out.some((l) => l.includes('did not reach the state service')));
+  clearSpool('proddy');
 });

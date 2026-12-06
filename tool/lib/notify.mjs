@@ -18,6 +18,7 @@ import { JOB, JOB_MARK, MEANING_MARK, describe as workLine, dropMergedAt, hasCon
 import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { findIssue, readAll, readRecords, writeRecord } from './state.mjs';
 import { isUsesPath } from './usesfile.mjs';
+import { sendNotices } from './jobevents.mjs';
 import { fail, git, run } from './util.mjs';
 
 const MODULE = /^[a-z0-9-]+$/;
@@ -314,6 +315,9 @@ export function notifyCmd(ctx, n) {
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
+  // The store's side of the fan-out (build-plan redesign PR 4): each told user as a notice.arrived with its items and places,
+  // then notify.done for the merge — a no-op where no state service is configured, fail-safe otherwise (jobevents.mjs).
+  sendNotices(ctx, n, told);
   if (!told.length) return 0;
   told = toOpenJobs(ctx, tranche, told, n, pr.merged_at, prs);
   if (!told.length) return 0;

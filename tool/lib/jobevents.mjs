@@ -79,3 +79,49 @@ export function sendModuleUses(ctx, modules) {
   }
   return { sent };
 }
+
+// The notice→users fan-out mirror (build-plan redesign PR 4): `notify` is where a NON-conversion merge's notice reaches its
+// users (it alone knows which items changed and who names them), so it tells the state service too — one
+// notice.arrived {module, provider, pr, items[], places[]} for each told user module, then notify.done {pr}, which closes the
+// merge's owed fan-out in the store. The store's merge queue then reads the notice on an open job (its tests run again) and
+// the per-module machine takes it (in-progress: notice_open; settled: re-entry, or reentry_pending where the module is
+// frozen). A conversion's merge tells no one, and notify sends nothing for it (the reducer also refuses one). The items and
+// places are the told reasons' (bounded, so an event stays small). Keyed by the merge, the provider, the user and a content
+// hash, so a re-run of notify for the same merge collapses; a re-run that tells differently adds its notice. Fail-safe like
+// sendJobEvent: a no-op with no service; an outage spools; any other error is reported and swallowed (notify.done is then
+// not sent, so the store keeps the fan-out owed).
+const NOTICE_LIST_CAP = 50;
+export function noticeBody(pr, t) {
+  const reasons = Array.isArray(t.uses) ? t.uses : [];
+  const items = [...new Set(reasons.flatMap((r) => (typeof r?.item === 'string' ? [r.item] : Array.isArray(r?.items) ? r.items : [])).filter((x) => typeof x === 'string'))];
+  const places = [...new Set(reasons.flatMap((r) => (Array.isArray(r?.places) ? r.places : []))
+    .map((x) => (typeof x === 'string' ? x : x && x.file ? `${x.file}${x.line != null && x.line !== '' ? `:${x.line}` : ''}` : null)).filter(Boolean))];
+  return { module: t.module, provider: t.from ?? null, pr, items: items.slice(0, NOTICE_LIST_CAP), places: places.slice(0, NOTICE_LIST_CAP) };
+}
+
+export function sendNotices(ctx, pr, told) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product) return { skipped: true };
+  const sent = [];
+  let failed = false;
+  for (const t of told || []) {
+    const body = noticeBody(pr, t);
+    const key = `notice.arrived:${pr}:${body.provider}:${body.module}:${createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 16)}`;
+    try {
+      serviceSend(cfg, { key, kind: 'notice.arrived', body }, { call: ctx.serviceCall });
+      sent.push(body.module);
+    } catch (e) {
+      failed = true;
+      ctx.log(`note: the notice from ${body.provider} to ${body.module} (pull request ${pr}) did not reach the state service (${e.message})`);
+    }
+  }
+  if (failed) return { sent, done: false };
+  try {
+    serviceSend(cfg, { key: `notify.done:${pr}`, kind: 'notify.done', body: { pr } }, { call: ctx.serviceCall });
+  } catch (e) {
+    ctx.log(`note: notify.done for pull request ${pr} did not reach the state service (${e.message})`);
+    return { sent, done: false };
+  }
+  return { sent, done: true };
+}

@@ -176,6 +176,16 @@ test('rebuild: refolding the log gives the same views', async () => {
   assert.deepEqual(await c.mergeQueue({ now: '2030-01-01T00:00:00.000Z' }), q1);
 });
 
+test('build-plan route (v10): the round record ARCH writes is the round boundary; the derived plan reads the resolved states', async () => {
+  const c = w('bp');
+  await c.append('module.declared', { modules: [{ name: 'a', order: 1, converted: true }, { name: 'b', order: 2, converted: true, uses: ['a'] }] });
+  await c.append('record.put', { key: 'round', data: { data: { tranche: 't', round: 1, since: 'x', modules: [{ module: 'a', state: 'finished' }] }, words: '' } });
+  const p = await c.buildPlan();
+  assert.deepEqual(p.plan.map((x) => [x.module, x.build_state]), [['b', 'needs-work']]);
+  assert.deepEqual([p.settled, p.round.round], [1, 1]);
+  assert.equal((await c.buildStates()).a.build_state, 'settled');
+});
+
 test('restart and migration: the log survives a restart; a new reducer version refolds it on start', async () => {
   const dir = mkdtempSync(fileURLToPath(new URL('../.mig-', import.meta.url)));
   const persist = join(dir, 'do');

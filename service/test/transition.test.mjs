@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { step, BUILD_STATES, initialFields, TRANSITION_KINDS } from '../src/transition.mjs';
 import { fold, REDUCER_VERSION } from '../src/reducer.mjs';
-import { buildStates } from '../src/views.mjs';
+import { buildStates, buildPlan } from '../src/views.mjs';
 
 // step(buildState, fields, {kind, body}, conditions) -> { build_state, fields, effects, flags, holds, changed }
 const F = (over = {}) => ({ ...initialFields(), ...over });
@@ -252,11 +252,13 @@ test('table 7 — merged-frozen: change-signals carry to the next round; the rou
     const r = S('merged-frozen', k);
     assert.deepEqual([r.build_state, r.changed, r.fields.reentry_pending], ['merged-frozen', false, true], `mf + ${k}`);
   }
-  // round boundary: reentry_pending ⇒ needs-work (cleared); else ⇒ settled
-  let r = S('merged-frozen', 'round.advanced', {}, {}, F({ reentry_pending: true }));
+  // round boundary: reentry_pending ⇒ needs-work (cleared); else ⇒ settled where DONE holds, else needs-work (HOLD, fail-safe)
+  let r = S('merged-frozen', 'round.advanced', {}, { done: true }, F({ reentry_pending: true }));
   assert.deepEqual([r.build_state, r.fields.reentry_pending], ['needs-work', false]);
-  r = S('merged-frozen', 'round.advanced');
+  r = S('merged-frozen', 'round.advanced', {}, { done: true });
   assert.equal(r.build_state, 'settled');
+  r = S('merged-frozen', 'round.advanced'); // DONE not fed / not proven
+  assert.deepEqual([r.build_state, r.holds, r.flags], ['needs-work', ['done-unproven'], []]);
 
   r = S('merged-frozen', 'module.split', { into: ['a'] });
   assert.deepEqual([r.build_state, types(r)], ['superseded', ['make-successors', 'notice->users']]);
@@ -427,4 +429,219 @@ test('end-to-end — an undeclared module carries no build_state (the uses-known
   assert.deepEqual(buildStates(s), {});
 });
 
-test('reducer version bumped to 9 for the refold', () => { assert.equal(REDUCER_VERSION, 9); });
+// ----------------------------------------------------------------------------------------------------------------------
+// PR 4 — the orchestration layer: the merge transition's effects consumed across modules, the round boundary, the DONE feed
+// ----------------------------------------------------------------------------------------------------------------------
+test('step — the round boundary: needs-work settles where DONE holds; every other state passes it unchanged and unflagged', () => {
+  let r = S('needs-work', 'round.advanced', {}, { done: true });
+  assert.deepEqual([r.build_state, r.changed], ['settled', true]);
+  r = S('needs-work', 'round.advanced');
+  assert.deepEqual([r.build_state, r.changed, r.flags], ['needs-work', false, []]);
+  for (const bs of ['needs-conversion', 'in-progress', 'blocked-provider', 'held-flaw', 'ready-to-merge', 'superseded']) {
+    r = S(bs, 'round.advanced', {}, { done: true });
+    assert.deepEqual([r.build_state, r.changed, r.flags, r.effects], [bs, false, [], []], `${bs} + round.advanced`);
+  }
+});
+
+// A timestamped event on a 6 Dec clock (minutes from 10:00), so the time-ordered rules (notice vs pass) read plainly.
+const tev = (min, kind, body) => ({ seq: ++seq, at: new Date(Date.parse('2026-12-06T10:00:00.000Z') + min * 60000).toISOString(), kind, body, actor: 'test' });
+const ABC = (converted = true) => tev(0, 'module.declared', { modules: [
+  { name: 'a', order: 1, uses: [], converted }, { name: 'b', order: 2, uses: ['a'], converted }, { name: 'c', order: 3, uses: ['b'], converted },
+] });
+// The round record as ARCH's `round open` writes it on the service backend: record.put {key, data: {data, words}}.
+const roundRec = (min, round, modules = [], tranche = 't1') => tev(min, 'record.put', { key: 'round', data: { data: { tranche, round, since: 'x', modules }, words: '' } });
+const fin = (...names) => names.map((module) => ({ module, state: 'finished', why: 'merged' }));
+
+test('round boundary (ruling 2) — a seeded converted module stays needs-work until the boundary proves it settled', () => {
+  seq = 300;
+  let s = fold([ABC(), roundRec(1, 1)]); // a boundary with no per-module verdict: nothing proves DONE
+  assert.deepEqual(['a', 'b', 'c'].map((m) => s.modules[m].build_state), ['needs-work', 'needs-work', 'needs-work']);
+  // the round record's verdicts: finished proves DONE; has work refutes it
+  s = fold([ABC(), roundRec(1, 1, [...fin('a', 'b'), { module: 'c', state: 'has work', why: 'R2 not met' }])]);
+  assert.deepEqual(['a', 'b', 'c'].map((m) => s.modules[m].build_state), ['settled', 'settled', 'needs-work']);
+  assert.deepEqual(s.round.resolved, { settled: ['a', 'b'], needs_work: [] });
+  assert.deepEqual([s.round.tranche, s.round.round], ['t1', 1]);
+  // a module not yet converted is never proven settled (DONE clause 1)
+  s = fold([ABC(false), roundRec(1, 1, fin('a', 'b', 'c'))]);
+  assert.equal(s.modules.a.build_state, 'needs-conversion');
+});
+
+test('round boundary — only a NEW tranche/round is a boundary: a rewrite of the same round, an empty record, an older round are not', () => {
+  seq = 320;
+  const base = [ABC(), roundRec(1, 1)];
+  // the same round rewritten (next-job's round-record write) with verdicts: not a boundary, nothing resolves
+  let s = fold([...base, roundRec(2, 1, fin('a', 'b', 'c'))]);
+  assert.equal(s.modules.a.build_state, 'needs-work');
+  // an empty record (the records being made) is not a round
+  s = fold([ABC(), tev(1, 'record.put', { key: 'round', data: { data: {}, words: '' } }), roundRec(2, 1, fin('a'))]);
+  assert.equal(s.modules.a.build_state, 'settled'); // the first real round record is the first boundary
+  // an older round after a newer one is not a boundary
+  s = fold([...base, roundRec(2, 2), roundRec(3, 1, fin('a'))]);
+  assert.equal(s.round.round, 2);
+  assert.equal(s.modules.a.build_state, 'needs-work');
+  // a new tranche is a boundary; an explicit bare round.advanced advances the known round by one
+  s = fold([...base, roundRec(2, 1, fin('a'), 't2')]);
+  assert.deepEqual([s.round.tranche, s.round.round, s.modules.a.build_state], ['t2', 1, 'settled']);
+  s = fold([...base, tev(2, 'round.advanced', { modules: fin('b') })]);
+  assert.deepEqual([s.round.round, s.modules.b.build_state], [2, 'settled']);
+});
+
+// a, b, c converted and settled at round 1; then b re-enters, its job merges (the frontier freezes a and b), and notices
+// reach a (frozen: parked for the next round) and c (after the frontier: re-enters the current plan).
+const frontierRun = () => {
+  seq = 400;
+  return [
+    ABC(), roundRec(1, 1, fin('a', 'b', 'c')),
+    tev(2, 'requirement.changed', { module: 'b', req: 'R9', met: false }), // settled b re-enters the current plan (no frontier yet)
+    tev(3, 'job.opened', { pr: 7, module: 'b' }), tev(3, 'job.kind', { pr: 7, kind: 'ordinary' }),
+    tev(4, 'job.tests', { pr: 7, passed: true }),
+    tev(5, 'job.merged', { pr: 7 }),
+    tev(6, 'notice.arrived', { module: 'a', provider: 'x', pr: 99, items: ['X'], places: [] }),
+    tev(6, 'notice.arrived', { module: 'c', provider: 'b', pr: 7, items: ['parse'], places: ['src/c.ts:3'] }),
+  ];
+};
+
+test('freeze-frontier — a merge freezes it and every earlier module for the current plan; a later one still re-enters', () => {
+  const s = fold(frontierRun());
+  assert.deepEqual(s.frontier && [s.frontier.module, s.frontier.order, s.frontier.pr], ['b', 2, 7]);
+  assert.equal(s.modules.b.build_state, 'merged-frozen');
+  // a (order 1, at/before the frontier): stays settled, the re-entry parked for the NEXT round
+  assert.deepEqual([s.modules.a.build_state, s.modules.a.reentry_pending], ['settled', true]);
+  // c (order 3, after the frontier): re-enters the current plan
+  assert.deepEqual([s.modules.c.build_state, s.modules.c.reentry_pending], ['needs-work', false]);
+  // the derived plan: c is in it; a (settled) is not; b is frozen (merged this round), listed apart
+  const p = buildPlan(s);
+  assert.deepEqual(p.plan.map((x) => x.module), ['c']);
+  assert.deepEqual(p.merged_frozen.map((x) => x.module), ['b']);
+  assert.equal(p.settled, 1);
+});
+
+test('round boundary — merged-frozen resolves to settled (clean) or needs-work (reentry); parked re-entry lands; the frontier resets', () => {
+  const s = fold([...frontierRun(), roundRec(7, 2)]);
+  assert.equal(s.modules.b.build_state, 'settled');              // merged on a standing pass, no signal since: DONE
+  assert.deepEqual([s.modules.a.build_state, s.modules.a.reentry_pending], ['needs-work', false]); // the parked re-entry lands
+  assert.equal(s.modules.c.build_state, 'needs-work');           // its signal still stands (no job took it up)
+  assert.equal(s.frontier, null);
+  assert.deepEqual(s.round.resolved, { settled: ['b'], needs_work: ['a'] });
+  // a merged-frozen module with a re-entry pending resolves to needs-work, not settled
+  const s2 = fold([...frontierRun(), tev(6, 'test.evolved', { module: 'b' }), roundRec(7, 2)]);
+  assert.deepEqual([s2.modules.b.build_state, s2.modules.b.reentry_pending], ['needs-work', false]);
+  // the round record's has-work verdict refutes DONE for a clean merged-frozen module (fail-safe: needs-work)
+  const s3 = fold([...frontierRun(), roundRec(7, 2, [{ module: 'b', state: 'has work', why: 'R10' }])]);
+  assert.equal(s3.modules.b.build_state, 'needs-work');
+  // a merge with no recorded pass is not proven DONE without a verdict
+  seq = 450;
+  const s4 = fold([ABC(), tev(1, 'job.opened', { pr: 8, module: 'a' }), tev(2, 'job.merged', { pr: 8 }), roundRec(3, 1)]);
+  assert.equal(s4.modules.a.build_state, 'needs-work');
+});
+
+test('notice→users — a NON-conversion merge owes its fan-out until notify.done; a conversion merge sends none (a notice naming it is refused)', () => {
+  seq = 500;
+  const s = fold([
+    ABC(false),
+    tev(1, 'job.opened', { pr: 1, module: 'a' }), tev(1, 'job.kind', { pr: 1, kind: 'conversion' }),
+    tev(2, 'job.opened', { pr: 2, module: 'b' }), tev(2, 'job.kind', { pr: 2, kind: 'conversion' }),
+    tev(3, 'job.tests', { pr: 2, passed: true }),
+    tev(4, 'job.merged', { pr: 1 }),                                                     // a's CONVERSION merges
+    tev(5, 'notice.arrived', { module: 'b', provider: 'a', pr: 1, items: ['x'], places: [] }), // a stray notice from it
+  ]);
+  assert.deepEqual(s.notices_owed, {});                                     // a conversion merge owes no fan-out
+  assert.equal(s.effects_log.filter((e) => e.flags.includes('notice-from-conversion')).length, 1);
+  assert.equal(s.jobs['2'].notice_at, null);                                // the refused notice touches no job row
+  assert.deepEqual([s.modules.b.build_state, s.modules.b.notice_open], ['ready-to-merge', false]); // nor the machine
+  const merge = s.effects_log.find((e) => e.pr === 1 && e.kind === 'job.merged');
+  assert.ok(!merge.effects.some((x) => x.type === 'notice->users'));
+
+  // an ORDINARY merge owes its fan-out; each told user's notice reaches it; notify.done closes it
+  seq = 520;
+  const run = [
+    ABC(),
+    tev(1, 'job.opened', { pr: 5, module: 'a' }), tev(1, 'job.kind', { pr: 5, kind: 'ordinary' }),
+    tev(2, 'job.opened', { pr: 6, module: 'b' }), tev(2, 'job.kind', { pr: 6, kind: 'ordinary' }),
+    tev(3, 'job.tests', { pr: 6, passed: true }),   // b's pass stands: ready-to-merge
+    tev(4, 'job.tests', { pr: 5, passed: true }),
+    tev(5, 'job.merged', { pr: 5 }),                 // a merges: owes notice→users
+  ];
+  let t = fold(run);
+  assert.deepEqual(Object.keys(t.notices_owed), ['5']);
+  t = fold([...run, tev(6, 'notice.arrived', { module: 'b', provider: 'a', pr: 5, items: ['parse'], places: ['src/b.ts:1'] })]);
+  assert.deepEqual([t.modules.b.build_state, t.modules.b.notice_open], ['in-progress', true]); // the pass no longer stands
+  assert.ok(t.jobs['6'].notice_at);                                                         // the field-bag reads it too
+  assert.equal(mergeQueueReady(t, 6), false);
+  t = fold([...run, tev(6, 'notice.arrived', { module: 'b', provider: 'a', pr: 5, items: ['parse'] }), tev(7, 'notify.done', { pr: 5 })]);
+  assert.deepEqual(t.notices_owed, {});
+  // the standing() edge: a pass recorded AFTER the notice answers it — notice_open clears and the module is ready again
+  t = fold([...run, tev(6, 'notice.arrived', { module: 'b', provider: 'a', pr: 5 }), tev(8, 'job.tests', { pr: 6, passed: true })]);
+  assert.deepEqual([t.modules.b.build_state, t.modules.b.notice_open], ['ready-to-merge', false]);
+});
+const mergeQueueReady = (s, pr) => { const j = s.jobs[String(pr)]; const last = j.tests[j.tests.length - 1]; return !!(last && last.passed && !(j.notice_at && Date.parse(j.notice_at) >= Date.parse(last.at))); };
+
+test('archive-session — the archive owed is keyed on the terminal transition (merge or close), never merged_at||closed_at', () => {
+  seq = 600;
+  const live = (min, sess) => tev(min, 'session.created', { session: sess, role: null, title: 'p a #1' });
+  const s = fold([
+    ABC(),
+    live(0, 'S1'), live(0, 'S2'),
+    tev(1, 'job.opened', { pr: 1, module: 'a' }), tev(1, 'job.session', { pr: 1, session: 'S1' }),
+    tev(1, 'job.opened', { pr: 2, module: 'b' }), tev(1, 'job.session', { pr: 2, session: 'S2' }),
+    tev(2, 'job.merged', { pr: 1 }),
+    tev(3, 'job.closed', { pr: 1 }),   // contradictory: the merge stands, and so does its archive's key
+    tev(2, 'job.closed', { pr: 2 }),   // a close owes an archive too — labelled a close, never "merged"
+  ]);
+  assert.deepEqual([s.archive_owed['1'].on, s.archive_owed['1'].held, s.archive_owed['1'].session], ['merge', false, 'S1']);
+  assert.deepEqual([s.archive_owed['2'].on, s.archive_owed['2'].held], ['close', false]);
+  // the session's archive settles it
+  const t = fold([...[
+    ABC(), live(0, 'S1'), tev(1, 'job.opened', { pr: 1, module: 'a' }), tev(1, 'job.session', { pr: 1, session: 'S1' }), tev(2, 'job.merged', { pr: 1 }),
+  ], tev(3, 'session.archived', { session: 'S1' })]);
+  assert.deepEqual(t.archive_owed, {});
+  // no session named (imported history): nothing owed — not a lapse (the owner's 4 Dec decision); a job.session linked after
+  // the merge keys the archive the merge owes; a session the store has not seen is owed but HELD until it learns of it
+  seq = 650;
+  const u0 = [ABC(), tev(1, 'job.opened', { pr: 3, module: 'c' }), tev(2, 'job.merged', { pr: 3 })];
+  assert.deepEqual(fold(u0).archive_owed, {});
+  const u1 = [...u0, tev(3, 'job.session', { pr: 3, session: 'S3' })];
+  assert.deepEqual([fold(u1).archive_owed['3'].on, fold(u1).archive_owed['3'].held], ['merge', true]);
+  const u = fold([...u1, live(4, 'S3')]);
+  assert.deepEqual([u.archive_owed['3'].session, u.archive_owed['3'].held], ['S3', false]);
+});
+
+test('free-slot — the slot follows the slot-holding states: taken on open, freed on block and merge, retaken on unblock', () => {
+  seq = 700;
+  const run = [ABC(), tev(1, 'job.opened', { pr: 1, module: 'b' })];
+  assert.deepEqual(Object.keys(fold(run).slot_holders), ['b']);
+  assert.deepEqual(fold([...run, tev(2, 'job.blocked', { pr: 1, by: ['a'] })]).slot_holders, {});
+  assert.deepEqual(Object.keys(fold([...run, tev(2, 'job.blocked', { pr: 1, by: ['a'] }), tev(3, 'job.unblocked', { pr: 1 })]).slot_holders), ['b']);
+  const merged = fold([...run, tev(2, 'job.tests', { pr: 1, passed: true }), tev(3, 'job.merged', { pr: 1 })]);
+  assert.deepEqual(merged.slot_holders, {});
+  assert.deepEqual(buildPlan(merged).slots, { in_use: 0, holders: [] });
+});
+
+test('derived-unblock is preserved — a provider merge ends a dependent\'s block (endBlocks) and it retakes its slot', () => {
+  seq = 750;
+  const s = fold([
+    ABC(),
+    tev(1, 'job.opened', { pr: 1, module: 'a' }), tev(1, 'job.opened', { pr: 2, module: 'b' }),
+    tev(2, 'job.blocked', { pr: 2, by: ['a'] }),
+    tev(3, 'job.tests', { pr: 1, passed: true }), tev(4, 'job.merged', { pr: 1 }),
+  ]);
+  assert.equal(s.jobs['2'].blocked, null);
+  assert.equal(s.modules.b.build_state, 'in-progress');
+  assert.deepEqual(Object.keys(s.slot_holders), ['b']);
+});
+
+test('done fed to job.closed — a nothing-to-change close settles where the store proves DONE (the earlier merge\'s pass stands)', () => {
+  seq = 800;
+  const run = [
+    ABC(),
+    tev(1, 'job.opened', { pr: 1, module: 'c' }), tev(2, 'job.tests', { pr: 1, passed: true }), tev(3, 'job.merged', { pr: 1 }),
+    roundRec(4, 1),                                                           // c settles (merged on a standing pass)
+    tev(5, 'notice.arrived', { module: 'c', provider: 'b', pr: 50 }),          // re-enters: needs-work
+    tev(6, 'job.opened', { pr: 2, module: 'c' }), tev(6, 'job.kind', { pr: 2, kind: 'told' }),
+  ];
+  assert.equal(fold(run).modules.c.build_state, 'in-progress');
+  assert.equal(fold([...run, tev(7, 'job.closed', { pr: 2, nothing_to_change: true })]).modules.c.build_state, 'settled');
+  assert.equal(fold([...run, tev(7, 'job.closed', { pr: 2 })]).modules.c.build_state, 'needs-work'); // a plain close: work stands
+});
+
+test('reducer version bumped to 10 for the refold', () => { assert.equal(REDUCER_VERSION, 10); });
