@@ -164,6 +164,36 @@ test('anomalies: the route reads the stop record, as the dashboard does, so the 
   assert.equal(d.anomaly_counts.ready_waiting, list.ready_waiting.length);
 });
 
+test('halt (PR 5, finding (d)): the stop record is the one source every route reads — merge-queue, owed, next, brief, dashboard', async () => {
+  const c = w('haltall');
+  await c.append('module.declared', { modules: [{ name: 'm', order: 1, converted: true }, { name: 'n', order: 2, converted: false }] });
+  await c.append('charter.set', { words: 'every kind', kind: 'ordinary' });
+  await c.append('session.created', { session: 'A', role: 'arch', title: 'proddy ARCH #1' });
+  await c.append('job.opened', { pr: 1, module: 'm', session: 'J' });
+  await c.append('job.tests', { pr: 1, passed: true });
+  const now = '2030-01-01T00:00:00.000Z';
+  assert.equal((await c.mergeQueue({ now })).ready[0].verdict, 'merges');
+  assert.deepEqual((await c.owed('A', { now })).owed.map((x) => x.act), ['merge']);
+  assert.equal((await c.next({ now })).next.module, 'n');
+  await c.writeRecord('stop', { stopped: true, words: 'Instruction: stop.', since: '2029-12-31T00:00:00.000Z' });
+  const q = await c.mergeQueue({ now });
+  assert.deepEqual([q.ready[0].verdict, q.halt.words], ['held', 'Instruction: stop.']);
+  const o = await c.owed('A', { now });
+  assert.deepEqual([o.owed.length, o.stop, o.held_by_stop.length], [0, 'Instruction: stop.', 1]);
+  const n = await c.next({ now });
+  assert.equal(n.next, null);
+  assert.match(n.why, /stop stands/);
+  const b = await c.brief('arch', { now });
+  assert.match(b.text, /STOP: "Instruction: stop\."/);
+  assert.match(b.text, /every merge held by the owner's stop/);
+  assert.equal((await c.dashboard({ now })).running, false);
+  // the stop lifted (the record rewritten): every route runs again
+  await c.writeRecord('stop', { stopped: false, words: 'Instruction: lift the stop.' });
+  assert.equal((await c.mergeQueue({ now })).ready[0].verdict, 'merges');
+  assert.equal((await c.owed('A', { now })).owed.length, 1);
+  assert.equal((await c.next({ now })).next.module, 'n');
+});
+
 test('rebuild: refolding the log gives the same views', async () => {
   const c = w('rb');
   await c.append('module.declared', { modules: [{ name: 'a', order: 1, converted: true }, { name: 'b', order: 2, converted: true, uses: ['a'] }] });

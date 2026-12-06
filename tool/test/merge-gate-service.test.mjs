@@ -82,6 +82,16 @@ test('merge on the service backend holds when the view says "unknown" because th
   assert.match(out.join('\n'), /not merged: the store does not yet know its module's uses/);
 });
 
+test('merge on the service backend holds when the view says "held" — the owner\'s stop, folded in the store (PR 5, (d))', () => {
+  const gh = fakeGitHub();
+  const pr = jobPR(gh);
+  const svc = fakeService({ queue: { halt: { words: 'stop' }, ready: [{ pr: pr.number, module: 'orders', verdict: 'held', held_by: 'halt', uses_known: true, holders: [] }], not_ready: [] } });
+  const { ctx, out } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
+  assert.equal(merge(ctx, pr.number), 0);
+  assert.ok(!gh.s.calls.some((c) => c[0] === 'merge'));
+  assert.match(out.join('\n'), /not merged: the owner's stop stands/);
+});
+
 test('merge on the service backend holds when the store does not list the job ready (blocked/not standing)', () => {
   const gh = fakeGitHub();
   const pr = jobPR(gh);

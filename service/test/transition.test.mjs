@@ -232,9 +232,9 @@ test('table 6 — ready-to-merge', () => {
   assert.deepEqual([r.build_state, r.fields.own_fail_count], ['in-progress', 1]);
   r = S('ready-to-merge', 'job.tests', { passed: false }, { cause: 'provider' });
   assert.deepEqual([r.build_state, types(r)], ['blocked-provider', ['free-slot']]);
-  // a repeat PASS in ready-to-merge is not a table cell: impossible (no change)
+  // a repeat PASS in ready-to-merge: the pass still stands — no change, no flag (PR 3 ruling (1), softened in PR 5)
   r = S('ready-to-merge', 'job.tests', { passed: true });
-  assert.deepEqual([r.build_state, r.changed, r.flags], ['ready-to-merge', false, ['impossible']]);
+  assert.deepEqual([r.build_state, r.changed, r.flags, r.effects], ['ready-to-merge', false, [], []]);
 
   r = S('ready-to-merge', 'job.blocked', { by: ['p'] });
   assert.deepEqual([r.build_state, types(r)], ['blocked-provider', ['free-slot']]);
@@ -308,17 +308,47 @@ test('table 9 — superseded is absorbing', () => {
 // ----------------------------------------------------------------------------------------------------------------------
 test('totality — an unlisted (state, event) is flag(impossible) + no change', () => {
   const impossible = [
-    ['in-progress', 'providerref.changed'], ['in-progress', 'iface.changed-by-job'], ['in-progress', 'test.moved'],
-    ['blocked-provider', 'notice.arrived'], ['blocked-provider', 'requirement.changed'], ['blocked-provider', 'job.opened'],
+    ['blocked-provider', 'job.opened'],
     ['held-flaw', 'job.merged'], ['held-flaw', 'job.tests'], ['held-flaw', 'job.blocked'],
-    ['ready-to-merge', 'requirement.changed'], ['ready-to-merge', 'tranche.dropped'],
     ['needs-conversion', 'providerref.changed'], ['settled', 'job.tests'], ['settled', 'job.merged'],
-    ['merged-frozen', 'job.tests'], ['merged-frozen', 'job.merged'],
+    ['merged-frozen', 'job.tests'], ['merged-frozen', 'job.merged'], ['merged-frozen', 'providerref.changed'],
   ];
   for (const [bs, k] of impossible) {
     const r = S(bs, k, { pr: 1 });
     assert.deepEqual([r.build_state, r.changed, r.flags, r.effects], [bs, false, ['impossible'], []], `${bs} + ${k}`);
   }
+});
+
+// PR 5 (PR 3 ruling (1)): the benign cells PR 3 left `impossible` are no-change / no-flag now that the flags are read, so they
+// surface no false anomaly — consistent with needs-work. A notice on a blocked job marks it (its pass must be re-run).
+test('softened — the benign cells are no-change and raise no flag', () => {
+  const benign = [
+    ['in-progress', 'providerref.changed'], ['in-progress', 'iface.changed-by-job'], ['in-progress', 'test.moved'],
+    ['ready-to-merge', 'providerref.changed'], ['ready-to-merge', 'iface.changed-by-job'], ['ready-to-merge', 'test.moved'],
+    ['ready-to-merge', 'requirement.changed'], ['ready-to-merge', 'test.evolved'], ['ready-to-merge', 'walk.flaw'],
+    ['blocked-provider', 'providerref.changed'], ['blocked-provider', 'iface.changed-by-job'], ['blocked-provider', 'test.moved'],
+    ['blocked-provider', 'requirement.changed'], ['blocked-provider', 'test.evolved'], ['blocked-provider', 'walk.flaw'],
+    ['held-flaw', 'providerref.changed'], ['held-flaw', 'iface.changed-by-job'], ['held-flaw', 'test.moved'],
+    ['merged-frozen', 'iface.changed-by-job'],
+  ];
+  for (const [bs, k] of benign) {
+    const r = S(bs, k, { pr: 1 });
+    assert.deepEqual([r.build_state, r.changed, r.flags, r.effects, r.holds, r.fields], [bs, false, [], [], [], F()], `${bs} + ${k}`);
+  }
+  // a repeat pass in ready-to-merge stands
+  let r = S('ready-to-merge', 'job.tests', { passed: true });
+  assert.deepEqual([r.build_state, r.flags], ['ready-to-merge', []]);
+  // a notice reaching a blocked job: no flag, notice_open set (the pass it had no longer stands once it is unblocked)
+  r = S('blocked-provider', 'notice.arrived');
+  assert.deepEqual([r.build_state, r.flags, r.fields.notice_open], ['blocked-provider', [], true]);
+  // a tranche drop reaching a ready job: as for in-progress — reverted ⇒ needs-conversion + flag the open job; else no change
+  r = S('ready-to-merge', 'tranche.dropped', {}, { conversion_reverted: true });
+  assert.deepEqual([r.build_state, types(r), r.flags], ['needs-conversion', ['revert-conversion'], ['open-job-on-dropped-module']]);
+  r = S('ready-to-merge', 'tranche.dropped', {}, { conversion_reverted: false });
+  assert.deepEqual([r.build_state, r.flags], ['ready-to-merge', []]);
+  // ready-to-merge's provider HOLD (ruling 2) is unchanged by the softening
+  r = S('ready-to-merge', 'providerref.changed', {}, { provider_job_open: true });
+  assert.deepEqual([r.build_state, r.holds, r.flags], ['ready-to-merge', ['provider-job-open'], []]);
 });
 
 test('shape — step returns full normalized fields and the transition kind set is complete', () => {
@@ -614,7 +644,7 @@ test('free-slot — the slot follows the slot-holding states: taken on open, fre
   assert.deepEqual(Object.keys(fold([...run, tev(2, 'job.blocked', { pr: 1, by: ['a'] }), tev(3, 'job.unblocked', { pr: 1 })]).slot_holders), ['b']);
   const merged = fold([...run, tev(2, 'job.tests', { pr: 1, passed: true }), tev(3, 'job.merged', { pr: 1 })]);
   assert.deepEqual(merged.slot_holders, {});
-  assert.deepEqual(buildPlan(merged).slots, { in_use: 0, holders: [] });
+  assert.deepEqual(buildPlan(merged).slots, { in_use: 0, holders: [], freed: [] });
 });
 
 test('derived-unblock is preserved — a provider merge ends a dependent\'s block (endBlocks) and it retakes its slot', () => {
@@ -644,4 +674,16 @@ test('done fed to job.closed — a nothing-to-change close settles where the sto
   assert.equal(fold([...run, tev(7, 'job.closed', { pr: 2 })]).modules.c.build_state, 'needs-work'); // a plain close: work stands
 });
 
-test('reducer version bumped to 10 for the refold', () => { assert.equal(REDUCER_VERSION, 10); });
+test('reducer version bumped to 11 for the refold', () => { assert.equal(REDUCER_VERSION, 11); });
+
+test('softened, end-to-end — a provider notice reaching a blocked dependent raises no impossible flag', () => {
+  seq = 900;
+  const s = fold([
+    ev('module.declared', { modules: [{ name: 'p', order: 1, uses: [], converted: true }, { name: 'd', order: 2, uses: ['p'], converted: true }] }),
+    ev('job.opened', { pr: 1, module: 'd' }), ev('job.blocked', { pr: 1, by: ['q'] }),
+    ev('notice.arrived', { module: 'd', provider: 'p', pr: 9 }),
+    ev('job.tests', { pr: 1, passed: true }),
+  ]);
+  assert.equal(s.modules.d.build_state, 'blocked-provider');
+  assert.equal(flagsFor(s, 'impossible').length, 0);
+});

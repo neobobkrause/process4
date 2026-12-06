@@ -1,8 +1,25 @@
 // The derived views: pure functions of the folded state and a time ("now"). Nothing here is stored.
+import { livenessOf } from './reducer.mjs';
+
 const ms = (t) => Date.parse(t);
 const mins = (a, b) => Math.round((ms(b) - ms(a)) / 60000);
 const openJobs = (s) => Object.values(s.jobs).filter((j) => j.state === 'open');
-const holdsSlot = (j) => j.state === 'open' && !j.blocked;
+
+// The FED conditions (build-plan redesign PR 5; findings (d), (e), (f)) as every view reads them — one source each:
+//  - halt: the owner's stop, s.stop, which the reducer folds from the `stop` RECORD (v11). Every merge RECOMMENDATION holds under
+//    it (the merge queue's verdict 'held', owed's merges, brief, the dashboard), and next names no work. Not a new gate: it is
+//    the owner's existing stop, which the tool's stopGate already applies; the readouts stop contradicting it.
+//  - session liveness: a job's slot is occupied only while its session is not reconciled as ended or archived (a session end
+//    frees the slot); a session named but absent from the store keeps the slot (fail-safe) and is flagged stale-slot.
+//  - gating fed: the charter (focus) is store-only, set by ARCH's plan set / charter set and not carried by an import. A store
+//    that holds modules but no charter has NOT been fed its gating: `gating-unknown` — next names nothing, the build plan marks
+//    its modules held, and the anomaly is raised — never read as "ordinary, allow all" (the usesKnown -> unknown bias, below).
+const haltOf = (s) => (s.stop ? { words: s.stop.words, at: s.stop.at } : null);
+const gatingUnknown = (s) => !s.charter && Object.keys(s.modules || {}).length > 0;
+const GATING_UNKNOWN_WHY = 'gating-unknown: no charter (focus) is recorded in the store — the store-only plan/charter is not fed (ARCH\'s plan set or charter set feeds it); nothing is named until it is (fail-safe, never "allow all")';
+const endedLiveness = (l) => l === 'ended' || l === 'archived';
+// A job holds a slot while it is open, not blocked, and its session is not reconciled as ended/archived (finding (e)).
+const occupies = (s, j) => j.state === 'open' && !j.blocked && !endedLiveness(livenessOf(s, j.session));
 
 // A job's tests stand when its newest run passed after the newest notice that reached its module.
 export function standing(j) {
@@ -45,6 +62,9 @@ export function buildStates(s) {
 // notice fan-outs owed. A pure view; it binds nothing and is a new gate nowhere (PR 6 switches the readers onto it).
 const IN_PLAN = new Set(['needs-conversion', 'needs-work', 'in-progress', 'blocked-provider', 'ready-to-merge']);
 export function buildPlan(s) {
+  // PR 5: a store with modules but no charter has not been fed its gating — the focus is unknown, so every planned module is held
+  // (`gating-unknown`), never read as an ordinary "allow all" focus.
+  const unknownGating = gatingUnknown(s);
   const c = s.charter || { kind: 'ordinary', n: null, notices: 'hold', words: null };
   const purposes = s.plan?.purposes || [];
   const cur = s.plan ? s.plan.current : null;
@@ -71,13 +91,24 @@ export function buildPlan(s) {
   const plan = [];
   const outside = [];
   for (const m of mods.filter((x) => IN_PLAN.has(x.build_state))) {
-    if (!inFocus(m)) { outside.push(m.name); continue; }
-    plan.push({ module: m.name, order: m.order ?? null, build_state: m.build_state, work: workOf(m), frozen: frozen(m), reentry_pending: !!m.reentry_pending, notice_open: !!m.notice_open });
+    if (!unknownGating && !inFocus(m)) { outside.push(m.name); continue; }
+    plan.push({ module: m.name, order: m.order ?? null, build_state: m.build_state, work: workOf(m), frozen: frozen(m), reentry_pending: !!m.reentry_pending, notice_open: !!m.notice_open, ...(unknownGating ? { held: 'gating-unknown' } : {}) });
   }
   const count = (bs) => mods.filter((m) => m.build_state === bs).length;
+  // The slots the merge transition's bookkeeping holds (s.slot_holders), reconciled against session liveness (finding (e)): a
+  // holder whose job's session is reconciled ended/archived has freed its slot; one whose session is named but absent from the
+  // store still holds it (fail-safe) and is marked stale.
+  const holders = Object.entries(s.slot_holders || {}).map(([module, h]) => {
+    const j = h.pr != null ? s.jobs[String(h.pr)] : null;
+    const l = j ? livenessOf(s, j.session) : 'none';
+    return { module, pr: h.pr, liveness: l, freed: endedLiveness(l), stale: l == null };
+  });
+  const occupied = holders.filter((h) => !h.freed);
   return {
     purpose: p ? { index: cur, kind: p.kind, name: p.name, focus: p.focus ?? null, condition: p.condition ?? null, n: p.n ?? null } : null,
-    focus: { kind: c.kind, n: c.n ?? null, notices: c.notices ?? 'hold', words: c.words ?? null },
+    focus: unknownGating ? { kind: null, n: null, notices: null, words: null, fed: false } : { kind: c.kind, n: c.n ?? null, notices: c.notices ?? 'hold', words: c.words ?? null, fed: true },
+    gating: unknownGating ? 'unknown' : 'known',
+    halt: haltOf(s),
     round: s.round ? { tranche: s.round.tranche, round: s.round.round, since: s.round.since } : null,
     frontier: f ? { module: f.module, order: f.order, pr: f.pr, at: f.at } : null,
     plan,
@@ -86,7 +117,11 @@ export function buildPlan(s) {
     merged_frozen: mods.filter((m) => m.build_state === 'merged-frozen').map((m) => ({ module: m.name, order: m.order ?? null, reentry_pending: !!m.reentry_pending })),
     settled: count('settled'),
     superseded: count('superseded'),
-    slots: { in_use: Object.keys(s.slot_holders || {}).length, holders: Object.entries(s.slot_holders || {}).map(([module, h]) => ({ module, pr: h.pr })) },
+    slots: {
+      in_use: occupied.length,
+      holders: occupied.map((h) => ({ module: h.module, pr: h.pr, ...(h.stale ? { stale: true } : {}) })),
+      freed: holders.filter((h) => h.freed).map((h) => ({ module: h.module, pr: h.pr, session: h.liveness })),
+    },
     archive_owed: Object.values(s.archive_owed || {}),
     notices_owed: Object.values(s.notices_owed || {}),
   };
@@ -116,6 +151,7 @@ function yEffect(h, since) {
 }
 
 export function mergeQueue(s, { now, y = false } = {}) {
+  const halt = haltOf(s);
   const ready = [];
   const notReady = [];
   for (const j of openJobs(s)) {
@@ -133,10 +169,13 @@ export function mergeQueue(s, { now, y = false } = {}) {
     // sure no provider holds this job, so it says 'unknown' rather than 'merges' — the merge gate then holds (fail-safe)
     // instead of forcing a merge on an incomplete log.
     const usesKnown = !!s.modules[j.module];
-    const verdict = !usesKnown ? 'unknown' : effective.length ? 'waits' : unknown.length ? 'unknown' : 'merges';
-    ready.push({ pr: j.pr, module: j.module, ready_since: st.since, waited_min: now ? mins(st.since, now) : null, verdict, uses_known: usesKnown, holders });
+    const free = !usesKnown ? 'unknown' : effective.length ? 'waits' : unknown.length ? 'unknown' : 'merges';
+    // The owner's halt (finding (d)) holds the merge recommendation: a job nothing else holds is 'held', not 'merges', while the
+    // stop stands. ('waits'/'unknown' already hold; they keep their own reason.)
+    const verdict = halt && free === 'merges' ? 'held' : free;
+    ready.push({ pr: j.pr, module: j.module, ready_since: st.since, waited_min: now ? mins(st.since, now) : null, verdict, uses_known: usesKnown, holders, ...(verdict === 'held' ? { held_by: 'halt' } : {}) });
   }
-  return { rule_y: y, ready: ready.sort((a, b) => ms(a.ready_since) - ms(b.ready_since)), not_ready: notReady };
+  return { rule_y: y, halt, ready: ready.sort((a, b) => ms(a.ready_since) - ms(b.ready_since)), not_ready: notReady };
 }
 
 const KIND_ALLOWED = {
@@ -147,7 +186,7 @@ const KIND_ALLOWED = {
 const allowed = (c, w) => KIND_ALLOWED[c?.kind || 'ordinary'](w, c || {});
 
 export function anomalies(s, { now, y = false, grace = 10 } = {}) {
-  const out = { merged_not_archived: [], ready_waiting: [], open_no_session: [], over_slots: null, outside_charter: [], scope_vs_charter: [] };
+  const out = { merged_not_archived: [], ready_waiting: [], open_no_session: [], over_slots: null, outside_charter: [], scope_vs_charter: [], stale_slots: [], gating_unknown: null };
   for (const j of Object.values(s.jobs)) {
     const ended = j.merged_at || j.closed_at;
     // Only a job whose session the store knows (a session fact recorded for it) and has not recorded archived is a lapse to
@@ -165,15 +204,22 @@ export function anomalies(s, { now, y = false, grace = 10 } = {}) {
     }
   }
   for (const r of mergeQueue(s, { now, y }).ready) {
+    if (r.verdict === 'held') continue; // held by the owner's stop: the wait is expected, not a stuck job (R4.1; finding (d))
     if (r.verdict !== 'merges') out.ready_waiting.push({ pr: r.pr, module: r.module, ready_since: r.ready_since, waited_min: r.waited_min, verdict: r.verdict, held_by: r.holders.map((h) => `${h.module}${h.pr != null && !String(h.pr).includes('@') ? ` (${h.pr})` : ''}${y ? ` [${h.under_y}]` : ''}`) });
     // A ready job that nothing holds is not an anomaly while the owner's stop stands: the stop gates its merge, so the wait
     // is expected, not a stuck job. (The stop reaches this view through the state the dashboard threads in; R4.1.)
     else if (!s.stop && r.waited_min >= grace) out.ready_waiting.push({ pr: r.pr, module: r.module, ready_since: r.ready_since, waited_min: r.waited_min, verdict: 'nothing holds it; not merged', held_by: [] });
   }
   if (s.slots) {
-    const n = openJobs(s).filter(holdsSlot).length;
+    const n = openJobs(s).filter((j) => occupies(s, j)).length;
     if (n > s.slots.number) out.over_slots = { in_use: n, number: s.slots.number };
   }
+  // flag(stale-slot) (finding (e)): a session named but absent from the store — the archive its job's terminal transition owes is
+  // HELD, and a slot its open job holds cannot be reconciled (kept, fail-safe). session.liveness or the session facts lift it.
+  for (const a of Object.values(s.archive_owed || {})) if (a.held) out.stale_slots.push({ pr: a.pr, module: a.module, session: a.session, why: `the ${a.on} owes an archive of ${a.session}, which the store does not know; held` });
+  for (const j of openJobs(s)) if (!j.blocked && j.session && livenessOf(s, j.session) == null) out.stale_slots.push({ pr: j.pr, module: j.module, session: j.session, why: `its slot is counted, but its session ${j.session} is not known to the store` });
+  // flag(gating-unknown) (finding (f)): the store holds modules but its gating (the charter) was never fed.
+  if (gatingUnknown(s)) out.gating_unknown = { why: GATING_UNKNOWN_WHY };
   if (s.charter) for (const w of s.scope_log.filter((x) => ms(x.at) > ms(s.charter.at))) out.scope_vs_charter.push({ at: w.at, by: w.by, widened: w.what || (w.modules || []).join(', '), charter: `${s.charter.kind}${s.charter.n ? ` ${s.charter.n}` : ''}: "${s.charter.words}"` });
   return out;
 }
@@ -184,11 +230,16 @@ export function anomalies(s, { now, y = false, grace = 10 } = {}) {
 // notices) needs the code and the uses files the store does not hold, so this view names only conversions, which the store can
 // see (converted-ness + order). The charter is surfaced for the display; the tool applies it as the gate. "Cannot say" where the
 // order or a module's conversion is not recorded.
+// PR 5: the halt (the stop record, folded) and the gating feed are read here as everywhere. `charter.fed` says whether the store
+// holds a charter; where it does not (and there are modules to gate) the charter's kind is null and nothing is named
+// (gating-unknown) — the tool's next-job reads `charter` from this view and holds the pick the same way (round.mjs charterAllows).
 export function next(s, { now } = {}) {
-  const c = s.charter || { kind: 'ordinary', words: null };
-  const base = { charter: { kind: c.kind, n: c.n ?? null, words: c.words, notices: c.notices ?? 'hold' } };
+  const unknownGating = gatingUnknown(s);
+  const c = s.charter || { kind: unknownGating ? null : 'ordinary', words: null };
+  const base = { charter: { kind: c.kind, n: c.n ?? null, words: c.words, notices: c.notices ?? 'hold', fed: !!s.charter } };
   const res = (x) => ({ ...base, ...x });
   if (s.stop) return res({ next: null, why: `the owner's stop stands: "${s.stop.words}"` });
+  if (unknownGating) return res({ next: null, why: GATING_UNKNOWN_WHY, gating: 'unknown' });
   const mods = Object.entries(s.modules).map(([name, m]) => ({ name, ...m }));
   const known = mods.filter((m) => m.order != null).sort((a, b) => a.order - b.order);
   const unordered = mods.filter((m) => m.order == null).map((m) => m.name);
@@ -213,7 +264,7 @@ export function next(s, { now } = {}) {
   if (!first) return res({ next: null, why: `${!s.charter ? 'no charter recorded: ' : ''}no conversion is waiting; next-job (the tool) chooses a converted module's work from the repo` });
   if (first.unknown) return res({ next: null, why: `cannot say: ${first.module}: ${first.unknown}` });
   if (s.slots) {
-    const inUse = openJobs(s).filter(holdsSlot).length;
+    const inUse = openJobs(s).filter((j) => occupies(s, j)).length;
     if (inUse >= s.slots.number) return res({ next: null, why: `no free slot (${inUse} in use of ${s.slots.number})`, would_be: first });
   }
   return res({ next: first, why: `${!s.charter ? 'no charter recorded: ' : ''}the earliest conversion${s.charter ? ` the charter (${c.kind}) allows` : ''}, earliest first` });
@@ -235,8 +286,12 @@ export function owed(s, { session, now, y = false } = {}) {
       if (!st.since && j.notice_at) out.push({ act: 'test again', pr: j.pr, why: st.why });
     }
   }
-  if (isArch) for (const r of mergeQueue(s, { now, y }).ready.filter((x) => x.verdict === 'merges')) out.push({ act: 'merge', pr: r.pr, why: `ready since ${r.ready_since}; nothing holds it${y ? ' under rule Y' : ''}` });
-  return { session, role, stop: s.stop ? s.stop.words : null, owed: out };
+  // Merges are owed only while the process runs: under the owner's halt the merge queue holds them ('held'), so none is listed
+  // as owed (finding (d)); they are counted apart so ARCH sees what the stop is holding.
+  const q = isArch ? mergeQueue(s, { now, y }) : null;
+  if (q) for (const r of q.ready.filter((x) => x.verdict === 'merges')) out.push({ act: 'merge', pr: r.pr, why: `ready since ${r.ready_since}; nothing holds it${y ? ' under rule Y' : ''}` });
+  const held = q ? q.ready.filter((x) => x.verdict === 'held').map((r) => ({ act: 'merge', pr: r.pr, why: `held by the owner's stop: "${s.stop.words}"` })) : [];
+  return { session, role, stop: s.stop ? s.stop.words : null, owed: out, ...(held.length ? { held_by_stop: held } : {}) };
 }
 
 // The job ledger (Stage D, F1): each job's stage times, folded from its own lifecycle events. A view/report — it stores
@@ -307,7 +362,9 @@ const isWalk = (x) => / walk #\d+$/.test(String(x.title || ''));
 // The slot number is the standing-notes record's latest `slot-number` note where the worker passes that record in (`notes`),
 // as the dashboard reads it; the store has no slots.set event source, so the event-derived s.slots is only the fallback.
 export function statuses(s, { now = null, notes = null } = {}) {
-  const live = Object.entries(s.sessions).filter(([, v]) => !v.archived).map(([id, v]) => ({ id, ...v }));
+  // Reconciled-live (finding (e)): a session reconciled as ended (session.liveness live:false) is no longer live, as an archived
+  // one is not — it claims no role and holds no slot.
+  const live = Object.entries(s.sessions).filter(([, v]) => !v.archived && !v.ended).map(([id, v]) => ({ id, ...v }));
   const jobSessions = new Set(Object.values(s.jobs).filter((j) => j.state === 'open' && j.session).map((j) => j.session));
   const gen = {};
   for (const v of Object.values(s.sessions)) { const r = roleOf(v); if (r && r.gen != null) gen[r.role] = Math.max(gen[r.role] || 0, r.gen); }
@@ -325,7 +382,10 @@ export function statuses(s, { now = null, notes = null } = {}) {
   const liveWalks = live.filter(isWalk);
   const openJobs = Object.values(s.jobs).filter((j) => j.state === 'open');
   const notBlocked = openJobs.filter((j) => !j.blocked);
-  const inUse = notBlocked.length + liveWalks.length;
+  // Slot occupancy counts only reconciled-live sessions: an open job whose session ended/was archived frees its slot; one whose
+  // session is named but unknown to the store keeps it (fail-safe) and is counted stale.
+  const occupying = notBlocked.filter((j) => occupies(s, j));
+  const inUse = occupying.length + liveWalks.length;
   const jobCount = live.filter((x) => jobSessions.has(x.id)).length;
   const roleCount = Object.values(roles).reduce((n, r) => n + (r.conflict ? r.conflict.length : 1), 0);
   return {
@@ -335,6 +395,8 @@ export function statuses(s, { now = null, notes = null } = {}) {
       live_sessions: live.length, role_sessions: roleCount, job_sessions: jobCount, walk_sessions: liveWalks.length,
       other_sessions: live.length - roleCount - jobCount - liveWalks.length,
       open_jobs: openJobs.length, open_jobs_not_blocked: notBlocked.length, blocked_jobs: openJobs.length - notBlocked.length,
+      slots_freed_by_session_end: notBlocked.length - occupying.length,
+      stale_slots: occupying.filter((j) => j.session && livenessOf(s, j.session) == null).length,
     },
   };
 }
@@ -460,12 +522,14 @@ function purposeStopFromNotes(notes) {
 // ready job flagged as stuck. This threads the record stop into the state the views read. `sv` is that state, `stopInfo` the
 // stop's words and time (null while running). The dashboard and the anomalies route both use it, so the panel's anomaly tile
 // (the dashboard's counts) and its "show" list (the anomalies route) agree while halted.
+// v11 (PR 5): the reducer now folds the stop record into s.stop itself, so every view — and an --asof read — already reads the one
+// halt; a record passed here is the same source (the worker reads the records table the fold wrote) and, where given, decides.
 export function withStop(s, stop = null) {
   const stopped = stop ? !!stop.stopped : !!s.stop;
   const stopInfo = stopped
     ? (stop ? { words: stop.words || '', at: stop.since || stop.at || null } : { words: s.stop.words, at: s.stop.at })
     : null;
-  const sv = stopped && !s.stop ? { ...s, stop: { words: stopInfo.words, at: stopInfo.at } } : s;
+  const sv = stopped && !s.stop ? { ...s, stop: { words: stopInfo.words, at: stopInfo.at } } : (!stopped && s.stop ? { ...s, stop: null } : s);
   return { sv, stopped, stopInfo };
 }
 
@@ -512,6 +576,7 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
     tranche: round?.scope?.tranche ?? round?.tranche ?? null,
     round: round?.round ?? null,
     focus: s.charter ? { kind: s.charter.kind, n: s.charter.n ?? null, words: s.charter.words } : null,
+    gating: gatingUnknown(s) ? 'unknown' : 'known',
     plan: planView(s),
     plan_progress: planProgress(s),
     feeds,
@@ -520,8 +585,10 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
     slots,
     jobs: {
       open: openJobs.length,
-      ready: q.ready.filter((r) => r.verdict === 'merges').length,
-      waiting: q.ready.filter((r) => r.verdict !== 'merges').length,
+      // ready: nothing but (at most) the owner's halt holds it; held_by_stop: those the halt holds (finding (d))
+      ready: q.ready.filter((r) => r.verdict === 'merges' || r.verdict === 'held').length,
+      waiting: q.ready.filter((r) => r.verdict !== 'merges' && r.verdict !== 'held').length,
+      held_by_stop: q.ready.filter((r) => r.verdict === 'held').length,
       blocked: openJobs.filter((j) => j.blocked).length,
       merged: windowMerged,
       closed: windowClosed,
@@ -547,11 +614,11 @@ export function brief(s, { role = 'arch', session = null, now, y = false, max = 
   const render = (k) => {
     const cut = (list, f) => [...list.slice(0, k).map(f), ...(list.length > k ? [`  (+${list.length - k} more)`] : [])];
     const L = [`# brief: ${role}${session ? ` ${session}` : ''}, as of ${now} (event ${s.seq})`];
-    L.push(s.charter ? `charter (${s.charter.kind}${s.charter.n ? ` ${s.charter.n}` : ''}), the owner's words exactly: "${s.charter.words}"` : 'charter: none recorded');
+    L.push(s.charter ? `charter (${s.charter.kind}${s.charter.n ? ` ${s.charter.n}` : ''}), the owner's words exactly: "${s.charter.words}"` : `charter: none recorded${gatingUnknown(s) ? ' — gating unknown; nothing is named until the plan/charter is fed (fail-safe)' : ''}`);
     L.push(s.stop ? `STOP: "${s.stop.words}" (${s.stop.at})` : 'stop: none');
     if (role === 'arch' || role === 'coordinator') {
       L.push(`next conversion: ${n.next ? `${n.next.module} (${n.next.kind})` : n.why}`);
-      L.push(`merge queue (rule Y ${y ? 'on' : 'off'}): ${q.ready.length} ready`, ...cut(q.ready, (r) => `  ${r.module} (${r.pr}): ${r.verdict}, ready ${r.waited_min} min${r.holders.length ? `; held by ${r.holders.map((h) => h.module).join(', ')}` : ''}`));
+      L.push(`merge queue (rule Y ${y ? 'on' : 'off'}): ${q.ready.length} ready${q.halt ? '; every merge held by the owner\'s stop' : ''}`, ...cut(q.ready, (r) => `  ${r.module} (${r.pr}): ${r.verdict}, ready ${r.waited_min} min${r.holders.length ? `; held by ${r.holders.map((h) => h.module).join(', ')}` : ''}`));
       L.push(`anomalies: ${Object.entries(a).map(([key, v]) => `${key} ${Array.isArray(v) ? v.length : v ? 1 : 0}`).join(', ')}`);
       for (const key of ['ready_waiting', 'merged_not_archived', 'open_no_session', 'outside_charter', 'scope_vs_charter']) if (a[key].length) L.push(`  ${key}:`, ...cut(a[key], (x) => `    ${JSON.stringify(x)}`));
       if (a.over_slots) L.push(`  over_slots: ${a.over_slots.in_use} of ${a.over_slots.number}`);

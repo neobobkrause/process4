@@ -159,7 +159,8 @@ test('next: surfaces the earliest conversion the charter allows; a converted mod
   assert.deepEqual(conv.next, { module: 'm3', kind: 'conversion' }); // m3 is the earliest unconverted
   assert.deepEqual([conv.charter.kind, conv.charter.notices], ['conversions-only', 'hold']); // the charter (with notices) is surfaced
   // every module converted: no conversion is waiting -> next null, and next() says the tool chooses the converted-module work
-  const allConverted = next(fold([mods(3, 3)]));
+  const ordinary = ev('20:02', 'charter.set', { words: 'every kind', kind: 'ordinary' });
+  const allConverted = next(fold([mods(3, 3), ordinary]));
   assert.equal(allConverted.next, null);
   assert.match(allConverted.why, /no conversion is waiting; next-job \(the tool\) chooses/);
   // first-n stops once its modules are all converted
@@ -169,9 +170,13 @@ test('next: surfaces the earliest conversion the charter allows; a converted mod
   // the owner's stop halts it
   const stopped = next(fold([...base, ev('20:04', 'stop.set', { words: 'stop' })]));
   assert.match(stopped.why, /stop stands/);
-  // an unordered module (no charter) -> cannot say
-  const unordered = next(fold([...base, ev('20:05', 'module.declared', { modules: [{ name: 'x', order: null }] })]));
+  // an unordered module (ordinary charter) -> cannot say
+  const unordered = next(fold([...base, ordinary, ev('20:05', 'module.declared', { modules: [{ name: 'x', order: null }] })]));
   assert.match(unordered.why, /order is not recorded/);
+  // no charter at all (the store-only gating not fed): gating-unknown — nothing named, never "ordinary, allow all" (PR 5, (f))
+  const unfed = next(fold(base));
+  assert.deepEqual([unfed.next, unfed.gating, unfed.charter.fed, unfed.charter.kind], [null, 'unknown', false, null]);
+  assert.match(unfed.why, /gating-unknown/);
 });
 
 test('owed: ARCH owes the archive, notify and a merge that no longer waits; a job owes a test run after a notice', () => {
@@ -433,6 +438,7 @@ test('dashboard R4.1: the stop record halts the derived views — no next module
   // and a ready job flagged as stuck. R4.1.
   const s = fold([
     mods(3, 0),                                                  // three modules, none converted
+    ev('20:02', 'charter.set', { words: 'conversions only', kind: 'conversions-only' }), // the gating is fed (PR 5)
     ev('20:03', 'slots.set', { number: 8 }),
     ev('20:04', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion', session: 'J1' }),
     ev('20:05', 'job.tests', { pr: 1, passed: true }),           // m1 ready; nothing holds it (m1 uses nothing)
@@ -510,8 +516,11 @@ test('R2.1/R6.3/R9.1 bring-up round-trip: a bare import is honest-but-degraded; 
   assert.deepEqual(dashboard(imported, { now: '2026-11-26T21:00:00.000Z' }).feeds, { any: true, plan: false, charter: false, roles: false });
   const n1 = next(imported, { now: '2026-11-26T21:00:00.000Z' });
   assert.equal(n1.charter.words, null, 'no charter recorded after a bare import');
-  assert.deepEqual(n1.next, { module: 'm2', kind: 'conversion' }, 'without a charter, next falls back to the earliest unconverted module');
-  assert.match(n1.why, /no charter recorded/);
+  // PR 5 (finding (f)): the gating lapsed with the import, so next holds (gating-unknown) instead of failing open to "every kind"
+  assert.equal(n1.next, null, 'without a charter, next names nothing (fail-safe), never the ordinary "allow all"');
+  assert.equal(n1.charter.fed, false);
+  assert.match(n1.why, /gating-unknown/);
+  assert.ok(anomalies(imported, { now: '2026-11-26T21:00:00.000Z' }).gating_unknown, 'the lapse is flagged');
   // the pre-import merge names a session the store never recorded: history, not a lapse, so it is not flagged (4 Dec 2026)
   assert.equal(anomalies(imported, { now: '2026-11-26T21:00:00.000Z' }).merged_not_archived.length, 0, 'an unrecorded session is history, not a lapse');
   // ARCH re-sets the plan (syncs the charter) and feeds the session listing (sessions --from): the documented re-set.
@@ -527,6 +536,8 @@ test('R2.1/R6.3/R9.1 bring-up round-trip: a bare import is honest-but-degraded; 
   const n2 = next(brought_up, { now: '2026-11-26T21:00:00.000Z' });
   assert.equal(n2.charter.kind, 'conversions-only', 'the plan drives the charter after the re-set');
   assert.deepEqual(n2.next, { module: 'm2', kind: 'conversion' });
+  assert.equal(n2.charter.fed, true);
+  assert.equal(anomalies(brought_up, { now: '2026-11-26T21:00:00.000Z' }).gating_unknown, null, 'fed: no gating-unknown flag');
   assert.equal(anomalies(brought_up, { now: '2026-11-26T21:00:00.000Z' }).merged_not_archived.length, 0, 'quiet once the session feed carries the archive');
 });
 
@@ -758,12 +769,17 @@ test('build plan: derived from build_state (not settled, in the table\'s in-plan
     ev('20:03', 'job.opened', { pr: 4, module: 'm4' }), ev('20:03', 'job.kind', { pr: 4, kind: 'conversion' }),
     ev('20:04', 'job.blocked', { pr: 4, by: ['m2'] }),      // m4's conversion waits on m2
   ];
-  // no charter: an ordinary focus, every module not settled, in order
+  // no charter: the gating is not fed (PR 5, finding (f)) — every module not settled is in the plan, each HELD gating-unknown,
+  // never an ordinary "allow all" focus
   let p = buildPlan(fold(base));
-  assert.deepEqual(p.plan.map((x) => [x.module, x.build_state, x.work]), [
-    ['m2', 'needs-work', 'ordinary'], ['m3', 'in-progress', 'conversion'], ['m4', 'blocked-provider', 'conversion'], ['m5', 'needs-conversion', 'conversion'],
+  assert.deepEqual(p.plan.map((x) => [x.module, x.build_state, x.work, x.held]), [
+    ['m2', 'needs-work', 'ordinary', 'gating-unknown'], ['m3', 'in-progress', 'conversion', 'gating-unknown'],
+    ['m4', 'blocked-provider', 'conversion', 'gating-unknown'], ['m5', 'needs-conversion', 'conversion', 'gating-unknown'],
   ]);
-  assert.deepEqual([p.settled, p.outside_focus, p.focus.kind, p.round.round], [1, [], 'ordinary', 1]);
+  assert.deepEqual([p.settled, p.outside_focus, p.focus.kind, p.focus.fed, p.gating, p.round.round], [1, [], null, false, 'unknown', 1]);
+  // an ordinary charter: the focus is known, every module not settled, in order, none held
+  p = buildPlan(fold([...base, ev('20:05', 'charter.set', { words: 'every kind', kind: 'ordinary' })]));
+  assert.deepEqual([p.plan.map((x) => x.module), p.plan.some((x) => x.held), p.focus.kind, p.gating], [['m2', 'm3', 'm4', 'm5'], false, 'ordinary', 'known']);
   assert.deepEqual(p.slots.holders.map((h) => h.module), ['m3']);
   // a conversions-only purpose: m2's ordinary work is left for later — except that the blocked conversion m4 waits on m2
   // (the owner's "Decision: A"), so m2 stays in focus
@@ -776,4 +792,148 @@ test('build plan: derived from build_state (not settled, in the table\'s in-plan
   // first-n: only the first n modules by order
   p = buildPlan(fold([...base, ev('20:04', 'job.unblocked', { pr: 4 }), purpose('first-n', 3)]));
   assert.deepEqual([p.plan.map((x) => x.module), p.outside_focus], [['m3'], ['m2', 'm4', 'm5']]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// PR 5 — the FED conditions: halt (d), session liveness (e), gating fed (f)
+// ---------------------------------------------------------------------------------------------------------------------------
+const stopRec = (at, data) => ev(at, 'record.put', { key: 'stop', data: { data, words: '' } }); // as stateservice writes it
+const ordinaryCharter = ev('20:00', 'charter.set', { words: 'every kind', kind: 'ordinary' });
+
+test('halt (d): the stop RECORD folds into the state, so owed / next / brief / the merge queue hold — no withStop needed', () => {
+  const base = [
+    mods(3, 2), ordinaryCharter,
+    ev('20:01', 'session.created', { session: 'A', role: 'arch', title: 'proddy ARCH #1' }),
+    ev('20:02', 'job.opened', { pr: 1, module: 'm2', session: 'J' }), ev('20:03', 'job.tests', { pr: 1, passed: true }),
+  ];
+  const now = '2026-11-26T22:00:00.000Z';
+  const run = fold(base);
+  assert.equal(run.stop, null);
+  assert.equal(mergeQueue(run, { now }).ready[0].verdict, 'merges');
+  assert.deepEqual(owed(run, { session: 'A', now }).owed.map((x) => x.act), ['merge']);
+  assert.deepEqual(next(run, { now }).next, { module: 'm3', kind: 'conversion' });
+
+  const halted = fold([...base, stopRec('20:10', { stopped: true, words: 'Instruction: stop.', since: '2026-11-26T20:10:00.000Z', by: 'owner' })]);
+  assert.deepEqual([halted.stop.words, halted.stop.at, halted.stop.source], ['Instruction: stop.', '2026-11-26T20:10:00.000Z', 'record']);
+  const q = mergeQueue(halted, { now });
+  assert.deepEqual([q.halt.words, q.ready[0].verdict, q.ready[0].held_by], ['Instruction: stop.', 'held', 'halt']);
+  const o = owed(halted, { session: 'A', now });
+  assert.deepEqual([o.owed.filter((x) => x.act === 'merge').length, o.stop, o.held_by_stop.map((x) => x.pr)], [0, 'Instruction: stop.', [1]]);
+  assert.equal(next(halted, { now }).next, null);
+  assert.match(next(halted, { now }).why, /stop stands/);
+  const b = brief(halted, { role: 'arch', session: 'A', now }).text;
+  assert.match(b, /STOP: "Instruction: stop\."/);
+  assert.match(b, /every merge held by the owner's stop/);
+  assert.match(b, /owed by A: 0/);
+  assert.equal(anomalies(halted, { now }).ready_waiting.length, 0, 'held by the stop: not a stuck job');
+  const d = dashboard(halted, { now }); // no record passed: the folded stop alone halts it
+  assert.deepEqual([d.running, d.jobs.ready, d.jobs.held_by_stop, d.jobs.waiting, d.jobs.next], [false, 1, 1, 0, null]);
+  assert.deepEqual(buildPlan(halted).halt, { words: 'Instruction: stop.', at: '2026-11-26T20:10:00.000Z' });
+
+  // the stop lifted (the record rewritten as not stopped), or a fresh empty stop record: running again
+  for (const lift of [stopRec('20:20', { stopped: false, words: 'Instruction: lift.' }), stopRec('20:20', {})]) {
+    const lifted = fold([...base, stopRec('20:10', { stopped: true, words: 'x' }), lift]);
+    assert.equal(lifted.stop, null);
+    assert.equal(mergeQueue(lifted, { now }).ready[0].verdict, 'merges');
+    assert.equal(owed(lifted, { session: 'A', now }).owed.length, 1);
+  }
+  // a bare (unwrapped) record value folds the same
+  assert.equal(fold([...base, ev('20:10', 'record.put', { key: 'stop', data: { stopped: true, words: 'bare' } })]).stop.words, 'bare');
+  // an explicit record passed to withStop decides (the worker reads the same records table the fold wrote)
+  assert.equal(withStop(halted, { stopped: false }).sv.stop, null);
+});
+
+test('session liveness (e): an ended or archived session frees its slot; occupancy counts reconciled-live sessions only', () => {
+  const base = [
+    mods(4, 4), ordinaryCharter,
+    ev('20:00', 'slots.set', { number: 2 }),
+    ev('20:01', 'session.created', { session: 'J1', title: 'proddy m1 #1' }), ev('20:01', 'session.created', { session: 'J2', title: 'proddy m2 #1' }),
+    ev('20:01', 'session.created', { session: 'W1', title: 'proddy walk #1' }),
+    ev('20:02', 'job.opened', { pr: 1, module: 'm1', session: 'J1' }), ev('20:02', 'job.opened', { pr: 2, module: 'm2', session: 'J2' }),
+  ];
+  const now = '2026-11-26T22:00:00.000Z';
+  let s = fold(base);
+  assert.equal(statuses(s, {}).slots.in_use, 3); // two jobs + one live walker
+  assert.equal(buildPlan(s).slots.in_use, 2);
+  assert.deepEqual(anomalies(s, { now }).over_slots, null);
+  // the walker's session ends (reconciled, not yet archived) and J1 is archived: both slots free
+  s = fold([...base, ev('20:05', 'session.liveness', { session: 'W1', live: false }), ev('20:05', 'session.archived', { session: 'J1' })]);
+  const st = statuses(s, {});
+  assert.deepEqual([st.slots.in_use, st.counts.walk_sessions, st.counts.slots_freed_by_session_end], [1, 0, 1]);
+  const bp = buildPlan(s);
+  assert.deepEqual([bp.slots.in_use, bp.slots.holders.map((h) => h.module), bp.slots.freed.map((h) => [h.module, h.session])], [1, ['m2'], [['m1', 'archived']]]);
+  // a session reconciled as ended (not archived) frees the job's slot too, and the archive it will owe is still owed
+  s = fold([...base, ev('20:05', 'session.liveness', { session: 'J2', live: false })]);
+  assert.equal(buildPlan(s).slots.in_use, 1);
+  assert.equal(s.sessions.J2.ended, '2026-11-26T20:05:00.000Z');
+  // confirmed live again: it holds its slot; an archive is final (a liveness fact never revives it)
+  s = fold([...base, ev('20:05', 'session.liveness', { session: 'J2', live: false }), ev('20:06', 'session.liveness', { session: 'J2', live: true })]);
+  assert.equal(buildPlan(s).slots.in_use, 2);
+  s = fold([...base, ev('20:05', 'session.archived', { session: 'J2' }), ev('20:06', 'session.liveness', { session: 'J2', live: true })]);
+  assert.equal(buildPlan(s).slots.in_use, 1);
+  // next: with two slots and both jobs live there is no free slot; once one session ends a slot is free
+  const conv = [mods(4, 2), ordinaryCharter, ev('20:00', 'slots.set', { number: 2 }),
+    ev('20:01', 'session.created', { session: 'J1', title: 'proddy m1 #1' }), ev('20:01', 'session.created', { session: 'J2', title: 'proddy m2 #1' }),
+    ev('20:02', 'job.opened', { pr: 1, module: 'm1', session: 'J1' }), ev('20:02', 'job.opened', { pr: 2, module: 'm2', session: 'J2' })];
+  assert.match(next(fold(conv), { now }).why, /no free slot \(2 in use of 2\)/);
+  assert.deepEqual(next(fold([...conv, ev('20:05', 'session.liveness', { session: 'J2', live: false })]), { now }).next, { module: 'm3', kind: 'conversion' });
+  // validation
+  assert.doesNotThrow(() => validate('session.liveness', { session: 'S', live: false }));
+  assert.throws(() => validate('session.liveness', { session: 'S' }), /session.liveness/);
+});
+
+test('session liveness (e): a session named but absent HOLDs the archive and flags stale-slot; feeding it lifts both', () => {
+  const now = '2026-11-26T22:00:00.000Z';
+  const base = [
+    mods(2, 2), ordinaryCharter,
+    ev('20:02', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.session', { pr: 1, session: 'GHOST' }),
+    ev('20:03', 'job.tests', { pr: 1, passed: true }), ev('20:04', 'job.merged', { pr: 1 }),
+    ev('20:05', 'job.opened', { pr: 2, module: 'm2' }), ev('20:05', 'job.session', { pr: 2, session: 'GHOST2' }),
+  ];
+  let s = fold(base);
+  assert.deepEqual([s.archive_owed['1'].held, s.archive_owed['1'].on], [true, 'merge']);
+  const a = anomalies(s, { now });
+  assert.deepEqual(a.stale_slots.map((x) => [x.pr, x.session]), [[1, 'GHOST'], [2, 'GHOST2']]);
+  // the open job naming an unknown session keeps its slot (fail-safe), marked stale
+  assert.deepEqual(buildPlan(s).slots.holders, [{ module: 'm2', pr: 2, stale: true }]);
+  assert.equal(statuses(s, {}).counts.stale_slots, 1);
+  // the reconciliation feeds the liveness: the hold lifts and the flag clears
+  s = fold([...base, ev('20:06', 'session.liveness', { session: 'GHOST', live: false }), ev('20:06', 'session.liveness', { session: 'GHOST2', live: true })]);
+  assert.equal(s.archive_owed['1'].held, false);
+  assert.deepEqual(anomalies(s, { now }).stale_slots, []);
+  // a job that names NO session is history (the 4 Dec decision): no archive owed, no stale-slot flag in the transition log
+  s = fold([mods(1, 1), ordinaryCharter, ev('20:02', 'job.opened', { pr: 3, module: 'm1' }), ev('20:03', 'job.merged', { pr: 3 })]);
+  assert.deepEqual(s.archive_owed, {});
+  assert.equal(s.effects_log.filter((e) => e.flags.includes('stale-slot')).length, 0);
+  assert.deepEqual(anomalies(s, { now }).stale_slots, []);
+});
+
+test('gating fed (f): modules but no charter is gating-unknown everywhere — never "allow all"; a fed charter is known', () => {
+  const now = '2026-11-26T22:00:00.000Z';
+  const unfed = fold([mods(3, 1)]);
+  assert.deepEqual(anomalies(unfed, { now }).gating_unknown && true, true);
+  assert.equal(dashboard(unfed, { now }).gating, 'unknown');
+  assert.match(dashboard(unfed, { now }).jobs.next_why, /gating-unknown/);
+  assert.match(brief(unfed, { role: 'arch', now }).text, /charter: none recorded — gating unknown/);
+  assert.equal(buildPlan(unfed).gating, 'unknown');
+  // no modules at all (nothing to gate, e.g. the process's own store): not flagged
+  assert.equal(anomalies(fold([ev('20:00', 'owner.words', { text: 'hi' })]), { now }).gating_unknown, null);
+  // fed by charter.set or plan.set (each lands a charter)
+  for (const feed of [ordinaryCharter, ev('20:01', 'plan.set', { purposes: [{ kind: 'conversions-only', name: 'Convert' }] })]) {
+    const s = fold([mods(3, 1), feed]);
+    assert.equal(anomalies(s, { now }).gating_unknown, null);
+    assert.equal(dashboard(s, { now }).gating, 'known');
+    assert.equal(next(s, { now }).charter.fed, true);
+    assert.deepEqual(next(s, { now }).next, { module: 'm2', kind: 'conversion' });
+  }
+});
+
+test('effects_log keeps a bounded tail (PR 3 ruling (6))', async () => {
+  const { EFFECTS_LOG_CAP } = await import('../src/reducer.mjs');
+  const evs = [ev('20:00', 'module.declared', { modules: [{ name: 'a', order: 1, converted: false }] })];
+  // each job.tests before its job.opened is flagged lifecycle-before-opened: one entry each
+  for (let i = 0; i < EFFECTS_LOG_CAP + 50; i++) evs.push(ev('20:01', 'job.tests', { pr: 10000 + i, passed: false }));
+  const s = fold(evs);
+  assert.equal(s.effects_log.length, EFFECTS_LOG_CAP);
+  assert.equal(s.effects_log[s.effects_log.length - 1].pr, 10000 + EFFECTS_LOG_CAP + 49);
 });

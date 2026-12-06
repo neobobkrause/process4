@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { close, finishedCmd, nextJob, open, push, roundDoneCmd, branch, stateWrite } from '../lib/commands.mjs';
-import { dropMergedAt, hasConverted, charterAllows, providersBlockingConversion } from '../lib/round.mjs';
+import { dropMergedAt, hasConverted, charterAllows, gatingUnknown, providersBlockingConversion } from '../lib/round.mjs';
 import { parseBlock } from '../lib/github.mjs';
 import { mark } from '../lib/state.mjs';
 import { git } from '../lib/util.mjs';
@@ -395,6 +395,38 @@ test('charter option A: a non-conversion blocked job does not open the exception
     jobRecords: { 12: { blocked: { by: 'dates' }, at: '2026-12-03T19:00:00Z' } },
   });
   assert.equal(providersBlockingConversion(vLate, { kind: 'first-n', n: 2 }).has('dates'), false);
+});
+
+test('charter gating fed (PR 5, finding (f)): a store charter that is not fed holds every kind (gating-unknown), never "allow all"', () => {
+  const view = charterView({
+    modules: [{ name: 'dates', order: 1 }, { name: 'orders', order: 2 }],
+    converted: ['dates'],
+    prs: [{ number: 10, state: 'open', head: { ref: 'job/orders.1' } }],
+    jobBlocks: { 10: { kind: 'conversion' } },
+    jobRecords: { 10: { blocked: { by: 'dates' }, at: '2026-12-03T19:00:00Z' } },
+  });
+  // the GitHub backend (no store) passes no charter: gating is not expected, so nothing is held — unchanged
+  assert.equal(gatingUnknown(undefined), false);
+  assert.equal(gatingUnknown(null), false);
+  for (const kind of ['conversion', 'ordinary', 'told']) assert.equal(charterAllows(undefined, view, 'orders', { kind }), true);
+  // the state-service backend with no charter in the store: the service says fed:false (kind null) — or, an older service, the
+  // null charter as { kind: 'ordinary', words: null } — and every kind of work is held, the blocked-conversion loosening included
+  const unfed = [{ kind: null, n: null, words: null, notices: 'hold', fed: false }, { kind: 'ordinary', n: null, words: null, notices: 'hold' }, { kind: null, fed: false }];
+  for (const charter of unfed) {
+    assert.equal(gatingUnknown(charter), true, JSON.stringify(charter));
+    const unblockers = providersBlockingConversion(view, charter);
+    assert.equal(unblockers.size, 0);
+    for (const kind of ['conversion', 'ordinary', 'told']) assert.equal(charterAllows(charter, view, 'dates', { kind }, unblockers), false, `${JSON.stringify(charter)} ${kind}`);
+  }
+  // a FED ordinary charter (a set charter carries its words; the new service also says fed:true) still gates nothing
+  for (const charter of [{ kind: 'ordinary', words: 'Refactor', notices: 'hold' }, { kind: 'ordinary', words: 'Refactor', fed: true }]) {
+    assert.equal(gatingUnknown(charter), false);
+    assert.equal(charterAllows(charter, view, 'orders', { kind: 'ordinary' }), true);
+  }
+  // a fed conversions-only charter gates by its kind, as before
+  const conv = { kind: 'conversions-only', words: 'convert', notices: 'hold', fed: true };
+  assert.equal(charterAllows(conv, view, 'orders', { kind: 'conversion' }), true);
+  assert.equal(charterAllows(conv, view, 'orders', { kind: 'ordinary' }), false);
 });
 
 test('push warns when tracked changes were left uncommitted, and is quiet when the tree is clean (the job-commit fix)', () => {

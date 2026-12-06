@@ -102,6 +102,31 @@ test('next-job on the service backend hands out nothing when the charter holds e
   assert.match(out.join('\n'), /none the charter \(conversions-only\) allows/);
 });
 
+test('next-job on the service backend holds (gating-unknown) when the store holds no charter — never "allow all" (PR 5, (f))', () => {
+  // After a bring-up the store-only charter is null. The service's /next view says so (fed:false); an older service sent the null
+  // charter as an ordinary one with no words; a view with no charter at all is the same. Each holds the pick (fail-safe) rather
+  // than handing out every kind of work — until ARCH's plan set / charter set feeds the gating.
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']); // orders has R2 not yet met: ordinary work an ordinary charter would hand out
+  for (const next of [
+    { charter: { kind: null, n: null, words: null, notices: 'hold', fed: false } },
+    { charter: { kind: 'ordinary', n: null, words: null, notices: 'hold' } },
+    {},
+  ]) {
+    const svc = fakeService({ records: baseRecords(), next });
+    const { ctx, out } = ctxFor(repo(), gh, { serviceCall: svc.call });
+    assert.equal(nextJob(ctx), 0);
+    const text = out.join('\n');
+    assert.match(text, /gating-unknown: the store holds no charter/, JSON.stringify(next));
+    assert.doesNotMatch(text, /module: orders/);
+  }
+  // fed (an ordinary charter with its words, fed:true): the same work is handed out
+  const svc = fakeService({ records: baseRecords(), next: { charter: { kind: 'ordinary', n: null, words: 'Refactor', notices: 'hold', fed: true } } });
+  const { ctx, out } = ctxFor(repo(), gh, { serviceCall: svc.call });
+  assert.equal(nextJob(ctx), 0);
+  assert.match(out.join('\n'), /module: orders/);
+});
+
 test('next-job on the service backend skips a job number whose branch still exists on origin (a dropped tranche left it)', () => {
   const root = repo();
   // a surviving branch from a dropped tranche: git keeps it, so its number must not be reused (fault: branch reuse after a drop)
