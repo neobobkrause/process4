@@ -182,6 +182,8 @@ function sessionFacts(e) {
     title: e.title || e?.ccr?.title || '',
     by: e.by || e.started_by || e.parent_session_id || e.parent || null,
     archived: !!(e.archived || e.archived_at) || /archiv/i.test(status),
+    // the listing says the session ended (not archived): an explicit live:false, an ended/ended_at, or an `ended` status
+    ended: e.live === false || !!(e.ended || e.ended_at) || /\bended\b/i.test(status),
   };
 }
 
@@ -211,6 +213,8 @@ function openJobPRs(ctx, cfg) {
 // entry whose created fact conflicts with one already recorded (a changed body under the same natural key, 409) is counted
 // and, for a live entry, skipped, not fatal, so one odd row never loses the rest; an archived entry's archived fact is sent
 // all the same.
+// An entry the listing shows ENDED (not archived: live:false, ended/ended_at, or an `ended` status) also sends
+// session.liveness {live:false}, so its job's slot is freed (finding (e); build-plan redesign PR 5 ruling (2), PR 7).
 export function sessionsCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   if (typeof a.from !== 'string' || !existsSync(a.from)) fail('say --from <file> (a JSON session listing: an array, or { "sessions": [...] })');
@@ -219,7 +223,7 @@ export function sessionsCmd(ctx, a) {
   const list = Array.isArray(raw) ? raw : Array.isArray(raw?.sessions) ? raw.sessions : null;
   if (!list) fail('the listing must be a JSON array of sessions, or an object with a "sessions" array');
   const jobPRs = openJobPRs(ctx, cfg);
-  const tally = { created: 0, archived: 0, linked: 0, spooled: 0, refused: 0, skipped: 0 };
+  const tally = { created: 0, archived: 0, ended: 0, linked: 0, spooled: 0, refused: 0, skipped: 0 };
   for (const e of list) {
     const f = e && typeof e === 'object' ? sessionFacts(e) : null;
     if (!f) { tally.skipped++; continue; }
@@ -232,12 +236,18 @@ export function sessionsCmd(ctx, a) {
         const r = send(ctx, cfg, { key: `session.created:${f.id}`, kind: 'session.created', body });
         if (r?.spooled) tally.spooled++; else tally.created++;
       } catch (err) {
-        if (!(/\b409\b/.test(err.message) && f.archived)) throw err;
+        if (!(/\b409\b/.test(err.message) && (f.archived || f.ended))) throw err;
         tally.refused++;
       }
       if (f.archived) {
         const ar = send(ctx, cfg, { key: `session.archived:${f.id}`, kind: 'session.archived', body: { session: f.id } });
         if (ar?.spooled) tally.spooled++; else tally.archived++;
+      } else if (f.ended) {
+        // An ended session (not archived) frees its job's slot: the reconciled liveness the slot count reads (finding (e); PR 5
+        // ruling (2)). Natural key, so an unchanged re-run collapses. Only `ended` is sent: a live session is already known by
+        // its created fact, and a natural `live` key could not be re-sent after an end (it would collapse to the first one).
+        const lr = send(ctx, cfg, { key: `session.liveness:${f.id}:ended`, kind: 'session.liveness', body: { session: f.id, live: false } });
+        if (lr?.spooled) tally.spooled++; else tally.ended++;
       } else {
         // A live job session: link it to its open pull request by name (job.session), where one is open for its module/number.
         const tm = f.title.match(TITLE_JOB);
@@ -253,6 +263,7 @@ export function sessionsCmd(ctx, a) {
     }
   }
   const parts = [`${tally.created} created`, `${tally.archived} archived`, `${tally.linked} linked to a job`];
+  if (tally.ended) parts.push(`${tally.ended} ended (its slot freed)`);
   if (tally.spooled) parts.push(`${tally.spooled} spooled (service unreachable)`);
   if (tally.refused) parts.push(`${tally.refused} refused (a conflicting fact is already recorded)`);
   if (tally.skipped) parts.push(`${tally.skipped} skipped (no session id)`);

@@ -216,6 +216,17 @@ test('build-plan route (v10): the round record ARCH writes is the round boundary
   assert.equal((await c.buildStates()).a.build_state, 'settled');
 });
 
+test('depends and happened routes (PR 7): the tool interface\'s two sources, read-only, --asof aware', async () => {
+  const c = w('ask');
+  await c.append('module.declared', { modules: [{ name: 'a', order: 1, converted: true }, { name: 'b', order: 2, converted: true, uses: ['a'] }] });
+  await c.append('job.opened', { pr: 1, module: 'a' });
+  const d = await r('ask').depends('b');
+  assert.deepEqual([d.declared, d.providers.map((p) => [p.module, p.job.pr])], [true, [['a', 1]]]);
+  assert.equal((await r('ask').depends('zz')).declared, false);
+  const h = await r('ask').happened({ limit: 5 });
+  assert.deepEqual(h.events.map((e) => [e.what, e.pr]), [['opened', 1]]);
+});
+
 test('restart and migration: the log survives a restart; a new reducer version refolds it on start', async () => {
   const dir = mkdtempSync(fileURLToPath(new URL('../.mig-', import.meta.url)));
   const persist = join(dir, 'do');

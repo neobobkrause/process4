@@ -11,7 +11,7 @@ import { fail } from './util.mjs';
 
 // The configured state service, or a plain failure where none is set (process.json's state, or the environment). base()
 // fails on a url with no product; this also fails on no url at all, so a report never silently reads nothing.
-function serviceCfg(ctx) {
+export function serviceCfg(ctx) {
   const cfg = loadConfig(ctx.root) || {};
   const b = base(cfg);
   if (!b.url || !b.product) fail('no state service is configured: name state.url and state.product in process.json, or set P4_STATE_URL and P4_PRODUCT');

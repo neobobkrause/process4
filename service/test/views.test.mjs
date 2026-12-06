@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fold, validate } from '../src/reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView, planProgress, rolesFromRecord, withStop, buildPlan } from '../src/views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView, planProgress, rolesFromRecord, withStop, buildPlan, depends, happened } from '../src/views.mjs';
 
 let seq = 0;
 const ev = (at, kind, body, actor = null) => ({ seq: ++seq, at: `2026-11-26T${at}:00.000Z`, kind, body, actor });
@@ -1096,4 +1096,45 @@ test('v12: a module first declared after its job opened seeds its machine from t
     ev('20:03', 'job.opened', { pr: 2, module: 'mBlk' }), ev('20:04', 'job.blocked', { pr: 2, by: 'mNew' }),
     ev('20:05', 'module.declared', { modules: [{ name: 'mNew', uses: [] }, { name: 'mBlk', uses: ['mNew'] }] })], ev('20:06', 'job.merged', { pr: 1 })]);
   assert.deepEqual([m.modules.mNew.build_state, m.modules.mBlk.build_state, m.modules.mNew.converted], ['merged-frozen', 'in-progress', true]);
+});
+
+// PR 7: the tool interface's two sources — what depends on what, and what has happened.
+test('depends: a module\'s providers and users with their build states and open jobs, the merge its job waits on, and what it holds', () => {
+  // m1 <- m2 <- m3 (each uses the one before); m1's job is open, m2's job passed and waits for it
+  const s = fold([mods(3, 3), ordinaryCharter,
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }),
+    ev('20:02', 'job.opened', { pr: 2, module: 'm2' }), ev('20:03', 'job.tests', { pr: 2, passed: true })]);
+  const d2 = depends(s, { module: 'm2', now: NOW });
+  assert.deepEqual([d2.declared, d2.build_state, d2.order, d2.job.pr, d2.job.ready], [true, 'ready-to-merge', 2, 2, true]);
+  assert.deepEqual(d2.merge, { verdict: 'waits', holders: ['m1'], uses_known: true });
+  assert.deepEqual(d2.providers.map((p) => [p.module, p.build_state, p.job && p.job.pr]), [['m1', 'in-progress', 1]]);
+  assert.deepEqual(d2.users.map((u) => [u.module, u.build_state, u.job]), [['m3', 'needs-work', null]]);
+  const d1 = depends(s, { module: 'm1', now: NOW });
+  assert.deepEqual([d1.providers, d1.users.map((u) => u.module), d1.holds], [[], ['m2'], [{ module: 'm2', pr: 2 }]]);
+  assert.equal(d1.merge, null, 'its job has not passed: it is in no merge row');
+  // undeclared: cannot be placed (fail-safe — the tool says "cannot say")
+  const u = depends(s, { module: 'nope', now: NOW });
+  assert.deepEqual([u.declared, u.providers, u.users, u.job], [false, [], [], null]);
+  assert.equal(depends(s, {}).declared, false);
+  // held-flaw: the design question with ARCH is dated from the transition that sent it
+  const own = (at) => ev(at, 'job.tests', { pr: 3, passed: false, cause: 'own-instability' });
+  const h = fold([mods(3, 3), ordinaryCharter, ev('20:01', 'job.opened', { pr: 3, module: 'm3' }), own('20:02'), own('20:03'), own('20:04')]);
+  const d3 = depends(h, { module: 'm3', now: NOW });
+  assert.deepEqual([d3.build_state, d3.design_question_at, d3.job.held], ['held-flaw', '2026-11-26T20:04:00.000Z', true]);
+});
+
+test('happened: lifecycle and recorded transitions newest first, one entry each, with effects/flags; since and limit bound it', () => {
+  const s = fold([mods(2, 2), ordinaryCharter,
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.tests', { pr: 1, passed: false }),
+    ev('20:03', 'job.tests', { pr: 1, passed: true }), ev('20:04', 'job.merged', { pr: 1 }),
+    ev('20:05', 'job.closed', { pr: 1 })]); // a close after the merge: flagged, the merge stands
+  const h = happened(s, {});
+  assert.deepEqual(h.events.map((e) => e.what), ['job.closed', 'merged', 'passed', 'failed', 'opened']);
+  assert.deepEqual(h.events[0].flags, ['contradictory-terminal']);
+  assert.ok(h.events[1].effects.includes('freeze-frontier'), JSON.stringify(h.events[1]));
+  assert.equal(h.events[3].cause, 'unknown');
+  assert.equal(h.events.filter((e) => e.what === 'job.merged').length, 0, 'the merge and its transition are one entry');
+  const since = happened(s, { since: '2026-11-26T20:03:00.000Z', limit: 2 });
+  assert.deepEqual([since.total, since.events.length, since.more, since.events.map((e) => e.what)], [3, 2, 1, ['job.closed', 'merged']]);
+  assert.deepEqual(happened(fold([]), {}).events, []);
 });

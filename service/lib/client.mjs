@@ -18,6 +18,8 @@ function api(call, product) {
     buildStates: (o = {}) => call('GET', `/p/${product}/build-states${qs(o)}`),
     buildPlan: (o = {}) => call('GET', `/p/${product}/build-plan${qs(o)}`),
     ledger: (o = {}) => call('GET', `/p/${product}/ledger${qs(o)}`),
+    depends: (module, o = {}) => call('GET', `/p/${product}/depends${qs({ module, ...o })}`),
+    happened: (o = {}) => call('GET', `/p/${product}/happened${qs(o)}`),
     statuses: (o = {}) => call('GET', `/p/${product}/statuses${qs(o)}`),
     dashboard: (o = {}) => call('GET', `/p/${product}/dashboard${qs(o)}`),
     stats: () => call('GET', `/p/${product}/stats`),
