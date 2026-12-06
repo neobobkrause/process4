@@ -50,3 +50,28 @@ cost the owner named.
 
 **Interaction:** C supersedes B (no blobs remain to cap) and makes PR 9's follow-up "retire the uses files from git" a
 realistic next step (the store would then hold every module, queryable). A and C leave the files in git meanwhile.
+
+## After the build: civicsmith's re-run, measured (PROCESS #67, 6 Dec ~19:55Z)
+
+The owner chose C (PR 674); built in PR 675, deployed (reducer 15); civicsmith's ARCH re-ran `uses migrate` on the latest
+version. **Correct:** 64 of 64 modules held, every set complete, none pending; the 23 old blocks with a body retired to stubs
+(the 41 `uses: null` ones carried none); targeted reads answer in 0.2–0.9 s per page (`/uses/rows?names=record-core`: 52 rows,
+paged). **But the size is a measured risk:**
+
+- civicsmith's uses data, in rows, is **358,832 rows / 344,621 name entries**: the log grew **7.3 MB → 184 MB** of event bytes
+  (`uses.slice` 188 MB of it; largest modules extraction 33 MB, acquisition 22 MB, journey-check 17 MB) and the store's
+  database **8.8 MB → 475 MB**. This is ONE set per module: the true size of the data, not duplication.
+- **Every merge of a module re-sends its whole set**, and superseded sets' slices stay in the log: a merge of extraction adds
+  ~33 MB. At a normal round's merge rate the log grows by tens of MB a day.
+- **A refold replays it all.** A full refold of civicsmith's 4,065 events with the uses tables rebuilt, run locally (node:sqlite,
+  this container): **10.5 s** (fold 58 ms; tables 8.1 s). In the Worker it is slower, and a Durable Object's start-up is
+  bounded (~30 s): a REDUCER_VERSION bump, or an `/admin/rebuild`, would come close to that now and pass it as the log grows,
+  leaving the store unable to start (disaster recovery from GitHub). No refold is pending: PROCESS bumps no reducer version
+  until this is settled.
+
+**Corrections (technical; rule 2 — they correct, add no gate):** (1) retire superseded `uses.slice` bodies by tombstone once a
+newer complete set is current (as the old blocks were), so the log holds only live sets and grows only with the code; (2) give
+the uses tables their own form version, so an ordinary reducer bump refolds the fold alone (~60 ms) and leaves the tables, which
+are rebuilt only when the row form itself changes — and then in bounded chunks across requests, never in one start-up;
+(3) send a changed module's rows as a delta against its current set where that is smaller (a merge usually changes a few
+references, not 39,000).
