@@ -1,5 +1,12 @@
 # Build-plan management redesign — ordered implementation plan (Phase 2, for PROCESS)
 
+## PROGRESS (PROCESS #66, 6 Dec 2026)
+
+- **PR 1 — cause on the test-run fact: MERGED** (PR 660, `9168ea7`). `job.tests` carries an optional `cause`, default `unknown`; additive, nothing acts on it yet.
+- **PR 2 — plan.advance dedupe: MERGED** (PR 661, `d760302`). The advance is keyed by a fresh `randomUUID()` (spool-safe, like `stateservice.mjs` record.put) so successive advances each fold; the reducer already recomputed (comment added).
+- **PR 3 — the reducer as a total per-module transition function: MERGED** (PR 662, `6d3dec4`). New `service/src/transition.mjs` (`step`, pure, the full 9-state table cell-for-cell), reducer routes lifecycle/change-signal/structural facts through it, dual-writes the field-bag, `meta_queue` for metadata-before-open, ordering rules (reopen-live-pr no-wipe, contradictory-terminal), REDUCER_VERSION 8→9, a `build-states` view + `/build-states` route. 79 service tests pass.
+  - **RULINGS TO CARRY (apply in PR 5, where flags become load-bearing):** (1) **Soften the benign `impossible` cells** — a repeat PASS in `ready-to-merge`, and `providerref.changed`/`iface.changed-by-job`/`test.moved` in `in-progress`/`ready-to-merge`/`blocked-provider` — to no-change/no-flag (consistent with `needs-work`), updating `transition.test.mjs`. They are inert in PR 3 (flags unconsumed) but would surface false anomalies once consumed. (2) Already-converted modules seed to **`needs-work`** (fail-safe, not `settled` until the DONE predicate + round boundary prove it in PR 4) — confirm this is what PR 4's round-boundary resolution expects. (3) `kind` is inferred `conversion` when the module is `needs-conversion` at `job.opened` (v8 metadata split). (4) `done`/`before_frontier` are fed as `false` defaults until PR 4 supplies them. (5) `round.advanced` is implemented+tested in `step` but is not yet a reducer kind (PR 4 emits it). (6) `s.effects_log` grows only on effect/flag/hold events — consider a cap at civicsmith scale in a later PR.
+
 Spec: `process/research/build-plan-state-machine-05dec.md` (the full state×event table, the AS-IS maps, the
 6 findings, the data-boundary analysis, the 3 rulings, the adopted Done/`settled` definition, the migration
 directive) and the merged rule `process/decisions/build-plan-redesign.md`. Folded design text: design part 2
