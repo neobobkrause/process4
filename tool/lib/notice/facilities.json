@@ -1444,6 +1444,7 @@
   "URIErrorConstructor",
   "URIErrorConstructor.prototype",
   "URL",
+  "URL.canParse",
   "URL.hash",
   "URL.host",
   "URL.hostname",

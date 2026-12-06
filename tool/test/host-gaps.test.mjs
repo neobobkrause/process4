@@ -29,6 +29,19 @@ export function check32(bytes) {
   assert.equal(hostFacilities().get('node:zlib.crc32'), 'in');
 });
 
+test('N: URL.canParse reads clean, in the reading and the check (civicsmith capture job, host gap)', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `/** @param {string} s @returns {boolean} */
+export function isUrl(s) {
+  return URL.canParse(s) && URL.canParse(s, 'https://example.com');
+}
+` });
+  const r = read(root, 'u');
+  assert.deepEqual(notReachOut(r), []);
+  const c = check(loadTree(root), 'u');
+  assert.deepEqual(c.refusals, []);
+  assert.equal(hostFacilities().get('URL.canParse'), 'in');
+});
+
 test('N: new TextDecoder("utf-16le", { fatal: true }) and .decode(bytes, { stream: true }) read clean, in the reading and the check', () => {
   const root = caseProduct({ 'src/u/index.mjs': `/** @param {Uint8Array} bytes @returns {string} */
 export function utf16(bytes) {
