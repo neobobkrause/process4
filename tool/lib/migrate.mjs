@@ -279,8 +279,9 @@ function doUsesMigrate(ctx, a) {
   const writeCopies = !!a['write-copies'];
   const { branch, tip } = migrationTip(ctx, svcCfg);
   const cfg = loadConfig(ctx.root, tip) || svcCfg;
-  if (writeCopies && !dry && git(['rev-parse', 'HEAD'], { cwd: ctx.root }) !== tip) {
-    fail(`--write-copies writes into this checkout, which must be at ${branch}'s tip ${tip.slice(0, 10)}: check out a working branch from it first (git checkout -b work/<name> ${tip})`);
+  // the checkout's TREE must be the tip's (a `p4 branch` work branch adds only an empty first commit, so its tree is the tip's)
+  if (writeCopies && !dry && git(['rev-parse', 'HEAD^{tree}'], { cwd: ctx.root }) !== git(['rev-parse', `${tip}^{tree}`], { cwd: ctx.root })) {
+    fail(`--write-copies writes into this checkout, whose files must be ${branch}'s tip ${tip.slice(0, 10)}: make a working branch from it first (p4 branch work/<name>) and check it out`);
   }
   const modules = modulesWithUses(ctx.root, cfg, tip);
   const call = { call: ctx.serviceCall };

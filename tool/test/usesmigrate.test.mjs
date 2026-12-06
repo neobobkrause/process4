@@ -137,9 +137,12 @@ test('uses migrate --write-copies writes a copies file only where one is needed,
   // a re-run writes nothing more
   const again = run(root, svc, { 'write-copies': true });
   assert.ok(again.out.some((l) => l.startsWith('copies files: 0 written, 3 skipped (1 already have one, 2 hold no hand-written copies)')), again.out.join('\n'));
-  // the checkout must be at the tip to write into it
+  // a `p4 branch` work branch (an empty first commit on the tip) has the tip's files: the write runs there
+  git(['commit', '-q', '--allow-empty', '-m', 'Start work/copies'], { cwd: root });
+  assert.equal(run(root, svc, { 'write-copies': true }).code, 0);
+  // the checkout's files must be the tip's to write into it
   commit(root, { 'notes.txt': 'x\n' });
-  assert.throws(() => run(root, svc, { 'write-copies': true }), /must be at tranche's tip/);
+  assert.throws(() => run(root, svc, { 'write-copies': true }), /must be tranche's tip/);
 });
 
 test('uses migrate --dry-run sends and writes nothing, and says what a run would do', () => {
