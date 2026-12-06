@@ -66,7 +66,7 @@ const verdictWords = (r) => (r.verdict === 'merges' ? 'merges — nothing holds 
     : r.verdict === 'waits' ? `waits for ${(r.holders || []).map((h) => (typeof h === 'string' ? h : `${h.module}${h.pr != null ? ` (${h.pr})` : ''}`)).join(', ')}`
       : `unknown — ${r.uses_known === false ? "the store does not know its module's uses" : 'the store cannot say nothing holds it'} (the merge gate holds it)`);
 const GATING = 'GATING UNKNOWN: no charter (focus) is recorded in the store; nothing is named and every planned module is held until ARCH\'s plan set or charter set feeds it (fail-safe)';
-const untrackedNote = 'the machine does not track it (its module undeclared, or its open refused); read off its own runs until the picker reads the store (PR 8)';
+const untrackedNote = 'the machine does not track it (its module undeclared, or its open refused: opened by hand or before the picker read the store); read off its own runs';
 
 // next: what runs next.
 function askNext(read) {

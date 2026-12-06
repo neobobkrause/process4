@@ -1,7 +1,11 @@
 // A round's jobs (stage 3): who takes a free slot, when a module's work is finished, when a
 // round's jobs are done, and the count of failed runs (design part 2, sections 3 to 5; part 4,
-// section 10; build text 1b, section 4; build text 5, sections 2, 3 and 5). Everything is
-// worked out afresh from GitHub's record of pull requests and the shared state.
+// section 10; build text 1b, section 4; build text 5, sections 2, 3 and 5). The facts are read from GitHub's record of pull
+// requests, the module files and the shared state. Where a state service is configured (build-plan redesign PR 8, decision
+// item 5) each module's STATE — whether it may take a job, holds one, is blocked, frozen or settled, and the slots in use —
+// is the store's one build_state (`view.store`, followStore below), not a second derivation; the facts still give the work's
+// content (unmet requirements, waiting work) and the DONE evidence the round record carries. On the GitHub backend, with no
+// store, the recompute from GitHub is the only path, unchanged; it is also what state import / reconcile rebuild a store from.
 import { loadModules, needConfig, notYetMet, readAt, requirementsFile } from './config.mjs';
 import { parseBlock } from './github.mjs';
 import { liveNotes } from './state.mjs';
@@ -146,8 +150,9 @@ export function workOf(view, module) {
 /** The lines of a job's work, as the job block and next-job write them. */
 export const workLines = (w) => (w.conversion ? [CONVERSION] : [...w.reqs, ...w.mine.map(describe)]);
 
-// Everything the round's commands read, in one place. `ctx` is the commands' context.
-export function readView(ctx, { records } = {}) {
+// Everything the round's commands read, in one place. `ctx` is the commands' context. `store` is the state service's answer
+// the commands read on that backend (storeAnswer in commands.mjs): { states: the /build-states map, frontier, holders }.
+export function readView(ctx, { records, store = null } = {}) {
   const cfg = needConfig(ctx.root);
   const base = cfg.tranche_branch;
   git(['fetch', '-q', 'origin', `refs/heads/${base}`], { cwd: ctx.root });
@@ -165,9 +170,13 @@ export function readView(ctx, { records } = {}) {
   const commentsOf = (n) => (comments[n] ||= ctx.gh.comments(ctx.slug, n));
   const jobBlock = (n) => jobBlockOf(commentsOf(n))?.data || null;
   const kinds = convertedBlocks(ctx, prs, jobBlock);
-  return {
+  const view = {
     cfg, base, modules, requirements, prs, merged, round, records: recs,
-    converted: (module) => hasConverted(prs, kinds, module, dropAt),
+    // the store's answer (PR 8), or null: the GitHub backend, a rebuild (import/reconcile), or a service too old to answer
+    store: store || null,
+    // a module the store declares is converted unless it holds it needs-conversion (the machine refuses an ordinary job before
+    // the conversion, and a second conversion); otherwise GitHub's merged conversion pull requests decide (hasConverted)
+    converted: (module) => { const st = storeStateOf(view, module); return st ? st.build_state !== 'needs-conversion' : hasConverted(prs, kinds, module, dropAt); },
     waiting: recs['waiting-work']?.data?.work || [],
     notes: liveNotes(notesData, ends),
     jobBlock,
@@ -176,6 +185,7 @@ export function readView(ctx, { records } = {}) {
       return c ? { ...parseBlock(c.body, RECORD_MARK).data, at: c.updated_at || c.created_at || '' } : null;
     },
   };
+  return view;
 }
 
 // A module's job pull requests, the newest job first.
@@ -236,38 +246,142 @@ export function finished(view, module) {
   return { finished: true, why };
 }
 
-// The state of each module of the round, worked out afresh: the round's entries, every module
-// with work now, and every module with an open job.
+// One module's state as GitHub's facts give it: its open job (blocked, ready again after a block, recorded blocked by ARCH, or
+// open), else whether its work is finished.
+function factsStateOf(view, module) {
+  const prev = entryOf(view, module) || {};
+  const pr = openJob(view, module);
+  const keep = prev.restarted ? { restarted: prev.restarted } : {};
+  if (pr) {
+    const b = blockOf(view, pr);
+    const arch = archBlocked(view, module, pr);
+    if (b?.holds) return { module, state: 'blocked', pull_request: pr.number, by: b.by, why: b.why, ...keep };
+    if (b && readyAgain(view, module, pr)) return { module, state: 'has work', pull_request: pr.number, ready_again: true, ...keep };
+    if (arch) return { ...arch };
+    return { module, state: 'open', pull_request: pr.number, ...keep };
+  }
+  const f = finished(view, module);
+  return f.finished ? { module, state: 'finished', why: f.why } : { module, state: 'has work', why: f.why };
+}
+
+// The store's answer for a module (build-plan redesign PR 8): its build_state and fields from /build-states, or null where the
+// store does not declare it (or no store is read). `storeFrozen`: at/before the current plan's merge-frontier (the store's
+// own reading, as its build plan marks `frozen`).
+export const storeStateOf = (view, module) => view.store?.states?.[module] || null;
+export function storeFrozen(view, module) {
+  const f = view.store?.frontier;
+  const m = storeStateOf(view, module);
+  return !!(f && f.order != null && m && m.order != null && m.order <= f.order);
+}
+
+// The store's state over the facts' entry `g` (PR 8): the one build_state decides the module's state; the facts give the pull
+// request, a block's `by` and words, a job ready again after its block (the hand-out that restarts its session), and — for a
+// module with no open job — whether it has work (its content) and the round record's `finished` verdict, the store's DONE
+// evidence (a GitHub input: the requirements met). The store's state wins where the two differ:
+//  - blocked-provider / held-flaw: blocked (held-flaw by ARCH, a design question; no `by`, so carried into the next round);
+//  - in-progress / ready-to-merge: open, even where the job's own block record still holds (the store saw it end); where
+//    GitHub shows no open pull request, still open (fail-safe: the store's open job holds the module until its close reaches
+//    the store — reconcile repairs a lost one);
+//  - merged-frozen, or a module at/before the merge-frontier, with work: `frozen` — no job this round (the machine refuses one
+//    on a frozen module), carried into the next round; settled with work: `settled` — the store lacks the change, which
+//    next-job / round open tell it (storeSignals) before reading it again (one it holds reentry_pending is told); at a round
+//    boundary (round open) nothing is marked frozen: the frontier resets there; superseded: finished (its successors carry it).
+// A module the store does not declare is the facts' (the machine does not track it until its first push declares it, which
+// adopts the open job, reducer v12); so is an open job the store does not track (opened before PR 8, or by hand).
+const STORE_OPEN = new Set(['in-progress', 'ready-to-merge']);
+function followStore(view, g) {
+  const st = storeStateOf(view, g.module);
+  if (!st) return g;
+  const bs = st.build_state;
+  const module = g.module;
+  const keep = g.restarted ? { restarted: g.restarted } : {};
+  const pr = g.pull_request ?? null;
+  const notOpen = pr == null ? { why: `the store holds its job open (${bs}) though GitHub shows none open; reconcile repairs the store` } : {};
+  if (bs === 'blocked-provider') {
+    if (g.state === 'blocked' && g.by) return g;
+    const b = pr != null ? blockOf(view, view.prs.find((p) => p.number === pr)) : null;
+    return { module, state: 'blocked', pull_request: pr, ...(b ? { by: b.by, why: b.why } : { why: 'the store holds its job blocked on a provider' }), ...keep };
+  }
+  if (bs === 'held-flaw') {
+    if (g.state === 'blocked' && !g.by) return g;
+    return { module, state: 'blocked', pull_request: pr, why: 'held-flaw: a design question is with ARCH; no job runs on it until ARCH restarts or ends the work', ...keep };
+  }
+  if (STORE_OPEN.has(bs)) {
+    if (g.state === 'open' || g.ready_again) return g;
+    return { module, state: 'open', pull_request: pr, ...notOpen, ...keep };
+  }
+  if (g.state !== 'has work' || g.ready_again || !workOf(view, module).any) return g;
+  if (bs === 'superseded') return { module, state: 'finished', why: 'superseded in the store: its successors carry its work' };
+  // frozen this round — not at a round boundary (round open), where the frontier resets and merged-frozen resolves
+  const frozen = !view.store.boundary && (bs === 'merged-frozen' || storeFrozen(view, module));
+  // settled, and not yet told (one the store holds reentry_pending — told, at/before the frontier — re-enters at the boundary)
+  const untold = bs === 'settled' && !st.reentry_pending;
+  if (!frozen && !untold) return g;
+  const f = view.store.frontier;
+  const at = bs === 'merged-frozen' ? 'merged this round' : `at/before the merge-frontier (${f?.module}, pull request ${f?.pr})`;
+  const why = frozen ? `frozen in the store, ${at}: its work waits for the next round` : 'the store holds it settled until it is told of this work';
+  return { ...g, ...(frozen ? { frozen: true } : {}), ...(untold ? { settled: true } : {}), why: `${g.why}; ${why}` };
+}
+
+// The state of each module of the round: the round's entries, every module with work now, and every module with an open job,
+// each from the facts and, where a store is read, the store's build_state over them (followStore).
 export function moduleStates(view) {
   const names = new Set((view.round.modules || []).map((e) => e.module));
   for (const m of view.modules) if (workOf(view, m.name).any || openJob(view, m.name)) names.add(m.name);
   const order = new Map(view.modules.map((m) => [m.name, m.order]));
+  return [...names].sort((a, b) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9))
+    .map((module) => (view.store ? followStore(view, factsStateOf(view, module)) : factsStateOf(view, module)));
+}
+
+// 12. on the store's path: whether a module's work is finished, its state followed from the store; where the store changes
+// nothing, the facts' verdict and ground, word for word (finished).
+export function finishedIn(view, module) {
+  const f = finished(view, module);
+  if (!view.store) return f;
+  const g = factsStateOf(view, module);
+  const e = followStore(view, g);
+  if (e === g) return f;
+  if (e.state === 'finished') return { finished: true, why: e.why };
+  if (e.state === 'open') return { finished: false, why: `its job is open${e.pull_request != null ? `: pull request ${e.pull_request}` : ''}${e.why ? ` (${e.why})` : ''}` };
+  if (e.state === 'blocked') return { finished: false, why: `its job is blocked${e.by ? ` by ${[].concat(e.by).join(' and ')}` : ''}: ${e.why}` };
+  return { finished: false, why: e.why };
+}
+
+// The change-signals the store lacks (PR 8): for each module the store holds settled while the facts give it work, one fact
+// telling the store of it — requirement.changed for an unmet requirement or a change of meaning, notice.arrived for a notice,
+// walk.flaw for a flaw — so the machine re-enters it (needs-work; or, at/before the merge-frontier, reentry_pending for the
+// next round) instead of the picker handing out a job the machine refuses or the work stranding. The tool is the store's only
+// writer: this is the fact a requirement change or a recorded flaw should have sent. Keyed by the module, the round and the
+// work's content, so a re-run collapses and the same work found again in a later round is told again.
+const SIGNAL_CAP = 20;
+export function storeSignals(view, states, hash) {
   const out = [];
-  for (const module of [...names].sort((a, b) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9))) {
-    const prev = entryOf(view, module) || {};
-    const pr = openJob(view, module);
-    const keep = prev.restarted ? { restarted: prev.restarted } : {};
-    if (pr) {
-      const b = blockOf(view, pr);
-      const arch = archBlocked(view, module, pr);
-      if (b?.holds) out.push({ module, state: 'blocked', pull_request: pr.number, by: b.by, why: b.why, ...keep });
-      else if (b && readyAgain(view, module, pr)) out.push({ module, state: 'has work', pull_request: pr.number, ready_again: true, ...keep });
-      else if (arch) out.push({ ...arch });
-      else out.push({ module, state: 'open', pull_request: pr.number, ...keep });
-    } else {
-      const f = finished(view, module);
-      out.push(f.finished ? { module, state: 'finished', why: f.why } : { module, state: 'has work', why: f.why });
-    }
+  const r = view.round || {};
+  for (const s of states.filter((x) => x.settled)) {
+    const w = workOf(view, s.module);
+    const lines = workLines(w).slice(0, SIGNAL_CAP);
+    const first = w.mine[0];
+    let kind; let body;
+    if (w.reqs.length || first?.kind === 'meaning') { kind = 'requirement.changed'; body = { module: s.module, req: w.reqs[0] || first.item, work: lines }; }
+    else if (first?.kind === 'notice') { kind = 'notice.arrived'; body = { module: s.module, provider: first.from ?? null, pr: first.merged ?? null, items: [], places: [] }; }
+    else { kind = 'walk.flaw'; body = { module: s.module, flaw: first?.flaw ?? null, link: first?.link ?? null, work: lines }; }
+    const key = `store.signal:${kind}:${s.module}:${r.tranche ?? '-'}:${r.round ?? '-'}:${hash(JSON.stringify(body)).slice(0, 16)}`;
+    out.push({ module: s.module, lines, event: { key, kind, body } });
   }
   return out;
 }
 
 // Slots in use: open job pull requests not blocked (nor blocked and waiting to be handed out
-// again), plus the live walking sessions of the round record (build text 5, section 2).
+// again), plus the live walking sessions of the round record (build text 5, section 2). Where a store is read (PR 8) the jobs
+// are the store's occupancy — its slot holders, reconciled against session liveness (a session's end frees its slot) — less
+// a job ready again after its block, which the store already counts and the GitHub path counts once it is handed out again.
+// The walking sessions stay the round record's on both paths (the store's occupancy counts jobs only).
 export function slots(view, states) {
   const note = view.notes.filter((n) => n.kind === 'slot-number').sort((a, b) => String(b.written).localeCompare(String(a.written)))[0];
   const share = note ? Number(note.number) : Number(view.cfg.slots?.share ?? view.cfg.slots?.default ?? 8);
-  const jobs = states.filter((s) => s.state === 'open').length;
+  const again = new Set(states.filter((s) => s.ready_again).map((s) => s.module));
+  const jobs = Array.isArray(view.store?.holders) ? view.store.holders.filter((h) => !again.has(h.module)).length
+    : states.filter((s) => s.state === 'open').length;
   const walkers = (view.round.walks || []).flatMap((w) => w.sessions || []).filter((s) => s.live).length;
   return { share, inUse: jobs + walkers, from: note ? `the owner's slot number (${note.words || note.number})` : 'process.json' };
 }
@@ -290,7 +404,9 @@ export function providersBlockingConversion(view, charter) {
     const pr = openJob(view, m.name);
     if (!pr || view.jobBlock(pr.number)?.kind !== 'conversion') continue; // only a conversion blocked on a provider counts
     const b = blockOf(view, pr);
-    if (b?.holds) for (const by of [].concat(b.by)) out.add(by);
+    // where the store declares the module, its build_state says whether the block still holds (PR 8); the record names `by`
+    const st = storeStateOf(view, m.name);
+    if (b && (st ? st.build_state === 'blocked-provider' : b.holds)) for (const by of [].concat(b.by)) out.add(by);
   }
   return out;
 }
@@ -331,8 +447,8 @@ export function charterAllows(charter, view, module, w, unblockers = null) {
   return true;
 }
 
-// 9. The modules with work now.
-const readyWork = (view, states) => states.filter((s) => s.state === 'has work' && (s.ready_again || workOf(view, s.module).any));
+// 9. The modules with work now; on the store's path, not one it holds frozen or settled (followStore).
+const readyWork = (view, states) => states.filter((s) => s.state === 'has work' && !s.frozen && !s.settled && (s.ready_again || workOf(view, s.module).any));
 // 9. Ranked: any module the owner put first, then the earliest in order.
 function rankReady(view, ready) {
   const order = new Map(view.modules.map((m) => [m.name, m.order]));
@@ -389,7 +505,9 @@ export function roundDone(view, states) {
         ? { done: false, line: `${s.module}: blocked${by}, which an open job of the round can clear: ${s.why}` }
         : { done: true, line: `${s.module}: blocked${by}, carried into the next round: ${s.why}` };
     }
-    if (s.state === 'open') return { done: false, line: `${s.module}: open, pull request ${s.pull_request}` };
+    if (s.state === 'open') return { done: false, line: `${s.module}: open, ${s.pull_request != null ? `pull request ${s.pull_request}` : s.why}` };
+    // the store's path: work the store holds frozen this round is carried into the next, as a block no open job can clear is
+    if (s.frozen) return { done: true, line: `${s.module}: has work, carried into the next round (${s.why})` };
     return { done: false, line: `${s.module}: has work${s.ready_again ? ', its block ended; ready again' : ''}${s.why ? ` (${s.why})` : ''}` };
   });
   return { done: lines.every((l) => l.done), lines: lines.map((l) => l.line) };

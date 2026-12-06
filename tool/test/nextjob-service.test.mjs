@@ -5,8 +5,8 @@
 // (fail-safe). The GitHub path is unchanged and covered by round.test.mjs / commands.test.mjs; these cover the service branch only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nextJob, roundOpenCmd } from '../lib/commands.mjs';
-import { git } from '../lib/util.mjs';
+import { branch, finishedCmd, nextJob, open, roundDoneCmd, roundOpenCmd } from '../lib/commands.mjs';
+import { Fail, git } from '../lib/util.mjs';
 import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
 const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
@@ -19,18 +19,35 @@ function repo() {
   return root;
 }
 
-// A fake state service: GET /records -> the records map (serviceReadRecords' shape), GET /next -> the /next view, POST
-// /events -> captured. `down` throws an unreachable error, as a real outage does.
-function fakeService({ records = {}, next = null, down = false } = {}) {
+// A fake state service: GET /records -> the records map (serviceReadRecords' shape), GET /next -> the /next view, GET
+// /build-states and /build-plan -> the store's build_state answers (PR 8; by default none declared, so every module is read
+// from the facts as before), POST /events -> captured. `fold` folds a change-signal into `states` as the reducer would (a
+// settled module re-enters needs-work, or keeps settled with reentry_pending at/before the frontier). `old` answers 404 for the
+// build_state views, as a service before them does. `down` throws an unreachable error, as a real outage does.
+function fakeService({ records = {}, next = null, states = {}, plan = {}, fold = false, old = false, down = false } = {}) {
   const posted = [];
+  const reads = [];
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
     if (down) { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
+    if (method === 'GET') reads.push(path);
     if (method === 'GET' && /\/records$/.test(path)) return records;
     if (method === 'GET' && /\/next(\?|$)/.test(path)) return next;
-    if (method === 'POST' && /\/events$/.test(path)) { posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false }; }
+    if (method === 'GET' && /\/build-(states|plan)$/.test(path)) {
+      if (old) throw new Fail('the state service answered 404: no such route');
+      return path.endsWith('states') ? states : plan;
+    }
+    if (method === 'POST' && /\/events$/.test(path)) {
+      posted.push(body);
+      const m = states[body.body?.module];
+      const f = plan.frontier;
+      if (fold && m && m.build_state === 'settled' && ['requirement.changed', 'walk.flaw', 'notice.arrived'].includes(body.kind)) {
+        if (f && m.order <= f.order) m.reentry_pending = true; else m.build_state = 'needs-work';
+      }
+      return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false };
+    }
     throw new Error(`fake service: no ${method} ${path}`);
   };
-  return { call, posted };
+  return { call, posted, reads };
 }
 
 const baseRecords = (over = {}) => ({
@@ -207,4 +224,151 @@ test('next-job on the service backend still refuses while the owner\'s stop stan
   });
   const { ctx } = ctxFor(repo(), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => nextJob(ctx), /stop stands/);
+});
+
+// PR 8 of the build-plan redesign: on the service backend the picker follows the store's build_state (one consumer path) —
+// GitHub's facts give the work's content, the store decides each module's state. The GitHub backend is unchanged (round.test).
+const ORDINARY = { charter: { kind: 'ordinary', n: null, words: 'Refactor', notices: 'hold', fed: true } };
+const st = (build_state, order, extra = {}) => ({ build_state, order, converted: build_state !== 'needs-conversion', own_fail_count: 0, reentry_pending: false, notice_open: false, ...extra });
+const refactorRepo = () => { const gh = fakeGitHub(); converted(gh, ['dates', 'orders']); return gh; }; // orders has R2 not yet met
+
+test('PR 8: next-job reads the store\'s build_state on the service backend, and hands out what the store holds needs-work', () => {
+  const svc = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders: st('needs-work', 2) }, plan: { frontier: null, slots: { holders: [] } } });
+  const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call });
+  assert.equal(nextJob(ctx), 0);
+  assert.deepEqual(out.slice(0, 4), ['module: orders', 'branch: job/orders.2', 'work: R2', 'kind: ordinary']); // the output is unchanged
+  assert.ok(svc.reads.some((p) => p.endsWith('/build-states')) && svc.reads.some((p) => p.endsWith('/build-plan')));
+  assert.ok(!svc.posted.some((e) => /^store\.signal:/.test(e.key)), 'the store knew the work: nothing is told');
+});
+
+test('PR 8: a module the store holds frozen gets no job though GitHub\'s recompute gives one; round-done carries it to the next round', () => {
+  // orders has R2 not yet met (GitHub's recompute would hand it out), but a merge at/before it froze it this round
+  for (const [orders, frontier] of [[st('needs-work', 2), { module: 'orders', order: 2, pr: 50 }], [st('merged-frozen', 2), null]]) {
+    const svc = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders }, plan: { frontier, slots: { holders: [] } } });
+    const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call });
+    assert.equal(nextJob(ctx), 0);
+    const text = out.join('\n');
+    assert.doesNotMatch(text, /module: orders/, orders.build_state);
+    assert.match(text, /none ready; slots in use 0 of 8/);
+    assert.match(text, /waiting for the next round \(the store holds them frozen this round\): orders/);
+    const put = svc.posted.filter((e) => e.kind === 'record.put' && e.body.key === 'round').at(-1);
+    assert.ok(put.body.data.data.modules.some((m) => m.module === 'orders' && m.state === 'has work' && m.frozen === true), 'the round record mirrors it frozen');
+    out.length = 0;
+    assert.equal(roundDoneCmd(ctx), 0);
+    assert.equal(out[0], 'done');
+    assert.match(out.join('\n'), /orders: has work, carried into the next round \(.*frozen in the store/);
+    out.length = 0;
+    assert.equal(finishedCmd(ctx, 'orders'), 0);
+    assert.match(out[0], /^not finished: .*its work waits for the next round/);
+  }
+});
+
+test('PR 8: a module the store holds settled while the repo gives it work is told to the store first, then follows its answer', () => {
+  // the store takes the change (fold): orders re-enters needs-work and is handed out in the same call
+  const svc = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders: st('settled', 2) }, plan: { frontier: null, slots: { holders: [] } }, fold: true });
+  const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call });
+  assert.equal(nextJob(ctx), 0);
+  const told = svc.posted.filter((e) => /^store\.signal:/.test(e.key));
+  assert.equal(told.length, 1);
+  assert.equal(told[0].kind, 'requirement.changed');
+  assert.equal(told[0].body.module, 'orders');
+  assert.match(told[0].key, /^store\.signal:requirement\.changed:orders:t3:1:[0-9a-f]{16}$/);
+  const text = out.join('\n');
+  assert.match(text, /note: orders has work \(R2\) the store did not know, holding it settled; told it \(requirement\.changed\)/);
+  assert.match(text, /module: orders/);
+  // the store has not taken it (no fold): no job, and the hold is named — never a job the machine refuses (job-on-settled-module)
+  const svc2 = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders: st('settled', 2) }, plan: { frontier: null, slots: { holders: [] } } });
+  const t2 = ctxFor(repo(), refactorRepo(), { serviceCall: svc2.call });
+  assert.equal(nextJob(t2.ctx), 0);
+  assert.doesNotMatch(t2.out.join('\n'), /module: orders/);
+  assert.match(t2.out.join('\n'), /held: the store holds orders settled/);
+  // frozen: the store keeps it settled with reentry_pending (it re-enters at the round boundary); no job this round
+  const svc3 = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders: st('settled', 2) }, plan: { frontier: { module: 'orders', order: 2, pr: 50 }, slots: { holders: [] } }, fold: true });
+  const t3 = ctxFor(repo(), refactorRepo(), { serviceCall: svc3.call });
+  assert.equal(nextJob(t3.ctx), 0);
+  assert.equal(svc3.posted.filter((e) => /^store\.signal:/.test(e.key)).length, 1);
+  assert.equal(t3.out.filter((l) => /^note: orders has work/.test(l)).length, 1);
+  assert.match(t3.out.join('\n'), /waiting for the next round \(the store holds them frozen this round\): orders/);
+  assert.doesNotMatch(t3.out.join('\n'), /module: orders|held: the store holds/);
+});
+
+test('PR 8: the store decides converted — a module it holds needs-conversion gets its conversion, never an ordinary job', () => {
+  // GitHub shows orders' conversion merged; the store holds it needs-conversion (e.g. a drop reverted it), so the machine would
+  // refuse an ordinary job (ordinary-job-before-conversion): the pick follows the store
+  const svc = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders: st('needs-conversion', 2) }, plan: { frontier: null, slots: { holders: [] } } });
+  const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call });
+  assert.equal(nextJob(ctx), 0);
+  assert.deepEqual(out.slice(0, 4), ['module: orders', 'branch: job/orders.2', 'work: conversion: bring the module into the coding standard (its other work waits for its next job: R2)', 'kind: conversion']);
+});
+
+test('PR 8: the slots are the store\'s occupancy, and a job the store holds blocked is not counted nor handed out', () => {
+  // share 1; dates has an open job pull request with no block record — the GitHub path counts it and hands out nothing. The store
+  // holds it blocked-provider (its slot freed), so orders' work takes the free slot.
+  const root = makeRepo({ ...serviceFiles(), 'process.json': config({ ...STATE, slots: { default: 8, share: 1 } }) });
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  const gh = refactorRepo();
+  gh.createPR('o/product', { head: 'job/dates.2', base: 'tranche', title: 'dates: job 2', draft: false });
+  const svc = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('blocked-provider', 1), orders: st('needs-work', 2) }, plan: { frontier: null, slots: { holders: [] } } });
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  assert.equal(nextJob(ctx), 0);
+  assert.match(out.join('\n'), /module: orders/);
+  assert.match(out.join('\n'), /slots in use 1 of 1/);
+  const put = svc.posted.filter((e) => e.kind === 'record.put' && e.body.key === 'round').at(-1);
+  assert.ok(put.body.data.data.modules.some((m) => m.module === 'dates' && m.state === 'blocked'));
+  // the store's occupancy full (its holder's session live): no free slot, as the store says
+  const svc2 = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('in-progress', 1), orders: st('needs-work', 2) }, plan: { frontier: null, slots: { holders: [{ module: 'dates', pr: 1 }] } } });
+  const t2 = ctxFor(root, gh, { serviceCall: svc2.call });
+  assert.equal(nextJob(t2.ctx), 0);
+  assert.match(t2.out.join('\n'), /no free slot: 1 in use of 1/);
+});
+
+test('PR 8: the halt and gating-unknown still hold on the store\'s path', () => {
+  const states = { dates: st('settled', 1), orders: st('needs-work', 2) };
+  const svc = fakeService({ records: baseRecords(), next: { charter: { kind: null, fed: false } }, states, plan: { frontier: null, slots: { holders: [] } } });
+  const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call });
+  assert.equal(nextJob(ctx), 0);
+  assert.match(out.join('\n'), /gating-unknown/);
+  assert.doesNotMatch(out.join('\n'), /module: orders/);
+  const halted = fakeService({ records: baseRecords({ stop: { data: { stopped: true, words: 'halt' }, words: '' } }), next: ORDINARY, states, plan: {} });
+  assert.throws(() => nextJob(ctxFor(repo(), refactorRepo(), { serviceCall: halted.call }).ctx), /stop stands/);
+});
+
+test('PR 8: a service too old to answer the build_state views (404): the module states are worked out from GitHub, and it says so', () => {
+  const svc = fakeService({ records: baseRecords(), next: ORDINARY, old: true });
+  const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call });
+  assert.equal(nextJob(ctx), 0);
+  assert.match(out[0], /^note: the state service does not answer \/build-states/);
+  assert.equal(out[1], 'module: orders');
+});
+
+test('PR 8: round open tells the store of a settled module\'s work before the round record makes the boundary', () => {
+  const svc = fakeService({ records: baseRecords(), states: { dates: st('settled', 1), orders: st('settled', 2) }, plan: { frontier: null, slots: { holders: [] } } });
+  const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call, nowMs: () => Date.parse('2026-12-02T10:00:00Z') });
+  assert.equal(roundOpenCmd(ctx, {}), 0);
+  assert.match(out.join('\n'), /opened t3 round 2/);
+  const told = svc.posted.findIndex((e) => /^store\.signal:requirement\.changed:orders:/.test(e.key));
+  const put = svc.posted.findIndex((e) => e.kind === 'record.put' && e.body.key === 'round');
+  assert.ok(told >= 0 && put > told, 'the change is told before the round record');
+  // the verdicts stay the facts' (the DONE evidence): orders has work, dates is finished
+  const mods = svc.posted[put].body.data.data.modules;
+  assert.equal(mods.find((m) => m.module === 'orders').state, 'has work');
+  // at the boundary nothing is marked frozen: the record opens the next round, whose frontier is reset
+  const svc2 = fakeService({ records: baseRecords(), states: { dates: st('settled', 1), orders: st('needs-work', 2) }, plan: { frontier: { module: 'orders', order: 2, pr: 50 }, slots: { holders: [] } } });
+  assert.equal(roundOpenCmd(ctxFor(repo(), refactorRepo(), { serviceCall: svc2.call }).ctx, {}), 0);
+  const entry = svc2.posted.find((e) => e.kind === 'record.put' && e.body.key === 'round').body.data.data.modules.find((m) => m.module === 'orders');
+  assert.deepEqual([entry.state, entry.frozen], ['has work', undefined]);
+});
+
+test('PR 8: open writes the kind the store\'s build_state gives (as next-job picked it), so the machine takes the job', () => {
+  const svc = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders: st('needs-conversion', 2) }, plan: {} });
+  const gh = refactorRepo(); // GitHub shows orders' conversion merged
+  const { ctx } = ctxFor(repo(), gh, { serviceCall: svc.call });
+  branch(ctx, 'job/orders.2');
+  assert.equal(open(ctx, { _: [], module: 'orders' }), 0);
+  assert.equal(svc.posted.find((e) => e.kind === 'job.kind').body.kind, 'conversion');
+  const svc2 = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders: st('needs-work', 2) }, plan: {} });
+  const t2 = ctxFor(repo(), refactorRepo(), { serviceCall: svc2.call });
+  branch(t2.ctx, 'job/orders.2');
+  assert.equal(open(t2.ctx, { _: [], module: 'orders' }), 0);
+  assert.equal(svc2.posted.find((e) => e.kind === 'job.kind').body.kind, 'ordinary');
 });

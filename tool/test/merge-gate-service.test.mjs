@@ -101,3 +101,23 @@ test('merge on the service backend holds when the store does not list the job re
   assert.ok(!gh.s.calls.some((c) => c[0] === 'merge'));
   assert.match(out.join('\n'), /not merged: blocked by dates/);
 });
+
+test('PR 8: the merge gate on the service backend is the store\'s alone — GitHub\'s recompute of the wait is not consulted', () => {
+  // dates (a provider orders uses) has an open job on GitHub, which the GitHub path's jobWaits would hold the merge on. The store
+  // says the merge goes ("merges": e.g. dates' job is blocked or its module settled) — one consumer path, the store's answer.
+  const gh = fakeGitHub();
+  gh.createPR('o/product', { head: 'job/dates.2', base: 'tranche', draft: false });
+  const pr = jobPR(gh);
+  const svc = fakeService({ queue: { ready: [{ pr: pr.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] } });
+  const { ctx, out } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
+  assert.equal(merge(ctx, pr.number), 0);
+  assert.ok(gh.s.calls.some((c) => c[0] === 'merge' && c[1] === pr.number), 'merged on the store\'s verdict');
+  assert.doesNotMatch(out.join('\n'), /waits for dates/);
+  // and the reverse: GitHub shows no open provider job, the store says it waits — it holds
+  const gh2 = fakeGitHub();
+  const pr2 = jobPR(gh2);
+  const svc2 = fakeService({ queue: { ready: [{ pr: pr2.number, module: 'orders', verdict: 'waits', uses_known: true, holders: [{ module: 'dates', pr: 5 }] }], not_ready: [] } });
+  const t2 = ctxFor(makeRepo(serviceFiles()), gh2, { serviceCall: svc2.call });
+  assert.equal(merge(t2.ctx, pr2.number), 0);
+  assert.ok(!gh2.s.calls.some((c) => c[0] === 'merge'));
+});

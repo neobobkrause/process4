@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { close, finishedCmd, nextJob, open, push, roundDoneCmd, branch, stateWrite } from '../lib/commands.mjs';
-import { dropMergedAt, hasConverted, charterAllows, gatingUnknown, providersBlockingConversion } from '../lib/round.mjs';
+import { dropMergedAt, hasConverted, charterAllows, chooseNext, finishedIn, gatingUnknown, moduleStates, providersBlockingConversion, slots, storeSignals } from '../lib/round.mjs';
 import { parseBlock } from '../lib/github.mjs';
 import { mark } from '../lib/state.mjs';
 import { git } from '../lib/util.mjs';
@@ -427,6 +427,103 @@ test('charter gating fed (PR 5, finding (f)): a store charter that is not fed ho
   const conv = { kind: 'conversions-only', words: 'convert', notices: 'hold', fed: true };
   assert.equal(charterAllows(conv, view, 'orders', { kind: 'conversion' }), true);
   assert.equal(charterAllows(conv, view, 'orders', { kind: 'ordinary' }), false);
+});
+
+// PR 8 of the build-plan redesign: one runtime consumer path. A view as readView gives it, with `store` (the service's
+// /build-states + /build-plan answer) or none (the GitHub backend, a rebuild). dates: R1 not yet met; pricing: an open job
+// (#10); orders: nothing to do; each converted on GitHub.
+function storeView(store, { prs = [{ number: 10, state: 'open', head: { ref: 'job/pricing.2' } }], jobRecords = {}, waiting = [], round = { tranche: 't1', round: 3 } } = {}) {
+  const modules = [{ name: 'dates', order: 1 }, { name: 'pricing', order: 2 }, { name: 'orders', order: 3 }];
+  const view = {
+    cfg: { slots: { share: 4 } }, modules, prs, merged: [], round, notes: [], waiting, store,
+    requirements: { dates: '- **R1** [not yet met] one\n', pricing: '- **R1** [met] one\n', orders: '- **R1** [met] one\n' },
+    converted: (m) => (view.store?.states?.[m] ? view.store.states[m].build_state !== 'needs-conversion' : true),
+    jobBlock: (n) => ({ kind: n === 10 ? 'ordinary' : 'conversion' }),
+    jobRecord: (n) => jobRecords[n] ?? null,
+  };
+  return view;
+}
+const bs = (build_state, order, extra = {}) => ({ build_state, order, converted: build_state !== 'needs-conversion', reentry_pending: false, ...extra });
+
+test('PR 8: with no store (the GitHub backend, a rebuild), and with a store that agrees, the module states are the same', () => {
+  const github = moduleStates(storeView(null));
+  assert.deepEqual(github, [
+    { module: 'dates', state: 'has work', why: 'no job yet' },
+    { module: 'pricing', state: 'open', pull_request: 10 },
+  ]);
+  assert.deepEqual(moduleStates(storeView({ states: {}, frontier: null, holders: [] })), github); // nothing declared: the facts
+  const agree = { states: { dates: bs('needs-work', 1), pricing: bs('in-progress', 2), orders: bs('settled', 3) }, frontier: null, holders: [{ module: 'pricing', pr: 10 }] };
+  assert.deepEqual(moduleStates(storeView(agree)), github);
+  assert.deepEqual(slots(storeView(null), github), slots(storeView(agree), github)); // 1 in use either way
+});
+
+test('PR 8: where the store and the facts differ, the store\'s build_state decides the module state', () => {
+  const view = (states, frontier = null, opts) => storeView({ states, frontier, holders: [] }, opts);
+  // the store holds pricing's job blocked on a provider (GitHub has no block record): blocked, not open
+  assert.deepEqual(moduleStates(view({ pricing: bs('blocked-provider', 2) }))[1], { module: 'pricing', state: 'blocked', pull_request: 10, why: 'the store holds its job blocked on a provider' });
+  // held-flaw: blocked with no `by` (a design question with ARCH), so round-done carries it
+  assert.equal(moduleStates(view({ pricing: bs('held-flaw', 2) }))[1].state, 'blocked');
+  assert.equal(moduleStates(view({ pricing: bs('held-flaw', 2) }))[1].by, undefined);
+  // the job's record still says blocked, but the store saw the block end: open
+  const rec = { 10: { blocked: { by: 'dates', why: 'w' }, at: '2026-12-01T00:00:00Z' } };
+  assert.equal(moduleStates(storeView(null, { jobRecords: rec }))[1].state, 'blocked');
+  assert.deepEqual(moduleStates(view({ pricing: bs('in-progress', 2) }, null, { jobRecords: rec }))[1], { module: 'pricing', state: 'open', pull_request: 10 });
+  // dates has work on GitHub: frozen by the merge-frontier, or merged this round — no job this round; settled — the store is told
+  const frozen = moduleStates(view({ dates: bs('needs-work', 1) }, { module: 'pricing', order: 2, pr: 9 }))[0];
+  assert.equal(frozen.frozen, true);
+  assert.match(frozen.why, /^no job yet; frozen in the store, at\/before the merge-frontier \(pricing, pull request 9\)/);
+  assert.equal(moduleStates(view({ dates: bs('merged-frozen', 1) }))[0].frozen, true);
+  const settled = moduleStates(view({ dates: bs('settled', 1) }))[0];
+  assert.equal(settled.settled, true);
+  // a frozen settled module the store already holds reentry_pending is told: only frozen (it re-enters at the boundary)
+  const told = moduleStates(view({ dates: bs('settled', 1, { reentry_pending: true }) }, { module: 'pricing', order: 2, pr: 9 }))[0];
+  assert.equal(told.frozen, true);
+  assert.equal(told.settled, undefined);
+  // neither is ready: the picker hands nothing out
+  for (const states of [{ dates: bs('settled', 1) }, { dates: bs('merged-frozen', 1) }]) {
+    const v = view(states);
+    const ms = moduleStates(v);
+    assert.equal(chooseNext(v, ms, slots(v, ms), undefined).pick, null);
+  }
+  // finishedIn: unchanged where the store changes nothing; otherwise the store's state, with its ground
+  assert.deepEqual(finishedIn(storeView(null), 'pricing'), { finished: false, why: 'its job is open: pull request 10' });
+  assert.deepEqual(finishedIn(view({ pricing: bs('in-progress', 2) }), 'pricing'), { finished: false, why: 'its job is open: pull request 10' });
+  assert.match(finishedIn(view({ pricing: bs('blocked-provider', 2) }), 'pricing').why, /^its job is blocked: the store holds/);
+});
+
+test('PR 8: the slots are the store\'s holders, less a job ready again after its block (counted once it is handed out)', () => {
+  const rec = { 10: { blocked: { by: 'dates', why: 'w' }, at: '2026-12-01T00:00:00Z' } };
+  const v = storeView({ states: { pricing: bs('in-progress', 2) }, frontier: null, holders: [{ module: 'pricing', pr: 10 }, { module: 'orders', pr: 11 }] }, { jobRecords: rec });
+  v.merged = [{ module: 'dates', merged_at: '2026-12-02T00:00:00Z' }]; // the block ended: pricing is ready again
+  const ms = moduleStates(v);
+  assert.equal(ms[1].ready_again, true);
+  assert.equal(slots(v, ms).inUse, 1);
+  // the GitHub path counts the open (not blocked) jobs, as before
+  assert.equal(slots(storeView(null), moduleStates(storeView(null))).inUse, 1);
+});
+
+test('PR 8: storeSignals tells the store of a settled module\'s work by its kind, keyed by the module, the round and the content', () => {
+  const hash = (t) => `h${t.length}`.padEnd(20, '0');
+  const settled = { states: { dates: bs('settled', 1), orders: bs('settled', 3) }, frontier: null, holders: [] };
+  const v = storeView(settled, { waiting: [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7 }] });
+  const sig = storeSignals(v, moduleStates(v), hash);
+  assert.deepEqual(sig.map((x) => [x.module, x.event.kind]), [['dates', 'requirement.changed'], ['orders', 'notice.arrived']]);
+  assert.deepEqual(sig[0].event.body, { module: 'dates', req: 'R1', work: ['R1'] });
+  assert.match(sig[0].event.key, /^store\.signal:requirement\.changed:dates:t1:3:h/);
+  assert.deepEqual(sig[1].event.body, { module: 'orders', provider: 'dates', pr: 7, items: [], places: [] });
+  const flaw = storeView(settled, { waiting: [{ module: 'orders', kind: 'walk-flaw', flaw: 'F1', link: 'https://x' }] });
+  assert.equal(storeSignals(flaw, moduleStates(flaw), hash)[1].event.kind, 'walk.flaw');
+  // nothing settled, nothing told; the GitHub path has no store and tells nothing
+  assert.deepEqual(storeSignals(storeView(null), moduleStates(storeView(null)), hash), []);
+});
+
+test('PR 8: a blocked conversion\'s providers follow the store\'s block where it declares the module', () => {
+  const rec = { 10: { blocked: { by: 'dates' }, at: '2026-12-03T19:00:00Z' } };
+  const charter = { kind: 'conversions-only', notices: 'hold', fed: true };
+  const conv = (states) => { const v = storeView(states && { states, frontier: null, holders: [] }, { jobRecords: rec }); v.jobBlock = () => ({ kind: 'conversion' }); return v; };
+  assert.deepEqual([...providersBlockingConversion(conv(null), charter)], ['dates']); // GitHub: the record holds
+  assert.deepEqual([...providersBlockingConversion(conv({ pricing: bs('blocked-provider', 2) }), charter)], ['dates']);
+  assert.deepEqual([...providersBlockingConversion(conv({ pricing: bs('in-progress', 2) }), charter)], []); // the store saw it end
 });
 
 test('push warns when tracked changes were left uncommitted, and is quiet when the tree is clean (the job-commit fix)', () => {

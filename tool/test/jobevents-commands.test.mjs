@@ -132,6 +132,7 @@ test('open sends a canonical job.opened plus separate job.kind and job.starter',
     };
     const call = (_cfg, path, { method = 'GET', body } = {}) => {
       if (method === 'GET' && /\/records$/.test(path)) return records;
+      if (method === 'GET' && /\/build-(states|plan)$/.test(path)) return {}; // PR 8: open reads the store's build_state (none declared)
       if (method === 'POST' && /\/events$/.test(path)) { posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false }; }
       throw new Error(`fake service: no ${method} ${path}`);
     };
