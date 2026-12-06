@@ -19,7 +19,7 @@ import { servicePushLease, serviceView } from './lib/stateservice.mjs';
 import { recordStore } from './lib/recordstore.mjs';
 import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from './lib/walk.mjs';
 import { releasePrepare, releasePublish } from './lib/release.mjs';
-import { exportState, importState, reconcileState } from './lib/migrate.mjs';
+import { exportState, importState, reconcileState, usesMigrate } from './lib/migrate.mjs';
 import { briefCmd, planCmd as nextWorkCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd, dashboardCmd } from './lib/reports.mjs';
 import { askCmd } from './lib/interface.mjs';
 import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd, planCmd, planSetCmd, planAdvanceCmd } from './lib/charter.mjs';
@@ -82,6 +82,7 @@ const commands = {
   'state export': (ctx, a) => exportState(ctx, a),
   'state import': (ctx, a) => importState(ctx, a),
   reconcile: (ctx) => reconcileState(ctx),
+  'uses migrate': (ctx, a) => usesMigrate(ctx, a),
   brief: (ctx, a) => briefCmd(ctx, a),
   'next-work': (ctx, a) => nextWorkCmd(ctx, a),
   owed: (ctx, a) => owedCmd(ctx, a),
@@ -160,6 +161,7 @@ export const HELP = {
   'state export': "state export [--to-issue] [--out <file>]: reads the current product's state service (process.json state.url/state.product, or the environment). With --to-issue, writes each of the service's records into this repository's GitHub shared-state issue (making the issue and any missing records, rewritten in place) so the GitHub backend can resume. Otherwise writes a JSON backup of the records and the whole event log to --out <file>, or prints it. Reads the service; never writes to it.",
   'state import': 'state import: ROOT runs this once (re-runnable) to populate the product\'s state service from the current GitHub state: the shared-state records, the module list with each module\'s converted state, and every job pull request\'s facts (opened, tests, blocked, merged or closed). Each event carries a natural idempotency key, so an unchanged re-run collapses to duplicates and a changed fact is a 409 (run reconcile); events are sent in ascending time order (the module list first, the records last) with the import key.',
   reconcile: 'reconcile: GitHub wins on PR facts. Re-reads every job pull request and re-sends its facts (opened, tests, blocked, merged, closed) under the same keys import uses, so a fact the store already holds is a duplicate and one missing after an outage is written. It also re-sends the module list (each module\'s real direct providers, order and converted state, read from the code) under the shared content-hash key, repairing a module\'s providers the store lacks (each push\'s uses refresh keeps them in step); unchanged, it collapses to a duplicate. It is disaster recovery: the normal path reads the store. It sends no time (the service stamps each now, so a correction is never forced into the past) and touches no shared-state record. Exit 1 if any fact conflicts with what the store holds.',
+  'uses migrate': 'uses migrate [--write-copies] [--dry-run]: ROOT or ARCH runs this once (re-runnable) on the service backend to move the converted modules\' uses data into the store, in one run: at the tranche branch\'s tip (main where there is none) it sends each module\'s uses file as uses.projected under the natural key a merge uses (module, tip, reader version), through the outage spool, skipping a module the store already holds at the same uses file, so a re-run collapses to duplicates; with --write-copies (the checkout at the tip), writes <module>.copies.json from the hand-written copies of each module whose uses file holds some and that has none yet, so its uses file stays byte for byte the same (the role commits it by the ordinary flow). --dry-run sends and writes nothing. Prints a bounded summary; exit 1 on any failure.',
   brief: 'brief [--role <r>] [--session <s>] [--y] [--max <n>] [--now <t>] [--asof <t>]: a role\'s brief from the state service, as one bounded block of text already rendered by the view (its lists cut to fit --max bytes, default 8000). --y applies rule Y; --asof reads the views as they stood at that time. Reads the service only; needs state.url/state.product (process.json or the environment).',
   'next-work': 'next-work [--now <t>] [--asof <t>]: the next work the charter allows, from the state service — the module order, the conversions, the open jobs, the waiting work and the slots (the /next view); "cannot say" where the order or a module\'s conversion is not recorded. Reads the service only.',
   owed: 'owed --session <s> [--y] [--now <t>] [--asof <t>]: what a session still owes from the state service — archives of the sessions it started whose jobs ended, notify after its merges, merges no longer waiting (ARCH), a test run after a notice (a job). Reads the service only.',
@@ -200,7 +202,7 @@ export const HELP = {
 };
 
 // GitHub is reached only for commands that need it; `run`, `listing` and `check` read the checkout alone.
-const LOCAL = new Set(['listing', 'check', 'uses', 'doc map', 'doc check', 'doc home', 'doc update', 'doc archive', 'sizes', 'self-test verdict']);
+const LOCAL = new Set(['listing', 'check', 'uses', 'uses migrate', 'doc map', 'doc check', 'doc home', 'doc update', 'doc archive', 'sizes', 'self-test verdict']);
 export function context(name, overrides = {}) {
   const root = overrides.root || repoRoot();
   const ctx = {
