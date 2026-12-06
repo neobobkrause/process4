@@ -54,4 +54,6 @@ pool and general test-selection all ride on it):
   (head-freshness emit) verify at the trial; transitive-vs-direct over-hold noted (safe).
 - `uses-store-targeted-06dec.md`: the uses data is held as one whole block per module (PR 9/11) but read by provider; on
   civicsmith 41 of 64 modules exceed the 200 KB cap and `notify` reads every module's whole uses twice per merge. Options
-  A (no change), B (lift the cap, R2), C (a targeted reference index by provider/item; recommended) put to the owner.
+  A (no change), B (lift the cap, R2), C (a targeted reference index by provider/item; recommended) put to the owner. He chose C
+  (PR 674); built PR 675, deployed. Measured after civicsmith's re-run: correct, but 184 MB of log / 475 MB database, a full set
+  re-sent per merge, and a refold of ~10.5 s locally near the Worker's start-up bound — corrections (1)-(3) in the file.
