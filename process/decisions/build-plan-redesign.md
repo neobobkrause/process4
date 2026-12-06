@@ -74,7 +74,10 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
      out of band. This feeds the reading-model and velocity principles by shrinking what every role must read.
    - **Derived state lives in the store, generated once when a module's code merges and kept** — the uses data included, so
      `notify`/`related` read one runtime truth. The hand-authored `copies` is given an **authored home** so the uses
-     derivation stays a clean function of code.
+     derivation stays a clean function of code. The uses data is held as a **targeted reference index**, not one block per
+     module: each reference (user, provider, item, kind, place) is its own small row, looked up by provider and item and by
+     user, so a read costs what changed, not the product's size; with **no per-module size limit**, since it is read a piece at
+     a time (decision 4, `process/research/uses-store-targeted-06dec.md`, option C).
    - **A surgical, bounded versioning window** is a first-class part of the interface: it answers exactly the change-questions
      the build process needs (why a module re-entered the plan, what moved since the last round, what a merge told whom), and
      retention is pruned to what a named interface question justifies; everything else ages out.
@@ -96,3 +99,5 @@ forgetting to mention some other reason that a module may need to be updated".
 On the Done definition (1): "Decision (1) agreed on your definition".
 On the terminology (2): "Decision: (2) I agree with the terminology you're using."
 On the data boundary / tool interface / versioning window (3): "(3) agreed".
+On how the uses data is held in the store (4), 6 December 2026, in PROCESS #67's session: "Decision: C, without limits on
+per-module of space (not needed because it's read a piece at a time)".
