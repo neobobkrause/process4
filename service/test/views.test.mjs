@@ -254,13 +254,16 @@ test('module.declared merges: a partial uses refresh keeps order and converted; 
     ev('20:00', 'module.declared', { modules: [{ name: 'a', order: 1, uses: [], converted: true }, { name: 'b', order: 2, uses: ['a'], converted: true }] }),
     ev('20:01', 'module.declared', { modules: [{ name: 'b', uses: ['a', 'x'] }] }),
   ]);
-  assert.deepEqual(s.modules.b, { order: 2, uses: ['a', 'x'], converted: true });
-  assert.deepEqual(s.modules.a, { order: 1, uses: [], converted: true });
+  // v9 adds the per-module machine's build_state + fields ALONGSIDE the order/uses/converted field-bag (dual-write). A declared,
+  // converted module seeds fail-safe to `needs-work` (in the plan until PR 4 proves it settled); a partial uses refresh keeps it.
+  assert.deepEqual(s.modules.b, { order: 2, uses: ['a', 'x'], converted: true, build_state: 'needs-work', own_fail_count: 0, reentry_pending: false, notice_open: false });
+  assert.deepEqual(s.modules.a, { order: 1, uses: [], converted: true, build_state: 'needs-work', own_fail_count: 0, reentry_pending: false, notice_open: false });
   const s2 = fold([
     ev('20:00', 'module.declared', { modules: [{ name: 'b', order: 2, uses: ['a'], converted: true }] }),
     ev('20:02', 'module.declared', { modules: [{ name: 'b', order: 3, uses: [], converted: false }] }),
   ]);
-  assert.deepEqual(s2.modules.b, { order: 3, uses: [], converted: false });
+  // the second declare explicitly un-converts b (converted:false), so the machine returns it to needs-conversion.
+  assert.deepEqual(s2.modules.b, { order: 3, uses: [], converted: false, build_state: 'needs-conversion', own_fail_count: 0, reentry_pending: false, notice_open: false });
   // the partial refresh is what makes the merge gate see a provider the module gained: with m3 declared with no providers,
   // an open job on m1 does not hold m3 (it would merge — the empty-uses hazard); after a push refreshes m3's head uses to
   // include m1, the same open job holds it (fail-safe/correct).

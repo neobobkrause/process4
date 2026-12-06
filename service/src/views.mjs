@@ -13,6 +13,26 @@ export function standing(j) {
   return { since: last.at };
 }
 
+// The per-module build-state machine's truth (v9, build-plan redesign): each DECLARED module's one authoritative
+// `build_state` and its three fields, with the order/converted the field-bag already holds. A pure projection for later PRs
+// (the derived plan, the reader-switch, the tool interface); it does not yet drive any existing view. Modules never declared
+// (module.declared) carry no build_state and are left out, as the machine does not track them.
+export function buildStates(s) {
+  const out = {};
+  for (const [name, m] of Object.entries(s.modules)) {
+    if (m.build_state == null) continue;
+    out[name] = {
+      build_state: m.build_state,
+      own_fail_count: m.own_fail_count || 0,
+      reentry_pending: !!m.reentry_pending,
+      notice_open: !!m.notice_open,
+      order: m.order ?? null,
+      converted: !!m.converted,
+    };
+  }
+  return out;
+}
+
 // The modules a module uses, directly or through others.
 export function usesOf(s, module) {
   const seen = new Set();
