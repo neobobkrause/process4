@@ -19,6 +19,7 @@ import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { findIssue, readAll, readRecords, writeRecord } from './state.mjs';
 import { isUsesPath } from './usesfile.mjs';
 import { sendNotices } from './jobevents.mjs';
+import { readStoreUses } from './usesstore.mjs';
 import { fail, git, run } from './util.mjs';
 
 const MODULE = /^[a-z0-9-]+$/;
@@ -280,6 +281,10 @@ export function notifyCmd(ctx, n) {
     } else {
       readerNote(ctx, treeA);
       const read = mods.filter((m) => treeB.byId.has(m));
+      // On the service backend, the uses the notices read are the store's projections where it holds the uses file each
+      // side's commit holds (PR 9, usesstore.mjs): the same content, so the same notices; any other is read as written out.
+      const fromStore = read.length ? readStoreUses(ctx, [{ dir: dirB, commit: before }, { dir: dirA, commit: after }]) : null;
+      if (fromStore?.store.length) ctx.log(`the uses of ${fromStore.store.length} module(s) read from the store`);
       const reports = new Map(read.length ? readNotices(dirB, dirA, read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion })), n, named, sameAs, mayTell).map((r) => [r.provider, r]) : []);
       for (const m of mods) {
         if (!treeB.byId.has(m)) { ctx.log(`${m} is a new module: its items are new, and nobody is told.`); continue; }
@@ -384,7 +389,10 @@ export function relatedCmd(ctx, n) {
   const base = tempBase();
   let r;
   try {
-    r = relatedList({ dir: writeOut(ctx.root, merged, base), gitRoot: ctx.root, base: baseSha, after: merged, module, uses: block.uses || [] });
+    const dir = writeOut(ctx.root, merged, base);
+    // the store's uses projections where it holds the file the merged result holds (PR 9; the same content), else the files
+    readStoreUses(ctx, [{ dir, commit: merged }], { modules: [module] });
+    r = relatedList({ dir, gitRoot: ctx.root, base: baseSha, after: merged, module, uses: block.uses || [] });
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

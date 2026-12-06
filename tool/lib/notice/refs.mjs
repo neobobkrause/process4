@@ -24,7 +24,7 @@ import { ts, loadReader, makeStandardProgram, forEachNode, lineOf, tagsOf, tagTe
 import { makeLister } from './listing.mjs';
 import { carrierOf } from './carriers.mjs';
 import { errorAssertionSpans, isTestCall } from './check.mjs';
-import { handCopies, makeResolver, PROVIDERS, readFacilities, readUses, sideOf, UNRESOLVED_WAIT } from '../usesfile.mjs';
+import { authoredCopies, makeResolver, PROVIDERS, readFacilities, sideOf, UNRESOLVED_WAIT } from '../usesfile.mjs';
 import { underPath } from '../util.mjs';
 
 let HOST_FACILITIES = null;
@@ -2214,12 +2214,12 @@ function readCopies({ tree, mod, files, checker, wheres, addUse, addUseAt, place
     }, { jsDoc: true });
   }
   // Data and text files: copies marked in a comment; JSON values exactly equal to an earlier module's; and the
-  // hand-written entries for copies in data files, kept as they are and read as uses.
+  // hand-written entries for copies in data files, from their authored home, kept as they are and read as uses.
   const dataUse = (provider, item, file, line) => {
     const side = sideOf(mod.entry, file) ?? 'code';
     addUseAt({ module: provider, item: topItem(provider, item) ?? item, kind: 'copy of', listed: !!topItem(provider, item) }, { file, side, line }, 'marked copy');
   };
-  const hand = handCopies(readUses(tree.root, mod.id, { cfg: tree.cfg }));
+  const hand = authoredCopies(tree.root, mod.id, { cfg: tree.cfg }); // the module's copies file, else its uses file's (PR 9)
   const handAt = new Set(hand.map((h) => `${h.file}|${h.pointer}`));
   for (const h of hand) {
     let line = 1;

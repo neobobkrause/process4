@@ -253,6 +253,58 @@ test('restart and migration: the log survives a restart; a new reducer version r
   rmSync(dir, { recursive: true, force: true });
 });
 
+// PR 9 (v13): the rich uses projection — stored per module (latest), keyed by module + commit + reader version (a re-send
+// collapses), its content read back from the log by seq, the index small, a batch read bounded, a refused body 400.
+test('uses.projected: the latest projection per module is read back whole; a re-send collapses; the index carries no content', async () => {
+  const c = w('usesproj');
+  const C1 = 'a'.repeat(40); const C2 = 'b'.repeat(40); const B1 = '1'.repeat(40); const B2 = '2'.repeat(40);
+  const uses1 = { module: 'orders', written: { commit: C1, tool: 't' }, providers: ['dates'], uses: [{ provider: 'dates', item: 'parseDay', where: [] }], outside: [], orderFaults: [], copies: [{ provider: 'dates', item: 'MAX', file: 'test/orders/x.json', pointer: '/max' }], packages: [], takesIn: [] };
+  const a = await c.append('uses.projected', { module: 'orders', commit: C1, reader_version: '5.6.3', blob: B1, uses: uses1 }, { key: `uses.projected:orders:${C1}:5.6.3` });
+  const again = await c.append('uses.projected', { module: 'orders', commit: C1, reader_version: '5.6.3', blob: B1, uses: uses1 }, { key: `uses.projected:orders:${C1}:5.6.3` });
+  assert.equal(again.duplicate, true);
+  assert.equal(again.seq, a.seq);
+  await c.append('uses.projected', { module: 'dates', commit: C1, reader_version: '5.6.3', blob: B2, uses: { module: 'dates', providers: [] } }, { key: `uses.projected:dates:${C1}:5.6.3` });
+  const idx = await c.uses();
+  assert.deepEqual(Object.keys(idx.modules).sort(), ['dates', 'orders']);
+  assert.equal(idx.modules.orders.commit, C1);
+  assert.equal(idx.modules.orders.blob, B1);
+  assert.ok(!('uses' in idx.modules.orders), 'the index carries no content');
+  const got = await c.uses({ modules: ['orders', 'dates', 'nobody'] });
+  assert.deepEqual(got.projections.orders.uses, uses1, 'the content comes back exactly as sent');
+  assert.equal(got.projections.orders.reader_version, '5.6.3');
+  assert.deepEqual(got.missing, ['nobody']);
+  assert.deepEqual(got.deferred, []);
+  // a later merge's projection replaces the module's latest
+  const uses2 = { ...uses1, providers: [] };
+  await c.append('uses.projected', { module: 'orders', commit: C2, reader_version: '5.6.3', blob: B2, uses: uses2 }, { key: `uses.projected:orders:${C2}:5.6.3` });
+  const later = await c.uses({ modules: 'orders' });
+  assert.equal(later.projections.orders.commit, C2);
+  assert.deepEqual(later.projections.orders.uses, uses2);
+  // a projection with no content (none at that commit, or too large) is indexed but read as missing
+  await c.append('uses.projected', { module: 'report', commit: C2, reader_version: '5.6.3', blob: null, uses: null }, { key: `uses.projected:report:${C2}:5.6.3` });
+  assert.equal((await c.uses()).modules.report.has, false);
+  assert.deepEqual((await c.uses({ modules: 'report' })).missing, ['report']);
+  // a malformed body is refused before anything is written
+  await assert.rejects(c.append('uses.projected', { module: 'orders', commit: 'nope', reader_version: '5.6.3', uses: {} }), (e) => e.status === 400);
+  await assert.rejects(c.append('uses.projected', { module: 'orders', commit: C1, reader_version: '5.6.3', uses: [] }), (e) => e.status === 400);
+});
+
+test('uses.projected: a batch read past the cap defers the rest, at least one projection per answer', async () => {
+  const { usesRead } = await import('../src/views.mjs');
+  const { fold } = await import('../src/reducer.mjs');
+  const C = 'c'.repeat(40);
+  const bodies = new Map();
+  const evs = ['a', 'b', 'c'].map((m, i) => { const body = { module: m, commit: C, reader_version: '5.6.3', blob: null, uses: { module: m, pad: 'x'.repeat(100) } }; bodies.set(i + 1, JSON.stringify(body)); return { seq: i + 1, at: '2026-12-06T00:00:00Z', kind: 'uses.projected', body }; });
+  const s = fold(evs);
+  const r1 = usesRead(s, ['a', 'b', 'c'], (seq) => bodies.get(seq), 50);
+  assert.deepEqual(Object.keys(r1.projections), ['a']);
+  assert.deepEqual(r1.deferred, ['b', 'c']);
+  const r2 = usesRead(s, r1.deferred, (seq) => bodies.get(seq), 50);
+  assert.deepEqual(Object.keys(r2.projections), ['b']);
+  // a refold rebuilds the index from the log (the content is the events' own bodies)
+  assert.equal(s.uses_projected.c.seq, 3);
+});
+
 test('sync client: the same calls from synchronous code, as the tool makes them', async () => {
   const c = connectSync({ url: svc.url, key: svc.keys.writer, product: 'sync' });
   const a = c.append('slots.set', { number: 6 });

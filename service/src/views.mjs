@@ -283,6 +283,30 @@ export function happened(s, { since = null, limit = 100 } = {}) {
   return { seq: s.seq, since: cut == null ? null : since, total: kept.length, events: kept.slice(0, n), more: Math.max(0, kept.length - n) };
 }
 
+// The rich uses projections (build-plan redesign PR 9, v13): notify/related's input, one runtime truth. With no modules named,
+// the index alone (module -> commit, reader_version, blob, at, has), small enough to read whole; with modules named, each one's
+// content too, read from its event by `bodyOf(seq)` (the log holds it; the fold keeps only the index). A read stops adding
+// content past `cap` bytes once it holds one, naming the rest `deferred` for the next read, so one answer stays bounded.
+export function usesIndex(s) {
+  return { seq: s.seq, modules: { ...(s.uses_projected || {}) } };
+}
+export function usesRead(s, modules, bodyOf, cap = 400 * 1024) {
+  const idx = s.uses_projected || {};
+  const projections = {}; const deferred = []; const missing = [];
+  let bytes = 0;
+  for (const m of modules) {
+    const e = idx[m];
+    if (!e || !e.has) { missing.push(m); continue; }
+    if (bytes >= cap && Object.keys(projections).length) { deferred.push(m); continue; }
+    const text = bodyOf(e.seq);
+    const b = text ? JSON.parse(text) : null;
+    if (!b || b.uses == null) { missing.push(m); continue; }
+    projections[m] = { module: m, commit: e.commit, reader_version: e.reader_version, blob: e.blob, at: e.at, uses: b.uses };
+    bytes += text.length;
+  }
+  return { seq: s.seq, projections, deferred, missing };
+}
+
 // The modules a module uses, directly or through others.
 export function usesOf(s, module) {
   const seen = new Set();

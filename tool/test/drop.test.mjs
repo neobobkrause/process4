@@ -77,6 +77,20 @@ test('drop restores module code and tests to main\'s, deletes what main lacks, a
   assert.match(s.why, /^drop of tranche t1: every one of the 8 changed file\(s\) is main's/);
 });
 
+test('PR 9: a drop puts a module\'s copies file back to main\'s with its uses file, as the copies inside it went before', () => {
+  const root = product();
+  git(['checkout', '-q', 'tranche'], { cwd: root });
+  commit(root, { 'process/modules/orders.copies.json': [{ provider: 'dates', item: 'MAX', file: 'test/orders/x.json', pointer: '/max' }] }, 'a copy');
+  git(['push', '-q', 'origin', 'tranche'], { cwd: root });
+  git(['checkout', '-q', 'main'], { cwd: root });
+  const { ctx } = ctxFor(root, fakeGitHub());
+  assert.equal(drop(ctx, { _: [], tranche: 't9' }), 0);
+  git(['fetch', '-q', 'origin', 'drop/t9'], { cwd: root });
+  const tip = remote(root, 'drop/t9');
+  assert.equal(show(root, tip, 'process/modules/orders.copies.json'), null);
+  assert.equal(show(root, tip, 'process/modules/orders.uses.json'), show(root, 'main', 'process/modules/orders.uses.json'));
+});
+
 test('drop refuses an existing drop branch, nothing to restore, a missing tranche branch, and no name', () => {
   const root = product();
   const gh = fakeGitHub();

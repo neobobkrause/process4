@@ -142,7 +142,7 @@
       "path": "build/02c-the-coding-standard.md",
       "group": "build",
       "kind": "section",
-      "bytes": 17021,
+      "bytes": 17013,
       "header": {
         "lines": 92,
         "last": "10. The coding standard and the uses file"
@@ -3367,7 +3367,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6989,
+      "bytes": 6973,
       "header": {
         "lines": 26,
         "last": "Rules"

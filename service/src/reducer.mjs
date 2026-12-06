@@ -67,9 +67,14 @@
 // record, closed by notify.done). The rest of the job row stays — it is each job's
 // history (pr, module, kind, session, starter/merger, opening, runs, block, notice and end times), which the ledger, the times
 // the views print, rule Y, the owed routing and the reducer's own DONE predicate and endBlocks read — not a state derivation.
+// v13: the rich uses projection (build-plan redesign PR 9). `uses.projected {module, commit, reader_version, blob, uses}` is a
+// module's uses-file content as it stood at a commit where its code merged (the tool's merge sends it), keyed by module + commit
+// + reader version (natural idempotency). The fold keeps only a small per-module index of the LATEST projection (commit,
+// reader version, blob, seq); the content stays in the event's own body in the log, read back by seq (GET /uses), so the
+// snapshot does not grow with the uses data and a refold rebuilds the index from the log. Additive: no existing kind changes.
 import { step } from './transition.mjs';
 
-export const REDUCER_VERSION = 12;
+export const REDUCER_VERSION = 13;
 
 // The bounded tail of s.effects_log kept in the folded state (PR 3 ruling (6)): the log is a diagnostic readout, never read back
 // by the fold, so an old entry falling off it changes no state.
@@ -90,6 +95,8 @@ export const KINDS = new Set([
   'session.created', 'session.archived', 'record.put', 'hook.post_tool_use',
   // The session-liveness condition input (v11): {session, live} — the reconciliation of a session against its real liveness.
   'session.liveness',
+  // The rich uses projection (v13): a module's uses-file content at a commit where its code merged, for notify/related.
+  'uses.projected',
 ]);
 
 export const initial = () => ({
@@ -108,6 +115,9 @@ export const initial = () => ({
   slot_holders: {},   // module -> { pr, at }: the modules whose state holds a slot (in-progress / ready-to-merge)
   archive_owed: {},   // pr -> { pr, module, session, on: merge|close, at, held }: the archive the terminal transition owes
   notices_owed: {},   // pr -> { pr, module, at }: a non-conversion merge whose notice->users fan-out is not yet done
+  // v13 (build-plan redesign PR 9): module -> { commit, reader_version, blob, seq, at, has }: the latest uses projection's index;
+  // its content is the body of event `seq` (has: false where the projection carried none).
+  uses_projected: {},
 });
 
 const fx = (type, extra) => (extra ? { type, ...extra } : { type });
@@ -325,6 +335,7 @@ function endBlocks(s, module, at) {
 const CHARTER_KINDS = ['first-n', 'conversions-only', 'ordinary'];
 
 const req = (cond, msg) => { if (!cond) throw new Error(msg); };
+const HEX = /^[0-9a-f]{40,64}$/; // a git object id (sha-1 or sha-256)
 
 // Validation that does not need the state; the object answers 400 on a throw, before anything is written.
 export function validate(kind, b) {
@@ -352,6 +363,12 @@ export function validate(kind, b) {
     case 'providerref.changed': req(typeof b.module === 'string', 'providerref.changed: {module, uses?}'); break;
     case 'notice.arrived': req(typeof b.module === 'string', 'notice.arrived: {module, provider?, pr?, items?, places?}'); req((b.items == null || Array.isArray(b.items)) && (b.places == null || Array.isArray(b.places)), 'notice.arrived: items and places are lists'); break;
     case 'session.liveness': req(typeof b.session === 'string' && b.session && typeof b.live === 'boolean', 'session.liveness: {session, live: true|false}'); break;
+    case 'uses.projected':
+      req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && typeof b.commit === 'string' && HEX.test(b.commit)
+        && typeof b.reader_version === 'string' && b.reader_version && b.reader_version.length <= 100
+        && (b.blob == null || (typeof b.blob === 'string' && HEX.test(b.blob)))
+        && (b.uses == null || (typeof b.uses === 'object' && !Array.isArray(b.uses))), 'uses.projected: {module, commit, reader_version, blob?, uses: {...} | null}');
+      break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -643,6 +660,10 @@ export function apply(s, ev) {
       }
       break;
     }
+    // v13: the latest uses projection of a module, as an index; the content is this event's body (GET /uses reads it by seq).
+    case 'uses.projected':
+      (s.uses_projected ||= {})[b.module] = { commit: b.commit, reader_version: b.reader_version, blob: b.blob ?? null, seq: ev.seq, at, has: b.uses != null };
+      break;
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }

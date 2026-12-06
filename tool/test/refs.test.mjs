@@ -12,7 +12,7 @@ import { loadReader, makeProgram, ts } from '../lib/notice/ts.mjs';
 import { check } from '../lib/notice/check.mjs';
 import { push } from '../lib/commands.mjs';
 import { usesCmd, usesData, usesReading } from '../lib/usescmd.mjs';
-import { readUses, sameUses, usesPath, writeUses } from '../lib/usesfile.mjs';
+import { authoredCopies, copiesPath, isCopiesPath, readUses, sameUses, usesPath, usesText, writeUses } from '../lib/usesfile.mjs';
 import { git } from '../lib/util.mjs';
 import { caseProduct, places, read, usesOf } from './refs-helpers.mjs';
 import { commit, config, ctxFor, fakeGitHub, makeRepo, write } from './helpers.mjs';
@@ -544,6 +544,68 @@ test('u > a chance match', () => { assert.equal(f().length, /** @notcopy */ ('Pr
   // a marked copy is read as a use of the item; so is the hand-written one, at its line
   for (const f of ['p:TITLE marked copy', 'p:LIMIT marked copy', 'p:OP_PRICE marked copy']) assert.ok(usesOf(r).includes(f), `${f} among ${usesOf(r).join('; ')}`);
   assert.deepEqual(r.uses.find((u) => u.item === 'OP_PRICE').where, [{ file: 'test/u/fixture.json', side: 'test', line: 1 }]);
+});
+
+test('S13 (PR 9): the hand-written copies come from the module\'s copies file, their authored home; with none, from its uses file, as before; the uses file says the same either way', () => {
+  const U = "import { LIMIT } from '../p/index.mjs';\n/** @returns {number} */\nexport function f() { return LIMIT; }\n";
+  const P = '/** @type {number} */\nexport const LIMIT = 250;\n/** @type {string} */\nexport const OP_PRICE = "priceof";\n';
+  const X = { provider: 'p', item: 'OP_PRICE', file: 'test/u/fixture.json', pointer: '/op' };
+  const Y = { provider: 'p', item: 'LIMIT', file: 'test/u/fixture.json', pointer: '/max' };
+  const root = product(U, { 'src/p/index.mjs': P, 'test/u/fixture.json': '{ "op": "priceof", "max": 250 }\n', 'process/modules/u.uses.json': { module: 'u', copies: [X] } });
+  const tree = () => loadTree(root);
+  const cfg = tree().cfg;
+  // no copies file yet: the uses file's copies, kept as written (nothing is lost before a copies file is made)
+  assert.deepEqual(read(root, 'u').copies, [X]);
+  assert.deepEqual(authoredCopies(root, 'u', { cfg }), [X]);
+  // the uses file as the tool writes it now ...
+  writeUses(root, 'u', usesData(tree(), 'u', 'c'.repeat(40)), { cfg });
+  const before = readFileSync(join(root, usesPath(cfg, 'u')), 'utf8');
+  // ... is byte for byte the same once the same copies move to their authored home
+  write(root, { [copiesPath(cfg, 'u')]: [X] });
+  assert.equal(usesText(usesData(tree(), 'u', 'c'.repeat(40))), before);
+  // the copies file is the source: what it says, not the uses file, is what the uses file carries, and each entry is a use
+  write(root, { [copiesPath(cfg, 'u')]: [Y] });
+  const r = read(root, 'u');
+  assert.deepEqual(r.copies, [Y]);
+  assert.ok(usesOf(r).includes('p:LIMIT marked copy'), usesOf(r).join('; '));
+  assert.ok(!usesOf(r).includes('p:OP_PRICE marked copy'), usesOf(r).join('; '));
+  // an empty list says the module has none; a file that does not read as a list keeps the uses file's
+  write(root, { [copiesPath(cfg, 'u')]: [] });
+  assert.deepEqual(read(root, 'u').copies, []);
+  write(root, { [copiesPath(cfg, 'u')]: '{ not json' });
+  assert.deepEqual(read(root, 'u').copies, [X]);
+  assert.equal(isCopiesPath(cfg, 'process/modules/u.copies.json'), true);
+  assert.equal(isCopiesPath(cfg, 'process/modules/u.uses.json'), false);
+});
+
+test('PR 9: a job that changes only its module\'s copies file rewrites its uses file with them; a copies file is not a module-list change', () => {
+  const files = {
+    'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } }),
+    'process/modules/order.txt': 'p\nu\n',
+    'process/modules/p.json': { name: 'p', files: ['src/p/'], tests: ['test/p/'], public: ['src/p/index.mjs'] },
+    'process/modules/u.json': { name: 'u', files: ['src/u/'], tests: ['test/u/'], public: ['src/u/index.mjs'] },
+    'src/p/index.mjs': '/** @type {number} */\nexport const LIMIT = 5;\n',
+    'src/u/index.mjs': "import { LIMIT } from '../p/index.mjs';\n/** @returns {number} */\nexport function max() { return LIMIT; }\n",
+    'test/u/limits.json': '{ "max": 7 }\n',
+  };
+  const root = makeRepo(files);
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  const { ctx } = ctxFor(root, fakeGitHub());
+  const pushed = () => { const before = git(['rev-parse', 'HEAD'], { cwd: root }); push(ctx, { _: [] }); return git(['diff', '--name-only', before, 'HEAD'], { cwd: root }).split('\n').filter(Boolean); };
+  git(['checkout', '-q', '-b', 'job/u/1', 'origin/tranche'], { cwd: root });
+  commit(root, { 'process/modules/u.md': '- **R1** [met] one\n' });
+  assert.deepEqual(pushed(), ['process/modules/u.uses.json']);
+  assert.deepEqual(readUses(root, 'u', { ref: 'HEAD' }).copies, []);
+  git(['push', '-q', 'origin', 'HEAD:refs/heads/tranche'], { cwd: root });
+  // the job writes the copy into its authored home; push carries it into the uses file
+  git(['checkout', '-q', '-b', 'job/u/2', 'origin/tranche'], { cwd: root });
+  const c = { provider: 'p', item: 'LIMIT', file: 'test/u/limits.json', pointer: '/max' };
+  commit(root, { 'process/modules/u.copies.json': [c] });
+  assert.deepEqual(pushed(), ['process/modules/u.uses.json']);
+  assert.deepEqual(readUses(root, 'u', { ref: 'HEAD' }).copies, [c]);
+  assert.ok(readUses(root, 'u', { ref: 'HEAD' }).uses.some((x) => x.provider === 'p' && x.item === 'LIMIT' && x.type === 'marked copy'));
+  // pushed again with nothing new: the same file, not written again
+  assert.deepEqual(pushed(), []);
 });
 
 // ---- test names (S12) and places ----
