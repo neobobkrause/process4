@@ -131,7 +131,7 @@ export function bringBaseIn(ctx, pr) {
  * test [<pr>]: the pull request's tests, in this session's checkout at the pull request's head commit, brought up to
  * its base's newest commit first, then the test record. Exit 1 on a fail, after the record is written.
  */
-export function testCmd(ctx, n, { runner = runModules } = {}) {
+export function testCmd(ctx, n, { runner = runModules, cause = 'unknown' } = {}) {
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   const cwd = ctx.root;
   if (git(['status', '--porcelain'], { cwd })) fail('the checkout has changes not committed; commit first, push, then run test');
@@ -157,14 +157,14 @@ export function testCmd(ctx, n, { runner = runModules } = {}) {
     commit: head, notice_seq: seq, scope: scope.scope, why: scope.why,
     modules: scope.modules.map((m) => m.name), files: scope.modules.flatMap((m) => m.files), passed: sum('passed'), failed,
     result: ok ? 'pass' : 'fail', fails_total: (Number(prev?.fails_total) || 0) + (ok ? 0 : 1),
-    written: utc(ctx.nowMs()),
+    cause, written: utc(ctx.nowMs()),
   };
   writeTestRecord(ctx, n, data, `Written by p4 test in the session that ran the tests. GitHub's required run reads it and runs none.`);
   ctx.log(`test record written on pull request ${n}: ${data.result} at ${short(head)}, ${data.passed} passed, ${data.failed} failed, ${data.fails_total} failed run(s) in all`);
   // The live mirror: record the job's test run in the state service where one is configured (a no-op otherwise, fail-safe).
   // Only a job's pull request is a job; a pull request ARCH tests that is not a job's is no job, so it sends nothing. The
   // key's extra is the commit, so each head's run is its own event (matching `state import`); a rerun at the same head folds.
-  if (JOB.test(pr.head?.ref || '')) sendJobEvent(ctx, 'tests', n, { pr: n, passed: ok, count: data.passed }, { extra: head });
+  if (JOB.test(pr.head?.ref || '')) sendJobEvent(ctx, 'tests', n, { pr: n, passed: ok, count: data.passed, cause: data.cause }, { extra: head });
   if (!ok) {
     for (const r of results.filter((x) => !x.ok)) {
       ctx.log(`== ${r.name} failed; the last lines of its output:`);

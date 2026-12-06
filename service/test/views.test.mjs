@@ -42,6 +42,22 @@ test('merge queue: a ready job whose module was never declared is "unknown" (use
   assert.equal(r.uses_known, true);
 });
 
+test('job.tests carries an optional cause: a supplied cause folds and stores, none defaults to unknown, invalid rejected', () => {
+  const s = fold([
+    mods(3, 3),
+    ev('21:00', 'job.opened', { pr: 1, module: 'm3' }),
+    ev('21:10', 'job.tests', { pr: 1, passed: false, cause: 'provider' }),
+    ev('21:20', 'job.tests', { pr: 1, passed: true }),
+  ]);
+  const tests = s.jobs['1'].tests;
+  assert.equal(tests[0].cause, 'provider'); // a supplied cause is stored on the entry
+  assert.equal(tests[1].cause, 'unknown'); // none supplied defaults to unknown (today's cause-blind behaviour, made explicit)
+  // validate accepts the four causes and an absent cause; it rejects anything else
+  for (const c of ['own-instability', 'provider', 'held-flaw', 'unknown']) assert.doesNotThrow(() => validate('job.tests', { pr: 1, passed: true, cause: c }));
+  assert.doesNotThrow(() => validate('job.tests', { pr: 1, passed: true }));
+  assert.throws(() => validate('job.tests', { pr: 1, passed: true, cause: 'nope' }), /own-instability\|provider\|held-flaw\|unknown/);
+});
+
 test('merge queue: a notice after the tests makes the job not ready; an upper-bound opening gives "unknown" under Y', () => {
   const s = fold([
     mods(3, 3),

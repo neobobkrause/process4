@@ -49,7 +49,7 @@ test('p4 test runs the module\'s check and tests at the head, writes a pass reco
   assert.equal(testCmd(j.ctx, j.pr.number), 0);
   assert.deepEqual(recordOf(j.gh), {
     commit: sha, notice_seq: 0, scope: 'whole module', why: 'job branch for orders; its job block says ordinary',
-    modules: ['orders'], files: ['test/orders/a.test.mjs'], passed: 1, failed: 0, result: 'pass', fails_total: 0, written: '2026-11-20T10:00Z',
+    modules: ['orders'], files: ['test/orders/a.test.mjs'], passed: 1, failed: 0, result: 'pass', fails_total: 0, cause: 'unknown', written: '2026-11-20T10:00Z',
   });
   assert.deepEqual(j.gh.s.calls.filter((c) => c[0] === 'rerun'), [['rerun', 7]]);
   const text = j.out.join('\n');
@@ -81,6 +81,18 @@ test('p4 test records a fail, counts every fail across runs, and rewrites the on
   j.out.length = 0;
   assert.equal(testCmd(j.ctx, j.pr.number), 0);
   assert.match(j.out.join('\n'), /no module-tests run on .* yet; the next one reads the record/);
+});
+
+test('p4 test records cause on the test record (default unknown), and a supplied cause rides it', () => {
+  const j = job({ 'src/orders/index.mjs': USES, 'test/orders/a.test.mjs': passing });
+  assert.equal(testCmd(j.ctx, j.pr.number), 0);
+  // default unknown where the session/ARCH supplied none (PR 1 plumbing; nothing acts on it yet)
+  assert.equal(recordOf(j.gh).cause, 'unknown');
+  // a caller may supply the cause; it is carried onto the one in-place record
+  j.change({ 'test/orders/a.test.mjs': passing.replace('R1 holds', 'R1 still') });
+  assert.equal(testCmd(j.ctx, j.pr.number, { cause: 'provider' }), 0);
+  assert.equal(records(j.gh).length, 1);
+  assert.equal(recordOf(j.gh).cause, 'provider');
 });
 
 test('K1: on a draft, a pass asks for no run again: the ready_for_review run reads the record', () => {

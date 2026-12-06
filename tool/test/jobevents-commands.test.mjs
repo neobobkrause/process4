@@ -90,7 +90,27 @@ test('test sends job.tests with passed and the commit as the key\'s extra', () =
   const ev = svc.posted.find((e) => e.kind === 'job.tests');
   assert.ok(ev, 'a job.tests event was posted');
   assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}`);
-  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1 });
+  // the cause rides the mirror body, defaulting to unknown where the caller supplied none (PR 1 plumbing)
+  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'unknown' });
+});
+
+test('test sends the supplied cause on the job.tests mirror body (commit key preserved)', () => {
+  const root = makeRepo(serviceFiles());
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  const gh = fakeGitHub();
+  const svc = fakeService();
+  const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
+  const pr = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh.addComment('o/product', pr.number, block(JOB_MARK, { module: 'orders', work: ['R2'], kind: 'ordinary' }));
+  const sha = commit(root, { 'src/orders/index.mjs': USES });
+  git(['push', '-q', 'origin', 'HEAD:refs/heads/job/orders/1'], { cwd: root });
+  pr.head.sha = sha;
+  const runner = () => [{ name: 'orders', ok: true, passed: 1, failed: 0, code: 0, check: { code: 0, out: '' } }];
+  assert.equal(testCmd(ctx, pr.number, { runner, cause: 'provider' }), 0);
+  const ev = svc.posted.find((e) => e.kind === 'job.tests');
+  assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}`); // commit-keyed fold preserved
+  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'provider' });
 });
 
 // v8: the live open mirror sends the CANONICAL shared fact job.opened {pr, module} (byte-identical to the import/reconcile
