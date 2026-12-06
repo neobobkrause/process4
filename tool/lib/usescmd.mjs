@@ -16,7 +16,7 @@ import { loadTree } from './notice/model.mjs';
 import { readReferences, ANY } from './notice/refs.mjs';
 import { moduleMeans } from './notice/means.mjs';
 import { readerVersion, whileFilesStay } from './notice/ts.mjs';
-import { readUses, sameUses, usesPath, writeUses } from './usesfile.mjs';
+import { isCopiesPath, readUses, sameUses, usesPath, writeUses } from './usesfile.mjs';
 import { writeOut } from './notify.mjs';
 import { fail, git } from './util.mjs';
 
@@ -93,8 +93,8 @@ const changedFiles = (root, from, to) => git(['diff', '--name-only', '--no-renam
 
 /**
  * The modules whose uses files a branch's change asks to rewrite (design part 2, sections 7 and 9): for a job, its own
- * module, where its code or tests differ from the base or it has no uses file yet; otherwise each module whose code or
- * tests differ from the base. Where the module list differs from the base
+ * module, where its code, tests or copies file differ from the base or it has no uses file yet; otherwise each module whose
+ * code, tests or copies file differ from the base. Where the module list differs from the base
  * (an entry, the order), also the modules it touches (an entry changed, added or removed; a file whose owner changed)
  * and every module whose uses file names one of them, or a provider no longer in the list. A change to the facility
  * list or to process.json's Process4 version adds none.
@@ -105,10 +105,12 @@ function modulesToWrite(root, baseTree, headTree, base, head, job) {
   const ownerAt = (tree, f) => tree?.moduleOfFile(join(tree.root, f)) ?? null;
   // a job's own module: where its code or tests differ from the base, or it has no uses file yet (a conversion's first);
   // a told job that changes nothing leaves a file an earlier tool wrote as it is
-  if (job) { if (headTree.byId.has(job) && (files.some((f) => ownerAt(headTree, f) === job || ownerAt(baseTree, f) === job) || !readUses(headTree.root, job, { cfg: headTree.cfg }))) out.add(job); }
-  else for (const f of files) { const m = ownerAt(headTree, f); if (m) out.add(m); }
+  // a module's copies file (the authored home of its uses file's `copies`, PR 9) changes what its uses file says, as its code does
+  const copiesOf = (f) => (isCopiesPath(headTree.cfg, f) ? f.slice(f.lastIndexOf('/') + 1, -'.copies.json'.length) : null);
+  if (job) { if (headTree.byId.has(job) && (files.some((f) => ownerAt(headTree, f) === job || ownerAt(baseTree, f) === job || copiesOf(f) === job) || !readUses(headTree.root, job, { cfg: headTree.cfg }))) out.add(job); }
+  else for (const f of files) { const m = ownerAt(headTree, f) ?? copiesOf(f); if (m && headTree.byId.has(m)) out.add(m); }
   const dir = `${(headTree.cfg.process_folder || 'process/').replace(/\/?$/, '/')}modules/`;
-  const listChanged = files.some((f) => f.startsWith(dir) && (f.endsWith('.json') && !f.endsWith('.uses.json') && !f.endsWith('facilities.json') || f.endsWith('order.txt')));
+  const listChanged = files.some((f) => f.startsWith(dir) && (f.endsWith('.json') && !f.endsWith('.uses.json') && !f.endsWith('.copies.json') && !f.endsWith('facilities.json') || f.endsWith('order.txt')));
   if (!listChanged || !baseTree) return out;
   const touched = new Set();
   const ids = (t) => new Map(t.modules.map((m) => [m.id, JSON.stringify({ files: m.entry.files, tests: m.entry.tests, public: m.entry.public })]));

@@ -27,9 +27,11 @@
 // (the owner's Group 1-6 fold, Rule 1). "*" stands for every module earlier than this one (the order can change) and is
 // kept only for an unresolved computed import, whose target could be any of them; it is also what a place with no
 // `mayRefer` reads as, so a file an earlier tool wrote still tells of every earlier module, as that tool meant. A place
-// in a test that no test case reaches gives `in` in place of `test`. The only hand-written part is a copy in a JSON file,
-// a `copies` entry, which the tool keeps when it rewrites the file. Also here: declared uses, imports read from the text
-// for a module with no uses file yet, and the facility list.
+// in a test that no test case reaches gives `in` in place of `test`. Its `copies` (a copy in a JSON file) are hand-written
+// in their authored home, the module's copies file beside it (process/modules/<module>.copies.json, a list of
+// { provider, item, file, pointer }), and copied in, so the file is a function of the code and that home; a module with no
+// copies file yet keeps the `copies` its uses file holds (build-plan redesign PR 9). Also here: declared uses, imports read
+// from the text for a module with no uses file yet, and the facility list.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readAt } from './config.mjs';
@@ -101,8 +103,27 @@ export const placeMayRefer = (o) => (o?.rule === 'R14' && o.waitsOn !== UNRESOLV
 /** Do two uses files say the same, apart from when and by what they were written? */
 export const sameUses = (a, b) => !!a && !!b && usesText({ ...a, written: null }) === usesText({ ...b, written: null });
 
-/** The hand-written part of a uses file: its copies in JSON files ({ provider, item, file, pointer }), kept when it is rewritten. */
+/** The hand-written copies in JSON files ({ provider, item, file, pointer }) a list holds (a uses file's `copies`). */
 export const handCopies = (data) => (data?.copies ?? []).filter((c) => c && ['provider', 'item', 'file', 'pointer'].every((k) => typeof c[k] === 'string'));
+
+/** Where a module's copies file is, the authored home of its `copies`, beside its uses file. */
+export const copiesPath = (cfg, module) => `${modulesDir(cfg)}${module}.copies.json`;
+
+/** Is this path (relative to the product's top) a copies file? */
+export const isCopiesPath = (cfg, rel) => rel.startsWith(modulesDir(cfg)) && rel.endsWith('.copies.json');
+
+/**
+ * A module's hand-written copies in JSON files, from their authored home (read from the folder, or with ref from that
+ * commit): its copies file, a JSON list of { provider, item, file, pointer }; where it has none, or none that reads as a
+ * list, the `copies` its uses file holds, as written, so nothing is lost before a copies file is made.
+ */
+export function authoredCopies(root, module, { cfg, ref } = {}) {
+  const c = cfg ?? configOf(root, ref);
+  const text = readAt(root, copiesPath(c, module), ref);
+  let list = null;
+  if (text !== null) { try { list = JSON.parse(text); } catch { list = null; } }
+  return Array.isArray(list) ? handCopies({ copies: list }) : handCopies(readUses(root, module, { cfg: c, ref }));
+}
 
 // ---- imports, for a module with no uses file yet ----
 

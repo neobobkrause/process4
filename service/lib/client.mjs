@@ -20,6 +20,8 @@ function api(call, product) {
     ledger: (o = {}) => call('GET', `/p/${product}/ledger${qs(o)}`),
     depends: (module, o = {}) => call('GET', `/p/${product}/depends${qs({ module, ...o })}`),
     happened: (o = {}) => call('GET', `/p/${product}/happened${qs(o)}`),
+    // PR 9: the uses projections — the index ({}), or each named module's content ({ modules: 'a,b' } or a list)
+    uses: (o = {}) => call('GET', `/p/${product}/uses${qs({ ...o, modules: Array.isArray(o.modules) ? o.modules.join(',') : o.modules })}`),
     statuses: (o = {}) => call('GET', `/p/${product}/statuses${qs(o)}`),
     dashboard: (o = {}) => call('GET', `/p/${product}/dashboard${qs(o)}`),
     stats: () => call('GET', `/p/${product}/stats`),

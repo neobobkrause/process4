@@ -30,8 +30,8 @@ import { earlierUsesAt } from './uses.mjs';
 import { loadTree } from './notice/model.mjs';
 import { writeOut } from './notify.mjs';
 import { usesReading, writeUsesFiles } from './usescmd.mjs';
-import { isUsesPath, readUses, usesPath } from './usesfile.mjs';
-import { actingSession, sendJobEvent, sendModuleUses, sendTrancheDropped } from './jobevents.mjs';
+import { isCopiesPath, isUsesPath, readUses, usesPath } from './usesfile.mjs';
+import { actingSession, sendJobEvent, sendModuleUses, sendTrancheDropped, sendUsesProjections } from './jobevents.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
 const CANCELLED = ['cancelled', 'skipped'];
@@ -300,8 +300,9 @@ export function drop(ctx, a) {
     || modules.some((m) => f === requirementsFile(c, m.name)));
 
   const differs = git(['diff', '--no-renames', '--name-only', '-z', main, tip], { cwd: ctx.root }).split('\0').filter(Boolean);
-  // A module's uses file is written from its code (design part 2, section 7): it goes back to main's with that code.
-  const usesFile = (f) => cfgs.some((c) => isUsesPath(c, f));
+  // A module's uses file is written from its code (design part 2, section 7): it goes back to main's with that code, and so
+  // does its copies file, the authored home of the uses file's copies (PR 9), as those did inside the uses file.
+  const usesFile = (f) => cfgs.some((c) => isUsesPath(c, f) || isCopiesPath(c, f));
   const files = differs.filter((f) => usesFile(f) || (ownerOf(modules, f) && !kept(f)));
   if (!files.length) fail(`nothing to restore: no file a module owns differs between main and ${tranche}`);
 
@@ -730,6 +731,9 @@ export function merge(ctx, n) {
   // A drop pull request carries no module; tell the service so the store reverts the dropped tranche's converted-state at once
   // rather than carrying it wrong until the next reconcile/import (register R7.1). Fail-safe, like the job mirror.
   else { const dropped = pr.head?.ref?.match(DROP)?.[1]; if (dropped) sendTrancheDropped(ctx, dropped); }
+  // The uses projection (PR 9): a merge into the tranche branch sends the store each uses file it changed, once, for notify and
+  // related to read (fail-safe, a no-op without a service).
+  if (pr.base?.ref && pr.base.ref === (loadConfig(ctx.root) || {}).tranche_branch) sendUsesProjections(ctx, r.sha);
   return 0;
 }
 

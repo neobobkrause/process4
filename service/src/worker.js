@@ -3,7 +3,7 @@
 // derived views from the folded state. Local prototype only: run with Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened } from './views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, usesIndex, usesRead } from './views.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -173,6 +173,13 @@ export class P4StateProduct extends DurableObject {
         // PR 7: the tool interface's two sources no other view carries (what depends on what; what has happened)
         case 'GET /depends': return json(depends(s, { module: q.module || null, now }));
         case 'GET /happened': return json(happened(s, { since: q.since || null, limit: Number(q.limit || 100) }));
+        // PR 9 (v13): the rich uses projections notify/related read — the index, or (?modules=a,b) each one's content, read from
+        // its own event in the log, bounded per answer (the rest named `deferred`)
+        case 'GET /uses': {
+          if (!q.modules) return json(usesIndex(s));
+          const want = [...new Set(q.modules.split(',').map((x) => x.trim()).filter(Boolean))].slice(0, 500);
+          return json(usesRead(s, want, (seq) => this.sql.exec('SELECT body FROM events WHERE seq = ?', seq).toArray()[0]?.body ?? null));
+        }
         case 'GET /statuses': {
           // the slot number lives in the standing-notes record, as for the dashboard below
           const r = this.sql.exec('SELECT data FROM records WHERE key = ?', 'standing-notes').toArray()[0];

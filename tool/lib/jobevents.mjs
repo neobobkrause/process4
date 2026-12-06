@@ -7,7 +7,9 @@
 import { createHash } from 'node:crypto';
 import { loadConfig } from './config.mjs';
 import { base, serviceSend } from './stateservice.mjs';
-import { readUses } from './usesfile.mjs';
+import { isUsesPath, readUses } from './usesfile.mjs';
+import { usesProjection } from './usesstore.mjs';
+import { git } from './util.mjs';
 
 // The canonical natural key for a job fact, shared by the live sends, `state import` and `reconcile`, so the same fact
 // collapses to one event whoever sends it (a live send and a later reconcile of the same fact are one event, not two). The
@@ -75,6 +77,40 @@ export function sendModuleUses(ctx, modules) {
       sent.push(module);
     } catch (e) {
       ctx.log(`note: the live uses refresh for ${module} did not reach the state service (${e.message}); reconcile will repair it`);
+    }
+  }
+  return { sent };
+}
+
+// The uses projection at a merge (build-plan redesign PR 9): when code merges into the tranche branch, each module whose uses
+// file the merge changed (against the merge's first parent) has that file sent to the store once, as uses.projected {module,
+// commit, reader_version, blob, uses} (usesstore.mjs usesProjection), which notify and related then read in its place where it
+// is the file their commit holds. A file the merge removed is sent with no content. Keyed by the module, the merge commit and
+// the reader version, so a re-send collapses. The merge commit is fetched where the checkout lacks it; where it cannot be had,
+// nothing is sent (the readers read the uses files, as before). Fail-safe like sendJobEvent: a no-op where no service is
+// configured; an outage spools; any other error is reported and swallowed.
+export function sendUsesProjections(ctx, commit) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product || !/^[0-9a-f]{40,64}$/.test(commit || '')) return { skipped: true };
+  const has = () => git(['cat-file', '-e', `${commit}^{commit}`], { cwd: ctx.root, allowFail: true }).code === 0;
+  if (!has()) git(['fetch', '-q', 'origin', commit], { cwd: ctx.root, allowFail: true });
+  if (!has()) return { skipped: true };
+  const parent = git(['rev-parse', '-q', '--verify', `${commit}^1`], { cwd: ctx.root, allowFail: true });
+  const changed = parent.code === 0
+    ? git(['diff', '--name-only', '--no-renames', parent.stdout.trim(), commit], { cwd: ctx.root, allowFail: true })
+    : git(['ls-tree', '-r', '--name-only', commit], { cwd: ctx.root, allowFail: true });
+  const atCfg = loadConfig(ctx.root, commit) || cfg;
+  const modules = (changed.code === 0 ? changed.stdout.split('\n') : []).filter((f) => isUsesPath(atCfg, f))
+    .map((f) => f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length)).filter((m) => /^[a-z0-9-]+$/.test(m));
+  const sent = [];
+  for (const module of modules) {
+    const body = usesProjection(ctx.root, atCfg, commit, module);
+    try {
+      serviceSend(cfg, { key: `uses.projected:${module}:${commit}:${body.reader_version}`, kind: 'uses.projected', body }, { call: ctx.serviceCall });
+      sent.push(module);
+    } catch (e) {
+      ctx.log(`note: the uses projection of ${module} at ${commit.slice(0, 10)} did not reach the state service (${e.message}); notify reads its uses file`);
     }
   }
   return { sent };
