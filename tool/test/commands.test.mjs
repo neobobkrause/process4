@@ -748,3 +748,62 @@ test('state write refuses a handover over 8,000 bytes, its JSON and words togeth
   writeFileSync(f, JSON.stringify({ changes: ['x'.repeat(9000)] }));
   assert.equal(stateWrite(ctx, 'changes', { _: [], from: f }), 0);
 });
+
+// The 1b restart fix: a job branch made before a version move is advanced onto its base (the tranche) when ARCH
+// re-opens it, so the restarted session's fetch line reads the new process.json (the new pinned version), not the old.
+test('open advances a pre-version-move job branch onto the tranche before printing the restart', () => {
+  const root = product();
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']);
+  const { ctx, out } = ctxFor(root, gh);
+  const f = join(root, 'ww.json');
+  writeFileSync(f, JSON.stringify({ work: [] }));
+  stateWrite(ctx, 'waiting-work', { _: [], create: true, from: f });
+  branch(ctx, 'job/orders/1');
+  assert.equal(open(ctx, { _: [], module: 'orders' }), 0);
+  const cut = remote(root, 'job/orders/1');
+  // a version move lands a new commit on the tranche after the branch was cut
+  git(['fetch', '-q', 'origin', 'refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-B', 'movetranche', 'FETCH_HEAD'], { cwd: root });
+  const moved = commit(root, { 'process.json': config({ process: { repository: 'https://github.com/o/process4', version: '4.0.1', commit: 'b'.repeat(40) } }) });
+  git(['push', '-q', 'origin', 'HEAD:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', 'main'], { cwd: root });
+  // the restart: ARCH re-opens the job's branch to hand the new session its instructions
+  out.length = 0;
+  assert.equal(open(ctx, { _: [], branch: 'job/orders/1' }), 0);
+  const tip = remote(root, 'job/orders/1');
+  assert.notEqual(tip, cut);
+  assert.equal(git(['merge-base', '--is-ancestor', moved, tip], { cwd: root, allowFail: true }).code, 0);
+  assert.equal(JSON.parse(git(['show', `${tip}:process.json`], { cwd: root })).process.commit, 'b'.repeat(40));
+  assert.match(out.join('\n'), /lacked tranche's newest commit .* merged it in and pushed .* current version/);
+  assert.equal(gh.s.prs.length, 1);
+  // idempotent: a second open pushes nothing more (the base is now an ancestor)
+  open(ctx, { _: [], branch: 'job/orders/1' });
+  assert.equal(remote(root, 'job/orders/1'), tip);
+});
+
+test('open leaves a pre-move branch untouched and fails cleanly when the advance conflicts', () => {
+  const root = product();
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']);
+  const { ctx } = ctxFor(root, gh);
+  const f = join(root, 'ww.json');
+  writeFileSync(f, JSON.stringify({ work: [] }));
+  stateWrite(ctx, 'waiting-work', { _: [], create: true, from: f });
+  branch(ctx, 'job/orders/1');
+  assert.equal(open(ctx, { _: [], module: 'orders' }), 0);
+  // the job branch changes process.json one way...
+  git(['fetch', '-q', 'origin', 'refs/heads/job/orders/1'], { cwd: root });
+  git(['checkout', '-q', '-B', 'jobwt', 'FETCH_HEAD'], { cwd: root });
+  commit(root, { 'process.json': config({ process: { repository: 'https://github.com/o/process4', version: '4.0.1', commit: 'c'.repeat(40) } }) });
+  git(['push', '-q', 'origin', 'HEAD:refs/heads/job/orders/1'], { cwd: root });
+  const jobtip = git(['rev-parse', 'HEAD'], { cwd: root });
+  // ...and the tranche changes the same lines another way (a conflicting version move)
+  git(['fetch', '-q', 'origin', 'refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-B', 'trwt', 'FETCH_HEAD'], { cwd: root });
+  commit(root, { 'process.json': config({ process: { repository: 'https://github.com/o/process4', version: '4.0.2', commit: 'b'.repeat(40) } }) });
+  git(['push', '-q', 'origin', 'HEAD:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', 'main'], { cwd: root });
+  assert.throws(() => open(ctx, { _: [], branch: 'job/orders/1' }), /does not merge cleanly with tranche; merge tranche into the branch by hand/);
+  assert.equal(remote(root, 'job/orders/1'), jobtip);
+});
