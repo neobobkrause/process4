@@ -1,0 +1,98 @@
+### Subject: The build-plan management redesign — the per-module build state, the three loops, the Done/`settled` definition, and the store as the one source of truth
+
+**The rule as it now stands.** The management of a product's build is one system over **one persistent truth: each module's
+build state.** The build plan, the rounds, the tranche and the walks are all derived from, or drive, that one truth, so the
+accounting cannot drift (it replaces two parallel derivations of "each module's build state" — the store fold and the GitHub
+recompute — that nothing reconciled). It corrects broken state handling; it adds no test, gate, review or stop (rule 2).
+Design part 2 §3–§4 (the job's life, the build state and `settled`), part 3 §1–§3, §5 (the three loops and the staged walks),
+part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
+
+1. **Terminology.** Three words are redefined and split apart:
+   - **Build plan:** the per-round **derived work-set** — the modules **not `settled`**, filtered by the current round's
+     purpose and focus. It is derived fresh at each round's open from each module's current build state, never a stored list.
+     (It no longer means "an ordered list of purposes"; that ordered sequence of purposes is kept — the owner states it and
+     the tool advances it — and is now named just "the purposes".)
+   - **Purpose:** a round's **aim and its end condition** (judged met at the round's end). The owner may give the product an
+     ordered sequence of purposes (convert every module; refactor; then the default — unmet requirements, flaws and notices);
+     the tool holds the sequence and advances it when ARCH judges a purpose's condition met, and to the default when none
+     remains. Split apart from focus.
+   - **Focus:** the **per-job work** a round's jobs take on. Split apart from purpose.
+   - **The walks** move **up from the round to the tranche** (staged and gated; part 3 §3).
+
+2. **The Done / `settled` definition (the owner delegated it to PROCESS and marked the exhaustive answer).** A module is
+   `settled` — **out of the plan** — exactly when ALL hold, at the tranche branch's newest commit: (1) converted under the
+   coding standard, still converted after any drop; (2) every in-scope requirement met; (3) its own module tests pass — a
+   recorded standing pass at the current tip; (4) no unanswered notice; (5) no open flaw (walk or job-reported); (6) no open
+   job, and not `reentry_pending`. A module leaves `settled` exactly when one of clauses (2)–(5) becomes false through a
+   change-signal. The **exhaustive** reasons a module needs updating (so none is forgotten):
+   - **A — own work incomplete:** not converted (conversion in scope); an unmet in-scope requirement; own tests not passing;
+     an open job in flight.
+   - **B — a provider it depends on changed:** a provider changed the stated types or bounds of an item it uses (an
+     unanswered notice); its own item changes *with* a provider's (a value computed from the changed item, or a bound handed
+     back — the "told" case); a provider reference or a module-order change altered its declared uses.
+   - **C — an outside change about it:** a new or changed requirement (the development loop); an evolved or added own test;
+     an open flaw (walk or job-reported); a split moved items it uses, or a test was moved into it.
+   - **D — a reset:** a tranche drop reverted its conversion, so it re-converts.
+   - **Deliberately NOT a re-entry reason** (the intentional boundary, from his earlier decisions): a provider change that is
+     not a stated-types-or-bounds change (a new error, a side effect, a value within the type, a changed setting or argument);
+     a package or host version bump; a Process4 version or facility-list change; a conversion merge (tells no module);
+     comments or layout only. A provider that must change to serve a user's new need surfaces as a requirement or flaw on that
+     provider (B/C), never silently — so every path in is one of A–D, with no "other" bucket.
+
+3. **The three nested loops.** Over the one persistent truth (each module's build state):
+   - **ROUND** drains the **build plan** (the derived work-set) in **module order** behind the **merge-frontier invariant**:
+     once a module merges, it and every earlier module are **frozen for the current plan**; a change aimed at a frozen or
+     earlier module marks it for the **next** round's plan (`reentry_pending`) and does not reopen the current one — this is
+     what makes "drain in module order" terminate. At the round boundary each merged-frozen module resolves to `settled`
+     (clean) or `needs-work` (if `reentry_pending`).
+   - **TRANCHE** runs a sequence of rounds, then the walks: **special-purpose rounds lead** (e.g. convert, refactor; most
+     tranches have none), then **default-purpose rounds** run until the next round's plan is empty, then the **walks run,
+     staged and gated**. The tranche's purpose is **to deploy a properly functioning workflow.**
+   - **DEVELOPMENT** is the requirements evolving release to release: ARCH, with the owner, the design lanes and the
+     architectural principles, evolves requirements, which change module states and raise the conditions to open the next
+     tranche.
+
+4. **The staged, gated walks (inside the tranche, part 3 §3).** After the default-purpose rounds drain: the **internal walk**
+   runs; if it changes any module state → back into rounds until the plan empties → the internal walk **re-runs**; only once
+   it is **clean** does the **external walk** run on a development deployment; a change from the external walk likewise sends
+   it back into rounds, after which a **clean internal walk must again precede** the external walk; only once the external
+   walk is clean is the **release deployment** begun.
+
+5. **The data boundary and the tool interface (decision 3).** One single source of truth, readily accessible by both the
+   dashboard and the build mechanics; transient data does not belong in GitHub. Where a product uses the operational store:
+   - **The store is the stable, authoritative single source of truth** for the derived build state, kept **in step by
+     construction** — every fact that changes the build state flows into it through the tool as it happens (the outage spool
+     so a write is never silently lost), not re-derived-and-compared. There is no second derivation to disagree with, so the
+     drift is designed out.
+   - **GitHub is the ground truth for the store's inputs** (code, tests, requirements, the module order, PR facts).
+     Rebuilding the store from GitHub is **disaster recovery** (the store wiped or corrupted), not a routine reconciliation —
+     and it matters because generating the uses data is gargantuan, so the normal path never pays that cost; it reads the
+     store.
+   - **The tool interface is the abstraction boundary, and the only writer as it is the only reader.** Roles do not read
+     GitHub-versus-store directly; they ask the tool the decision questions (what runs next, what depends on what, what has
+     happened, what happens next) and receive bounded, token-cheap, already-reasoned answers. Nothing mutates the build state
+     out of band. This feeds the reading-model and velocity principles by shrinking what every role must read.
+   - **Derived state lives in the store, generated once when a module's code merges and kept** — the uses data included, so
+     `notify`/`related` read one runtime truth. The hand-authored `copies` is given an **authored home** so the uses
+     derivation stays a clean function of code.
+   - **A surgical, bounded versioning window** is a first-class part of the interface: it answers exactly the change-questions
+     the build process needs (why a module re-entered the plan, what moved since the last round, what a merge told whom), and
+     retention is pruned to what a named interface question justifies; everything else ages out.
+
+Why: the owner's directive (PROCESS #63) was to review the build-plan management as one system and make the accounting
+load-bearing, not to patch readouts and counters one at a time. The AS-IS reducer was an event-folding field-bag, not a
+transition table: terminal states were not absorbing, out-of-order facts were silently discarded, and the derived accounting
+was neither halt-aware nor staleness-aware (six findings, `build-plan-state-machine-05dec.md`). The one-system answer is one
+authoritative build state with a total transition function, the plan derived from it, and the store as the one runtime source
+read through the tool. The migration of the ~65 already-converted modules' uses data into the store is a bulk mechanical move
+done by workers, not one Process4 job per module (the owner's 6 Dec directive; carried in the implementation, not a gate).
+Grounds: `process/research/build-plan-state-machine-05dec.md` (the agreed model, the full state×event transition table, the
+AS-IS maps and findings, the data-boundary analysis), superseding the held accounting patches of
+`build-plan-accounting-review-04dec.md`.
+
+**The owner's words.** 6 December 2026, in PROCESS #65's session.
+On delegating the Done definition to PROCESS: "I'd throw that question back at you — so that there's no chance that I'm
+forgetting to mention some other reason that a module may need to be updated".
+On the Done definition (1): "Decision (1) agreed on your definition".
+On the terminology (2): "Decision: (2) I agree with the terminology you're using."
+On the data boundary / tool interface / versioning window (3): "(3) agreed".

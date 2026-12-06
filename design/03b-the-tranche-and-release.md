@@ -6,7 +6,7 @@ Part 3's other sections: 2 and 3 in `03-`.
 
 ## 1. Opening a tranche
 
-- A tranche opens because the product has work to do — requirements added or changed, issues raised by its lanes, flaws found by walks or by jobs, and notices between modules. No owner review or approval is needed before a tranche opens: ARCH opens it and sets its scope (part 2, section 3, step 1).
+- A tranche opens because the product has work to do — requirements, lane issues, flaws, and notices between modules. No owner review or approval is needed: ARCH opens it, sets its scope (part 2, section 3), and runs its rounds then the staged walks (section 3) to deploy a working workflow.
 - The tranche is built on the tranche branch. The main branch never moves while a tranche runs. There is one lasting tranche branch. After a tranche merges into the main branch, the next tranche goes on from the same branch.
 - A product moves to a changed process version only on the owner's approval (part 6, section 7). A version move loses no work — where no job is open it is made at once; where jobs are open it is made at the next round boundary, or, on the owner's word to move now, open jobs stop and restart from their branches on the new version (as after an approvals edit, part 4, section 7). A move does not change the development running or stopped state (part 6, section 7).
 - While a tranche runs, ARCH prepares what the next round or tranche needs.
@@ -17,8 +17,8 @@ The coordinator gives the owner a short account: the tranche's scope where one i
 
 ## 5. How a tranche ends
 
-- A tranche ends when a round's partial walks, internal and external, both come clean; or, where the owner asked for a full external walk, when that walk is clean.
-- What shows that the product's journeys complete at the tranche's end is the rounds' partial walks themselves, each scoped to the areas that round changed; there is no end-of-tranche sweep.
+- A tranche ends when its staged internal then external walks come clean (section 3); or, where the owner asked for a full external walk, when that walk is clean.
+- What shows that the product's journeys complete at the tranche's end is the tranche's partial walks themselves, scoped to the areas changed; there is no end-of-tranche sweep.
 - When the tranche ends, ARCH merges the tranche branch into the main branch as a whole, by pull request. None of the tests runs on that pull request (part 2, section 9).
 - A tranche that does not come clean goes on in rounds until the owner says. He then chooses between merging it with its flaws named and dropping it.
 - **A dropped tranche** is carried out as the tranche's merge into the main branch run the other way. ARCH, by the tool, puts back on the tranche branch the main branch's version of every module code and test file the tranche changed, with that module's uses file, and nothing else: the requirement text, the module list, the process's named files, the decision records and the lanes' folders stay as they are. That pull request runs none of the tests, and the required run passes it at once only when every file it changes is the main branch's own (part 2, section 9). ARCH merges it, closes the tranche's open jobs unmerged, clears the round and waiting-work records, and puts back "not yet met" only on each requirement whose met mark came from the dropped tranche (part 2, section 2). No notice is sent: every module goes back together to the main branch's code. The next tranche goes on from the same branch.
