@@ -638,6 +638,11 @@ All other first-cut open points are resolved by PROCESS's rulings above.
 
 ## Next steps
 
+**The implementation program (Phase 2) is written out in `build-plan-implementation-plan-06dec.md`** — the AS-IS
+implementation map (each finding/state/effect → file:line), 11 ordered independently-mergeable PRs, and the recommended
+first PR (carry `cause` on the test-run fact). The design fold (step 1 below) is done and merged (PR 658). The remaining
+steps below are superseded by that plan.
+
 1. **Fold into the design** — parts 2-3 (job lifecycle, rounds/tranches, the charter/scope gate) plus the
    definitions, on the owner's marked word. Carry the three-loop model and the merge-frontier invariant into the
    round/tranche prose; move the walks from per-round up to the tranche.
