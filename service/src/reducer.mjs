@@ -72,9 +72,15 @@
 // + reader version (natural idempotency). The fold keeps only a small per-module index of the LATEST projection (commit,
 // reader version, blob, seq); the content stays in the event's own body in the log, read back by seq (GET /uses), so the
 // snapshot does not grow with the uses data and a refold rebuilds the index from the log. Additive: no existing kind changes.
+// v14: the bounded versioning window (build-plan redesign PR 10; history.mjs). The fold keeps s.history, a derived projection
+// answering exactly three change-questions — why a module re-entered the plan (its latest re-entry and the signals behind it),
+// what moved since the last round (the current and previous round's build_state moves), what a merge told whom (the current
+// tranche's merges: each told user, its items/places and whether it answered) — retention pruned to those questions. No existing
+// state, transition or view changes; the event log is never pruned, so the refold rebuilds the same window.
 import { step } from './transition.mjs';
+import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
-export const REDUCER_VERSION = 13;
+export const REDUCER_VERSION = 14;
 
 // The bounded tail of s.effects_log kept in the folded state (PR 3 ruling (6)): the log is a diagnostic readout, never read back
 // by the fold, so an old entry falling off it changes no state.
@@ -118,6 +124,8 @@ export const initial = () => ({
   // v13 (build-plan redesign PR 9): module -> { commit, reader_version, blob, seq, at, has }: the latest uses projection's index;
   // its content is the body of event `seq` (has: false where the projection carried none).
   uses_projected: {},
+  // v14 (build-plan redesign PR 10): the bounded versioning window — { why, rounds, merges } (history.mjs)
+  history: initialHistory(),
 });
 
 const fx = (type, extra) => (extra ? { type, ...extra } : { type });
@@ -245,6 +253,7 @@ function roundBoundary(s, ev, id) {
   let round = Number.isInteger(id.round) ? id.round : null;
   if (round != null && cur && cur.round != null && tranche === cur.tranche && round <= cur.round) return false;
   if (round == null) round = cur && cur.round != null && tranche === cur.tranche ? cur.round + 1 : 1;
+  openRound(s, { tranche, round, since: id.since || ev.at, at: ev.at }); // v14: the boundary's own moves land in the new round
   const evidence = roundEvidence(id.modules);
   const resolved = { settled: [], needs_work: [] };
   for (const name of Object.keys(s.modules)) {
@@ -275,6 +284,7 @@ function recordEffects(s, ev, module, pr, kind, res) {
 function routeStep(s, module, kind, body, cond, ev, pr = null) {
   const m = s.modules[module];
   if (!m) return null;
+  const from = m.build_state; const pendingBefore = !!m.reentry_pending;
   const res = step(m.build_state, fieldsOf(m), { kind, body }, cond);
   m.build_state = res.build_state;
   m.own_fail_count = res.fields.own_fail_count;
@@ -286,6 +296,7 @@ function routeStep(s, module, kind, body, cond, ev, pr = null) {
     && !(kind === 'notice.arrived' && Object.values(s.jobs).some((j) => j.state === 'open' && j.module === module))) m.signal_at = ev.at;
   recordEffects(s, ev, module, pr, kind, res);
   consume(s, ev, module, pr, kind, res);
+  recordMove(s, ev, module, kind, body, pr, from, m.build_state, pendingBefore, !!m.reentry_pending, res.holds || []); // v14
   return res;
 }
 
@@ -418,6 +429,7 @@ export function apply(s, ev) {
             else if (!converted && bs !== 'needs-conversion') bs = 'needs-conversion';
           }
           next.build_state = bs;
+          if (bs !== prev.build_state) recordMove(s, ev, m.name, 'module.declared', {}, null, prev.build_state, bs, !!prev.reentry_pending, !!prev.reentry_pending); // v14
           next.own_fail_count = prev.own_fail_count || 0;
           next.reentry_pending = !!prev.reentry_pending;
           next.notice_open = !!prev.notice_open;
@@ -512,6 +524,7 @@ export function apply(s, ev) {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
       j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown' });
+      if (b.passed === true) answer(s, j.module, at, 'pass', b.pr); // v14: a pass after a notice answers it
       // The standing() edge (A.6): a pass recorded AFTER the notice that reached the job answers it — notice_open clears, so the
       // pass stands (ready-to-merge). A pass not after it (the notice at/after the run) still HOLDs (notice-unanswered).
       const mm = s.modules[j.module];
@@ -546,6 +559,7 @@ export function apply(s, ev) {
       // job.mergedby already set, else the event's actor — and it never overwrites an already-set value with null. An old
       // job.merged {pr, by} still folds by its own `by`.
       j.state = 'merged'; j.merged_at = at; j.merged_by = b.by || j.merged_by || ev.actor; j.merge_bound = b.bound || 'exact';
+      recordMerge(s, j, at); // v14: what this merge tells whom
       if (j.kind === 'conversion' && s.modules[j.module]) { s.modules[j.module].converted = true; s.modules[j.module].converted_at = at; }
       const unblocked = endBlocks(s, j.module, at);
       // This module's own merge → merged-frozen (+ freeze-frontier/free-slot/archive-session/notice→users via the machine).
@@ -568,7 +582,7 @@ export function apply(s, ev) {
       if (j.state === 'merged') { if (s.modules[j.module]) recordEffects(s, ev, j.module, b.pr, 'job.closed', { flags: ['contradictory-terminal'] }); break; }
       if (j.state === 'closed') break; // idempotent
       j.state = 'closed'; j.closed_at = at; j.close_bound = b.bound || 'exact';
-      if (b.nothing_to_change === true) j.nothing_to_change = true;
+      if (b.nothing_to_change === true) { j.nothing_to_change = true; answer(s, j.module, at, 'nothing-to-change', b.pr); } // v14
       // The DONE predicate is fed (v10): a nothing-to-change close settles only where the store can prove DONE with nothing
       // else open; otherwise it lands in needs-work and a later round boundary proves it (fail-safe).
       if (s.modules[j.module]) routeStep(s, j.module, 'job.closed', b, { done: doneOf(s, j.module), has_other_open_work: hasOtherOpenWork(s, j.module, b.pr), session_liveness: livenessOf(s, j.session) }, ev, b.pr);
@@ -604,12 +618,13 @@ export function apply(s, ev) {
       // A notice reaching an open job makes it run its tests again (standing()/owed "test again"). A notice for a module with no
       // open job is carried by the waiting-work RECORD the tool reads at next-job (round.mjs), and re-enters the machine below.
       for (const j of Object.values(s.jobs).filter((j) => j.state === 'open' && j.module === b.module)) j.notice_at = at;
+      recordTold(s, b, at, s.modules[b.module] ? s.modules[b.module].build_state : null); // v14: the merge's fan-out, per told user
       // The machine: a notice invalidates an open job's pass (notice_open), or re-enters a settled module — into the current
       // plan, or, where the module is at/before the merge-frontier (frozen), as reentry_pending for the next round.
       if (s.modules[b.module]) routeStep(s, b.module, 'notice.arrived', b, { before_frontier: beforeFrontier(s, b.module) }, ev, null);
       break;
     }
-    case 'notify.done': delete s.notices_owed[String(b.pr)]; break; // v12: the owed fan-out is s.notices_owed alone
+    case 'notify.done': delete s.notices_owed[String(b.pr)]; recordNotifyDone(s, b.pr, at); break; // v12: the owed fan-out is s.notices_owed alone
     // Change-signal and structural facts (v9): routed through the machine for the module they name, with the merge-frontier fed
     // (v10). provider_job_open is PR 5's condition feed (safe default here). module.split supersedes; test.moved targets `to`.
     case 'requirement.changed':

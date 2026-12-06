@@ -227,6 +227,29 @@ test('depends and happened routes (PR 7): the tool interface\'s two sources, rea
   assert.deepEqual(h.events.map((e) => [e.what, e.pr]), [['opened', 1]]);
 });
 
+test('why, moved and told routes (PR 10, v14): the versioning window\'s three answers, read-only; a rebuild from the log gives them again', async () => {
+  const c = w('win');
+  await c.append('module.declared', { modules: [{ name: 'a', order: 1, converted: true }, { name: 'b', order: 2, converted: true, uses: ['a'] }] });
+  await c.append('record.put', { key: 'round', data: { data: { tranche: 't', round: 1, since: '2026-12-06T00:00:00.000Z', modules: [{ module: 'a', state: 'finished' }, { module: 'b', state: 'finished' }] }, words: '' } });
+  await c.append('requirement.changed', { module: 'a', req: 'R1' });
+  await c.append('job.opened', { pr: 1, module: 'a' });
+  await c.append('job.tests', { pr: 1, passed: true });
+  await c.append('job.merged', { pr: 1 });
+  await c.append('notice.arrived', { module: 'b', provider: 'a', pr: 1, items: ['x'], places: [] });
+  const wa = await r('win').why('a');
+  assert.deepEqual([wa.reentry.status, wa.reentry.causes[0].kind, wa.reentry.causes[0].req], ['entered', 'requirement.changed', 'R1']);
+  const wb = await r('win').why('b');
+  assert.deepEqual([wb.reentry.causes[0].provider, wb.reentry.causes[0].pr], ['a', 1]);
+  const m = await r('win').moved({ limit: 50 });
+  assert.deepEqual([m.found, m.round, m.modules.map((x) => x.module).sort()], [true, 1, ['a', 'b']]);
+  assert.equal((await r('win').moved({ round: 7 })).found, false);
+  const t = await r('win').told(1);
+  assert.deepEqual([t.found, t.told.map((x) => [x.module, x.items, x.answered])], [true, [['b', ['x'], null]]]);
+  const rb = await (await fetch(`${svc.url}/p/win/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.import}` } })).json();
+  assert.equal(rb.rebuilt, true);
+  assert.deepEqual([await r('win').why('a'), await r('win').moved({ limit: 50 }), await r('win').told(1)], [wa, m, t]);
+});
+
 test('restart and migration: the log survives a restart; a new reducer version refolds it on start', async () => {
   const dir = mkdtempSync(fileURLToPath(new URL('../.mig-', import.meta.url)));
   const persist = join(dir, 'do');
