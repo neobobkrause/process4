@@ -114,6 +114,7 @@ declare class URLSearchParams {
 }
 declare class URL {
   constructor(url: string, base?: string | URL);
+  static canParse(url: string | URL, base?: string): boolean;
   href: string;
   origin: string;
   protocol: string;
