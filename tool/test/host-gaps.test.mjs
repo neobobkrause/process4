@@ -15,6 +15,20 @@ const at = (r, rule) => outside(r, rule).map((o) => `${o.rule} ${o.line}${o.unkn
 // a place that is only a facility genuinely reaching out (not a gap in the host model): left aside when a case is "clean"
 const notReachOut = (r) => r.outside.filter((o) => !(o.rule === 'R14' && /reaches out/.test(o.what)));
 
+test('N: node:zlib crc32 reads clean, in the reading and the check (civicsmith content #5, PR 1962)', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `import { crc32 } from 'node:zlib';
+/** @param {Uint8Array} bytes @returns {number} */
+export function check32(bytes) {
+  return crc32(bytes) ^ crc32('abc', 0);
+}
+` });
+  const r = read(root, 'u');
+  assert.deepEqual(notReachOut(r), []);
+  const c = check(loadTree(root), 'u');
+  assert.deepEqual(c.refusals, []);
+  assert.equal(hostFacilities().get('node:zlib.crc32'), 'in');
+});
+
 test('N: new TextDecoder("utf-16le", { fatal: true }) and .decode(bytes, { stream: true }) read clean, in the reading and the check', () => {
   const root = caseProduct({ 'src/u/index.mjs': `/** @param {Uint8Array} bytes @returns {string} */
 export function utf16(bytes) {
