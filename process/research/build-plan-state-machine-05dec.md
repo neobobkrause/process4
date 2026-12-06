@@ -518,6 +518,35 @@ single runtime source, kills the git churn; needs the `copies` home + a declared
 PR diff), **or kept in GitHub** demoted to a checked/reviewed-only artifact never read by the live mechanics
 (keeps diff-level review; accepts the churn). Either way the single runtime source is the store.
 
+### The owner's direction (6 Dec 2026): the tool interface is the abstraction boundary
+
+The owner refined the boundary (6 Dec, conversation — **not yet a marked decision**). Three principles:
+
+1. **Stable store + render-from-GitHub, both required.** The store is a **stable, authoritative, always-there**
+   home for the derived state; rebuilding it from GitHub is a **recovery** capability (after a wipe/outage/drift),
+   **not the routine path** — because generating uses data is **gargantuan**. The normal path reads the store; it
+   does not re-derive per call (today's GitHub path re-derives from PRs on every call — the velocity/token sink).
+   So: persist, don't recompute; keep rebuild as insurance. (This corrects PROCESS's earlier "cache" framing.)
+2. **The tool interface is the abstraction boundary, and where the efficiency lives.** Roles must not read
+   GitHub-vs-store directly. They ask the tool the **decision questions** — what runs next, what depends on what,
+   what has happened, what happens next — and receive **bounded, token-cheap, already-reasoned answers**. The tool
+   owns "read the store; render from GitHub only on a miss/rebuild." The transition machine's single folded
+   `build_state` is what makes each answer a cheap read. **Design principle: push the decision capability behind
+   the tool interface; roles consume answers, not raw data** — this feeds the reading-model and velocity
+   principles by shrinking what every role must read.
+3. **A surgical, justified versioning window — not unbounded history.** The event-sourced store naturally carries
+   "what changed, why, when", but an open window goes unruly. So the window is a **first-class, bounded part of the
+   interface**: it answers exactly the change-questions the build process needs (why a module re-entered the plan,
+   what moved since the last round, what a merge told whom), and **retention is pruned to what a named interface
+   question justifies** (e.g. the current tranche's deltas, each module's last re-entry cause) — everything else
+   ages out.
+
+**The boundary answer, reframed by his direction:** not "GitHub vs R2 for the uses files" but — *the tool interface
+is the boundary; the store is the stable home for derived state (uses data included), generated once when a
+module's code merges and kept, not re-derived per call; GitHub is the ground truth the tool renders from on
+rebuild; a surgical versioning window answers the change-questions.* The hand-authored `copies` still needs an
+authored home so the derivation stays a clean function of code. Needs his marked word to fold into the design.
+
 ---
 
 ## Open points for the owner
@@ -533,10 +562,11 @@ PR diff), **or kept in GitHub** demoted to a checked/reviewed-only artifact neve
    `build-plan-purposes-27nov.md` §7) — now framed by the staged/gated walks and the release deployment at the
    tranche's end. Needed before the merge-to-main text can be written exactly.
 
-4. **The GitHub / Cloudflare-store data boundary (6 Dec).** Whether the uses information moves fully into the
-   store (PROCESS's lean) or stays in GitHub as a checked/reviewed-only artifact. See "The data boundary" section
-   above. Either way the single runtime source of truth is the store; this decides where the derived uses
-   detail lives and needs his marked word before the boundary folds into the design.
+4. **The data boundary and the tool-interface abstraction (6 Dec).** The owner's direction (recorded in "The data
+   boundary" section, sub-section "The owner's direction"): the tool interface is the abstraction boundary; the
+   store is the stable home (rebuild from GitHub is recovery, not routine); a surgical versioning window answers
+   the change-questions. His marked word is needed to fold these three principles — and the `copies` authored
+   home — into the design.
 
 All other first-cut open points are resolved by PROCESS's rulings above.
 
