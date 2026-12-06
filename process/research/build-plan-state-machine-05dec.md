@@ -161,8 +161,8 @@ and does **not** change `build_state`. This single mechanism closes the AS-IS "t
 holes. Any `(state, event)` not in the table is **impossible → flag + no change** — the default arm that replaces
 today's silent `default:` (`reducer.mjs:187`). Metadata facts (`job.kind`/`starter`/`session`) arriving before
 `job.opened` **queue** by pr; lifecycle facts arriving first **flag** + queue; `job.opened` for an existing live
-pr **flags** (does not wipe, unlike today `reducer.mjs:135`). The full `(state × event)` transition table is a
-next step (section 7).
+pr **flags** (does not wipe, unlike today `reducer.mjs:135`). The full `(state × event)` transition table is
+written out below ("The full (state × event) transition table", PROCESS #65).
 
 ### Cascades (effects onto other modules / orchestration)
 
@@ -227,6 +227,241 @@ The **DONE/removal predicate stays PROPOSED** pending the owner's word (section 
 
 ---
 
+## The full (state × event) transition table (PROCESS #65, 6 Dec 2026)
+
+This realises **Next step 3**: the total transition table the first cut (section 4) only sketched. It is written
+against the two AS-IS maps PROCESS #65 took — the store/reducer path (`service/src/reducer.mjs`,
+`service/src/views.mjs`) and the GitHub/round path (`tool/lib/round.mjs`, `scope.mjs`, `config.mjs`,
+`commands.mjs`) — so every cell names the AS-IS locus it replaces. It is **spec for critique and for the eventual
+implementation, not design text**; the terminology and the DONE predicate still wait on the owner's marked word
+(Open points 1-2). It changes no rule: it corrects broken state handling (rule 2), adds no gate.
+
+Per PROCESS's rulings (previous section): the machine has **9 states** (`failing-tests` is folded into
+`in-progress` behind an `own_fail_count`, ruling 1); `ready-to-merge` is kept, with "provider job still open" a
+HOLD *within* it, not a state (ruling 2); and `frontier-advance` / `free-slot` / `session-archive` are
+**orchestration effects emitted by a transition, never states** (ruling 3).
+
+### State set and per-module fields
+
+| # | State | In the plan? | Holds a slot? |
+|---|---|---|---|
+| 1 | `needs-conversion` | yes (its conversion) | no |
+| 2 | `needs-work` | yes | no |
+| 3 | `in-progress` | yes | **yes** |
+| 4 | `blocked-provider` | yes (frees slot) | no |
+| 5 | `held-flaw` | no (ARCH-held) | no |
+| 6 | `ready-to-merge` | yes | **yes** |
+| 7 | `merged-frozen` | no (frozen this round) | no |
+| 8 | `settled` | **no (out of plan)** | no |
+| 9 | `superseded` | no (terminal/absorbing) | no |
+
+Fields carried alongside `build_state` (not states): **`own_fail_count`** (int, on `in-progress`; only
+own-instability failures increment it); **`reentry_pending`** (bool, on `merged-frozen`/`settled`; a change-signal
+aimed at a frozen or earlier module sets it, carrying the re-entry to the NEXT round without reopening the current
+plan); **`notice_open`** (bool, set by a notice reaching an open job, cleared by a standing pass recorded after it
+— the AS-IS `standing()` edge, `views.mjs:8-14`, kept explicit).
+
+### Legend
+
+Effects (emitted, consumed by the round/tranche orchestration — see the orchestration contract below):
+`freeze-frontier` (freeze this module and all earlier for the CURRENT plan), `free-slot`, `archive-session`,
+`notice→users` (fan out `notice.arrived` to user modules naming a changed item), `derived-unblock`,
+`design-question→ARCH`, `revert-conversion`, `make-successors`. `HOLD(reason)` = no `build_state` change, a hold
+reason emitted for the readout; `flag(x)` = an anomaly raised, no change. The default for any `(state, event)`
+**not** written below is `flag(impossible) + no change` — this replaces today's silent `default:`
+(`reducer.mjs:187`) and the silent `if (j) …` no-ops (`reducer.mjs:146-163`).
+
+---
+
+### 1. `needs-conversion`
+
+| Event | Guard | → | Effects |
+|---|---|---|---|
+| `job.opened` | `kind = conversion` | `in-progress` | `own_fail_count:=0` |
+| `job.opened` | `kind ≠ conversion` | — | `flag(ordinary-job-before-conversion)` |
+| `notice.arrived`, `requirement.changed`, `test.evolved` | — | `needs-conversion` | none (a module is told of nothing before its conversion merges — design p2 §7) |
+| `walk.flaw` | — | `needs-conversion` | record the flaw as pending (surfaces once converted) |
+| `tranche.dropped` | — | `needs-conversion` | none (already unconverted) |
+| `module.split` | — | `superseded` | `make-successors`, `notice→users` of moved items |
+| any lifecycle (`job.test-run`/`merged`/`closed`/`blocked`/`unblocked`) | — | — | `flag(lifecycle-before-opened) + queue by pr` |
+
+### 2. `needs-work` (converted; a change-signal stands; no open job)
+
+| Event | Guard | → | Effects |
+|---|---|---|---|
+| `job.opened` | `kind ∈ {ordinary, told}` | `in-progress` | `own_fail_count:=0` |
+| `job.opened` | `kind = conversion` | — | `flag(second-conversion)` |
+| `requirement.changed{met:false}`, `notice.arrived`, `test.evolved`, `walk.flaw` | — | `needs-work` | accumulate the signal (still in plan) |
+| `tranche.dropped{at}` | this module's conversion `merged_at ≤ at` | `needs-conversion` | `revert-conversion`; each requirement met-via-drop ⇒ `requirement.changed{met:false}` |
+| `module.split` | — | `superseded` | `make-successors`, `notice→users` |
+| `providerref.changed`, `iface.changed-by-job`, `test.moved(to here)`, `module.declared` | — | `needs-work` | record (no state change; already in plan) |
+| any lifecycle | — | — | `flag(lifecycle-before-opened) + queue by pr` |
+
+### 3. `in-progress` (open draft-PR job; `own_fail_count`; holds a slot)
+
+| Event | Guard | → | Effects |
+|---|---|---|---|
+| `job.test-run{passed:true}` | `!notice_open` (pass recorded after every answered notice) | `ready-to-merge` | clear run history's staleness |
+| `job.test-run{passed:true}` | `notice_open` | `in-progress` | the pass does not stand; `HOLD(notice-unanswered)` |
+| `job.test-run{passed:false}` | `cause = own-instability`, `own_fail_count+1 < 3` | `in-progress` | `own_fail_count += 1` |
+| `job.test-run{passed:false}` | `cause = own-instability`, `own_fail_count+1 = 3` | `held-flaw` | `own_fail_count += 1`, `free-slot`, `design-question→ARCH` |
+| `job.test-run{passed:false}` | `cause = provider` | `blocked-provider` | `free-slot` (do **not** touch `own_fail_count`) |
+| `job.test-run{passed:false}` | `cause = held-flaw` | `held-flaw` | `free-slot`, `design-question→ARCH` |
+| `job.test-run{passed:false}` | `cause` absent/unknown | `in-progress` | `HOLD(cause-unknown)` + `flag(missing-cause)`; **counter not incremented** |
+| `job.blocked{by[]}` | — | `blocked-provider` | `free-slot` |
+| `notice.arrived` | — | `in-progress` | `notice_open:=true` (invalidates any prior pass) |
+| `requirement.changed`, `test.evolved`, `walk.flaw` | — | `in-progress` | accumulate |
+| `job.merged` | `kind = conversion` | `merged-frozen` | `freeze-frontier`, `free-slot`, `archive-session`; set module `converted`; **no** `notice→users` |
+| `job.merged` | `kind ≠ conversion` | `merged-frozen` | `freeze-frontier`, `free-slot`, `archive-session`, `notice→users` (via `iface.changed-by-job`) |
+| `job.closed{nothing_to_change:true}` | module has other open work | `needs-work` | `free-slot`, `archive-session` |
+| `job.closed{nothing_to_change:true}` | DONE predicate holds | `settled` | `free-slot`, `archive-session` |
+| `job.closed{nothing_to_change:false}` (plain close) | — | `needs-work` | `free-slot`, `archive-session` |
+| `job.opened` | pr already live | — | `flag(reopen-live-pr)` (do **not** wipe — unlike `reducer.mjs:135`) |
+| `tranche.dropped{at}` | this conversion `merged_at ≤ at` | `needs-conversion` | `revert-conversion`, `flag(open-job-on-dropped-module)` |
+| `module.split` | — | `superseded` | `make-successors`, `free-slot`, `notice→users` |
+
+### 4. `blocked-provider` (open job blocked on a provider; slot freed)
+
+| Event | Guard | → | Effects |
+|---|---|---|---|
+| `job.unblocked` | — | `in-progress` | (re-takes a slot) |
+| `job.merged` (of a module named in this block's `by`) | every `by` module has merged a job since the block's `at` | `in-progress` | `derived-unblock` (the AS-IS `blockOf` end-rule, `round.mjs:187-194`; store `endBlocks`, `reducer.mjs:42-51`) |
+| `job.merged` (of a named `by`) | some `by` not yet merged | `blocked-provider` | none |
+| `job.blocked` (additional) | — | `blocked-provider` | union the `by` sets |
+| `job.test-run` | — | `blocked-provider` | record history, no state change (the block dominates) |
+| blocked twice, or flaw handed back twice | — | `held-flaw` | `design-question→ARCH` |
+| `job.merged` (this job, after ARCH unblocks+merges) | — | `merged-frozen` | `freeze-frontier`, `archive-session`, `notice→users` (conversion: none) |
+| `job.closed` | — | `needs-work` / `settled` (DONE) | `archive-session` |
+| `tranche.dropped{at}` | conversion reverted | `needs-conversion` | `revert-conversion` |
+| `module.split` | — | `superseded` | `make-successors`, `notice→users` |
+
+### 5. `held-flaw` (a design question with ARCH; out of plan; slot freed)
+
+| Event | Guard | → | Effects |
+|---|---|---|---|
+| `job.opened` (ARCH restarts the work) | — | `in-progress` | `own_fail_count:=0` |
+| `job.unblocked` / ARCH ends it with work remaining | — | `needs-work` | — |
+| `job.unblocked` / ARCH ends it, no work remains | DONE predicate holds | `settled` | — |
+| `walk.flaw`, `requirement.changed`, `notice.arrived`, `test.evolved` | — | `held-flaw` | accumulate (stays with ARCH) |
+| `module.split` | — | `superseded` | `make-successors`, `notice→users` |
+| `tranche.dropped{at}` | conversion reverted | `needs-conversion` | `revert-conversion` |
+
+### 6. `ready-to-merge` (open job; a pass stands after every answered notice; holds a slot)
+
+| Event | Guard | → | Effects |
+|---|---|---|---|
+| `job.merged` | — | `merged-frozen` | `freeze-frontier`, `free-slot`, `archive-session`, `notice→users` (conversion: none) |
+| provider `job.opened` / `providerref.changed` naming an open provider | — | `ready-to-merge` | `HOLD(provider-job-open)` (ruling 2: a hold, not an error, not a state) |
+| `notice.arrived` | — | `in-progress` | `notice_open:=true`; the pass no longer stands |
+| `job.test-run{passed:false}` | — | `in-progress` | per-cause as in state 3 (re-opens the work) |
+| `job.blocked{by[]}` | — | `blocked-provider` | `free-slot` |
+| `job.closed{nothing_to_change}` | — | `needs-work` / `settled` (DONE) | `free-slot`, `archive-session` |
+| `module.split` | — | `superseded` | `make-successors`, `free-slot`, `notice→users` |
+
+Note on the halt: `halt.set` does **not** change `ready-to-merge`. The halt gates the orchestration's *recommendation*
+to merge (fixes finding (d)); the per-module state and a `job.merged` *fact* fold regardless.
+
+### 7. `merged-frozen` (this module's job merged this round; frozen for the CURRENT plan)
+
+| Event | Guard | → | Effects |
+|---|---|---|---|
+| `notice.arrived`, `requirement.changed{met:false}`, `test.evolved`, `walk.flaw` | — | `merged-frozen` | `reentry_pending:=true` (carries to NEXT round; does **not** reopen the current plan) |
+| round boundary (orchestration `round.advanced`) | `reentry_pending` | `needs-work` | clear `reentry_pending` |
+| round boundary (orchestration `round.advanced`) | `!reentry_pending` and DONE predicate holds | `settled` | — |
+| `test.moved{to: this}` | — | `merged-frozen` | `reentry_pending:=true` |
+| `module.split` | — | `superseded` | `make-successors`, `notice→users` |
+| `tranche.dropped{at}` | this conversion `merged_at ≤ at` | `needs-conversion` | `revert-conversion` |
+| `job.opened` | — | — | `flag(job-on-frozen-module)` (park as `reentry_pending`, do not open in the current plan) |
+
+### 8. `settled` (DONE predicate holds; out of plan; the re-entry origin)
+
+| Event | Guard | → | Effects |
+|---|---|---|---|
+| `requirement.changed{met:false}`, `notice.arrived`, `test.evolved`, `walk.flaw` | module `order ≥` current merge-frontier (not an earlier/frozen module) | `needs-work` | re-entry into the current plan |
+| `requirement.changed{met:false}`, `notice.arrived`, `test.evolved`, `walk.flaw` | module `order <` current frontier (an earlier, frozen module) | `settled` | `reentry_pending:=true` (→ `needs-work` NEXT round) |
+| `test.moved{to: this}` | `order <` frontier | `settled` | `reentry_pending:=true` |
+| round boundary | `reentry_pending` | `needs-work` | clear `reentry_pending` |
+| `module.split` | — | `superseded` | `make-successors`, `notice→users` |
+| `tranche.dropped{at}` | this conversion `merged_at ≤ at` | `needs-conversion` | `revert-conversion` |
+| `job.opened` | — | — | `flag(job-on-settled-module)` (re-enter via a change-signal first) |
+
+Re-entry (leaving `settled`) is exactly: any of DONE clauses (2)-(5) becomes false via a change-signal — the only
+edges out of `settled` to in-plan states.
+
+### 9. `superseded` (terminal, absorbing)
+
+| Event | Guard | → | Effects |
+|---|---|---|---|
+| any | — | `superseded` | none (the successors carry the work; `module.split` again ⇒ `flag(already-superseded)`) |
+
+---
+
+### Condition-absent HOLDs (the totality principle)
+
+Every transition whose correctness needs a condition that is **absent** emits `HOLD(reason) + flag(missing-input)`
+and does **not** change `build_state`. One mechanism closes every AS-IS "transition on partial information" hole:
+
+| Condition | Absent ⇒ | Closes |
+|---|---|---|
+| `halt` (owner's stop in force) | never read as "running"; **HOLD** every merge *recommendation*, `flag`. One source read by owed/next/brief/dashboard alike (AS-IS: only `dashboard` threads it via `withStop`, `views.mjs:378-391`; `owed`/`next`/`brief` bypass it — `views.mjs:159,112,467`). | (d) |
+| `provider_state(p)` for each named provider | **HOLD at `ready-to-merge`**, do not recommend the merge (fail-safe, like the AS-IS `usesKnown→unknown`, `views.mjs:54-57`). | — |
+| `session_liveness(job.session)` | **HOLD `archive-session`**, `flag(stale-slot)`; do **not** trust a hand-written `.live` (AS-IS inflates the slot count, `views.mjs:231,246-249`; the reconciled count lives only on the GitHub path, `round.mjs:271`). | (e) |
+| `failure_cause` (own \| provider \| held-flaw) | `unknown` ⇒ do **not** increment `own_fail_count`; stay `in-progress`; `flag`. (AS-IS drops the cause: `testrun.mjs:159` is a flat `+1`; `reducer.mjs:150` folds only `{passed}`.) | (a) |
+| `gating_fed` + scope/charter (`plan_eligible`) | charter null **and** not fed ⇒ `gating-unknown` (flag), **NOT "allow all"** (AS-IS fails open: `round.mjs:307-317` `charterAllows` returns true on a null charter). | (f) |
+
+### Metadata and ordering rules (no silent discard)
+
+- **Metadata facts** (`job.kind`, `job.starter`, `job.session`, `job.mergedby`) arriving **before** `job.opened` for
+  their pr: **queue by pr**, apply on `job.opened`. (AS-IS silently no-ops them — `reducer.mjs:146-149`.)
+- **Lifecycle facts** (`job.test-run`/`blocked`/`merged`/`closed`) arriving before `job.opened`: `flag` **and**
+  queue by pr; do not fold blind.
+- **`job.opened` for an already-live pr**: `flag(reopen-live-pr)`; do **not** wipe the row (AS-IS overwrites,
+  `reducer.mjs:135`).
+- **`job.merged` after `job.closed`, or `job.closed` after `job.merged`** for one pr: `flag(contradictory-terminal)`;
+  the first terminal stands. (AS-IS lets the last writer win across distinct fields — `reducer.mjs:153-163` — which
+  is finding (b): `merged_at||closed_at` then reads a closed job as "merged".)
+
+### The orchestration contract (effects consumed above the per-module machine)
+
+The per-module machine only emits; the round/tranche orchestration (the DEFAULT loop the owner may redirect in real
+time) consumes. Keyed on the **MERGE transition**, never on "merged∥closed" (this is what fixes finding (b)):
+
+- `freeze-frontier` — freeze the merged module and all earlier modules for the CURRENT plan.
+- `free-slot`, `archive-session` — bound to the merge (and to `close`, which also frees a slot and owes an archive);
+  `archive-session` HOLDs where `session_liveness` is absent.
+- `notice→users` — on a **non-conversion** merge, fan `notice.arrived` out to each user module naming a changed item
+  (the AS-IS `notify` reach, `notice.mjs`); a **conversion** merge sends none.
+- `derived-unblock` — on a provider merge, unblock each dependent whose every `by` has merged (AS-IS `blockOf`
+  end-rule / `endBlocks`).
+- **round-boundary resolution** — at `round.advanced`, resolve every `merged-frozen`: `reentry_pending ⇒ needs-work`
+  (next round), else `settled`.
+- The **build plan is DERIVED** at round open as the set of modules **not `settled`** (filtered by the round's
+  purpose/focus) — never a stored list; `plan advance` recomputes `current := f(current)`, never a folded/deduped
+  event (fixes finding (c): the AS-IS content-hash key on an empty body, `charter.mjs:122`).
+
+### How the table closes the six findings
+
+| Finding | Closed by |
+|---|---|
+| (a) `fails_total` cause-blind | `job.test-run` carries `failure_cause`; only `own-instability` increments `own_fail_count`; `provider`→`blocked-provider`, `held-flaw`→`held-flaw`, `unknown`→HOLD+flag (state 3). |
+| (b) `merged_not_archived` mislabel | distinct `merged-frozen` vs close-landing `settled`; `archive-session` emitted by the MERGE transition only; `merge`-after-`close` and `close`-after-`merge` flagged (ordering rules). |
+| (c) bare `plan advance` no-op | the plan is derived from `(build_state, purpose)`; advance recomputes, never a content-hash-keyed empty-body event (orchestration contract). |
+| (d) halt-blind readouts | `halt` an explicit condition on every merge recommendation / `plan_eligible` / readout; one source read by all (condition table). |
+| (e) walker-liveness slot drift | `session_liveness` condition; a session end reconciles and frees the slot; occupancy from reconciled-live sessions (condition table). |
+| (f) gating-lapse-on-rebuild | `gating_fed` condition; absent ⇒ `gating-unknown` fail-safe hold, never "allow all" (condition table). |
+
+### What this preserves from the AS-IS (must survive the rewrite)
+
+Carried intact from the #65 AS-IS maps: per-key **idempotency** (content-hash keys for direction facts; natural
+keys for lifecycle; the **commit-keyed** `job.test-run` so reruns at one head fold) — **but** the advance/transition
+event must not be content-hash-keyed on an empty body (fix (c)); the **outage spool** (deferred, replayed,
+out-of-order delivery); **partial `module.declared`** merge semantics (do not clobber `order`/`converted`); the v8
+**shared-vs-live** fact split with order-independent `merged_by`; the `endBlocks`/`blockOf` end-rule; the
+`tranche.dropped` `converted_at` revert; the `standing()` notice-reset edge (now the explicit `notice_open` field);
+and the **fail-safe-unknown** bias (extended from the merge gate to charter gating, closing (f)).
+
+---
+
 ## Open points for the owner
 
 1. **The DONE predicate wording (section 6).** The six-clause predicate is PROCESS's proposal; the exact wording
@@ -252,8 +487,9 @@ All other first-cut open points are resolved by PROCESS's rulings above.
 2. **Record the decision** — a design-decisions entry on his marked word (the terminology redefinition and the
    DONE predicate), per the standing approvals (PROCESS drafts; he marks; only he merges a CLAUDE.md /
    design-text change).
-3. **Write the full `(state × event)` transition table** — the totality table the first cut only sketches, with
-   every impossible pair flagged and every condition-absent HOLD specified.
+3. **Write the full `(state × event)` transition table** — **DONE (PROCESS #65, 6 Dec; the section above)**: the
+   totality table, every impossible pair flagged, every condition-absent HOLD specified, keyed to the AS-IS loci it
+   replaces.
 4. **Implement** — the reducer becomes a transition function (not a field-bag fold); `job.test-run` carries
    `cause`; `halt`/`liveness`/`gating-fed` become fed conditions; the orchestration effects
    (frontier-advance/free-slot/archive) are emitted by the merge transition. This retires the held accounting
