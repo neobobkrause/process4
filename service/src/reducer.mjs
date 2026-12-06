@@ -69,7 +69,7 @@ export function validate(kind, b) {
     case 'job.kind': req(b.pr != null && typeof b.kind === 'string', 'job.kind: {pr, kind}'); break;
     case 'job.starter': req(b.pr != null, 'job.starter: {pr, started_by}'); break;
     case 'job.mergedby': req(b.pr != null, 'job.mergedby: {pr, by}'); break;
-    case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); break;
+    case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); req(b.cause == null || ['own-instability', 'provider', 'held-flaw', 'unknown'].includes(b.cause), 'job.tests cause: own-instability|provider|held-flaw|unknown'); break;
     case 'record.put': req(typeof b.key === 'string', 'record.put: {key, data}'); break;
     case 'owner.words': req(typeof b.text === 'string', 'owner.words: {text}'); break;
     default:
@@ -147,7 +147,7 @@ export function apply(s, ev) {
     case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; break; }
     case 'job.mergedby': { const j = job(s, b.pr); if (j) j.merged_by = b.by || null; break; }
     case 'job.session': { const j = job(s, b.pr); if (j) j.session = b.session; break; }
-    case 'job.tests': { const j = job(s, b.pr); if (j) j.tests.push({ at, passed: b.passed, count: b.count || null }); break; }
+    case 'job.tests': { const j = job(s, b.pr); if (j) j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown' }); break; }
     case 'job.blocked': { const j = job(s, b.pr); if (j) j.blocked = { by: b.by, why: b.why || '', at }; break; }
     case 'job.unblocked': { const j = job(s, b.pr); if (j) j.blocked = null; break; }
     case 'job.merged': {
