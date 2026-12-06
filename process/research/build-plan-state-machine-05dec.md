@@ -522,11 +522,18 @@ PR diff), **or kept in GitHub** demoted to a checked/reviewed-only artifact neve
 
 The owner refined the boundary (6 Dec, conversation — **not yet a marked decision**). Three principles:
 
-1. **Stable store + render-from-GitHub, both required.** The store is a **stable, authoritative, always-there**
-   home for the derived state; rebuilding it from GitHub is a **recovery** capability (after a wipe/outage/drift),
-   **not the routine path** — because generating uses data is **gargantuan**. The normal path reads the store; it
-   does not re-derive per call (today's GitHub path re-derives from PRs on every call — the velocity/token sink).
-   So: persist, don't recompute; keep rebuild as insurance. (This corrects PROCESS's earlier "cache" framing.)
+1. **Stable store + render-from-GitHub, both required; one source of truth, no drift.** The store is a **stable,
+   authoritative, always-there** home for the derived state and the **single source of truth** for the build
+   state — there is no second derivation to disagree with, so the AS-IS drift (two parallel derivations of one
+   question) is designed out, not merely reduced. GitHub is the ground truth for the store's **inputs** (code, PR
+   facts); the store is kept **in step by construction** — every fact that changes the build state flows into it
+   through the tool as it happens (the outage spool so a write is never silently lost), not re-derived-and-compared.
+   Rebuilding from GitHub is therefore **disaster recovery** (the store wiped or corrupted), **not** a routine
+   reconciliation that tolerates divergence — and it matters precisely because generating uses data is
+   **gargantuan**, so we never pay that cost on the normal path; the normal path reads the store. (This corrects
+   PROCESS's earlier "cache"/"repair drift" framing.) The discipline that makes it hold: **the tool interface is
+   the only writer, as it is the only reader** — nothing mutates the build state out of band, or a second writer
+   reintroduces the risk.
 2. **The tool interface is the abstraction boundary, and where the efficiency lives.** Roles must not read
    GitHub-vs-store directly. They ask the tool the **decision questions** — what runs next, what depends on what,
    what has happened, what happens next — and receive **bounded, token-cheap, already-reasoned answers**. The tool
