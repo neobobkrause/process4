@@ -31,6 +31,13 @@
 // "!reentry_pending and DONE"); a needs-work module (seeded fail-safe, or landed there unproven) settles at the boundary
 // where DONE holds — the "round boundary proves settled" of PR 3's ruling (2). The other states pass the boundary unchanged
 // (explicit no-op cells, so routing every module at a boundary raises no false `impossible`).
+//
+// PR 6: a block's end (job.unblocked, or the derived-unblock of a provider merge) lands at ready-to-merge where the job's
+// recorded pass STANDS (`pass_stands`, fed by the reducer from the job's run history: its newest run passed, after every
+// notice that reached it) — the A.6 standing() edge carried across the block. The table records a run in blocked-provider as
+// history with no state change ("the block dominates"); once the block ends, that recorded pass is what in-progress's
+// "pass ⇒ ready-to-merge" cell would read. Without it the job would strand in in-progress: a re-run at the same head folds as
+// a duplicate (commit-keyed job.test-run), so no new pass could ever reach the store. Absent (default false) ⇒ in-progress.
 
 export const BUILD_STATES = [
   'needs-conversion', 'needs-work', 'in-progress', 'blocked-provider', 'held-flaw',
@@ -69,6 +76,7 @@ export function step(buildState, fields0, event, conditions = {}) {
     // 'live' | 'ended' | 'archived' | 'none' (the job names no session: history, nothing to archive — the 4 Dec decision) |
     // null (a session named but absent from the store) — absent HOLDs archive-session + flag(stale-slot), fail-safe.
     session_liveness = null,
+    pass_stands = false,                // job.unblocked / derived-unblock: the job's recorded pass stands (PR 6)
     // halt, gating_fed: not conditions of the fold — they gate the orchestration recommendation in the views (PR 5).
   } = conditions;
 
@@ -123,6 +131,8 @@ export function step(buildState, fields0, event, conditions = {}) {
     ? { to: 'needs-conversion', effects: [fx('revert-conversion')], flags: flags || [] }
     : {}); // the conversion merged after the drop: it stands, no change
 
+  // A block's end: back to in-progress (re-takes a slot), or straight to ready-to-merge where the recorded pass stands (PR 6).
+  const blockEnds = (effects) => ({ to: pass_stands && !fields.notice_open ? 'ready-to-merge' : 'in-progress', ...(effects ? { effects } : {}) });
   const frozenSignal = () => ({ fields: F({ reentry_pending: true }) }); // merged-frozen: carry re-entry to the next round
   const roundPasses = () => ({}); // the round boundary leaves a state that is not resolved at it unchanged (no flag)
   const beforeOpened = () => ({ flags: ['lifecycle-before-opened'] }); // a lifecycle fact before job.opened (states 1, 2)
@@ -184,10 +194,10 @@ export function step(buildState, fields0, event, conditions = {}) {
     },
     // 4. blocked-provider (slot freed)
     'blocked-provider': {
-      'job.unblocked': () => ({ to: 'in-progress' }), // re-takes a slot
+      'job.unblocked': () => blockEnds(), // re-takes a slot (ready-to-merge where its recorded pass stands, PR 6)
       'job.merged': () => (of_this_module
         ? mergeTo(false) // this job merged (ARCH unblocked+merged); the slot was already freed when it blocked
-        : (unblocks ? { to: 'in-progress', effects: [fx('derived-unblock')] } : {})), // a provider merged
+        : (unblocks ? blockEnds([fx('derived-unblock')]) : {})), // a provider merged
       'job.blocked': () => (blocked_twice
         ? { to: 'held-flaw', effects: [fx('design-question->ARCH')] }
         : {}), // an additional block: the reducer unions the `by` sets; no state change

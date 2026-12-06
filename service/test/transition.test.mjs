@@ -674,7 +674,38 @@ test('done fed to job.closed — a nothing-to-change close settles where the sto
   assert.equal(fold([...run, tev(7, 'job.closed', { pr: 2 })]).modules.c.build_state, 'needs-work'); // a plain close: work stands
 });
 
-test('reducer version bumped to 11 for the refold', () => { assert.equal(REDUCER_VERSION, 11); });
+test('reducer version bumped to 12 for the refold', () => { assert.equal(REDUCER_VERSION, 12); });
+
+test('PR 6 — a block\'s end lands at ready-to-merge where the job\'s recorded pass stands (pass_stands), else in-progress', () => {
+  let r = S('blocked-provider', 'job.unblocked', {}, { pass_stands: true });
+  assert.deepEqual([r.build_state, r.changed, r.effects], ['ready-to-merge', true, []]);
+  // a notice the pass has not answered keeps it in-progress
+  r = S('blocked-provider', 'job.unblocked', {}, { pass_stands: true }, F({ notice_open: true }));
+  assert.equal(r.build_state, 'in-progress');
+  r = S('blocked-provider', 'job.merged', {}, { of_this_module: false, unblocks: true, pass_stands: true });
+  assert.deepEqual([r.build_state, types(r)], ['ready-to-merge', ['derived-unblock']]);
+  r = S('blocked-provider', 'job.merged', {}, { of_this_module: false, unblocks: true, pass_stands: false });
+  assert.deepEqual([r.build_state, types(r)], ['in-progress', ['derived-unblock']]);
+  // folded: a pass, a block, the provider's merge — the dependent is ready-to-merge and holds its slot again
+  seq = 950;
+  const s = fold([
+    ABC(),
+    tev(1, 'job.opened', { pr: 1, module: 'a' }), tev(1, 'job.opened', { pr: 2, module: 'b' }),
+    tev(2, 'job.tests', { pr: 2, passed: true }), tev(3, 'job.blocked', { pr: 2, by: ['a'] }),
+    tev(4, 'job.tests', { pr: 1, passed: true }), tev(5, 'job.merged', { pr: 1 }),
+  ]);
+  assert.deepEqual([s.modules.b.build_state, Object.keys(s.slot_holders)], ['ready-to-merge', ['b']]);
+});
+
+test('PR 6 (v12) — a tranche drop reverts only a merged conversion; an in-flight conversion job stays in-progress', () => {
+  seq = 960;
+  const s = fold([
+    ev('module.declared', { modules: [{ name: 'a', order: 1, uses: [], converted: true }, { name: 'b', order: 2, uses: [], converted: false }] }),
+    ev('job.opened', { pr: 1, module: 'b' }), ev('tranche.dropped', { tranche: 't' }),
+  ]);
+  assert.deepEqual([s.modules.a.build_state, s.modules.b.build_state, s.jobs['1'].kind], ['needs-conversion', 'in-progress', 'conversion']);
+  assert.equal(flagsFor(s, 'open-job-on-dropped-module').length, 0);
+});
 
 test('softened, end-to-end — a provider notice reaching a blocked dependent raises no impossible flag', () => {
   seq = 900;

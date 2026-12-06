@@ -247,9 +247,15 @@ test('v8 owed routing: an imported job (canonical opened, no starter) has starte
   assert.equal(s.jobs['1'].started_by, null);
   assert.equal(s.jobs['1'].merged_by, null);
   const a = owed(s, { session: 'ARCH1', now: '2026-11-26T20:30:00.000Z' });
-  // an imported job (started_by null) routes its archive to ARCH (isArch && !starter); its notify likewise (merged_by null)
-  assert.ok(a.owed.some((x) => x.act === 'archive' && x.pr === 1), 'ARCH owes the archive of the imported job');
+  // an imported job (merged_by null) routes its notify to ARCH (isArch && !merger): the merge transition owes the fan-out
   assert.ok(a.owed.some((x) => x.act === 'notify' && x.pr === 1), 'ARCH owes the notify of the imported job');
+  // PR 6: the archive owed is the terminal transition's record (s.archive_owed): an imported job names no session, so it is
+  // history the store cannot archive and owes none (the owner's 4 Dec decision) — no more "archive, session: not recorded"
+  assert.ok(!a.owed.some((x) => x.act === 'archive'), 'an imported job with no session owes no archive');
+  // a starter-less job whose session IS named routes its archive to ARCH
+  const s2 = fold([...[mods(2, 2), ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }), ev('20:00', 'session.created', { session: 'J', title: 'proddy m1 #1' })],
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:01', 'job.session', { pr: 1, session: 'J' }), ev('20:02', 'job.merged', { pr: 1 })]);
+  assert.deepEqual(owed(s2, { session: 'ARCH1', now: '2026-11-26T20:30:00.000Z' }).owed.filter((x) => x.act === 'archive').map((x) => [x.pr, x.session, x.on]), [[1, 'J', 'merge']]);
 });
 
 test('module.declared merges: a partial uses refresh keeps order and converted; a full declare replaces', () => {
@@ -670,8 +676,9 @@ test('a block ends when each module it names merges after it was recorded, as on
     ev('20:06', 'job.blocked', { pr: 4, by: ['m1', 'm2'], why: 'needs both' }),
     ev('20:10', 'job.merged', { pr: 1 }),
   ]);
-  assert.equal(s.jobs['3'].blocked, null); // its one blocker merged after the block
-  assert.deepEqual([].concat(s.jobs['4'].blocked.by), ['m1', 'm2']); // still waits on m2
+  // PR 6: read off the build_state — m3's one blocker merged after the block (derived-unblock), m4 still waits on m2
+  assert.deepEqual([s.modules.m3.build_state, s.modules.m4.build_state], ['in-progress', 'blocked-provider']);
+  assert.match(mergeQueue(s, {}).not_ready.find((x) => x.pr === 4).why, /^blocked by m1,m2/);
   const s2 = fold([
     mods(4, 0),
     ev('20:00', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion' }),
@@ -681,7 +688,7 @@ test('a block ends when each module it names merges after it was recorded, as on
     ev('20:10', 'job.merged', { pr: 1 }),
     ev('20:12', 'job.merged', { pr: 2 }),
   ]);
-  assert.equal(s2.jobs['4'].blocked, null); // each blocker merged after the block
+  assert.equal(s2.modules.m4.build_state, 'in-progress'); // each blocker merged after the block
   // a merge recorded before the block does not end it
   const s3 = fold([
     mods(4, 0),
@@ -690,7 +697,8 @@ test('a block ends when each module it names merges after it was recorded, as on
     ev('20:04', 'job.merged', { pr: 1 }),
     ev('20:05', 'job.blocked', { pr: 3, by: 'm1', why: 'still wrong after m1' }),
   ]);
-  assert.equal(s3.jobs['3'].blocked.by, 'm1');
+  assert.equal(s3.modules.m3.build_state, 'blocked-provider');
+  assert.equal(statuses(s3, {}).counts.blocked_jobs, 1);
   // and the merge gate no longer holds the unblocked job as blocked
   assert.ok(!mergeQueue(s, {}).not_ready.some((x) => x.pr === 3 && /blocked/.test(x.why)));
 });
@@ -936,4 +944,156 @@ test('effects_log keeps a bounded tail (PR 3 ruling (6))', async () => {
   const s = fold(evs);
   assert.equal(s.effects_log.length, EFFECTS_LOG_CAP);
   assert.equal(s.effects_log[s.effects_log.length - 1].pr, 10000 + EFFECTS_LOG_CAP + 49);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// PR 6 — the views read the one build_state; the field-bag readers are retired
+// ---------------------------------------------------------------------------------------------------------------------------
+const NOW = '2026-11-26T22:00:00.000Z';
+
+test('finding (b) structural: merged-not-archived is the MERGE transition\'s archive owed — a closed job never reads as merged', () => {
+  const s = fold([
+    mods(3, 3), ordinaryCharter,
+    ev('20:00', 'session.created', { session: 'JM', title: 'proddy m1 #1' }), ev('20:00', 'session.created', { session: 'JC', title: 'proddy m2 #1' }),
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1', session: 'JM' }), ev('20:02', 'job.tests', { pr: 1, passed: true }), ev('20:03', 'job.merged', { pr: 1 }),
+    ev('20:01', 'job.opened', { pr: 2, module: 'm2', session: 'JC' }), ev('20:03', 'job.closed', { pr: 2 }),
+  ]);
+  assert.deepEqual([s.modules.m1.build_state, s.modules.m2.build_state], ['merged-frozen', 'needs-work']);
+  // the close owes its archive too (on: close) — owed's act — but only the merge is the merged-not-archived anomaly
+  assert.deepEqual(Object.values(s.archive_owed).map((a) => [a.pr, a.on]).sort(), [[1, 'merge'], [2, 'close']]);
+  const a = anomalies(s, { now: NOW });
+  assert.deepEqual(a.merged_not_archived.map((x) => [x.pr, x.session, x.ended]), [[1, 'JM', '2026-11-26T20:03:00.000Z']]);
+  assert.equal(dashboard(s, { now: NOW }).anomaly_counts.merged_not_archived, 1);
+  // a contradictory close after the merge leaves the first terminal standing: still owed on the merge, still one anomaly
+  const s2 = fold([...[mods(1, 1), ordinaryCharter, ev('20:00', 'session.created', { session: 'JM', title: 'proddy m1 #1' })],
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1', session: 'JM' }), ev('20:03', 'job.merged', { pr: 1 }), ev('20:04', 'job.closed', { pr: 1 })]);
+  assert.deepEqual(anomalies(s2, { now: NOW }).merged_not_archived.map((x) => x.pr), [1]);
+  // the session archived: the archive owed settles, and the anomaly with it
+  assert.deepEqual(anomalies(fold([...[mods(1, 1), ev('20:00', 'session.created', { session: 'JM', title: 'x' })],
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1', session: 'JM' }), ev('20:03', 'job.merged', { pr: 1 }), ev('20:04', 'session.archived', { session: 'JM' })]), { now: NOW }).merged_not_archived, []);
+});
+
+test('merge queue reads build_state: rows carry it; held-flaw and a provider-cause block are not ready; a pass carries across a block', () => {
+  const base = [mods(3, 3), ordinaryCharter, ev('20:01', 'job.opened', { pr: 1, module: 'm3' })];
+  // in-progress (no run) → not ready, tracked; ready-to-merge → ready, merges
+  let q = mergeQueue(fold(base), { now: NOW });
+  assert.deepEqual(q.not_ready.map((x) => [x.pr, x.build_state, x.tracked]), [[1, 'in-progress', true]]);
+  q = mergeQueue(fold([...base, ev('20:02', 'job.tests', { pr: 1, passed: true })]), { now: NOW });
+  assert.deepEqual(q.ready.map((x) => [x.pr, x.build_state, x.verdict, x.ready_since]), [[1, 'ready-to-merge', 'merges', '2026-11-26T20:02:00.000Z']]);
+  // three own-instability failures: held-flaw — a later pass does not make it ready (the design question is with ARCH)
+  const own = (at) => ev(at, 'job.tests', { pr: 1, passed: false, cause: 'own-instability' });
+  const held = fold([...base, own('20:02'), own('20:03'), own('20:04'), ev('20:05', 'job.tests', { pr: 1, passed: true })]);
+  assert.equal(held.modules.m3.build_state, 'held-flaw');
+  q = mergeQueue(held, { now: NOW });
+  assert.deepEqual([q.ready.length, q.not_ready[0].build_state], [0, 'held-flaw']);
+  assert.match(q.not_ready[0].why, /held-flaw/);
+  assert.equal(buildPlan(held).slots.in_use, 0, 'held-flaw frees its slot');
+  // a failure whose cause is the provider: blocked-provider with no block record — blocked, and a pass does not lift it
+  const prov = fold([...base, ev('20:02', 'job.tests', { pr: 1, passed: false, cause: 'provider' }), ev('20:03', 'job.tests', { pr: 1, passed: true })]);
+  q = mergeQueue(prov, { now: NOW });
+  assert.deepEqual([q.ready.length, q.not_ready[0].build_state], [0, 'blocked-provider']);
+  assert.match(q.not_ready[0].why, /^blocked on a provider/);
+  assert.equal(dashboard(prov, { now: NOW }).jobs.blocked, 1);
+  // a pass recorded before the block stands once the block ends (explicitly, or by the provider's merge): ready-to-merge
+  for (const end of [[ev('20:04', 'job.unblocked', { pr: 1 })], [ev('20:03', 'job.opened', { pr: 2, module: 'm2' }), ev('20:04', 'job.merged', { pr: 2 })]]) {
+    const s = fold([...base, ev('20:02', 'job.tests', { pr: 1, passed: true }), ev('20:03', 'job.blocked', { pr: 1, by: 'm2' }), ...end]);
+    assert.equal(s.modules.m3.build_state, 'ready-to-merge');
+    const r = mergeQueue(s, { now: NOW }).ready.find((x) => x.pr === 1);
+    assert.deepEqual([r.verdict, r.ready_since], ['merges', '2026-11-26T20:02:00.000Z']);
+  }
+  // ... but not where a notice reached it after that pass (it runs its tests again)
+  const noticed = fold([...base, ev('20:02', 'job.tests', { pr: 1, passed: true }), ev('20:03', 'job.blocked', { pr: 1, by: 'm2' }),
+    ev('20:04', 'notice.arrived', { module: 'm3', provider: 'm1', pr: 77 }), ev('20:05', 'job.unblocked', { pr: 1 })]);
+  assert.deepEqual([noticed.modules.m3.build_state, noticed.modules.m3.notice_open], ['in-progress', true]);
+  assert.equal(mergeQueue(noticed, { now: NOW }).ready.length, 0);
+});
+
+test('an open job the machine does not track is read off its own history (interim, until PR 8) and marked tracked:false', () => {
+  // m1 settled at a round boundary; a notice for it, at/before the merge-frontier, parks as reentry_pending (it stays settled);
+  // the authoritative picker (GitHub path) still hands out its told job, which the machine flags (job-on-settled-module).
+  const rr = (at, round, modules) => ev(at, 'record.put', { key: 'round', data: { data: { tranche: 't', round, since: at, modules }, words: '' } });
+  const s = fold([
+    mods(3, 3), ordinaryCharter,
+    rr('20:00', 1, [{ module: 'm1', state: 'finished' }]),
+    ev('20:01', 'job.opened', { pr: 2, module: 'm2' }), ev('20:02', 'job.tests', { pr: 2, passed: true }), ev('20:03', 'job.merged', { pr: 2 }),
+    ev('20:04', 'notice.arrived', { module: 'm1', provider: 'm2', pr: 2 }),
+    ev('20:05', 'job.opened', { pr: 3, module: 'm1' }), ev('20:05', 'job.kind', { pr: 3, kind: 'told' }),
+    ev('20:06', 'job.tests', { pr: 3, passed: true }),
+  ]);
+  assert.deepEqual([s.modules.m1.build_state, s.modules.m1.reentry_pending], ['settled', true]);
+  const r = mergeQueue(s, { now: NOW }).ready.find((x) => x.pr === 3);
+  assert.deepEqual([r.tracked, r.build_state, r.verdict, r.ready_since], [false, 'settled', 'merges', '2026-11-26T20:06:00.000Z']);
+  // its slot is counted (fail-safe for capacity), marked untracked
+  assert.deepEqual(buildPlan(s).slots.holders, [{ module: 'm1', pr: 3, untracked: true }]);
+  assert.equal(statuses(s, {}).slots.in_use, 1);
+  // a job on a module never declared: read off its history too, verdict unknown (its uses are not recorded)
+  const u = mergeQueue(fold([ev('21:00', 'job.opened', { pr: 7, module: 'mX' }), ev('21:10', 'job.tests', { pr: 7, passed: true })]), { now: NOW }).ready[0];
+  assert.deepEqual([u.tracked, u.build_state, u.verdict, u.uses_known], [false, null, 'unknown', false]);
+});
+
+test('owed reads the orchestration records: archive_owed (merge or close), notices_owed (closed by notify.done), notice_open', () => {
+  const base = [
+    mods(3, 3), ordinaryCharter,
+    ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }),
+    ev('20:00', 'session.created', { session: 'J1', title: 'proddy m1 #1' }), ev('20:00', 'session.created', { session: 'J2', title: 'proddy m2 #1' }),
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1', session: 'J1', started_by: 'ARCH1' }), ev('20:02', 'job.tests', { pr: 1, passed: true }),
+    ev('20:03', 'job.merged', { pr: 1, by: 'ARCH1' }),
+    ev('20:01', 'job.opened', { pr: 2, module: 'm2', session: 'J2', started_by: 'ARCH1' }), ev('20:04', 'job.closed', { pr: 2 }),
+    ev('20:05', 'job.opened', { pr: 3, module: 'm3', session: 'J3' }), ev('20:06', 'job.tests', { pr: 3, passed: true }),
+    ev('20:07', 'notice.arrived', { module: 'm3', provider: 'm1', pr: 1 }),
+  ];
+  let s = fold(base);
+  let a = owed(s, { session: 'ARCH1', now: NOW });
+  assert.deepEqual(a.owed.filter((x) => x.act === 'archive').map((x) => [x.pr, x.on]).sort(), [[1, 'merge'], [2, 'close']]);
+  assert.deepEqual(a.owed.filter((x) => x.act === 'notify').map((x) => x.pr), [1]);
+  assert.deepEqual(owed(s, { session: 'J3', now: NOW }).owed.map((x) => x.act), ['test again']);
+  assert.equal(s.modules.m3.notice_open, true);
+  // notify.done closes the owed fan-out; J1's archive settles its archive owed; a pass after the notice answers it
+  s = fold([...base, ev('20:08', 'notify.done', { pr: 1 }), ev('20:08', 'session.archived', { session: 'J1' }), ev('20:09', 'job.tests', { pr: 3, passed: true })]);
+  a = owed(s, { session: 'ARCH1', now: NOW });
+  assert.deepEqual(a.owed.filter((x) => x.act !== 'merge').map((x) => `${x.act} ${x.pr}`), ['archive 2']);
+  assert.deepEqual(owed(s, { session: 'J3', now: NOW }).owed, []);
+  // a conversion merge owes no notice — nor does a merge whose kind is named conversion only after it (v12)
+  const conv = fold([mods(1, 0), ordinaryCharter, ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }),
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.merged', { pr: 1 })]);
+  assert.deepEqual(owed(conv, { session: 'ARCH1', now: NOW }).owed.filter((x) => x.act === 'notify'), []);
+  const late = fold([mods(1, 1), ordinaryCharter, ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }),
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.merged', { pr: 1 })]);
+  assert.deepEqual(Object.keys(late.notices_owed), ['1']);
+  assert.deepEqual(fold([...[mods(1, 1), ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.merged', { pr: 1 })], ev('20:03', 'job.kind', { pr: 1, kind: 'conversion' })]).notices_owed, {});
+  // the job row no longer carries notify_done (the field-bag write nothing reads)
+  assert.equal('notify_done' in late.jobs['1'], false);
+});
+
+test('next and plan progress read build_state: needs-conversion is the waiting conversion; a drop leaves an in-flight conversion in hand', () => {
+  const conv = ev('20:00', 'charter.set', { words: 'conversions only', kind: 'conversions-only' });
+  const s = fold([mods(4, 1), conv, ev('20:01', 'job.opened', { pr: 2, module: 'm2' })]);
+  assert.deepEqual([s.modules.m2.build_state, next(s, { now: NOW }).next], ['in-progress', { module: 'm3', kind: 'conversion' }]);
+  // v12: a tranche drop reverts only a conversion that had merged — m1's (converted) reverts; m2's in-flight conversion stands
+  const d = fold([mods(4, 1), conv, ev('20:01', 'job.opened', { pr: 2, module: 'm2' }), ev('20:02', 'tranche.dropped', { tranche: 't1' })]);
+  assert.deepEqual([d.modules.m1.build_state, d.modules.m2.build_state], ['needs-conversion', 'in-progress']);
+  assert.deepEqual(next(d, { now: NOW }).next, { module: 'm1', kind: 'conversion' });
+  assert.deepEqual(planProgress(d), { purpose: null, kind: 'conversions-only', total: 4, converted: 0, in_progress: 1, blocked: 0, not_started: 3 });
+  // first-n: done once its modules are past needs-conversion with nothing in hand
+  const fn = (evs) => next(fold([mods(4, 0), ev('20:00', 'charter.set', { words: 'first 1', kind: 'first-n', n: 1 }), ...evs]), { now: NOW });
+  assert.deepEqual(fn([]).next, { module: 'm1', kind: 'conversion' });
+  assert.match(fn([ev('20:01', 'job.opened', { pr: 1, module: 'm1' })]).why, /no conversion is waiting/);
+  assert.match(fn([ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.merged', { pr: 1 })]).why, /charter is done/);
+});
+
+test('v12: a module first declared after its job opened seeds its machine from that job (tracked, not stranded idle)', () => {
+  const s = fold([
+    ordinaryCharter,
+    ev('20:01', 'job.opened', { pr: 1, module: 'mNew' }), ev('20:02', 'job.tests', { pr: 1, passed: true }),
+    ev('20:03', 'job.opened', { pr: 2, module: 'mBlk' }), ev('20:04', 'job.blocked', { pr: 2, by: 'mNew' }),
+    ev('20:05', 'module.declared', { modules: [{ name: 'mNew', uses: [] }, { name: 'mBlk', uses: ['mNew'] }] }), // a push's partial refresh
+  ]);
+  assert.deepEqual([s.modules.mNew.build_state, s.modules.mBlk.build_state], ['ready-to-merge', 'blocked-provider']);
+  const r = mergeQueue(s, { now: NOW }).ready.find((x) => x.pr === 1);
+  assert.deepEqual([r.tracked, r.verdict], [true, 'merges']);
+  // its merge then freezes it and ends the dependent's block, as for a module declared first
+  const m = fold([...[ordinaryCharter, ev('20:01', 'job.opened', { pr: 1, module: 'mNew' }), ev('20:02', 'job.tests', { pr: 1, passed: true }),
+    ev('20:03', 'job.opened', { pr: 2, module: 'mBlk' }), ev('20:04', 'job.blocked', { pr: 2, by: 'mNew' }),
+    ev('20:05', 'module.declared', { modules: [{ name: 'mNew', uses: [] }, { name: 'mBlk', uses: ['mNew'] }] })], ev('20:06', 'job.merged', { pr: 1 })]);
+  assert.deepEqual([m.modules.mNew.build_state, m.modules.mBlk.build_state, m.modules.mNew.converted], ['merged-frozen', 'in-progress', true]);
 });

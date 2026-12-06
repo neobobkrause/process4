@@ -52,9 +52,24 @@
 // liveness fed to the transitions is live | ended | archived | none (the job names no session) | absent; an absent one HOLDs the
 // archive (flag stale-slot), and the views count slot occupancy from reconciled-live sessions only. The benign `impossible`
 // cells are softened in transition.mjs (PR 3 ruling (1)), and s.effects_log keeps a bounded tail (PR 3 ruling (6)).
+// v12: the views read the one build_state (build-plan redesign PR 6), so the fold makes the machine agree with the job facts
+// wherever a reader switch would otherwise turn a machine gap into a stuck job. (1) A block's end (job.unblocked, or the
+// derived-unblock of a provider merge) is fed `pass_stands` — the job's recorded pass stands (its newest run passed after every
+// notice) — and lands at ready-to-merge, not in-progress: a re-run at the same head folds as a duplicate (commit-keyed), so the
+// pass the AS-IS standing() read across a block must carry. (2) A tranche drop reverts only a conversion that had merged: a
+// module never converted (its conversion job still open) has nothing to revert, so its in-flight conversion is not knocked back
+// to needs-conversion. (3) A module first declared AFTER its job opened (a push's partial uses refresh naming a module new to
+// the store) seeds its machine from that open job (opened, blocked, or its standing pass), instead of an idle state that leaves
+// the job untracked. (4) One kind: the job row records the kind the machine is fed at job.opened (the inferred conversion
+// on a needs-conversion module, PR 3 ruling (3)) instead of its 'ordinary' default, so the merge sets converted and owes no
+// notice for it; and a job.kind naming the job a conversion after its merge withdraws the fan-out the merge owed. (5) The
+// field-bag write nothing reads any more is dropped: a job's notify_done (owed reads s.notices_owed, the merge transition's own
+// record, closed by notify.done). The rest of the job row stays — it is each job's
+// history (pr, module, kind, session, starter/merger, opening, runs, block, notice and end times), which the ledger, the times
+// the views print, rule Y, the owed routing and the reducer's own DONE predicate and endBlocks read — not a state derivation.
 import { step } from './transition.mjs';
 
-export const REDUCER_VERSION = 11;
+export const REDUCER_VERSION = 12;
 
 // The bounded tail of s.effects_log kept in the folded state (PR 3 ruling (6)): the log is a diagnostic readout, never read back
 // by the fold, so an old entry falling off it changes no state.
@@ -109,6 +124,13 @@ export const livenessOf = (s, session) => {
   const v = s.sessions[session];
   if (!v) return null;
   return v.archived ? 'archived' : v.ended ? 'ended' : 'live';
+};
+
+// Does this job's recorded pass stand — its newest run passed, after every notice that reached it (the A.6 standing() edge)?
+// Fed to a block's end (v12): the pass recorded before or during the block is what decides ready-to-merge once the block ends.
+const passStands = (j) => {
+  const last = j.tests[j.tests.length - 1];
+  return !!(last && last.passed && !(j.notice_at && ms(j.notice_at) >= ms(last.at)));
 };
 
 // Does the module have an open job OTHER than this pr? (the job.closed guard: close with other work left → needs-work.)
@@ -257,6 +279,24 @@ function routeStep(s, module, kind, body, cond, ev, pr = null) {
   return res;
 }
 
+// v12: a module first declared while a job on it is already open (a push's partial uses refresh naming a module new to the
+// store) seeds its machine from that job, as the job's own facts would have moved it had the module been declared first: the
+// open (kind inferred as at job.opened — the first job on a needs-conversion module is its conversion), then its block, or its
+// standing pass. A notice the job has not answered is carried as notice_open. Otherwise the module would sit idle (needs-work /
+// needs-conversion) with a live job the machine does not track.
+function seedFromOpenJob(s, name, ev) {
+  const j = Object.values(s.jobs).filter((o) => o.state === 'open' && o.module === name)
+    .sort((a, b) => (ms(b.opened.at) - ms(a.opened.at)) || (Number(b.pr) - Number(a.pr)))[0];
+  if (!j) return;
+  const m = s.modules[name];
+  const kind = j.kind === 'conversion' || m.build_state === 'needs-conversion' ? 'conversion' : j.kind;
+  j.kind = kind; // the row and the machine read one kind (as at job.opened)
+  routeStep(s, name, 'job.opened', { pr: j.pr, module: name }, { kind }, ev, j.pr);
+  if (j.notice_at && !j.tests.some((t) => t.passed && ms(t.at) > ms(j.notice_at))) m.notice_open = true; // a notice no pass answered
+  if (j.blocked) routeStep(s, name, 'job.blocked', { pr: j.pr, by: j.blocked.by }, { blocked_twice: false }, ev, j.pr);
+  else if (passStands(j)) routeStep(s, name, 'job.tests', { pr: j.pr, passed: true }, {}, ev, j.pr);
+}
+
 // A lifecycle fact (tests/blocked/unblocked/merged/closed) that reached the store before its job.opened: flag it and queue it
 // by pr (do NOT fold blind). job.opened replays the queue once the job exists.
 function queuePre(s, ev) {
@@ -370,6 +410,7 @@ export function apply(s, ev) {
           next.own_fail_count = 0; next.reentry_pending = false; next.notice_open = false;
         }
         s.modules[m.name] = next;
+        if (!(prev && prev.build_state)) seedFromOpenJob(s, m.name, ev); // v12: a module declared after its job opened
       }
       break;
     case 'charter.set':
@@ -412,19 +453,19 @@ export function apply(s, ev) {
       }
       // Apply any metadata (kind/starter/session/mergedby) that arrived before this open, then clear the queue.
       const meta = s.meta_queue[pr] || {};
+      // The kind: the body's or the queued job.kind; else — where the v8 split means it rides its own job.kind not yet seen —
+      // inferred from the module's state: the first job on a needs-conversion module IS its conversion; otherwise ordinary.
+      // v12: the row records the same kind the machine is fed (a later job.kind still overrides it), so the merge transition,
+      // the conversion's converted flag and the owed notice read one kind, not the row's 'ordinary' default against the machine's.
+      const resolvedKind = b.kind || meta.kind || (s.modules[b.module] && s.modules[b.module].build_state === 'needs-conversion' ? 'conversion' : 'ordinary');
       s.jobs[pr] = {
-        pr: b.pr, module: b.module, kind: b.kind || meta.kind || 'ordinary', state: 'open', session: b.session || meta.session || null,
+        pr: b.pr, module: b.module, kind: resolvedKind, state: 'open', session: b.session || meta.session || null,
         started_by: b.started_by || meta.started_by || null, opened: openedOf(b, at), tests: [], notice_at: null, blocked: null,
-        merged_at: null, closed_at: null, merged_by: meta.merged_by || null, notify_done: false, label: b.label || null,
+        merged_at: null, closed_at: null, merged_by: meta.merged_by || null, label: b.label || null,
       };
       delete s.meta_queue[pr];
-      // The build_state transition (declared modules only). The kind the machine needs is the body/queued kind, or — where the
-      // v8 split means it rides its own job.kind not yet seen — inferred from the module's state: the first job on a
-      // needs-conversion module IS its conversion; otherwise ordinary.
-      if (s.modules[b.module]) {
-        const resolvedKind = b.kind || meta.kind || (s.modules[b.module].build_state === 'needs-conversion' ? 'conversion' : 'ordinary');
-        routeStep(s, b.module, 'job.opened', b, { kind: resolvedKind }, ev, b.pr);
-      }
+      // The build_state transition (declared modules only), fed the resolved kind above.
+      if (s.modules[b.module]) routeStep(s, b.module, 'job.opened', b, { kind: resolvedKind }, ev, b.pr);
       // Replay any lifecycle facts that reached the store before this open (queued + flagged earlier). Restore seq/last_at after,
       // so a replay of older events does not regress the fold's position.
       const pre = s.pre_opened[pr];
@@ -434,7 +475,13 @@ export function apply(s, ev) {
     // The live-only metadata that rides its own keys (v8): kind, the starting session and the merging session. Where one reaches
     // the store BEFORE its job.opened, it is queued by pr and applied on open (no longer a silent no-op); otherwise it sets the
     // job row as before. None of these is a build_state transition (the machine reads the resolved kind at open and at merge).
-    case 'job.kind': { const j = job(s, b.pr); if (j) j.kind = b.kind; else (s.meta_queue[String(b.pr)] ||= {}).kind = b.kind; break; }
+    case 'job.kind': {
+      const j = job(s, b.pr);
+      if (j) j.kind = b.kind; else (s.meta_queue[String(b.pr)] ||= {}).kind = b.kind;
+      // v12: a conversion merge tells no module — a kind naming an already-merged job a conversion withdraws the fan-out it owed
+      if (j && b.kind === 'conversion') delete s.notices_owed[String(b.pr)];
+      break;
+    }
     case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; else (s.meta_queue[String(b.pr)] ||= {}).started_by = b.started_by || null; break; }
     case 'job.mergedby': { const j = job(s, b.pr); if (j) j.merged_by = b.by || null; else (s.meta_queue[String(b.pr)] ||= {}).merged_by = b.by || null; break; }
     case 'job.session': {
@@ -468,7 +515,7 @@ export function apply(s, ev) {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
       j.blocked = null;
-      if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: doneOf(s, j.module) }, ev, b.pr);
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: doneOf(s, j.module), pass_stands: passStands(j) }, ev, b.pr);
       break;
     }
     case 'job.merged': {
@@ -493,7 +540,7 @@ export function apply(s, ev) {
       for (const upr of unblocked) {
         const d = s.jobs[upr];
         if (d && s.modules[d.module] && s.modules[d.module].build_state === 'blocked-provider') {
-          routeStep(s, d.module, 'job.merged', { pr: d.pr }, { kind: d.kind, of_this_module: false, unblocks: true }, ev, upr);
+          routeStep(s, d.module, 'job.merged', { pr: d.pr }, { kind: d.kind, of_this_module: false, unblocks: true, pass_stands: passStands(d) }, ev, upr);
         }
       }
       break;
@@ -518,11 +565,13 @@ export function apply(s, ev) {
       // not-converted until a later job.merged re-sets it. The drop never held on the service path before (the live mirror sent
       // no drop event), leaving the store wrong until a reconcile/import — this closes that (register R7.1).
       for (const [name, m] of Object.entries(s.modules)) {
+        const wasConverted = !!m.converted;
         const reverted = !(m.converted_at && m.converted_at > at);
         if (reverted) { m.converted = false; delete m.converted_at; }
         // The machine reverts a reverted module to needs-conversion (revert-conversion); a conversion that merged since the drop
-        // stands, so the module's build_state is unchanged there.
-        routeStep(s, name, 'tranche.dropped', b, { conversion_reverted: reverted }, ev, null);
+        // stands, so the module's build_state is unchanged there. v12: only a module that WAS converted has a conversion to revert
+        // — one never converted (its conversion job, if any, still in flight) is left as it is.
+        routeStep(s, name, 'tranche.dropped', b, { conversion_reverted: reverted && wasConverted }, ev, null);
       }
       break;
     }
@@ -543,7 +592,7 @@ export function apply(s, ev) {
       if (s.modules[b.module]) routeStep(s, b.module, 'notice.arrived', b, { before_frontier: beforeFrontier(s, b.module) }, ev, null);
       break;
     }
-    case 'notify.done': { const j = job(s, b.pr); if (j) j.notify_done = true; delete s.notices_owed[String(b.pr)]; break; }
+    case 'notify.done': delete s.notices_owed[String(b.pr)]; break; // v12: the owed fan-out is s.notices_owed alone
     // Change-signal and structural facts (v9): routed through the machine for the module they name, with the merge-frontier fed
     // (v10). provider_job_open is PR 5's condition feed (safe default here). module.split supersedes; test.moved targets `to`.
     case 'requirement.changed':

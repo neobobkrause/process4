@@ -1,9 +1,29 @@
 // The derived views: pure functions of the folded state and a time ("now"). Nothing here is stored.
+//
+// PR 6 of the build-plan redesign: the views read the ONE build_state. A module's status — working, blocked, held, ready to
+// merge, merged and owing its archive, needing its conversion, holding a slot — is read off s.modules[name].build_state (+ its
+// fields own_fail_count / reentry_pending / notice_open) and the orchestration state the merge transition feeds (frontier,
+// slot_holders, archive_owed, notices_owed), with the fed conditions (the halt, session liveness, the charter's gating). The
+// field-combinations the views used to recompute (standing() for "ready", j.blocked for "blocked", merged_at||closed_at for
+// "ended and owes an archive" — finding (b) — open-and-not-blocked for "holds a slot", converted for "needs its conversion",
+// merged-and-not-notify_done for "owes a notice") are gone as state derivations. What a view still reads off a job row is that
+// job's HISTORY: which pr is open on which module, its kind, session, starter and merger, its opening (rule Y), the times of its
+// runs, block, notice and end (the ledger's stage times, ready_since, the reasons the views print), and its block's `by` list.
+//
+// One interim reading stays, named: an open job the machine does NOT track — its module was never declared, or the module's
+// build_state holds no open job because the machine refused the open (job-on-settled-module, job-on-frozen-module,
+// ordinary-job-before-conversion, second-conversion). Until the work-picker reads build_state (PR 8), the authoritative picker
+// (tool/lib/round.mjs, from GitHub) can hand such a job out, so the views read that job off its own run history as before
+// (`untracked`), marked `tracked: false`, rather than turn the machine's refusal into a merge hold no rule makes (Rule 2).
 import { livenessOf } from './reducer.mjs';
 
 const ms = (t) => Date.parse(t);
 const mins = (a, b) => Math.round((ms(b) - ms(a)) / 60000);
-const openJobs = (s) => Object.values(s.jobs).filter((j) => j.state === 'open');
+const openJobs = (s) => Object.values(s.jobs).filter((j) => j.state === 'open'); // history: the prs open now
+
+// The states in which a module holds an open job the machine tracks, and those of them that hold a slot (table §3-§6).
+const OPEN_JOB_STATES = new Set(['in-progress', 'ready-to-merge', 'blocked-provider', 'held-flaw']);
+const SLOT_STATES = new Set(['in-progress', 'ready-to-merge']);
 
 // The FED conditions (build-plan redesign PR 5; findings (d), (e), (f)) as every view reads them — one source each:
 //  - halt: the owner's stop, s.stop, which the reducer folds from the `stop` RECORD (v11). Every merge RECOMMENDATION holds under
@@ -18,10 +38,9 @@ const haltOf = (s) => (s.stop ? { words: s.stop.words, at: s.stop.at } : null);
 const gatingUnknown = (s) => !s.charter && Object.keys(s.modules || {}).length > 0;
 const GATING_UNKNOWN_WHY = 'gating-unknown: no charter (focus) is recorded in the store — the store-only plan/charter is not fed (ARCH\'s plan set or charter set feeds it); nothing is named until it is (fail-safe, never "allow all")';
 const endedLiveness = (l) => l === 'ended' || l === 'archived';
-// A job holds a slot while it is open, not blocked, and its session is not reconciled as ended/archived (finding (e)).
-const occupies = (s, j) => j.state === 'open' && !j.blocked && !endedLiveness(livenessOf(s, j.session));
-
-// A job's tests stand when its newest run passed after the newest notice that reached its module.
+// A job's run HISTORY: when its tests stood (its newest run passed after the newest notice that reached its module), or why
+// not. Read for the times and reasons the views print (ready_since, the ledger's stage times) — and, for an open job the machine
+// does not track, as the interim reading of its readiness (see the head of this file). The state is build_state, not this.
 export function standing(j) {
   const last = j.tests[j.tests.length - 1];
   if (!last) return { since: null, why: 'no test run recorded' };
@@ -30,9 +49,54 @@ export function standing(j) {
   return { since: last.at };
 }
 
+// An open job's status, read off its module's build_state (PR 6): `tracked` where the module's state holds an open job;
+// `ready_since` (the time its pass stood, from its run history) only where the module is ready-to-merge and this job's own
+// pass stands; `blocked` at blocked-provider; `held` at held-flaw; `occupies` a slot at in-progress / ready-to-merge — the
+// slot follows the state, as s.slot_holders does. An untracked job (module undeclared, or the machine refused its open) is
+// read off its own history, as before PR 6 (the interim reading, until the picker reads build_state in PR 8).
+function jobStatus(s, j) {
+  const m = s.modules[j.module];
+  const bs = m ? (m.build_state ?? null) : null;
+  const st = standing(j);
+  if (bs && OPEN_JOB_STATES.has(bs)) {
+    const base = { tracked: true, build_state: bs, occupies: SLOT_STATES.has(bs) };
+    if (bs === 'blocked-provider') return { ...base, blocked: true, why: j.blocked ? `blocked by ${j.blocked.by}` : 'blocked on a provider (its failing run named the provider as the cause)' };
+    if (bs === 'held-flaw') return { ...base, held: true, why: 'held-flaw: a design question is with ARCH (its own runs failed, or it was blocked twice); not ready until ARCH restarts or ends the work' };
+    if (bs === 'ready-to-merge' && st.since) return { ...base, ready_since: st.since };
+    return { ...base, why: st.why || (m.notice_open ? 'a notice reached it after its tests; it runs them again' : `its module is ${bs}; its pass does not stand`) };
+  }
+  const base = { tracked: false, build_state: bs, occupies: !j.blocked };
+  if (j.blocked) return { ...base, blocked: true, why: `blocked by ${j.blocked.by}` };
+  return st.since ? { ...base, ready_since: st.since } : { ...base, why: st.why };
+}
+
+// The slots held now (finding (e); PR 6): the merge transition's own bookkeeping, s.slot_holders (a module in a slot-holding
+// state), plus any open job the machine does not track and that is not blocked (the interim reading). Each is reconciled against
+// its job's session liveness: a session reconciled ended/archived has freed the slot (`freed`); one named but absent from the
+// store keeps it, fail-safe, marked `stale`. One source for statuses, next, the slot anomaly and the build plan.
+function occupancy(s) {
+  const out = [];
+  const held = new Set();
+  const entry = (module, pr, j, extra) => {
+    const l = j ? livenessOf(s, j.session) : 'none';
+    return { module, pr, session: j ? (j.session || null) : null, liveness: l, freed: endedLiveness(l), stale: l == null, ...extra };
+  };
+  for (const [module, h] of Object.entries(s.slot_holders || {})) {
+    const j = h.pr != null ? s.jobs[String(h.pr)] || null : null;
+    if (j) held.add(String(j.pr));
+    out.push(entry(module, h.pr ?? null, j, {}));
+  }
+  for (const j of openJobs(s)) {
+    if (held.has(String(j.pr))) continue;
+    const js = jobStatus(s, j);
+    if (!js.tracked && js.occupies) out.push(entry(j.module, j.pr, j, { untracked: true }));
+  }
+  return out;
+}
+
 // The per-module build-state machine's truth (v9, build-plan redesign): each DECLARED module's one authoritative
-// `build_state` and its three fields, with the order/converted the field-bag already holds. A pure projection for later PRs
-// (the derived plan, the reader-switch, the tool interface); it does not yet drive any existing view. Modules never declared
+// `build_state` and its three fields, with the order/converted the module declaration holds. A pure projection of the one truth
+// every view reads since PR 6 (the tool interface, PR 7, answers from it too). Modules never declared
 // (module.declared) carry no build_state and are left out, as the machine does not track them.
 export function buildStates(s) {
   const out = {};
@@ -59,7 +123,7 @@ export function buildStates(s) {
 // The focus filter mirrors the gating the tool applies (KIND_ALLOWED; first-n's first n by order; a provider a blocked in-scope
 // conversion waits on stays in focus — the owner's "Decision: A", 3 Dec): what the focus leaves for later is `outside_focus`.
 // Also the orchestration readouts the merge transition feeds: the round, the frontier, the slots held, the archives and the
-// notice fan-outs owed. A pure view; it binds nothing and is a new gate nowhere (PR 6 switches the readers onto it).
+// notice fan-outs owed. A pure view; it binds nothing and is a new gate nowhere. Its slots are the one occupancy (PR 6).
 const IN_PLAN = new Set(['needs-conversion', 'needs-work', 'in-progress', 'blocked-provider', 'ready-to-merge']);
 export function buildPlan(s) {
   // PR 5: a store with modules but no charter has not been fed its gating — the focus is unknown, so every planned module is held
@@ -76,7 +140,7 @@ export function buildPlan(s) {
   const firstN = c.kind === 'first-n' ? new Set(mods.filter((m) => m.order != null).slice(0, c.n || 0).map((m) => m.name)) : null;
   const blockingProviders = new Set();
   if (c.kind !== 'ordinary') {
-    for (const j of open) if (j.kind === 'conversion' && j.blocked && (!firstN || firstN.has(j.module))) for (const by of [].concat(j.blocked.by)) blockingProviders.add(by);
+    for (const j of open) if (j.kind === 'conversion' && j.blocked && jobStatus(s, j).blocked && (!firstN || firstN.has(j.module))) for (const by of [].concat(j.blocked.by)) blockingProviders.add(by);
   }
   // a module not yet converted has only its conversion to do (an open job on it IS its conversion — PR 3 ruling (3), where the
   // v8 split leaves job.kind not yet seen); otherwise the open job's kind, a told job's work being its notice
@@ -97,12 +161,8 @@ export function buildPlan(s) {
   const count = (bs) => mods.filter((m) => m.build_state === bs).length;
   // The slots the merge transition's bookkeeping holds (s.slot_holders), reconciled against session liveness (finding (e)): a
   // holder whose job's session is reconciled ended/archived has freed its slot; one whose session is named but absent from the
-  // store still holds it (fail-safe) and is marked stale.
-  const holders = Object.entries(s.slot_holders || {}).map(([module, h]) => {
-    const j = h.pr != null ? s.jobs[String(h.pr)] : null;
-    const l = j ? livenessOf(s, j.session) : 'none';
-    return { module, pr: h.pr, liveness: l, freed: endedLiveness(l), stale: l == null };
-  });
+  // store still holds it (fail-safe) and is marked stale. An untracked open job's slot is counted too (PR 6, marked).
+  const holders = occupancy(s);
   const occupied = holders.filter((h) => !h.freed);
   return {
     purpose: p ? { index: cur, kind: p.kind, name: p.name, focus: p.focus ?? null, condition: p.condition ?? null, n: p.n ?? null } : null,
@@ -119,7 +179,7 @@ export function buildPlan(s) {
     superseded: count('superseded'),
     slots: {
       in_use: occupied.length,
-      holders: occupied.map((h) => ({ module: h.module, pr: h.pr, ...(h.stale ? { stale: true } : {}) })),
+      holders: occupied.map((h) => ({ module: h.module, pr: h.pr, ...(h.stale ? { stale: true } : {}), ...(h.untracked ? { untracked: true } : {}) })),
       freed: holders.filter((h) => h.freed).map((h) => ({ module: h.module, pr: h.pr, session: h.liveness })),
     },
     archive_owed: Object.values(s.archive_owed || {}),
@@ -154,14 +214,18 @@ export function mergeQueue(s, { now, y = false } = {}) {
   const halt = haltOf(s);
   const ready = [];
   const notReady = [];
-  for (const j of openJobs(s)) {
-    if (j.blocked) { notReady.push({ pr: j.pr, module: j.module, why: `blocked by ${j.blocked.by}` }); continue; }
-    const st = standing(j);
-    if (!st.since) { notReady.push({ pr: j.pr, module: j.module, why: st.why }); continue; }
+  const open = openJobs(s);
+  for (const j of open) {
+    // PR 6: ready is the module's build_state (ready-to-merge, this job's own pass standing); blocked is blocked-provider; a
+    // held-flaw or in-progress job is not ready. An untracked job is read off its own history (the interim reading).
+    const js = jobStatus(s, j);
+    const mark = { build_state: js.build_state, tracked: js.tracked };
+    if (!js.ready_since) { notReady.push({ pr: j.pr, module: j.module, why: js.why, ...mark }); continue; }
+    const since = js.ready_since;
     const uses = usesOf(s, j.module);
-    const holders = openJobs(s).filter((h) => h !== j && !h.blocked && uses.has(h.module)).map((h) => ({
+    const holders = open.filter((h) => h !== j && !jobStatus(s, h).blocked && uses.has(h.module)).map((h) => ({
       pr: h.pr, module: h.module, label: h.label, opened: h.opened.at, opened_bound: h.opened.bound,
-      ...(y ? { under_y: yEffect(h, st.since) } : {}),
+      ...(y ? { under_y: yEffect(h, since) } : {}),
     }));
     const effective = y ? holders.filter((h) => h.under_y === 'holds') : holders;
     const unknown = y ? holders.filter((h) => h.under_y === 'unknown') : [];
@@ -173,7 +237,7 @@ export function mergeQueue(s, { now, y = false } = {}) {
     // The owner's halt (finding (d)) holds the merge recommendation: a job nothing else holds is 'held', not 'merges', while the
     // stop stands. ('waits'/'unknown' already hold; they keep their own reason.)
     const verdict = halt && free === 'merges' ? 'held' : free;
-    ready.push({ pr: j.pr, module: j.module, ready_since: st.since, waited_min: now ? mins(st.since, now) : null, verdict, uses_known: usesKnown, holders, ...(verdict === 'held' ? { held_by: 'halt' } : {}) });
+    ready.push({ pr: j.pr, module: j.module, ready_since: since, waited_min: now ? mins(since, now) : null, verdict, uses_known: usesKnown, holders, ...(verdict === 'held' ? { held_by: 'halt' } : {}), ...mark });
   }
   return { rule_y: y, halt, ready: ready.sort((a, b) => ms(a.ready_since) - ms(b.ready_since)), not_ready: notReady };
 }
@@ -187,16 +251,17 @@ const allowed = (c, w) => KIND_ALLOWED[c?.kind || 'ordinary'](w, c || {});
 
 export function anomalies(s, { now, y = false, grace = 10 } = {}) {
   const out = { merged_not_archived: [], ready_waiting: [], open_no_session: [], over_slots: null, outside_charter: [], scope_vs_charter: [], stale_slots: [], gating_unknown: null };
+  // merged-not-archived (finding (b), structural since PR 6): the archive the MERGE transition owes (s.archive_owed, `on:
+  // merge`) — never merged_at||closed_at, so a CLOSED job never reads as merged. The archive a close owes is owed (owed's
+  // 'archive' act) but is not this anomaly. Only a session the store knows and has not archived is a lapse: a job with no
+  // session, or one whose session was never recorded (the jobs imported from GitHub carry none), is history the store cannot
+  // archive, not a lapse — the orchestration owes no archive for it, or HOLDs it (stale-slot, below) (the owner's "Decision: as
+  // recommended", 4 Dec 2026; process/research/panel-staleness-04dec.md).
+  for (const a of Object.values(s.archive_owed || {})) {
+    if (a.on !== 'merge' || a.held || !a.session || !s.sessions[a.session] || s.sessions[a.session].archived) continue;
+    if (mins(a.at, now) >= grace) out.merged_not_archived.push({ pr: a.pr, module: a.module, ended: a.at, for_min: mins(a.at, now), session: a.session });
+  }
   for (const j of Object.values(s.jobs)) {
-    const ended = j.merged_at || j.closed_at;
-    // Only a job whose session the store knows (a session fact recorded for it) and has not recorded archived is a lapse to
-    // flag. A job with no session, or one whose session was never recorded (the jobs imported from GitHub carry none), is
-    // history the store cannot archive, not a lapse: counting it kept the tile at ~600 for good and hid a real one (the owner's
-    // "Decision: as recommended", 4 Dec 2026; process/research/panel-staleness-04dec.md).
-    const known = j.session ? s.sessions[j.session] : null;
-    if (ended && known && !known.archived && mins(ended, now) >= grace) {
-      out.merged_not_archived.push({ pr: j.pr, module: j.module, ended, for_min: mins(ended, now), session: j.session });
-    }
     if (j.state === 'open') {
       if (!j.session && mins(j.opened.at, now) >= grace) out.open_no_session.push({ pr: j.pr, module: j.module, label: j.label, opened: j.opened.at, for_min: mins(j.opened.at, now) });
       else if (j.session && s.sessions[j.session]?.archived) out.open_no_session.push({ pr: j.pr, module: j.module, opened: j.opened.at, why: `its session ${j.session} was archived at ${s.sessions[j.session].archived}` });
@@ -208,16 +273,17 @@ export function anomalies(s, { now, y = false, grace = 10 } = {}) {
     if (r.verdict !== 'merges') out.ready_waiting.push({ pr: r.pr, module: r.module, ready_since: r.ready_since, waited_min: r.waited_min, verdict: r.verdict, held_by: r.holders.map((h) => `${h.module}${h.pr != null && !String(h.pr).includes('@') ? ` (${h.pr})` : ''}${y ? ` [${h.under_y}]` : ''}`) });
     // A ready job that nothing holds is not an anomaly while the owner's stop stands: the stop gates its merge, so the wait
     // is expected, not a stuck job. (The stop reaches this view through the state the dashboard threads in; R4.1.)
-    else if (!s.stop && r.waited_min >= grace) out.ready_waiting.push({ pr: r.pr, module: r.module, ready_since: r.ready_since, waited_min: r.waited_min, verdict: 'nothing holds it; not merged', held_by: [] });
+    else if (!haltOf(s) && r.waited_min >= grace) out.ready_waiting.push({ pr: r.pr, module: r.module, ready_since: r.ready_since, waited_min: r.waited_min, verdict: 'nothing holds it; not merged', held_by: [] });
   }
+  const occ = occupancy(s).filter((h) => !h.freed);
   if (s.slots) {
-    const n = openJobs(s).filter((j) => occupies(s, j)).length;
+    const n = occ.length;
     if (n > s.slots.number) out.over_slots = { in_use: n, number: s.slots.number };
   }
   // flag(stale-slot) (finding (e)): a session named but absent from the store — the archive its job's terminal transition owes is
   // HELD, and a slot its open job holds cannot be reconciled (kept, fail-safe). session.liveness or the session facts lift it.
   for (const a of Object.values(s.archive_owed || {})) if (a.held) out.stale_slots.push({ pr: a.pr, module: a.module, session: a.session, why: `the ${a.on} owes an archive of ${a.session}, which the store does not know; held` });
-  for (const j of openJobs(s)) if (!j.blocked && j.session && livenessOf(s, j.session) == null) out.stale_slots.push({ pr: j.pr, module: j.module, session: j.session, why: `its slot is counted, but its session ${j.session} is not known to the store` });
+  for (const h of occ) if (h.stale) out.stale_slots.push({ pr: h.pr, module: h.module, session: h.session, why: `its slot is counted, but its session ${h.session} is not known to the store` });
   // flag(gating-unknown) (finding (f)): the store holds modules but its gating (the charter) was never fed.
   if (gatingUnknown(s)) out.gating_unknown = { why: GATING_UNKNOWN_WHY };
   if (s.charter) for (const w of s.scope_log.filter((x) => ms(x.at) > ms(s.charter.at))) out.scope_vs_charter.push({ at: w.at, by: w.by, widened: w.what || (w.modules || []).join(', '), charter: `${s.charter.kind}${s.charter.n ? ` ${s.charter.n}` : ''}: "${s.charter.words}"` });
@@ -230,6 +296,9 @@ export function anomalies(s, { now, y = false, grace = 10 } = {}) {
 // notices) needs the code and the uses files the store does not hold, so this view names only conversions, which the store can
 // see (converted-ness + order). The charter is surfaced for the display; the tool applies it as the gate. "Cannot say" where the
 // order or a module's conversion is not recorded.
+// PR 6: a module's conversion is waiting where its build_state is needs-conversion (and no job is open on it); the slots in use
+// are the reconciled occupancy (s.slot_holders + liveness). Every declared module carries a build_state, so "whether it is
+// converted is not recorded" no longer arises for one.
 // PR 5: the halt (the stop record, folded) and the gating feed are read here as everywhere. `charter.fed` says whether the store
 // holds a charter; where it does not (and there are modules to gate) the charter's kind is null and nothing is named
 // (gating-unknown) — the tool's next-job reads `charter` from this view and holds the pick the same way (round.mjs charterAllows).
@@ -238,25 +307,29 @@ export function next(s, { now } = {}) {
   const c = s.charter || { kind: unknownGating ? null : 'ordinary', words: null };
   const base = { charter: { kind: c.kind, n: c.n ?? null, words: c.words, notices: c.notices ?? 'hold', fed: !!s.charter } };
   const res = (x) => ({ ...base, ...x });
-  if (s.stop) return res({ next: null, why: `the owner's stop stands: "${s.stop.words}"` });
+  const halt = haltOf(s);
+  if (halt) return res({ next: null, why: `the owner's stop stands: "${halt.words}"` });
   if (unknownGating) return res({ next: null, why: GATING_UNKNOWN_WHY, gating: 'unknown' });
   const mods = Object.entries(s.modules).map(([name, m]) => ({ name, ...m }));
   const known = mods.filter((m) => m.order != null).sort((a, b) => a.order - b.order);
   const unordered = mods.filter((m) => m.order == null).map((m) => m.name);
   const open = new Set(openJobs(s).map((j) => j.module));
+  // a module still owes its conversion at needs-conversion; one holding an open job is in hand (its open-job state, or, for a job
+  // the machine does not track, the open pr itself)
+  const inHand = (m) => open.has(m.name) || OPEN_JOB_STATES.has(m.build_state);
   let scope = known;
   if (c.kind === 'first-n') {
     scope = known.slice(0, c.n || 0);
     if (scope.length < (c.n || 0)) return res({ next: null, why: `the charter names the first ${c.n} modules; only ${scope.length} have a recorded order` });
-    if (scope.every((m) => m.converted === true) && !scope.some((m) => open.has(m.name))) {
+    if (scope.every((m) => m.build_state !== 'needs-conversion' && !inHand(m))) {
       return res({ next: null, why: `the charter is done: its words were "${c.words}"; nothing more is given until the owner sets a new charter` });
     }
   }
   const work = [];
   for (const m of scope) {
-    if (open.has(m.name)) continue;
-    if (m.converted == null) { work.push({ module: m.name, unknown: 'whether it is converted is not recorded' }); continue; }
-    if (!m.converted) { work.push({ module: m.name, kind: 'conversion' }); continue; }
+    if (inHand(m)) continue;
+    if (m.build_state == null) { work.push({ module: m.name, unknown: 'its build state is not recorded' }); continue; }
+    if (m.build_state === 'needs-conversion') work.push({ module: m.name, kind: 'conversion' });
     // a converted module's work is the tool's to pick (it reads the repo); this view names no converted-module work.
   }
   const first = work[0];
@@ -264,34 +337,44 @@ export function next(s, { now } = {}) {
   if (!first) return res({ next: null, why: `${!s.charter ? 'no charter recorded: ' : ''}no conversion is waiting; next-job (the tool) chooses a converted module's work from the repo` });
   if (first.unknown) return res({ next: null, why: `cannot say: ${first.module}: ${first.unknown}` });
   if (s.slots) {
-    const inUse = openJobs(s).filter((j) => occupies(s, j)).length;
+    const inUse = occupancy(s).filter((h) => !h.freed).length;
     if (inUse >= s.slots.number) return res({ next: null, why: `no free slot (${inUse} in use of ${s.slots.number})`, would_be: first });
   }
   return res({ next: first, why: `${!s.charter ? 'no charter recorded: ' : ''}the earliest conversion${s.charter ? ` the charter (${c.kind}) allows` : ''}, earliest first` });
 }
 
-// What a session still owes, from the records: archives of the sessions it started whose jobs ended, notify after its
-// merges, merges no longer waiting (ARCH), a test run after a notice (a job).
+// What a session still owes: archives of the sessions it started whose jobs ended, notify after its merges, merges no longer
+// waiting (ARCH), a test run after a notice (a job). PR 6: each is the orchestration's own record, not a field-combination —
+// the archive the terminal transition (merge or close) owes (s.archive_owed; none for a job naming no session, the 4 Dec
+// decision; `held` where its session is unknown to the store), the notice fan-out a non-conversion merge owes
+// (s.notices_owed, closed by notify.done), the merge queue's ready jobs, and an open job's unanswered notice (its module's
+// notice_open). Who owes it is the job's history: its starter (the archive) or merger (the notice), else ARCH.
 export function owed(s, { session, now, y = false } = {}) {
   const role = s.sessions[session]?.role || null;
   const isArch = role === 'arch';
   const out = [];
-  for (const j of Object.values(s.jobs)) {
-    const ended = j.merged_at || j.closed_at;
-    const starter = j.started_by || null;
-    if (ended && (starter === session || (isArch && !starter)) && (!j.session || !s.sessions[j.session]?.archived)) out.push({ act: 'archive', pr: j.pr, session: j.session || 'not recorded', since: ended });
-    if (j.state === 'merged' && j.kind !== 'conversion' && !j.notify_done && (j.merged_by === session || (isArch && !j.merged_by))) out.push({ act: 'notify', pr: j.pr, since: j.merged_at });
-    if (j.state === 'open' && j.session === session) {
-      const st = standing(j);
-      if (!st.since && j.notice_at) out.push({ act: 'test again', pr: j.pr, why: st.why });
-    }
+  const mine = (who) => who === session || (isArch && !who);
+  for (const a of Object.values(s.archive_owed || {})) {
+    const j = s.jobs[String(a.pr)];
+    if (mine(j ? (j.started_by || null) : null)) out.push({ act: 'archive', pr: a.pr, session: a.session, since: a.at, on: a.on, ...(a.held ? { held: true } : {}) });
+  }
+  for (const n of Object.values(s.notices_owed || {})) {
+    const j = s.jobs[String(n.pr)];
+    if (mine(j ? (j.merged_by || null) : null)) out.push({ act: 'notify', pr: n.pr, since: n.at });
+  }
+  for (const j of openJobs(s).filter((x) => x.session === session)) {
+    const m = s.modules[j.module];
+    const js = jobStatus(s, j);
+    const unanswered = js.tracked ? !!(m && m.notice_open) : (!js.ready_since && !!j.notice_at);
+    if (unanswered) out.push({ act: 'test again', pr: j.pr, why: standing(j).why || 'a notice reached it after its tests; it runs them again' });
   }
   // Merges are owed only while the process runs: under the owner's halt the merge queue holds them ('held'), so none is listed
   // as owed (finding (d)); they are counted apart so ARCH sees what the stop is holding.
   const q = isArch ? mergeQueue(s, { now, y }) : null;
   if (q) for (const r of q.ready.filter((x) => x.verdict === 'merges')) out.push({ act: 'merge', pr: r.pr, why: `ready since ${r.ready_since}; nothing holds it${y ? ' under rule Y' : ''}` });
-  const held = q ? q.ready.filter((x) => x.verdict === 'held').map((r) => ({ act: 'merge', pr: r.pr, why: `held by the owner's stop: "${s.stop.words}"` })) : [];
-  return { session, role, stop: s.stop ? s.stop.words : null, owed: out, ...(held.length ? { held_by_stop: held } : {}) };
+  const halt = haltOf(s);
+  const held = q ? q.ready.filter((x) => x.verdict === 'held').map((r) => ({ act: 'merge', pr: r.pr, why: `held by the owner's stop: "${halt.words}"` })) : [];
+  return { session, role, stop: halt ? halt.words : null, owed: out, ...(held.length ? { held_by_stop: held } : {}) };
 }
 
 // The job ledger (Stage D, F1): each job's stage times, folded from its own lifecycle events. A view/report — it stores
@@ -380,11 +463,12 @@ export function statuses(s, { now = null, notes = null } = {}) {
     roles[role] = { session: list[0].session, title: list[0].title, generation: gen[role] ?? list[0].gen ?? null, conflict: list.length > 1 ? list.map((x) => x.session) : null };
   }
   const liveWalks = live.filter(isWalk);
-  const openJobs = Object.values(s.jobs).filter((j) => j.state === 'open');
-  const notBlocked = openJobs.filter((j) => !j.blocked);
-  // Slot occupancy counts only reconciled-live sessions: an open job whose session ended/was archived frees its slot; one whose
-  // session is named but unknown to the store keeps it (fail-safe) and is counted stale.
-  const occupying = notBlocked.filter((j) => occupies(s, j));
+  const open = openJobs(s);
+  const notBlocked = open.filter((j) => !jobStatus(s, j).blocked);
+  // Slot occupancy (PR 6: the slot follows the build_state, s.slot_holders) counts only reconciled-live sessions: a holder whose
+  // session ended/was archived frees its slot; one whose session is named but unknown to the store keeps it (fail-safe), stale.
+  const occ = occupancy(s);
+  const occupying = occ.filter((h) => !h.freed);
   const inUse = occupying.length + liveWalks.length;
   const jobCount = live.filter((x) => jobSessions.has(x.id)).length;
   const roleCount = Object.values(roles).reduce((n, r) => n + (r.conflict ? r.conflict.length : 1), 0);
@@ -394,9 +478,9 @@ export function statuses(s, { now = null, notes = null } = {}) {
     counts: {
       live_sessions: live.length, role_sessions: roleCount, job_sessions: jobCount, walk_sessions: liveWalks.length,
       other_sessions: live.length - roleCount - jobCount - liveWalks.length,
-      open_jobs: openJobs.length, open_jobs_not_blocked: notBlocked.length, blocked_jobs: openJobs.length - notBlocked.length,
-      slots_freed_by_session_end: notBlocked.length - occupying.length,
-      stale_slots: occupying.filter((j) => j.session && livenessOf(s, j.session) == null).length,
+      open_jobs: open.length, open_jobs_not_blocked: notBlocked.length, blocked_jobs: open.length - notBlocked.length,
+      slots_freed_by_session_end: occ.filter((h) => h.freed).length,
+      stale_slots: occupying.filter((h) => h.stale).length,
     },
   };
 }
@@ -461,11 +545,11 @@ export function planProgress(s) {
   const known = Object.entries(s.modules).map(([name, m]) => ({ name, ...m })).filter((m) => m.order != null).sort((a, b) => a.order - b.order);
   const scope = c.kind === 'first-n' ? known.slice(0, c.n || 0) : known;
   if (!scope.length) return null;
-  const openConv = new Set(openJobs(s).filter((j) => j.kind === 'conversion' && !j.blocked).map((j) => j.module));
-  const blockedMods = new Set(openJobs(s).filter((j) => j.blocked).map((j) => j.module));
+  // PR 6: in progress / blocked are read off build_state — a module not yet converted whose conversion is in hand (in-progress
+  // or ready-to-merge), and one whose job is blocked on a provider; `converted` is the module's declared/merged converted fact.
   const converted = scope.filter((m) => m.converted === true).length;
-  const inProgress = scope.filter((m) => openConv.has(m.name)).length;
-  const blocked = scope.filter((m) => blockedMods.has(m.name)).length;
+  const inProgress = scope.filter((m) => m.converted !== true && SLOT_STATES.has(m.build_state)).length;
+  const blocked = scope.filter((m) => m.build_state === 'blocked-provider').length;
   const purpose = s.plan && s.plan.purposes ? (s.plan.purposes[s.plan.current] || null) : null;
   return {
     purpose: purpose ? purpose.name : null,
@@ -549,7 +633,7 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
   const n = next(sv, { now });
   const a = anomalies(sv, { now, y });
   const l = ledger(sv, { now });
-  const openJobs = Object.values(sv.jobs).filter((j) => j.state === 'open');
+  const open = openJobs(sv);
   const slotNumber = slotNumberFromNotes(notes);
   const slots = slotNumber != null
     ? { number: slotNumber, in_use: st.slots.in_use, free: Math.max(0, slotNumber - st.slots.in_use) }
@@ -584,12 +668,12 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
     purpose_stop: purposeStopFromNotes(notes),
     slots,
     jobs: {
-      open: openJobs.length,
+      open: open.length,
       // ready: nothing but (at most) the owner's halt holds it; held_by_stop: those the halt holds (finding (d))
       ready: q.ready.filter((r) => r.verdict === 'merges' || r.verdict === 'held').length,
       waiting: q.ready.filter((r) => r.verdict !== 'merges' && r.verdict !== 'held').length,
       held_by_stop: q.ready.filter((r) => r.verdict === 'held').length,
-      blocked: openJobs.filter((j) => j.blocked).length,
+      blocked: open.filter((j) => jobStatus(sv, j).blocked).length, // PR 6: blocked-provider (the build_state)
       merged: windowMerged,
       closed: windowClosed,
       window: roundSince ? 'round' : 'overall',
@@ -615,7 +699,8 @@ export function brief(s, { role = 'arch', session = null, now, y = false, max = 
     const cut = (list, f) => [...list.slice(0, k).map(f), ...(list.length > k ? [`  (+${list.length - k} more)`] : [])];
     const L = [`# brief: ${role}${session ? ` ${session}` : ''}, as of ${now} (event ${s.seq})`];
     L.push(s.charter ? `charter (${s.charter.kind}${s.charter.n ? ` ${s.charter.n}` : ''}), the owner's words exactly: "${s.charter.words}"` : `charter: none recorded${gatingUnknown(s) ? ' — gating unknown; nothing is named until the plan/charter is fed (fail-safe)' : ''}`);
-    L.push(s.stop ? `STOP: "${s.stop.words}" (${s.stop.at})` : 'stop: none');
+    const halt = haltOf(s);
+    L.push(halt ? `STOP: "${halt.words}" (${halt.at})` : 'stop: none');
     if (role === 'arch' || role === 'coordinator') {
       L.push(`next conversion: ${n.next ? `${n.next.module} (${n.next.kind})` : n.why}`);
       L.push(`merge queue (rule Y ${y ? 'on' : 'off'}): ${q.ready.length} ready${q.halt ? '; every merge held by the owner\'s stop' : ''}`, ...cut(q.ready, (r) => `  ${r.module} (${r.pr}): ${r.verdict}, ready ${r.waited_min} min${r.holders.length ? `; held by ${r.holders.map((h) => h.module).join(', ')}` : ''}`));
@@ -626,7 +711,12 @@ export function brief(s, { role = 'arch', session = null, now, y = false, max = 
     }
     if (role === 'job') {
       const mine = Object.values(s.jobs).filter((j) => j.session === session);
-      L.push(...mine.map((j) => `job ${j.module} (${j.pr}), ${j.kind}, ${j.state}; tests: ${standing(j).since ? `stand since ${standing(j).since}` : standing(j).why}`));
+      // PR 6: an open job reads its module's build_state; an ended one its terminal (history)
+      L.push(...mine.map((j) => {
+        if (j.state !== 'open') return `job ${j.module} (${j.pr}), ${j.kind}, ${j.state}`;
+        const js = jobStatus(s, j);
+        return `job ${j.module} (${j.pr}), ${j.kind}, ${js.build_state || 'untracked'}; ${js.ready_since ? `ready: its tests stand since ${js.ready_since}` : `not ready: ${js.why}`}`;
+      }));
     }
     if (o) L.push(`owed by ${session}: ${o.owed.length}`, ...cut(o.owed, (x) => `  ${x.act} ${x.pr}${x.why ? `: ${x.why}` : ''}`));
     return L.join('\n');
