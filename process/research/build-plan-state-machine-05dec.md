@@ -462,6 +462,64 @@ and the **fail-safe-unknown** bias (extended from the merge gate to charter gati
 
 ---
 
+## The data boundary: GitHub vs the Cloudflare store (PROCESS #65, 6 Dec 2026)
+
+The owner's requirement (6 Dec): **one single source of truth, readily accessible by BOTH the dashboard and the
+build mechanics** — and the principle that **transient data does not belong in GitHub** (modules and their tests
+must; the uses files are the live question). Analysis + recommendation below; **his marked word is reserved for
+the boundary change.** Grounded by #65's uses-file lifecycle inventory (loci cited inline).
+
+**The AS-IS failure, named precisely:** not *where* data lived, but that **two derivations of the same runtime
+question** ("each module's build state") ran in parallel — the store fold (dashboard) and the GitHub recompute
+(mechanics) — and nothing reconciled them, so they drifted. The fix is **one runtime consumer path: the store.**
+
+**Three buckets, not two:**
+
+1. **Authored ground truth → GitHub.** Code, tests, requirements, the module order. (Plus one wrinkle: the
+   hand-written `copies` field *inside* the uses files — `usescmd.mjs` preserves it — so a uses file is not 100%
+   derived today.)
+2. **Transient runtime state → store.** Per-module `build_state`, slots, session liveness, the halt, the
+   plan/charter, job lifecycle facts, test history.
+3. **Derived-from-code projections (the middle): the uses files.**
+
+**The deciding test for the middle: is the store copy always rebuildable from GitHub?** If yes, the store is a
+safe *cache* of GitHub's ground truth, not a rival source that can drift. **Confirmed:** `import`/`reconcile`
+(`tool/lib/migrate.mjs:128,193`) rebuild each module's providers+order+converted from the code via
+`allDirectUsesAt` (`tool/lib/uses.mjs:56`); the only store-only, non-reconstructable data is session facts (from
+hooks), `push_leases`, and exact historical timings — **none of it uses-file content.**
+
+**Grounded facts that shape the call:**
+- **Uses files are deterministic** given (code@commit, reader version pinned in `process.json`). The tool-version
+  stamp is information only; a version bump alone never rewrites (`sameUses` nulls `written`, `usesfile.mjs:102`).
+- **The store already holds the distilled slice the MERGE GATE needs** — `module.declared`
+  {providers, order, converted} (`reducer.mjs:97-109`), fed from the code, rebuildable. The service-backend gate
+  reads the store, not files (`commands.mjs:658-673`); the GitHub-backend gate reads only `providers` from a file.
+- **The RICH detail** (places outside the standard, mocks, `takesIn`, packages, order faults, value/member marks,
+  `where`, `copies`) lives **only in the GitHub uses files** and is read **only by session-run readers**:
+  `notify`/notice (who-gets-told) and `related`. **The product's required run (`run verdict`) reads no uses
+  file** — only the test record (`scope.mjs:1-3`). So CI-independence is *not* a reason to keep uses in GitHub.
+- **Cloudflare today is a SQLite-backed Durable Object** (events/snapshot/records). **R2 is declared but UNUSED**
+  (`service/wrangler.toml` binding `P4STATE_R2`, zero references). So the distilled graph already lives in the
+  DO/SQL; moving uses-file *bodies* to R2 means adopting a new primitive.
+
+**Recommendation (PROCESS):**
+- **The store is the single runtime source of truth** for the mechanics and the dashboard. The gate's distilled
+  graph is *already there and rebuildable* — that half is effectively done; the redesign makes it authoritative
+  (the transition machine's one `build_state` + the derived plan, read from the store).
+- **Move the rich notice-derivation into the store too**, as a rebuildable, content-hash-keyed projection (keyed
+  by commit **and** reader version, preserving today's version-pinning), so `notify`/`related` read one runtime
+  truth rather than the checkout. GitHub stays the ground truth; the session-side `check` re-derives from code to
+  validate conformance.
+- **Give `copies` an authored home** (a small authored field/file, not buried in a derived artifact). Then the
+  uses derivation is a clean function of code and sits in the store without carrying hand-authored data.
+
+**Open sub-question for the owner (his marked word):** uses information **fully into the store** (PROCESS's lean —
+single runtime source, kills the git churn; needs the `copies` home + a declared-uses review view to replace the
+PR diff), **or kept in GitHub** demoted to a checked/reviewed-only artifact never read by the live mechanics
+(keeps diff-level review; accepts the churn). Either way the single runtime source is the store.
+
+---
+
 ## Open points for the owner
 
 1. **The DONE predicate wording (section 6).** The six-clause predicate is PROCESS's proposal; the exact wording
@@ -474,6 +532,11 @@ and the **fail-safe-unknown** bias (extended from the merge gate to charter gati
 3. **Whether a purpose boundary coincides with the tranche's merge to main** (still open from
    `build-plan-purposes-27nov.md` §7) — now framed by the staged/gated walks and the release deployment at the
    tranche's end. Needed before the merge-to-main text can be written exactly.
+
+4. **The GitHub / Cloudflare-store data boundary (6 Dec).** Whether the uses information moves fully into the
+   store (PROCESS's lean) or stays in GitHub as a checked/reviewed-only artifact. See "The data boundary" section
+   above. Either way the single runtime source of truth is the store; this decides where the derived uses
+   detail lives and needs his marked word before the boundary folds into the design.
 
 All other first-cut open points are resolved by PROCESS's rulings above.
 
