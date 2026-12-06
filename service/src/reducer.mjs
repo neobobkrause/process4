@@ -125,7 +125,11 @@ export function apply(s, ev) {
     case 'plan.advance': {
       if (s.plan) {
         const len = s.plan.purposes.length;
-        // move to the named index, else on by one; clamp to [0, length] (length means the plan is exhausted)
+        // Recompute current := f(current), NOT a latest-wins fold: a bare advance moves current ON BY ONE from where it stands,
+        // so two SEPARATE advance events step 0->1->2 rather than collapsing to one (finding (c)). Each advance now folds — the
+        // tool gives it a fresh per-call key (charter.mjs), so a 2nd+ advance is no longer deduped away before it reaches here.
+        // A named --to is an absolute recompute (idempotent: the same `to` twice leaves current where it is). Clamp to
+        // [0, length] (length means the plan is exhausted).
         s.plan.current = Math.max(0, Math.min(Number.isInteger(b.to) ? b.to : s.plan.current + 1, len));
         const p = s.plan.current < len ? s.plan.purposes[s.plan.current] : { name: 'default', kind: 'ordinary', n: null };
         charterFromPurpose(s, p, { at, by: b.by || ev.actor, notices: b.notices || 'hold' });

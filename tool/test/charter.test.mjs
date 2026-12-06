@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd, planCmd, planSetCmd, planAdvanceCmd } from '../lib/charter.mjs';
-import { clearSpool, readSpool } from '../lib/spool.mjs';
+import { clearSpool, flushSpool, readSpool } from '../lib/spool.mjs';
 import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
 process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-charter-spool-'));
@@ -142,7 +142,7 @@ test('plan prints the stored build plan, or that none is recorded', () => {
   assert.ok(r2.out.includes('no plan recorded'));
 });
 
-test('plan advance sends a plan.advance event; --to carries the index; a content-hash key', () => {
+test('plan advance sends a plan.advance event with a fresh per-call key; two successive advances each take (neither deduped); --to carries the index', () => {
   clearSpool('proddy');
   const svc = fakeService();
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
@@ -151,9 +151,34 @@ test('plan advance sends a plan.advance event; --to carries the index; a content
   assert.equal(svc.posted[0].kind, 'plan.advance');
   assert.ok(svc.posted[0].key.startsWith('plan.advance:'));
   assert.ok(out.some((l) => l.includes('advanced the build plan')));
+  // a 2nd bare advance must NOT collapse into the first (finding (c)): it carries a distinct key, so it folds separately
+  assert.equal(planAdvanceCmd(ctx, { _: [] }), 0);
+  assert.equal(svc.posted.length, 2);
+  assert.deepEqual(svc.posted[1].body, {});
+  assert.notEqual(svc.posted[0].key, svc.posted[1].key, 'two separate advances must not share a key');
+  // --to carries the index and likewise gets its own key
   assert.equal(planAdvanceCmd(ctx, { to: '2', _: [] }), 0);
-  assert.deepEqual(svc.posted[1].body, { to: 2 });
+  assert.deepEqual(svc.posted[2].body, { to: 2 });
+  assert.notEqual(svc.posted[1].key, svc.posted[2].key);
   assert.ok(out.some((l) => l.includes('advanced the build plan (to 2)')));
+});
+
+test('an outage spools the advance; a spool re-send of the SAME advance replays under its own key (a harmless duplicate)', () => {
+  clearSpool('proddy');
+  const down = fakeService({ down: true });
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: down.call });
+  assert.equal(planAdvanceCmd(ctx, { _: [] }), 0);
+  const spooled = readSpool('proddy');
+  assert.equal(spooled.length, 1);
+  assert.equal(spooled[0].kind, 'plan.advance');
+  const key = spooled[0].key;
+  // on the next contact the spool resends the SAME event verbatim — the same key, so the store collapses the replay to one
+  const up = fakeService();
+  const flushed = flushSpool('proddy', (ev) => up.call(null, '/p/proddy/events', { method: 'POST', body: ev }));
+  assert.equal(flushed, 1);
+  assert.equal(up.posted.length, 1);
+  assert.equal(up.posted[0].key, key, 'the replay carries the same key, so a spool retry is idempotent');
+  clearSpool('proddy');
 });
 
 test('plan advance arms the owner\'s stop-after-purpose instead of advancing, and drops the note', () => {

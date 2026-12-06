@@ -569,6 +569,29 @@ test('plan.set stores the plan and syncs the charter to the current purpose; pla
   assert.deepEqual([s3.charter.kind, s3.charter.words], ['ordinary', 'default']);
 });
 
+test('plan.advance: repeated advances each recompute current (they do not latest-wins-collapse); --to is an absolute recompute', () => {
+  // finding (c): once the tool keys each advance freshly, two SEPARATE advance events both reach the fold; the reducer must
+  // step current 0 -> 1 -> 2 (recompute current := current + 1), NOT collapse the pair to a single move.
+  const purposes = [
+    { kind: 'conversions-only', name: 'Convert every module' },
+    { kind: 'ordinary', name: 'Refactor' },
+    { kind: 'ordinary', name: 'Default' },
+  ];
+  const s = fold([
+    mods(3, 0), ev('20:01', 'plan.set', { purposes }),
+    ev('20:02', 'plan.advance', {}), ev('20:03', 'plan.advance', {}),
+  ]);
+  assert.equal(s.plan.current, 2);
+  assert.deepEqual([s.charter.kind, s.charter.words], ['ordinary', 'Default']);
+  // a named --to is absolute: the same `to` twice leaves current where it is (idempotent, never an off-by-one)
+  const s2 = fold([
+    mods(3, 0), ev('20:01', 'plan.set', { purposes }),
+    ev('20:02', 'plan.advance', { to: 1 }), ev('20:03', 'plan.advance', { to: 1 }),
+  ]);
+  assert.equal(s2.plan.current, 1);
+  assert.deepEqual([s2.charter.kind, s2.charter.words], ['ordinary', 'Refactor']);
+});
+
 test('plan.set honours current and carries first-n n into the charter; validate guards the purposes', () => {
   const purposes = [{ kind: 'first-n', name: 'First eight', n: 8 }, { kind: 'ordinary', name: 'Then the rest' }];
   const s = fold([ev('20:01', 'plan.set', { purposes, current: 0 })]);
