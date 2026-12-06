@@ -6,13 +6,17 @@
 // (import) and its disaster recovery (reconcile after an outage, or a wiped store). The normal path reads the store: the
 // live sends keep it in step as each fact happens, and the round's commands read its build_state (commands.mjs storeView).
 // Every service call goes through an injectable transport (ctx.serviceCall) so tests drive it with no network or child.
-import { writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { loadConfig } from './config.mjs';
+import { dirname, join } from 'node:path';
+import { loadConfig, readAt } from './config.mjs';
 import { checkKey, create, readRecords, writeRecord } from './state.mjs';
 import { JOB, jobBlockOf, jobRecordOf, readView } from './round.mjs';
 import { testRecordOf } from './testrecord.mjs';
-import { base, serviceAppend, serviceEvents, serviceReadRecords } from './stateservice.mjs';
+import { base, serviceAppend, serviceEvents, serviceReadRecords, serviceSend, serviceView } from './stateservice.mjs';
+import { spoolEvent } from './spool.mjs';
+import { authoredCopies, copiesPath, handCopies, readUses, usesPath } from './usesfile.mjs';
+import { usesProjection } from './usesstore.mjs';
 import { jobKey } from './jobevents.mjs';
 import { setBulk } from './pace.mjs';
 import { allDirectUsesAt } from './uses.mjs';
@@ -222,4 +226,119 @@ function doReconcileState(ctx) {
   }
   ctx.log(`reconciled ${view.prs.length} job pull request(s) against the ${product} state service: ${sent} correction(s) sent, ${matched} already matched${conflicts ? `, ${conflicts} conflict(s) (a fact the store holds differently)` : ''}`);
   return conflicts ? 1 : 0;
+}
+
+// uses migrate [--write-copies] [--dry-run]
+// The one-shot, re-runnable bulk move of a product's already-converted modules' uses data into the store (build-plan
+// redesign PR 11; the owner's 6 Dec directive: one worker, not a Process4 job per module). ROOT or ARCH runs it once on the
+// service backend. At the tranche branch's tip (main where there is none) it reads every module's uses file and:
+// (1) sends each as uses.projected, under the merge path's natural key (uses.projected:<module>:<tip>:<reader version>,
+// jobevents.mjs sendUsesProjections), through the outage spool. A module the store already holds at the very same uses-file
+// object (blob) and reader is not sent again — what its readers match on is the blob, and every superseded projection's body
+// stays in the log (PR 10) — so a re-run collapses to duplicates, and a module whose uses file changed is sent as new. Once
+// the service cannot be reached, the rest are spooled at once rather than each waiting on the outage.
+// (2) with --write-copies, writes `<module>.copies.json` (the authored home of its `copies`, PR 9) into this checkout for
+// each module whose uses file holds hand-written copies and that has no copies file yet, from those copies exactly as the uses
+// file holds them; so each uses file, rewritten from the code and that home, is byte for byte the one it is now (asserted:
+// the copies the writer reads are the same before and after; a file for which they are not is taken back, as a failure).
+// The checkout must be at the tip; the role commits and pushes the files by the ordinary flow (branch, push, open, merge).
+// --dry-run sends and writes nothing and says what a run would do. Prints a bounded summary; exit 1 on any failure.
+// A bulk mechanical move: no gate, stop or review; it reads GitHub not at all, and its git reads are local.
+export function usesMigrate(ctx, a) {
+  setBulk(true);
+  try { return doUsesMigrate(ctx, a); } finally { setBulk(false); }
+}
+
+const NOTES = 10;
+const named = (list) => `${list.slice(0, 20).join(', ')}${list.length > 20 ? ` and ${list.length - 20} more` : ''}`;
+export const copiesText = (list) => `[\n${list.map((c) => `  ${JSON.stringify(c)}`).join(',\n')}\n]\n`;
+
+// The branch the run reads and its tip: the tranche branch on origin, else main.
+function migrationTip(ctx, cfg) {
+  const at = (b) => {
+    const f = git(['fetch', '-q', 'origin', `refs/heads/${b}`], { cwd: ctx.root, allowFail: true });
+    return f.code === 0 ? { branch: b, tip: git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root }) } : null;
+  };
+  const t = cfg.tranche_branch;
+  return (t && t !== 'main' && at(t)) || at('main') || fail('neither the tranche branch nor main could be fetched from origin');
+}
+
+// Every module with a uses file at a commit, by name (its file named as usesPath names it, its name one the store takes).
+function modulesWithUses(root, cfg, commit) {
+  const dir = `${dirname(usesPath(cfg, 'x'))}/`;
+  const r = git(['ls-tree', '-r', '--name-only', commit, '--', dir], { cwd: root, allowFail: true });
+  if (r.code !== 0) return [];
+  return r.stdout.split('\n').filter((f) => f.endsWith('.uses.json'))
+    .map((f) => [f, f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length)])
+    .filter(([f, m]) => /^[a-z0-9-]{1,100}$/.test(m) && usesPath(cfg, m) === f).map(([, m]) => m).sort();
+}
+
+function doUsesMigrate(ctx, a) {
+  const { cfg: svcCfg, product } = serviceCfg(ctx);
+  const dry = !!a['dry-run'];
+  const writeCopies = !!a['write-copies'];
+  const { branch, tip } = migrationTip(ctx, svcCfg);
+  const cfg = loadConfig(ctx.root, tip) || svcCfg;
+  if (writeCopies && !dry && git(['rev-parse', 'HEAD'], { cwd: ctx.root }) !== tip) {
+    fail(`--write-copies writes into this checkout, which must be at ${branch}'s tip ${tip.slice(0, 10)}: check out a working branch from it first (git checkout -b work/<name> ${tip})`);
+  }
+  const modules = modulesWithUses(ctx.root, cfg, tip);
+  const call = { call: ctx.serviceCall };
+  // the store's index (module -> commit, reader_version, blob, has): what it already holds, read once
+  let idx = {};
+  try { idx = serviceView(svcCfg, 'uses', {}, call)?.modules || {}; } catch (e) { ctx.log(`note: the store's uses index could not be read (${e.message}); every projection is sent`); }
+
+  const copies = { written: [], toWrite: [], present: 0, none: 0, failed: [] };
+  const proj = { sent: 0, duplicate: 0, spooled: 0, failed: 0, toSend: [] };
+  const notes = [];
+  const note = (x) => { if (notes.length < NOTES) notes.push(x); };
+  let outage = false;
+
+  for (const module of modules) {
+    // (1) the authored home of the module's copies
+    const hand = handCopies(readUses(ctx.root, module, { cfg, ref: tip }));
+    const rel = copiesPath(cfg, module);
+    if (!hand.length) copies.none += 1;
+    else if (readAt(ctx.root, rel, tip) !== null || existsSync(join(ctx.root, rel))) copies.present += 1;
+    else if (dry || !writeCopies) copies.toWrite.push(module);
+    else {
+      const before = JSON.stringify(authoredCopies(ctx.root, module, { cfg }));
+      mkdirSync(dirname(join(ctx.root, rel)), { recursive: true });
+      writeFileSync(join(ctx.root, rel), copiesText(hand));
+      if (JSON.stringify(authoredCopies(ctx.root, module, { cfg })) === before) copies.written.push(module);
+      else { rmSync(join(ctx.root, rel)); copies.failed.push(module); note(`${module}: the copies file would change what its uses file says (is the checkout's uses file the tip's?); not written`); }
+    }
+    // (2) the projection
+    const body = usesProjection(ctx.root, cfg, tip, module);
+    const held = idx[module];
+    if (held && held.blob && held.blob === body.blob && held.reader_version === body.reader_version && !!held.has === (body.uses != null)) { proj.duplicate += 1; continue; }
+    if (dry) { proj.toSend.push(module); continue; }
+    const event = { key: `uses.projected:${module}:${tip}:${body.reader_version}`, kind: 'uses.projected', body };
+    if (outage) { spoolEvent(product, event); proj.spooled += 1; continue; }
+    try {
+      const r = serviceSend(svcCfg, event, call);
+      if (r?.spooled) { outage = true; proj.spooled += 1; } else if (r?.duplicate) proj.duplicate += 1; else proj.sent += 1;
+    } catch (e) {
+      proj.failed += 1;
+      note(`${module}: the projection was refused (${e.message})`);
+    }
+  }
+
+  for (const n of notes) ctx.log(n);
+  const failed = proj.failed + copies.failed.length;
+  if (failed > NOTES) ctx.log(`(${failed - notes.length} more failure(s) not listed)`);
+  const head = `uses migrate at ${branch} ${tip.slice(0, 10)} (${product}): ${modules.length} module(s) with a uses file`;
+  const skipped = `${copies.present + copies.none} skipped (${copies.present} already have one, ${copies.none} hold no hand-written copies)`;
+  if (dry) {
+    ctx.log(`${head}; dry run, nothing sent or written`);
+    ctx.log(`copies files: ${copies.toWrite.length} to write${copies.toWrite.length ? ` (${named(copies.toWrite)})` : ''}, ${skipped}`);
+    ctx.log(`projections: ${proj.toSend.length} to send, ${proj.duplicate} already held`);
+    return 0;
+  }
+  ctx.log(head);
+  ctx.log(`copies files: ${copies.written.length} written${copies.written.length ? ` (${named(copies.written)})` : ''}, ${skipped}${copies.toWrite.length ? `, ${copies.toWrite.length} to write with --write-copies (${named(copies.toWrite)})` : ''}${copies.failed.length ? `, ${copies.failed.length} failed` : ''}`);
+  ctx.log(`projections: ${proj.sent} sent, ${proj.duplicate} duplicate, ${proj.spooled} spooled, ${proj.failed} failed`);
+  if (copies.written.length) ctx.log(`commit the copies files by the ordinary flow (push rewrites no uses file: each is unchanged), and merge them into ${branch}`);
+  if (proj.spooled) ctx.log(`the state service could not be reached; ${proj.spooled} projection(s) are spooled for its return (re-run to confirm)`);
+  return failed ? 1 : 0;
 }
