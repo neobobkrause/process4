@@ -731,8 +731,8 @@ export function merge(ctx, n) {
   // A drop pull request carries no module; tell the service so the store reverts the dropped tranche's converted-state at once
   // rather than carrying it wrong until the next reconcile/import (register R7.1). Fail-safe, like the job mirror.
   else { const dropped = pr.head?.ref?.match(DROP)?.[1]; if (dropped) sendTrancheDropped(ctx, dropped); }
-  // The uses projection (PR 9): a merge into the tranche branch sends the store each uses file it changed, once, for notify and
-  // related to read (fail-safe, a no-op without a service).
+  // The uses index (PR 9; rows since Decision C): a merge into the tranche branch sends the store each uses file it changed, once,
+  // as its uses set, for notify and related to read (fail-safe, a no-op without a service).
   if (pr.base?.ref && pr.base.ref === (loadConfig(ctx.root) || {}).tranche_branch) sendUsesProjections(ctx, r.sha);
   return 0;
 }

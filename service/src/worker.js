@@ -3,7 +3,8 @@
 // derived views from the folded state. Local prototype only: run with Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, usesIndex, usesRead } from './views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, usesIndex } from './views.mjs';
+import { usesTableApply, usesTableInit, usesTableReset, usesModuleQuery, usesRowsQuery, retirePlan } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
@@ -57,6 +58,9 @@ export class P4StateProduct extends DurableObject {
     // grant a seventh push in the same minute. Apart from the event log: a lease is pacing, not a fact of development.
     this.sql.exec('CREATE TABLE IF NOT EXISTS push_leases (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, at INTEGER NOT NULL, role TEXT, session TEXT)');
     this.sql.exec('CREATE INDEX IF NOT EXISTS push_leases_slug_at ON push_leases (slug, at)');
+    // The uses index's rows (Decision C, v15): derived from the uses.slice/uses.set events like the fold, rebuilt with it.
+    this.q = (text, ...params) => this.sql.exec(text, ...params).toArray();
+    usesTableInit(this.q);
     const snap = this.sql.exec('SELECT v, seq, state FROM snapshot WHERE id = 1').toArray()[0];
     const top = this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS m FROM events').one().m;
     if (snap && snap.v === REDUCER_VERSION) {
@@ -65,6 +69,7 @@ export class P4StateProduct extends DurableObject {
       this.loaded = { how: snap.seq < top ? 'snapshot+tail' : 'snapshot'};
     } else {
       this.state = initial();
+      usesTableReset(this.q);
       this.foldFrom(0);
       this.loaded = { how: snap ? `refold (reducer ${snap.v} -> ${REDUCER_VERSION})` : 'refold'};
     }
@@ -73,7 +78,9 @@ export class P4StateProduct extends DurableObject {
 
   foldFrom(seq) {
     for (const r of this.sql.exec('SELECT seq, at, kind, actor, body FROM events WHERE seq > ? ORDER BY seq', seq)) {
-      apply(this.state, { seq: r.seq, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) });
+      const ev = { seq: r.seq, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) };
+      apply(this.state, ev);
+      usesTableApply(this.q, this.state, ev);
     }
   }
 
@@ -112,6 +119,7 @@ export class P4StateProduct extends DurableObject {
       return this.ctx.storage.transactionSync(() => {
         const seq = this.sql.exec('INSERT INTO events (key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq', key, at, received, kind, actor, text, hash).one().seq;
         apply(this.state, { seq, at, kind, actor, body });
+        usesTableApply(this.q, this.state, { seq, at, kind, actor, body });
         if (kind === 'record.put') this.sql.exec('INSERT INTO records (key, data, seq, at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq, at = excluded.at', body.key, JSON.stringify(body.data ?? null), seq, at);
         this.saveSnapshot();
         return json({ seq, at, duplicate: false }, 201);
@@ -145,6 +153,23 @@ export class P4StateProduct extends DurableObject {
     return json({ go: true, at: now, granted: recent.length + 1, cap: PUSH_CAP, windowMs: PUSH_WINDOW });
   }
 
+  // Retires the superseded whole-block uses projections of named modules (usestable.mjs retirePlan): each block's body becomes a
+  // tombstone, its key and stored hash kept (a replay still collapses), the fold's state unchanged, so the snapshot stands. A
+  // writer or import key (a reader key is refused before this); idempotent. Refused (409) where no named module has a complete
+  // set of rows; otherwise the answer names those refused, how many blocks were retired and the bytes freed. An `--asof` read
+  // of a time before the retirement folds the tombstones as the blocks (the same state); it loses only their bodies, which
+  // nothing reads any more.
+  retireUses(input) {
+    const modules = [...new Set((Array.isArray(input?.modules) ? input.modules : []).filter((m) => typeof m === 'string' && /^[a-z0-9-]{1,100}$/.test(m)))];
+    if (!modules.length || modules.length > 500) return json({ error: 'name 1 to 500 modules' }, 400);
+    const events = this.q("SELECT seq, body FROM events WHERE kind = 'uses.projected' ORDER BY seq");
+    const plan = retirePlan(this.state, events, modules);
+    if (plan.refused.length === modules.length) return json({ error: `no complete set of uses rows is held for ${plan.refused.join(', ')}; nothing retired`, ...plan, updates: undefined }, 409);
+    this.ctx.storage.transactionSync(() => { for (const u of plan.updates) this.sql.exec('UPDATE events SET body = ? WHERE seq = ?', u.body, u.seq); });
+    const { updates, ...answer } = plan;
+    return json(answer);
+  }
+
   async fetch(req) {
     const url = new URL(req.url);
     const role = req.headers.get('x-p4-role');
@@ -160,6 +185,7 @@ export class P4StateProduct extends DurableObject {
       switch (`${req.method} ${url.pathname}`) {
         case 'POST /events': return this.append(role, await req.json());
         case 'POST /push-lease': return this.pushLease(role, await req.json());
+        case 'POST /uses/retire': return this.retireUses(await req.json());
         case 'GET /events': return json(this.sql.exec('SELECT seq, key, at, received, kind, actor, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?', Number(q.after || 0), Math.min(Number(q.limit || 500), 5000)).toArray().map((r) => ({ ...r, body: JSON.parse(r.body) })));
         case 'GET /brief': return json(brief(s, { role: q.role || 'arch', session: q.session || null, now, y, max: Number(q.max || 8000) }));
         case 'GET /next': return json(next(s, { now }));
@@ -179,13 +205,13 @@ export class P4StateProduct extends DurableObject {
         case 'GET /why': return json(why(s, { module: q.module || null }));
         case 'GET /moved': return json(moved(s, { round: q.round != null && q.round !== '' ? Number(q.round) : null, tranche: q.tranche || null, limit: Number(q.limit || 200) }));
         case 'GET /told': return json(told(s, { pr: q.pr || null }));
-        // PR 9 (v13): the rich uses projections notify/related read — the index, or (?modules=a,b) each one's content, read from
-        // its own event in the log, bounded per answer (the rest named `deferred`)
-        case 'GET /uses': {
-          if (!q.modules) return json(usesIndex(s));
-          const want = [...new Set(q.modules.split(',').map((x) => x.trim()).filter(Boolean))].slice(0, 500);
-          return json(usesRead(s, want, (seq) => this.sql.exec('SELECT body FROM events WHERE seq = ?', seq).toArray()[0]?.body ?? null));
-        }
+        // Decision C (v15): the targeted uses index notify/related read, always as it stands now (an --asof read does not apply):
+        // what is held (the small index); the rows naming providers (?names=a,b[&items=x,y][&kinds=use,mock][&after=n]), across
+        // every module's current set; a module's own rows (?modules=a,b[&after=n]) or its uses file put together again (&whole=on).
+        // Each answer is bounded, `next` (or `deferred`) naming where to read on.
+        case 'GET /uses': return json(usesIndex(this.state));
+        case 'GET /uses/rows': return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, kinds: q.kinds, after: q.after, limit: q.limit }));
+        case 'GET /uses/module': return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, whole: ['on', '1', 'true'].includes(q.whole) }));
         case 'GET /statuses': {
           // the slot number lives in the standing-notes record, as for the dashboard below
           const r = this.sql.exec('SELECT data FROM records WHERE key = ?', 'standing-notes').toArray()[0];
@@ -218,7 +244,7 @@ export class P4StateProduct extends DurableObject {
         default: return json({ error: `no ${req.method} ${url.pathname}` }, 404);
       }
     } catch (e) {
-      return json({ error: e.message }, 500);
+      return json({ error: e.message }, e.status || 500);
     }
   }
 }

@@ -3,7 +3,9 @@
 // input, { dirB, dirA, mods, named, sameAs, out }: the product written out before and after the merge; the modules to
 // read that were there before, each { module, filesChanged, conversion }; the items whose meaning ARCH named or the pull
 // request declared; those it records as keeping their domain and range; where given, the only modules that may be told
-// (`mayTell`: those whose conversion may have merged); and the file to write the notices into.
+// (`mayTell`: those whose conversion may have merged), and the only modules whose uses files are read (`usesOnly`: notify's
+// targeted read, usesstore.mjs targetUses); and the file to write the notices into. Its last line names the modules whose
+// uses files it read.
 //
 // The notices are written into that file one JSON line at a time (noticeLines), never as one text: a notice of an early
 // provider can tell a hundred modules, each reason carrying the changed item's parts before and after, and one text of
@@ -12,7 +14,7 @@
 import { closeSync, openSync, readFileSync, readSync, writeSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { loadTree } from './model.mjs';
-import { notice } from './notice.mjs';
+import { notice, USES_READ } from './notice.mjs';
 import { whileFilesStay } from './ts.mjs';
 import { Fail } from '../util.mjs';
 
@@ -69,6 +71,7 @@ export function readNoticeLines(file) {
   const reports = [];
   let r = null;
   readLines(file, (x) => {
+    if (x.usesRead) { reports.usesRead = x.usesRead; return; }
     if (x.notice) { r = Object.assign(x.notice, { changed: [], told: [] }); reports.push(r); return; }
     if (x.changed) { r.changed.push(x.changed); return; }
     const reasons = x.told.reasons.map((y) => {
@@ -84,7 +87,7 @@ export function readNoticeLines(file) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, out } = JSON.parse(readFileSync(0, 'utf8'));
+  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, usesOnly = null, out } = JSON.parse(readFileSync(0, 'utf8'));
   try {
     const treeB = loadTree(dirB), treeA = loadTree(dirA);
     const fd = openSync(out, 'w');
@@ -94,11 +97,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         for (const m of mods) {
           const report = notice(treeB, treeA, m.module, {
             named: named.filter((n) => n.module === m.module || !n.module), filesChanged: m.filesChanged, conversion: m.conversion,
-            sameAs: sameAs.filter((x) => x.module === m.module || !x.module), mayTell,
+            sameAs: sameAs.filter((x) => x.module === m.module || !x.module), mayTell, usesOnly,
           });
           for (const line of noticeLines(report)) writeSync(fd, `${line}\n`);
         }
       });
+      writeSync(fd, `${JSON.stringify({ usesRead: [...USES_READ].sort() })}\n`);
     } finally {
       closeSync(fd);
     }

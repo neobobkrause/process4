@@ -1,6 +1,7 @@
 // The service on workerd (Miniflare): keys, idempotency, concurrent writers, the object's clock, records, rebuild,
 // restart from disk and a reducer version change (the schema migration), and the sync client.
 import { test, before, after } from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -276,56 +277,128 @@ test('restart and migration: the log survives a restart; a new reducer version r
   rmSync(dir, { recursive: true, force: true });
 });
 
-// PR 9 (v13): the rich uses projection — stored per module (latest), keyed by module + commit + reader version (a re-send
-// collapses), its content read back from the log by seq, the index small, a batch read bounded, a refused body 400.
-test('uses.projected: the latest projection per module is read back whole; a re-send collapses; the index carries no content', async () => {
-  const c = w('usesproj');
-  const C1 = 'a'.repeat(40); const C2 = 'b'.repeat(40); const B1 = '1'.repeat(40); const B2 = '2'.repeat(40);
-  const uses1 = { module: 'orders', written: { commit: C1, tool: 't' }, providers: ['dates'], uses: [{ provider: 'dates', item: 'parseDay', where: [] }], outside: [], orderFaults: [], copies: [{ provider: 'dates', item: 'MAX', file: 'test/orders/x.json', pointer: '/max' }], packages: [], takesIn: [] };
-  const a = await c.append('uses.projected', { module: 'orders', commit: C1, reader_version: '5.6.3', blob: B1, uses: uses1 }, { key: `uses.projected:orders:${C1}:5.6.3` });
-  const again = await c.append('uses.projected', { module: 'orders', commit: C1, reader_version: '5.6.3', blob: B1, uses: uses1 }, { key: `uses.projected:orders:${C1}:5.6.3` });
-  assert.equal(again.duplicate, true);
-  assert.equal(again.seq, a.seq);
-  await c.append('uses.projected', { module: 'dates', commit: C1, reader_version: '5.6.3', blob: B2, uses: { module: 'dates', providers: [] } }, { key: `uses.projected:dates:${C1}:5.6.3` });
+// Decision C (v15): the uses data as a targeted reference index — a module's uses file as rows in bounded slices and a header,
+// indexed by the modules each row names, a set read only once complete, rebuilt exactly from the log; and the retirement of
+// PR 9's superseded whole-block projections by tombstones.
+const C1 = 'a'.repeat(40); const C2 = 'b'.repeat(40); const B1 = '1'.repeat(40); const B2 = '2'.repeat(40);
+const place = (i) => ({ file: 'src/orders/index.mjs', side: 'code', line: i + 1, in: `f${i}` });
+const usesFile = (module, n = 1) => ({
+  module, written: { commit: C1, tool: 't' }, providers: ['dates'],
+  uses: [{ provider: 'dates', item: 'parseDay', itemKind: 'function', type: 'call', route: 'direct', standard: true, where: Array.from({ length: n }, (_, i) => place(i)) },
+    { provider: 'dates', item: 'Day', itemKind: 'type', type: 'read', route: { via: 'calendar', item: 'Slot' }, standard: true, value: 'member', member: 'n', where: [place(0)] },
+    { provider: 'calendar', item: 'stub', itemKind: 'function', type: 'mock', route: 'direct', standard: true, where: [place(1)] }],
+  outside: [{ rule: 'R1', file: 'src/orders/index.mjs', side: 'code', line: 3, mayRefer: ['^'], waitsOn: 'this module', tests: [] }, { rule: 'S4', file: 'src/orders/index.mjs', side: 'code', line: 4, item: 'Mine', relabels: { provider: 'money', item: 'Amount' }, mayRefer: ['money'], waitsOn: 'this module', tests: [] }],
+  orderFaults: [{ provider: 'report', item: 'show', itemKind: 'function', type: 'call', file: 'src/orders/index.mjs', side: 'code', line: 9, in: 'f' }],
+  copies: [{ provider: 'dates', item: 'MAX', file: 'test/orders/x.json', pointer: '/max' }], packages: [{ package: 'node', facility: 'node:fs' }], takesIn: [{ item: 'orderDay', provider: 'dates', providerItem: 'parseDay', part: 'errors' }],
+});
+const setEvents = async (module, commit, blob, data) => {
+  const { usesRows, usesSlices } = await import('../src/usesrows.mjs');
+  const { head, rows } = usesRows(data);
+  const slices = usesSlices(rows);
+  const set = createHash('sha256').update(JSON.stringify([module, commit, blob, head, slices])).digest('hex').slice(0, 24);
+  const common = { module, commit, reader_version: 'typescript 5.6.3' };
+  return { set, rows: rows.length, events: [...slices.map((r, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: slices.length, rows: r } })),
+    { key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, blob, set, slices: slices.length, rows: rows.length, head } }] };
+};
+const send = (c, evs) => Promise.all(evs.map((e) => c.append(e.kind, e.body, { key: e.key })));
+
+test('uses index: a module\'s rows in slices; read once complete, by provider (and items, kinds) or by module, the file put together again exactly; a re-send collapses; bounded answers page', async () => {
+  const c = w('usesidx');
+  const orders = await setEvents('orders', C1, B1, usesFile('orders'));
+  // every part but the header: not yet the module's
+  await send(c, orders.events.slice(0, -1));
+  assert.deepEqual((await c.uses()).modules, {});
+  assert.equal((await c.uses()).pending.orders[0].got, orders.events.length - 1);
+  assert.deepEqual((await c.usesRows({ names: 'dates' })).rows, []);
+  await send(c, orders.events.slice(-1));
   const idx = await c.uses();
-  assert.deepEqual(Object.keys(idx.modules).sort(), ['dates', 'orders']);
-  assert.equal(idx.modules.orders.commit, C1);
-  assert.equal(idx.modules.orders.blob, B1);
-  assert.ok(!('uses' in idx.modules.orders), 'the index carries no content');
-  const got = await c.uses({ modules: ['orders', 'dates', 'nobody'] });
-  assert.deepEqual(got.projections.orders.uses, uses1, 'the content comes back exactly as sent');
-  assert.equal(got.projections.orders.reader_version, '5.6.3');
-  assert.deepEqual(got.missing, ['nobody']);
-  assert.deepEqual(got.deferred, []);
-  // a later merge's projection replaces the module's latest
-  const uses2 = { ...uses1, providers: [] };
-  await c.append('uses.projected', { module: 'orders', commit: C2, reader_version: '5.6.3', blob: B2, uses: uses2 }, { key: `uses.projected:orders:${C2}:5.6.3` });
-  const later = await c.uses({ modules: 'orders' });
-  assert.equal(later.projections.orders.commit, C2);
-  assert.deepEqual(later.projections.orders.uses, uses2);
-  // a projection with no content (none at that commit, or too large) is indexed but read as missing
-  await c.append('uses.projected', { module: 'report', commit: C2, reader_version: '5.6.3', blob: null, uses: null }, { key: `uses.projected:report:${C2}:5.6.3` });
-  assert.equal((await c.uses()).modules.report.has, false);
-  assert.deepEqual((await c.uses({ modules: 'report' })).missing, ['report']);
-  // a malformed body is refused before anything is written
-  await assert.rejects(c.append('uses.projected', { module: 'orders', commit: 'nope', reader_version: '5.6.3', uses: {} }), (e) => e.status === 400);
-  await assert.rejects(c.append('uses.projected', { module: 'orders', commit: C1, reader_version: '5.6.3', uses: [] }), (e) => e.status === 400);
+  assert.deepEqual(idx.pending, {});
+  assert.deepEqual([idx.modules.orders.commit, idx.modules.orders.blob, idx.modules.orders.set, idx.modules.orders.rows, idx.modules.orders.complete], [C1, B1, orders.set, orders.rows, true]);
+  // a re-send collapses on its keys
+  const again = await send(c, orders.events);
+  assert.ok(again.every((r) => r.duplicate));
+  // by provider: only rows naming it (as provider, middle module, mayRefer or relabelled kind's provider)
+  const { rowNames } = await import('../src/usesrows.mjs');
+  const dates = (await c.usesRows({ names: 'dates' })).rows;
+  assert.deepEqual(dates.map((x) => x.row.k).sort(), ['copy', 'takes-in', 'use', 'use']);
+  assert.ok(dates.every((x) => x.module === 'orders' && x.set === orders.set && rowNames(x.row).some((n) => n.name === 'dates')));
+  assert.deepEqual((await c.usesRows({ names: 'calendar' })).rows.map((x) => x.row.k).sort(), ['mock', 'use']);
+  assert.deepEqual((await c.usesRows({ names: 'money' })).rows.map((x) => x.row.v.rule), ['S4']);
+  assert.deepEqual((await c.usesRows({ names: '^' })).rows.map((x) => x.row.v.rule), ['R1']);
+  assert.deepEqual((await c.usesRows({ names: 'report' })).rows.map((x) => x.row.k), ['order-fault']);
+  assert.deepEqual((await c.usesRows({ names: 'dates', items: 'MAX' })).rows.map((x) => x.row.k), ['copy']);
+  assert.deepEqual((await c.usesRows({ names: 'dates', kinds: ['use', 'mock'] })).rows.length, 2);
+  // by module: the rows, and the file put together again
+  const mod = await c.usesModule({ modules: 'orders,nobody' });
+  assert.deepEqual(mod.missing, ['nobody']);
+  assert.equal(mod.rows.length, orders.rows);
+  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, usesFile('orders'));
+  // too many names to one question is refused, not cut
+  await assert.rejects(c.usesRows({ names: Array.from({ length: 41 }, (_, i) => `m${i}`) }), (e) => e.status === 400);
+  // a newer complete set replaces the module's; the old one's rows go
+  const later = await setEvents('orders', C2, B2, { ...usesFile('orders'), providers: [] });
+  await send(c, later.events);
+  assert.equal((await c.uses()).modules.orders.commit, C2);
+  assert.ok((await c.usesRows({ names: 'dates' })).rows.every((x) => x.set === later.set));
+  // a malformed part is refused before anything is written
+  await assert.rejects(c.append('uses.slice', { ...orders.events[0].body, slice: 5, of: 2 }, { key: 'uses.slice:bad:1' }), (e) => e.status === 400);
+  await assert.rejects(c.append('uses.set', { ...orders.events.at(-1).body, blob: null }, { key: 'uses.set:bad:1' }), (e) => e.status === 400);
 });
 
-test('uses.projected: a batch read past the cap defers the rest, at least one projection per answer', async () => {
-  const { usesRead } = await import('../src/views.mjs');
-  const { fold } = await import('../src/reducer.mjs');
-  const C = 'c'.repeat(40);
-  const bodies = new Map();
-  const evs = ['a', 'b', 'c'].map((m, i) => { const body = { module: m, commit: C, reader_version: '5.6.3', blob: null, uses: { module: m, pad: 'x'.repeat(100) } }; bodies.set(i + 1, JSON.stringify(body)); return { seq: i + 1, at: '2026-12-06T00:00:00Z', kind: 'uses.projected', body }; });
-  const s = fold(evs);
-  const r1 = usesRead(s, ['a', 'b', 'c'], (seq) => bodies.get(seq), 50);
-  assert.deepEqual(Object.keys(r1.projections), ['a']);
-  assert.deepEqual(r1.deferred, ['b', 'c']);
-  const r2 = usesRead(s, r1.deferred, (seq) => bodies.get(seq), 50);
-  assert.deepEqual(Object.keys(r2.projections), ['b']);
-  // a refold rebuilds the index from the log (the content is the events' own bodies)
-  assert.equal(s.uses_projected.c.seq, 3);
+test('uses index: no per-module size limit — a uses file over 1 MB goes as slices each well under the one-event limit, pages back, and a rebuild from the log gives the same tables', async () => {
+  const c = w('usesbig');
+  const big = usesFile('orders', 16000);
+  assert.ok(JSON.stringify(big).length > 1024 * 1024);
+  const s = await setEvents('orders', C1, B1, big);
+  assert.ok(s.events.length > 10);
+  assert.ok(s.events.every((e) => JSON.stringify(e.body).length < 128 * 1024));
+  await send(c, s.events);
+  const dates = await setEvents('dates', C1, B2, { module: 'dates', providers: [], uses: [], outside: [{ rule: 'R20', file: 'x', side: 'code', line: 1, mayRefer: [] }] });
+  await send(c, dates.events);
+  // the rows by module, a bounded page at a time
+  const rows = []; let after = 0; let pages = 0;
+  for (;;) { const r = await c.usesModule({ modules: 'orders', after, limit: 3 }); rows.push(...r.rows); pages += 1; if (r.next == null) break; after = r.next; }
+  assert.ok(pages > 1);
+  assert.equal(rows.length, s.rows);
+  const { reassemble } = await import('../src/usesrows.mjs');
+  assert.deepEqual(reassemble((await c.usesModule({ modules: 'orders' })).sets.orders.head, rows.map((x) => x.row)), big);
+  const before = { idx: await c.uses(), rows: await c.usesRows({ names: 'dates,calendar,money,^,report' }), mod: await c.usesModule({ modules: 'orders,dates', limit: 5000 }) };
+  const rb = await (await fetch(`${svc.url}/p/usesbig/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.import}` } })).json();
+  assert.equal(rb.rebuilt, true);
+  const after2 = { idx: await c.uses(), rows: await c.usesRows({ names: 'dates,calendar,money,^,report' }), mod: await c.usesModule({ modules: 'orders,dates', limit: 5000 }) };
+  const ids = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'next' ? null : v)));
+  assert.deepEqual(ids(after2), ids(before));
+});
+
+test('uses retire: superseded whole-block projections become tombstones — refused without a complete set, idempotent, a replay still a duplicate, the fold the same after a rebuild, the bytes freed', async () => {
+  const c = w('usesret');
+  const block = { module: 'orders', commit: C1, reader_version: 'typescript 5.6.3', blob: B1, uses: usesFile('orders', 200) };
+  const key = `uses.projected:orders:${C1}:typescript 5.6.3`;
+  await c.append('uses.projected', block, { key });
+  await c.append('uses.projected', { module: 'report', commit: C1, reader_version: 'typescript 5.6.3', blob: null, uses: null }, { key: `uses.projected:report:${C1}:typescript 5.6.3` });
+  // no complete set of rows for orders: refused, nothing retired
+  await assert.rejects(c.retireUses(['orders']), (e) => e.status === 409);
+  await assert.rejects(r('usesret').retireUses(['orders']), (e) => e.status === 403);
+  const s = await setEvents('orders', C2, B2, usesFile('orders'));
+  await send(c, s.events);
+  const st0 = await (await fetch(`${svc.url}/p/usesret/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
+  const bytes0 = (await c.stats()).event_bytes;
+  const r1 = await c.retireUses(['orders', 'nobody']);
+  assert.equal(r1.retired, 1);
+  assert.deepEqual(r1.refused, ['nobody']);
+  assert.deepEqual(r1.modules, ['orders']);
+  assert.ok(r1.bytes > 10000);
+  assert.equal(bytes0 - (await c.stats()).event_bytes, r1.bytes, 'the bytes freed are the log\'s');
+  const ev = (await c.events({ limit: 100 })).find((e) => e.key === key);
+  assert.deepEqual(ev.body, { module: 'orders', commit: C1, reader_version: 'typescript 5.6.3', blob: B1, superseded_by: C2, had_uses: true });
+  // idempotent; a replay of the old event still collapses on its key (its stored hash is the old body's)
+  assert.equal((await c.retireUses(['orders'])).retired, 0);
+  assert.equal((await c.append('uses.projected', block, { key })).duplicate, true);
+  // the fold reads the tombstone as the block: a rebuild gives the same state; the export still reads the log
+  await fetch(`${svc.url}/p/usesret/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.import}` } });
+  const st1 = await (await fetch(`${svc.url}/p/usesret/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
+  assert.deepEqual(st1, st0);
+  assert.equal(st1.uses_projected.orders.has, true);
 });
 
 test('sync client: the same calls from synchronous code, as the tool makes them', async () => {

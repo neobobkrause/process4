@@ -19,7 +19,7 @@ import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { findIssue, readAll, readRecords, writeRecord } from './state.mjs';
 import { isUsesPath } from './usesfile.mjs';
 import { sendNotices } from './jobevents.mjs';
-import { readStoreUses } from './usesstore.mjs';
+import { readStoreUses, targetUses } from './usesstore.mjs';
 import { fail, git, run } from './util.mjs';
 
 const MODULE = /^[a-z0-9-]+$/;
@@ -111,13 +111,13 @@ function changedModules(root, before, after, B, A) {
  * one: notify then says so plainly.
  * P4_READ_HEAP_MB, where set, is that process's heap in megabytes (for a test of running out).
  */
-function readNotices(dirB, dirA, mods, n, named, sameAs, mayTell = null) {
+function readNotices(dirB, dirA, mods, n, named, sameAs, mayTell = null, usesOnly = null) {
   const child = fileURLToPath(new URL('./notice/notices.mjs', import.meta.url));
   const heap = process.execArgv.filter((a) => /^--(max-old-space-size|stack-size)=/.test(a));
   if (process.env.P4_READ_HEAP_MB) heap.push(`--max-old-space-size=${Number(process.env.P4_READ_HEAP_MB)}`);
   // The notices come back in a file of JSON lines, beside the two folders, read a line at a time (notices.mjs).
   const out = join(dirname(dirA), 'notices.jsonl');
-  const r = spawnSync(process.execPath, [...heap, child], { input: JSON.stringify({ dirB, dirA, mods, named, sameAs, mayTell, out }), encoding: 'utf8', maxBuffer: 1 << 26 });
+  const r = spawnSync(process.execPath, [...heap, child], { input: JSON.stringify({ dirB, dirA, mods, named, sameAs, mayTell, usesOnly, out }), encoding: 'utf8', maxBuffer: 1 << 26 });
   if (r.status === 0) return readNoticeLines(out);
   const err = `${r.stderr ?? ''}${r.error ? ` ${r.error.message}` : ''}`;
   if (/heap out of memory|Allocation failed|out of memory|ENOMEM/i.test(err) || r.signal === 'SIGABRT' || r.signal === 'SIGKILL' || r.status === 134) {
@@ -281,11 +281,13 @@ export function notifyCmd(ctx, n) {
     } else {
       readerNote(ctx, treeA);
       const read = mods.filter((m) => treeB.byId.has(m));
-      // On the service backend, the uses the notices read are the store's projections where it holds the uses file each
-      // side's commit holds (PR 9, usesstore.mjs): the same content, so the same notices; any other is read as written out.
-      const fromStore = read.length ? readStoreUses(ctx, [{ dir: dirB, commit: before }, { dir: dirA, commit: after }]) : null;
-      if (fromStore?.store.length) ctx.log(`the uses of ${fromStore.store.length} module(s) read from the store`);
-      const reports = new Map(read.length ? readNotices(dirB, dirA, read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion })), n, named, sameAs, mayTell).map((r) => [r.provider, r]) : []);
+      // On the service backend the notices read the uses of only the modules whose rows name a changed module (the store's
+      // targeted index, Decision C; usesstore.mjs targetUses), put together from the store's rows where it holds the uses file
+      // each side's commit holds, else from the files: every other module names none of them, so the notices are the same.
+      const target = read.length ? targetUses(ctx, [{ dir: dirB, commit: before, tree: treeB }, { dir: dirA, commit: after, tree: treeA }], read) : null;
+      const got = read.length ? readNotices(dirB, dirA, read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion })), n, named, sameAs, mayTell, target?.only ?? null) : [];
+      if (target) ctx.log(`the uses of ${(got.usesRead ?? []).length} of ${target.total} module(s) read${target.store.length ? `, ${target.store.length} from the store` : ''}`);
+      const reports = new Map(got.map((r) => [r.provider, r]));
       for (const m of mods) {
         if (!treeB.byId.has(m)) { ctx.log(`${m} is a new module: its items are new, and nobody is told.`); continue; }
         const r = reports.get(m);
@@ -390,7 +392,7 @@ export function relatedCmd(ctx, n) {
   let r;
   try {
     const dir = writeOut(ctx.root, merged, base);
-    // the store's uses projections where it holds the file the merged result holds (PR 9; the same content), else the files
+    // the told module's uses from the store's rows where it holds the file the merged result holds (the same content), else the file
     readStoreUses(ctx, [{ dir, commit: merged }], { modules: [module] });
     r = relatedList({ dir, gitRoot: ctx.root, base: baseSha, after: merged, module, uses: block.uses || [] });
   } finally {
