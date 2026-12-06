@@ -241,7 +241,7 @@ function doReconcileState(ctx) {
 // each module whose uses file holds hand-written copies and that has no copies file yet, from those copies exactly as the uses
 // file holds them; so each uses file, rewritten from the code and that home, is byte for byte the one it is now (asserted:
 // the copies the writer reads are the same before and after; a file for which they are not is taken back, as a failure).
-// The checkout must be at the tip; the role commits and pushes the files by the ordinary flow (branch, push, open, merge).
+// The checkout's files must be the tip's (a p4 branch work branch); the role commits and pushes the files by the ordinary flow (branch, push, open, merge).
 // --dry-run sends and writes nothing and says what a run would do. Prints a bounded summary; exit 1 on any failure.
 // A bulk mechanical move: no gate, stop or review; it reads GitHub not at all, and its git reads are local.
 export function usesMigrate(ctx, a) {
