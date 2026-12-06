@@ -17,6 +17,11 @@
    words — whatever a screen or journey page describes that no written step covers; a walk is measured against the
    document, not only against its written steps (option a; build text 3, section 3). This catches a missing or weakened step.
 
+**The walks' place evolved (6 Dec 2026; `build-plan-redesign.md`).** The five matters here (which journeys count, AI journeys,
+a flaw set aside, parts walked by hand) are unchanged. What changed is where the walks run: they move **up from the round to
+the tranche**, staged and gated (internal walk → back into rounds on any flaw → clean internal → external walk → release),
+so a round is now jobs alone. See `build-plan-redesign.md` and design part 3 §3.
+
 **The owner's words.** On 9.1: "Decision: the UX design lane maintains the list of journeys. That's the list to use, and I don't need to approve that list after a tranche." — 20 November 2026.
 On 9.2: "Decision: agreed, except that the “what must be present” wording is set per journey by the UX design lane." — 20 November 2026. On 9.3: "Decision: A" — 20 November 2026.
 On 9.4: "Decision: as recommended" — 20 November 2026.

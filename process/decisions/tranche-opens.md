@@ -37,6 +37,12 @@
    sub-detail left open, part 10). The build plan's hold and advance are built with the operational store (the records
    store's first facet; part 10). Grounds: `process/research/build-plan-purposes-27nov.md`.
 
+**Terminology evolved (6 Dec 2026; `build-plan-redesign.md`).** The owner's ordered sequence of purposes — the mechanism this
+subject records — is retained in full (he states it; the tool holds and advances it). What changed is the words: "build plan"
+is now reclaimed for the per-round **derived work-set** (the modules not `settled`), and the owner's ordered sequence is now
+named just **"the purposes"**. "Purpose" is a round's aim and end condition; "focus" is the per-job work (split apart). See
+`build-plan-redesign.md` for the three-loop model this sits in.
+
 Why: the owner's approval of a tranche was a step nothing needed; the trial's tranche branch, made with a history of its own,
 could not merge into main (the one-off repair was option C: ARCH joined the two histories by one pull request into main, and
 the owner carried his approvals onto the tranche branch by clicks); and the tool counted every unmet requirement as work, so

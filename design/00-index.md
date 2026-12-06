@@ -66,7 +66,7 @@ How the tool, the forms, the walks and each role's starting text are made is wri
 - **ROOT, the watcher, the coordinator, ARCH, PROCESS:** the standing roles (part 4). A lane is a role a product has while its design needs one. A job, a walking session and a worker hold no role.
 - **Long-lived role:** a role whose session runs long enough to need refreshing. Every standing role, and a lane that is kept running, is long-lived; a job and a walking session are not. **Handover:** what its successor needs, written before a refresh.
 - **Worker:** a helper that a long-lived role or a job starts inside itself for one bounded piece of work.
-- **The account:** the owner's account on a harness, under which every session runs. The development account, the hosting account and the GitHub account are always named in full. **The account after each round** is a short report, not an account in this sense.
+- **The account:** the owner's account on a harness, under which every session runs. The development account, the hosting account and the GitHub account are always named in full. **The account after each round** is a report, not an account here.
 - **Starting instructions:** the text a session is started with, naming every act it may take. A role's starting text is the same thing for a standing role, and a role's principles are the rules in that text.
 - **Process fault:** a fault in the process itself and not in the product: a rule of this design that cannot be kept, a fault in the tool, or a stop that nothing called for.
 - **Architecture bug and implementation error:** an architecture bug is a fault in the design itself; an implementation error is a fault in code or text that does not follow the design (part 1, section 6).
@@ -79,8 +79,8 @@ How the tool, the forms, the walks and each role's starting text are made is wri
 - **Job:** one session's work on one module, delivered as one pull request.
 - **Slot:** room for one job to run. Eight by default, counted across the account.
 - **Tranche:** one batch of product work, built on the tranche branch and reaching the main branch only as a whole.
-- **Round:** one pass within a tranche: jobs, then the internal walk, then a deployment and the external walk.
-- **Build plan and purpose:** a product's **build plan** is an ordered list of **purposes** the owner may state; a **purpose** is the focus a tranche's jobs take on (part 2, section 3).
+- **Round:** one pass within a tranche; its jobs drain the build plan, then the tranche's walks (part 3).
+- **Build plan, purpose, focus:** a round's **build plan** is its derived work-set; a **purpose**, its aim and end condition (owner-stated); a **focus**, the per-job work (part 2, sections 3–4).
 - **Internal walk:** in the owner's words, it "uses the UX Screens document to confirm that the workflow matches the definition". It is made on the product as built, without deploying it.
 - **External walk:** in the owner's words, it "follows the UX journeys to confirm that all journeys can be completed successfully to produce proper results". It is made on a development deployment.
 - **The Screens document and the journeys:** the two documents the walks are measured against. A **walking session** makes a walk.
@@ -97,9 +97,9 @@ How the tool, the forms, the walks and each role's starting text are made is wri
 - **Standing approvals:** the owner's text saying what sessions may do without asking him and what they may never do. Its wording may be drafted for him; only he changes it, by his own click.
 - **Forbidden commands:** the list of commands taken away from every session outright.
 - **Permission checker:** the harness's automatic judge of each risky act, which may refuse it.
-- **Unattended mode:** the harness's way of running a session with nobody answering it. **Scheduled wake:** a timer that rouses a session. **Compaction:** a harness shrinking a full context, which loses what was read.
-- **Standing page:** the one page that always shows everything waiting for the owner. **Full stop:** everything halted, with only the owner able to restart it.
-- **Deploy token:** the secret value that lets a session deploy to the development account. It is made once for a product, with every permission its development will need (part 1, section 3). **Hosting provider:** where a product is hosted and released.
+- **Unattended mode:** running a session with nobody answering it. **Scheduled wake:** a timer that rouses a session. **Compaction:** a harness shrinking a full context, which loses what was read.
+- **Standing page:** the one page that always shows everything waiting for the owner. **Full stop:** all halted, only the owner able to restart it.
+- **Deploy token:** the secret value that lets a session deploy to the development account, made once per product with every permission its development will need (part 1, section 3). **Hosting provider:** where a product is hosted and released.
 - **Fill level:** how full a session's context window is. **Refresh:** the planned replacement of a role's session by a fresh one.
 - **Lane:** a standing design responsibility for one area of a product. **The UX lane** is the lane for the user's experience: the screens and the journeys. **Design pages:** the pages a lane keeps its designs on, where the owner works with it. **Onboarding lane:** the lane of PROCESS that plans one product's move onto Process4 (part 6, section 8).
 - **Process config:** the product's short file of process settings; every field is in build text 2, section 7 (`02d-the-process-config.md`). **The language reader** is the program that reads the product's code for the tool.

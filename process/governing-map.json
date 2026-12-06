@@ -565,7 +565,7 @@
       "path": "design/00-index.md",
       "group": "design",
       "kind": "section",
-      "bytes": 11683,
+      "bytes": 11632,
       "header": {
         "lines": 105,
         "last": "6. Words used"
@@ -672,12 +672,12 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 32037,
+      "bytes": 31933,
       "header": {
-        "lines": 143,
+        "lines": 142,
         "last": "8. Who decides an interface, and changes that must land together"
       },
-      "lines": 143,
+      "lines": 142,
       "last_section": "8. Who decides an interface, and changes that must land together",
       "homes": [
         {
@@ -696,23 +696,23 @@
           "key": "02§3"
         },
         {
-          "subject": "4. When a module's work is finished, and when a round's jobs are done",
+          "subject": "4. When a module is `settled`, and when a round's jobs are done",
           "line": 38,
           "key": "02§4"
         },
         {
           "subject": "6. Module tests",
-          "line": 47,
+          "line": 46,
           "key": "02§6"
         },
         {
           "subject": "7. The notice to user modules",
-          "line": 61,
+          "line": 60,
           "key": "02§7"
         },
         {
           "subject": "8. Who decides an interface, and changes that must land together",
-          "line": 138,
+          "line": 137,
           "key": "02§8"
         }
       ]
@@ -745,12 +745,12 @@
       "path": "design/03-tranche-rounds-walks-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 4246,
+      "bytes": 4236,
       "header": {
-        "lines": 37,
+        "lines": 34,
         "last": "3. The walks"
       },
-      "lines": 37,
+      "lines": 34,
       "last_section": "3. The walks",
       "homes": [
         {
@@ -760,7 +760,7 @@
         },
         {
           "subject": "3. The walks",
-          "line": 16,
+          "line": 13,
           "key": "03§3"
         }
       ]
@@ -769,7 +769,7 @@
       "path": "design/03b-the-tranche-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6730,
+      "bytes": 6707,
       "header": {
         "lines": 46,
         "last": "8. Support beyond the process"
@@ -813,7 +813,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 13124,
+      "bytes": 13081,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -1035,7 +1035,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5568,
+      "bytes": 5529,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1203,7 +1203,7 @@
       "path": "design/10-open-and-unproven.md",
       "group": "design",
       "kind": "section",
-      "bytes": 11155,
+      "bytes": 11143,
       "header": {
         "lines": 103,
         "last": "6. Risks with no trial"
@@ -1842,9 +1842,9 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5550,
+      "bytes": 5612,
       "header": null,
-      "lines": 71,
+      "lines": 72,
       "last_section": null,
       "homes": [
         {
@@ -2176,6 +2176,11 @@
           "subject": "The checks inventory — `checks-inventory.md`",
           "line": 71,
           "key": "process/decisions-index.md§the checks inventory checks inventory md"
+        },
+        {
+          "subject": "The build-plan redesign (build state, the three loops,",
+          "line": 72,
+          "key": "process/decisions-index.md§the build plan redesign build state the three"
         }
       ]
     },
@@ -2234,6 +2239,22 @@
           "subject": "ARCH's reading load — a bounded core, bounded product reads, the true fill reading, and integration",
           "line": 1,
           "key": "ARCH's reading load — a bounded core, bounded product reads, the true fill reading, and integration"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/build-plan-redesign.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 9670,
+      "header": null,
+      "lines": 98,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The build-plan management redesign — the per-module build state, the three loops, the Done/`settled` definition, and the store as the one source of truth",
+          "line": 1,
+          "key": "The build-plan management redesign — the per-module build state, the three loops, the Done/`settled` definition, and the store as the one source of truth"
         }
       ]
     },
@@ -3041,9 +3062,9 @@
       "path": "process/decisions/tranche-opens.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7104,
+      "bytes": 7674,
       "header": null,
-      "lines": 67,
+      "lines": 73,
       "last_section": null,
       "homes": [
         {
@@ -3153,9 +3174,9 @@
       "path": "process/decisions/walks.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2279,
+      "bytes": 2745,
       "header": null,
-      "lines": 23,
+      "lines": 28,
       "last_section": null,
       "homes": [
         {

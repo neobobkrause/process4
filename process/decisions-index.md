@@ -1,8 +1,8 @@
 # The owner's decisions about the Process4 design: the index
 
 PROCESS reads this index in full and opens an entry when a question touches it (design part 5 §3). One line per
-subject: its title and its file in `process/decisions/`, whose `README.md` says how the record works. The design states each
-rule as it now stands; the record keeps the owner's exact dated words and the reasons.
+subject: its title and file in `process/decisions/` (its `README.md` says how the record works, keeping the owner's exact
+dated words). The design states each rule as it now stands.
 
 - How the owner's marked words reach the record — `marked-words.md`
 - The owner never edits a file or types a command — `owner-no-edits.md`
@@ -69,3 +69,4 @@ rule as it now stands; the record keeps the owner's exact dated words and the re
 - Workers by default for PROCESS, ARCH and lanes — `workers.md`
 - Putting things to the owner in plain words — `owner-clarity.md`
 - The checks inventory — `checks-inventory.md`
+- The build-plan redesign (build state, the three loops, Done) — `build-plan-redesign.md`
