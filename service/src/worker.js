@@ -4,7 +4,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, usesIndex } from './views.mjs';
-import { usesTableApply, usesTableInit, usesTableReset, usesModuleQuery, usesRowsQuery, retirePlan } from './usestable.mjs';
+import { keptUsesSets } from './reducer.mjs';
+import { USES_FORM_VERSION, USES_KINDS, USES_REBUILD_BUDGET, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, usesFollow, usesRetireAll,
+  usesMeta, usesMetaSet, usesMetaAt, usesRebuildStart, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
@@ -23,6 +25,13 @@ const PUSH_CAP = 6;
 const PUSH_WINDOW = 63200;
 const SLUG = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const short = (v) => (typeof v === 'string' && v.length <= 100 ? v : null);
+// While the uses tables are rebuilt, the next step starts this long after the last (an alarm), besides one per request.
+const USES_REBUILD_PAUSE = 50;
+// The fold alone (a refold on a reducer version change, an --asof read) reads no uses row, removed identity, header or block:
+// SQLite drops them before the body reaches the fold (the fold reads the rest exactly as it stands; a block read as `had_uses`).
+const FOLD_BODY = `CASE kind WHEN 'uses.slice' THEN json_remove(body, '$.rows', '$.gone') WHEN 'uses.set' THEN json_remove(body, '$.head')
+  WHEN 'uses.projected' THEN (CASE WHEN json_type(body, '$.uses') = 'object' THEN json_set(json_remove(body, '$.uses'), '$.had_uses', json('true')) ELSE body END)
+  ELSE body END`;
 
 export default {
   async fetch(req, env) {
@@ -46,7 +55,7 @@ export class P4StateProduct extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    ctx.blockConcurrencyWhile(async () => this.load());
+    ctx.blockConcurrencyWhile(async () => { this.load(); await this.pace(); });
   }
 
   load() {
@@ -58,35 +67,101 @@ export class P4StateProduct extends DurableObject {
     // grant a seventh push in the same minute. Apart from the event log: a lease is pacing, not a fact of development.
     this.sql.exec('CREATE TABLE IF NOT EXISTS push_leases (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, at INTEGER NOT NULL, role TEXT, session TEXT)');
     this.sql.exec('CREATE INDEX IF NOT EXISTS push_leases_slug_at ON push_leases (slug, at)');
-    // The uses index's rows (Decision C, v15): derived from the uses.slice/uses.set events like the fold, rebuilt with it.
+    // The uses index's rows (Decision C, v15): derived from the uses.slice/uses.set events like the fold, with their own form
+    // version (the owner's correction (2), 6 Dec 2026): a reducer version change refolds the fold alone and leaves them as
+    // they stand; they are rebuilt only when their form changes (or on /admin/rebuild), and then in bounded steps across
+    // requests and alarms (usesRebuildStep), never in one start-up, readers told to read the files meanwhile.
     this.q = (text, ...params) => this.sql.exec(text, ...params).toArray();
     usesTableInit(this.q);
     const snap = this.sql.exec('SELECT v, seq, state FROM snapshot WHERE id = 1').toArray()[0];
     const top = this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS m FROM events').one().m;
+    let meta = usesMeta(this.q);
+    if (!meta) {
+      // no form written: the v15 object's tables (form 1), kept with each event in the step that wrote the snapshot, stand
+      // where it does; a fresh object's are empty; anything else is rebuilt
+      meta = top === 0 ? { form: USES_FORM_VERSION, seq: 0 } : snap?.v === 15 ? { form: 1, seq: snap.seq } : { form: 0, seq: 0 };
+      usesMetaSet(this.q, { ...meta, rebuilding: false });
+      meta = usesMeta(this.q);
+    }
+    this.rebuilding = !!meta.rebuilding;
     if (snap && snap.v === REDUCER_VERSION) {
       this.state = JSON.parse(snap.state);
-      if (snap.seq < top) this.foldFrom(snap.seq);
+      const together = !this.rebuilding && meta.form === USES_FORM_VERSION && meta.seq === snap.seq;
+      if (snap.seq < top) this.foldFrom(snap.seq, together);
       this.loaded = { how: snap.seq < top ? 'snapshot+tail' : 'snapshot'};
     } else {
+      const t0 = Date.now();
       this.state = initial();
-      usesTableReset(this.q);
-      this.foldFrom(0);
-      this.loaded = { how: snap ? `refold (reducer ${snap.v} -> ${REDUCER_VERSION})` : 'refold'};
+      this.foldFrom(0, false);
+      this.loaded = { how: snap ? `refold (reducer ${snap.v} -> ${REDUCER_VERSION})` : 'refold', ms: Date.now() - t0 };
+    }
+    meta = usesMeta(this.q);
+    if (!meta.rebuilding && (meta.form !== USES_FORM_VERSION || meta.seq !== top)) {
+      usesRebuildStart(this.q, top);
+      this.rebuilding = true;
+      this.loaded.uses = `rebuild (form ${meta.form} at ${meta.seq} -> form ${USES_FORM_VERSION} at ${top})`;
     }
     this.saveSnapshot();
   }
 
-  foldFrom(seq) {
-    for (const r of this.sql.exec('SELECT seq, at, kind, actor, body FROM events WHERE seq > ? ORDER BY seq', seq)) {
+  // The events after `seq` into the fold, and into the uses tables too where `tables` (the tables stand where the fold does);
+  // else the fold alone, reading no uses row (FOLD_BODY).
+  foldFrom(seq, tables = true) {
+    for (const r of this.sql.exec(`SELECT seq, at, kind, actor, ${tables ? 'body' : `${FOLD_BODY} AS body`} FROM events WHERE seq > ? ORDER BY seq`, seq)) {
       const ev = { seq: r.seq, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) };
       apply(this.state, ev);
-      usesTableApply(this.q, this.state, ev);
+      if (tables) { usesTableApply(this.q, this.state, ev); usesMetaAt(this.q, ev.seq); }
     }
+  }
+
+  // One event the object has inserted, into the fold and (unless they are rebuilding) the uses tables; a uses event is then
+  // followed up (usestable.mjs usesFollow): a ready change set that matches its header made current by the object's own
+  // `uses.current`, and the sets the module keeps no longer retired to stubs (the owner's corrections (1) and (3)).
+  take(ev, plan = null) {
+    const m = USES_KINDS.has(ev.kind) ? ev.body.module : null;
+    const before = m ? keptUsesSets(this.state, m) : [];
+    apply(this.state, ev);
+    if (!this.rebuilding) { usesTableApply(this.q, this.state, ev, plan); usesMetaAt(this.q, ev.seq); }
+    if (m && ev.kind !== 'uses.current') usesFollow(this.q, this.state, m, before, { rebuilding: this.rebuilding, append: (e, p) => this.own(e, p) });
+  }
+
+  // An event the object writes itself (a checked set's `uses.current`): stamped, stored and taken like any other; its key is
+  // one no writer may send (append refuses the kind).
+  own(e, plan) {
+    if (this.sql.exec('SELECT 1 AS x FROM events WHERE key = ?', e.key).toArray().length) return;
+    const at = this.stamp();
+    const seq = this.sql.exec('INSERT INTO events (key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq', e.key, at, at, e.kind, e.actor, JSON.stringify(e.body), e.hash).one().seq;
+    this.take({ seq, at, kind: e.kind, actor: e.actor, body: e.body }, plan);
+  }
+
+  // One bounded step of the uses tables' rebuild, alone in its transaction. Once done, each module's ready change set is
+  // checked (none was while the tables were rebuilt).
+  rebuildStep(budget = USES_REBUILD_BUDGET) {
+    if (!this.rebuilding) return null;
+    return this.ctx.storage.transactionSync(() => {
+      const r = usesRebuildStep(this.q, budget);
+      if (r.done) {
+        this.rebuilding = false;
+        for (const m of new Set(Object.values(this.state.uses_pending || {}).filter((p) => p.ready).map((p) => p.module))) {
+          usesFollow(this.q, this.state, m, keptUsesSets(this.state, m), { append: (e, p) => this.own(e, p) });
+        }
+        this.saveSnapshot();
+      }
+      return r;
+    });
+  }
+
+  // While the tables are rebuilt, an alarm takes the next step after a pause, so the rebuild goes on without requests too.
+  async pace() { if (this.rebuilding) await this.ctx.storage.setAlarm(Date.now() + USES_REBUILD_PAUSE); }
+
+  async alarm() {
+    this.rebuildStep();
+    await this.pace();
   }
 
   foldUntil(t) {
     const st = initial();
-    for (const r of this.sql.exec('SELECT seq, at, kind, actor, body FROM events WHERE at <= ? ORDER BY seq', t)) apply(st, { seq: r.seq, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) });
+    for (const r of this.sql.exec(`SELECT seq, at, kind, actor, ${FOLD_BODY} AS body FROM events WHERE at <= ? ORDER BY seq`, t)) apply(st, { seq: r.seq, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) });
     return st;
   }
 
@@ -103,6 +178,7 @@ export class P4StateProduct extends DurableObject {
     const { key, kind, body = {}, actor = null } = input || {};
     if (typeof key !== 'string' || key.length < 8 || key.length > 200) return json({ error: 'an idempotency key of 8 to 200 characters is needed' }, 400);
     try { validate(kind, body); } catch (e) { return json({ error: e.message }, 400); }
+    if (kind === 'uses.current') return json({ error: 'uses.current is written by the object itself, once it has checked the set' }, 403);
     if (input.at && role !== 'import') return json({ error: 'only an import key may give an event its time; the object stamps it' }, 403);
     const text = JSON.stringify(body);
     if (text.length > MAX_BODY) return json({ error: `the body is ${text.length} bytes; at most ${MAX_BODY}` }, 413);
@@ -118,8 +194,7 @@ export class P4StateProduct extends DurableObject {
     try {
       return this.ctx.storage.transactionSync(() => {
         const seq = this.sql.exec('INSERT INTO events (key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq', key, at, received, kind, actor, text, hash).one().seq;
-        apply(this.state, { seq, at, kind, actor, body });
-        usesTableApply(this.q, this.state, { seq, at, kind, actor, body });
+        this.take({ seq, at, kind, actor, body });
         if (kind === 'record.put') this.sql.exec('INSERT INTO records (key, data, seq, at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq, at = excluded.at', body.key, JSON.stringify(body.data ?? null), seq, at);
         this.saveSnapshot();
         return json({ seq, at, duplicate: false }, 201);
@@ -158,16 +233,21 @@ export class P4StateProduct extends DurableObject {
   // writer or import key (a reader key is refused before this); idempotent. Refused (409) where no named module has a complete
   // set of rows; otherwise the answer names those refused, how many blocks were retired and the bytes freed. An `--asof` read
   // of a time before the retirement folds the tombstones as the blocks (the same state); it loses only their bodies, which
-  // nothing reads any more.
+  // nothing reads any more. Each named module's uses sets the log holds whole and keeps no longer (an older log's superseded
+  // sets; since v16 the object retires them itself as they go) are retired to stubs too (`sets`).
   retireUses(input) {
     const modules = [...new Set((Array.isArray(input?.modules) ? input.modules : []).filter((m) => typeof m === 'string' && /^[a-z0-9-]{1,100}$/.test(m)))];
     if (!modules.length || modules.length > 500) return json({ error: 'name 1 to 500 modules' }, 400);
     const events = this.q("SELECT seq, body FROM events WHERE kind = 'uses.projected' ORDER BY seq");
     const plan = retirePlan(this.state, events, modules);
     if (plan.refused.length === modules.length) return json({ error: `no complete set of uses rows is held for ${plan.refused.join(', ')}; nothing retired`, ...plan, updates: undefined }, 409);
-    this.ctx.storage.transactionSync(() => { for (const u of plan.updates) this.sql.exec('UPDATE events SET body = ? WHERE seq = ?', u.body, u.seq); });
+    const sets = { retired: 0, bytes: 0 };
+    this.ctx.storage.transactionSync(() => {
+      for (const u of plan.updates) this.sql.exec('UPDATE events SET body = ? WHERE seq = ?', u.body, u.seq);
+      for (const m of modules) { const r = usesRetireAll(this.q, this.state, m); sets.retired += r.retired; sets.bytes += r.bytes; }
+    });
     const { updates, ...answer } = plan;
-    return json(answer);
+    return json({ ...answer, sets });
   }
 
   async fetch(req) {
@@ -178,6 +258,10 @@ export class P4StateProduct extends DurableObject {
     const y = ['on', '1', 'true'].includes(q.y);
     // ?asof=<time>: the views as they stood then, from the log's events up to that time (folded afresh, not stored)
     const s = q.asof ? this.foldUntil(q.asof) : this.state;
+    // while the uses tables are rebuilt, each request takes one bounded step of it; the uses routes answer that they are
+    // rebuilding, and their readers read the uses files (fail-safe)
+    if (this.rebuilding) this.rebuildStep();
+    const rebuilding = () => { const m = usesMeta(this.q); const e = new Error(`the uses index is rebuilding (at event ${m.seq} of ${m.of}); read the uses files`); e.status = 503; throw e; };
     // A shared-state record's content: records are stored as { data, words } by tool/lib/stateservice.mjs writeRecord, so the
     // content is .data (a bare value is taken as is). Null where the record is not written.
     const rec = (key) => { const r = this.sql.exec('SELECT data FROM records WHERE key = ?', key).toArray()[0]; if (!r) return null; const v = JSON.parse(r.data); return v?.data ?? v; };
@@ -209,9 +293,13 @@ export class P4StateProduct extends DurableObject {
         // what is held (the small index); the rows naming providers (?names=a,b[&items=x,y][&kinds=use,mock][&after=n]), across
         // every module's current set; a module's own rows (?modules=a,b[&after=n]) or its uses file put together again (&whole=on).
         // Each answer is bounded, `next` (or `deferred`) naming where to read on.
-        case 'GET /uses': return json(usesIndex(this.state));
-        case 'GET /uses/rows': return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, kinds: q.kinds, after: q.after, limit: q.limit }));
-        case 'GET /uses/module': return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, whole: ['on', '1', 'true'].includes(q.whole) }));
+        case 'GET /uses': {
+          if (!this.rebuilding) return json(usesIndex(this.state));
+          const m = usesMeta(this.q);
+          return json({ seq: this.state.seq, modules: {}, pending: {}, rebuilding: { at: m.seq, of: m.of, steps: m.steps } });
+        }
+        case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, kinds: q.kinds, after: q.after, limit: q.limit }));
+        case 'GET /uses/module': if (this.rebuilding) rebuilding(); return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, whole: ['on', '1', 'true'].includes(q.whole) }));
         case 'GET /statuses': {
           // the slot number lives in the standing-notes record, as for the dashboard below
           const r = this.sql.exec('SELECT data FROM records WHERE key = ?', 'standing-notes').toArray()[0];
@@ -233,13 +321,20 @@ export class P4StateProduct extends DurableObject {
         case 'GET /state': return json(s);
         case 'GET /stats': {
           const st = this.sql.exec('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(body)), 0) AS bytes FROM events').one();
-          return json({ events: st.n, event_bytes: st.bytes, snapshot_bytes: JSON.stringify(s).length, reducer: REDUCER_VERSION, loaded: this.loaded, db_bytes: this.ctx.storage.sql.databaseSize });
+          const m = usesMeta(this.q);
+          return json({ events: st.n, event_bytes: st.bytes, snapshot_bytes: JSON.stringify(s).length, reducer: REDUCER_VERSION, loaded: this.loaded, db_bytes: this.ctx.storage.sql.databaseSize,
+            uses: { form: m.form, at: m.seq, rebuilding: !!m.rebuilding, of: m.of, steps: m.steps } });
         }
         case 'POST /admin/rebuild': {
           if (role !== 'import') return json({ error: 'an import key rebuilds' }, 403);
-          this.sql.exec('DELETE FROM snapshot');
-          this.load();
-          return json({ rebuilt: true, seq: this.state.seq, loaded: this.loaded });
+          // the fold afresh, at once; the uses tables in bounded steps from here (each request and alarm takes one)
+          this.ctx.storage.transactionSync(() => {
+            this.sql.exec('DELETE FROM snapshot');
+            usesRebuildStart(this.q, this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS m FROM events').one().m);
+            this.load();
+          });
+          await this.pace();
+          return json({ rebuilt: true, seq: this.state.seq, loaded: this.loaded, uses: { rebuilding: this.rebuilding } });
         }
         default: return json({ error: `no ${req.method} ${url.pathname}` }, 404);
       }

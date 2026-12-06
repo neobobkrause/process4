@@ -86,10 +86,18 @@
 // so an incomplete set is never read. The rows themselves are kept by the worker in SQL tables beside the log (usestable.mjs),
 // built from these same events, so a refold rebuilds them exactly; the snapshot holds no row. `uses.projected` (v13) is still
 // folded into its own index, so an old log refolds as before; no reader reads it any more.
+// v16: the owner's three corrections to the uses index (6 Dec 2026; process/research/uses-store-targeted-06dec.md, last
+// section). A set may be sent as a change against the module's current set (`base`): its slices carry the rows added and the
+// identities of those removed (`gone`), its header the new set's row count and digest. Once all its parts have arrived it is
+// `ready` but stays pending; the object, which holds the rows, checks the set it forms against the digest and, where it
+// matches, appends `uses.current {module, set, base}` (a kind only the object writes), on which the fold makes it current, its
+// `chain` the sets it was formed from back to a whole one. A whole set completes as before. A set no longer kept (superseded,
+// or dropped while arriving) has its events retired to small stubs by the object; the fold reads a stub as the part it stands
+// for (it reads no row), so a refold gives the same state. An old log folds exactly as under v15.
 import { step } from './transition.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
-export const REDUCER_VERSION = 15;
+export const REDUCER_VERSION = 16;
 
 // The bounded tail of s.effects_log kept in the folded state (PR 3 ruling (6)): the log is a diagnostic readout, never read back
 // by the fold, so an old entry falling off it changes no state.
@@ -112,8 +120,9 @@ export const KINDS = new Set([
   'session.liveness',
   // The rich uses projection (v13): a module's uses-file content at a commit where its code merged (no reader reads it since v15).
   'uses.projected',
-  // The targeted uses index (v15): a module's uses file at a commit as a header and bounded slices of rows.
-  'uses.set', 'uses.slice',
+  // The targeted uses index (v15): a module's uses file at a commit as a header and bounded slices of rows; (v16) a set formed
+  // from a change made current, written by the object itself once it has checked the set (never accepted from a writer).
+  'uses.set', 'uses.slice', 'uses.current',
 ]);
 
 export const initial = () => ({
@@ -363,6 +372,7 @@ const CHARTER_KINDS = ['first-n', 'conversions-only', 'ordinary'];
 const req = (cond, msg) => { if (!cond) throw new Error(msg); };
 const HEX = /^[0-9a-f]{40,64}$/; // a git object id (sha-1 or sha-256)
 const SET = /^[0-9a-f]{8,64}$/; // a uses set's id (a content hash)
+const DIGEST = /^[0-9a-f]{16}$/; // a row's identity or a set's digest (usesrows.mjs digest)
 
 // Validation that does not need the state; the object answers 400 on a throw, before anything is written.
 export function validate(kind, b) {
@@ -401,14 +411,19 @@ export function validate(kind, b) {
         && typeof b.reader_version === 'string' && b.reader_version && b.reader_version.length <= 100
         && typeof b.blob === 'string' && HEX.test(b.blob) && typeof b.set === 'string' && SET.test(b.set)
         && Number.isInteger(b.slices) && b.slices >= 0 && b.slices <= 100000 && Number.isInteger(b.rows) && b.rows >= 0
-        && b.head && typeof b.head === 'object' && Array.isArray(b.head.keys), 'uses.set: {module, commit, reader_version, blob, set, slices, rows, head: {keys, values, lists}}');
+        && b.head && typeof b.head === 'object' && Array.isArray(b.head.keys)
+        && (b.base == null || (typeof b.base === 'string' && SET.test(b.base) && b.base !== b.set && typeof b.digest === 'string' && DIGEST.test(b.digest))), 'uses.set: {module, commit, reader_version, blob, set, slices, rows, head: {keys, values, lists}, base?, digest?}');
       break;
     case 'uses.slice':
       req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && typeof b.commit === 'string' && HEX.test(b.commit)
         && typeof b.reader_version === 'string' && b.reader_version && b.reader_version.length <= 100
         && typeof b.set === 'string' && SET.test(b.set) && Number.isInteger(b.of) && b.of >= 1 && b.of <= 100000
-        && Number.isInteger(b.slice) && b.slice >= 0 && b.slice < b.of && Array.isArray(b.rows) && b.rows.length > 0, 'uses.slice: {module, commit, reader_version, set, slice, of, rows: [...]}');
+        && Number.isInteger(b.slice) && b.slice >= 0 && b.slice < b.of && Array.isArray(b.rows)
+        && (b.base == null ? b.rows.length > 0 && b.gone == null
+          : typeof b.base === 'string' && SET.test(b.base) && b.base !== b.set && Array.isArray(b.gone) && b.gone.every((x) => typeof x === 'string' && DIGEST.test(x)) && b.rows.length + b.gone.length > 0),
+      'uses.slice: {module, commit, reader_version, set, slice, of, rows: [...]} or, a change, {..., base, rows: [added], gone: [ids]}');
       break;
+    case 'uses.current': req(typeof b.module === 'string' && typeof b.set === 'string' && SET.test(b.set), 'uses.current: {module, set, base}'); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -710,7 +725,7 @@ export function apply(s, ev) {
       (s.uses_projected ||= {})[b.module] = { commit: b.commit, reader_version: b.reader_version, blob: b.blob ?? null, seq: ev.seq, at, has: b.uses != null || b.had_uses === true };
       break;
     // v15: a uses set's header or one of its slices; the set becomes the module's current one once all have arrived.
-    case 'uses.set': case 'uses.slice': usesSetPart(s, ev); break;
+    case 'uses.set': case 'uses.slice': case 'uses.current': applyUses(s, ev); break;
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }
@@ -720,10 +735,22 @@ export function apply(s, ev) {
 // The sets of one module still arriving are kept at most this many (the oldest dropped: a set re-sent whole completes anew).
 export const USES_PENDING_CAP = 4;
 
+/**
+ * A uses event's effect on the fold alone (v15, v16): a set's header or one of its slices, or `uses.current`. Shared with the
+ * object's bounded rebuild of its uses tables (usestable.mjs), which replays these kinds alone over a state holding only
+ * `uses_index` and `uses_pending`: the uses state depends on no other kind.
+ */
+export function applyUses(s, ev) {
+  if (ev.kind === 'uses.current') usesCurrent(s, ev); else usesSetPart(s, ev);
+  return s;
+}
+
 // One part of a module's uses set (v15): its header (how many slices and rows, the blob) or one slice. Once the header and every
 // slice have arrived, the set is the module's current one and its pending entry goes; a set already current is not reopened by
 // a part sent again under another key. Which set is current follows arrival (the latest to complete), as the v13 index did:
 // readers use a set only where its blob is the object their commit holds, so an older set completing late is merely not used.
+// v16: a set sent as a change (`base`) is only `ready` once all its parts have arrived; it becomes current on `uses.current`.
+// A retired part's stub (usestable.mjs usesRetire) carries what this reads (no row), so it folds as the part did.
 function usesSetPart(s, ev) {
   const b = ev.body;
   const idx = (s.uses_index ||= {});
@@ -733,20 +760,41 @@ function usesSetPart(s, ev) {
   let p = pend[k];
   if (!p) {
     p = pend[k] = { module: b.module, set: b.set, commit: b.commit, reader_version: b.reader_version, blob: null, slices: null, rows: null, got: [], seq: ev.seq };
+    if (b.base) p.base = b.base;
     const mine = Object.values(pend).filter((x) => x.module === b.module).sort((x, y) => x.seq - y.seq);
     for (const x of mine.slice(0, Math.max(0, mine.length - USES_PENDING_CAP))) delete pend[`${x.module}|${x.set}`];
     if (!pend[k]) return;
   }
-  if (ev.kind === 'uses.set') { p.blob = b.blob; p.slices = b.slices; p.rows = b.rows; }
+  if (ev.kind === 'uses.set') { p.blob = b.blob; p.slices = b.slices; p.rows = b.rows; if (b.base) p.digest = b.digest; }
   else if (!p.got.includes(b.slice)) p.got.push(b.slice);
   if (p.slices == null || p.got.filter((x) => x < p.slices).length !== p.slices) return;
+  if (p.base) { p.ready = true; return; }
   idx[b.module] = { commit: p.commit, reader_version: p.reader_version, blob: p.blob, set: p.set, slices: p.slices, rows: p.rows, seq: ev.seq, at: ev.at, complete: true };
+  delete pend[k];
+}
+
+// v16: a set formed from a change, checked by the object, becomes the module's current one — where it is still ready and its
+// base still the current set (as it was when the object checked it); its chain is the sets it was formed from.
+function usesCurrent(s, ev) {
+  const b = ev.body;
+  const idx = (s.uses_index ||= {});
+  const pend = (s.uses_pending ||= {});
+  const k = `${b.module}|${b.set}`;
+  const p = pend[k];
+  const cur = idx[b.module];
+  if (!p?.ready || !p.base || cur?.set !== p.base) return;
+  idx[b.module] = { commit: p.commit, reader_version: p.reader_version, blob: p.blob, set: p.set, slices: p.slices, rows: p.rows, seq: ev.seq, at: ev.at, complete: true, base: p.base, chain: [...(cur.chain || []), p.base] };
   delete pend[k];
 }
 
 /** The uses sets a module's rows may belong to: its current set and those still arriving (the worker keeps only these). */
 export function liveUsesSets(s, module) {
   return [...new Set([s.uses_index?.[module]?.set, ...Object.values(s.uses_pending || {}).filter((x) => x.module === module).map((x) => x.set)].filter(Boolean))];
+}
+
+/** The uses sets whose events the log keeps whole (v16): the live ones and the sets the current one was formed from. */
+export function keptUsesSets(s, module) {
+  return [...new Set([...liveUsesSets(s, module), ...(s.uses_index?.[module]?.chain || [])])];
 }
 
 // A PostToolUse hook's report, read for the harness's own answer. The answer's exact shape for these MCP tools is not in

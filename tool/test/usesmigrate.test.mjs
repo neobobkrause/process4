@@ -90,16 +90,30 @@ test('uses migrate sends every module\'s uses set at the tranche tip, once, unde
   assert.equal(svc.posted.length, n);
   assert.ok(r3.out.some((l) => /^uses sets: 0 sent \(\d+ slice\(s\)\), 3 duplicate, 0 spooled, 0 failed$/.test(l)), r3.out.join('\n'));
   svc.o.noUses = false;
-  // w's uses file changes at a new tip: w alone is sent, under the new commit, and the store's current set is it
+  // w's uses file changes at a new tip: w alone is sent, under the new commit, and the store's current set is it — as a
+  // change against the set the store holds (here only its header changes: no row is added or removed, so no slice goes)
   const wUses = readUses(root, 'w');
+  const wHeld = { ...svc.s.uses_index.w };
+  const wSet = wHeld.set;
   const tip2 = commit(root, { 'process/modules/w.uses.json': usesText({ ...wUses, written: { commit: 'f'.repeat(40), tool: 'x' } }) });
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
   const r4 = run(root, svc);
   assert.equal(r4.code, 0);
-  assert.deepEqual(svc.posted.slice(n).map((e) => e.key), setKeys(root, tip2, 'w'));
+  const change = usesSet(root, { process_folder: 'process/' }, tip2, 'w', { held: wHeld });
+  assert.ok(change.delta);
+  assert.deepEqual(svc.posted.slice(n).map((e) => e.key), change.events.map((e) => e.key));
+  assert.deepEqual(svc.posted.slice(n).map((e) => [e.kind, e.body.base, e.body.slices]), [['uses.set', wSet, 0]]);
   assert.equal(svc.s.uses_index.w.commit, tip2);
+  assert.deepEqual(svc.s.uses_index.w.chain, [wSet], 'the set it was formed from is kept');
   assert.equal(svc.s.uses_index.u.commit, tip);
+  assert.equal(usesText(svc.call(null, '/p/migry/uses/module?modules=w&whole=on').files.w), readFileSync(join(root, 'process/modules/w.uses.json'), 'utf8'));
   assert.ok(r4.out.some((l) => /^uses sets: 1 sent/.test(l)), r4.out.join('\n'));
+  assert.ok(r4.out.some((l) => /^1 of them sent as changes against the store's sets \(\d+ bytes; whole, \d+\)$/.test(l)), r4.out.join('\n'));
+  // a re-run: all duplicates, nothing sent
+  const n4 = svc.posted.length;
+  const r5 = run(root, svc);
+  assert.equal(svc.posted.length, n4);
+  assert.ok(r5.out.some((l) => /^uses sets: 0 sent \(0 slice\(s\)\), 3 duplicate/.test(l)), r5.out.join('\n'));
   // the superseded set's rows are gone from the store's tables; only the current sets' remain
   assert.deepEqual(svc.tables().current.map((x) => x.module), ['p', 'u', 'w']);
   assert.ok(svc.tables().rows.every((r) => r.sid === svc.s.uses_index[r.module].set));

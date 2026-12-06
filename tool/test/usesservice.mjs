@@ -1,11 +1,16 @@
-// A state service in memory for the uses tests: events folded by the service's own reducer, the targeted uses index kept by the
-// service's own table code (service/src/usestable.mjs) over node:sqlite, and /uses, /uses/rows, /uses/module and
-// /uses/retire answered as the worker answers them, so the tool is tested against the real store semantics.
+// A state service in memory for the uses tests: events folded by the service's own reducer, kept in an events table, and the
+// targeted uses index kept by the service's own table code (service/src/usestable.mjs) over node:sqlite, so the follow-up the
+// object makes to a uses event (a change set checked and made current by its own `uses.current`, the sets no longer kept
+// retired to stubs) and the bounded rebuild of the tables run the very code the worker runs. /uses, /uses/rows, /uses/module and
+// /uses/retire are answered as the worker answers them, so the tool is tested against the real store semantics.
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { initial, apply, validate } from '../../service/src/reducer.mjs';
+import { initial, apply, validate, keptUsesSets } from '../../service/src/reducer.mjs';
 import { usesIndex } from '../../service/src/views.mjs';
-import { retirePlan, usesModuleQuery, usesRowsQuery, usesTableApply, usesTableReset } from '../../service/src/usestable.mjs';
+import {
+  USES_FORM_VERSION, USES_KINDS, retirePlan, usesFollow, usesMeta, usesMetaAt, usesMetaSet, usesModuleQuery, usesRebuildStart, usesRebuildStep,
+  usesRetireAll, usesRowsQuery, usesTableApply, usesTableReset,
+} from '../../service/src/usestable.mjs';
 
 const AT = '2026-12-06T00:00:00Z';
 const hash = (kind, text) => createHash('sha256').update(JSON.stringify([kind, text, null])).digest('hex');
@@ -13,13 +18,26 @@ const hash = (kind, text) => createHash('sha256').update(JSON.stringify([kind, t
 export function memoryStore({ product = 'proddy' } = {}) {
   const db = new DatabaseSync(':memory:');
   const q = (text, ...params) => db.prepare(text).all(...params);
+  q(`CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, at TEXT NOT NULL DEFAULT '${AT}', kind TEXT NOT NULL, actor TEXT, body TEXT NOT NULL, hash TEXT NOT NULL)`);
   usesTableReset(q);
-  const st = { s: initial() };
-  const log = []; // { seq, key, kind, body (text), hash }
-  const keys = new Map();
+  usesMetaSet(q, { form: USES_FORM_VERSION, seq: 0, rebuilding: false });
+  const st = { s: initial(), rebuilding: false };
   const posted = []; const reads = []; const calls = [];
   const o = { down: false, noUses: false, refuse: false };
   const fail = (status, msg) => { const e = new Error(`the state service answered ${status}: ${msg}`); e.status = status; throw e; };
+  // as the worker's take/own: the fold, the tables (unless rebuilding), then a uses event's follow-up
+  const take = (ev, plan = null) => {
+    const m = USES_KINDS.has(ev.kind) ? ev.body.module : null;
+    const before = m ? keptUsesSets(st.s, m) : [];
+    apply(st.s, ev);
+    if (!st.rebuilding) { usesTableApply(q, st.s, ev, plan); usesMetaAt(q, ev.seq); }
+    if (m && ev.kind !== 'uses.current') usesFollow(q, st.s, m, before, { rebuilding: st.rebuilding, append: own });
+  };
+  function own(e, plan) {
+    if (q('SELECT 1 AS x FROM events WHERE key = ?', e.key).length) return;
+    const seq = q('INSERT INTO events (key, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?) RETURNING seq', e.key, e.kind, e.actor, JSON.stringify(e.body), e.hash)[0].seq;
+    take({ seq, at: AT, kind: e.kind, actor: e.actor, body: e.body }, plan);
+  }
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
     calls.push(`${method} ${path}`);
     if (o.down) { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
@@ -29,46 +47,62 @@ export function memoryStore({ product = 'proddy' } = {}) {
     if (method === 'POST' && route === '/events') {
       if (o.refuse) fail(400, `unknown kind ${body.kind}`);
       validate(body.kind, body.body);
+      if (body.kind === 'uses.current') fail(403, 'uses.current is written by the object itself');
       const text = JSON.stringify(body.body);
       const h = hash(body.kind, text);
-      if (keys.has(body.key)) {
-        const had = keys.get(body.key);
+      const had = q('SELECT seq, hash FROM events WHERE key = ?', body.key)[0];
+      if (had) {
         if (had.hash !== h) fail(409, `key ${body.key} was used for a different event`);
         return { seq: had.seq, duplicate: true };
       }
-      const seq = log.length + 1;
-      const e = { seq, key: body.key, kind: body.kind, body: text, hash: h };
-      log.push(e); keys.set(body.key, e); posted.push(body);
-      const ev = { seq, at: AT, kind: body.kind, actor: null, body: body.body };
-      apply(st.s, ev); usesTableApply(q, st.s, ev);
+      const seq = q('INSERT INTO events (key, kind, actor, body, hash) VALUES (?, ?, NULL, ?, ?) RETURNING seq', body.key, body.kind, text, h)[0].seq;
+      posted.push(body);
+      take({ seq, at: AT, kind: body.kind, actor: null, body: body.body });
       return { seq, at: AT, duplicate: false };
     }
     if (route.startsWith('/uses')) {
       reads.push(`${method} ${route}${url.search}`);
       if (o.noUses) fail(404, `no ${method} ${route}`);
-      if (method === 'GET' && route === '/uses') return usesIndex(st.s);
+      if (method === 'GET' && route === '/uses') return st.rebuilding ? { seq: st.s.seq, modules: {}, pending: {}, rebuilding: { at: usesMeta(q).seq } } : usesIndex(st.s);
+      if (method === 'GET' && st.rebuilding) fail(503, 'the uses index is rebuilding; read the uses files');
       if (method === 'GET' && route === '/uses/rows') return usesRowsQuery(q, st.s, p);
       if (method === 'GET' && route === '/uses/module') return usesModuleQuery(q, st.s, { ...p, whole: p.whole === 'on' });
       if (method === 'POST' && route === '/uses/retire') {
-        const plan = retirePlan(st.s, log.filter((e) => e.kind === 'uses.projected'), body.modules);
+        const plan = retirePlan(st.s, q("SELECT seq, body FROM events WHERE kind = 'uses.projected' ORDER BY seq"), body.modules);
         if (plan.refused.length === body.modules.length) fail(409, 'no complete set of uses rows is held');
-        for (const u of plan.updates) log[u.seq - 1].body = u.body;
+        for (const u of plan.updates) q('UPDATE events SET body = ? WHERE seq = ?', u.body, u.seq);
+        const sets = { retired: 0, bytes: 0 };
+        for (const m of body.modules) { const r = usesRetireAll(q, st.s, m); sets.retired += r.retired; sets.bytes += r.bytes; }
         const { updates, ...answer } = plan;
-        return answer;
+        return { ...answer, sets };
       }
     }
     throw new Error(`fake service: no ${method} ${path}`);
   };
-  // the fold and the tables rebuilt from the log, as the worker's refold does
+  const events = () => q('SELECT seq, key, kind, actor, body FROM events ORDER BY seq');
+  // the fold and the tables rebuilt from the log in one go, as the v15 worker's refold did
   const refold = () => {
     st.s = initial(); usesTableReset(q);
-    for (const e of log) { const ev = { seq: e.seq, at: AT, kind: e.kind, actor: null, body: JSON.parse(e.body) }; apply(st.s, ev); usesTableApply(q, st.s, ev); }
+    for (const e of events()) { const ev = { seq: e.seq, at: AT, kind: e.kind, actor: e.actor, body: JSON.parse(e.body) }; apply(st.s, ev); usesTableApply(q, st.s, ev); }
+  };
+  // a reducer version change: the fold alone, the tables left as they stand
+  const refoldFold = () => { st.s = initial(); for (const e of events()) apply(st.s, { seq: e.seq, at: AT, kind: e.kind, actor: e.actor, body: JSON.parse(e.body) }); };
+  // a form change (or /admin/rebuild): the tables rebuilt in bounded steps; `step()` takes one, as a request or alarm does
+  const rebuild = () => { usesRebuildStart(q, events().at(-1)?.seq ?? 0); st.rebuilding = true; };
+  const step = (budget) => {
+    const r = usesRebuildStep(q, budget);
+    if (r.done && st.rebuilding) {
+      st.rebuilding = false;
+      for (const m of new Set(Object.values(st.s.uses_pending || {}).filter((x) => x.ready).map((x) => x.module))) usesFollow(q, st.s, m, keptUsesSets(st.s, m), { append: own });
+    }
+    return r;
   };
   const tables = () => ({
     rows: q('SELECT module, sid, slice, kind, data FROM uses_rows ORDER BY id'),
     names: q('SELECT n.module, n.sid, n.name, n.item, r.data FROM uses_names n JOIN uses_rows r ON r.id = n.row ORDER BY n.row, n.name'),
     heads: q('SELECT module, sid, head FROM uses_heads ORDER BY module, sid'),
     current: q('SELECT module, sid FROM uses_current ORDER BY module'),
+    gone: q('SELECT module, sid, slice, rid FROM uses_gone ORDER BY rowid'),
   });
-  return { call, posted, reads, calls, log, o, q, refold, tables, get s() { return st.s; } };
+  return { call, posted, reads, calls, o, q, refold, refoldFold, rebuild, step, tables, get log() { return events(); }, get s() { return st.s; }, get rebuilding() { return st.rebuilding; } };
 }

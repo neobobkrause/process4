@@ -138,3 +138,139 @@ export function usesSlices(rows) {
   if (cur.length) out.push(cur);
   return out;
 }
+
+// ---- A changed module's rows as a change against the store's current set (the owner's three corrections, 6 Dec 2026, (3)) ----
+// A merge usually changes a few references of a module, not its 39,000; so where the store holds a complete current set for
+// the module, of a uses file the tool can read again (its blob), the tool sends only the rows added and the identities of the
+// rows removed, and a header naming the set it changes (`base`), the new set's row count and its digest. The store forms the
+// new set from the base's rows (usesDelta below, run by both sides), and makes it current only where its rows' digest is the
+// header's (else it stays pending and the base stays current: fail-safe). A row's identity is its content without its place
+// (kind, part and entry), so a delta does not change with the order its rows come in, and an entry moved by an insertion
+// before it is not sent again: the store gives the entries it keeps, in their old order, the places the added ones leave.
+
+const LIST_KEYS = Object.keys(LISTS);
+
+/**
+ * A 64-bit digest (16 hex digits) of strings in order (two 32-bit multiply-xor lanes, cyrb53's mixing): fast, synchronous and
+ * the same in the tool and the Worker. Not cryptographic: it checks a reconstruction against what the writer (a keyed sender)
+ * meant, not against an adversary. A newline separates the strings; no JSON text holds a raw one.
+ */
+export function digest(strings) {
+  let h1 = 0xdeadbeef; let h2 = 0x41c6ce57;
+  for (const s of strings) {
+    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+    h1 = Math.imul(h1 ^ 10, 2654435761); h2 = Math.imul(h2 ^ 10, 1597334677);
+  }
+  const a = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  const b = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (b >>> 0).toString(16).padStart(8, '0') + (a >>> 0).toString(16).padStart(8, '0');
+}
+
+/** A row's identity: its content without its place (kind, part, parts, field cut, entry). */
+export const rowId = (r) => digest([JSON.stringify([r.k, r.p ?? null, r.n ?? null, r.f ?? null, r.v])]);
+
+// The rows' indices in the canonical order: by list (LISTS' order), place, part.
+function canonical(rows) {
+  const at = (r) => LIST_KEYS.indexOf(LIST_OF[r.k]);
+  return rows.map((r, j) => j).sort((x, y) => at(rows[x]) - at(rows[y]) || rows[x].i - rows[y].i || (rows[x].p ?? 0) - (rows[y].p ?? 0));
+}
+
+/** The digest of a set's rows (in any order): of each row's JSON in the canonical order. */
+export const setDigest = (rows) => digest(canonical(rows).map((j) => JSON.stringify(rows[j])));
+
+/**
+ * The new set's rows from the base set's `base` rows, the identities of those removed (`gone`; each removes the first row in
+ * the canonical order with it not yet removed) and the rows `added` (each at its new place), with `head` the new set's header:
+ * each list's entries kept, in their old order, take the places the added entries leave. Answer: { rows, kept: [[j, i]] (the
+ * base row j kept, at its new place i), removed: [j] }. Throws where the change does not fit the base (a row to remove it does
+ * not hold, places that do not make the list's length).
+ */
+export function applyDelta(head, base, gone, added) {
+  const order = canonical(base);
+  const ids = new Map();
+  for (const j of order) { const id = rowId(base[j]); if (!ids.has(id)) ids.set(id, []); ids.get(id).push(j); }
+  const removed = new Set();
+  for (const id of gone) {
+    const q = ids.get(id);
+    if (!q?.length) throw new Error(`a row to remove is not in the base set (${id})`);
+    removed.add(q.shift());
+  }
+  const byList = new Map(LIST_KEYS.map((k) => [k, { kept: [], added: [] }]));
+  for (const j of order) {
+    if (removed.has(j)) continue;
+    const l = byList.get(LIST_OF[base[j].k]);
+    const last = l.kept[l.kept.length - 1];
+    if (last && last.i === base[j].i) last.js.push(j); else l.kept.push({ i: base[j].i, js: [j] });
+  }
+  for (const r of added) {
+    const l = byList.get(LIST_OF[r?.k]);
+    if (!l || !Number.isInteger(r.i)) throw new Error('an added row is out of place');
+    l.added.push(r);
+  }
+  const rows = []; const kept = [];
+  for (const [key, l] of byList) {
+    const n = head.lists?.[key];
+    const taken = new Set(l.added.map((r) => r.i));
+    if (n == null ? l.kept.length || l.added.length : [...taken].some((i) => i < 0 || i >= n) || l.kept.length + taken.size !== n) {
+      throw new Error(`${key}: ${l.kept.length} entries kept and ${taken.size} added do not make its ${n ?? 'no'} entries`);
+    }
+    let pos = 0;
+    for (const e of l.kept) {
+      while (taken.has(pos)) pos += 1;
+      for (const j of e.js) { kept.push([j, pos]); rows.push(base[j].i === pos ? base[j] : { ...base[j], i: pos }); }
+      pos += 1;
+    }
+    rows.push(...l.added);
+  }
+  return { rows, kept, removed: [...removed] };
+}
+
+/**
+ * The change from the rows `base` to the rows `next` (pure; the tool's side): { gone, added }, entry by entry — an entry of a
+ * list (all its parts) is kept where the same entry stands later in `next` than the last one kept (so the kept keep their
+ * order), else its rows are removed and the new entry's rows added. Run through applyDelta it gives `next` again; the caller
+ * checks that (and falls back to the whole set where it does not).
+ */
+export function usesDelta(base, next) {
+  const entries = (rows, key) => {
+    const out = [];
+    for (const j of canonical(rows)) {
+      const r = rows[j];
+      if (LIST_OF[r.k] !== key) continue;
+      const last = out[out.length - 1];
+      if (last && last.i === r.i) last.rows.push(r); else out.push({ i: r.i, rows: [r] });
+    }
+    for (const e of out) e.key = e.rows.map(rowId).join(',');
+    return out;
+  };
+  const gone = []; const added = [];
+  for (const key of LIST_KEYS) {
+    const old = entries(base, key);
+    const where = new Map();
+    old.forEach((e, j) => { if (!where.has(e.key)) where.set(e.key, []); where.get(e.key).push(j); });
+    const kept = new Set();
+    let last = -1;
+    for (const e of entries(next, key)) {
+      const q = where.get(e.key);
+      while (q?.length && q[0] <= last) q.shift();
+      if (q?.length) { last = q.shift(); kept.add(last); } else added.push(...e.rows);
+    }
+    old.forEach((e, j) => { if (!kept.has(j)) gone.push(...e.rows.map(rowId)); });
+  }
+  return { gone, added };
+}
+
+/** A change's rows and removed identities in slices of at most SLICE_MAX JSON bytes: [{ rows, gone }]. */
+export function deltaSlices({ gone, added }) {
+  const out = [];
+  let cur = { rows: [], gone: [] }; let n = 0;
+  const put = (what, x) => {
+    const s = size(x) + 1;
+    if ((cur.rows.length || cur.gone.length) && n + s > SLICE_MAX) { out.push(cur); cur = { rows: [], gone: [] }; n = 0; }
+    cur[what].push(x); n += s;
+  };
+  for (const r of added) put('rows', r);
+  for (const id of gone) put('gone', id);
+  if (cur.rows.length || cur.gone.length) out.push(cur);
+  return out;
+}

@@ -9,7 +9,9 @@
 // rows stand for its uses file at a commit only where the set is complete, of the very object that commit holds (its `blob`;
 // the file put together from the rows is checked against that object id) and of this tool's reader; any other module is read
 // from its uses file, as before. On the GitHub backend nothing here runs, and notify reads every uses file. The uses files
-// stay in git and `push` still writes them.
+// stay in git and `push` still writes them. Where the store holds a complete current set for the module, of a uses file this
+// checkout can read again, the set is sent as a change against it (rows added, identities of rows removed: the owner's
+// correction (3), 6 Dec 2026), which the store forms and checks before making it current; else whole.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -18,7 +20,7 @@ import { loadConfig, readAt } from './config.mjs';
 import { base, serviceView } from './stateservice.mjs';
 import { readUses, transitiveReach, usesPath, usesText } from './usesfile.mjs';
 import { git } from './util.mjs';
-import { reassemble, rowNames, usesRows, usesSlices } from '../../service/src/usesrows.mjs';
+import { applyDelta, deltaSlices, reassemble, rowNames, setDigest, usesDelta, usesRows, usesSlices } from '../../service/src/usesrows.mjs';
 
 let pin = null;
 /** The language reader the tool pins (its one dependency, at one exact version): a uses set's `reader_version`. */
@@ -37,12 +39,17 @@ export function blobId(text, like = '') {
   return createHash(like.length === 64 ? 'sha256' : 'sha1').update(Buffer.concat([Buffer.from(`blob ${buf.length}\0`), buf])).digest('hex');
 }
 
+/** A change set's chain (the sets it was formed from) is kept at most this long; past it the module's set is sent whole. */
+export const USES_DELTA_DEPTH = 8;
+
 /**
  * A module's uses set at a commit: its uses file there split into rows, the rows in slices, as the events that carry them —
  * each slice, then the header — each with its natural key. Null where the commit holds no uses file for it, or none that
- * reads as an object (its readers then read the file, as they would).
+ * reads as an object (its readers then read the file, as they would). With `held` (the store's index entry for the module)
+ * and `pending` (its sets still arriving), the set is sent as a change against the held set (`changeAgainst`) where it can
+ * be; `delta` then names its base and the bytes the whole would have taken.
  */
-export function usesSet(root, cfg, commit, module) {
+export function usesSet(root, cfg, commit, module, { held = null, pending = [] } = {}) {
   const rel = usesPath(cfg, module);
   const r = git(['rev-parse', '-q', '--verify', `${commit}:${rel}`], { cwd: root, allowFail: true });
   if (r.code !== 0) return null;
@@ -58,7 +65,44 @@ export function usesSet(root, cfg, commit, module) {
   const common = { module, commit, reader_version: reader };
   const events = slices.map((s, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: slices.length, rows: s } }));
   events.push({ key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, blob, set, slices: slices.length, rows: rows.length, head } });
-  return { module, commit, blob, set, rows: rows.length, events };
+  const whole = { module, commit, blob, set, rows: rows.length, events, delta: null, bytes: sent(events) };
+  // the store holds this very file at this commit already (a re-send): nothing new to send
+  if (held?.complete && held.commit === commit && held.blob === blob && held.reader_version === reader) return { ...whole, held: true };
+  return changeAgainst(root, whole, { head, rows, held, pending, reader }) || whole;
+}
+
+const sent = (events) => events.reduce((t, e) => t + JSON.stringify(e.body).length, 0);
+
+/**
+ * The set `whole` as a change against the store's held set, or null where it cannot be one — no complete held set of this
+ * reader, a chain of USES_DELTA_DEPTH already, a change set of the module the store could not form (ready yet pending), the
+ * held set's uses file not readable here (its blob), a change that does not give the rows again exactly, or one no smaller
+ * than the whole. The change: slices of { rows added, identities removed } and a header naming the base, the new row count
+ * and the rows' digest, each under the natural keys (`uses.slice:<module>:<set>:<i>`, `uses.set:<module>:<set>`), the set's
+ * id a content hash of the change.
+ */
+function changeAgainst(root, whole, { head, rows, held, pending, reader }) {
+  if (!held?.complete || held.reader_version !== reader || !/^[0-9a-f]{40,64}$/.test(held.blob || '') || !/^[0-9a-f]{8,64}$/.test(held.set || '')) return null;
+  if ((held.chain?.length ?? 0) >= USES_DELTA_DEPTH || (pending || []).some((p) => p.ready)) return null;
+  const b = git(['cat-file', 'blob', held.blob], { cwd: root, allowFail: true });
+  if (b.code !== 0 || blobId(b.stdout, held.blob) !== held.blob) return null;
+  let base;
+  try { base = usesRows(JSON.parse(b.stdout)).rows; } catch { return null; }
+  const change = usesDelta(base, rows);
+  const digest = setDigest(rows);
+  try {
+    const formed = applyDelta(head, base, change.gone, change.added).rows;
+    if (formed.length !== rows.length || setDigest(formed) !== digest) return null;
+  } catch { return null; }
+  const parts = deltaSlices(change);
+  const { module, commit, blob } = whole;
+  const set = sha(JSON.stringify([module, commit, reader, blob, head, 'change', held.set, digest, parts.map((s) => sha(JSON.stringify(s)))])).slice(0, 24);
+  const common = { module, commit, reader_version: reader };
+  const events = parts.map((s, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: parts.length, base: held.set, rows: s.rows, gone: s.gone } }));
+  events.push({ key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, blob, set, slices: parts.length, rows: rows.length, head, base: held.set, digest } });
+  const bytes = sent(events);
+  if (bytes >= whole.bytes) return null;
+  return { module, commit, blob, set, rows: rows.length, events, delta: { base: held.set, whole: whole.bytes }, bytes };
 }
 
 /** Each module's uses-file object id at a commit (git ls-tree of the modules folder): module -> blob. */
