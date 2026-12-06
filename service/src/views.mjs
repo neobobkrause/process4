@@ -10,11 +10,13 @@
 // job's HISTORY: which pr is open on which module, its kind, session, starter and merger, its opening (rule Y), the times of its
 // runs, block, notice and end (the ledger's stage times, ready_since, the reasons the views print), and its block's `by` list.
 //
-// One interim reading stays, named: an open job the machine does NOT track — its module was never declared, or the module's
+// One reading stays, named: an open job the machine does NOT track — its module was never declared, or the module's
 // build_state holds no open job because the machine refused the open (job-on-settled-module, job-on-frozen-module,
-// ordinary-job-before-conversion, second-conversion). Until the work-picker reads build_state (PR 8), the authoritative picker
-// (tool/lib/round.mjs, from GitHub) can hand such a job out, so the views read that job off its own run history as before
-// (`untracked`), marked `tracked: false`, rather than turn the machine's refusal into a merge hold no rule makes (Rule 2).
+// ordinary-job-before-conversion, second-conversion). Since PR 8 the work-picker reads build_state and hands out no job the
+// machine refuses, but such a job can still be open: opened before PR 8, or by hand (`open` is not the picker); and a job on a
+// module the store has not declared yet is untracked until its first push declares it (the machine adopts the job, v12). So the views read that job off its own run
+// history as before (`untracked`), marked `tracked: false`, rather than turn the machine's refusal into a merge hold no rule
+// makes (Rule 2).
 import { livenessOf } from './reducer.mjs';
 
 const ms = (t) => Date.parse(t);
@@ -53,7 +55,7 @@ export function standing(j) {
 // `ready_since` (the time its pass stood, from its run history) only where the module is ready-to-merge and this job's own
 // pass stands; `blocked` at blocked-provider; `held` at held-flaw; `occupies` a slot at in-progress / ready-to-merge — the
 // slot follows the state, as s.slot_holders does. An untracked job (module undeclared, or the machine refused its open) is
-// read off its own history, as before PR 6 (the interim reading, until the picker reads build_state in PR 8).
+// read off its own history, as before PR 6 (since PR 8 the picker hands out no job the machine refuses; see the head of this file).
 function jobStatus(s, j) {
   const m = s.modules[j.module];
   const bs = m ? (m.build_state ?? null) : null;

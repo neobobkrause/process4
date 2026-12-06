@@ -1,6 +1,10 @@
 // Migration between the two records-store backends (design part 3 §3, "Coexistence with today's GitHub shared state"):
 // `state export` moves the state service's records (and, as a backup, its event log) back out to the GitHub issue, so the
 // GitHub backend can resume. The GitHub→service direction (`state import`) and `reconcile` build on this in their own units.
+// Both are the REBUILD path (build-plan redesign PR 8; decision item 5): GitHub is the ground truth for the store's inputs,
+// and they re-derive those inputs from it (hasConverted, allDirectUsesAt, the pull-request facts) — the store's first fill
+// (import) and its disaster recovery (reconcile after an outage, or a wiped store). The normal path reads the store: the
+// live sends keep it in step as each fact happens, and the round's commands read its build_state (commands.mjs storeView).
 // Every service call goes through an injectable transport (ctx.serviceCall) so tests drive it with no network or child.
 import { writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -180,16 +184,16 @@ function doImportState(ctx, a) {
 }
 
 // reconcile
-// GitHub wins on PR facts (design part 3 §3). After an outage, the store may be missing job events that happened while it
-// was unreachable. reconcile re-reads every job pull request and re-sends its facts under the same natural keys import
+// GitHub wins on PR facts (design part 3 §3); disaster recovery, not the normal path (PR 8). After an outage, the store may be
+// missing job events that happened while it was unreachable. reconcile re-reads every job pull request and re-sends its facts under the same natural keys import
 // uses, so a fact already in the store is a duplicate and a missing one is written. It sends no time, so the service
 // stamps each with its own clock and the "older than the newest" constraint never bites — a correction after an outage can
 // never be forced into the past. It restores the fact (opened, tested, blocked, merged, closed); the precise historical
 // time of a late-written fact is not guaranteed, which the fail-safe views already tolerate (an uncertain time reads as
 // unknown, never a wrong forced merge). It also re-sends the module list (each module's real direct providers, order and
-// converted state) under the shared content-hash key, so the merge gate's view of a module's providers stays fresh as the
-// tranche advances — unchanged, it collapses to a duplicate (handover: the gates rely on reconcile for module uses
-// freshness). It touches no shared-state record (those are not PR facts).
+// converted state) under the shared content-hash key, repairing a module's providers the store lacks (the live path is each
+// push's uses refresh, jobevents.mjs sendModuleUses) — unchanged, it collapses to a duplicate. It touches no shared-state
+// record (those are not PR facts).
 export function reconcileState(ctx) {
   // A bulk operation, like import: its reads yield write-headroom so a role's own writes never starve behind it (pace.mjs).
   setBulk(true);

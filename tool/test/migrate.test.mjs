@@ -345,3 +345,22 @@ test('import then reconcile agree: reconcile matches every fact import wrote (sh
   reconcileState(ctx); // re-sends the job facts without times; all collapse to duplicates
   assert.ok(out.some((l) => /0 correction\(s\) sent, \d+ already matched/.test(l)));
 });
+
+test('PR 8: import and reconcile are the rebuild path — converted from GitHub\'s facts (hasConverted, a drop reverting), no store answer read', () => {
+  // The normal path reads the store's build_state (next-job, round-done, finished, round open, open); a rebuild re-derives the
+  // store's inputs from GitHub, the ground truth: a drop merged after both conversions reverts them, so the module list declares
+  // both unconverted — whatever the store holds. Neither command reads /build-states or /build-plan (the fake refuses them).
+  for (const run of [(ctx) => importState(ctx, {}), (ctx) => reconcileState(ctx)]) {
+    const svc = fakeImportService();
+    const { root, gh } = importRepo();
+    const drop = gh.createPR('o/product', { head: 'drop/t3', base: 'tranche', title: 'drop t3', draft: false });
+    Object.assign(drop, { state: 'closed', merged_at: '2026-11-11T00:00:00Z', closed_at: '2026-11-11T00:00:00Z' });
+    const seen = [];
+    const call = (cfg, path, o = {}) => { seen.push(`${o.method || 'GET'} ${path}`); return svc.call(cfg, path, o); };
+    const { ctx } = ctxFor(root, gh, { serviceCall: call });
+    assert.equal(run(ctx), 0);
+    const mod = svc.posted.find((e) => e.kind === 'module.declared');
+    assert.deepEqual(mod.body.modules.map((m) => [m.name, m.converted]), [['dates', false], ['orders', false]]);
+    assert.ok(!seen.some((p) => /build-(states|plan)/.test(p)), seen.join(', '));
+  }
+});

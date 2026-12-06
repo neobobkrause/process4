@@ -1,5 +1,6 @@
 // The commands of stage 1 (build text 1, sections 4 and 7). Each takes a context
 // { root, slug, gh, log, wait, nowMs } so that tests replace GitHub, the clock and the output.
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,16 +14,17 @@ import {
 // The records store is reached through recordStore(ctx), which picks the GitHub backend (state.mjs) or the state service
 // (stateservice.mjs) by the product's config; the call sites below are the same whichever is in force.
 import { recordStore } from './recordstore.mjs';
-import { base, serviceView } from './stateservice.mjs';
-import { ORDER, fail, git, underPath } from './util.mjs';
+import { base, serviceSend, serviceView } from './stateservice.mjs';
+import { Fail, ORDER, fail, git, underPath } from './util.mjs';
 import { roleFor, take } from './pace.mjs';
 import { DROP } from './scope.mjs';
 import { noticeAfterTests, noticeSeq, recordNeed, recordStands } from './testrecord.mjs';
 import { recordsOf, scopeForPR, usesOnly } from './testrun.mjs';
 
 import {
-  JOB, JOB_MARK, RECORD_MARK, REQUIRED, chooseNext, describe, finished as isFinished, isBlocked, jobBlockOf, jobRecordOf, MEANING_MARK, meaningsOf,
-  convertedBlocks, dropMergedAt, hasConverted, jobBranch, moduleStates, nextJobName, openJob, readView, roundDone as isRoundDone, slots, workLines, workOf,
+  JOB, JOB_MARK, RECORD_MARK, REQUIRED, chooseNext, describe, finishedIn, isBlocked, jobBlockOf, jobRecordOf, MEANING_MARK, meaningsOf,
+  convertedBlocks, dropMergedAt, hasConverted, jobBranch, moduleStates, nextJobName, openJob, readView, roundDone as isRoundDone, slots, storeSignals,
+  workLines, workOf,
 } from './round.mjs';
 import { earlierUsesAt } from './uses.mjs';
 import { loadTree } from './notice/model.mjs';
@@ -434,7 +436,11 @@ export function open(ctx, a) {
   const allInto = ctx.gh.allPRs(ctx.slug, base).filter((p) => p.base?.ref === base);
   const prsInto = allInto.filter((p) => JOB.test(p.head?.ref || ''));
   const dropAt = dropMergedAt(allInto);
-  const converted = (m) => hasConverted(prsInto, convertedBlocks(ctx, prsInto, (k) => jobBlockOf(ctx.gh.comments(ctx.slug, k))?.data || null), m, dropAt);
+  // Where a state service is configured, the store's build_state decides it, as it did for next-job's pick (PR 8), so the job's
+  // kind is one the machine takes (never an ordinary job before the conversion, nor a second conversion).
+  const held = serviceOn(cfg) ? storeAnswer(ctx, cfg)?.states?.[module] : null;
+  const converted = (m) => (held ? held.build_state !== 'needs-conversion'
+    : hasConverted(prsInto, convertedBlocks(ctx, prsInto, (k) => jobBlockOf(ctx.gh.comments(ctx.slug, k))?.data || null), m, dropAt));
   const w = workOf({ requirements: { [module]: readAt(ctx.root, requirementsFile(cfg, module), 'FETCH_HEAD') }, waiting, round, converted }, module);
   const { mine, notices, kind, waits } = w;
   // A conversion's work is the conversion alone; the module's other work waits for its next job.
@@ -842,9 +848,7 @@ function usesFileDiffers(ctx, pr, module) {
 // selector (chooseNext/workOf over readView) drives both. `charter` is the state-service backend's current purpose (undefined
 // on the GitHub backend, which gates nothing), passed to chooseNext; the round-record scope stays the one scope axis (design
 // part 2, section 3). The round record is written either way, as the status mirror the other commands read.
-function handOutNext(ctx, store, issue, records, charter) {
-  const view = readView(ctx, { records });
-  const states = moduleStates(view);
+function handOutNext(ctx, store, issue, records, charter, view = readView(ctx, { records }), states = moduleStates(view)) {
   const s = slots(view, states);
   const { pick, above, why, later, latest } = chooseNext(view, states, s, charter);
   const write = (modules) => store.writeRecord(issue, records, 'round', { ...view.round, modules });
@@ -854,6 +858,7 @@ function handOutNext(ctx, store, issue, records, charter) {
     if (why === 'none ready') ctx.log(`none ready; slots in use ${s.inUse} of ${s.share}`);
     else if (why === 'no free slot') { ctx.log(`no free slot: ${s.inUse} in use of ${s.share}, from ${s.from}`); wait(); }
     else ctx.log(`${why}; slots in use ${s.inUse} of ${s.share}`); // the charter holds every module with work now
+    heldByStore(ctx, states);
     return 0;
   }
   let entry;
@@ -884,15 +889,67 @@ function handOutNext(ctx, store, issue, records, charter) {
   return 0;
 }
 
-// next-job on the state-service backend (the records store, design B3): the pick comes from the proven records-reading selector
-// (chooseNext/workOf over readView, with repo access) — the same one the GitHub backend uses — with the store's current-purpose
-// charter as an orthogonal kind-filter on top (the owner's "reuse the proven picker over the store records", 3 Dec; R10.1/R10.2).
-// This makes refactor and default rounds work on this backend: a converted module's unmet requirements and flaws need the repo,
-// which the service view cannot read. The owner's stop is read from the (dual) stop record. Fail-safe: where the service cannot
-// be reached, no job is handed out.
+// The work the store holds this round (PR 8): named after `none ready` and the like, so ARCH sees why it is not handed out.
+function heldByStore(ctx, states) {
+  const frozen = states.filter((x) => x.frozen).map((x) => x.module);
+  const settled = states.filter((x) => x.settled).map((x) => x.module);
+  if (frozen.length) ctx.log(`waiting for the next round (the store holds them frozen this round): ${frozen.join(', ')}`);
+  if (settled.length) ctx.log(`held: the store holds ${settled.join(', ')} settled; it was told of the work and has not taken it yet`);
+}
+
+const serviceOn = (cfg) => !!base(cfg).url;
+
+// The store's build_state answers the round's commands read where a state service is configured (build-plan redesign PR 8;
+// decision item 5: one runtime source, read through the tool): /build-states (each declared module's one build_state) and
+// /build-plan (the merge-frontier, and the slot holders reconciled against session liveness). Null where the service is too old
+// to answer them (404): the commands then work from GitHub's facts as before, and say so. Unreachable is thrown (fail-safe).
+function storeAnswer(ctx, cfg) {
+  const read = (name) => serviceView(cfg, name, {}, { call: ctx.serviceCall });
+  try {
+    const states = read('build-states');
+    const plan = read('build-plan');
+    return { states: states && typeof states === 'object' ? states : {}, frontier: plan?.frontier || null, holders: Array.isArray(plan?.slots?.holders) ? plan.slots.holders : null };
+  } catch (e) {
+    if (!(e instanceof Fail && /answered 404/.test(e.message))) throw e;
+    ctx.log('note: the state service does not answer /build-states or /build-plan (deploy p4-state at this version); the module states are worked out from GitHub');
+    return null;
+  }
+}
+
+// The round's view on the store's path (PR 8): GitHub's facts and the records (the store's inputs, and the work's content), with
+// the store's build_state over them — moduleStates follows the store. With `tell` (next-job, round open), a module the store
+// holds settled while the facts give it work is first told to the store (storeSignals: the change-signal it lacks), and the
+// store is read again, so the pick and the round record follow the store's answer, never a job the machine would refuse.
+// With `boundary` (round open) nothing is marked frozen: the record it writes opens the next round, whose frontier is reset.
+function storeView(ctx, cfg, records, { tell = false, boundary = false } = {}) {
+  const answer = () => { const a = storeAnswer(ctx, cfg); return a && boundary ? { ...a, boundary: true } : a; };
+  const view = readView(ctx, { records, store: answer() });
+  let states = moduleStates(view);
+  if (tell && view.store) {
+    const signals = storeSignals(view, states, (t) => createHash('sha256').update(t).digest('hex'));
+    for (const g of signals) {
+      try {
+        serviceSend(cfg, g.event, { call: ctx.serviceCall }); // an outage spools it, and the read below holds (fail-safe)
+        ctx.log(`note: ${g.module} has work (${g.lines.join('; ')}) the store did not know, holding it settled; told it (${g.event.kind})`);
+      } catch (e) {
+        if (e && e.unreachable) throw e;
+        ctx.log(`note: ${g.module} has work the store holds settled, and the store refused being told (${e.message}); it stays held`);
+      }
+    }
+    if (signals.length) { view.store = answer() || view.store; states = moduleStates(view); }
+  }
+  return { view, states };
+}
+
+// next-job on the state-service backend (the records store, design B3): the selector is the proven one (chooseNext/workOf over
+// readView, with repo access), the store's current-purpose charter the orthogonal kind-filter on top (R10.1/R10.2), and — PR 8 —
+// each module's state the store's build_state (storeView): a module the store holds frozen or settled gets no job, a job the
+// store holds open or blocked is not handed out again, the slots are its occupancy. The repo still gives the work's content (a
+// converted module's unmet requirements and flaws, which no view holds). The owner's stop is read from the (dual) stop record.
+// Fail-safe: where the service cannot be reached, no job is handed out.
 function nextJobViaService(ctx, cfg) {
   const store = recordStore(ctx);
-  let issue; let records; let charter;
+  let issue; let records; let charter; let view; let states;
   try {
     ({ issue, records } = store.readRecords());
     // The owner's scheduled stop at a round's end: if the round has already passed the named one, arm it (defensive — the
@@ -904,12 +961,13 @@ function nextJobViaService(ctx, cfg) {
     // A store is configured here, so a charter is expected: a view that carries none is gating-unknown (round.mjs gatingUnknown),
     // never the GitHub backend's "no charter, gate nothing" (finding (f), PR 5).
     charter = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall })?.charter || { kind: null, fed: false };
+    ({ view, states } = storeView(ctx, cfg, records, { tell: true }));
   } catch (e) {
     if (!(e && e.unreachable)) throw e; // a real refusal (the stop gate, a 4xx) stands; only an outage holds fail-safe
     ctx.log('the state service is unreachable, so the next job cannot be chosen; none handed out (fail-safe)');
     return 0;
   }
-  return handOutNext(ctx, store, issue, records, charter);
+  return handOutNext(ctx, store, issue, records, charter, view, states);
 }
 
 // 9. next-job: one job for each call. Rewrites the round record and prints what open needs.
@@ -928,12 +986,19 @@ export function nextJob(ctx) {
   return handOutNext(ctx, store, issue, records, undefined);
 }
 
-const roundView = (ctx) => { const store = recordStore(ctx); return readView(ctx, { records: store.findIssue() ? store.readRecords().records : {} }); };
+// The round's view for the reading commands (finished, round-done): on the store's path the store's build_state over the facts
+// (storeView, telling the store nothing — these only read); on the GitHub backend the facts alone, as before.
+const roundView = (ctx) => {
+  const store = recordStore(ctx);
+  const records = store.findIssue() ? store.readRecords().records : {};
+  const cfg = loadConfig(ctx.root) || {};
+  return serviceOn(cfg) ? storeView(ctx, cfg, records).view : readView(ctx, { records });
+};
 
 // 12. finished <module>
 export function finishedCmd(ctx, module) {
   if (!/^[a-z0-9-]+$/.test(module || '')) fail('name the module');
-  const f = isFinished(roundView(ctx), module);
+  const f = finishedIn(roundView(ctx), module);
   ctx.log(`${f.finished ? 'finished' : 'not finished'}: ${f.why}`);
   return 0;
 }
@@ -990,7 +1055,10 @@ function armRoundStop(store, issue, records, completedRound, nowIso, actor) {
 export function roundOpenCmd(ctx, a) {
   const store = recordStore(ctx);
   const { issue, records } = store.readRecords();
-  const view = readView(ctx, { records });
+  const cfg = loadConfig(ctx.root) || {};
+  // On the store's path the module states carried forward follow the store (PR 8), a settled module with work told to it first,
+  // so the boundary this record makes re-enters it; their `finished`/`has work` verdicts stay the facts' — the DONE evidence.
+  const { view, states } = serviceOn(cfg) && !(typeof a.tranche === 'string' && a.tranche) ? storeView(ctx, cfg, records, { tell: true, boundary: true }) : { view: readView(ctx, { records }) };
   const prev = view.round || {};
   const newTranche = typeof a.tranche === 'string' && a.tranche ? a.tranche : null;
   const tranche = newTranche || prev.tranche || null;
@@ -1006,7 +1074,7 @@ export function roundOpenCmd(ctx, a) {
   }
   const round = newTranche ? 1 : (Number.isInteger(prev.round) ? prev.round + 1 : 1);
   const since = nowIso;
-  const modules = newTranche ? [] : moduleStates(view);
+  const modules = newTranche ? [] : states || moduleStates(view);
   store.writeRecord(issue, records, 'round', { ...prev, tranche, round, since, modules });
   ctx.log(`opened ${tranche} round ${round} (since ${since})`);
   const scoped = prev.scope && prev.scope.tranche === tranche && Array.isArray(prev.scope.holds);
