@@ -7,6 +7,7 @@
 // events through the service's own reducer and keeps the rows with its own table code, so the tool is tested against the
 // real store semantics.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -293,4 +294,192 @@ test('related lists the same from the store\'s rows as from the uses file', () =
   assert.ok(!full.reads.some((p) => /\/uses\/rows/.test(p)), 'no other module\'s');
   assert.deepEqual(fromStore, files);
   assert.match(files.join('\n'), /related tests of orders/);
+});
+
+// ---- the owner's three corrections (6 Dec 2026): superseded sets retired, the tables' own form rebuilt in bounded steps, and
+// a changed module's rows sent as a change against the store's current set ----
+
+// orders' uses file with `n` more uses of dates (one row each), and with `at` set, one more inserted at that place (every
+// entry after it moves one place on)
+const ORDERS0 = new Map();
+const manyOrders = (root, n, at = null, tag = 'added') => {
+  if (!ORDERS0.has(root)) ORDERS0.set(root, readUses(root, 'orders'));
+  const o = ORDERS0.get(root);
+  const u0 = o.uses.find((u) => u.provider === 'dates');
+  const gen = (i, item = `gen${String(i).padStart(5, '0')}`) => ({ ...u0, item, where: [{ file: `src/orders/g${i % 40}.mjs`, side: 'code', line: i + 1, in: `f${i}` }] });
+  const uses = [...o.uses, ...Array.from({ length: n }, (_, i) => gen(i))];
+  if (at != null) uses.splice(at, 0, gen(99999, tag));
+  return usesText({ ...o, uses });
+};
+// a set's events as another set's (another id and commit), for sets that only arrive in part
+const variant = (set, tag) => {
+  const id = createHash('sha256').update(tag).digest('hex').slice(0, 24);
+  const commit = createHash('sha1').update(tag).digest('hex');
+  return { ...set, set: id, events: set.events.map((e) => ({ ...e, key: e.key.replace(set.set, id), body: { ...e.body, set: id, commit } })) };
+};
+const isStub = (e) => { const b = JSON.parse(e.body); return b.retired === true && !('rows' in b && Array.isArray(b.rows)) && !('head' in b); };
+
+test('correction (1): a superseded set\'s events are retired to stubs as the newer set becomes current, and sets dropped while arriving too; a replay of a retired event is still a duplicate; a refold over the stubs gives the same state and tables', () => {
+  const root = makeRepo(product(STATE));
+  const c1 = mergeIn(root, 'job/orders.11', { 'process/modules/orders.uses.json': manyOrders(root, 300) });
+  const c2 = mergeIn(root, 'job/orders.12', { 'process/modules/orders.uses.json': manyOrders(root, 310) });
+  const svc = store();
+  const a = usesSet(root, CFG, c1, 'orders'); const b = usesSet(root, CFG, c2, 'orders');
+  sendSet(svc, usesSet(root, CFG, c1, 'dates'));
+  sendSet(svc, a);
+  const bytes = () => svc.log.reduce((t, e) => t + e.body.length, 0);
+  const before = bytes();
+  sendSet(svc, b); // whole: the older set is superseded at once
+  assert.equal(svc.s.uses_index.orders.set, b.set);
+  const keyed = (set) => svc.log.filter((e) => set.events.some((x) => x.key === e.key));
+  assert.ok(keyed(a).length === a.events.length && keyed(a).every(isStub), 'every event of the superseded set is a stub');
+  assert.ok(keyed(b).every((e) => !isStub(e)), 'the current set is whole');
+  const stub = JSON.parse(keyed(a).find((e) => e.kind === 'uses.slice').body);
+  assert.deepEqual(Object.keys(stub).sort(), ['commit', 'module', 'of', 'reader_version', 'retired', 'set', 'slice', 'superseded_by']);
+  assert.equal(stub.superseded_by, b.set);
+  const sentB = b.events.reduce((t, e) => t + JSON.stringify(e.body).length, 0);
+  assert.ok(bytes() < before + sentB - 0.9 * a.events.reduce((t, e) => t + JSON.stringify(e.body).length, 0), 'the log holds the live set, not both');
+  // a replay of the retired events (the spool, a re-run) still collapses on their keys: the stored hash is the old body's
+  assert.ok(a.events.every((e) => svc.call(null, '/p/proddy/events', { method: 'POST', body: e }).duplicate));
+  assert.equal(svc.s.uses_index.orders.set, b.set);
+  // sets dropped while arriving (the fifth for a module) are retired too; the four still arriving stay whole
+  const parts = [1, 2, 3, 4, 5].map((i) => variant(usesSet(root, CFG, c2, 'report'), `report-${i}`));
+  for (const p of parts) sendSet(svc, p, p.events.length - 1);
+  assert.equal(svc.call(null, '/p/proddy/uses').pending.report.length, 4);
+  assert.ok(keyed(parts[0]).every(isStub), 'the dropped set is retired');
+  assert.ok(parts.slice(1).every((p) => keyed(p).every((e) => !isStub(e))));
+  // the fold reads a stub as the part it stands for: a refold (fold alone, or with the tables) gives the same state and rows
+  const s1 = JSON.parse(JSON.stringify(svc.s)); const t1 = svc.tables();
+  svc.refoldFold();
+  assert.deepEqual(JSON.parse(JSON.stringify(svc.s)), s1);
+  svc.refold();
+  assert.deepEqual(JSON.parse(JSON.stringify(svc.s)), s1);
+  assert.deepEqual(svc.tables(), t1);
+  const whole = svc.call(null, '/p/proddy/uses/module?modules=orders&whole=on');
+  assert.equal(usesText(whole.files.orders), manyOrders(root, 310));
+});
+
+test('correction (3): a merge changing one reference sends a change against the store\'s set, tiny beside the whole; the store forms it, checks it, makes it current, and the uses file is put together again byte for byte', () => {
+  const root = makeRepo(product(STATE));
+  const svc = store();
+  const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  const c1 = mergeIn(root, 'job/orders.21', { 'process/modules/orders.uses.json': manyOrders(root, 3000) });
+  assert.deepEqual(sendUsesProjections(ctx, c1), { sent: ['orders'] });
+  const a = svc.s.uses_index.orders;
+  assert.equal(a.base, undefined, 'the first set is sent whole');
+  const n = svc.posted.length;
+  // one reference added near the front: every later entry moves one place, yet only the one row goes
+  const c2 = mergeIn(root, 'job/orders.22', { 'process/modules/orders.uses.json': manyOrders(root, 3000, 2) });
+  assert.deepEqual(sendUsesProjections(ctx, c2), { sent: ['orders'] });
+  const change = svc.posted.slice(n);
+  const whole = usesSet(root, CFG, c2, 'orders');
+  const bytesOf = (evs) => evs.reduce((t, e) => t + JSON.stringify(e.body).length, 0);
+  assert.deepEqual(change.map((e) => e.kind), ['uses.slice', 'uses.set']);
+  assert.deepEqual([change[0].body.rows.length, change[0].body.gone.length, change[1].body.base, change[1].body.rows], [1, 0, a.set, whole.rows]);
+  assert.ok(bytesOf(change) * 50 < whole.bytes, `the change ${bytesOf(change)} bytes, the whole ${whole.bytes}`);
+  // the store formed it from its set, checked it against the header, and made it current by its own uses.current
+  const d = svc.s.uses_index.orders;
+  assert.deepEqual([d.commit, d.set, d.base, d.chain, d.rows, d.complete], [c2, change[1].body.set, a.set, [a.set], whole.rows, true]);
+  const own = svc.log.at(-1);
+  assert.deepEqual([own.kind, own.key, own.actor, JSON.parse(own.body)], ['uses.current', `uses.current:orders:${d.set}`, 'p4-state', { module: 'orders', set: d.set, base: a.set }]);
+  assert.throws(() => svc.call(null, '/p/proddy/events', { method: 'POST', body: { key: 'uses.current:x:1', kind: 'uses.current', body: { module: 'orders', set: d.set } } }), /403/);
+  // the base is kept whole in the log (the set is formed from it on a rebuild); the uses file reassembles byte for byte
+  assert.ok(svc.log.filter((e) => e.key.startsWith(`uses.slice:orders:${a.set}:`)).every((e) => !isStub(e)));
+  assert.equal(usesText(svc.call(null, '/p/proddy/uses/module?modules=orders&whole=on').files.orders), readFileSync(join(root, 'process/modules/orders.uses.json'), 'utf8'));
+  const out = mkdtempSync(join(tmpdir(), 'p4-side-'));
+  write(out, Object.fromEntries(['process.json', 'process/modules/orders.uses.json'].map((f) => [f, readFileSync(join(root, f), 'utf8')])));
+  assert.deepEqual(readStoreUses(ctx, [{ dir: out, commit: c2 }], { modules: ['orders'] }), { store: ['orders'], files: [] });
+  assert.equal(readFileSync(join(out, 'process/modules/orders.uses.json'), 'utf8'), readFileSync(join(root, 'process/modules/orders.uses.json'), 'utf8'));
+  // a second change (one reference removed, another changed) chains on it; a re-send collapses
+  const c3 = mergeIn(root, 'job/orders.23', { 'process/modules/orders.uses.json': manyOrders(root, 2999, 1500, 'other') });
+  sendUsesProjections(ctx, c3);
+  assert.deepEqual(svc.s.uses_index.orders.chain, [a.set, d.set]);
+  assert.equal(usesText(svc.call(null, '/p/proddy/uses/module?modules=orders&whole=on').files.orders), readFileSync(join(root, 'process/modules/orders.uses.json'), 'utf8'));
+  const m = svc.posted.length;
+  sendUsesProjections(ctx, c3);
+  assert.equal(svc.posted.length, m);
+  // the tables are a function of the log: a refold forms each change again, to the same rows
+  const t1 = svc.tables(); const s1 = JSON.parse(JSON.stringify(svc.s));
+  svc.refold();
+  assert.deepEqual(svc.tables(), t1);
+  assert.deepEqual(JSON.parse(JSON.stringify(svc.s)), s1);
+  // a whole set (past the chain's length, or as here sent whole) supersedes the chain, which is then retired
+  const c4 = mergeIn(root, 'job/orders.24', { 'process/modules/orders.uses.json': manyOrders(root, 10) });
+  sendSet(svc, usesSet(root, CFG, c4, 'orders'));
+  assert.equal(svc.s.uses_index.orders.chain, undefined);
+  for (const x of [a.set, d.set]) assert.ok(svc.log.filter((e) => e.key.includes(`:orders:${x}`) && e.kind !== 'uses.current').every(isStub), x);
+});
+
+test('correction (3): a change set that arrives in part, or does not form the rows its header names, stays pending and the old set stays current; the next send then goes whole', () => {
+  const root = makeRepo(product(STATE));
+  const svc = store();
+  const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  const c1 = mergeIn(root, 'job/orders.31', { 'process/modules/orders.uses.json': manyOrders(root, 400) });
+  sendUsesProjections(ctx, c1);
+  const a = svc.s.uses_index.orders;
+  const c2 = mergeIn(root, 'job/orders.32', { 'process/modules/orders.uses.json': manyOrders(root, 400, 7) });
+  const held = () => ({ held: svc.s.uses_index.orders, pending: svc.call(null, '/p/proddy/uses').pending.orders });
+  const change = usesSet(root, CFG, c2, 'orders', held());
+  assert.ok(change.delta && change.events.length === 2);
+  // in part: not ready, not current
+  sendSet(svc, change, 0);
+  assert.equal(svc.s.uses_index.orders.set, a.set);
+  assert.deepEqual(svc.call(null, '/p/proddy/uses').pending.orders.map((p) => [p.base, p.ready]), [[a.set, false]]);
+  // a corrupted change (an added row not as the header's digest says; another removing a row the base does not hold): ready,
+  // but the formed set does not match, so it stays pending and the old set stays current
+  const bad = variant(change, 'bad');
+  bad.events[0].body = { ...bad.events[0].body, rows: [{ ...bad.events[0].body.rows[0], v: { ...bad.events[0].body.rows[0].v, item: 'tampered' } }] };
+  const odd = variant(change, 'odd');
+  odd.events[0].body = { ...odd.events[0].body, gone: ['0123456789abcdef'] };
+  sendSet(svc, bad); sendSet(svc, odd);
+  assert.equal(svc.s.uses_index.orders.set, a.set);
+  assert.deepEqual(svc.call(null, '/p/proddy/uses').pending.orders.filter((p) => p.ready).length, 2);
+  assert.ok(!svc.log.some((e) => e.kind === 'uses.current'), 'no set was made current');
+  // its readers read the file (the store's set is not the commit's file)
+  const out = mkdtempSync(join(tmpdir(), 'p4-side-'));
+  write(out, Object.fromEntries(['process.json', 'process/modules/orders.uses.json'].map((f) => [f, readFileSync(join(root, f), 'utf8')])));
+  assert.deepEqual(readStoreUses(ctx, [{ dir: out, commit: c2 }], { modules: ['orders'] }), { store: [], files: ['orders'] });
+  // with a change set the store could not form, the next send goes whole, and completes
+  const next = usesSet(root, CFG, c2, 'orders', held());
+  assert.equal(next.delta, null);
+  sendUsesProjections(ctx, c2);
+  assert.equal(svc.s.uses_index.orders.set, next.set);
+  assert.deepEqual(readStoreUses(ctx, [{ dir: out, commit: c2 }], { modules: ['orders'] }), { store: ['orders'], files: [] });
+});
+
+test('correction (2): a reducer version change refolds the fold alone and leaves the tables; a form rebuild goes in bounded steps to the same tables, its readers reading the files meanwhile', () => {
+  const root = makeRepo(product(STATE));
+  const svc = store();
+  const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  const c1 = mergeIn(root, 'job/orders.41', { 'process/modules/orders.uses.json': manyOrders(root, 2000) });
+  for (const m of ['dates', 'report', 'misc']) sendSet(svc, usesSet(root, CFG, c1, m));
+  sendUsesProjections(ctx, c1);
+  const c2 = mergeIn(root, 'job/orders.42', { 'process/modules/orders.uses.json': manyOrders(root, 2000, 3) });
+  sendUsesProjections(ctx, c2); // a change set, formed and current
+  sendSet(svc, variant(usesSet(root, CFG, c2, 'misc'), 'misc-part'), 0); // a set still arriving
+  assert.ok(svc.s.uses_index.orders.base);
+  const s0 = JSON.parse(JSON.stringify(svc.s)); const t0 = svc.tables();
+  const rows0 = svc.q('SELECT id, sid, data FROM uses_rows ORDER BY id');
+  // a reducer version change: the fold alone, from the log; the tables are not touched (the same rows, the same ids)
+  svc.refoldFold();
+  assert.deepEqual(JSON.parse(JSON.stringify(svc.s)), s0);
+  assert.deepEqual(svc.q('SELECT id, sid, data FROM uses_rows ORDER BY id'), rows0);
+  // a form change: the tables rebuilt from the log a bounded step at a time
+  svc.rebuild();
+  const out = mkdtempSync(join(tmpdir(), 'p4-side-'));
+  write(out, Object.fromEntries(['process.json', 'process/modules/orders.uses.json'].map((f) => [f, readFileSync(join(root, f), 'utf8')])));
+  const steps = [];
+  for (;;) {
+    // meanwhile the index says it is rebuilding and holds nothing: its readers read the uses files
+    assert.deepEqual(svc.call(null, '/p/proddy/uses').modules, {});
+    assert.throws(() => svc.call(null, '/p/proddy/uses/rows?names=dates'), /503/);
+    assert.deepEqual(readStoreUses(ctx, [{ dir: out, commit: c2 }], { modules: ['orders'] }), { store: [], files: ['orders'] });
+    const r = svc.step(64 * 1024);
+    steps.push(r.seq);
+    if (r.done) break;
+  }
+  assert.ok(steps.length > 5, `${steps.length} steps`);
+  assert.deepEqual(svc.tables(), t0);
+  assert.deepEqual(JSON.parse(JSON.stringify(svc.s)), s0);
+  assert.deepEqual(readStoreUses(ctx, [{ dir: out, commit: c2 }], { modules: ['orders'] }), { store: ['orders'], files: [] });
 });

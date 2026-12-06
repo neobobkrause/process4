@@ -6,7 +6,7 @@
 // (serviceSend) rather than losing it; any other service error is reported and swallowed, for `reconcile` to repair.
 import { createHash } from 'node:crypto';
 import { loadConfig } from './config.mjs';
-import { base, serviceSend } from './stateservice.mjs';
+import { base, serviceSend, serviceView } from './stateservice.mjs';
 import { isUsesPath, readUses } from './usesfile.mjs';
 import { usesSet } from './usesstore.mjs';
 import { git } from './util.mjs';
@@ -88,9 +88,11 @@ export function sendModuleUses(ctx, modules) {
 // file — which notify and related then read in its place where it is the file their commit holds. A file the merge removed
 // sends nothing (its readers find no file). Each event is keyed by the set (module, commit, reader version, content), so a
 // re-send collapses. The merge commit is fetched where the checkout lacks it; where it cannot be had, nothing is sent (the
-// readers read the uses files, as before). Fail-safe like sendJobEvent: a no-op where no service is configured; an outage
-// spools (the set is complete in the store once every part has arrived; until then its readers read the file); any other
-// error is reported and swallowed.
+// readers read the uses files, as before). Where the store's index (read once) holds a complete current set for the module,
+// the set goes as a change against it (usesstore.mjs usesSet: the owner's correction (3)), formed and checked by the store;
+// where the index cannot be read, or the set is held already, whole or not at all. Fail-safe like sendJobEvent: a no-op where
+// no service is configured; an outage spools (the set is complete in the store once every part has arrived; until then its
+// readers read the file); any other error is reported and swallowed.
 export function sendUsesProjections(ctx, commit) {
   const cfg = loadConfig(ctx.root) || {};
   const { url, product } = base(cfg);
@@ -106,9 +108,12 @@ export function sendUsesProjections(ctx, commit) {
   const modules = (changed.code === 0 ? changed.stdout.split('\n') : []).filter((f) => isUsesPath(atCfg, f))
     .map((f) => f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length)).filter((m) => /^[a-z0-9-]+$/.test(m));
   const sent = [];
+  let idx = { modules: {}, pending: {} };
+  if (modules.length) try { idx = serviceView(cfg, 'uses', {}, { call: ctx.serviceCall }) || idx; } catch { /* unreadable: each set is sent whole */ }
   for (const module of modules) {
-    const set = usesSet(ctx.root, atCfg, commit, module);
+    const set = usesSet(ctx.root, atCfg, commit, module, { held: idx.modules?.[module], pending: idx.pending?.[module] });
     if (!set) continue;
+    if (set.held) { sent.push(module); continue; }
     try {
       for (const ev of set.events) serviceSend(cfg, ev, { call: ctx.serviceCall });
       sent.push(module);

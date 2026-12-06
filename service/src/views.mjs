@@ -290,7 +290,7 @@ export function happened(s, { since = null, limit = 100 } = {}) {
 // (their slices so far). The rows are asked for by provider or by module (usestable.mjs, GET /uses/rows and /uses/module).
 export function usesIndex(s) {
   const pending = {};
-  for (const p of Object.values(s.uses_pending || {})) (pending[p.module] ||= []).push({ commit: p.commit, set: p.set, slices: p.slices, got: p.got.length });
+  for (const p of Object.values(s.uses_pending || {})) (pending[p.module] ||= []).push({ commit: p.commit, set: p.set, slices: p.slices, got: p.got.length, ...(p.base ? { base: p.base, ready: !!p.ready } : {}) });
   return { seq: s.seq, modules: { ...(s.uses_index || {}) }, pending };
 }
 

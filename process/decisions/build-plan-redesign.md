@@ -77,7 +77,10 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
      derivation stays a clean function of code. The uses data is held as a **targeted reference index**, not one block per
      module: each reference (user, provider, item, kind, place) is its own small row, looked up by provider and item and by
      user, so a read costs what changed, not the product's size; with **no per-module size limit**, since it is read a piece at
-     a time (decision 4, `process/research/uses-store-targeted-06dec.md`, option C).
+     a time (decision 4, `process/research/uses-store-targeted-06dec.md`, option C); a module's
+     replaced set is retired once its newer set is complete, the rows keep their own form version so a routine refold leaves them
+     (rebuilt only when their form changes, in bounded steps), and a merge sends a module's rows as a change against its
+     current set (decision 5, the three corrections measured on civicsmith in the same research file).
    - **A surgical, bounded versioning window** is a first-class part of the interface: it answers exactly the change-questions
      the build process needs (why a module re-entered the plan, what moved since the last round, what a merge told whom), and
      retention is pruned to what a named interface question justifies; everything else ages out.
@@ -101,3 +104,5 @@ On the terminology (2): "Decision: (2) I agree with the terminology you're using
 On the data boundary / tool interface / versioning window (3): "(3) agreed".
 On how the uses data is held in the store (4), 6 December 2026, in PROCESS #67's session: "Decision: C, without limits on
 per-module of space (not needed because it's read a piece at a time)".
+On the three corrections after civicsmith's re-run was measured (5), 6 December 2026, in PROCESS #67's session: "Decision:
+The fix I'd make (three corrections, no new gates or stops): approved".
