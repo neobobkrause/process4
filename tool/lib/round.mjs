@@ -281,7 +281,7 @@ export function slots(view, states) {
 // merges, or its conversion job closes). An ordinary charter — and the GitHub backend, which passes none — needs none.
 export function providersBlockingConversion(view, charter) {
   const out = new Set();
-  if (!charter || charter.kind === 'ordinary') return out;
+  if (!charter || charter.kind === 'ordinary' || gatingUnknown(charter)) return out;
   const scope = charter.kind === 'first-n'
     ? new Set(view.modules.filter((m) => m.order != null).sort((a, b) => a.order - b.order).slice(0, charter.n || 0).map((m) => m.name))
     : null;
@@ -304,7 +304,22 @@ export function providersBlockingConversion(view, charter) {
 // existing work, not a new start, so the charter does not re-gate it. One narrowing of the kind-filter: a provider a currently-
 // blocked in-scope conversion waits on (`unblockers`, from providersBlockingConversion) is allowed its work whatever its kind,
 // so the conversion purpose is not deadlocked by a provider correction it needs (the owner's "Decision: A", 3 December 2026).
+//
+// Gating fed (finding (f), build-plan redesign PR 5): on the state-service backend the charter is store-only — set by ARCH's
+// plan set / charter set and NOT carried by an import — so after a bring-up the store may hold none. The service's `next` view
+// then says so (`fed: false`, kind null); an older service sends the null charter as `{ kind: 'ordinary', words: null }` (a set
+// charter always carries its words). Either way the gating is UNKNOWN, and nothing is allowed (fail-safe, the merge gate's
+// usesKnown -> unknown bias) — never the ordinary "allow all". Only a charter that is PASSED can be unknown: the GitHub backend,
+// with no store, passes none, and there an absent charter legitimately gates nothing.
+export function gatingUnknown(charter) {
+  if (!charter) return false; // the GitHub backend (no store): no charter is expected
+  if (charter.fed === false) return true;
+  if (charter.fed === true) return false;
+  return charter.kind == null || (charter.kind === 'ordinary' && charter.words == null);
+}
+
 export function charterAllows(charter, view, module, w, unblockers = null) {
+  if (gatingUnknown(charter)) return false; // a store's gating not fed: hold (gating-unknown), never "allow all"
   if (!charter || charter.kind === 'ordinary') return true;
   const kindOk = w.kind === 'conversion' || (w.kind === 'told' && charter.notices === 'work');
   const unblocks = !!unblockers && unblockers.has(module);
@@ -336,7 +351,12 @@ export function chooseNext(view, states, s, charter) {
   const all = readyWork(view, states);
   const unblockers = charter ? providersBlockingConversion(view, charter) : null;
   const ready = rankReady(view, charter ? all.filter((x) => x.ready_again || charterAllows(charter, view, x.module, workOf(view, x.module), unblockers)) : all);
-  if (!ready.length) return { pick: null, why: all.length ? `none the charter (${charter.kind}) allows` : 'none ready', later: [] };
+  if (!ready.length) {
+    const why = !all.length ? 'none ready'
+      : gatingUnknown(charter) ? 'gating-unknown: the store holds no charter (its plan/charter is not fed — ARCH\'s plan set or charter set feeds it); nothing is handed out until it is (fail-safe)'
+        : `none the charter (${charter.kind}) allows`;
+    return { pick: null, why, later: [] };
+  }
   if (s.inUse < s.share) return { pick: ready[0], later: [] };
   const order = new Map(view.modules.map((m) => [m.name, m.order]));
   const latest = states.filter((x) => x.state === 'open').sort((a, b) => (order.get(b.module) ?? 0) - (order.get(a.module) ?? 0))[0];

@@ -249,3 +249,17 @@ test('renderPanel shows the roles as the roles record names them: no conflict, t
   assert.ok(h2.includes('no roles record is written'));
   assert.ok(!h2.includes('sessions --from'));
 });
+
+test('renderPanel lists the fed-condition flags (stale-slot, gating-unknown) the anomaly tile counts (PR 5)', () => {
+  const anomalies = {
+    ready_waiting: [], open_no_session: [], merged_not_archived: [], over_slots: null, outside_charter: [], scope_vs_charter: [],
+    stale_slots: [{ pr: 7, module: 'dates', session: 'S9', why: 'the merge owes an archive of S9, which the store does not know; held' }],
+    gating_unknown: { why: 'gating-unknown: no charter (focus) is recorded in the store' },
+  };
+  const dashboard = { ...fullDashboard, anomaly_counts: { stale_slots: 1, gating_unknown: 1 } };
+  const html = renderPanel({ dashboard, anomalies, product: 'civicsmith' });
+  assert.match(html, /Session unknown to the store\./);
+  assert.match(html, /the merge owes an archive of S9/);
+  assert.match(html, /Charter not fed\./);
+  assert.doesNotMatch(html, /All clear/);
+});

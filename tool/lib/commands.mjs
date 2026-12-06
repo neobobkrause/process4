@@ -695,6 +695,7 @@ export function merge(ctx, n) {
       if (!row || row.verdict !== 'merges') {
         const nr = (q.not_ready || []).find((r) => r.pr === n);
         const why = !row ? (nr ? nr.why : 'the store does not list it as ready to merge yet')
+          : row.verdict === 'held' ? "the owner's stop stands (the store holds every merge while it does)"
           : row.verdict === 'unknown' ? (row.uses_known === false ? "the store does not yet know its module's uses" : 'the store cannot say nothing holds it')
             : `it waits for ${row.holders.map((h) => h.module).join(', ')}`;
         ctx.log(`pull request ${n} not merged: ${why} (the store decides the wait on this backend; fail-safe)`);
@@ -900,7 +901,9 @@ function nextJobViaService(ctx, cfg) {
     if (firedRS) { ctx.log(`the owner's scheduled stop at the end of round ${firedRS.round} has come; development is stopped; none handed out.`); return 0; }
     stopGate(ctx, records); // A5: no job while the owner's stop stands (the dual record)
     // The current purpose's charter gates the pick (the pick itself is the tool's, over the records); null where none is set.
-    charter = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall }).charter;
+    // A store is configured here, so a charter is expected: a view that carries none is gating-unknown (round.mjs gatingUnknown),
+    // never the GitHub backend's "no charter, gate nothing" (finding (f), PR 5).
+    charter = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall })?.charter || { kind: null, fed: false };
   } catch (e) {
     if (!(e && e.unreachable)) throw e; // a real refusal (the stop gate, a 4xx) stands; only an outage holds fail-safe
     ctx.log('the state service is unreachable, so the next job cannot be chosen; none handed out (fail-safe)');

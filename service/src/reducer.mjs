@@ -43,9 +43,22 @@
 // (PR 3's seed is fail-safe needs-work; the boundary proves settled), and the frontier resets for the new plan. The DONE
 // predicate (doneOf) and before_frontier are now FED to step. A pass recorded after a notice clears notice_open (the
 // standing() edge, A.6), so a notice no longer strands an open job in in-progress. The field-bag is still dual-written.
+// v11: the FED conditions (build-plan redesign PR 5, findings (d)/(e)). (d) The owner's halt has ONE source the fold reads: the
+// `stop` RECORD (record.put 'stop', written by `state write stop` / the resume control / a scheduled stop) now folds into
+// s.stop, so every view reads the halt from the state — owed, next, brief, the merge queue and the dashboard alike, an --asof
+// read included — instead of only the dashboard/anomalies threading the record in (withStop). Absent a stop record the process
+// runs (the tool's own stopGate reads it the same way). (e) Session liveness is a fed condition: a new session.liveness
+// {session, live} fact (the reconciliation input; live:false = the session ended) joins the created/archived facts, so the
+// liveness fed to the transitions is live | ended | archived | none (the job names no session) | absent; an absent one HOLDs the
+// archive (flag stale-slot), and the views count slot occupancy from reconciled-live sessions only. The benign `impossible`
+// cells are softened in transition.mjs (PR 3 ruling (1)), and s.effects_log keeps a bounded tail (PR 3 ruling (6)).
 import { step } from './transition.mjs';
 
-export const REDUCER_VERSION = 10;
+export const REDUCER_VERSION = 11;
+
+// The bounded tail of s.effects_log kept in the folded state (PR 3 ruling (6)): the log is a diagnostic readout, never read back
+// by the fold, so an old entry falling off it changes no state.
+export const EFFECTS_LOG_CAP = 1000;
 
 export const KINDS = new Set([
   'module.declared', 'charter.set', 'stop.set', 'stop.lift', 'scope.widen', 'slots.set', 'owner.words',
@@ -60,6 +73,8 @@ export const KINDS = new Set([
   // The round boundary (v10). Usually DERIVED from the round record (record.put 'round'); an explicit event is accepted too.
   'round.advanced',
   'session.created', 'session.archived', 'record.put', 'hook.post_tool_use',
+  // The session-liveness condition input (v11): {session, live} — the reconciliation of a session against its real liveness.
+  'session.liveness',
 ]);
 
 export const initial = () => ({
@@ -85,9 +100,16 @@ const fx = (type, extra) => (extra ? { type, ...extra } : { type });
 // A module's build_state fields, read as a plain bag for `step` and written back.
 const fieldsOf = (m) => ({ own_fail_count: m.own_fail_count || 0, reentry_pending: !!m.reentry_pending, notice_open: !!m.notice_open });
 
-// A job's session liveness as the store knows it: live (recorded, not archived), dead (archived), or null (absent → the
-// transition HOLDs archive-session, fail-safe; finding (e)). PR 5 reconciles this against real session liveness.
-const livenessOf = (s, session) => { if (!session) return null; const v = s.sessions[session]; if (!v) return null; return v.archived ? 'dead' : 'live'; };
+// A job's session liveness as the store knows it (v11, finding (e)): 'archived' (its archive is recorded), 'ended' (a
+// session.liveness {live:false} reconciled it as ended, not yet archived), 'live' (recorded, neither), 'none' (the job names no
+// session — history the store cannot archive, not a lapse: the owner's 4 Dec decision), or null: a session named but ABSENT from
+// the store — the transition HOLDs archive-session + flag(stale-slot), fail-safe.
+export const livenessOf = (s, session) => {
+  if (!session) return 'none';
+  const v = s.sessions[session];
+  if (!v) return null;
+  return v.archived ? 'archived' : v.ended ? 'ended' : 'live';
+};
 
 // Does the module have an open job OTHER than this pr? (the job.closed guard: close with other work left → needs-work.)
 const hasOtherOpenWork = (s, module, pr) => Object.values(s.jobs).some((o) => o.module === module && String(o.pr) !== String(pr) && o.state === 'open');
@@ -170,7 +192,7 @@ function consume(s, ev, module, pr, kind, res) {
 // listed; a session named but unknown to the store is owed but HELD (liveness absent; the machine flags stale-slot; PR 5).
 function oweArchive(s, j, on, at) {
   const l = livenessOf(s, j.session);
-  if (!j.session || l === 'dead') { delete s.archive_owed[String(j.pr)]; return; }
+  if (l === 'none' || l === 'archived') { delete s.archive_owed[String(j.pr)]; return; }
   s.archive_owed[String(j.pr)] = { pr: j.pr, module: j.module, session: j.session, on, at, held: l == null };
 }
 
@@ -204,10 +226,14 @@ function roundBoundary(s, ev, id) {
   return true;
 }
 
-// Record a transition's effects/flags/holds for a PR-4 layer (only when it emitted something, to keep the log bounded).
+// Record a transition's effects/flags/holds (only when it emitted something), keeping a bounded tail (v11).
+function logEffect(s, entry) {
+  s.effects_log.push(entry);
+  if (s.effects_log.length > EFFECTS_LOG_CAP) s.effects_log.splice(0, s.effects_log.length - EFFECTS_LOG_CAP);
+}
 function recordEffects(s, ev, module, pr, kind, res) {
   if ((res.effects && res.effects.length) || (res.flags && res.flags.length) || (res.holds && res.holds.length)) {
-    s.effects_log.push({ seq: ev.seq, at: ev.at, module: module || null, pr: pr ?? null, kind, effects: res.effects || [], flags: res.flags || [], holds: res.holds || [] });
+    logEffect(s, { seq: ev.seq, at: ev.at, module: module || null, pr: pr ?? null, kind, effects: res.effects || [], flags: res.flags || [], holds: res.holds || [] });
   }
 }
 
@@ -236,7 +262,7 @@ function routeStep(s, module, kind, body, cond, ev, pr = null) {
 function queuePre(s, ev) {
   const pr = String(ev.body.pr);
   (s.pre_opened[pr] ||= []).push(ev);
-  s.effects_log.push({ seq: ev.seq, at: ev.at, module: null, pr: ev.body.pr, kind: ev.kind, effects: [], flags: ['lifecycle-before-opened'], holds: [] });
+  logEffect(s, { seq: ev.seq, at: ev.at, module: null, pr: ev.body.pr, kind: ev.kind, effects: [], flags: ['lifecycle-before-opened'], holds: [] });
 }
 
 // A job's block holds until a job of each module it names merges after the block was recorded (build text 5 §5; the GitHub
@@ -285,6 +311,7 @@ export function validate(kind, b) {
     case 'iface.changed-by-job': req(typeof b.module === 'string', 'iface.changed-by-job: {module, items?}'); break;
     case 'providerref.changed': req(typeof b.module === 'string', 'providerref.changed: {module, uses?}'); break;
     case 'notice.arrived': req(typeof b.module === 'string', 'notice.arrived: {module, provider?, pr?, items?, places?}'); req((b.items == null || Array.isArray(b.items)) && (b.places == null || Array.isArray(b.places)), 'notice.arrived: items and places are lists'); break;
+    case 'session.liveness': req(typeof b.session === 'string' && b.session && typeof b.live === 'boolean', 'session.liveness: {session, live: true|false}'); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -505,7 +532,7 @@ export function apply(s, ev) {
       // neither the job row nor the machine takes it.
       const from = b.pr != null ? s.jobs[String(b.pr)] : null;
       if (from && from.kind === 'conversion') {
-        s.effects_log.push({ seq: ev.seq, at, module: b.module, pr: b.pr, kind, effects: [], flags: ['notice-from-conversion'], holds: [] });
+        logEffect(s, { seq: ev.seq, at, module: b.module, pr: b.pr, kind, effects: [], flags: ['notice-from-conversion'], holds: [] });
         break;
       }
       // A notice reaching an open job makes it run its tests again (standing()/owed "test again"). A notice for a module with no
@@ -538,8 +565,26 @@ export function apply(s, ev) {
       break;
     case 'session.created': s.sessions[b.session] = { role: b.role || null, created: at, by: b.by || ev.actor, archived: null, title: b.title || '' }; sessionKnown(s, b.session); break;
     case 'session.archived': (s.sessions[b.session] ||= { role: null, created: null, by: null, archived: null }).archived = at; archived(s, b.session); break;
+    // v11: the session-liveness condition input — a reconciliation of the session against its real liveness. live:false means
+    // the session ended (it no longer holds a slot; its archive, where one is owed, is still owed); live:true confirms it live
+    // (and lifts an earlier `ended`). Either way the store now knows the session, so an archive HELD for want of it is lifted.
+    // An archive is final: a liveness fact never revives an archived session.
+    case 'session.liveness': {
+      const v = (s.sessions[b.session] ||= { role: null, created: null, by: null, archived: null, title: '' });
+      if (!v.archived) v.ended = b.live ? null : at;
+      v.liveness_at = at;
+      sessionKnown(s, b.session);
+      break;
+    }
     case 'record.put': {
       s.records[b.key] = { seq: ev.seq, at }; // the data itself lives in its own table
+      // v11 (finding (d)): the owner's stop RECORD is the halt's one source. It folds into s.stop, so every view reads the halt
+      // from the state (not only the dashboard, via withStop). A record saying stopped sets it; any other (lifted, empty) clears.
+      if (b.key === 'stop') {
+        const v = b.data && typeof b.data === 'object' ? b.data : null;
+        const r = v && v.data && typeof v.data === 'object' ? v.data : v;
+        s.stop = r && r.stopped ? { words: typeof r.words === 'string' ? r.words : '', at: r.since || r.at || at, by: r.by || ev.actor || null, source: 'record' } : null;
+      }
       // v10: the round record ARCH's `round open` writes ({ data: { tranche, round, since, modules }, words }) is the round
       // boundary's live source: a new tranche/round number is round.advanced, with the record's per-module verdicts as evidence.
       if (b.key === 'round') {

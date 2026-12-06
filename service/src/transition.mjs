@@ -8,14 +8,23 @@
 //   - Any (state, event) NOT in the table is `flag('impossible') + no change` — the default arm that replaces the reducer's
 //     old silent `default:` and its silent `if (j) ...` no-ops.
 //   - Where a transition's correctness needs a condition that is ABSENT, it emits `HOLD(reason) + flag('missing-input')`
-//     and does not change build_state (the totality principle). In PR 3 only `cause` (the failure cause, fed since PR 1)
-//     and `session_liveness` are load-bearing here; `halt` and `gating_fed` are PLUMBED as inputs (safe defaults) but gate
-//     the orchestration RECOMMENDATION, not the per-module fold (spec: the halt does not change ready-to-merge; a
-//     job.merged FACT folds regardless) — they are accepted and ignored by the transitions, made load-bearing in PR 5.
+//     and does not change build_state (the totality principle). Here `cause` (the failure cause, fed since PR 1) and
+//     `session_liveness` (fed by the reducer from the session facts + session.liveness, PR 5) are load-bearing. `halt` and
+//     `gating_fed` are NOT inputs of the per-module fold: they gate the orchestration RECOMMENDATION (spec: "halt.set does
+//     not change ready-to-merge"; a job.merged FACT folds regardless), so PR 5 makes them load-bearing in the views that
+//     recommend — the merge queue / owed / next / brief read the one halt the reducer folds from the stop record, and the
+//     charter gating holds (`gating-unknown`) where the store-only charter is not fed (views.mjs) — never here.
 //
 // The orchestration effects (freeze-frontier / free-slot / archive-session / notice->users / derived-unblock /
 // design-question->ARCH / revert-conversion / make-successors) are RETURNED here; the reducer's orchestration layer
 // (PR 4, reducer.mjs `consume`) consumes the merge transition's effects across modules and drives the round boundary.
+//
+// PR 5 (PR 3 ruling (1)): the BENIGN cells PR 3 left as `impossible` are no-change/no-flag, consistent with `needs-work`, now that
+// the flags are read: a repeat PASS in ready-to-merge; the structural facts (providerref.changed / iface.changed-by-job /
+// test.moved) reaching an open-job state (in-progress / ready-to-merge / blocked-provider) or held-flaw, and iface.changed-by-job
+// reaching merged-frozen (a merge's own interface change lands on the module it just froze); the change-signals reaching a
+// blocked or ready job (accumulate, as in-progress does — a notice on a blocked job sets notice_open, so its pass must be re-run
+// once it is unblocked); and a tranche drop reaching a ready job (as for in-progress: an open job on a dropped module).
 //
 // PR 4: `round.advanced` (the round boundary) honours the DONE predicate the reducer now feeds (`done`): a merged-frozen
 // module with no re-entry settles only where DONE holds, else it lands in needs-work (fail-safe — the spec's guard
@@ -57,13 +66,15 @@ export function step(buildState, fields0, event, conditions = {}) {
     provider_job_open = false,          // a provider job naming an item this module uses is still open
     blocked_twice = false,              // this job has been blocked a second time (or a flaw handed back twice)
     conversion_reverted = false,        // tranche.dropped: this module's conversion merged at/before the drop
-    session_liveness = null,            // 'live' | 'dead' | null(absent) — absent HOLDs archive-session (fail-safe)
-    // halt, gating_fed: plumbed below but not read — they gate the orchestration recommendation, not the fold.
+    // 'live' | 'ended' | 'archived' | 'none' (the job names no session: history, nothing to archive — the 4 Dec decision) |
+    // null (a session named but absent from the store) — absent HOLDs archive-session + flag(stale-slot), fail-safe.
+    session_liveness = null,
+    // halt, gating_fed: not conditions of the fold — they gate the orchestration recommendation in the views (PR 5).
   } = conditions;
 
   const F = (over) => ({ ...fields, ...(over || {}) });
 
-  // archive-session HOLDs where session_liveness is absent (finding (e); the reconciled slot is PR 5).
+  // archive-session HOLDs where session_liveness is absent (finding (e)); the reconciled slot occupancy is read in the views.
   const archive = () => (session_liveness == null
     ? { effects: [fx('archive-session', { held: true, why: 'session-liveness-absent' })], flags: ['stale-slot'], holds: ['stale-slot'] }
     : { effects: [fx('archive-session')], flags: [], holds: [] });
@@ -115,6 +126,7 @@ export function step(buildState, fields0, event, conditions = {}) {
   const frozenSignal = () => ({ fields: F({ reentry_pending: true }) }); // merged-frozen: carry re-entry to the next round
   const roundPasses = () => ({}); // the round boundary leaves a state that is not resolved at it unchanged (no flag)
   const beforeOpened = () => ({ flags: ['lifecycle-before-opened'] }); // a lifecycle fact before job.opened (states 1, 2)
+  const record = () => ({}); // a benign fact for this state: recorded / accumulated, no state change, no flag (PR 5)
 
   // --- the table, state by state; each handler returns a partial result ({to?, fields?, effects?, flags?, holds?}) ---
   const T = {
@@ -168,6 +180,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'tranche.dropped': () => dropped(['open-job-on-dropped-module']),
       'module.split': () => splitTo(true),
       'round.advanced': roundPasses,
+      'providerref.changed': record, 'iface.changed-by-job': record, 'test.moved': record, // benign (PR 3 ruling (1))
     },
     // 4. blocked-provider (slot freed)
     'blocked-provider': {
@@ -183,6 +196,11 @@ export function step(buildState, fields0, event, conditions = {}) {
       'tranche.dropped': () => dropped(),
       'module.split': () => splitTo(false),
       'round.advanced': roundPasses,
+      // benign (PR 5): a notice reaching the blocked job invalidates any pass it had (re-run once unblocked); the other
+      // change-signals accumulate and the structural facts are recorded, as in in-progress
+      'notice.arrived': () => ({ fields: F({ notice_open: true }) }),
+      'requirement.changed': record, 'test.evolved': record, 'walk.flaw': record,
+      'providerref.changed': record, 'iface.changed-by-job': record, 'test.moved': record,
     },
     // 5. held-flaw (a design question with ARCH; out of plan; slot freed)
     'held-flaw': {
@@ -195,6 +213,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'module.split': () => splitTo(false),
       'tranche.dropped': () => dropped(),
       'round.advanced': roundPasses,
+      'providerref.changed': record, 'iface.changed-by-job': record, 'test.moved': record, // benign (PR 5): recorded
     },
     // 6. ready-to-merge (holds a slot; a pass stands)
     'ready-to-merge': {
@@ -202,11 +221,16 @@ export function step(buildState, fields0, event, conditions = {}) {
       'providerref.changed': () => (provider_job_open ? { holds: ['provider-job-open'] } : {}),
       'job.opened': () => (provider_job_open ? { holds: ['provider-job-open'] } : { flags: ['reopen-live-pr'] }),
       'notice.arrived': () => ({ to: 'in-progress', fields: F({ notice_open: true }) }), // the pass no longer stands
-      'job.tests': () => (body.passed === true ? { flags: ['impossible'] } : failRun()),
+      'job.tests': () => (body.passed === true ? {} : failRun()), // a repeat pass: the pass still stands (PR 3 ruling (1))
       'job.blocked': () => ({ to: 'blocked-provider', effects: [fx('free-slot')] }),
       'job.closed': () => closeLanding(true), // a slot was held
       'module.split': () => splitTo(true),
       'round.advanced': roundPasses,
+      // benign (PR 5): recorded / accumulated as in in-progress; a tranche drop reverting this conversion is an open job on a
+      // dropped module, as in in-progress
+      'iface.changed-by-job': record, 'test.moved': record,
+      'requirement.changed': record, 'test.evolved': record, 'walk.flaw': record,
+      'tranche.dropped': () => dropped(['open-job-on-dropped-module']),
     },
     // 7. merged-frozen (frozen for the current plan)
     'merged-frozen': {
@@ -223,6 +247,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'module.split': () => splitTo(false),
       'tranche.dropped': () => dropped(),
       'job.opened': () => ({ fields: F({ reentry_pending: true }), flags: ['job-on-frozen-module'] }),
+      'iface.changed-by-job': record, // benign (PR 5): the merge's own interface change, on the module it froze
     },
     // 8. settled (out of plan; the re-entry origin)
     'settled': {
