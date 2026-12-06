@@ -360,6 +360,26 @@ test('sessions --from retires an archived session by id even when its created fa
   assert.ok(out.some((l) => l.includes('1 archived') && l.includes('1 refused')));
 });
 
+test('sessions --from sends session.liveness ended for an entry the listing shows ended (not archived), so its slot frees', () => {
+  clearSpool('proddy');
+  const svc = fakeService();
+  const gh = fakeGitHub();
+  gh.createPR('o/product', { head: 'job/orders.3', base: 'tranche', draft: true });
+  const { ctx, out } = ctxFor(serviceRepo(), gh, { serviceCall: svc.call });
+  const f = listingFile([
+    { session: 'session_endedaaaaaaaaaa', title: 'proddy orders #3', status: 'ended' }, // ended: liveness, not linked
+    { session: 'session_endedbbbbbbbbbb', live: false },
+    { session: 'session_endedcccccccccc', ended_at: '2026-12-01T00:00:00Z' },
+    { session: 'session_liveddddddddddd', status: 'running' },                         // live: no liveness fact
+    { session: 'session_archeeeeeeeeeee', archived: true, ended: true },               // archived: the archive, no liveness
+  ]);
+  assert.equal(sessionsCmd(ctx, { from: f, _: [] }), 0);
+  const live = svc.posted.filter((e) => e.kind === 'session.liveness');
+  assert.deepEqual(live.map((e) => [e.key, e.body]), ['aaaaaaaaaa', 'bbbbbbbbbb', 'cccccccccc'].map((x) => [`session.liveness:session_ended${x}:ended`, { session: `session_ended${x}`, live: false }]));
+  assert.equal(svc.posted.filter((e) => e.kind === 'job.session').length, 0, 'an ended session is not linked to a job');
+  assert.ok(out.some((l) => l.includes('1 archived') && l.includes('3 ended (its slot freed)')));
+});
+
 test('sessions --from fails without a readable file', () => {
   clearSpool('proddy');
   const svc = fakeService();

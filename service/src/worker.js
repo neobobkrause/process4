@@ -3,7 +3,7 @@
 // derived views from the folded state. Local prototype only: run with Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan } from './views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened } from './views.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -170,6 +170,9 @@ export class P4StateProduct extends DurableObject {
         case 'GET /build-states': return json(buildStates(s)); // v9: the per-module machine's truth, which every view reads (PR 6)
         case 'GET /build-plan': return json(buildPlan(s)); // v10: the DERIVED plan (modules not settled, by the focus) + orchestration
         case 'GET /ledger': return json(ledger(s, { now }));
+        // PR 7: the tool interface's two sources no other view carries (what depends on what; what has happened)
+        case 'GET /depends': return json(depends(s, { module: q.module || null, now }));
+        case 'GET /happened': return json(happened(s, { since: q.since || null, limit: Number(q.limit || 100) }));
         case 'GET /statuses': {
           // the slot number lives in the standing-notes record, as for the dashboard below
           const r = this.sql.exec('SELECT data FROM records WHERE key = ?', 'standing-notes').toArray()[0];

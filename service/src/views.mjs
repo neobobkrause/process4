@@ -187,6 +187,100 @@ export function buildPlan(s) {
   };
 }
 
+// The tool interface's two sources (build-plan redesign PR 7; decision item 5): the four decision-questions a role asks the tool
+// (tool/lib/interface.mjs `ask`) are answered from the views, and two have no other view to read — "what depends on what" (a
+// module's providers and users, which s.modules holds but no view carried) and "what has happened" (the transitions, flags and
+// holds the machine recorded in s.effects_log, with each job's own lifecycle times). Both are pure, read-only projections of the
+// one build_state and the job history; they bind nothing and are a new gate nowhere. A module the store never declared is
+// `declared: false` — its providers and users are not known, which the tool answers as "cannot say" (fail-safe).
+const OPEN_FACE = (s, j) => {
+  if (!j) return null;
+  const js = jobStatus(s, j);
+  return { pr: j.pr, kind: j.kind, tracked: js.tracked, build_state: js.build_state, ready: !!js.ready_since, blocked: !!js.blocked, held: !!js.held, why: js.why || null, ...(j.blocked ? { by: j.blocked.by } : {}) };
+};
+const openOfModule = (s, name) => openJobs(s).filter((j) => j.module === name).sort((a, b) => ms(b.opened.at) - ms(a.opened.at))[0] || null;
+const designQuestionAt = (s, name) => {
+  for (let i = (s.effects_log || []).length - 1; i >= 0; i--) {
+    const e = s.effects_log[i];
+    if (e.module === name && (e.effects || []).some((x) => x && x.type === 'design-question->ARCH')) return e.at;
+  }
+  return null;
+};
+export function depends(s, { module = null, now = null } = {}) {
+  if (!module) return { module: null, declared: false, why: 'no module named' };
+  const m = s.modules[module];
+  const face = (name) => {
+    const x = s.modules[name];
+    return { module: name, declared: !!x, order: x ? (x.order ?? null) : null, build_state: x ? (x.build_state ?? null) : null, job: OPEN_FACE(s, openOfModule(s, name)) };
+  };
+  const q = mergeQueue(s, { now });
+  const own = openOfModule(s, module);
+  const row = own ? q.ready.find((r) => String(r.pr) === String(own.pr)) || null : null;
+  // the ready jobs whose merge this module's open job holds (it is among their holders)
+  const holds = q.ready.filter((r) => r.module !== module && r.holders.some((h) => h.module === module)).map((r) => ({ module: r.module, pr: r.pr }));
+  const users = Object.entries(s.modules).filter(([n, x]) => n !== module && (x.uses || []).includes(module)).map(([n]) => n)
+    .sort((a, b) => ((s.modules[a].order ?? Infinity) - (s.modules[b].order ?? Infinity)) || a.localeCompare(b));
+  return {
+    module,
+    declared: !!m,
+    build_state: m ? (m.build_state ?? null) : null,
+    order: m ? (m.order ?? null) : null,
+    converted: m ? !!m.converted : null,
+    frozen: !!(m && s.frontier && s.frontier.order != null && m.order != null && m.order <= s.frontier.order),
+    reentry_pending: m ? !!m.reentry_pending : null,
+    notice_open: m ? !!m.notice_open : null,
+    own_fail_count: m ? (m.own_fail_count || 0) : null,
+    design_question_at: m && m.build_state === 'held-flaw' ? (designQuestionAt(s, module) || 'unrecorded') : null,
+    halt: haltOf(s),
+    job: OPEN_FACE(s, own),
+    merge: row ? { verdict: row.verdict, holders: row.holders.map((h) => h.module), uses_known: row.uses_known, ...(row.held_by ? { held_by: row.held_by } : {}) } : null,
+    providers: m ? (m.uses || []).map(face) : [],
+    users: m ? users.map(face) : [],
+    holds,
+  };
+}
+
+// What has happened, newest first: each job's lifecycle (opened, each test run, its current block, its merge or close) and every
+// transition the machine recorded with an effect, flag or hold (s.effects_log, a bounded tail) — a lifecycle event and the
+// transition it caused are one entry. `since` (a time) keeps the newer ones; `limit` caps the list (the total is given).
+export function happened(s, { since = null, limit = 100 } = {}) {
+  const cut = since && !Number.isNaN(ms(since)) ? ms(since) : null;
+  const effects = new Map();
+  for (const e of s.effects_log || []) {
+    const k = `${e.pr ?? ''}|${e.kind}|${e.at}`;
+    (effects.get(k) || effects.set(k, []).get(k)).push(e);
+  }
+  const out = [];
+  const holdName = (h) => (h && typeof h === 'object' ? h.type || JSON.stringify(h) : h);
+  const add = (x, es = []) => {
+    const types = es.flatMap((e) => (e.effects || []).map((f) => f && f.type).filter(Boolean));
+    const flags = es.flatMap((e) => e.flags || []);
+    const holds = es.flatMap((e) => (e.holds || []).map(holdName));
+    out.push({ ...x, ...(types.length ? { effects: types } : {}), ...(flags.length ? { flags } : {}), ...(holds.length ? { holds } : {}) });
+  };
+  const take = (x, kind) => {
+    const k = `${x.pr ?? ''}|${kind}|${x.at}`;
+    const es = effects.get(k) || [];
+    effects.delete(k);
+    add(x, es);
+  };
+  for (const j of Object.values(s.jobs)) {
+    const base = { pr: j.pr, module: j.module };
+    take({ at: j.opened.at, what: 'opened', ...base, kind: j.kind }, 'job.opened');
+    for (const t of j.tests) take({ at: t.at, what: t.passed ? 'passed' : 'failed', ...base, ...(t.passed ? {} : { cause: t.cause || 'unknown' }) }, 'job.tests');
+    if (j.blocked) take({ at: j.blocked.at, what: 'blocked', ...base, by: j.blocked.by, why: j.blocked.why || '' }, 'job.blocked');
+    if (j.merged_at) take({ at: j.merged_at, what: 'merged', ...base }, 'job.merged');
+    if (j.closed_at) take({ at: j.closed_at, what: 'closed', ...base }, 'job.closed');
+  }
+  // the transitions no job lifecycle above carries (a signal, a notice, a round boundary, an unblock, a flag on a refused fact)
+  for (const es of effects.values()) for (const e of es) add({ at: e.at, what: e.kind, pr: e.pr ?? null, module: e.module || null }, [e]);
+  if (s.round && s.round.at) out.push({ at: s.round.at, what: 'round', tranche: s.round.tranche ?? null, round: s.round.round ?? null, settled: (s.round.resolved?.settled || []).length, needs_work: (s.round.resolved?.needs_work || []).length });
+  if (s.stop && s.stop.at) out.push({ at: s.stop.at, what: 'halt', words: s.stop.words });
+  const kept = out.filter((x) => x.at && (cut == null || ms(x.at) >= cut)).sort((a, b) => ms(b.at) - ms(a.at));
+  const n = Math.max(0, Math.min(Number(limit) || 100, 1000));
+  return { seq: s.seq, since: cut == null ? null : since, total: kept.length, events: kept.slice(0, n), more: Math.max(0, kept.length - n) };
+}
+
 // The modules a module uses, directly or through others.
 export function usesOf(s, module) {
   const seen = new Set();
