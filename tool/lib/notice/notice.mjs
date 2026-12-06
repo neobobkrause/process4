@@ -41,11 +41,22 @@ import { loadTree } from './model.mjs';
 import { loadReader, makeStandardProgram, readerVersion } from './ts.mjs';
 import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
 import { same, standsIn, render } from './canon.mjs';
-import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, transitiveReach } from '../usesfile.mjs';
+import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, transitiveReach, usesPath } from '../usesfile.mjs';
 
-/** A module's uses file on one side, its lists made lists (build text 2c), or null where it has none (or none that reads). */
-function usesOf(tree, module) {
+/** The modules whose uses files this process has read (notify reports how many: a targeted read reads fewer). */
+export const USES_READ = new Set();
+
+/**
+ * A module's uses file on one side, its lists made lists (build text 2c), or null where it has none (or none that reads).
+ * With `only` (notify's targeted read on the service backend, usesstore.mjs targetUses): a module not in it is known to name
+ * none of the changed modules, so its file, where it has one, reads as one with empty lists, and is not read.
+ */
+function usesOf(tree, module, only = null) {
+  if (only && !only.has(module)) {
+    return tree.byId.has(module) && fs.existsSync(path.join(tree.root, usesPath(tree.cfg, module))) ? { uses: [], outside: [], orderFaults: [], copies: [], packages: [] } : null;
+  }
   const d = tree.byId.has(module) ? readUses(tree.root, module, { cfg: tree.cfg }) : null;
+  if (d) USES_READ.add(module);
   if (!d || typeof d !== 'object') return null;
   const list = (x) => (Array.isArray(x) ? x.filter((y) => y && typeof y === 'object') : []);
   return {
@@ -551,9 +562,9 @@ function starExportAt(trees, w) {
  *   (`<provider> <name> now reaches it through a re-export`), told to each use of it through that module.
  * @returns changed items, each { module, item, found: 'means', changes, tells: true, words, resolves? }
  */
-export function resolvesAnew(B, A, provider, fresh, order) {
+export function resolvesAnew(B, A, provider, fresh, order, only = null) {
   if (!fresh.length) return [];
-  const files = new Map(order.map((id) => [id, [usesOf(B, id), usesOf(A, id)].filter(Boolean)]));
+  const files = new Map(order.map((id) => [id, [usesOf(B, id, only), usesOf(A, id, only)].filter(Boolean)]));
   const allUses = [...files.entries()].flatMap(([user, fs2]) => fs2.flatMap((f) => f.uses.map((u) => ({ ...u, user }))));
   const out = new Map();
   const add = (c) => { const k = `${c.module}|${c.item}`; if (!out.has(k)) out.set(k, c); };
@@ -600,8 +611,11 @@ export function resolvesAnew(B, A, provider, fresh, order) {
  * @param o.mayTell where given, the only modules that may be told: those whose conversion may have merged (the owner's
  *   decision A, 27 Nov 2026: a module is not told of any change until its conversion merges). Every other module that
  *   would be told is named in the report's `untold` instead.
+ * @param o.usesOnly where given, the only modules whose uses files are read (usesOf): the rest name none of the changed
+ *   modules. A new name answered by gathered tables (`op:`, resolvesAnew) is looked up by item, not by provider, so a provider
+ *   with one reads every uses file.
  */
-export function notice(before, after, provider, { named = [], filesChanged = true, conversion = false, sameAs = [], mayTell = null } = {}) {
+export function notice(before, after, provider, { named = [], filesChanged = true, conversion = false, sameAs = [], mayTell = null, usesOnly = null } = {}) {
   loadReader();
   const treeOf = (x) => (typeof x === 'string' ? loadTree(x) : x);
   const B = treeOf(before), A = treeOf(after);
@@ -610,13 +624,15 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
   const may = mayTell ? new Set(mayTell) : null;
   if (may) report.untold = [];
   const mine = changedItems(B, A, provider, { named, conversion, sameAs });
+  const only = usesOnly && !mine.fresh.some((x) => /^[a-z]+:/.test(x)) ? new Set(usesOnly) : null;
+  const usesAt = (t, id) => usesOf(t, id, only);
   report.fresh = mine.fresh;
   report.changed.push(...mine.changed);
   const order = [...new Set([...A.modules.map((m) => m.id), ...B.modules.map((m) => m.id)])];
   const indexOf = (id) => A.byId.get(id)?.index ?? B.byId.get(id)?.index ?? -1;
   // A new item that changes what a name already used resolves to: a lookup in the uses files and the providers' own
   // export lists, with no user's code read.
-  report.changed.push(...resolvesAnew(B, A, provider, mine.fresh, order));
+  report.changed.push(...resolvesAnew(B, A, provider, mine.fresh, order, only));
   const telling = report.changed.filter((c) => c.tells);
   // The modules whose changed items are told; and the provider, whose files changed, for those that hear of any change.
   const byModule = new Map();
@@ -635,7 +651,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
   // any route"), until the copy is written as the original's kind.
   const relabelled = new Map(); // `${module}|${its kind}` -> [{ provider, item }]
   for (const id of order) {
-    for (const f of [usesOf(B, id), usesOf(A, id)].filter(Boolean)) {
+    for (const f of [usesAt(B, id), usesAt(A, id)].filter(Boolean)) {
       for (const o of f.outside) {
         if (o.rule !== 'S4' || typeof o.item !== 'string' || typeof o.relabels?.provider !== 'string' || typeof o.relabels?.item !== 'string') continue;
         const k = `${id}|${o.item}`;
@@ -661,7 +677,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
     // An order fault is a use of a later module: the module that holds it may come before the changed one.
     const faultable = [...byModule.keys()].filter((m) => m !== user);
     if (!before.length && !faultable.length) continue;
-    const files = [usesOf(B, user), usesOf(A, user)].filter(Boolean);
+    const files = [usesAt(B, user), usesAt(A, user)].filter(Boolean);
     const reasons = [];
     if (!files.length) {
       // No uses file yet (before the module's conversion): told of any change to the files of an earlier module it
@@ -670,7 +686,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       // earlier module (design part 2, section 7, point 3). Its files are read as text, for what they import.
       const trees = [A, B].filter((t) => t.byId.has(user));
       const reached = trees.map((t) => reachedModules(t, t.byId.get(user)));
-      const viaReExport = trees.map((t) => reExportsReached(t, t.byId.get(user), (id) => usesOf(t, id)));
+      const viaReExport = trees.map((t) => reExportsReached(t, t.byId.get(user), (id) => usesAt(t, id)));
       const how = (m) => [...new Set([...reached.flatMap((r) => r.reached.get(m) ?? []),
         ...viaReExport.flatMap((r) => (r.get(m) ?? []).map((x) => `imports through ${x}, which re-exports`))])];
       const cannot = reached.flatMap((r) => r.cannot);

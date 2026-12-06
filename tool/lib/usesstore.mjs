@@ -1,21 +1,27 @@
-// The rich uses data in the state service (build-plan redesign PR 9; the redesign rule, item 5): a module's uses file as it
-// stands at a commit where its code merged is sent to the store once, at that merge (jobevents.mjs sendUsesProjections), as
-// `uses.projected {module, commit, reader_version, blob, uses}`, keyed by module + commit + reader version; and `notify` and
-// `related`, on the service backend, read each module's uses from the store's projection where it holds the one their commit
-// needs, and from the uses file otherwise, exactly as before. The projection IS the uses file's content, so what they read
-// is the same either way: the store's projection stands for a module's uses file at a commit only where the git object it
-// was read from (its `blob`) is the one that commit holds, and its reader version is this tool's. On the GitHub backend
-// nothing here runs. The uses files stay in git and `push` still writes them (a later change may retire them).
+// The uses data in the state service as a targeted reference index (the owner's Decision C, 6 Dec 2026, replacing PR 9's one
+// block per module; process/research/uses-store-targeted-06dec.md). A module's uses file at a commit where its code merged is
+// sent once, at that merge (jobevents.mjs sendUsesProjections) or by `uses migrate`, as small rows (service/src/usesrows.mjs:
+// one per reference, place outside the standard, order fault, copy, package and taken-in part) in bounded slices and one header,
+// each under a natural key naming the set, so a re-send collapses and no module is too large to hold. The store indexes the
+// rows by the modules they name (service/src/usestable.mjs). Readers ask targeted questions: `notify` asks which rows name the
+// changed providers (following re-exports and relabelled kinds hop by hop) and reads the uses of only the modules that answer
+// (selectUses, targetUses), the rest being known to name none of them; `related` reads the told module's own rows. A module's
+// rows stand for its uses file at a commit only where the set is complete, of the very object that commit holds (its `blob`;
+// the file put together from the rows is checked against that object id) and of this tool's reader; any other module is read
+// from its uses file, as before. On the GitHub backend nothing here runs, and notify reads every uses file. The uses files
+// stay in git and `push` still writes them.
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, readAt } from './config.mjs';
 import { base, serviceView } from './stateservice.mjs';
-import { usesPath, usesText } from './usesfile.mjs';
+import { readUses, transitiveReach, usesPath, usesText } from './usesfile.mjs';
 import { git } from './util.mjs';
+import { reassemble, rowNames, usesRows, usesSlices } from '../../service/src/usesrows.mjs';
 
 let pin = null;
-/** The language reader the tool pins (its one dependency, at one exact version): the projection's `reader_version`. */
+/** The language reader the tool pins (its one dependency, at one exact version): a uses set's `reader_version`. */
 export function readerPin() {
   if (pin) return pin;
   const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'));
@@ -23,78 +29,231 @@ export function readerPin() {
   return pin;
 }
 
-// A projection's content stays well under the service's one-event limit (256 KB); a larger one is sent without it
-// (`uses: null`), and its readers read the uses file.
-export const USES_PROJECTION_CAP = 200 * 1024;
+const sha = (text) => createHash('sha256').update(text).digest('hex');
 
-/** A module's uses projection at a commit: its uses file there, with the git object it was read from; null where it has none. */
-export function usesProjection(root, cfg, commit, module) {
-  const rel = usesPath(cfg, module);
-  const blob = git(['rev-parse', '-q', '--verify', `${commit}:${rel}`], { cwd: root, allowFail: true });
-  const text = blob.code === 0 ? readAt(root, rel, commit) : null;
-  let uses = null;
-  try { uses = text === null ? null : JSON.parse(text); } catch { uses = null; }
-  if (!uses || typeof uses !== 'object' || Array.isArray(uses) || JSON.stringify(uses).length > USES_PROJECTION_CAP) uses = null;
-  return { module, commit, reader_version: readerPin(), blob: blob.code === 0 ? blob.stdout.trim() : null, uses };
+/** The git object id of a text, as `git hash-object` writes it (sha-1, or sha-256 where `like` is a 64-digit id). */
+export function blobId(text, like = '') {
+  const buf = Buffer.from(text, 'utf8');
+  return createHash(like.length === 64 ? 'sha256' : 'sha1').update(Buffer.concat([Buffer.from(`blob ${buf.length}\0`), buf])).digest('hex');
 }
 
-/** Each module's uses-file object id at a commit, by path (git ls-tree of the modules folder). */
-function blobsAt(root, cfg, commit) {
+/**
+ * A module's uses set at a commit: its uses file there split into rows, the rows in slices, as the events that carry them —
+ * each slice, then the header — each with its natural key. Null where the commit holds no uses file for it, or none that
+ * reads as an object (its readers then read the file, as they would).
+ */
+export function usesSet(root, cfg, commit, module) {
+  const rel = usesPath(cfg, module);
+  const r = git(['rev-parse', '-q', '--verify', `${commit}:${rel}`], { cwd: root, allowFail: true });
+  if (r.code !== 0) return null;
+  const text = readAt(root, rel, commit);
+  let data = null;
+  try { data = text === null ? null : JSON.parse(text); } catch { data = null; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const blob = r.stdout.trim();
+  const reader = readerPin();
+  const { head, rows } = usesRows(data);
+  const slices = usesSlices(rows);
+  const set = sha(JSON.stringify([module, commit, reader, blob, head, slices.map((s) => sha(JSON.stringify(s)))])).slice(0, 24);
+  const common = { module, commit, reader_version: reader };
+  const events = slices.map((s, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: slices.length, rows: s } }));
+  events.push({ key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, blob, set, slices: slices.length, rows: rows.length, head } });
+  return { module, commit, blob, set, rows: rows.length, events };
+}
+
+/** Each module's uses-file object id at a commit (git ls-tree of the modules folder): module -> blob. */
+export function blobsAt(root, cfg, commit) {
   const dir = `${dirname(usesPath(cfg, 'x'))}/`;
   const r = git(['ls-tree', '-r', commit, '--', dir], { cwd: root, allowFail: true });
   const out = new Map();
   if (r.code !== 0) return out;
-  for (const line of r.stdout.split('\n')) { const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line); if (m) out.set(m[2], m[1]); }
+  for (const line of r.stdout.split('\n')) {
+    const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line);
+    if (!m || !m[2].endsWith('.uses.json')) continue;
+    const module = m[2].slice(m[2].lastIndexOf('/') + 1, -'.uses.json'.length);
+    if (usesPath(cfg, module) === m[2]) out.set(module, m[1]);
+  }
   return out;
 }
 
+// ---- the store's answers, read a bounded page at a time ----
+
+const ASK = 40; // names or modules to a question (the service's bound)
+
+/** The rows naming any of `names`, across the store's modules (each its current set): [{ module, set, row }]. */
+export function storeRowsNaming(cfg, call, names, { kinds = null } = {}) {
+  const out = [];
+  for (let i = 0; i < names.length; i += ASK) {
+    let after = 0;
+    for (;;) {
+      const r = serviceView(cfg, 'uses/rows', { names: names.slice(i, i + ASK).join(','), ...(kinds ? { kinds: kinds.join(',') } : {}), after }, call) || {};
+      out.push(...(r.rows || []));
+      if (r.next == null || r.next <= after) break;
+      after = r.next;
+    }
+  }
+  return out;
+}
+
+/** Named modules' own rows from the store: { sets: module -> its set (index entry and header), rows: module -> [row] }. */
+export function storeModuleRows(cfg, call, modules) {
+  const sets = {}; const rows = {};
+  for (let i = 0; i < modules.length; i += ASK) {
+    let after = 0;
+    for (;;) {
+      const r = serviceView(cfg, 'uses/module', { modules: modules.slice(i, i + ASK).join(','), after }, call) || {};
+      Object.assign(sets, r.sets || {});
+      for (const x of r.rows || []) if (sets[x.module]?.set === x.set) (rows[x.module] ||= []).push(x.row);
+      if (r.next == null || r.next <= after) break;
+      after = r.next;
+    }
+  }
+  return { sets, rows };
+}
+
 /**
- * On the service backend, puts each module's uses from the store into the product written out at a commit (`sides`: each
- * { dir, commit }), where the store's latest projection is of the very uses file that commit holds (the same object id)
- * and of this tool's reader (only the `modules` named, where named); every other module's uses file is read as written out. Returns { store, files } (the modules
- * read each way), or null on the GitHub backend, where nothing is read. Fail-safe: a store that cannot be read, or answers
- * without the view (an older service), leaves the written-out files as they are, with a note.
+ * Who notify must read the uses of, from the rows alone (pure): the modules with a row naming one of `seeds` (the changed
+ * providers) — a use or mock of it, a use through it, a copy of it, an order fault or a place outside the standard that names
+ * it, a kind relabelled from it — followed hop by hop: a module that hands a named module on (a re-export, or `export *` of
+ * its module object) or relabels its kind is itself named next, as the notice follows such routes (notice.mjs resolvesAnew,
+ * `through`; usesfile.mjs reExportsReached). Then each place outside the standard that may refer to any earlier module (`*`,
+ * or no mayRefer) where a named module is earlier, or to the module's own providers (`^`) where a named module is earlier and
+ * in its reach. Every other module's rows name none of them, so its uses tell nothing of this change. `extra` names more
+ * modules to follow (those with no uses file, whose re-exports are read from their code).
+ * @param rowsNaming (names) -> [{ module, row }]
  */
-export function readStoreUses(ctx, sides, { modules = null } = {}) {
+export function selectUses({ seeds, extra = [], rowsNaming, indexOf, reachOf }) {
+  const named = new Set([...seeds, ...extra]);
+  const asked = new Set();
+  const selected = new Set();
+  for (;;) {
+    const names = [...named].filter((n) => !asked.has(n));
+    if (!names.length) break;
+    for (const n of names) asked.add(n);
+    for (const { module, row } of rowsNaming(names)) {
+      if (!rowNames(row).some((x) => x.name !== module && named.has(x.name))) continue;
+      selected.add(module);
+      const v = row.v && typeof row.v === 'object' ? row.v : {};
+      const handsOn = (row.k === 'use' || row.k === 'mock') && named.has(v.provider) && (v.type === 're-export' || (v.item === '*' && v.type === 'import'));
+      const relabels = row.k === 'outside' && v.rule === 'S4' && v.relabels && named.has(v.relabels.provider);
+      if (handsOn || relabels) named.add(module);
+    }
+  }
+  const earlier = (u) => [...named].filter((m) => m !== u && indexOf(m) >= 0 && indexOf(m) < indexOf(u));
+  for (const { module, row } of rowsNaming(['*', '^'])) {
+    if (row.k !== 'outside' || selected.has(module)) continue;
+    const ns = rowNames(row).map((x) => x.name);
+    const before = earlier(module);
+    if (!before.length) continue;
+    if (ns.includes('*') || (ns.includes('^') && (() => { const r = reachOf(module); return before.some((m) => r.has(m)); })())) selected.add(module);
+  }
+  return { selected, named };
+}
+
+/**
+ * Puts the store's rows of `modules` into each side's written-out product, as their uses files, where the file put together
+ * from them is byte for byte the one the side's commit holds (its object id is the blob); returns the modules so written.
+ */
+function materialise(cfg, call, sides, modules, blobs) {
+  const got = new Set();
+  if (!modules.length) return got;
+  const { sets, rows } = storeModuleRows(cfg, call, modules);
+  for (const m of modules) {
+    const s = sets[m];
+    if (!s?.head || (rows[m] || []).length !== s.rows) continue;
+    let text;
+    try { text = usesText(reassemble(s.head, rows[m])); } catch { continue; }
+    const at = sides.filter((side, i) => blobs[i].has(m));
+    if (!at.length || !at.every((side) => { const i = sides.indexOf(side); return blobs[i].get(m) === s.blob && blobId(text, s.blob) === s.blob; })) continue;
+    for (const side of at) writeFileSync(join(side.dir, usesPath(side.tree.cfg, m)), text);
+    got.add(m);
+  }
+  return got;
+}
+
+const noteOf = (ctx, e) => ctx.log(`note: the store's uses could not be read (${e.message}); the uses files are read`);
+
+/**
+ * notify on the service backend: which modules' uses the notice must read for a change to `seeds`, asked of the store's index
+ * (`sides`: each { dir, commit, tree }, the product written out before and after). Modules whose current set in the store is
+ * the uses file each side holds are looked up by the rows naming the providers, and only those that answer are read, put
+ * together from the store's rows; every other module with a uses file is read from its file (and its rows taken from it for
+ * the lookup). Returns { only, store, files, total }: `only` the modules the notice reads the uses of (null: every one, as
+ * where the store holds none), `store` those read from its rows, `files` those read from their files, `total` the modules
+ * with a uses file. Null on the GitHub backend. Fail-safe: a store that cannot be read (or an older one) leaves every uses
+ * file to be read, with a note.
+ */
+export function targetUses(ctx, sides, seeds) {
   const cfg = loadConfig(ctx.root) || {};
   if (!base(cfg).url) return null;
   const call = ctx.serviceCall ? { call: ctx.serviceCall } : {};
-  const fromStore = new Set(); const fromFiles = new Set();
+  const blobs = sides.map((side) => blobsAt(ctx.root, side.tree.cfg, side.commit));
+  const withFile = new Set(blobs.flatMap((b) => [...b.keys()]));
+  const all = { only: null, store: [], files: [...withFile].sort(), total: withFile.size };
   try {
     const idx = serviceView(cfg, 'uses', {}, call)?.modules || {};
-    const want = new Map(); // module -> [{ path, blob }]
-    for (const side of sides) {
-      const sideCfg = loadConfig(side.dir) || {};
-      const blobs = blobsAt(ctx.root, sideCfg, side.commit);
-      for (const [path, blob] of blobs) {
-        if (!path.endsWith('.uses.json')) continue;
-        const module = path.slice(path.lastIndexOf('/') + 1, -'.uses.json'.length);
-        if (usesPath(sideCfg, module) !== path || (modules && !modules.includes(module))) continue;
-        const e = idx[module];
-        if (e && e.has && e.blob === blob && e.reader_version === readerPin()) (want.get(module) ?? want.set(module, []).get(module)).push({ file: join(side.dir, path), blob });
-        else fromFiles.add(module);
+    const held = new Set([...withFile].filter((m) => {
+      const e = idx[m];
+      return e && e.complete && e.reader_version === readerPin() && blobs.every((b) => !b.has(m) || b.get(m) === e.blob);
+    }));
+    if (!held.size) return all;
+    // the rest are read from their files, here for their rows, and by the notice
+    const local = []; const unread = new Set();
+    for (const m of withFile) {
+      if (held.has(m)) continue;
+      for (const side of sides.filter((s, i) => blobs[i].has(m))) {
+        const data = readUses(side.dir, m, { cfg: side.tree.cfg });
+        if (!data || typeof data !== 'object' || Array.isArray(data)) { unread.add(m); continue; }
+        for (const row of usesRows(data).rows) local.push({ module: m, row });
       }
     }
-    // the contents, a bounded answer at a time (the service names the rest `deferred`)
-    let todo = [...want.keys()];
-    const got = {};
-    while (todo.length) {
-      const r = serviceView(cfg, 'uses', { modules: todo.join(',') }, call) || {};
-      Object.assign(got, r.projections || {});
-      const next = Array.isArray(r.deferred) ? r.deferred : [];
-      if (!next.length || next.length >= todo.length) break;
-      todo = next;
-    }
-    for (const [module, places] of want) {
-      const p = got[module];
-      for (const at of places) {
-        if (p && p.uses && typeof p.uses === 'object' && p.blob === at.blob && p.reader_version === readerPin()) { writeFileSync(at.file, usesText(p.uses)); fromStore.add(module); }
-        else fromFiles.add(module);
-      }
-    }
+    // the kinds of row a notice reads (it reads no package or taken-in part)
+    const kinds = ['use', 'mock', 'outside', 'order-fault', 'copy'];
+    const rowsNaming = (names) => {
+      const want = new Set(names);
+      return [
+        ...storeRowsNaming(cfg, call, names, { kinds }).filter((x) => held.has(x.module) && idx[x.module].set === x.set),
+        ...local.filter((x) => kinds.includes(x.row.k) && rowNames(x.row).some((n) => want.has(n.name))),
+      ];
+    };
+    const trees = sides.map((s) => s.tree);
+    const indexOf = (id) => trees.map((t) => t.byId.get(id)?.index).find((i) => i !== undefined) ?? -1;
+    const caches = new Map(trees.map((t) => [t, new Map()]));
+    const reachOf = (u) => new Set(trees.filter((t) => t.byId.has(u)).flatMap((t) => [...transitiveReach(t, t.byId.get(u), caches.get(t)).reach]));
+    // a module with no uses file on a side is read from its code there, re-exports included: where one has none on either
+    // side (the notice reads its imports), every module lacking one is followed, as a module may hand a provider on through it
+    const lacking = [...new Set(trees.flatMap((t) => t.modules.map((m) => m.id)))].filter((m) => sides.some((s, i) => s.tree.byId.has(m) && !blobs[i].has(m)));
+    const extra = lacking.some((m) => !withFile.has(m)) ? lacking : [];
+    const { selected } = selectUses({ seeds, extra, rowsNaming, indexOf, reachOf });
+    const fromStore = materialise(cfg, call, sides, [...selected].filter((m) => held.has(m)).sort(), blobs);
+    const only = new Set([...selected, ...unread]);
+    return { only: [...only].sort(), store: [...fromStore].sort(), files: [...withFile].filter((m) => !held.has(m) || (only.has(m) && !fromStore.has(m))).sort(), total: withFile.size };
   } catch (e) {
-    ctx.log(`note: the store's uses could not be read (${e.message}); the uses files are read`);
+    noteOf(ctx, e);
+    return all;
   }
-  for (const m of fromStore) fromFiles.delete(m);
-  return { store: [...fromStore].sort(), files: [...fromFiles].sort() };
+}
+
+/**
+ * On the service backend, puts each named module's uses into the product written out at a commit (`sides`: each { dir,
+ * commit }) from the store's rows, where its current set there is complete, of the very uses file that commit holds and of
+ * this tool's reader; any other is left as its file was written out. Returns { store, files } (the modules read each way), or
+ * null on the GitHub backend. Fail-safe: a store that cannot be read leaves the files, with a note. (related: the told module.)
+ */
+export function readStoreUses(ctx, sides, { modules }) {
+  const cfg = loadConfig(ctx.root) || {};
+  if (!base(cfg).url) return null;
+  const call = ctx.serviceCall ? { call: ctx.serviceCall } : {};
+  const full = sides.map((s) => ({ ...s, tree: { cfg: loadConfig(s.dir) || {} } }));
+  const blobs = full.map((side) => blobsAt(ctx.root, side.tree.cfg, side.commit));
+  const have = modules.filter((m) => blobs.some((b) => b.has(m)));
+  let got = new Set();
+  try {
+    const idx = serviceView(cfg, 'uses', {}, call)?.modules || {};
+    const held = have.filter((m) => idx[m]?.complete && idx[m].reader_version === readerPin() && blobs.every((b) => !b.has(m) || b.get(m) === idx[m].blob));
+    got = materialise(cfg, call, full, held, blobs);
+  } catch (e) {
+    noteOf(ctx, e);
+  }
+  return { store: [...got].sort(), files: have.filter((m) => !got.has(m)).sort() };
 }

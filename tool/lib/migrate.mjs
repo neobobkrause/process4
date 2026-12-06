@@ -13,10 +13,10 @@ import { loadConfig, readAt } from './config.mjs';
 import { checkKey, create, readRecords, writeRecord } from './state.mjs';
 import { JOB, jobBlockOf, jobRecordOf, readView } from './round.mjs';
 import { testRecordOf } from './testrecord.mjs';
-import { base, serviceAppend, serviceEvents, serviceReadRecords, serviceSend, serviceView } from './stateservice.mjs';
+import { base, serviceAppend, serviceEvents, serviceReadRecords, serviceSend, serviceView, syncCall } from './stateservice.mjs';
 import { spoolEvent } from './spool.mjs';
 import { authoredCopies, copiesPath, handCopies, readUses, usesPath } from './usesfile.mjs';
-import { usesProjection } from './usesstore.mjs';
+import { readerPin, usesSet } from './usesstore.mjs';
 import { jobKey } from './jobevents.mjs';
 import { setBulk } from './pace.mjs';
 import { allDirectUsesAt } from './uses.mjs';
@@ -232,11 +232,14 @@ function doReconcileState(ctx) {
 // The one-shot, re-runnable bulk move of a product's already-converted modules' uses data into the store (build-plan
 // redesign PR 11; the owner's 6 Dec directive: one worker, not a Process4 job per module). ROOT or ARCH runs it once on the
 // service backend. At the tranche branch's tip (main where there is none) it reads every module's uses file and:
-// (1) sends each as uses.projected, under the merge path's natural key (uses.projected:<module>:<tip>:<reader version>,
-// jobevents.mjs sendUsesProjections), through the outage spool. A module the store already holds at the very same uses-file
-// object (blob) and reader is not sent again — what its readers match on is the blob, and every superseded projection's body
-// stays in the log (PR 10) — so a re-run collapses to duplicates, and a module whose uses file changed is sent as new. Once
-// the service cannot be reached, the rest are spooled at once rather than each waiting on the outage.
+// (1) sends each as its uses set at the tip — bounded slices of rows and a header, however large the file (the owner's
+// Decision C; usesstore.mjs usesSet, as the merge path jobevents.mjs sendUsesProjections sends it), each under its natural
+// key, through the outage spool. A module the store already holds as a complete set of the very same uses-file object (blob)
+// and reader is not sent again — what its readers match on is the blob — so a re-run collapses to duplicates, and a module
+// whose uses file changed is sent as new. Once the service cannot be reached, the rest are spooled at once rather than each
+// waiting on the outage. Then (unless any was spooled) it retires the superseded whole-block projections (PR 9's
+// uses.projected) of every module the store now holds as rows: a tombstone in place of each block's body, its key kept, so
+// a re-run retires nothing more (the service's POST /uses/retire; usestable.mjs retirePlan).
 // (2) with --write-copies, writes `<module>.copies.json` (the authored home of its `copies`, PR 9) into this checkout for
 // each module whose uses file holds hand-written copies and that has no copies file yet, from those copies exactly as the uses
 // file holds them; so each uses file, rewritten from the code and that home, is byte for byte the one it is now (asserted:
@@ -285,12 +288,12 @@ function doUsesMigrate(ctx, a) {
   }
   const modules = modulesWithUses(ctx.root, cfg, tip);
   const call = { call: ctx.serviceCall };
-  // the store's index (module -> commit, reader_version, blob, has): what it already holds, read once
+  // the store's index (module -> its complete set's commit, reader_version, blob): what it already holds, read once
   let idx = {};
-  try { idx = serviceView(svcCfg, 'uses', {}, call)?.modules || {}; } catch (e) { ctx.log(`note: the store's uses index could not be read (${e.message}); every projection is sent`); }
+  try { idx = serviceView(svcCfg, 'uses', {}, call)?.modules || {}; } catch (e) { ctx.log(`note: the store's uses index could not be read (${e.message}); every uses set is sent`); }
 
   const copies = { written: [], toWrite: [], present: 0, none: 0, failed: [] };
-  const proj = { sent: 0, duplicate: 0, spooled: 0, failed: 0, toSend: [] };
+  const proj = { sent: 0, duplicate: 0, spooled: 0, failed: 0, unread: 0, slices: 0, toSend: [] };
   const notes = [];
   const note = (x) => { if (notes.length < NOTES) notes.push(x); };
   let outage = false;
@@ -309,19 +312,40 @@ function doUsesMigrate(ctx, a) {
       if (JSON.stringify(authoredCopies(ctx.root, module, { cfg })) === before) copies.written.push(module);
       else { rmSync(join(ctx.root, rel)); copies.failed.push(module); note(`${module}: the copies file would change what its uses file says (is the checkout's uses file the tip's?); not written`); }
     }
-    // (2) the projection
-    const body = usesProjection(ctx.root, cfg, tip, module);
+    // (2) the uses set
+    const set = usesSet(ctx.root, cfg, tip, module);
+    if (!set) { proj.unread += 1; note(`${module}: its uses file does not read as an object; not sent (its readers read the file)`); continue; }
     const held = idx[module];
-    if (held && held.blob && held.blob === body.blob && held.reader_version === body.reader_version && !!held.has === (body.uses != null)) { proj.duplicate += 1; continue; }
+    if (held && held.complete && held.blob === set.blob && held.reader_version === readerPin()) { proj.duplicate += 1; continue; }
     if (dry) { proj.toSend.push(module); continue; }
-    const event = { key: `uses.projected:${module}:${tip}:${body.reader_version}`, kind: 'uses.projected', body };
-    if (outage) { spoolEvent(product, event); proj.spooled += 1; continue; }
+    let dup = 0; let spooled = false;
     try {
-      const r = serviceSend(svcCfg, event, call);
-      if (r?.spooled) { outage = true; proj.spooled += 1; } else if (r?.duplicate) proj.duplicate += 1; else proj.sent += 1;
+      for (const event of set.events) {
+        if (outage) { spoolEvent(product, event); spooled = true; continue; }
+        const r = serviceSend(svcCfg, event, call);
+        if (r?.spooled) { outage = true; spooled = true; } else if (r?.duplicate) dup += 1;
+      }
+      if (spooled) proj.spooled += 1; else if (dup === set.events.length) proj.duplicate += 1; else proj.sent += 1;
+      proj.slices += set.events.length - 1;
     } catch (e) {
       proj.failed += 1;
-      note(`${module}: the projection was refused (${e.message})`);
+      note(`${module}: its uses set was refused (${e.message})`);
+    }
+  }
+
+  // (3) the superseded whole-block projections of the modules now held as rows, retired (tombstones; keys kept)
+  const retired = { blocks: 0, bytes: 0, done: false };
+  if (!dry && !outage && modules.length) {
+    try {
+      const now = serviceView(svcCfg, 'uses', {}, call)?.modules || {};
+      const complete = modules.filter((m) => now[m]?.complete);
+      for (let i = 0; i < complete.length; i += 500) {
+        const r = (ctx.serviceCall || syncCall)(svcCfg, `/p/${product}/uses/retire`, { method: 'POST', body: { modules: complete.slice(i, i + 500) } }) || {};
+        retired.blocks += r.retired || 0; retired.bytes += r.bytes || 0;
+      }
+      retired.done = complete.length > 0;
+    } catch (e) {
+      note(`the superseded uses blocks could not be retired (${e.message}); re-run to retire them`);
     }
   }
 
@@ -333,13 +357,14 @@ function doUsesMigrate(ctx, a) {
   if (dry) {
     ctx.log(`${head}; dry run, nothing sent or written`);
     ctx.log(`copies files: ${copies.toWrite.length} to write${copies.toWrite.length ? ` (${named(copies.toWrite)})` : ''}, ${skipped}`);
-    ctx.log(`projections: ${proj.toSend.length} to send, ${proj.duplicate} already held`);
+    ctx.log(`uses sets: ${proj.toSend.length} to send, ${proj.duplicate} already held`);
     return 0;
   }
   ctx.log(head);
   ctx.log(`copies files: ${copies.written.length} written${copies.written.length ? ` (${named(copies.written)})` : ''}, ${skipped}${copies.toWrite.length ? `, ${copies.toWrite.length} to write with --write-copies (${named(copies.toWrite)})` : ''}${copies.failed.length ? `, ${copies.failed.length} failed` : ''}`);
-  ctx.log(`projections: ${proj.sent} sent, ${proj.duplicate} duplicate, ${proj.spooled} spooled, ${proj.failed} failed`);
+  ctx.log(`uses sets: ${proj.sent} sent (${proj.slices} slice(s)), ${proj.duplicate} duplicate, ${proj.spooled} spooled, ${proj.failed} failed${proj.unread ? `, ${proj.unread} not read` : ''}`);
+  if (retired.done) ctx.log(`${retired.blocks} superseded block(s) retired (${retired.bytes} bytes freed)`);
   if (copies.written.length) ctx.log(`commit the copies files by the ordinary flow (push rewrites no uses file: each is unchanged), and merge them into ${branch}`);
-  if (proj.spooled) ctx.log(`the state service could not be reached; ${proj.spooled} projection(s) are spooled for its return (re-run to confirm)`);
+  if (proj.spooled) ctx.log(`the state service could not be reached; ${proj.spooled} uses set(s) are spooled for its return (re-run to confirm, and to retire the superseded blocks)`);
   return failed ? 1 : 0;
 }

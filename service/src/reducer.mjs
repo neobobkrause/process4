@@ -77,10 +77,19 @@
 // what moved since the last round (the current and previous round's build_state moves), what a merge told whom (the current
 // tranche's merges: each told user, its items/places and whether it answered) — retention pruned to those questions. No existing
 // state, transition or view changes; the event log is never pruned, so the refold rebuilds the same window.
+// v15: the uses data as a targeted reference index (the owner's Decision C, 6 Dec 2026; usesrows.mjs). A module's uses file at a
+// commit is sent as `uses.slice {module, commit, reader_version, set, slice, of, rows}` events (bounded, several to a module, no
+// size limit on the module) and one `uses.set {module, commit, reader_version, blob, set, slices, rows, head}` header, each under
+// a natural key naming the set (a content hash), so a re-send collapses. The fold keeps, per module, the latest COMPLETE set's
+// index (s.uses_index: commit, reader version, blob, set, slice and row counts) and, while a set's slices are still arriving,
+// a small pending entry (s.uses_pending); a set becomes the module's current one when its header and every slice have arrived,
+// so an incomplete set is never read. The rows themselves are kept by the worker in SQL tables beside the log (usestable.mjs),
+// built from these same events, so a refold rebuilds them exactly; the snapshot holds no row. `uses.projected` (v13) is still
+// folded into its own index, so an old log refolds as before; no reader reads it any more.
 import { step } from './transition.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
-export const REDUCER_VERSION = 14;
+export const REDUCER_VERSION = 15;
 
 // The bounded tail of s.effects_log kept in the folded state (PR 3 ruling (6)): the log is a diagnostic readout, never read back
 // by the fold, so an old entry falling off it changes no state.
@@ -101,8 +110,10 @@ export const KINDS = new Set([
   'session.created', 'session.archived', 'record.put', 'hook.post_tool_use',
   // The session-liveness condition input (v11): {session, live} — the reconciliation of a session against its real liveness.
   'session.liveness',
-  // The rich uses projection (v13): a module's uses-file content at a commit where its code merged, for notify/related.
+  // The rich uses projection (v13): a module's uses-file content at a commit where its code merged (no reader reads it since v15).
   'uses.projected',
+  // The targeted uses index (v15): a module's uses file at a commit as a header and bounded slices of rows.
+  'uses.set', 'uses.slice',
 ]);
 
 export const initial = () => ({
@@ -124,6 +135,10 @@ export const initial = () => ({
   // v13 (build-plan redesign PR 9): module -> { commit, reader_version, blob, seq, at, has }: the latest uses projection's index;
   // its content is the body of event `seq` (has: false where the projection carried none).
   uses_projected: {},
+  // v15 (Decision C): module -> { commit, reader_version, blob, set, slices, rows, seq, at, complete: true }: the module's
+  // current complete uses set (its rows are in the worker's SQL tables); and `${module}|${set}` -> the sets still arriving.
+  uses_index: {},
+  uses_pending: {},
   // v14 (build-plan redesign PR 10): the bounded versioning window — { why, rounds, merges } (history.mjs)
   history: initialHistory(),
 });
@@ -347,6 +362,7 @@ const CHARTER_KINDS = ['first-n', 'conversions-only', 'ordinary'];
 
 const req = (cond, msg) => { if (!cond) throw new Error(msg); };
 const HEX = /^[0-9a-f]{40,64}$/; // a git object id (sha-1 or sha-256)
+const SET = /^[0-9a-f]{8,64}$/; // a uses set's id (a content hash)
 
 // Validation that does not need the state; the object answers 400 on a throw, before anything is written.
 export function validate(kind, b) {
@@ -379,6 +395,19 @@ export function validate(kind, b) {
         && typeof b.reader_version === 'string' && b.reader_version && b.reader_version.length <= 100
         && (b.blob == null || (typeof b.blob === 'string' && HEX.test(b.blob)))
         && (b.uses == null || (typeof b.uses === 'object' && !Array.isArray(b.uses))), 'uses.projected: {module, commit, reader_version, blob?, uses: {...} | null}');
+      break;
+    case 'uses.set':
+      req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && typeof b.commit === 'string' && HEX.test(b.commit)
+        && typeof b.reader_version === 'string' && b.reader_version && b.reader_version.length <= 100
+        && typeof b.blob === 'string' && HEX.test(b.blob) && typeof b.set === 'string' && SET.test(b.set)
+        && Number.isInteger(b.slices) && b.slices >= 0 && b.slices <= 100000 && Number.isInteger(b.rows) && b.rows >= 0
+        && b.head && typeof b.head === 'object' && Array.isArray(b.head.keys), 'uses.set: {module, commit, reader_version, blob, set, slices, rows, head: {keys, values, lists}}');
+      break;
+    case 'uses.slice':
+      req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && typeof b.commit === 'string' && HEX.test(b.commit)
+        && typeof b.reader_version === 'string' && b.reader_version && b.reader_version.length <= 100
+        && typeof b.set === 'string' && SET.test(b.set) && Number.isInteger(b.of) && b.of >= 1 && b.of <= 100000
+        && Number.isInteger(b.slice) && b.slice >= 0 && b.slice < b.of && Array.isArray(b.rows) && b.rows.length > 0, 'uses.slice: {module, commit, reader_version, set, slice, of, rows: [...]}');
       break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
@@ -677,12 +706,47 @@ export function apply(s, ev) {
     }
     // v13: the latest uses projection of a module, as an index; the content is this event's body (GET /uses reads it by seq).
     case 'uses.projected':
-      (s.uses_projected ||= {})[b.module] = { commit: b.commit, reader_version: b.reader_version, blob: b.blob ?? null, seq: ev.seq, at, has: b.uses != null };
+      // a retired block's tombstone (usestable.mjs retirePlan) reads as the block it stands for: `had_uses`
+      (s.uses_projected ||= {})[b.module] = { commit: b.commit, reader_version: b.reader_version, blob: b.blob ?? null, seq: ev.seq, at, has: b.uses != null || b.had_uses === true };
       break;
+    // v15: a uses set's header or one of its slices; the set becomes the module's current one once all have arrived.
+    case 'uses.set': case 'uses.slice': usesSetPart(s, ev); break;
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }
   return s;
+}
+
+// The sets of one module still arriving are kept at most this many (the oldest dropped: a set re-sent whole completes anew).
+export const USES_PENDING_CAP = 4;
+
+// One part of a module's uses set (v15): its header (how many slices and rows, the blob) or one slice. Once the header and every
+// slice have arrived, the set is the module's current one and its pending entry goes; a set already current is not reopened by
+// a part sent again under another key. Which set is current follows arrival (the latest to complete), as the v13 index did:
+// readers use a set only where its blob is the object their commit holds, so an older set completing late is merely not used.
+function usesSetPart(s, ev) {
+  const b = ev.body;
+  const idx = (s.uses_index ||= {});
+  const pend = (s.uses_pending ||= {});
+  if (idx[b.module]?.set === b.set) return;
+  const k = `${b.module}|${b.set}`;
+  let p = pend[k];
+  if (!p) {
+    p = pend[k] = { module: b.module, set: b.set, commit: b.commit, reader_version: b.reader_version, blob: null, slices: null, rows: null, got: [], seq: ev.seq };
+    const mine = Object.values(pend).filter((x) => x.module === b.module).sort((x, y) => x.seq - y.seq);
+    for (const x of mine.slice(0, Math.max(0, mine.length - USES_PENDING_CAP))) delete pend[`${x.module}|${x.set}`];
+    if (!pend[k]) return;
+  }
+  if (ev.kind === 'uses.set') { p.blob = b.blob; p.slices = b.slices; p.rows = b.rows; }
+  else if (!p.got.includes(b.slice)) p.got.push(b.slice);
+  if (p.slices == null || p.got.filter((x) => x < p.slices).length !== p.slices) return;
+  idx[b.module] = { commit: p.commit, reader_version: p.reader_version, blob: p.blob, set: p.set, slices: p.slices, rows: p.rows, seq: ev.seq, at: ev.at, complete: true };
+  delete pend[k];
+}
+
+/** The uses sets a module's rows may belong to: its current set and those still arriving (the worker keeps only these). */
+export function liveUsesSets(s, module) {
+  return [...new Set([s.uses_index?.[module]?.set, ...Object.values(s.uses_pending || {}).filter((x) => x.module === module).map((x) => x.set)].filter(Boolean))];
 }
 
 // A PostToolUse hook's report, read for the harness's own answer. The answer's exact shape for these MCP tools is not in

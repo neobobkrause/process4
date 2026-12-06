@@ -1,20 +1,20 @@
 // The bulk move of the converted modules' uses data into the store (build-plan redesign PR 11, migrate.mjs usesMigrate):
 // one run, at the tranche tip, sends each module's uses file as uses.projected under the merge path's natural key, through the
 // outage spool, and (with --write-copies) writes the copies file of each module whose uses file holds hand-written copies and
-// has none yet, so the uses file stays byte for byte the same. The fake service folds the events through the service's own
-// reducer and answers /uses with its own views, as usesstore.test.mjs does.
+// has none yet, so the uses file stays byte for byte the same. Since the owner's Decision C a module's uses go as its uses set
+// (bounded slices of rows and a header), and the superseded whole-block projections are retired by tombstones. The fake
+// service folds the events through the service's own reducer and keeps the rows with its own table code (usesservice.mjs).
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { initial, apply, validate } from '../../service/src/reducer.mjs';
-import { usesIndex, usesRead } from '../../service/src/views.mjs';
 import { copiesText, usesMigrate } from '../lib/migrate.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { usesData } from '../lib/usescmd.mjs';
 import { authoredCopies, readUses, usesText } from '../lib/usesfile.mjs';
-import { readerPin } from '../lib/usesstore.mjs';
+import { readerPin, usesSet } from '../lib/usesstore.mjs';
+import { memoryStore } from './usesservice.mjs';
 import { clearSpool, readSpool } from '../lib/spool.mjs';
 import { git } from '../lib/util.mjs';
 import { commit, config, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
@@ -25,32 +25,7 @@ process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-usesmigrate-spool-'));
 const STATE = { state: { url: 'https://svc.example', product: 'migry' } };
 const READER = { language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } };
 
-// A state service in memory, its events folded by the service's reducer and /uses answered by its views.
-function store() {
-  const s = initial();
-  const log = new Map(); const keys = new Map(); const posted = []; const calls = [];
-  const o = { down: false, noUses: false, refuse: false };
-  const call = (_cfg, path, { method = 'GET', body } = {}) => {
-    calls.push(`${method} ${path}`);
-    if (o.down) { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
-    if (method === 'POST' && /\/events$/.test(path)) {
-      if (o.refuse) throw new Error('the state service answered 400: unknown kind uses.projected');
-      validate(body.kind, body.body);
-      if (keys.has(body.key)) return { seq: keys.get(body.key), duplicate: true };
-      const seq = log.size + 1;
-      log.set(seq, JSON.stringify(body.body)); keys.set(body.key, seq); posted.push(body);
-      apply(s, { seq, at: '2026-12-06T00:00:00Z', kind: body.kind, actor: null, body: body.body });
-      return { seq, at: '2026-12-06T00:00:00Z', duplicate: false };
-    }
-    const u = /\/uses(?:\?modules=([^&]*))?$/.exec(path);
-    if (method === 'GET' && u) {
-      if (o.noUses) throw new Error('the state service answered 404');
-      return u[1] ? usesRead(s, decodeURIComponent(u[1]).split(','), (seq) => log.get(seq)) : usesIndex(s);
-    }
-    throw new Error(`fake service: no ${method} ${path}`);
-  };
-  return { call, posted, calls, s, o };
-}
+const store = () => memoryStore({ product: 'migry' });
 
 // Three converted modules: u copies p's LIMIT into a JSON file by hand (its uses file carries the copy, as every uses file
 // written before PR 9 does, with no copies file yet); p and w hold none.
@@ -78,45 +53,102 @@ function product(over = {}) {
 const tipOf = (root) => git(['rev-parse', 'main'], { cwd: root });
 const run = (root, svc, a = {}) => { const { ctx, out } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call }); return { code: usesMigrate(ctx, { _: [], ...a }), out }; };
 
-test('uses migrate sends every module\'s uses file at the tranche tip, once, under the natural key; a re-run collapses; a changed one is sent as new', () => {
+const setKeys = (root, tip, m) => usesSet(root, { process_folder: 'process/' }, tip, m).events.map((e) => e.key);
+
+test('uses migrate sends every module\'s uses set at the tranche tip, once, under natural keys; a re-run collapses; a changed one is sent as new', () => {
   const root = product();
   const tip = tipOf(root);
   assert.deepEqual(readUses(root, 'u').copies, [COPY], 'the uses file carries the hand-written copy');
   const svc = store();
   const r1 = run(root, svc);
-  assert.equal(r1.code, 0);
-  assert.deepEqual(svc.posted.map((e) => e.key), ['p', 'u', 'w'].map((m) => `uses.projected:${m}:${tip}:${readerPin()}`));
-  for (const e of svc.posted) {
-    assert.equal(e.kind, 'uses.projected');
-    assert.deepEqual(e.body.uses, readUses(root, e.body.module, { ref: tip }));
-    assert.equal(e.body.blob, git(['rev-parse', `${tip}:process/modules/${e.body.module}.uses.json`], { cwd: root }));
+  assert.equal(r1.code, 0, r1.out.join('\n'));
+  assert.deepEqual(svc.posted.map((e) => e.key), ['p', 'u', 'w'].flatMap((m) => setKeys(root, tip, m)));
+  for (const m of ['p', 'u', 'w']) {
+    const head = svc.posted.find((e) => e.kind === 'uses.set' && e.body.module === m).body;
+    assert.equal(head.commit, tip);
+    assert.equal(head.reader_version, readerPin());
+    assert.equal(head.blob, git(['rev-parse', `${tip}:process/modules/${m}.uses.json`], { cwd: root }));
+    // the store's rows put together again are the uses file, exactly
+    const whole = svc.call(null, `/p/migry/uses/module?modules=${m}&whole=on`);
+    assert.equal(usesText(whole.files[m]), readFileSync(join(root, `process/modules/${m}.uses.json`), 'utf8'));
   }
-  assert.deepEqual(Object.keys(svc.s.uses_projected).sort(), ['p', 'u', 'w']);
-  assert.ok(r1.out.includes('projections: 3 sent, 0 duplicate, 0 spooled, 0 failed'), r1.out.join('\n'));
+  assert.deepEqual(Object.keys(svc.s.uses_index).sort(), ['p', 'u', 'w']);
+  assert.ok(Object.values(svc.s.uses_index).every((e) => e.complete && e.commit === tip));
+  assert.ok(r1.out.some((l) => /^uses sets: 3 sent \(\d+ slice\(s\)\), 0 duplicate, 0 spooled, 0 failed$/.test(l)), r1.out.join('\n'));
   assert.ok(r1.out.some((l) => /copies files: 0 written, 2 skipped .*1 to write with --write-copies \(u\)/.test(l)), r1.out.join('\n'));
   assert.ok(!existsSync(join(root, 'process/modules/u.copies.json')), 'nothing written without --write-copies');
   // a re-run: the store holds each at the same uses file, so nothing is sent again
+  const n = svc.posted.length;
   const r2 = run(root, svc);
   assert.equal(r2.code, 0);
-  assert.equal(svc.posted.length, 3);
-  assert.ok(r2.out.includes('projections: 0 sent, 3 duplicate, 0 spooled, 0 failed'), r2.out.join('\n'));
-  // ... and where the index cannot be read, the natural keys collapse them in the service
+  assert.equal(svc.posted.length, n);
+  assert.ok(r2.out.some((l) => /^uses sets: 0 sent \(0 slice\(s\)\), 3 duplicate/.test(l)), r2.out.join('\n'));
+  // ... and where the index cannot be read, the natural keys collapse every event in the service (all duplicates)
   svc.o.noUses = true;
   const r3 = run(root, svc);
   assert.equal(r3.code, 0);
-  assert.equal(svc.posted.length, 3);
-  assert.ok(r3.out.includes('projections: 0 sent, 3 duplicate, 0 spooled, 0 failed'), r3.out.join('\n'));
+  assert.equal(svc.posted.length, n);
+  assert.ok(r3.out.some((l) => /^uses sets: 0 sent \(\d+ slice\(s\)\), 3 duplicate, 0 spooled, 0 failed$/.test(l)), r3.out.join('\n'));
   svc.o.noUses = false;
-  // w's uses file changes at a new tip: w alone is sent, under the new commit, and the store's latest is it
+  // w's uses file changes at a new tip: w alone is sent, under the new commit, and the store's current set is it
   const wUses = readUses(root, 'w');
   const tip2 = commit(root, { 'process/modules/w.uses.json': usesText({ ...wUses, written: { commit: 'f'.repeat(40), tool: 'x' } }) });
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
   const r4 = run(root, svc);
   assert.equal(r4.code, 0);
-  assert.deepEqual(svc.posted.slice(3).map((e) => e.key), [`uses.projected:w:${tip2}:${readerPin()}`]);
-  assert.equal(svc.s.uses_projected.w.commit, tip2);
-  assert.equal(svc.s.uses_projected.u.commit, tip);
-  assert.ok(r4.out.includes('projections: 1 sent, 2 duplicate, 0 spooled, 0 failed'), r4.out.join('\n'));
+  assert.deepEqual(svc.posted.slice(n).map((e) => e.key), setKeys(root, tip2, 'w'));
+  assert.equal(svc.s.uses_index.w.commit, tip2);
+  assert.equal(svc.s.uses_index.u.commit, tip);
+  assert.ok(r4.out.some((l) => /^uses sets: 1 sent/.test(l)), r4.out.join('\n'));
+  // the superseded set's rows are gone from the store's tables; only the current sets' remain
+  assert.deepEqual(svc.tables().current.map((x) => x.module), ['p', 'u', 'w']);
+  assert.ok(svc.tables().rows.every((r) => r.sid === svc.s.uses_index[r.module].set));
+});
+
+// The cleanup of the superseded whole-block projections (PR 9's uses.projected, the owner's request of 6 Dec 2026): retired by
+// a tombstone once the module is held as rows, key and stored hash kept.
+test('uses migrate retires the superseded whole-block projections: a tombstone per block, idempotent, refused without a complete set; a replay of the old event is still a duplicate; a refold gives the same state', () => {
+  const root = product();
+  const tip = tipOf(root);
+  const svc = store();
+  // the earlier migration's blocks (PR 11): one per module, at the tip, as they were sent
+  const old = {};
+  for (const m of ['p', 'u', 'w']) {
+    old[m] = { key: `uses.projected:${m}:${tip}:${readerPin()}`, kind: 'uses.projected', body: { module: m, commit: tip, reader_version: readerPin(), blob: git(['rev-parse', `${tip}:process/modules/${m}.uses.json`], { cwd: root }), uses: readUses(root, m) } };
+    svc.call(null, '/p/migry/events', { method: 'POST', body: old[m] });
+  }
+  const bytesOf = () => svc.log.reduce((t, e) => t + e.body.length, 0);
+  // no module is held as rows yet: the service refuses to retire any block
+  assert.throws(() => svc.call(null, '/p/migry/uses/retire', { method: 'POST', body: { modules: ['p', 'u', 'w'] } }), /409/);
+  const stateBefore = JSON.parse(JSON.stringify(svc.s.uses_projected));
+  const before = bytesOf();
+  const r = run(root, svc);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  const line = r.out.find((l) => /superseded block\(s\) retired/.test(l));
+  const freed = Number(/^3 superseded block\(s\) retired \((\d+) bytes freed\)$/.exec(line ?? '')?.[1]);
+  assert.ok(freed > 0, r.out.join('\n'));
+  // each block's body is now a tombstone naming the set's commit; the bytes freed are the log's
+  for (const m of ['p', 'u', 'w']) {
+    const e = svc.log.find((x) => x.key === old[m].key);
+    assert.deepEqual(JSON.parse(e.body), { module: m, commit: tip, reader_version: readerPin(), blob: old[m].body.blob, superseded_by: tip, had_uses: true });
+  }
+  const sliced = svc.log.filter((e) => e.kind !== 'uses.projected').reduce((t, e) => t + e.body.length, 0);
+  assert.equal(before + sliced - bytesOf(), freed);
+  // a replay of the old event (the spool, an import) still collapses on its key: the stored hash is the old body's
+  assert.equal(svc.call(null, '/p/migry/events', { method: 'POST', body: old.u }).duplicate, true);
+  // the fold reads the tombstones as the blocks: a refold gives the same state, the uses rows' tables included
+  const s1 = JSON.parse(JSON.stringify(svc.s)); const t1 = svc.tables();
+  svc.refold();
+  assert.deepEqual(JSON.parse(JSON.stringify(svc.s)), s1);
+  assert.deepEqual(svc.tables(), t1);
+  assert.deepEqual(svc.s.uses_projected, stateBefore);
+  // a re-run retires nothing more
+  const again = run(root, svc);
+  assert.ok(again.out.includes('0 superseded block(s) retired (0 bytes freed)'), again.out.join('\n'));
+  // a module with no complete set is refused by name; the others are retired
+  const part = svc.call(null, '/p/migry/uses/retire', { method: 'POST', body: { modules: ['u', 'nobody'] } });
+  assert.deepEqual(part.refused, ['nobody']);
+  assert.equal(part.retired, 0);
 });
 
 test('uses migrate --write-copies writes a copies file only where one is needed, and every uses file stays byte for byte the same', () => {
@@ -155,32 +187,35 @@ test('uses migrate --dry-run sends and writes nothing, and says what a run would
   assert.equal(git(['status', '--porcelain'], { cwd: root }), '');
   assert.ok(r.out.some((l) => /dry run, nothing sent or written/.test(l)));
   assert.ok(r.out.some((l) => l.startsWith('copies files: 1 to write (u)')), r.out.join('\n'));
-  assert.ok(r.out.includes('projections: 3 to send, 0 already held'), r.out.join('\n'));
+  assert.ok(r.out.includes('uses sets: 3 to send, 0 already held'), r.out.join('\n'));
 });
 
-test('uses migrate spools the projections in an outage, waiting on the service once; a refusal is a failure (exit 1)', () => {
+test('uses migrate spools the uses sets in an outage, waiting on the service once; a refusal is a failure (exit 1)', () => {
   const root = product();
+  const tip = tipOf(root);
   clearSpool('migry');
   const svc = store();
   svc.o.down = true;
   const r = run(root, svc);
   assert.equal(r.code, 0);
-  assert.deepEqual(readSpool('migry').map((e) => [e.kind, e.body.module]), [['uses.projected', 'p'], ['uses.projected', 'u'], ['uses.projected', 'w']]);
+  assert.deepEqual(readSpool('migry').map((e) => e.key), ['p', 'u', 'w'].flatMap((m) => setKeys(root, tip, m)));
   assert.equal(svc.calls.filter((c) => c.startsWith('POST')).length, 1, 'once the service cannot be reached, the rest are spooled at once');
-  assert.ok(r.out.includes('projections: 0 sent, 0 duplicate, 3 spooled, 0 failed'), r.out.join('\n'));
+  assert.ok(r.out.some((l) => /^uses sets: 0 sent \(\d+ slice\(s\)\), 0 duplicate, 3 spooled, 0 failed$/.test(l)), r.out.join('\n'));
+  assert.ok(!r.out.some((l) => /retired/.test(l)), 'nothing is retired while the sets are spooled');
   // on the service's return, the next send flushes them in order; a re-run then finds every one held
   svc.o.down = false;
   const back = run(root, svc);
   assert.equal(readSpool('migry').length, 0);
-  assert.equal(svc.posted.length, 3);
-  assert.ok(back.out.includes('projections: 0 sent, 3 duplicate, 0 spooled, 0 failed'), back.out.join('\n'));
+  assert.equal(svc.posted.length, readSpool('migry').length + ['p', 'u', 'w'].flatMap((m) => setKeys(root, tip, m)).length);
+  assert.ok(back.out.some((l) => /^uses sets: 0 sent \(\d+ slice\(s\)\), 3 duplicate, 0 spooled, 0 failed$/.test(l)), back.out.join('\n'));
+  assert.ok(Object.values(svc.s.uses_index).every((e) => e.complete));
   // a service that refuses the kind (one too old): each is a failure, exit 1
   const old = store();
   old.o.refuse = true;
   const bad = run(root, old);
   assert.equal(bad.code, 1);
-  assert.ok(bad.out.includes('projections: 0 sent, 0 duplicate, 0 spooled, 3 failed'), bad.out.join('\n'));
-  assert.ok(bad.out.some((l) => /^p: the projection was refused/.test(l)));
+  assert.ok(bad.out.some((l) => /^uses sets: 0 sent \(0 slice\(s\)\), 0 duplicate, 0 spooled, 3 failed$/.test(l)), bad.out.join('\n'));
+  assert.ok(bad.out.some((l) => /^p: its uses set was refused/.test(l)));
   clearSpool('migry');
 });
 

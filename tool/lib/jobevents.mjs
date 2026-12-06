@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { loadConfig } from './config.mjs';
 import { base, serviceSend } from './stateservice.mjs';
 import { isUsesPath, readUses } from './usesfile.mjs';
-import { usesProjection } from './usesstore.mjs';
+import { usesSet } from './usesstore.mjs';
 import { git } from './util.mjs';
 
 // The canonical natural key for a job fact, shared by the live sends, `state import` and `reconcile`, so the same fact
@@ -82,13 +82,15 @@ export function sendModuleUses(ctx, modules) {
   return { sent };
 }
 
-// The uses projection at a merge (build-plan redesign PR 9): when code merges into the tranche branch, each module whose uses
-// file the merge changed (against the merge's first parent) has that file sent to the store once, as uses.projected {module,
-// commit, reader_version, blob, uses} (usesstore.mjs usesProjection), which notify and related then read in its place where it
-// is the file their commit holds. A file the merge removed is sent with no content. Keyed by the module, the merge commit and
-// the reader version, so a re-send collapses. The merge commit is fetched where the checkout lacks it; where it cannot be had,
-// nothing is sent (the readers read the uses files, as before). Fail-safe like sendJobEvent: a no-op where no service is
-// configured; an outage spools; any other error is reported and swallowed.
+// The uses index at a merge (build-plan redesign PR 9; its row form, the owner's Decision C): when code merges into the tranche
+// branch, each module whose uses file the merge changed (against the merge's first parent) has that file sent to the store
+// once, as its uses set at the merge commit — bounded slices of rows and a header (usesstore.mjs usesSet), however large the
+// file — which notify and related then read in its place where it is the file their commit holds. A file the merge removed
+// sends nothing (its readers find no file). Each event is keyed by the set (module, commit, reader version, content), so a
+// re-send collapses. The merge commit is fetched where the checkout lacks it; where it cannot be had, nothing is sent (the
+// readers read the uses files, as before). Fail-safe like sendJobEvent: a no-op where no service is configured; an outage
+// spools (the set is complete in the store once every part has arrived; until then its readers read the file); any other
+// error is reported and swallowed.
 export function sendUsesProjections(ctx, commit) {
   const cfg = loadConfig(ctx.root) || {};
   const { url, product } = base(cfg);
@@ -105,12 +107,13 @@ export function sendUsesProjections(ctx, commit) {
     .map((f) => f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length)).filter((m) => /^[a-z0-9-]+$/.test(m));
   const sent = [];
   for (const module of modules) {
-    const body = usesProjection(ctx.root, atCfg, commit, module);
+    const set = usesSet(ctx.root, atCfg, commit, module);
+    if (!set) continue;
     try {
-      serviceSend(cfg, { key: `uses.projected:${module}:${commit}:${body.reader_version}`, kind: 'uses.projected', body }, { call: ctx.serviceCall });
+      for (const ev of set.events) serviceSend(cfg, ev, { call: ctx.serviceCall });
       sent.push(module);
     } catch (e) {
-      ctx.log(`note: the uses projection of ${module} at ${commit.slice(0, 10)} did not reach the state service (${e.message}); notify reads its uses file`);
+      ctx.log(`note: the uses of ${module} at ${commit.slice(0, 10)} did not all reach the state service (${e.message}); notify reads its uses file`);
     }
   }
   return { sent };

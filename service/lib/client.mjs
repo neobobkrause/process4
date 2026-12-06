@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const qs = (p) => { const e = Object.entries(p || {}).filter(([, v]) => v != null && v !== false); return e.length ? `?${new URLSearchParams(e.map(([k, v]) => [k, v === true ? 'on' : String(v)]))}` : ''; };
+const lists = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v]));
 const need = (o) => { for (const k of ['url', 'key', 'product']) if (!o[k]) throw new Error(`the state service needs ${k}`); return o; };
 
 function api(call, product) {
@@ -24,8 +25,11 @@ function api(call, product) {
     why: (module, o = {}) => call('GET', `/p/${product}/why${qs({ module, ...o })}`),
     moved: (o = {}) => call('GET', `/p/${product}/moved${qs(o)}`),
     told: (pr, o = {}) => call('GET', `/p/${product}/told${qs({ pr, ...o })}`),
-    // PR 9: the uses projections — the index ({}), or each named module's content ({ modules: 'a,b' } or a list)
-    uses: (o = {}) => call('GET', `/p/${product}/uses${qs({ ...o, modules: Array.isArray(o.modules) ? o.modules.join(',') : o.modules })}`),
+    // Decision C: the targeted uses index — what is held; the rows naming providers ({ names, items?, kinds?, after? });
+    // named modules' own rows ({ modules, after? }) or their uses files put together again ({ modules, whole: true })
+    uses: () => call('GET', `/p/${product}/uses`),
+    usesRows: (o = {}) => call('GET', `/p/${product}/uses/rows${qs(lists(o))}`),
+    usesModule: (o = {}) => call('GET', `/p/${product}/uses/module${qs(lists(o))}`),
     statuses: (o = {}) => call('GET', `/p/${product}/statuses${qs(o)}`),
     dashboard: (o = {}) => call('GET', `/p/${product}/dashboard${qs(o)}`),
     stats: () => call('GET', `/p/${product}/stats`),
@@ -52,6 +56,7 @@ export function connect(opts) {
   const append = (kind, body, o = {}) => call('POST', `/p/${product}/events`, { key: o.key || `${product}:${randomUUID()}`, kind, body, actor: o.actor ?? null, ...(o.at ? { at: o.at } : {}) });
   return {
     ...views, append,
+    retireUses: (modules) => call('POST', `/p/${product}/uses/retire`, { modules }),
     readRecords: async () => ({ records: Object.fromEntries(Object.entries(await call('GET', `/p/${product}/records`)).map(([k, data]) => [k, { data }])) }),
     writeRecord: (k, data, words = '', o = {}) => append('record.put', { key: k, data, words }, o),
   };
@@ -69,6 +74,7 @@ export function connectSync(opts) {
   const append = (kind, body, o = {}) => call('POST', `/p/${product}/events`, { key: o.key || `${product}:${randomUUID()}`, kind, body, actor: o.actor ?? null, ...(o.at ? { at: o.at } : {}) });
   return {
     ...views, append,
+    retireUses: (modules) => call('POST', `/p/${product}/uses/retire`, { modules }),
     readRecords: () => ({ records: Object.fromEntries(Object.entries(call('GET', `/p/${product}/records`)).map(([k, data]) => [k, { data }])) }),
     writeRecord: (k, data, words = '', o = {}) => append('record.put', { key: k, data, words }, o),
   };
