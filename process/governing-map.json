@@ -1714,9 +1714,9 @@
       "path": "process/areas/research-store.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 5766,
+      "bytes": 6127,
       "header": null,
-      "lines": 54,
+      "lines": 57,
       "last_section": null,
       "homes": [
         {
@@ -1773,6 +1773,11 @@
           "subject": "`merge-gate-uses-source-01dec.md`: a latent service-merge-gate gap — `import`/`reconcile` set",
           "line": 51,
           "key": "process/areas/research-store.md§merge gate uses source 01dec md a latent"
+        },
+        {
+          "subject": "`uses-store-targeted-06dec.md`: the uses data is held as one",
+          "line": 55,
+          "key": "process/areas/research-store.md§uses store targeted 06dec md the uses data"
         }
       ]
     },

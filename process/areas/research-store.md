@@ -52,3 +52,6 @@ pool and general test-selection all ride on it):
   entry's ignored field (empty), so the gate found no providers (wrong early merges). Fixed (#37): import/reconcile read real
   direct providers from the tree, reconcile refreshes the list, and a push live-refreshes a module's head uses. Part B
   (head-freshness emit) verify at the trial; transitive-vs-direct over-hold noted (safe).
+- `uses-store-targeted-06dec.md`: the uses data is held as one whole block per module (PR 9/11) but read by provider; on
+  civicsmith 41 of 64 modules exceed the 200 KB cap and `notify` reads every module's whole uses twice per merge. Options
+  A (no change), B (lift the cap, R2), C (a targeted reference index by provider/item; recommended) put to the owner.
