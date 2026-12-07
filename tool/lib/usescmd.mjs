@@ -5,7 +5,8 @@
 // move to another Process4 version or a change to the facility list rewrites no file (the owner's decision of 26 Nov
 // 2026): a file names the tool that wrote it as information only, and every reader reads it as that tool meant it.
 // `uses <module>` writes one module's uses file into the checkout from the code there and prints what a conversion's
-// first step lists.
+// first step lists. The uses a rewrite reads (what a file says now, a user's providers, a module's copies before it has a
+// copies file) are read through usesread.mjs.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { availableParallelism, freemem, tmpdir } from 'node:os';
@@ -17,6 +18,7 @@ import { readReferences, ANY } from './notice/refs.mjs';
 import { moduleMeans } from './notice/means.mjs';
 import { readerVersion, whileFilesStay } from './notice/ts.mjs';
 import { isCopiesPath, readUses, sameUses, usesPath, writeUses } from './usesfile.mjs';
+import { usesFor, usesReader } from './usesread.mjs';
 import { writeOut } from './notify.mjs';
 import { fail, git } from './util.mjs';
 
@@ -42,7 +44,8 @@ export function toolVersion() {
  * not keep.
  */
 export function usesReading(tree, moduleId, commit) {
-  const r = readReferences(tree, moduleId);
+  // a module with no copies file yet keeps the copies of its uses as merged (usesfile.mjs authoredCopies), read here
+  const r = readReferences(tree, moduleId, { read: usesReader({ root: tree.root }, { current: true, dir: tree.root, cfg: tree.cfg }) });
   const data = {
     module: r.module,
     written: { commit, tool: toolVersion() },
@@ -97,9 +100,10 @@ const changedFiles = (root, from, to) => git(['diff', '--name-only', '--no-renam
  * code, tests or copies file differ from the base. Where the module list differs from the base
  * (an entry, the order), also the modules it touches (an entry changed, added or removed; a file whose owner changed)
  * and every module whose uses file names one of them, or a provider no longer in the list. A change to the facility
- * list or to process.json's Process4 version adds none.
+ * list or to process.json's Process4 version adds none. `own` reads the job's module's uses as the branch holds them;
+ * `users` the other modules' uses as merged (usesread.mjs usesReader, each here read from the head's folder).
  */
-function modulesToWrite(root, baseTree, headTree, base, head, job) {
+function modulesToWrite(root, baseTree, headTree, base, head, job, { own, users }) {
   const files = changedFiles(root, base, head);
   const out = new Set();
   const ownerAt = (tree, f) => tree?.moduleOfFile(join(tree.root, f)) ?? null;
@@ -107,7 +111,7 @@ function modulesToWrite(root, baseTree, headTree, base, head, job) {
   // a told job that changes nothing leaves a file an earlier tool wrote as it is
   // a module's copies file (the authored home of its uses file's `copies`, PR 9) changes what its uses file says, as its code does
   const copiesOf = (f) => (isCopiesPath(headTree.cfg, f) ? f.slice(f.lastIndexOf('/') + 1, -'.copies.json'.length) : null);
-  if (job) { if (headTree.byId.has(job) && (files.some((f) => ownerAt(headTree, f) === job || ownerAt(baseTree, f) === job || copiesOf(f) === job) || !readUses(headTree.root, job, { cfg: headTree.cfg }))) out.add(job); }
+  if (job) { if (headTree.byId.has(job) && (files.some((f) => ownerAt(headTree, f) === job || ownerAt(baseTree, f) === job || copiesOf(f) === job) || !own(job))) out.add(job); }
   else for (const f of files) { const m = ownerAt(headTree, f) ?? copiesOf(f); if (m && headTree.byId.has(m)) out.add(m); }
   const dir = `${(headTree.cfg.process_folder || 'process/').replace(/\/?$/, '/')}modules/`;
   const listChanged = files.some((f) => f.startsWith(dir) && (f.endsWith('.json') && !f.endsWith('.uses.json') && !f.endsWith('.copies.json') && !f.endsWith('facilities.json') || f.endsWith('order.txt')));
@@ -124,7 +128,7 @@ function modulesToWrite(root, baseTree, headTree, base, head, job) {
   for (const id of touched) if (headTree.byId.has(id)) out.add(id);
   // every user whose uses file names a moved or renamed item: one that names a touched module, or one gone
   for (const m of headTree.modules) {
-    const d = readUses(headTree.root, m.id, { cfg: headTree.cfg });
+    const d = users(m.id);
     const named = new Set([...(d?.providers ?? []), ...(d?.uses ?? []).map((u) => u.provider), ...(d?.orderFaults ?? []).map((u) => u.provider)]);
     if ([...touched].some((t) => named.has(t))) out.add(m.id);
   }
@@ -165,12 +169,16 @@ export function writeUsesFiles(ctx, branch, { job = null, base = null, readers =
     const headTree = loadTree(writeOut(root, head, tmp));
     let baseTree = null;
     if (base && base !== head && loadConfig(root, base) && loadModules(root, loadConfig(root, base), base).length) baseTree = loadTree(writeOut(root, base, tmp));
-    const mods = base ? modulesToWrite(root, baseTree, headTree, base, head, job) : new Set(job && headTree.byId.has(job) ? [job] : []);
+    const inHead = { dir: headTree.root, cfg: headTree.cfg };
+    const sets = { own: usesReader(ctx, { branch, head, ...inHead }), users: usesReader(ctx, { current: true, ...inHead }) };
+    const mods = base ? modulesToWrite(root, baseTree, headTree, base, head, job, sets) : new Set(job && headTree.byId.has(job) ? [job] : []);
     const ids = headTree.modules.map((m) => m.id).filter((x) => mods.has(x));
     const read = readAllUses(headTree, ids, head, join(tmp, 'uses-read'), readers);
+    // what each file says now, as the branch's head commit holds it (the last set written: the branch's, or the merged one)
+    const was = usesFor(ctx, ids, { branch, head, commit: 'HEAD', cfg: headTree.cfg });
     for (const id of ids) {
       const data = read.get(id);
-      const old = readUses(root, id, { cfg: headTree.cfg, ref: 'HEAD' });
+      const old = was.get(id);
       // `cleared`: a conversion job has written this module's file, clearing what places it could (the owner's decision
       // 2-C phased per module, 7 Dec 2026); from then its places that name no module tell no one. Kept once set.
       if (old?.cleared || (conversion && id === job)) data.cleared = true;

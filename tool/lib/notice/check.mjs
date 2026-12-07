@@ -424,14 +424,16 @@ function makeClaims(checker, tree, mod) {
  * @param tree the product
  * @param moduleId the module whose own tests run this check
  * @param opts { files: paths relative to the product (only these files' disagreements), analysis: a reading of the
- *   whole product already made ({ program }), to reuse }
+ *   whole product already made ({ program }), to reuse, read: a module's uses data (usesread.mjs usesReader; by
+ *   default its uses file in the tree's folder) }
  */
 export function check(tree, moduleId, opts = {}) {
   loadReader();
   const mod = tree.byId.get(moduleId);
   if (!mod) throw new Error(`no such module: ${moduleId}`);
+  const read = opts.read ?? null;
   // The module's files and the interface files of the providers it declares (its uses file, or its imports).
-  const ownProgram = () => makeProgram([...mod.files, ...declaredUses(tree, mod).providers.flatMap((u) => tree.byId.get(u)?.public ?? [])]);
+  const ownProgram = () => makeProgram([...mod.files, ...declaredUses(tree, mod, { read }).providers.flatMap((u) => tree.byId.get(u)?.public ?? [])]);
   let program = opts.analysis?.program ?? ownProgram();
   let checker = program.getTypeChecker();
   let saidBy = makeClaims(checker, tree, mod);
@@ -614,7 +616,7 @@ export function check(tree, moduleId, opts = {}) {
     }
   }
 
-  declaredUsesCheck(tree, mod, refusals, cannotTell, only);
+  declaredUsesCheck(tree, mod, refusals, cannotTell, only, read);
   return { module: moduleId, refused: refusals.length > 0, refusals, cannotTell };
 }
 
@@ -624,10 +626,11 @@ export function check(tree, moduleId, opts = {}) {
  * module with no uses file yet declares the modules its code and tests import (build text 1b, command 18). A use of a
  * module that is not before this one in the order disagrees: the providers and the order faults its uses file names,
  * read against the order as it stands now. A place outside the coding standard that may refer to such a module is
- * "cannot tell", never refused; so is an import the tool cannot read or follow.
+ * "cannot tell", never refused, with what it waits on (the uses file does not keep what the place is); so is an import
+ * the tool cannot read or follow.
  */
-function declaredUsesCheck(tree, mod, refusals, cannotTell, only) {
-  const d = declaredUses(tree, mod);
+function declaredUsesCheck(tree, mod, refusals, cannotTell, only, read) {
+  const d = declaredUses(tree, mod, { read });
   const notBefore = (id) => { const o = tree.byId.get(id); return o && o.index >= mod.index ? o : null; };
   const why = (o) => `${o.index === mod.index ? 'this module itself' : 'later in the order'} (line ${o.index + 1} of the order file; ${mod.id} is line ${mod.index + 1}): a module may use only modules before it; if the use is needed, it is ARCH's to settle`;
   const kind = 'a use of a module that is not before this one';
@@ -653,7 +656,7 @@ function declaredUsesCheck(tree, mod, refusals, cannotTell, only) {
   for (const x of d.data.outside ?? []) {
     const later = placeMayRefer(x).filter((m) => m !== '*' && notBefore(m));
     if (!later.length || (only && !only.has(x.file))) continue;
-    cannotTell.push({ at: `${x.file}:${x.line}`, code: x.rule, why: `a place outside the coding standard (${x.rule}) that may refer to ${later.join(', ')}, later in the order`, text: x.what });
+    cannotTell.push({ at: `${x.file}:${x.line}`, code: x.rule, why: `a place outside the coding standard (${x.rule}) that may refer to ${later.join(', ')}, later in the order`, text: `waits on ${x.waitsOn ?? 'nothing named'}` });
   }
 }
 

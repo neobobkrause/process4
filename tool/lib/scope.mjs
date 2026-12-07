@@ -29,7 +29,7 @@ export const DROP = /^drop\/([A-Za-z0-9._-]+)$/;
 // verdict judges it (it runs no reader on GitHub's machines).
 // Returns { scope, why, config_from, modules: [{ name, files, related?, left_out? }] }.
 export function decideScope(root, { base, baseRef, branch, draft, jobBlock = null, mainRef = 'origin/main', related = true }) {
-  const parents = git(['rev-list', '--parents', '-n', '1', 'HEAD'], { cwd: root }).split(' ').slice(1);
+  const [headSha, ...parents] = git(['rev-list', '--parents', '-n', '1', 'HEAD'], { cwd: root }).split(' ');
   const mergedBase = parents.length === 2 ? parents[0] : base;
   let cfg = loadConfig(root, mergedBase);
   let from = 'the base';
@@ -69,7 +69,8 @@ export function decideScope(root, { base, baseRef, branch, draft, jobBlock = nul
       // Step 3: the related list, made with the reader on the merged result (build text 5, section 7).
       let r;
       try {
-        r = relatedList({ dir: root, gitRoot: root, base: mergedBase, after: 'HEAD', module: job, uses: jobBlock.uses || [] });
+        // the told module's uses as its branch holds them at its head (the merge's second parent), read from the checkout
+        r = relatedList({ dir: root, gitRoot: root, base: mergedBase, after: 'HEAD', module: job, uses: jobBlock.uses || [], usesAt: { branch, head: parents.length === 2 ? parents[1] : headSha } });
       } catch (e) {
         return out('whole module', `told job of ${job}, but the reader could not make the related list (${e.message}): the whole module, the widest step`, whole([m]));
       }

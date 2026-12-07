@@ -307,7 +307,8 @@ const SQL_STORAGE_READS = new Set(['one', 'toArray', 'raw', 'next']);
 /**
  * @param tree the product (model.mjs)
  * @param moduleId the module read
- * @param opts { facilities: the facility list (default: the product's, usesfile.mjs readFacilities) }
+ * @param opts { facilities: the facility list (default: the product's, usesfile.mjs readFacilities), read: a module's
+ *   uses data, for the copies of a module with no copies file yet (usesread.mjs usesReader; default its uses file) }
  * @returns {{ module, providers, uses, outside, orderFaults, copies, marked, candidates, facilities }}
  */
 export function readReferences(tree, moduleId, opts = {}) {
@@ -2179,7 +2180,7 @@ export function readReferences(tree, moduleId, opts = {}) {
   });
 
   // ---- copies (S13): marked copies are references; a literal exactly equal to an earlier module's export is listed ----
-  readCopies({ tree, mod, files, checker, wheres, addUse, addUseAt, place, copies, indexOf });
+  readCopies({ tree, mod, files, checker, wheres, addUse, addUseAt, place, copies, indexOf, read: opts.read ?? null });
   // S10: configuration in the module's folders names code only of its own
   for (const f of otherFiles(tree, mod)) {
     if (!/(^|\/)(package\.json|wrangler\.jsonc?)$/.test(f)) continue;
@@ -2312,7 +2313,7 @@ function ownerPath(tree, rel) {
   return best;
 }
 
-function readCopies({ tree, mod, files, checker, wheres, addUse, addUseAt, place, copies, indexOf }) {
+function readCopies({ tree, mod, files, checker, wheres, addUse, addUseAt, place, copies, indexOf, read }) {
   const lits = new Map();
   const exportsOf = new Map();
   for (const m of tree.modules) {
@@ -2401,7 +2402,7 @@ function readCopies({ tree, mod, files, checker, wheres, addUse, addUseAt, place
     const side = sideOf(mod.entry, file) ?? 'code';
     addUseAt({ module: provider, item: topItem(provider, item) ?? item, kind: 'copy of', listed: !!topItem(provider, item) }, { file, side, line }, 'marked copy');
   };
-  const hand = authoredCopies(tree.root, mod.id, { cfg: tree.cfg }); // the module's copies file, else its uses file's (PR 9)
+  const hand = authoredCopies(tree.root, mod.id, { cfg: tree.cfg, read }); // the module's copies file, else its uses' (PR 9)
   const handAt = new Set(hand.map((h) => `${h.file}|${h.pointer}`));
   for (const h of hand) {
     let line = 1;
