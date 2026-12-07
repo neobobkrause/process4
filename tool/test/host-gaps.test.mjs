@@ -357,6 +357,22 @@ export class Store {
   assert.deepEqual(outside(r, 'R2').map((o) => o.line), [15]);
 });
 
+test('S7: a callback typed in a keys-marked helper\'s comment, called with an object, is no call by name; the helper still is', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `/**
+ * @param {{ at: number, member: string }} tables
+ * @param {(x: { at: number, member: string, owner: string, use: string }) => void} useCheck
+ * @returns {void}
+ * @carriestable keys
+ */
+export function helper(tables, useCheck) { useCheck({ at: 1, member: 'm', owner: 'o', use: 'u' }); }
+/** @returns {void} */
+export function caller() { helper({ at: 1, member: 'm' }, () => {}); }
+` });
+  const r = read(root, 'u');
+  // the callback's call (line 7) names nothing; the helper's own call (line 9) still carries its table names
+  assert.deepEqual([...new Set(r.outside.filter((o) => o.rule === 'S7').map((o) => o.line))], [9]);
+});
+
 test('R16: typed rows a module reads back from its own node:sqlite table, cast to its row kind, are no place; a caller\'s value cast down still is', () => {
   const root = caseProduct({ 'src/u/index.mjs': `import { DatabaseSync } from 'node:sqlite';
 /** @typedef {{ id: number, name: string }} StepRow */

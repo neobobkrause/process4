@@ -30,6 +30,9 @@ export function carrierOf(checker, call) {
     return undefined;
   };
   let prop = findAncestor(decl, isMember);
+  // A function declaration carries only when it is the function called: a function-typed value written in its comment (a
+  // callback parameter's type) is not it (civicsmith's answers, 7 Dec 2026: 17 places on calls of values handed in).
+  if (prop && ts.isFunctionDeclaration(prop) && prop !== decl) prop = undefined;
   let kind = prop ? markOf(prop) : undefined;
   // A member whose kind is a named kind (one signature for each operation, build text 2b, section 5): the signature is
   // declared in that kind, not on the member, so the member is the one the call names.
