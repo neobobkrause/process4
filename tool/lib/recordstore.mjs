@@ -30,7 +30,7 @@ export function recordStore(ctx) {
   return {
     readRecords: () => ({ issue: SERVICE_ISSUE, records: serviceReadRecords(cfg, opt).records }),
     readAll: () => serviceReadRecords(cfg, opt).records,
-    writeRecord: (issue, records, key, data, words) => serviceWriteRecord(cfg, key, data, words, { ...opt, prev: records?.[key] }),
+    writeRecord: (issue, records, key, data, words, { did } = {}) => serviceWriteRecord(cfg, key, data, words, { ...opt, prev: records?.[key], did }),
     findIssue: () => SERVICE_ISSUE,
     create: (keys) => ({ issue: SERVICE_ISSUE, records: serviceCreate(cfg, keys, opt) }),
   };

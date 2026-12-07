@@ -123,20 +123,18 @@ test('a merge sends each uses file it changed, once, as its uses set (slices of 
   assert.equal(usesText(whole.files.orders), readFileSync(join(root, 'process/modules/orders.uses.json'), 'utf8'));
 });
 
-test('an outage spools every part of the set; it never fails the merge, and the set is complete once they arrive', () => {
+test('a set not recorded in an outage fails the merge command, nothing spooled; a re-send completes it (decision 6)', () => {
   const root = makeRepo(product(STATE));
   const sha = mergeIn(root, 'job/report.2', { 'process/modules/report.uses.json': usesText({ ...readUses(root, 'report', { ref: 'HEAD' }), providers: [] }) });
   clearSpool('proddy');
   const svc = store();
   svc.o.down = true;
   const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
-  assert.deepEqual(sendUsesProjections(ctx, sha), { sent: ['report'] });
-  assert.deepEqual(readSpool('proddy').map((e) => e.key), usesSet(root, CFG, sha, 'report').events.map((e) => e.key));
+  assert.throws(() => sendUsesProjections(ctx, sha, { did: 'merged pull request 2 on GitHub' }), (e) => e.notRecorded && /^merged pull request 2 on GitHub, but the store did not record the uses set of report/.test(e.message));
+  assert.deepEqual(readSpool('proddy'), []);
   svc.o.down = false;
-  sendUsesProjections(ctx, sha); // flushes the spool first; the re-send collapses
-  assert.equal(readSpool('proddy').length, 0);
+  assert.deepEqual(sendUsesProjections(ctx, sha), { sent: ['report'] });
   assert.equal(svc.s.uses_index.report.commit, sha);
-  clearSpool('proddy');
 });
 
 test('merge into the tranche branch sends the uses sets of the uses files the merge changed', () => {

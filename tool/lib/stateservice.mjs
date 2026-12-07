@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Fail, fail } from './util.mjs';
-import { flushSpool, spoolEvent } from './spool.mjs';
+import { flushSpool } from './spool.mjs';
 
 const sha256hex = (text) => createHash('sha256').update(text).digest('hex');
 // The service's own one-call child: reads {url, key, method, body, timeoutMs} on stdin, prints {status, body}, and adds
@@ -37,10 +37,9 @@ export function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000, ke
     encoding: 'utf8', timeout: timeoutMs + 2000,
     env: { ...process.env, NODE_USE_ENV_PROXY: '1', NODE_NO_WARNINGS: '1' },
   });
-  // "Did not answer" means the service is unreachable (a dead child, a timeout): the spool catches this. An HTTP status is
-  // the service answering, reachable — a refusal (4xx) is a plain failure, never spooled; but a server error (5xx) or a
-  // "too many requests" (429) is the service not taking the event now, so it is spooled like an outage, not lost (the
-  // second audit of 7 Dec, finding 8).
+  // "Did not answer" means the service is unreachable (a dead child, a timeout). An HTTP status is the service answering — a
+  // refusal (4xx) is a plain failure; a server error (5xx) or a "too many requests" (429) is the service not taking the event
+  // now, so it is unreachable too (the second audit of 7 Dec, finding 8): the command's fact is not recorded, and it fails.
   if (p.status !== 0) throw unreachable(`the state service did not answer: ${(p.stderr || p.error?.message || '').trim().slice(0, 300)}`);
   let out;
   try { out = JSON.parse(p.stdout); } catch { throw unreachable(`the state service gave no answer: ${String(p.stdout).trim().slice(0, 300)}`); }
@@ -49,25 +48,35 @@ export function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000, ke
   return out.body;
 }
 
-// A failure that means the service could not be reached (not that it refused): the outage spool catches it so work goes on.
+// A failure that means the service could not be reached (not that it refused): the command's fact is not recorded.
 function unreachable(msg) {
   const e = new Fail(msg);
   e.unreachable = true;
   return e;
 }
 
-// A spool-aware send of one event: flushes any events the spool is holding first (oldest first), then sends this one;
-// where the service cannot be reached (not a refusal), spools the event and returns { spooled: true } so work goes on. The
-// live write path uses this; the migration commands send through serviceAppend and fail loudly instead, to be re-run.
+// A command fails if its fact is not recorded, so in a store outage work pauses rather than goes on unrecorded (build-plan
+// redesign decision 6; this replaces the outage spool). The one plain line: what the command did on GitHub (`did`, if
+// anything), which fact the store did not take, and — where the store could not be reached — to run the command again, which
+// sends the same fact under the same key (the store takes it, or answers duplicate). `notRecorded` marks the failure so a
+// caller can tell a fact owed from any other failure.
+export function notRecorded(what, e, did = null) {
+  const lead = did ? `${did}, but the store` : 'the store';
+  const why = String(e?.message || e).replace(/; try again later$/, '').slice(0, 200);
+  const err = new Fail(e?.unreachable
+    ? `${lead} did not record ${what} (${why}); run the same command again once the store answers`
+    : `${lead} refused ${what} (${why})`);
+  if (e?.unreachable) err.notRecorded = true;
+  return err;
+}
+
+// Sends one event on the live write path. First a best-effort flush of any events an older tool version spooled on this
+// machine (spool.mjs flushSpool: oldest first, a refused one set aside), so no fact already spooled is lost; then this one.
+// Nothing new is spooled (decision 6): an outage or a refusal throws, for the caller to name the fact (notRecorded).
 export function serviceSend(cfg, event, { call = syncCall, key } = {}) {
   const { product } = base(cfg);
   flushSpool(product, (ev) => serviceAppend(cfg, ev, { call, key }));
-  try {
-    return serviceAppend(cfg, event, { call, key });
-  } catch (e) {
-    if (e && e.unreachable) { spoolEvent(product, event); return { spooled: true }; }
-    throw e;
-  }
+  return serviceAppend(cfg, event, { call, key });
 }
 
 // Every record, in the shape state.mjs's readAll hands back (key -> { id, data, words, more, body, bodies }), so the call
@@ -91,14 +100,18 @@ export function serviceReadRecords(cfg, { call = syncCall } = {}) {
 // return to a value it held before (a stop lifted, set and lifted again; a standing note removed, leaving an earlier list).
 // A key made from the content alone folded such a write into the earlier event, so the service wrote nothing while the tool
 // said it wrote (civicsmith's lift, 4 Dec 2026). Without `prev` (making the records, serviceCreate) the key stays the content
-// hash, so a second run collapses to duplicates. A retry from the outage spool resends the spooled event under its own key.
-export function serviceWriteRecord(cfg, key, data, words = '', { call = syncCall, prev } = {}) {
+// hash, so a second run collapses to duplicates. A write the store does not take fails the command (decision 6): a re-run
+// reads the store's copy again, so it writes the record where the store lacks it and writes nothing where it holds it.
+export function serviceWriteRecord(cfg, key, data, words = '', { call = syncCall, prev, did = null } = {}) {
   const value = { data, words };
   const hash = sha256hex(JSON.stringify(value));
   if (prev && sha256hex(JSON.stringify({ data: prev.data ?? {}, words: prev.words ?? '' })) === hash) return value;
   const id = prev ? `record.put:${key}:${hash}:${randomUUID()}` : `record.put:${key}:${hash}`;
-  // The live write path: a service outage spools the record rather than losing it (flushed on the next contact).
-  serviceSend(cfg, { key: id, kind: 'record.put', body: { key, data: value } }, { call });
+  try {
+    serviceSend(cfg, { key: id, kind: 'record.put', body: { key, data: value } }, { call });
+  } catch (e) {
+    throw notRecorded(`the ${key} record`, e, did);
+  }
   return value;
 }
 
@@ -109,8 +122,8 @@ export function serviceCreate(cfg, keys, { call = syncCall } = {}) {
   return serviceReadRecords(cfg, { call }).records;
 }
 
-// Sends one event to the service under an explicit idempotency key (POST /events). A replay (import, reconcile, the
-// outage spool) may carry the event's own time as `at`, which the service honours only for the import key; the import key
+// Sends one event to the service under an explicit idempotency key (POST /events). A replay (import, reconcile, a
+// leftover spool) may carry the event's own time as `at`, which the service honours only for the import key; the import key
 // is passed as `key` here (the tool's P4_STATE_IMPORT_KEY, else P4_STATE_KEY). Returns the service's answer
 // ({ seq, at, duplicate }); a 4xx (a key reused for a different body, 409) throws, as syncCall does.
 export function serviceAppend(cfg, { key, kind, body = {}, actor = null, at = null }, { call = syncCall, key: bearer } = {}) {

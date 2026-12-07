@@ -1,12 +1,12 @@
-// The live job-event mirror (admin-tool-design-30nov §2, §9 C; records-store unit 2). As the job commands run, they also
-// send the job's lifecycle facts to the state service, so the store stays current between the one-off `state import` (at
-// ROOT start) and `reconcile` (after an outage) — today only those two populate the job events. The send is best-effort and
-// fail-safe: it NEVER breaks the GitHub flow, which stays the source of truth. Where no state service is configured
-// (process4's own repository, or a product still on the GitHub backend) it is a no-op; a service outage spools the event
-// (serviceSend) rather than losing it; any other service error is reported and swallowed, for `reconcile` to repair.
+// The live job-event record (admin-tool-30nov §2, §9 C; records-store unit 2). As the job commands run, they send the job's
+// lifecycle facts to the state service, so the store holds each as it happens. A command fails if its fact is not recorded
+// (build-plan redesign decision 6): every send here throws a failure that names what the command did on GitHub, the fact the
+// store did not take, and that the same command is to be run again once the store answers — a re-run sends the same fact
+// under the same key, so the store takes it or answers duplicate. Where no state service is configured (process4's own
+// repository, or a product still on the GitHub backend) each is a no-op.
 import { createHash } from 'node:crypto';
 import { loadConfig } from './config.mjs';
-import { base, serviceSend, serviceView } from './stateservice.mjs';
+import { base, notRecorded, serviceSend, serviceView } from './stateservice.mjs';
 import { isUsesPath, readUses } from './usesfile.mjs';
 import { usesSet } from './usesstore.mjs';
 import { git } from './util.mjs';
@@ -38,48 +38,45 @@ export const testsBody = (pr, rec) => ({ pr, passed: rec.result === 'pass', coun
 export const actingSession = (env = process.env) => env.CLAUDE_CODE_REMOTE_SESSION_ID || null;
 
 // Sends one job lifecycle event to the state service when one is configured; a no-op otherwise. `kind` is the bare
-// lifecycle word (opened|merged|closed|...); `body` is the event body the reducer reads. Returns a small tag for the caller
-// to log if it wishes. It catches every service error: the command must go through whether or not the mirror took the event.
-export function sendJobEvent(ctx, kind, pr, body, { extra } = {}) {
+// lifecycle word (opened|merged|closed|...); `body` is the event body the reducer reads; `did` what the command did on
+// GitHub, for the failure's line. A fact not recorded fails the command (decision 6). With `held`, a 409 (the store holds a
+// fact under this key already, from another session: who opened or merged a job) counts as recorded.
+export function sendJobEvent(ctx, kind, pr, body, { extra, did = null, held = false } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const { url, product } = base(cfg);
   if (!url || !product) return { skipped: true };
   try {
     const r = serviceSend(cfg, { key: jobKey(kind, pr, extra), kind: `job.${kind}`, body }, { call: ctx.serviceCall });
-    return r?.spooled ? { spooled: true } : { sent: true };
+    return { sent: true, duplicate: !!r?.duplicate };
   } catch (e) {
-    ctx.log(`note: the job.${kind} event for pull request ${pr} did not reach the state service (${e.message}); reconcile will repair it`);
-    return { error: e.message };
+    if (held && /\b409\b/.test(e?.message || '')) return { held: true };
+    throw notRecorded(`job.${kind} of pull request ${pr}`, e, did);
   }
 }
 
-// The live drop mirror (records store; register R7.1): when a drop pull request merges, tell the state service, so the store
-// reverts the dropped tranche's converted-state at once rather than carrying it wrong until the next reconcile/import. The
-// reducer uses the event's stamped time to keep only conversions merged since the drop (mirrors the GitHub path's hasConverted).
-// Keyed by the tranche name so a re-send collapses (a tranche's drop branch cannot be remade). Fail-safe like sendJobEvent: a
-// no-op where no service is configured; an outage spools; any other error is reported and swallowed (reconcile also repairs,
-// since import/reconcile fold the post-drop converted-state from GitHub).
-export function sendTrancheDropped(ctx, tranche) {
+// The live drop record (records store; register R7.1): when a drop pull request merges, tell the state service, so the store
+// reverts the dropped tranche's converted-state at once. Keyed by the tranche name, so a re-send collapses (a tranche's drop
+// branch cannot be remade). A no-op where no service is configured; not recorded, the command fails (decision 6).
+export function sendTrancheDropped(ctx, tranche, { did = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const { url, product } = base(cfg);
   if (!url || !product || !tranche) return { skipped: true };
   try {
-    const r = serviceSend(cfg, { key: `tranche.dropped:${tranche}`, kind: 'tranche.dropped', body: { tranche } }, { call: ctx.serviceCall });
-    return r?.spooled ? { spooled: true } : { sent: true };
+    serviceSend(cfg, { key: `tranche.dropped:${tranche}`, kind: 'tranche.dropped', body: { tranche } }, { call: ctx.serviceCall });
   } catch (e) {
-    ctx.log(`note: the tranche.dropped event for ${tranche} did not reach the state service (${e.message}); reconcile will repair it`);
-    return { error: e.message };
+    throw notRecorded(`the drop of tranche ${tranche}`, e, did);
   }
+  return { sent: true };
 }
 
 // The live uses refresh (records store; the module.declared freshness the handover names): when a push rewrites a module's
 // uses file, send a partial module.declared carrying only that module's name and its direct providers (from the uses file at
 // HEAD, just committed), so the merge gate reads the job's head providers before the merge — not only the tranche tip that
 // `state import`/`reconcile` captured (design part 2 §8). The reducer merges, so this never resets the module's order or
-// converted state. Keyed by the module and a content hash of its providers, so an unchanged refresh collapses to a duplicate.
-// Fail-safe like sendJobEvent: a no-op where no service is configured; an outage spools; any other error is reported and
-// swallowed (reconcile repairs). It takes modules whose uses file changed (writeUsesFiles' return).
-export function sendModuleUses(ctx, modules) {
+// converted state. Keyed by the module and a content hash of its providers, so an unchanged refresh collapses to a duplicate
+// (which is how a re-run of push records a refresh its first run could not: decision 6). A no-op where no service is
+// configured; not recorded, the command fails. It takes the modules to refresh (writeUsesFiles' return, and a job's own).
+export function sendModuleUses(ctx, modules, { did = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const { url, product } = base(cfg);
   if (!url || !product || !modules || !modules.length) return { skipped: true };
@@ -91,10 +88,10 @@ export function sendModuleUses(ctx, modules) {
     const key = `module.uses:${module}:${createHash('sha256').update(JSON.stringify(uses)).digest('hex')}`;
     try {
       serviceSend(cfg, { key, kind: 'module.declared', body: { modules: [{ name: module, uses }] } }, { call: ctx.serviceCall });
-      sent.push(module);
     } catch (e) {
-      ctx.log(`note: the live uses refresh for ${module} did not reach the state service (${e.message}); reconcile will repair it`);
+      throw notRecorded(`the uses of ${module}`, e, did);
     }
+    sent.push(module);
   }
   return { sent };
 }
@@ -107,10 +104,10 @@ export function sendModuleUses(ctx, modules) {
 // re-send collapses. The merge commit is fetched where the checkout lacks it; where it cannot be had, nothing is sent (the
 // readers read the uses files, as before). Where the store's index (read once) holds a complete current set for the module,
 // the set goes as a change against it (usesstore.mjs usesSet: the owner's correction (3)), formed and checked by the store;
-// where the index cannot be read, or the set is held already, whole or not at all. Fail-safe like sendJobEvent: a no-op where
-// no service is configured; an outage spools (the set is complete in the store once every part has arrived; until then its
-// readers read the file); any other error is reported and swallowed.
-export function sendUsesProjections(ctx, commit) {
+// where the index cannot be read, or the set is held already, whole or not at all. A no-op where no service is configured; a
+// set not recorded fails the command (decision 6): the set is complete in the store once every part has arrived, and a
+// re-run's parts collapse on their keys.
+export function sendUsesProjections(ctx, commit, { did = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const { url, product } = base(cfg);
   if (!url || !product || !/^[0-9a-f]{40,64}$/.test(commit || '')) return { skipped: true };
@@ -133,10 +130,10 @@ export function sendUsesProjections(ctx, commit) {
     if (set.held) { sent.push(module); continue; }
     try {
       for (const ev of set.events) serviceSend(cfg, ev, { call: ctx.serviceCall });
-      sent.push(module);
     } catch (e) {
-      ctx.log(`note: the uses of ${module} at ${commit.slice(0, 10)} did not all reach the state service (${e.message}); notify reads its uses file`);
+      throw notRecorded(`the uses set of ${module} at ${commit.slice(0, 10)}`, e, did);
     }
+    sent.push(module);
   }
   return { sent };
 }
@@ -148,9 +145,9 @@ export function sendUsesProjections(ctx, commit) {
 // the per-module machine takes it (in-progress: notice_open; settled: re-entry, or reentry_pending where the module is
 // frozen). A conversion's merge tells no one, and notify sends nothing for it (the reducer also refuses one). The items and
 // places are the told reasons' (bounded, so an event stays small). Keyed by the merge, the provider, the user and a content
-// hash, so a re-run of notify for the same merge collapses; a re-run that tells differently adds its notice. Fail-safe like
-// sendJobEvent: a no-op with no service; an outage spools; any other error is reported and swallowed (notify.done is then
-// not sent, so the store keeps the fan-out owed).
+// hash, so a re-run of notify for the same merge collapses; a re-run that tells differently adds its notice. A no-op with
+// no service; a notice or notify.done not recorded fails the command before it writes anything on GitHub (decision 6), and a
+// re-run sends them again.
 const NOTICE_LIST_CAP = 50;
 export function noticeBody(pr, t) {
   const reasons = Array.isArray(t.uses) ? t.uses : [];
@@ -160,29 +157,25 @@ export function noticeBody(pr, t) {
   return { module: t.module, provider: t.from ?? null, pr, items: items.slice(0, NOTICE_LIST_CAP), places: places.slice(0, NOTICE_LIST_CAP) };
 }
 
-export function sendNotices(ctx, pr, told) {
+export function sendNotices(ctx, pr, told, { did = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const { url, product } = base(cfg);
   if (!url || !product) return { skipped: true };
   const sent = [];
-  let failed = false;
   for (const t of told || []) {
     const body = noticeBody(pr, t);
     const key = `notice.arrived:${pr}:${body.provider}:${body.module}:${createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 16)}`;
     try {
       serviceSend(cfg, { key, kind: 'notice.arrived', body }, { call: ctx.serviceCall });
-      sent.push(body.module);
     } catch (e) {
-      failed = true;
-      ctx.log(`note: the notice from ${body.provider} to ${body.module} (pull request ${pr}) did not reach the state service (${e.message})`);
+      throw notRecorded(`the notice from ${body.provider} to ${body.module} (pull request ${pr})`, e, did);
     }
+    sent.push(body.module);
   }
-  if (failed) return { sent, done: false };
   try {
     serviceSend(cfg, { key: `notify.done:${pr}`, kind: 'notify.done', body: { pr } }, { call: ctx.serviceCall });
   } catch (e) {
-    ctx.log(`note: notify.done for pull request ${pr} did not reach the state service (${e.message})`);
-    return { sent, done: false };
+    throw notRecorded(`notify.done of pull request ${pr}`, e, did);
   }
   return { sent, done: true };
 }

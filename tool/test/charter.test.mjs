@@ -1,19 +1,19 @@
 // Stage C supporting records (tool/lib/charter.mjs): the tranche charter (A1) and the owner's words (A4), written to the
-// state service through the spool-aware live path, with an injected transport (no network, no child). A content-hash key
-// makes an identical re-send collapse; a service outage spools the write rather than losing it.
+// state service on the live path, with an injected transport (no network, no child). A content-hash key makes an identical
+// re-send collapse; a write the store does not record fails the command (build-plan redesign decision 6: no spool).
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd, planCmd, planSetCmd, planAdvanceCmd } from '../lib/charter.mjs';
-import { clearSpool, flushSpool, readSpool } from '../lib/spool.mjs';
+import { clearSpool, readSpool } from '../lib/spool.mjs';
 import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
 process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-charter-spool-'));
 
 // A fake service: accepts POST /events (returns a fresh seq, or a duplicate), answers GET /state, and records what it got.
-// Set `down` to make POST throw an unreachable error, so the spool catches it (as syncCall's own unreachable does).
+// Set `down` to make POST throw an unreachable error (as syncCall's own unreachable does).
 function fakeService({ state = {}, records = {}, down = false, conflictKey = null } = {}) {
   const posted = [];
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
@@ -163,22 +163,17 @@ test('plan advance sends a plan.advance event with a fresh per-call key; two suc
   assert.ok(out.some((l) => l.includes('advanced the build plan (to 2)')));
 });
 
-test('an outage spools the advance; a spool re-send of the SAME advance replays under its own key (a harmless duplicate)', () => {
+test('an advance the store does not record fails the command, nothing spooled; a re-run sends it (decision 6)', () => {
   clearSpool('proddy');
   const down = fakeService({ down: true });
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: down.call });
-  assert.equal(planAdvanceCmd(ctx, { _: [] }), 0);
-  const spooled = readSpool('proddy');
-  assert.equal(spooled.length, 1);
-  assert.equal(spooled[0].kind, 'plan.advance');
-  const key = spooled[0].key;
-  // on the next contact the spool resends the SAME event verbatim — the same key, so the store collapses the replay to one
+  assert.throws(() => planAdvanceCmd(ctx, { _: [] }), (e) => e.notRecorded && /did not record the advance of the build plan .*run the same command again once the store answers/.test(e.message));
+  assert.deepEqual(readSpool('proddy'), []);
   const up = fakeService();
-  const flushed = flushSpool('proddy', (ev) => up.call(null, '/p/proddy/events', { method: 'POST', body: ev }));
-  assert.equal(flushed, 1);
+  const { ctx: ctx2 } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: up.call });
+  assert.equal(planAdvanceCmd(ctx2, { _: [] }), 0);
   assert.equal(up.posted.length, 1);
-  assert.equal(up.posted[0].key, key, 'the replay carries the same key, so a spool retry is idempotent');
-  clearSpool('proddy');
+  assert.equal(up.posted[0].kind, 'plan.advance');
 });
 
 test('plan advance arms the owner\'s stop-after-purpose instead of advancing, and drops the note', () => {
@@ -238,16 +233,12 @@ test('words with no text fails and sends nothing', () => {
   assert.equal(svc.posted.length, 0);
 });
 
-test('a service outage spools the write rather than losing it', () => {
+test('a charter the store does not record fails the command, naming it; nothing is spooled (decision 6)', () => {
   clearSpool('proddy');
   const svc = fakeService({ down: true });
-  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
-  assert.equal(charterSetCmd(ctx, { kind: 'ordinary', words: 'held through an outage', _: [] }), 0);
-  assert.ok(out.some((l) => l.includes('spooled')));
-  const spooled = readSpool('proddy');
-  assert.equal(spooled.length, 1);
-  assert.equal(spooled[0].kind, 'charter.set');
-  clearSpool('proddy');
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.throws(() => charterSetCmd(ctx, { kind: 'ordinary', words: 'held through an outage', _: [] }), /did not record the charter/);
+  assert.deepEqual(readSpool('proddy'), []);
 });
 
 test('a report/write fails plainly when no state service is configured', () => {
@@ -396,12 +387,10 @@ test('scope widen and sessions fail plainly with no state service', () => {
   assert.throws(() => sessionsCmd(ctx, { from: f, _: [] }), /no state service is configured/);
 });
 
-test('a scope-widen outage spools the write rather than losing it', () => {
+test('a scope widening the store does not record fails the command; nothing is spooled (decision 6)', () => {
   clearSpool('proddy');
   const svc = fakeService({ down: true });
-  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
-  assert.equal(scopeWidenCmd(ctx, { what: 'held through an outage', _: [] }), 0);
-  assert.ok(out.some((l) => l.includes('spooled')));
-  assert.equal(readSpool('proddy').length, 1);
-  clearSpool('proddy');
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.throws(() => scopeWidenCmd(ctx, { what: 'held through an outage', _: [] }), /did not record the scope widening/);
+  assert.deepEqual(readSpool('proddy'), []);
 });

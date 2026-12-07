@@ -1,10 +1,9 @@
-// The outage spool (design part 3 §3, "Coexistence"): when the state service cannot be reached, an event bound for it is
-// written to a per-product file on this machine instead of being lost, and flushed to the service on the next contact. So
-// work goes on during an outage ("GitHub acts go on, events spool to $HOME/.p4-spool-<product>.jsonl, flushed on return").
-// It covers the live write path (records now, operational events later); the deliberate migration commands (import,
-// reconcile) send directly and fail loudly instead, so they can simply be re-run. The spool is this machine's own, one
-// file per product, and its order is the order events were spooled — which the service's idempotency keys make safe to
-// replay (an event the service already took is a harmless duplicate).
+// The outage spool, now only drained (build-plan redesign decision 6: a command fails if its fact is not recorded, so in a
+// store outage work pauses rather than goes on unrecorded; this replaces the spool). Older tool versions wrote an event the
+// state service could not take to a per-product file on the machine ($HOME/.p4-spool-<product>.jsonl) and flushed it on the
+// next contact. Nothing new is spooled; each live send (stateservice.mjs serviceSend) first flushes what such a version left
+// here, best-effort and oldest first, so no fact already spooled on a machine is lost. An event the service refuses is set
+// aside beside it, as before. The service's idempotency keys make the replay safe (an event already taken is a duplicate).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';

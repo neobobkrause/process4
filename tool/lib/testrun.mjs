@@ -137,6 +137,19 @@ export function testCmd(ctx, n, { runner = runModules, cause = 'unknown' } = {})
   if (git(['status', '--porcelain'], { cwd })) fail('the checkout has changes not committed; commit first, push, then run test');
   const here = git(['rev-parse', 'HEAD'], { cwd });
   if (here !== pr.head.sha) fail(`the checkout is at ${short(here)}, but pull request ${n}'s head is ${short(pr.head.sha)}; push first (or check out the head), then run test`);
+  // A re-run (decision 6): a job's last run is sent to the store first, under its own key. Where the store takes it (it
+  // lacked it: the run that wrote it could not record it) and it is the head's, that was the re-run: nothing runs. A
+  // duplicate goes on to run the tests. With the store not answering, this fails before anything is pushed or written.
+  const last = JOB.test(pr.head?.ref || '') ? testRecordOf(ctx.gh.comments(ctx.slug, n))?.data : null;
+  if (last?.commit && last.result) {
+    const r = sendJobEvent(ctx, 'tests', n, testsBody(n, last), { extra: testsInstance(last) });
+    if (r.sent && !r.duplicate && last.commit === pr.head.sha) {
+      ctx.log(`the test record on pull request ${n} (${last.result} at ${short(last.commit)}, written ${last.written}) was not in the store; it is recorded now, and nothing was run (run test again to run the tests anew)`);
+      if (last.result !== 'pass') return 1;
+      if (ctx.gh.getPR(ctx.slug, n)?.draft !== true) askRerun(ctx, last.commit);
+      return 0;
+    }
+  }
   const head = bringBaseIn(ctx, pr);
   const at = { ...pr, head: { ...pr.head, sha: head } };
   const { jobBlock } = recordsOf(ctx, n);
@@ -152,7 +165,7 @@ export function testCmd(ctx, n, { runner = runModules, cause = 'unknown' } = {})
   const sum = (k) => results.reduce((t, r) => t + (Number(r[k]) || 0), 0);
   // In a failed module, a check's disagreement counts as one failure, and a test command that failed with no count as one.
   const failed = results.filter((r) => !r.ok).reduce((t, r) => t + Math.max(1, (Number(r.failed) || 0) + (r.check.code !== 0 ? 1 : 0)), 0);
-  const prev = testRecordOf(ctx.gh.comments(ctx.slug, n))?.data;
+  const prev = last ?? testRecordOf(ctx.gh.comments(ctx.slug, n))?.data;
   const data = {
     commit: head, notice_seq: seq, scope: scope.scope, why: scope.why,
     modules: scope.modules.map((m) => m.name), files: scope.modules.flatMap((m) => m.files), passed: sum('passed'), failed,
@@ -161,10 +174,10 @@ export function testCmd(ctx, n, { runner = runModules, cause = 'unknown' } = {})
   };
   writeTestRecord(ctx, n, data, `Written by p4 test in the session that ran the tests. GitHub's required run reads it and runs none.`);
   ctx.log(`test record written on pull request ${n}: ${data.result} at ${short(head)}, ${data.passed} passed, ${data.failed} failed, ${data.fails_total} failed run(s) in all`);
-  // The live mirror: record the job's test run in the state service where one is configured (a no-op otherwise, fail-safe).
+  // The job's test run in the store where one is configured (a no-op otherwise; not recorded, the command fails: decision 6).
   // Only a job's pull request is a job; a pull request ARCH tests that is not a job's is no job, so it sends nothing. The
   // key's extra names the run (jobevents.mjs testsInstance), matching `state import`, so a re-run at the same head is its own.
-  if (JOB.test(pr.head?.ref || '')) sendJobEvent(ctx, 'tests', n, testsBody(n, data), { extra: testsInstance(data) });
+  if (JOB.test(pr.head?.ref || '')) sendJobEvent(ctx, 'tests', n, testsBody(n, data), { extra: testsInstance(data), did: `wrote the test record (${data.result}) on pull request ${n}` });
   if (!ok) {
     for (const r of results.filter((x) => !x.ok)) {
       ctx.log(`== ${r.name} failed; the last lines of its output:`);

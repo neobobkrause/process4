@@ -33,28 +33,54 @@ export function simulate({ seed = 1, steps = 100, mix = 1, acts: fixed = null, t
   const outcomes = { ok: 0, refused: 0, crash: 0 };
   let last = null;
   const prof = {};
-  const n = fixed ? fixed.length : steps;
-  for (let i = 0; i < n; i++) {
-    const a = fixed ? fixed[i] : nextAct(w, rnd, last, { mix });
-    if (fixed && !legal(w, a)) continue;
-    // the clock moves 0 to 4 minutes between acts (0 now and then: two acts within one minute)
-    const dt = fixed ? (a.dt ?? 1) : (rnd() < 0.2 ? 0 : 1 + Math.floor(rnd() * 4));
+  let stop = false;
+  // One step: the clock moved, the act run, the guarantees checked; a command it left owed is stamped with the step, so the
+  // facts it made wait on the command's re-run (checks.mjs, guarantee 3).
+  const runStep = (a, dt, fn) => {
     w.clock.advance(dt);
     const pre = checks.before();
     const ta = Date.now();
-    const res = w.acts[a.kind](...a.args);
+    const res = fn();
     const tb = Date.now();
-    const act = { kind: a.kind, role: a.role, args: a.args, repeat: !!a.repeat, dt };
+    const act = { kind: a.kind, role: a.role, args: a.args, repeat: !!a.repeat, dt, ...(a.rerun ? { rerun: true } : {}) };
     done.push(act);
     const step = done.length;
+    for (const o of w.owed) if (o.fresh) { o.steps.push(step); o.fresh = false; }
     outcomes[res?.crash ? 'crash' : res?.refused ? 'refused' : 'ok'] += 1;
-    if (trace) trace(`${String(step).padStart(4)} ${actName(act)}: ${res?.crash ? `CRASH ${res.crash.message}` : res?.refused ? `refused: ${res.refused.slice(0, 120)}` : 'ok'}${res?.note ? ` — ${res.note}` : ''}`);
+    if (trace) trace(`${String(step).padStart(4)} ${actName(act)}: ${res?.crash ? `CRASH ${res.crash.message}` : res?.refused ? `refused: ${res.refused.slice(0, 160)}` : 'ok'}${res?.note ? ` — ${res.note}` : ''}`);
     const found = checks.after(act, res, step, pre);
     if (process.env.P4_SIM_PROFILE) { const k = a.kind; (prof[k] ||= [0, 0]); prof[k][0] += tb - ta; prof[k][1] += 1; prof.checks = (prof.checks || 0) + Date.now() - tb; }
     for (const x of found) { violations.push({ ...x, act: actName(act) }); if (trace) trace(`       G${x.g} ${x.what}${x.detail ? ` [${x.detail}]` : ''}`); }
+    if (stopOn != null && found.some((x) => x.g === stopOn)) stop = true;
+  };
+  // A role whose command failed because the store did not record its fact runs the same command again once the store answers
+  // (build-plan redesign decision 6), before anything else it does: each such re-run is a step of its own (`rerun`), made
+  // afresh on a replay rather than replayed.
+  const rerunOwed = () => {
+    if (w.store.o.outage) return;
+    for (const o of [...w.owed]) {
+      if (stop || !w.owed.includes(o)) continue;
+      if (w.oweGone(o)) { w.owed.splice(w.owed.indexOf(o), 1); continue; }
+      if (!w.oweReady(o)) continue;
+      runStep({ kind: 'rerun', role: o.job ? 'job' : o.kind === 'stop' ? 'owner' : 'arch', args: [o.id], rerun: true }, 0, () => {
+        const r = o.run();
+        if (w.owed.includes(o)) w.owed.splice(w.owed.indexOf(o), 1); // done, or refused for another reason: not owed again
+        return r;
+      });
+    }
+  };
+  const n = fixed ? fixed.length : steps;
+  for (let i = 0; i < n && !stop; i++) {
+    rerunOwed();
+    if (stop) break;
+    const a = fixed ? fixed[i] : nextAct(w, rnd, last, { mix });
+    if (fixed && (a.rerun || !legal(w, a))) continue;
+    // the clock moves 0 to 4 minutes between acts (0 now and then: two acts within one minute)
+    const dt = fixed ? (a.dt ?? 1) : (rnd() < 0.2 ? 0 : 1 + Math.floor(rnd() * 4));
+    runStep(a, dt, () => w.acts[a.kind](...a.args));
     last = a;
-    if (stopOn != null && found.some((x) => x.g === stopOn)) break;
   }
+  if (!stop) rerunOwed();
   if (process.env.P4_SIM_PROFILE) console.error(JSON.stringify(prof));
   return { seed, violations, acts: done, outcomes, ms: Date.now() - t0, world: w };
 }

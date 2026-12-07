@@ -203,34 +203,56 @@ export function push(ctx, a) {
   if (words.extra > 0) fail('a word is given that no flag takes; say each line with its flag');
   const meaning = items.map((item, i) => ({ item: String(item), line: String(words.meaning[i]).trim() }));
   const same = sames.map((item, i) => ({ item: String(item), why: String(words.same[i]).trim() }));
-  const changedUses = writeUsesFiles(ctx, name, { job: name.match(JOB)?.[1] ?? null });
+  const job = name.match(JOB)?.[1] ?? null;
+  const changedUses = writeUsesFiles(ctx, name, { job });
   pushPace(ctx);
   git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root });
-  ctx.log(`pushed ${git(['rev-parse', 'HEAD'], { cwd: ctx.root })} to ${name}`);
+  const sha = git(['rev-parse', 'HEAD'], { cwd: ctx.root });
+  ctx.log(`pushed ${sha} to ${name}`);
   warnUncommitted(ctx);
-  // The live mirror (fail-safe, a no-op without a service): refresh the store's uses for each module whose uses file this
-  // push rewrote, so the merge gate reads the job's head providers, not only the tranche tip import/reconcile captured.
-  sendModuleUses(ctx, changedUses);
+  // The store's uses for each module whose uses file this push rewrote, so the merge gate reads the job's head providers, and
+  // a job's own module always: unchanged, a duplicate; so a re-run records a refresh its first run could not (decision 6).
+  sendModuleUses(ctx, [...new Set([...changedUses, ...(job ? [job] : [])])], { did: `pushed ${sha.slice(0, 10)} to ${name}` });
   const prOf2 = (what) => ctx.gh.prForBranch(ctx.slug, name) || fail(`${name} has no open pull request to ${what}`);
   if (a.blocked !== undefined) {
     const pr = prOf2('record the block on');
-    const at = new Date(ctx.nowMs()).toISOString().replace(/\.\d+Z$/, 'Z');
-    const written = writeJobRecord(ctx, pr.number, { blocked: { by: by.length === 1 ? by[0] : by, why: words.reason, at } });
-    ctx.log(`recorded on pull request ${pr.number}: blocked by ${by.join(' and ')}`);
-    // The live mirror (fail-safe, a no-op without a service): the job's block, so the store's open_no_session/owed views
-    // see it blocked. The body matches `state import`'s job.blocked (by, why), and so does the key: this block's instance.
-    if (JOB.test(name)) sendJobEvent(ctx, 'blocked', pr.number, { pr: pr.number, by: by.length === 1 ? by[0] : by, why: words.reason }, { extra: blockInstance(written, { at }) });
+    const byV = by.length === 1 ? by[0] : by;
+    const body = { pr: pr.number, by: byV, why: words.reason };
+    const did = `recorded on pull request ${pr.number} that it is blocked by ${by.join(' and ')}`;
+    // A re-run (decision 6): where the record already holds this block, its fact is sent first under its own key; where the
+    // store takes it (it lacked it), that was the re-run, and nothing is written again. A duplicate is a block recorded
+    // before (since ended): this one is new.
+    const was = JOB.test(name) ? jobRecordOf(ctx.gh.comments(ctx.slug, pr.number)) : null;
+    const held = was?.data?.blocked;
+    if (held && JSON.stringify(held.by) === JSON.stringify(byV) && held.why === words.reason
+      && sendJobEvent(ctx, 'blocked', pr.number, body, { extra: blockInstance(was.comment, held), did: `pushed ${sha.slice(0, 10)} to ${name}` }).duplicate === false) {
+      ctx.log(`pull request ${pr.number}'s record says already that it is blocked by ${by.join(' and ')}; recorded in the store`);
+    } else {
+      const at = new Date(ctx.nowMs()).toISOString().replace(/\.\d+Z$/, 'Z');
+      const written = writeJobRecord(ctx, pr.number, { blocked: { by: byV, why: words.reason, at } });
+      ctx.log(`recorded on pull request ${pr.number}: blocked by ${by.join(' and ')}`);
+      // The job's block, so the store sees it blocked. The body matches `state import`'s job.blocked (by, why), and so does
+      // the key: this block's instance.
+      if (JOB.test(name)) sendJobEvent(ctx, 'blocked', pr.number, body, { extra: blockInstance(written, { at }), did });
+    }
   }
   if (a.unblocked !== undefined) {
     const pr = prOf2('record on');
     const was = jobRecordOf(ctx.gh.comments(ctx.slug, pr.number));
-    const ended = was?.data?.blocked ? blockInstance(was.comment, was.data.blocked) : null; // the block this ends, read before the write
-    const written = writeJobRecord(ctx, pr.number, { unblocked: a.unblocked });
-    ctx.log(`recorded on pull request ${pr.number}: going on (${a.unblocked})`);
-    // The live mirror (fail-safe, a no-op without a service): the block ended by ARCH's decision (design part 2 §3), so the
-    // store clears it. `state import` has no job.unblocked (it reads only the record's current block); the live path sends it.
-    // Keyed by the block it ends, so a later block's end is a fact of its own, not a duplicate of the first.
-    if (JOB.test(name)) sendJobEvent(ctx, 'unblocked', pr.number, { pr: pr.number }, { extra: ended ?? blockInstance(written) });
+    const did = `recorded on pull request ${pr.number} that it goes on`;
+    // A re-run (decision 6): the record says so already, naming the block it ended; only the fact is sent again.
+    if (!was?.data?.blocked && was?.data?.unblocked === a.unblocked && was.data.ended) {
+      ctx.log(`pull request ${pr.number}'s record says already that it goes on (${a.unblocked})`);
+      if (JOB.test(name)) sendJobEvent(ctx, 'unblocked', pr.number, { pr: pr.number }, { extra: was.data.ended, did });
+    } else {
+      const ended = was?.data?.blocked ? blockInstance(was.comment, was.data.blocked) : null; // the block this ends, read before the write
+      const written = writeJobRecord(ctx, pr.number, { unblocked: a.unblocked, ...(ended && serviceOn(cfg || {}) ? { ended } : {}) });
+      ctx.log(`recorded on pull request ${pr.number}: going on (${a.unblocked})`);
+      // The block ended by ARCH's decision (design part 2 §3), so the store clears it. `state import` has no job.unblocked (it
+      // reads only the record's current block); the live path sends it. Keyed by the block it ends (kept in the record as
+      // `ended` where a store is configured, for a re-run), so a later block's end is a fact of its own, not a duplicate of the first.
+      if (JOB.test(name)) sendJobEvent(ctx, 'unblocked', pr.number, { pr: pr.number }, { extra: ended ?? blockInstance(written), did });
+    }
   }
   if (meaning.length || same.length) {
     const pr = prOf2(meaning.length ? 'declare the change of meaning on' : 'record the same domain and range on');
@@ -248,18 +270,23 @@ export function push(ctx, a) {
 
 // The live mirror of a notice answered as needing no change: where the job's recorded pass (or no record needed) now stands
 // for the notices, tell the store as a pass, so its notice hold clears and the job can merge — the answer sent nothing, so the
-// store held the job for ever (the second audit of 7 Dec, finding 1). Fail-safe: a no-op without a service, and where the
-// record does not stand (the job must still run its tests) nothing is sent.
+// store held the job for ever (the second audit of 7 Dec, finding 1). A no-op without a service, and where the record does
+// not stand (the job must still run its tests) nothing is sent. Not recorded, the command fails (decision 6); a re-run
+// rewrites the same answer and sends it under the same key.
 function answerToStore(ctx, pr, value) {
   if (!base(loadConfig(ctx.root) || {}).url) return;
+  let record;
   try {
-    const { jobBlock, jobRecord, record } = recordsOf(ctx, pr.number);
+    let jobBlock; let jobRecord;
+    ({ jobBlock, jobRecord, record } = recordsOf(ctx, pr.number));
     const st = recordStands(record?.data, pr.head.sha, jobBlock, { usesOnly: usesOnly(ctx.root, pr.head.ref), jobRecord });
     if (!st.ok && recordNeed(scopeForPR(ctx, pr, { jobBlock, related: false }), jobBlock, jobRecord).needed) return;
-    sendJobEvent(ctx, 'tests', pr.number, { pr: pr.number, passed: true, count: record?.data?.passed ?? 0, cause: 'unknown', answered: 'notice needs no change' }, { extra: `${pr.head.sha}:answered:${value.notice_seq}` });
   } catch (e) {
-    ctx.log(`note: the answer was recorded on GitHub but not told to the state service (${e.message}); the job's next p4 test tells it`);
+    ctx.log(`note: the answer was recorded on GitHub; whether its pass stands could not be judged (${e.message}); the job's next p4 test tells the store`);
+    return;
   }
+  sendJobEvent(ctx, 'tests', pr.number, { pr: pr.number, passed: true, count: record?.data?.passed ?? 0, cause: 'unknown', answered: 'notice needs no change' },
+    { extra: `${pr.head.sha}:answered:${value.notice_seq}`, did: `recorded on pull request ${pr.number} that its notices need no change` });
 }
 
 /** The notice count a job names with --notice <n> (the last notice it read), or null where it names none. */
@@ -440,7 +467,10 @@ export function open(ctx, a) {
   // A job's pull request that opened while GitHub refused its job block (too large, before blocks were cut to fit) is
   // given its block now; any other open pull request is only printed.
   const blockless = had && module && !ctx.gh.comments(ctx.slug, had.number).some((c) => parseBlock(c.body, JOB_MARK));
-  if (had && !blockless) { advanceOntoBase(ctx, had); printJob(ctx, cfg, had); return 0; }
+  if (had && !blockless) {
+    if (module) recordOpened(ctx, cfg, had, module);
+    advanceOntoBase(ctx, had); printJob(ctx, cfg, had); return 0;
+  }
   if (!module && typeof a.title !== 'string') fail('say --module <name> or --title "<title>"');
   const base = a['into-main'] ? 'main' : intoBranch(ctx, cfg, a.into);
   if (!module) {
@@ -487,18 +517,40 @@ export function open(ctx, a) {
   const n = Number(name.match(JOB)[2]);
   const pr = had || ctx.gh.createPR(ctx.slug, { head: name, base, title: `${module}: job ${n}`, body: `The job for ${module}. Its work is in the job block below.`, draft: true });
   ctx.gh.addComment(ctx.slug, pr.number, body);
-  // The live mirror: record the job's opening in the state service where one is configured (a no-op otherwise, fail-safe).
-  // The shared keyed fact job.opened is canonical ({pr, module}) so it is byte-identical to the import/reconcile send and
-  // collapses to one event; the live-only metadata (the job's kind, the acting session that started it) rides its own
-  // separate keys, so it never collides with the shared fact ("Decision: B", 4 Dec 2026).
-  sendJobEvent(ctx, 'opened', pr.number, { pr: pr.number, module });
-  sendJobEvent(ctx, 'kind', pr.number, { pr: pr.number, kind: job.kind });
-  sendJobEvent(ctx, 'starter', pr.number, { pr: pr.number, started_by: actingSession() });
+  const did = `opened pull request ${pr.number} for ${module}`;
+  // Record the job's opening in the state service where one is configured (a no-op otherwise; not recorded, the command
+  // fails, decision 6). The shared keyed fact job.opened is canonical ({pr, module}) so it is byte-identical to the
+  // import/reconcile send and collapses to one event; the live-only metadata (the job's kind, the acting session that started
+  // it) rides its own separate keys, so it never collides with the shared fact ("Decision: B", 4 Dec 2026).
+  sendOpened(ctx, pr.number, module, job.kind, did);
   if (mine.length) {
-    store.writeRecord(issue, records, 'waiting-work', { ...records['waiting-work'].data, work: waiting.filter((w) => w.module !== module) });
+    store.writeRecord(issue, records, 'waiting-work', { ...records['waiting-work'].data, work: waiting.filter((w) => w.module !== module) }, undefined, { did });
   }
   printJob(ctx, cfg, pr);
   return 0;
+}
+
+function sendOpened(ctx, n, module, kind, did) {
+  sendJobEvent(ctx, 'opened', n, { pr: n, module }, { did });
+  sendJobEvent(ctx, 'kind', n, { pr: n, kind }, { did, held: true });
+  sendJobEvent(ctx, 'starter', n, { pr: n, started_by: actingSession() }, { did, held: true });
+}
+
+// A re-run of `open --module` once its pull request is open (decision 6): the opening's facts are sent again (the same keys,
+// so the store takes what it lacks), and the waiting work the job block carries is cleared from the waiting-work record where
+// the first run could not (an entry placed since, which the block does not name, stays for the module's next job).
+function recordOpened(ctx, cfg, pr, module) {
+  if (!serviceOn(cfg || {}) || !JOB.test(pr.head?.ref || '')) return;
+  const jb = jobBlockOf(ctx.gh.comments(ctx.slug, pr.number))?.data;
+  if (!jb) return;
+  const did = `pull request ${pr.number} for ${module} is open`;
+  sendOpened(ctx, pr.number, module, jb.kind || 'ordinary', did);
+  const store = recordStore(ctx);
+  const { issue, records } = store.readRecords();
+  const work = records['waiting-work']?.data?.work || [];
+  const lines = new Set(jb.work || []);
+  const kept = work.filter((w) => !(w.module === module && lines.has(describe(w))));
+  if (kept.length !== work.length) store.writeRecord(issue, records, 'waiting-work', { ...records['waiting-work'].data, work: kept }, undefined, { did });
 }
 
 // A starting job's block, kept under the size of one comment as notify keeps a running job's (the owner's decision B of
@@ -529,23 +581,27 @@ export function ready(ctx, n) {
   // Nothing to mark: said plainly, ending ok (build text 1b, command 4).
   if (before.merged_at) { ctx.log(`pull request ${n} is merged; there is nothing to mark ready`); return 0; }
   if (before.state === 'closed') { ctx.log(`pull request ${n} is closed; there is nothing to mark ready`); return 0; }
-  if (before.draft === false) { ctx.log(`pull request ${n} is ready already; nothing marked`); return 0; }
+  // Ready already: a re-run (decision 6) sends the no-test answer a first run could not record, and writes the conversion's
+  // report where it is not yet written; with a service off, or a record that stands, nothing is sent, as before.
+  const again = before.draft === false;
+  if (again && !(serviceOn(loadConfig(ctx.root) || {}) && JOB.test(before.head?.ref || ''))) { ctx.log(`pull request ${n} is ready already; nothing marked`); return 0; }
   const { jobBlock, jobRecord, record } = recordsOf(ctx, n);
   const st = recordStands(record?.data, before.head.sha, jobBlock, { usesOnly: usesOnly(ctx.root, before.head.ref), jobRecord });
-  if (st.ok) ctx.log(st.why);
-  else {
+  if (again) ctx.log(`pull request ${n} is ready already; nothing marked`);
+  else if (st.ok) ctx.log(st.why);
+  if (!st.ok) {
     const need = recordNeed(scopeForPR(ctx, before, { jobBlock, related: false }), jobBlock, jobRecord);
-    if (need.needed) fail(`not marked ready: ${st.why} (${need.why})`);
-    ctx.log(`no test record needed: ${need.why}`);
+    if (need.needed) { if (again) return 0; fail(`not marked ready: ${st.why} (${need.why})`); }
+    if (!again) ctx.log(`no test record needed: ${need.why}`);
   }
-  ctx.gh.markReady(ctx.slug, n);
-  const pr = ctx.gh.getPR(ctx.slug, n);
+  if (!again) ctx.gh.markReady(ctx.slug, n);
+  const pr = again ? before : ctx.gh.getPR(ctx.slug, n);
   if (pr.draft) fail(`pull request ${n} is still a draft`);
-  ctx.log(`pull request ${n} is ${pr.state} and ready; the required run ${requiredCheck(ctx.root)} has been asked for`);
-  // The live mirror: a job ready with no test run needed stands as a pass would, so the store can merge it (it reached
-  // ready-to-merge only on a passing job.tests, so such a job held in-progress for ever: the second audit of 7 Dec, 1).
-  if (!st.ok && JOB.test(pr.head?.ref || '')) sendJobEvent(ctx, 'tests', n, { pr: n, passed: true, count: 0, cause: 'unknown', answered: 'no test run needed' }, { extra: `${pr.head.sha}:none` });
-  if (jobBlock?.kind === 'conversion') conversionReport(ctx, pr, jobBlock.module);
+  if (!again) ctx.log(`pull request ${n} is ${pr.state} and ready; the required run ${requiredCheck(ctx.root)} has been asked for`);
+  // A job ready with no test run needed stands as a pass would, so the store can merge it (it reached ready-to-merge only on
+  // a passing job.tests, so such a job held in-progress for ever: the second audit of 7 Dec, 1).
+  if (!st.ok && JOB.test(pr.head?.ref || '')) sendJobEvent(ctx, 'tests', n, { pr: n, passed: true, count: 0, cause: 'unknown', answered: 'no test run needed' }, { extra: `${pr.head.sha}:none`, did: `marked pull request ${n} ready` });
+  if (jobBlock?.kind === 'conversion' && !(again && ctx.gh.comments(ctx.slug, n).some((c) => parseBlock(c.body, CONVERSION_MARK)))) conversionReport(ctx, pr, jobBlock.module);
   return 0;
 }
 
@@ -708,6 +764,13 @@ function jobWaits(ctx, pr, module) {
 export function merge(ctx, n) {
   const records = readState(ctx); // read once, fail-safe, for both the held-merge note and the job stop gate (A5)
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
+  // Merged already: a re-run (decision 6) records the merge's facts a first run could not; GitHub is not asked again. Its
+  // gates are passed over: the merge has happened, and the store is to hold it whether or not the owner's stop now stands.
+  if (pr.merged_at) {
+    ctx.log(`pull request ${n} is merged already${pr.merge_commit_sha ? ` (${pr.merge_commit_sha})` : ''}; nothing merged${serviceOn(loadConfig(ctx.root) || {}) ? '; its merge is recorded in the store' : ''}`);
+    mergeFacts(ctx, pr, pr.merge_commit_sha, `pull request ${n} is merged on GitHub`);
+    return 0;
+  }
   const held = notesInForce(ctx, records).find((x) => x.kind === 'held-merge' && Number(x.pull_request) === n);
   if (held) { ctx.log(`held: the owner holds pull request ${n} ("${held.words}"); not merged`); return 0; }
   const module = pr.head?.ref?.match(JOB)?.[1];
@@ -755,17 +818,24 @@ export function merge(ctx, n) {
   const r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`);
   if (!r?.merged) fail(`GitHub did not merge pull request ${n}: ${r?.message || 'no answer'}`);
   ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
-  // The live mirror: record the merge of a job in the state service where one is configured (a no-op otherwise, fail-safe).
-  // job.merged is the canonical shared fact ({pr}) so it collapses with the import/reconcile send; the merging session rides
-  // its own separate key job.mergedby, so the divergent metadata never 409s the shared fact ("Decision: B", 4 Dec 2026).
-  if (module) { sendJobEvent(ctx, 'merged', n, { pr: n }); sendJobEvent(ctx, 'mergedby', n, { pr: n, by: actingSession() }); }
-  // A drop pull request carries no module; tell the service so the store reverts the dropped tranche's converted-state at once
-  // rather than carrying it wrong until the next reconcile/import (register R7.1). Fail-safe, like the job mirror.
-  else { const dropped = pr.head?.ref?.match(DROP)?.[1]; if (dropped) sendTrancheDropped(ctx, dropped); }
-  // The uses index (PR 9; rows since Decision C): a merge into the tranche branch sends the store each uses file it changed, once,
-  // as its uses set, for notify and related to read (fail-safe, a no-op without a service).
-  if (pr.base?.ref && pr.base.ref === (loadConfig(ctx.root) || {}).tranche_branch) sendUsesProjections(ctx, r.sha);
+  mergeFacts(ctx, pr, r.sha, `merged pull request ${n} on GitHub`);
   return 0;
+}
+
+// The merge's facts in the store (a no-op where none is configured; not recorded, the command fails: decision 6). job.merged
+// is the canonical shared fact ({pr}) so it collapses with the import/reconcile send; the merging session rides its own
+// separate key job.mergedby, so the divergent metadata never 409s the shared fact ("Decision: B", 4 Dec 2026), and a re-run
+// from another session finds it held. A drop pull request carries no module: the store reverts the dropped tranche's
+// converted-state at once (register R7.1). A merge into the tranche branch sends the store each uses file it changed, once,
+// as its uses set, for notify and related to read (PR 9; rows since Decision C).
+function mergeFacts(ctx, pr, sha, did) {
+  const n = pr.number;
+  const module = pr.head?.ref?.match(JOB)?.[1];
+  if (module) {
+    sendJobEvent(ctx, 'merged', n, { pr: n }, { did });
+    sendJobEvent(ctx, 'mergedby', n, { pr: n, by: actingSession() }, { did, held: true });
+  } else { const dropped = pr.head?.ref?.match(DROP)?.[1]; if (dropped) sendTrancheDropped(ctx, dropped, { did }); }
+  if (sha && pr.base?.ref && pr.base.ref === (loadConfig(ctx.root) || {}).tranche_branch) sendUsesProjections(ctx, sha, { did });
 }
 
 // 16. state read [<record>] [--repository <owner/name>]
@@ -833,6 +903,12 @@ export function close(ctx, n, a) {
   const why = a['nothing-to-change'];
   if (why !== undefined && (typeof why !== 'string' || !why.trim())) fail('say --nothing-to-change "<why>"');
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
+  // Closed already, unmerged: a re-run (decision 6) records the close a first run could not; GitHub is not asked again.
+  if (pr.state !== 'open' && !pr.merged_at && JOB.test(pr.head?.ref || '') && serviceOn(loadConfig(ctx.root) || {})) {
+    ctx.log(`pull request ${n} is closed already; its close is recorded in the store`);
+    sendJobEvent(ctx, 'closed', n, { pr: n }, { did: `pull request ${n} is closed on GitHub` });
+    return 0;
+  }
   if (pr.state !== 'open') fail(`pull request ${n} is ${pr.merged_at ? 'merged' : pr.state} already`);
   if (why !== undefined) {
     const comments = ctx.gh.comments(ctx.slug, n);
@@ -851,8 +927,8 @@ export function close(ctx, n, a) {
   }
   ctx.gh.closePR(ctx.slug, n);
   ctx.log(`closed pull request ${n} unmerged`);
-  // The live mirror: record the close of a job in the state service where one is configured (a no-op otherwise, fail-safe).
-  if (pr.head?.ref?.match(JOB)) sendJobEvent(ctx, 'closed', n, { pr: n });
+  // The close of a job in the store where one is configured (a no-op otherwise; not recorded, the command fails: decision 6).
+  if (pr.head?.ref?.match(JOB)) sendJobEvent(ctx, 'closed', n, { pr: n }, { did: `closed pull request ${n} on GitHub` });
   return 0;
 }
 
@@ -896,28 +972,31 @@ function handOutNext(ctx, store, issue, records, charter, view = readView(ctx, {
     heldByStore(ctx, states);
     return 0;
   }
+  // The round record first, then what open needs: where the store does not record it, nothing is handed out (decision 6).
   let entry;
+  const lines = [];
   if (pick.ready_again) {
     const pr = view.prs.find((p) => p.number === pick.pull_request);
     const b = view.jobRecord(pr.number);
     entry = { module: pick.module, state: 'open', pull_request: pr.number, restarted: b.blocked?.at || b.at }; // as blockOf reads it
-    ctx.log(`module: ${pick.module}`);
+    lines.push(`module: ${pick.module}`);
     const names = [].concat(b.blocked.by).join(' and ');
-    ctx.log(`branch: ${pr.head.ref} (its job is ready again: the block by ${names} ended when ${names} merged)`);
-    ctx.log(`work: as its job block on pull request ${pr.number} says`);
-    ctx.log(`kind: ${view.jobBlock(pr.number)?.kind || 'ordinary'}`);
-    ctx.log(`then: open --branch ${pr.head.ref} prints its starting instructions`);
+    lines.push(`branch: ${pr.head.ref} (its job is ready again: the block by ${names} ended when ${names} merged)`);
+    lines.push(`work: as its job block on pull request ${pr.number} says`);
+    lines.push(`kind: ${view.jobBlock(pr.number)?.kind || 'ordinary'}`);
+    lines.push(`then: open --branch ${pr.head.ref} prints its starting instructions`);
   } else {
     const w = workOf(view, pick.module);
     const name = freshJobName(ctx, view, pick.module);
     entry = { module: pick.module, state: 'open', pull_request: null, branch: name };
-    ctx.log(`module: ${pick.module}`);
-    ctx.log(`branch: ${name}`);
-    ctx.log(`work: ${workLines(w).join('; ')}${w.conversion && (w.later.reqs.length || w.later.mine.length) ? ` (its other work waits for its next job: ${[...w.later.reqs, ...w.later.mine.map(describe)].join('; ')})` : ''}`);
-    ctx.log(`kind: ${w.kind}`);
-    ctx.log(`then: branch ${name}; open --module ${pick.module} prints its starting instructions`);
+    lines.push(`module: ${pick.module}`);
+    lines.push(`branch: ${name}`);
+    lines.push(`work: ${workLines(w).join('; ')}${w.conversion && (w.later.reqs.length || w.later.mine.length) ? ` (its other work waits for its next job: ${[...w.later.reqs, ...w.later.mine.map(describe)].join('; ')})` : ''}`);
+    lines.push(`kind: ${w.kind}`);
+    lines.push(`then: branch ${name}; open --module ${pick.module} prints its starting instructions`);
   }
   write(states.map((x) => (x.module === pick.module ? entry : x)));
+  for (const l of lines) ctx.log(l);
   if (above) ctx.log(above);
   ctx.log(`slots in use ${s.inUse + 1} of ${s.share}`);
   if (above) wait();
@@ -964,7 +1043,7 @@ function storeView(ctx, cfg, records, { tell = false, boundary = false } = {}) {
     const signals = storeSignals(view, states, (t) => createHash('sha256').update(t).digest('hex'));
     for (const g of signals) {
       try {
-        serviceSend(cfg, g.event, { call: ctx.serviceCall }); // an outage spools it, and the read below holds (fail-safe)
+        serviceSend(cfg, g.event, { call: ctx.serviceCall }); // an outage throws: none handed out (fail-safe)
         ctx.log(`note: ${g.module} has work (${g.lines.join('; ')}) the store did not know, holding it settled; told it (${g.event.kind})`);
       } catch (e) {
         if (e && e.unreachable) throw e;
