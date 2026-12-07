@@ -1705,9 +1705,9 @@
       "path": "process/areas/research-sessions.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 490,
+      "bytes": 819,
       "header": null,
-      "lines": 6,
+      "lines": 9,
       "last_section": null,
       "homes": [
         {
@@ -1719,6 +1719,11 @@
           "subject": "**Merged/ended-job sessions not archived under a halt** —",
           "line": 4,
           "key": "process/areas/research-sessions.md§merged ended job sessions not archived under a"
+        },
+        {
+          "subject": "**The account-switch stop said \"safe\" seven minutes early**",
+          "line": 7,
+          "key": "process/areas/research-sessions.md§the account switch stop said safe seven minutes"
         }
       ]
     },

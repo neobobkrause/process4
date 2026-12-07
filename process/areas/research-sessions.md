@@ -4,3 +4,6 @@ Archived entries: `research-sessions-archive*.md`, moved there by `p4 doc archiv
 - **Merged/ended-job sessions not archived under a halt** — `coordinator-flaws-04dec.md` §2: 17 ended jobs with
   sessions unarchived is expected paused housekeeping; archiving is an owed act, not stop-gated, and the `anomalies`
   view surfaces all of them for clearing on resume. No correctness/restart impact. **RESOLVED: no flaw.**
+- **The account-switch stop said "safe" seven minutes early** — `switch-stop-07dec.md`: a queued message woke an
+  interrupted job, which pushed after ARCH reported every job stopped; options A (no change), B (archive job sessions
+  before a switch; recommended), C (idle and head check at every stop). Put to the owner 7 Dec.
