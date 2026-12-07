@@ -513,7 +513,10 @@ export function nextJobName(view, module) {
 
 // 13. Whether the round's jobs are done (design part 2, section 4).
 export function roundDone(view, states) {
-  const clearable = (by) => [].concat(by || []).some((one) => states.some((s) => s.module === one && (s.state === 'open' || s.state === 'has work')));
+  // A blocker clears the block this round only where it is open or has work the round can still hand out: work the store holds
+  // frozen (or settled) is carried into the next round, so a block on it is carried too (else the round never reports done).
+  const clearable = (by) => [].concat(by || []).some((one) => states.some((s) => s.module === one
+    && (s.state === 'open' || (s.state === 'has work' && !s.frozen && !s.settled))));
   const lines = states.map((s) => {
     if (s.state === 'finished') return { done: true, line: `${s.module}: finished (${s.why})` };
     if (s.state === 'blocked') {

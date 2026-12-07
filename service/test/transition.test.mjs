@@ -91,10 +91,12 @@ test('table 3 — in-progress: test runs, cause-gating, the design-question thre
   r = S('in-progress', 'job.tests', { passed: false }, { cause: 'held-flaw' });
   assert.deepEqual([r.build_state, types(r)], ['held-flaw', ['design-question->ARCH', 'free-slot']]);
 
-  // cause absent/unknown → no increment, HOLD(cause-unknown) + flag(missing-cause)
+  // v17: cause absent/unknown counts as the job's own (design part 4 §10 counts every failed run): the 3rd is the design question
   for (const cause of [undefined, 'unknown']) {
     r = S('in-progress', 'job.tests', { passed: false, ...(cause ? { cause } : {}) }, cause ? { cause } : {}, F({ own_fail_count: 1 }));
-    assert.deepEqual([r.build_state, r.changed, r.fields.own_fail_count, r.holds, r.flags], ['in-progress', false, 1, ['cause-unknown'], ['missing-cause']], `cause=${cause}`);
+    assert.deepEqual([r.build_state, r.fields.own_fail_count, r.flags], ['in-progress', 2, []], `cause=${cause}`);
+    r = S('in-progress', 'job.tests', { passed: false, ...(cause ? { cause } : {}) }, cause ? { cause } : {}, F({ own_fail_count: 2 }));
+    assert.deepEqual([r.build_state, r.fields.own_fail_count, types(r)], ['held-flaw', 3, ['design-question->ARCH', 'free-slot']], `cause=${cause}`);
   }
 });
 
@@ -306,12 +308,37 @@ test('table 9 — superseded is absorbing', () => {
 // ----------------------------------------------------------------------------------------------------------------------
 // the totality default: any (state, event) not in the table ⇒ flag(impossible) + no change
 // ----------------------------------------------------------------------------------------------------------------------
+test('v17 — a job ending on a held-flaw, frozen or settled module keeps its owed effects; a closed conversion still needs doing', () => {
+  // ARCH decided the design question by merging or closing the job (the slot was already freed)
+  let r = S('held-flaw', 'job.merged', { pr: 1 }, { kind: 'ordinary', session_liveness: 'live' });
+  assert.deepEqual([r.build_state, types(r)], ['merged-frozen', ['archive-session', 'freeze-frontier', 'notice->users']]);
+  r = S('held-flaw', 'job.closed', { pr: 1 }, { session_liveness: 'live' });
+  assert.deepEqual([r.build_state, types(r)], ['needs-work', ['archive-session']]);
+  // an untracked job (opened while frozen or settled) merges or closes: the state stands, its archive and notice are owed
+  for (const bs of ['merged-frozen', 'settled']) {
+    r = S(bs, 'job.merged', { pr: 1 }, { kind: 'ordinary', session_liveness: 'live' });
+    assert.deepEqual([r.build_state, r.flags, types(r)], [bs, [], ['archive-session', 'notice->users']], bs);
+    r = S(bs, 'job.merged', { pr: 1 }, { kind: 'conversion', session_liveness: 'live' });
+    assert.deepEqual(types(r), ['archive-session'], bs);
+    r = S(bs, 'job.closed', { pr: 1 }, { session_liveness: 'live' });
+    assert.deepEqual([r.build_state, types(r)], [bs, ['archive-session']], bs);
+    assert.deepEqual(S(bs, 'job.tests', { pr: 1, passed: false }).flags, [], bs);
+  }
+  // a job closed unmerged on a module not yet converted: its conversion is still to do
+  r = S('in-progress', 'job.closed', { pr: 1 }, { converted: false, session_liveness: 'live' });
+  assert.equal(r.build_state, 'needs-conversion');
+  r = S('blocked-provider', 'job.closed', { pr: 1 }, { converted: false, session_liveness: 'live' });
+  assert.equal(r.build_state, 'needs-conversion');
+  // an unblock after the block already ended (a provider merged): benign
+  for (const bs of ['in-progress', 'ready-to-merge']) assert.deepEqual(S(bs, 'job.unblocked', { pr: 1 }).flags, [], bs);
+});
+
 test('totality — an unlisted (state, event) is flag(impossible) + no change', () => {
   const impossible = [
     ['blocked-provider', 'job.opened'],
-    ['held-flaw', 'job.merged'], ['held-flaw', 'job.tests'], ['held-flaw', 'job.blocked'],
-    ['needs-conversion', 'providerref.changed'], ['settled', 'job.tests'], ['settled', 'job.merged'],
-    ['merged-frozen', 'job.tests'], ['merged-frozen', 'job.merged'], ['merged-frozen', 'providerref.changed'],
+    ['held-flaw', 'job.blocked'],
+    ['needs-conversion', 'providerref.changed'],
+    ['merged-frozen', 'providerref.changed'],
   ];
   for (const [bs, k] of impossible) {
     const r = S(bs, k, { pr: 1 });

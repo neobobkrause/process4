@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { close, finishedCmd, nextJob, open, push, roundDoneCmd, branch, stateWrite } from '../lib/commands.mjs';
-import { dropMergedAt, hasConverted, charterAllows, chooseNext, finishedIn, gatingUnknown, moduleStates, providersBlockingConversion, slots, storeSignals } from '../lib/round.mjs';
+import { dropMergedAt, hasConverted, charterAllows, chooseNext, finishedIn, gatingUnknown, moduleStates, providersBlockingConversion, roundDone as roundDoneDirect, slots, storeSignals } from '../lib/round.mjs';
 import { parseBlock } from '../lib/github.mjs';
 import { mark } from '../lib/state.mjs';
 import { git } from '../lib/util.mjs';
@@ -547,4 +547,16 @@ test('push warns when tracked changes were left uncommitted, and is quiet when t
   assert.match(text, /warning: .*uncommitted changes that this push did NOT carry/);
   assert.match(text, /process\/modules\/dates\.md/);        // the tracked edit is named
   assert.doesNotMatch(text, /built\.out/);                  // the untracked (built) file is not flagged
+});
+
+test('roundDone: a block on a module whose work the store holds frozen is carried, so the round can end (audit 7 Dec, fix 4)', () => {
+  const states = [
+    { module: 'a', state: 'blocked', by: 'p', why: 'needs p' },
+    { module: 'p', state: 'has work', frozen: true, why: 'frozen this round' },
+  ];
+  const r = roundDoneDirect({}, states);
+  assert.equal(r.done, true);
+  assert.match(r.lines[0], /carried into the next round/);
+  // the same blocker with work the round can still hand out: the block can clear, the round is not done
+  assert.equal(roundDoneDirect({}, [states[0], { module: 'p', state: 'has work' }]).done, false);
 });

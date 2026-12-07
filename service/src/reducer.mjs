@@ -98,7 +98,10 @@
 // blockInstance), so it now reaches the log instead of 409ing. "Blocked twice" is the design's: a new block naming a module an
 // ENDED block of the same job named (design part 4 §10), not any second job.blocked; a job.blocked while the job is still
 // blocked re-asserts or widens that block (its `by` unioned, no second block, no step). An old log folds as before save that
-// a re-assertion no longer counts as blocked twice.
+// a re-assertion no longer counts as blocked twice. And a full declaration saying a module is not converted no longer resets
+// one whose job is open (in progress, blocked, ready to merge) or whose design question is with ARCH to needs-conversion; and
+// a job closed unmerged on a module not yet converted lands it in needs-conversion, not needs-work (its conversion is still
+// to do, so the next conversion job is taken, not refused as a second conversion).
 import { step } from './transition.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
@@ -355,6 +358,9 @@ function queuePre(s, ev) {
   logEffect(s, { seq: ev.seq, at: ev.at, module: null, pr: ev.body.pr, kind: ev.kind, effects: [], flags: ['lifecycle-before-opened'], holds: [] });
 }
 
+// The states in which a module's job is open, or its design question is with ARCH: a declaration does not reset them (v17).
+const JOB_HELD = new Set(['in-progress', 'blocked-provider', 'ready-to-merge', 'held-flaw']);
+
 // A block ends: the modules it named are kept, so a later block naming one of them is "blocked twice" (v17).
 function endBlock(j) {
   if (j.blocked) j.blocked_past = [...new Set([...(j.blocked_past || []), ...[].concat(j.blocked.by)])];
@@ -481,7 +487,10 @@ export function apply(s, ev) {
           // a module (ground truth says not converted) returns it to needs-conversion. Terminal `superseded` is left alone.
           if ('converted' in m && bs !== 'superseded') {
             if (converted && bs === 'needs-conversion') bs = 'needs-work';
-            else if (!converted && bs !== 'needs-conversion') bs = 'needs-conversion';
+            // v17: never from a state with the module's job open (or its design question): its conversion is not merged, so
+            // "not converted" is true of it, and resetting it hid the open job from the machine (civicsmith, 4 Dec: capture,
+            // content, entities and events shown needs-conversion, their tests, blocks and unblocks folded as before-opened).
+            else if (!converted && bs !== 'needs-conversion' && !JOB_HELD.has(bs)) bs = 'needs-conversion';
           }
           next.build_state = bs;
           if (bs !== prev.build_state) recordMove(s, ev, m.name, 'module.declared', {}, null, prev.build_state, bs, !!prev.reentry_pending, !!prev.reentry_pending); // v14
@@ -647,7 +656,7 @@ export function apply(s, ev) {
       if (b.nothing_to_change === true) { j.nothing_to_change = true; answer(s, j.module, at, 'nothing-to-change', b.pr); } // v14
       // The DONE predicate is fed (v10): a nothing-to-change close settles only where the store can prove DONE with nothing
       // else open; otherwise it lands in needs-work and a later round boundary proves it (fail-safe).
-      if (s.modules[j.module]) routeStep(s, j.module, 'job.closed', b, { done: doneOf(s, j.module), has_other_open_work: hasOtherOpenWork(s, j.module, b.pr), session_liveness: livenessOf(s, j.session) }, ev, b.pr);
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.closed', b, { done: doneOf(s, j.module), has_other_open_work: hasOtherOpenWork(s, j.module, b.pr), session_liveness: livenessOf(s, j.session), converted: !!s.modules[j.module].converted }, ev, b.pr);
       break;
     }
     case 'tranche.dropped': {

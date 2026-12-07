@@ -73,6 +73,7 @@ export function step(buildState, fields0, event, conditions = {}) {
     provider_job_open = false,          // a provider job naming an item this module uses is still open
     blocked_twice = false,              // this job has been blocked a second time (or a flaw handed back twice)
     conversion_reverted = false,        // tranche.dropped: this module's conversion merged at/before the drop
+    converted = true,                   // job.closed: the module's conversion has merged (v17; an unconverted module still needs it)
     // 'live' | 'ended' | 'archived' | 'none' (the job names no session: history, nothing to archive — the 4 Dec decision) |
     // null (a session named but absent from the store) — absent HOLDs archive-session + flag(stale-slot), fail-safe.
     session_liveness = null,
@@ -100,7 +101,9 @@ export function step(buildState, fields0, event, conditions = {}) {
   // design question; provider/held-flaw route out; an absent/unknown cause HOLDs and does NOT increment.
   const failRun = () => {
     const c = cause || 'unknown';
-    if (c === 'own-instability') {
+    // v17: an unknown cause counts as the job's own, as design part 4 §10 counts every failed run. Nothing classifies a cause
+    // as own-instability, so a module that could not pass never reached its third strike and held its slot for ever.
+    if (c === 'own-instability' || c === 'unknown') {
       const next = (fields.own_fail_count || 0) + 1;
       return next >= 3
         ? { to: 'held-flaw', fields: F({ own_fail_count: next }), effects: [fx('free-slot'), fx('design-question->ARCH')] }
@@ -108,7 +111,7 @@ export function step(buildState, fields0, event, conditions = {}) {
     }
     if (c === 'provider') return { to: 'blocked-provider', effects: [fx('free-slot')] };
     if (c === 'held-flaw') return { to: 'held-flaw', effects: [fx('free-slot'), fx('design-question->ARCH')] };
-    return { to: 'in-progress', holds: ['cause-unknown'], flags: ['missing-cause'] }; // unknown/absent: no increment
+    return { to: 'in-progress', holds: ['cause-unknown'], flags: ['missing-cause'] }; // an unrecognised cause: no increment
   };
 
   // A close lands in the plan (needs-work) unless the DONE predicate holds with no other open work (settled). free-slot only
@@ -116,8 +119,20 @@ export function step(buildState, fields0, event, conditions = {}) {
   const closeLanding = (freeSlot) => {
     const arch = archive();
     const effects = [...(freeSlot ? [fx('free-slot')] : []), ...arch.effects];
-    const to = (body.nothing_to_change === true && done && !has_other_open_work) ? 'settled' : 'needs-work';
+    // A job closed unmerged on a module not yet converted leaves its conversion still to do (v17: it landed in needs-work,
+    // where the conversion's next job was refused as a second conversion and hidden from the machine — civicsmith, 4 Dec).
+    const to = !converted ? 'needs-conversion'
+      : (body.nothing_to_change === true && done && !has_other_open_work) ? 'settled' : 'needs-work';
     return { to, effects, flags: arch.flags, holds: arch.holds };
+  };
+
+  // A job opened while its module was frozen or settled (flagged there, so untracked) merges or closes: the module's state
+  // stands, but the job's owed effects are kept — its session's archive, and a non-conversion merge's notice to its users
+  // (v17: the totality default dropped them as impossible; civicsmith's log has 100 such merges and closes).
+  const untrackedEnd = (merged) => {
+    const arch = archive();
+    const effects = [...arch.effects, ...(merged && jobKind !== 'conversion' ? [fx('notice->users')] : [])];
+    return { effects, flags: arch.flags, holds: arch.holds };
   };
 
   // A split supersedes this module; the successors carry the work. free-slot where a slot was held (states 3, 6).
@@ -180,6 +195,7 @@ export function step(buildState, fields0, event, conditions = {}) {
         ? (fields.notice_open ? { holds: ['notice-unanswered'] } : { to: 'ready-to-merge' })
         : failRun()),
       'job.blocked': () => ({ to: 'blocked-provider', effects: [fx('free-slot')] }),
+      'job.unblocked': () => ({}), // v17: an unblock after its block already ended (a provider merged): benign
       'notice.arrived': () => ({ fields: F({ notice_open: true }) }), // invalidates any prior pass
       'requirement.changed': () => ({}),
       'test.evolved': () => ({}),
@@ -224,6 +240,8 @@ export function step(buildState, fields0, event, conditions = {}) {
       'tranche.dropped': () => dropped(),
       'round.advanced': roundPasses,
       'providerref.changed': record, 'iface.changed-by-job': record, 'test.moved': record, // benign (PR 5): recorded
+      // v17: ARCH decided the question by merging or closing the job; the slot was freed when it was held
+      'job.merged': () => mergeTo(false), 'job.closed': () => closeLanding(false), 'job.tests': () => ({}),
     },
     // 6. ready-to-merge (holds a slot; a pass stands)
     'ready-to-merge': {
@@ -233,6 +251,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'notice.arrived': () => ({ to: 'in-progress', fields: F({ notice_open: true }) }), // the pass no longer stands
       'job.tests': () => (body.passed === true ? {} : failRun()), // a repeat pass: the pass still stands (PR 3 ruling (1))
       'job.blocked': () => ({ to: 'blocked-provider', effects: [fx('free-slot')] }),
+      'job.unblocked': () => ({}), // v17: an unblock after its block already ended: benign
       'job.closed': () => closeLanding(true), // a slot was held
       'module.split': () => splitTo(true),
       'round.advanced': roundPasses,
@@ -258,6 +277,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'tranche.dropped': () => dropped(),
       'job.opened': () => ({ fields: F({ reentry_pending: true }), flags: ['job-on-frozen-module'] }),
       'iface.changed-by-job': record, // benign (PR 5): the merge's own interface change, on the module it froze
+      'job.merged': () => untrackedEnd(true), 'job.closed': () => untrackedEnd(false), 'job.tests': () => ({}), // v17
     },
     // 8. settled (out of plan; the re-entry origin)
     'settled': {
@@ -270,6 +290,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'module.split': () => splitTo(false),
       'tranche.dropped': () => dropped(),
       'job.opened': () => ({ flags: ['job-on-settled-module'] }), // re-enter via a change-signal first
+      'job.merged': () => untrackedEnd(true), 'job.closed': () => untrackedEnd(false), 'job.tests': () => ({}), // v17
     },
     // 9. superseded (terminal, absorbing)
     'superseded': {

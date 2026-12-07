@@ -665,6 +665,22 @@ test('statuses takes the slot number from the standing-notes record, as the dash
   assert.equal(dashboard(s, { notes }).slots.number, 0);
 });
 
+test('an open conversion job stays tracked through a reconcile and a close-and-reopen (v17; civicsmith capture, 4 Dec)', () => {
+  const s = fold([
+    mods(4, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm3', kind: 'conversion' }),
+    ev('20:01', 'job.blocked', { pr: 1, by: 'm1', why: 'needs m1' }),
+    mods(4, 0), // a reconcile: m3 is not converted (true: its conversion is open), which must not reset its machine
+    ev('20:02', 'job.closed', { pr: 1 }), // the conversion is closed unmerged and redone in a new pull request
+    ev('20:03', 'job.opened', { pr: 2, module: 'm3', kind: 'conversion' }),
+    mods(4, 0),
+    ev('20:04', 'job.tests', { pr: 2, passed: true, cause: 'unknown' }),
+  ]);
+  assert.equal(s.modules.m3.build_state, 'ready-to-merge');
+  assert.ok(s.slot_holders.m3, 'the reopened conversion holds its slot');
+  assert.ok(!(s.effects_log || []).some((x) => (x.flags || []).some((f) => ['second-conversion', 'lifecycle-before-opened', 'impossible'].includes(f))));
+});
+
 test('a re-block lands as a new block; a re-assertion of the block in force is one block, not blocked twice (v17)', () => {
   const base = [
     mods(4, 0),
