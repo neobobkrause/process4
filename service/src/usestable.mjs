@@ -16,8 +16,17 @@
 // they are rebuilt only when their form changes (or on /admin/rebuild), then in bounded steps across requests
 // (`usesRebuildStep`), readers told meanwhile to read the files; (3) a set sent as a change against the current set is formed
 // here from its base's rows and made current only where it matches its header (`usesSettle`, `usesSwitch`).
-import { applyUses, keptUsesSets, liveUsesSets } from './reducer.mjs';
-import { applyDelta, digest, reassemble, rowNames, setDigest } from './usesrows.mjs';
+//
+// Uses data out of GitHub, part 2 (PROCESS #74; reducer.mjs, its uses part): the tables also keep the rows of each module's set
+// on each branch and of the before and after sets of each merge until its notify is done, all under their own set ids. A set
+// sent as a change on a branch is formed by copying its base's kept rows (its base stays: the current set, or the branch's
+// earlier set), as is a set formed from a base that stays live (a merge's before or after set); otherwise the base's rows are
+// moved, as before. A merge that makes a branch set current only re-points `uses_current` (its rows stay under their set id),
+// and one that leaves a module none deletes its `uses_current` row. A module's rows are asked for by its current set, its set
+// on a branch, or a merge's before or after set (`usesModuleQuery`): whole, a page of rows, or only their identities. A log
+// without the branch kinds gives the very tables it gave before, so their form is unchanged.
+import { applyUses, keptUsesSets, liveUsesSets, usesTouched } from './reducer.mjs';
+import { applyDelta, digest, reassemble, rowId, rowNames, setDigest } from './usesrows.mjs';
 
 /**
  * The form of the uses tables. Raise it when what the tables hold for an event changes (their columns, the row form, which
@@ -28,6 +37,8 @@ export const USES_FORM_VERSION = 1;
 /** The bytes (of event bodies read, and of rows moved forming a changed set) one rebuild step takes on, one event at least. */
 export const USES_REBUILD_BUDGET = 8 * 1024 * 1024;
 export const USES_KINDS = new Set(['uses.set', 'uses.slice', 'uses.current']);
+/** The kinds the uses state follows (reducer.mjs applyUses): a set's parts, the branch kinds, and notify.done (past sets). */
+export const USES_REPLAY_KINDS = new Set([...USES_KINDS, 'uses.merged', 'uses.closed', 'uses.none', 'notify.done']);
 
 export const USES_TABLES = [
   'CREATE TABLE IF NOT EXISTS uses_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, module TEXT NOT NULL, sid TEXT NOT NULL, slice INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL)',
@@ -52,17 +63,21 @@ export function usesTableReset(q) { usesTableInit(q); for (const t of NAMES) q(`
 
 const marks = (xs) => xs.map(() => '?').join(', ');
 
+// A set formed from a change (its entry, current or on a branch, names a base): its parts' rows are not added again.
+const formed = (s, module, set) => [s.uses_index?.[module], ...Object.values(s.uses_branch || {}).map((on) => on[module])].some((e) => e?.set === set && e.base);
+
 /**
  * One event's effect on the tables, applied after the fold has applied it to `s` (its state now); `plan` a changed set's
- * formation already worked out (usesSettle). Other kinds: nothing. Answers the work done, in bytes of rows written or moved.
+ * formation already worked out (usesSettle); `modules` the modules it touches (reducer.mjs usesTouched, read before the fold
+ * applied it; where not given, a set's part, uses.current or uses.none names its own). Other kinds: nothing. Answers the work
+ * done, in bytes of rows written or moved.
  */
-export function usesTableApply(q, s, ev, plan = null) {
-  if (!USES_KINDS.has(ev.kind)) return 0;
+export function usesTableApply(q, s, ev, plan = null, modules = null) {
+  if (!USES_REPLAY_KINDS.has(ev.kind)) return 0;
   const b = ev.body;
   let work = 0;
-  const cur = s.uses_index?.[b.module];
-  if (ev.kind === 'uses.current') work += usesSwitch(q, s, b.module, b.set, plan);
-  else if (liveUsesSets(s, b.module).includes(b.set) && !(cur?.set === b.set && cur.base)) {
+  if (ev.kind === 'uses.current') work += usesSwitch(q, s, b.module, b.set, plan, b.branch ?? null);
+  else if (USES_KINDS.has(ev.kind) && liveUsesSets(s, b.module).includes(b.set) && !formed(s, b.module, b.set)) {
     // (a retired part's stub carries no head, row or removed identity: it adds nothing, and its set is no longer live)
     if (ev.kind === 'uses.set') { if (b.head) q('INSERT INTO uses_heads (module, sid, head) VALUES (?, ?, ?) ON CONFLICT(module, sid) DO UPDATE SET head = excluded.head', b.module, b.set, JSON.stringify(b.head)); }
     else if (!q('SELECT 1 AS x FROM uses_rows WHERE module = ? AND sid = ? AND slice = ? UNION ALL SELECT 1 AS x FROM uses_gone WHERE module = ? AND sid = ? AND slice = ? LIMIT 1', b.module, b.set, b.slice, b.module, b.set, b.slice).length) {
@@ -75,16 +90,23 @@ export function usesTableApply(q, s, ev, plan = null) {
       for (const rid of b.gone || []) q('INSERT INTO uses_gone (module, sid, slice, rid) VALUES (?, ?, ?, ?)', b.module, b.set, b.slice, rid);
     }
   }
-  // only the module's live sets stay: a set superseded by a newer complete one, or dropped while arriving, goes; the removed
-  // identities only of the sets still arriving
-  const live = liveUsesSets(s, b.module);
-  const not = live.length ? ` AND sid NOT IN (${marks(live)})` : '';
-  for (const t of ['uses_rows', 'uses_names', 'uses_heads']) q(`DELETE FROM ${t} WHERE module = ?${not}`, b.module, ...live);
-  const arriving = live.filter((x) => x !== s.uses_index?.[b.module]?.set);
-  q(`DELETE FROM uses_gone WHERE module = ?${arriving.length ? ` AND sid NOT IN (${marks(arriving)})` : ''}`, b.module, ...arriving);
-  const now = s.uses_index?.[b.module]?.set;
-  if (now) q('INSERT INTO uses_current (module, sid) VALUES (?, ?) ON CONFLICT(module) DO UPDATE SET sid = excluded.sid', b.module, now);
+  const own = USES_KINDS.has(ev.kind) || ev.kind === 'uses.none' ? [b.module] : [];
+  for (const m of modules ?? own) usesKeepLive(q, s, m);
   return work;
+}
+
+// Only the module's live sets stay: a set superseded by a newer complete one, dropped while arriving, gone with its branch or
+// ended with its merge's notify, goes; the removed identities only of the sets still arriving. `uses_current` names the
+// module's current set (re-pointed where a merge made a branch set current), and holds no row for a module with none.
+function usesKeepLive(q, s, module) {
+  const live = liveUsesSets(s, module);
+  const not = live.length ? ` AND sid NOT IN (${marks(live)})` : '';
+  for (const t of ['uses_rows', 'uses_names', 'uses_heads']) q(`DELETE FROM ${t} WHERE module = ?${not}`, module, ...live);
+  const arriving = Object.values(s.uses_pending || {}).filter((p) => p.module === module).map((p) => p.set);
+  q(`DELETE FROM uses_gone WHERE module = ?${arriving.length ? ` AND sid NOT IN (${marks(arriving)})` : ''}`, module, ...arriving);
+  const now = s.uses_index?.[module]?.set;
+  if (now) q('INSERT INTO uses_current (module, sid) VALUES (?, ?) ON CONFLICT(module) DO UPDATE SET sid = excluded.sid', module, now);
+  else q('DELETE FROM uses_current WHERE module = ?', module);
 }
 
 /**
@@ -107,17 +129,19 @@ export function usesPlan(q, module, set, base) {
 }
 
 /**
- * The module's sets sent as a change that are ready (every part arrived), based on its current set, and whose formation
- * matches their header (row count and digest), latest first: [{ set, base, plan }]. The object appends `uses.current` for the
- * first (the fold then makes it current); one that does not match stays pending, and the base stays current (fail-safe).
+ * The module's sets sent as a change that are ready (every part arrived), based on its current set (a set on a branch: on the
+ * current set or on the branch's own set of the module), and whose formation matches their header (row count and digest),
+ * latest first: [{ set, base, branch?, plan }]. The object appends `uses.current` for them (usesFollow; the fold then makes
+ * each the branch's set, or current); one that does not match stays pending, and its base stays (fail-safe).
  */
 export function usesSettle(q, s, module) {
   const cur = s.uses_index?.[module]?.set;
-  const ready = Object.values(s.uses_pending || {}).filter((p) => p.module === module && p.ready && p.base && p.base === cur).sort((x, y) => y.seq - x.seq);
+  const based = (p) => p.base === cur || (p.branch != null && p.base === s.uses_branch?.[p.branch]?.[module]?.set);
+  const ready = Object.values(s.uses_pending || {}).filter((p) => p.module === module && p.ready && p.base && based(p)).sort((x, y) => y.seq - x.seq);
   const out = [];
   for (const p of ready) {
     const plan = usesPlan(q, module, p.set, p.base);
-    if (plan.ok && plan.rows.length === p.rows && setDigest(plan.rows) === p.digest) out.push({ set: p.set, base: p.base, plan });
+    if (plan.ok && plan.rows.length === p.rows && setDigest(plan.rows) === p.digest) out.push({ set: p.set, base: p.base, ...(p.branch != null ? { branch: p.branch } : {}), plan });
   }
   return out;
 }
@@ -125,11 +149,21 @@ export function usesSettle(q, s, module) {
 // `uses.current`, after the fold made the set current: its rows are the base's kept rows (moved to it, at their new places)
 // and its own added ones; the base's removed rows go. In a replay over retired parts (a chain later superseded whole) the
 // formation may not fit; the set then keeps its own rows, and a later set replaces them all, as it did when they were live.
-function usesSwitch(q, s, module, set, plan) {
-  const cur = s.uses_index?.[module];
+// On a branch (the set is now the branch's), or where the base stays live (a merge's before or after set), the base keeps its
+// rows: the kept ones are copied to the set instead (new rows, at their new places).
+function usesSwitch(q, s, module, set, plan, branch = null) {
+  const cur = branch == null ? s.uses_index?.[module] : s.uses_branch?.[branch]?.[module];
   if (cur?.set !== set || !cur.base) return 0;
   const p = plan?.ok ? plan : usesPlan(q, module, set, cur.base);
-  if (p.ok) {
+  if (p.ok && (branch != null || liveUsesSets(s, module).includes(cur.base))) {
+    const had = new Map(q('SELECT id, slice, kind, data FROM uses_rows WHERE module = ? AND sid = ?', module, cur.base).map((r) => [r.id, r]));
+    for (const [id, , data] of p.kept) {
+      const r = had.get(id);
+      const text = data ?? r.data;
+      const row = q('INSERT INTO uses_rows (module, sid, slice, kind, data) VALUES (?, ?, ?, ?, ?) RETURNING id', module, set, r.slice, r.kind, text)[0].id;
+      for (const n of rowNames(JSON.parse(text))) q('INSERT INTO uses_names (row, module, sid, name, item) VALUES (?, ?, ?, ?, ?)', row, module, set, n.name, n.item);
+    }
+  } else if (p.ok) {
     for (const id of p.removed) { q('DELETE FROM uses_rows WHERE id = ?', id); q('DELETE FROM uses_names WHERE row = ?', id); }
     q('UPDATE uses_rows SET sid = ? WHERE module = ? AND sid = ?', set, module, cur.base);
     q('UPDATE uses_names SET sid = ? WHERE module = ? AND sid = ?', set, module, cur.base);
@@ -141,30 +175,34 @@ function usesSwitch(q, s, module, set, plan) {
 
 /** The event the object writes for a checked set (its key, kind, body and the hash stored with it). */
 export function usesCurrentEvent(module, c) {
-  const body = { module, set: c.set, base: c.base };
+  const body = { module, set: c.set, base: c.base, ...(c.branch != null ? { branch: c.branch } : {}) };
   return { key: `uses.current:${module}:${c.set}`, kind: 'uses.current', body, actor: 'p4-state', hash: digest([JSON.stringify(['uses.current', JSON.stringify(body), 'p4-state'])]) };
 }
 
 /**
- * The object's follow-up to a uses event of `module` it has folded (and, unless its tables are rebuilding, tabled): a ready
- * change set that matches is made current (`append(event, plan)` appends, folds and tables the object's own `uses.current`),
- * then every set the module kept before (`before`, reducer.mjs keptUsesSets) and keeps no longer is retired.
+ * The object's follow-up to a uses event of `module` it has folded (and, unless its tables are rebuilding, tabled): each
+ * branch's latest ready change set that matches is made the branch's set, then a ready change set of the main line that
+ * matches is made current (`append(event, plan)` appends, folds and tables the object's own `uses.current`; a branch's first,
+ * while its base may still be the current set); then every set the module kept before (`before`, reducer.mjs keptUsesSets)
+ * and keeps no longer is retired. Answers { made (the set made current, or null), branches? (the sets made a branch's), ... }.
  */
 export function usesFollow(q, s, module, before, { rebuilding = false, append }) {
-  let made = null;
+  let made = null; const branches = []; const on = new Set();
   if (!rebuilding) {
-    const c = usesSettle(q, s, module)[0];
+    const next = () => usesSettle(q, s, module).find((x) => x.branch != null && !on.has(x.branch));
+    for (let c = next(); c; c = next()) { on.add(c.branch); append(usesCurrentEvent(module, c), c.plan); branches.push(c.set); }
+    const c = usesSettle(q, s, module).find((x) => x.branch == null);
     if (c) { append(usesCurrentEvent(module, c), c.plan); made = c.set; }
   }
   const kept = keptUsesSets(s, module);
   const gone = before.filter((x) => !kept.includes(x));
-  return { made, ...usesRetire(q, s, module, gone) };
+  return { made, ...(branches.length ? { branches } : {}), ...usesRetire(q, s, module, gone) };
 }
 
 /**
  * Correction (1): retires the events of a module's sets `sets` (none of them kept: superseded, or dropped while arriving) to
- * small stubs — a slice to { module, commit, reader_version, set, slice, of, base?, superseded_by, retired }, a header to the
- * same with its blob, slice and row counts (and digest) but no head — as the old blocks were (retirePlan below). Not a delete:
+ * small stubs — a slice to { module, commit, reader_version, set, slice, of, base?, branch?, superseded_by, retired }, a header
+ * to the same with its blob, slice and row counts (and digest) but no head — as the old blocks were (retirePlan below). Not a delete:
  * each event keeps its seq, key and stored hash (of its old body), so a replay of the old event still collapses as a
  * duplicate; the fold reads a stub as the part it stands for (it reads no row), so a refold gives the same state, and the
  * tables, which keep only live sets, the same rows. Found by their natural keys (`uses.slice:<module>:<set>:<i>`,
@@ -177,14 +215,16 @@ export function usesRetire(q, s, module, sets) {
   const f = (x) => `json_extract(body, '$.${x}') AS "${x}"`;
   for (const set of sets) {
     const found = [
-      ...q(`SELECT seq, length(body) AS n, ${['module', 'set', 'commit', 'reader_version', 'slice', 'of', 'base', 'retired'].map(f).join(', ')} FROM events WHERE key >= ? AND key < ? AND kind = 'uses.slice'`, `uses.slice:${module}:${set}:`, `uses.slice:${module}:${set};`),
-      ...q(`SELECT seq, length(body) AS n, ${['module', 'set', 'commit', 'reader_version', 'blob', 'slices', 'rows', 'base', 'digest', 'retired'].map(f).join(', ')} FROM events WHERE key = ? AND kind = 'uses.set'`, `uses.set:${module}:${set}`),
+      ...q(`SELECT seq, length(body) AS n, ${['module', 'set', 'commit', 'reader_version', 'slice', 'of', 'base', 'branch', 'retired'].map(f).join(', ')} FROM events WHERE key >= ? AND key < ? AND kind = 'uses.slice'`, `uses.slice:${module}:${set}:`, `uses.slice:${module}:${set};`),
+      ...q(`SELECT seq, length(body) AS n, ${['module', 'set', 'commit', 'reader_version', 'blob', 'slices', 'rows', 'base', 'digest', 'branch', 'retired'].map(f).join(', ')} FROM events WHERE key = ? AND kind = 'uses.set'`, `uses.set:${module}:${set}`),
     ];
     for (const e of found) {
       if (e.module !== module || e.set !== set || e.retired) continue;
+      // (a branch set's stub names its branch, and a whole set's its digest where it had one: it folds as the part did)
+      const on = e.branch != null ? { branch: e.branch } : {};
       const stub = 'slices' in e
-        ? { module, commit: e.commit, reader_version: e.reader_version, blob: e.blob, set, slices: e.slices, rows: e.rows, ...(e.base ? { base: e.base, digest: e.digest } : {}), superseded_by: by, retired: true }
-        : { module, commit: e.commit, reader_version: e.reader_version, set, slice: e.slice, of: e.of, ...(e.base ? { base: e.base } : {}), superseded_by: by, retired: true };
+        ? { module, commit: e.commit, reader_version: e.reader_version, blob: e.blob, set, slices: e.slices, rows: e.rows, ...(e.base ? { base: e.base, digest: e.digest } : e.digest ? { digest: e.digest } : {}), ...on, superseded_by: by, retired: true }
+        : { module, commit: e.commit, reader_version: e.reader_version, set, slice: e.slice, of: e.of, ...(e.base ? { base: e.base } : {}), ...on, superseded_by: by, retired: true };
       const text = JSON.stringify(stub);
       q('UPDATE events SET body = ? WHERE seq = ?', text, e.seq);
       retired += 1; bytes += e.n - text.length;
@@ -224,9 +264,9 @@ export function usesRebuildStart(q, top) {
 
 /**
  * One bounded step of a rebuild: the uses events after the cursor, in order, folded into the replay's own uses state (the
- * uses kinds alone: reducer.mjs applyUses) and applied to the tables, until about `budget` bytes are done (one event at
- * least); the cursor and that state are kept in uses_meta for the next step. Once it reaches the log's end, the tables stand
- * at it and readers read them again. Answers { done, seq, of, steps }.
+ * uses kinds alone, and notify.done: reducer.mjs applyUses) and applied to the tables, until about `budget` bytes are done
+ * (one event at least); the cursor and that state are kept in uses_meta for the next step. Once it reaches the log's end, the
+ * tables stand at it and readers read them again. Answers { done, seq, of, steps }.
  */
 export function usesRebuildStep(q, budget = USES_REBUILD_BUDGET) {
   const m = usesMeta(q);
@@ -234,13 +274,15 @@ export function usesRebuildStep(q, budget = USES_REBUILD_BUDGET) {
   const st = JSON.parse(m.state);
   const top = q('SELECT COALESCE(MAX(seq), 0) AS m FROM events')[0].m;
   let seq = m.seq; let work = 0; let end = false;
+  const kinds = [...USES_REPLAY_KINDS];
   while (!end && work < budget) {
-    const page = q("SELECT seq, at, kind, body FROM events WHERE seq > ? AND kind IN ('uses.set', 'uses.slice', 'uses.current') ORDER BY seq LIMIT 8", seq);
+    const page = q(`SELECT seq, at, kind, body FROM events WHERE seq > ? AND kind IN (${marks(kinds)}) ORDER BY seq LIMIT 8`, seq, ...kinds);
     if (!page.length) { end = true; break; }
     for (const r of page) {
       const ev = { seq: r.seq, at: r.at, kind: r.kind, body: JSON.parse(r.body) };
+      const touched = usesTouched(st, ev);
       applyUses(st, ev);
-      work += r.body.length + usesTableApply(q, st, ev);
+      work += r.body.length + usesTableApply(q, st, ev, null, touched);
       seq = r.seq;
       if (work >= budget) break;
     }
@@ -296,21 +338,66 @@ export function usesRowsQuery(q, s, { names, items, kinds, after = 0, limit = US
   return { seq: s.seq, rows: p.rows.map((r) => ({ module: r.module, set: r.sid, row: JSON.parse(r.data) })), next: p.next };
 }
 
+// The identities answer (`ids`): at most this many rows to a page, and about this many bytes of their JSON read for it.
+export const USES_IDS_MAX = 8000;
+const USES_IDS_READ = 4 * 1024 * 1024;
+
+const refuse = (msg) => { const e = new Error(msg); e.status = 400; throw e; };
+
+/**
+ * Which set of each module a question reads (pure over the fold): its current set; with `branch`, the branch's set of the
+ * module, or its current set where the branch has none for it; with `pr` and `side` (before or after), the set that merge
+ * replaced or the set it made current, kept until its notify is done. Answers module -> { set, entry } (entry what the store
+ * says of the set), { none: true } (the module has no set on that side), or null (not known: missing).
+ */
+function usesSideOf(s, { branch = null, pr = null, side = null } = {}) {
+  if (branch != null && pr != null) refuse('ask by branch or by pr and side, not both');
+  if ((pr != null) !== (side != null) || (side != null && side !== 'before' && side !== 'after')) refuse('ask by pr with side=before or side=after');
+  const cur = (x) => (s.uses_index?.[x] ? { set: s.uses_index[x].set, entry: s.uses_index[x] } : null);
+  if (branch != null) {
+    return (x) => {
+      const e = s.uses_branch?.[branch]?.[x];
+      if (e?.none) return { none: true };
+      return e ? { set: e.set, entry: { ...e, of: 'branch' } } : cur(x) && { ...cur(x), entry: { ...cur(x).entry, of: 'current' } };
+    };
+  }
+  if (pr != null) {
+    return (x) => {
+      const p = (s.uses_past?.[x] || []).find((y) => String(y.pr) === String(pr));
+      if (!p || (side === 'after' && p.stale)) return null;
+      const set = side === 'before' ? p.set : p.after;
+      if (!set) return { none: true };
+      const known = side === 'before' ? { set, ...p.was } : s.uses_index?.[x]?.set === set ? s.uses_index[x] : (() => { const o = (s.uses_past[x] || []).find((y) => y.set === set); return o ? { set, ...o.was } : { set }; })();
+      return { set, entry: { ...known, of: side, pr: p.pr } };
+    };
+  }
+  return cur;
+}
+
 /**
  * Named modules' own uses: each one's current set (its index entry and header) and its rows, read on from `after` (a
  * bounded answer, `next` for the rest). With `whole`, each module's uses file put together again from its rows instead
- * (for an export or a rebuild), as many whole modules as fit an answer, one at least; the rest named `deferred`.
+ * (for an export or a rebuild), as many whole modules as fit an answer, one at least; the rest named `deferred`. With `ids`,
+ * only each row's place and identity — [k, i, p, id] (usesrows.mjs rowId), by module — a page at a time: the base a change
+ * against the set is worked out from. With `branch`, or `pr` and `side`, another set of each module than its current one
+ * (usesSideOf): each set's entry then says which (`of`), and the modules with none on that side are named in `none`.
  */
-export function usesModuleQuery(q, s, { modules, after = 0, limit = USES_ROWS_MAX, cap = USES_ANSWER_BYTES, whole = false } = {}) {
+export function usesModuleQuery(q, s, { modules, after = 0, limit = USES_ROWS_MAX, cap = USES_ANSWER_BYTES, whole = false, ids = false, branch = null, pr = null, side = null } = {}) {
   const ms = bounded('modules', list(modules));
-  if (!ms.length) { const e = new Error('name a module (modules=a,b)'); e.status = 400; throw e; }
-  const m = ms.map(() => '?').join(', ');
-  const heads = Object.fromEntries(q(`SELECT h.module AS module, h.head AS head FROM uses_heads h JOIN uses_current c ON c.module = h.module AND c.sid = h.sid WHERE h.module IN (${m})`, ...ms).map((r) => [r.module, JSON.parse(r.head)]));
-  const sets = {};
-  for (const x of ms) if (s.uses_index?.[x] && heads[x]) sets[x] = { ...s.uses_index[x], head: heads[x] };
-  const missing = ms.filter((x) => !sets[x]);
+  if (!ms.length) refuse('name a module (modules=a,b)');
+  const other = branch != null || pr != null || side != null;
+  const of = usesSideOf(s, { branch: branch || null, pr: pr ?? null, side: side || null });
+  const sets = {}; const none = [];
+  for (const x of ms) {
+    const a = of(x);
+    if (a?.none) { none.push(x); continue; }
+    const h = a && q('SELECT head FROM uses_heads WHERE module = ? AND sid = ?', x, a.set)[0];
+    if (h) sets[x] = { ...a.entry, head: JSON.parse(h.head) };
+  }
+  const missing = ms.filter((x) => !sets[x] && !none.includes(x));
+  const named = other ? { none } : {};
   const rowsOf = (mods, from, n) => q(`SELECT r.id AS id, r.module AS module, r.sid AS sid, r.data AS data FROM uses_rows r
-    JOIN uses_current c ON c.module = r.module AND c.sid = r.sid WHERE r.module IN (${mods.map(() => '?').join(', ')}) AND r.id > ? ORDER BY r.id LIMIT ?`, ...mods, from, n);
+    WHERE r.id > ? AND (${mods.map(() => '(r.module = ? AND r.sid = ?)').join(' OR ')}) ORDER BY r.id LIMIT ?`, from, ...mods.flatMap((x) => [x, sets[x].set]), n);
   if (whole) {
     const files = {}; const deferred = [];
     let bytes = 0;
@@ -320,12 +407,19 @@ export function usesModuleQuery(q, s, { modules, after = 0, limit = USES_ROWS_MA
       files[x] = reassemble(sets[x].head, rows.map((r) => JSON.parse(r.data)));
       bytes += rows.reduce((t, r) => t + r.data.length, 0);
     }
-    return { seq: s.seq, sets, files, deferred, missing };
+    return { seq: s.seq, sets, files, deferred, missing, ...named };
+  }
+  const have = Object.keys(sets);
+  if (ids) {
+    const n = Math.max(1, Math.min(Number(limit) || USES_IDS_MAX, USES_IDS_MAX));
+    const p = have.length ? page(rowsOf(have, Number(after) || 0, n + 1), n, USES_IDS_READ) : { rows: [], next: null };
+    const out = {};
+    for (const r of p.rows) { const row = JSON.parse(r.data); (out[r.module] ||= []).push([row.k, row.i, row.p ?? null, rowId(row)]); }
+    return { seq: s.seq, sets, ids: out, next: p.next, missing, ...named };
   }
   const n = Math.max(1, Math.min(Number(limit) || USES_ROWS_MAX, USES_ROWS_MAX));
-  const have = Object.keys(sets);
   const p = have.length ? page(rowsOf(have, Number(after) || 0, n + 1), n, Number(cap) || USES_ANSWER_BYTES) : { rows: [], next: null };
-  return { seq: s.seq, sets, rows: p.rows.map((r) => ({ module: r.module, set: r.sid, row: JSON.parse(r.data) })), next: p.next, missing };
+  return { seq: s.seq, sets, rows: p.rows.map((r) => ({ module: r.module, set: r.sid, row: JSON.parse(r.data) })), next: p.next, missing, ...named };
 }
 
 /**

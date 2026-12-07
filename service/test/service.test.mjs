@@ -476,6 +476,38 @@ test('uses corrections (1) and (3): a change set is formed by the object, checke
   assert.deepEqual(noIds(after), noIds(before));
 });
 
+// Uses data out of GitHub, part 2 (usesbranch.test.mjs has the behaviour, on the same code in memory): the object's routes
+// carry it — the index's caps, a branch's change set formed by the object's own uses.current, the module question by branch,
+// by pr and side and for identities, the merge and its notify, and a rebuild to the same answers.
+test('uses branch sets through the object: caps, a branch change set formed by the object, the module by branch, merged, by pr and side, identities, notify.done, a rebuild', async () => {
+  const { wholeSet, changeSet, usesFile: file } = await import('./usesmem.mjs');
+  const c = w('usesbr');
+  assert.deepEqual((await c.uses()).caps, { branch_sets: 1 });
+  const a = wholeSet('orders', C1, B1, file('orders', 20));
+  await send(c, a.events);
+  const b = changeSet('orders', C2, null, a.set, file('orders', 20), file('orders', 20, 4), { branch: 'work/x' });
+  for (const e of b.events) await c.append(e.kind, e.body, { key: e.key });
+  const own = (await c.events({ limit: 100 })).at(-1);
+  assert.deepEqual([own.kind, own.actor, own.body], ['uses.current', 'p4-state', { module: 'orders', set: b.set, base: a.set, branch: 'work/x' }]);
+  const idx = await c.uses();
+  assert.deepEqual([idx.modules.orders.set, idx.branch['work/x'].orders.set], [a.set, b.set]);
+  assert.deepEqual((await c.usesModule({ modules: 'orders', branch: 'work/x', whole: true })).files.orders, file('orders', 20, 4));
+  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, file('orders', 20));
+  await c.append('uses.merged', { branch: 'work/x', pr: 7, commit: C3, head: C2 }, { key: 'uses.merged:work/x:7' });
+  assert.deepEqual((await c.usesModule({ modules: 'orders', pr: 7, side: 'before', whole: true })).files.orders, file('orders', 20));
+  assert.deepEqual((await c.usesModule({ modules: 'orders', pr: 7, side: 'after', whole: true })).files.orders, file('orders', 20, 4));
+  assert.equal((await c.usesModule({ modules: 'orders', ids: true })).ids.orders.length, b.rows);
+  assert.ok((await c.usesRows({ names: 'dates' })).rows.every((r) => r.set === b.set));
+  await assert.rejects(c.usesModule({ modules: 'orders', pr: 7 }), (e) => e.status === 400);
+  await c.append('notify.done', { pr: 7 }, { key: 'notify.done:7' });
+  assert.deepEqual((await c.uses()).past, {});
+  assert.deepEqual((await c.usesModule({ modules: 'orders', pr: 7, side: 'before' })).missing, ['orders']);
+  const before = { idx: await c.uses(), mod: await c.usesModule({ modules: 'orders', whole: true }), state: await reader(svc.keys.reader)('/p/usesbr/state') };
+  await fetch(`${svc.url}/p/usesbr/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.import}` } });
+  await untilBuilt(c);
+  assert.deepEqual(noIds({ idx: await c.uses(), mod: await c.usesModule({ modules: 'orders', whole: true }), state: await reader(svc.keys.reader)('/p/usesbr/state') }), noIds(before));
+});
+
 test('uses correction (2): a reducer version change refolds the fold alone (the uses tables untouched, their row ids the same); a form change rebuilds them in bounded steps across requests, readers told to read the files meanwhile, to the same answers; alarms carry a rebuild on without requests', async () => {
   const dir = mkdtempSync(fileURLToPath(new URL('../.form-', import.meta.url)));
   const persist = join(dir, 'do');
