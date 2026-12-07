@@ -10,7 +10,8 @@ verified each finding against the code. PROCESS #70 records them here before pro
    a close with nothing to change, and a walk's end; but the design refills only after a merge (part 2 §3 step 8; the
    decision record `round.md`, point 1). In a merge jam each of the others strands a freed slot. `round.mjs` `slots()`
    frees rightly; nothing hands out the next job. **Fix:** ARCH refills a slot freed by any of those events, limits
-   allowing. A change to design part 2 §3 and §5 and to `round.md`: it needs the owner's marked word.
+   allowing. A change to design part 2 §3 and §5 and to `round.md`: it needs the owner's marked word. **The owner chose A,
+   no change** ("Decision: slot refill: A", 7 Dec 2026; recorded in `round.md`).
 2. **A failing module that never escalates.** The live test path always sends `cause: 'unknown'` (`testrun.mjs`); the
    reducer's `failRun` (`transition.mjs`) escalates only `own-instability` (third strike → held-flaw → ARCH). An unknown
    cause stays in progress with no count, so a module that cannot pass holds its slot for ever. Design part 4 §10 counts
@@ -40,6 +41,9 @@ verified each finding against the code. PROCESS #70 records them here before pro
    block, so a reconcile of a block already in the store is harmless; and "blocked twice" is the design's: by the same
    other module as an ended block (part 4 §10), not any second block. A service fix: the Worker is redeployed after the
    merge, and civicsmith's next `reconcile` lands capture's block.
+
+**civicsmith's version move** (so capture's re-block lands): put to the owner as A (no change) or B (move now, then
+reconcile); he chose B ("Decision: move civicsmith: B", 7 Dec 2026), the instruction his to give civicsmith's coordinator.
 
 ## Two more, found by folding civicsmith's log (PROCESS #70)
 
