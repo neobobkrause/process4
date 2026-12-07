@@ -24,7 +24,7 @@ Not telling the others is safe. For a module kept to the standard, every way its
 Rules for the tool that finds the change:
 
 1. Users are found by reading their uses files.
-2. A place outside the standard is told only of a change to a module it names, until its conversion clears it. A place that names none tells no one: a break through it, or through a global or singleton the module never imports, is caught by tests already run — the module's next job, the walks.
+2. A place outside the standard hears of a change to a module it names. Until its conversion has cleared the module's places, one that names none may refer to the module's transitive providers (an unresolved computed import, to every earlier module); after, it tells no one, and a break through it, or through a global or singleton never imported, is caught by tests already run.
 3. A bound that a kind of value cannot express is written on its own marked line in the comment. A change to those words is a change to the interface. In the owner's words: "If those words are changing, then there must be a reason why. It must be that that interface is changing, right?"
 4. Code that checks or builds what crosses a module's interface says, in a comment, which kind it checks or builds.
 5. A call by name uses a written-out name through the provider's one table of its operations, the tables gathered into one list.

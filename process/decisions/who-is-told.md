@@ -5,9 +5,9 @@
 1. **Who uses what** is worked out by the tool from each module's code and tests, kept to the coding standard (S1 to S13,
    R1 to R22 and the type checker's settings, build text 2c), and recorded in the module's uses file at every push of its
    jobs and in every change ARCH makes to it. Who is told is a lookup of the changed items in the later modules' uses
-   files, directly or through a middle module that passes the item on. A place outside the standard is told only of a change
-   of a module it names, until its conversion clears it, with workers (decision 2-C of 7 December 2026; a place naming none
-   tells no one); a module with no uses file yet, of every change of an earlier module it imports. A module's first job under the standard is its conversion. Whether each facility of Node
+   files, directly or through a middle module that passes the item on. A place outside the standard is told of a change of a
+   module it names; one naming none, as `^` or `*`, only until its module's conversion has cleared its places, with
+   workers (decision 2-C phased per module, 7 December 2026); a module with no uses file yet, of every change of an earlier module it imports. A module's first job under the standard is its conversion. Whether each facility of Node
    and workerd stays inside the program or reaches outside it is fixed in the tool; ARCH names the product's boundary
    modules and classifies the packages it uses, in its facility list. This replaces the rule that the
    tool infers uses from plain code and that no list is kept by hand (design part 2, section 7, rule 1), and retires
@@ -180,3 +180,6 @@ them not at all, C A now and clear the places module by module; in PROCESS #73's
 whether to record his unmarked "Decision C, but I believe that clearing the places module by module should be done
 during the conversion, perhaps in workers"): "Decision: 2-C, with each module's places cleared during its conversion,
 using workers." — 7 December 2026.
+On 2-C once measured (on the unconverted proof, telling only places that name the provider missed 15 needed users, 0
+before; on the converted proof no new miss; options 0 merge as built, 1 phase it per module, 2 have the tool name the
+module first): "Decision: 2-C phased per module." — 7 December 2026.

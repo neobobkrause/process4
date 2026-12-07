@@ -138,7 +138,7 @@ function modulesToWrite(root, baseTree, headTree, base, head, job) {
  * file is made.
  * `readers`: how many processes read the modules (by default, readersFor).
  */
-export function writeUsesFiles(ctx, branch, { job = null, base = null, readers = null } = {}) {
+export function writeUsesFiles(ctx, branch, { job = null, base = null, readers = null, conversion = false } = {}) {
   const root = ctx.root;
   const cfg = loadConfig(root, 'HEAD');
   if (!cfg || !loadModules(root, cfg, 'HEAD').length) return [];
@@ -170,7 +170,11 @@ export function writeUsesFiles(ctx, branch, { job = null, base = null, readers =
     const read = readAllUses(headTree, ids, head, join(tmp, 'uses-read'), readers);
     for (const id of ids) {
       const data = read.get(id);
-      if (sameUses(readUses(root, id, { cfg: headTree.cfg, ref: 'HEAD' }), data)) continue;
+      const old = readUses(root, id, { cfg: headTree.cfg, ref: 'HEAD' });
+      // `cleared`: a conversion job has written this module's file, clearing what places it could (the owner's decision
+      // 2-C phased per module, 7 Dec 2026); from then its places that name no module tell no one. Kept once set.
+      if (old?.cleared || (conversion && id === job)) data.cleared = true;
+      if (sameUses(old, data)) continue;
       written.push({ module: id, file: writeUses(root, id, data, { cfg: headTree.cfg }), data });
     }
   } finally {

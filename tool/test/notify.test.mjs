@@ -436,6 +436,17 @@ test('a module named through a middle module is told; a place outside the standa
   // A change that only names an item's meaning, with no file changed, tells no place outside the standard of it.
   const m = notice(before, before, 'dates', { filesChanged: false, named: [{ item: 'parseDay', line: 'a; b', found: 'named' }] });
   assert.deepEqual(m.told.map((t) => t.user), ['orders']);
+  // Once a conversion has cleared loose's places (`cleared`), a place naming no module tells no one; one naming dates
+  // still does (the owner's decision 2-C phased per module, 7 Dec 2026).
+  const cleared = { ...files['process/modules/loose.uses.json'], cleared: true };
+  const c1 = { ...files, 'process/modules/loose.uses.json': cleared };
+  write(before, c1);
+  write(after, { ...c1, 'src/dates/index.mjs': `${DATES()}\n/** @returns {number} */\nexport function today() { return 1; }\n` });
+  assert.deepEqual(notice(before, after, 'dates').told.map((t) => t.user), ['late']);
+  const c2 = { ...files, 'process/modules/loose.uses.json': { ...cleared, outside: [{ ...cleared.outside[0], mayRefer: ['dates'] }] } };
+  write(before, c2);
+  write(after, { ...c2, 'src/dates/index.mjs': `${DATES()}\n/** @returns {number} */\nexport function today() { return 1; }\n` });
+  assert.deepEqual(notice(before, after, 'dates').told.map((t) => t.user), ['loose', 'late']);
 });
 
 test('an order fault is a use of a later module: the earlier module that holds it hears of any change to that module\'s files', () => {
