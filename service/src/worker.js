@@ -107,8 +107,9 @@ export class P4StateProduct extends DurableObject {
   // The events after `seq` into the fold, and into the uses tables too where `tables` (the tables stand where the fold does);
   // else the fold alone, reading no uses row (FOLD_BODY).
   foldFrom(seq, tables = true) {
-    for (const r of this.sql.exec(`SELECT seq, at, kind, actor, ${tables ? 'body' : `${FOLD_BODY} AS body`} FROM events WHERE seq > ? ORDER BY seq`, seq)) {
-      const ev = { seq: r.seq, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) };
+    // The key goes in with the event: the fold reads a block's own time from it (reducer v18 keyTime).
+    for (const r of this.sql.exec(`SELECT seq, key, at, kind, actor, ${tables ? 'body' : `${FOLD_BODY} AS body`} FROM events WHERE seq > ? ORDER BY seq`, seq)) {
+      const ev = { seq: r.seq, key: r.key, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) };
       apply(this.state, ev);
       if (tables) { usesTableApply(this.q, this.state, ev); usesMetaAt(this.q, ev.seq); }
     }
@@ -131,7 +132,7 @@ export class P4StateProduct extends DurableObject {
     if (this.sql.exec('SELECT 1 AS x FROM events WHERE key = ?', e.key).toArray().length) return;
     const at = this.stamp();
     const seq = this.sql.exec('INSERT INTO events (key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq', e.key, at, at, e.kind, e.actor, JSON.stringify(e.body), e.hash).one().seq;
-    this.take({ seq, at, kind: e.kind, actor: e.actor, body: e.body }, plan);
+    this.take({ seq, key: e.key, at, kind: e.kind, actor: e.actor, body: e.body }, plan);
   }
 
   // One bounded step of the uses tables' rebuild, alone in its transaction. Once done, each module's ready change set is
@@ -161,7 +162,7 @@ export class P4StateProduct extends DurableObject {
 
   foldUntil(t) {
     const st = initial();
-    for (const r of this.sql.exec(`SELECT seq, at, kind, actor, ${FOLD_BODY} AS body FROM events WHERE at <= ? ORDER BY seq`, t)) apply(st, { seq: r.seq, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) });
+    for (const r of this.sql.exec(`SELECT seq, key, at, kind, actor, ${FOLD_BODY} AS body FROM events WHERE at <= ? ORDER BY seq`, t)) apply(st, { seq: r.seq, key: r.key, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) });
     return st;
   }
 
@@ -194,7 +195,7 @@ export class P4StateProduct extends DurableObject {
     try {
       return this.ctx.storage.transactionSync(() => {
         const seq = this.sql.exec('INSERT INTO events (key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq', key, at, received, kind, actor, text, hash).one().seq;
-        this.take({ seq, at, kind, actor, body });
+        this.take({ seq, key, at, kind, actor, body });
         if (kind === 'record.put') this.sql.exec('INSERT INTO records (key, data, seq, at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq, at = excluded.at', body.key, JSON.stringify(body.data ?? null), seq, at);
         this.saveSnapshot();
         return json({ seq, at, duplicate: false }, 201);

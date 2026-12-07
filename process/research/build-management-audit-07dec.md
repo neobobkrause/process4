@@ -101,6 +101,8 @@ backend already checked (`jobWaits`), only the store path skipped it; (4) a bloc
 text 5b §5), kept through a record's rewrite; the store takes the block's time from its key, ends a block that arrives after
 its provider merged, and replaces a block ARCH writes again (as the tool does, not a union); reconcile repairs a lost
 unblock; (6) a refused spooled event is set aside and the flush goes on; (8) a 5xx or 429 spools. 5, 7 and 9: no change.
+Found at the deploy: the object passed no event's key into the fold, so the block's own time never took effect live
+(capture's 02:51 block showed 04:06); fixed (worker.js), with a test through the object, and refolded (reducer v19).
 
 Sound: the shared job facts' keys and bodies agree between live and import; the notice, uses-set, record and session keys;
 on the store path the tool follows the store's build state.
