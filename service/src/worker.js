@@ -3,7 +3,7 @@
 // derived views from the folded state. Local prototype only: run with Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, usesIndex } from './views.mjs';
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex } from './views.mjs';
 import { keptUsesSets } from './reducer.mjs';
 import { USES_FORM_VERSION, USES_KINDS, USES_REBUILD_BUDGET, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, usesFollow, usesRetireAll,
   usesMeta, usesMetaSet, usesMetaAt, usesRebuildStart, usesRebuildStep } from './usestable.mjs';
@@ -302,10 +302,13 @@ export class P4StateProduct extends DurableObject {
         case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, kinds: q.kinds, after: q.after, limit: q.limit }));
         case 'GET /uses/module': if (this.rebuilding) rebuilding(); return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, whole: ['on', '1', 'true'].includes(q.whole) }));
         case 'GET /statuses': {
-          // the slot number lives in the standing-notes record, as for the dashboard below
-          const r = this.sql.exec('SELECT data FROM records WHERE key = ?', 'standing-notes').toArray()[0];
-          const v = r ? JSON.parse(r.data) : null;
-          return json(statuses(s, { now, notes: v?.data ?? v }));
+          // the slot number lives in the standing-notes record, as for the dashboard below; and the standing roles come from
+          // the roles record, as the dashboard's do (the owner's decision, panel-age.md): inferred from session facts they named
+          // old holders with false conflicts (civicsmith, 7 Dec: coordinator #39, ARCH #61, ROOT #24 after their successors).
+          const out = statuses(s, { now, notes: rec('standing-notes') });
+          const roles = rec('roles');
+          if (roles) out.roles = rolesFromRecord(s, roles);
+          return json(out);
         }
         case 'GET /dashboard': {
           // round, the owner's stop and the slot number live in the shared-state RECORDS (stored as { data, words } by
