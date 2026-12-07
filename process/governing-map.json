@@ -1618,9 +1618,9 @@
       "path": "process/areas/research-rounds.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1556,
+      "bytes": 1779,
       "header": null,
-      "lines": 16,
+      "lines": 18,
       "last_section": null,
       "homes": [
         {
@@ -1642,6 +1642,11 @@
           "subject": "**The build-management audit (7 Dec)** — `build-management-audit-07dec.md`: eight",
           "line": 14,
           "key": "process/areas/research-rounds.md§the build management audit 7 dec build management"
+        },
+        {
+          "subject": "**Making build management load-bearing** — `load-bearing-07dec.md`: why it",
+          "line": 17,
+          "key": "process/areas/research-rounds.md§making build management load bearing load bearing 07dec"
         }
       ]
     },
