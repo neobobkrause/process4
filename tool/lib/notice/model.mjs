@@ -29,16 +29,17 @@ export function globTest(patterns) {
  *  round and round. Some container filesystems report such a symlink as a real directory through readdir's d_type, so the
  *  guard is on the real path, not on the entry kind, which the filesystem may get wrong (civicsmith pdf-reader #8, 3 Dec
  *  2026: `p4 check` overflowed the stack on a worktree whose `node_modules` symlinked back into the checkout). */
-function walk(root, rel = '', seen = new Set()) {
+function walk(root, rel = '', seen = new Set(), out = []) {
   const dir = path.join(root, rel);
-  let real; try { real = fs.realpathSync(dir); } catch { return []; }
-  if (seen.has(real)) return [];
+  let real; try { real = fs.realpathSync(dir); } catch { return out; }
+  if (seen.has(real)) return out;
   seen.add(real);
-  const out = [];
+  // One list for the whole walk, never a folder's list spread into push: a spread of some 100,000 paths overflows the
+  // stack (civicsmith capture-requests #3, 7 Dec 2026: six worker worktrees under .claude/worktrees).
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.name === 'node_modules' || e.name === '.git') continue;
     const r = rel ? `${rel}/${e.name}` : e.name;
-    if (e.isDirectory()) out.push(...walk(root, r, seen));
+    if (e.isDirectory()) walk(root, r, seen, out);
     else if (e.isFile()) out.push(r);
   }
   return out;
