@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { JOB_MARK, branch, open, push } from '../lib/commands.mjs';
+import { JOB_MARK, branch, open, push, ready } from '../lib/commands.mjs';
 import { testCmd } from '../lib/testrun.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
 import { git } from '../lib/util.mjs';
@@ -41,7 +41,7 @@ test('push --blocked sends job.blocked with the block\'s by and why', () => {
   assert.equal(push(ctx, { _: ['dates refuses a leap day'], blocked: 'dates' }), 0);
   const ev = svc.posted.find((e) => e.kind === 'job.blocked');
   assert.ok(ev, 'a job.blocked event was posted');
-  assert.equal(ev.key, `import:job.blocked:${pr.number}:2026-11-20T10:00:00Z`); // keyed by this block's instance
+  assert.match(ev.key, new RegExp(`^import:job\\.blocked:${pr.number}:\\d{4}-\\d\\d-\\d\\dT[\\d:]+Z$`)); // keyed by this block's own time
   assert.deepEqual(ev.body, { pr: pr.number, by: 'dates', why: 'dates refuses a leap day' });
 });
 
@@ -76,7 +76,11 @@ test('a job blocked, unblocked and blocked again sends two blocks under distinct
   gh.s.time = '2026-12-07T01:50:00Z';
   assert.equal(push(ctx, { _: ['needs acquisition and provenance'], blocked: ['dates', 'prices'] }), 0);
   const keys = svc.posted.filter((e) => /^job\.(un)?blocked$/.test(e.kind)).map((e) => e.key);
-  assert.deepEqual(keys, ['import:job.blocked:1:2026-12-04T10:28:00Z', 'import:job.unblocked:1:2026-12-04T10:28:00Z', 'import:job.blocked:1:2026-12-07T01:50:00Z']);
+  // each block is keyed by its own time (blocked.at); the unblock by the block it ends; the second block is a fact of its own
+  const inst = (k) => k.split(':').slice(3).join(':');
+  assert.deepEqual(keys.map((k) => k.split(':').slice(0, 3).join(':')), ['import:job.blocked:1', 'import:job.unblocked:1', 'import:job.blocked:1']);
+  assert.equal(inst(keys[1]), inst(keys[0]));
+  assert.notEqual(inst(keys[2]), inst(keys[0]));
 });
 
 test('push on a work/ branch (not a job) sends no job event', () => {
@@ -91,7 +95,7 @@ test('push on a work/ branch (not a job) sends no job event', () => {
   assert.equal(svc.posted.length, 0);
 });
 
-test('test sends job.tests with passed and the commit as the key\'s extra', () => {
+test('test sends job.tests with passed and the run (commit, minute, result, failed runs) as the key\'s extra', () => {
   const root = makeRepo(serviceFiles());
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
   git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
@@ -108,12 +112,13 @@ test('test sends job.tests with passed and the commit as the key\'s extra', () =
   assert.equal(testCmd(ctx, pr.number, { runner }), 0);
   const ev = svc.posted.find((e) => e.kind === 'job.tests');
   assert.ok(ev, 'a job.tests event was posted');
-  assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}`);
-  // the cause rides the mirror body, defaulting to unknown where the caller supplied none (PR 1 plumbing)
-  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'unknown' });
+  // the key names the run (commit, written minute, result, failed runs), so a re-run at the same head is its own fact
+  assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}:2026-11-20T10:00Z:pass:0`);
+  // the cause rides the mirror body, defaulting to unknown where the caller supplied none (PR 1 plumbing); ran_at names the run
+  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'unknown', ran_at: '2026-11-20T10:00Z' });
 });
 
-test('test sends the supplied cause on the job.tests mirror body (commit key preserved)', () => {
+test('test sends the supplied cause on the job.tests mirror body', () => {
   const root = makeRepo(serviceFiles());
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
   git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
@@ -128,8 +133,8 @@ test('test sends the supplied cause on the job.tests mirror body (commit key pre
   const runner = () => [{ name: 'orders', ok: true, passed: 1, failed: 0, code: 0, check: { code: 0, out: '' } }];
   assert.equal(testCmd(ctx, pr.number, { runner, cause: 'provider' }), 0);
   const ev = svc.posted.find((e) => e.kind === 'job.tests');
-  assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}`); // commit-keyed fold preserved
-  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'provider' });
+  assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}:2026-11-20T10:00Z:pass:0`);
+  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'provider', ran_at: '2026-11-20T10:00Z' });
 });
 
 // v8: the live open mirror sends the CANONICAL shared fact job.opened {pr, module} (byte-identical to the import/reconcile
@@ -175,4 +180,21 @@ test('open sends a canonical job.opened plus separate job.kind and job.starter',
   } finally {
     if (was === undefined) delete process.env.CLAUDE_CODE_REMOTE_SESSION_ID; else process.env.CLAUDE_CODE_REMOTE_SESSION_ID = was;
   }
+});
+
+test('ready with no test run needed tells the store as a pass, so the store can merge the job (audit 2, 1)', () => {
+  const root = makeRepo(serviceFiles());
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  const gh = fakeGitHub();
+  const svc = fakeService();
+  const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
+  const pr = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh.addComment('o/product', pr.number, block(JOB_MARK, { module: 'orders', work: ['R2'], kind: 'ordinary' }));
+  pr.head.sha = git(['rev-parse', 'HEAD'], { cwd: root }); // no module file changed: scope nothing
+  assert.equal(ready(ctx, pr.number), 0);
+  const ev = svc.posted.find((e) => e.kind === 'job.tests');
+  assert.ok(ev, 'a job.tests answer was posted');
+  assert.equal(ev.key, `import:job.tests:${pr.number}:${pr.head.sha}:none`);
+  assert.deepEqual([ev.body.passed, ev.body.answered], [true, 'no test run needed']);
 });

@@ -214,16 +214,17 @@ export function push(ctx, a) {
   const prOf2 = (what) => ctx.gh.prForBranch(ctx.slug, name) || fail(`${name} has no open pull request to ${what}`);
   if (a.blocked !== undefined) {
     const pr = prOf2('record the block on');
-    const written = writeJobRecord(ctx, pr.number, { blocked: { by: by.length === 1 ? by[0] : by, why: words.reason } });
+    const at = new Date(ctx.nowMs()).toISOString().replace(/\.\d+Z$/, 'Z');
+    const written = writeJobRecord(ctx, pr.number, { blocked: { by: by.length === 1 ? by[0] : by, why: words.reason, at } });
     ctx.log(`recorded on pull request ${pr.number}: blocked by ${by.join(' and ')}`);
     // The live mirror (fail-safe, a no-op without a service): the job's block, so the store's open_no_session/owed views
     // see it blocked. The body matches `state import`'s job.blocked (by, why), and so does the key: this block's instance.
-    if (JOB.test(name)) sendJobEvent(ctx, 'blocked', pr.number, { pr: pr.number, by: by.length === 1 ? by[0] : by, why: words.reason }, { extra: blockInstance(written) });
+    if (JOB.test(name)) sendJobEvent(ctx, 'blocked', pr.number, { pr: pr.number, by: by.length === 1 ? by[0] : by, why: words.reason }, { extra: blockInstance(written, { at }) });
   }
   if (a.unblocked !== undefined) {
     const pr = prOf2('record on');
     const was = jobRecordOf(ctx.gh.comments(ctx.slug, pr.number));
-    const ended = was?.data?.blocked ? blockInstance(was.comment) : null; // the block this ends, read before the write
+    const ended = was?.data?.blocked ? blockInstance(was.comment, was.data.blocked) : null; // the block this ends, read before the write
     const written = writeJobRecord(ctx, pr.number, { unblocked: a.unblocked });
     ctx.log(`recorded on pull request ${pr.number}: going on (${a.unblocked})`);
     // The live mirror (fail-safe, a no-op without a service): the block ended by ARCH's decision (design part 2 §3), so the
@@ -239,9 +240,26 @@ export function push(ctx, a) {
   }
   if (nothing !== undefined) {
     const pr = prOf2('record on');
-    recordNoticeNeedsNoChange(ctx, pr.number, nothing.trim(), noticeNamed(a.notice));
+    const value = recordNoticeNeedsNoChange(ctx, pr.number, nothing.trim(), noticeNamed(a.notice));
+    if (JOB.test(name)) answerToStore(ctx, pr, value);
   }
   return 0;
+}
+
+// The live mirror of a notice answered as needing no change: where the job's recorded pass (or no record needed) now stands
+// for the notices, tell the store as a pass, so its notice hold clears and the job can merge — the answer sent nothing, so the
+// store held the job for ever (the second audit of 7 Dec, finding 1). Fail-safe: a no-op without a service, and where the
+// record does not stand (the job must still run its tests) nothing is sent.
+function answerToStore(ctx, pr, value) {
+  if (!base(loadConfig(ctx.root) || {}).url) return;
+  try {
+    const { jobBlock, jobRecord, record } = recordsOf(ctx, pr.number);
+    const st = recordStands(record?.data, pr.head.sha, jobBlock, { usesOnly: usesOnly(ctx.root, pr.head.ref), jobRecord });
+    if (!st.ok && recordNeed(scopeForPR(ctx, pr, { jobBlock, related: false }), jobBlock, jobRecord).needed) return;
+    sendJobEvent(ctx, 'tests', pr.number, { pr: pr.number, passed: true, count: record?.data?.passed ?? 0, cause: 'unknown', answered: 'notice needs no change' }, { extra: `${pr.head.sha}:answered:${value.notice_seq}` });
+  } catch (e) {
+    ctx.log(`note: the answer was recorded on GitHub but not told to the state service (${e.message}); the job's next p4 test tells it`);
+  }
 }
 
 /** The notice count a job names with --notice <n> (the last notice it read), or null where it names none. */
@@ -269,7 +287,11 @@ function recordNoticeNeedsNoChange(ctx, n, why, named = null, record = null) {
   if (named !== null && named > seq) fail(`the job block of pull request ${n} counts ${seq} notice(s); there is no notice ${named}`);
   const value = { notice_seq: named ?? seq, why };
   // `record`, where given, is what the record says beside it (close's nothing_to_change); else it keeps what it says
-  writeJobRecord(ctx, n, { ...(record ?? jobRecordOf(comments)?.data ?? {}), notice_needs_no_change: value });
+  // A block the record carries keeps its own time through the rewrite (else the rewrite re-arms a block a merge had ended).
+  const had = jobRecordOf(comments);
+  const kept = { ...(record ?? had?.data ?? {}) };
+  if (kept.blocked && !kept.blocked.at) kept.blocked = { ...kept.blocked, at: blockInstance(had?.comment) };
+  writeJobRecord(ctx, n, { ...kept, notice_needs_no_change: value });
   ctx.log(`recorded on pull request ${n}: the notice(s) that reached the job, to notice ${value.notice_seq}, need no change (${why}); its recorded pass stands for them${value.notice_seq < seq ? `; notice(s) ${value.notice_seq + 1} to ${seq} still need the job's answer` : ''}`);
   return value;
 }
@@ -520,6 +542,9 @@ export function ready(ctx, n) {
   const pr = ctx.gh.getPR(ctx.slug, n);
   if (pr.draft) fail(`pull request ${n} is still a draft`);
   ctx.log(`pull request ${n} is ${pr.state} and ready; the required run ${requiredCheck(ctx.root)} has been asked for`);
+  // The live mirror: a job ready with no test run needed stands as a pass would, so the store can merge it (it reached
+  // ready-to-merge only on a passing job.tests, so such a job held in-progress for ever: the second audit of 7 Dec, 1).
+  if (!st.ok && JOB.test(pr.head?.ref || '')) sendJobEvent(ctx, 'tests', n, { pr: n, passed: true, count: 0, cause: 'unknown', answered: 'no test run needed' }, { extra: `${pr.head.sha}:none` });
   if (jobBlock?.kind === 'conversion') conversionReport(ctx, pr, jobBlock.module);
   return 0;
 }
@@ -651,14 +676,12 @@ export function stopGate(ctx, records) {
   if (stop && stop.stopped) fail(`the owner's stop stands${stop.words ? `: "${stop.words}"` : ''}; the tool declines work until it is lifted (A5)`);
 }
 
-// A job's merge waits for the modules it uses (design part 2, section 8; build text 1b, command 6). First its tests must
-// stand after every notice that reached it: refused (exit 1) when a notice came after they ran. Then the direct
+// A job's merge waits for the modules it uses (design part 2, section 8; build text 1b, command 6), once merge has found its
+// tests stand after every notice that reached it: the direct
 // providers it uses, earlier in the order, read at the tranche branch's newest commit and at the job's head commit (the
 // union): each with an open job that is not blocked holds it. Not theirs in turn (the Group 1-6 fold, 3e); a transitive
 // ripple is carried by the notice after the provider merges. Returns the jobs it waits for, as lines.
 function jobWaits(ctx, pr, module) {
-  const { jobBlock, jobRecord, record } = recordsOf(ctx, pr.number);
-  if (noticeAfterTests(record?.data, jobBlock, jobRecord)) fail(`a notice reached ${module}'s job after its tests ran; it must run p4 test again`);
   const store = recordStore(ctx);
   const issue = store.findIssue();
   const view = readView(ctx, { records: issue ? store.readAll(issue) : {} });
@@ -693,6 +716,11 @@ export function merge(ctx, n) {
     // administrative merge — a record of the owner's words (the stop itself among them), the version-move config, the state
     // config — is not development; it lands while stopped so an update can proceed and the stop can be recorded (part 6 §7).
     stopGate(ctx, records);
+    // Its tests must stand after every notice that reached it, on either backend (design part 2, sections 3 and 8): the
+    // GitHub's records are the ground. The store path skipped this, leaning on the store's notice_open alone, which fails
+    // open where the notice's send was lost (the second audit of 7 Dec, finding 3).
+    const { jobBlock, jobRecord, record } = recordsOf(ctx, n);
+    if (noticeAfterTests(record?.data, jobBlock, jobRecord)) fail(`a notice reached ${module}'s job after its tests ran; it must run p4 test again`);
     const cfg = loadConfig(ctx.root) || {};
     if (base(cfg).url) {
       // The service backend decides the wait from the merge-queue view (y off, matching the design: any open provider job
@@ -872,7 +900,7 @@ function handOutNext(ctx, store, issue, records, charter, view = readView(ctx, {
   if (pick.ready_again) {
     const pr = view.prs.find((p) => p.number === pick.pull_request);
     const b = view.jobRecord(pr.number);
-    entry = { module: pick.module, state: 'open', pull_request: pr.number, restarted: b.at };
+    entry = { module: pick.module, state: 'open', pull_request: pr.number, restarted: b.blocked?.at || b.at }; // as blockOf reads it
     ctx.log(`module: ${pick.module}`);
     const names = [].concat(b.blocked.by).join(' and ');
     ctx.log(`branch: ${pr.head.ref} (its job is ready again: the block by ${names} ended when ${names} merged)`);

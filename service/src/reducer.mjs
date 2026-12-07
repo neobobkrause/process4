@@ -97,15 +97,17 @@
 // v17: a job blocked again (blocked, unblocked, blocked) is a second block, keyed by its own instance (tool jobevents.mjs
 // blockInstance), so it now reaches the log instead of 409ing. "Blocked twice" is the design's: a new block naming a module an
 // ENDED block of the same job named (design part 4 §10), not any second job.blocked; a job.blocked while the job is still
-// blocked re-asserts or widens that block (its `by` unioned, no second block, no step). An old log folds as before save that
+// blocked re-asserts that block (no second block, no step; v18 takes the new `by`, as the tool does, not a union). An old log folds as before save that
 // a re-assertion no longer counts as blocked twice. And a full declaration saying a module is not converted no longer resets
 // one whose job is open (in progress, blocked, ready to merge) or whose design question is with ARCH to needs-conversion; and
 // a job closed unmerged on a module not yet converted lands it in needs-conversion, not needs-work (its conversion is still
 // to do, so the next conversion job is taken, not refused as a second conversion).
+// v18: a test fact names its run (ran_at) and the store keeps one entry per run (the same run re-sent is not a second);
+// blocks keep their own time on the two paths (see job.blocked and job.unblocked). An old log folds as under v17.
 import { step } from './transition.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
-export const REDUCER_VERSION = 17;
+export const REDUCER_VERSION = 18;
 
 // The bounded tail of s.effects_log kept in the folded state (PR 3 ruling (6)): the log is a diagnostic readout, never read back
 // by the fold, so an old entry falling off it changes no state.
@@ -361,6 +363,12 @@ function queuePre(s, ev) {
 // The states in which a module's job is open, or its design question is with ARCH: a declaration does not reset them (v17).
 const JOB_HELD = new Set(['in-progress', 'blocked-provider', 'ready-to-merge', 'held-flaw']);
 
+// The time a block's key names (import:job.blocked:<pr>:<ISO time>), or null for a key without one.
+function keyTime(ev) {
+  const m = /^import:job\.blocked:[^:]+:(\d{4}-\d\d-\d\dT[\d:.]+Z)$/.exec(ev && ev.key || '');
+  return m && !Number.isNaN(Date.parse(m[1])) ? m[1] : null;
+}
+
 // A block ends: the modules it named are kept, so a later block naming one of them is "blocked twice" (v17).
 function endBlock(j) {
   if (j.blocked) j.blocked_past = [...new Set([...(j.blocked_past || []), ...[].concat(j.blocked.by)])];
@@ -587,7 +595,14 @@ export function apply(s, ev) {
     case 'job.tests': {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
-      j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown' });
+      // v18: a run the store already holds is not a second run. A test fact now names its run (ran_at, the record's written
+      // minute) and is keyed by it; the same run sent before under the older commit-only key (no ran_at) is matched by its
+      // result and count within a quarter hour of ran_at, so the first reconcile after the change adds no run, and no failure.
+      if (b.ran_at && j.tests.some((t) => t.ran_at === b.ran_at && t.passed === b.passed)) break;
+      const old = b.ran_at && j.tests.find((t) => !t.ran_at && t.passed === b.passed && (t.count ?? null) === (b.count ?? null)
+        && Math.abs(ms(t.at) - ms(b.ran_at)) <= 15 * 60000);
+      if (old) { old.ran_at = b.ran_at; break; }
+      j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown', ...(b.ran_at ? { ran_at: b.ran_at } : {}) });
       if (b.passed === true) answer(s, j.module, at, 'pass', b.pr); // v14: a pass after a notice answers it
       // The standing() edge (A.6): a pass recorded AFTER the notice that reached the job answers it — notice_open clears, so the
       // pass stands (ready-to-merge). A pass not after it (the notice at/after the run) still HOLDs (notice-unanswered).
@@ -600,13 +615,20 @@ export function apply(s, ev) {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
       const by = [].concat(b.by);
-      if (j.blocked) { // the block still in force, re-asserted or widened (v17): one block, its `by` unioned, no step
-        const all = [...new Set([...[].concat(j.blocked.by), ...by])];
-        j.blocked = { ...j.blocked, by: all.length === 1 ? all[0] : all, why: b.why || j.blocked.why };
+      // v18: the block's time is its own, the instance its key carries (tool jobevents.mjs blockInstance), not the time the
+      // store took the fact: a block spooled or sent by reconcile after its provider merged was stamped later than the merge,
+      // and never ended. A key without an instance (before 7 Dec) keeps the stamp.
+      const since = keyTime(ev) || at;
+      if (j.blocked) { // the block still in force, written again by ARCH: as the tool reads it, the new block replaces it
+        j.blocked = { by: b.by, why: b.why || j.blocked.why, at: keyTime(ev) || j.blocked.at };
         break;
       }
+      // A block that reaches the store after each module it names has merged since it was written (a late send) has
+      // already ended, as the tool's blockOf reads it: kept as an ended block, with no step.
+      const mergedAfter = (m) => Object.values(s.jobs).some((o) => o.module === m && o.state === 'merged' && ms(o.merged_at) > ms(since));
+      if (keyTime(ev) && by.every(mergedAfter)) { j.blocked = { by: b.by, why: b.why || '', at: since }; endBlock(j); break; }
       j.block_count = (j.block_count || 0) + 1;
-      j.blocked = { by: b.by, why: b.why || '', at };
+      j.blocked = { by: b.by, why: b.why || '', at: since };
       // Blocked twice by the same other module (an ended block of this job named it; design part 4 §10): the machine reads it.
       const twice = by.some((m) => (j.blocked_past || []).includes(m));
       if (s.modules[j.module]) routeStep(s, j.module, 'job.blocked', b, { blocked_twice: twice }, ev, b.pr);
@@ -615,6 +637,7 @@ export function apply(s, ev) {
     case 'job.unblocked': {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
+      if (b.from_record && !j.blocked) break; // v18: reconcile's repair of a lost unblock; nothing to end here
       endBlock(j);
       if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: doneOf(s, j.module), pass_stands: passStands(j) }, ev, b.pr);
       break;

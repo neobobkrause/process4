@@ -38,10 +38,13 @@ export function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000, ke
     env: { ...process.env, NODE_USE_ENV_PROXY: '1', NODE_NO_WARNINGS: '1' },
   });
   // "Did not answer" means the service is unreachable (a dead child, a timeout): the spool catches this. An HTTP status is
-  // the service answering, reachable — a refusal (4xx) is a plain failure, never spooled.
+  // the service answering, reachable — a refusal (4xx) is a plain failure, never spooled; but a server error (5xx) or a
+  // "too many requests" (429) is the service not taking the event now, so it is spooled like an outage, not lost (the
+  // second audit of 7 Dec, finding 8).
   if (p.status !== 0) throw unreachable(`the state service did not answer: ${(p.stderr || p.error?.message || '').trim().slice(0, 300)}`);
   let out;
   try { out = JSON.parse(p.stdout); } catch { throw unreachable(`the state service gave no answer: ${String(p.stdout).trim().slice(0, 300)}`); }
+  if (out.status >= 500 || out.status === 429) throw unreachable(`the state service answered ${out.status}${out.body?.error ? `: ${out.body.error}` : ''}; try again later`);
   if (out.status >= 400) fail(`the state service answered ${out.status}${out.body?.error ? `: ${out.body.error}` : ''}`);
   return out.body;
 }
