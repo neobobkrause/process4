@@ -2,11 +2,15 @@
 
 **The rule as it now stands.**
 
-1. **Slots.** New jobs start, earliest in the order first, only while the product's slots in use (its open jobs not
-   recorded blocked, and its live walking sessions) are below the slot number. After a provider's interface change, a
-   module with a notice waiting and no open job, earlier in the order than the latest running job's module, starts its told
-   job at once, above the slot number; a later one waits its turn. After a merge ARCH refills the slot in the same turn
-   (design part 2, sections 3 and 5).
+1. **Slots.** A running job (in-progress) and a live walking session each use a slot; a finished job waiting to merge
+   (ready-to-merge) frees its running slot. New jobs start, earliest in the order first, only while running jobs and walks are
+   below the slot number AND the open jobs (running and waiting to merge) and walks together are below the combined cap,
+   ⌈1.5 × the number⌉ (so the finished-but-unmerged pile stays bounded; the headroom multiple 1.5 — the owner's extra fraction
+   T = 0.5 — is tunable, held by the tool as `SLOT_CAP_MULT` in `tool/lib/round.mjs` and `service/src/views.mjs`). A blocked job
+   uses no slot. After a provider's interface change, a module with a notice waiting and no open job, earlier in the order than
+   the latest running job's module, starts its told job at once, above the limits; a later one waits its turn. After a merge
+   ARCH refills the slot in the same turn (design part 2, sections 3 and 5). On the GitHub backend (no store) a finished job is
+   not told from a running one, so every open job counts as running and the combined cap does not bind — the legacy single cap.
 2. **Merge order.** A ready job merges once no job is open among the modules it uses: the direct providers its uses file names,
    read at the tranche's newest commit and at the job's head, not theirs in turn; a module with no uses file yet waits on
    the earlier modules it imports. `merge` says which job it waits for and merges nothing; ARCH merges once that job has
@@ -30,7 +34,14 @@ Why: the merge wait and the slot rule came with the update of 24 November 2026, 
 subject "A job's tests, the test record and the required check"); the tool read blocks ARCH had ended as blocked and their
 slots as free, and ARCH filled slots by hand (option B of two: A no change; B `push --unblocked`; researched in
 `process/research/blocked-record-not-cleared-23nov.md`); and the verification sweep found that a module whose job handed a
-walk flaw back reached neither "finished" nor a next job, so `round-done` would hang once walks run.
+walk flaw back reached neither "finished" nor a next job, so `round-done` would hang once walks run. On 6 December 2026 the owner found finished jobs waiting to merge still held
+slots (civicsmith: capture running plus content/entities/events waiting = 4 slots), withholding capacity though nothing had
+decided a finished job should hold a slot; the fix frees a finished job's running slot while a headroom cap (⌈1.5 × the
+number⌉) bounds the unmerged pile. Grounds: `process/research/slot-algorithm-06dec.md`.
 
 **The owner's words.** On the round-done gap: "open item 12: decided - close the gap" — 20 November 2026.
 On a block ARCH ended: "Decision: B" — 23 November 2026 (a comment on his page, on option B).
+On the slot algorithm: "Decision: update the job slot algorithm as discussed" — 6 December 2026, in PROCESS #68's session.
+The rule discussed is the two-cap rule above: running + walks below the number, and running + walks + finished below
+⌈1.5 × the number⌉ (the owner's extra fraction T = 0.5); the running sub-cap is kept — he confirmed that with the running
+jobs at the number, nothing new starts.

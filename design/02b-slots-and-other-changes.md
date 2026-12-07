@@ -6,10 +6,10 @@ Part 2's other sections: 1, 2, 3, 4, 6, 7 and 8 in `02-`.
 
 ## 5. Slots
 
-- Eight by default, counted across the account. The owner can change the number by a marked instruction. A product's slots in use are its open jobs that are not recorded blocked, and its live walking sessions.
-- Ready jobs take free slots, earliest in the module order first, only while the slots in use are below the number. Only the owner's marked instruction puts a module ahead. One exception: after a provider's interface change, a module told of it, with no open job, that is earlier in the order than the latest running job's module starts its told job at once, above the number; a later one waits its turn.
-- The standing roles and workers use no slot. Lane sessions use none either, and walking sessions use the slots, since a walk is made when no job is open.
-- When two products run at once, each product's process config names its share of the slots, and the shares add up to the account's number. The default is an equal split. The owner changes a share by a marked instruction. A product does not borrow another's unused share, because no record is shared between two products. **Unproven:** two products have never run at once.
+- Eight by default, across the account; the owner changes it by a marked instruction. A running job and a live walk each use a slot; a finished job awaiting merge frees its slot, a blocked job uses none. Running jobs and walks stay below the number, and with jobs awaiting merge below a headroom above it (the decision record).
+- Ready jobs take free slots, earliest in the module order first, only while both limits have room. Only the owner's marked instruction puts a module ahead. One exception: after a provider's interface change, a module told of it, with no open job, that is earlier in the order than the latest running job's module starts its told job at once, above the limits; a later one waits its turn.
+- Standing roles, workers and lanes use no slot; walking sessions use the slots, since a walk is made when no job is open.
+- When two products run at once, each product's process config names its share of the number (the default an equal split; the owner changes a share by a marked instruction); a product does not borrow another's unused share, as no record is shared. **Unproven:** two products have never run at once.
 
 ## 9. Changes that are not a job's
 

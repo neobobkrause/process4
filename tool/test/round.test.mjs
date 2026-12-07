@@ -88,7 +88,7 @@ test('with no free slot, a told module earlier than the latest running job start
     { module: 'dates', kind: 'notice', from: 'clock', merged: 5, uses: [] }] });
   t.out.length = 0; nextJob(t.ctx);
   assert.deepEqual(t.out.slice(0, 4), ['module: dates', 'branch: job/dates.2', 'work: notice from clock (pull request 5)', 'kind: told']);
-  assert.match(t.out.join('\n'), new RegExp(`dates starts above the slot number \\(1 in use of 1\\): a notice from clock \\(pull request 5\\) waits for it, and it comes before pricing \\(pull request ${p.number}\\), the latest running job\nslots in use 2 of 1`));
+  assert.match(t.out.join('\n'), new RegExp(`dates starts above the slot limit \\(1 running of 1, 1 open of a cap of 2\\): a notice from clock \\(pull request 5\\) waits for it, and it comes before pricing \\(pull request ${p.number}\\), the latest running job\nslots in use 2 of 1`));
   assert.match(t.out.join('\n'), /waiting their turn \(after pricing, the latest running job\): orders, each with a notice waiting/);
   branch(t.ctx, 'job/dates.2');
   open(t.ctx, { _: [], module: 'dates' });

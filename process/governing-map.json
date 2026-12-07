@@ -721,7 +721,7 @@
       "path": "design/02b-slots-and-other-changes.md",
       "group": "design",
       "kind": "section",
-      "bytes": 2616,
+      "bytes": 2612,
       "header": {
         "lines": 20,
         "last": "9. Changes that are not a job's"
@@ -2923,9 +2923,9 @@
       "path": "process/decisions/round.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3411,
+      "bytes": 4862,
       "header": null,
-      "lines": 36,
+      "lines": 47,
       "last_section": null,
       "homes": [
         {

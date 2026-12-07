@@ -99,7 +99,7 @@ function askNext(read) {
     if (untracked.length) L.push(`untracked open jobs: ${untracked.length} — ${untrackedNote}`, ...cut(k, untracked, (r) => `  ${r.module} (${r.pr})`));
     const sl = p.slots || {};
     const stale = (sl.holders || []).filter((h) => h.stale).length;
-    L.push(`slots: ${sl.in_use ?? '?'} in use${stale ? ` (${stale} held by a session the store does not know: kept, fail-safe)` : ''}${(sl.freed || []).length ? `; ${sl.freed.length} freed by a session's end` : ''}`);
+    L.push(`slots: ${sl.in_use ?? '?'} running${sl.finished ? `, ${sl.finished} finished-unmerged` : ''}${sl.number != null ? ` (number ${sl.number}${sl.cap != null ? `, cap ${sl.cap}` : ''}${sl.free != null ? `, ${sl.free} free` : ''})` : ''}${stale ? ` (${stale} held by a session the store does not know: kept, fail-safe)` : ''}${(sl.freed || []).length ? `; ${sl.freed.length} freed by a session's end` : ''}`);
     return L.join('\n');
   };
 }
@@ -176,7 +176,7 @@ function askAhead(read) {
     if ((p.merged_frozen || []).length) L.push(`merged, frozen until the round's end (then settled, or re-entered where pending): ${p.merged_frozen.length}`, ...cut(k, p.merged_frozen, (x) => `  ${x.module}${x.reentry_pending ? ' (re-enters)' : ''}`));
     L.push(`settled: ${p.settled ?? 0}; superseded: ${p.superseded ?? 0}`);
     const sl = p.slots || {};
-    L.push(`slots: ${sl.in_use ?? '?'} in use${(sl.holders || []).some((h) => h.untracked) ? ' (incl. untracked open jobs)' : ''}`);
+    L.push(`slots: ${sl.in_use ?? '?'} running${sl.finished ? `, ${sl.finished} finished-unmerged` : ''}${(sl.holders || []).some((h) => h.untracked) ? ' (incl. untracked open jobs)' : ''}`);
     const ar = p.archive_owed || [];
     const no = p.notices_owed || [];
     L.push(`owed: ${ar.length} archive(s)${ar.some((a) => a.held) ? ` (${ar.filter((a) => a.held).length} held: session unknown to the store)` : ''}, ${no.length} notice fan-out(s)`, ...cut(k, ar, (a) => `  archive ${a.session || '?'} after ${a.on} of ${a.pr}${a.held ? ' [held]' : ''}`), ...cut(k, no, (x) => `  notify ${x.pr} (${x.module})`));

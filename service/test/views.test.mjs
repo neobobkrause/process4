@@ -661,7 +661,7 @@ test('statuses takes the slot number from the standing-notes record, as the dash
   const s = fold([]);
   assert.equal(statuses(s, {}).slots.number, null);
   const notes = { notes: [{ kind: 'slot-number', number: 3, written: '2026-12-03T10:00Z' }, { kind: 'slot-number', number: 0, written: '2026-12-03T22:17Z' }] };
-  assert.deepEqual(statuses(s, { notes }).slots, { number: 0, in_use: 0, free: 0 });
+  assert.deepEqual(statuses(s, { notes }).slots, { number: 0, cap: 0, in_use: 0, running: 0, finished: 0, combined: 0, free: 0 });
   assert.equal(dashboard(s, { notes }).slots.number, 0);
 });
 
@@ -883,11 +883,34 @@ test('session liveness (e): an ended or archived session frees its slot; occupan
   const conv = [mods(4, 2), ordinaryCharter, ev('20:00', 'slots.set', { number: 2 }),
     ev('20:01', 'session.created', { session: 'J1', title: 'proddy m1 #1' }), ev('20:01', 'session.created', { session: 'J2', title: 'proddy m2 #1' }),
     ev('20:02', 'job.opened', { pr: 1, module: 'm1', session: 'J1' }), ev('20:02', 'job.opened', { pr: 2, module: 'm2', session: 'J2' })];
-  assert.match(next(fold(conv), { now }).why, /no free slot \(2 in use of 2\)/);
+  assert.match(next(fold(conv), { now }).why, /no free slot \(2 running of 2\)/);
   assert.deepEqual(next(fold([...conv, ev('20:05', 'session.liveness', { session: 'J2', live: false })]), { now }).next, { module: 'm3', kind: 'conversion' });
   // validation
   assert.doesNotThrow(() => validate('session.liveness', { session: 'S', live: false }));
   assert.throws(() => validate('session.liveness', { session: 'S' }), /session.liveness/);
+});
+
+test("slots: a finished (ready-to-merge) job frees its running slot; the combined cap bounds the pile (the owner's 6 Dec 2026 decision)", () => {
+  const now = '2026-11-26T22:00:00.000Z';
+  const base = [mods(6, 2), ordinaryCharter, ev('20:00', 'slots.set', { number: 2 }),
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.tests', { pr: 1, passed: true }), // m1 -> ready-to-merge (finished)
+    ev('20:03', 'job.opened', { pr: 2, module: 'm2' })]; // m2 in-progress (running)
+  let s = fold(base);
+  assert.deepEqual([s.modules.m1.build_state, s.modules.m2.build_state], ['ready-to-merge', 'in-progress']);
+  const sl = statuses(s, {}).slots;
+  assert.deepEqual([sl.number, sl.cap, sl.running, sl.finished, sl.combined, sl.free], [2, 3, 1, 1, 2, 1]);
+  assert.deepEqual(next(s, { now }).next, { module: 'm3', kind: 'conversion' }); // the finished job freed a running slot
+  // running cap: a second running job fills the number; no new start, though a finished job sits
+  s = fold([...base, ev('20:04', 'job.opened', { pr: 3, module: 'm3' })]);
+  assert.match(next(s, { now }).why, /no free slot \(2 running of 2\)/);
+  // combined cap: 1 running + 2 finished = 3 open = cap (ceil(1.5*2)); no new start though running 1 < 2
+  s = fold([mods(6, 2), ordinaryCharter, ev('20:00', 'slots.set', { number: 2 }),
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.tests', { pr: 1, passed: true }),
+    ev('20:03', 'job.opened', { pr: 2, module: 'm2' }), ev('20:04', 'job.tests', { pr: 2, passed: true }),
+    ev('20:05', 'job.opened', { pr: 3, module: 'm3' })]);
+  assert.deepEqual([s.modules.m1.build_state, s.modules.m2.build_state, s.modules.m3.build_state], ['ready-to-merge', 'ready-to-merge', 'in-progress']);
+  assert.deepEqual([statuses(s, {}).slots.running, statuses(s, {}).slots.finished, statuses(s, {}).slots.combined, statuses(s, {}).slots.free], [1, 2, 3, 0]);
+  assert.match(next(s, { now }).why, /pile holds the cap \(3 open of a cap of 3, number 2\)/);
 });
 
 test('session liveness (e): a session named but absent HOLDs the archive and flags stale-slot; feeding it lifts both', () => {
@@ -903,7 +926,7 @@ test('session liveness (e): a session named but absent HOLDs the archive and fla
   const a = anomalies(s, { now });
   assert.deepEqual(a.stale_slots.map((x) => [x.pr, x.session]), [[1, 'GHOST'], [2, 'GHOST2']]);
   // the open job naming an unknown session keeps its slot (fail-safe), marked stale
-  assert.deepEqual(buildPlan(s).slots.holders, [{ module: 'm2', pr: 2, stale: true }]);
+  assert.deepEqual(buildPlan(s).slots.holders, [{ module: 'm2', pr: 2, build_state: 'in-progress', stale: true }]);
   assert.equal(statuses(s, {}).counts.stale_slots, 1);
   // the reconciliation feeds the liveness: the hold lifts and the flag clears
   s = fold([...base, ev('20:06', 'session.liveness', { session: 'GHOST', live: false }), ev('20:06', 'session.liveness', { session: 'GHOST2', live: true })]);
@@ -1024,7 +1047,7 @@ test('an open job the machine does not track is read off its own history (interi
   const r = mergeQueue(s, { now: NOW }).ready.find((x) => x.pr === 3);
   assert.deepEqual([r.tracked, r.build_state, r.verdict, r.ready_since], [false, 'settled', 'merges', '2026-11-26T20:06:00.000Z']);
   // its slot is counted (fail-safe for capacity), marked untracked
-  assert.deepEqual(buildPlan(s).slots.holders, [{ module: 'm1', pr: 3, untracked: true }]);
+  assert.deepEqual(buildPlan(s).slots.holders, [{ module: 'm1', pr: 3, build_state: 'settled', untracked: true }]);
   assert.equal(statuses(s, {}).slots.in_use, 1);
   // a job on a module never declared: read off its history too, verdict unknown (its uses are not recorded)
   const u = mergeQueue(fold([ev('21:00', 'job.opened', { pr: 7, module: 'mX' }), ev('21:10', 'job.tests', { pr: 7, passed: true })]), { now: NOW }).ready[0];
