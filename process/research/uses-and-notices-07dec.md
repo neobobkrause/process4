@@ -146,3 +146,15 @@ leaves to tests for a precise use (an error kind, two same-kind parameters swapp
 Decided 7 Dec ("Decision: point 3 only on an interface change."), built (orders faults too, keeping their file-change
 guard); the proof re-recorded with its reason. Option 2's cheap part ("Decision: The cheap part, measured") built by a
 worker in its own worktree, measured before any merge.
+
+## Option 2's cheap part, and civicsmith's interface history (7 Dec ~20:30Z)
+
+Built by a worker (refs.mjs `kindOwners`, `originOf`): R2 casts and guards, R6, R15, R16, R17 and S3 places name the
+modules that declare the kinds involved, `^` kept where a kind cannot be placed (any, unknown, {}, a free generic, a
+caller's structural parameter, a walk too deep); S5 no longer flags a test's own temporary folder. Gate: 665 fast tests,
+the notice proof unchanged, both proofs' numbers byte-identical — their only such places (door) truly involve unknown,
+so the gain is not measurable on them; it reaches civicsmith as each module's uses file is next rewritten.
+ARCH #67's history (87 merges, 4–7 Dec, one tranche of conversions): setup-words and test-support untouched;
+record-grammar test-only; 4 real interface changes among 46 touched providers (2 widened, 2 narrowed, a member added, a
+type renamed), each a provider fix for a user; 39 conversions stating types. setup-words' word list is broadly typed
+(`key: string`, WordRow[]): an added word changes data only, never a stated type; about 20 users read WORD_ROWS directly.
