@@ -371,19 +371,35 @@ export function storeSignals(view, states, hash) {
   return out;
 }
 
-// Slots in use: open job pull requests not blocked (nor blocked and waiting to be handed out
-// again), plus the live walking sessions of the round record (build text 5, section 2). Where a store is read (PR 8) the jobs
-// are the store's occupancy — its slot holders, reconciled against session liveness (a session's end frees its slot) — less
-// a job ready again after its block, which the store already counts and the GitHub path counts once it is handed out again.
-// The walking sessions stay the round record's on both paths (the store's occupancy counts jobs only).
+// The combined-cap headroom multiple (the owner's "Decision: update the job slot algorithm as discussed", 6 Dec 2026; the
+// record of the owner's decisions is the home of the value): the finished-but-unmerged pile may carry the open-job total up to
+// ceil(SLOT_CAP_MULT * number). Tunable here.
+const SLOT_CAP_MULT = 1.5;
+
+// Slots (design part 2 §5; the owner's 6 Dec 2026 decision). Two caps: `active` = running jobs (in-progress, not blocked nor
+// handed out again) + live walks, capped at the slot number `share`; `combined` = active + finished jobs (ready-to-merge,
+// waiting to merge), capped at `cap` = ceil(SLOT_CAP_MULT * share). A finished job frees its running slot but still counts
+// against the combined cap, so the finished-but-unmerged pile stays bounded. On the store path (PR 8) the holders carry
+// build_state, so running and finished are split (less a job ready again after its block); the GitHub path carries no
+// build_state, so every open job counts as running (finished 0) and the combined cap never binds — the legacy single cap.
+// Walks are the round record's on both paths (the store counts jobs only).
 export function slots(view, states) {
   const note = view.notes.filter((n) => n.kind === 'slot-number').sort((a, b) => String(b.written).localeCompare(String(a.written)))[0];
   const share = note ? Number(note.number) : Number(view.cfg.slots?.share ?? view.cfg.slots?.default ?? 8);
   const again = new Set(states.filter((s) => s.ready_again).map((s) => s.module));
-  const jobs = Array.isArray(view.store?.holders) ? view.store.holders.filter((h) => !again.has(h.module)).length
-    : states.filter((s) => s.state === 'open').length;
+  let running, finished;
+  if (Array.isArray(view.store?.holders)) {
+    const live = view.store.holders.filter((h) => !again.has(h.module));
+    finished = live.filter((h) => h.build_state === 'ready-to-merge').length;
+    running = live.length - finished;
+  } else {
+    running = states.filter((s) => s.state === 'open').length;
+    finished = 0; // the GitHub backend carries no build_state to tell a finished job from a running one
+  }
   const walkers = (view.round.walks || []).flatMap((w) => w.sessions || []).filter((s) => s.live).length;
-  return { share, inUse: jobs + walkers, from: note ? `the owner's slot number (${note.words || note.number})` : 'process.json' };
+  const active = running + walkers;
+  const cap = Math.ceil(share * SLOT_CAP_MULT);
+  return { share, cap, active, finished, combined: active + finished, inUse: active, from: note ? `the owner's slot number (${note.words || note.number})` : 'process.json' };
 }
 
 // The providers a currently-blocked, in-scope conversion waits on: for each open conversion job whose block still holds, the
@@ -459,7 +475,8 @@ function rankReady(view, ready) {
 
 // 9. The next job, with the slots (design part 2, section 5; build text 1b, command 9). `charter` is the state-service backend's
 // current purpose, which gates which work is handed out (the GitHub backend passes none and so gates nothing). New work starts,
-// the ranked first, only while the slots in use are below the slot number. Above it, only a told start: a module with a notice
+// the ranked first, only while running+walks are below the slot number AND the open-job total (running+walks+finished) is below
+// the combined cap (ceil(1.5*number)); a finished, waiting-to-merge job frees its running slot. Above either, only a told start: a module with a notice
 // waiting for it and no open job, earlier in the order than the latest running (open, not blocked) job's module, starts at
 // once; a later one waits its turn. Returns { pick, above, why, later }: `pick` null with `why` 'none ready', 'no free slot' or
 // 'none the charter ... allows'; `above` the ground of a told start above the slot number; `later` the told modules that wait.
@@ -473,7 +490,7 @@ export function chooseNext(view, states, s, charter) {
         : `none the charter (${charter.kind}) allows`;
     return { pick: null, why, later: [] };
   }
-  if (s.inUse < s.share) return { pick: ready[0], later: [] };
+  if (s.active < s.share && s.combined < s.cap) return { pick: ready[0], later: [] };
   const order = new Map(view.modules.map((m) => [m.name, m.order]));
   const latest = states.filter((x) => x.state === 'open').sort((a, b) => (order.get(b.module) ?? 0) - (order.get(a.module) ?? 0))[0];
   const notice = (m) => view.waiting.find((w) => w.module === m && w.kind === 'notice');
@@ -485,7 +502,7 @@ export function chooseNext(view, states, s, charter) {
   const w = notice(pick.module);
   return {
     pick, later, latest,
-    above: `${pick.module} starts above the slot number (${s.inUse} in use of ${s.share}): a notice from ${w.from} (pull request ${w.merged}) waits for it, and it comes before ${latest.module} (pull request ${latest.pull_request}), the latest running job`,
+    above: `${pick.module} starts above the slot limit (${s.active} running of ${s.share}, ${s.combined} open of a cap of ${s.cap}): a notice from ${w.from} (pull request ${w.merged}) waits for it, and it comes before ${latest.module} (pull request ${latest.pull_request}), the latest running job`,
   };
 }
 

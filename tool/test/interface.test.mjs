@@ -66,7 +66,7 @@ test('ask next: the next start, the merges with what holds each, what is not rea
   assert.match(text, /m3 \(3, held-flaw\): held-flaw: a design question is with ARCH/);
   assert.match(text, /design questions with ARCH .*\n {2}m3/);
   assert.match(text, /untracked open jobs: 1 — the machine does not track it/);
-  assert.match(text, /slots: 2 in use/);
+  assert.match(text, /slots: 2 running/);
   assert.ok(seen.every((s) => s.startsWith('GET ')));
   assert.deepEqual(seen.map((s) => s.match(/proddy\/([a-z-]+)/)[1]), ['next', 'merge-queue', 'build-plan']);
 });

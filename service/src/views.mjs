@@ -26,6 +26,16 @@ const openJobs = (s) => Object.values(s.jobs).filter((j) => j.state === 'open');
 // The states in which a module holds an open job the machine tracks, and those of them that hold a slot (table §3-§6).
 const OPEN_JOB_STATES = new Set(['in-progress', 'ready-to-merge', 'blocked-provider', 'held-flaw']);
 const SLOT_STATES = new Set(['in-progress', 'ready-to-merge']);
+// The two-cap slot rule (design part 2 §5; the owner's "Decision: update the job slot algorithm as discussed", 6 Dec 2026):
+// a RUNNING job (in-progress) and a live walk each hold a slot; a FINISHED job (ready-to-merge) frees its running slot, but
+// running + walks + finished together may not exceed the combined cap, so the finished-but-unmerged pile stays bounded. A new
+// job starts only while running+walks < number AND running+walks+finished < cap = ceil(SLOT_CAP_MULT * number). SLOT_CAP_MULT
+// (1.5) is the tunable headroom (the record of the owner's decisions). Running excludes ready-to-merge; an untracked open job
+// counts as running (fail-safe, its state unknown).
+const SLOT_CAP_MULT = 1.5;
+export const combinedCap = (number) => (number == null ? null : Math.ceil(number * SLOT_CAP_MULT));
+// From the occupancy list (holders not freed): how many are running (not ready-to-merge) vs finished (ready-to-merge).
+const splitOcc = (occ) => { const live = occ.filter((h) => !h.freed); const finished = live.filter((h) => h.build_state === 'ready-to-merge').length; return { running: live.length - finished, finished }; };
 
 // The FED conditions (build-plan redesign PR 5; findings (d), (e), (f)) as every view reads them — one source each:
 //  - halt: the owner's stop, s.stop, which the reducer folds from the `stop` RECORD (v11). Every merge RECOMMENDATION holds under
@@ -81,7 +91,7 @@ function occupancy(s) {
   const held = new Set();
   const entry = (module, pr, j, extra) => {
     const l = j ? livenessOf(s, j.session) : 'none';
-    return { module, pr, session: j ? (j.session || null) : null, liveness: l, freed: endedLiveness(l), stale: l == null, ...extra };
+    return { module, pr, session: j ? (j.session || null) : null, liveness: l, freed: endedLiveness(l), stale: l == null, build_state: s.modules?.[module]?.build_state ?? null, ...extra };
   };
   for (const [module, h] of Object.entries(s.slot_holders || {})) {
     const j = h.pr != null ? s.jobs[String(h.pr)] || null : null;
@@ -180,8 +190,9 @@ export function buildPlan(s) {
     settled: count('settled'),
     superseded: count('superseded'),
     slots: {
-      in_use: occupied.length,
-      holders: occupied.map((h) => ({ module: h.module, pr: h.pr, ...(h.stale ? { stale: true } : {}), ...(h.untracked ? { untracked: true } : {}) })),
+      in_use: occupied.filter((h) => h.build_state !== 'ready-to-merge').length,
+      finished: occupied.filter((h) => h.build_state === 'ready-to-merge').length,
+      holders: occupied.map((h) => ({ module: h.module, pr: h.pr, build_state: h.build_state ?? null, ...(h.stale ? { stale: true } : {}), ...(h.untracked ? { untracked: true } : {}) })),
       freed: holders.filter((h) => h.freed).map((h) => ({ module: h.module, pr: h.pr, session: h.liveness })),
     },
     archive_owed: Object.values(s.archive_owed || {}),
@@ -444,8 +455,13 @@ export function next(s, { now } = {}) {
   if (!first) return res({ next: null, why: `${!s.charter ? 'no charter recorded: ' : ''}no conversion is waiting; next-job (the tool) chooses a converted module's work from the repo` });
   if (first.unknown) return res({ next: null, why: `cannot say: ${first.module}: ${first.unknown}` });
   if (s.slots) {
-    const inUse = occupancy(s).filter((h) => !h.freed).length;
-    if (inUse >= s.slots.number) return res({ next: null, why: `no free slot (${inUse} in use of ${s.slots.number})`, would_be: first });
+    const number = s.slots.number;
+    const { running, finished } = splitOcc(occupancy(s));
+    const walks = Object.values(s.sessions || {}).filter((v) => !v.archived && !v.ended && isWalk(v)).length;
+    const active = running + walks;
+    const cap = combinedCap(number);
+    if (number != null && active >= number) return res({ next: null, why: `no free slot (${active} running of ${number})`, would_be: first });
+    if (cap != null && active + finished >= cap) return res({ next: null, why: `the finished-but-unmerged pile holds the cap (${active + finished} open of a cap of ${cap}, number ${number}); a merge frees it`, would_be: first });
   }
   return res({ next: first, why: `${!s.charter ? 'no charter recorded: ' : ''}the earliest conversion${s.charter ? ` the charter (${c.kind}) allows` : ''}, earliest first` });
 }
@@ -581,12 +597,14 @@ export function statuses(s, { now = null, notes = null } = {}) {
   // session ended/was archived frees its slot; one whose session is named but unknown to the store keeps it (fail-safe), stale.
   const occ = occupancy(s);
   const occupying = occ.filter((h) => !h.freed);
-  const inUse = occupying.length + liveWalks.length;
+  const { running, finished } = splitOcc(occ);
+  const active = running + liveWalks.length;
+  const inUse = active;
   const jobCount = live.filter((x) => jobSessions.has(x.id)).length;
   const roleCount = Object.values(roles).reduce((n, r) => n + (r.conflict ? r.conflict.length : 1), 0);
   return {
     now, roles, generations: gen,
-    slots: slotsOf(slotNumberFromNotes(notes) ?? s.slots?.number ?? null, inUse),
+    slots: slotsOf(slotNumberFromNotes(notes) ?? s.slots?.number ?? null, active, finished),
     counts: {
       live_sessions: live.length, role_sessions: roleCount, job_sessions: jobCount, walk_sessions: liveWalks.length,
       other_sessions: live.length - roleCount - jobCount - liveWalks.length,
@@ -681,8 +699,12 @@ export function planProgress(s) {
 // purposes (`plan`) is the store's; the current focus (charter) follows the current purpose, so both are shown.
 // The current slot number from a standing-notes record ({ notes: [...] } or a bare array): the latest `slot-number` note by
 // `written`, or null where none. The owner's stop and the slot number live in the shared-state RECORDS, not in events.
-function slotsOf(number, inUse) {
-  return number != null ? { number, in_use: inUse, free: Math.max(0, number - inUse) } : { number: null, in_use: inUse, free: null };
+function slotsOf(number, active, finished = 0) {
+  const combined = active + finished;
+  if (number == null) return { number: null, cap: null, in_use: active, running: active, finished, combined, free: null };
+  const cap = combinedCap(number);
+  const free = Math.max(0, Math.min(number - active, cap - combined));
+  return { number, cap, in_use: active, running: active, finished, combined, free };
 }
 
 function slotNumberFromNotes(notes) {

@@ -644,7 +644,7 @@ test('free-slot — the slot follows the slot-holding states: taken on open, fre
   assert.deepEqual(Object.keys(fold([...run, tev(2, 'job.blocked', { pr: 1, by: ['a'] }), tev(3, 'job.unblocked', { pr: 1 })]).slot_holders), ['b']);
   const merged = fold([...run, tev(2, 'job.tests', { pr: 1, passed: true }), tev(3, 'job.merged', { pr: 1 })]);
   assert.deepEqual(merged.slot_holders, {});
-  assert.deepEqual(buildPlan(merged).slots, { in_use: 0, holders: [], freed: [] });
+  assert.deepEqual(buildPlan(merged).slots, { in_use: 0, finished: 0, holders: [], freed: [] });
 });
 
 test('derived-unblock is preserved — a provider merge ends a dependent\'s block (endBlocks) and it retakes its slot', () => {
