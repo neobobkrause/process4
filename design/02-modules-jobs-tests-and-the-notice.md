@@ -59,7 +59,7 @@ The tool decides both, because each has one right answer:
 
 ## 7. The notice to user modules
 
-- It is a notice, not a test. Its purpose is to save work. In the owner's words: "The interface to a provider is it's domain. The bounds of valid values passed to and received from a provider are it's range. So what I'm saying is that any change to either a provider's domain or range necessitates that its users be retested. But if both domain and range stay the same, then no retesting of users is needed." An item's **domain** is its interface, what it accepts and hands back; its **range**, the values valid there, with their **meaning**: what they stand for, their order and units, and the timing, effects and state the item requires. Its **means** is the part of its domain and range the tool can check (below); a **change of meaning** is a change to its domain or range that its means cannot show. No test of users runs before a provider's change merges.
+- It is a notice, not a test. Its purpose is to save work. In the owner's words: "A user module is told only when the part of a provider item it actually uses changed, as its uses data records it." A missed use is fixed in the uses data, never by telling extra modules. An item's **domain** is its interface, what it accepts and hands back; its **range**, the values valid there, with their **meaning**: what they stand for, their order and units, and the timing, effects and state the item requires. Its **means** is the part of its domain and range the tool can check (below); a **change of meaning** is a change to its domain or range that its means cannot show. No test of users runs before a provider's change merges.
 
 **Who knows that an interface changes.** Every change to a provider's code has a cause, and someone who knows then whether it changes an item's domain or range:
 
@@ -92,11 +92,11 @@ How that knowledge reaches the tool:
 
 **The coding standard.** Every module's code and tests keep the coding standard (build text 2c), derived from the language's own definitions. Under it, every way a change to an earlier module can change what a later module's code or tests do is a listed use, direct or through a middle module, or a listed place outside the standard, never refused. It rests on two premises: that the pinned type checker computes types as documented, and that each host's descriptions of its facilities are true. The tool classifies the facilities of the hosts the product runs on; ARCH names the boundary modules and classifies the product's packages, in its facility list.
 
-**Who is told.** In the owner's words, "ideally only the users of the entry that changed". A merge sends one notice for each module whose files it changed (a conversion's merge sends none; below), and each notice tells each module once, naming each changed item it uses and the places. A module whose conversion has not merged is told of nothing: its conversion works on the tranche's newest code. The others told are:
+**Who is told.** A merge sends one notice for each module whose files it changed (a conversion's merge sends none; below), and each notice tells each module once, naming each changed item it uses and the places. A module whose conversion has not merged is told of nothing: its conversion works on the tranche's newest code. The others told are:
 
-1. each later module whose uses file names a changed item, or a member of a changed kind, by any route, where the change reaches the use (part 2 §10);
+1. each later module whose uses file names a changed item, or a member of a changed kind, by any route, where the change reaches the part the use touches (part 2 §10);
 2. each module that holds a marked copy of a changed item, or reads a kind relabelled from one;
-3. on any change to the provider's code or test files, whether or not an item changed: each later module with a place outside the standard that may refer to the provider; and each earlier module with an order fault naming it, read from its uses file. A test that replaces or mocks a member of the provider is told only where that member's interface changed — it then names a changed item (point 1) — not on any other change to the provider's files.
+3. on any change to the provider's code or test files, whether or not an item changed: each later module with a place outside the standard that may refer to the provider; and each earlier module with an order fault naming it, read from its uses file. A test that replaces or mocks a member of the provider is told only where that member's interface changed — it then names a changed item (point 1) — not on any other change to the provider's files. **Open** (PROCESS, under the owner's rule above): this point.
 
 **What a told module does.**
 
@@ -108,7 +108,7 @@ How that knowledge reaches the tool:
 
 **When the module list changes,** the change sends no notice of itself. An item moved, or a module split or renamed, is removed from one module and new in the other, so its users are told; where only a provider's name changes, their code is changed by a mechanical edit.
 
-**Unproven:** all of this section on a real product, and following a use to the tests that reach it (part 10).
+**Unproven:** all of this section on a real product; following a use to the tests that reach it; recording the part used; catching a missed use (part 10).
 
 ## 8. Who decides an interface, and changes that must land together
 

@@ -55,6 +55,14 @@
    that retest (29 November) — so the exposure is caught at the using module's next job, the walks, and the release-time
    install and update.
 
+8. **Told only where the part used changed** (7 December 2026, replacing the retest rule of 14 November that design
+   part 2 §7 opened with). A user is told only when the part of a provider item it uses changed, as its uses file records
+   it; where the file records the whole value as used, any change to it is such a change. A missed use is fixed by making
+   the uses data load-bearingly accurate (the coding standard, rigorous upkeep), never by telling extra modules; each way
+   the reader cannot follow a use is studied and mitigated; a missed use that slips through is caught by tests or other
+   means already run, adding no test, gate, review or stop. Open, with PROCESS, each brought to the owner as a change: the
+   part a use touches in the uses file, point 3 of design part 2 §7, and the catching route.
+
 Retired: decision 3B of 25 November (a user the tool cannot follow fully told only where its files name the entry), and
 the rule it narrowed, that such a user is told of every change that tells any user; both rested on inferring uses.
 
@@ -70,6 +78,10 @@ no standard; B the standard without the rules on types; C the full standard, wit
 `process/research/not-followed-told-everything-25nov.md`, `notify-1356-anything-to-stated-25nov.md`,
 `notify-1356-still-197-25nov.md`, `same-name-entries-25nov.md`, `notify-rerun-repeats-25nov.md` and
 `narrowing-decision-2-25nov/`, and `who-is-told-25nov.md`.
+Item 8: on civicsmith, 77 of 181 finished ordinary jobs were told and had nothing to change; on the proof set, beyond
+the retest rule, 87 tells were needless (54 computed facts over-read, 33 a whole record held, the changed member never
+touched). Options: 0 no change; A measure on civicsmith first; B tell only the part used. Researched in
+`process/research/uses-and-notices-07dec.md` and `precision-26nov/`.
 Items 6 and 7: the trial on process3-probes (26 Nov) found the facility list's first writing read as a change of the
 host's version, telling all six modules (a tool fault against the design), and that converting a product sends O(n²)
 notices by point 3 (1,596 in civicsmith's first pass of 8, about 20,700 over 204 modules). Options: for the first, 0 no
@@ -144,3 +156,10 @@ conversion's merge tells no one." — 26 November 2026.
 On notices before a module's conversion, GitHub's limits, and the tool's reading faults (A, G1, G2, H, J, N, put as one
 group in PROCESS #20's session and on his page): "Decision: A, G1, G2, H, J, N" — 27 November 2026, 00:22 UTC, typed as
 a comment on his page "Process4 Waiting for Bob", sent to PROCESS #20.
+On telling only the part used (in PROCESS #73's session, after PROCESS put options 0, A and B on needless notices and
+the owner set out that a miss is a flaw in the uses data's accuracy, to be fixed there; PROCESS asked once whether to
+record it): "Decision: replace the 25 Nov retest rule. A user module is told only when the part of a provider item it
+actually uses changed, as its uses data records it. Missed uses are fixed by making uses data load-bearingly accurate
+(the coding standard, rigorous upkeep), not by telling extra modules; each case where the reader cannot follow a use is
+studied and mitigated; and missed uses that slip through are caught gracefully by tests or other means." — 7 December
+2026.
