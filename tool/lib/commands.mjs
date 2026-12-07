@@ -184,6 +184,27 @@ function warnUncommitted(ctx) {
   for (const line of dirty) ctx.log(`  ${line}`);
 }
 
+// The tool's own commits on the remote branch that the checkout lacks — `branch`'s start commit, `open`'s restart merge
+// (advanceOntoBase) — are brought into the checkout before a push, so the push is not refused for the tool's own work
+// (civicsmith, 7 Dec 2026: a job and the coordinator each had a first push refused as non-fast-forward). Only the
+// commits on the remote's first-parent line are read: a restart merge's second parent is the tranche's, already merged.
+// Any other commit there is someone else's: nothing is brought in, and the push is refused as before, never forced.
+const TOOL_COMMIT = /^(Start (job|work|drop)\/\S+|Merge \S+ into \S+ at a restart \(bring it onto the current version\))$/;
+function bringToolCommitsIn(ctx, name) {
+  const cwd = ctx.root;
+  if (git(['fetch', '-q', 'origin', `refs/heads/${name}`], { cwd, allowFail: true }).code !== 0) return;
+  const there = git(['rev-parse', 'FETCH_HEAD'], { cwd });
+  if (git(['merge-base', '--is-ancestor', there, 'HEAD'], { cwd, allowFail: true }).code === 0) return;
+  const lacked = git(['rev-list', '--first-parent', `HEAD..${there}`], { cwd }).split('\n').filter(Boolean);
+  if (!lacked.every((c) => TOOL_COMMIT.test(git(['log', '-1', '--format=%s', c], { cwd })))) return;
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'Claude', GIT_AUTHOR_EMAIL: 'noreply@anthropic.com', GIT_COMMITTER_NAME: 'Claude', GIT_COMMITTER_EMAIL: 'noreply@anthropic.com' };
+  if (git(['merge', '-q', '--no-edit', there], { cwd, env, allowFail: true }).code !== 0) {
+    git(['merge', '--abort'], { cwd, allowFail: true });
+    fail(`${name} on GitHub has the tool's commit ${there.slice(0, 10)} that this checkout lacks, and it would not merge in here; commit or put aside your changes, merge origin/${name}, and push again`);
+  }
+  ctx.log(`brought in the tool's commit(s) on ${name} that this checkout lacked (${there.slice(0, 10)})`);
+}
+
 export function push(ctx, a) {
   const name = currentBranch(ctx.root);
   const cfg = loadConfig(ctx.root);
@@ -205,6 +226,7 @@ export function push(ctx, a) {
   const meaning = items.map((item, i) => ({ item: String(item), line: String(words.meaning[i]).trim() }));
   const same = sames.map((item, i) => ({ item: String(item), why: String(words.same[i]).trim() }));
   const job = name.match(JOB)?.[1] ?? null;
+  bringToolCommitsIn(ctx, name);
   const changedUses = writeUsesFiles(ctx, name, { job });
   pushPace(ctx);
   git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root });

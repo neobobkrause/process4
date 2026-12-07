@@ -67,6 +67,32 @@ test('push sends the current branch, never forced, and refuses the tranche and m
   assert.equal(remote(root, 'job/orders/1'), other);
 });
 
+test('push first brings in the tool\'s own commits on the remote branch (a start commit, a restart merge), and only those', () => {
+  const root = product();
+  const { ctx } = ctxFor(root, fakeGitHub());
+  const main = git(['rev-parse', 'main'], { cwd: root });
+  // branch's start commit stands on GitHub; the session made its own branch from the same base and worked on it.
+  const start = git(['commit-tree', `${main}^{tree}`, '-p', main, '-m', 'Start job/orders/1'], { cwd: root });
+  git(['push', '-q', 'origin', `${start}:refs/heads/job/orders/1`], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1', main], { cwd: root });
+  commit(root, { 'src/orders/index.mjs': 'export const o = 2;\n' });
+  assert.equal(push(ctx, { _: [] }), 0);
+  assert.equal(git(['merge-base', '--is-ancestor', start, remote(root, 'job/orders/1')], { cwd: root, allowFail: true }).code, 0);
+  // open's restart merge lands on GitHub after the session cloned: the next push brings it in too.
+  const tip = remote(root, 'job/orders/1');
+  const merged = git(['commit-tree', `${tip}^{tree}`, '-p', tip, '-p', main, '-m', 'Merge tranche into job/orders/1 at a restart (bring it onto the current version)'], { cwd: root });
+  git(['push', '-q', 'origin', `${merged}:refs/heads/job/orders/1`], { cwd: root });
+  commit(root, { 'src/orders/index.mjs': 'export const o = 3;\n' });
+  assert.equal(push(ctx, { _: [] }), 0);
+  assert.equal(git(['merge-base', '--is-ancestor', merged, remote(root, 'job/orders/1')], { cwd: root, allowFail: true }).code, 0);
+  // Anyone else's commit is never brought in: the push is refused, as before.
+  const other = git(['commit-tree', `${merged}^{tree}`, '-p', remote(root, 'job/orders/1'), '-m', 'someone else'], { cwd: root });
+  git(['push', '-q', 'origin', `${other}:refs/heads/job/orders/1`], { cwd: root });
+  commit(root, { 'src/orders/index.mjs': 'export const o = 4;\n' });
+  assert.throws(() => push(ctx, { _: [] }), /git push failed/);
+  assert.equal(remote(root, 'job/orders/1'), other);
+});
+
 test('push keeps to the role\'s share of GitHub\'s six pushes a minute to the repository; branch counts as a push', () => {
   const root = product();
   const { ctx, out } = ctxFor(root, fakeGitHub(), { role: 'job' });

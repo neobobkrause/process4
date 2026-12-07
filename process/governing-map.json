@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29583,
+      "bytes": 29542,
       "header": {
         "lines": 70,
         "last": "4. The commands"
@@ -1889,9 +1889,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 496,
+      "bytes": 794,
       "header": null,
-      "lines": 6,
+      "lines": 10,
       "last_section": null,
       "homes": [
         {
@@ -1903,6 +1903,11 @@
           "subject": "**A store read over 1 MB failed (ENOBUFS),",
           "line": 4,
           "key": "process/areas/research-tool.md§a store read over 1 mb failed enobufs"
+        },
+        {
+          "subject": "**A push refused for the tool's own commit**",
+          "line": 8,
+          "key": "process/areas/research-tool.md§a push refused for the tool s own"
         }
       ]
     },
