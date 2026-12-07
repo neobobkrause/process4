@@ -11,8 +11,6 @@ Archived entries: `research-rounds-archive*.md`, moved there by `p4 doc archive`
   covered). Supersedes the held accounting patches of `build-plan-accounting-review-04dec.md`. PROCESS's three
   technical rulings recorded; DONE predicate PROPOSED. **OPEN: agreed model + first-cut spec, under owner critique,
   no marked decision yet.**
-- **The build-management audit (7 Dec)** — `build-management-audit-07dec.md`: six faults in the build plan and the slots,
-  checked in the code (refill only after a merge; an unknown-cause failure never escalates; panel vs pacer on a
-  ready-again job; a round never done; merge effects dropped on a terminal module; a re-block refused by the store), and
-  two more from civicsmith's log (a reconcile hid open jobs; a closed conversion counted done). 2, 4-8 fixed; 1 and 3
-  no change (1 his "A"). **OPEN** until capture's block lands.
+- **The build-management audit (7 Dec)** — `build-management-audit-07dec.md`: eight faults in the build plan, the slots
+  and the store (two found in civicsmith's log); 2, 4-8 fixed; 1 and 3 no change (1 his "A"). A second audit (event
+  keys; the tool against the store): nine more, 1-4 able to stop or mis-order a merge, all but one unmeasured. **OPEN.**

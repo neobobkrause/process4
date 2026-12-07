@@ -63,3 +63,35 @@ open jobs are tracked and hold slots (before: four hidden).
 
 Benign, not faults: a lifecycle fact before `job.opened` (import skips it); untracked → running (a fail-safe); the
 `pre_opened` queue unbounded (minor).
+
+## The second audit: event keys, and the tool against the store (7 Dec, PROCESS #70)
+
+At the owner's word ("Do the extra checks"), a worker audited every event key and every quantity both the tool and the
+store compute; PROCESS #70 spot-checked the worst in the code. civicsmith's log cannot show most of these: a refused or
+dropped send leaves no trace, and its conversions-only round sends no notice. So all but the last are **unmeasured**; the
+first four can stop or mis-order a merge once ordinary (non-conversion) work runs.
+
+1. **A job answered without a test run never passes the store's merge gate.** The store reaches ready-to-merge only by a
+   passing `job.tests`; a job ready with no test needed (scope nothing), `close --nothing-to-change` with a declared
+   meaning, and `push --notice-nothing` send none, so `merge` on the store refuses for ever (commands.mjs 512-518,
+   808-821, 240-272).
+2. **A re-run at the same head is lost.** `job.tests` is keyed by pull request and head; `p4 test` keeps the head when the
+   base is already in it (testrun.mjs 113). A pass re-run after a notice is a dropped duplicate (the notice never clears,
+   so the merge is held); a flaky fail-then-pass is refused (409), and `reconcile` re-sends the same key.
+3. **The notice gate fails open (a wrong merge).** The design says `merge` refuses a job whose tests ran before its latest
+   notice (part 2 §3, §8; `round.md` point 2). `merge` never checks it (commands.mjs 685-726, confirmed); nothing re-runs
+   the required check on a notice. On the GitHub backend nothing holds; on the store only `notice_open`, lost if the
+   notice's send is lost.
+4. **Blocks end differently on the two paths.** A re-block replaces `by` in the tool but is unioned in the store; a block
+   stamped late (spooled, or by reconcile) is never ended by an earlier merge; a lost unblock is never repaired; a notice
+   answer rewrites the job record, which re-arms a block a merge had ended (and on the store, now, sends it to held-flaw).
+5. A value that returns to an earlier one (a provider dropped and re-added; a charter A→B→A) is a dropped duplicate.
+6. One refused event at the head of the outage spool stalls every later one, the stop and round records among them.
+7. **Measured:** `reconcile` meets up to 683 old-form events (bodies from before the 4 Dec canonical form) and exits 1 on
+   every run, so a real conflict is buried. No fact is lost.
+8. A transient service error (5xx) is not spooled, so its fact is lost where reconcile does not re-send it.
+9. Display only: a nothing-to-change close is not told to the store; a resumed session never reads live again; the
+   store's `next` never says "no free slot"; walks counted from different sources.
+
+Sound: the shared job facts' keys and bodies agree between live and import; the notice, uses-set, record and session keys;
+on the store path the tool follows the store's build state.
