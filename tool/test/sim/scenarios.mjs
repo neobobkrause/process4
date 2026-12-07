@@ -20,13 +20,24 @@ export const SCENARIOS = {
   spool: { product: only({ orders: 1 }), acts: [handout(), work(2), a('outage', 'store', ['down']), test(2), a('outage', 'store', [null]), a('archive', 'harness', [2])] },
   // G3: two passing runs at one head in one minute are one fact (the key names the minute, not the run).
   twice: { product: only({ orders: 1 }), acts: [handout(), work(2), test(2), test(2, true, 0)] },
-  // G4: a recorded pass frees the job's running slot before the job is marked ready; a fourth job starts on three slots.
+  // G4 (cleared by the store decides, part 2): a recorded pass used to free the job's running slot before the job was marked
+  // ready, and a fourth job started on three slots. Now the job runs (in-progress, its slot held) until marked ready.
   slots: { product: only({ clock: 1, dates: 1, orders: 1, stock: 1 }), acts: [handout(), handout(), handout(), work(2), test(2), handout()] },
+  // G6 (d), G7 (cleared by the store decides, part 2): orders, blocked on dates, goes on when dates merges; its third failed run
+  // holds it (held-flaw, a design question with ARCH). It used to be marked ready on GitHub while the store held it, and its
+  // own push --unblocked put the store at needs-work with its pull request open (round-done said done). Now ready refuses the
+  // mark while the store holds it, and the unblock lets the job go on in the store too; it passes, is marked and merges.
+  held: {
+    product: only({ dates: 1, orders: 1 }),
+    acts: [handout(), handout(), work(3), a('block', 'job', [3, 'dates']), work(2), test(2), a('ready', 'job', [2]), a('merge', 'arch', [2]),
+      test(3, false), test(3, false), test(3, false), work(3), test(3), a('ready', 'job', [3]), a('round', 'arch'), a('unblock', 'job', [3]),
+      a('round', 'arch'), test(3), a('ready', 'job', [3]), a('merge', 'arch', [3])],
+  },
   // G5 (cleared by decision 6): the owner's stop written while the store refuses writes used to wait in the owner's spool while
   // ARCH handed out work. Now `state write stop` fails; the owner sets it again once the store answers, and next-job declines.
   stop: { product: only({ orders: 1 }), acts: [a('outage', 'store', ['write5xx']), a('stop', 'owner', [true]), a('outage', 'store', [null]), handout()] },
-  // G6: at bring-up the store's plan holds every converted module needing work, which next-job does not offer; a pass on a
-  // draft shows "merges" on the panel, which merge refuses.
+  // G6: at bring-up the store's plan holds every converted module needing work, which next-job does not offer (b, open); a
+  // pass on a draft used to show "merges" on the panel, which merge refuses (a, cleared by part 2).
   shown: { product: only({ orders: 1 }), acts: [handout(), work(2), test(2)] },
   // G7 (its spool part cleared by decision 6): a round opened while the store refuses writes used to say it opened while the
   // store held the old round. Now round open fails; ARCH opens it again once the store answers.

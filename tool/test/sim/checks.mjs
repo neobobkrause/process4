@@ -193,6 +193,7 @@ export function makeChecks(w) {
       const x = o[m];
       const bs = t.bs[m]?.build_state;
       if (x.pr) {
+        if (bs === 'held-flaw') continue; // a design question with ARCH: ARCH ends it (whatever the job's own block record says)
         if (x.block?.holds) {
           // a blocker can still end it: it has an open job not itself blocked, or work (now or next round), or a flaw ARCH holds to place
           const can = x.block.by.some((b) => o[b] && ((o[b].pr && !o[b].block?.holds) || o[b].work.length || OPEN_STATES.has(t.bs[b]?.build_state) || w.toPlace.some((y) => y.module === b)));
@@ -204,7 +205,6 @@ export function makeChecks(w) {
         } else if (!x.live && !(anomalies?.open_no_session || []).some((a) => a.pr === x.pr.number) && !owedFor((y) => y.kind === 'sessions')) {
           out.push(v(1, step, `${m}: its job ${x.pr.number} lost its session and the store does not show it to ARCH (no open_no_session)`, `store ${bs}`));
         }
-        if (bs === 'held-flaw') continue; // a design question with ARCH: ARCH ends it
       } else if (x.work.length) {
         if (x.frozen) continue;
         // a module the store holds settled is told of its work at next-job, which then offers it (round.mjs storeSignals)
@@ -280,9 +280,13 @@ export function makeChecks(w) {
     if (!handouts.length) return out;
     const open = MODULES.map((m) => o[m]).filter((x) => x.pr);
     const restarted = (x) => { const j = w.jobs.get(x.pr.number); const s = w.sessions.get(j?.session); return !x.block || (s && ms(s.started || 0) > ms(x.block.at)); };
-    const runningList = open.filter((x) => x.pr.draft && !x.block?.holds && x.live && restarted(x));
+    // a finished job: marked ready with a pass that stands at its head (the store decides, part 2; design part 2 section 5);
+    // running: any other open job not blocked, with its session; a held-flaw job is ARCH's, its slot freed (part 4 section 10)
+    const stands = (x) => { const b = blocksOf(gh, x.pr.number); return b.test?.result === 'pass' && recordStands(b.test, x.pr.head.sha, b.job, { jobRecord: b.rec }).ok; };
+    const fin = (x) => !x.pr.draft && !x.block?.holds && stands(x);
+    const runningList = open.filter((x) => !fin(x) && !x.block?.holds && x.live && restarted(x) && t?.bs?.[x.module]?.build_state !== 'held-flaw');
     const running = runningList.length;
-    const finished = open.filter((x) => !x.pr.draft && !x.block?.holds).length;
+    const finished = open.filter(fin).length;
     for (const h of handouts) {
       const who = `running: ${runningList.map((x) => `${x.module} (${x.pr.number})`).join(', ') || 'none'}; the tool counted ${h.out?.match(/slots in use \d+ of \d+/)?.[0] || '?'}`;
       const above =/starts above the slot limit/.test(h.out || '');
@@ -330,7 +334,9 @@ export function makeChecks(w) {
       const toolWould = !stopped && !noticeAfterTests(test, job, rec) && shows === 'merges' && !x.pr.draft && p.checks.get(x.pr.head.sha) === 'success';
       if (owedFor((x) => x.pr === n)) continue; // a fact owed a re-run: the two may differ until it lands
       if (shows === 'merges' && !toolWould) out.push(v(6, step, `${m} (${n}): the panel shows "merges", but merge would not merge it`, `draft ${x.pr.draft}, GitHub check ${p.checks.get(x.pr.head.sha) || 'none'}, notice after tests ${noticeAfterTests(test, job, rec)}`));
-      if (ghReady && !row && !x.block?.holds) out.push(v(6, step, `${m} (${n}): ready on GitHub (marked ready, its pass stands) but the store does not list it ready`, `store ${t.bs[m]?.build_state}; ${mq.not_ready.find((r) => r.pr === n)?.why || ''}`));
+      // a job the store holds held-flaw after its third failed run is ARCH's (part 4 section 10): not ready, whatever mark
+      // GitHub kept from before it was held (ready refuses one while it is held; GitHub takes none back), and merge refuses it
+      if (ghReady && !row && !x.block?.holds && t.bs[m]?.build_state !== 'held-flaw') out.push(v(6, step, `${m} (${n}): ready on GitHub (marked ready, its pass stands) but the store does not list it ready`, `store ${t.bs[m]?.build_state}; ${mq.not_ready.find((r) => r.pr === n)?.why || ''}`));
     }
     const storeReady = new Set((t.plan.plan || []).filter((e) => ['needs-work', 'needs-conversion'].includes(e.build_state) && !e.frozen && !o[e.module]?.pr).map((e) => e.module));
     const toolReady = new Set(t.ready.filter((s) => !s.ready_again).map((s) => s.module));

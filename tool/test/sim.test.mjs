@@ -18,7 +18,7 @@ import { SCENARIOS } from './sim/scenarios.mjs';
 // run.mjs runs the long ones.
 const STEPS = 25;
 const GROUPS = [
-  [{ seed: 1, steps: STEPS }, { scenario: 'stop' }],
+  [{ seed: 1, steps: STEPS }, { scenario: 'stop' }, { scenario: 'held' }],
   [{ seed: 2, steps: STEPS }, { scenario: 'spool' }],
   [{ seed: 3, steps: STEPS }, { scenario: 'twice' }],
   [{ scenario: 'notice' }, { scenario: 'slots' }, { scenario: 'round' }],
@@ -27,12 +27,11 @@ const GROUPS = [
 // The guarantees today's code breaks, each with its work item (the findings report names each cause, file and line, and the
 // reproduction that shows it). Decision 6 (fail if not recorded, no spool) cleared G5, and the spool parts of G3 and G7; the
 // store decides, part 1 (notify's waiting work through the record store; the panel and ask name next-job's own pick) cleared G1
-// and G6's next start.
+// and G6's next start; part 2 (the store told of a job's ready mark and its heads; a held-flaw job's unblock lets it go on)
+// cleared G4, G6 (a, d) and G7.
 const TODO = {
   3: 'work item: two runs at one head in one minute share one key (a key names the act)',
-  4: 'work item: the store frees a running slot on a recorded pass, before the job is marked ready',
-  6: 'work item: the store shows a draft (or a moved head) ready to merge; seeded needs-work modules never settle',
-  7: 'work item: round-done counts a draft\'s recorded pass finished (G4\'s cause), and a held-flaw job ended by push --unblocked stays open on GitHub while the store holds needs-work and the tool holds it carried',
+  6: 'work item: converted modules with no work, seeded needs-work at bring-up, never settle (G6 b)',
 };
 
 let runs;

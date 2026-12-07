@@ -31,7 +31,7 @@ import { loadTree } from './notice/model.mjs';
 import { writeOut } from './notify.mjs';
 import { usesReading, writeUsesFiles } from './usescmd.mjs';
 import { isCopiesPath, isUsesPath, readUses, usesPath } from './usesfile.mjs';
-import { actingSession, blockInstance, sendJobEvent, sendModuleUses, sendTrancheDropped, sendUsesProjections } from './jobevents.mjs';
+import { actingSession, blockInstance, sendHead, sendJobEvent, sendModuleUses, sendReady, sendTrancheDropped, sendUsesProjections } from './jobevents.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
 const CANCELLED = ['cancelled', 'skipped'];
@@ -213,6 +213,12 @@ export function push(ctx, a) {
   // The store's uses for each module whose uses file this push rewrote, so the merge gate reads the job's head providers, and
   // a job's own module always: unchanged, a duplicate; so a re-run records a refresh its first run could not (decision 6).
   sendModuleUses(ctx, [...new Set([...changedUses, ...(job ? [job] : [])])], { did: `pushed ${sha.slice(0, 10)} to ${name}` });
+  // The job's new head (the store decides, part 2): a pass at an older head no longer stands in the store. Before its pull
+  // request is open there is none to tell (open sends the head it opens at).
+  if (job && serviceOn(cfg || {})) {
+    const open = ctx.gh.prForBranch(ctx.slug, name);
+    if (open) sendHead(ctx, open.number, sha, { did: `pushed ${sha.slice(0, 10)} to ${name}` });
+  }
   const prOf2 = (what) => ctx.gh.prForBranch(ctx.slug, name) || fail(`${name} has no open pull request to ${what}`);
   if (a.blocked !== undefined) {
     const pr = prOf2('record the block on');
@@ -451,6 +457,7 @@ function advanceOntoBase(ctx, pr) {
   pushPace(ctx);
   git(['push', '-q', 'origin', `${made}:refs/heads/${branch}`], { cwd: ctx.root });
   ctx.log(`${branch} lacked ${baseRef}'s newest commit ${baseTip.slice(0, 10)}: merged it in and pushed ${made.slice(0, 10)} so the restart runs on the current version`);
+  sendHead(ctx, pr.number, made, { did: `pushed ${made.slice(0, 10)} to ${branch}` }); // its new head (the store decides, part 2)
 }
 
 // 3. open --module <name> | --title "<t>" [--into-main | --into <branch>] [--branch <b>]: a draft pull request.
@@ -522,7 +529,7 @@ export function open(ctx, a) {
   // fails, decision 6). The shared keyed fact job.opened is canonical ({pr, module}) so it is byte-identical to the
   // import/reconcile send and collapses to one event; the live-only metadata (the job's kind, the acting session that started
   // it) rides its own separate keys, so it never collides with the shared fact ("Decision: B", 4 Dec 2026).
-  sendOpened(ctx, pr.number, module, job.kind, did);
+  sendOpened(ctx, pr.number, module, job.kind, did, pr.head?.sha);
   if (mine.length) {
     store.writeRecord(issue, records, 'waiting-work', { ...records['waiting-work'].data, work: waiting.filter((w) => w.module !== module) }, undefined, { did });
   }
@@ -530,10 +537,11 @@ export function open(ctx, a) {
   return 0;
 }
 
-function sendOpened(ctx, n, module, kind, did) {
+function sendOpened(ctx, n, module, kind, did, head = null) {
   sendJobEvent(ctx, 'opened', n, { pr: n, module }, { did });
   sendJobEvent(ctx, 'kind', n, { pr: n, kind }, { did, held: true });
   sendJobEvent(ctx, 'starter', n, { pr: n, started_by: actingSession() }, { did, held: true });
+  if (head) sendHead(ctx, n, head, { did }); // the head it opens at (the store decides, part 2)
 }
 
 // A re-run of `open --module` once its pull request is open (decision 6): the opening's facts are sent again (the same keys,
@@ -544,7 +552,7 @@ function recordOpened(ctx, cfg, pr, module) {
   const jb = jobBlockOf(ctx.gh.comments(ctx.slug, pr.number))?.data;
   if (!jb) return;
   const did = `pull request ${pr.number} for ${module} is open`;
-  sendOpened(ctx, pr.number, module, jb.kind || 'ordinary', did);
+  sendOpened(ctx, pr.number, module, jb.kind || 'ordinary', did, pr.head?.sha);
   const store = recordStore(ctx);
   const { issue, records } = store.readRecords();
   const work = records['waiting-work']?.data?.work || [];
@@ -576,23 +584,38 @@ export function jobBlockBody(job, notices, reasons) {
 // 4. ready <pr>: marks ready only where the test record stands for the head commit, or where nothing needs a record:
 // the scope, judged as the required run's verdict judges it, is nothing and no notice has reached the job. Otherwise
 // marks nothing and says why. In the process repository every pull request is into main: its scope is nothing.
+// Where a state service is configured (the store decides, part 2): a job the store holds held-flaw — a design question with
+// ARCH after its third failed run — is not marked (ARCH restarts or ends the work); and the mark is sent to the store with the
+// head it was made at (job.ready, job.head), so the store holds the job running until then.
 export function ready(ctx, n) {
   const before = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   // Nothing to mark: said plainly, ending ok (build text 1b, command 4).
   if (before.merged_at) { ctx.log(`pull request ${n} is merged; there is nothing to mark ready`); return 0; }
   if (before.state === 'closed') { ctx.log(`pull request ${n} is closed; there is nothing to mark ready`); return 0; }
-  // Ready already: a re-run (decision 6) sends the no-test answer a first run could not record, and writes the conversion's
-  // report where it is not yet written; with a service off, or a record that stands, nothing is sent, as before.
+  // Ready already: a re-run (decision 6) sends the mark and the no-test answer a first run could not record, and writes the
+  // conversion's report where it is not yet written; with a service off nothing is sent, as before.
   const again = before.draft === false;
-  if (again && !(serviceOn(loadConfig(ctx.root) || {}) && JOB.test(before.head?.ref || ''))) { ctx.log(`pull request ${n} is ready already; nothing marked`); return 0; }
+  const cfg = loadConfig(ctx.root) || {};
+  const told = serviceOn(cfg) && JOB.test(before.head?.ref || '');
+  if (again && !told) { ctx.log(`pull request ${n} is ready already; nothing marked`); return 0; }
   const { jobBlock, jobRecord, record } = recordsOf(ctx, n);
   const st = recordStands(record?.data, before.head.sha, jobBlock, { usesOnly: usesOnly(ctx.root, before.head.ref), jobRecord });
+  const mark = (pr) => {
+    const did = `marked pull request ${n} ready`;
+    sendHead(ctx, n, pr.head?.sha, { did });
+    sendReady(ctx, n, { did });
+  };
   if (again) ctx.log(`pull request ${n} is ready already; nothing marked`);
   else if (st.ok) ctx.log(st.why);
   if (!st.ok) {
     const need = recordNeed(scopeForPR(ctx, before, { jobBlock, related: false }), jobBlock, jobRecord);
-    if (need.needed) { if (again) return 0; fail(`not marked ready: ${st.why} (${need.why})`); }
+    if (need.needed) { if (again) { mark(before); return 0; } fail(`not marked ready: ${st.why} (${need.why})`); }
     if (!again) ctx.log(`no test record needed: ${need.why}`);
+  }
+  if (!again && told) {
+    const module = jobBlock?.module || before.head.ref.match(JOB)[1];
+    const held = serviceView(cfg, 'build-states', {}, { call: ctx.serviceCall })?.[module]?.build_state;
+    if (held === 'held-flaw') fail(`not marked ready: the store holds ${module} held-flaw, a design question with ARCH after its failed runs; ARCH restarts or ends the work`);
   }
   if (!again) ctx.gh.markReady(ctx.slug, n);
   const pr = again ? before : ctx.gh.getPR(ctx.slug, n);
@@ -601,6 +624,7 @@ export function ready(ctx, n) {
   // A job ready with no test run needed stands as a pass would, so the store can merge it (it reached ready-to-merge only on
   // a passing job.tests, so such a job held in-progress for ever: the second audit of 7 Dec, 1).
   if (!st.ok && JOB.test(pr.head?.ref || '')) sendJobEvent(ctx, 'tests', n, { pr: n, passed: true, count: 0, cause: 'unknown', answered: 'no test run needed' }, { extra: `${pr.head.sha}:none`, did: `marked pull request ${n} ready` });
+  if (JOB.test(pr.head?.ref || '')) mark(pr);
   if (jobBlock?.kind === 'conversion' && !(again && ctx.gh.comments(ctx.slug, n).some((c) => parseBlock(c.body, CONVERSION_MARK)))) conversionReport(ctx, pr, jobBlock.module);
   return 0;
 }

@@ -106,6 +106,15 @@
 // blocks keep their own time on the two paths (see job.blocked and job.unblocked). An old log folds as under v17.
 // v19: no change of meaning; a refold, because the object now passes each event's key into the fold (worker.js), so the
 // v18 block times read from keys hold for the events already folded without them.
+// (v19, unchanged) The store decides, part 2 (7 Dec): two job facts the tool sends where they happen — `job.ready {pr}` (ready
+// marked the pull request ready) and `job.head {pr, head}` (a push, a test's merge of its base, an opening or a mark gives
+// the pull request a head). The first of either a product's log holds switches their rule on for that product (s.marks); a
+// log without them folds to the very state it folded to before (no version bump: nothing already folded changes meaning).
+// Under the rule a job is ready-to-merge only while it is marked ready and its newest run at its current head passed after
+// every notice (transition.mjs `marks`), so it holds its running slot until then, and a new head takes a ready job back to
+// running; a held-flaw job its own unblock ends goes on instead of landing in needs-work with its pull request open. The
+// jobs open when the rule switched on, with a run recorded, keep the old rule until they end (`legacy`): the old tool may
+// have marked them ready, which the store was never told.
 import { step } from './transition.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
@@ -119,6 +128,8 @@ export const KINDS = new Set([
   'module.declared', 'charter.set', 'stop.set', 'stop.lift', 'scope.widen', 'slots.set', 'owner.words',
   'plan.set', 'plan.advance',
   'job.opened', 'job.kind', 'job.starter', 'job.mergedby', 'job.session', 'job.tests', 'job.blocked', 'job.unblocked', 'job.merged', 'job.closed',
+  // The store decides, part 2: a job's ready mark and its pull request's head, sent by the tool where they happen.
+  'job.ready', 'job.head',
   'tranche.dropped',
   'notice.arrived', 'notify.done',
   // Change-signal and structural facts the per-module machine reacts to (build-plan redesign, v9). They carry the module they
@@ -186,6 +197,25 @@ const passStands = (j) => {
   const last = j.tests[j.tests.length - 1];
   return !!(last && last.passed && !(j.notice_at && ms(j.notice_at) >= ms(last.at)));
 };
+
+// The store decides, part 2. A job is under the ready-mark and head facts' rule once its product's log holds one of them
+// (s.marks), unless it was open, with a run recorded, when the rule switched on (legacy: it keeps the old rule until it ends).
+export const marksOn = (s, j) => !!(s.marks && j && !j.legacy);
+// Under that rule the recorded pass stands where the job is marked ready and its newest run at its current head passed after
+// every notice that reached it. A run whose commit is not known (folded before the rule) counts as at the head, as before.
+export function passStandsMarked(j) {
+  if (!j.ready_at) return false;
+  const at = (t) => !j.head || !t.commit || t.commit === j.head;
+  const runs = j.tests.filter(at);
+  const last = runs[runs.length - 1];
+  return !!(last && last.passed && !(j.notice_at && ms(j.notice_at) >= ms(last.at)));
+}
+const standsFor = (s, j) => (marksOn(s, j) ? passStandsMarked(j) : passStands(j));
+const markCond = (s, j) => (marksOn(s, j) ? { marks: true, pass_stands: passStandsMarked(j) } : {});
+// The commit a test fact's run was at: its body's, or the first part of its key's run (jobevents.mjs testsInstance; the
+// no-test answers `<sha>:none` and `<sha>:answered:<n>` too).
+const RUN_COMMIT = /^import:job\.tests:[^:]+:([0-9a-f]{40,64})(?::|$)/;
+const runCommit = (ev) => (typeof ev.body.commit === 'string' && ev.body.commit) || (RUN_COMMIT.exec(ev.key || '') || [])[1] || null;
 
 // Does the module have an open job OTHER than this pr? (the job.closed guard: close with other work left → needs-work.)
 const hasOtherOpenWork = (s, module, pr) => Object.values(s.jobs).some((o) => o.module === module && String(o.pr) !== String(pr) && o.state === 'open');
@@ -351,7 +381,7 @@ function seedFromOpenJob(s, name, ev) {
   routeStep(s, name, 'job.opened', { pr: j.pr, module: name }, { kind }, ev, j.pr);
   if (j.notice_at && !j.tests.some((t) => t.passed && ms(t.at) > ms(j.notice_at))) m.notice_open = true; // a notice no pass answered
   if (j.blocked) routeStep(s, name, 'job.blocked', { pr: j.pr, by: j.blocked.by }, { blocked_twice: false }, ev, j.pr);
-  else if (passStands(j)) routeStep(s, name, 'job.tests', { pr: j.pr, passed: true }, {}, ev, j.pr);
+  else if (standsFor(s, j)) routeStep(s, name, 'job.tests', { pr: j.pr, passed: true }, markCond(s, j), ev, j.pr);
 }
 
 // A lifecycle fact (tests/blocked/unblocked/merged/closed) that reached the store before its job.opened: flag it and queue it
@@ -415,6 +445,8 @@ export function validate(kind, b) {
     case 'job.kind': req(b.pr != null && typeof b.kind === 'string', 'job.kind: {pr, kind}'); break;
     case 'job.starter': req(b.pr != null, 'job.starter: {pr, started_by}'); break;
     case 'job.mergedby': req(b.pr != null, 'job.mergedby: {pr, by}'); break;
+    case 'job.ready': req(b.pr != null, 'job.ready: {pr}'); break;
+    case 'job.head': req(b.pr != null && typeof b.head === 'string' && HEX.test(b.head), 'job.head: {pr, head: <commit>}'); break;
     case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); req(b.cause == null || ['own-instability', 'provider', 'held-flaw', 'unknown'].includes(b.cause), 'job.tests cause: own-instability|provider|held-flaw|unknown'); break;
     case 'record.put': req(typeof b.key === 'string', 'record.put: {key, data}'); break;
     case 'owner.words': req(typeof b.text === 'string', 'owner.words: {text}'); break;
@@ -604,13 +636,30 @@ export function apply(s, ev) {
       const old = b.ran_at && j.tests.find((t) => !t.ran_at && t.passed === b.passed && (t.count ?? null) === (b.count ?? null)
         && Math.abs(ms(t.at) - ms(b.ran_at)) <= 15 * 60000);
       if (old) { old.ran_at = b.ran_at; break; }
-      j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown', ...(b.ran_at ? { ran_at: b.ran_at } : {}) });
+      const commit = marksOn(s, j) ? runCommit(ev) : null; // part 2: the run's commit, read against the job's head
+      j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown', ...(b.ran_at ? { ran_at: b.ran_at } : {}), ...(commit ? { commit } : {}) });
       if (b.passed === true) answer(s, j.module, at, 'pass', b.pr); // v14: a pass after a notice answers it
       // The standing() edge (A.6): a pass recorded AFTER the notice that reached the job answers it — notice_open clears, so the
       // pass stands (ready-to-merge). A pass not after it (the notice at/after the run) still HOLDs (notice-unanswered).
       const mm = s.modules[j.module];
       if (mm && b.passed === true && mm.notice_open && (!j.notice_at || ms(at) > ms(j.notice_at))) mm.notice_open = false;
-      if (s.modules[j.module]) routeStep(s, j.module, 'job.tests', b, {}, ev, b.pr);
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.tests', b, markCond(s, j), ev, b.pr);
+      break;
+    }
+    // The store decides, part 2: the job's ready mark (sticky: a pull request leaves draft once) and its pull request's head.
+    // The first of either switches the rule on for this product; the jobs then open with a run recorded keep the old rule.
+    case 'job.ready':
+    case 'job.head': {
+      if (!s.marks) {
+        s.marks = { seq: ev.seq, at };
+        for (const o of Object.values(s.jobs)) if (o.state === 'open' && o.tests.length) o.legacy = true;
+      }
+      const j = job(s, b.pr);
+      if (!j) { queuePre(s, ev); break; }
+      if (j.state !== 'open') break; // an ended job's mark or head changes nothing
+      if (kind === 'job.ready') { if (j.ready_at) break; j.ready_at = at; }
+      else { if (j.head === b.head) break; j.head = b.head; j.head_at = at; }
+      if (marksOn(s, j) && s.modules[j.module]) routeStep(s, j.module, kind, b, markCond(s, j), ev, b.pr);
       break;
     }
     case 'job.blocked': {
@@ -641,7 +690,7 @@ export function apply(s, ev) {
       if (!j) { queuePre(s, ev); break; }
       if (b.from_record && !j.blocked) break; // v18: reconcile's repair of a lost unblock; nothing to end here
       endBlock(j);
-      if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: doneOf(s, j.module), pass_stands: passStands(j) }, ev, b.pr);
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: doneOf(s, j.module), pass_stands: passStands(j), ...markCond(s, j) }, ev, b.pr);
       break;
     }
     case 'job.merged': {
@@ -667,7 +716,7 @@ export function apply(s, ev) {
       for (const upr of unblocked) {
         const d = s.jobs[upr];
         if (d && s.modules[d.module] && s.modules[d.module].build_state === 'blocked-provider') {
-          routeStep(s, d.module, 'job.merged', { pr: d.pr }, { kind: d.kind, of_this_module: false, unblocks: true, pass_stands: passStands(d) }, ev, upr);
+          routeStep(s, d.module, 'job.merged', { pr: d.pr }, { kind: d.kind, of_this_module: false, unblocks: true, pass_stands: passStands(d), ...markCond(s, d) }, ev, upr);
         }
       }
       break;
