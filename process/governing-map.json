@@ -1884,15 +1884,20 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 147,
+      "bytes": 496,
       "header": null,
-      "lines": 2,
+      "lines": 6,
       "last_section": null,
       "homes": [
         {
           "subject": "(preamble)",
           "line": 1,
           "key": "process/areas/research-tool.md§(preamble)"
+        },
+        {
+          "subject": "**A store read over 1 MB failed (ENOBUFS),",
+          "line": 4,
+          "key": "process/areas/research-tool.md§a store read over 1 mb failed enobufs"
         }
       ]
     },
