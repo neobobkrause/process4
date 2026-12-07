@@ -567,10 +567,10 @@
       "kind": "section",
       "bytes": 4487,
       "header": {
-        "lines": 59,
+        "lines": 60,
         "last": "5. The build texts"
       },
-      "lines": 59,
+      "lines": 60,
       "last_section": "5. The build texts",
       "homes": [
         {
@@ -595,7 +595,7 @@
         },
         {
           "subject": "5. The build texts",
-          "line": 57,
+          "line": 58,
           "key": "00§5"
         }
       ]
@@ -686,12 +686,12 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 31933,
+      "bytes": 24730,
       "header": {
-        "lines": 142,
+        "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
       },
-      "lines": 142,
+      "lines": 118,
       "last_section": "8. Who decides an interface, and changes that must land together",
       "homes": [
         {
@@ -726,7 +726,7 @@
         },
         {
           "subject": "8. Who decides an interface, and changes that must land together",
-          "line": 137,
+          "line": 113,
           "key": "02§8"
         }
       ]
@@ -752,6 +752,25 @@
           "subject": "9. Changes that are not a job's",
           "line": 14,
           "key": "02§9"
+        }
+      ]
+    },
+    {
+      "path": "design/02e-notice-internals.md",
+      "group": "design",
+      "kind": "section",
+      "bytes": 7706,
+      "header": {
+        "lines": 33,
+        "last": "10. The notice: how the tool finds the change"
+      },
+      "lines": 33,
+      "last_section": "10. The notice: how the tool finds the change",
+      "homes": [
+        {
+          "subject": "10. The notice: how the tool finds the change",
+          "line": 7,
+          "key": "02§10"
         }
       ]
     },
@@ -2777,9 +2796,9 @@
       "path": "process/decisions/reading-model.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 5586,
+      "bytes": 5744,
       "header": null,
-      "lines": 55,
+      "lines": 56,
       "last_section": null,
       "homes": [
         {
