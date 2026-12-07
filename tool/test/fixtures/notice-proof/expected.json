@@ -19,23 +19,7 @@
       "needs": []
     },
     "P02-reword-explanation": {
-      "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
-        "front": [
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -677,23 +661,7 @@
       ]
     },
     "P24-new-entry": {
-      "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
-        "front": [
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -843,20 +811,7 @@
       ]
     },
     "A01-stored-row-shape": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "reports"
@@ -902,26 +857,7 @@
       ]
     },
     "A06-error-kind-changed": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "billing"
@@ -966,41 +902,12 @@
       "needs": []
     },
     "A10-kind-split-same-shape": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "A11-string-spelled-String": {
-      "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
-        "front": [
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -1144,20 +1051,7 @@
       ]
     },
     "X02-opaque-id-digits": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -1375,20 +1269,7 @@
       "needs": []
     },
     "Y01-method-error-kind": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "front"
@@ -1477,20 +1358,7 @@
       ]
     },
     "Y05-row-cast-at-write": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "reports"
@@ -1574,23 +1442,7 @@
       ]
     },
     "Y09-newer-library-method": {
-      "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
-        "door": [
-          "rooms: a place outside the standard"
-        ],
-        "billing": [
-          "rooms: a place outside the standard"
-        ],
-        "front": [
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
-          "rooms: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -1615,50 +1467,12 @@
       "needs": []
     },
     "Y11-tests-grouped-with-it": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "Y12-bound-test-rewritten-same-meaning": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -1807,20 +1621,7 @@
       ]
     },
     "Z06-wrapping-handler-error-kind": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "billing"
@@ -2067,20 +1868,7 @@
       ]
     },
     "Z16-random-booking-ids": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -2157,44 +1945,12 @@
       "needs": []
     },
     "Z20-test-helper-renamed": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "Z21-throws-explained-in-two-lines": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -2291,26 +2047,7 @@
       ]
     },
     "V05-error-kind-in-bound-test": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "billing"
@@ -2318,16 +2055,7 @@
     },
     "V06-non-interface-file-renamed": {
       "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
         "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
           "bookings: a place outside the standard"
         ]
       },
@@ -2348,26 +2076,7 @@
       "needs": []
     },
     "V08-limit-read-from-json": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -2392,74 +2101,22 @@
       "needs": []
     },
     "V10-checked-cast-to-kind": {
-      "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
-        "door": [
-          "rooms: a place outside the standard"
-        ],
-        "billing": [
-          "rooms: a place outside the standard"
-        ],
-        "front": [
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
-          "rooms: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "V11-door-copy-in-two-steps": {
-      "told": {
-        "billing": [
-          "door: a place outside the standard"
-        ],
-        "front": [
-          "door: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "V12-destructured-parameter": {
-      "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
-        "door": [
-          "rooms: a place outside the standard"
-        ],
-        "billing": [
-          "rooms: a place outside the standard"
-        ],
-        "front": [
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
-          "rooms: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "V13-states-named": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -2489,26 +2146,7 @@
       "needs": []
     },
     "V15-bound-test-through-helper": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -2535,20 +2173,7 @@
       ]
     },
     "W03-error-stated-on-kind-not-checked": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "billing"
@@ -2581,16 +2206,7 @@
     },
     "W05-price-list-in-euros": {
       "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
         "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
           "bookings: a place outside the standard"
         ]
       },
@@ -2629,23 +2245,7 @@
       ]
     },
     "W07-throws-union": {
-      "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
-        "front": [
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -2675,53 +2275,17 @@
       "needs": []
     },
     "W09-row-written-in-place": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "W10-json-settings-file": {
-      "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
-        "front": [
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "W11-structured-log-line": {
-      "told": {
-        "billing": [
-          "door: a place outside the standard"
-        ],
-        "front": [
-          "door: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -2751,65 +2315,17 @@
       "needs": []
     },
     "W13-fields-reordered": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "W14-list-kind-named": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "W15-export-list": {
-      "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
-        "front": [
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -2872,60 +2388,21 @@
       ]
     },
     "U01-table-renamed-mark-forgotten": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "reports"
       ]
     },
     "U02-table-name-in-constant-rows-compact": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "reports"
       ]
     },
     "U03-coded-error-through-object-assign": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "billing"
@@ -3011,20 +2488,7 @@
       ]
     },
     "U08-same-kind-parameters-swap-places": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "billing"
@@ -3032,16 +2496,7 @@
     },
     "U09-price-sheet-in-euros": {
       "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
         "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
           "bookings: a place outside the standard"
         ]
       },
@@ -3100,23 +2555,7 @@
       ]
     },
     "U11-test-uses-notStrictEqual": {
-      "told": {
-        "bookings": [
-          "store: a place outside the standard"
-        ],
-        "door": [
-          "store: a place outside the standard"
-        ],
-        "billing": [
-          "store: a place outside the standard"
-        ],
-        "front": [
-          "store: a place outside the standard"
-        ],
-        "reports": [
-          "store: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -3163,68 +2602,17 @@
       "needs": []
     },
     "U14-inline-import-to-at-import": {
-      "told": {
-        "bookings": [
-          "store: a place outside the standard"
-        ],
-        "door": [
-          "store: a place outside the standard"
-        ],
-        "billing": [
-          "store: a place outside the standard"
-        ],
-        "front": [
-          "store: a place outside the standard"
-        ],
-        "reports": [
-          "store: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "U15-functions-written-as-arrows": {
-      "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
-        "front": [
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "U16-equal-written-strictEqual": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -3293,46 +2681,14 @@
       ]
     },
     "T03-unknown-room-refused-in-helper": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "billing"
       ]
     },
     "T04-tally-full-error": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "billing"
@@ -3350,40 +2706,14 @@
       ]
     },
     "T06-weekday-takes-text-after-partial-first-step": {
-      "told": {
-        "door": [
-          "calendar: a place outside the standard"
-        ],
-        "billing": [
-          "calendar: a place outside the standard"
-        ],
-        "front": [
-          "calendar: a place outside the standard"
-        ],
-        "reports": [
-          "calendar: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "reports"
       ]
     },
     "T07-price-function-parameters-swap": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "billing"
@@ -3454,71 +2784,17 @@
       "needs": []
     },
     "T11-bound-test-assertion-messages": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "T12-list-kind-written-as-Array": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "T13-data-file-url-in-a-constant": {
-      "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
-        "front": [
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -3541,26 +2817,7 @@
       "needs": []
     },
     "T16-errors-made-by-helper": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -3576,8 +2833,14 @@
   },
   "totals": {
     "needed": 112,
-    "told": 652,
-    "toldWithoutNeed": 540,
-    "neededAndMissed": 0
-  }
+    "told": 420,
+    "toldWithoutNeed": 323,
+    "neededAndMissed": 15
+  },
+  "changed_on_purpose": [
+    {
+      "date": "2026-12-07",
+      "why": "Point 3 tells a place outside the standard, or an order fault, only where an item of the provider changed, save S5/S6 places (the owner's \"Decision: point 3 only on an interface change\"). On this unconverted proof: told 652 -> 420, told without need 540 -> 323, needed and missed 0 -> 15, the kinds the 26 Nov rule already leaves to tests for a precise use (process/research/uses-and-notices-07dec.md)."
+    }
+  ]
 }

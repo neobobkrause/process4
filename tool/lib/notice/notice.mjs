@@ -51,6 +51,10 @@ export const USES_READ = new Set();
  * With `only` (notify's targeted read on the service backend, usesstore.mjs targetUses): a module not in it is known to name
  * none of the changed modules, so its file, where it has one, reads as one with empty lists, and is not read.
  */
+// The places outside the standard that depend on a provider's file content, not its interface: reading its files by
+// path (S5) and starting its program by path (S6). They hear of any change to its files (point 3).
+const CONTENT_RULES = new Set(['S5', 'S6']);
+
 function usesOf(tree, module, only = null) {
   if (only && !only.has(module)) {
     return tree.byId.has(module) && fs.existsSync(path.join(tree.root, usesPath(tree.cfg, module))) ? { uses: [], outside: [], orderFaults: [], copies: [], packages: [] } : null;
@@ -781,6 +785,10 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
         // to no other module, nor does an R14 place (placeMayRefer), in a file of any tool's writing.
         if (m === provider ? hearsAny : true) {
           for (const o of outside) {
+            // Only where an item of the provider changed (the owner's "Decision: point 3 only on an interface change", 7 Dec
+            // 2026), save a place that reads the provider's files by path (S5) or starts its program (S6): those depend on
+            // the files' content, so they still hear of any change to them.
+            if (!itemsOf(m).length && !CONTENT_RULES.has(o.rule)) continue;
             const may = placeMayRefer(o);
             // Once its conversion has cleared the module's places (`cleared`), a place naming no module tells no one
             // (the owner's decision 2-C phased per module, 7 Dec 2026); before, `^` and `*` reach as below.
@@ -796,7 +804,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       // An order fault is a place outside the standard: the module that holds it hears of any change to the files of the
       // module it names, whether or not an item changed, until it is converted (design part 2, section 7).
       for (const m of faultable) {
-        if (!(m === provider ? filesChanged : byModule.get(m).length)) continue;
+        if (!(m === provider ? filesChanged : byModule.get(m).length) || !itemsOf(m).length) continue; // an interface change only (the owner's decision, 7 Dec 2026)
         for (const f of faults) {
           const names = typeof f === 'string' ? [f] : [f.provider, f.module, ...(Array.isArray(f.mayRefer) ? f.mayRefer : [])].filter(Boolean);
           if (!names.includes(m)) continue;

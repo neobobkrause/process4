@@ -143,3 +143,6 @@ Experiment, not merged: point 3 fires only where an item of the provider changed
 file contents). Converted proof: told without need 255 → 208 (`outside` 103 → 56), missed 16 → 16, the same. Unconverted
 proof: told 652 → 420, told without need 540 → 323, missed 0 → 15 — the 15 of the same kinds the 26 Nov rule already
 leaves to tests for a precise use (an error kind, two same-kind parameters swapped, a renamed table, a cast).
+Decided 7 Dec ("Decision: point 3 only on an interface change."), built (orders faults too, keeping their file-change
+guard); the proof re-recorded with its reason. Option 2's cheap part ("Decision: The cheap part, measured") built by a
+worker in its own worktree, measured before any merge.
