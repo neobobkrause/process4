@@ -85,9 +85,10 @@ test('table 3 — in-progress: test runs, cause-gating, the design-question thre
   r = S('in-progress', 'job.tests', { passed: false }, { cause: 'own-instability' }, F({ own_fail_count: 2 }));
   assert.deepEqual([r.build_state, r.fields.own_fail_count, types(r)], ['held-flaw', 3, ['design-question->ARCH', 'free-slot']]);
 
-  // provider → blocked-provider (own_fail_count untouched); held-flaw cause → held-flaw
+  // provider: a legitimate failure, not counted; the job goes on (own_fail_count untouched; the owner's decision 4, 7 Dec
+  // 2026); held-flaw cause → held-flaw
   r = S('in-progress', 'job.tests', { passed: false }, { cause: 'provider' }, F({ own_fail_count: 1 }));
-  assert.deepEqual([r.build_state, r.fields.own_fail_count, types(r)], ['blocked-provider', 1, ['free-slot']]);
+  assert.deepEqual([r.build_state, r.fields?.own_fail_count ?? 1, types(r)], ['in-progress', 1, []]);
   r = S('in-progress', 'job.tests', { passed: false }, { cause: 'held-flaw' });
   assert.deepEqual([r.build_state, types(r)], ['held-flaw', ['design-question->ARCH', 'free-slot']]);
 
@@ -233,7 +234,7 @@ test('table 6 — ready-to-merge', () => {
   r = S('ready-to-merge', 'job.tests', { passed: false }, { cause: 'own-instability' }, F({ own_fail_count: 0 }));
   assert.deepEqual([r.build_state, r.fields.own_fail_count], ['in-progress', 1]);
   r = S('ready-to-merge', 'job.tests', { passed: false }, { cause: 'provider' });
-  assert.deepEqual([r.build_state, types(r)], ['blocked-provider', ['free-slot']]);
+  assert.deepEqual([r.build_state, types(r)], ['in-progress', []]);
   // a repeat PASS in ready-to-merge: the pass still stands — no change, no flag (PR 3 ruling (1), softened in PR 5)
   r = S('ready-to-merge', 'job.tests', { passed: true });
   assert.deepEqual([r.build_state, r.changed, r.flags, r.effects], ['ready-to-merge', false, [], []]);
