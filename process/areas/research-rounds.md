@@ -14,3 +14,5 @@ Archived entries: `research-rounds-archive*.md`, moved there by `p4 doc archive`
 - **The build-management audit (7 Dec)** — `build-management-audit-07dec.md`: eight faults in the build plan, the slots
   and the store (two found in civicsmith's log); 2, 4-8 fixed; 1 and 3 no change (1 his "A"). A second audit (event
   keys; the tool against the store): nine more, 1-4 able to stop or mis-order a merge, all but one unmeasured. **OPEN.**
+- **Making build management load-bearing** — `load-bearing-07dec.md`: why it is not (two sources of truth, a lossy
+  mirror, proven only by reading, paths never run) and a four-step way there. **OPEN: put to the owner.**
