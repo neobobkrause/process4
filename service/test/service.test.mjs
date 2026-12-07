@@ -645,3 +645,15 @@ test('push lease: the tool\'s synchronous client asks through its child, as a pu
   assert.equal(no.go, false);
   assert.ok(no.waitMs > 0 && no.waitMs <= 63200);
 });
+
+test('v18 through the object: the fold reads a block\'s own time from its key, live and on a refold (the key reaches apply)', async () => {
+  // A block written at 02:51 reaches the object later; its time is the one its key names, not the object's stamp. Before
+  // this, the object passed no key into the fold, so the stamp stood (civicsmith capture, 7 Dec: 04:06 for a 02:51 block).
+  const product = 'blocktime';
+  const c = w(product);
+  await c.append('module.declared', { modules: [{ name: 'a', order: 1, uses: [], converted: false }, { name: 'b', order: 2, uses: ['a'], converted: false }] }, { key: 'import:modules:blocktime' });
+  await c.append('job.opened', { pr: 2, module: 'b' }, { key: 'import:job.opened:2' });
+  await c.append('job.blocked', { pr: 2, by: 'a', why: 'needs a' }, { key: 'import:job.blocked:2:2026-12-07T02:51:04Z' });
+  const state = async () => (await fetch(`${svc.url}/p/${product}/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
+  assert.equal((await state()).jobs['2'].blocked.at, '2026-12-07T02:51:04Z');
+});

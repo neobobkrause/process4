@@ -104,10 +104,12 @@
 // to do, so the next conversion job is taken, not refused as a second conversion).
 // v18: a test fact names its run (ran_at) and the store keeps one entry per run (the same run re-sent is not a second);
 // blocks keep their own time on the two paths (see job.blocked and job.unblocked). An old log folds as under v17.
+// v19: no change of meaning; a refold, because the object now passes each event's key into the fold (worker.js), so the
+// v18 block times read from keys hold for the events already folded without them.
 import { step } from './transition.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
-export const REDUCER_VERSION = 18;
+export const REDUCER_VERSION = 19;
 
 // The bounded tail of s.effects_log kept in the folded state (PR 3 ruling (6)): the log is a diagnostic readout, never read back
 // by the fold, so an old entry falling off it changes no state.
