@@ -25,7 +25,9 @@
 4. **Failed runs.** At the third failed run (two failed corrections) the module is recorded blocked and the matter goes to
    ARCH as a design question; there is no replace-the-session-and-try-twice-more step and no fifth-run threshold (design
    part 4, section 10; the owner's Group 4 fold). A session fault — compaction or death — stays handled by refresh-at-fill
-   and ROOT's wake.
+   and ROOT's wake. A run the job traces to a provider's change is a legitimate failure: it is recorded as that
+   provider's and is not counted; ARCH re-sends the provider's notice and, where the module was not told, sends the
+   uses gap to PROCESS as a process fault (the owner's decision of 7 December 2026, item 4 of four).
 5. **A pull request that is not a job's** and changes module code or tests is tested the same way by ARCH's session, each
    touched module whole. A test file the module list gives to another module, unchanged, is not run for the move. A module
    whose tests take more than two hours is ARCH's to split (design part 2, section 6).
@@ -53,3 +55,7 @@ non-issue." — 24 November 2026 (conversation).
 On bringing the branch up to the tranche (option B): "Decision: B, as recommended" — 25 November 2026 (in PROCESS #12's session). PROCESS first recorded
 those words for the entry "Merging goes on while a notice is worked out" and asked whether they also answered this item;
 his answer, the same day: "Yes, B covered the stale-branch item too" — 25 November 2026.
+On failures caused by a provider (item 4 of four put to him in PROCESS #73's session, measured on civicsmith: all 60
+failed runs counted against the job that ran them; every one of 19 blocks named a provider; options 0 no change, A
+record such a failure as the provider's): "Decision: A" — 7 December 2026. Researched in
+`process/research/uses-and-notices-07dec.md`.
