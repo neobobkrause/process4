@@ -37,7 +37,10 @@ slots as free, and ARCH filled slots by hand (option B of two: A no change; B `p
 walk flaw back reached neither "finished" nor a next job, so `round-done` would hang once walks run. On 6 December 2026 the owner found finished jobs waiting to merge still held
 slots (civicsmith: capture running plus content/entities/events waiting = 4 slots), withholding capacity though nothing had
 decided a finished job should hold a slot; the fix frees a finished job's running slot while a headroom cap (⌈1.5 × the
-number⌉) bounds the unmerged pile. Grounds: `process/research/slot-algorithm-06dec.md`.
+number⌉) bounds the unmerged pile. Grounds: `process/research/slot-algorithm-06dec.md`. On 7 December 2026 the
+build-management audit found that a slot freed otherwise than by a merge (a job finished, blocked or closed, a walk's end) waits
+for the next merge to be refilled; put to the owner as A (no change) or B (refill in the turn any slot frees), he chose A: the
+refill stays after a merge. Grounds: `process/research/build-management-audit-07dec.md`, finding 1.
 
 **The owner's words.** On the round-done gap: "open item 12: decided - close the gap" — 20 November 2026.
 On a block ARCH ended: "Decision: B" — 23 November 2026 (a comment on his page, on option B).
@@ -45,3 +48,5 @@ On the slot algorithm: "Decision: update the job slot algorithm as discussed" �
 The rule discussed is the two-cap rule above: running + walks below the number, and running + walks + finished below
 ⌈1.5 × the number⌉ (the owner's extra fraction T = 0.5); the running sub-cap is kept — he confirmed that with the running
 jobs at the number, nothing new starts.
+On the refill after a slot frees otherwise than by a merge: "Decision: slot refill: A" — 7 December 2026, in PROCESS #70's
+session.

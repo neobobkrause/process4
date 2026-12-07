@@ -1618,7 +1618,7 @@
       "path": "process/areas/research-rounds.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1739,
+      "bytes": 1735,
       "header": null,
       "lines": 18,
       "last_section": null,
@@ -2961,9 +2961,9 @@
       "path": "process/decisions/round.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4862,
+      "bytes": 5375,
       "header": null,
-      "lines": 47,
+      "lines": 52,
       "last_section": null,
       "homes": [
         {
