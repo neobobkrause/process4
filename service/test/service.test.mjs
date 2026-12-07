@@ -146,8 +146,10 @@ test('dashboard: the route composes the views and reads the tranche/round from t
   assert.equal(d.slots.number, 8);
   assert.deepEqual(d.roles.arch, { session: 'A2', title: 'dash ARCH #2', generation: 2, conflict: null, source: 'record' });
   assert.deepEqual([d.roles.coordinator.session, d.roles.coordinator.title], ['C9', null]);
-  // /statuses (the pacer's live-fleet input) still infers from the session facts, unchanged
-  assert.ok((await c.statuses({ now: '2030-01-01T00:00:00.000Z' })).roles.arch.conflict);
+  // /statuses (the pacer's live-fleet input) resolves the roles from the record too, as the dashboard does: the record's
+  // holder, no false conflict from an old ARCH never recorded archived (civicsmith, 7 Dec)
+  const st = await c.statuses({ now: '2030-01-01T00:00:00.000Z' });
+  assert.deepEqual([st.roles.arch.session, st.roles.arch.conflict, st.roles.coordinator.session], ['A2', null, 'C9']);
 });
 
 test('anomalies: the route reads the stop record, as the dashboard does, so the panel tile and its list agree', async () => {

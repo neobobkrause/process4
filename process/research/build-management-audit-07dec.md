@@ -103,6 +103,9 @@ its provider merged, and replaces a block ARCH writes again (as the tool does, n
 unblock; (6) a refused spooled event is set aside and the flush goes on; (8) a 5xx or 429 spools. 5, 7 and 9: no change.
 Found at the deploy: the object passed no event's key into the fold, so the block's own time never took effect live
 (capture's 02:51 block showed 04:06); fixed (worker.js), with a test through the object, and refolded (reducer v19).
+**Measured, reported by civicsmith's coordinator #40:** the `statuses` view named the standing roles' old holders (coordinator
+#39, ARCH #61, ROOT #24) with false conflicts, though the roles record held their successors; the dashboard read the record,
+`statuses` inferred from session facts. Fixed: `statuses` reads the roles record too (the pacer's presence count unchanged).
 
 Sound: the shared job facts' keys and bodies agree between live and import; the notice, uses-set, record and session keys;
 on the store path the tool follows the store's build state.
