@@ -93,5 +93,14 @@ first four can stop or mis-order a merge once ordinary (non-conversion) work run
 9. Display only: a nothing-to-change close is not told to the store; a resumed session never reads live again; the
    store's `next` never says "no free slot"; walks counted from different sources.
 
+**The owner chose B** ("Decision: as recommended", 7 Dec 2026, a comment on his standing page on option B): fix 1-4, 6
+and 8 now. Fixed (reducer v18): (1) `ready` with no test run needed and a notice answered as needing no change tell the
+store as a pass; (2) a test fact is keyed by its run and names it (`ran_at`), the store matching a run it holds under the
+older key; (3) `merge` checks the job's tests against its notices on both backends — the audit overstated it: the GitHub
+backend already checked (`jobWaits`), only the store path skipped it; (4) a block carries its own time (`blocked.at`, build
+text 5b §5), kept through a record's rewrite; the store takes the block's time from its key, ends a block that arrives after
+its provider merged, and replaces a block ARCH writes again (as the tool does, not a union); reconcile repairs a lost
+unblock; (6) a refused spooled event is set aside and the flush goes on; (8) a 5xx or 429 spools. 5, 7 and 9: no change.
+
 Sound: the shared job facts' keys and bodies agree between live and import; the notice, uses-set, record and session keys;
 on the store path the tool follows the store's build state.

@@ -19,6 +19,10 @@ function product() {
 }
 const remote = (root, b) => git(['ls-remote', '--heads', 'origin', `refs/heads/${b}`], { cwd: root }).split(/\s/)[0];
 
+
+// A block carries the time it was written (`blocked.at`, build text 5b section 5); compared here without it.
+const noAt = (d) => (d?.blocked ? { ...d, blocked: Object.fromEntries(Object.entries(d.blocked).filter(([k]) => k !== 'at')) } : d);
+
 test('branch makes a job branch from the tranche with one empty commit, without moving the checkout', () => {
   const root = product();
   const { ctx, out } = ctxFor(root, fakeGitHub());
@@ -83,7 +87,7 @@ test('push --blocked writes the job\'s record on its pull request, rewritten in 
   push(ctx, { _: ['dates refuses a leap day'], blocked: 'dates' });
   push(ctx, { _: ['dates refuses any day'], blocked: 'dates' });
   const recs = gh.s.comments.map((c) => parseBlock(c.body, RECORD_MARK)).filter(Boolean);
-  assert.deepEqual(recs.map((r) => r.data), [{ blocked: { by: 'dates', why: 'dates refuses any day' } }]);
+  assert.deepEqual(recs.map((r) => noAt(r.data)), [{ blocked: { by: 'dates', why: 'dates refuses any day' } }]);
   assert.throws(() => push(ctx, { _: [], blocked: true }), /--blocked <module>/);
 });
 
@@ -100,7 +104,7 @@ test('push --meaning declares a change of meaning in the pull request\'s meaning
   const meaning = gh.s.comments.map((c) => parseBlock(c.body, MEANING_MARK)).filter(Boolean);
   assert.deepEqual(meaning.map((r) => r.data), [{ meaning: [{ item: 'parseDay', line: 'a day; a day and a time' }, { item: 'total', line: 'the whole stay; two nights' }] }]);
   const recs = gh.s.comments.map((c) => parseBlock(c.body, RECORD_MARK)).filter(Boolean);
-  assert.deepEqual(recs.map((r) => r.data), [{ blocked: { by: 'dates', why: 'dates refuses a leap day' } }]);
+  assert.deepEqual(recs.map((r) => noAt(r.data)), [{ blocked: { by: 'dates', why: 'dates refuses a leap day' } }]);
   assert.throws(() => push(ctx, { _: [], meaning: 'total' }), /say --meaning <item> "<what it was; what it is now>"/);
   assert.throws(() => push(ctx, { _: ['x'], meaning: true }), /say --meaning/);
 });
@@ -481,7 +485,7 @@ test('push --blocked records two blocking modules, repeated or with a comma (fau
   gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
   push(ctx, { _: ['both refuse a leap day'], blocked: ['dates', 'pricing'] });
   let recs = gh.s.comments.map((c) => parseBlock(c.body, RECORD_MARK)).filter(Boolean);
-  assert.deepEqual(recs.map((r) => r.data), [{ blocked: { by: ['dates', 'pricing'], why: 'both refuse a leap day' } }]);
+  assert.deepEqual(recs.map((r) => noAt(r.data)), [{ blocked: { by: ['dates', 'pricing'], why: 'both refuse a leap day' } }]);
   push(ctx, { _: ['still'], blocked: 'dates,pricing' });
   recs = gh.s.comments.map((c) => parseBlock(c.body, RECORD_MARK)).filter(Boolean);
   assert.deepEqual(recs[0].data.blocked.by, ['dates', 'pricing']);
@@ -575,7 +579,7 @@ test('push --notice-nothing records that the notices that reached an open job ne
   push(ctx, parseArgs(['--blocked', 'dates', 'dates refuses a leap day']));
   push(ctx, parseArgs(['--notice-nothing', 'orders reads no day the notice names']));
   const rec = gh.s.comments.map((c) => parseBlock(c.body, RECORD_MARK)).find(Boolean).data;
-  assert.deepEqual(rec, { blocked: { by: 'dates', why: 'dates refuses a leap day' }, notice_needs_no_change: { notice_seq: 1, why: 'orders reads no day the notice names' } });
+  assert.deepEqual(noAt(rec), { blocked: { by: 'dates', why: 'dates refuses a leap day' }, notice_needs_no_change: { notice_seq: 1, why: 'orders reads no day the notice names' } });
   // a later flag keeps it
   push(ctx, parseArgs(['--unblocked', 'ARCH ended the block']));
   assert.deepEqual(gh.s.comments.map((c) => parseBlock(c.body, RECORD_MARK)).find(Boolean).data, { notice_needs_no_change: { notice_seq: 1, why: 'orders reads no day the notice names' }, unblocked: 'ARCH ended the block' });

@@ -199,8 +199,9 @@ export function blockOf(view, pr) {
   if (!rec?.blocked) return null;
   // A job blocked by several modules is ready again once each of them has merged after the block.
   const by = [].concat(rec.blocked.by);
-  const ended = by.every((name) => view.merged.some((m) => m.module === name && Date.parse(m.merged_at) > Date.parse(rec.at)));
-  return { by: by.length === 1 ? by[0] : by, why: rec.blocked.why, at: rec.at, holds: !ended };
+  const at = rec.blocked.at || rec.at; // the block's own time where it carries one, else the record comment's
+  const ended = by.every((name) => view.merged.some((m) => m.module === name && Date.parse(m.merged_at) > Date.parse(at)));
+  return { by: by.length === 1 ? by[0] : by, why: rec.blocked.why, at, holds: !ended };
 }
 
 const entryOf = (view, module) => (view.round.modules || []).find((e) => e.module === module) || null;

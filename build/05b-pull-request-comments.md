@@ -31,13 +31,13 @@ The job block, `<!-- process4-job -->`, is written by ARCH's session, first by `
 The job's record, `<!-- process4-job-record -->`, is written only by the job's session and holds one of three things, and beside it the notices that need no change:
 
 ```json
-{ "blocked": { "by": "pricing", "why": "<one plain sentence>" } }
+{ "blocked": { "by": "pricing", "why": "<one plain sentence>", "at": "<written>" } }
 { "unblocked": "<one plain sentence>", "notice_needs_no_change": { "notice_seq": 2, "why": "<one plain sentence>" } }
 { "nothing_to_change": "<one plain sentence>", "notice_needs_no_change": { "notice_seq": 1, "why": "<one plain sentence>" } }
 ```
 
-- `blocked` is written by `push --blocked <module> "<why>"`, `unblocked` by `push --unblocked "<why>"` (where ARCH ended the block by its own decision; the job is then open and holds its slot), `nothing_to_change` by `close <pr> --nothing-to-change "<why>"`, and `notice_needs_no_change` by `push --notice-nothing "<why>"`, with the n of `--notice <n>` (the last notice the job read, not above the block's `notice_seq`), else the job block's `notice_seq` at that moment, and by `close --nothing-to-change` where notices reached the job, beside its `nothing_to_change` in one record. It answers the notices up to its count, never a later one. It lives only here, never in the job block: each comment has one writer. A later record rewrites the comment in place and keeps `notice_needs_no_change`.
-- The tool reads `blocked.by` to make the job ready again when that module merges; `nothing_to_change` to count the module finished on a pull request closed unmerged (the design, part 2, section 4); and it and `notice_needs_no_change` as the test record below says. No test runs for them.
+- `blocked` is written by `push --blocked <module> "<why>"`, `unblocked` by `push --unblocked "<why>"` (ARCH ended the block; the job then holds its slot), `nothing_to_change` by `close <pr> --nothing-to-change "<why>"`, and `notice_needs_no_change` by `push --notice-nothing "<why>"`, with the n of `--notice <n>` (the last notice the job read, not above the block's `notice_seq`), else the job block's `notice_seq` then, and by `close --nothing-to-change` where notices reached the job, beside its `nothing_to_change` in one record. It answers the notices up to its count, never a later one. It lives only here: each comment has one writer. A later record rewrites it in place, keeping `notice_needs_no_change` and `blocked` with its `at`.
+- The tool reads `blocked.by` to make the job ready again when that module merges after `at` (else the comment's time); `nothing_to_change` to count the module finished on a pull request closed unmerged (design part 2, section 4); and it and `notice_needs_no_change` as the test record below says. No test runs for them.
 - **Decided here:** one JSON block for each.
 
 The conversion's report, `<!-- process4-conversion -->`, is written by `ready` on a conversion job for the owner's review, from the uses file at the head and as `uses` reads the base (places converted by rule, copies, what each place still outside waits on, time from opening, cost where it can be read): `{ "converted": { "S5": 3, "R1": 12 }, "copies": ["<file>:<line> <item>"], "waits": ["S5 <file>:<line>: <waitsOn>"], "time": "2h 10m", "cost": "unmeasured" }`.

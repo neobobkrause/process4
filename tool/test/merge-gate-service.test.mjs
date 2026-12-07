@@ -121,3 +121,18 @@ test('PR 8: the merge gate on the service backend is the store\'s alone — GitH
   assert.equal(merge(t2.ctx, pr2.number), 0);
   assert.ok(!gh2.s.calls.some((c) => c[0] === 'merge'));
 });
+
+test('merge on the service backend refuses a job whose tests ran before its latest notice, even where the store says "merges" (audit 2, 3)', async () => {
+  const gh = fakeGitHub();
+  const pr = jobPR(gh);
+  const { block: blk } = await import('../lib/github.mjs');
+  const { JOB_MARK } = await import('../lib/round.mjs');
+  const { TEST_MARK } = await import('../lib/testrecord.mjs');
+  // the job block counts one notice; the test record was made before it (notice_seq 0), and nothing records it needs no change
+  gh.addComment('o/product', pr.number, blk(JOB_MARK, { module: 'orders', work: ['R1'], kind: 'ordinary', notice_seq: 1, notices: [{ from: 'dates', merged: 4 }] }));
+  gh.addComment('o/product', pr.number, blk(TEST_MARK, { commit: pr.head.sha, notice_seq: 0, result: 'pass', passed: 1, failed: 0 }));
+  const svc = fakeService({ queue: { ready: [{ pr: pr.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] } });
+  const { ctx } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
+  assert.throws(() => merge(ctx, pr.number), /a notice reached orders's job after its tests ran/);
+  assert.ok(!gh.s.calls.some((c) => c[0] === 'merge'), 'nothing was merged');
+});

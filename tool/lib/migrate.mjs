@@ -17,7 +17,7 @@ import { base, serviceAppend, serviceEvents, serviceReadRecords, serviceSend, se
 import { spoolEvent } from './spool.mjs';
 import { authoredCopies, copiesPath, handCopies, readUses, usesPath } from './usesfile.mjs';
 import { readerPin, usesSet } from './usesstore.mjs';
-import { blockInstance, jobKey } from './jobevents.mjs';
+import { blockInstance, jobKey, testsBody, testsInstance } from './jobevents.mjs';
 import { setBulk } from './pace.mjs';
 import { allDirectUsesAt } from './uses.mjs';
 import { fail, git, now } from './util.mjs';
@@ -113,8 +113,12 @@ export function jobFactEvents(ctx, view) {
       const tr = testRecordOf(comments)?.data || null;
       events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module } });
       events.push({ at: opened, key: jobKey('kind', pr.number), kind: 'job.kind', body: { pr: pr.number, kind: jb?.kind || 'ordinary' } });
-      if (tr && tr.commit) events.push({ at: tr.written || opened, key: jobKey('tests', pr.number, tr.commit), kind: 'job.tests', body: { pr: pr.number, passed: tr.result === 'pass', count: tr.passed ?? null, cause: tr.cause || 'unknown' } });
-      if (jr?.data?.blocked) events.push({ at: jr.comment?.updated_at || jr.comment?.created_at || opened, key: jobKey('blocked', pr.number, blockInstance(jr.comment)), kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
+      if (tr && tr.commit) events.push({ at: tr.written || opened, key: jobKey('tests', pr.number, testsInstance(tr)), kind: 'job.tests', body: testsBody(pr.number, tr) });
+      if (jr?.data?.blocked) events.push({ at: blockInstance(jr.comment, jr.data.blocked) || opened, key: jobKey('blocked', pr.number, blockInstance(jr.comment, jr.data.blocked)), kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
+      // A block ARCH ended (the record now says `unblocked`): sent too, so an unblock the live send lost is repaired (the
+      // second audit of 7 Dec, finding 4). Keyed by the record's own time; `from_record` lets the store ignore it where the
+      // job is not blocked there (a provider-cause hold is not a block this ends).
+      else if (jr?.data?.unblocked) events.push({ at: blockInstance(jr.comment) || opened, key: jobKey('unblocked', pr.number, `rec:${blockInstance(jr.comment)}`), kind: 'job.unblocked', body: { pr: pr.number, from_record: true } });
     } else {
       events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module } });
       if (pr.merged_at) events.push({ at: pr.merged_at, key: jobKey('merged', pr.number), kind: 'job.merged', body: { pr: pr.number } });

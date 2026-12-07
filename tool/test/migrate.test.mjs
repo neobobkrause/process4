@@ -269,7 +269,8 @@ test('jobFactEvents reads comments only for open job PRs; terminal PRs yield ope
   assert.deepEqual(byKey[jobKey('kind', 12)].body, { pr: 12, kind: 'told' });
   assert.ok(!byKey[jobKey('starter', 12)]);
   // the test record carries no cause, so the emitted job-fact defaults it to unknown (PR 1 plumbing)
-  assert.deepEqual(byKey[jobKey('tests', 12, 'h'.repeat(40))].body, { pr: 12, passed: true, count: 5, cause: 'unknown' });
+  // keyed by the run (commit, written minute, result, failed runs), ran_at naming it
+  assert.deepEqual(byKey[jobKey('tests', 12, `${'h'.repeat(40)}:2026-11-12T00:30Z:pass:0`)].body, { pr: 12, passed: true, count: 5, cause: 'unknown', ran_at: '2026-11-12T00:30Z' });
   assert.deepEqual(byKey[jobKey('blocked', 12, '2026-11-20T10:00:00Z')].body, { pr: 12, by: 'dates', why: 'needs dates' });
   // the non-job PR yields nothing
   assert.ok(!events.some((e) => e.body.pr === 13));
@@ -283,7 +284,7 @@ test('jobFactEvents emits the test record\'s cause when it carries one', () => {
   const ctx = { slug: 'o/product', gh };
   const events = jobFactEvents(ctx, { prs });
   const ev = events.find((e) => e.kind === 'job.tests');
-  assert.deepEqual(ev.body, { pr: 12, passed: false, count: 2, cause: 'provider' });
+  assert.deepEqual(ev.body, { pr: 12, passed: false, count: 2, cause: 'provider', ran_at: '2026-11-12T00:30Z' });
 });
 
 test('state import is re-runnable: a second run sends only duplicates', () => {

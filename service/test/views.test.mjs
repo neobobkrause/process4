@@ -681,13 +681,55 @@ test('an open conversion job stays tracked through a reconcile and a close-and-r
   assert.ok(!(s.effects_log || []).some((x) => (x.flags || []).some((f) => ['second-conversion', 'lifecycle-before-opened', 'impossible'].includes(f))));
 });
 
+test('v18: a run held under the old key is not a second run; a block keeps its own time; a re-record replaces the block', () => {
+  const keyed = (e, key) => ({ ...e, key });
+  // the same failing run, first under the commit-only key (no ran_at), then re-sent by reconcile with ran_at: one run
+  let s = fold([
+    mods(3, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm3', kind: 'conversion' }),
+    ev('20:10', 'job.tests', { pr: 1, passed: false, count: 3, cause: 'unknown' }),
+    ev('20:40', 'job.tests', { pr: 1, passed: false, count: 3, cause: 'unknown', ran_at: '2026-11-26T20:10Z' }),
+  ]);
+  assert.deepEqual([s.jobs['1'].tests.length, s.modules.m3.own_fail_count], [1, 1]);
+  // a re-run at the same head that passes is its own run
+  s = fold([...[mods(3, 0), ev('20:00', 'job.opened', { pr: 1, module: 'm3', kind: 'conversion' })],
+    ev('20:10', 'job.tests', { pr: 1, passed: false, count: 3, ran_at: '2026-11-26T20:10Z' }),
+    ev('20:11', 'job.tests', { pr: 1, passed: true, count: 3, ran_at: '2026-11-26T20:11Z' })]);
+  assert.deepEqual([s.jobs['1'].tests.length, s.modules.m3.build_state], [2, 'ready-to-merge']);
+  // a block written at 20:05 that reaches the store at 20:30, after its provider merged at 20:20, has already ended
+  s = fold([
+    mods(3, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion' }),
+    ev('20:01', 'job.opened', { pr: 3, module: 'm3', kind: 'conversion' }),
+    ev('20:20', 'job.merged', { pr: 1 }),
+    keyed(ev('20:30', 'job.blocked', { pr: 3, by: 'm1', why: 'needs m1' }), 'import:job.blocked:3:2026-11-26T20:05:00Z'),
+  ]);
+  assert.deepEqual([s.jobs['3'].blocked, s.modules.m3.build_state], [null, 'in-progress']);
+  // a block ARCH writes again names its new modules, as the tool reads it (not a union), from its new time
+  s = fold([
+    mods(3, 0),
+    ev('20:01', 'job.opened', { pr: 3, module: 'm3', kind: 'conversion' }),
+    keyed(ev('20:02', 'job.blocked', { pr: 3, by: 'm1', why: 'needs m1' }), 'import:job.blocked:3:2026-11-26T20:02:00Z'),
+    keyed(ev('20:03', 'job.blocked', { pr: 3, by: 'm2', why: 'needs m2' }), 'import:job.blocked:3:2026-11-26T20:03:00Z'),
+  ]);
+  assert.deepEqual([s.jobs['3'].blocked.by, s.jobs['3'].blocked.at], ['m2', '2026-11-26T20:03:00Z']);
+  // reconcile's repair of an unblock does nothing to a job that is not blocked in the store
+  s = fold([
+    mods(3, 0),
+    ev('20:01', 'job.opened', { pr: 3, module: 'm3', kind: 'conversion' }),
+    ev('20:02', 'job.tests', { pr: 3, passed: false, cause: 'provider' }),
+    ev('20:03', 'job.unblocked', { pr: 3, from_record: true }),
+  ]);
+  assert.equal(s.modules.m3.build_state, 'blocked-provider');
+});
+
 test('a re-block lands as a new block; a re-assertion of the block in force is one block, not blocked twice (v17)', () => {
   const base = [
     mods(4, 0),
     ev('20:00', 'job.opened', { pr: 3, module: 'm3', kind: 'conversion' }),
     ev('20:01', 'job.blocked', { pr: 3, by: 'm1', why: 'needs m1 widened' }),
   ];
-  // the block still in force, re-asserted and widened (a reconcile of the same block, or ARCH naming one more): one block
+  // the block still in force, written again (ARCH naming one more): one block, as the tool reads it (v18: not a union)
   let s = fold([...base, ev('20:02', 'job.blocked', { pr: 3, by: ['m1', 'm2'], why: 'needs m1 and m2' })]);
   assert.equal(s.modules.m3.build_state, 'blocked-provider');
   assert.deepEqual(s.jobs['3'].blocked.by, ['m1', 'm2']);

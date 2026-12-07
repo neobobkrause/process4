@@ -2,14 +2,14 @@
 // reached and flushed, in order, on the next contact. An isolated spool directory (P4_SPOOL_DIR) keeps the test off the
 // home directory; each test uses its own product so the files never collide.
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-spool-'));
 
-const { clearSpool, flushSpool, readSpool, spoolEvent } = await import('../lib/spool.mjs');
+const { clearSpool, flushSpool, readSpool, refusedPath, spoolEvent } = await import('../lib/spool.mjs');
 const { serviceSend, serviceWriteRecord } = await import('../lib/stateservice.mjs');
 
 const cfg = (product) => ({ state: { url: 'https://svc.example', product } });
@@ -28,15 +28,32 @@ test('spool: append, read, flush oldest-first, and clear', () => {
   assert.equal(readSpool(P).length, 0);
 });
 
-test('spool flush stops at the first that will not send and keeps it and the rest, in order', () => {
+const outage = () => Object.assign(new Error('down'), { unreachable: true });
+
+test('spool flush stops at the first that cannot reach the service and keeps it and the rest, in order', () => {
   const P = 'unit-partial';
   clearSpool(P);
   for (const k of ['a', 'b', 'c']) spoolEvent(P, { key: k });
   const sent = [];
-  const n = flushSpool(P, (e) => { if (e.key === 'b') throw new Error('down'); sent.push(e.key); });
+  const n = flushSpool(P, (e) => { if (e.key === 'b') throw outage(); sent.push(e.key); });
   assert.equal(n, 1);
   assert.deepEqual(sent, ['a']);
   assert.deepEqual(readSpool(P).map((e) => e.key), ['b', 'c']);
+});
+
+test('spool flush moves an event the service refuses aside and goes on: one refusal no longer holds the rest (audit 2, 6)', () => {
+  const P = 'unit-refused';
+  clearSpool(P);
+  rmSync(refusedPath(P), { force: true });
+  for (const k of ['a', 'b', 'c']) spoolEvent(P, { key: k, kind: 'record.put' });
+  const sent = [];
+  const n = flushSpool(P, (e) => { if (e.key === 'b') throw new Error('the state service answered 409'); sent.push(e.key); });
+  assert.equal(n, 2);
+  assert.deepEqual(sent, ['a', 'c']);
+  assert.deepEqual(readSpool(P), []);
+  const refused = readFileSync(refusedPath(P), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(refused.map((r) => [r.event.key, /409/.test(r.refused)]), [['b', true]]);
+  rmSync(refusedPath(P), { force: true });
 });
 
 test('serviceSend spools an event on an outage and returns { spooled: true }', () => {

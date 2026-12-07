@@ -39,15 +39,26 @@ function keepFrom(product, events, i) {
   writeFileSync(spoolPath(product), events.slice(i).map((e) => `${JSON.stringify(e)}\n`).join(''));
 }
 
-// Sends each spooled event, oldest first, through `send(event)`; stops at the first that will not go through (an outage, or
-// any error), leaving it and the rest in the spool for the next try. Returns how many were flushed. Never throws.
+// Where an event the service refused (it answered, and said no) is kept: beside the spool, with the service's words, for
+// reconcile and PROCESS to see. Never sent again on its own.
+export const refusedPath = (product) => spoolPath(product).replace(/\.jsonl$/, '.refused.jsonl');
+
+// Sends each spooled event, oldest first, through `send(event)`. An outage stops it, leaving that event and the rest in the
+// spool for the next try; an event the service refuses is moved to the refused file, said on stderr, and the flush goes on
+// — one refused event at the head used to hold every later one, the stop and round records among them, for good (the second
+// audit of 7 Dec, finding 6). Returns how many were flushed. Never throws.
 export function flushSpool(product, send) {
   const events = readSpool(product);
   if (!events.length) return 0;
   let i = 0;
+  let sent = 0;
   for (; i < events.length; i++) {
-    try { send(events[i]); } catch { break; }
+    try { send(events[i]); sent += 1; } catch (e) {
+      if (e && e.unreachable) break;
+      appendFileSync(refusedPath(product), `${JSON.stringify({ event: events[i], refused: String(e?.message || e) })}\n`);
+      process.stderr.write(`note: the state service refused a spooled ${events[i]?.kind || 'event'} (${events[i]?.key || ''}): ${String(e?.message || e)}; kept in ${refusedPath(product)}\n`);
+    }
   }
   keepFrom(product, events, i);
-  return i;
+  return sent;
 }

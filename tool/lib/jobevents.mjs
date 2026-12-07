@@ -21,7 +21,17 @@ export const jobKey = (kind, pr, extra) => `import:job.${kind}:${pr}${extra != n
 // blocked, unblocked and blocked again; without this each block shared one key, and the service refused the second (409,
 // the same key for a different body), so a re-block never reached the store (civicsmith capture, 7 Dec). Null where the
 // comment carries no time; the key then has no extra, as before.
-export const blockInstance = (comment) => comment?.updated_at || comment?.created_at || null;
+// A block written since the second audit carries its own time (`blocked.at`), kept when the record is rewritten for another
+// reason (a notice answered), so the instance, and the tool's reading of when the block began, never move with the comment.
+export const blockInstance = (comment, blocked = null) => blocked?.at || comment?.updated_at || comment?.created_at || null;
+
+// One test run's fact, from its test record, the same for the live send (`p4 test`) and `state import`/`reconcile`: its key's
+// extra names the run (commit, the minute it was written, its result and the failed-run count), so a re-run at the same head
+// is a fact of its own — keyed by the commit alone, a re-run was dropped as a duplicate or refused (409), and the store held
+// a job whose newest run it never saw (the second audit of 7 Dec, finding 2). A record without `written` keeps the commit
+// alone, as before. `ran_at` lets the store know a run it already holds under that older key.
+export const testsInstance = (rec) => (rec?.written ? `${rec.commit}:${rec.written}:${rec.result}:${Number(rec.fails_total) || 0}` : rec?.commit);
+export const testsBody = (pr, rec) => ({ pr, passed: rec.result === 'pass', count: rec.passed ?? null, cause: rec.cause || 'unknown', ...(rec.written ? { ran_at: rec.written } : {}) });
 
 // The session acting now, from the harness (null where it is not set), recorded as the event's actor so the store knows who
 // opened or merged a job (feeds the owed-act and anomaly views).
