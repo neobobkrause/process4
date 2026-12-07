@@ -90,7 +90,7 @@ Built: `listing` (the means), `uses` and the uses file at `push`, `notify`, `che
 Tried:
 1. A conversion on the trial product, then a change: a provider's change of means tells exactly the users of the changed item, in a running round and not only on made-up changes replayed.
 2. A told job reads its uses from its pull request, changes what is needed, and `test` runs only the related tests; the required run passes on its record.
-3. A place outside the standard is told of every change of the modules it may refer to, and a module with no uses file of every change of an earlier module it imports, whose whole tests then run (build text 5, sections 6 and 7).
+3. A place outside the standard is told of every change of a module it names, and a module with no uses file of every change of an earlier module it imports, whose whole tests then run (build text 5, sections 6 and 7).
 4. A notice to a module whose job is open reaches that job at once: it is added to the job block, ARCH tells the job, and the job runs its tests again before it can merge.
 
 ### Stage 5. The walks

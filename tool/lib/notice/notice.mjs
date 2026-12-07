@@ -41,7 +41,7 @@ import { loadTree } from './model.mjs';
 import { loadReader, makeStandardProgram, readerVersion } from './ts.mjs';
 import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
 import { same, standsIn, render } from './canon.mjs';
-import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, transitiveReach, usesPath } from '../usesfile.mjs';
+import { importedModules, placeMayRefer, reachedModules, reExportsReached, readUses, usesPath } from '../usesfile.mjs';
 
 /** The modules whose uses files this process has read (notify reports how many: a targeted read reads fewer). */
 export const USES_READ = new Set();
@@ -660,18 +660,6 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       }
     }
   }
-  // The transitive import reach of each module, memoized per tree, for resolving a `^` (PROVIDERS) place to the user's
-  // own transitive providers (Rule 1). A reach the tool could not fully read no longer widens a `^` place to every
-  // earlier module (the owner's Group 1 fold); only an unresolved computed import (a `*` place) does.
-  const reachCaches = new Map();
-  const reachOfUser = (u) => {
-    const reach = new Set();
-    for (const t of [A, B].filter((x) => x.byId.has(u))) {
-      if (!reachCaches.has(t)) reachCaches.set(t, new Map());
-      for (const m of transitiveReach(t, t.byId.get(u), reachCaches.get(t)).reach) reach.add(m);
-    }
-    return { reach };
-  };
   for (const user of order) {
     const before = [...byModule.keys()].filter((m) => indexOf(m) < indexOf(user));
     // An order fault is a use of a later module: the module that holds it may come before the changed one.
@@ -726,9 +714,6 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       }
       // A file written with what each use does with a value (build text 2c, `value`); an older one reads as whole.
       const marks = uses.some((u) => typeof u.value === 'string');
-      // A `^` (PROVIDERS) place reaches only the user's own transitive providers (Rule 1); where its reach could not be
-      // fully read, it is told of any earlier module, as `*`.
-      const { reach: userReach } = reachOfUser(user);
       for (const m of before) {
         for (const c of byModule.get(m)) {
           // An item whose means differ only inside kinds that changed member by member is told through those kinds where
@@ -768,23 +753,17 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
           hitsOf.set(reason, { hits, marked: marked.length, user });
           reasons.push(reason);
         }
-        // A place outside the standard hears of any change to the files of a module it may refer to, until a job
-        // converts it. Where it cannot name the module: `^` (PROVIDERS) reaches only the user's transitive providers
-        // (Rule 1), never every earlier module — the owner's Group 1 fold: "an outside-standard place reaches only its
-        // module's transitive providers, not every earlier module; `mayRefer: '*'` only for an unresolved computed
-        // import". So only `*` (an unresolved computed import), or no `mayRefer`, reaches every earlier module (design
-        // part 2, section 7, rule 2 for the tool); a `^` place that cannot read its full reach (e.g. a test spawns the
-        // module's own program or imports a built output/data file/itself) still reaches only the providers it could
-        // read, not every earlier module (civicsmith court-citations, 2 Dec 2026). One whose `mayRefer` is empty refers
-        // to no other module, nor does an R14 place (placeMayRefer), in a file of any tool's writing.
+        // A place outside the standard hears of any change to the files of a module it names, until its conversion clears
+        // it (the owner's decision 2-C of 7 Dec 2026: only those that use the changed provider are told). A place naming
+        // none — `^` (the module's transitive providers), `*` (an unresolved computed import), or none at all — tells no
+        // one; a break through it is caught by tests already run (design part 2 §7; 02e §10, rule 2). An R14 place and
+        // one whose `mayRefer` is empty refer to no other module (placeMayRefer).
         if (m === provider ? hearsAny : true) {
           for (const o of outside) {
             const may = placeMayRefer(o);
-            const providersPlace = may.includes(PROVIDERS);
-            const anyEarlier = may.includes('*');
-            if (!anyEarlier && !may.includes(m) && !(providersPlace && userReach.has(m))) continue;
+            if (!may.includes(m)) continue;
             reasons.push({ module: m, items: itemsOf(m), found: 'any change', changes: [], outside: `${o.rule ?? 'outside'} ${o.file}:${o.line ?? ''}`,
-              why: `${anyChange(m)}; a place outside the coding standard that may refer to ${anyEarlier ? 'any earlier module' : providersPlace ? `${m}, a module it imports` : may.join(', ')}`,
+              why: `${anyChange(m)}; a place outside the coding standard that names ${m}`,
               places: firstPlaces([{ file: o.file, line: o.line, ...(o.tests?.length ? { test: o.tests.join('; ') } : {}) }]) });
           }
         }
