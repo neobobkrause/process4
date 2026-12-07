@@ -121,7 +121,9 @@ export function step(buildState, fields0, event, conditions = {}) {
         ? { to: 'held-flaw', fields: F({ own_fail_count: next }), effects: [fx('free-slot'), fx('design-question->ARCH')] }
         : { to: 'in-progress', fields: F({ own_fail_count: next }) };
     }
-    if (c === 'provider') return { to: 'blocked-provider', effects: [fx('free-slot')] };
+    // A failure the job traces to a provider's change is legitimate and not counted; the job adapts and goes on (the owner's
+    // decision 4 of 7 Dec 2026; design part 4 §10). A block by another module's flaw is `push --blocked`, its own event.
+    if (c === 'provider') return { to: 'in-progress' };
     if (c === 'held-flaw') return { to: 'held-flaw', effects: [fx('free-slot'), fx('design-question->ARCH')] };
     return { to: 'in-progress', holds: ['cause-unknown'], flags: ['missing-cause'] }; // an unrecognised cause: no increment
   };

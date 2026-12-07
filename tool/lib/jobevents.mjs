@@ -37,7 +37,11 @@ export const RUN_ID = /^[0-9a-z-]{4,64}$/i;
 const runId = (rec) => (typeof rec?.run === 'string' && RUN_ID.test(rec.run) ? rec.run : null);
 export const testsInstance = (rec) => (runId(rec) ? `${rec.commit}:run-${rec.run}`
   : rec?.written ? `${rec.commit}:${rec.written}:${rec.result}:${Number(rec.fails_total) || 0}` : rec?.commit);
-export const testsBody = (pr, rec) => ({ pr, passed: rec.result === 'pass', count: rec.passed ?? null, cause: rec.cause || 'unknown', ...(rec.written ? { ran_at: rec.written } : {}), ...(runId(rec) ? { run: rec.run } : {}) });
+// A fail the job traced to a provider's change (`test --provider`) carries cause `provider`, which the store holds as no strike,
+// with the provider and why.
+export const testsBody = (pr, rec) => ({ pr, passed: rec.result === 'pass', count: rec.passed ?? null, cause: rec.cause || 'unknown',
+  ...(rec.cause === 'provider' && rec.provider?.module ? { provider: rec.provider.module, why: rec.provider.why || '' } : {}),
+  ...(rec.written ? { ran_at: rec.written } : {}), ...(runId(rec) ? { run: rec.run } : {}) });
 
 // The session acting now, from the harness (null where it is not set), recorded as the event's actor so the store knows who
 // opened or merged a job (feeds the owed-act and anomaly views).

@@ -16,7 +16,7 @@ import { writeUsesFiles } from './usescmd.mjs';
 import { DROP, decideScope, runModules } from './scope.mjs';
 import { TEST_MARK, noticeSeq, recordNeed, recordStands, testRecordOf } from './testrecord.mjs';
 import { sendHead, sendJobEvent, testsBody, testsInstance } from './jobevents.mjs';
-import { fail, git } from './util.mjs';
+import { ORDER, fail, git } from './util.mjs';
 
 const short = (sha) => String(sha).slice(0, 10);
 const utc = (ms) => new Date(ms).toISOString().replace(/:\d\d(\.\d+)?Z$/, 'Z');
@@ -129,11 +129,39 @@ export function bringBaseIn(ctx, pr) {
 }
 
 /**
- * test [<pr>]: the pull request's tests, in this session's checkout at the pull request's head commit, brought up to
- * its base's newest commit first, then the test record. Exit 1 on a fail, after the record is written.
+ * test's words: `--provider <module> "<why>"` (the owner's decision of 7 Dec 2026, item 4) takes the word given after its
+ * module as its why; the rest name the pull request. Returns { rest, provider: { module, why } | null }.
  */
-export function testCmd(ctx, n, { runner = runModules, cause = 'unknown' } = {}) {
+export function testArgs(a) {
+  if (a.provider === undefined) return { rest: a._, provider: null };
+  const say = 'say --provider <module> "<why>", once';
+  if (typeof a.provider !== 'string' || !/^[a-z0-9-]+$/.test(a.provider)) fail(a.provider === true || Array.isArray(a.provider) ? say : `${a.provider} is not a module's name`);
+  const order = a[ORDER];
+  let at = -1;
+  if (order) {
+    let skip = order.filter((k) => k === '_').length - a._.length; // the command's own words, no longer among a._
+    let word = 0;
+    for (let i = 0; i < order.length; i++) {
+      if (order[i] !== '_') continue;
+      if (skip > 0) { skip--; continue; }
+      if (order[i - 1] === 'provider') { at = word; break; }
+      word++;
+    }
+  } else at = a._.findIndex((w) => !/^\d+$/.test(String(w)));
+  const why = at < 0 ? '' : String(a._[at] ?? '').trim();
+  if (!why) fail(say);
+  return { rest: a._.filter((_, i) => i !== at), provider: { module: a.provider, why } };
+}
+
+/**
+ * test [<pr>] [--provider <module> "<why>"]: the pull request's tests, in this session's checkout at the pull request's
+ * head commit, brought up to its base's newest commit first, then the test record. Exit 1 on a fail, after the record is
+ * written. With `provider`, a fail is recorded as that module's (cause `provider`, with the module and why) and is not
+ * counted in `fails_total` (design part 4, section 10); a pass is recorded as any pass.
+ */
+export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
+  if (provider && provider.module === pr.head?.ref?.match(JOB)?.[1]) fail(`${provider.module} is this job's own module; --provider names the module whose change failed its tests`);
   const cwd = ctx.root;
   if (git(['status', '--porcelain'], { cwd })) fail('the checkout has changes not committed; commit first, push, then run test');
   const here = git(['rev-parse', 'HEAD'], { cwd });
@@ -168,16 +196,18 @@ export function testCmd(ctx, n, { runner = runModules, cause = 'unknown' } = {})
   // In a failed module, a check's disagreement counts as one failure, and a test command that failed with no count as one.
   const failed = results.filter((r) => !r.ok).reduce((t, r) => t + Math.max(1, (Number(r.failed) || 0) + (r.check.code !== 0 ? 1 : 0)), 0);
   const prev = last ?? testRecordOf(ctx.gh.comments(ctx.slug, n))?.data;
+  const theirs = !ok && provider; // a fail the job traces to a provider's change: the provider's, not counted
   const data = {
     commit: head, notice_seq: seq, scope: scope.scope, why: scope.why,
     modules: scope.modules.map((m) => m.name), files: scope.modules.flatMap((m) => m.files), passed: sum('passed'), failed,
-    result: ok ? 'pass' : 'fail', fails_total: (Number(prev?.fails_total) || 0) + (ok ? 0 : 1),
-    cause, written: utc(ctx.nowMs()),
+    result: ok ? 'pass' : 'fail', fails_total: (Number(prev?.fails_total) || 0) + (ok || theirs ? 0 : 1),
+    cause: theirs ? 'provider' : 'unknown', ...(theirs ? { provider: { module: provider.module, why: provider.why } } : {}), written: utc(ctx.nowMs()),
     // the run's own id (the store decides, part 3): its fact's key names this run, not its minute (jobevents.mjs testsInstance)
     run: randomUUID().replace(/-/g, '').slice(0, 16),
   };
   writeTestRecord(ctx, n, data, `Written by p4 test in the session that ran the tests. GitHub's required run reads it and runs none.`);
-  ctx.log(`test record written on pull request ${n}: ${data.result} at ${short(head)}, ${data.passed} passed, ${data.failed} failed, ${data.fails_total} failed run(s) in all`);
+  ctx.log(`test record written on pull request ${n}: ${data.result} at ${short(head)}, ${data.passed} passed, ${data.failed} failed${theirs ? `, recorded as ${provider.module}'s change and not counted` : ''}, ${data.fails_total} failed run(s) in all`);
+  if (provider && ok) ctx.log(`the tests passed, so --provider marks nothing`);
   // The job's test run in the store where one is configured (a no-op otherwise; not recorded, the command fails: decision 6).
   // Only a job's pull request is a job; a pull request ARCH tests that is not a job's is no job, so it sends nothing. The
   // key's extra names the run by its id (jobevents.mjs testsInstance), matching `state import`, so every run is its own.

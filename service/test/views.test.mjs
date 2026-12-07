@@ -720,7 +720,7 @@ test('v18: a run held under the old key is not a second run; a block keeps its o
     ev('20:02', 'job.tests', { pr: 3, passed: false, cause: 'provider' }),
     ev('20:03', 'job.unblocked', { pr: 3, from_record: true }),
   ]);
-  assert.equal(s.modules.m3.build_state, 'blocked-provider');
+  assert.equal(s.modules.m3.build_state, 'in-progress'); // a provider-caused failure blocks nothing (decision 4)
 });
 
 test('a re-block lands as a new block; a re-assertion of the block in force is one block, not blocked twice (v17)', () => {
@@ -1088,12 +1088,11 @@ test('merge queue reads build_state: rows carry it; held-flaw and a provider-cau
   assert.deepEqual([q.ready.length, q.not_ready[0].build_state], [0, 'held-flaw']);
   assert.match(q.not_ready[0].why, /held-flaw/);
   assert.equal(buildPlan(held).slots.in_use, 0, 'held-flaw frees its slot');
-  // a failure whose cause is the provider: blocked-provider with no block record — blocked, and a pass does not lift it
+  // a failure whose cause is the provider is not counted and blocks nothing (decision 4, 7 Dec 2026): a later pass is ready
   const prov = fold([...base, ev('20:02', 'job.tests', { pr: 1, passed: false, cause: 'provider' }), ev('20:03', 'job.tests', { pr: 1, passed: true })]);
   q = mergeQueue(prov, { now: NOW });
-  assert.deepEqual([q.ready.length, q.not_ready[0].build_state], [0, 'blocked-provider']);
-  assert.match(q.not_ready[0].why, /^blocked on a provider/);
-  assert.equal(dashboard(prov, { now: NOW }).jobs.blocked, 1);
+  assert.deepEqual([q.ready.length, prov.modules.m3.build_state], [1, 'ready-to-merge']);
+  assert.equal(dashboard(prov, { now: NOW }).jobs.blocked, 0);
   // a pass recorded before the block stands once the block ends (explicitly, or by the provider's merge): ready-to-merge
   for (const end of [[ev('20:04', 'job.unblocked', { pr: 1 })], [ev('20:03', 'job.opened', { pr: 2, module: 'm2' }), ev('20:04', 'job.merged', { pr: 2 })]]) {
     const s = fold([...base, ev('20:02', 'job.tests', { pr: 1, passed: true }), ev('20:03', 'job.blocked', { pr: 1, by: 'm2' }), ...end]);

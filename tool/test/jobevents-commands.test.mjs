@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { JOB_MARK, branch, open, push, ready } from '../lib/commands.mjs';
 import { testCmd } from '../lib/testrun.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
-import { jobKey, testsInstance } from '../lib/jobevents.mjs';
+import { jobKey, testsBody, testsInstance } from '../lib/jobevents.mjs';
 import { testRecordOf } from '../lib/testrecord.mjs';
 import { git } from '../lib/util.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
@@ -136,7 +136,7 @@ test('test sends job.tests with passed and the run (its commit and the id the co
   assert.deepEqual(svc.posted[0].body, { pr: pr.number, head: sha });
 });
 
-test('test sends the supplied cause on the job.tests mirror body', () => {
+test('test --provider sends a fail as cause provider, with the provider and why, on the job.tests body', () => {
   const root = makeRepo(serviceFiles());
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
   git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
@@ -148,12 +148,14 @@ test('test sends the supplied cause on the job.tests mirror body', () => {
   const sha = commit(root, { 'src/orders/index.mjs': USES });
   git(['push', '-q', 'origin', 'HEAD:refs/heads/job/orders/1'], { cwd: root });
   pr.head.sha = sha;
-  const runner = () => [{ name: 'orders', ok: true, passed: 1, failed: 0, code: 0, check: { code: 0, out: '' } }];
-  assert.equal(testCmd(ctx, pr.number, { runner, cause: 'provider' }), 0);
+  const runner = () => [{ name: 'orders', ok: false, passed: 1, failed: 1, code: 1, out: 'R2', check: { code: 0, out: '' } }];
+  assert.equal(testCmd(ctx, pr.number, { runner, provider: { module: 'dates', why: 'its day changed' } }), 1);
   const ev = svc.posted.find((e) => e.kind === 'job.tests');
   const rec = testRecordOf(gh.comments('o/product', pr.number)).data;
   assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}:run-${rec.run}`);
-  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'provider', ran_at: '2026-11-20T10:00Z', run: rec.run });
+  assert.deepEqual(ev.body, { pr: pr.number, passed: false, count: 1, cause: 'provider', provider: 'dates', why: 'its day changed', ran_at: '2026-11-20T10:00Z', run: rec.run });
+  // state import and reconcile read the same body from the record, so a repair collapses onto the live send
+  assert.deepEqual(testsBody(pr.number, rec), ev.body);
 });
 
 // v8: the live open mirror sends the CANONICAL shared fact job.opened {pr, module} (byte-identical to the import/reconcile
