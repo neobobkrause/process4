@@ -270,7 +270,7 @@ test('jobFactEvents reads comments only for open job PRs; terminal PRs yield ope
   assert.ok(!byKey[jobKey('starter', 12)]);
   // the test record carries no cause, so the emitted job-fact defaults it to unknown (PR 1 plumbing)
   assert.deepEqual(byKey[jobKey('tests', 12, 'h'.repeat(40))].body, { pr: 12, passed: true, count: 5, cause: 'unknown' });
-  assert.deepEqual(byKey[jobKey('blocked', 12)].body, { pr: 12, by: 'dates', why: 'needs dates' });
+  assert.deepEqual(byKey[jobKey('blocked', 12, '2026-11-20T10:00:00Z')].body, { pr: 12, by: 'dates', why: 'needs dates' });
   // the non-job PR yields nothing
   assert.ok(!events.some((e) => e.body.pr === 13));
 });

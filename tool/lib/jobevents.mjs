@@ -16,6 +16,13 @@ import { git } from './util.mjs';
 // `import:` prefix is the historical name of this key space; it marks the key scheme, not the sender.
 export const jobKey = (kind, pr, extra) => `import:job.${kind}:${pr}${extra != null && extra !== '' ? `:${extra}` : ''}`;
 
+// Which block a job.blocked or job.unblocked fact is: the time the job's record comment was written with that block (its
+// `updated_at`), which the live send (push --blocked) and `state import`/`reconcile` both read from GitHub. A job can be
+// blocked, unblocked and blocked again; without this each block shared one key, and the service refused the second (409,
+// the same key for a different body), so a re-block never reached the store (civicsmith capture, 7 Dec). Null where the
+// comment carries no time; the key then has no extra, as before.
+export const blockInstance = (comment) => comment?.updated_at || comment?.created_at || null;
+
 // The session acting now, from the harness (null where it is not set), recorded as the event's actor so the store knows who
 // opened or merged a job (feeds the owed-act and anomaly views).
 export const actingSession = (env = process.env) => env.CLAUDE_CODE_REMOTE_SESSION_ID || null;

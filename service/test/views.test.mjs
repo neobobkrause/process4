@@ -665,6 +665,41 @@ test('statuses takes the slot number from the standing-notes record, as the dash
   assert.equal(dashboard(s, { notes }).slots.number, 0);
 });
 
+test('an open conversion job stays tracked through a reconcile and a close-and-reopen (v17; civicsmith capture, 4 Dec)', () => {
+  const s = fold([
+    mods(4, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm3', kind: 'conversion' }),
+    ev('20:01', 'job.blocked', { pr: 1, by: 'm1', why: 'needs m1' }),
+    mods(4, 0), // a reconcile: m3 is not converted (true: its conversion is open), which must not reset its machine
+    ev('20:02', 'job.closed', { pr: 1 }), // the conversion is closed unmerged and redone in a new pull request
+    ev('20:03', 'job.opened', { pr: 2, module: 'm3', kind: 'conversion' }),
+    mods(4, 0),
+    ev('20:04', 'job.tests', { pr: 2, passed: true, cause: 'unknown' }),
+  ]);
+  assert.equal(s.modules.m3.build_state, 'ready-to-merge');
+  assert.ok(s.slot_holders.m3, 'the reopened conversion holds its slot');
+  assert.ok(!(s.effects_log || []).some((x) => (x.flags || []).some((f) => ['second-conversion', 'lifecycle-before-opened', 'impossible'].includes(f))));
+});
+
+test('a re-block lands as a new block; a re-assertion of the block in force is one block, not blocked twice (v17)', () => {
+  const base = [
+    mods(4, 0),
+    ev('20:00', 'job.opened', { pr: 3, module: 'm3', kind: 'conversion' }),
+    ev('20:01', 'job.blocked', { pr: 3, by: 'm1', why: 'needs m1 widened' }),
+  ];
+  // the block still in force, re-asserted and widened (a reconcile of the same block, or ARCH naming one more): one block
+  let s = fold([...base, ev('20:02', 'job.blocked', { pr: 3, by: ['m1', 'm2'], why: 'needs m1 and m2' })]);
+  assert.equal(s.modules.m3.build_state, 'blocked-provider');
+  assert.deepEqual(s.jobs['3'].blocked.by, ['m1', 'm2']);
+  // ended, then blocked again by another module: a new block, not twice
+  s = fold([...base, ev('20:02', 'job.unblocked', { pr: 3 }), ev('20:03', 'job.blocked', { pr: 3, by: 'm2', why: 'needs m2' })]);
+  assert.equal(s.modules.m3.build_state, 'blocked-provider');
+  // ended, then blocked again by the same module (civicsmith capture, 7 Dec): the block lands, the ended one is remembered
+  s = fold([...base, ev('20:02', 'job.unblocked', { pr: 3 }), ev('20:03', 'job.blocked', { pr: 3, by: ['m1', 'm2'], why: 'needs m1 and m2' })]);
+  assert.equal(s.modules.m3.build_state, 'blocked-provider');
+  assert.deepEqual([s.jobs['3'].blocked.by, s.jobs['3'].blocked_past], [['m1', 'm2'], ['m1']]);
+});
+
 test('a block ends when each module it names merges after it was recorded, as on the GitHub path (blockOf)', () => {
   const s = fold([
     mods(4, 0),
