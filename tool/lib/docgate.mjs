@@ -75,7 +75,7 @@ function governed(root, base) {
   const docs = [];
   const taken = new Set();
   for (const g of governingSet(cfg)) {
-    for (const path of groupFiles(root, g)) if (!taken.has(path)) { taken.add(path); docs.push({ path, kind: kindOf(g, path) }); }
+    for (const path of groupFiles(root, g)) if (!taken.has(path)) { taken.add(path); docs.push({ path, group: g.group, kind: kindOf(g, path) }); }
   }
   return docs;
 }
@@ -98,37 +98,64 @@ export function compareWithBase(root, base) {
       for (const run of s.runs) { const at = where.get(run) || []; at.push({ path: d.path, key: s.key, subject: s.subject }); where.set(run, at); }
     }
   }
-  const findings = [];
-  const info = [];
-  for (const d of head) {
+  // The base's homes, per document, each with its runs. A home keeps its part-and-section key when a text is split across
+  // files, so pairing also by group+key (below) lets a home that moved to another file be matched with its base self: a pure
+  // move then charges no new bytes and no restatement — a restatement already at the base is not charged to the change — and
+  // growth during the move is still measured.
+  const baseDoc = [];
+  for (const d of docs) {
     const old = readAt(root, d.path, sha);
-    const baseSegs = new Map((old === null ? [] : segments(d.path, old, d.kind)).map((s) => [s.key, { ...s, runs: runsOf(s.lines) }]));
-    const pair = new Map(d.segs.map((s) => [s, baseSegs.get(s.key)]));
-    for (const s of d.segs) if (pair.get(s)) baseSegs.delete(s.key);
-    // A home whose key changed (a renamed heading, a reworded bold lead) is the same home where it keeps at least half of a
-    // gone home's runs in its file; else a rename would pass any growth off as a new area.
+    const segs = new Map((old === null ? [] : segments(d.path, old, d.kind)).map((s) => [s.key, { ...s, runs: runsOf(s.lines), group: d.group, path: d.path }]));
+    baseDoc.push({ ...d, segs });
+  }
+  const basePath = new Map(baseDoc.map((d) => [d.path, d.segs]));
+  // Pair each head home with its base self, and claim the base home so it pairs only once: same file and key first, then a
+  // same-file rename (a key that changed but keeps at least half of a gone home's runs, so a rename cannot pass growth off
+  // as a new area), then the same group+key in another file (a move).
+  const pairOf = new Map();
+  const claimed = new Set();
+  for (const d of head) {
+    const baseSegs = basePath.get(d.path) || new Map();
+    for (const s of d.segs) { const b = baseSegs.get(s.key); if (b && !claimed.has(b)) { pairOf.set(s, b); claimed.add(b); } }
     for (const s of d.segs) {
-      if (pair.get(s)) continue;
+      if (pairOf.get(s)) continue;
       let best = null;
       let score = 0;
       for (const b of baseSegs.values()) {
-        if (!b.runs.size) continue;
+        if (claimed.has(b) || !b.runs.size) continue;
         let n = 0;
         for (const run of b.runs) if (s.runs.has(run)) n++;
         if (n / b.runs.size >= 0.5 && n / b.runs.size > score) { best = b; score = n / b.runs.size; }
       }
-      if (best) { pair.set(s, best); baseSegs.delete(best.key); }
+      if (best) { pairOf.set(s, best); claimed.add(best); }
     }
+  }
+  const baseByKey = new Map(); // `${group}\0${key}` -> base homes with that key (never a preamble, which is file-scoped)
+  for (const d of baseDoc) for (const b of d.segs.values()) {
+    if (b.key === '(preamble)') continue;
+    const k = `${b.group}\u0000${b.key}`;
+    if (!baseByKey.has(k)) baseByKey.set(k, []);
+    baseByKey.get(k).push(b);
+  }
+  for (const d of head) for (const s of d.segs) {
+    if (pairOf.get(s) || s.key === '(preamble)') continue;
+    const b = (baseByKey.get(`${d.group}\u0000${s.key}`) || []).find((x) => !claimed.has(x) && x.path !== d.path);
+    if (b) { pairOf.set(s, b); claimed.add(b); }
+  }
+  const findings = [];
+  const info = [];
+  for (const d of head) {
     for (const s of d.segs) {
-      const b = pair.get(s);
+      const b = pairOf.get(s);
       const bytes = segBytes(s);
-      const was = b && b.key !== s.key ? ` (was "${b.subject}")` : '';
-      if (!b) info.push({ kind: 'new', path: d.path, message: `new home "${s.subject}", ${bytes} bytes (a new area; its bytes count against the budgets)` });
-      else if (bytes > segBytes(b)) {
+      if (!b) { info.push({ kind: 'new', path: d.path, message: `new home "${s.subject}", ${bytes} bytes (a new area; its bytes count against the budgets)` }); continue; }
+      const was = b.key !== s.key ? ` (was "${b.subject}")` : b.path !== d.path ? ` (moved from ${b.path})` : '';
+      if (bytes > segBytes(b)) {
         findings.push({ kind: 'longer', path: d.path, message: `"${s.subject}"${was} grew from ${segBytes(b)} to ${bytes} bytes (+${bytes - segBytes(b)}); fold the change so the home is no longer than before` });
       }
-      // Text the change added to this home: its runs that the home did not hold at the base. A reflowed line adds none.
-      const had = b ? b.runs : new Set();
+      // Text the change added to this home: its runs that the home did not hold at the base. A reflowed line, and a pure
+      // move, add none.
+      const had = b.runs;
       const other = new Map(); // `${path}\0${key}` -> { at, runs }
       for (const run of s.runs) {
         if (had.has(run)) continue;
@@ -144,8 +171,9 @@ export function compareWithBase(root, base) {
         findings.push({ kind: 'restated', path: d.path, message: `"${s.subject}" adds ${runs.length} ${RUN_WORDS}-word run${runs.length === 1 ? '' : 's'} already in ${at.path} "${at.subject}" (e.g. "${runs[0]}"); say it once, at that home` });
       }
     }
-    for (const b of baseSegs.values()) info.push({ kind: 'gone', path: d.path, message: `home "${b.subject}" is gone (${segBytes(b)} bytes)` });
   }
+  // A base home no head home paired with is gone.
+  for (const d of baseDoc) for (const b of d.segs.values()) if (!claimed.has(b)) info.push({ kind: 'gone', path: d.path, message: `home "${b.subject}" is gone (${segBytes(b)} bytes)` });
   return { base: sha, findings, info };
 }
 
