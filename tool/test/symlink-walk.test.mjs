@@ -8,7 +8,7 @@
 // real files when a cyclic directory symlink is present. The real-path cycle guard added to loadTree's walk breaks the
 // loop whatever the filesystem reports; otherFiles now uses lstat so it never follows a symlink.
 import assert from 'node:assert/strict';
-import { symlinkSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadTree } from '../lib/notice/model.mjs';
@@ -28,4 +28,17 @@ test('the reference reader (otherFiles) does not follow a directory symlink that
   const root = caseProduct({ 'src/u/data.txt': 'hello\n' });
   symlinkSync(root, join(root, 'src/u/loop'), 'dir');
   assert.doesNotThrow(() => read(root, 'u'));
+});
+
+// Regression: civicsmith capture-requests #3 (7 Dec 2026) — `p4 check` overflowed the stack ("Maximum call stack size
+// exceeded", model.mjs walk) on a checkout holding six worker worktrees under .claude/worktrees. The walk spread each
+// folder's whole list into push; past some 100,000 paths the spread itself overflows. It now fills one list.
+test('loadTree walks a checkout with more files than a spread can carry', () => {
+  const root = caseProduct({ 'src/u/data.txt': 'hello\n' });
+  const many = join(root, '.claude/worktrees/w/files');
+  mkdirSync(many, { recursive: true });
+  for (let i = 0; i < 150_000; i++) writeFileSync(join(many, `f${i}`), '');
+  let tree;
+  assert.doesNotThrow(() => { tree = loadTree(root); });
+  assert.equal(tree.moduleOfFile(join(root, 'src/u/index.mjs')), 'u');
 });
