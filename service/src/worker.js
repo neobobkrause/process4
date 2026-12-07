@@ -3,9 +3,9 @@
 // derived views from the folded state. Local prototype only: run with Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex } from './views.mjs';
-import { keptUsesSets } from './reducer.mjs';
-import { USES_FORM_VERSION, USES_KINDS, USES_REBUILD_BUDGET, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, usesFollow, usesRetireAll,
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex, USES_CAPS } from './views.mjs';
+import { keptUsesSets, usesTouched } from './reducer.mjs';
+import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, usesFollow, usesRetireAll,
   usesMeta, usesMetaSet, usesMetaAt, usesRebuildStart, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
 
@@ -110,20 +110,23 @@ export class P4StateProduct extends DurableObject {
     // The key goes in with the event: the fold reads a block's own time from it (reducer v18 keyTime).
     for (const r of this.sql.exec(`SELECT seq, key, at, kind, actor, ${tables ? 'body' : `${FOLD_BODY} AS body`} FROM events WHERE seq > ? ORDER BY seq`, seq)) {
       const ev = { seq: r.seq, key: r.key, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) };
+      const touched = tables ? usesTouched(this.state, ev) : null;
       apply(this.state, ev);
-      if (tables) { usesTableApply(this.q, this.state, ev); usesMetaAt(this.q, ev.seq); }
+      if (tables) { usesTableApply(this.q, this.state, ev, null, touched); usesMetaAt(this.q, ev.seq); }
     }
   }
 
   // One event the object has inserted, into the fold and (unless they are rebuilding) the uses tables; a uses event is then
-  // followed up (usestable.mjs usesFollow): a ready change set that matches its header made current by the object's own
-  // `uses.current`, and the sets the module keeps no longer retired to stubs (the owner's corrections (1) and (3)).
+  // followed up (usestable.mjs usesFollow) for each module it touches (reducer.mjs usesTouched: a set's module, or every
+  // module of a merged or closed branch, or of a merge whose notify is done): a ready change set that matches its header
+  // made current (or a branch's) by the object's own `uses.current`, and the sets the module keeps no longer retired to stubs
+  // (the owner's corrections (1) and (3)).
   take(ev, plan = null) {
-    const m = USES_KINDS.has(ev.kind) ? ev.body.module : null;
-    const before = m ? keptUsesSets(this.state, m) : [];
+    const touched = usesTouched(this.state, ev);
+    const before = Object.fromEntries(touched.map((m) => [m, keptUsesSets(this.state, m)]));
     apply(this.state, ev);
-    if (!this.rebuilding) { usesTableApply(this.q, this.state, ev, plan); usesMetaAt(this.q, ev.seq); }
-    if (m && ev.kind !== 'uses.current') usesFollow(this.q, this.state, m, before, { rebuilding: this.rebuilding, append: (e, p) => this.own(e, p) });
+    if (!this.rebuilding) { usesTableApply(this.q, this.state, ev, plan, touched); usesMetaAt(this.q, ev.seq); }
+    if (ev.kind !== 'uses.current') for (const m of touched) usesFollow(this.q, this.state, m, before[m], { rebuilding: this.rebuilding, append: (e, p) => this.own(e, p) });
   }
 
   // An event the object writes itself (a checked set's `uses.current`): stamped, stored and taken like any other; its key is
@@ -292,15 +295,21 @@ export class P4StateProduct extends DurableObject {
         case 'GET /told': return json(told(s, { pr: q.pr || null }));
         // Decision C (v15): the targeted uses index notify/related read, always as it stands now (an --asof read does not apply):
         // what is held (the small index); the rows naming providers (?names=a,b[&items=x,y][&kinds=use,mock][&after=n]), across
-        // every module's current set; a module's own rows (?modules=a,b[&after=n]) or its uses file put together again (&whole=on).
-        // Each answer is bounded, `next` (or `deferred`) naming where to read on.
+        // every module's current set; a module's own rows (?modules=a,b[&after=n]) or its uses file put together again (&whole=on),
+        // or only its rows' places and identities (&ids=on); its set on a branch (&branch=b) or a merge's before or after set
+        // (&pr=n&side=before|after) in place of its current one. Each answer is bounded, `next` (or `deferred`) naming where to
+        // read on. The index says, in `caps`, what the store takes (branch sets), also while its tables are rebuilt.
         case 'GET /uses': {
           if (!this.rebuilding) return json(usesIndex(this.state));
           const m = usesMeta(this.q);
-          return json({ seq: this.state.seq, modules: {}, pending: {}, rebuilding: { at: m.seq, of: m.of, steps: m.steps } });
+          return json({ seq: this.state.seq, modules: {}, pending: {}, caps: { ...USES_CAPS }, rebuilding: { at: m.seq, of: m.of, steps: m.steps } });
         }
         case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, kinds: q.kinds, after: q.after, limit: q.limit }));
-        case 'GET /uses/module': if (this.rebuilding) rebuilding(); return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, whole: ['on', '1', 'true'].includes(q.whole) }));
+        case 'GET /uses/module': {
+          if (this.rebuilding) rebuilding();
+          const on = (x) => ['on', '1', 'true'].includes(x);
+          return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, pr: q.pr || null, side: q.side || null }));
+        }
         case 'GET /statuses': {
           // the slot number lives in the standing-notes record, as for the dashboard below; and the standing roles come from
           // the roles record, as the dashboard's do (the owner's decision, panel-age.md): inferred from session facts they named

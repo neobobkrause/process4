@@ -118,6 +118,18 @@
 // (v19, unchanged) The store decides, part 3 (7 Dec): a test fact may name its run by the id `p4 test` makes and writes in its
 // test record (`run`); a run with an id is the same run only where the id is the same (two passing runs at one head in one
 // minute are two). A fact without one is matched by ran_at as before, so a log without ids folds as it did (no version bump).
+// (v19, unchanged) Uses data out of GitHub, part 2 (PROCESS #74): a branch's uses sets and the before sets a merge replaces.
+// A uses set (its parts) may name a `branch`: once complete it is that branch's set of the module (s.uses_branch[branch][module],
+// at most one), not the module's current set; a set sent as a change on a branch may be based on the current set or on the
+// branch's own set of the module, and the object forms it and records it with its own `uses.current` naming the branch.
+// `uses.none {module, branch}` says the module has no set on the branch (a drop). `uses.merged {branch, pr, commit, head}`
+// makes each module's branch set current where it was formed from the current set, or is whole (or is none), and keeps the
+// set it replaces as a past entry (s.uses_past[module]: { set, after, pr, seq, was?, chain?, stale? }, at most USES_PAST_CAP,
+// its before and after sets' rows kept) until that merge's
+// `notify.done {pr}`; where the branch set was formed from a set no longer current, the current set is kept and the module
+// flagged stale (s.uses_stale) until a set read at the merge arrives. `uses.closed {branch}` drops the branch's sets. These
+// three maps are made only when such an event comes, so a log without them folds to the very state it folded to before (no
+// version bump; the uses tables' form is unchanged too).
 import { step } from './transition.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
@@ -149,6 +161,8 @@ export const KINDS = new Set([
   // The targeted uses index (v15): a module's uses file at a commit as a header and bounded slices of rows; (v16) a set formed
   // from a change made current, written by the object itself once it has checked the set (never accepted from a writer).
   'uses.set', 'uses.slice', 'uses.current',
+  // A branch's uses sets made current at its merge, dropped at its close, or a module with none on it (uses data out of GitHub).
+  'uses.merged', 'uses.closed', 'uses.none',
 ]);
 
 export const initial = () => ({
@@ -440,6 +454,8 @@ const req = (cond, msg) => { if (!cond) throw new Error(msg); };
 const HEX = /^[0-9a-f]{40,64}$/; // a git object id (sha-1 or sha-256)
 const SET = /^[0-9a-f]{8,64}$/; // a uses set's id (a content hash)
 const DIGEST = /^[0-9a-f]{16}$/; // a row's identity or a set's digest (usesrows.mjs digest)
+// a branch's name, where one is given (a git branch name, plainly spelled)
+const branchOk = (x) => x == null || (typeof x === 'string' && /^[A-Za-z0-9._/-]{1,200}$/.test(x) && !x.includes('..'));
 
 // Validation that does not need the state; the object answers 400 on a throw, before anything is written.
 export function validate(kind, b) {
@@ -478,21 +494,25 @@ export function validate(kind, b) {
     case 'uses.set':
       req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && typeof b.commit === 'string' && HEX.test(b.commit)
         && typeof b.reader_version === 'string' && b.reader_version && b.reader_version.length <= 100
-        && typeof b.blob === 'string' && HEX.test(b.blob) && typeof b.set === 'string' && SET.test(b.set)
+        && (typeof b.blob === 'string' ? HEX.test(b.blob) : b.blob == null && b.branch != null) && typeof b.set === 'string' && SET.test(b.set)
         && Number.isInteger(b.slices) && b.slices >= 0 && b.slices <= 100000 && Number.isInteger(b.rows) && b.rows >= 0
-        && b.head && typeof b.head === 'object' && Array.isArray(b.head.keys)
-        && (b.base == null || (typeof b.base === 'string' && SET.test(b.base) && b.base !== b.set && typeof b.digest === 'string' && DIGEST.test(b.digest))), 'uses.set: {module, commit, reader_version, blob, set, slices, rows, head: {keys, values, lists}, base?, digest?}');
+        && b.head && typeof b.head === 'object' && Array.isArray(b.head.keys) && branchOk(b.branch)
+        && (b.digest == null || (typeof b.digest === 'string' && DIGEST.test(b.digest)))
+        && (b.base == null || (typeof b.base === 'string' && SET.test(b.base) && b.base !== b.set && typeof b.digest === 'string')), 'uses.set: {module, commit, reader_version, blob, set, slices, rows, head: {keys, values, lists}, base?, digest?, branch?} (blob may be left out on a branch)');
       break;
     case 'uses.slice':
       req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && typeof b.commit === 'string' && HEX.test(b.commit)
         && typeof b.reader_version === 'string' && b.reader_version && b.reader_version.length <= 100
         && typeof b.set === 'string' && SET.test(b.set) && Number.isInteger(b.of) && b.of >= 1 && b.of <= 100000
-        && Number.isInteger(b.slice) && b.slice >= 0 && b.slice < b.of && Array.isArray(b.rows)
+        && Number.isInteger(b.slice) && b.slice >= 0 && b.slice < b.of && Array.isArray(b.rows) && branchOk(b.branch)
         && (b.base == null ? b.rows.length > 0 && b.gone == null
           : typeof b.base === 'string' && SET.test(b.base) && b.base !== b.set && Array.isArray(b.gone) && b.gone.every((x) => typeof x === 'string' && DIGEST.test(x)) && b.rows.length + b.gone.length > 0),
-      'uses.slice: {module, commit, reader_version, set, slice, of, rows: [...]} or, a change, {..., base, rows: [added], gone: [ids]}');
+      'uses.slice: {module, commit, reader_version, set, slice, of, rows: [...], branch?} or, a change, {..., base, rows: [added], gone: [ids]}');
       break;
-    case 'uses.current': req(typeof b.module === 'string' && typeof b.set === 'string' && SET.test(b.set), 'uses.current: {module, set, base}'); break;
+    case 'uses.current': req(typeof b.module === 'string' && typeof b.set === 'string' && SET.test(b.set) && branchOk(b.branch), 'uses.current: {module, set, base, branch?}'); break;
+    case 'uses.merged': req(branchOk(b.branch) && b.branch != null && b.pr != null && typeof b.commit === 'string' && HEX.test(b.commit) && typeof b.head === 'string' && HEX.test(b.head), 'uses.merged: {branch, pr, commit, head}'); break;
+    case 'uses.closed': req(branchOk(b.branch) && b.branch != null, 'uses.closed: {branch}'); break;
+    case 'uses.none': req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && branchOk(b.branch) && b.branch != null, 'uses.none: {module, branch}'); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -785,7 +805,7 @@ export function apply(s, ev) {
       if (s.modules[b.module]) routeStep(s, b.module, 'notice.arrived', b, { before_frontier: beforeFrontier(s, b.module) }, ev, null);
       break;
     }
-    case 'notify.done': delete s.notices_owed[String(b.pr)]; recordNotifyDone(s, b.pr, at); break; // v12: the owed fan-out is s.notices_owed alone
+    case 'notify.done': delete s.notices_owed[String(b.pr)]; recordNotifyDone(s, b.pr, at); usesNotified(s, b.pr); break; // v12: the owed fan-out is s.notices_owed alone
     // Change-signal and structural facts (v9): routed through the machine for the module they name, with the merge-frontier fed
     // (v10). provider_job_open is PR 5's condition feed (safe default here). module.split supersedes; test.moved targets `to`.
     case 'requirement.changed':
@@ -851,6 +871,8 @@ export function apply(s, ev) {
       break;
     // v15: a uses set's header or one of its slices; the set becomes the module's current one once all have arrived.
     case 'uses.set': case 'uses.slice': case 'uses.current': applyUses(s, ev); break;
+    // a branch's uses sets made current at its merge, dropped at its close; a module with none on a branch
+    case 'uses.merged': case 'uses.closed': case 'uses.none': applyUses(s, ev); break;
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }
@@ -859,15 +881,43 @@ export function apply(s, ev) {
 
 // The sets of one module still arriving are kept at most this many (the oldest dropped: a set re-sent whole completes anew).
 export const USES_PENDING_CAP = 4;
+// The past sets of one module (the sets merges replaced, kept until each merge's notify.done) are kept at most this many.
+export const USES_PAST_CAP = 4;
 
 /**
- * A uses event's effect on the fold alone (v15, v16): a set's header or one of its slices, or `uses.current`. Shared with the
- * object's bounded rebuild of its uses tables (usestable.mjs), which replays these kinds alone over a state holding only
- * `uses_index` and `uses_pending`: the uses state depends on no other kind.
+ * A uses event's effect on the fold alone (v15, v16): a set's header or one of its slices, or `uses.current`; and a branch's
+ * `uses.merged`, `uses.closed` and `uses.none`, and `notify.done` (it ends a merge's past sets). Shared with the object's
+ * bounded rebuild of its uses tables (usestable.mjs), which replays these kinds alone over a state holding only the uses
+ * maps (`uses_index`, `uses_pending`, and the branch, past and stale ones where made): the uses state depends on no other kind.
  */
 export function applyUses(s, ev) {
-  if (ev.kind === 'uses.current') usesCurrent(s, ev); else usesSetPart(s, ev);
+  switch (ev.kind) {
+    case 'uses.current': usesCurrent(s, ev); break;
+    case 'uses.set': case 'uses.slice': usesSetPart(s, ev); break;
+    case 'uses.merged': usesMerged(s, ev); break;
+    case 'uses.closed': usesClosed(s, ev.body.branch); break;
+    case 'uses.none': usesBranchPut(s, ev.body.branch, ev.body.module, { none: true, seq: ev.seq, at: ev.at }); break;
+    case 'notify.done': usesNotified(s, ev.body.pr); break;
+    default:
+  }
   return s;
+}
+
+/**
+ * The modules a uses event changes the uses state of, read on the state BEFORE it is folded (the object keeps their sets'
+ * rows and retires the sets they keep no longer): a set's part, `uses.current` or `uses.none`, its module; `uses.merged`
+ * and `uses.closed`, every module with a set on the branch, complete or arriving; `notify.done`, every module with a past set
+ * of that merge. Any other kind: none.
+ */
+export function usesTouched(s, ev) {
+  const b = ev.body || {};
+  switch (ev.kind) {
+    case 'uses.set': case 'uses.slice': case 'uses.current': case 'uses.none': return typeof b.module === 'string' ? [b.module] : [];
+    case 'uses.merged': case 'uses.closed':
+      return [...new Set([...Object.keys(s.uses_branch?.[b.branch] || {}), ...Object.values(s.uses_pending || {}).filter((p) => p.branch === b.branch).map((p) => p.module)])].sort();
+    case 'notify.done': return Object.keys(s.uses_past || {}).filter((m) => s.uses_past[m].some((p) => String(p.pr) === String(b.pr))).sort();
+    default: return [];
+  }
 }
 
 // One part of a module's uses set (v15): its header (how many slices and rows, the blob) or one slice. Once the header and every
@@ -876,30 +926,39 @@ export function applyUses(s, ev) {
 // readers use a set only where its blob is the object their commit holds, so an older set completing late is merely not used.
 // v16: a set sent as a change (`base`) is only `ready` once all its parts have arrived; it becomes current on `uses.current`.
 // A retired part's stub (usestable.mjs usesRetire) carries what this reads (no row), so it folds as the part did.
+// A set naming a branch completes as the branch's set of the module, not its current one (usesBranchPut); its blob may be
+// left out (null), and a whole set may carry its rows' digest, which its entry keeps.
 function usesSetPart(s, ev) {
   const b = ev.body;
   const idx = (s.uses_index ||= {});
   const pend = (s.uses_pending ||= {});
   if (idx[b.module]?.set === b.set) return;
+  if (b.branch != null && s.uses_branch?.[b.branch]?.[b.module]?.set === b.set) return;
   const k = `${b.module}|${b.set}`;
   let p = pend[k];
   if (!p) {
     p = pend[k] = { module: b.module, set: b.set, commit: b.commit, reader_version: b.reader_version, blob: null, slices: null, rows: null, got: [], seq: ev.seq };
     if (b.base) p.base = b.base;
+    if (b.branch != null) p.branch = b.branch;
     const mine = Object.values(pend).filter((x) => x.module === b.module).sort((x, y) => x.seq - y.seq);
     for (const x of mine.slice(0, Math.max(0, mine.length - USES_PENDING_CAP))) delete pend[`${x.module}|${x.set}`];
     if (!pend[k]) return;
   }
-  if (ev.kind === 'uses.set') { p.blob = b.blob; p.slices = b.slices; p.rows = b.rows; if (b.base) p.digest = b.digest; }
+  if (ev.kind === 'uses.set') { p.blob = b.blob ?? null; p.slices = b.slices; p.rows = b.rows; if (b.base || b.digest) p.digest = b.digest; }
   else if (!p.got.includes(b.slice)) p.got.push(b.slice);
   if (p.slices == null || p.got.filter((x) => x < p.slices).length !== p.slices) return;
   if (p.base) { p.ready = true; return; }
-  idx[b.module] = { commit: p.commit, reader_version: p.reader_version, blob: p.blob, set: p.set, slices: p.slices, rows: p.rows, seq: ev.seq, at: ev.at, complete: true };
+  const entry = { commit: p.commit, reader_version: p.reader_version, blob: p.blob, set: p.set, slices: p.slices, rows: p.rows, seq: ev.seq, at: ev.at, complete: true, ...(p.digest ? { digest: p.digest } : {}) };
   delete pend[k];
+  if (p.branch != null) usesBranchPut(s, p.branch, b.module, entry);
+  else usesMadeCurrent(s, b.module, entry);
 }
 
 // v16: a set formed from a change, checked by the object, becomes the module's current one — where it is still ready and its
-// base still the current set (as it was when the object checked it); its chain is the sets it was formed from.
+// base still the current set (as it was when the object checked it); its chain is the sets it was formed from. On a branch
+// (the event names it, as the set did) it becomes the branch's set of the module instead, where its base is still the current
+// set or the branch's own set of the module; its `root` is the current set it was formed from, directly or through the
+// branch's earlier sets (none where those go back to a whole branch set), which its merge checks.
 function usesCurrent(s, ev) {
   const b = ev.body;
   const idx = (s.uses_index ||= {});
@@ -907,19 +966,119 @@ function usesCurrent(s, ev) {
   const k = `${b.module}|${b.set}`;
   const p = pend[k];
   const cur = idx[b.module];
-  if (!p?.ready || !p.base || cur?.set !== p.base) return;
-  idx[b.module] = { commit: p.commit, reader_version: p.reader_version, blob: p.blob, set: p.set, slices: p.slices, rows: p.rows, seq: ev.seq, at: ev.at, complete: true, base: p.base, chain: [...(cur.chain || []), p.base] };
+  if (!p?.ready || !p.base || (p.branch ?? null) !== (b.branch ?? null)) return;
+  if (p.branch != null) {
+    const had = s.uses_branch?.[p.branch]?.[b.module];
+    const from = cur?.set === p.base ? { entry: cur, root: p.base } : had?.set === p.base ? { entry: had, root: had.root } : null;
+    if (!from) return;
+    usesBranchPut(s, p.branch, b.module, { commit: p.commit, reader_version: p.reader_version, blob: p.blob, set: p.set, slices: p.slices, rows: p.rows, seq: ev.seq, at: ev.at, complete: true,
+      digest: p.digest, base: p.base, chain: [...(from.entry.chain || []), p.base], ...(from.root ? { root: from.root } : {}) });
+    delete pend[k];
+    return;
+  }
+  if (cur?.set !== p.base) return;
+  usesMadeCurrent(s, b.module, { commit: p.commit, reader_version: p.reader_version, blob: p.blob, set: p.set, slices: p.slices, rows: p.rows, seq: ev.seq, at: ev.at, complete: true, base: p.base, chain: [...(cur.chain || []), p.base] });
   delete pend[k];
 }
 
-/** The uses sets a module's rows may belong to: its current set and those still arriving (the worker keeps only these). */
-export function liveUsesSets(s, module) {
-  return [...new Set([s.uses_index?.[module]?.set, ...Object.values(s.uses_pending || {}).filter((x) => x.module === module).map((x) => x.set)].filter(Boolean))];
+// A set made the module's current one outside a merge (a set read at a commit of the main line, or formed from one). Where a
+// merge flagged the module stale (its branch set was formed from a set no longer current), this is the set read at that
+// merge: it is that merge's after set, and the flag goes.
+function usesMadeCurrent(s, module, entry) {
+  s.uses_index[module] = entry;
+  const st = s.uses_stale?.[module];
+  if (!st) return;
+  const past = (s.uses_past?.[module] || []).find((x) => x.stale && String(x.pr) === String(st.pr));
+  if (past) {
+    past.after = entry.set;
+    if (entry.chain?.length) past.chain = [...new Set([...(past.chain || []), ...entry.chain])];
+    delete past.stale;
+  }
+  delete s.uses_stale[module];
 }
 
-/** The uses sets whose events the log keeps whole (v16): the live ones and the sets the current one was formed from. */
+// A module's set on a branch (a complete set, or { none: true }): at most one; a later one replaces it.
+function usesBranchPut(s, branch, module, entry) {
+  ((s.uses_branch ||= {})[branch] ||= {})[module] = entry;
+}
+
+// A merge's replaced set kept as a past entry of the module: `set` the set current before the merge (null where none was) and
+// `was` what its index entry said of it, `after` the set the merge made current (null where it made none, or, while stale,
+// none yet), `chain` the sets those two were formed from (their events are kept whole); the oldest past the cap goes.
+function usesPastPush(s, module, cur, after, pr, seq, { chain = [], stale = false } = {}) {
+  if (!cur && !after && !stale) return;
+  const kept = [...new Set([...(cur?.chain || []), ...chain])];
+  const list = ((s.uses_past ||= {})[module] ||= []);
+  list.push({ set: cur?.set ?? null, after, pr, seq, ...(cur ? { was: { commit: cur.commit, blob: cur.blob, reader_version: cur.reader_version, rows: cur.rows } } : {}), ...(kept.length ? { chain: kept } : {}), ...(stale ? { stale: true } : {}) });
+  while (list.length > USES_PAST_CAP) list.shift();
+}
+
+// `uses.merged {branch, pr, commit, head}`: each module's set on the branch, in name order. A set none: the module's current set
+// goes to its past and it has none. A whole set, or one formed from the set that is current now: it becomes current (its entry
+// naming the merge's pr and commit), the set it replaces kept as past. One formed from a set no longer current (another merge
+// changed the module meanwhile): the current set is kept, the module flagged stale, and a past entry kept whose after set is
+// to come (the set read at the merge, usesMadeCurrent). The branch's sets, and those still arriving on it, then go.
+function usesMerged(s, ev) {
+  const b = ev.body;
+  const on = s.uses_branch?.[b.branch] || {};
+  const idx = (s.uses_index ||= {});
+  for (const module of Object.keys(on).sort()) {
+    const e = on[module];
+    const cur = idx[module];
+    if (e.none) {
+      usesPastPush(s, module, cur, null, b.pr, ev.seq);
+      delete idx[module];
+      if (s.uses_stale) delete s.uses_stale[module];
+      continue;
+    }
+    if (e.root && e.root !== cur?.set) {
+      (s.uses_stale ||= {})[module] = { branch: b.branch, pr: b.pr, set: e.set, base: e.root, seq: ev.seq };
+      usesPastPush(s, module, cur, null, b.pr, ev.seq, { stale: true });
+      continue;
+    }
+    const { root, ...rest } = e;
+    usesPastPush(s, module, cur, e.set, b.pr, ev.seq, { chain: e.chain });
+    idx[module] = { ...rest, seq: ev.seq, at: ev.at, pr: b.pr, merged: b.commit };
+    if (s.uses_stale) delete s.uses_stale[module];
+  }
+  usesClosed(s, b.branch);
+}
+
+// `uses.closed {branch}` (and the end of a merge): the branch's sets, complete or arriving, go.
+function usesClosed(s, branch) {
+  if (s.uses_branch) delete s.uses_branch[branch];
+  for (const [k, p] of Object.entries(s.uses_pending || {})) if (p.branch === branch) delete s.uses_pending[k];
+}
+
+// `notify.done {pr}`: that merge's past sets go (its notify has read them). A log without past sets: nothing changes.
+function usesNotified(s, pr) {
+  if (!s.uses_past) return;
+  for (const [module, list] of Object.entries(s.uses_past)) {
+    const left = list.filter((x) => String(x.pr) !== String(pr));
+    if (left.length) s.uses_past[module] = left; else delete s.uses_past[module];
+  }
+}
+
+/**
+ * The uses sets a module's rows may belong to (the worker keeps only these): its current set, those still arriving, its set on
+ * each branch, and the before and after sets of each merge whose notify is not done.
+ */
+export function liveUsesSets(s, module) {
+  return [...new Set([
+    s.uses_index?.[module]?.set,
+    ...Object.values(s.uses_pending || {}).filter((x) => x.module === module).map((x) => x.set),
+    ...Object.values(s.uses_branch || {}).map((on) => on[module]?.set),
+    ...(s.uses_past?.[module] || []).flatMap((x) => [x.set, x.after]),
+  ].filter(Boolean))];
+}
+
+/** The uses sets whose events the log keeps whole (v16): the live ones and the sets each of them was formed from. */
 export function keptUsesSets(s, module) {
-  return [...new Set([...liveUsesSets(s, module), ...(s.uses_index?.[module]?.chain || [])])];
+  return [...new Set([
+    ...liveUsesSets(s, module), ...(s.uses_index?.[module]?.chain || []),
+    ...Object.values(s.uses_branch || {}).flatMap((on) => on[module]?.chain || []),
+    ...(s.uses_past?.[module] || []).flatMap((x) => x.chain || []),
+  ])];
 }
 
 // A PostToolUse hook's report, read for the harness's own answer. The answer's exact shape for these MCP tools is not in
