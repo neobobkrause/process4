@@ -40,7 +40,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadTree } from './model.mjs';
-import { forEachNode, loadReader, makeStandardProgram, readerVersion, ts } from './ts.mjs';
+import { forEachNode, loadReader, makeStandardProgram, readerVersion, ts, typeText } from './ts.mjs';
 import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
 import { same, standsIn, render } from './canon.mjs';
 import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, transitiveReach, usesPath } from '../usesfile.mjs';
@@ -332,7 +332,7 @@ function slotsIn(tree, moduleId) {
       const slots = new Map();
       forEachNode(sf, (n) => {
         if (!takesAny(checker, n)) return;
-        const type = checker.typeToString(checker.getTypeAtLocation(n), undefined, ts.TypeFormatFlags.NoTruncation).split(tree.root).join('');
+        const type = typeText(checker, checker.getTypeAtLocation(n), undefined, ts.TypeFormatFlags.NoTruncation).split(tree.root).join('');
         slots.set(`${n.getStart(sf)}:${n.end}`, { line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, type });
       });
       k.slots.set(f, { text: sf.text, slots });

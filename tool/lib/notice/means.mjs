@@ -33,7 +33,7 @@
 import crypto from 'node:crypto';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
-import { ts, loadReader, makeStandardProgram, forEachNode } from './ts.mjs';
+import { ts, loadReader, makeStandardProgram, forEachNode, typeText } from './ts.mjs';
 import { makeLister } from './listing.mjs';
 import { carrierOf } from './carriers.mjs';
 
@@ -385,7 +385,7 @@ function makeCode(program, checker, tree, mod) {
       }
     }
     let t;
-    try { t = checker.typeToString(checker.getTypeAtLocation(e)); } catch { t = '?'; }
+    try { t = typeText(checker, checker.getTypeAtLocation(e)); } catch { t = '?'; }
     return [t];
   }
 

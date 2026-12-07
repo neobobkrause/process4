@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { loadTree } from '../lib/notice/model.mjs';
 import { loadReader, makeProgram, ts } from '../lib/notice/ts.mjs';
 import { check } from '../lib/notice/check.mjs';
+import { newTypeErrors } from '../lib/notice/notice.mjs';
 import { push } from '../lib/commands.mjs';
 import { usesCmd, usesData, usesReading } from '../lib/usescmd.mjs';
 import { authoredCopies, copiesPath, isCopiesPath, readUses, sameUses, usesPath, usesText, writeUses } from '../lib/usesfile.mjs';
@@ -928,6 +929,58 @@ export class Kennel extends Dog {
   const r = read(root, 'u');
   assert.ok(r.outside.some((o) => o.rule === 'R6' && o.line === 3 && /a decorated declaration/.test(o.what)), places(r).join('; '));
   assert.ok(usesOf(r).includes('a:register conversion'), usesOf(r).join('; '));
+});
+
+test('conversion sites: a choice or a list of object literals, one with a getter, handed to a stated parameter is written out (civicsmith: the pinned reader stopped in typeToString)', () => {
+  // Stored, the literals are widened: the one without the getter's member gets it as optional, copied from the getter,
+  // which the pinned reader could not write ("Cannot read properties of undefined (reading 'id')").
+  const root = caseProduct({ ...BASE, 'src/p/index.mjs': `/** @typedef {{ value: number }} Fact */
+/** @typedef {{ read(): Fact, size?: number, count?: number, note?: string }} Reader */
+/**
+ * @param {Reader} reader
+ * @returns {number}
+ */
+export function factReader(reader) { return reader.read().value; }
+/**
+ * @param {unknown} value
+ * @returns {void}
+ */
+export function keep(value) { void value; }
+`, 'src/u/index.mjs': `import { factReader, keep } from '../p/index.mjs';
+/**
+ * @param {boolean} cond
+ * @returns {number}
+ */
+export function either(cond) {
+  const reader = cond ? { read() { return { value: 1 }; } } : {
+    read() { return { value: 2 }; },
+    get size() { return 3; },
+  };
+  return factReader(reader);
+}
+/** @returns {number} */
+export function all() {
+  const readers = [{ read() { return { value: 1 }; } }, {
+    read() { return { value: 2 }; },
+    get count() { return 3; },
+  }];
+  keep(readers);
+  let total = 0;
+  for (const each of readers) total += factReader(each);
+  return total;
+}
+` });
+  const r = read(root, 'u');
+  const what = r.outside.map((o) => `${o.rule} ${o.line} ${o.what}`);
+  // each literal is converted to Reader, the one without the getter written with its copy of the getter's member
+  for (const [line, member] of [[11, 'size'], [21, 'count']]) {
+    for (const m of [`readonly ${member}?: never;`, `readonly ${member}: number;`]) {
+      assert.ok(what.includes(`R6 ${line} an argument: optional member note that { read(): { value: number; }; ${m} } may hold under another kind`), what.join('; '));
+    }
+  }
+  // a value handed where any value is taken is written out too (notify: newTypeErrors), here the list
+  const tree = loadTree(root);
+  assert.deepEqual(newTypeErrors(tree, tree, 'u'), []);
 });
 
 test('S7: a call by name through a door written as build text 2b, section 5 now writes it is a use of the operation; R20 holds for the old form', () => {

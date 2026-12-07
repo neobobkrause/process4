@@ -226,3 +226,61 @@ export function lineOf(node) {
   const sf = node.getSourceFile();
   return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
 }
+
+/**
+ * A type as the checker writes it (checker.typeToString), for every type the tool writes out. The pinned reader cannot
+ * write one kind of type that the standard reading (exactOptionalPropertyTypes) makes: a union of object literals,
+ * widened where a value is stored (`const r = c ? { a: 1 } : { get b() { return 2; } }`, or a list of them), gives
+ * each literal that lacks a member its siblings have that member as optional, of the reader's own "missing" kind,
+ * copied from the sibling's member (one copy per member name). Where that member was a getter without a setter, the
+ * copy keeps the getter's flags and declaration; its read kind (missing taken away: never) and its write kind (missing)
+ * then differ, so the writer takes it for a getter and setter of different kinds, looks for the setter, which is not
+ * there, and stops: "Cannot read properties of undefined (reading 'id')" (civicsmith: fake readers, one with a getter,
+ * handed to a stated parameter). Such a copy is given the write kind the reader gives the copy of a plain member (its
+ * read kind, never), and the type is written again: `readonly b?: never`, as the reader writes the copy of a plain
+ * member `b?: never`. Any other failure, or this one where no such copy is found, still stops the reading.
+ */
+export function typeText(checker, type, at = undefined, flags = undefined) {
+  try {
+    return checker.typeToString(type, at, flags);
+  } catch (e) {
+    if (!(e instanceof TypeError) || !mendGetterCopies(checker, type)) throw e;
+    return checker.typeToString(type, at, flags);
+  }
+}
+
+/**
+ * Gives each getter's missing copy (typeText) reachable in a type's literals, not given it before, the write kind
+ * never; whether there was one.
+ */
+function mendGetterCopies(checker, type) {
+  const F = ts.SymbolFlags, COPY = F.Transient | F.Optional | F.GetAccessor;
+  const never = checker.getNeverType(), undef = checker.getUndefinedType();
+  const seen = new Set();
+  let found = false;
+  const visit = (t) => {
+    if (!t || seen.has(t)) return;
+    seen.add(t);
+    if (t.flags & ts.TypeFlags.UnionOrIntersection) { t.types.forEach(visit); return; }
+    if (!(t.flags & ts.TypeFlags.Object)) return;
+    if (t.objectFlags & ts.ObjectFlags.Reference) checker.getTypeArguments(t).forEach(visit);
+    // only literals the product writes hold such copies; a declared class or interface is not walked (the library's are large)
+    if (!(t.objectFlags & (ts.ObjectFlags.Anonymous | ts.ObjectFlags.ObjectLiteral))) return;
+    for (const p of checker.getPropertiesOfType(t)) {
+      const missing = p.links?.type;
+      if ((p.flags & COPY) === COPY && !(p.flags & F.SetAccessor) && missing && missing.flags & ts.TypeFlags.Undefined && missing !== undef
+        && p.links.writeType !== never) {
+        p.links.writeType = never;
+        found = true;
+      }
+      visit(checker.getTypeOfSymbol(p));
+    }
+    for (const s of [...t.getCallSignatures(), ...t.getConstructSignatures()]) {
+      for (const p of s.getParameters()) visit(checker.getTypeOfSymbol(p));
+      visit(s.getReturnType());
+    }
+    for (const i of checker.getIndexInfosOfType(t)) visit(i.type);
+  };
+  visit(type);
+  return found;
+}
