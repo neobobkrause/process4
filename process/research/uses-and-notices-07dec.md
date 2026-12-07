@@ -60,3 +60,43 @@ use unaffected, 54 over-approximated computed facts, 33 a whole record held whos
   ca58d8e at 16:07Z, with ordinary work ahead).
 - Stale text: build/05c-the-means.md §6 still says an unreadable `^` place is told of every earlier module; the code and
   the 2 Dec fix removed that.
+
+## The study after the owner's decision of 7 Dec ("told only where the part used changed")
+
+Three read-only workers, 7 Dec ~17:30Z, on main f44c77a and the precision study's data. Corrections to the reading above:
+the "54 computed facts" are stale — the 26 Nov rule (only stated types and bounds tell) already removed about 40 of
+them; and the uses file already records the member a use touches (`value`: member, whole, handed back, none), and
+`notify` already tells member by member (notice.mjs:396-415). So the question is where the reader writes `whole`.
+
+**Where the needless tells now come from** (joined run, 286 told without need): 123 from one proof module, `door`, that
+the standard cannot express (point 3: places outside the standard told on any provider file change); 75 kind A (the
+exact item used changed, the use not affected — under the new rule the part used did change, so they are still told:
+narrowing them means reading whether a change reaches *this* use, which would reverse "accepting more tells", 25 Nov);
+about 14 provider facts (`this` 5, instance 4, type error 5); about 33 whole-value uses.
+
+**The six ways a use could be missed** (U = the user reaches a field; M = the diff reading):
+| Case | Today | Mitigation |
+|---|---|---|
+| U1 field by run-time name | literal key → member; otherwise whole (refs.mjs:1626) | `keyof T` truly uses all; a union of literal names can be recorded member by member (small, low risk) |
+| U2 copy or loop over every field | whole; `values`/`entries`/`assign` are R17 places | none: it truly depends on every member. Gap: a provider handing back members its type hides changes JSON output with no type change — its own interface tests are the catch |
+| U3 hand the record on | whole ("pass on", refs.mjs:1654-1658) | record the members the receiving parameter's type names; keep whole for unknown/object/generic (medium, reader only; uncertain until tested) |
+| M1 a started program's output/start-up (11) | told only on its streams or start arguments | rests on its own tests and the job's declaration; probably harmless |
+| M2 two same-type parameters swapped (2) | not told; R13 unchecked | ARCH names it, the job declares it; or keep parameter names in the means (+2 tells, partial) |
+| M3 X01, A14 | closed (accepting more tells; relabel is an S4 place) | none |
+
+**Removable at low to moderate risk:** about 25–35 of 162 on the cleaned basis — `this` only to users that detach the
+method (~5, low); hand-on recorded by the parameter's members (U3, ~13, moderate); instances read from what is handed
+back (~4, moderate). Not without risk: holders told only when the receiving item is told (~14–20; brings X03 back and
+drops 6 real transitive breaks); a type error telling only with a stated-type change (~5; contradicts decision A).
+
+**Graceful failure, from what already runs** (design part 2 §6–7, 3b; testrun.mjs, scope.mjs): nothing ever runs every
+module's tests against the merged tranche. A missed use surfaces at the user's next ordinary job (whole-module tests, on
+the newest tranche code) or at a walk whose areas cover it. Today such a failure counts as the innocent job's own strike
+(`cause` always `unknown`, testrun.mjs:135, 175, though the store already takes `cause: 'provider'`), and nothing ties
+it to the provider or records that the uses data was wrong. A route that adds nothing: the job marks a failure
+provider-caused (no strike), ARCH re-runs `notify` for the provider's merge and sends the uses gap to PROCESS as a
+process fault, and PROCESS fixes the reader. Never caught by anything that runs today: a settled module with no later
+job, in code no walk exercises; a use whose test mocks the provider; untested code.
+
+**Stale text:** build/05c §6 (`^` place told of every earlier module); notice.mjs:28-29 header (a mock told on any
+change to the provider's files).
