@@ -762,13 +762,13 @@ export function readReferences(tree, moduleId, opts = {}) {
   }
 
   // ---- origins: whether a value comes from the module's own channel (R2), and through which middle module (route) ----
-  function ownChannel(e, depth = 0) {
+  function ownChannel(e, depth = 0, stored = false) {
     if (!e || depth > 6) return false;
     while (ts.isParenthesizedExpression(e) || ts.isAwaitExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
     if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e) || ts.isNumericLiteral(e) || ts.isObjectLiteralExpression(e) || ts.isArrayLiteralExpression(e)) return true;
     if (ts.isCallExpression(e)) {
       const f = calleeFacility(e);
-      if (f === 'JSON.parse') return ownChannel(e.arguments[0], depth + 1);
+      if (f === 'JSON.parse') return ownChannel(e.arguments[0], depth + 1, stored);
       if (f && FS.test(f)) {
         const c = classifyPath(evaluate(e.arguments[0], e.getSourceFile().fileName));
         // a file in the module's own folder, or in a temporary folder the module made itself (mkdtemp): what it wrote
@@ -789,10 +789,10 @@ export function readReferences(tree, moduleId, opts = {}) {
       const c = carrierOf(checker, e);
       if (c?.kind === 'table' && c.names?.length) return c.names.every((t) => ownTables().has(t));
       // a list's own methods hand back what the list holds
-      if (ts.isPropertyAccessExpression(e.expression) && checker.isArrayType(typeAt(e.expression.expression) ?? { flags: 0 })) return ownChannel(e.expression.expression, depth + 1);
+      if (ts.isPropertyAccessExpression(e.expression) && checker.isArrayType(typeAt(e.expression.expression) ?? { flags: 0 })) return ownChannel(e.expression.expression, depth + 1, stored);
       return false;
     }
-    if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) return ownChannel(e.expression, depth + 1);
+    if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) return ownChannel(e.expression, depth + 1, stored);
     if (ts.isIdentifier(e)) {
       const sym = checker.getSymbolAtLocation(e);
       // a name imported from another file of the module itself: its data file (JSON), or a const it declares there
@@ -801,20 +801,20 @@ export function readReferences(tree, moduleId, opts = {}) {
         const td = target?.valueDeclaration ?? target?.declarations?.[0];
         if (!td || td.getSourceFile().isDeclarationFile || tree.moduleOfFile(td.getSourceFile().fileName) !== mod.id) return false;
         if (ts.isSourceFile(td)) return true;
-        return ts.isVariableDeclaration(td) && !!td.initializer && !!(td.parent.flags & ts.NodeFlags.Const) && ownChannel(td.initializer, depth + 1);
+        return ts.isVariableDeclaration(td) && !!td.initializer && !!(td.parent.flags & ts.NodeFlags.Const) && ownChannel(td.initializer, depth + 1, stored);
       }
       const d = sym?.valueDeclaration;
-      if (d && ts.isVariableDeclaration(d) && d.initializer && d.parent.flags & ts.NodeFlags.Const) return ownChannel(d.initializer, depth + 1);
+      if (d && ts.isVariableDeclaration(d) && d.initializer && d.parent.flags & ts.NodeFlags.Const) return ownChannel(d.initializer, depth + 1, stored);
       if (d && ts.isParameter(d)) {
         const fn = d.parent;
-        // the unknown parameter of the module's own exported validator
-        if (isExported(fn) && tree.moduleOfFile(fn.getSourceFile().fileName) === mod.id) return true;
+        // the unknown parameter of the module's own exported validator (R2 only: `stored` asks what the module stored itself)
+        if (!stored && isExported(fn) && tree.moduleOfFile(fn.getSourceFile().fileName) === mod.id) return true;
         // the parameter of the module's own guard (`v is T`, R3): its origin is judged at each call
         const sig = ts.isFunctionLike(fn) && tree.moduleOfFile(fn.getSourceFile().fileName) === mod.id ? checker.getSignatureFromDeclaration(fn) : undefined;
-        if (sig && checker.getTypePredicateOfSignature(sig) && writtenGuard(fn)) return true;
+        if (!stored && sig && checker.getTypePredicateOfSignature(sig) && writtenGuard(fn)) return true;
         // an element handed to a callback of a list's own method (rows.map((r) => ...))
         const call = fn.parent;
-        if (call && ts.isCallExpression(call) && call.arguments.includes(fn) && ts.isPropertyAccessExpression(call.expression) && checker.isArrayType(typeAt(call.expression.expression) ?? { flags: 0 })) return ownChannel(call.expression.expression, depth + 1);
+        if (call && ts.isCallExpression(call) && call.arguments.includes(fn) && ts.isPropertyAccessExpression(call.expression) && checker.isArrayType(typeAt(call.expression.expression) ?? { flags: 0 })) return ownChannel(call.expression.expression, depth + 1, stored);
       }
     }
     return false;
@@ -1931,7 +1931,9 @@ export function readReferences(tree, moduleId, opts = {}) {
       if (!ownChannel(n.expression)) place('R2', n, { what: `gives a value of kind ${checker.typeToString(S)} the kind ${checker.typeToString(T)}: decoding a value not from this module's own channel`, waitsOn: 'the owner of the data: its reader', unknownHost: !!(S.flags & ts.TypeFlags.Any) && fromHostGap(n.expression) });
       return;
     }
-    if (!assignable(S, T)) place('R16', n, { what: `a cast from ${checker.typeToString(S)} down to ${checker.typeToString(T)}`, mayRefer: [ANY] });
+    // R16 excepts a module decoding its own channel (build text 2c): typed rows it reads back from its own storage, cast to
+    // its row kind, are no place (civicsmith's steps, 7 Dec 2026: 54 such casts were listed).
+    if (!assignable(S, T) && !ownChannel(n.expression, 0, true)) place('R16', n, { what: `a cast from ${checker.typeToString(S)} down to ${checker.typeToString(T)}`, mayRefer: [ANY] });
   }
   /**
    * A class's members against the class it extends, its own side and its static side (R5 for overrides), and the class

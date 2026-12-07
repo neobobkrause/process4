@@ -357,6 +357,23 @@ export class Store {
   assert.deepEqual(outside(r, 'R2').map((o) => o.line), [15]);
 });
 
+test('R16: typed rows a module reads back from its own node:sqlite table, cast to its row kind, are no place; a caller\'s value cast down still is', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `import { DatabaseSync } from 'node:sqlite';
+/** @typedef {{ id: number, name: string }} StepRow */
+export class Steps {
+  db = new DatabaseSync(':memory:');
+  constructor() { this.db.exec('create table steps (id integer primary key, name text)'); }
+  /** @returns {StepRow[]} */
+  all() { return /** @type {StepRow[]} */ (this.db.prepare('select id, name from steps').all()); }
+  /** @param {{ id: number }} given @returns {StepRow} */
+  fromCaller(given) { return /** @type {StepRow} */ (given); }
+}
+` });
+  const r = read(root, 'u');
+  // the own-table decode (all, line 7) raises no R16; only the downcast of the caller's value (fromCaller, line 9) does
+  assert.deepEqual(outside(r, 'R16').map((o) => o.line), [9]);
+});
+
 test('D (deeper): a module decoding its own Durable Object (ctx.storage.sql) stored JSON is its own channel (no R2); a caller\'s value still is not', () => {
   // The deferred, deeper part of D (process/research/civicsmith-worker-tool-gaps-02dec.md): a Worker module that reads
   // its OWN tables directly via workerd ctx.storage.sql (raw Durable-Object SQLite), with no get/list/put handle. The
