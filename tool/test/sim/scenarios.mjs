@@ -18,7 +18,8 @@ export const SCENARIOS = {
   // G3 (cleared by decision 6): a test run made in a store outage used to wait in the job session's spool, lost when the session
   // was archived. Now the test fails, not recorded; the job runs it again once the store answers, which records the run.
   spool: { product: only({ orders: 1 }), acts: [handout(), work(2), a('outage', 'store', ['down']), test(2), a('outage', 'store', [null]), a('archive', 'harness', [2])] },
-  // G3: two passing runs at one head in one minute are one fact (the key names the minute, not the run).
+  // G3 (cleared by the store decides, part 3): two passing runs at one head in one minute used to be one fact (the key named
+  // the minute). Now each run's key names it by the id `p4 test` makes and writes in its test record.
   twice: { product: only({ orders: 1 }), acts: [handout(), work(2), test(2), test(2, true, 0)] },
   // G4 (cleared by the store decides, part 2): a recorded pass used to free the job's running slot before the job was marked
   // ready, and a fourth job started on three slots. Now the job runs (in-progress, its slot held) until marked ready.
@@ -32,6 +33,13 @@ export const SCENARIOS = {
     acts: [handout(), handout(), work(3), a('block', 'job', [3, 'dates']), work(2), test(2), a('ready', 'job', [2]), a('merge', 'arch', [2]),
       test(3, false), test(3, false), test(3, false), work(3), test(3), a('ready', 'job', [3]), a('round', 'arch'), a('unblock', 'job', [3]),
       a('round', 'arch'), test(3), a('ready', 'job', [3]), a('merge', 'arch', [3])],
+  },
+  // G6 (the store decides, part 3; seed 6): orders, blocked on dates, is ready again when dates merges, and waits for a slot
+  // (stock, report and audit run on three). The store took its slot back at the merge and showed four in use, next-job three.
+  // Now the store, too, counts it only once next-job hands it out again (the round record's `restarted`).
+  again: {
+    product: only({ dates: 1, orders: 1, stock: 1, report: 1, audit: 1 }),
+    acts: [handout(), handout(), a('block', 'job', [3, 'dates']), handout(), handout(), work(2), test(2), a('ready', 'job', [2]), handout(), a('merge', 'arch', [2])],
   },
   // G5 (cleared by decision 6): the owner's stop written while the store refuses writes used to wait in the owner's spool while
   // ARCH handed out work. Now `state write stop` fails; the owner sets it again once the store answers, and next-job declines.

@@ -93,8 +93,10 @@ export function makeWorld({ trace = null, product = {} } = {}) {
   }
   // Whether an owed command can be run now (the store answers, checked by the caller): a job's by its current session, while
   // it is alive (a restarted session takes the job's owed command over), and while the job's pull request is open.
-  w.oweReady = (o) => !o.job || (prOf(o.pr)?.state === 'open' && !jobSession(o.pr)?.archived);
-  w.oweGone = (o) => o.job && prOf(o.pr)?.state !== 'open';
+  // A close the store did not record is run again on the closed pull request (close's re-run records the close: decision 6).
+  const closedOwn = (o) => o.kind === 'closeNothing' && prOf(o.pr)?.state === 'closed' && !prOf(o.pr)?.merged_at;
+  w.oweReady = (o) => !o.job || ((prOf(o.pr)?.state === 'open' || closedOwn(o)) && !jobSession(o.pr)?.archived);
+  w.oweGone = (o) => o.job && prOf(o.pr)?.state !== 'open' && !closedOwn(o);
 
   // A job session's checkout: a clone of origin at the job's branch, brought to the branch's tip before each act (a session
   // pulls what ARCH's `open` pushed at a restart; nothing it made is lost, as it commits and pushes in one act).

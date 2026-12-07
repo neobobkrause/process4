@@ -47,10 +47,12 @@ test('p4 test runs the module\'s check and tests at the head, writes a pass reco
     { id: 7, name: 'module-tests', head_sha: sha, status: 'completed', conclusion: 'failure', created_at: '2026-11-20T09:30:00Z', html_url: 'W7' },
     { id: 8, name: 'other', head_sha: sha, status: 'completed', conclusion: 'failure', created_at: '2026-11-20T09:40:00Z', html_url: 'W8' });
   assert.equal(testCmd(j.ctx, j.pr.number), 0);
-  assert.deepEqual(recordOf(j.gh), {
+  const { run, ...rec } = recordOf(j.gh);
+  assert.deepEqual(rec, {
     commit: sha, notice_seq: 0, scope: 'whole module', why: 'job branch for orders; its job block says ordinary',
     modules: ['orders'], files: ['test/orders/a.test.mjs'], passed: 1, failed: 0, result: 'pass', fails_total: 0, cause: 'unknown', written: '2026-11-20T10:00Z',
   });
+  assert.match(run, /^[0-9a-f]{16}$/, "the run's own id, which names its fact in the store (part 3)");
   assert.deepEqual(j.gh.s.calls.filter((c) => c[0] === 'rerun'), [['rerun', 7]]);
   const text = j.out.join('\n');
   assert.match(text, /scope: whole module[\s\S]*orders: started, check then 1 test file\(s\)[\s\S]*orders: passed; 1 passed, 0 failed \(exit 0\)/);

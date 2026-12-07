@@ -101,6 +101,9 @@ function occupancy(s) {
   for (const [module, h] of Object.entries(s.slot_holders || {})) {
     const j = h.pr != null ? s.jobs[String(h.pr)] || null : null;
     if (j) held.add(String(j.pr));
+    // the store decides, part 3: a job ready again after its block (its provider merged) holds no slot until next-job hands it
+    // out again (reducer.mjs endBlocks: `again`, set only under the ready-mark rule), as next-job counts it (round.mjs slots)
+    if (j && j.again) continue;
     out.push(entry(module, h.pr ?? null, j, {}));
   }
   for (const j of openJobs(s)) {
