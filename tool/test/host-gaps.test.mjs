@@ -357,6 +357,33 @@ export class Store {
   assert.deepEqual(outside(r, 'R2').map((o) => o.line), [15]);
 });
 
+test('a class extending a host module\'s class (cloudflare:workers DurableObject), constructed in its tests with the host\'s arguments, is "cannot tell", never refused', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `import { DurableObject } from 'cloudflare:workers';
+import * as cf from 'cloudflare:workers';
+export class RemoteSession extends DurableObject {
+  /** @returns {string} */
+  hello() { return 'hi'; }
+}
+export class Other extends cf.DurableObject {}
+export class Deeper extends RemoteSession {}
+/** @param {number} n @returns {number} */
+export function own(n) { return n; }
+`, 'test/u/u.test.mjs': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { RemoteSession, Other, Deeper, own } from '../../src/u/index.mjs';
+test('u > constructs', () => {
+  const s = new RemoteSession(/** @type {any} */ (null), {});
+  assert.ok(new Other(/** @type {any} */ (null), {}) && new Deeper(/** @type {any} */ (null), {}));
+  assert.equal(s.hello(), 'hi');
+  assert.equal(own(1, 2), 1);
+});
+` });
+  const c = check(loadTree(root), 'u');
+  // the three constructions stand on the host's gap; a wrong arity on the module's own function is still refused
+  assert.equal(c.refusals.length, 1, JSON.stringify(c.refusals));
+  assert.match(JSON.stringify(c.refusals[0]), /Expected 1 arguments?, but got 2/);
+});
+
 test('S7: a callback typed in a keys-marked helper\'s comment, called with an object, is no call by name; the helper still is', () => {
   const root = caseProduct({ 'src/u/index.mjs': `/**
  * @param {{ at: number, member: string }} tables

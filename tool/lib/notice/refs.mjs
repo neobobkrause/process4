@@ -187,6 +187,29 @@ export function makeHostGap(checker) {
     }
     return null;
   }
+  const findClass = (n) => { for (let p = n?.parent; p; p = p.parent) if (ts.isClassLike(p)) return p; return undefined; };
+  /** Whether a class, or a class it extends in the product, extends one imported from a host module. */
+  function extendsHost(cls, depth = 0) {
+    if (!cls || depth > 6) return false;
+    for (const h of cls.heritageClauses ?? []) {
+      if (h.token !== ts.SyntaxKind.ExtendsKeyword) continue;
+      for (const t of h.types) {
+        let s; let root = t.expression;
+        while (ts.isPropertyAccessExpression(root)) root = root.expression; // cf.DurableObject: the namespace's import
+        try { s = checker.getSymbolAtLocation(t.expression); } catch { s = undefined; }
+        let rs;
+        try { rs = root !== t.expression ? checker.getSymbolAtLocation(root) : undefined; } catch { rs = undefined; }
+        for (const d of [...(s?.declarations ?? []), ...(rs?.declarations ?? [])]) {
+          let imp = d;
+          while (imp && !ts.isImportDeclaration(imp)) imp = imp.parent;
+          if (imp && ts.isStringLiteral(imp.moduleSpecifier) && isHostModule(imp.moduleSpecifier.text)) return true;
+        }
+        const base = (resolved(s)?.declarations ?? []).find((x) => ts.isClassLike(x) && !x.getSourceFile().isDeclarationFile);
+        if (base && extendsHost(base, depth + 1)) return true;
+      }
+    }
+    return false;
+  }
   return function hostGap(d, msg, node) {
     if (HOST_NAMES.has(d.code)) return true;
     if (NO_NAME.has(d.code)) return !!node && ts.isIdentifier(node) && HOST_GLOBALS.has(node.text);
@@ -199,6 +222,12 @@ export function makeHostGap(checker) {
       const call = callAt(node);
       const callee = call && (ts.isPropertyAccessExpression(call.expression) ? call.expression.name : call.expression);
       if (!callee) return false;
+      // A class that extends a host module's class (workerd's DurableObject from cloudflare:workers): its constructor is
+      // the host's, which the tool's description may lack, so a complaint about the arguments of `new` or `super(...)`
+      // stands only on that gap (civicsmith's agent-runner, 7 Dec 2026).
+      const cls = call.expression.kind === ts.SyntaxKind.SuperKeyword ? findClass(call)
+        : ts.isNewExpression(call) ? typeAt(call.expression)?.symbol?.declarations?.find((x) => ts.isClassLike(x)) : undefined;
+      if (extendsHost(cls)) return true;
       const s = resolved(checker.getSymbolAtLocation(callee));
       if (s && (s.declarations ?? []).length && isHostFacility(s)) return true;
       let sig;
