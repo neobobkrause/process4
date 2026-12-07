@@ -9,6 +9,7 @@ import { readRecords, writeRecord } from './state.mjs';
 import { fail } from './util.mjs';
 import { loadTree } from './notice/model.mjs';
 import { usersMap } from './usesfile.mjs';
+import { usesReader } from './usesread.mjs';
 import { stopGate } from './commands.mjs';
 
 export const WALK_LABEL = 'process4-walk';
@@ -142,9 +143,10 @@ export function walkAreas(ctx) {
   // Changed modules: the round's modules, plus those a notice was sent to (waiting-work).
   const changed = new Set((round.modules || []).map((m) => m.module));
   for (const w of records['waiting-work']?.data?.work || []) if (w.kind === 'notice') changed.add(w.module);
-  // Users of a module: the modules whose declared uses name it (their uses files, or without one their imports).
+  // Users of a module: the modules whose declared uses name it (their uses as merged, or without a uses file their imports).
   let users = null;
-  const usersOf = (name) => (users ??= usersMap(loadTree(ctx.root))).get(name) ?? [];
+  const usersIn = (tree) => usersMap(tree, { read: usesReader(ctx, { current: true, dir: tree.root, cfg: tree.cfg }) });
+  const usersOf = (name) => (users ??= usersIn(loadTree(ctx.root))).get(name) ?? [];
 
   const internal = new Map(); const external = new Map(); // page -> Set of "module (source)"
   const add = (map, page, label) => { if (!page) return; if (!map.has(page)) map.set(page, new Set()); map.get(page).add(label); };

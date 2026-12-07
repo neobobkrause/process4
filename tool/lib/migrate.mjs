@@ -28,7 +28,7 @@ import { fail, git, now } from './util.mjs';
 // gate merge a job before its providers. The tree is built once for the whole list.
 function moduleList(ctx, view) {
   const tip = git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
-  const direct = allDirectUsesAt(ctx.root, tip);
+  const direct = allDirectUsesAt(ctx, tip);
   return view.modules.map((mm) => ({ name: mm.name, order: mm.order ?? null, uses: direct.get(mm.name) || [], converted: view.converted(mm.name) }));
 }
 

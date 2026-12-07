@@ -895,14 +895,16 @@ test('check: a use of a later module disagrees, from the uses file or, without o
   assert.throws(() => checkCmd(ctx, 'orders', { _: [] }), /1 disagreement/);
   assert.match(out.join('\n'), /test\/orders\/index\.test\.mjs:2 a use of a module that is not before this one: imports report, which is later in the order \(line 3 of the order file; orders is line 2\): a module may use only modules before it/);
   // With its uses file, as the tool writes it: the order fault at its place; a place outside the standard that may
-  // refer to report is "cannot tell"; a provider the order now puts after it disagrees as well.
+  // refer to report is "cannot tell", with what it waits on (the file keeps no `what`); a provider the order now puts
+  // after it disagrees as well.
   out.length = 0;
   commit(root, { 'process/modules/orders.uses.json': JSON.stringify({ module: 'orders', providers: ['dates'], uses: [],
-    outside: [{ rule: 'S5', file: 'test/orders/index.test.mjs', side: 'test', line: 4, what: 'readFileSync of a path into report\'s folder', mayRefer: ['report'], waitsOn: 'report: an exported reader or accessor', tests: [] }],
+    outside: [{ rule: 'S5', file: 'test/orders/index.test.mjs', side: 'test', line: 4, mayRefer: ['report'], waitsOn: 'report: an exported reader or accessor', tests: [] }],
     orderFaults: [{ provider: 'report', item: 'show', itemKind: 'function', type: 'call', file: 'test/orders/index.test.mjs', side: 'test', line: 4 }], copies: [] }) });
   assert.throws(() => checkCmd(ctx, 'orders', { _: [] }), /1 disagreement/);
   assert.match(out.join('\n'), /test\/orders\/index\.test\.mjs:4 a use of a module that is not before this one: uses report show \(call\), and report is later in the order/);
   assert.match(out.join('\n'), /cannot tell, not refused: test\/orders\/index\.test\.mjs:4 a place outside the coding standard \(S5\) that may refer to report, later in the order/);
+  assert.deepEqual(check(loadTree(root), 'orders').cannotTell.filter((x) => x.code === 'S5').map((x) => x.text), ['waits on report: an exported reader or accessor']);
   out.length = 0;
   commit(root, { 'process/modules/order.txt': 'orders\ndates\nreport\n' });
   assert.throws(() => checkCmd(ctx, 'orders', { _: [] }), /2 disagreement/);

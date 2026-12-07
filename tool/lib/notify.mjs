@@ -19,7 +19,7 @@ import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { recordStore } from './recordstore.mjs';
 import { isUsesPath } from './usesfile.mjs';
 import { sendNotices } from './jobevents.mjs';
-import { readStoreUses, targetUses } from './usesstore.mjs';
+import { checkoutAt, fillSide, fillSides, usesReader } from './usesread.mjs';
 import { fail, git, run } from './util.mjs';
 
 const MODULE = /^[a-z0-9-]+$/;
@@ -282,9 +282,9 @@ export function notifyCmd(ctx, n) {
       readerNote(ctx, treeA);
       const read = mods.filter((m) => treeB.byId.has(m));
       // On the service backend the notices read the uses of only the modules whose rows name a changed module (the store's
-      // targeted index, Decision C; usesstore.mjs targetUses), put together from the store's rows where it holds the uses file
+      // targeted index, Decision C; usesread.mjs fillSides), put together from the store's rows where it holds the uses file
       // each side's commit holds, else from the files: every other module names none of them, so the notices are the same.
-      const target = read.length ? targetUses(ctx, [{ dir: dirB, commit: before, tree: treeB }, { dir: dirA, commit: after, tree: treeA }], read) : null;
+      const target = read.length ? fillSides(ctx, [{ dir: dirB, tree: treeB, at: { pr: n, side: 'before', commit: before } }, { dir: dirA, tree: treeA, at: { pr: n, side: 'after', commit: after } }], { seeds: read }) : null;
       const got = read.length ? readNotices(dirB, dirA, read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion })), n, named, sameAs, mayTell, target?.only ?? null) : [];
       if (target) ctx.log(`the uses of ${(got.usesRead ?? []).length} of ${target.total} module(s) read${target.store.length ? `, ${target.store.length} from the store` : ''}`);
       const reports = new Map(got.map((r) => [r.provider, r]));
@@ -374,7 +374,7 @@ export function checkCmd(ctx, moduleId, a) {
   const tree = loadTree(ctx.root);
   if (!tree.byId.has(moduleId)) fail(`no module is named ${moduleId}`);
   readerNote(ctx, tree);
-  const r = check(tree, moduleId, { files });
+  const r = check(tree, moduleId, { files, read: usesReader(ctx, { ...checkoutAt(ctx.root), dir: tree.root, cfg: tree.cfg }) });
   ctx.log(`Check of ${moduleId}: ${r.refused ? `${r.refusals.length} disagreement(s)` : 'no disagreement found'}`);
   for (const x of r.refusals) ctx.log(`  ${x.at} ${x.kind}: ${x.text}`);
   for (const x of r.cannotTell) ctx.log(`  cannot tell, not refused: ${x.at} ${x.why}`);
@@ -401,8 +401,8 @@ export function relatedCmd(ctx, n) {
   try {
     const dir = writeOut(ctx.root, merged, base);
     // the told module's uses from the store's rows where it holds the file the merged result holds (the same content), else the file
-    readStoreUses(ctx, [{ dir, commit: merged }], { modules: [module] });
-    r = relatedList({ dir, gitRoot: ctx.root, base: baseSha, after: merged, module, uses: block.uses || [] });
+    fillSide(ctx, dir, [module], { branch: pr.head.ref, head: headSha, commit: merged });
+    r = relatedList({ dir, gitRoot: ctx.root, base: baseSha, after: merged, module, uses: block.uses || [], ctx, usesAt: { branch: pr.head.ref, head: headSha } });
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

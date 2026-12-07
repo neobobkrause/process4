@@ -30,7 +30,8 @@ import { earlierUsesAt } from './uses.mjs';
 import { loadTree } from './notice/model.mjs';
 import { writeOut } from './notify.mjs';
 import { usesReading, writeUsesFiles } from './usescmd.mjs';
-import { isCopiesPath, isUsesPath, readUses, usesPath } from './usesfile.mjs';
+import { isCopiesPath, isUsesPath } from './usesfile.mjs';
+import { usesDiffer, usesFor } from './usesread.mjs';
 import { actingSession, blockInstance, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendTrancheDropped, sendUsesProjections } from './jobevents.mjs';
 import { jobOwnFacts } from './migrate.mjs';
 
@@ -241,7 +242,7 @@ export function push(ctx, a) {
   warnUncommitted(ctx);
   // The store's uses for each module whose uses file this push rewrote, so the merge gate reads the job's head providers, and
   // a job's own module always: unchanged, a duplicate; so a re-run records a refresh its first run could not (decision 6).
-  sendModuleUses(ctx, [...new Set([...changedUses, ...(job ? [job] : [])])], { did: `pushed ${sha.slice(0, 10)} to ${name}` });
+  sendModuleUses(ctx, [...new Set([...changedUses, ...(job ? [job] : [])])], { did: `pushed ${sha.slice(0, 10)} to ${name}`, branch: name });
   // The job's new head (the store decides, part 2): a pass at an older head no longer stands in the store. Before its pull
   // request is open there is none to tell (open sends the head it opens at).
   if (job && serviceOn(cfg || {})) {
@@ -695,7 +696,7 @@ function conversionReport(ctx, pr, module) {
   const baseSha = at(`refs/heads/${pr.base.ref}`);
   const headSha = at(`refs/heads/${pr.head.ref}`) ?? pr.head.sha;
   const cfg = loadConfig(ctx.root, headSha) ?? loadConfig(ctx.root);
-  const head = readUses(ctx.root, module, { cfg, ref: headSha });
+  const head = usesFor(ctx, [module], { branch: pr.head.ref, head: headSha, commit: headSha, cfg }).get(module);
   // The base, read as `uses` reads it: the module's code there, under the coding standard (usescmd.mjs).
   let base = null;
   if (baseSha) {
@@ -805,7 +806,8 @@ function jobWaits(ctx, pr, module) {
     if (!head) ctx.log(`note: could not fetch ${pr.head.ref}; the uses are read at ${pr.base.ref}'s newest commit only`);
   }
   const lines = [];
-  for (const u of earlierUsesAt(ctx.root, head ? [tip, head] : [tip], module)) {
+  const ats = [{ current: true, commit: tip }, ...(head ? [{ branch: pr.head.ref, head, commit: head }] : [])];
+  for (const u of earlierUsesAt(ctx, ats, module)) {
     const open = openJob(view, u.module);
     if (open && open.number !== pr.number && !isBlocked(view, u.module, open)) lines.push(`waits for ${u.module} (pull request ${open.number})`);
   }
@@ -1013,7 +1015,7 @@ function usesFileDiffers(ctx, pr, module) {
   if (mb.code !== 0) return false;
   const cfg = loadConfig(ctx.root, head) ?? loadConfig(ctx.root);
   if (!cfg) return false;
-  return !!git(['diff', '--name-only', mb.stdout.trim(), head, '--', usesPath(cfg, module)], { cwd: ctx.root });
+  return usesDiffer(ctx, module, { current: true, commit: mb.stdout.trim(), cfg }, { branch: pr.head.ref, head, commit: head, cfg });
 }
 
 // Hand out the next job (or none), write the round record, and print what `open` needs — shared by both backends, so one

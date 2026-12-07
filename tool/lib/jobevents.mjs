@@ -7,7 +7,8 @@
 import { createHash } from 'node:crypto';
 import { loadConfig } from './config.mjs';
 import { base, notRecorded, serviceSend, serviceView } from './stateservice.mjs';
-import { isUsesPath, readUses } from './usesfile.mjs';
+import { isUsesPath } from './usesfile.mjs';
+import { usesFor } from './usesread.mjs';
 import { usesSet } from './usesstore.mjs';
 import { git } from './util.mjs';
 
@@ -117,14 +118,16 @@ export function sendTrancheDropped(ctx, tranche, { did = null } = {}) {
 // `state import`/`reconcile` captured (design part 2 §8). The reducer merges, so this never resets the module's order or
 // converted state. Keyed by the module and a content hash of its providers, so an unchanged refresh collapses to a duplicate
 // (which is how a re-run of push records a refresh its first run could not: decision 6). A no-op where no service is
-// configured; not recorded, the command fails. It takes the modules to refresh (writeUsesFiles' return, and a job's own).
-export function sendModuleUses(ctx, modules, { did = null } = {}) {
+// configured; not recorded, the command fails. It takes the modules to refresh (writeUsesFiles' return, and a job's own),
+// and the branch pushed (`branch`), whose set at HEAD it reads (usesread.mjs).
+export function sendModuleUses(ctx, modules, { did = null, branch = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const { url, product } = base(cfg);
   if (!url || !product || !modules || !modules.length) return { skipped: true };
   const sent = [];
+  const at = usesFor(ctx, modules, { branch, head: 'HEAD', commit: 'HEAD', cfg });
   for (const module of modules) {
-    const uf = readUses(ctx.root, module, { cfg, ref: 'HEAD' });
+    const uf = at.get(module);
     if (!uf) continue; // no uses file at HEAD: import/reconcile cover a module's imports-based providers
     const uses = uf.providers || [];
     const key = `module.uses:${module}:${createHash('sha256').update(JSON.stringify(uses)).digest('hex')}`;

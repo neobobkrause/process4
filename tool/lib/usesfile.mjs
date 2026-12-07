@@ -31,7 +31,8 @@
 // in their authored home, the module's copies file beside it (process/modules/<module>.copies.json, a list of
 // { provider, item, file, pointer }), and copied in, so the file is a function of the code and that home; a module with no
 // copies file yet keeps the `copies` its uses file holds (build-plan redesign PR 9). Also here: declared uses, imports read
-// from the text for a module with no uses file yet, and the facility list.
+// from the text for a module with no uses file yet, and the facility list. The commands read a module's uses data through
+// usesread.mjs; declaredUses, usersMap and authoredCopies take its reader, and read the file only where none is given.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readAt } from './config.mjs';
@@ -115,14 +116,16 @@ export const isCopiesPath = (cfg, rel) => rel.startsWith(modulesDir(cfg)) && rel
 /**
  * A module's hand-written copies in JSON files, from their authored home (read from the folder, or with ref from that
  * commit): its copies file, a JSON list of { provider, item, file, pointer }; where it has none, or none that reads as a
- * list, the `copies` its uses file holds, as written, so nothing is lost before a copies file is made.
+ * list, the `copies` its uses data holds, as written, so nothing is lost before a copies file is made. `read` gives that
+ * uses data (usesread.mjs usesReader); by default the module's uses file, read where the copies file is.
  */
-export function authoredCopies(root, module, { cfg, ref } = {}) {
+export function authoredCopies(root, module, { cfg, ref, read = null } = {}) {
   const c = cfg ?? configOf(root, ref);
   const text = readAt(root, copiesPath(c, module), ref);
   let list = null;
   if (text !== null) { try { list = JSON.parse(text); } catch { list = null; } }
-  return Array.isArray(list) ? handCopies({ copies: list }) : handCopies(readUses(root, module, { cfg: c, ref }));
+  if (Array.isArray(list)) return handCopies({ copies: list });
+  return handCopies(read ? read(module) : readUses(root, module, { cfg: c, ref }));
 }
 
 // ---- imports, for a module with no uses file yet ----
@@ -356,10 +359,11 @@ export function transitiveReach(tree, mod, cache = new Map()) {
 /**
  * A module's declared uses (design part 2, section 6): the providers its uses file names, with its order faults and
  * places outside the standard; for a module with no uses file yet, the modules its files import (design part 2,
- * sections 7 and 8). `from` says which.
+ * sections 7 and 8). `from` says which. `read` gives a module's uses data (usesread.mjs usesReader); by default its uses
+ * file in the tree's folder.
  */
-export function declaredUses(tree, mod) {
-  const data = readUses(tree.root, mod.id, { cfg: tree.cfg });
+export function declaredUses(tree, mod, { read = null } = {}) {
+  const data = read ? read(mod.id) : readUses(tree.root, mod.id, { cfg: tree.cfg });
   if (data) {
     return {
       from: 'uses file', file: usesPath(tree.cfg, mod.id), data,
@@ -370,10 +374,13 @@ export function declaredUses(tree, mod) {
   return { from: 'imports', file: usesPath(tree.cfg, mod.id), data: null, providers: [...imported.keys()], imported, cannot };
 }
 
-/** Each module's users, by their declared uses: the modules whose uses file (or, without one, imports) names it. */
-export function usersMap(tree) {
+/**
+ * Each module's users, by their declared uses: the modules whose uses file (or, without one, imports) names it. `read` as
+ * declaredUses takes it.
+ */
+export function usersMap(tree, { read = null } = {}) {
   const out = new Map(tree.modules.map((m) => [m.id, []]));
-  for (const m of tree.modules) for (const p of declaredUses(tree, m).providers) if (out.has(p) && p !== m.id) out.get(p).push(m.id);
+  for (const m of tree.modules) for (const p of declaredUses(tree, m, { read }).providers) if (out.has(p) && p !== m.id) out.get(p).push(m.id);
   return out;
 }
 
