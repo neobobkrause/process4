@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import { JOB_MARK, failedRunsCmd, ready, results } from '../lib/commands.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
 import { TEST_MARK } from '../lib/testrecord.mjs';
-import { testCmd, verdict } from '../lib/testrun.mjs';
-import { git } from '../lib/util.mjs';
+import { testArgs, testCmd, verdict } from '../lib/testrun.mjs';
+import { git, parseArgs } from '../lib/util.mjs';
 import { main } from '../p4.mjs';
 import { commit, ctxFor, fakeGitHub, makeRepo, productFiles, write } from './helpers.mjs';
 
@@ -85,16 +85,51 @@ test('p4 test records a fail, counts every fail across runs, and rewrites the on
   assert.match(j.out.join('\n'), /no module-tests run on .* yet; the next one reads the record/);
 });
 
-test('p4 test records cause on the test record (default unknown), and a supplied cause rides it', () => {
-  const j = job({ 'src/orders/index.mjs': USES, 'test/orders/a.test.mjs': passing });
-  assert.equal(testCmd(j.ctx, j.pr.number), 0);
-  // default unknown where the session/ARCH supplied none (PR 1 plumbing; nothing acts on it yet)
-  assert.equal(recordOf(j.gh).cause, 'unknown');
-  // a caller may supply the cause; it is carried onto the one in-place record
-  j.change({ 'test/orders/a.test.mjs': passing.replace('R1 holds', 'R1 still') });
-  assert.equal(testCmd(j.ctx, j.pr.number, { cause: 'provider' }), 0);
+test('p4 test records cause unknown by default; a fail marked --provider is the provider\'s, with its why, and not counted', () => {
+  const j = job({ 'src/orders/index.mjs': USES, 'test/orders/a.test.mjs': passing, 'test/orders/b.test.mjs': failing });
+  assert.equal(testCmd(j.ctx, j.pr.number), 1);
+  assert.deepEqual([recordOf(j.gh).cause, recordOf(j.gh).fails_total, recordOf(j.gh).provider], ['unknown', 1, undefined]);
+  // the job traces the next failure to a provider's change (the owner's decision of 7 Dec 2026, item 4)
+  j.change({ 'test/orders/b.test.mjs': failing.replace('R2 holds', 'R2 still') });
+  const provider = { module: 'dates', why: 'dates now hands back a day, not a date' };
+  assert.equal(testCmd(j.ctx, j.pr.number, { provider }), 1);
+  let r = recordOf(j.gh);
+  assert.deepEqual([r.result, r.cause, r.provider, r.fails_total], ['fail', 'provider', provider, 1]);
+  assert.match(j.out.join('\n'), /recorded as dates's change and not counted, 1 failed run\(s\) in all/);
   assert.equal(records(j.gh).length, 1);
-  assert.equal(recordOf(j.gh).cause, 'provider');
+  // a pass with the flag is any pass: nothing to mark
+  j.change({ 'test/orders/b.test.mjs': passing });
+  assert.equal(testCmd(j.ctx, j.pr.number, { provider }), 0);
+  r = recordOf(j.gh);
+  assert.deepEqual([r.result, r.cause, r.provider, r.fails_total], ['pass', 'unknown', undefined, 1]);
+  assert.match(j.out.join('\n'), /the tests passed, so --provider marks nothing/);
+  // the job's own module is no provider
+  assert.throws(() => testCmd(j.ctx, j.pr.number, { provider: { module: 'orders', why: 'w' } }), /this job's own module/);
+});
+
+test('three failed runs of which one is a provider\'s count two, and failed-runs names no block', () => {
+  const j = job({ 'src/orders/index.mjs': USES, 'test/orders/a.test.mjs': passing, 'test/orders/b.test.mjs': failing });
+  assert.equal(testCmd(j.ctx, j.pr.number), 1);
+  j.change({ 'test/orders/b.test.mjs': failing.replace('R2 holds', 'R2 again') });
+  assert.equal(testCmd(j.ctx, j.pr.number, { provider: { module: 'dates', why: 'its day changed' } }), 1);
+  j.change({ 'test/orders/b.test.mjs': failing.replace('R2 holds', 'R2 still') });
+  assert.equal(testCmd(j.ctx, j.pr.number), 1);
+  assert.equal(recordOf(j.gh).fails_total, 2);
+  j.out.length = 0;
+  failedRunsCmd(j.ctx, j.pr.number);
+  assert.equal(j.out.length, 1);
+  assert.match(j.out[0], /^2 failed test run\(s\)/);
+  assert.doesNotMatch(j.out.join('\n'), /design question/);
+});
+
+test('p4 test --provider <module> "<why>" takes the word after the module as its why, whatever the order', () => {
+  const words = (argv) => { const a = parseArgs(argv); a._ = a._.slice(1); return testArgs(a); };
+  assert.deepEqual(words(['test', '12', '--provider', 'dates', 'its day changed']), { rest: ['12'], provider: { module: 'dates', why: 'its day changed' } });
+  assert.deepEqual(words(['--as', 'job', 'test', '--provider', 'dates', 'why', '--branch', 'job/orders.1']), { rest: [], provider: { module: 'dates', why: 'why' } });
+  assert.deepEqual(words(['test', '--provider', 'dates', 'why', '12']), { rest: ['12'], provider: { module: 'dates', why: 'why' } });
+  assert.deepEqual(words(['test', '12']), { rest: ['12'], provider: null });
+  assert.throws(() => words(['test', '--provider', 'dates']), /say --provider <module> "<why>"/);
+  assert.throws(() => words(['test', '--provider', 'Dates!', 'why']), /not a module's name/);
 });
 
 test('K1: on a draft, a pass asks for no run again: the ready_for_review run reads the record', () => {
