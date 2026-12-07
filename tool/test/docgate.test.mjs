@@ -116,6 +116,25 @@ test('restated: a reflowed paragraph adds no run, so a restatement already at th
   assert.deepEqual(compareWithBase(root, base).findings.filter((f) => f.kind === 'restated'), []);
 });
 
+test('a home moved to another file (a split) is paired with its base self by group+key: a clean move charges no bytes and no restatement, but growth during the move is still caught', () => {
+  const SHARED = 'the build plan drains before the tranche walks'; // an eight-word run in both §1 and §2
+  const d = ['# Part 1', '', 'Length: 9 lines. Last section: "2. Two".', '', '## 1. One', `- ${SHARED} begin.`, '', '## 2. Two', `- ${SHARED} stop.`, ''].join('\n');
+  const root = makeRepo({ 'process.json': JSON.stringify(GOV), 'design/01-a.md': d, 'process/dd.md': RECORD, 'process/index.md': INDEX });
+  const base = git(['rev-parse', 'HEAD'], { cwd: root });
+  // move §2 verbatim into a new companion file 01b-a.md (it keeps its key 01§2); §1 stays in 01-a.md.
+  const head01 = ['# Part 1', '', 'Length: 6 lines. Last section: "1. One".', '', '## 1. One', `- ${SHARED} begin.`, ''].join('\n');
+  const head01b = ['# Part 1 (continued)', '', 'Length: 4 lines. Last section: "2. Two".', '', '## 2. Two', `- ${SHARED} stop.`, ''].join('\n');
+  write(root, { 'design/01-a.md': head01, 'design/01b-a.md': head01b });
+  const r = compareWithBase(root, base);
+  assert.deepEqual(r.findings, []); // a pure move: no longer, and §2's shared run is not charged as restatement
+  assert.ok(!r.info.some((x) => /2\. Two/.test(x.message))); // §2 is neither new nor gone — the move was recognised
+  // but a move that also grows the home is still caught (the blind spot a per-file comparison left open)
+  write(root, { 'design/01b-a.md': head01b.replace(`${SHARED} stop.`, `${SHARED} stop, and then nothing at all waits.`) });
+  const r2 = compareWithBase(root, base);
+  assert.deepEqual(r2.findings.map((f) => f.kind), ['longer']);
+  assert.match(r2.findings[0].message, /"2\. Two" \(moved from design\/01-a\.md\) grew/);
+});
+
 test('the decision record is exempt both ways: its entries may grow and may quote the design', () => {
   const { root, base } = repo();
   write(root, { 'process/dd.md': `${RECORD}\nThe owner: "${RULE}", 4 Dec; and more words besides.\n` });
