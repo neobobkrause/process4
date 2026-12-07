@@ -175,3 +175,30 @@ removing the files from the tip saves every new clone's checkout.
 A version move-now restarts each open job (design part 3 §1): a session loads its tool copy and text at start. Its
 test record then stands no longer, because the head differs beyond the uses file (build text 5b §5): a move re-tests
 every open job though only the process config's version line changed.
+
+## Why the files stayed, and the build that retires them (PROCESS #74, 7 Dec ~22:30Z)
+
+The owner, unmarked (conversation), 7 Dec: why uses data stayed in the repository after the store was agreed as its only
+source. The answer given him: PROCESS #67 (PR 669, 6 Dec) proved the store's copy current by the uses file's git blob, so
+kept the files and push's writing of them, and recorded retiring them as "a measured need or the owner's call"
+(build-plan-implementation-plan-06dec.md, PR 9 ruling 3) — part of his decision 3 made optional and never put to him;
+#68–#73 carried it. A fault in carrying out his decision, not a choice: finish it, report each step.
+Measured (store, GET only, seq 9743): 115 of 115 modules complete, none pending, 941,676 rows; log 586 MB, database
+1.45 GB. Nothing is lost if the store is lost: uses data derives from code, tests and `<module>.copies.json`, all in
+GitHub; regenerating is the named recovery (build-plan-redesign.md §5). No separate backup (dropped as over-cautious).
+Readers (worker, main e6ba175): notify (before and after sides of a merge), related, scope/test, check, conversion report,
+close --nothing-to-change (a job's branch head); push's rewrite, merge wait, walk areas, import/reconcile, copies fallback
+(merged sets, mostly providers only); drop. The smallest store addition: one set per module per branch, made current at
+the merge; the set a merge replaces kept until that merge's `notify.done`. Additive: no REDUCER_VERSION or USES_FORM bump,
+so no refold of the 586 MB log. Surgical: no reader reads `package` (~7%) or `takes-in` (~29%) rows, `outside.tests`,
+`side`, `itemKind`, `standard` or the header's `written`: the sender drops them. Six PRs: (1) one accessor, files only;
+(2) the service's branch and kept sets; (3) push/test/close/merge/drop send them; (4) readers read the store; (5) push
+stops committing files on the service backend, `state export --uses` writes them back; (6) civicsmith's ARCH removes
+the files right after its move. Texts to fold at (4)–(5): build 02c §10, 01b §4 (2, 5, 6, 10, 11, 18, 26, 28), 05c §6–7;
+design 02 §6–§8, 02b, 03b, 06c. Existing fault found: check.mjs:654 reads `x.what`, which no file holds.
+Audit of the 6 Dec follow-up list (build-plan-implementation-plan-06dec.md, "OPEN FOLLOW-UPS") for other parts of his
+decision 3 deferred the same way: one more. Requirement changes and walk flaws reach the store only when a round reads
+GitHub's facts, finds a module the store holds settled with work, and sends the signal then (round.mjs `storeSignals`,
+"the fact a requirement change or a recorded flaw should have sent") — the re-derive-and-compare decision 3 rules out.
+Correction, after the uses build: the command that records a requirement change or a flaw sends its fact as it happens.
+The rest is housekeeping (the untracked-job history reading) or settled (blob bodies, superseded sets: done).
