@@ -149,7 +149,9 @@ test('E7: an earlier module with no uses file and an order fault naming the prov
     'src/orders/index.mjs': '/** @returns {number} */\nexport function m() { return 1; }\n',
     'src/report/index.mjs': 'export const r = 1;\n',
   }));
-  const change = { 'src/orders/index.mjs': '/** @returns {number} */\nexport function m() { return 2; }\n/** @returns {string} */\nexport function n() { return "x"; }\n' };
+  // An interface change of orders (m now hands back text): an order fault hears only of such a change (the owner's
+  // "Decision: point 3 only on an interface change", 7 Dec 2026).
+  const change = { 'src/orders/index.mjs': '/** @returns {string} */\nexport function m() { return "2"; }\n/** @returns {string} */\nexport function n() { return "x"; }\n' };
   // with its uses file, dates is told by the order fault the file lists
   const [b, a] = sides(base, { ...base, ...change });
   assert.ok(toldOf(notice(b, a, 'orders')).dates.every((x) => x === 'orders: order fault'));

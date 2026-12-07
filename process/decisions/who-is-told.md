@@ -7,7 +7,8 @@
    jobs and in every change ARCH makes to it. Who is told is a lookup of the changed items in the later modules' uses
    files, directly or through a middle module that passes the item on. A place outside the standard is told of a change of a
    module it names; one naming none, as `^` or `*`, only until its module's conversion has cleared its places, with
-   workers (decision 2-C phased per module, 7 December 2026); a module with no uses file yet, of every change of an earlier module it imports. A module's first job under the standard is its conversion. Whether each facility of Node
+   workers (decision 2-C phased per module, 7 December 2026); a place, and an order fault, hear only of a change to an
+   item of the provider, save a place reading its files by path or starting its program (7 December 2026); a module with no uses file yet, of every change of an earlier module it imports. A module's first job under the standard is its conversion. Whether each facility of Node
    and workerd stays inside the program or reaches outside it is fixed in the tool; ARCH names the product's boundary
    modules and classifies the packages it uses, in its facility list. This replaces the rule that the
    tool infers uses from plain code and that no list is kept by hand (design part 2, section 7, rule 1), and retires
@@ -187,3 +188,9 @@ On item 3 of four (a finished module that gets no later job, in code no walk exe
 today: 80 of civicsmith's 90 finished converted modules; options 0 no change, A a run at a tranche's end, B at every
 round boundary; the owner's planned civicsmith round that runs every module job after re-stacking covers it), after
 PROCESS asked once whether to record his unmarked "Decision 3-0": "Decision: 3-0" — 7 December 2026. No process change.
+On point 3 (measured: the fan-out comes from places hearing of any edit to a provider's files, e.g. a word added to
+setup-words told about 105 modules; telling them only on an item's change cut needless tells 255 → 208 on the converted
+proof with no new miss, and on the unconverted proof 540 → 323 with 15 misses of the kinds the 26 Nov rule leaves to
+tests; options 0 no change, A on an interface change, B the same for test places only): "Decision: point 3 only on an
+interface change." — 7 December 2026. On option 2's first part (the reader names the modules where it holds the kinds
+involved): "Decision: The cheap part, measured" — 7 December 2026.

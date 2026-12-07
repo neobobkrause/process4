@@ -427,12 +427,18 @@ test('a module named through a middle module is told; a place outside the standa
   const loose = r.told.find((t) => t.user === 'loose').reasons;
   assert.deepEqual(loose.map((x) => [x.module, x.items, x.found, x.outside]), [['dates', ['Day', 'formatDay', 'parseDay'], 'any change', 'R1 src/loose/index.mjs:1']]);
   assert.deepEqual(r.told.find((t) => t.user === 'late').reasons.map((x) => [x.found, x.orderFault]), [['any change', 'order src/late/index.mjs:1']]);
-  // A change to dates' files that changes no item's means (a new item) tells only the place outside the standard and the order fault, which
-  // hear of any change until converted.
+  // A change to dates' files that changes no item's means (a new item) tells no place and no order fault (point 3 only on
+  // an interface change, the owner's decision of 7 Dec 2026), save a place that reads dates' files by path (S5).
   write(after, { ...files, 'src/dates/index.mjs': `${DATES()}\n/** @returns {number} */\nexport function today() { return 1; }\n` });
   const n = notice(before, after, 'dates');
-  assert.deepEqual([n.changed, n.fresh, n.told.map((t) => t.user)], [[], ['today'], ['loose', 'late']]);
-  assert.match(n.told[0].reasons[0].why, /^its files changed, though no item's means did; a place outside the coding standard that may refer to any earlier module$/);
+  assert.deepEqual([n.changed, n.fresh, n.told.map((t) => t.user)], [[], ['today'], []]);
+  const s5 = { ...files, 'process/modules/loose.uses.json': { ...files['process/modules/loose.uses.json'], outside: [{ rule: 'S5', file: 'src/loose/index.mjs', side: 'code', line: 1, mayRefer: ['dates'] }] } };
+  write(before, s5);
+  write(after, { ...s5, 'src/dates/index.mjs': `${DATES()}\n/** @returns {number} */\nexport function today() { return 1; }\n` });
+  const p = notice(before, after, 'dates');
+  assert.deepEqual(p.told.map((t) => t.user), ['loose']);
+  assert.match(p.told[0].reasons[0].why, /^its files changed, though no item's means did; a place outside the coding standard that may refer to dates$/);
+  write(before, files);
   // A change that only names an item's meaning, with no file changed, tells no place outside the standard of it.
   const m = notice(before, before, 'dates', { filesChanged: false, named: [{ item: 'parseDay', line: 'a; b', found: 'named' }] });
   assert.deepEqual(m.told.map((t) => t.user), ['orders']);
@@ -441,25 +447,26 @@ test('a module named through a middle module is told; a place outside the standa
   const cleared = { ...files['process/modules/loose.uses.json'], cleared: true };
   const c1 = { ...files, 'process/modules/loose.uses.json': cleared };
   write(before, c1);
-  write(after, { ...c1, 'src/dates/index.mjs': `${DATES()}\n/** @returns {number} */\nexport function today() { return 1; }\n` });
-  assert.deepEqual(notice(before, after, 'dates').told.map((t) => t.user), ['late']);
+  write(after, { ...c1, 'src/dates/index.mjs': DATES('1 to 30') });
+  assert.deepEqual(notice(before, after, 'dates').told.map((t) => t.user), ['orders', 'report', 'far', 'late']);
   const c2 = { ...files, 'process/modules/loose.uses.json': { ...cleared, outside: [{ ...cleared.outside[0], mayRefer: ['dates'] }] } };
   write(before, c2);
-  write(after, { ...c2, 'src/dates/index.mjs': `${DATES()}\n/** @returns {number} */\nexport function today() { return 1; }\n` });
-  assert.deepEqual(notice(before, after, 'dates').told.map((t) => t.user), ['loose', 'late']);
+  write(after, { ...c2, 'src/dates/index.mjs': DATES('1 to 30') });
+  assert.deepEqual(notice(before, after, 'dates').told.map((t) => t.user), ['orders', 'report', 'far', 'loose', 'late']);
 });
 
-test('an order fault is a use of a later module: the earlier module that holds it hears of any change to that module\'s files', () => {
+test('an order fault is a use of a later module: the earlier module that holds it hears of an interface change of that module, not of its insides', () => {
   const files = productFiles();
   // orders (before report in the order) refers to report: an order fault in its uses file.
   files['process/modules/orders.uses.json'] = { ...files['process/modules/orders.uses.json'], orderFaults: [{ provider: 'report', file: 'test/orders/index.test.mjs', side: 'test', line: 2 }] };
   const before = mkdtempSync(join(tmpdir(), 'p4-fault-')), after = mkdtempSync(join(tmpdir(), 'p4-fault-'));
   write(before, files);
-  // report's code changes; no item's means does
+  // report's code changes; no item's means does: the order fault hears nothing (point 3 only on an interface change, the
+  // owner's decision of 7 Dec 2026).
   write(after, { ...files, 'src/report/index.mjs': `${files['src/report/index.mjs']}// a note\nconst unused = 1;\n` });
   const r = notice(before, after, 'report');
   assert.deepEqual(r.changed, []);
-  assert.deepEqual(r.told.map((t) => [t.user, t.reasons.map((x) => [x.found, x.orderFault])]), [['orders', [['any change', 'order test/orders/index.test.mjs:2']]]]);
+  assert.deepEqual(r.told, []);
   // A change that names a meaning but changes no file tells it nothing.
   assert.deepEqual(notice(before, before, 'report', { filesChanged: false }).told, []);
 });

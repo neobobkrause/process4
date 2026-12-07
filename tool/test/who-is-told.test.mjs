@@ -269,8 +269,10 @@ test('a conversion\'s merge tells no module by point 3; an ordinary job\'s merge
   // the insides only: a helper no item reaches
   const [b, a] = sides(f, { ...f, 'src/dates/index.mjs': `${DATES()}${LIMIT(5)}function helper() { return 1; }\nhelper();\n` });
   const ordinary = notice(b, a, 'dates');
+  // a place outside the standard hears only of an interface change (the owner's decision of 7 Dec 2026); a module with no
+  // uses file yet still hears of any change to a module it imports
   assert.deepEqual(ordinary.told.map((t) => [t.user, [...new Set(t.reasons.map((x) => (x.outside ? 'outside' : x.noUsesFile ? 'no uses file' : x.item)))]]),
-    [['loose', ['outside']], ['plain', ['no uses file']]]);
+    [['plain', ['no uses file']]]);
   const conv = notice(b, a, 'dates', { conversion: true });
   assert.deepEqual(conv.told, []);
   assert.match(conv.summary, /nobody is told/);
@@ -447,9 +449,10 @@ test('an R14 place refers to no product module, in a file of any tool\'s writing
   });
   const now = f['process/modules/u.uses.json'];
   assert.deepEqual(now.outside.map((o) => `${o.rule} ${o.line} ${JSON.stringify(o.mayRefer)}`), ['R14 1 ["*"]', 'R14 4 []']);
-  // p's code changes, no item's stated types: only a place that may refer to p hears of it
+  // p's interface changes (one hands back text): only a place that may refer to p hears of it (a place hears only of
+  // an interface change: the owner's decision of 7 Dec 2026)
   const heard = (files) => {
-    const [b, a] = sides(files, { ...files, 'src/p/index.mjs': P1.replace('return 1;', 'return 1 + 0;') });
+    const [b, a] = sides(files, { ...files, 'src/p/index.mjs': '/** @returns {string} */\nexport function one() { return "1"; }\n' });
     return (notice(b, a, 'p').told.find((t) => t.user === 'u')?.reasons ?? []).filter((r) => r.outside).map((r) => r.outside);
   };
   assert.deepEqual(heard(f), ['R14 src/u/index.mjs:1']);
