@@ -116,6 +116,8 @@ export function makeProduct({ clock, home = tmpdir(), convertedModules = MODULES
       return { merged: true, sha: pr.merge_commit_sha };
     },
     closePR: (slug, n) => { gh.s.calls.push(['close', n]); Object.assign(gh.getPR(slug, n), { state: 'closed', closed_at: clock.iso() }); },
+    // a file at a branch on origin (main where none is named), as GitHub's contents read answers it
+    fileAt: (slug, path, ref) => { const r = git(['show', `${ref || 'main'}:${path}`], { cwd: origin, allowFail: true }); return r.code === 0 ? r.stdout : null; },
   });
   Object.defineProperty(gh.s, 'time', { get: () => clock.iso(), set: () => {} });
   converted(gh, convertedModules, TRANCHE);
