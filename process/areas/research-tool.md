@@ -8,3 +8,6 @@ Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (
 - **A push refused for the tool's own commit** — measured 7 Dec on civicsmith (a job at a restart; the coordinator):
   `branch`'s start commit and `open`'s restart merge land on the remote only, so the first push is non-fast-forward.
   Fixed: `push` merges in those two, never another's commit.
+
+- **A uses file over GitHub's 100 MB limit** — civicsmith case-authoring, 7 Dec: 138 MB, each of 8,114 places listing
+  every test case reaching a shared helper; the push refused (GH001). Fixed: three names per place, then a count.
