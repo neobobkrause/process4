@@ -69,9 +69,9 @@ The questions ARCH puts to a lane, and its answers, are not kept as a running re
 ## 7. The one way back
 
 - After any full stop there is one way back: the owner starts ROOT, and ROOT rebuilds everything from the shared state and the repository.
-- An edit to the owner's approvals goes with a restart of ROOT by this way. What it does to a running round: to land the edit with no work lost, open jobs push and stop; he lands the edit (part 6, section 2) and starts ROOT; ROOT starts the standing roles afresh; ARCH starts a new session for each module with an open pull request, continuing from its branch. The round goes on from the round record; as with a version move, the edit does not change the development running or stopped state (part 6, section 7).
-- A restarted ROOT first archives every session still named in the roles and lanes records, except PROCESS, which the owner starts and refreshes (section 5), and every open job's session, and then starts the roles afresh.
-- A switch of account adds only the owner's own acts in the new account (part 1, section 3; part 7, section 5). **Unproven:** an account switch that loses no work.
+- An edit to the owner's approvals goes with a restart of ROOT by this way. In a running round, so no work is lost, open jobs push and stop; he lands the edit (part 6, section 2) and starts ROOT; ROOT starts the standing roles afresh; ARCH starts a new session for each module with an open pull request, continuing from its branch. The round goes on from the round record; as with a version move, the edit does not change the development running or stopped state (part 6, section 7).
+- A restarted ROOT first archives every session still named in the roles and lanes records, except PROCESS (section 5), and every open job's session, and then starts the roles afresh.
+- A switch of account adds his own acts under the new account (part 1, section 3; part 7, section 5), and ARCH's archive of the jobs' sessions before it. **Unproven:** an account switch that loses no work.
 
 ## 9. What the owner can see
 
