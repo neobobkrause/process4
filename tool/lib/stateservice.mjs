@@ -34,7 +34,8 @@ export function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000, ke
   const url = base(cfg).url.replace(/\/$/, '') + path;
   const p = spawnSync(process.execPath, [CHILD], {
     input: JSON.stringify({ url, key: key || process.env.P4_STATE_KEY || 'x', method, body, timeoutMs }),
-    encoding: 'utf8', timeout: timeoutMs + 2000,
+    // A page of events or the whole state passes 1 MB, spawnSync's default, on a product of civicsmith's size (ENOBUFS, 7 Dec).
+    encoding: 'utf8', timeout: timeoutMs + 2000, maxBuffer: 1 << 28,
     env: { ...process.env, NODE_USE_ENV_PROXY: '1', NODE_NO_WARNINGS: '1' },
   });
   // "Did not answer" means the service is unreachable (a dead child, a timeout). An HTTP status is the service answering — a
