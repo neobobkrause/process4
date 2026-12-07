@@ -59,3 +59,7 @@ On failures caused by a provider (item 4 of four put to him in PROCESS #73's ses
 failed runs counted against the job that ran them; every one of 19 blocks named a provider; options 0 no change, A
 record such a failure as the provider's): "Decision: A" — 7 December 2026. Researched in
 `process/research/uses-and-notices-07dec.md`.
+On a version move's re-tests (a move merges the new process version into each open job's branch, so a passed record
+no longer stood though no module code changed; options 0 no change, A a version-only change keeps the record, B trial
+refreshing an open job in place of replacing it): "Decision: A, and trial B" — 7 December 2026. A: a record stands for a
+head that differs from its commit only in the module's uses file or the process version `process.json` names.

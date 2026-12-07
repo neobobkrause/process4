@@ -35,8 +35,20 @@ export function usesOnly(root, branch) {
     const files = d.stdout.split('\n').filter(Boolean);
     const cfg = loadConfig(root, to) ?? loadConfig(root);
     if (!cfg || !files.length) return false;
-    return files.every((f) => (module ? f === usesPath(cfg, module) : isUsesPath(cfg, f)));
+    return files.every((f) => (module ? f === usesPath(cfg, module) : isUsesPath(cfg, f)) || (f === 'process.json' && versionOnly(root, from, to)));
   };
+}
+
+// Whether process.json differs between two commits only in the process version it names (`process`): a version move
+// changes no module's code or tests, so a pass recorded before it stands (the owner's "Decision: A, and trial B", 7 Dec
+// 2026). Any other change to the process config, or one that cannot be read, is a difference.
+function versionOnly(root, from, to) {
+  const at = (c) => { const r = git(['show', `${c}:process.json`], { cwd: root, allowFail: true }); try { return r.code === 0 ? JSON.parse(r.stdout) : null; } catch { return null; } };
+  const a = at(from), b = at(to);
+  if (!a || !b) return false;
+  const { process: _a, ...ra } = a;
+  const { process: _b, ...rb } = b;
+  return JSON.stringify(ra) === JSON.stringify(rb);
 }
 
 /** A pull request's job block (ARCH's), the job's record (the job's) and its test record, from one read of its comments. */

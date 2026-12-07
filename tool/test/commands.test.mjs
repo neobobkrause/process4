@@ -678,6 +678,22 @@ test('push --notice-nothing answers only the notices up to the count the job nam
   assert.equal(recordStands(record, 'a'.repeat(40), { ...jb, notice_seq: 3 }, { jobRecord: jobRecord() }).ok, false);
 });
 
+test('a test record stands for a later head that differs from its commit only in the process version process.json names (a version move); any other config change does not', () => {
+  const root = product();
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  const tested = git(['rev-parse', 'HEAD'], { cwd: root });
+  const cfg = JSON.parse(git(['show', 'HEAD:process.json'], { cwd: root }));
+  commit(root, { 'process.json': { ...cfg, process: { ...cfg.process, commit: 'b'.repeat(40), version: '4.0.1' } } }, 'version move');
+  const moved = git(['rev-parse', 'HEAD'], { cwd: root });
+  commit(root, { 'process.json': { ...cfg, process: { ...cfg.process, commit: 'b'.repeat(40), version: '4.0.1' }, node: '24' } }, 'another setting');
+  const other = git(['rev-parse', 'HEAD'], { cwd: root });
+  const only = usesOnly(root, 'job/orders/1');
+  assert.equal(only(tested, moved), true);
+  assert.equal(only(tested, other), false);
+  const record = { commit: tested, notice_seq: 0, result: 'pass', passed: 1, scope: 'whole module' };
+  assert.equal(recordStands(record, moved, null, { usesOnly: only }).ok, true);
+});
+
 test('a test record stands for a later head that differs from its commit only in the module\'s uses file; scope nothing needs none once the notices need no change', () => {
   const root = product();
   git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
