@@ -13,6 +13,7 @@ import { loadConfig, notYetMet } from '../../lib/config.mjs';
 import { JOB, chooseNext, hasConverted, jobBlockOf, moduleStates, readView, roundDone, slots, workOf } from '../../lib/round.mjs';
 import { serviceReadRecords } from '../../lib/stateservice.mjs';
 import { dashboardCmd } from '../../lib/reports.mjs';
+import { compareProduct } from '../../lib/compare.mjs';
 import { blockInstance, jobKey, testsInstance } from '../../lib/jobevents.mjs';
 import { noticeAfterTests, recordStands } from '../../lib/testrecord.mjs';
 import { MODULES, PRODUCT, SHARE, SLUG, blocksOf, jobPRs, moduleOf } from './product.mjs';
@@ -396,6 +397,12 @@ export function makeChecks(w) {
     for (const m of MODULES) {
       const sm = store.s.modules[m];
       if (sm && sm.converted !== o[m].conv && !owedFor((x) => x.kind === 'merge')) out.push(v(8, step, `${m}: the store holds it ${sm.converted ? '' : 'not '}converted, GitHub ${o[m].conv ? '' : 'not '}`));
+    }
+    // And `p4 compare`, the read-only comparison PROCESS runs on a product (compare.mjs): no difference it cannot explain. The
+    // simulator knows exactly which commands are owed a re-run (w.owed), so it is told that, in place of a grace by time.
+    const cmp = compareProduct(obsCtx, { grace: 0, owed: (pr) => owedFor((x) => x.pr === pr) });
+    for (const d of cmp.differences.filter((x) => !x.explained)) {
+      out.push(v(8, step, `compare: ${d.kind} of ${d.pr != null ? `job ${d.pr}` : d.module}: GitHub ${d.github}; the store ${d.store}`));
     }
     return out;
   }

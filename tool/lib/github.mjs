@@ -55,6 +55,12 @@ export function makeGitHub(gh = realGh) {
     },
     mergePR: (slug, n, sha, title) => send('PUT', `repos/${slug}/pulls/${n}/merge`, { sha, merge_method: 'merge', commit_title: title }),
     comments: (slug, n) => pages(`repos/${slug}/issues/${n}/comments?per_page=100`),
+    // A file's text at a ref (the default branch where none is named), or null where there is none: one read, for a command
+    // that reads a product's files with no checkout of it (`compare --repository`).
+    fileAt: (slug, path, ref) => {
+      const r = api(`repos/${slug}/contents/${path.split('/').map(encodeURIComponent).join('/')}${ref ? `?ref=${encodeURIComponent(ref)}` : ''}`, { allowFail: true });
+      return r && typeof r.content === 'string' ? Buffer.from(r.content, 'base64').toString('utf8') : null;
+    },
     addComment: (slug, n, body) => send('POST', `repos/${slug}/issues/${n}/comments`, { body }),
     editComment: (slug, id, body, opts) => send('PATCH', `repos/${slug}/issues/comments/${id}`, { body }, opts),
     // GitHub's own words for the last call allowed to fail that failed, or ''.

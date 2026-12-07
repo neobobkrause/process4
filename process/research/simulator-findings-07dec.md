@@ -107,6 +107,9 @@ stop waited in the owner's spool. Now `state write stop` fails, not recorded; th
   kind (no answer, 5xx, 429, writes refused).
 - G8: the refold of the whole log equals the live fold after every step, and GitHub and the store never disagreed on a job's
   end, a standing block or a conversion where both held the fact (save while a command was owed its re-run).
+  Since 7 Dec G8 also runs `p4 compare` (compare.mjs, the read-only store-against-GitHub comparison PROCESS reads; option B
+  items 2 and 4) after every step, told exactly which commands are owed: no unexplained difference in twelve seeds (six of
+  150 steps, six of 250; about 2,400 steps).
 
 ## Harness limitations (what the simulator does not show)
 - One clock in whole minutes; acts are atomic (an outage starts and ends between commands, never inside one). A role runs a
