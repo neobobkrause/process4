@@ -1479,9 +1479,9 @@
       "path": "process/areas/research-notices.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 484,
+      "bytes": 687,
       "header": null,
-      "lines": 6,
+      "lines": 9,
       "last_section": null,
       "homes": [
         {
@@ -1493,6 +1493,11 @@
           "subject": "The notice-narrowing gate",
           "line": 4,
           "key": "process/areas/research-notices.md§the notice narrowing gate"
+        },
+        {
+          "subject": "Uses data and notices: is telling per push?",
+          "line": 8,
+          "key": "process/areas/research-notices.md§uses data and notices is telling per push"
         }
       ]
     },
