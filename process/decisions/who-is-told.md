@@ -183,3 +183,7 @@ using workers." — 7 December 2026.
 On 2-C once measured (on the unconverted proof, telling only places that name the provider missed 15 needed users, 0
 before; on the converted proof no new miss; options 0 merge as built, 1 phase it per module, 2 have the tool name the
 module first): "Decision: 2-C phased per module." — 7 December 2026.
+On item 3 of four (a finished module that gets no later job, in code no walk exercises, is caught by nothing that runs
+today: 80 of civicsmith's 90 finished converted modules; options 0 no change, A a run at a tranche's end, B at every
+round boundary; the owner's planned civicsmith round that runs every module job after re-stacking covers it), after
+PROCESS asked once whether to record his unmarked "Decision 3-0": "Decision: 3-0" — 7 December 2026. No process change.
