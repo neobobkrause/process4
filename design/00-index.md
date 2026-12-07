@@ -1,6 +1,6 @@
 # Process4: the design
 
-Length: 59 lines. Last section: "5. The build texts".
+Length: 60 lines. Last section: "5. The build texts".
 
 **Status: proposed. Nothing here is in force and nothing here has run.**
 
@@ -25,7 +25,7 @@ A rule with no mark is the owner's ruling, or follows from one directly.
 
 ## 4. The parts
 
-A part split across files keeps its section numbers: "part 4, section 6" is section 6 in whichever file holds it. Each file's top names where its other sections are.
+A part split across files keeps its section numbers. Each file's top names its other sections.
 
 | Part | File | Sections | Subject |
 |---|---|---|---|
@@ -35,6 +35,7 @@ A part split across files keeps its section numbers: "part 4, section 6" is sect
 | 1 | `01b-purpose-and-the-owner.md` | 1-5 | Purpose; where the process stops; the owner's acts; his decisions; putting things to him |
 | 2 | `02-modules-jobs-tests-and-the-notice.md` | 1-4, 6-8 | Modules, requirements, jobs, module tests, the notice, interfaces |
 | 2 | `02b-slots-and-other-changes.md` | 5, 9 | Slots; changes that are not a job's |
+| 2 | `02e-notice-internals.md` | 10 | How the tool finds the notice |
 | 3 | `03-tranche-rounds-walks-and-release.md` | 2, 3 | A round; the two walks |
 | 3 | `03b-the-tranche-and-release.md` | 1, 4-8 | Opening and ending a tranche; after each round; release; urgent fix; support |
 | 4 | `04-roles-and-sessions.md` | 4, 8, 10, 11 | The shared state; messages; when something goes wrong; smaller rules |
