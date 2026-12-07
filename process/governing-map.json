@@ -1705,9 +1705,9 @@
       "path": "process/areas/research-sessions.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 814,
+      "bytes": 1047,
       "header": null,
-      "lines": 9,
+      "lines": 11,
       "last_section": null,
       "homes": [
         {
@@ -1724,6 +1724,11 @@
           "subject": "**The account-switch stop said \"safe\" seven minutes early**",
           "line": 7,
           "key": "process/areas/research-sessions.md§the account switch stop said safe seven minutes"
+        },
+        {
+          "subject": "**The environment's setup script, copied for an account",
+          "line": 10,
+          "key": "process/areas/research-sessions.md§the environment s setup script copied for an"
         }
       ]
     },
