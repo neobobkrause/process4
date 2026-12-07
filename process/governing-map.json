@@ -1618,9 +1618,9 @@
       "path": "process/areas/research-rounds.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1735,
+      "bytes": 1556,
       "header": null,
-      "lines": 18,
+      "lines": 16,
       "last_section": null,
       "homes": [
         {
@@ -1639,7 +1639,7 @@
           "key": "process/areas/research-rounds.md§build plan management redesign the per module state"
         },
         {
-          "subject": "**The build-management audit (7 Dec)** — `build-management-audit-07dec.md`: six",
+          "subject": "**The build-management audit (7 Dec)** — `build-management-audit-07dec.md`: eight",
           "line": 14,
           "key": "process/areas/research-rounds.md§the build management audit 7 dec build management"
         }
