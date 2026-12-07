@@ -37,7 +37,19 @@ measured need). **Built 2 December 2026 (PROCESS #42):** the product-canon-prep 
 in his approval). Grounds: `process/research/reading-handoff-admin-tool-01dec.md`, `scale-thread-29nov.md`,
 `reading-set-arch-over-01dec.md`, build text 7.
 
+**Index-first (option 3), 6 December 2026.** Each role still reads its start-read set in full, so the set is kept sustainable
+by shrinking it: reference-only content moves to on-demand files (in no reading set) ahead of any budget raise. The glossary —
+design part 0 §6, `Words used` — moves to `00b-words-used.md`, relieving every reading role about 7,100 bytes; the notice
+tool-internals — design part 2 §7 — move to their own on-demand file, about 13–14k off the coordinator, ARCH and a job; then
+`budgets.json` is raised on the reduced base, which the owner merges himself. A split moves a home to another file but keeps
+its section key, so the discipline gate charges it no growth and no restatement. Grounds:
+`process/research/reading-sustainability-06dec.md`.
+
 **The owner's words.** 1 December 2026, PROCESS #41's session. The direction: "What we need to support is a separate session
 with the product's (civicsmith's) repo mounted that is guided by PROCESS as it makes changes to its canon to support partial,
 delayed, and avoided reading." The decision: "Decision: B, with B2 - but done to be supportive of partial, delayed, and avoided
 reading."
+
+6 December 2026, PROCESS #68's session, on the reading-sustainability options (A: which start-read files to make
+on-demand; B: whether budgets can be raised under the 175,000-byte set maximum; C: the per-role budget options): "Decision:
+option 3, as recommended."
