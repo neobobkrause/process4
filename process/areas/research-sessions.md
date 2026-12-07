@@ -7,5 +7,5 @@ Archived entries: `research-sessions-archive*.md`, moved there by `p4 doc archiv
 - **The account-switch stop said "safe" seven minutes early** — `switch-stop-07dec.md`: a queued message woke an
   interrupted job, which pushed after ARCH reported every job stopped; options A (no change), B (archive job sessions
   before a switch), C (idle and head check at every stop). Decided B, 7 Dec (accounts.md).
-- **The environment's setup script, copied for an account switch** — `environment-setup-script-07dec.sh`: BioDefault's
-  script, exact, for the new account's PROCESS to propose by approval card (its settings page refused a paste).
+- **The environment's setup script, copied for an account switch** — `environment-setup-script-07dec.sh`: exact; on
+  the new account by card, 7 Dec. Its GitHub writes got 403 until he reconnected (build text 6 §3.3).
