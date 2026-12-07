@@ -176,6 +176,39 @@ test('an advance the store does not record fails the command, nothing spooled; a
   assert.equal(up.posted[0].kind, 'plan.advance');
 });
 
+test('a re-run of an advance the store may have taken sends that same advance, under its key, and makes no second one (part 3)', () => {
+  clearSpool('proddy');
+  const root = serviceRepo();
+  // the store takes the advance but its answer is lost: the command cannot tell, so it fails as not recorded
+  const taken = [];
+  const lost = (_cfg, path, { method = 'GET', body } = {}) => {
+    if (method === 'POST' && /\/events$/.test(path)) { taken.push(body); const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
+    if (method === 'GET' && /\/records$/.test(path)) return {};
+    throw new Error(`no ${method} ${path}`);
+  };
+  const r1 = ctxFor(root, fakeGitHub(), { serviceCall: lost });
+  assert.throws(() => planAdvanceCmd(r1.ctx, { _: [] }), (e) => e.notRecorded);
+  assert.equal(taken.length, 1);
+  const up = fakeService();
+  const r2 = ctxFor(root, fakeGitHub(), { serviceCall: up.call });
+  assert.equal(planAdvanceCmd(r2.ctx, { _: [] }), 0);
+  assert.equal(up.posted.length, 1);
+  assert.equal(up.posted[0].key, taken[0].key, 'the re-run sends the same advance, so the store folds it once');
+  assert.ok(r2.out.some((l) => /could not confirm is recorded, once; no other advance was made/.test(l)));
+  // the advance after it is a new act, with a key of its own
+  assert.equal(planAdvanceCmd(r2.ctx, { to: '1', _: [] }), 0);
+  assert.equal(up.posted.length, 2);
+  assert.notEqual(up.posted[1].key, taken[0].key);
+  assert.deepEqual(up.posted[1].body, { to: 1 });
+  // a refusal (the store answered no) leaves nothing owed: the next run makes a new advance
+  const refuse = fakeService({ conflictKey: 'never' });
+  const no = (cfg, path, o = {}) => { if (o.method === 'POST') throw new Error('the state service answered 400: bad'); return refuse.call(cfg, path, o); };
+  assert.throws(() => planAdvanceCmd(ctxFor(root, fakeGitHub(), { serviceCall: no }).ctx, { _: [] }), /refused the advance/);
+  const after = fakeService();
+  assert.equal(planAdvanceCmd(ctxFor(root, fakeGitHub(), { serviceCall: after.call }).ctx, { _: [] }), 0);
+  assert.ok(after.posted[0].key !== taken[0].key && after.posted[0].key !== up.posted[1].key);
+});
+
 test('plan advance arms the owner\'s stop-after-purpose instead of advancing, and drops the note', () => {
   clearSpool('proddy');
   const records = {

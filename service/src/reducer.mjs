@@ -115,6 +115,9 @@
 // running; a held-flaw job its own unblock ends goes on instead of landing in needs-work with its pull request open. The
 // jobs open when the rule switched on, with a run recorded, keep the old rule until they end (`legacy`): the old tool may
 // have marked them ready, which the store was never told.
+// (v19, unchanged) The store decides, part 3 (7 Dec): a test fact may name its run by the id `p4 test` makes and writes in its
+// test record (`run`); a run with an id is the same run only where the id is the same (two passing runs at one head in one
+// minute are two). A fact without one is matched by ran_at as before, so a log without ids folds as it did (no version bump).
 import { step } from './transition.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
@@ -417,7 +420,14 @@ function endBlocks(s, module, at) {
     const by = [].concat(o.blocked.by);
     if (!by.includes(module)) continue;
     const done = new Set([...(o.blocked.ended || []), module]);
-    if (by.every((m) => done.has(m))) { endBlock(o); unblocked.push(String(o.pr)); }
+    if (by.every((m) => done.has(m))) {
+      // The store decides, part 3: under the rule (marksOn) the job whose block a provider's merge ended is ready again, as the
+      // tool reads it (round.mjs readyAgain): its session stopped when it blocked, and it holds no running slot until next-job
+      // hands it out again, which the round record says (`restarted`, record.put round below). Kept by the block's own time.
+      if (marksOn(s, o)) o.again = o.blocked.at;
+      endBlock(o);
+      unblocked.push(String(o.pr));
+    }
     else o.blocked.ended = [...done];
   }
   return unblocked; // the prs whose block just ended (derived-unblock), so the machine can take each dependent back to in-progress
@@ -447,7 +457,7 @@ export function validate(kind, b) {
     case 'job.mergedby': req(b.pr != null, 'job.mergedby: {pr, by}'); break;
     case 'job.ready': req(b.pr != null, 'job.ready: {pr}'); break;
     case 'job.head': req(b.pr != null && typeof b.head === 'string' && HEX.test(b.head), 'job.head: {pr, head: <commit>}'); break;
-    case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); req(b.cause == null || ['own-instability', 'provider', 'held-flaw', 'unknown'].includes(b.cause), 'job.tests cause: own-instability|provider|held-flaw|unknown'); break;
+    case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); req(b.cause == null || ['own-instability', 'provider', 'held-flaw', 'unknown'].includes(b.cause), 'job.tests cause: own-instability|provider|held-flaw|unknown'); req(b.run == null || (typeof b.run === 'string' && /^[0-9a-z-]{4,64}$/i.test(b.run)), 'job.tests run: an id of 4 to 64 letters, digits or hyphens'); break;
     case 'record.put': req(typeof b.key === 'string', 'record.put: {key, data}'); break;
     case 'owner.words': req(typeof b.text === 'string', 'owner.words: {text}'); break;
     case 'requirement.changed': req(typeof b.module === 'string', 'requirement.changed: {module, req?, met?}'); break;
@@ -632,12 +642,16 @@ export function apply(s, ev) {
       // v18: a run the store already holds is not a second run. A test fact now names its run (ran_at, the record's written
       // minute) and is keyed by it; the same run sent before under the older commit-only key (no ran_at) is matched by its
       // result and count within a quarter hour of ran_at, so the first reconcile after the change adds no run, and no failure.
-      if (b.ran_at && j.tests.some((t) => t.ran_at === b.ran_at && t.passed === b.passed)) break;
-      const old = b.ran_at && j.tests.find((t) => !t.ran_at && t.passed === b.passed && (t.count ?? null) === (b.count ?? null)
+      // The store decides, part 3: a run the tool names by its own id (`run`, made by `p4 test` and written in its test record)
+      // is the same run exactly where the id is the same, so two runs in one minute are two runs. A fact without an id (an
+      // older tool's, or a record written before the id) is matched as before.
+      if (b.run) { if (j.tests.some((t) => t.run === b.run)) break; }
+      else if (b.ran_at && j.tests.some((t) => t.ran_at === b.ran_at && t.passed === b.passed)) break;
+      const old = !b.run && b.ran_at && j.tests.find((t) => !t.ran_at && t.passed === b.passed && (t.count ?? null) === (b.count ?? null)
         && Math.abs(ms(t.at) - ms(b.ran_at)) <= 15 * 60000);
       if (old) { old.ran_at = b.ran_at; break; }
       const commit = marksOn(s, j) ? runCommit(ev) : null; // part 2: the run's commit, read against the job's head
-      j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown', ...(b.ran_at ? { ran_at: b.ran_at } : {}), ...(commit ? { commit } : {}) });
+      j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown', ...(b.ran_at ? { ran_at: b.ran_at } : {}), ...(b.run ? { run: b.run } : {}), ...(commit ? { commit } : {}) });
       if (b.passed === true) answer(s, j.module, at, 'pass', b.pr); // v14: a pass after a notice answers it
       // The standing() edge (A.6): a pass recorded AFTER the notice that reached the job answers it — notice_open clears, so the
       // pass stands (ready-to-merge). A pass not after it (the notice at/after the run) still HOLDs (notice-unanswered).
@@ -680,6 +694,7 @@ export function apply(s, ev) {
       if (keyTime(ev) && by.every(mergedAfter)) { j.blocked = { by: b.by, why: b.why || '', at: since }; endBlock(j); break; }
       j.block_count = (j.block_count || 0) + 1;
       j.blocked = { by: b.by, why: b.why || '', at: since };
+      delete j.again; // part 3: blocked again before it was handed out again (absent on a log without the rule)
       // Blocked twice by the same other module (an ended block of this job named it; design part 4 §10): the machine reads it.
       const twice = by.some((m) => (j.blocked_past || []).includes(m));
       if (s.modules[j.module]) routeStep(s, j.module, 'job.blocked', b, { blocked_twice: twice }, ev, b.pr);
@@ -690,6 +705,7 @@ export function apply(s, ev) {
       if (!j) { queuePre(s, ev); break; }
       if (b.from_record && !j.blocked) break; // v18: reconcile's repair of a lost unblock; nothing to end here
       endBlock(j);
+      delete j.again; // part 3: ARCH ended the work's hold; the job goes on in its own session (absent without the rule)
       if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: doneOf(s, j.module), pass_stands: passStands(j), ...markCond(s, j) }, ev, b.pr);
       break;
     }
@@ -817,6 +833,14 @@ export function apply(s, ev) {
         const v = b.data && typeof b.data === 'object' ? b.data : null;
         const r = v && v.data && typeof v.data === 'object' ? v.data : v;
         if (r && Number.isInteger(r.round)) roundBoundary(s, ev, { tranche: typeof r.tranche === 'string' ? r.tranche : null, round: r.round, since: typeof r.since === 'string' ? r.since : null, modules: r.modules });
+        // part 3: a job ready again after its block is handed out again where the round record says it restarted since the
+        // block's end (next-job writes the record before ARCH opens it again); from then it holds its running slot again
+        if (r && s.marks && Array.isArray(r.modules)) {
+          for (const e of r.modules) {
+            const j = e && e.pull_request != null ? s.jobs[String(e.pull_request)] : null;
+            if (j && j.again && typeof e.restarted === 'string' && ms(e.restarted) >= ms(j.again)) delete j.again;
+          }
+        }
       }
       break;
     }

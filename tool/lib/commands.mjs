@@ -18,7 +18,7 @@ import { base, serviceSend, serviceView } from './stateservice.mjs';
 import { Fail, ORDER, fail, git, underPath } from './util.mjs';
 import { roleFor, take } from './pace.mjs';
 import { DROP } from './scope.mjs';
-import { noticeAfterTests, noticeSeq, recordNeed, recordStands } from './testrecord.mjs';
+import { noticeAfterTests, noticeSeq, recordNeed, recordStands, testRecordOf } from './testrecord.mjs';
 import { recordsOf, scopeForPR, usesOnly } from './testrun.mjs';
 
 import {
@@ -31,7 +31,8 @@ import { loadTree } from './notice/model.mjs';
 import { writeOut } from './notify.mjs';
 import { usesReading, writeUsesFiles } from './usescmd.mjs';
 import { isCopiesPath, isUsesPath, readUses, usesPath } from './usesfile.mjs';
-import { actingSession, blockInstance, sendHead, sendJobEvent, sendModuleUses, sendReady, sendTrancheDropped, sendUsesProjections } from './jobevents.mjs';
+import { actingSession, blockInstance, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendTrancheDropped, sendUsesProjections } from './jobevents.mjs';
+import { jobOwnFacts } from './migrate.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
 const CANCELLED = ['cancelled', 'skipped'];
@@ -948,6 +949,14 @@ export function close(ctx, n, a) {
       if (usesDiffer) ctx.log(`the uses file of ${module} differs from ${pr.base.ref}'s: pull request ${n} merges, with no test`);
       return ready(ctx, n);
     }
+  }
+  // The job's own facts first, as GitHub's records hold them (the store decides, part 3): a run, a head, a mark or a block its
+  // command could not record and owes a re-run of would be lost with the pull request, as the job runs nothing on it after.
+  if (JOB.test(pr.head?.ref || '') && serviceOn(loadConfig(ctx.root) || {})) {
+    const comments = ctx.gh.comments(ctx.slug, n);
+    const now = ctx.gh.getPR(ctx.slug, n) || pr;
+    const r = sendJobFacts(ctx, jobOwnFacts(now, { jobRecord: jobRecordOf(comments), testRecord: testRecordOf(comments)?.data || null }));
+    if (r.sent) ctx.log(`recorded ${r.sent} fact(s) of pull request ${n} the store lacked (its test run, head, mark or block, as GitHub holds them)`);
   }
   ctx.gh.closePR(ctx.slug, n);
   ctx.log(`closed pull request ${n} unmerged`);

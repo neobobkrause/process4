@@ -20,7 +20,7 @@ const STEPS = 25;
 const GROUPS = [
   [{ seed: 1, steps: STEPS }, { scenario: 'stop' }, { scenario: 'held' }],
   [{ seed: 2, steps: STEPS }, { scenario: 'spool' }],
-  [{ seed: 3, steps: STEPS }, { scenario: 'twice' }],
+  [{ seed: 3, steps: STEPS }, { scenario: 'twice' }, { scenario: 'again' }],
   [{ scenario: 'notice' }, { scenario: 'slots' }, { scenario: 'round' }],
 ];
 
@@ -28,10 +28,10 @@ const GROUPS = [
 // reproduction that shows it). Decision 6 (fail if not recorded, no spool) cleared G5, and the spool parts of G3 and G7; the
 // store decides, part 1 (notify's waiting work through the record store; the panel and ask name next-job's own pick) cleared G1
 // and G6's next start; part 2 (the store told of a job's ready mark and its heads; a held-flaw job's unblock lets it go on)
-// cleared G4, G6 (a, d) and G7.
+// cleared G4, G6 (a, d) and G7; part 3 (a test run's key names it by the id `p4 test` makes; close records the job's own
+// facts first; the store counts a job ready again after its block only once next-job hands it out) cleared G3.
 const TODO = {
-  3: 'work item: two runs at one head in one minute share one key (a key names the act)',
-  6: 'work item: converted modules with no work, seeded needs-work at bring-up, never settle (G6 b)',
+  6: 'work item: converted modules with no work, seeded needs-work at bring-up, never settle (G6 b: needs a recorded standing pass)',
 };
 
 let runs;

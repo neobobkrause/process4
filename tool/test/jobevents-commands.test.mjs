@@ -9,6 +9,8 @@ import { test } from 'node:test';
 import { JOB_MARK, branch, open, push, ready } from '../lib/commands.mjs';
 import { testCmd } from '../lib/testrun.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
+import { jobKey, testsInstance } from '../lib/jobevents.mjs';
+import { testRecordOf } from '../lib/testrecord.mjs';
 import { git } from '../lib/util.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
@@ -23,7 +25,11 @@ const serviceFiles = () => ({ ...productFiles(), 'process.json': config(STATE) }
 function fakeService(states = {}) {
   const posted = [];
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
-    if (method === 'POST' && /\/events$/.test(path)) { posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false }; }
+    if (method === 'POST' && /\/events$/.test(path)) {
+      const duplicate = posted.some((e) => e.key === body.key); // the same key again: the store holds it
+      posted.push(body);
+      return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate };
+    }
     if (method === 'GET' && /\/build-states$/.test(path)) return states;
     throw new Error(`fake service: no ${method} ${path}`);
   };
@@ -97,7 +103,7 @@ test('push on a work/ branch (not a job) sends no job event', () => {
   assert.equal(svc.posted.length, 0);
 });
 
-test('test sends job.tests with passed and the run (commit, minute, result, failed runs) as the key\'s extra', () => {
+test('test sends job.tests with passed and the run (its commit and the id the command made, written in its record) as the key\'s extra', () => {
   const root = makeRepo(serviceFiles());
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
   git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
@@ -114,12 +120,19 @@ test('test sends job.tests with passed and the run (commit, minute, result, fail
   assert.equal(testCmd(ctx, pr.number, { runner }), 0);
   const ev = svc.posted.find((e) => e.kind === 'job.tests');
   assert.ok(ev, 'a job.tests event was posted');
-  // the key names the run (commit, written minute, result, failed runs), so a re-run at the same head is its own fact
-  assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}:2026-11-20T10:00Z:pass:0`);
-  // the cause rides the mirror body, defaulting to unknown where the caller supplied none (PR 1 plumbing); ran_at names the run
-  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'unknown', ran_at: '2026-11-20T10:00Z' });
+  // the key names the run (its commit and its id, written in the test record), so every run is its own fact (part 3)
+  const rec = testRecordOf(gh.comments('o/product', pr.number)).data;
+  assert.match(rec.run, /^[0-9a-f]{16}$/);
+  assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}:run-${rec.run}`);
+  assert.equal(ev.key, jobKey('tests', pr.number, testsInstance(rec)), 'state import and reconcile read the same key from the record');
+  // the cause rides the mirror body, defaulting to unknown where the caller supplied none (PR 1 plumbing); ran_at and run name the run
+  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'unknown', ran_at: '2026-11-20T10:00Z', run: rec.run });
+  // a second passing run at the same head in the same minute is a second fact, under a key of its own
+  assert.equal(testCmd(ctx, pr.number, { runner }), 0);
+  const both = [...new Set(svc.posted.filter((e) => e.kind === 'job.tests').map((e) => e.key))];
+  assert.equal(both.length, 2, 'the second run is a fact of its own (its last run re-sent first is a duplicate)');
+  assert.deepEqual(svc.posted.map((e) => e.kind).slice(0, 2), ['job.head', 'job.tests']);
   // the store decides, part 2: the head the run was at goes first
-  assert.deepEqual(svc.posted.map((e) => e.kind), ['job.head', 'job.tests']);
   assert.deepEqual(svc.posted[0].body, { pr: pr.number, head: sha });
 });
 
@@ -138,8 +151,9 @@ test('test sends the supplied cause on the job.tests mirror body', () => {
   const runner = () => [{ name: 'orders', ok: true, passed: 1, failed: 0, code: 0, check: { code: 0, out: '' } }];
   assert.equal(testCmd(ctx, pr.number, { runner, cause: 'provider' }), 0);
   const ev = svc.posted.find((e) => e.kind === 'job.tests');
-  assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}:2026-11-20T10:00Z:pass:0`);
-  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'provider', ran_at: '2026-11-20T10:00Z' });
+  const rec = testRecordOf(gh.comments('o/product', pr.number)).data;
+  assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}:run-${rec.run}`);
+  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'provider', ran_at: '2026-11-20T10:00Z', run: rec.run });
 });
 
 // v8: the live open mirror sends the CANONICAL shared fact job.opened {pr, module} (byte-identical to the import/reconcile

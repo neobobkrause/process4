@@ -30,8 +30,14 @@ export const blockInstance = (comment, blocked = null) => blocked?.at || comment
 // is a fact of its own — keyed by the commit alone, a re-run was dropped as a duplicate or refused (409), and the store held
 // a job whose newest run it never saw (the second audit of 7 Dec, finding 2). A record without `written` keeps the commit
 // alone, as before. `ran_at` lets the store know a run it already holds under that older key.
-export const testsInstance = (rec) => (rec?.written ? `${rec.commit}:${rec.written}:${rec.result}:${Number(rec.fails_total) || 0}` : rec?.commit);
-export const testsBody = (pr, rec) => ({ pr, passed: rec.result === 'pass', count: rec.passed ?? null, cause: rec.cause || 'unknown', ...(rec.written ? { ran_at: rec.written } : {}) });
+// The store decides, part 3: two passing runs at one head within one minute had one key, so the store kept one. A run now
+// carries an id `p4 test` makes (`run`, RUN_ID) and writes in its test record, so its key names the act: the commit and the
+// id. `state import`/`reconcile` read the id from the record and give the same key; a record without one keeps the key above.
+export const RUN_ID = /^[0-9a-z-]{4,64}$/i;
+const runId = (rec) => (typeof rec?.run === 'string' && RUN_ID.test(rec.run) ? rec.run : null);
+export const testsInstance = (rec) => (runId(rec) ? `${rec.commit}:run-${rec.run}`
+  : rec?.written ? `${rec.commit}:${rec.written}:${rec.result}:${Number(rec.fails_total) || 0}` : rec?.commit);
+export const testsBody = (pr, rec) => ({ pr, passed: rec.result === 'pass', count: rec.passed ?? null, cause: rec.cause || 'unknown', ...(rec.written ? { ran_at: rec.written } : {}), ...(runId(rec) ? { run: rec.run } : {}) });
 
 // The session acting now, from the harness (null where it is not set), recorded as the event's actor so the store knows who
 // opened or merged a job (feeds the owed-act and anomaly views).
@@ -65,6 +71,26 @@ export function sendHead(ctx, pr, sha, { did = null } = {}) {
   return sendJobEvent(ctx, 'head', pr, headBody(pr, sha), { extra: sha, did });
 }
 export const sendReady = (ctx, pr, { did = null } = {}) => sendJobEvent(ctx, 'ready', pr, { pr }, { did });
+
+// A job's own facts as GitHub's records hold them (migrate.mjs jobOwnFacts), each under its live key, before its pull request
+// closes (the store decides, part 3): a fact the job's command owed a re-run of is recorded here, or is a duplicate. A key the
+// store holds for another body (409) is held already, as reconcile counts it; not recorded, the command fails (decision 6).
+export function sendJobFacts(ctx, events, { did = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product) return { skipped: true };
+  let sent = 0;
+  for (const e of events) {
+    try {
+      const r = serviceSend(cfg, { key: e.key, kind: e.kind, body: e.body }, { call: ctx.serviceCall });
+      if (!r?.duplicate) sent += 1;
+    } catch (err) {
+      if (/\b409\b/.test(err?.message || '')) continue;
+      throw notRecorded(`${e.kind} of pull request ${e.body?.pr}`, err, did);
+    }
+  }
+  return { sent };
+}
 
 // The live drop record (records store; register R7.1): when a drop pull request merges, tell the state service, so the store
 // reverts the dropped tranche's converted-state at once. Keyed by the tranche name, so a re-send collapses (a tranche's drop

@@ -3,6 +3,7 @@
 // record stands, or where nothing needs one; GitHub's required run (`run verdict`) runs no test and only reads the
 // record. The scope is decided as the required run decided it before: on GitHub's merge of the pull request's head
 // into its base's newest commit.
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -172,12 +173,14 @@ export function testCmd(ctx, n, { runner = runModules, cause = 'unknown' } = {})
     modules: scope.modules.map((m) => m.name), files: scope.modules.flatMap((m) => m.files), passed: sum('passed'), failed,
     result: ok ? 'pass' : 'fail', fails_total: (Number(prev?.fails_total) || 0) + (ok ? 0 : 1),
     cause, written: utc(ctx.nowMs()),
+    // the run's own id (the store decides, part 3): its fact's key names this run, not its minute (jobevents.mjs testsInstance)
+    run: randomUUID().replace(/-/g, '').slice(0, 16),
   };
   writeTestRecord(ctx, n, data, `Written by p4 test in the session that ran the tests. GitHub's required run reads it and runs none.`);
   ctx.log(`test record written on pull request ${n}: ${data.result} at ${short(head)}, ${data.passed} passed, ${data.failed} failed, ${data.fails_total} failed run(s) in all`);
   // The job's test run in the store where one is configured (a no-op otherwise; not recorded, the command fails: decision 6).
   // Only a job's pull request is a job; a pull request ARCH tests that is not a job's is no job, so it sends nothing. The
-  // key's extra names the run (jobevents.mjs testsInstance), matching `state import`, so a re-run at the same head is its own.
+  // key's extra names the run by its id (jobevents.mjs testsInstance), matching `state import`, so every run is its own.
   // The head the run was at goes first (the store decides, part 2: a pass stands only at the job's current head), the
   // base merged in above included.
   if (JOB.test(pr.head?.ref || '')) {

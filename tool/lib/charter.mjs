@@ -8,13 +8,14 @@
 // fresh event; a session fact's key is natural (session.created/archived:<id>), so the same fact collapses. Every service
 // call goes through the injectable transport (ctx.serviceCall).
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { loadConfig } from './config.mjs';
 import { base, notRecorded, serviceSend, serviceView } from './stateservice.mjs';
 import { recordStore } from './recordstore.mjs';
 import { JOB } from './round.mjs';
 import { jobKey } from './jobevents.mjs';
-import { fail } from './util.mjs';
+import { fail, git } from './util.mjs';
 
 // A job session's standard name is `<product> <module> #<n>` (design part 4 §11); the module is lowercase (JOB's grammar) and
 // the number is the job's. This takes the module and number from the end of a title, so a role session (`<product> ARCH #n`,
@@ -110,22 +111,44 @@ function armPurposeStop(store, issue, records, nowIso, actor) {
 // advance gets a FRESH per-call key (a UUID), NOT a content hash of the body: a bare advance's body is {}, so a content-hash key
 // was constant and a 2nd+ advance silently collapsed into the first (finding (c)) — so successive advances never took. With a
 // fresh key every separate advance folds (the reducer recomputes current := current+1, or --to); an advance the store does
-// not record fails the command (decision 6), and a re-run makes it afresh. First arms the
-// owner's scheduled stop at the end of the current purpose, if one stands, instead of advancing (design part 4 §10).
+// not record fails the command (decision 6). The store decides, part 3: the key names the act. Where the store did not answer
+// (it may have taken the advance), the advance's key and body stay in the checkout's git directory (owedAdvance), and the
+// re-run sends that same advance again — taken once, or a duplicate — and makes no new one, so a re-run never advances twice.
+// A refusal (the store answered no) keeps nothing. First arms the owner's scheduled stop at the end of the current purpose, if
+// one stands, instead of advancing (design part 4 §10); a re-run owed an advance has passed that already.
+function owedAdvance(ctx) {
+  const d = git(['rev-parse', '--absolute-git-dir'], { cwd: ctx.root, allowFail: true });
+  return d.code === 0 && d.stdout.trim() ? join(d.stdout.trim(), 'p4-owed-plan-advance.json') : null;
+}
 export function planAdvanceCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   const to = a.to != null ? Number(a.to) : undefined;
   if (to !== undefined && !Number.isInteger(to)) fail('say --to <n> as a whole number');
-  const store = recordStore(ctx);
-  const { issue, records } = store.readRecords();
-  const fired = armPurposeStop(store, issue, records, new Date(ctx.nowMs()).toISOString(), 'the owner');
-  if (fired) {
-    ctx.log("the owner's scheduled stop at the end of the current purpose has come; development is stopped (lift the stop to advance the plan).");
-    return 0;
+  const file = owedAdvance(ctx);
+  let owed = null;
+  try { owed = file && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null; } catch { owed = null; }
+  const again = owed && typeof owed.key === 'string' && owed.key.startsWith('plan.advance:') ? { key: owed.key, kind: 'plan.advance', body: owed.body || {} } : null;
+  if (!again) {
+    const store = recordStore(ctx);
+    const { issue, records } = store.readRecords();
+    const fired = armPurposeStop(store, issue, records, new Date(ctx.nowMs()).toISOString(), 'the owner');
+    if (fired) {
+      ctx.log("the owner's scheduled stop at the end of the current purpose has come; development is stopped (lift the stop to advance the plan).");
+      return 0;
+    }
   }
-  const body = to !== undefined ? { to } : {};
-  send(ctx, cfg, { key: `plan.advance:${randomUUID()}`, kind: 'plan.advance', body }, 'the advance of the build plan');
-  ctx.log(`advanced the build plan${to !== undefined ? ` (to ${to})` : ''}`);
+  const ev = again || { key: `plan.advance:${randomUUID()}`, kind: 'plan.advance', body: to !== undefined ? { to } : {} };
+  if (file && !again) writeFileSync(file, JSON.stringify({ key: ev.key, body: ev.body }));
+  try {
+    serviceSend(cfg, ev, { call: ctx.serviceCall });
+  } catch (e) {
+    if (!e?.unreachable && file) rmSync(file, { force: true }); // refused: the store holds no such advance; nothing is owed
+    throw notRecorded('the advance of the build plan', e);
+  }
+  if (file) rmSync(file, { force: true });
+  const said = ev.body.to !== undefined ? ` (to ${ev.body.to})` : '';
+  if (again) ctx.log(`the advance of the build plan${said} that an earlier run could not confirm is recorded, once; no other advance was made (run plan advance again to advance further)`);
+  else ctx.log(`advanced the build plan${said}`);
   return 0;
 }
 

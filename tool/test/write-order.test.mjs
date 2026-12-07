@@ -8,11 +8,12 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { JOB_MARK, merge, stateWrite } from '../lib/commands.mjs';
+import { JOB_MARK, close, merge, stateWrite } from '../lib/commands.mjs';
 import { testCmd } from '../lib/testrun.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
 import { readSpool } from '../lib/spool.mjs';
 import { TEST_MARK } from '../lib/testrecord.mjs';
+import { jobKey, testsInstance } from '../lib/jobevents.mjs';
 import { git } from '../lib/util.mjs';
 import { commit, config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 import { makeClock } from './sim/product.mjs';
@@ -119,7 +120,7 @@ test('test: the run is written on GitHub, its job.tests not recorded: the comman
   assert.equal(testCmd(ctx, pr.number, { runner }), 0);
   assert.equal(ran, 1, 'nothing ran again');
   assert.deepEqual(record(), first, 'the record is not rewritten');
-  assert.deepEqual(svc.posted.map((e) => e.key), [`import:job.tests:${pr.number}:${sha}:${first.written}:pass:0`, `import:job.head:${pr.number}:${sha}`]);
+  assert.deepEqual(svc.posted.map((e) => e.key), [`import:job.tests:${pr.number}:${sha}:run-${first.run}`, `import:job.head:${pr.number}:${sha}`]);
   assert.match(out.join('\n'), /was not in the store; it is recorded now, and nothing was run/);
   // once the run is held, test runs the tests as before (the re-sent run answers duplicate)
   assert.equal(testCmd(ctx, pr.number, { runner }), 0);
@@ -146,4 +147,35 @@ test('test pauses before acting when the store does not answer: the last run is 
   assert.throws(() => testCmd(ctx, pr.number, { runner }), (e) => e.notRecorded && /^the store did not record job\.tests/.test(e.message));
   assert.equal(ran, 1, 'no test ran');
   assert.equal(JSON.stringify(gh.s.comments), before, 'nothing written on GitHub');
+});
+
+test('close records the job\'s own facts GitHub holds before it closes: a run the job owed a re-run of is not lost (part 3)', () => {
+  const root = makeRepo(serviceFiles());
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  const gh = fakeGitHub();
+  const svc = store();
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  const pr = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh.addComment('o/product', pr.number, block(JOB_MARK, { module: 'orders', work: ['R2'], kind: 'ordinary' }));
+  const sha = commit(root, { 'src/orders/index.mjs': "export const o = 1;\n" });
+  git(['push', '-q', 'origin', 'HEAD:refs/heads/job/orders/1'], { cwd: root });
+  pr.head.sha = sha;
+  const runner = () => [{ name: 'orders', ok: true, passed: 1, failed: 0, code: 0, check: { code: 0, out: '' } }];
+  // the job's run is written on GitHub; the store takes none of it, and the job's session goes before it runs test again
+  svc.o.writes = false;
+  assert.throws(() => testCmd(ctx, pr.number, { runner }), (e) => e.notRecorded);
+  const rec = gh.s.comments.map((c) => parseBlock(c.body, TEST_MARK)).find(Boolean).data;
+  // the pull request is closed while the store does not answer: nothing is closed on GitHub (the facts go first)
+  assert.throws(() => close(ctx, pr.number, { _: [] }), (e) => e.notRecorded && !/closed pull request/.test(e.message));
+  assert.equal(gh.getPR('o/product', pr.number).state, 'open');
+  svc.o.writes = true;
+  out.length = 0;
+  assert.equal(close(ctx, pr.number, { _: [] }), 0);
+  const keys = svc.posted.map((e) => e.key);
+  const run = keys.indexOf(jobKey('tests', pr.number, testsInstance(rec)));
+  assert.ok(run >= 0, 'the run is recorded');
+  assert.ok(run < keys.indexOf(jobKey('closed', pr.number)), 'before the close');
+  assert.ok(keys.indexOf(jobKey('head', pr.number, sha)) < keys.indexOf(jobKey('closed', pr.number)));
+  assert.match(out.join('\n'), /recorded 2 fact\(s\) of pull request \d+ the store lacked/);
 });

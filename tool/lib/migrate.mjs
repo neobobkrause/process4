@@ -98,6 +98,25 @@ export function exportState(ctx, a) {
 // the module's converted state is unaffected: it is carried by the `module.declared` event (moduleList's `view.converted`,
 // read from the job blocks of merged PRs) and never depends on a job's kind. Every emitted event keeps the same natural
 // idempotency key it had, so re-runs still dedupe.
+// The facts an open job's own commands send (its head, its newest test run, its ready mark, its block or the block's end), as
+// GitHub's records hold them, under the keys the live sends use: shared by `state import`/`reconcile` (jobFactEvents) and by
+// `close`, which records them before it closes the pull request (the store decides, part 3), so a fact the job owed a re-run
+// of is not lost with the pull request. `jobRecord` is jobRecordOf's answer, `testRecord` the test record's data.
+export function jobOwnFacts(pr, { opened = null, jobRecord: jr = null, testRecord: tr = null } = {}) {
+  const events = [];
+  // its head and, once it has left draft, its ready mark (the store decides, part 2), as push, test and ready send them
+  const sha = pr.head?.sha;
+  if (/^[0-9a-f]{40,64}$/.test(sha || '')) events.push({ at: opened, key: jobKey('head', pr.number, sha), kind: 'job.head', body: headBody(pr.number, sha) });
+  if (tr && tr.commit) events.push({ at: tr.written || opened, key: jobKey('tests', pr.number, testsInstance(tr)), kind: 'job.tests', body: testsBody(pr.number, tr) });
+  if (pr.draft === false) events.push({ at: tr?.written || opened, key: jobKey('ready', pr.number), kind: 'job.ready', body: { pr: pr.number } });
+  if (jr?.data?.blocked) events.push({ at: blockInstance(jr.comment, jr.data.blocked) || opened, key: jobKey('blocked', pr.number, blockInstance(jr.comment, jr.data.blocked)), kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
+  // A block ARCH ended (the record now says `unblocked`): sent too, so an unblock the live send lost is repaired (the
+  // second audit of 7 Dec, finding 4). Keyed by the record's own time; `from_record` lets the store ignore it where the
+  // job is not blocked there (a provider-cause hold is not a block this ends).
+  else if (jr?.data?.unblocked) events.push({ at: blockInstance(jr.comment) || opened, key: jobKey('unblocked', pr.number, `rec:${blockInstance(jr.comment)}`), kind: 'job.unblocked', body: { pr: pr.number, from_record: true } });
+  return events;
+}
+
 export function jobFactEvents(ctx, view) {
   const events = [];
   for (const pr of view.prs) {
@@ -112,16 +131,7 @@ export function jobFactEvents(ctx, view) {
       const tr = testRecordOf(comments)?.data || null;
       events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module } });
       events.push({ at: opened, key: jobKey('kind', pr.number), kind: 'job.kind', body: { pr: pr.number, kind: jb?.kind || 'ordinary' } });
-      // its head and, once it has left draft, its ready mark (the store decides, part 2), as push, test and ready send them
-      const sha = pr.head?.sha;
-      if (/^[0-9a-f]{40,64}$/.test(sha || '')) events.push({ at: opened, key: jobKey('head', pr.number, sha), kind: 'job.head', body: headBody(pr.number, sha) });
-      if (tr && tr.commit) events.push({ at: tr.written || opened, key: jobKey('tests', pr.number, testsInstance(tr)), kind: 'job.tests', body: testsBody(pr.number, tr) });
-      if (pr.draft === false) events.push({ at: tr?.written || opened, key: jobKey('ready', pr.number), kind: 'job.ready', body: { pr: pr.number } });
-      if (jr?.data?.blocked) events.push({ at: blockInstance(jr.comment, jr.data.blocked) || opened, key: jobKey('blocked', pr.number, blockInstance(jr.comment, jr.data.blocked)), kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
-      // A block ARCH ended (the record now says `unblocked`): sent too, so an unblock the live send lost is repaired (the
-      // second audit of 7 Dec, finding 4). Keyed by the record's own time; `from_record` lets the store ignore it where the
-      // job is not blocked there (a provider-cause hold is not a block this ends).
-      else if (jr?.data?.unblocked) events.push({ at: blockInstance(jr.comment) || opened, key: jobKey('unblocked', pr.number, `rec:${blockInstance(jr.comment)}`), kind: 'job.unblocked', body: { pr: pr.number, from_record: true } });
+      events.push(...jobOwnFacts(pr, { opened, jobRecord: jr, testRecord: tr }));
     } else {
       events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module } });
       if (pr.merged_at) events.push({ at: pr.merged_at, key: jobKey('merged', pr.number), kind: 'job.merged', body: { pr: pr.number } });
