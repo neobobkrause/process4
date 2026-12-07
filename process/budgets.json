@@ -1,11 +1,11 @@
 {
-  "note": "Each role's start-read budget in bytes (the owner's \"Decision: N1, P, S2\", 4 Dec 2026), set at its size once the process's own indexes went to two levels and the decision record to one file per subject. Only the owner raises one (CLAUDE.md reserves this file to his merge); p4 sizes --strict refuses a change that leaves a role over its budget.",
-  "root": 87446,
+  "note": "Each role's start-read budget in bytes. Set to leave about 15,000 bytes of fold headroom above each role's start read on the base after the reading-sustainability splits (the glossary to 00b-words-used.md and the notice tool-internals to 02e-notice-internals.md, 7 Dec 2026, the owner's \"Decision: option 3, as recommended\"): root, lane, walking-session and process are raised to that headroom; coordinator, arch and job already held ~15,000 after the splits and are unchanged; watcher is far under its budget and is unchanged. Only the owner raises one (CLAUDE.md reserves this file to his merge); p4 sizes --strict refuses a change that leaves a role over its budget.",
+  "root": 95000,
   "watcher": 85149,
   "coordinator": 147656,
   "arch": 135786,
-  "process": 34690,
-  "lane": 110924,
+  "process": 42500,
+  "lane": 118500,
   "job": 133902,
-  "walking-session": 50221
+  "walking-session": 58000
 }
