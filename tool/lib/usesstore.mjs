@@ -12,6 +12,10 @@
 // stay in git and `push` still writes them. Where the store holds a complete current set for the module, of a uses file this
 // checkout can read again, the set is sent as a change against it (rows added, identities of rows removed: the owner's
 // correction (3), 6 Dec 2026), which the store forms and checks before making it current; else whole.
+// Where the store takes a branch's sets (PROCESS #74, the uses data out of GitHub, part 3), `p4 test` also sends the set each
+// module's uses file holds at the head it tests as the branch's set (branchSet), in the form sent (sentForm: only what a
+// command reads), with no blob: its rows do not put the file together again, so no reader takes such a set for a file (the
+// blob check below fails, and the file is read); the sets read at a commit of the main line (usesSet) stay whole files.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -20,7 +24,7 @@ import { loadConfig, readAt } from './config.mjs';
 import { base, serviceView } from './stateservice.mjs';
 import { readUses, transitiveReach, usesPath, usesText } from './usesfile.mjs';
 import { git } from './util.mjs';
-import { applyDelta, deltaSlices, reassemble, rowNames, setDigest, usesDelta, usesRows, usesSlices } from '../../service/src/usesrows.mjs';
+import { applyDelta, deltaSlices, reassemble, rowId, rowNames, setDigest, usesDelta, usesRows, usesSlices } from '../../service/src/usesrows.mjs';
 
 let pin = null;
 /** The language reader the tool pins (its one dependency, at one exact version): a uses set's `reader_version`. */
@@ -103,6 +107,116 @@ function changeAgainst(root, whole, { head, rows, held, pending, reader }) {
   const bytes = sent(events);
   if (bytes >= whole.bytes) return null;
   return { module, commit, blob, set, rows: rows.length, events, delta: { base: held.set, whole: whole.bytes }, bytes };
+}
+
+// ---- a branch's set (part 3): sent at `p4 test`, as a change against the store's set for the branch where it can be ----
+
+/**
+ * A uses file in the form a branch's set is sent in (surgical: only what a command reads of the store's rows): its header
+ * without `written`; its uses without `itemKind`, `standard` and each place's `side`; its places outside the standard
+ * without `tests` and `side`; its order faults without `itemKind`; and no `packages` or `takesIn` (no command reads them
+ * from the store). The file itself is left as it is.
+ */
+export function sentForm(data) {
+  const out = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (k === 'written' || k === 'packages' || k === 'takesIn') continue;
+    const list = Array.isArray(v) ? v : null;
+    if (k === 'uses' && list) out[k] = list.map((u) => (u && typeof u === 'object' ? (({ itemKind, standard, ...rest }) => ({ ...rest, ...(Array.isArray(u.where) ? { where: u.where.map((w) => (w && typeof w === 'object' ? (({ side, ...x }) => x)(w) : w)) } : {}) }))(u) : u));
+    else if (k === 'outside' && list) out[k] = list.map((o) => (o && typeof o === 'object' ? (({ tests, side, ...rest }) => rest)(o) : o));
+    else if (k === 'orderFaults' && list) out[k] = list.map((o) => (o && typeof o === 'object' ? (({ itemKind, ...rest }) => rest)(o) : o));
+    else out[k] = v;
+  }
+  return out;
+}
+
+const idsKey = (ids) => ids.map(([k, i, p, id]) => `${k}|${i}|${p ?? ''}|${id}`).sort().join('\n');
+/** Whether the rows and header `head` are the store's set `held` ({ head, ids }, its places and identities) exactly. */
+const sameAs = (head, rows, held) => JSON.stringify(head) === JSON.stringify(held.head) && idsKey(rows.map((r) => [r.k, r.i, r.p ?? null, rowId(r)])) === idsKey(held.ids);
+
+/**
+ * Whether a module's uses file `data` is what the store's set `held` holds (a set read by storeSet), in the form a branch's
+ * set is sent in or whole (a set read at a commit): no set, or none, is not.
+ */
+export function heldIs(data, held) {
+  if (!held?.set || !data || typeof data !== 'object' || Array.isArray(data)) return false;
+  try {
+    const cut = usesRows(sentForm(data));
+    if (sameAs(cut.head, cut.rows, held)) return true;
+    const whole = usesRows(data);
+    return sameAs(whole.head, whole.rows, held);
+  } catch { return false; }
+}
+
+/**
+ * The store's set of a module (by `branch`: the branch's, or its current set where the branch has none; else its current
+ * set), with its rows' places and identities (GET /uses/module ... &ids=on, a page at a time): { set, entry, head, ids:
+ * [[k, i, p, id]] }; { none: true } where it has none on that branch; null where the store holds none.
+ */
+export function storeSet(cfg, call, module, { branch = null } = {}) {
+  let out = null; let after = 0;
+  for (;;) {
+    const r = serviceView(cfg, 'uses/module', { modules: module, ids: 'on', ...(branch != null ? { branch } : {}), after }, call) || {};
+    if ((r.none || []).includes(module)) return { none: true };
+    const e = r.sets?.[module];
+    if (!e) return null;
+    if (!out) { const { head, ...entry } = e; out = { set: e.set, entry, head, ids: [] }; }
+    if (e.set !== out.set) throw new Error(`the store's set of ${module} changed while it was read`);
+    out.ids.push(...(r.ids?.[module] || []));
+    if (r.next == null || r.next <= after) break;
+    after = r.next;
+  }
+  return out;
+}
+
+/**
+ * A module's set on `branch` at its head `commit`, from its uses file there (`data`), in the form sent (sentForm) and with no
+ * blob: as the events that carry it, each under its natural key (`uses.slice:<module>:<set>:<i>`, `uses.set:<module>:<set>`,
+ * the set's id a hash naming the branch and commit). `held` is the store's set for the branch (storeSet): where the file is
+ * what it holds, { unchanged: true } and nothing to send; else the set is sent as a change against it where it can be
+ * (changeFromIds), whole otherwise, a whole set carrying its rows' digest. `pending`: the module's sets still arriving.
+ */
+export function branchSet(module, { branch, commit, data, held = null, pending = [] }) {
+  if (heldIs(data, held)) return { module, commit, unchanged: true, events: [], bytes: 0 };
+  const reader = readerPin();
+  const { head, rows } = usesRows(sentForm(data));
+  const digest = setDigest(rows);
+  const slices = usesSlices(rows);
+  const set = sha(JSON.stringify([module, branch, commit, reader, head, slices.map((s) => sha(JSON.stringify(s)))])).slice(0, 24);
+  const common = { module, commit, reader_version: reader, branch };
+  const events = slices.map((s, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: slices.length, rows: s } }));
+  events.push({ key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, set, slices: slices.length, rows: rows.length, head, digest } });
+  const whole = { module, commit, set, rows: rows.length, events, delta: null, bytes: sent(events) };
+  return changeFromIds(whole, { head, rows, digest, held, pending, reader, branch }) || whole;
+}
+
+/**
+ * The branch set `whole` as a change against the store's set `held`, worked out from its rows' places and identities alone
+ * (no git read: the store's answer is the base), or null where it cannot be one — no complete held set of this reader, a
+ * chain of USES_DELTA_DEPTH already, a change set of the module on this branch or the main line the store could not form
+ * (ready yet pending), a change that does not give the rows again (by place and identity), or one no smaller than the whole.
+ */
+function changeFromIds(whole, { head, rows, digest, held, pending, reader, branch }) {
+  const e = held?.entry;
+  if (!held?.set || !e?.complete || e.reader_version !== reader || !/^[0-9a-f]{8,64}$/.test(held.set)) return null;
+  if ((e.chain?.length ?? 0) >= USES_DELTA_DEPTH || (pending || []).some((p) => p.ready && (p.branch == null || p.branch === branch))) return null;
+  const base = held.ids.map(([k, i, p, id]) => ({ k, i, ...(p != null ? { p } : {}), id }));
+  const idOf = (r) => r.id;
+  const change = usesDelta(base, rows, idOf);
+  try {
+    const formed = applyDelta(head, base, change.gone, change.added, idOf).rows;
+    const key = (rs) => idsKey(rs.map((r) => [r.k, r.i, r.p ?? null, 'id' in r ? r.id : rowId(r)]));
+    if (formed.length !== rows.length || key(formed) !== key(rows)) return null;
+  } catch { return null; }
+  const parts = deltaSlices(change);
+  const { module, commit } = whole;
+  const set = sha(JSON.stringify([module, branch, commit, reader, head, 'change', held.set, digest, parts.map((s) => sha(JSON.stringify(s)))])).slice(0, 24);
+  const common = { module, commit, reader_version: reader, branch };
+  const events = parts.map((s, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: parts.length, base: held.set, rows: s.rows, gone: s.gone } }));
+  events.push({ key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, set, slices: parts.length, rows: rows.length, head, base: held.set, digest } });
+  const bytes = sent(events);
+  if (bytes >= whole.bytes) return null;
+  return { module, commit, set, rows: rows.length, events, delta: { base: held.set, whole: whole.bytes }, bytes };
 }
 
 /** Each module's uses-file object id at a commit (git ls-tree of the modules folder): module -> blob. */

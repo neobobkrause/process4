@@ -32,7 +32,7 @@ import { writeOut } from './notify.mjs';
 import { usesReading, writeUsesFiles } from './usescmd.mjs';
 import { isCopiesPath, isUsesPath } from './usesfile.mjs';
 import { usesDiffer, usesFor } from './usesread.mjs';
-import { actingSession, blockInstance, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendTrancheDropped, sendUsesProjections } from './jobevents.mjs';
+import { actingSession, blockInstance, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendTrancheDropped, sendUsesClosed, sendUsesMerged, sendUsesNone } from './jobevents.mjs';
 import { jobOwnFacts } from './migrate.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
@@ -431,6 +431,10 @@ export function drop(ctx, a) {
   });
   ctx.log(`pull request ${pr.number}: ${pr.html_url}`);
   ctx.log(`${restored} file(s) restored to main's, ${deleted} deleted`);
+  // A module whose uses file the drop deletes (main has none: its conversion is reverted) has no uses on the drop's branch, so
+  // its merge leaves the store with none for it (jobevents.mjs sendUsesNone); a file put back to main's is read at that merge.
+  const gone = files.filter((f) => !onMain.has(f) && cfgs.some((x) => isUsesPath(x, f))).map((f) => f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length));
+  sendUsesNone(ctx, head, c, gone, { did: `opened pull request ${pr.number} from ${head}` });
   return 0;
 }
 
@@ -882,7 +886,9 @@ export function merge(ctx, n) {
 // separate key job.mergedby, so the divergent metadata never 409s the shared fact ("Decision: B", 4 Dec 2026), and a re-run
 // from another session finds it held. A drop pull request carries no module: the store reverts the dropped tranche's
 // converted-state at once (register R7.1). A merge into the tranche branch sends the store each uses file it changed, once,
-// as its uses set, for notify and related to read (PR 9; rows since Decision C).
+// as its uses set, for notify and related to read (PR 9; rows since Decision C); where the store takes a branch's sets, it
+// makes the branch's sets merged instead, re-reading at the merge commit only the modules whose merged set is not the file
+// the merge holds (jobevents.mjs sendUsesMerged).
 function mergeFacts(ctx, pr, sha, did) {
   const n = pr.number;
   const module = pr.head?.ref?.match(JOB)?.[1];
@@ -890,7 +896,7 @@ function mergeFacts(ctx, pr, sha, did) {
     sendJobEvent(ctx, 'merged', n, { pr: n }, { did });
     sendJobEvent(ctx, 'mergedby', n, { pr: n, by: actingSession() }, { did, held: true });
   } else { const dropped = pr.head?.ref?.match(DROP)?.[1]; if (dropped) sendTrancheDropped(ctx, dropped, { did }); }
-  if (sha && pr.base?.ref && pr.base.ref === (loadConfig(ctx.root) || {}).tranche_branch) sendUsesProjections(ctx, sha, { did });
+  if (sha && pr.base?.ref && pr.base.ref === (loadConfig(ctx.root) || {}).tranche_branch) sendUsesMerged(ctx, { branch: pr.head?.ref, pr: n, commit: sha, head: pr.head?.sha }, { did });
 }
 
 // 16. state read [<record>] [--repository <owner/name>]
@@ -962,6 +968,7 @@ export function close(ctx, n, a) {
   if (pr.state !== 'open' && !pr.merged_at && JOB.test(pr.head?.ref || '') && serviceOn(loadConfig(ctx.root) || {})) {
     ctx.log(`pull request ${n} is closed already; its close is recorded in the store`);
     sendJobEvent(ctx, 'closed', n, { pr: n }, { did: `pull request ${n} is closed on GitHub` });
+    sendUsesClosed(ctx, pr.head.ref, n, { did: `pull request ${n} is closed on GitHub` });
     return 0;
   }
   if (pr.state !== 'open') fail(`pull request ${n} is ${pr.merged_at ? 'merged' : pr.state} already`);
@@ -990,8 +997,10 @@ export function close(ctx, n, a) {
   }
   ctx.gh.closePR(ctx.slug, n);
   ctx.log(`closed pull request ${n} unmerged`);
-  // The close of a job in the store where one is configured (a no-op otherwise; not recorded, the command fails: decision 6).
+  // The close of a job in the store where one is configured (a no-op otherwise; not recorded, the command fails: decision 6),
+  // and of the branch's uses sets where the store holds any (jobevents.mjs sendUsesClosed).
   if (pr.head?.ref?.match(JOB)) sendJobEvent(ctx, 'closed', n, { pr: n }, { did: `closed pull request ${n} on GitHub` });
+  sendUsesClosed(ctx, pr.head?.ref, n, { did: `closed pull request ${n} on GitHub` });
   return 0;
 }
 

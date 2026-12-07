@@ -9,7 +9,7 @@ import { loadConfig } from './config.mjs';
 import { base, notRecorded, serviceSend, serviceView } from './stateservice.mjs';
 import { isUsesPath } from './usesfile.mjs';
 import { usesFor } from './usesread.mjs';
-import { usesSet } from './usesstore.mjs';
+import { branchSet, heldIs, storeSet, usesSet } from './usesstore.mjs';
 import { git } from './util.mjs';
 
 // The canonical natural key for a job fact, shared by the live sends, `state import` and `reconcile`, so the same fact
@@ -147,40 +147,169 @@ export function sendModuleUses(ctx, modules, { did = null, branch = null } = {})
 // file — which notify and related then read in its place where it is the file their commit holds. A file the merge removed
 // sends nothing (its readers find no file). Each event is keyed by the set (module, commit, reader version, content), so a
 // re-send collapses. The merge commit is fetched where the checkout lacks it; where it cannot be had, nothing is sent (the
-// readers read the uses files, as before). Where the store's index (read once) holds a complete current set for the module,
-// the set goes as a change against it (usesstore.mjs usesSet: the owner's correction (3)), formed and checked by the store;
-// where the index cannot be read, or the set is held already, whole or not at all. A no-op where no service is configured; a
-// set not recorded fails the command (decision 6): the set is complete in the store once every part has arrived, and a
-// re-run's parts collapse on their keys.
-export function sendUsesProjections(ctx, commit, { did = null } = {}) {
+// readers read the uses files, as before). Where the store's index (read once; `idx` where the caller read it) holds a
+// complete current set for the module, the set goes as a change against it (usesstore.mjs usesSet: the owner's correction
+// (3)), formed and checked by the store; where the index cannot be read, or the set is held already, whole or not at all.
+// `modules` names the modules to send in place of those the merge changed (sendUsesMerged). A no-op where no service is
+// configured; a set not recorded fails the command (decision 6): the set is complete in the store once every part has
+// arrived, and a re-run's parts collapse on their keys.
+export function sendUsesProjections(ctx, commit, { did = null, idx = null, modules = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const { url, product } = base(cfg);
   if (!url || !product || !/^[0-9a-f]{40,64}$/.test(commit || '')) return { skipped: true };
+  if (!haveCommit(ctx, commit)) return { skipped: true };
+  const atCfg = loadConfig(ctx.root, commit) || cfg;
+  const names = modules ?? changedUses(ctx, atCfg, commit);
+  const sent = [];
+  if (names.length && !idx) idx = usesIndexOf(ctx, cfg); // unreadable: each set is sent whole
+  for (const module of names) {
+    const set = usesSet(ctx.root, atCfg, commit, module, { held: idx?.modules?.[module], pending: idx?.pending?.[module] });
+    if (!set) continue;
+    if (set.held) { sent.push(module); continue; }
+    sendSet(ctx, cfg, set, `the uses set of ${module} at ${commit.slice(0, 10)}`, did);
+    sent.push(module);
+  }
+  return { sent };
+}
+
+// The commit is in the checkout, fetched where it was not.
+function haveCommit(ctx, commit) {
   const has = () => git(['cat-file', '-e', `${commit}^{commit}`], { cwd: ctx.root, allowFail: true }).code === 0;
   if (!has()) git(['fetch', '-q', 'origin', commit], { cwd: ctx.root, allowFail: true });
-  if (!has()) return { skipped: true };
+  return has();
+}
+
+// The modules whose uses file a commit changed against its first parent (each file, with no parent).
+function changedUses(ctx, atCfg, commit) {
   const parent = git(['rev-parse', '-q', '--verify', `${commit}^1`], { cwd: ctx.root, allowFail: true });
   const changed = parent.code === 0
     ? git(['diff', '--name-only', '--no-renames', parent.stdout.trim(), commit], { cwd: ctx.root, allowFail: true })
     : git(['ls-tree', '-r', '--name-only', commit], { cwd: ctx.root, allowFail: true });
-  const atCfg = loadConfig(ctx.root, commit) || cfg;
-  const modules = (changed.code === 0 ? changed.stdout.split('\n') : []).filter((f) => isUsesPath(atCfg, f))
+  return (changed.code === 0 ? changed.stdout.split('\n') : []).filter((f) => isUsesPath(atCfg, f))
     .map((f) => f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length)).filter((m) => /^[a-z0-9-]+$/.test(m));
-  const sent = [];
-  let idx = { modules: {}, pending: {} };
-  if (modules.length) try { idx = serviceView(cfg, 'uses', {}, { call: ctx.serviceCall }) || idx; } catch { /* unreadable: each set is sent whole */ }
-  for (const module of modules) {
-    const set = usesSet(ctx.root, atCfg, commit, module, { held: idx.modules?.[module], pending: idx.pending?.[module] });
-    if (!set) continue;
-    if (set.held) { sent.push(module); continue; }
-    try {
-      for (const ev of set.events) serviceSend(cfg, ev, { call: ctx.serviceCall });
-    } catch (e) {
-      throw notRecorded(`the uses set of ${module} at ${commit.slice(0, 10)}`, e, did);
-    }
-    sent.push(module);
+}
+
+// One set's events, in order; the first not recorded fails the command (decision 6).
+function sendSet(ctx, cfg, set, what, did) {
+  try {
+    for (const ev of set.events) serviceSend(cfg, ev, { call: ctx.serviceCall });
+  } catch (e) {
+    throw notRecorded(what, e, did);
   }
-  return { sent };
+}
+
+// One uses event of a branch (uses.merged, uses.closed, uses.none), under its natural key; not recorded, the command fails.
+function sendUsesEvent(ctx, cfg, kind, key, body, what, did) {
+  try {
+    serviceSend(cfg, { key, kind, body }, { call: ctx.serviceCall });
+  } catch (e) {
+    throw notRecorded(what, e, did);
+  }
+}
+
+/**
+ * The store's uses index (GET /uses), read once for a command; null where no service is configured or it cannot be read.
+ * Its `caps.branch_sets` says the store takes a branch's sets (uses.set and uses.slice with `branch`, uses.merged,
+ * uses.closed, uses.none); a store without it is sent the uses data exactly as before.
+ */
+export function usesIndexOf(ctx, cfg = loadConfig(ctx.root) || {}) {
+  const { url, product } = base(cfg);
+  if (!url || !product) return null;
+  try { return serviceView(cfg, 'uses', {}, { call: ctx.serviceCall }) || null; } catch { return null; }
+}
+const takesBranchSets = (idx) => !!idx?.caps?.branch_sets;
+
+// The uses data out of GitHub, part 3 (PROCESS #74): where the store takes a branch's sets, `p4 test` sends, for the head it
+// tests, each named module's set on the branch (`modules`: the job's own module and each module whose uses file the branch
+// changed against its base), read from its uses file at that head (usesread.mjs) and sent in the form a command reads
+// (usesstore.mjs branchSet): as a change against the store's set for the branch — its own, or else the module's merged set —
+// worked out from that set's rows' places and identities as the store answers them, whole where the change is no smaller or
+// there is no such set; nothing where the store holds that very set already (a re-run at the same head sends nothing). A
+// module whose uses file the branch removed has none on it (uses.none), where the store holds a set for it. A store without
+// branch sets is sent nothing here, as before. A set not recorded fails the command (decision 6); a re-run's parts collapse
+// on their keys. Returns { sent, unchanged, none } (modules), or { skipped: true }.
+export function sendBranchUses(ctx, { branch, head, modules }, { did = null, idx = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product || !branch || !/^[0-9a-f]{40,64}$/.test(head || '') || !modules?.length) return { skipped: true };
+  idx ||= usesIndexOf(ctx, cfg);
+  if (!takesBranchSets(idx)) return { skipped: true };
+  const call = { call: ctx.serviceCall };
+  const atCfg = loadConfig(ctx.root, head) || cfg;
+  const files = usesFor(ctx, modules, { branch, head, commit: head, cfg: atCfg });
+  const out = { sent: [], unchanged: [], none: [] };
+  for (const module of [...new Set(modules)].sort()) {
+    let held;
+    try { held = storeSet(cfg, call, module, { branch }); } catch (e) { throw notRecorded(`the uses set of ${module} on ${branch} (its set in the store could not be read)`, e, did); }
+    const data = files.get(module);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      if (!held?.set) continue; // no file, and none in the store
+      sendUsesEvent(ctx, cfg, 'uses.none', `uses.none:${module}:${branch}:${head}`, { module, branch }, `that ${module} has no uses on ${branch}`, did);
+      out.none.push(module);
+      continue;
+    }
+    const set = branchSet(module, { branch, commit: head, data, held, pending: idx.pending?.[module] });
+    if (set.unchanged) { out.unchanged.push(module); continue; }
+    sendSet(ctx, cfg, set, `the uses set of ${module} on ${branch} at ${head.slice(0, 10)}`, did);
+    out.sent.push(module);
+  }
+  return out;
+}
+
+// At a merge into the tranche branch, where the store takes a branch's sets: `uses.merged {branch, pr, commit, head}` makes
+// the branch's sets the modules' merged ones (the store keeps each set it replaces until the merge's notify is done), in place
+// of re-sending each changed file. Then each module the merge changed the uses file of, or the branch held a set of, whose
+// merged set in the store is not the file the merge commit holds — a module the store flags stale for this merge (its branch
+// set was formed from a set another merge replaced meanwhile), one whose branch set was not sent (a merge with no test: close
+// --nothing-to-change), or one whose file changed after its test (a push of the uses file alone) — is read at the merge
+// commit and sent as sendUsesProjections sends it. Elsewhere (no branch sets, an index that cannot be read, a head that is no
+// commit id), sendUsesProjections as before. A fact not recorded fails the command (decision 6).
+export function sendUsesMerged(ctx, { branch, pr, commit, head }, { did = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product || !/^[0-9a-f]{40,64}$/.test(commit || '')) return { skipped: true };
+  const idx = usesIndexOf(ctx, cfg);
+  if (!takesBranchSets(idx) || !branch || pr == null || !/^[0-9a-f]{40,64}$/.test(head || '')) return sendUsesProjections(ctx, commit, { did, idx });
+  sendUsesEvent(ctx, cfg, 'uses.merged', `uses.merged:${branch}:${pr}`, { branch, pr, commit, head }, `the merge of ${branch}'s uses sets (pull request ${pr})`, did);
+  if (!haveCommit(ctx, commit)) return { merged: true, sent: [] };
+  const atCfg = loadConfig(ctx.root, commit) || cfg;
+  const after = usesIndexOf(ctx, cfg);
+  const stale = Object.entries(after?.stale || {}).filter(([, st]) => String(st?.pr) === String(pr)).map(([m]) => m);
+  const names = [...new Set([...changedUses(ctx, atCfg, commit), ...Object.keys(idx.branch?.[branch] || {}), ...stale])].filter((m) => /^[a-z0-9-]+$/.test(m)).sort();
+  const files = usesFor(ctx, names, { commit, cfg: atCfg });
+  const call = { call: ctx.serviceCall };
+  const reread = names.filter((m) => {
+    if (!files.get(m)) return false; // no uses file at the merge: none, as its branch said, or read as having none
+    if (!after || stale.includes(m)) return true;
+    try { return !heldIs(files.get(m), storeSet(cfg, call, m)); } catch { return true; }
+  });
+  const r = reread.length ? sendUsesProjections(ctx, commit, { did, idx: after, modules: reread }) : { sent: [] };
+  return { merged: true, sent: r.sent || [] };
+}
+
+// At a branch's close unmerged, where the store takes a branch's sets and holds some on the branch (complete or arriving):
+// `uses.closed {branch}`, so they go. Keyed by the branch and its pull request; not recorded, the command fails (decision 6).
+export function sendUsesClosed(ctx, branch, pr, { did = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const idx = usesIndexOf(ctx, cfg);
+  if (!takesBranchSets(idx) || !branch) return { skipped: true };
+  const holds = Object.keys(idx.branch?.[branch] || {}).length || Object.values(idx.pending || {}).flat().some((p) => p?.branch === branch);
+  if (!holds) return { skipped: true };
+  sendUsesEvent(ctx, cfg, 'uses.closed', `uses.closed:${branch}:${pr}`, { branch }, `the close of ${branch}'s uses sets (pull request ${pr})`, did);
+  return { closed: true };
+}
+
+// A drop (its branch `branch` at `commit`): where the store takes a branch's sets, each named module (those whose uses file the
+// drop deletes, main holding none) that the store holds a merged set of has none on the drop's branch (uses.none), so the
+// drop's merge leaves it with none. Not recorded, the command fails (decision 6).
+export function sendUsesNone(ctx, branch, commit, modules, { did = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  if (!modules?.length) return { skipped: true };
+  const idx = usesIndexOf(ctx, cfg);
+  if (!takesBranchSets(idx)) return { skipped: true };
+  const none = [...new Set(modules)].filter((m) => idx.modules?.[m]).sort();
+  for (const module of none) sendUsesEvent(ctx, cfg, 'uses.none', `uses.none:${module}:${branch}:${commit}`, { module, branch }, `that ${module} has no uses on ${branch}`, did);
+  return { none };
 }
 
 // The notice→users fan-out mirror (build-plan redesign PR 4): `notify` is where a NON-conversion merge's notice reaches its

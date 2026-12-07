@@ -183,12 +183,13 @@ export const setDigest = (rows) => digest(canonical(rows).map((j) => JSON.string
  * the canonical order with it not yet removed) and the rows `added` (each at its new place), with `head` the new set's header:
  * each list's entries kept, in their old order, take the places the added entries leave. Answer: { rows, kept: [[j, i]] (the
  * base row j kept, at its new place i), removed: [j] }. Throws where the change does not fit the base (a row to remove it does
- * not hold, places that do not make the list's length).
+ * not hold, places that do not make the list's length). `idOf` gives a base row's identity (by default rowId; the tool, which
+ * holds only the base's places and identities, gives the identity it was answered).
  */
-export function applyDelta(head, base, gone, added) {
+export function applyDelta(head, base, gone, added, idOf = rowId) {
   const order = canonical(base);
   const ids = new Map();
-  for (const j of order) { const id = rowId(base[j]); if (!ids.has(id)) ids.set(id, []); ids.get(id).push(j); }
+  for (const j of order) { const id = idOf(base[j]); if (!ids.has(id)) ids.set(id, []); ids.get(id).push(j); }
   const removed = new Set();
   for (const id of gone) {
     const q = ids.get(id);
@@ -229,10 +230,10 @@ export function applyDelta(head, base, gone, added) {
  * The change from the rows `base` to the rows `next` (pure; the tool's side): { gone, added }, entry by entry — an entry of a
  * list (all its parts) is kept where the same entry stands later in `next` than the last one kept (so the kept keep their
  * order), else its rows are removed and the new entry's rows added. Run through applyDelta it gives `next` again; the caller
- * checks that (and falls back to the whole set where it does not).
+ * checks that (and falls back to the whole set where it does not). `idOf` gives a base row's identity, as for applyDelta.
  */
-export function usesDelta(base, next) {
-  const entries = (rows, key) => {
+export function usesDelta(base, next, idOf = rowId) {
+  const entries = (rows, key, id = rowId) => {
     const out = [];
     for (const j of canonical(rows)) {
       const r = rows[j];
@@ -240,12 +241,12 @@ export function usesDelta(base, next) {
       const last = out[out.length - 1];
       if (last && last.i === r.i) last.rows.push(r); else out.push({ i: r.i, rows: [r] });
     }
-    for (const e of out) e.key = e.rows.map(rowId).join(',');
+    for (const e of out) e.key = e.rows.map(id).join(',');
     return out;
   };
   const gone = []; const added = [];
   for (const key of LIST_KEYS) {
-    const old = entries(base, key);
+    const old = entries(base, key, idOf);
     const where = new Map();
     old.forEach((e, j) => { if (!where.has(e.key)) where.set(e.key, []); where.get(e.key).push(j); });
     const kept = new Set();
@@ -255,7 +256,7 @@ export function usesDelta(base, next) {
       while (q?.length && q[0] <= last) q.shift();
       if (q?.length) { last = q.shift(); kept.add(last); } else added.push(...e.rows);
     }
-    old.forEach((e, j) => { if (!kept.has(j)) gone.push(...e.rows.map(rowId)); });
+    old.forEach((e, j) => { if (!kept.has(j)) gone.push(...e.rows.map(idOf)); });
   }
   return { gone, added };
 }
