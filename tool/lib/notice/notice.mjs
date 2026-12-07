@@ -63,6 +63,7 @@ function usesOf(tree, module, only = null) {
     uses: list(d.uses).filter((u) => typeof u.provider === 'string' && typeof u.item === 'string').map((u) => ({ ...u, where: list(u.where) })),
     outside: list(d.outside), orderFaults: list(d.orderFaults), copies: list(d.copies),
     packages: list(d.packages).filter((x) => typeof x.package === 'string'),
+    ...(d.cleared === true ? { cleared: true } : {}),
   };
 }
 
@@ -678,6 +679,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
     const faultable = [...byModule.keys()].filter((m) => m !== user);
     if (!before.length && !faultable.length) continue;
     const files = [usesAt(B, user), usesAt(A, user)].filter(Boolean);
+    const cleared = !!files[0]?.cleared;
     const reasons = [];
     if (!files.length) {
       // No uses file yet (before the module's conversion): told of any change to the files of an earlier module it
@@ -780,8 +782,10 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
         if (m === provider ? hearsAny : true) {
           for (const o of outside) {
             const may = placeMayRefer(o);
-            const providersPlace = may.includes(PROVIDERS);
-            const anyEarlier = may.includes('*');
+            // Once its conversion has cleared the module's places (`cleared`), a place naming no module tells no one
+            // (the owner's decision 2-C phased per module, 7 Dec 2026); before, `^` and `*` reach as below.
+            const providersPlace = !cleared && may.includes(PROVIDERS);
+            const anyEarlier = !cleared && may.includes('*');
             if (!anyEarlier && !may.includes(m) && !(providersPlace && userReach.has(m))) continue;
             reasons.push({ module: m, items: itemsOf(m), found: 'any change', changes: [], outside: `${o.rule ?? 'outside'} ${o.file}:${o.line ?? ''}`,
               why: `${anyChange(m)}; a place outside the coding standard that may refer to ${anyEarlier ? 'any earlier module' : providersPlace ? `${m}, a module it imports` : may.join(', ')}`,

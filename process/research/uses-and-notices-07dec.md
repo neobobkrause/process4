@@ -118,3 +118,28 @@ change to the provider's files).
 4. **Failures counted against the wrong job.** 156 test runs in jobs, 60 failed; `cause` is `unknown` on every one. 19
    jobs were blocked, every block naming a provider; 24 of the 60 failed runs are on such jobs; 6 of the 8 jobs with two
    failures were blocked by a provider. All 60 count against the job that ran them.
+
+## Decision 2-C built and measured (7 Dec ~20:00Z), before merge
+
+Point 3 changed to tell only places whose `mayRefer` names the provider (tool/lib/notice/notice.mjs). On the converted
+proof (precision-26nov measure.mjs): told without need 255 → 152 (all 103 `outside` gone), missed 16 → 16, the same 16.
+On the tool's own unconverted proof (fixtures/notice-proof): told 652 → 292, told without need 540 → 195, **missed 0 →
+15** — real breaks (error kinds, swapped parameters, a renamed table, casts) whose only route to the user was a `^` place
+in code not yet brought into the standard. civicsmith's converted modules still hold 55,485 `^` places. Held for the owner; he chose
+"Decision: 2-C phased per module.": a `^`/`*` place tells as before until its module's conversion writes `cleared`. Worker findings on the places (estimates from the reader's code, not measured per place): about 70% the
+job can clear, 15–20% the tool could name instead of `^` (R6, R16, R17, R15 pass `[ANY]` though both kinds are known;
+R1's `any` traceable to its origin; S5 temp folders a tool fault), 5–8% truly outside (generic copy and compare, run-time
+paths, one call-by-name dispatcher). Jobs and compaction: 21 civicsmith job sessions since the switch, none compacted,
+fill at most 51%, median 28%; a job starts near 180k; rule 9 stops a job at 50%.
+
+## The fan-out's driver, and point 3 firing only on an interface change (7 Dec ~20:30Z, measured)
+
+civicsmith (113 converted modules): 56,008 `^` places (R1 24,418, three quarters in tests; R6 13,406; S4 9,084; R2 3,171;
+R17 2,444; R16 1,503; S5 607; R15 472; S3 290), 56 `*` (all R14); 109 modules hold one. Point-3 users reached *only*
+through `^`/`*`: setup-words 4 of 108 (107 declare it), test-support 29 of 93, record-grammar 21 of 93. So the fan-out is
+not reach: it is that a `^` place hears of *any* change to the provider's files. Naming the module (option 2) keeps 3,921
+of 3,929 pairs; it does not cut the fan-out.
+Experiment, not merged: point 3 fires only where an item of the provider changed, except S5/S6 places (they depend on
+file contents). Converted proof: told without need 255 → 208 (`outside` 103 → 56), missed 16 → 16, the same. Unconverted
+proof: told 652 → 420, told without need 540 → 323, missed 0 → 15 — the 15 of the same kinds the 26 Nov rule already
+leaves to tests for a precise use (an error kind, two same-kind parameters swapped, a renamed table, a cast).

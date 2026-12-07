@@ -93,6 +93,34 @@ test('push first brings in the tool\'s own commits on the remote branch (a start
   assert.equal(remote(root, 'job/orders/1'), other);
 });
 
+test('a conversion job\'s push marks its module\'s uses file cleared, and the mark stays; an ordinary job\'s does not set it', () => {
+  const root = product();
+  const gh = fakeGitHub();
+  const { ctx } = ctxFor(root, gh);
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  commit(root, { 'src/orders/index.mjs': 'export const o = 2;\n' });
+  const pr = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh.addComment('o/product', pr.number, block(JOB_MARK, { module: 'orders', work: ['R2'], kind: 'ordinary' }));
+  assert.equal(push(ctx, { _: [] }), 0);
+  const read = () => JSON.parse(git(['show', 'HEAD:process/modules/orders.uses.json'], { cwd: root }));
+  assert.equal(read().cleared, undefined);
+  const root2 = product();
+  const gh2 = fakeGitHub();
+  const { ctx: ctx2 } = ctxFor(root2, gh2);
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root2 });
+  commit(root2, { 'src/orders/index.mjs': 'export const o = 2;\n' });
+  const pr2 = gh2.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh2.addComment('o/product', pr2.number, block(JOB_MARK, { module: 'orders', work: ['conversion: bring the module into the coding standard'], kind: 'conversion' }));
+  assert.equal(push(ctx2, { _: [] }), 0);
+  assert.equal(JSON.parse(git(['show', 'HEAD:process/modules/orders.uses.json'], { cwd: root2 })).cleared, true);
+  // A later ordinary push keeps the mark.
+  gh2.s.comments.length = 0;
+  gh2.addComment('o/product', pr2.number, block(JOB_MARK, { module: 'orders', work: ['R2'], kind: 'ordinary' }));
+  commit(root2, { 'src/orders/index.mjs': 'export const o = 3;\n' });
+  assert.equal(push(ctx2, { _: [] }), 0);
+  assert.equal(JSON.parse(git(['show', 'HEAD:process/modules/orders.uses.json'], { cwd: root2 })).cleared, true);
+});
+
 test('push keeps to the role\'s share of GitHub\'s six pushes a minute to the repository; branch counts as a push', () => {
   const root = product();
   const { ctx, out } = ctxFor(root, fakeGitHub(), { role: 'job' });

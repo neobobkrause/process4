@@ -189,6 +189,12 @@ function warnUncommitted(ctx) {
 // (civicsmith, 7 Dec 2026: a job and the coordinator each had a first push refused as non-fast-forward). Only the
 // commits on the remote's first-parent line are read: a restart merge's second parent is the tranche's, already merged.
 // Any other commit there is someone else's: nothing is brought in, and the push is refused as before, never forced.
+// Whether the branch's job is a conversion, read from the job block on its open pull request.
+function isConversion(ctx, name) {
+  const pr = ctx.gh.prForBranch(ctx.slug, name);
+  return !!pr && ctx.gh.comments(ctx.slug, pr.number).some((c) => parseBlock(c.body, JOB_MARK)?.data?.kind === 'conversion');
+}
+
 const TOOL_COMMIT = /^(Start (job|work|drop)\/\S+|Merge \S+ into \S+ at a restart \(bring it onto the current version\))$/;
 function bringToolCommitsIn(ctx, name) {
   const cwd = ctx.root;
@@ -227,7 +233,7 @@ export function push(ctx, a) {
   const same = sames.map((item, i) => ({ item: String(item), why: String(words.same[i]).trim() }));
   const job = name.match(JOB)?.[1] ?? null;
   bringToolCommitsIn(ctx, name);
-  const changedUses = writeUsesFiles(ctx, name, { job });
+  const changedUses = writeUsesFiles(ctx, name, { job, conversion: job ? isConversion(ctx, name) : false });
   pushPace(ctx);
   git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root });
   const sha = git(['rev-parse', 'HEAD'], { cwd: ctx.root });
