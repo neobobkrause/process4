@@ -94,10 +94,15 @@
 // `chain` the sets it was formed from back to a whole one. A whole set completes as before. A set no longer kept (superseded,
 // or dropped while arriving) has its events retired to small stubs by the object; the fold reads a stub as the part it stands
 // for (it reads no row), so a refold gives the same state. An old log folds exactly as under v15.
+// v17: a job blocked again (blocked, unblocked, blocked) is a second block, keyed by its own instance (tool jobevents.mjs
+// blockInstance), so it now reaches the log instead of 409ing. "Blocked twice" is the design's: a new block naming a module an
+// ENDED block of the same job named (design part 4 §10), not any second job.blocked; a job.blocked while the job is still
+// blocked re-asserts or widens that block (its `by` unioned, no second block, no step). An old log folds as before save that
+// a re-assertion no longer counts as blocked twice.
 import { step } from './transition.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
-export const REDUCER_VERSION = 16;
+export const REDUCER_VERSION = 17;
 
 // The bounded tail of s.effects_log kept in the folded state (PR 3 ruling (6)): the log is a diagnostic readout, never read back
 // by the fold, so an old entry falling off it changes no state.
@@ -350,6 +355,12 @@ function queuePre(s, ev) {
   logEffect(s, { seq: ev.seq, at: ev.at, module: null, pr: ev.body.pr, kind: ev.kind, effects: [], flags: ['lifecycle-before-opened'], holds: [] });
 }
 
+// A block ends: the modules it named are kept, so a later block naming one of them is "blocked twice" (v17).
+function endBlock(j) {
+  if (j.blocked) j.blocked_past = [...new Set([...(j.blocked_past || []), ...[].concat(j.blocked.by)])];
+  j.blocked = null;
+}
+
 // A job's block holds until a job of each module it names merges after the block was recorded (build text 5 §5; the GitHub
 // path's blockOf). Called on each merge: the merged module is struck from every open job's block recorded before it, and a
 // block with nothing left to wait for ends.
@@ -360,7 +371,7 @@ function endBlocks(s, module, at) {
     const by = [].concat(o.blocked.by);
     if (!by.includes(module)) continue;
     const done = new Set([...(o.blocked.ended || []), module]);
-    if (by.every((m) => done.has(m))) { o.blocked = null; unblocked.push(String(o.pr)); }
+    if (by.every((m) => done.has(m))) { endBlock(o); unblocked.push(String(o.pr)); }
     else o.blocked.ended = [...done];
   }
   return unblocked; // the prs whose block just ended (derived-unblock), so the machine can take each dependent back to in-progress
@@ -579,16 +590,23 @@ export function apply(s, ev) {
     case 'job.blocked': {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
+      const by = [].concat(b.by);
+      if (j.blocked) { // the block still in force, re-asserted or widened (v17): one block, its `by` unioned, no step
+        const all = [...new Set([...[].concat(j.blocked.by), ...by])];
+        j.blocked = { ...j.blocked, by: all.length === 1 ? all[0] : all, why: b.why || j.blocked.why };
+        break;
+      }
       j.block_count = (j.block_count || 0) + 1;
       j.blocked = { by: b.by, why: b.why || '', at };
-      // A second block while already blocked-provider is the "blocked twice" design question (→ held-flaw).
-      if (s.modules[j.module]) routeStep(s, j.module, 'job.blocked', b, { blocked_twice: j.block_count >= 2 }, ev, b.pr);
+      // Blocked twice by the same other module (an ended block of this job named it; design part 4 §10): the machine reads it.
+      const twice = by.some((m) => (j.blocked_past || []).includes(m));
+      if (s.modules[j.module]) routeStep(s, j.module, 'job.blocked', b, { blocked_twice: twice }, ev, b.pr);
       break;
     }
     case 'job.unblocked': {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
-      j.blocked = null;
+      endBlock(j);
       if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: doneOf(s, j.module), pass_stands: passStands(j) }, ev, b.pr);
       break;
     }

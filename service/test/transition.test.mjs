@@ -674,7 +674,7 @@ test('done fed to job.closed — a nothing-to-change close settles where the sto
   assert.equal(fold([...run, tev(7, 'job.closed', { pr: 2 })]).modules.c.build_state, 'needs-work'); // a plain close: work stands
 });
 
-test('reducer version bumped to 16 for the refold (the uses index corrections: change sets, uses.current)', () => { assert.equal(REDUCER_VERSION, 16); });
+test('reducer version bumped to 17 for the refold (a re-block keyed by its instance; a re-assertion is one block)', () => { assert.equal(REDUCER_VERSION, 17); });
 
 test('PR 6 — a block\'s end lands at ready-to-merge where the job\'s recorded pass stands (pass_stands), else in-progress', () => {
   let r = S('blocked-provider', 'job.unblocked', {}, { pass_stands: true });

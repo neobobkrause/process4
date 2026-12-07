@@ -41,7 +41,7 @@ test('push --blocked sends job.blocked with the block\'s by and why', () => {
   assert.equal(push(ctx, { _: ['dates refuses a leap day'], blocked: 'dates' }), 0);
   const ev = svc.posted.find((e) => e.kind === 'job.blocked');
   assert.ok(ev, 'a job.blocked event was posted');
-  assert.equal(ev.key, `import:job.blocked:${pr.number}`);
+  assert.equal(ev.key, `import:job.blocked:${pr.number}:2026-11-20T10:00:00Z`); // keyed by this block's instance
   assert.deepEqual(ev.body, { pr: pr.number, by: 'dates', why: 'dates refuses a leap day' });
 });
 
@@ -56,8 +56,27 @@ test('push --unblocked sends job.unblocked', () => {
   assert.equal(push(ctx, { _: [], unblocked: 'dates merged; going on' }), 0);
   const ev = svc.posted.find((e) => e.kind === 'job.unblocked');
   assert.ok(ev, 'a job.unblocked event was posted');
-  assert.equal(ev.key, `import:job.unblocked:${pr.number}`);
+  assert.equal(ev.key, `import:job.unblocked:${pr.number}:2026-11-20T10:00:00Z`);
   assert.deepEqual(ev.body, { pr: pr.number });
+});
+
+test('a job blocked, unblocked and blocked again sends two blocks under distinct keys, each end keyed by its block', () => {
+  // civicsmith capture, 7 Dec: the second block reused the first's key and the service refused it (409), so it never landed.
+  const root = makeRepo(serviceFiles());
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  const gh = fakeGitHub();
+  const svc = fakeService();
+  const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
+  gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh.s.time = '2026-12-04T10:28:00Z';
+  assert.equal(push(ctx, { _: ['needs acquisition'], blocked: 'dates' }), 0);
+  gh.s.time = '2026-12-06T23:46:00Z';
+  assert.equal(push(ctx, { _: [], unblocked: 'going on' }), 0);
+  gh.s.time = '2026-12-07T01:50:00Z';
+  assert.equal(push(ctx, { _: ['needs acquisition and provenance'], blocked: ['dates', 'prices'] }), 0);
+  const keys = svc.posted.filter((e) => /^job\.(un)?blocked$/.test(e.kind)).map((e) => e.key);
+  assert.deepEqual(keys, ['import:job.blocked:1:2026-12-04T10:28:00Z', 'import:job.unblocked:1:2026-12-04T10:28:00Z', 'import:job.blocked:1:2026-12-07T01:50:00Z']);
 });
 
 test('push on a work/ branch (not a job) sends no job event', () => {

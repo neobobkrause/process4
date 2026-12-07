@@ -11,3 +11,7 @@ Archived entries: `research-rounds-archive*.md`, moved there by `p4 doc archive`
   covered). Supersedes the held accounting patches of `build-plan-accounting-review-04dec.md`. PROCESS's three
   technical rulings recorded; DONE predicate PROPOSED. **OPEN: agreed model + first-cut spec, under owner critique,
   no marked decision yet.**
+- **The build-management audit (7 Dec)** — `build-management-audit-07dec.md`: six faults in the build plan and the slots,
+  verified against the code (refill only after a merge; an unknown-cause failure never escalates; panel vs pacer on a
+  ready-again job; a round never done; merge effects dropped on a terminal module; a re-block refused by the store). Fix 6
+  done; 2-5 PROCESS's to fix; 1 needs the owner's marked word. **OPEN.**

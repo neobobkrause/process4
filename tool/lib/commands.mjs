@@ -31,7 +31,7 @@ import { loadTree } from './notice/model.mjs';
 import { writeOut } from './notify.mjs';
 import { usesReading, writeUsesFiles } from './usescmd.mjs';
 import { isCopiesPath, isUsesPath, readUses, usesPath } from './usesfile.mjs';
-import { actingSession, sendJobEvent, sendModuleUses, sendTrancheDropped, sendUsesProjections } from './jobevents.mjs';
+import { actingSession, blockInstance, sendJobEvent, sendModuleUses, sendTrancheDropped, sendUsesProjections } from './jobevents.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
 const CANCELLED = ['cancelled', 'skipped'];
@@ -112,7 +112,7 @@ function writeJobRecord(ctx, n, data) {
   const had = ctx.gh.comments(ctx.slug, n).find((c) => parseBlock(c.body, RECORD_MARK));
   const kept = parseBlock(had?.body, RECORD_MARK)?.data?.notice_needs_no_change;
   const body = block(RECORD_MARK, { ...(kept && !data.notice_needs_no_change ? { notice_needs_no_change: kept } : {}), ...data });
-  if (had) ctx.gh.editComment(ctx.slug, had.id, body); else ctx.gh.addComment(ctx.slug, n, body);
+  return had ? ctx.gh.editComment(ctx.slug, had.id, body) : ctx.gh.addComment(ctx.slug, n, body);
 }
 
 // The declaration on a pull request (build text 5, section 5): one comment, `<!-- process4-meaning -->`, written only by
@@ -214,19 +214,22 @@ export function push(ctx, a) {
   const prOf2 = (what) => ctx.gh.prForBranch(ctx.slug, name) || fail(`${name} has no open pull request to ${what}`);
   if (a.blocked !== undefined) {
     const pr = prOf2('record the block on');
-    writeJobRecord(ctx, pr.number, { blocked: { by: by.length === 1 ? by[0] : by, why: words.reason } });
+    const written = writeJobRecord(ctx, pr.number, { blocked: { by: by.length === 1 ? by[0] : by, why: words.reason } });
     ctx.log(`recorded on pull request ${pr.number}: blocked by ${by.join(' and ')}`);
     // The live mirror (fail-safe, a no-op without a service): the job's block, so the store's open_no_session/owed views
-    // see it blocked. The body matches `state import`'s job.blocked (by, why).
-    if (JOB.test(name)) sendJobEvent(ctx, 'blocked', pr.number, { pr: pr.number, by: by.length === 1 ? by[0] : by, why: words.reason });
+    // see it blocked. The body matches `state import`'s job.blocked (by, why), and so does the key: this block's instance.
+    if (JOB.test(name)) sendJobEvent(ctx, 'blocked', pr.number, { pr: pr.number, by: by.length === 1 ? by[0] : by, why: words.reason }, { extra: blockInstance(written) });
   }
   if (a.unblocked !== undefined) {
     const pr = prOf2('record on');
-    writeJobRecord(ctx, pr.number, { unblocked: a.unblocked });
+    const was = jobRecordOf(ctx.gh.comments(ctx.slug, pr.number));
+    const ended = was?.data?.blocked ? blockInstance(was.comment) : null; // the block this ends, read before the write
+    const written = writeJobRecord(ctx, pr.number, { unblocked: a.unblocked });
     ctx.log(`recorded on pull request ${pr.number}: going on (${a.unblocked})`);
     // The live mirror (fail-safe, a no-op without a service): the block ended by ARCH's decision (design part 2 §3), so the
     // store clears it. `state import` has no job.unblocked (it reads only the record's current block); the live path sends it.
-    if (JOB.test(name)) sendJobEvent(ctx, 'unblocked', pr.number, { pr: pr.number });
+    // Keyed by the block it ends, so a later block's end is a fact of its own, not a duplicate of the first.
+    if (JOB.test(name)) sendJobEvent(ctx, 'unblocked', pr.number, { pr: pr.number }, { extra: ended ?? blockInstance(written) });
   }
   if (meaning.length || same.length) {
     const pr = prOf2(meaning.length ? 'declare the change of meaning on' : 'record the same domain and range on');
