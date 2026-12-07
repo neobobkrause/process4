@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd, dashboardCmd } from '../lib/reports.mjs';
-import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { git } from '../lib/util.mjs';
 
 // A state service held in memory: it answers GET /p/<product>/<view> with a canned value and records every call. Any
 // non-GET throws, so a report that writes would fail the test.
@@ -147,15 +148,37 @@ test('dashboard --html fetches the dashboard and anomalies views and prints the 
   assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
 });
 
-test('dashboard without --html still prints JSON and reads only /dashboard', () => {
+test('dashboard without --html still prints JSON; it reads /dashboard and what next-job\'s pick reads, never anomalies', () => {
   const svc = fakeService({ dashboard: { running: true, tranche: 't3', round: 2, jobs: { open: 1 } } });
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.equal(dashboardCmd(ctx, { now: '2026-12-01T00:00:00Z', _: [] }), 0);
   const text = out.join('\n');
   assert.ok(text.includes('"tranche": "t3"'), 'JSON output');
   assert.ok(!text.includes('<!doctype html>'), 'no HTML');
-  assert.ok(svc.seen.every((s) => s.startsWith('GET /p/proddy/dashboard')), svc.seen.join(' '));
-  assert.equal(svc.seen.length, 1, 'anomalies is not fetched without --html');
+  assert.ok(svc.seen[0].startsWith('GET /p/proddy/dashboard'), svc.seen.join(' '));
+  assert.ok(svc.seen.every((s) => s.startsWith('GET ') && !s.includes('/anomalies')), svc.seen.join(' '));
+  // this fake answers no /records, so next-job's pick cannot be worked out: the panel says so, and names no job
+  const d = JSON.parse(text);
+  assert.equal(d.jobs.next, null);
+  assert.match(d.jobs.next_why, /^cannot say: next-job's pick could not be worked out/);
+});
+
+// G6c (simulator-findings-07dec): the panel's next job is next-job's own pick, not the /next view's conversions-only one. Both
+// modules converted on GitHub; orders has R2 not yet met; the store's dashboard view names dates' conversion.
+test('dashboard names next-job\'s pick as the next job, over the view\'s conversions-only answer, and writes nothing', () => {
+  const records = { round: { data: { tranche: 't3', round: 1, modules: [] }, words: '' }, 'standing-notes': { data: { notes: [] }, words: '' }, 'waiting-work': { data: { work: [] }, words: '' } };
+  const dashboard = { running: true, tranche: 't3', round: 1, slots: { number: 8, in_use: 0 }, jobs: { open: 0, next: { module: 'dates', kind: 'conversion' }, next_why: null } };
+  const svc = fakeService({ dashboard, records, 'build-states': {}, 'build-plan': {}, next: { charter: { kind: 'ordinary', n: null, words: 'Refactor', notices: 'hold', fed: true } } });
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']);
+  const root = serviceRepo();
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  assert.equal(dashboardCmd(ctx, { _: [] }), 0);
+  const d = JSON.parse(out.join('\n'));
+  assert.deepEqual(d.jobs.next, { module: 'orders', kind: 'ordinary' });
+  assert.equal(d.jobs.next_why, null);
+  assert.ok(svc.seen.every((s) => s.startsWith('GET ')), svc.seen.join(' '));
 });
 
 test('a report fails plainly when no state service is configured, and makes no call', () => {

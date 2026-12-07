@@ -17,6 +17,7 @@ import { create, mark } from '../lib/state.mjs';
 import { Fail, git } from '../lib/util.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, write } from './helpers.mjs';
 import { withUsesFiles } from './usesfiles.mjs';
+import { memoryStore } from './usesservice.mjs';
 
 // GitHub in memory, each module's conversion merged before the test began: each may be told (the owner's decision A).
 const convertedGitHub = () => { const gh = fakeGitHub(); converted(gh, ['dates', 'orders', 'report']); return gh; };
@@ -167,6 +168,51 @@ test('notify tells the users of a changed item, found in their uses files: their
   assert.equal(waitingWork(gh).work.length, 3);
   assert.equal(gh.s.comments.length, count);
   assert.deepEqual(noticeComments(gh, 7), notices);
+});
+
+// G1 of simulator-findings-07dec: on a store product the waiting work is the store's record, which next-job, open and
+// round-done read (recordstore.mjs); notify wrote it to the GitHub issue, so a told module with no open job was never offered.
+test('on a store product notify writes the waiting work to the store\'s record, not the GitHub issue; not recorded, it fails, and a re-run writes it', () => {
+  const root = makeRepo(productFiles());
+  write(root, { 'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] }, state: { url: 'https://svc.example', product: 'proddy' } }) });
+  git(['commit', '-q', '-am', 'the store'], { cwd: root });
+  const gh = convertedGitHub();
+  const svc = memoryStore({ product: 'proddy' });
+  mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  const stored = () => svc.call(null, '/p/proddy/records')['waiting-work']?.data;
+  // the store takes the notices but not the waiting-work record: the command fails, saying what it did and to run it again
+  const call = svc.call;
+  ctx.serviceCall = (cfg, path, o = {}) => { if (o.body?.kind === 'record.put') { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; } return call(cfg, path, o); };
+  assert.throws(() => notifyCmd(ctx, 7), (e) => e instanceof Fail && e.notRecorded
+    && /wrote the notices of pull request 7 on GitHub, but the store did not record the waiting-work record .*run the same command again once the store answers/.test(e.message));
+  assert.equal(stored(), undefined);
+  assert.ok(!svc.log.some((e) => e.kind === 'notify.done'), 'the store holds the fan-out owed until all of it is recorded');
+  ctx.serviceCall = call;
+  out.length = 0;
+  assert.equal(notifyCmd(ctx, 7), 0);
+  assert.deepEqual(stored().work, [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7 }, { module: 'report', kind: 'notice', from: 'dates', merged: 7 }]);
+  assert.equal(gh.s.issues.length, 0, 'no GitHub shared-state issue is made or written');
+  assert.equal(waitingWork(gh), undefined);
+  assert.match(out.join('\n'), /waiting work: orders \(notice from dates\), report \(notice from dates\)/);
+  assert.deepEqual(svc.log.filter((e) => e.kind === 'notice.arrived').map((e) => JSON.parse(e.body).module), ['orders', 'report']);
+  assert.ok(svc.log.some((e) => e.kind === 'notify.done'));
+  // a third run writes nothing new: the record is as the store holds it
+  const puts = () => svc.log.filter((e) => e.kind === 'record.put').length;
+  const before = puts();
+  assert.equal(notifyCmd(ctx, 7), 0);
+  assert.equal(puts(), before);
+  // report's conversion merges: its notices are cleared from the store's record, orders' stays
+  git(['checkout', '-q', '-b', 'job/report/8'], { cwd: root });
+  commit(root, { 'src/report/index.mjs': `${baseFiles()['src/report/index.mjs']}// converted\n` }, 'the conversion');
+  git(['checkout', '-q', 'main'], { cwd: root });
+  git(['merge', '-q', '--no-ff', '-m', 'Merge pull request #8', 'job/report/8'], { cwd: root });
+  gh.s.prs.push({ number: 8, state: 'closed', merged_at: '2026-11-20T11:00:00Z', merge_commit_sha: git(['rev-parse', 'HEAD'], { cwd: root }), head: { ref: 'job/report.8', sha: 'h'.repeat(40) }, base: { ref: 'main' } });
+  gh.addComment('o/product', 8, block(JOB_MARK, { module: 'report', work: ['conversion'], kind: 'conversion' }));
+  out.length = 0;
+  assert.equal(notifyCmd(ctx, 8), 0);
+  assert.deepEqual(stored().work.map((w) => w.module), ['orders']);
+  assert.match(out.join('\n'), /1 notice\(s\) waiting for report cleared, as its conversion \(pull request 8\) merged/);
 });
 
 test('notify adds a notice to a told user\'s open job block, once, and the rest to waiting work', () => {

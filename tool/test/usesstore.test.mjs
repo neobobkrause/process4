@@ -18,9 +18,9 @@ import { notifyCmd, relatedCmd } from '../lib/notify.mjs';
 import { blobId, readStoreUses, readerPin, usesSet } from '../lib/usesstore.mjs';
 import { readUses, usesText } from '../lib/usesfile.mjs';
 import { reassemble, rowNames, usesRows, usesSlices } from '../../service/src/usesrows.mjs';
-import { block } from '../lib/github.mjs';
+import { block, parseBlock } from '../lib/github.mjs';
 import { JOB_MARK } from '../lib/round.mjs';
-import { create } from '../lib/state.mjs';
+import { create, mark } from '../lib/state.mjs';
 import { readSpool, clearSpool } from '../lib/spool.mjs';
 import { git } from '../lib/util.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, write } from './helpers.mjs';
@@ -240,7 +240,9 @@ test('notify tells the same from the store\'s rows as from the uses files, on ei
     const { ctx, out } = ctxFor(root, gh, serviceCall ? { serviceCall } : {});
     assert.equal(notifyCmd(ctx, 7), 0);
     git(['checkout', '-q', '--', 'process.json'], { cwd: root });
-    return { out, comments: gh.s.comments.map((c) => c.body) };
+    // the waiting work is where the backend keeps the records (recordStore): the GitHub issue, or the store
+    const waiting = serviceCall ? serviceCall(null, '/p/proddy/records')['waiting-work'].data : parseBlock(gh.s.comments.find((c) => parseBlock(c.body, mark('waiting-work'))).body, mark('waiting-work')).data;
+    return { out, waiting, comments: gh.s.comments.filter((c) => !parseBlock(c.body, mark('waiting-work'))).map((c) => c.body) };
   };
   const github = run(null, 'github');
   const files = run(store().call);
@@ -257,6 +259,9 @@ test('notify tells the same from the store\'s rows as from the uses files, on ei
   assert.deepEqual(fromStore.comments, files.comments);
   assert.deepEqual(same(files), github.out);
   assert.deepEqual(files.comments, github.comments);
+  assert.deepEqual(fromStore.waiting, github.waiting);
+  assert.deepEqual(files.waiting, github.waiting);
+  assert.deepEqual(github.waiting.work.map((w) => w.module), ['orders', 'report']);
   assert.match(github.out.join('\n'), /TOLD orders/);
   // a set missing a slice is not read: that module comes from its file, and the notices are the same
   const part = store();

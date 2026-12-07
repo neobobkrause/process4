@@ -11,8 +11,9 @@ const test = (n, pass = true, dt = 1) => a('test', 'job', [n, { pass }], dt);
 const only = (unmet) => ({ convertedModules: MODULES, unmet });
 
 export const SCENARIOS = {
-  // G1, G7: a merge whose notice tells modules with no open job writes their waiting work to the GitHub issue; next-job reads
-  // the store's record, so neither module is offered, and round-done says the round is done.
+  // G1, G7 (cleared by the store decides, part 1): a merge whose notice tells modules with no open job used to write their
+  // waiting work to the GitHub issue, while next-job reads the store's record: neither module was offered, and round-done said
+  // done. Now notify writes it through the record store; the refill hands out one, and round-done says not done.
   notice: { product: only({ orders: 1 }), acts: [handout(), work(2, true), test(2), a('ready', 'job', [2]), a('merge', 'arch', [2])] },
   // G3 (cleared by decision 6): a test run made in a store outage used to wait in the job session's spool, lost when the session
   // was archived. Now the test fails, not recorded; the job runs it again once the store answers, which records the run.

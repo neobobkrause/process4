@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import { askCmd, answer, fit, ASK_MAX } from '../lib/interface.mjs';
 import { main } from '../p4.mjs';
 import { Fail } from '../lib/util.mjs';
-import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { git } from '../lib/util.mjs';
 
 function fakeService(answers = {}) {
   const seen = [];
@@ -22,9 +23,9 @@ function fakeService(answers = {}) {
 
 const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
 const serviceRepo = () => makeRepo({ ...productFiles(), 'process.json': config(STATE) });
-const ask = (answers, a) => {
+const ask = (answers, a, gh = fakeGitHub()) => {
   const svc = fakeService(answers);
-  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  const { ctx, out } = ctxFor(serviceRepo(), gh, { serviceCall: svc.call });
   assert.equal(askCmd(ctx, { _: [], ...a }), 0);
   return { text: out.join('\n'), seen: svc.seen };
 };
@@ -56,19 +57,56 @@ const PLAN = {
   archive_owed: [{ pr: 7, module: 'm0', session: 'S7', on: 'merge', at: '2026-12-06T09:30:00Z' }], notices_owed: [{ pr: 7, module: 'm0', at: '2026-12-06T09:30:00Z' }],
 };
 
+// A product whose tranche branch holds its modules (readView reads them there), both converted on GitHub; orders has R2 not
+// yet met, so next-job's pick is orders' ordinary work, while the store's /next view (NEXT) names a conversion.
+const RECORDS = { round: { data: { tranche: 't3', round: 1, modules: [] }, words: '' }, 'standing-notes': { data: { notes: [] }, words: '' }, 'waiting-work': { data: { work: [] }, words: '' } };
+function pickRepo() {
+  const root = serviceRepo();
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  return root;
+}
+const askPicked = (answers, a, records = RECORDS) => {
+  const svc = fakeService({ records, 'build-states': {}, ...answers });
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']);
+  const { ctx, out } = ctxFor(pickRepo(), gh, { serviceCall: svc.call });
+  assert.equal(askCmd(ctx, { _: [], ...a }), 0);
+  return { text: out.join('\n'), seen: svc.seen };
+};
+
 test('ask next: the next start, the merges with what holds each, what is not ready, design questions, untracked jobs, slots', () => {
-  const { text, seen } = ask({ next: NEXT, 'merge-queue': QUEUE, 'build-plan': PLAN }, { _: ['next'] });
+  const { text, seen } = askPicked({ next: NEXT, 'merge-queue': QUEUE, 'build-plan': PLAN }, { _: ['next'] });
   assert.match(text, /^# ask next: what runs next/);
   assert.match(text, /halt: none/);
-  assert.match(text, /start next: m4 \(conversion\) — the earliest conversion/);
+  // the next start is next-job's own pick (a converted module's unmet requirement), not the view's conversions-only m4 (G6c)
+  assert.match(text, /start next: orders \(ordinary\) — next-job's pick: R2$/m);
+  assert.doesNotMatch(text, /start next: m4/);
   assert.match(text, /m2 \(2\): waits for m1 \(1\); ready 12 min/);
   assert.match(text, /mX \(9\): unknown — the store does not know its module's uses .*\[untracked\]/);
   assert.match(text, /m3 \(3, held-flaw\): held-flaw: a design question is with ARCH/);
   assert.match(text, /design questions with ARCH .*\n {2}m3/);
   assert.match(text, /untracked open jobs: 1 — the machine does not track it/);
   assert.match(text, /slots: 2 running/);
-  assert.ok(seen.every((s) => s.startsWith('GET ')));
-  assert.deepEqual(seen.map((s) => s.match(/proddy\/([a-z-]+)/)[1]), ['next', 'merge-queue', 'build-plan']);
+  assert.ok(seen.every((s) => s.startsWith('GET ')), 'ask next writes nothing: the store is told nothing, no round record');
+  assert.deepEqual(seen.map((s) => s.match(/proddy\/([a-z-]+)/)[1]).slice(-3), ['next', 'merge-queue', 'build-plan']);
+});
+
+test('ask next names a told module next-job would hand out (a notice waiting in the store\'s waiting-work record)', () => {
+  const met = { ...RECORDS, 'waiting-work': { data: { work: [{ module: 'dates', kind: 'notice', from: 'orders', merged: 7 }] }, words: '' } };
+  const { text } = askPicked({ next: NEXT, 'merge-queue': QUEUE, 'build-plan': PLAN }, { _: ['next'] }, met);
+  assert.match(text, /start next: dates \(told\) — next-job's pick: notice from orders/);
+});
+
+test('ask next says it cannot say where next-job\'s pick cannot be worked out, rather than naming the view\'s conversion', () => {
+  const { text } = ask({ next: NEXT, 'merge-queue': QUEUE, 'build-plan': PLAN }, { _: ['next'] });
+  assert.match(text, /start next: none — cannot say: next-job's pick could not be worked out/);
+  assert.doesNotMatch(text, /start next: m4/);
+});
+
+test('ask next with the owner\'s stop names nothing, as next-job hands out nothing', () => {
+  const stopped = { ...RECORDS, stop: { data: { stopped: true, words: 'Instruction: stop.' }, words: '' } };
+  const { text } = askPicked({ next: NEXT, 'merge-queue': QUEUE, 'build-plan': PLAN }, { _: ['next'] }, stopped);
+  assert.match(text, /start next: none — the owner's stop stands: "Instruction: stop\."/);
 });
 
 test('ask next surfaces the halt and gating-unknown, and names nothing', () => {

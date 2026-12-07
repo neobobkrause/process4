@@ -14,25 +14,23 @@ fact under the same key and succeeds: merge of a merged pull request, close of a
 --blocked/--unblocked where the record says so, test whose record the store lacked (it runs nothing), open --module of an
 open job, state write. The simulator's roles run such a command again once the store answers (`world.mjs` w.owed).
 
-Runs behind it, after that change: eleven seeds, 3,000 generated steps (3 x 200, 8 x 300), and the reproductions. No act
-crashed. **G2, G5 and G8 held at every step; G3 lost no fact.** G1, G3 (twice), G4, G6 and G7 break; each has a short
-reproduction below and a `todo` test in the suite naming its work item. A difference seen while a command is owed its
-re-run is the store behind GitHub until it runs (the trace says how many are owed), not a violation.
+**Cleared by the store decides, part 1: G1, G6 (c), and the notice part of G7** (below). Runs behind it: eight seeds, 2,000
+generated steps (4 x 300, 4 x 200), and the reproductions. No act crashed. **G1, G2, G5 and G8 held at every step; G3 lost no
+fact; the panel's next job was next-job's pick at every step.** G3 (once), G4, G6 (a, b, d) and G7 break; each has a short
+reproduction below and a `todo` test in the suite naming its work item. A difference seen while a command is owed its re-run
+is the store behind GitHub until it runs (the trace says how many are owed), not a violation.
 
-## G1 Nothing stranded — a notice to a module with no open job is never work
-Reproduction `notice` (every module converted, only `orders` with work): ARCH hands out orders (2); its job changes
-`order`'s stated type, tests, marks ready; ARCH merges it. notify tells `stock` and `report`, which have no open job.
-After the merge both have work by the design, unfrozen, and next-job offers neither ("tool absent; store needs-work").
-- Cause: notify writes a told module's waiting work to the GitHub issue on every backend — `tool/lib/notify.mjs:337-342`
-  (`readRecords(ctx.gh, …)`, `writeRecord(ctx.gh, …)`), and its conversion clear at `notify.mjs:349-357`. next-job and
-  open read the waiting work from the store's records (`tool/lib/commands.mjs:1068`, `:487`; `tool/lib/round.mjs:180`).
-  The store has the notice (`notice.arrived`, sent at `notify.mjs:327`) but holds no work line for it, so the picker never
-  sees it; a later job of the module is opened without it, and the store's DONE predicate then takes that job as having
-  taken the notice up (`service/src/reducer.mjs:223`), settling the module at the next boundary (seen in a long run).
-- Cleared (decision 6): a job whose session was archived while the listing that says so waited in ARCH's spool was shown
-  to no one; now `sessions` fails, not recorded, and ARCH runs it again once the store answers.
-- Fix category: **store decides** — notify records waiting work through the store (`recordStore`), or the store derives
-  a notice's work from `notice.arrived` and next-job reads it there.
+## G1 Nothing stranded — cleared (the store decides, part 1)
+Reproduction `notice` (every module converted, only `orders` with work): ARCH merges orders' job, whose notice tells `stock`
+and `report`, which have no open job. notify wrote their waiting work to the GitHub issue on every backend, while next-job,
+open and round-done read it from the store: neither was offered, and round-done said done. Now notify reads and writes the
+waiting-work record, and clears a converted module's notices, through the record store (`notify.mjs`, `recordStore`): on a
+store product the notice's work is the store's record, the refill hands out `stock`, and round-done says not done; the GitHub
+backend is unchanged. A write the store does not take fails notify (decision 6), naming the notices it wrote on GitHub; its
+`notice.arrived` and `notify.done` now go last, so the store holds the fan-out owed until all of it is recorded. The store's
+DONE predicate (`reducer.mjs:217-230`) needed no change: a job opened after a notice carries it (open reads the same record),
+so "no signal after the newest job opened" again means the notice was taken up; no module was settled with a notice waiting
+in 2,000 steps. An ordinary test in the suite now. (Cleared earlier by decision 6: a session's archive waiting in a spool.)
 
 ## G3 Each fact once — two runs one fact (the spool part cleared)
 Cleared (decision 6): reproduction `spool` (a job tests in a store outage; the outage ends; its session is archived) lost the
@@ -60,7 +58,7 @@ used to hand out a job while the stop waited in the owner's spool. Now `state wr
 the stop record … run the same command again once the store answers"; the owner sets it again, and next-job declines. A
 `todo` no longer: an ordinary test in the suite.
 
-## G6 What is shown is what governs — four places the panel and the commands differ
+## G6 What is shown is what governs — three places the panel and the commands differ (c cleared)
 - (a) Reproduction `shown`: a job's pass on a draft makes the panel and `ask` show "merges"; merge would not merge
   (GitHub refuses a draft); likewise after a push following a pass (the head moved, GitHub's run fails, the store still
   says ready). Cause: as G4 — `transition.mjs:194-196`; push sends only the module's uses (`commands.mjs:215`);
@@ -70,26 +68,29 @@ the stop record … run the same command again once the store answers"; the owne
   (`reducer.mjs:512`); DONE is proven only by a round record's verdict or a merged job with a pass
   (`reducer.mjs:217-230`); round open records verdicts only for modules with work or a job (`round.mjs:329-331`), and an
   imported conversion carries no test fact.
-- (c) The panel's and `ask next`'s "start next" come from the store's `/next` view, which names conversions only
-  (`views.mjs:423-467`, `:816`; `tool/lib/interface.mjs:80-93`); next-job picks the earliest work of any kind
-  (`round.mjs:484`): the panel says audit's conversion, next-job hands out orders.
+- (c) Cleared (the store decides, part 1): the panel's and `ask next`'s "start next" came from the store's `/next` view,
+  which names conversions only, while next-job picks the earliest work of any kind. The store cannot name that pick: a
+  converted module's work is its requirements not yet met at the tranche's newest commit, which only the repo holds. So the
+  panel (`p4 dashboard`, `reports.mjs` shownPick) and `ask next` (`interface.mjs`) now name next-job's own pick
+  (`commands.mjs` nextPick: chooseNext over storeView, telling the store nothing), or "cannot say" where it cannot be worked
+  out; one derivation, no view changed. `next-work` still prints the raw `/next` view.
 - (d) After a job's third failed run the store holds it `held-flaw`; the job passes and `ready` (which reads GitHub only,
   `commands.mjs:579-606`) marks it ready; GitHub shows it ready, the store not.
-- Fix category: **store decides** (one derivation every reader reads; the store told of `ready`, new heads, and settled
-  at bring-up from GitHub's facts).
+- Fix category: **store decides** (the store told of `ready`, new heads, and settled at bring-up from GitHub's facts).
 
-## G7 Rounds end — round-done reads a store that lags (the spool part cleared)
-- Reproduction `notice` (above): after the merge round-done says "done" while `stock` and `report` have notices waiting.
-  Cause: G1's. Seen too in long runs: the store settles at the boundary a module with a notice waiting.
-- Seen in long runs: round-done says done while a job whose pass is recorded is still a draft. Cause: G4's (the store holds a
-  pass `ready-to-merge`, which counts as finished).
-- Cleared (decision 6): reproduction `round` (round open while the store refuses writes) used to say "opened" while the round
-  record waited in ARCH's spool, its boundary folded late. Now round open fails, not recorded; ARCH opens it again once the
-  store answers, before any merge. Left for **counts not times**: a merge carries the round it is in
-  (`reducer.mjs:767-771`, `:286`).
-- Fix category: **store decides** (as G1, G4).
+## G7 Rounds end — round-done reads a store that lags (the spool and notice parts cleared)
+- Cleared: reproduction `notice` (G1's cause: round-done said done while `stock` and `report` had notices waiting), and the
+  spool part (decision 6: round open fails, not recorded; ARCH opens it again once the store answers).
+- Seen in long runs (seed 8): round-done says done while a job whose pass is recorded is still a draft. Cause: G4's (the
+  store holds a pass `ready-to-merge`, which counts as finished; a job blocked on it is carried).
+- Seen in long runs (seeds 1, 4; on main too): a job held-flaw after its third failed run runs `push --unblocked`; the store
+  takes `job.unblocked` as ARCH ending the work (`transition.mjs:234`, needs-work) though the job stays open on GitHub, and the
+  tool keeps it blocked from the round record (`round.mjs:306`), carried: round-done says done with the job open.
+- Left for **counts not times**: a merge carries the round it is in (`reducer.mjs:767-771`, `:286`).
+- Fix category: **store decides** (as G4; held-flaw ended only by ARCH, or the job closed with it).
 
 ## What held, and how hard it was pushed
+- G1: every module with work and no open job, unfrozen, was offered by next-job (or told to the store first).
 - G2: no job merged with a notice unanswered. The tool's merge reads the GitHub job block's notice count beside the store
   (`commands.mjs:785-786`); the gate refused such merges many times in the runs ("a notice reached … after its tests ran").
 - G5: no job handed out, opened or merged while the stop stood or the store could not be read, through outages of every

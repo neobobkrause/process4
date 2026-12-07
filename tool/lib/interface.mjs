@@ -16,11 +16,12 @@
 //   told <pr>         what merge <pr> told whom — each user told, the items and places, and whether each answered.
 // `happened` keeps its own sources (the job rows and the capped effects log): it answers the event-level history — runs, flags,
 // holds, untracked jobs — which the window, holding only declared modules' build_state moves for two rounds, does not.
-// Each answer reads the service's views only (next, merge-queue, build-plan, depends, happened, why, moved, told), binds nothing and is a new gate
-// nowhere (rule 2): it reshapes reads. Where the store lacks what a question needs, the answer says "cannot say" and why, never a
+// Each answer reads the service's views (next, merge-queue, build-plan, depends, happened, why, moved, told), binds nothing and is a new gate
+// nowhere (rule 2): it reshapes reads. `next` names next-job's own pick as the next start (reports.mjs shownPick: the records,
+// the tranche branch and GitHub's pull requests, as next-job reads them), so what is shown is what governs (G6c). Where the store lacks what a question needs, the answer says "cannot say" and why, never a
 // guess (the fail-safe-unknown bias): an undeclared module, no modules, or a service too old to answer a view (404).
 import { serviceView } from './stateservice.mjs';
-import { serviceCfg } from './reports.mjs';
+import { serviceCfg, shownPick } from './reports.mjs';
 import { Fail, fail } from './util.mjs';
 
 export const ASK_MAX = 8000;
@@ -75,9 +76,11 @@ const verdictWords = (r) => (r.verdict === 'merges' ? 'merges — nothing holds 
 const GATING = 'GATING UNKNOWN: no charter (focus) is recorded in the store; nothing is named and every planned module is held until ARCH\'s plan set or charter set feeds it (fail-safe)';
 const untrackedNote = 'the machine does not track it (its module undeclared, or its open refused: opened by hand or before the picker read the store); read off its own runs';
 
-// next: what runs next.
-function askNext(read) {
-  const n = read('next');
+// next: what runs next. The next start is next-job's own pick (`pick`, reports.mjs shownPick), the one derivation; the /next
+// view is read for the focus and gating it carries. Without a pick (a caller of answer() that passes none), the view's own.
+function askNext(read, pick = null) {
+  const v = read('next');
+  const n = pick ? { ...v, next: pick.next, why: pick.why, would_be: null, candidates: null } : v;
   const q = read('merge-queue');
   const p = read('build-plan');
   const ready = q.ready || [];
@@ -254,11 +257,11 @@ function askTold(read, pr) {
 }
 
 // The answer to one question as text, within max bytes. `read` reads one view (its transport injectable through ctx).
-export function answer(read, question, { module = null, since = null, round = null, pr = null, max = ASK_MAX } = {}) {
+export function answer(read, question, { module = null, since = null, round = null, pr = null, max = ASK_MAX, pick = null } = {}) {
   const title = `# ask ${question}${module ? ` ${module}` : pr != null ? ` ${pr}` : ''}`;
   let render;
   try {
-    render = question === 'next' ? askNext(read) : question === 'depends' ? askDepends(read, module)
+    render = question === 'next' ? askNext(read, pick) : question === 'depends' ? askDepends(read, module)
       : question === 'happened' ? askHappened(read, since) : question === 'why' ? askWhy(read, module)
         : question === 'moved' ? askMoved(read, round) : question === 'told' ? askTold(read, pr) : askAhead(read);
   } catch (e) {
@@ -285,6 +288,7 @@ export function askCmd(ctx, a) {
   if (since !== null && (typeof since !== 'string' || Number.isNaN(Date.parse(since)))) fail('say --since <time>, an ISO time');
   const cfg = serviceCfg(ctx);
   const at = { ...(typeof a.now === 'string' ? { now: a.now } : {}), ...(typeof a.asof === 'string' ? { asof: a.asof } : {}) };
-  ctx.log(answer(reader(ctx, cfg, at), question, { module, since, round, pr, max }));
+  const pick = question === 'next' && !at.asof ? shownPick(ctx) : null; // --asof reads the past: the view's own then
+  ctx.log(answer(reader(ctx, cfg, at), question, { module, since, round, pr, max, pick }));
   return 0;
 }
