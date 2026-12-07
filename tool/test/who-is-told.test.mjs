@@ -101,7 +101,17 @@ test('a constant\'s value within its stated type tells no one; with no stated ty
   const plain = run(5, 6);
   assert.deepEqual(plain.changed.map((c) => `${c.item}: ${c.changes}`), ['LIMIT: hands back differently']);
   assert.match(plain.changed[0].words, /hands back differently: 5 -> 6/);
-  assert.deepEqual(plain.told.map((t) => t.user), ['orders']);
+  // a changed stated type tells only where the user's uses no longer type-check (the owner's decision 1 of 7 Dec
+  // 2026): orders hands LIMIT back as a number, which 6 still is
+  assert.deepEqual(plain.told, []);
+  assert.deepEqual(plain.stillTypeChecks.map((x) => `${x.user} ${x.item}`), ['orders LIMIT']);
+  // a use that holds the value as 5 no longer type-checks against 6: told
+  const held = f(p(5));
+  held['src/orders/index.mjs'] += '/** @type {5} */\nexport const five = LIMIT;\n';
+  const [hb, ha] = sides(withUsesFiles(held), { ...withUsesFiles(held), 'src/dates/index.mjs': `${DATES()}${p(6)}` });
+  const told = notice(hb, ha, 'dates');
+  assert.deepEqual(told.told.map((t) => t.user), ['orders']);
+  assert.match(told.told[0].reasons[0].typeError, /^src\/orders\/index\.mjs:\d+ TS2322/);
   const typed = run(5, 6, true);
   assert.deepEqual(typed.changed, []);
   assert.deepEqual(typed.told, []);
@@ -125,7 +135,10 @@ test('describing tells no one only where the item\'s code is unchanged', () => {
   const [b3, a3] = sides(g, { ...g, 'src/dates/index.mjs': DATES() + STATED('return x;') });
   assert.deepEqual(notice(b3, a3, 'dates').changed, []);
   const [b4, a4] = sides(g, { ...g, 'src/dates/index.mjs': DATES() + STATED("return x + '';") });
-  assert.deepEqual(notice(b4, a4, 'dates').told.map((t) => t.user), ['orders']);
+  assert.deepEqual(notice(b4, a4, 'dates', { typeCheck: false }).told.map((t) => t.user), ['orders']);
+  // orders passes raw text and hands its answer back as unknown: its uses still type-check (the owner's decision 1 of 7
+  // Dec 2026), so it is not told
+  assert.deepEqual(notice(b4, a4, 'dates').told, []);
 });
 
 // civicsmith, 26 Nov 2026: a conversion that only stated types took away an item's "implicitly has an 'any' type" while a
@@ -300,10 +313,11 @@ test('notify: a mechanical edit does not tell a module whose files it changed an
   const root = makeRepo(withUsesFiles(files({ 'src/report/index.mjs': day('1') })));
   const gh = convertedGitHub();
   create(gh, 'o/product', ['waiting-work'], () => {});
-  // formatDay now takes text: one change covering dates and its one user, report, whose whole tests the record ran
+  // formatDay now takes days 1 to 31 only (a bound line, which tells every user): one change covering dates and its one
+  // user, report, whose whole tests the record ran
   mergedPR(root, gh, 'work/rename', {
-    'src/dates/index.mjs': DATES().replace('/** @param {number} n @returns {string} */', '/** @param {string} n @returns {string} */'),
-    'src/report/index.mjs': day("'1'"),
+    'src/dates/index.mjs': DATES().replace('/** @param {number} n @returns {string} */', '/** @param {number} n @returns {string} @bound n: 1 to 31 */'),
+    'src/report/index.mjs': day('2'),
   });
   const head = git(['rev-parse', 'work/rename'], { cwd: root });
   const record = { commit: head, scope: 'whole module', modules: ['dates', 'report'], result: 'pass', passed: 3, failed: 0 };
@@ -323,8 +337,8 @@ test('notify: the whole-tests exception holds only for a record of the merged re
     create(gh, 'o/product', ['waiting-work'], () => {});
     const tested = git(['rev-parse', 'HEAD'], { cwd: root });
     mergedPR(root, gh, 'work/rename', {
-      'src/dates/index.mjs': DATES().replace('/** @param {number} n @returns {string} */', '/** @param {string} n @returns {string} */'),
-      'src/report/index.mjs': day("'1'"),
+      'src/dates/index.mjs': DATES().replace('/** @param {number} n @returns {string} */', '/** @param {number} n @returns {string} @bound n: 1 to 31 */'),
+      'src/report/index.mjs': day('2'),
     });
     const head = git(['rev-parse', 'work/rename'], { cwd: root });
     gh.addComment('o/product', 7, block(TEST_MARK, record({ head, tested })));
@@ -420,9 +434,9 @@ test('a uses file in the oldest form the tool wrote is read by check and notify 
   assert.deepEqual(c.cannotTell.filter((x) => /^src\/u\/index\.mjs:/.test(x.at) && ['R14', 'R1', 'R4'].includes(x.code)), []);
   // notify: Row's id changes kind, a member u's code does not read. The oldest file says nothing of what u does with
   // a Row, so its uses read as the whole value and u is told of Row; today's file says u reads only `name`, and u is
-  // not told of Row
+  // not told of Row (the lookup alone: with the type checker, u's uses of Row still type-check either way)
   const changed = OLD_P.replace('id: number', 'id: string');
-  const told = (f) => { const [b, a] = sides(f, { ...f, 'src/p/index.mjs': changed }); return notice(b, a, 'p').told.find((t) => t.user === 'u')?.reasons ?? []; };
+  const told = (f) => { const [b, a] = sides(f, { ...f, 'src/p/index.mjs': changed }); return notice(b, a, 'p', { typeCheck: false }).told.find((t) => t.user === 'u')?.reasons ?? []; };
   const byOld = told(old);
   assert.ok(byOld.some((r) => r.item === 'Row'), JSON.stringify(byOld));
   const now = withUsesFiles(product(null));
@@ -460,4 +474,82 @@ test('an R14 place refers to no product module, in a file of any tool\'s writing
   // facility the classification left out waits on the module itself. Read now, only the unresolved name hears of p.
   const older = { ...now, outside: [...now.outside.map((o) => ({ ...o, mayRefer: ['*'] })), { rule: 'R14', file: 'src/u/index.mjs', side: 'code', line: 2, mayRefer: ['*'], waitsOn: 'this module', tests: [] }] };
   assert.deepEqual(heard({ ...f, 'process/modules/u.uses.json': older }), ['R14 src/u/index.mjs:1']);
+});
+
+// ---- a changed stated type tells only where the user's uses no longer type-check (the owner's decision 1 of 7 Dec 2026) ----
+
+test('a changed stated type tells a user only where its uses no longer type-check against it; a bound line tells every user', () => {
+  // keep only hands parseDay's answer on where any value is accepted
+  const f = withUsesFiles(files({
+    'process/modules/order.txt': 'dates\norders\nreport\nkeep\n',
+    'process/modules/keep.json': entry('keep'),
+    'src/keep/index.mjs': "import { parseDay } from '../dates/index.mjs';\n/** @param {string} t @returns {unknown} */\nexport const keep = (t) => parseDay(t);\n",
+  }));
+  const run = (dates) => { const [b, a] = sides(f, { ...f, 'src/dates/index.mjs': dates }); return notice(b, a, 'dates'); };
+  const told = (r) => r.told.map((t) => t.user);
+  // a parameter widened: every caller still passes text, which it still accepts
+  const wide = run(DATES().replace('@param {string} text', '@param {string | number} text'));
+  assert.deepEqual(wide.changed.map((c) => `${c.item}: ${c.changes}`), ['parseDay: accepts more']);
+  assert.deepEqual(told(wide), []);
+  assert.deepEqual(wide.stillTypeChecks.map((x) => `${x.user} ${x.item}`), ['orders parseDay', 'keep parseDay']);
+  // a parameter narrowed: orders and keep pass any text, which it no longer accepts
+  const narrow = run(DATES().replace('@param {string} text', "@param {'1' | '2'} text"));
+  assert.deepEqual(told(narrow), ['orders', 'keep']);
+  assert.match(narrow.told[0].reasons[0].typeError, /^src\/orders\/index\.mjs:3 TS2345/);
+  assert.equal(narrow.stillTypeChecks, undefined);
+  // what it hands back may now be null: orders adds 1 to it and is told; keep hands it on as unknown and is not
+  const nul = run(DATES().replace('@returns {number}', '@returns {number | null}'));
+  assert.deepEqual(told(nul), ['orders']);
+  assert.match(nul.told[0].reasons[0].typeError, /^src\/orders\/index\.mjs:3 TS\d+/);
+  assert.deepEqual(nul.stillTypeChecks.map((x) => `${x.user} ${x.item}`), ['keep parseDay']);
+  assert.match(noticeText(nul), /the type checker now finds: src\/orders\/index\.mjs:3 TS\d+[^\n]*\n {2}NOT TOLD keep of dates parseDay \(hands back differently\): its uses still type-check, at src\/keep\/index\.mjs:1 \(top level\), src\/keep\/index\.mjs:3 keep/);
+  // a value the checker does not judge, written into text: told where its kind changed
+  const g = withUsesFiles(files({
+    'process/modules/order.txt': 'dates\norders\nreport\nshow\n',
+    'process/modules/show.json': entry('show'),
+    'src/show/index.mjs': "import { parseDay } from '../dates/index.mjs';\n/** @param {string} t @returns {string} */\nexport const show = (t) => `day ${parseDay(t)}`;\n",
+  }));
+  const [gb, ga] = sides(g, { ...g, 'src/dates/index.mjs': DATES().replace('@returns {number}', '@returns {number[]}').replace('return Number(text);', 'return [Number(text)];') });
+  const shown = notice(gb, ga, 'dates');
+  assert.ok(shown.told.some((t) => t.user === 'show'), JSON.stringify(shown.stillTypeChecks));
+  assert.match(shown.told.find((t) => t.user === 'show').reasons[0].typeError, /^src\/show\/index\.mjs:3 a value of kind number\[\] \(was number\) stands where any value is taken/);
+  // a bound line tells every user of the item, whether or not its uses type-check
+  const bound = run(DATES().replace(' * @returns {number}', ' * @returns {number}\n * @bound text: a day, 1 to 31'));
+  assert.deepEqual(bound.changed.map((c) => `${c.item}: ${c.changes}`), ['parseDay: bound changed']);
+  assert.deepEqual(told(bound), ['orders', 'keep']);
+  assert.equal(bound.stillTypeChecks, undefined);
+  // a type change and a bound line in one item: every user
+  const both = run(DATES().replace(' * @returns {number}', ' * @returns {number | null}\n * @bound text: a day, 1 to 31'));
+  assert.deepEqual(told(both), ['orders', 'keep']);
+  // a change named by ARCH's placed work tells every user too
+  const [b, a] = sides(f, { ...f, 'src/dates/index.mjs': DATES().replace('@param {string} text', '@param {string | number} text') });
+  assert.deepEqual(told(notice(b, a, 'dates', { named: [{ item: 'parseDay', line: 'days from 0; days from 1', found: 'named' }] })), ['orders', 'keep']);
+});
+
+test('a type error a changed type makes in another file of the user, holding no place, tells; where the checker cannot run, the user is told', () => {
+  const f = withUsesFiles(files({
+    'process/modules/order.txt': 'dates\norders\nreport\ncarry\n',
+    'process/modules/carry.json': entry('carry'),
+    'src/carry/index.mjs': "export * from './held.mjs';\nexport * from './later.mjs';\n",
+    'src/carry/held.mjs': "import { parseDay } from '../dates/index.mjs';\nexport const today = parseDay('1');\n",
+    'src/carry/later.mjs': "import { today } from './held.mjs';\n/** @returns {number} */\nexport const tomorrow = () => today + 1;\n",
+  }));
+  assert.deepEqual([...new Set(f['process/modules/carry.uses.json'].uses.filter((u) => u.item === 'parseDay').flatMap((u) => u.where.map((w) => w.file)))], ['src/carry/held.mjs']);
+  const after = { ...f, 'src/dates/index.mjs': DATES().replace('@returns {number}', '@returns {number | null}') };
+  // today takes the new kind in held.mjs, where it type-checks; the error stands in later.mjs, which holds no place of parseDay
+  const [b, a] = sides(f, after);
+  const r = notice(b, a, 'dates');
+  assert.deepEqual(r.told.map((t) => t.user), ['orders', 'carry']);
+  assert.match(r.told[1].reasons[0].typeError, /^src\/carry\/later\.mjs:3 TS/);
+  // a parameter widened, but the checker cannot read orders' files after the change: orders is told
+  const [b2, a2] = sides(f, { ...f, 'src/dates/index.mjs': DATES().replace('@param {string} text', '@param {string | number} text') });
+  const B = loadTree(b2), A = loadTree(a2);
+  assert.deepEqual(notice(B, A, 'dates').told, []);
+  assert.deepEqual(notice(B, A, 'dates').stillTypeChecks.map((x) => x.user), ['orders', 'carry']);
+  // the product after the change cannot be read by the checker
+  const B3 = loadTree(b2), A3 = loadTree(a2);
+  Object.defineProperty(A3, 'allFiles', { get() { throw new Error('cannot read'); } });
+  const failed = notice(B3, A3, 'dates');
+  assert.deepEqual(failed.told.map((t) => t.user), ['orders', 'carry']);
+  assert.equal(failed.stillTypeChecks, undefined);
 });

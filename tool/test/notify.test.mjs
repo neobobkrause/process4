@@ -760,14 +760,22 @@ export function make(o) { return { size: () => ${ret === 'number' ? 1 : "'1'"} }
   write(before, files('', 'number'));
   write(more, { ...files('', 'number'), 'src/p/index.mjs': p('; size?: number', 'number') });
   write(hidden, { ...files('', 'number'), 'src/p/index.mjs': p('; size?: number', 'string') });
-  const a = notice(before, more, 'p');
+  const a = notice(before, more, 'p', { typeCheck: false });
   assert.deepEqual(a.changed.map((e) => `${e.item}: ${e.changes}: ${e.tells}`), ['make: accepts more: true']);
   assert.deepEqual(a.told.map((t) => t.user), ['u']);
   assert.deepEqual(a.told[0].reasons.map((r) => `${r.item}: ${r.changes}`), ['make: accepts more']);
   // What make hands back changed too, though its written form (a handle kind, by name) did not: Thing.size tells its own users.
-  const b = notice(before, hidden, 'p');
+  const b = notice(before, hidden, 'p', { typeCheck: false });
   assert.deepEqual(b.changed.map((e) => `${e.item}: ${e.changes}: ${e.tells}`), ['Thing.size: hands back differently: true', 'make: accepts more: true']);
   assert.deepEqual(b.told.map((t) => t.user), ['u']);
+  // The type checker then asked (the owner's decision 1 of 7 Dec 2026): u still passes make what it did, which it still
+  // accepts, so u is not told, and the notice says why.
+  const c = notice(before, more, 'p');
+  assert.deepEqual(c.changed.map((e) => `${e.item}: ${e.changes}: ${e.tells}`), ['make: accepts more: true']);
+  assert.deepEqual(c.told, []);
+  assert.deepEqual(c.stillTypeChecks.map((x) => `${x.user} ${x.module} ${x.item}: ${x.changes}`), ['u p make: accepts more']);
+  assert.match(c.summary, /1 module\(s\) not told of 1 changed type\(s\) their uses still type-check against\./);
+  assert.match(noticeText(c), /NOT TOLD u of p make \(accepts more\): its uses still type-check, at src\/u\/index\.mjs/);
 });
 
 test('an unknown kind becoming known tells no one; any other difference in the same item still tells', () => {
@@ -1155,12 +1163,16 @@ const kindProduct = (p = KIND_P()) => ({
   'src/p/index.mjs': p,
   ...Object.fromEntries(Object.entries(KIND_USERS).map(([m, text]) => [`src/${m}/index.mjs`, text])),
 });
-/** The notice for p's change to `after`, each told user with its reasons that name an item. */
-function kindNotice(after, { files = withUsesFiles(kindProduct()), named = [] } = {}) {
+/**
+ * The notice for p's change to `after`, each told user with its reasons that name an item. The lookup member by member
+ * alone (typeCheck false), unless `typeCheck` is given: a changed stated type then tells only where the uses no longer
+ * type-check (the owner's decision 1 of 7 Dec 2026).
+ */
+function kindNotice(after, { files = withUsesFiles(kindProduct()), named = [], typeCheck = false } = {}) {
   const b = mkdtempSync(join(tmpdir(), 'p4-member-')), a = mkdtempSync(join(tmpdir(), 'p4-member-'));
   write(b, files);
   write(a, { ...files, 'src/p/index.mjs': after });
-  const r = notice(b, a, 'p', { named });
+  const r = notice(b, a, 'p', { named, typeCheck });
   return { r, told: Object.fromEntries(r.told.map((t) => [t.user, t.reasons.filter((x) => x.item).map((x) => x.item)]).filter(([, x]) => x.length)) };
 }
 
@@ -1190,6 +1202,20 @@ test('a member added to a kind tells only its whole-value users; one removed, ch
   n = kindNotice(KIND_P({ bound: 'total: whole cents, 0 or more' }));
   assert.equal(n.r.changed.find((c) => c.item === 'Quote').members, undefined);
   assert.deepEqual(n.told, { rd: ['Quote', 'quote'], nt: ['Quote', 'quote'], wh: ['Quote', 'quote'], rf: ['Quote', 'quote'] });
+  // With the type checker (the owner's decision 1 of 7 Dec 2026): of those the lookup finds, a changed stated type tells
+  // only the users whose uses no longer type-check. A member added: every use still type-checks, so no one is told.
+  n = kindNotice(KIND_P({ quote: '@property {number} total\n * @property {string} note\n * @property {number} extra' }), { typeCheck: true });
+  assert.deepEqual(n.told, {});
+  assert.deepEqual(n.r.stillTypeChecks.map((x) => `${x.user} ${x.item}`).sort(), ['rf Quote', 'rf quote', 'wh Quote']);
+  // total made text: rd hands it back as a number, so rd is told; wh and rf still type-check
+  n = kindNotice(KIND_P({ quote: '@property {string} total\n * @property {string} note', total: "'1'" }), { typeCheck: true });
+  assert.deepEqual(n.told, { rd: ['Quote'] });
+  assert.match(n.r.told[0].reasons[0].typeError, /^src\/rd\/index\.mjs:3 TS2322/);
+  assert.match(noticeText(n.r), /the type checker now finds: src\/rd\/index\.mjs:3 TS2322[^\n]*\n[^]*NOT TOLD wh of p Quote \(hands back differently\): its uses still type-check, at src\/wh\/index\.mjs:3/);
+  // a bound line still tells every user
+  n = kindNotice(KIND_P({ bound: 'total: whole cents, 0 or more' }), { typeCheck: true });
+  assert.deepEqual(Object.keys(n.told), ['rd', 'nt', 'wh', 'rf']);
+  assert.equal(n.r.stillTypeChecks, undefined);
 });
 
 test('a method added to a handle kind, or to a class, tells only the users of the whole value', () => {

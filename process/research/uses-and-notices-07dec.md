@@ -158,3 +158,20 @@ ARCH #67's history (87 merges, 4–7 Dec, one tranche of conversions): setup-wor
 record-grammar test-only; 4 real interface changes among 46 touched providers (2 widened, 2 narrowed, a member added, a
 type renamed), each a provider fix for a user; 39 conversions stating types. setup-words' word list is broadly typed
 (`key: string`, WordRow[]): an added word changes data only, never a stated type; about 20 users read WORD_ROWS directly.
+
+## Decision 1 built; uses data out of GitHub; a version move's restarts (7 Dec ~21:30Z)
+
+Decision 1 (the checker decides): a type-only change tells a user only where a type error is new in the user's files at
+its places, or a changed value now sits where any value is accepted (a template, a `+` making text, an any/unknown
+parameter: code that escapes the checker without being a place outside the standard; unsure, tell); checker failure
+tells. Converted proof: told 300 → 247, without need 208 → 155, missed the same 16; unconverted 420 → 417, the same 15.
+Uses data out of GitHub (worker, read-only): readers of uses files and what each needs (notify, related, scope, check,
+walk areas, push's rewrite and `cleared`, close, conversion report, drop, import/reconcile); the store keeps only the
+live set per module (no job-head set, no before side, superseded sets retired), so a per-push set keyed by commit,
+retained until the merge's notices are done, is needed first. Six steps, about 12 tool files and 4 service files.
+Main risk: the store becomes the only, unrebuildable home (re-reading every module takes about an hour); a backup of the
+uses rows must be part of the design. History keeps civicsmith's 512 MB unless rewritten (force-push is forbidden);
+removing the files from the tip saves every new clone's checkout.
+A version move-now restarts each open job (design part 3 §1): a session loads its tool copy and text at start. Its
+test record then stands no longer, because the head differs beyond the uses file (build text 5b §5): a move re-tests
+every open job though only the process config's version line changed.
