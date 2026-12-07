@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24640,
+      "bytes": 24616,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -846,7 +846,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 13075,
+      "bytes": 13042,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -2586,9 +2586,9 @@
       "path": "process/decisions/job-tests.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 5491,
+      "bytes": 6169,
       "header": null,
-      "lines": 55,
+      "lines": 61,
       "last_section": null,
       "homes": [
         {
@@ -3258,9 +3258,9 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 17504,
+      "bytes": 18799,
       "header": null,
-      "lines": 165,
+      "lines": 177,
       "last_section": null,
       "homes": [
         {

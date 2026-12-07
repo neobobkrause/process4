@@ -33,9 +33,12 @@
    lanes behind its requirements, and the job are how a change no type or bound shows reaches its users. Whether an item
    still gives the same answers is not asked; an accidental change of meaning is a bug in the provider, caught first by
    its own tests.
-3. **Describing is not changing; accepting more is.** An item's first means, at its conversion, tells no one; nor does a
-   new item. This carries decision 2 of 25 November (an unknown kind becoming known tells no one) and its union case
-   (decision 1B). Any change to what an item accepts, accepting more included, changes its domain and tells its users.
+3. **Describing is not changing; a changed type tells the users it breaks.** An item's first means, at its conversion,
+   tells no one; nor does a new item. This carries decision 2 of 25 November (an unknown kind becoming known tells no one)
+   and its union case (decision 1B). A change to an item's stated types, accepting more or less included, tells a user
+   only where the user's own uses no longer type-check against the new types, as the type checker finds at the places its
+   uses file names (decision 1 of 7 December 2026); a changed bound line, a removal, and a named or declared change tell
+   every user of the item.
    Where the job knows that an item the tool found changed has the same domain and range, it records that in its pull
    request, with one line why, and that item tells no one; every other changed item, named or declared item, and module
    told of any change is told as before. A told job that finds nothing to change closes and runs no test.
@@ -82,6 +85,13 @@ Item 8: on civicsmith, 77 of 181 finished ordinary jobs were told and had nothin
 the retest rule, 87 tells were needless (54 computed facts over-read, 33 a whole record held, the changed member never
 touched). Options: 0 no change; A measure on civicsmith first; B tell only the part used. Researched in
 `process/research/uses-and-notices-07dec.md` and `precision-26nov/`.
+Item 3, 7 Dec 2026: on civicsmith 16 of 77 told jobs that closed with nothing to change were told of a wider accept
+or a narrower limit the user already met (pull request 717). Options: 0 no change; A stop telling on "accepts more"
+save users that hand the function on or build its kind; B a narrowing tells only users the tool cannot show unaffected.
+The owner chose B where it can legitimately be expected correct, otherwise A. PROCESS's reading, shown to him: for a
+stated type it can, since the verdict is the type checker's on the user's own code, a premise the design already rests
+on, and code that escapes the checker is a place outside the standard; for a bound line, which no checker reads, it
+cannot, and every user stays told. Unproven until built and measured on the proof with no new miss.
 Items 6 and 7: the trial on process3-probes (26 Nov) found the facility list's first writing read as a change of the
 host's version, telling all six modules (a tool fault against the design), and that converting a product sends O(n²)
 notices by point 3 (1,596 in civicsmith's first pass of 8, about 20,700 over 204 modules). Options: for the first, 0 no
@@ -163,3 +173,5 @@ actually uses changed, as its uses data records it. Missed uses are fixed by mak
 (the coding standard, rigorous upkeep), not by telling extra modules; each case where the reader cannot follow a use is
 studied and mitigated; and missed uses that slip through are caught gracefully by tests or other means." — 7 December
 2026.
+On item 1 of four put to him (in PROCESS #73's session, after PROCESS measured them on civicsmith): "Decision: B if we
+can legitimately expect that the new reasoning will be correct, otherwise A" — 7 December 2026.
