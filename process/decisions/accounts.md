@@ -21,6 +21,10 @@
 4. **What the first real switch showed** (3 December 2026), folded into build text 6: a new-account session cannot see or
    archive an old-account one, so those end on their own or the owner archives them there (section 4); and the state
    service's key is a secret that does not carry over, entered with the deploy token before ROOT starts (sections 2, 3).
+5. **The jobs' sessions are archived before a switch.** At the stop for a switch ARCH archives each job's session once its
+   push is confirmed, and the stop is done only when all are (ARCH's starting text, rule 6; build text 6, section 3): an
+   interrupted job was woken by a waiting message after "all stopped", and a new account cannot stop or archive it. Option
+   B of three (A no change; C an idle-and-head check at every stop); research `switch-stop-07dec.md`.
 
 Why: the check was added on the owner's explicit instruction, as a setup prerequisite. Moving PROCESS with the trial was
 option B of three (A the trial moves alone, the owner relays across the account line; B move PROCESS too, one account; C
@@ -35,3 +39,4 @@ claim B would correct no longer stands.
 On the first account switch: "Decision: B — Move PROCESS to the new account too (to simplify this first account switch)" — 20 November 2026.
 On idle compaction, typed in PROCESS #18's session: "Instruction: Turn idle compaction off" — 26 November 2026.
 On the first real switch's findings, a comment on his Process4 standing page: "Decision: add them to the account switch notes" — 3 December 2026.
+On the switch's stop, typed in PROCESS #72's session: "Decision: B, as recommended" — 7 December 2026.

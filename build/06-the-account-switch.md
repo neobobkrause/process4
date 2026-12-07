@@ -1,4 +1,4 @@
-Length: 162 lines. Last section: "7. Unproven, and not settled here".
+Length: 161 lines. Last section: "7. Unproven, and not settled here".
 
 # Process4 build text 6: the account switch
 
@@ -72,7 +72,8 @@ trial (stage 7, item 15).
 part 7, section 5. The owner does these; no session can (the design, part 1, section 3).
 
 1. Tell the coordinator to stop (the design, part 4, section 7): open jobs push and stop,
-   and the coordinator writes the stop record.
+   the coordinator writes the stop record, and ARCH archives the jobs' sessions first
+   (its starting text, rule 6), since a waiting message can wake one (Measured, 7 December 2026).
 2. In the new account: give the sessions' GitHub account write access to both
    repositories if it is a new GitHub account too (the design, part 7, section 4, acts
    1–2); otherwise the existing one stands.
@@ -82,9 +83,7 @@ part 7, section 5. The owner does these; no session can (the design, part 1, sec
    environment (act 6; part 9), the state service's key among them (section 2), and, for a
    journey that uses AI, connect the AI account (part 1, section 3).
 5. **A session confirms the new account's cloud environment carries the permissions-management
-   settings,** and where they are missing proposes the change, which the owner approves with a click (the design, part 7, section 5). This is the check the account switch adds. Without it the checker refuses the
-   roles' cross-session and cross-repository acts (part 7, section 5), and the restart
-   below cannot complete.
+   settings,** and where they are missing proposes the change, which the owner approves with a click (the design, part 7, section 5). Without it the restart below cannot complete.
 6. Start ROOT, with the plain prompt, on the product's repository (act 9). The prompt may
    mention that this follows a switch from another account (the design, part 7, section 4;
    the ROOT prompt, `starting_texts/root.md`, part A).
@@ -101,7 +100,7 @@ account:
    (`starting_texts/root.md`, rule 1).
 2. ROOT reads the roles and lanes records. They name old-account sessions; this is a
    restart. ROOT archives every session still named in the roles and lanes records but
-   PROCESS, and every open job's session (the design, part 4, section 7). **Measured** (3 December
+   PROCESS (the design, part 4, section 7). **Measured** (3 December
    2026): a session under the new account can neither see nor archive a session that ran
    under the old one (the harness answers "not found"), PROCESS's predecessor among them. Those
    sessions are left to end on their own, or the owner archives them from the old account,

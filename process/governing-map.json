@@ -378,12 +378,12 @@
       "path": "build/06-the-account-switch.md",
       "group": "build",
       "kind": "section",
-      "bytes": 10873,
+      "bytes": 10835,
       "header": {
-        "lines": 162,
+        "lines": 161,
         "last": "7. Unproven, and not settled here"
       },
-      "lines": 162,
+      "lines": 161,
       "last_section": "7. Unproven, and not settled here",
       "homes": [
         {
@@ -403,22 +403,22 @@
         },
         {
           "subject": "4. The sessions' side, in order (the one way back)",
-          "line": 95,
+          "line": 94,
           "key": "06§4"
         },
         {
           "subject": "5. What is read to show it lost no work",
-          "line": 123,
+          "line": 122,
           "key": "06§5"
         },
         {
           "subject": "6. Where this sits with the owner",
-          "line": 144,
+          "line": 143,
           "key": "06§6"
         },
         {
           "subject": "7. Unproven, and not settled here",
-          "line": 154,
+          "line": 153,
           "key": "06§7"
         }
       ]
@@ -880,7 +880,7 @@
       "path": "design/04b-roles-and-refresh.md",
       "group": "design",
       "kind": "section",
-      "bytes": 10395,
+      "bytes": 10370,
       "header": {
         "lines": 79,
         "last": "9. What the owner can see"
@@ -1705,7 +1705,7 @@
       "path": "process/areas/research-sessions.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 819,
+      "bytes": 814,
       "header": null,
       "lines": 9,
       "last_section": null,
@@ -2251,9 +2251,9 @@
       "path": "process/decisions/accounts.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3883,
+      "bytes": 4457,
       "header": null,
-      "lines": 37,
+      "lines": 42,
       "last_section": null,
       "homes": [
         {
@@ -3382,7 +3382,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7598,
+      "bytes": 7592,
       "header": {
         "lines": 27,
         "last": "Rules"
