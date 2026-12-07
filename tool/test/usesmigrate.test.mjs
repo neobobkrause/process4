@@ -1,7 +1,7 @@
 // The bulk move of the converted modules' uses data into the store (build-plan redesign PR 11, migrate.mjs usesMigrate):
-// one run, at the tranche tip, sends each module's uses file as uses.projected under the merge path's natural key, through the
-// outage spool, and (with --write-copies) writes the copies file of each module whose uses file holds hand-written copies and
-// has none yet, so the uses file stays byte for byte the same. Since the owner's Decision C a module's uses go as its uses set
+// one run, at the tranche tip, sends each module's uses file as uses.projected under the merge path's natural key (a set not
+// recorded fails the run, to be run again), and (with --write-copies) writes the copies file of each module whose uses file
+// holds hand-written copies and has none yet, so the uses file stays byte for byte the same. Since the owner's Decision C a module's uses go as its uses set
 // (bounded slices of rows and a header), and the superseded whole-block projections are retired by tombstones. The fake
 // service folds the events through the service's own reducer and keeps the rows with its own table code (usesservice.mjs).
 import assert from 'node:assert/strict';
@@ -74,7 +74,7 @@ test('uses migrate sends every module\'s uses set at the tranche tip, once, unde
   }
   assert.deepEqual(Object.keys(svc.s.uses_index).sort(), ['p', 'u', 'w']);
   assert.ok(Object.values(svc.s.uses_index).every((e) => e.complete && e.commit === tip));
-  assert.ok(r1.out.some((l) => /^uses sets: 3 sent \(\d+ slice\(s\)\), 0 duplicate, 0 spooled, 0 failed$/.test(l)), r1.out.join('\n'));
+  assert.ok(r1.out.some((l) => /^uses sets: 3 sent \(\d+ slice\(s\)\), 0 duplicate, 0 not sent, 0 failed$/.test(l)), r1.out.join('\n'));
   assert.ok(r1.out.some((l) => /copies files: 0 written, 2 skipped .*1 to write with --write-copies \(u\)/.test(l)), r1.out.join('\n'));
   assert.ok(!existsSync(join(root, 'process/modules/u.copies.json')), 'nothing written without --write-copies');
   // a re-run: the store holds each at the same uses file, so nothing is sent again
@@ -88,7 +88,7 @@ test('uses migrate sends every module\'s uses set at the tranche tip, once, unde
   const r3 = run(root, svc);
   assert.equal(r3.code, 0);
   assert.equal(svc.posted.length, n);
-  assert.ok(r3.out.some((l) => /^uses sets: 0 sent \(\d+ slice\(s\)\), 3 duplicate, 0 spooled, 0 failed$/.test(l)), r3.out.join('\n'));
+  assert.ok(r3.out.some((l) => /^uses sets: 0 sent \(\d+ slice\(s\)\), 3 duplicate, 0 not sent, 0 failed$/.test(l)), r3.out.join('\n'));
   svc.o.noUses = false;
   // w's uses file changes at a new tip: w alone is sent, under the new commit, and the store's current set is it — as a
   // change against the set the store holds (here only its header changes: no row is added or removed, so no slice goes)
@@ -204,31 +204,31 @@ test('uses migrate --dry-run sends and writes nothing, and says what a run would
   assert.ok(r.out.includes('uses sets: 3 to send, 0 already held'), r.out.join('\n'));
 });
 
-test('uses migrate spools the uses sets in an outage, waiting on the service once; a refusal is a failure (exit 1)', () => {
+test('uses migrate stops at an outage and fails, nothing spooled, to be run again (decision 6); a refusal is a failure (exit 1)', () => {
   const root = product();
   const tip = tipOf(root);
   clearSpool('migry');
   const svc = store();
   svc.o.down = true;
-  const r = run(root, svc);
-  assert.equal(r.code, 0);
-  assert.deepEqual(readSpool('migry').map((e) => e.key), ['p', 'u', 'w'].flatMap((m) => setKeys(root, tip, m)));
-  assert.equal(svc.calls.filter((c) => c.startsWith('POST')).length, 1, 'once the service cannot be reached, the rest are spooled at once');
-  assert.ok(r.out.some((l) => /^uses sets: 0 sent \(\d+ slice\(s\)\), 0 duplicate, 3 spooled, 0 failed$/.test(l)), r.out.join('\n'));
-  assert.ok(!r.out.some((l) => /retired/.test(l)), 'nothing is retired while the sets are spooled');
-  // on the service's return, the next send flushes them in order; a re-run then finds every one held
+  const { ctx, out } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  assert.throws(() => usesMigrate(ctx, { _: [] }), (e) => e.notRecorded && /did not record 3 uses set\(s\) .*run the same command again once the store answers/.test(e.message));
+  assert.deepEqual(readSpool('migry'), []);
+  assert.equal(svc.calls.filter((c) => c.startsWith('POST')).length, 1, 'once the service cannot be reached, the rest are not tried');
+  assert.ok(out.some((l) => /^uses sets: 0 sent \(\d+ slice\(s\)\), 0 duplicate, 3 not sent, 0 failed$/.test(l)), out.join('\n'));
+  assert.ok(!out.some((l) => /retired/.test(l)), 'nothing is retired while the sets are not sent');
+  // run again once the service answers: every set is sent
   svc.o.down = false;
   const back = run(root, svc);
-  assert.equal(readSpool('migry').length, 0);
-  assert.equal(svc.posted.length, readSpool('migry').length + ['p', 'u', 'w'].flatMap((m) => setKeys(root, tip, m)).length);
-  assert.ok(back.out.some((l) => /^uses sets: 0 sent \(\d+ slice\(s\)\), 3 duplicate, 0 spooled, 0 failed$/.test(l)), back.out.join('\n'));
+  assert.equal(back.code, 0);
+  assert.deepEqual(svc.posted.map((e) => e.key), ['p', 'u', 'w'].flatMap((m) => setKeys(root, tip, m)));
+  assert.ok(back.out.some((l) => /^uses sets: 3 sent \(\d+ slice\(s\)\), 0 duplicate, 0 not sent, 0 failed$/.test(l)), back.out.join('\n'));
   assert.ok(Object.values(svc.s.uses_index).every((e) => e.complete));
   // a service that refuses the kind (one too old): each is a failure, exit 1
   const old = store();
   old.o.refuse = true;
   const bad = run(root, old);
   assert.equal(bad.code, 1);
-  assert.ok(bad.out.some((l) => /^uses sets: 0 sent \(0 slice\(s\)\), 0 duplicate, 0 spooled, 3 failed$/.test(l)), bad.out.join('\n'));
+  assert.ok(bad.out.some((l) => /^uses sets: 0 sent \(0 slice\(s\)\), 0 duplicate, 0 not sent, 3 failed$/.test(l)), bad.out.join('\n'));
   assert.ok(bad.out.some((l) => /^p: its uses set was refused/.test(l)));
   clearSpool('migry');
 });

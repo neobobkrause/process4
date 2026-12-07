@@ -1,6 +1,7 @@
 // The simulator's world (load-bearing-07dec, option B1): the product and its GitHub (product.mjs), the store (store.mjs), one
-// clock, and the sessions that act — ARCH, the owner, and one session for each job, each with its own checkout, its own
-// outage spool (spool.mjs keeps one per machine: P4_SPOOL_DIR is set to the acting session's folder) and its own pace file.
+// clock, and the sessions that act — ARCH, the owner, and one session for each job, each with its own checkout and pace file.
+// A command whose fact the store did not record fails (build-plan redesign decision 6); the role runs the same command again
+// once the store answers: the world keeps each such command owed (w.owed), and simulate.mjs runs it as the role's next act.
 // Each act calls the REAL command functions with a context as the tool's own tests make one (helpers.mjs ctxFor): next-job,
 // branch, open, push (with --blocked, --unblocked, --notice-nothing), test (its runner the only stand-in: the module's tests
 // pass or fail as the act says), ready, close, merge, notify, round-done and round open, reconcile, sessions, state write stop.
@@ -19,7 +20,7 @@ import { commit } from '../helpers.mjs';
 import { MODULES, PRODUCT, SLUG, TRANCHE, USES, codeOf, makeClock, makeProduct, reqText } from './product.mjs';
 import { simStore } from './store.mjs';
 
-const ENV = ['P4_SPOOL_DIR', 'CLAUDE_CODE_REMOTE_SESSION_ID', 'P4_ROLE'];
+const ENV = ['CLAUDE_CODE_REMOTE_SESSION_ID', 'P4_ROLE'];
 // The users of each module (the reverse of USES): who a change of its item tells.
 export const USERS = Object.fromEntries(MODULES.map((m) => [m, MODULES.filter((u) => USES[u].includes(m))]));
 
@@ -39,13 +40,14 @@ export function makeWorld({ trace = null, product = {} } = {}) {
   let made = 0;
   // jobs: pull request -> its module, branch and sessions; placed: the flaws ARCH placed (toPlace: those it holds still);
   // truth.stopped: the owner's stop as the owner last set it (the ground guarantee 5 reads)
-  const w = { clock, p, store, sessions, jobs: new Map(), placed: [], toPlace: [], truth: { stopped: false } };
+  // owed: the commands that failed for want of the store, each { id, kind, pr, job, run, steps } (run: the same command again)
+  const w = { clock, p, store, sessions, jobs: new Map(), placed: [], toPlace: [], truth: { stopped: false }, owed: [] };
 
-  // A session: its id (a harness id's form, session_ and 20 characters), role, checkout, spool and pace file.
+  // A session: its id (a harness id's form, session_ and 20 characters), role, checkout and pace file.
   function session(role, { root = null, title = '' } = {}) {
     made += 1;
     const id = `session_${role.replace(/[^a-z]/g, '')}${String(made).padStart(20 - role.replace(/[^a-z]/g, '').length, '0')}`;
-    const s = { id, role, title, root, started: clock.iso(), spool: tmp('spool'), paceFile: join(tmp('pace'), 'pace.json'), kindsFile: join(tmp('kinds'), 'kinds.json'), archived: false, out: [] };
+    const s = { id, role, title, root, started: clock.iso(), paceFile: join(tmp('pace'), 'pace.json'), kindsFile: join(tmp('kinds'), 'kinds.json'), archived: false, out: [] };
     sessions.set(id, s);
     return s;
   }
@@ -58,12 +60,12 @@ export function makeWorld({ trace = null, product = {} } = {}) {
     paceFile: s.paceFile, kindsFile: s.kindsFile, serviceCall: store.call,
   });
 
-  // Runs `fn(ctx)` as session `s`: its spool and session id in the environment the tool reads them from. Returns the outcome:
+  // Runs `fn(ctx)` as session `s`: its session id in the environment the tool reads it from. Returns the outcome:
   // { ok, code, out } or { refused: message, out } or { crash: error, out }.
-  // `branch`: a job session's checkout is brought to that branch's tip first.
-  function as(s, fn, branch = null) {
+  // `branch`: a job session's checkout is brought to that branch's tip first. `owe`: where the command fails because the store
+  // did not record its fact (decision 6), the command the role runs again once the store answers ({ id, kind, pr, job, run }).
+  function as(s, fn, branch = null, owe = null) {
     const was = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
-    process.env.P4_SPOOL_DIR = s.spool;
     process.env.CLAUDE_CODE_REMOTE_SESSION_ID = s.id;
     process.env.P4_ROLE = s.role;
     s.out = [];
@@ -74,7 +76,7 @@ export function makeWorld({ trace = null, product = {} } = {}) {
       const code = fn(ctxOf(s));
       return { ok: true, code, out: s.out.join('\n') };
     } catch (e) {
-      if (e instanceof Fail) return { refused: e.message, out: s.out.join('\n') };
+      if (e instanceof Fail) { if (e.notRecorded && owe) owes(owe); return { refused: e.message, notRecorded: !!e.notRecorded, out: s.out.join('\n') }; }
       return { crash: e, out: s.out.join('\n') };
     } finally {
       for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
@@ -83,6 +85,16 @@ export function makeWorld({ trace = null, product = {} } = {}) {
     }
   }
   w.as = as;
+  // A command owed: one entry for each (the newest of an id stands in for an older), keeping the steps whose facts wait on it.
+  function owes(o) {
+    const i = w.owed.findIndex((x) => x.id === o.id);
+    const entry = { ...o, steps: i >= 0 ? w.owed[i].steps : [], fresh: true };
+    if (i >= 0) w.owed.splice(i, 1, entry); else w.owed.push(entry);
+  }
+  // Whether an owed command can be run now (the store answers, checked by the caller): a job's by its current session, while
+  // it is alive (a restarted session takes the job's owed command over), and while the job's pull request is open.
+  w.oweReady = (o) => !o.job || (prOf(o.pr)?.state === 'open' && !jobSession(o.pr)?.archived);
+  w.oweGone = (o) => o.job && prOf(o.pr)?.state !== 'open';
 
   // A job session's checkout: a clone of origin at the job's branch, brought to the branch's tip before each act (a session
   // pulls what ARCH's `open` pushed at a restart; nothing it made is lost, as it commits and pushes in one act).
@@ -108,7 +120,7 @@ export function makeWorld({ trace = null, product = {} } = {}) {
     const file = join(tmp('listing'), 'sessions.json');
     const list = [...sessions.values()].filter((s) => s.role === 'job').map((s) => ({ id: s.id, title: s.title, role: 'job', ...(s.archived ? { archived: true } : {}) }));
     writeFileSync(file, JSON.stringify(list));
-    return as(w.arch, (ctx) => sessionsCmd(ctx, { from: file }));
+    return as(w.arch, (ctx) => sessionsCmd(ctx, { from: file }), null, { id: 'sessions', kind: 'sessions', run: () => listing() });
   }
 
   // A new session for the job of pull request `n` (its first, or one ARCH restarts it with).
@@ -121,6 +133,8 @@ export function makeWorld({ trace = null, product = {} } = {}) {
   }
 
   const prOf = (n) => p.gh.getPR(SLUG, n);
+  // ARCH runs `open --module` again where the store did not record the opening (decision 6).
+  const reopen = (module, owe) => ({ what: `open ${module}`, ...as(w.arch, (ctx) => cmd.open(ctx, { _: [], module }), null, owe) });
   // ARCH places a flaw against a module: the waiting-work record read (state read), the entry added, written back (state
   // write). Where the store cannot be read, the flaw waits with ARCH (w.toPlace) and is placed by a later act.
   function place(module, entry) {
@@ -135,20 +149,23 @@ export function makeWorld({ trace = null, product = {} } = {}) {
     return wr;
   }
   const jobSession = (n) => sessions.get(w.jobs.get(n)?.session);
+  const jobOwe = (kind, n, run) => ({ id: `${kind} ${n}`, kind, pr: n, job: true, run });
 
   // The acts. Each returns { what, ...outcome }; the generator picks only acts a role could attempt (gen.mjs).
   const acts = {
     // ARCH hands out the next job (next-job), then makes its branch and opens it (branch, open), or, for a job ready again
     // after its block, opens it again; the job's session is started and ARCH passes the listing in (design part 2 section 3).
     handout() {
-      const r = as(w.arch, (ctx) => cmd.nextJob(ctx));
+      const r = as(w.arch, (ctx) => cmd.nextJob(ctx), null, { id: 'handout', kind: 'handout', run: () => acts.handout() });
       const module = r.out?.match(/^module: (\S+)/m)?.[1];
       const branch = r.out?.match(/^branch: (\S+)/m)?.[1];
       if (!r.ok || !module || !branch) return { what: 'next-job', ...r };
       const again = /its job is ready again/.test(r.out);
+      const owe = { id: `open ${module}`, kind: 'open', pr: null, run: () => reopen(module, owe) };
       const o = again ? as(w.arch, (ctx) => cmd.open(ctx, { _: [], branch }))
-        : as(w.arch, (ctx) => { cmd.branch(ctx, branch); return cmd.open(ctx, { _: [], module }); });
+        : as(w.arch, (ctx) => { cmd.branch(ctx, branch); return cmd.open(ctx, { _: [], module }); }, null, owe);
       const pr = p.gh.prForBranch(SLUG, branch);
+      for (const x of w.owed) if (x.id === owe.id && pr) x.pr = pr.number;
       // a job ready again starts a new session (the blocked one pushed and stopped: design part 2 section 3)
       if (pr) { const old = jobSession(pr.number); if (old) old.archived = true; startJob(pr.number, branch); listing(); }
       return { what: again ? `next-job ${module} (ready again)` : `next-job ${module}`, handed: module, again, note: `${module}${again ? ' again' : ''}${pr ? ` (${pr.number})` : ''}`, ...o, out: `${r.out}\n${o.out}` };
@@ -157,6 +174,8 @@ export function makeWorld({ trace = null, product = {} } = {}) {
     // needed); with `change`, its item's stated type flipped, a change of domain or range that tells its users (section 7).
     work(n, { change = false } = {}) {
       const j = w.jobs.get(n); const s = jobSession(n);
+      // owed: the push alone (the work is committed); run again by the job's session, at the branch's tip
+      const owe = { id: `push ${n}`, kind: 'push', pr: n, job: true, run: () => as(jobSession(n), (ctx) => cmd.push(ctx, parseArgs([])), w.jobs.get(n).branch, owe) };
       return as(s, (ctx) => {
         const md = git(['show', `HEAD:process/modules/${j.module}.md`], { cwd: s.root });
         const reqs = [...md.matchAll(/^- \*\*R\d+\*\* \[(met|not yet met)\]/gm)].map(() => true);
@@ -165,33 +184,36 @@ export function makeWorld({ trace = null, product = {} } = {}) {
         const type = /@returns \{string\}/.test(src) !== change ? 'string' : 'number';
         commit(s.root, { [`src/${j.module}/index.mjs`]: codeOf(j.module, { type, rev }), [`process/modules/${j.module}.md`]: reqText(j.module, reqs) }, `${j.module}: work ${rev}`);
         return cmd.push(ctx, parseArgs([]));
-      }, j.branch);
+      }, j.branch, owe);
     },
     // The job runs its tests by the tool; they pass or fail as the act says (the runner is the only stand-in).
     test(n, { pass = true } = {}) {
       const j = w.jobs.get(n); const s = jobSession(n);
       const runner = (cwd, scope) => scope.modules.map((m) => ({ name: m.name, ok: pass, passed: pass ? 1 : 0, failed: pass ? 0 : 1, code: pass ? 0 : 1, check: { code: 0, out: '' }, out: '' }));
-      return as(s, (ctx) => testCmd(ctx, n, { runner }), j.branch);
+      return as(s, (ctx) => testCmd(ctx, n, { runner }), j.branch, { id: `test ${n}`, kind: 'test', pr: n, job: true, run: () => acts.test(n, { pass }) });
     },
-    ready(n) { const j = w.jobs.get(n); return as(jobSession(n), (ctx) => cmd.ready(ctx, n), j.branch); },
+    ready(n) { const j = w.jobs.get(n); return as(jobSession(n), (ctx) => cmd.ready(ctx, n), j.branch, jobOwe('ready', n, () => acts.ready(n))); },
     // A job stopped by another module's flaw records itself blocked (push --blocked), and ARCH places the flaw against that
     // module as waiting work (state write waiting-work), so its next job takes it (design part 2 section 3).
     block(n, by) {
       const j = w.jobs.get(n);
-      const r = as(jobSession(n), (ctx) => cmd.push(ctx, parseArgs(['--blocked', by, `${by} must change first`])), j.branch);
+      const r = as(jobSession(n), (ctx) => cmd.push(ctx, parseArgs(['--blocked', by, `${by} must change first`])), j.branch, jobOwe('block', n, () => acts.block(n, by)));
       if (!r.ok) return r;
       const pl = place(by, { kind: 'flaw', from: j.module, words: `a flaw ${j.module}'s job ${n} found at ${clock.iso()}` });
       return { ...r, placed: pl, out: `${r.out}\n${pl.out}`, ...(pl.crash ? { crash: pl.crash } : {}) };
     },
-    unblock(n) { const j = w.jobs.get(n); return as(jobSession(n), (ctx) => cmd.push(ctx, parseArgs(['--unblocked', 'ARCH: go on'])), j.branch); },
-    noticeNothing(n) { const j = w.jobs.get(n); return as(jobSession(n), (ctx) => cmd.push(ctx, parseArgs(['--notice-nothing', 'the notice changes nothing here'])), j.branch); },
-    closeNothing(n) { const j = w.jobs.get(n); return as(jobSession(n), (ctx) => cmd.close(ctx, n, { 'nothing-to-change': 'nothing to change' }), j.branch); },
+    unblock(n) { const j = w.jobs.get(n); return as(jobSession(n), (ctx) => cmd.push(ctx, parseArgs(['--unblocked', 'ARCH: go on'])), j.branch, jobOwe('unblock', n, () => acts.unblock(n))); },
+    noticeNothing(n) { const j = w.jobs.get(n); return as(jobSession(n), (ctx) => cmd.push(ctx, parseArgs(['--notice-nothing', 'the notice changes nothing here'])), j.branch, jobOwe('noticeNothing', n, () => acts.noticeNothing(n))); },
+    closeNothing(n) { const j = w.jobs.get(n); return as(jobSession(n), (ctx) => cmd.close(ctx, n, { 'nothing-to-change': 'nothing to change' }), j.branch, jobOwe('closeNothing', n, () => acts.closeNothing(n))); },
     // ARCH's merge turn (design part 2 section 3, steps 7-8): merge; where it merged, the notice (notify) and the slot refilled
-    // in the same turn (next-job and open).
-    merge(n) {
-      const r = as(w.arch, (ctx) => cmd.merge(ctx, n));
-      if (!prOf(n)?.merged_at || !/merged pull request/.test(r.out || '')) return { what: `merge ${n}`, note: (r.out || '').match(/not merged: [^(]*/)?.[0], ...r };
-      const nt = as(w.arch, (ctx) => notifyCmd(ctx, n));
+    // in the same turn (next-job and open). `again`: the turn run again where the store did not record a fact of it (merge
+    // finds the pull request merged and records its facts; notify tells again, collapsing on its keys).
+    merge(n, { again = false } = {}) {
+      const owe = { id: `merge ${n}`, kind: 'merge', pr: n, run: () => acts.merge(n, { again: true }) };
+      const r = as(w.arch, (ctx) => cmd.merge(ctx, n), null, owe);
+      if (!r.ok || !prOf(n)?.merged_at || !(again || /merged pull request/.test(r.out || ''))) return { what: `merge ${n}`, note: (r.out || '').match(/not merged: [^(]*/)?.[0], ...r };
+      const nt = as(w.arch, (ctx) => notifyCmd(ctx, n), null, owe);
+      if (!nt.ok) return { what: `merge ${n}`, ...r, merged: n, notify: nt, note: 'merged; notify not recorded', out: [r.out, nt.out].join('\n'), ...(nt.crash ? { crash: nt.crash } : {}) };
       const h = acts.handout();
       const note = ['merged', ...(nt.out || '').split('\n').filter((l) => /^waiting work:|^message the job|Nobody is told|not told|left untold/.test(l)), h.handed ? `refill: ${h.handed}` : ''].filter(Boolean).join('; ');
       return { what: `merge ${n}`, ...r, merged: n, notify: nt, refill: h, note, out: [r.out, nt.out, h.out].join('\n'), ...(nt.crash ? { crash: nt.crash } : {}), ...(h.crash ? { crash: h.crash } : {}) };
@@ -200,12 +222,13 @@ export function makeWorld({ trace = null, product = {} } = {}) {
     round() {
       const r = as(w.arch, (ctx) => cmd.roundDoneCmd(ctx));
       if (!r.ok || !/^done/m.test(r.out)) return { what: 'round-done', ...r };
-      const o = as(w.arch, (ctx) => cmd.roundOpenCmd(ctx, {}));
+      const o = as(w.arch, (ctx) => cmd.roundOpenCmd(ctx, {}), null, { id: 'round', kind: 'round', run: () => acts.round() });
       return { what: 'round open', opened: o.ok && /opened /.test(o.out), done: r.out, ...o, out: `${r.out}\n${o.out}` };
     },
     reconcile() { return as(w.arch, (ctx) => reconcileState(ctx)); },
     sessions() { return listing(); },
-    // A job's session is archived mid-job (its container gone, and its spool with it); ARCH's next listing says so.
+    // A job's session is archived mid-job (its container gone); ARCH's next listing says so. A command it owed passes to the
+    // session ARCH restarts the job with.
     archive(n) { const s = jobSession(n); s.archived = true; return { what: `archive ${s.id}`, ...listing() }; },
     // ARCH restarts a job whose session was archived: `open` hands the new session its text (and brings the branch onto its base).
     restart(n) {
@@ -230,7 +253,7 @@ export function makeWorld({ trace = null, product = {} } = {}) {
     stop(on) {
       const file = join(tmp('stop'), 'stop.json');
       writeFileSync(file, JSON.stringify(on ? { stopped: true, words: 'stop: the owner', since: clock.iso(), by: 'the owner' } : { stopped: false }));
-      const r = as(w.owner, (ctx) => cmd.stateWrite(ctx, 'stop', { _: [], from: file }));
+      const r = as(w.owner, (ctx) => cmd.stateWrite(ctx, 'stop', { _: [], from: file }), null, { id: 'stop', kind: 'stop', run: () => acts.stop(on) });
       if (r.ok) w.truth.stopped = on;
       return r;
     },

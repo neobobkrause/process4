@@ -17,8 +17,8 @@ import { Fail } from '../../lib/util.mjs';
 
 const sha256 = (t) => createHash('sha256').update(t).digest('hex');
 
-// What syncCall makes of each answer (stateservice.mjs): "did not answer", a 5xx and a 429 are unreachable (the spool takes a
-// write); any other 4xx is a plain failure.
+// What syncCall makes of each answer (stateservice.mjs): "did not answer", a 5xx and a 429 are unreachable (the command's fact
+// is not recorded, and it fails: decision 6); any other 4xx is a plain failure.
 function answered(status, error) {
   const e = new Fail(`the state service answered ${status}${error ? `: ${error}` : ''}${status >= 500 || status === 429 ? '; try again later' : ''}`);
   if (status >= 500 || status === 429) e.unreachable = true;

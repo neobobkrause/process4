@@ -1,0 +1,149 @@
+// Fail if not recorded (build-plan redesign decision 6): a command whose fact the store does not take fails, with one plain
+// line naming what it did on GitHub, the fact, and to run the same command again once the store answers; nothing is spooled.
+// Running it again sends the same fact under the same key and succeeds, not failing on GitHub's "already done". Proven here
+// for merge (a pull request merged on GitHub whose job.merged the store refused), state write (the owner's stop, through the
+// store's real fold: test/sim/store.mjs) and a job fact (test's run).
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { JOB_MARK, merge, stateWrite } from '../lib/commands.mjs';
+import { testCmd } from '../lib/testrun.mjs';
+import { block, parseBlock } from '../lib/github.mjs';
+import { readSpool } from '../lib/spool.mjs';
+import { TEST_MARK } from '../lib/testrecord.mjs';
+import { git } from '../lib/util.mjs';
+import { commit, config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { makeClock } from './sim/product.mjs';
+import { simStore } from './sim/store.mjs';
+
+process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-write-order-spool-'));
+
+const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
+const serviceFiles = () => ({ ...productFiles(), 'process.json': config(STATE) });
+const AGAIN = /run the same command again once the store answers$/;
+
+// A store that answers reads; `o.writes` false refuses every write as the Worker's "not recorded" 500 does (an unreachable
+// failure, as syncCall makes a 5xx). It keeps the keys it took, so a re-send is answered duplicate.
+function store({ queue = { ready: [], not_ready: [] } } = {}) {
+  const o = { writes: true };
+  const posted = [];
+  const keys = new Set();
+  const call = (_cfg, path, { method = 'GET', body } = {}) => {
+    if (method === 'GET' && /\/records$/.test(path)) return { 'standing-notes': { data: { notes: [] }, words: '' } };
+    if (method === 'GET' && /\/merge-queue(\?|$)/.test(path)) return queue;
+    if (method === 'POST' && /\/events$/.test(path)) {
+      if (!o.writes) { const e = new Error('the state service answered 500: not recorded'); e.unreachable = true; throw e; }
+      const duplicate = keys.has(body.key);
+      keys.add(body.key);
+      if (!duplicate) posted.push(body);
+      return { seq: posted.length, duplicate };
+    }
+    throw new Error(`fake service: no ${method} ${path}`);
+  };
+  return { call, posted, o };
+}
+
+test('merge: GitHub merged, the store refused job.merged: the command fails naming both; a re-run records it, GitHub not asked again', () => {
+  const gh = fakeGitHub();
+  const pr = gh.createPR('o/product', { head: 'job/orders.1', base: 'tranche', draft: false });
+  const svc = store({ queue: { ready: [{ pr: pr.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] } });
+  const { ctx } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
+  svc.o.writes = false;
+  assert.throws(() => merge(ctx, pr.number), (e) => {
+    assert.equal(e.notRecorded, true);
+    assert.match(e.message, new RegExp(`^merged pull request ${pr.number} on GitHub, but the store did not record job\\.merged of pull request ${pr.number} \\(`));
+    assert.match(e.message, AGAIN);
+    return true;
+  });
+  assert.equal(gh.s.calls.filter((c) => c[0] === 'merge').length, 1);
+  assert.deepEqual(readSpool('proddy'), [], 'nothing is spooled');
+  Object.assign(gh.getPR('o/product', pr.number), { state: 'closed', merged_at: '2026-11-20T10:00:00Z', merge_commit_sha: 'm'.repeat(40) }); // as GitHub holds it
+  // the store answers again: the same command records the merge and succeeds
+  svc.o.writes = true;
+  const { ctx: again, out } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
+  assert.equal(merge(again, pr.number), 0);
+  assert.equal(gh.s.calls.filter((c) => c[0] === 'merge').length, 1, 'GitHub is not asked to merge again');
+  assert.deepEqual(svc.posted.map((e) => e.key), [`import:job.merged:${pr.number}`, `import:job.mergedby:${pr.number}`]);
+  assert.match(out.join('\n'), /is merged already .*its merge is recorded in the store/);
+  // once more: both are duplicates, and it still succeeds
+  assert.equal(merge(again, pr.number), 0);
+  assert.equal(svc.posted.length, 2);
+});
+
+test('state write stop: the store refuses the write: the command fails, the stop is not in the store; a re-run writes it (G5)', () => {
+  const clock = makeClock();
+  const st = simStore({ clock, product: 'proddy' });
+  const { ctx } = ctxFor(makeRepo(serviceFiles()), fakeGitHub(), { serviceCall: st.call });
+  const file = join(mkdtempSync(join(tmpdir(), 'p4-stop-')), 'stop.json');
+  writeFileSync(file, JSON.stringify({ stopped: true, words: 'Instruction: stop', since: clock.iso(), by: 'the owner' }));
+  st.o.outage = 'write5xx';
+  assert.throws(() => stateWrite(ctx, 'stop', { _: [], from: file }), (e) => e.notRecorded && /^the store did not record the stop record \(.*not recorded.*\); run the same command again once the store answers$/.test(e.message));
+  st.o.outage = null;
+  assert.equal(st.rec('stop'), null, 'the store holds no stop: the owner was told it did not land');
+  assert.deepEqual(readSpool('proddy'), []);
+  // the same command again: the store lacks it, so it is written
+  assert.equal(stateWrite(ctx, 'stop', { _: [], from: file }), 0);
+  assert.equal(st.rec('stop').stopped, true);
+  const n = st.events().length;
+  // and again: the store holds the same record, so nothing is written
+  assert.equal(stateWrite(ctx, 'stop', { _: [], from: file }), 0);
+  assert.equal(st.events().length, n);
+});
+
+test('test: the run is written on GitHub, its job.tests not recorded: the command fails; a re-run records that run and runs nothing', () => {
+  const root = makeRepo(serviceFiles());
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  const gh = fakeGitHub();
+  const svc = store();
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  const pr = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh.addComment('o/product', pr.number, block(JOB_MARK, { module: 'orders', work: ['R2'], kind: 'ordinary' }));
+  const sha = commit(root, { 'src/orders/index.mjs': "export const o = 1;\n" });
+  git(['push', '-q', 'origin', 'HEAD:refs/heads/job/orders/1'], { cwd: root });
+  pr.head.sha = sha;
+  let ran = 0;
+  const runner = () => { ran += 1; return [{ name: 'orders', ok: true, passed: 1, failed: 0, code: 0, check: { code: 0, out: '' } }]; };
+  svc.o.writes = false;
+  assert.throws(() => testCmd(ctx, pr.number, { runner }), (e) => e.notRecorded
+    && new RegExp(`^wrote the test record \\(pass\\) on pull request ${pr.number}, but the store did not record job\\.tests of pull request ${pr.number} `).test(e.message) && AGAIN.test(e.message));
+  assert.equal(ran, 1);
+  const record = () => gh.s.comments.map((c) => parseBlock(c.body, TEST_MARK)).find(Boolean)?.data;
+  const first = record();
+  assert.equal(first.result, 'pass');
+  // the store answers: the same command sends that run's fact under its own key and runs nothing
+  svc.o.writes = true;
+  out.length = 0;
+  assert.equal(testCmd(ctx, pr.number, { runner }), 0);
+  assert.equal(ran, 1, 'nothing ran again');
+  assert.deepEqual(record(), first, 'the record is not rewritten');
+  assert.deepEqual(svc.posted.map((e) => e.key), [`import:job.tests:${pr.number}:${sha}:${first.written}:pass:0`]);
+  assert.match(out.join('\n'), /was not in the store; it is recorded now, and nothing was run/);
+  // once the run is held, test runs the tests as before (the re-sent run answers duplicate)
+  assert.equal(testCmd(ctx, pr.number, { runner }), 0);
+  assert.equal(ran, 2);
+});
+
+test('test pauses before acting when the store does not answer: the last run is re-sent first, so nothing is pushed or written', () => {
+  const root = makeRepo(serviceFiles());
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  const gh = fakeGitHub();
+  const svc = store();
+  const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
+  const pr = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh.addComment('o/product', pr.number, block(JOB_MARK, { module: 'orders', work: ['R2'], kind: 'ordinary' }));
+  const sha = commit(root, { 'src/orders/index.mjs': "export const o = 1;\n" });
+  git(['push', '-q', 'origin', 'HEAD:refs/heads/job/orders/1'], { cwd: root });
+  pr.head.sha = sha;
+  let ran = 0;
+  const runner = () => { ran += 1; return [{ name: 'orders', ok: false, passed: 0, failed: 1, code: 1, check: { code: 0, out: '' }, out: '' }]; };
+  assert.equal(testCmd(ctx, pr.number, { runner }), 1);
+  const before = JSON.stringify(gh.s.comments);
+  svc.o.writes = false;
+  assert.throws(() => testCmd(ctx, pr.number, { runner }), (e) => e.notRecorded && /^the store did not record job\.tests/.test(e.message));
+  assert.equal(ran, 1, 'no test ran');
+  assert.equal(JSON.stringify(gh.s.comments), before, 'nothing written on GitHub');
+});

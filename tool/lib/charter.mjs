@@ -2,15 +2,15 @@
 // the tranche charter (A1) and the owner's words (A4), the scope widening ARCH logs (feeds the scope_vs_charter anomaly),
 // and the session facts a role passes in from a listing (session.created/archived, which feed open_no_session,
 // merged_not_archived and the owed-archive query). All are store concepts (not among the eight GitHub records), so these
-// commands need the service backend and fail plainly against GitHub, as the reports do. Each write goes through the
-// spool-aware serviceSend, so a service outage holds the write (flushed on the next contact) rather than losing it. The
+// commands need the service backend and fail plainly against GitHub, as the reports do. A write the store does not record
+// fails the command (build-plan redesign decision 6; this replaces the outage spool): run it again once the store answers. The
 // charter, words and scope keys are content hashes, so an identical re-send collapses to a duplicate while a change makes a
 // fresh event; a session fact's key is natural (session.created/archived:<id>), so the same fact collapses. Every service
 // call goes through the injectable transport (ctx.serviceCall).
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { loadConfig } from './config.mjs';
-import { base, serviceSend, serviceView } from './stateservice.mjs';
+import { base, notRecorded, serviceSend, serviceView } from './stateservice.mjs';
 import { recordStore } from './recordstore.mjs';
 import { JOB } from './round.mjs';
 import { jobKey } from './jobevents.mjs';
@@ -31,7 +31,11 @@ function serviceCfg(ctx) {
   return cfg;
 }
 
-const send = (ctx, cfg, event) => serviceSend(cfg, event, { call: ctx.serviceCall });
+// One write; not recorded, the command fails with the fact named (decision 6). `raw` leaves a refusal as the service said it
+// (sessions reads a 409).
+const send = (ctx, cfg, event, what, { raw = false } = {}) => {
+  try { return serviceSend(cfg, event, { call: ctx.serviceCall }); } catch (e) { if (raw && !e?.unreachable) throw e; throw notRecorded(what, e); }
+};
 
 // charter: print the charter the store holds exactly (from the folded state, which is null when none is set — the /next view
 // instead fills a default, so it is not used here), or that none is recorded.
@@ -51,9 +55,8 @@ export function charterSetCmd(ctx, a) {
   const n = a.n != null ? Number(a.n) : undefined;
   if (a.kind === 'first-n' && !(Number.isInteger(n) && n > 0)) fail('charter kind first-n needs --n <count>');
   const body = { kind: a.kind, words: a.words, ...(n != null ? { n } : {}) };
-  const r = send(ctx, cfg, { key: `charter.set:${sha256hex(JSON.stringify(body))}`, kind: 'charter.set', body });
-  ctx.log(r?.spooled ? 'the service was unreachable; the charter is spooled and will be sent on the next contact'
-    : `recorded the charter (${a.kind}${n != null ? ` ${n}` : ''})`);
+  send(ctx, cfg, { key: `charter.set:${sha256hex(JSON.stringify(body))}`, kind: 'charter.set', body }, 'the charter');
+  ctx.log(`recorded the charter (${a.kind}${n != null ? ` ${n}` : ''})`);
   return 0;
 }
 
@@ -70,7 +73,7 @@ export function planCmd(ctx) {
 // plan set --from <file>: records the build plan of purposes (A2; design part 2 §3, option B). The file is a JSON array of
 // purposes, or { purposes: [...], current? }; each purpose needs a name and a gating kind (first-n|conversions-only|ordinary),
 // with an optional focus, condition and n. The current purpose drives the charter. The content-hash key makes an identical
-// re-send collapse; a service outage spools the write.
+// re-send collapse; a write not recorded fails the command (decision 6).
 export function planSetCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   if (typeof a.from !== 'string' || !existsSync(a.from)) fail('say --from <file> (a JSON build plan: an array of purposes, or { "purposes": [...], "current"? })');
@@ -81,9 +84,8 @@ export function planSetCmd(ctx, a) {
   if (!purposes.every((p) => p && typeof p.name === 'string' && p.name && KINDS.includes(p.kind))) fail(`each purpose needs a name and a kind (one of ${KINDS.join('|')})`);
   const current = Number.isInteger(raw?.current) ? raw.current : 0;
   const body = { purposes, current };
-  const r = send(ctx, cfg, { key: `plan.set:${sha256hex(JSON.stringify(body))}`, kind: 'plan.set', body });
-  ctx.log(r?.spooled ? 'the service was unreachable; the build plan is spooled and will be sent on the next contact'
-    : `recorded the build plan (${purposes.length} purposes)`);
+  send(ctx, cfg, { key: `plan.set:${sha256hex(JSON.stringify(body))}`, kind: 'plan.set', body }, 'the build plan');
+  ctx.log(`recorded the build plan (${purposes.length} purposes)`);
   return 0;
 }
 
@@ -107,9 +109,8 @@ function armPurposeStop(store, issue, records, nowIso, actor) {
 // from the new current purpose — or sets the default purpose once the plan is exhausted (the reducer clamps the index). Each
 // advance gets a FRESH per-call key (a UUID), NOT a content hash of the body: a bare advance's body is {}, so a content-hash key
 // was constant and a 2nd+ advance silently collapsed into the first (finding (c)) — so successive advances never took. With a
-// fresh key every separate advance folds (the reducer recomputes current := current+1, or --to), while the outage spool resends
-// the SAME spooled event under its own key, so a spool retry is a harmless duplicate the store collapses (the idempotency the
-// spool relies on, as serviceWriteRecord's update case does with randomUUID). A service outage spools the write. First arms the
+// fresh key every separate advance folds (the reducer recomputes current := current+1, or --to); an advance the store does
+// not record fails the command (decision 6), and a re-run makes it afresh. First arms the
 // owner's scheduled stop at the end of the current purpose, if one stands, instead of advancing (design part 4 §10).
 export function planAdvanceCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
@@ -123,9 +124,8 @@ export function planAdvanceCmd(ctx, a) {
     return 0;
   }
   const body = to !== undefined ? { to } : {};
-  const r = send(ctx, cfg, { key: `plan.advance:${randomUUID()}`, kind: 'plan.advance', body });
-  ctx.log(r?.spooled ? 'the service was unreachable; the advance is spooled and will be sent on the next contact'
-    : `advanced the build plan${to !== undefined ? ` (to ${to})` : ''}`);
+  send(ctx, cfg, { key: `plan.advance:${randomUUID()}`, kind: 'plan.advance', body }, 'the advance of the build plan');
+  ctx.log(`advanced the build plan${to !== undefined ? ` (to ${to})` : ''}`);
   return 0;
 }
 
@@ -137,10 +137,9 @@ export function wordsCmd(ctx, a) {
   const text = a._[0];
   if (typeof text !== 'string' || !text.trim()) fail('say the words: p4 words "<text>"');
   const body = { text, ...(typeof a.where === 'string' && a.where ? { where: a.where } : {}) };
-  const r = send(ctx, cfg, { key: `owner.words:${sha256hex(JSON.stringify(body))}`, kind: 'owner.words', body });
+  send(ctx, cfg, { key: `owner.words:${sha256hex(JSON.stringify(body))}`, kind: 'owner.words', body }, "the owner's words");
   const marked = /^(Decision|Instruction):/.test(text);
-  ctx.log(r?.spooled ? 'the service was unreachable; the words are spooled and will be sent on the next contact'
-    : `recorded the owner's words (${marked ? 'marked' : 'conversation'})`);
+  ctx.log(`recorded the owner's words (${marked ? 'marked' : 'conversation'})`);
   return 0;
 }
 
@@ -164,9 +163,8 @@ export function scopeWidenCmd(ctx, a) {
     ...(modules ? { modules } : {}),
     ...(typeof a.words === 'string' && a.words.trim() ? { words: a.words.trim() } : {}),
   };
-  const r = send(ctx, cfg, { key: `scope.widen:${sha256hex(JSON.stringify(body))}`, kind: 'scope.widen', body });
-  ctx.log(r?.spooled ? 'the service was unreachable; the scope widening is spooled and will be sent on the next contact'
-    : `recorded the scope widening${modules ? ` (${modules.join(', ')})` : ''}`);
+  send(ctx, cfg, { key: `scope.widen:${sha256hex(JSON.stringify(body))}`, kind: 'scope.widen', body }, 'the scope widening');
+  ctx.log(`recorded the scope widening${modules ? ` (${modules.join(', ')})` : ''}`);
   return 0;
 }
 
@@ -223,7 +221,7 @@ export function sessionsCmd(ctx, a) {
   const list = Array.isArray(raw) ? raw : Array.isArray(raw?.sessions) ? raw.sessions : null;
   if (!list) fail('the listing must be a JSON array of sessions, or an object with a "sessions" array');
   const jobPRs = openJobPRs(ctx, cfg);
-  const tally = { created: 0, archived: 0, ended: 0, linked: 0, spooled: 0, refused: 0, skipped: 0 };
+  const tally = { created: 0, archived: 0, ended: 0, linked: 0, refused: 0, skipped: 0 };
   for (const e of list) {
     const f = e && typeof e === 'object' ? sessionFacts(e) : null;
     if (!f) { tally.skipped++; continue; }
@@ -233,28 +231,28 @@ export function sessionsCmd(ctx, a) {
       // known-dead session is retired by its id alone, without reproducing the body it was first recorded with (civicsmith
       // ARCH #47, 4 Dec 2026: old-account sessions it could not match stayed live in `statuses`).
       try {
-        const r = send(ctx, cfg, { key: `session.created:${f.id}`, kind: 'session.created', body });
-        if (r?.spooled) tally.spooled++; else tally.created++;
+        send(ctx, cfg, { key: `session.created:${f.id}`, kind: 'session.created', body }, `session ${f.id}`, { raw: true });
+        tally.created++;
       } catch (err) {
         if (!(/\b409\b/.test(err.message) && (f.archived || f.ended))) throw err;
         tally.refused++;
       }
       if (f.archived) {
-        const ar = send(ctx, cfg, { key: `session.archived:${f.id}`, kind: 'session.archived', body: { session: f.id } });
-        if (ar?.spooled) tally.spooled++; else tally.archived++;
+        send(ctx, cfg, { key: `session.archived:${f.id}`, kind: 'session.archived', body: { session: f.id } }, `the archive of session ${f.id}`, { raw: true });
+        tally.archived++;
       } else if (f.ended) {
         // An ended session (not archived) frees its job's slot: the reconciled liveness the slot count reads (finding (e); PR 5
         // ruling (2)). Natural key, so an unchanged re-run collapses. Only `ended` is sent: a live session is already known by
         // its created fact, and a natural `live` key could not be re-sent after an end (it would collapse to the first one).
-        const lr = send(ctx, cfg, { key: `session.liveness:${f.id}:ended`, kind: 'session.liveness', body: { session: f.id, live: false } });
-        if (lr?.spooled) tally.spooled++; else tally.ended++;
+        send(ctx, cfg, { key: `session.liveness:${f.id}:ended`, kind: 'session.liveness', body: { session: f.id, live: false } }, `the end of session ${f.id}`, { raw: true });
+        tally.ended++;
       } else {
         // A live job session: link it to its open pull request by name (job.session), where one is open for its module/number.
         const tm = f.title.match(TITLE_JOB);
         const pr = tm ? jobPRs.get(`${tm[1]}/${tm[2]}`) : undefined;
         if (pr != null) {
-          const jr = send(ctx, cfg, { key: jobKey('session', pr, f.id), kind: 'job.session', body: { pr, session: f.id } });
-          if (jr?.spooled) tally.spooled++; else tally.linked++;
+          send(ctx, cfg, { key: jobKey('session', pr, f.id), kind: 'job.session', body: { pr, session: f.id } }, `the link of session ${f.id} to pull request ${pr}`, { raw: true });
+          tally.linked++;
         }
       }
     } catch (err) {
@@ -264,7 +262,6 @@ export function sessionsCmd(ctx, a) {
   }
   const parts = [`${tally.created} created`, `${tally.archived} archived`, `${tally.linked} linked to a job`];
   if (tally.ended) parts.push(`${tally.ended} ended (its slot freed)`);
-  if (tally.spooled) parts.push(`${tally.spooled} spooled (service unreachable)`);
   if (tally.refused) parts.push(`${tally.refused} refused (a conflicting fact is already recorded)`);
   if (tally.skipped) parts.push(`${tally.skipped} skipped (no session id)`);
   ctx.log(`sessions: ${parts.join(', ')}`);

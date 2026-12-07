@@ -25,14 +25,13 @@ const GROUPS = [
 ];
 
 // The guarantees today's code breaks, each with its work item (the findings report names each cause, file and line, and the
-// reproduction that shows it).
+// reproduction that shows it). Decision 6 (fail if not recorded, no spool) cleared G5, and the spool parts of G3 and G7.
 const TODO = {
   1: 'work item: notify writes a told module\'s waiting work to the GitHub issue, which next-job (reading the store) never sees',
-  3: 'work item: a fact spooled in a job\'s session is lost with it; two runs in one minute share one key',
+  3: 'work item: two runs at one head in one minute share one key (a key names the act)',
   4: 'work item: the store frees a running slot on a recorded pass, before the job is marked ready',
-  5: 'work item: a stop written while the store refuses writes waits in the owner\'s spool; ARCH hands out work meanwhile',
   6: 'work item: the store shows a draft (or a moved head) ready to merge; seeded needs-work modules never settle; /next names conversions only',
-  7: 'work item: round-done reads the store, which lacks notices notify wrote to GitHub and a round record still in a spool',
+  7: 'work item: round-done reads the store, which lacks the notices notify wrote to GitHub (G1\'s cause) and counts a draft\'s pass finished (G4\'s)',
 };
 
 let runs;
@@ -55,7 +54,8 @@ const say = (list) => list.slice(0, 6).map((x) => `${x.run}, step ${x.step} (${x
 
 test('the simulator drives the real commands: every act an outcome or a refusal, none a crash; jobs open, merge and are told', () => {
   for (const r of runs) {
-    assert.equal(r.acts.length, r.scenario ? SCENARIOS[r.scenario].acts.length : STEPS, `${name(r)} ran every step`);
+    // a command the store did not record is run again once it answers, as a step of its own (`rerun`): not counted here
+    assert.equal(r.acts.filter((a) => !a.rerun).length, r.scenario ? SCENARIOS[r.scenario].acts.length : STEPS, `${name(r)} ran every step`);
     assert.ok(r.outcomes.ok > r.outcomes.refused, `${name(r)}: most acts go through (${JSON.stringify(r.outcomes)})`);
   }
   assert.ok(runs.some((r) => r.acts.some((a) => a.kind === 'merge')), 'some run merges');

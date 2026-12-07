@@ -1,6 +1,7 @@
-// The outage spool (design part 3 §3): events bound for the state service are kept on this machine when it cannot be
-// reached and flushed, in order, on the next contact. An isolated spool directory (P4_SPOOL_DIR) keeps the test off the
-// home directory; each test uses its own product so the files never collide.
+// The outage spool, now only drained (build-plan redesign decision 6: a command fails if its fact is not recorded; nothing
+// new is spooled). A spool an older tool version left on a machine is still flushed, in order, by the next send, so no fact
+// already spooled is lost. An isolated spool directory (P4_SPOOL_DIR) keeps the test off the home directory; each test uses
+// its own product so the files never collide.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,25 +57,32 @@ test('spool flush moves an event the service refuses aside and goes on: one refu
   rmSync(refusedPath(P), { force: true });
 });
 
-test('serviceSend spools an event on an outage and returns { spooled: true }', () => {
+test('serviceSend no longer spools: an outage throws, unreachable, and nothing is kept (decision 6)', () => {
   const product = 'send-outage';
   clearSpool(product);
-  const r = serviceSend(cfg(product), { key: 'e1', kind: 'record.put', body: { key: 'roles', data: {} } }, { call: down });
-  assert.deepEqual(r, { spooled: true });
-  assert.equal(readSpool(product).length, 1);
+  assert.throws(() => serviceSend(cfg(product), { key: 'e1', kind: 'record.put', body: { key: 'roles', data: {} } }, { call: down }), (e) => e.unreachable);
+  assert.equal(readSpool(product).length, 0);
 });
 
-test('serviceSend flushes the spool first on the next contact, then sends the new event, and clears', () => {
+test('serviceSend flushes a leftover spool first on the next contact, then sends the new event, and clears', () => {
   const product = 'send-recover';
   clearSpool(product);
-  serviceSend(cfg(product), { key: 'e1', kind: 'record.put', body: { key: 'roles', data: {} } }, { call: down });
-  assert.equal(readSpool(product).length, 1);
+  spoolEvent(product, { key: 'e1', kind: 'record.put', body: { key: 'roles', data: {} } }); // as an older version left it
   const posted = [];
   const up = (_c, _p, { body } = {}) => { posted.push(body); return { seq: posted.length, duplicate: false }; };
   const r = serviceSend(cfg(product), { key: 'e2', kind: 'record.put', body: { key: 'stop', data: {} } }, { call: up });
   assert.deepEqual(posted.map((b) => b.key), ['e1', 'e2']); // the spooled one first, then the new one
   assert.equal(r.duplicate, false);
   assert.equal(readSpool(product).length, 0);
+});
+
+test('a leftover spool that cannot be flushed (an outage) stays for the next send; the new event fails', () => {
+  const product = 'send-leftover-down';
+  clearSpool(product);
+  spoolEvent(product, { key: 'e1', kind: 'record.put', body: { key: 'roles', data: {} } });
+  assert.throws(() => serviceSend(cfg(product), { key: 'e2', kind: 'record.put', body: { key: 'stop', data: {} } }, { call: down }));
+  assert.deepEqual(readSpool(product).map((e) => e.key), ['e1']);
+  clearSpool(product);
 });
 
 test('a refusal (the service answered, not an outage) is not spooled: it throws', () => {
@@ -85,14 +93,13 @@ test('a refusal (the service answered, not an outage) is not spooled: it throws'
   assert.equal(readSpool(product).length, 0);
 });
 
-test('serviceWriteRecord spools the record on an outage and still returns its value', () => {
+test('serviceWriteRecord fails on an outage, naming the record and to run again; nothing is spooled (decision 6)', () => {
   const product = 'write-outage';
   clearSpool(product);
-  const v = serviceWriteRecord(cfg(product), 'round', { n: 1 }, 'words', { call: down });
-  assert.deepEqual(v, { data: { n: 1 }, words: 'words' });
-  const spooled = readSpool(product);
-  assert.equal(spooled.length, 1);
-  assert.equal(spooled[0].kind, 'record.put');
-  assert.equal(spooled[0].body.key, 'round');
-  assert.deepEqual(spooled[0].body.data, { data: { n: 1 }, words: 'words' });
+  assert.throws(() => serviceWriteRecord(cfg(product), 'stop', { stopped: true }, 'words', { call: down }), (e) => {
+    assert.equal(e.notRecorded, true);
+    assert.match(e.message, /^the store did not record the stop record \(.*\); run the same command again once the store answers$/);
+    return true;
+  });
+  assert.equal(readSpool(product).length, 0);
 });
