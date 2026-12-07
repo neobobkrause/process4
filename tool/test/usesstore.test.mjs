@@ -12,10 +12,12 @@ import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { merge } from '../lib/commands.mjs';
-import { sendUsesProjections } from '../lib/jobevents.mjs';
+import { close, merge } from '../lib/commands.mjs';
+import { sendBranchUses, sendUsesClosed, sendUsesMerged, sendUsesProjections } from '../lib/jobevents.mjs';
+import { testCmd } from '../lib/testrun.mjs';
+import { TEST_MARK } from '../lib/testrecord.mjs';
 import { notifyCmd, relatedCmd } from '../lib/notify.mjs';
-import { blobId, readStoreUses, readerPin, usesSet } from '../lib/usesstore.mjs';
+import { blobId, readStoreUses, readerPin, sentForm, usesSet } from '../lib/usesstore.mjs';
 import { readUses, usesText } from '../lib/usesfile.mjs';
 import { reassemble, rowNames, usesRows, usesSlices } from '../../service/src/usesrows.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
@@ -485,4 +487,236 @@ test('correction (2): a reducer version change refolds the fold alone and leaves
   assert.deepEqual(svc.tables(), t0);
   assert.deepEqual(JSON.parse(JSON.stringify(svc.s)), s0);
   assert.deepEqual(readStoreUses(ctx, [{ dir: out, commit: c2 }], { modules: ['orders'] }), { store: ['orders'], files: [] });
+});
+
+// ---- the uses data out of GitHub, part 3: a branch's sets, sent at `p4 test`, made merged by uses.merged ----
+
+const P = (n) => '/p/proddy/' + n;
+// orders' uses file with many references, a package and a taken-in part (kinds a branch's set does not send)
+const branchOrders = (root, n, at = null, tag = 'added') => {
+  const o = JSON.parse(manyOrders(root, n, at, tag));
+  return usesText({ ...o, packages: [{ package: 'node:fs', facility: 'readFileSync' }], takesIn: [{ item: 'orderDay', part: 'n', provider: 'dates', providerItem: 'Day' }] });
+};
+// a branch off `from` with the files committed; back on `from` after. Returns the branch's head.
+function onBranch(root, branch, files, from = 'main') {
+  const had = git(['rev-parse', '-q', '--verify', `refs/heads/${branch}`], { cwd: root, allowFail: true }).code === 0;
+  git(['checkout', '-q', ...(had ? [] : ['-b']), branch, ...(had ? [] : [from])], { cwd: root });
+  commit(root, files, `work on ${branch}`);
+  const head = git(['rev-parse', 'HEAD'], { cwd: root });
+  git(['checkout', '-q', from], { cwd: root });
+  return head;
+}
+const cutRows = (evs) => evs.filter((e) => e.kind === 'uses.slice').flatMap((e) => e.body.rows);
+const fileAt = (root, ref) => JSON.parse(git(['show', `${ref}:process/modules/orders.uses.json`], { cwd: root }));
+
+test('part 3: a branch\'s set at a tested head is sent in the form a command reads, whole where the store holds no smaller base; then as a change against the branch\'s own set; unchanged, nothing', () => {
+  const root = makeRepo(product(STATE));
+  const svc = store();
+  const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  const c0 = git(['rev-parse', 'HEAD'], { cwd: root });
+  sendUsesProjections(ctx, c0); // the merged sets, read at a commit of the main line: whole files
+  const merged = svc.s.uses_index.orders;
+  const branch = 'job/orders.40';
+  const h1 = onBranch(root, branch, { 'process/modules/orders.uses.json': branchOrders(root, 300) });
+  let n = svc.posted.length;
+  assert.deepEqual(sendBranchUses(ctx, { branch, head: h1, modules: ['orders'] }), { sent: ['orders'], unchanged: [], none: [] });
+  const first = svc.posted.slice(n);
+  const head = first.at(-1);
+  assert.equal(head.kind, 'uses.set');
+  assert.deepEqual([head.body.branch, head.body.commit, 'blob' in head.body, head.body.base, typeof head.body.digest], [branch, h1, false, undefined, 'string'], 'whole, on the branch, with no blob and its digest');
+  // surgical: the kinds and fields no command reads are not sent; the file keeps them
+  const rows = cutRows(first);
+  assert.ok(rows.length > 300);
+  assert.ok(!rows.some((r) => r.k === 'package' || r.k === 'takes-in'), 'no package or taken-in row');
+  const uses = rows.filter((r) => r.k === 'use' || r.k === 'mock').map((r) => r.v);
+  assert.ok(uses.every((u) => !('itemKind' in u) && !('standard' in u) && u.where.every((w) => !('side' in w))));
+  assert.ok(uses.every((u) => u.provider && u.item && u.type && u.route && u.where.every((w) => w.file && w.line)));
+  assert.ok(rows.filter((r) => r.k === 'outside').every((r) => !('tests' in r.v) && !('side' in r.v)));
+  assert.ok(rows.filter((r) => r.k === 'order-fault').every((r) => !('itemKind' in r.v)));
+  assert.deepEqual(head.body.head.keys, ['module', 'providers', 'uses', 'outside', 'orderFaults', 'copies'], 'no written, packages or takesIn in the header');
+  assert.ok(fileAt(root, h1).packages.length && fileAt(root, h1).written, 'the file is as it was');
+  // the store holds it as the branch's set; the merged set is untouched
+  assert.equal(svc.s.uses_index.orders.set, merged.set);
+  const own = svc.s.uses_branch[branch].orders;
+  assert.deepEqual([own.set, own.complete, own.blob, own.digest], [head.body.set, true, null, head.body.digest]);
+  assert.deepEqual(svc.call(null, `${P('uses/module')}?modules=orders&branch=${branch}&whole=on`).files.orders, sentForm(fileAt(root, h1)));
+  // the same head again (a re-run of test): the store holds that very set, so nothing is sent
+  n = svc.posted.length;
+  assert.deepEqual(sendBranchUses(ctx, { branch, head: h1, modules: ['orders'] }), { sent: [], unchanged: ['orders'], none: [] });
+  assert.equal(svc.posted.length, n);
+  // a later head with one reference added near the front: a change against the branch's set, from the store's identities
+  const h2 = onBranch(root, branch, { 'process/modules/orders.uses.json': branchOrders(root, 300, 2) });
+  sendBranchUses(ctx, { branch, head: h2, modules: ['orders'] });
+  const change = svc.posted.slice(n);
+  assert.deepEqual(change.map((e) => e.kind), ['uses.slice', 'uses.set']);
+  assert.deepEqual([change[0].body.rows.length, change[0].body.gone.length, change[1].body.base, change[1].body.branch], [1, 0, own.set, branch]);
+  const bytesOf = (evs) => evs.reduce((t, e) => t + JSON.stringify(e.body).length, 0);
+  assert.ok(bytesOf(change) * 20 < bytesOf(first), `the change ${bytesOf(change)} bytes, the whole ${bytesOf(first)}`);
+  assert.ok(!svc.reads.some((r) => /cat-file/.test(r)));
+  const formed = svc.s.uses_branch[branch].orders;
+  assert.deepEqual([formed.set, formed.base, formed.chain], [change[1].body.set, own.set, [own.set]]);
+  assert.deepEqual(svc.call(null, `${P('uses/module')}?modules=orders&branch=${branch}&whole=on`).files.orders, sentForm(fileAt(root, h2)));
+  // a head whose uses file is unchanged (its code changed only): nothing
+  const h3 = onBranch(root, branch, { 'src/orders/y.mjs': 'export const y = 1;\n' });
+  n = svc.posted.length;
+  assert.deepEqual(sendBranchUses(ctx, { branch, head: h3, modules: ['orders'] }).unchanged, ['orders']);
+  assert.equal(svc.posted.length, n);
+  // another branch whose orders file is the merged one: unchanged against the merged set, nothing sent
+  const h4 = onBranch(root, 'job/report.3', { 'src/report/z.mjs': 'export const z = 1;\n' });
+  assert.deepEqual(sendBranchUses(ctx, { branch: 'job/report.3', head: h4, modules: ['orders', 'report'] }).unchanged, ['orders', 'report']);
+  assert.equal(svc.posted.length, n);
+  // a store from before a branch's sets: nothing is sent
+  svc.o.noCaps = true;
+  const h5 = onBranch(root, branch, { 'process/modules/orders.uses.json': branchOrders(root, 301) });
+  assert.deepEqual(sendBranchUses(ctx, { branch, head: h5, modules: ['orders'] }), { skipped: true });
+  assert.equal(svc.posted.length, n);
+});
+
+test('part 3: p4 test sends the job\'s set at the head it tests, before the run; a store that does not record it fails the command before any test runs; a re-run at the head sends nothing more', () => {
+  const root = makeRepo(product(STATE));
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  const gh = fakeGitHub();
+  const svc = store();
+  let writes = true;
+  const call = (cfg, path, o = {}) => {
+    if (!writes && o.method === 'POST') { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
+    return svc.call(cfg, path, o);
+  };
+  const { ctx } = ctxFor(root, gh, { serviceCall: call });
+  const branch = 'job/orders.51';
+  git(['checkout', '-q', '-b', branch], { cwd: root });
+  const sha = commit(root, { 'process/modules/orders.uses.json': branchOrders(root, 20), 'src/orders/x.mjs': 'export const x = 1;\n' });
+  git(['push', '-q', 'origin', `HEAD:refs/heads/${branch}`], { cwd: root });
+  const pr = gh.createPR('o/product', { head: branch, base: 'tranche', draft: true });
+  gh.addComment('o/product', pr.number, block(JOB_MARK, { module: 'orders', work: ['R2'], kind: 'ordinary' }));
+  pr.head.sha = sha;
+  let ran = 0;
+  const runner = () => { ran += 1; return [{ name: 'orders', ok: true, passed: 1, failed: 0, code: 0, check: { code: 0, out: '' } }]; };
+  writes = false;
+  assert.throws(() => testCmd(ctx, pr.number, { runner }), (e) => e.notRecorded && /^the store did not record the uses set of orders on job\/orders\.51 at /.test(e.message));
+  assert.equal(ran, 0, 'no test ran');
+  assert.ok(!gh.s.comments.some((c) => parseBlock(c.body, TEST_MARK)), 'no test record written');
+  writes = true;
+  assert.equal(testCmd(ctx, pr.number, { runner }), 0);
+  assert.equal(ran, 1);
+  const kinds = svc.posted.map((e) => `${e.kind}${e.body.branch ? `@${e.body.branch}` : ''}`);
+  assert.ok(kinds.indexOf(`uses.set@${branch}`) >= 0 && kinds.indexOf(`uses.set@${branch}`) < kinds.indexOf('job.head'), kinds.join(', '));
+  assert.equal(svc.s.uses_branch[branch].orders.commit, sha);
+  const n = svc.posted.length;
+  assert.equal(testCmd(ctx, pr.number, { runner }), 0);
+  assert.equal(ran, 2);
+  assert.ok(!svc.posted.slice(n).some((e) => e.kind.startsWith('uses.')), 'nothing more of the uses');
+  // a store without branch sets: test sends no uses
+  svc.o.noCaps = true;
+  const m = svc.posted.length;
+  const s2 = commit(root, { 'process/modules/orders.uses.json': branchOrders(root, 21) });
+  git(['push', '-q', 'origin', `HEAD:refs/heads/${branch}`], { cwd: root });
+  pr.head.sha = s2;
+  assert.equal(testCmd(ctx, pr.number, { runner }), 0);
+  assert.ok(!svc.posted.slice(m).some((e) => e.kind.startsWith('uses.')));
+});
+
+test('part 3: a merge sends uses.merged in place of the re-send; the branch\'s set is merged and the replaced set kept; a module whose merged set is not the merged file, or flagged stale, is read at the merge commit', () => {
+  const root = makeRepo(product(STATE));
+  git(['checkout', '-q', '-b', 'tranche'], { cwd: root });
+  git(['checkout', '-q', 'main'], { cwd: root });
+  const svc = store();
+  const gh = fakeGitHub();
+  const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
+  sendUsesProjections(ctx, git(['rev-parse', 'HEAD'], { cwd: root }));
+  const x0 = svc.s.uses_index.orders.set;
+  // branch a: tested, merged (a real merge commit on the tranche branch)
+  const ha = onBranch(root, 'job/orders.60', { 'process/modules/orders.uses.json': branchOrders(root, 300) }, 'tranche');
+  sendBranchUses(ctx, { branch: 'job/orders.60', head: ha, modules: ['orders'] });
+  const a = svc.s.uses_branch['job/orders.60'].orders.set;
+  git(['checkout', '-q', 'tranche'], { cwd: root });
+  git(['merge', '-q', '--no-ff', '-m', 'Merge job/orders.60', 'job/orders.60'], { cwd: root });
+  const ma = git(['rev-parse', 'HEAD'], { cwd: root });
+  git(['checkout', '-q', 'main'], { cwd: root });
+  gh.mergePR = (slug, n, head) => { gh.s.calls.push(['merge', n, head]); return { merged: true, sha: ma }; };
+  const pa = gh.createPR('o/product', { head: 'job/orders.60', base: 'tranche', draft: false });
+  pa.head.sha = ha;
+  const q = { ready: [{ pr: pa.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] };
+  const mergeCall = (cfg, path, o = {}) => (/\/merge-queue/.test(path) ? q : /\/records$/.test(path) ? { 'standing-notes': { data: { notes: [] }, words: '' } } : svc.call(cfg, path, o));
+  let n = svc.posted.length;
+  assert.equal(merge({ ...ctx, serviceCall: mergeCall }, pa.number), 0);
+  const sent = svc.posted.slice(n).filter((e) => e.kind.startsWith('uses.'));
+  assert.deepEqual(sent.map((e) => [e.kind, e.body]), [['uses.merged', { branch: 'job/orders.60', pr: pa.number, commit: ma, head: ha }]], 'no set re-sent: the branch\'s set is the merged file');
+  assert.deepEqual([svc.s.uses_index.orders.set, svc.s.uses_index.orders.merged, svc.s.uses_past.orders.map((p) => [p.set, p.after, p.pr])], [a, ma, [[x0, a, pa.number]]]);
+  assert.equal(svc.s.uses_branch['job/orders.60'], undefined);
+  // the merged set has no blob: readers read the uses file (the rows do not put it together again)
+  const out = mkdtempSync(join(tmpdir(), 'p4-side-'));
+  write(out, { 'process.json': readFileSync(join(root, 'process.json'), 'utf8'), 'process/modules/orders.uses.json': git(['show', `${ma}:process/modules/orders.uses.json`], { cwd: root }) + '\n' });
+  assert.deepEqual(readStoreUses(ctx, [{ dir: out, commit: ma }], { modules: ['orders'] }), { store: [], files: ['orders'] });
+  // a re-run of the merge: a duplicate, nothing more
+  n = svc.posted.length;
+  sendUsesMerged(ctx, { branch: 'job/orders.60', pr: pa.number, commit: ma, head: ha });
+  assert.equal(svc.posted.length, n);
+  // branches b and c both change orders from a; b merges first, so c's set, formed from a, is stale at c's merge: the store
+  // keeps b's and flags orders; the tool reads orders at c's merge commit and sends it, which clears the flag
+  const hb = onBranch(root, 'job/orders.61', { 'process/modules/orders.uses.json': branchOrders(root, 300, 5, 'b') }, 'tranche');
+  const hc = onBranch(root, 'job/orders.62', { 'process/modules/orders.uses.json': branchOrders(root, 300, 9, 'c') }, 'tranche');
+  sendBranchUses(ctx, { branch: 'job/orders.61', head: hb, modules: ['orders'] });
+  sendBranchUses(ctx, { branch: 'job/orders.62', head: hc, modules: ['orders'] });
+  assert.equal(svc.s.uses_branch['job/orders.62'].orders.root, a);
+  git(['checkout', '-q', 'tranche'], { cwd: root });
+  git(['merge', '-q', '--no-ff', '-m', 'Merge job/orders.61', 'job/orders.61'], { cwd: root });
+  const mb = git(['rev-parse', 'HEAD'], { cwd: root });
+  const mc = commit(root, { 'process/modules/orders.uses.json': branchOrders(root, 300, 9, 'c') }, 'Merge job/orders.62 (as merged)');
+  git(['checkout', '-q', 'main'], { cwd: root });
+  sendUsesMerged(ctx, { branch: 'job/orders.61', pr: 61, commit: mb, head: hb });
+  const b = svc.s.uses_index.orders.set;
+  n = svc.posted.length;
+  sendUsesMerged(ctx, { branch: 'job/orders.62', pr: 62, commit: mc, head: hc });
+  const after = svc.posted.slice(n);
+  assert.equal(after[0].kind, 'uses.merged');
+  const reread = after.find((e) => e.kind === 'uses.set');
+  assert.deepEqual([reread.body.module, reread.body.commit, reread.body.blob, reread.body.branch], ['orders', mc, git(['rev-parse', `${mc}:process/modules/orders.uses.json`], { cwd: root }), undefined]);
+  assert.deepEqual(svc.s.uses_stale, {});
+  assert.equal(svc.s.uses_index.orders.commit, mc);
+  assert.deepEqual(svc.s.uses_past.orders.filter((p) => p.pr === 62).map((p) => [p.set, p.after]), [[b, svc.s.uses_index.orders.set]]);
+  // a merge with no branch set for a module whose file it changed (no test ran): read at the merge commit
+  git(['checkout', '-q', 'tranche'], { cwd: root });
+  const md = commit(root, { 'process/modules/report.uses.json': usesText({ ...readUses(root, 'report'), providers: [] }) }, 'Merge job/report.7');
+  git(['checkout', '-q', 'main'], { cwd: root });
+  n = svc.posted.length;
+  sendUsesMerged(ctx, { branch: 'job/report.7', pr: 7, commit: md, head: md });
+  assert.deepEqual(svc.posted.slice(n).map((e) => e.kind).filter((k) => k !== 'uses.slice'), ['uses.merged', 'uses.set']);
+  assert.equal(svc.s.uses_index.report.commit, md);
+  // a store without branch sets: the merge re-sends each changed file as before, and no uses.merged
+  svc.o.noCaps = true;
+  git(['checkout', '-q', 'tranche'], { cwd: root });
+  const me = commit(root, { 'process/modules/report.uses.json': usesText({ ...readUses(root, 'report'), providers: ['dates'] }) }, 'Merge job/report.8');
+  git(['checkout', '-q', 'main'], { cwd: root });
+  n = svc.posted.length;
+  sendUsesMerged(ctx, { branch: 'job/report.8', pr: 8, commit: me, head: me });
+  const plain = svc.posted.slice(n);
+  assert.ok(!plain.some((e) => e.kind === 'uses.merged') && plain.some((e) => e.kind === 'uses.set' && e.body.commit === me && !e.body.branch));
+  assert.equal(svc.s.uses_index.report.commit, me);
+});
+
+test('part 3: close sends uses.closed where the store holds the branch\'s sets, and they go; with none held, or no branch sets, nothing', () => {
+  const root = makeRepo(product(STATE));
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  const svc = store();
+  const gh = fakeGitHub();
+  const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
+  const branch = 'job/orders.70';
+  const h = onBranch(root, branch, { 'process/modules/orders.uses.json': branchOrders(root, 10) });
+  sendBranchUses(ctx, { branch, head: h, modules: ['orders'] });
+  assert.ok(svc.s.uses_branch[branch].orders);
+  const pr = gh.createPR('o/product', { head: branch, base: 'tranche', draft: true });
+  pr.head.sha = h;
+  assert.equal(close(ctx, pr.number, { _: [] }), 0);
+  const ev = svc.posted.find((e) => e.kind === 'uses.closed');
+  assert.deepEqual([ev.key, ev.body], [`uses.closed:${branch}:${pr.number}`, { branch }]);
+  assert.equal(svc.s.uses_branch[branch], undefined);
+  assert.equal(svc.posted.indexOf(ev), svc.posted.length - 1, 'after the job\'s close');
+  // a re-run (closed already): the job's close and the branch's again, each a duplicate where held; none held now: nothing
+  const n = svc.posted.length;
+  assert.equal(close(ctx, pr.number, { _: [] }), 0);
+  assert.equal(svc.posted.length, n);
+  assert.deepEqual(sendUsesClosed(ctx, 'job/misc.1', 99), { skipped: true });
+  svc.o.noCaps = true;
+  assert.deepEqual(sendUsesClosed(ctx, branch, pr.number), { skipped: true });
 });

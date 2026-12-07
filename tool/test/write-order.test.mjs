@@ -1,8 +1,8 @@
 // Fail if not recorded (build-plan redesign decision 6): a command whose fact the store does not take fails, with one plain
 // line naming what it did on GitHub, the fact, and to run the same command again once the store answers; nothing is spooled.
 // Running it again sends the same fact under the same key and succeeds, not failing on GitHub's "already done". Proven here
-// for merge (a pull request merged on GitHub whose job.merged the store refused), state write (the owner's stop, through the
-// store's real fold: test/sim/store.mjs) and a job fact (test's run).
+// for merge (a pull request merged on GitHub whose job.merged the store refused, and one whose branch's uses.merged it did not
+// record), state write (the owner's stop, through the store's real fold: test/sim/store.mjs) and a job fact (test's run).
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,6 +18,7 @@ import { git } from '../lib/util.mjs';
 import { commit, config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 import { makeClock } from './sim/product.mjs';
 import { simStore } from './sim/store.mjs';
+import { memoryStore } from './usesservice.mjs';
 
 process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-write-order-spool-'));
 
@@ -178,4 +179,30 @@ test('close records the job\'s own facts GitHub holds before it closes: a run th
   assert.ok(run < keys.indexOf(jobKey('closed', pr.number)), 'before the close');
   assert.ok(keys.indexOf(jobKey('head', pr.number, sha)) < keys.indexOf(jobKey('closed', pr.number)));
   assert.match(out.join('\n'), /recorded 2 fact\(s\) of pull request \d+ the store lacked/);
+});
+
+test('merge: GitHub merged, the store did not record the branch\'s uses.merged: the command fails naming both; a re-run records it (part 3)', () => {
+  const root = makeRepo(serviceFiles());
+  const gh = fakeGitHub();
+  const pr = gh.createPR('o/product', { head: 'job/orders.1', base: 'tranche', draft: false });
+  pr.head.sha = 'a'.repeat(40);
+  const merged = git(['rev-parse', 'HEAD'], { cwd: root });
+  gh.mergePR = (slug, n, head) => { gh.s.calls.push(['merge', n, head]); return { merged: true, sha: merged }; };
+  const svc = memoryStore({ product: 'proddy' });
+  let down = false;
+  const queue = { ready: [{ pr: pr.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] };
+  const call = (cfg, path, o = {}) => {
+    if (/\/merge-queue/.test(path)) return queue;
+    if (down && o.method === 'POST' && o.body?.kind === 'uses.merged') { const e = new Error('the state service answered 500: not recorded'); e.unreachable = true; throw e; }
+    return svc.call(cfg, path, o);
+  };
+  const { ctx } = ctxFor(root, gh, { serviceCall: call });
+  down = true;
+  assert.throws(() => merge(ctx, pr.number), (e) => e.notRecorded
+    && new RegExp(`^merged pull request ${pr.number} on GitHub, but the store did not record the merge of job/orders\\.1's uses sets`).test(e.message) && AGAIN.test(e.message));
+  Object.assign(pr, { state: 'closed', merged_at: '2026-11-20T10:00:00Z', merge_commit_sha: merged });
+  down = false;
+  assert.equal(merge(ctx, pr.number), 0);
+  assert.equal(gh.s.calls.filter((c) => c[0] === 'merge').length, 1, 'GitHub is not asked to merge again');
+  assert.deepEqual(svc.posted.filter((e) => e.kind === 'uses.merged').map((e) => e.body), [{ branch: 'job/orders.1', pr: pr.number, commit: merged, head: 'a'.repeat(40) }]);
 });
