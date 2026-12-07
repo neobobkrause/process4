@@ -1,7 +1,7 @@
 // A state service in memory for the uses tests: events folded by the service's own reducer, kept in an events table, and the
 // targeted uses index kept by the service's own table code (service/src/usestable.mjs) over node:sqlite, so the follow-up the
 // object makes to a uses event (a change set checked and made current by its own `uses.current`, the sets no longer kept
-// retired to stubs) and the bounded rebuild of the tables run the very code the worker runs. /uses, /uses/rows, /uses/module and
+// retired to stubs) and the bounded rebuild of the tables run the very code the worker runs. /records, /uses, /uses/rows, /uses/module and
 // /uses/retire are answered as the worker answers them, so the tool is tested against the real store semantics.
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -59,6 +59,12 @@ export function memoryStore({ product = 'proddy' } = {}) {
       posted.push(body);
       take({ seq, at: AT, kind: body.kind, actor: null, body: body.body });
       return { seq, at: AT, duplicate: false };
+    }
+    // the records, as the worker keeps them: each record.put's value under its key, the newest standing
+    if (method === 'GET' && route === '/records') {
+      const out = {};
+      for (const e of events().filter((x) => x.kind === 'record.put')) { const b = JSON.parse(e.body); out[b.key] = b.data; }
+      return out;
     }
     if (route.startsWith('/uses')) {
       reads.push(`${method} ${route}${url.search}`);

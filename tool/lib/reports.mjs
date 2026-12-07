@@ -7,6 +7,7 @@
 import { loadConfig } from './config.mjs';
 import { base, serviceView } from './stateservice.mjs';
 import { renderPanel } from './panel.mjs';
+import { nextPick } from './commands.mjs';
 import { fail } from './util.mjs';
 
 // The configured state service, or a plain failure where none is set (process.json's state, or the environment). base()
@@ -16,6 +17,18 @@ export function serviceCfg(ctx) {
   const b = base(cfg);
   if (!b.url || !b.product) fail('no state service is configured: name state.url and state.product in process.json, or set P4_STATE_URL and P4_PRODUCT');
   return cfg;
+}
+
+// The next start the panel and `ask next` show: next-job's own pick (commands.mjs nextPick), the one derivation — never the
+// store's /next view, which names conversions only (G6c). Where the pick cannot be worked out (the tranche branch or GitHub
+// cannot be read), "cannot say" and why; a store that does not answer fails the read, as every report's does.
+export function shownPick(ctx) {
+  try {
+    return nextPick(ctx);
+  } catch (e) {
+    if (e?.unreachable) throw e;
+    return { next: null, why: `cannot say: next-job's pick could not be worked out (${String(e?.message || e).split('\n')[0].slice(0, 200)})` };
+  }
 }
 
 const yes = (v) => v === true || ['on', 'true', '1'].includes(v);
@@ -83,10 +96,15 @@ export function statusesCmd(ctx, a) {
 // anomaly counts and the owner's latest words. The coordinator renders it to the owner's page; this prints it as JSON, or, with
 // --html, the full self-contained control-panel page (the owner-approved design, rendered from the live views — the dashboard
 // and the anomalies detail). A pure read; binds nothing. The tranche/round identifiers are the store's current round record
-// (not folded to --asof). Service only.
+// (not folded to --asof). The next job is next-job's own pick (shownPick), the one derivation; else the views alone.
 export function dashboardCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   const dash = view(ctx, cfg, 'dashboard', { y: yes(a.y), now: a.now });
+  // the next job is next-job's own pick, not the view's conversions-only one (shownPick)
+  if (dash && typeof dash === 'object' && dash.jobs && typeof dash.jobs === 'object') {
+    const n = shownPick(ctx);
+    dash.jobs = { ...dash.jobs, next: n.next, next_why: n.next ? null : n.why };
+  }
   if (!yes(a.html)) return printJSON(ctx, dash);
   const an = view(ctx, cfg, 'anomalies', { y: yes(a.y), now: a.now });
   // The per-job detail for the Open-jobs drill-down: the merge queue lists every open job — `ready` (ready to merge or waiting

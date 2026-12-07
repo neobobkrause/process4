@@ -25,13 +25,14 @@ const GROUPS = [
 ];
 
 // The guarantees today's code breaks, each with its work item (the findings report names each cause, file and line, and the
-// reproduction that shows it). Decision 6 (fail if not recorded, no spool) cleared G5, and the spool parts of G3 and G7.
+// reproduction that shows it). Decision 6 (fail if not recorded, no spool) cleared G5, and the spool parts of G3 and G7; the
+// store decides, part 1 (notify's waiting work through the record store; the panel and ask name next-job's own pick) cleared G1
+// and G6's next start.
 const TODO = {
-  1: 'work item: notify writes a told module\'s waiting work to the GitHub issue, which next-job (reading the store) never sees',
   3: 'work item: two runs at one head in one minute share one key (a key names the act)',
   4: 'work item: the store frees a running slot on a recorded pass, before the job is marked ready',
-  6: 'work item: the store shows a draft (or a moved head) ready to merge; seeded needs-work modules never settle; /next names conversions only',
-  7: 'work item: round-done reads the store, which lacks the notices notify wrote to GitHub (G1\'s cause) and counts a draft\'s pass finished (G4\'s)',
+  6: 'work item: the store shows a draft (or a moved head) ready to merge; seeded needs-work modules never settle',
+  7: 'work item: round-done counts a draft\'s recorded pass finished (G4\'s cause), and a held-flaw job ended by push --unblocked stays open on GitHub while the store holds needs-work and the tool holds it carried',
 };
 
 let runs;

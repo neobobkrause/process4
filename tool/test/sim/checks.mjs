@@ -12,6 +12,7 @@ import { git } from '../../lib/util.mjs';
 import { loadConfig, notYetMet } from '../../lib/config.mjs';
 import { JOB, chooseNext, hasConverted, jobBlockOf, moduleStates, readView, roundDone, slots, workOf } from '../../lib/round.mjs';
 import { serviceReadRecords } from '../../lib/stateservice.mjs';
+import { dashboardCmd } from '../../lib/reports.mjs';
 import { blockInstance, jobKey, testsInstance } from '../../lib/jobevents.mjs';
 import { noticeAfterTests, recordStands } from '../../lib/testrecord.mjs';
 import { MODULES, PRODUCT, SHARE, SLUG, blocksOf, jobPRs, moduleOf } from './product.mjs';
@@ -44,13 +45,17 @@ export function makeChecks(w) {
   const snapshot = () => ({
     prs: new Map(jobPRs(gh).map((pr) => [pr.number, { state: pr.state, draft: pr.draft, merged_at: pr.merged_at || null, head: pr.head.sha }])),
     comments: new Map(gh.s.comments.map((c) => [c.id, { body: c.body, on: c.on, updated_at: c.updated_at }])),
-    waiting: waitingOnGitHub(),
+    waiting: waitingRecord(),
   });
-  function waitingOnGitHub() {
+  // The waiting work as recorded: the store's record (the product's records live there; notify writes it through recordStore),
+  // and any entry left on the GitHub issue (an older tool wrote there on every backend). Read off the store's table, past any outage.
+  function waitingRecord() {
     const issue = gh.s.issues.find((i) => i.labels.includes('process4-state') && i.state === 'open');
     const c = issue && gh.s.comments.find((x) => x.on === issue.number && /process4-record: waiting-work/.test(x.body));
     const m = c && c.body.match(/```json\n([\s\S]*?)\n```/);
-    try { return m ? JSON.parse(m[1]).work || [] : []; } catch { return []; }
+    let onGitHub = [];
+    try { onGitHub = m ? JSON.parse(m[1]).work || [] : []; } catch { onGitHub = []; }
+    return [...(store.rec('waiting-work')?.work || []), ...onGitHub];
   }
   // The commands owed a re-run (world.mjs w.owed: each failed because the store did not record its fact, decision 6): the
   // steps whose facts wait on one, and whether one concerns a pull request (the store is behind GitHub there until it runs).
@@ -99,7 +104,7 @@ export function makeChecks(w) {
       for (const x of added) { const f = { kind: 'notice', user: moduleOf(pr), from: x.from, merged: Number(x.merged), job: pr.number, at: w.clock.iso() }; ground.notices.push(f); fact(f); }
     }
     const before0 = before.waiting;
-    for (const x of waitingOnGitHub().filter((e) => e.kind === 'notice' && !before0.some((y) => y.module === e.module && y.from === e.from && Number(y.merged) === Number(e.merged)))) {
+    for (const x of waitingRecord().filter((e) => e.kind === 'notice' && !before0.some((y) => y.module === e.module && y.from === e.from && Number(y.merged) === Number(e.merged)))) {
       const f = { kind: 'notice', user: x.module, from: x.from, merged: Number(x.merged), job: null, at: w.clock.iso() };
       ground.notices.push(f);
       fact(f);
@@ -119,7 +124,7 @@ export function makeChecks(w) {
     return { by, at: r.blocked.at, holds: !by.every((b) => mergedSince(b, r.blocked.at)) };
   }
   const converted = (m) => hasConverted([...gh.s.earlier, ...jobPRs(gh)], (n) => jobBlockOf(gh.comments(SLUG, n))?.data || null, m, null);
-  // The notices waiting for a module: those notify placed for it with no open job (GitHub's waiting work), not yet carried by
+  // The notices waiting for a module: those notify placed for it with no open job (the waiting-work record), not yet carried by
   // a job of the module opened since (its job block's `notices`).
   function noticesWaiting(m) {
     const carried = jobPRs(gh).filter((pr) => moduleOf(pr) === m).flatMap((pr) => blocksOf(gh, pr.number).job?.notices || []);
@@ -165,7 +170,11 @@ export function makeChecks(w) {
     const sl = slots(view, states);
     const charter = store.call(cfg, `/p/${PRODUCT}/next?now=${encodeURIComponent(w.clock.iso())}`)?.charter || { kind: null, fed: false };
     const ready = states.filter((s) => s.state === 'has work' && !s.frozen && !s.settled && (s.ready_again || workOf(view, s.module).any));
-    return { records, view, states, slots: sl, plan, bs: states0, charter, choice: chooseNext(view, states, sl, charter), ready, done: roundDone(view, states) };
+    // the panel as the tool shows it (`p4 dashboard`: the store's dashboard view, its next job next-job's own pick)
+    const lines = [];
+    dashboardCmd({ ...obsCtx, log: (l) => lines.push(l) }, { _: [] });
+    const dash = JSON.parse(lines.join('\n'));
+    return { records, view, states, slots: sl, plan, bs: states0, charter, choice: chooseNext(view, states, sl, charter), ready, done: roundDone(view, states), dash };
   }
 
   // A violation; where commands are owed a re-run, it says how many (the store is behind GitHub until they run).
@@ -332,7 +341,7 @@ export function makeChecks(w) {
     if (dash && dash.slots?.in_use !== t.slots.active) out.push(v(6, step, `slots: the panel shows ${dash.slots?.in_use} in use, next-job counts ${t.slots.active} running`));
     if (dash && dash.running === stopped) out.push(v(6, step, `halt: the panel shows ${dash.running ? 'running' : 'halted'}, the tool's stop gate reads ${stopped ? 'stopped' : 'not stopped'}`));
     const nx = dash?.jobs?.next;
-    if (nx && !stopped && t.choice.pick && t.choice.pick.module !== nx.module) out.push(v(6, step, `next: the panel and ask name ${nx.module} (${nx.kind}) next, next-job would hand out ${t.choice.pick.module}`));
+    if (!stopped && (nx?.module ?? null) !== (t.choice.pick?.module ?? null)) out.push(v(6, step, `next: the panel and ask name ${nx ? `${nx.module} (${nx.kind})` : `none (${dash?.jobs?.next_why})`} next, next-job would hand out ${t.choice.pick?.module ?? `none (${t.choice.why})`}`));
     return dedupe(out);
   }
 
@@ -411,8 +420,7 @@ export function makeChecks(w) {
         const t = toolView();
         const o = oracle(t.view.requirements); // the requirements at the tranche's newest commit, as readView read them
         const anomalies = store.call(cfg, `/p/${PRODUCT}/anomalies?grace=0`);
-        const dash = store.call(cfg, `/p/${PRODUCT}/dashboard`);
-        found.push(...g1(step, o, t, anomalies), ...g4(step, act, res, o, pre.stopped, pre.down, t), ...g6(step, o, t, dash), ...g7(step, act, res, o, t), ...g8(step, o));
+        found.push(...g1(step, o, t, anomalies), ...g4(step, act, res, o, pre.stopped, pre.down, t), ...g6(step, o, t, t.dash), ...g7(step, act, res, o, t), ...g8(step, o));
       }
       // report each standing violation once, where it begins
       const now = new Set(found.map((x) => `${x.g}|${x.what}`));

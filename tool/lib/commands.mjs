@@ -1100,6 +1100,27 @@ export function nextJob(ctx) {
   return handOutNext(ctx, store, issue, records, undefined);
 }
 
+// The job next-job would hand out now, read only: the one derivation `ask next` and the panel name as the next start (G6c of
+// simulator-findings-07dec). The store's /next view names conversions only: a converted module's work (its requirements not
+// yet met at the tranche's newest commit, its notices and flaws) is read from the repo and the records, which the store does
+// not fold, so a second derivation there could not name the same pick. This reads what next-job reads (the records, the
+// charter from /next, storeView over GitHub's facts) and runs the same chooseNext; it tells the store nothing and writes no
+// round record. A module the store holds settled while the facts give it work is not named here; next-job first tells the
+// store of it, then offers it. Store path only. Returns { next: { module, kind, pr? } | null, why }.
+export function nextPick(ctx) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { records } = recordStore(ctx).readRecords();
+  const stop = records.stop?.data;
+  if (stop?.stopped) return { next: null, why: `the owner's stop stands${stop.words ? `: "${stop.words}"` : ''}; next-job hands out none` };
+  const charter = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall })?.charter || { kind: null, fed: false };
+  const { view, states } = storeView(ctx, cfg, records);
+  const { pick, why, above } = chooseNext(view, states, slots(view, states), charter);
+  if (!pick) return { next: null, why: `next-job hands out none: ${why}` };
+  if (pick.ready_again) return { next: { module: pick.module, kind: view.jobBlock(pick.pull_request)?.kind || 'ordinary', pr: pick.pull_request }, why: `next-job's pick: its job ${pick.pull_request} is ready again, its block ended` };
+  const w = workOf(view, pick.module);
+  return { next: { module: pick.module, kind: w.kind }, why: `next-job's pick: ${workLines(w).join('; ')}${above ? `; ${above}` : ''}` };
+}
+
 // The round's view for the reading commands (finished, round-done): on the store's path the store's build_state over the facts
 // (storeView, telling the store nothing — these only read); on the GitHub backend the facts alone, as before.
 const roundView = (ctx) => {
