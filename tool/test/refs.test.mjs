@@ -384,6 +384,98 @@ test('every reference: A4 names the module that may own the setting: the earlier
   assert.deepEqual(r.outside.filter((o) => o.rule === 'R12').map((o) => [o.mayRefer, o.waitsOn]), [[['p'], 'p: an accessor for PRICE_URL']]);
 });
 
+// ---- the modules a place may refer to, where the reader knows the kinds (the owner's decision, 7 Dec 2026) ----
+
+test('a place whose kinds the reader knows names the modules that declare them, not the module\'s providers (^)', () => {
+  const at = (id) => {
+    const c = CASES.find((x) => x.id.startsWith(id));
+    const o = read(product(c.u), 'u').outside.find((x) => x.rule === c.rule && x.line === c.line);
+    return [...o.mayRefer].sort();
+  };
+  assert.deepEqual(at('B2 '), ['a', 'd'], 'R6: a list of d\'s Dog given a list of a\'s Animal');
+  assert.deepEqual(at('B2b'), ['a', 'd'], 'R6: a member of d\'s Dog given a\'s Box (Dog extends a\'s Animal)');
+  assert.deepEqual(at('x1'), ['a', 'd'], 'R16: a\'s Animal cast down to d\'s Dog');
+  assert.deepEqual(at('w1'), ['p'], 'R17: p\'s Lazy given an own kind, its then dropped');
+  assert.deepEqual(at('w3'), ['p'], 'R17: Object.values of p\'s Row');
+  assert.deepEqual(at('h2'), [], 'R15: the host\'s fs given an own kind');
+  assert.deepEqual(at('A1 a cast'), [], 'R2: decoded data cast to an own kind');
+  assert.deepEqual(at('D1'), [], 'R2: a value of kind unknown cast to an own kind');
+  // where a kind cannot be resolved: ^ stays
+  assert.deepEqual(at('A2 narrowing'), ['^'], 'R2: a member read off a value of kind unknown names no kind');
+  assert.deepEqual(at('B11'), ['^'], 'R6: from {}, which may hold any object');
+});
+
+test('a place keeps ^ where a kind cannot be resolved: unknown, an unconstrained generic, a structural kind a caller hands in', () => {
+  const root = product(`import { make } from '../p/index.mjs';
+/** @import { Row } from '../p/index.mjs' */
+/** @import { Dog } from '../d/index.mjs' */
+/** @typedef {{ id: number }} Mine */
+/** @typedef {{ id: number, extra: string }} MineMore */
+/**
+ * @template T
+ * @param {T} x
+ * @returns {number}
+ */
+export function generic(x) { return /** @type {Mine} */ (x).id; }
+/**
+ * @param {{ id: number }} x
+ * @returns {number}
+ */
+export function loose(x) { return /** @type {MineMore} */ (x).id; }
+/**
+ * @param {Mine} x
+ * @returns {string}
+ */
+export function own(x) { return /** @type {MineMore} */ (x).extra; }
+/**
+ * @param {Row} r
+ * @returns {string}
+ */
+export function theirs(r) { return /** @type {Row & { extra: Dog }} */ (r).extra.bark(); }
+/**
+ * @param {string} k
+ * @returns {unknown}
+ */
+export function computed(k) { const r = make()[0]; return r[/** @type {keyof Row} */ (k)] ?? /** @type {Record<string, number>} */ (/** @type {unknown} */ (r))[k]; }
+/**
+ * @param {Row} r
+ * @param {string} k
+ * @returns {unknown}
+ */
+export function member(r, k) { return /** @type {{ [k: string]: unknown }} */ (r)[k]; }
+`);
+  const r = read(root, 'u');
+  const may = (rule, line) => r.outside.filter((o) => o.rule === rule && o.line === line).map((o) => [...o.mayRefer].sort());
+  assert.deepEqual(may('R16', 11), [['^']], 'a value of a type parameter with no constraint');
+  assert.deepEqual(may('R16', 16), [['^']], 'a parameter of a structural kind written in place: a caller may hand in any module\'s value');
+  assert.deepEqual(may('R16', 21), [[]], 'own kinds only: refers to no other module');
+  assert.deepEqual(may('R16', 26), [['a', 'd', 'p']], 'p\'s Row cast down to a kind that holds d\'s Dog, which extends a\'s Animal');
+  assert.deepEqual(may('R17', 37), [['^']], 'p\'s Row given a kind whose members are of kind unknown');
+});
+
+test('S3 and R2 by a guard: a computed member of a product kind names its module; a guard\'s kind names its module', () => {
+  const root = product(`import { make } from '../p/index.mjs';
+import { text } from '../q/index.mjs';
+/** @import { Row } from '../p/index.mjs' */
+/**
+ * @param {string} k
+ * @returns {unknown}
+ */
+export function pick(k) { const r = make()[0]; return Reflect.get(r, k) ?? r[/** @type {any} */ (k)]; }
+/**
+ * @param {unknown} v
+ * @returns {v is Row}
+ */
+function isRow(v) { return typeof v === 'object' && v !== null; }
+/** @returns {number} */
+export function id() { const v = JSON.parse(text()); return isRow(v) ? v.id : 0; }
+`);
+  const r = read(root, 'u');
+  const may = (rule) => r.outside.filter((o) => o.rule === rule).map((o) => [o.line, [...o.mayRefer].sort()]);
+  assert.deepEqual(may('S3'), [[8, ['p']]], places(r).join('; '));
+  assert.deepEqual(may('R2'), [[15, ['p']]], places(r).join('; '));
+});
+
 // ---- ordinary code that keeps the standard raises nothing ----
 
 /** A facility list in build text 2c's form: each name in the process, those in `out` reaching out. */
@@ -492,6 +584,33 @@ test('u > reads a saved row', () => { fixture(); });
   const o = read(root, 'u').outside.find((x) => x.rule === 'S5');
   assert.deepEqual([o.file, o.side, o.line, o.mayRefer, o.tests], ['test/u/u.test.mjs', 'test', 3, ['p'], ['u > reads a saved row']]);
   assert.equal(o.waitsOn, 'p: an exported reader or accessor');
+});
+
+test('S5: a file in a temporary folder the test makes itself (mkdtemp) or under the system\'s (tmpdir) is no place (R22)', () => {
+  const root = product('export const x = 1;\n', { 'test/u/u.test.mjs': `import { test, beforeEach } from 'node:test';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const dir = mkdtempSync(join(tmpdir(), 'u-'));
+/** @type {string} */
+let each = '';
+beforeEach(() => { each = mkdtempSync(join(tmpdir(), 'u-each-')); });
+/** @type {string} */
+let mixed = mkdtempSync(join(tmpdir(), 'u-mixed-'));
+/** @param {string} given @returns {void} */
+export function reset(given) { mixed = given; }
+test('u > writes and reads back in its own folders', async () => {
+  writeFileSync(join(dir, 'a.json'), '{}');
+  readFileSync(\`\${each}/b.json\`, 'utf8');
+  readFileSync(join(await mkdtemp(join(tmpdir(), 'u-p-')), 'c.json'), 'utf8');
+  readFileSync(join(tmpdir(), 'u-fixed.json'), 'utf8');
+  readFileSync(join(mixed, 'd.json'), 'utf8');
+});
+` });
+  const s5 = read(root, 'u').outside.filter((o) => o.rule === 'S5').map((o) => [o.line, o.what]);
+  // only the variable a caller may set to any path stays a place
+  assert.deepEqual(s5, [[19, 'readFileSync of a path that the tool cannot work out']]);
 });
 
 // ---- order faults ----

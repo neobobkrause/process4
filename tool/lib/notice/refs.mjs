@@ -278,6 +278,8 @@ const WIDENS = new Set(['ObjectConstructor.values', 'ObjectConstructor.entries',
 const FS = /^"node:fs(\/promises)?"\.(\w+)$/;
 /** File functions that take an open file's descriptor, not a path (fs.html: closeSync(fd) and its kin). */
 const BY_DESCRIPTOR = new Set(['closeSync', 'close', 'fstatSync', 'fstat', 'fsyncSync', 'readSync', 'writeSync', 'ftruncateSync', 'fchmodSync', 'fchownSync']);
+/** The facilities that hand back a temporary folder: one the module makes (mkdtemp) or the system's (tmpdir). */
+const TEMP_FOLDERS = new Set(['"node:fs".mkdtempSync', '"node:fs".mkdtemp', '"node:fs/promises".mkdtemp', '"node:fs".promises.mkdtemp', '"node:os".tmpdir']);
 const TWO_PATHS = new Set(['renameSync', 'copyFileSync', 'rename', 'copyFile', 'cp', 'cpSync', 'linkSync', 'symlinkSync']);
 const PROGRAMS = /^"node:child_process"\.(spawn|spawnSync|execFile|execFileSync|fork|exec|execSync)$/;
 const WILD = '\u0000';
@@ -492,6 +494,8 @@ export function readReferences(tree, moduleId, opts = {}) {
   // `unresolvedImport`: the place's mechanism is an import/require the tool cannot resolve, whose target could be any
   // earlier module, so its `[ANY]` ('*') stands. Any other place for which the tool cannot name the module reaches only
   // the module's own (transitive) providers (Rule 1), so its `[ANY]` becomes `[PROVIDERS]` ('^'), resolved at who-is-told.
+  // Where the tool knows the kinds a place involves (R2 casts and guards, R6, R15, R16, R17, S3), `kindOwners` names the
+  // modules that declare them and gives `[ANY]` only where a kind cannot be resolved (the owner's decision, 7 Dec 2026).
   function place(rule, node, { what, mayRefer = rule === 'R14' ? [] : [ANY], waitsOn = 'this module', item, relabels, unknownHost = false, unresolvedImport = false } = {}) {
     const sf = node.getSourceFile();
     const file = rel(sf.fileName);
@@ -598,6 +602,107 @@ export function readReferences(tree, moduleId, opts = {}) {
   const isOwnKind = (t) => [t.aliasSymbol, t.symbol].some((s) => (s?.declarations ?? []).some((d) => tree.moduleOfFile(d.getSourceFile().fileName) === mod.id && !d.getSourceFile().isDeclarationFile));
   const hostDeclared = (t) => [t.aliasSymbol, t.symbol].some((s) => (s?.declarations ?? []).some((d) => isHostFile(d.getSourceFile())));
   const productKind = (t) => kindDecls(t).length > 0 || isOwnKind(t);
+  /**
+   * The modules a place may refer to, by the kinds it involves (the owner's decision of 7 Dec 2026, "the cheap part"):
+   * the other product modules whose files declare one of those kinds or a part of it (a choice, a type argument, a base
+   * class, a member, an index or a signature's parameter or result); none for the module's own kinds and the host's and
+   * libraries' (whose members are not walked). `[ANY]` (the module's own providers, `^`) where a kind cannot be resolved
+   * to a declaring module: any or unknown, an empty object kind ({}, object) that may hold anything, a free type parameter
+   * with no constraint, a kind with no declaration the tool can place, a missing kind, or one too large or too deep to
+   * walk; and with LOOSE among the kinds (originOf: a value a caller hands in under a structural kind written nowhere).
+   */
+  function kindOwners(...types) {
+    const out = new Set();
+    const seen = new Set();
+    const bound = new Set(); // the type parameters of a signature walked: bound inside the kind, not free at the place
+    let unresolved = false;
+    let budget = 400;
+    const F = ts.TypeFlags;
+    const declared = (decls) => {
+      let host = false, product = false;
+      for (const d of decls) {
+        const sf = d.getSourceFile();
+        const m = tree.moduleOfFile(sf.fileName);
+        if (m) { product = true; if (m !== mod.id) out.add(m); }
+        else if (isHostFile(sf)) host = true;
+        else unresolved = true; // a file of no module that the host does not declare either
+      }
+      return { host, product };
+    };
+    const walkSig = (sig, depth) => {
+      for (const p of sig.typeParameters ?? []) bound.add(p);
+      for (const p of sig.getParameters()) walk(checker.getTypeOfSymbol(p), depth + 1);
+      walk(checker.getReturnTypeOfSignature(sig), depth + 1);
+    };
+    function walk(t, depth) {
+      if (unresolved) return;
+      if (!t || depth > 6 || --budget < 0) { unresolved = true; return; }
+      if (t === LOOSE) { unresolved = true; return; }
+      if (seen.has(t)) return;
+      seen.add(t);
+      if (t.flags & (F.Any | F.Unknown | F.NonPrimitive)) { unresolved = true; return; }
+      if (t.flags & F.TypeParameter) {
+        if (t.isThisType || bound.has(t)) return;
+        const c = t.getConstraint?.();
+        if (!c) { unresolved = true; return; }
+        walk(c, depth + 1);
+        return;
+      }
+      if (t.flags & F.UnionOrIntersection) { for (const u of t.types) walk(u, depth + 1); return; }
+      if (t.flags & F.EnumLike) { declared(t.symbol?.declarations ?? []); return; }
+      if (t.flags & F.Index) { walk(t.type, depth + 1); return; }
+      if (t.flags & F.IndexedAccess) { walk(t.objectType, depth + 1); walk(t.indexType, depth + 1); return; }
+      if (t.flags & F.TemplateLiteral) { for (const u of t.types ?? []) walk(u, depth + 1); return; }
+      if (t.flags & F.StringMapping) { walk(t.type, depth + 1); return; }
+      if (t.flags & (F.Conditional | F.Substitution)) { unresolved = true; return; }
+      if (!(t.flags & F.Object)) return; // a primitive, a literal, null, undefined, void, never, object: no module's
+      for (const a of t.aliasTypeArguments ?? []) walk(a, depth + 1);
+      if (t.objectFlags & ts.ObjectFlags.Reference) for (const a of checker.getTypeArguments(t) ?? []) walk(a, depth + 1);
+      if (checker.isTupleType(t)) return;
+      // {} and its like: a kind that holds any object, as unknown does
+      if (!checker.getPropertiesOfType(t).length && !t.getCallSignatures().length && !t.getConstructSignatures().length && !checker.getIndexInfosOfType(t).length) { unresolved = true; return; }
+      const decls = [t.aliasSymbol, t.symbol].flatMap((s) => s?.declarations ?? []);
+      const { host, product } = declared(decls);
+      // a kind of the host or a library: its name says what it is; its type arguments are walked above
+      if (host && !product) return;
+      if (t.objectFlags & ts.ObjectFlags.ClassOrInterface || (t.objectFlags & ts.ObjectFlags.Reference && t.target?.objectFlags & ts.ObjectFlags.ClassOrInterface)) {
+        for (const b of checker.getBaseTypes(t.objectFlags & ts.ObjectFlags.Reference ? t.target : t) ?? []) walk(b, depth + 1);
+      }
+      for (const p of checker.getPropertiesOfType(t)) {
+        const pd = p.declarations ?? [];
+        if (!pd.length) { if (!decls.length) { unresolved = true; return; } continue; }
+        if (pd.every((d) => isHostFile(d.getSourceFile()))) continue;
+        declared(pd);
+        walk(checker.getTypeOfSymbol(p), depth + 1);
+      }
+      for (const sig of [...t.getCallSignatures(), ...t.getConstructSignatures()]) {
+        const sd = sig.getDeclaration?.();
+        if (sd && isHostFile(sd.getSourceFile())) continue;
+        walkSig(sig, depth);
+      }
+      for (const i of checker.getIndexInfosOfType(t)) walk(i.type, depth + 1);
+    }
+    for (const t of types) walk(t, 0);
+    return unresolved ? [ANY] : [...out];
+  }
+  const LOOSE = Symbol('a value of a structural kind from a caller');
+  /**
+   * `[LOOSE]` where the value converted is one a caller hands in (a parameter, or a member read off one) under a kind
+   * written in place, which no module declares by name: the caller may hand a value of any module's kind that fits it,
+   * members its kind hides included, so the place cannot be narrowed to the kinds in hand. Else none.
+   */
+  function originOf(e) {
+    if (!e) return [];
+    let x = e;
+    while (ts.isParenthesizedExpression(x) || ts.isAwaitExpression(x) || ts.isNonNullExpression(x) || ts.isAsExpression?.(x) || ts.isSatisfiesExpression?.(x) || ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x)) x = x.expression;
+    if (!ts.isIdentifier(x)) return [];
+    let d = checker.getSymbolAtLocation(x)?.valueDeclaration;
+    while (d && ts.isBindingElement(d)) d = d.parent?.parent;
+    if (!d || !ts.isParameter(d)) return [];
+    const t = typeAt(e);
+    const anonymous = (u) => !!u && isObj(u) && !u.aliasSymbol && !!(u.objectFlags & ts.ObjectFlags.Anonymous) && !(u.getCallSignatures().length || u.getConstructSignatures().length);
+    return t && (anonymous(t) || (t.flags & ts.TypeFlags.UnionOrIntersection && t.types.some(anonymous))) ? [LOOSE] : [];
+  }
 
   // ---- the host's facilities (R14): every use named by its qualified declaration ----
   function facilityName(sym) {
@@ -770,6 +875,9 @@ export function readReferences(tree, moduleId, opts = {}) {
   function pathArgument(rule, arg, node, what) {
     if (!arg) return;
     if (isReaderResult(arg)) return;
+    // a file in a temporary folder the module makes itself (mkdtemp) or under the system's (tmpdir): its own resource
+    // (R22), outside the product, naming no module's folder
+    if (madeTemp(arg)) return;
     const c = classifyPath(evaluate(arg, arg.getSourceFile().fileName));
     if (c.unknown) {
       const fromCaller = isBoundaryModule && fromExportParam(arg);
@@ -865,21 +973,51 @@ export function readReferences(tree, moduleId, opts = {}) {
     try { jt = ts.getJSDocType(fn) ?? (host ? ts.getJSDocType(host) ?? (host.parent?.parent && ts.isVariableStatement(host.parent.parent) ? ts.getJSDocType(host.parent.parent) : undefined) : undefined); } catch { jt = undefined; }
     return !!jt && hasPredicate(jt);
   }
-  /** Is a path made inside a temporary folder the module made itself (mkdtemp, mkdtempSync), joined onto or written so? */
+  /** Is an object or list literal the left side of an assignment (`[a, b] = …`, `({ a } = …)`), directly or nested? */
+  function destructured(lit) {
+    let x = lit;
+    while (x.parent && (ts.isArrayLiteralExpression(x.parent) || ts.isObjectLiteralExpression(x.parent) || ts.isPropertyAssignment(x.parent) || ts.isShorthandPropertyAssignment(x.parent) || ts.isSpreadElement(x.parent) || ts.isSpreadAssignment(x.parent) || ts.isParenthesizedExpression(x.parent))) x = x.parent;
+    return !!x.parent && ts.isBinaryExpression(x.parent) && x.parent.left === x && x.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+  }
+  /**
+   * Is a path made inside a temporary folder the module made itself (mkdtemp, mkdtempSync), or under the system's
+   * temporary folder (tmpdir), joined onto or written so? Held directly, in a const, or in a variable of the module's
+   * own every assignment of which is such a path (a test's `let dir`, set in a beforeEach).
+   */
   function madeTemp(e, depth = 0) {
     if (!e || depth > 6) return false;
-    while (ts.isParenthesizedExpression(e) || ts.isAwaitExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
+    while (ts.isParenthesizedExpression(e) || ts.isAwaitExpression(e) || ts.isNonNullExpression(e) || ts.isAsExpression?.(e)) e = e.expression;
     if (ts.isCallExpression(e)) {
       const f = calleeFacility(e);
-      if (f === '"node:fs".mkdtempSync' || f === '"node:fs/promises".mkdtemp') return true;
+      if (TEMP_FOLDERS.has(f)) return true;
       if (f === '"node:path".join' || f === '"node:path".resolve') return madeTemp(e.arguments[0], depth + 1);
       return false;
     }
     if (ts.isTemplateExpression(e)) return !e.head.text && madeTemp(e.templateSpans[0]?.expression, depth + 1);
     if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.PlusToken) return madeTemp(e.left, depth + 1);
     if (ts.isIdentifier(e)) {
-      const d = resolve(checker.getSymbolAtLocation(e))?.valueDeclaration;
-      return !!d && ts.isVariableDeclaration(d) && !!d.initializer && !!(d.parent.flags & ts.NodeFlags.Const) && madeTemp(d.initializer, depth + 1);
+      const sym = resolve(checker.getSymbolAtLocation(e));
+      const d = sym?.valueDeclaration;
+      if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name)) return false;
+      if (d.parent.flags & ts.NodeFlags.Const) return !!d.initializer && madeTemp(d.initializer, depth + 1);
+      // a variable: every value written to it, in the file that declares it, is a temporary path (and it is written once at least)
+      const sf = d.getSourceFile();
+      if (sf.isDeclarationFile || tree.moduleOfFile(sf.fileName) !== mod.id) return false;
+      const written = d.initializer ? [d.initializer] : [];
+      let other = false;
+      forEachNode(sf, (x) => {
+        if (other || !ts.isIdentifier(x) || x === d.name || resolve(checker.getSymbolAtLocation(x)) !== sym) return;
+        const p = x.parent;
+        if (p && ts.isBinaryExpression(p) && p.left === x && p.operatorToken.kind === ts.SyntaxKind.EqualsToken) written.push(p.right);
+        else if (p && (ts.isBinaryExpression(p) && p.left === x && p.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && p.operatorToken.kind <= ts.SyntaxKind.LastAssignment)) other = true;
+        else if (p && (ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(p.operator)) other = true;
+        else if (p && (ts.isForOfStatement(p) || ts.isForInStatement(p)) && p.initializer === x) other = true;
+        else if (p && (ts.isShorthandPropertyAssignment(p) || ts.isArrayLiteralExpression(p)) && destructured(p)) other = true;
+      });
+      // a placeholder it starts with ('', null, undefined) holds no path
+      const placeholder = (w) => ((ts.isStringLiteral(w) || ts.isNoSubstitutionTemplateLiteral(w)) && !w.text) || w.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(w) && w.text === 'undefined');
+      const paths = written.filter((w) => !placeholder(w));
+      return !other && paths.length > 0 && paths.every((w) => madeTemp(w, depth + 1));
     }
     return false;
   }
@@ -1070,17 +1208,17 @@ export function readReferences(tree, moduleId, opts = {}) {
       const fits = tt.filter((x) => assignable(s, x));
       const into = fits.length ? fits : tt.length === 1 ? tt : [];
       if (into.length && !into.some(hostDeclared) && into.some((x) => kindDecls(x).length || isOwnKind(x))) {
-        place('R15', node, { what: `${how}: gives ${checker.typeToString(s)}, which the host declares, a kind the product declares`, mayRefer: [ANY] });
+        place('R15', node, { what: `${how}: gives ${checker.typeToString(s)}, which the host declares, a kind the product declares`, mayRefer: kindOwners(s, ...into, ...originOf(e)) });
         break;
       }
     }
     if (!check) return;
     for (const s of ss) {
       const t = tt.length === 1 ? tt[0] : tt.find((x) => assignable(s, x));
-      if (t) structure(s, t, ss.length > 1 ? null : e, node, how, 0);
+      if (t) structure(s, t, ss.length > 1 ? null : e, node, how, 0, [S, T, ...originOf(e)]);
     }
   }
-  function structure(S, T, e, node, how, depth) {
+  function structure(S, T, e, node, how, depth, roots = [S, T]) {
     if (depth > 2 || !isObj(S) || !isObj(T) || S === T) return;
     const fresh = depth === 0 && isFresh(e);
     // R7: a function with more parameters than the one expected
@@ -1102,13 +1240,13 @@ export function readReferences(tree, moduleId, opts = {}) {
     // R6: writable list elements are invariant
     if (checker.isArrayType(S) && checker.isArrayType(T) && !isReadonlyArray(T)) {
       const a = checker.getTypeArguments(S)[0], b = checker.getTypeArguments(T)[0];
-      if (a && b && a !== b && !(assignable(a, b) && assignable(b, a)) && !fresh) place('R6', node, { what: `${how}: a list of ${checker.typeToString(a)} given the writable kind ${checker.typeToString(T)}`, mayRefer: [ANY] });
+      if (a && b && a !== b && !(assignable(a, b) && assignable(b, a)) && !fresh) place('R6', node, { what: `${how}: a list of ${checker.typeToString(a)} given the writable kind ${checker.typeToString(T)}`, mayRefer: kindOwners(...roots, a, b) });
       return;
     }
     if (checker.isArrayType(S) || checker.isArrayType(T) || checker.isTupleType(S)) return;
     // R17: no conversion to a kind with an index signature from one without, and no protocol member dropped
     if (checker.getIndexInfosOfType(T).length && !checker.getIndexInfosOfType(S).length && !fresh && checker.getPropertiesOfType(S).length && productKind(S)) {
-      place('R17', node, { what: `${how}: ${checker.typeToString(S)} given a kind with an index signature`, mayRefer: [ANY] });
+      place('R17', node, { what: `${how}: ${checker.typeToString(S)} given a kind with an index signature`, mayRefer: kindOwners(...roots, S, T) });
     }
     for (const p of checker.getPropertiesOfType(S)) {
       const symbolKeyed = String(p.escapedName).startsWith('__@');
@@ -1118,24 +1256,24 @@ export function readReferences(tree, moduleId, opts = {}) {
       const kept = symbolKeyed ? checker.getPropertiesOfType(T).some((q) => q.escapedName === p.escapedName) : !!checker.getPropertyOfType(T, p.name);
       if (protocol && !kept && (p.declarations ?? []).some((d) => entryOf(d) || tree.moduleOfFile(d.getSourceFile().fileName) === mod.id)) {
         const shown = symbolKeyed ? String(p.escapedName).replace(/^__@([A-Za-z]+)@\d+$/, '[Symbol.$1]') : p.name;
-        place('R17', node, { what: `${how}: drops ${shown}, which the language calls by itself`, mayRefer: [ANY] });
+        place('R17', node, { what: `${how}: drops ${shown}, which the language calls by itself`, mayRefer: kindOwners(...roots, S, T) });
       }
     }
     for (const tp of checker.getPropertiesOfType(T)) {
       const sp = checker.getPropertyOfType(S, tp.name);
       if (!sp) {
         // R6: no widening into an optional member the source may hold
-        if (tp.flags & ts.SymbolFlags.Optional && !fresh) place('R6', node, { what: `${how}: optional member ${tp.name} that ${checker.typeToString(S)} may hold under another kind`, mayRefer: [ANY] });
+        if (tp.flags & ts.SymbolFlags.Optional && !fresh) place('R6', node, { what: `${how}: optional member ${tp.name} that ${checker.typeToString(S)} may hold under another kind`, mayRefer: kindOwners(...roots, S, T) });
         continue;
       }
       const a = checker.getTypeOfSymbol(sp), b = checker.getTypeOfSymbol(tp);
-      if (isMethod(tp) || isMethod(sp)) { structure(a, b, null, node, `${how}, member ${tp.name}`, depth + 1); continue; }
+      if (isMethod(tp) || isMethod(sp)) { structure(a, b, null, node, `${how}, member ${tp.name}`, depth + 1, roots); continue; }
       if (!readonlyProp(tp)) {
-        if (readonlyProp(sp) && !fresh) place('R6', node, { what: `${how}: member ${tp.name} is read-only in ${checker.typeToString(S)} and writable in ${checker.typeToString(T)}`, mayRefer: [ANY] });
-        else if (a !== b && !fresh && assignable(a, b) && !assignable(b, a) && (kindDecls(a).length || kindDecls(b).length)) place('R6', node, { what: `${how}: writable member ${tp.name} of ${checker.typeToString(a)} given ${checker.typeToString(b)}`, mayRefer: [ANY] });
+        if (readonlyProp(sp) && !fresh) place('R6', node, { what: `${how}: member ${tp.name} is read-only in ${checker.typeToString(S)} and writable in ${checker.typeToString(T)}`, mayRefer: kindOwners(...roots, S, T) });
+        else if (a !== b && !fresh && assignable(a, b) && !assignable(b, a) && (kindDecls(a).length || kindDecls(b).length)) place('R6', node, { what: `${how}: writable member ${tp.name} of ${checker.typeToString(a)} given ${checker.typeToString(b)}`, mayRefer: kindOwners(...roots, S, T) });
       }
-      if (a.getCallSignatures().length && b.getCallSignatures().length) structure(a, b, null, node, `${how}, member ${tp.name}`, depth + 1);
-      else if (!fresh) structure(a, b, null, node, `${how}, member ${tp.name}`, depth + 1);
+      if (a.getCallSignatures().length && b.getCallSignatures().length) structure(a, b, null, node, `${how}, member ${tp.name}`, depth + 1, roots);
+      else if (!fresh) structure(a, b, null, node, `${how}, member ${tp.name}`, depth + 1, roots);
     }
   }
   /** The conversion of an expression to the kind expected where it stands. */
@@ -1375,7 +1513,7 @@ export function readReferences(tree, moduleId, opts = {}) {
         }
         else if (!lit && productKind(typeAt(n.expression) ?? {})) {
           const t = typeAt(n.expression);
-          if (t && !checker.getIndexInfosOfType(t).length && !checker.isArrayType(t) && !checker.isTupleType(t)) place('S3', n, { what: 'a member named by a value the tool cannot read', mayRefer: [ANY] });
+          if (t && !checker.getIndexInfosOfType(t).length && !checker.isArrayType(t) && !checker.isTupleType(t)) place('S3', n, { what: 'a member named by a value the tool cannot read', mayRefer: kindOwners(t, ...originOf(n.expression)) });
         }
       }
       // destructuring: each member taken apart is read
@@ -1423,7 +1561,7 @@ export function readReferences(tree, moduleId, opts = {}) {
         const decl = sig?.getDeclaration();
         const own = decl && !decl.getSourceFile().isDeclarationFile && tree.moduleOfFile(decl.getSourceFile().fileName) === mod.id && writtenGuard(decl);
         const t = arg && typeAt(arg);
-        if (own && t && hasUnknown(t) && !ownChannel(arg)) place('R2', n, { what: `a guard of this module gives a value of kind unknown that is not from this module's own channel the kind ${checker.typeToString(pred.type).slice(0, 80)}`, waitsOn: 'the owner of the data: its reader' });
+        if (own && t && hasUnknown(t) && !ownChannel(arg)) place('R2', n, { what: `a guard of this module gives a value of kind unknown that is not from this module's own channel the kind ${checker.typeToString(pred.type).slice(0, 80)}`, waitsOn: 'the owner of the data: its reader', mayRefer: kindOwners(pred.type) });
       }
 
       // R19 (narrowing relied on only for a const or a never-assigned parameter) is lifted to guidance: narrowing is
@@ -1882,7 +2020,7 @@ export function readReferences(tree, moduleId, opts = {}) {
       for (const a of f === 'ObjectConstructor.assign' ? args.slice(1) : args.slice(0, 1)) {
         const t = typeAt(a);
         for (const u of t && isObj(t) ? checker.getPropertiesOfType(t) : []) for (const d of u.declarations ?? []) addUse(entryOf(d), a, 'read', viaOf(a, entryOf(d)?.module));
-        if (WIDENS.has(f) && t && isObj(t) && productKind(t) && !checker.getIndexInfosOfType(t).length && !isFresh(a)) place('R17', a, { what: `${f} reads every member of ${checker.typeToString(t)}, those its kind hides as well`, mayRefer: [ANY] });
+        if (WIDENS.has(f) && t && isObj(t) && productKind(t) && !checker.getIndexInfosOfType(t).length && !isFresh(a)) place('R17', a, { what: `${f} reads every member of ${checker.typeToString(t)}, those its kind hides as well`, mayRefer: kindOwners(t, ...originOf(a)) });
       }
       if (f === 'JSON.stringify' && args[0]) implicit(typeAt(args[0]), ['toJSON'], args[0]);
     }
@@ -1957,12 +2095,12 @@ export function readReferences(tree, moduleId, opts = {}) {
     if (!S || !T) return;
     relate(S, T, n.expression, n, 'a cast');
     if (hasUnknown(S) || (S.flags & ts.TypeFlags.Any)) {
-      if (!ownChannel(n.expression)) place('R2', n, { what: `gives a value of kind ${checker.typeToString(S)} the kind ${checker.typeToString(T)}: decoding a value not from this module's own channel`, waitsOn: 'the owner of the data: its reader', unknownHost: !!(S.flags & ts.TypeFlags.Any) && fromHostGap(n.expression) });
+      if (!ownChannel(n.expression)) place('R2', n, { what: `gives a value of kind ${checker.typeToString(S)} the kind ${checker.typeToString(T)}: decoding a value not from this module's own channel`, waitsOn: 'the owner of the data: its reader', mayRefer: kindOwners(T), unknownHost: !!(S.flags & ts.TypeFlags.Any) && fromHostGap(n.expression) });
       return;
     }
     // R16 excepts a module decoding its own channel (build text 2c): typed rows it reads back from its own storage, cast to
     // its row kind, are no place (civicsmith's steps, 7 Dec 2026: 54 such casts were listed).
-    if (!assignable(S, T) && !ownChannel(n.expression, 0, true)) place('R16', n, { what: `a cast from ${checker.typeToString(S)} down to ${checker.typeToString(T)}`, mayRefer: [ANY] });
+    if (!assignable(S, T) && !ownChannel(n.expression, 0, true)) place('R16', n, { what: `a cast from ${checker.typeToString(S)} down to ${checker.typeToString(T)}`, mayRefer: kindOwners(S, T, ...originOf(n.expression)) });
   }
   /**
    * A class's members against the class it extends, its own side and its static side (R5 for overrides), and the class
