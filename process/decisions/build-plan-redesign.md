@@ -61,8 +61,9 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
 5. **The data boundary and the tool interface (decision 3).** One single source of truth, readily accessible by both the
    dashboard and the build mechanics; transient data does not belong in GitHub. Where a product uses the operational store:
    - **The store is the stable, authoritative single source of truth** for the derived build state, kept **in step by
-     construction** — every fact that changes the build state flows into it through the tool as it happens (the outage spool
-     so a write is never silently lost), not re-derived-and-compared. There is no second derivation to disagree with, so the
+     construction** — every fact that changes the build state flows into it through the tool as it happens, not
+     re-derived-and-compared; a command fails if its fact is not recorded, so in a store outage work pauses rather than goes
+     on unrecorded (decision 6). There is no second derivation to disagree with, so the
      drift is designed out.
    - **GitHub is the ground truth for the store's inputs** (code, tests, requirements, the module order, PR facts).
      Rebuilding the store from GitHub is **disaster recovery** (the store wiped or corrupted), not a routine reconciliation —
@@ -85,6 +86,16 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
      the build process needs (why a module re-entered the plan, what moved since the last round, what a merge told whom), and
      retention is pruned to what a named interface question justifies; everything else ages out.
 
+6. **Making it load-bearing (option B).** The store holds the eight guarantees of
+   `process/research/load-bearing-07dec.md` (nothing stranded; the notice gate; each fact once; slots by his rules; his
+   stop; one derivation shown and governing; rounds end as part 2 §4 says; the log rebuilds), proven first: a simulator in
+   the tool's own tests (no product gate), driving the real tool and reducer through generated sequences, its failures the
+   work list; then the store decides on a store product (counts, not arrival times; a key names the act; `reconcile` a
+   read-only check plus explicit corrections), and a read-only store-against-GitHub comparison PROCESS reads. A trimmed copy
+   of civicsmith's log (job, module, charter, plan and stop facts) is kept in Process4's tests as a fixed case. His
+   condition: none of it may materially slow civicsmith's development — few GitHub writes, a reducer deployed only after
+   civicsmith's log refolds to the same state, and civicsmith moved to a new version only on his approval.
+
 Why: the owner's directive (PROCESS #63) was to review the build-plan management as one system and make the accounting
 load-bearing, not to patch readouts and counters one at a time. The AS-IS reducer was an event-folding field-bag, not a
 transition table: terminal states were not absorbing, out-of-order facts were silently discarded, and the derived accounting
@@ -106,3 +117,6 @@ On how the uses data is held in the store (4), 6 December 2026, in PROCESS #67's
 per-module of space (not needed because it's read a piece at a time)".
 On the three corrections after civicsmith's re-run was measured (5), 6 December 2026, in PROCESS #67's session: "Decision:
 The fix I'd make (three corrections, no new gates or stops): approved".
+On making build management load-bearing (6), 7 December 2026, in PROCESS #70's session: "Decision: B; pause in an outage;
+keep the trimmed copy All of this, but only if this won't materially slow down civicsmith development going on at the same
+time."
