@@ -16,7 +16,7 @@ import { testRecordOf } from './testrecord.mjs';
 import { base, notRecorded, serviceAppend, serviceEvents, serviceReadRecords, serviceSend, serviceView, syncCall } from './stateservice.mjs';
 import { authoredCopies, copiesPath, handCopies, readUses, usesPath } from './usesfile.mjs';
 import { readerPin, usesSet } from './usesstore.mjs';
-import { blockInstance, jobKey, testsBody, testsInstance } from './jobevents.mjs';
+import { blockInstance, headBody, jobKey, testsBody, testsInstance } from './jobevents.mjs';
 import { setBulk } from './pace.mjs';
 import { allDirectUsesAt } from './uses.mjs';
 import { fail, git, now } from './util.mjs';
@@ -112,7 +112,11 @@ export function jobFactEvents(ctx, view) {
       const tr = testRecordOf(comments)?.data || null;
       events.push({ at: opened, key: jobKey('opened', pr.number), kind: 'job.opened', body: { pr: pr.number, module } });
       events.push({ at: opened, key: jobKey('kind', pr.number), kind: 'job.kind', body: { pr: pr.number, kind: jb?.kind || 'ordinary' } });
+      // its head and, once it has left draft, its ready mark (the store decides, part 2), as push, test and ready send them
+      const sha = pr.head?.sha;
+      if (/^[0-9a-f]{40,64}$/.test(sha || '')) events.push({ at: opened, key: jobKey('head', pr.number, sha), kind: 'job.head', body: headBody(pr.number, sha) });
       if (tr && tr.commit) events.push({ at: tr.written || opened, key: jobKey('tests', pr.number, testsInstance(tr)), kind: 'job.tests', body: testsBody(pr.number, tr) });
+      if (pr.draft === false) events.push({ at: tr?.written || opened, key: jobKey('ready', pr.number), kind: 'job.ready', body: { pr: pr.number } });
       if (jr?.data?.blocked) events.push({ at: blockInstance(jr.comment, jr.data.blocked) || opened, key: jobKey('blocked', pr.number, blockInstance(jr.comment, jr.data.blocked)), kind: 'job.blocked', body: { pr: pr.number, by: jr.data.blocked.by, why: jr.data.blocked.why || '' } });
       // A block ARCH ended (the record now says `unblocked`): sent too, so an unblock the live send lost is repaired (the
       // second audit of 7 Dec, finding 4). Keyed by the record's own time; `from_record` lets the store ignore it where the

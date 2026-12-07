@@ -14,11 +14,19 @@ fact under the same key and succeeds: merge of a merged pull request, close of a
 --blocked/--unblocked where the record says so, test whose record the store lacked (it runs nothing), open --module of an
 open job, state write. The simulator's roles run such a command again once the store answers (`world.mjs` w.owed).
 
-**Cleared by the store decides, part 1: G1, G6 (c), and the notice part of G7** (below). Runs behind it: eight seeds, 2,000
-generated steps (4 x 300, 4 x 200), and the reproductions. No act crashed. **G1, G2, G5 and G8 held at every step; G3 lost no
-fact; the panel's next job was next-job's pick at every step.** G3 (once), G4, G6 (a, b, d) and G7 break; each has a short
-reproduction below and a `todo` test in the suite naming its work item. A difference seen while a command is owed its re-run
-is the store behind GitHub until it runs (the trace says how many are owed), not a violation.
+**Cleared by the store decides, part 1: G1, G6 (c), and the notice part of G7** (below).
+
+**Cleared by the store decides, part 2: G4, G6 (a, d) and G7** (below). The tool tells the store of a job's ready mark
+(`job.ready`, sent by `ready` and its re-run) and of its pull request's heads (`job.head`, sent by `open`, `push`, `test`'s
+merge of its base, a restart's advance, `ready`, and `state import`/`reconcile`); under them a job is ready-to-merge only
+while marked ready with its newest run at its current head passed after every notice (`transition.mjs` `marks`,
+`reducer.mjs` passStandsMarked), so it holds its running slot until then, and a new head takes a ready job back to running.
+The rule switches on per product at its log's first such fact (`s.marks`); a log without one folds byte for byte as before
+(`service/test/compat-civicsmith.test.mjs`, civicsmith's log event by event against the older reducer; no version bump).
+Runs behind it: nine seeds, about 2,500 generated steps (5 x 300, 4 x 250), and the reproductions (`slots`, `shown`, `held`
+and the rest). No act crashed. **G1, G2, G4, G5, G7 and G8 held at every step.** Left: G3 (`twice`; a closed job's owed
+fact) and G6 (b), each a `todo` in the suite. A difference seen while a command is owed its re-run is the store behind
+GitHub until it runs (the trace says how many are owed), not a violation.
 
 ## G1 Nothing stranded — cleared (the store decides, part 1)
 Reproduction `notice` (every module converted, only `orders` with work): ARCH merges orders' job, whose notice tells `stock`
@@ -43,14 +51,11 @@ Reproduction `twice`: two passing runs at one head within one minute. GitHub's r
   `tool/lib/jobevents.mjs:33`), and the fold takes a run with the same `ran_at` and result once (`reducer.mjs:603`).
 - Fix category: **key names the act** (an id the command makes, written beside its record).
 
-## G4 Slots — a pass frees the running slot before the job is marked ready
-Reproduction `slots` (four modules with work, three slots): three jobs handed out; one tests and passes, still a draft;
-next-job hands out a fourth: four jobs running on three slots ("the tool counted 3 in use of 3").
-- Cause: a passing run moves the store to `ready-to-merge` (`service/src/transition.mjs:194-196`); the views count that
-  state as finished, not running (`service/src/views.mjs:38`, `:193`), and next-job's slots read those holders
-  (`tool/lib/round.mjs:392-396`). Design part 2 section 5 frees the slot of "a finished job awaiting merge": marked
-  ready. Nothing tells the store of `ready` (`commands.mjs:579-606` sends only a no-test answer) or of a later push.
-- Fix category: **store decides** (a `ready` fact and a new head move the state; the slots follow it).
+## G4 Slots — cleared (the store decides, part 2)
+Reproduction `slots` (four modules with work, three slots): a pass on a draft moved the store to `ready-to-merge`, which the
+views count finished, so next-job handed out a fourth job on three slots. Now the pass leaves the job in-progress (its slot
+held) until `ready` tells the store of the mark, and the refill waits. The oracle counts a job finished only where it is
+marked ready with its pass standing at its head, and a held-flaw job's slot freed (design part 4 section 10).
 
 ## G5 The owner's stop — cleared (decision 6)
 Reproduction `stop` (the store answers reads, refuses writes; the owner sets the stop; the store recovers; ARCH hands out)
@@ -58,38 +63,32 @@ used to hand out a job while the stop waited in the owner's spool. Now `state wr
 the stop record … run the same command again once the store answers"; the owner sets it again, and next-job declines. A
 `todo` no longer: an ordinary test in the suite.
 
-## G6 What is shown is what governs — three places the panel and the commands differ (c cleared)
-- (a) Reproduction `shown`: a job's pass on a draft makes the panel and `ask` show "merges"; merge would not merge
-  (GitHub refuses a draft); likewise after a push following a pass (the head moved, GitHub's run fails, the store still
-  says ready). Cause: as G4 — `transition.mjs:194-196`; push sends only the module's uses (`commands.mjs:215`);
-  `views.mjs:341` reads the state. The merge itself is safe (GitHub refuses); what is shown is wrong.
-- (b) At bring-up every converted module with no work is `needs-work` in the store and listed in the panel's plan, which
-  next-job never offers, and it never settles. Cause: the import seeds converted modules `needs-work`
-  (`reducer.mjs:512`); DONE is proven only by a round record's verdict or a merged job with a pass
-  (`reducer.mjs:217-230`); round open records verdicts only for modules with work or a job (`round.mjs:329-331`), and an
-  imported conversion carries no test fact.
-- (c) Cleared (the store decides, part 1): the panel's and `ask next`'s "start next" came from the store's `/next` view,
-  which names conversions only, while next-job picks the earliest work of any kind. The store cannot name that pick: a
-  converted module's work is its requirements not yet met at the tranche's newest commit, which only the repo holds. So the
-  panel (`p4 dashboard`, `reports.mjs` shownPick) and `ask next` (`interface.mjs`) now name next-job's own pick
-  (`commands.mjs` nextPick: chooseNext over storeView, telling the store nothing), or "cannot say" where it cannot be worked
-  out; one derivation, no view changed. `next-work` still prints the raw `/next` view.
-- (d) After a job's third failed run the store holds it `held-flaw`; the job passes and `ready` (which reads GitHub only,
-  `commands.mjs:579-606`) marks it ready; GitHub shows it ready, the store not.
-- Fix category: **store decides** (the store told of `ready`, new heads, and settled at bring-up from GitHub's facts).
+## G6 What is shown is what governs — (a, c, d) cleared, (b) left
+- (a) Cleared (part 2): reproduction `shown` — a pass on a draft, or a push after a pass, showed "merges" that merge would
+  not do. The panel's "merges" now needs the store's ready-to-merge, which needs the mark and a pass at the current head.
+- (b) Left: at bring-up every converted module with no work is `needs-work` in the store and listed in the panel's plan,
+  which next-job never offers, and it never settles. Cause: the import seeds converted modules `needs-work`
+  (`reducer.mjs` module.declared); DONE is proven only by a round record's verdict or a merged job with a pass
+  (`reducer.mjs` doneOf); round open records verdicts only for modules with work or a job (`round.mjs` moduleStates), and a
+  new tranche's record none, and an imported conversion carries no test fact. Fix category: **store decides** — round open
+  would give a `finished` verdict for every converted module without work; that changes what the round record holds and
+  what round-done lists, more than a small change, so it is left.
+- (c) Cleared (part 1): the panel's and `ask next`'s "start next" now name next-job's own pick (`commands.mjs` nextPick).
+- (d) Cleared (part 2): after a job's third failed run the store holds it `held-flaw`; `ready` (GitHub only) marked it ready.
+  Now `ready` reads the store's build state and refuses while it is held (reproduction `held`). A job marked ready before
+  it was held keeps GitHub's mark (none is taken back); the store and merge hold it, and the check reads the store there.
+- Seen once (seed 6; on main too, seed 8): after a provider merges, the store holds a job whose block ended in-progress
+  (holding its slot) while next-job leaves it out of its running count (handed out again): the counts differ by one.
 
-## G7 Rounds end — round-done reads a store that lags (the spool and notice parts cleared)
-- Cleared: reproduction `notice` (G1's cause: round-done said done while `stock` and `report` had notices waiting), and the
-  spool part (decision 6: round open fails, not recorded; ARCH opens it again once the store answers).
-- Seen in long runs (seed 8): round-done says done while a job whose pass is recorded is still a draft. Cause: G4's (the
-  store holds a pass `ready-to-merge`, which counts as finished; a job blocked on it is carried).
-- Seen in long runs (seeds 1, 4; on main too): a job held-flaw after its third failed run runs `push --unblocked`; the store
-  takes `job.unblocked` as ARCH ending the work (`transition.mjs:234`, needs-work) though the job stays open on GitHub, and the
-  tool keeps it blocked from the round record (`round.mjs:306`), carried: round-done says done with the job open.
-- Left for **counts not times**: a merge carries the round it is in (`reducer.mjs:767-771`, `:286`).
-- Fix category: **store decides** (as G4; held-flaw ended only by ARCH, or the job closed with it).
+## G7 Rounds end — cleared (the spool and notice parts earlier; the rest by part 2)
+- Seed 8: round-done said done while a job whose pass was recorded was still a draft (G4's cause): cleared with G4.
+- Seeds 1, 4: a held-flaw job ran `push --unblocked`; the store took it as ARCH ending the work (needs-work) while the pull
+  request stayed open, and round-done said done. Now, under the rule, the unblock lets the job go on (in-progress, or
+  ready-to-merge where its pass stands; its count restarted), as the job does (reproduction `held`).
+- Left for **counts not times**: a merge carries the round it is in (`reducer.mjs` round boundary); not seen as a violation.
 
 ## What held, and how hard it was pushed
+- G4: no hand-out above the slot number or the cap, and no free slot left unfilled with work ready.
 - G1: every module with work and no open job, unfrozen, was offered by next-job (or told to the store first).
 - G2: no job merged with a notice unanswered. The tool's merge reads the GitHub job block's notice count beside the store
   (`commands.mjs:785-786`); the gate refused such merges many times in the runs ("a notice reached … after its tests ran").

@@ -38,6 +38,15 @@
 // history with no state change ("the block dominates"); once the block ends, that recorded pass is what in-progress's
 // "pass ⇒ ready-to-merge" cell would read. Without it the job would strand in in-progress: a re-run at the same head folds as
 // a duplicate (commit-keyed job.test-run), so no new pass could ever reach the store. Absent (default false) ⇒ in-progress.
+//
+// The store decides, part 2 (7 Dec; simulator G4, G6 a/d, G7): where the product's tool sends a job's ready mark (`job.ready`,
+// by `ready`) and its new heads (`job.head`, by every push to its pull request), the reducer feeds `marks` (the job is under
+// these facts' rule) and computes `pass_stands` as: marked ready, and its newest run at its current head passed after every
+// notice. Under it a pass alone no longer makes a job ready-to-merge: in-progress (running, holding its slot) moves to
+// ready-to-merge only where the pass stands so, on the pass, the mark or the head that completes it; and a new head on a
+// ready-to-merge job takes it back to in-progress (the pass was at an older head). A held-flaw job the job's own unblock
+// ends goes on (in-progress, or ready-to-merge where its pass stands), its count restarted, instead of needs-work while its
+// pull request stays open. Without `marks` (every product until its tool sends the new facts) each cell is as before.
 
 export const BUILD_STATES = [
   'needs-conversion', 'needs-work', 'in-progress', 'blocked-provider', 'held-flaw',
@@ -48,6 +57,7 @@ export const BUILD_STATES = [
 // module.declared is NOT here: it is the seed / a field-bag refresh, handled by the reducer, not a build_state transition.
 export const TRANSITION_KINDS = new Set([
   'job.opened', 'job.tests', 'job.blocked', 'job.unblocked', 'job.merged', 'job.closed', 'tranche.dropped',
+  'job.ready', 'job.head', // the store decides, part 2: routed only for a job under their rule (`marks`)
   'notice.arrived', 'requirement.changed', 'test.evolved', 'walk.flaw',
   'module.split', 'test.moved', 'iface.changed-by-job', 'providerref.changed',
   'round.advanced',
@@ -78,6 +88,8 @@ export function step(buildState, fields0, event, conditions = {}) {
     // null (a session named but absent from the store) — absent HOLDs archive-session + flag(stale-slot), fail-safe.
     session_liveness = null,
     pass_stands = false,                // job.unblocked / derived-unblock: the job's recorded pass stands (PR 6)
+    marks = false,                      // the job is under the ready-mark and head facts' rule (part 2); pass_stands then
+                                        // means marked ready, its newest run at its current head passed after every notice
     // halt, gating_fed: not conditions of the fold — they gate the orchestration recommendation in the views (PR 5).
   } = conditions;
 
@@ -148,6 +160,9 @@ export function step(buildState, fields0, event, conditions = {}) {
 
   // A block's end: back to in-progress (re-takes a slot), or straight to ready-to-merge where the recorded pass stands (PR 6).
   const blockEnds = (effects) => ({ to: pass_stands && !fields.notice_open ? 'ready-to-merge' : 'in-progress', ...(effects ? { effects } : {}) });
+  // Part 2, under `marks`: an open job's state is a function of its facts — ready-to-merge where its pass stands (marked, at
+  // its head, after every notice), else in-progress (running). Read again on a pass, the mark, and a new head.
+  const standsOrRuns = () => ({ to: pass_stands && !fields.notice_open ? 'ready-to-merge' : 'in-progress' });
   const frozenSignal = () => ({ fields: F({ reentry_pending: true }) }); // merged-frozen: carry re-entry to the next round
   const roundPasses = () => ({}); // the round boundary leaves a state that is not resolved at it unchanged (no flag)
   const beforeOpened = () => ({ flags: ['lifecycle-before-opened'] }); // a lifecycle fact before job.opened (states 1, 2)
@@ -168,7 +183,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'module.split': () => splitTo(false),
       'round.advanced': roundPasses,
       'job.tests': beforeOpened, 'job.merged': beforeOpened, 'job.closed': beforeOpened,
-      'job.blocked': beforeOpened, 'job.unblocked': beforeOpened,
+      'job.blocked': beforeOpened, 'job.unblocked': beforeOpened, 'job.ready': beforeOpened, 'job.head': beforeOpened,
     },
     // 2. needs-work
     'needs-work': {
@@ -187,13 +202,14 @@ export function step(buildState, fields0, event, conditions = {}) {
       // the round boundary proves a needs-work module settled where the DONE predicate holds (PR 3 ruling (2)); else it stays
       'round.advanced': () => (done ? { to: 'settled' } : {}),
       'job.tests': beforeOpened, 'job.merged': beforeOpened, 'job.closed': beforeOpened,
-      'job.blocked': beforeOpened, 'job.unblocked': beforeOpened,
+      'job.blocked': beforeOpened, 'job.unblocked': beforeOpened, 'job.ready': beforeOpened, 'job.head': beforeOpened,
     },
     // 3. in-progress (holds a slot; own_fail_count; notice_open)
     'in-progress': {
       'job.tests': () => (body.passed === true
-        ? (fields.notice_open ? { holds: ['notice-unanswered'] } : { to: 'ready-to-merge' })
+        ? (fields.notice_open ? { holds: ['notice-unanswered'] } : marks ? standsOrRuns() : { to: 'ready-to-merge' })
         : failRun()),
+      'job.ready': standsOrRuns, 'job.head': standsOrRuns, // part 2: the mark or the head that completes a standing pass
       'job.blocked': () => ({ to: 'blocked-provider', effects: [fx('free-slot')] }),
       'job.unblocked': () => ({}), // v17: an unblock after its block already ended (a provider merged): benign
       'notice.arrived': () => ({ fields: F({ notice_open: true }) }), // invalidates any prior pass
@@ -218,6 +234,7 @@ export function step(buildState, fields0, event, conditions = {}) {
         ? { to: 'held-flaw', effects: [fx('design-question->ARCH')] }
         : {}), // an additional block: the reducer unions the `by` sets; no state change
       'job.tests': () => ({}),             // the block dominates; record history, no state change
+      'job.ready': record, 'job.head': record, // part 2: recorded; the block's end reads them (pass_stands)
       'job.closed': () => closeLanding(false), // the slot was already freed when it blocked (table 4: archive-session only)
       'tranche.dropped': () => dropped(),
       'module.split': () => splitTo(false),
@@ -231,7 +248,10 @@ export function step(buildState, fields0, event, conditions = {}) {
     // 5. held-flaw (a design question with ARCH; out of plan; slot freed)
     'held-flaw': {
       'job.opened': () => ({ to: 'in-progress', fields: F({ own_fail_count: 0 }) }), // ARCH restarts the work
-      'job.unblocked': () => (done ? { to: 'settled' } : { to: 'needs-work' }),      // ARCH ends it
+      // ARCH ends it. Part 2 (`marks`): the unblock is the job's own `push --unblocked`, and its pull request stays open: the
+      // job goes on (as a block's end), its count restarted, instead of needs-work with the job still open (simulator G7).
+      'job.unblocked': () => (marks ? { ...standsOrRuns(), fields: F({ own_fail_count: 0 }) } : done ? { to: 'settled' } : { to: 'needs-work' }),
+      'job.ready': record, 'job.head': record, // part 2: held with ARCH; recorded
       'walk.flaw': () => ({}),
       'requirement.changed': () => ({}),
       'notice.arrived': () => ({}),
@@ -250,6 +270,8 @@ export function step(buildState, fields0, event, conditions = {}) {
       'job.opened': () => (provider_job_open ? { holds: ['provider-job-open'] } : { flags: ['reopen-live-pr'] }),
       'notice.arrived': () => ({ to: 'in-progress', fields: F({ notice_open: true }) }), // the pass no longer stands
       'job.tests': () => (body.passed === true ? {} : failRun()), // a repeat pass: the pass still stands (PR 3 ruling (1))
+      // part 2: a new head the pass was not at takes the job back to running (in-progress holds its slot); the mark is recorded
+      'job.head': () => (pass_stands ? {} : { to: 'in-progress' }), 'job.ready': record,
       'job.blocked': () => ({ to: 'blocked-provider', effects: [fx('free-slot')] }),
       'job.unblocked': () => ({}), // v17: an unblock after its block already ended: benign
       'job.closed': () => closeLanding(true), // a slot was held
@@ -278,6 +300,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'job.opened': () => ({ fields: F({ reentry_pending: true }), flags: ['job-on-frozen-module'] }),
       'iface.changed-by-job': record, // benign (PR 5): the merge's own interface change, on the module it froze
       'job.merged': () => untrackedEnd(true), 'job.closed': () => untrackedEnd(false), 'job.tests': () => ({}), // v17
+      'job.ready': record, 'job.head': record, // part 2: an untracked job's mark and heads, recorded
     },
     // 8. settled (out of plan; the re-entry origin)
     'settled': {
@@ -291,6 +314,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       'tranche.dropped': () => dropped(),
       'job.opened': () => ({ flags: ['job-on-settled-module'] }), // re-enter via a change-signal first
       'job.merged': () => untrackedEnd(true), 'job.closed': () => untrackedEnd(false), 'job.tests': () => ({}), // v17
+      'job.ready': record, 'job.head': record, // part 2: an untracked job's mark and heads, recorded
     },
     // 9. superseded (terminal, absorbing)
     'superseded': {

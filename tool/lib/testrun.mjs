@@ -14,7 +14,7 @@ import { pushPace } from './commands.mjs';
 import { writeUsesFiles } from './usescmd.mjs';
 import { DROP, decideScope, runModules } from './scope.mjs';
 import { TEST_MARK, noticeSeq, recordNeed, recordStands, testRecordOf } from './testrecord.mjs';
-import { sendJobEvent, testsBody, testsInstance } from './jobevents.mjs';
+import { sendHead, sendJobEvent, testsBody, testsInstance } from './jobevents.mjs';
 import { fail, git } from './util.mjs';
 
 const short = (sha) => String(sha).slice(0, 10);
@@ -144,6 +144,7 @@ export function testCmd(ctx, n, { runner = runModules, cause = 'unknown' } = {})
   if (last?.commit && last.result) {
     const r = sendJobEvent(ctx, 'tests', n, testsBody(n, last), { extra: testsInstance(last) });
     if (r.sent && !r.duplicate && last.commit === pr.head.sha) {
+      sendHead(ctx, n, last.commit); // the head the run was at, which the first run may not have recorded (part 2)
       ctx.log(`the test record on pull request ${n} (${last.result} at ${short(last.commit)}, written ${last.written}) was not in the store; it is recorded now, and nothing was run (run test again to run the tests anew)`);
       if (last.result !== 'pass') return 1;
       if (ctx.gh.getPR(ctx.slug, n)?.draft !== true) askRerun(ctx, last.commit);
@@ -177,7 +178,13 @@ export function testCmd(ctx, n, { runner = runModules, cause = 'unknown' } = {})
   // The job's test run in the store where one is configured (a no-op otherwise; not recorded, the command fails: decision 6).
   // Only a job's pull request is a job; a pull request ARCH tests that is not a job's is no job, so it sends nothing. The
   // key's extra names the run (jobevents.mjs testsInstance), matching `state import`, so a re-run at the same head is its own.
-  if (JOB.test(pr.head?.ref || '')) sendJobEvent(ctx, 'tests', n, testsBody(n, data), { extra: testsInstance(data), did: `wrote the test record (${data.result}) on pull request ${n}` });
+  // The head the run was at goes first (the store decides, part 2: a pass stands only at the job's current head), the
+  // base merged in above included.
+  if (JOB.test(pr.head?.ref || '')) {
+    const did = `wrote the test record (${data.result}) on pull request ${n}`;
+    sendHead(ctx, n, head, { did });
+    sendJobEvent(ctx, 'tests', n, testsBody(n, data), { extra: testsInstance(data), did });
+  }
   if (!ok) {
     for (const r of results.filter((x) => !x.ok)) {
       ctx.log(`== ${r.name} failed; the last lines of its output:`);

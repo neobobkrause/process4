@@ -108,7 +108,7 @@ test('test: the run is written on GitHub, its job.tests not recorded: the comman
   const runner = () => { ran += 1; return [{ name: 'orders', ok: true, passed: 1, failed: 0, code: 0, check: { code: 0, out: '' } }]; };
   svc.o.writes = false;
   assert.throws(() => testCmd(ctx, pr.number, { runner }), (e) => e.notRecorded
-    && new RegExp(`^wrote the test record \\(pass\\) on pull request ${pr.number}, but the store did not record job\\.tests of pull request ${pr.number} `).test(e.message) && AGAIN.test(e.message));
+    && new RegExp(`^wrote the test record \\(pass\\) on pull request ${pr.number}, but the store did not record job\\.head of pull request ${pr.number} `).test(e.message) && AGAIN.test(e.message)); // its head goes first (part 2)
   assert.equal(ran, 1);
   const record = () => gh.s.comments.map((c) => parseBlock(c.body, TEST_MARK)).find(Boolean)?.data;
   const first = record();
@@ -119,7 +119,7 @@ test('test: the run is written on GitHub, its job.tests not recorded: the comman
   assert.equal(testCmd(ctx, pr.number, { runner }), 0);
   assert.equal(ran, 1, 'nothing ran again');
   assert.deepEqual(record(), first, 'the record is not rewritten');
-  assert.deepEqual(svc.posted.map((e) => e.key), [`import:job.tests:${pr.number}:${sha}:${first.written}:pass:0`]);
+  assert.deepEqual(svc.posted.map((e) => e.key), [`import:job.tests:${pr.number}:${sha}:${first.written}:pass:0`, `import:job.head:${pr.number}:${sha}`]);
   assert.match(out.join('\n'), /was not in the store; it is recorded now, and nothing was run/);
   // once the run is held, test runs the tests as before (the re-sent run answers duplicate)
   assert.equal(testCmd(ctx, pr.number, { runner }), 0);

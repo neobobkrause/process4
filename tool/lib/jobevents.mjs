@@ -54,6 +54,18 @@ export function sendJobEvent(ctx, kind, pr, body, { extra, did = null, held = fa
   }
 }
 
+// The store decides, part 2 (7 Dec): a job pull request's head, sent wherever the tool gives it one or reads it to act — an
+// opening, a push, a test's merge of its base, a restart's advance, a mark — so a pass at an older head no longer stands in
+// the store; and its ready mark, sent by `ready`. Keyed by the commit (a head) and by the pull request alone (a pull request
+// leaves draft once), the same for `state import`/`reconcile` (migrate.mjs jobFactEvents), so the live send and a repair
+// collapse to one event. Not recorded, the command fails (decision 6); a re-run sends the same fact under the same key.
+export const headBody = (pr, sha) => ({ pr, head: sha });
+export function sendHead(ctx, pr, sha, { did = null } = {}) {
+  if (!/^[0-9a-f]{40,64}$/.test(sha || '')) return { skipped: true };
+  return sendJobEvent(ctx, 'head', pr, headBody(pr, sha), { extra: sha, did });
+}
+export const sendReady = (ctx, pr, { did = null } = {}) => sendJobEvent(ctx, 'ready', pr, { pr }, { did });
+
 // The live drop record (records store; register R7.1): when a drop pull request merges, tell the state service, so the store
 // reverts the dropped tranche's converted-state at once. Keyed by the tranche name, so a re-send collapses (a tranche's drop
 // branch cannot be remade). A no-op where no service is configured; not recorded, the command fails (decision 6).

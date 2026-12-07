@@ -17,12 +17,14 @@ process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-jobevents-cmd-spool-')
 const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
 const serviceFiles = () => ({ ...productFiles(), 'process.json': config(STATE) });
 
-// A fake state service that captures the events posted to it; it answers no GET, so a command that read the state backend
-// here would fail loudly rather than pass silently — these tests use only commands that do not.
-function fakeService() {
+// A fake state service that captures the events posted to it; it answers no GET but the build states (`states`, which
+// ready reads for a held-flaw job), so a command that read the state backend otherwise would fail loudly rather than pass
+// silently — these tests use only commands that do not.
+function fakeService(states = {}) {
   const posted = [];
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
     if (method === 'POST' && /\/events$/.test(path)) { posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false }; }
+    if (method === 'GET' && /\/build-states$/.test(path)) return states;
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted };
@@ -116,6 +118,9 @@ test('test sends job.tests with passed and the run (commit, minute, result, fail
   assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}:2026-11-20T10:00Z:pass:0`);
   // the cause rides the mirror body, defaulting to unknown where the caller supplied none (PR 1 plumbing); ran_at names the run
   assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'unknown', ran_at: '2026-11-20T10:00Z' });
+  // the store decides, part 2: the head the run was at goes first
+  assert.deepEqual(svc.posted.map((e) => e.kind), ['job.head', 'job.tests']);
+  assert.deepEqual(svc.posted[0].body, { pr: pr.number, head: sha });
 });
 
 test('test sends the supplied cause on the job.tests mirror body', () => {
@@ -197,4 +202,44 @@ test('ready with no test run needed tells the store as a pass, so the store can 
   assert.ok(ev, 'a job.tests answer was posted');
   assert.equal(ev.key, `import:job.tests:${pr.number}:${pr.head.sha}:none`);
   assert.deepEqual([ev.body.passed, ev.body.answered], [true, 'no test run needed']);
+  // the store decides, part 2: the mark, with the head it was made at, after the answer
+  const kinds = svc.posted.map((e) => e.kind);
+  assert.deepEqual(kinds.slice(kinds.indexOf('job.tests')), ['job.tests', 'job.head', 'job.ready']);
+  assert.deepEqual(svc.posted.find((e) => e.kind === 'job.head'), { key: `import:job.head:${pr.number}:${pr.head.sha}`, kind: 'job.head', body: { pr: pr.number, head: pr.head.sha }, actor: null });
+  assert.deepEqual(svc.posted.find((e) => e.kind === 'job.ready'), { key: `import:job.ready:${pr.number}`, kind: 'job.ready', body: { pr: pr.number }, actor: null });
+  // a re-run (decision 6): ready already, the mark is sent again under the same keys
+  const before = svc.posted.length;
+  assert.equal(ready(ctx, pr.number), 0);
+  assert.deepEqual(svc.posted.slice(before).map((e) => e.key).filter((k) => /job\.(head|ready)/.test(k)), [`import:job.head:${pr.number}:${pr.head.sha}`, `import:job.ready:${pr.number}`]);
+});
+
+test('ready does not mark a job the store holds held-flaw (a design question with ARCH), and sends nothing', () => {
+  const root = makeRepo(serviceFiles());
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  const gh = fakeGitHub();
+  const svc = fakeService({ orders: { build_state: 'held-flaw' } });
+  const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
+  const pr = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh.addComment('o/product', pr.number, block(JOB_MARK, { module: 'orders', work: ['R2'], kind: 'ordinary' }));
+  pr.head.sha = git(['rev-parse', 'HEAD'], { cwd: root });
+  assert.throws(() => ready(ctx, pr.number), /not marked ready: the store holds orders held-flaw/);
+  assert.equal(gh.getPR('o/product', pr.number).draft, true);
+  assert.deepEqual(svc.posted, []);
+});
+
+test('push to a job\'s open pull request sends its new head (job.head), keyed by the commit', () => {
+  const root = makeRepo(serviceFiles());
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  const gh = fakeGitHub();
+  const svc = fakeService();
+  const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
+  assert.equal(push(ctx, { _: [] }), 0);
+  assert.equal(svc.posted.filter((e) => e.kind === 'job.head').length, 0, 'no pull request open yet: no head to tell');
+  const pr = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  commit(root, { 'src/orders/note.txt': 'x\n' }, 'orders: a change');
+  assert.equal(push(ctx, { _: [] }), 0);
+  const sha = git(['rev-parse', 'HEAD'], { cwd: root });
+  assert.deepEqual(svc.posted.filter((e) => e.kind === 'job.head'), [{ key: `import:job.head:${pr.number}:${sha}`, kind: 'job.head', body: { pr: pr.number, head: sha }, actor: null }]);
 });

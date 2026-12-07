@@ -17,7 +17,7 @@
 // module the store has not declared yet is untracked until its first push declares it (the machine adopts the job, v12). So the views read that job off its own run
 // history as before (`untracked`), marked `tracked: false`, rather than turn the machine's refusal into a merge hold no rule
 // makes (Rule 2).
-import { livenessOf } from './reducer.mjs';
+import { livenessOf, marksOn, passStandsMarked } from './reducer.mjs';
 
 const ms = (t) => Date.parse(t);
 const mins = (a, b) => Math.round((ms(b) - ms(a)) / 60000);
@@ -75,10 +75,15 @@ function jobStatus(s, j) {
     if (bs === 'blocked-provider') return { ...base, blocked: true, why: j.blocked ? `blocked by ${j.blocked.by}` : 'blocked on a provider (its failing run named the provider as the cause)' };
     if (bs === 'held-flaw') return { ...base, held: true, why: 'held-flaw: a design question is with ARCH (its own runs failed, or it was blocked twice); not ready until ARCH restarts or ends the work' };
     if (bs === 'ready-to-merge' && st.since) return { ...base, ready_since: st.since };
-    return { ...base, why: st.why || (m.notice_open ? 'a notice reached it after its tests; it runs them again' : `its module is ${bs}; its pass does not stand`) };
+    // the store decides, part 2: a pass that stands but is not yet marked ready, or not at the job's current head, says so
+    const unmarked = !st.why && !m.notice_open && marksOn(s, j) ? (j.ready_at ? 'its pass is not at its current head; it runs its tests there' : 'its pass stands; it is not marked ready (p4 ready)') : null;
+    return { ...base, why: st.why || unmarked || (m.notice_open ? 'a notice reached it after its tests; it runs them again' : `its module is ${bs}; its pass does not stand`) };
   }
   const base = { tracked: false, build_state: bs, occupies: !j.blocked };
   if (j.blocked) return { ...base, blocked: true, why: `blocked by ${j.blocked.by}` };
+  // the store decides, part 2: under the ready-mark and head facts' rule an untracked job is ready only where marked, its
+  // pass at its head (reducer.mjs passStandsMarked), as a tracked one is
+  if (st.since && marksOn(s, j) && !passStandsMarked(j)) return { ...base, why: j.ready_at ? 'its pass is not at its current head' : 'not marked ready' };
   return st.since ? { ...base, ready_since: st.since } : { ...base, why: st.why };
 }
 
