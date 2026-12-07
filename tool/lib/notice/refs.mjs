@@ -278,6 +278,9 @@ const WIDENS = new Set(['ObjectConstructor.values', 'ObjectConstructor.entries',
 const FS = /^"node:fs(\/promises)?"\.(\w+)$/;
 /** File functions that take an open file's descriptor, not a path (fs.html: closeSync(fd) and its kin). */
 const BY_DESCRIPTOR = new Set(['closeSync', 'close', 'fstatSync', 'fstat', 'fsyncSync', 'readSync', 'writeSync', 'ftruncateSync', 'fchmodSync', 'fchownSync']);
+/** How many test cases a place names before counting the rest (namedTests). */
+const TESTS_NAMED = 3;
+
 /** The facilities that hand back a temporary folder: one the module makes (mkdtemp) or the system's (tmpdir). */
 const TEMP_FOLDERS = new Set(['"node:fs".mkdtempSync', '"node:fs".mkdtemp', '"node:fs/promises".mkdtemp', '"node:fs".promises.mkdtemp', '"node:os".tmpdir']);
 const TWO_PATHS = new Set(['renameSync', 'copyFileSync', 'rename', 'copyFile', 'cp', 'cpSync', 'linkSync', 'symlinkSync']);
@@ -443,13 +446,23 @@ export function readReferences(tree, moduleId, opts = {}) {
     }
     return '(top level)';
   }
-  /** The places of one node: one for code; one for each test case that holds it or calls a helper that does. */
+  /**
+   * The test cases named for one place: the first TESTS_NAMED of those that hold it or call a helper that does, then one
+   * entry counting the rest. A helper shared by hundreds of tests otherwise repeats every name at each of its places, and
+   * one module's uses file passed GitHub's 100 MB limit (civicsmith case-authoring, 7 Dec 2026). The names are only shown;
+   * a told job's related tests are chosen by whole test file.
+   */
+  function namedTests(node) {
+    const all = testsAt(node);
+    return all.length > TESTS_NAMED ? [...all.slice(0, TESTS_NAMED), `and ${all.length - TESTS_NAMED} more test cases`] : all;
+  }
+  /** The places of one node: one for code; one for each test case named (namedTests) that holds it or calls a helper that does. */
   function wheres(node) {
     const sf = node.getSourceFile();
     const file = rel(sf.fileName);
     const line = lineOf(node);
     if (!mod.tests.includes(sf.fileName)) return [{ file, side: 'code', line, in: enclosing(node) }];
-    const tests = testsAt(node);
+    const tests = namedTests(node);
     return tests.length ? tests.map((test) => ({ file, side: 'test', line, test })) : [{ file, side: 'test', line, in: enclosing(node) }];
   }
 
@@ -511,7 +524,7 @@ export function readReferences(tree, moduleId, opts = {}) {
       if (old.unknownHost && !unknownHost) delete old.unknownHost;
       return;
     }
-    outside.set(k, { rule, file, side, line, what, ...(item ? { item } : {}), ...(relabels ? { relabels } : {}), mayRefer: mayR.includes(ANY) ? [ANY] : (mayR.includes(PROVIDERS) ? [PROVIDERS, ...mayR.filter((m) => m !== PROVIDERS)] : mayR), waitsOn, tests: side === 'test' ? testsAt(node) : [], ...(unknownHost ? { unknownHost } : {}) });
+    outside.set(k, { rule, file, side, line, what, ...(item ? { item } : {}), ...(relabels ? { relabels } : {}), mayRefer: mayR.includes(ANY) ? [ANY] : (mayR.includes(PROVIDERS) ? [PROVIDERS, ...mayR.filter((m) => m !== PROVIDERS)] : mayR), waitsOn, tests: side === 'test' ? namedTests(node) : [], ...(unknownHost ? { unknownHost } : {}) });
   }
   const modulesOf = (decls) => [...new Set(decls.map((d) => entryOf(d)?.module).filter(Boolean))];
 

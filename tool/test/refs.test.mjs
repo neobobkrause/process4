@@ -750,6 +750,21 @@ test(name, () => {});
   assert.deepEqual(r.outside.filter((o) => o.rule === 'S12').map((o) => [o.line, o.what]), [[10, 'a test whose name is not written out']]);
 });
 
+test('a place in a helper shared by many test cases names the first three and counts the rest (a uses file stays small)', () => {
+  const cases = ['a', 'b', 'c', 'd', 'e'].map((n) => `  test('${n}', () => { assert.equal(firstName(), 'one'); });`).join('\n');
+  const root = product('export const x = 1;\n', { 'test/u/u.test.mjs': `import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { make } from '../../src/p/index.mjs';
+function firstName() { for (const r of make()) return r.name; return ''; }
+describe('rows', () => {
+${cases}
+});
+` });
+  const r = read(root, 'u');
+  const make = r.uses.find((u) => u.provider === 'p' && u.item === 'make' && u.type === 'call');
+  assert.deepEqual(make.where.map((w) => w.test).sort(), ['and 2 more test cases', 'rows > a', 'rows > b', 'rows > c']);
+});
+
 // ---- the other rules of form: loading, namespaces, shared state, code from text, the host's facilities ----
 
 test('S2, S3, S8, S9, R14, R21, R22: each breach is a place with its rule; nothing is refused', () => {
