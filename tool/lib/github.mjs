@@ -48,6 +48,12 @@ export function makeGitHub(gh = realGh) {
       const r = gh(['api', '-X', 'POST', `repos/${slug}/pulls/${n}/ccr/ready_for_review`], { allowFail: true });
       if (r === null) fail(`GitHub would not mark pull request ${n} ready${gh.refused ? `: ${gh.refused}` : ''}`);
     },
+    // Its pair by the same route, for the same reason: a ready pull request whose head has no required run is put to draft
+    // and marked ready again, so that GitHub's ready_for_review event starts the run (testrun.mjs startRequiredRun).
+    convertToDraft: (slug, n) => {
+      const r = gh(['api', '-X', 'POST', `repos/${slug}/pulls/${n}/ccr/convert_to_draft`], { allowFail: true });
+      if (r === null) fail(`GitHub would not put pull request ${n} to draft${gh.refused ? `: ${gh.refused}` : ''}`);
+    },
     // The newest pull request of a branch in any state, or null: for a branch whose pull request has merged or closed.
     lastPRForBranch: (slug, branch) => {
       const owner = slug.split('/')[0];

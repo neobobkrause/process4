@@ -64,6 +64,7 @@ export function fakeGitHub(over = {}) {
       return pr;
     },
     markReady: (slug, n) => { gh.getPR(slug, n).draft = false; },
+    convertToDraft: (slug, n) => { s.calls.push(['draft', n]); gh.getPR(slug, n).draft = true; },
     mergePR: (slug, n, sha) => { s.calls.push(['merge', n, sha]); return { merged: true, sha: 'm'.repeat(40) }; },
     comments: (slug, n) => [...(s.earlier.find((p) => p.number === n)?.comments ?? []), ...s.comments.filter((c) => c.on === n)],
     addComment: (slug, n, body) => { const c = { id: s.nextComment++, on: n, body, created_at: s.time, updated_at: s.time }; s.comments.push(c); return c; },
