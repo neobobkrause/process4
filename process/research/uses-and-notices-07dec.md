@@ -100,3 +100,21 @@ job, in code no walk exercises; a use whose test mocks the provider; untested co
 
 **Stale text:** build/05c §6 (`^` place told of every earlier module); notice.mjs:28-29 header (a mock told on any
 change to the provider's files).
+
+## The four open items, measured on civicsmith (store seq ~8904–8928, 7 Dec ~17:40Z, GET only)
+
+1. **Users the change could not affect.** 76 of the 77 "nothing to change" closes (round record, PRs ~1365–1990, older
+   tools) say the notice could not affect the use: comments or stated kinds only, no code change 30 (describing — tells
+   no one under today's rules); a narrower bound the user already met 11; a member or shape changed but untouched 9;
+   accepts more 5; reached only as "not followed" 5 (retired rule); through an outside place or no route 3; the provider
+   changed only its own tests 4 (point 3); unspecified 9. Keyword-classed, approximate. 58 notices still wait from three
+   pre-store merges; 8 of their recipients have no route to the provider in today's uses data.
+2. **Places outside the standard.** 107 of 110 converted modules have one; 74,337 places (55,485 `^`, 10,555 naming a
+   module, 56 `*`, 8,241 naming none); by rule, of named ones: R1 24,364, R6 13,188, S5 10,307, S4 9,833, R2 3,002, R17
+   2,388, R16 1,495. Point 3 would tell 4,559 (provider, user) pairs on any provider change — against 1,098 declared
+   direct pairs and 962 named pairs: setup-words 105 users, test-support 90, record-grammar 90, runtime-limits 84.
+3. **Finished and untouched.** Of 90 converted modules out of the plan with no open job, 80 have had no job since their
+   conversion merged. The walks list is empty: no walk has examined them.
+4. **Failures counted against the wrong job.** 156 test runs in jobs, 60 failed; `cause` is `unknown` on every one. 19
+   jobs were blocked, every block naming a provider; 24 of the 60 failed runs are on such jobs; 6 of the 8 jobs with two
+   failures were blocked by a provider. All 60 count against the job that ran them.
