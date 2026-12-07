@@ -12,7 +12,7 @@
 //   at a name. A user that writes a name uses the kind's own entry, so where two forms differ only in a name, the
 //   comparison asks the checker, which finds them the same (notice.mjs, makeSame). A kind joined with & to a plain
 //   value (a named kind for a meaningful value, `number & {...}`) keeps every part. A field stated read-only says so.
-import { ts } from './ts.mjs';
+import { ts, typeText } from './ts.mjs';
 
 const P = (n) => ({ k: 'prim', n });
 
@@ -95,9 +95,9 @@ export function makeCanon(checker, tree) {
     if (f & ts.TypeFlags.Never) return P('never');
     if (f & ts.TypeFlags.StringLiteral) return { k: 'lit', v: t.value };
     if (f & ts.TypeFlags.NumberLiteral) return { k: 'lit', v: t.value };
-    if (f & ts.TypeFlags.BooleanLiteral) return { k: 'lit', v: checker.typeToString(t) === 'true' };
-    if (f & ts.TypeFlags.TemplateLiteral) return { k: 'text', t: checker.typeToString(t) };
-    if (isGeneric(t)) return { k: 'generic', t: checker.typeToString(t, undefined, ts.TypeFormatFlags.NoTruncation) };
+    if (f & ts.TypeFlags.BooleanLiteral) return { k: 'lit', v: typeText(checker, t) === 'true' };
+    if (f & ts.TypeFlags.TemplateLiteral) return { k: 'text', t: typeText(checker, t) };
+    if (isGeneric(t)) return { k: 'generic', t: typeText(checker, t, undefined, ts.TypeFormatFlags.NoTruncation) };
     if (f & ts.TypeFlags.Union) {
       let of = t.types.map((m) => canon(m, ctx));
       const hasT = of.some((x) => x.k === 'lit' && x.v === true);
@@ -116,12 +116,12 @@ export function makeCanon(checker, tree) {
       return alias ? { k: 'and', of, name: `${alias.module}.${alias.name}` } : { k: 'and', of };
     }
     if (f & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) return canonObject(t, ctx, top);
-    return { k: 'other', t: checker.typeToString(t) };
+    return { k: 'other', t: typeText(checker, t) };
   }
 
   function canonObject(t, ctx, top) {
-    if (ctx.stack.includes(t)) return { k: 'cycle', t: checker.typeToString(t) };
-    if (ctx.stack.length > 14) return { k: 'deep', t: checker.typeToString(t) };
+    if (ctx.stack.includes(t)) return { k: 'cycle', t: typeText(checker, t) };
+    if (ctx.stack.length > 14) return { k: 'deep', t: typeText(checker, t) };
     const alias = productAlias(t);
     if (alias && !top && isHandle(t)) return { k: 'handle', name: `${alias.module}.${alias.name}` };
     if (alias && !isHandle(t)) ctx.kinds.set(`${alias.module}.${alias.name}`, alias.decl);
@@ -264,7 +264,7 @@ export function makeCanon(checker, tree) {
     const out = { k: 'fn', params, ret: canon(sig.getReturnType(), retCtx) };
     // a type parameter's constraint in the tool's own (ordered) form, so the same constraint printed in another order
     // is the same (iteration 4)
-    if (sig.typeParameters?.length) out.tparams = sig.typeParameters.map((tp) => checker.typeToString(tp) + ' extends ' + (tp.getConstraint() ? JSON.stringify(canon(tp.getConstraint(), { kinds: new Map(), stack: [] })) : 'unknown'));
+    if (sig.typeParameters?.length) out.tparams = sig.typeParameters.map((tp) => typeText(checker, tp) + ' extends ' + (tp.getConstraint() ? JSON.stringify(canon(tp.getConstraint(), { kinds: new Map(), stack: [] })) : 'unknown'));
     return out;
   }
 
