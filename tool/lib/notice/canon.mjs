@@ -12,9 +12,61 @@
 //   at a name. A user that writes a name uses the kind's own entry, so where two forms differ only in a name, the
 //   comparison asks the checker, which finds them the same (notice.mjs, makeSame). A kind joined with & to a plain
 //   value (a named kind for a meaningful value, `number & {...}`) keeps every part. A field stated read-only says so.
+import { createHash } from 'node:crypto';
 import { ts, typeText } from './ts.mjs';
 
 const P = (n) => ({ k: 'prim', n });
+
+// A form written out in full can be far larger than the parts it is made of: a kind whose members name other kinds, each
+// with members naming further kinds, repeats the same parts on every path down (civicsmith, 7-8 Dec 2026: three
+// providers' kinds made text past the largest the machine can hold, and `ready`, `listing` and `notify` stopped with
+// "Invalid string length"). The parts are kept once (keep, below); what follows compares, orders and writes forms
+// through those parts, never through the whole text. A part kept is never changed, so what is worked out for it is kept.
+const KEPT = new WeakSet(); // the parts keep has kept
+const isObj = (v) => !!v && typeof v === 'object';
+const fpOf = new WeakMap();
+const sizeOf = new WeakMap();
+/** A form's fingerprint: equal exactly where the two forms' full JSON texts are equal, worked out part by part. */
+export function fingerprint(c) {
+  if (!isObj(c)) return JSON.stringify(c) ?? 'undefined';
+  if (fpOf.has(c)) return fpOf.get(c);
+  const own = JSON.stringify(c, (k, v) => (v !== c && isObj(v) ? `\u0000${fingerprint(v)}` : v));
+  const f = createHash('sha1').update(own).digest('hex');
+  if (KEPT.has(c)) fpOf.set(c, f);
+  return f;
+}
+/** About how long a form's full JSON text is, worked out part by part (exact enough to choose how to write it). */
+export function formSize(c) {
+  if (!isObj(c)) return (JSON.stringify(c) ?? '').length;
+  if (sizeOf.has(c)) return sizeOf.get(c);
+  let parts = 0;
+  const own = JSON.stringify(c, (k, v) => { if (v !== c && isObj(v)) { parts += formSize(v); return 0; } return v; }).length;
+  const n = own + parts;
+  if (KEPT.has(c)) sizeOf.set(c, n);
+  return n;
+}
+/** Above this many characters a form is ordered by its fingerprint and written by its name: below it, as it always was. */
+export const FORM_TEXT_MAX = 1 << 16;
+/**
+ * What a form is ordered and kept once by: its JSON text, as always, where that is short; else its fingerprint, placed
+ * after every text (two equal forms are the same size, so they always get the same kind of key).
+ */
+export const formKey = (c) => (formSize(c) <= FORM_TEXT_MAX ? JSON.stringify(c) : `\uffff${fingerprint(c)}`);
+/** Whether any part of a form, or its parts' parts, passes `test` (each part looked at once). */
+export function anyPart(c, test, seen = new Set()) {
+  if (!isObj(c) || seen.has(c)) return false;
+  seen.add(c);
+  if (test(c)) return true;
+  return Object.values(c).some((v) => anyPart(v, test, seen));
+}
+/** Every text in a form, as a key or a value, each part looked at once. */
+export function textsIn(c, out = new Set(), seen = new Set()) {
+  if (typeof c === 'string') { out.add(c); return out; }
+  if (!isObj(c) || seen.has(c)) return out;
+  seen.add(c);
+  for (const [k, v] of Object.entries(c)) { if (!Array.isArray(c)) out.add(k); textsIn(v, out, seen); }
+  return out;
+}
 
 /**
  * A member's stable name, for the canonical form and the listing (the owner's decision A, 2 Dec 2026). A member reached
@@ -68,6 +120,7 @@ export function makeCanon(checker, tree) {
     if (had) return had;
     kept.set(key, c);
     numberOf.set(c, kept.size);
+    KEPT.add(c);
     return c;
   }
 
@@ -104,14 +157,14 @@ export function makeCanon(checker, tree) {
       const hasF = of.some((x) => x.k === 'lit' && x.v === false);
       if (hasT && hasF) of = [...of.filter((x) => !(x.k === 'lit' && typeof x.v === 'boolean')), P('boolean')];
       const seen = new Map();
-      for (const x of of) seen.set(JSON.stringify(x), x);
+      for (const x of of) seen.set(formKey(x), x);
       of = [...seen.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((e) => e[1]);
       if (of.length === 1) return of[0];
       const alias = productAlias(t);
       return alias ? { k: 'union', of, name: `${alias.module}.${alias.name}` } : { k: 'union', of };
     }
     if (f & ts.TypeFlags.Intersection && t.types.some((m) => !(m.flags & ts.TypeFlags.Object))) {
-      const of = t.types.map((m) => canon(m, ctx)).map((x) => [JSON.stringify(x), x]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((e) => e[1]);
+      const of = t.types.map((m) => canon(m, ctx)).map((x) => [formKey(x), x]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((e) => e[1]);
       const alias = productAlias(t);
       return alias ? { k: 'and', of, name: `${alias.module}.${alias.name}` } : { k: 'and', of };
     }
@@ -119,19 +172,54 @@ export function makeCanon(checker, tree) {
     return { k: 'other', t: typeText(checker, t) };
   }
 
+  // A kind reached by many paths is written out once for each depth it is reached at, not once for each path (the
+  // owner's decision A, 8 Dec 2026: kinds whose members name kinds whose members name further kinds were walked on every
+  // path, which took minutes and then text past the machine's limit). What a kind is written as depends on the kinds being
+  // written above it only where a cycle is cut at one of them or the depth runs out, so a kind is written afresh where a
+  // kind it reaches is among those above it, or where a cycle under it was cut at a kind above it; else the form written
+  // before at that depth is the same form, and the data kinds it noted are noted again, in the order first noted.
+  const written = new Map(); // type -> `${top}|${depth}` -> { form, kinds: Map, reach: Set of types }
+  function noteKind(ctx, key, decl) {
+    ctx.kinds.set(key, decl);
+    for (const f of ctx.frames ?? []) if (!f.kinds.has(key)) f.kinds.set(key, decl);
+  }
+
   function canonObject(t, ctx, top) {
-    if (ctx.stack.includes(t)) return { k: 'cycle', t: typeText(checker, t) };
+    const frames = (ctx.frames ??= []);
+    const at = ctx.stack.indexOf(t);
+    if (at >= 0) {
+      for (let j = at + 1; j < frames.length; j++) frames[j].above = true; // their forms depend on t being above them
+      return { k: 'cycle', t: typeText(checker, t) };
+    }
     if (ctx.stack.length > 14) return { k: 'deep', t: typeText(checker, t) };
+    const parent = frames[frames.length - 1];
+    const key = `${top ? 1 : 0}|${ctx.stack.length}`;
+    const had = written.get(t)?.get(key);
+    if (had && !ctx.stack.some((s) => had.reach.has(s))) {
+      for (const [k, d] of had.kinds) noteKind(ctx, k, d);
+      if (parent) for (const r of had.reach) parent.reach.add(r);
+      return had.form;
+    }
     const alias = productAlias(t);
     if (alias && !top && isHandle(t)) return { k: 'handle', name: `${alias.module}.${alias.name}` };
-    if (alias && !isHandle(t)) ctx.kinds.set(`${alias.module}.${alias.name}`, alias.decl);
+    const frame = { kinds: new Map(), reach: new Set([t]), above: false };
+    frames.push(frame);
+    if (alias && !isHandle(t)) noteKind(ctx, `${alias.module}.${alias.name}`, alias.decl);
     ctx.stack.push(t);
     const named = (r) => (alias && !isHandle(t) && r && typeof r === 'object' && !r.name ? { ...r, name: `${alias.module}.${alias.name}` } : r);
+    let form;
     try {
-      return named(objectShape(t, ctx));
+      form = keep(named(objectShape(t, ctx)));
     } finally {
       ctx.stack.pop();
+      frames.pop();
     }
+    if (parent) for (const r of frame.reach) parent.reach.add(r);
+    if (!frame.above) {
+      if (!written.has(t)) written.set(t, new Map());
+      written.get(t).set(key, { form, kinds: frame.kinds, reach: frame.reach });
+    }
+    return form;
   }
 
   /** Whether a member is stated read-only: `readonly`, a mapped Readonly, or @readonly in its comment. */
@@ -143,7 +231,7 @@ export function makeCanon(checker, tree) {
 
   function objectShape(t, ctx) {
     // Iteration 2: a kind written as parts joined with & keeps the bound lines of its parts.
-    if (t.flags & ts.TypeFlags.Intersection) for (const part of t.types) { const a = productAlias(part); if (a && !isHandle(part)) ctx.kinds.set(`${a.module}.${a.name}`, a.decl); }
+    if (t.flags & ts.TypeFlags.Intersection) for (const part of t.types) { const a = productAlias(part); if (a && !isHandle(part)) noteKind(ctx, `${a.module}.${a.name}`, a.decl); }
     if (checker.isArrayType(t)) {
       const ro = t.symbol?.name === 'ReadonlyArray';
       return { k: 'arr', ro, of: canon(checker.getTypeArguments(t)[0], ctx) };
@@ -201,7 +289,7 @@ export function makeCanon(checker, tree) {
       const d = sym?.declarations?.[0];
       if (d && isProductDecl(d) && (ts.isJSDocTypedefTag(d) || ts.isTypeAliasDeclaration(d))) {
         const declared = checker.getDeclaredTypeOfSymbol(sym);
-        if (!(declared.flags & ts.TypeFlags.Object)) ctx.kinds.set(`${tree.moduleOfFile(d.getSourceFile().fileName)}.${sym.name}`, d);
+        if (!(declared.flags & ts.TypeFlags.Object)) noteKind(ctx, `${tree.moduleOfFile(d.getSourceFile().fileName)}.${sym.name}`, d);
       }
     }
   }
@@ -264,7 +352,7 @@ export function makeCanon(checker, tree) {
     const out = { k: 'fn', params, ret: canon(sig.getReturnType(), retCtx) };
     // a type parameter's constraint in the tool's own (ordered) form, so the same constraint printed in another order
     // is the same (iteration 4)
-    if (sig.typeParameters?.length) out.tparams = sig.typeParameters.map((tp) => typeText(checker, tp) + ' extends ' + (tp.getConstraint() ? JSON.stringify(canon(tp.getConstraint(), { kinds: new Map(), stack: [] })) : 'unknown'));
+    if (sig.typeParameters?.length) out.tparams = sig.typeParameters.map((tp) => typeText(checker, tp) + ' extends ' + (tp.getConstraint() ? formKey(canon(tp.getConstraint(), { kinds: new Map(), stack: [] })) : 'unknown'));
     return out;
   }
 
@@ -273,7 +361,7 @@ export function makeCanon(checker, tree) {
 
 // ---- comparing two canonical forms ----
 
-export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+export const same = (a, b) => a === b || (isObj(a) && isObj(b) ? fingerprint(a) === fingerprint(b) : JSON.stringify(a) === JSON.stringify(b));
 
 /**
  * Can `nu` stand in for `old` in what it accepts? True when everything the old one accepted is still accepted
@@ -332,6 +420,9 @@ export function standsIn(old, nu) {
 
 export function render(c) {
   if (c == null) return '-';
+  // a named kind too large to write out in full is written by its name, which a reader looks up as an entry of its own;
+  // an unnamed part is written out, its own too-large named parts by their names
+  if (c.name && isObj(c) && formSize(c) > FORM_TEXT_MAX) return c.name;
   switch (c.k) {
     case 'any': return 'anything';
     case 'prim': return c.n;
