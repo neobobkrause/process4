@@ -202,3 +202,95 @@ GitHub's facts, finds a module the store holds settled with work, and sends the 
 "the fact a requirement change or a recorded flaw should have sent") — the re-derive-and-compare decision 3 rules out.
 Correction, after the uses build: the command that records a requirement change or a flaw sends its fact as it happens.
 The rest is housekeeping (the untracked-job history reading) or settled (blob bodies, superseded sets: done).
+
+## R31: the store as the only home of the uses data (PROCESS #75, 8 Dec ~01:40Z)
+
+The owner, unmarked, 8 Dec ~01:17Z, for requirement 31 of his build-management document: a mapping of the uses files to
+the store's records, confirmed load-bearing; records read a piece at a time (one per provider and item); a bulk move of
+the files into the store with a rigorous isomorphism test, after which the next job's merge deletes the files; every tool
+function keeps its interface and reads the store instead. Two read-only workers, main eba4205; civicsmith's store GET only.
+
+**Granularity already there.** The store holds one row per list entry (each use of one provider's item with its places,
+each place outside the standard, order fault, copy, package, taken-in part) plus one header per set
+(service/src/usesrows.mjs), indexed by the modules and items each row names (usestable.mjs `uses_names (name, item)`).
+Missing reads: rows of module M naming P.I (`/uses/rows` has no `modules`, `branch` or `pr/side` filter); the distinct
+users of P.I (only by paging every row); a set's header alone. A namespace import is stored as item `*`.
+
+**Isomorphism.** Main-line sets carry git's blob and reassemble byte for byte (usesstore.test.mjs:160-185; live: 4 of 4
+civicsmith modules checked, `blobId(usesText(reassemble)) = blob`). civicsmith now: 132 modules, all complete, all whole
+with a blob, reader typescript 5.6.3, 1,163,265 rows, database 1.99 GB, 12,410 events; no branch sets sent yet. Branch
+sets (part 3) are lossy (`sentForm` drops `written`, `packages`, `takesIn`, `itemKind`, `standard`, `side`,
+`outside.tests`) and a merge makes one current (reducer.mjs:1041) — fine while files remain, wrong once they go.
+`uses migrate` checks only that each set is complete; no check reads every module back against its file.
+
+**Load-bearing fields.** Read by some command: `providers`, `cleared`, every `uses` field but `itemKind`/`standard`/
+`where.side`; `outside` rule/file/line/mayRefer/waitsOn/item/relabels/**tests** (notice.mjs:943 — dropped by sentForm);
+`orderFaults` provider/item/type/file/line; `copies`. Read by nobody: `module`, `written`, `itemKind`, `standard`, each
+`side`, `packages`, `takesIn` (means.mjs computes it afresh). `writeUsesFiles` compares the whole old file (`sameUses`).
+
+**Readers.** Through usesread.mjs: notify (both sides of a merge), related, check, merge wait, import/reconcile, walk
+areas, push's rewrite, copies fallback, conversion report, close (`usesDiffer`), sendModuleUses. Bypassing it: notice.mjs
+`readUses`/`existsSync` on side folders, `writeOut` folder copies, `usesOnly` (verdict, ready), `changedUses`,
+`sendTestedUses`, drop's restore and removal, `modulesWithUses`, `p4 uses`. Three readers labelled `current` read a head
+or working tree (usescmd.mjs:48, :173; walk.mjs:148); `scope.mjs:73` calls related with no transport.
+
+**Faults found that block removal.** With no file, `sendBranchUses` sends `uses.none` and the merge deletes the module's
+set (jobevents.mjs:244, reducer.mjs:1028): destructive. `usesSet`, `changeAgainst`, `blobsAt` and `modulesWithUses` all
+need the file in git. Stale: p4.mjs:189 help text names a package-version notice since removed.
+
+**The build (one plan, PROCESS's choices):** (A) the store answers the three missing reads; branch sets go whole with a
+content digest computed from the text (git's blob id needs no repository); "no file" never means "no uses". (B) every
+reader above, the bypasses included, reads the store through usesread.mjs with its interface unchanged; the tests' file
+fixtures load a store instead. (C) `uses migrate` gains the whole-product proof: for every module at the tip, the store's
+set rebuilt to text has the blob git holds, the module lists match both ways, one reader version; pass is recorded as the
+product's fact. (D) from that fact on, push generates uses data and sends it, writing no file, and the next job's push
+removes every uses file, so its merge deletes them; a branch still holding one has it removed on its next push or
+tranche bring-in. Texts to fold: build 02c §10, 01b §4, 05c §6-7; design 02 §6-8, 02b, 03b, 06c. A product moves only
+on the owner's approval (rule 5). Not in his bullets but in requirement 31: requirement changes and flaws reach the store
+only when a round compares (round.mjs `storeSignals`).
+
+## R31 piece 2: interfaces as records (PROCESS #75, 8 Dec)
+
+Worker, read-only, main eba4205. A listing entry (tool/lib/notice/listing.mjs:65-275): kind, accepts, handsBack
+(canonical, providers' kinds expanded), side, optional, value (120 chars), message channel, bounds, where; module-level
+hasInterfaceComments, ranges; worked from code (means.mjs:909-1112): throws, instances, needsThis, writesArguments,
+channels, program, typeErrors, code digest, wholeModule, takesIn. Build 02b §6 names a printed declaration no code makes.
+`listing` writes the product out (git archive), builds one TS program: fixture ~0.5 s start, 30-75 ms a module; 89 items
+over 11 modules; largest item 8.1 KB. Readers: listing (in job/ARCH command lists, no text says when); notify (both sides,
+item by item; makeSame and decision 1's typeChecks need code); check and the uses writer (compile providers' public
+files); related (code). Store holds no items; `iface.changed-by-job` accepted by the reducer, never sent. Two problems:
+stored forms embed providers' kinds expanded, so a provider's merge stales its users' records (answer: store kinds by
+reference, expand on read); design 02e:31 rule 6 (both sides by the same tool) — answer: a record carries its tool and
+reader versions; a mismatch works both sides out from code. civicsmith estimate (3 modules sampled): 50-120 items a
+mid-size module, ~5k-15k items. Written into the owner's document as piece 2 of the R31 plan.
+
+## What the uses data must hold: operations, information, and the cost of each cut (PROCESS #75, 8 Dec ~20:30Z)
+
+The owner, unmarked, 8 Dec: work out the requirements of the build management system's use of uses data from the tool
+operations it supports and the information each needs; false positives run needless jobs, false negatives leave a user
+broken. Two read-only code studies (notice.mjs; every other reader) and one experiment: both proofs (unconverted
+tool/test/fixtures/notice-proof, converted precision-26nov) replayed, 150 changes each, with the uses data cut one way at a
+time (scripts: scratchpad exp/m.mjs, notice-req/strip*.mjs). Sizes: civicsmith sample, 17 of 132 modules (16% of rows).
+
+**Measured (told / needless / missed; converted, then unconverted).** Today 247/155/16, 417/320/15. Without test-case names,
+takes-in and package rows, line numbers, itemKind, standard, side, route.item, outside file/line/tests, order-fault and copy
+text fields, outside collapsed by content: identical on all 150 changes of both. Places in code only: 295/203/16 (+48
+needless). No places: 300/208/16 (+53). Uses only from tests dropped: 207/123/24 (+8 missed). value/member as whole: +3
+needless. Outside dropped: +4 missed (unconverted +16).
+
+**Why.** Decision 1 drops a type-only reason unless a new type error appears in the files of the user's places, so the
+files of the places (tests included) avoid needless tells; places in test files are how a change that breaks only a user's
+tests reaches it. Lines only pick the error quoted. `related` picks whole test files: a place in a test file selects that
+file; a place in code selects tests through the enclosing function (related.mjs:134-138, 206-236). Test-case names
+(where.test), takes-in and packages are read by no decision; takes-in is 80% of civicsmith's rows, test-case names about
+half its bytes.
+
+**Minimal record.** Per (user, provider, item): its distinct uses (type, value, member, via), the places as (file,
+enclosing function; a test file alone), an export-all flag. Per user: cleared; outside places as (rule, mayRefer, waitsOn,
+S5/S6) with (file, line) for the conversion report and check; order faults (provider, module, mayRefer, file); S4 relabels.
+Per module: providers. Copies belong in the copies files. civicsmith: about 19K (provider, item) pairs, 73K use entries.
+
+**Found.** Design 02 §7 says a takes-in type tells users; the code never reads takes-in (stale design). notify-reads.md
+says notify reads no user's code; decision 1 does (stale). `p4 uses` writes data without `cleared` (possible loss at the
+next push). Outside places and order faults tell on any changed item of the provider (item unread): a possible cut of
+needless tells. Mocks: no proof contains one (unmeasured). For an outside reason related uses only the first six places.
