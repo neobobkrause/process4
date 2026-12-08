@@ -508,6 +508,16 @@ test('uses branch sets through the object: caps, a branch change set formed by t
   assert.deepEqual(noIds({ idx: await c.uses(), mod: await c.usesModule({ modules: 'orders', whole: true }), state: await reader(svc.keys.reader)('/p/usesbr/state') }), noIds(before));
 });
 
+test('branch-sets cutover off by default: a deploy without USES_BRANCH_SETS advertises no caps.branch_sets, so no tool sends branch sets (the owner\'s "Decision: B", 8 Dec 2026)', async () => {
+  const off = await startService({ branchSets: false });
+  try {
+    const c = connect({ url: off.url, key: off.keys.writer, product: 'capsoff' });
+    assert.deepEqual((await c.uses()).caps, {}); // takesBranchSets(idx) is false in the tool, so every branch-set send is a no-op/fallback
+  } finally {
+    await off.stop();
+  }
+});
+
 test('uses correction (2): a reducer version change refolds the fold alone (the uses tables untouched, their row ids the same); a form change rebuilds them in bounded steps across requests, readers told to read the files meanwhile, to the same answers; alarms carry a rebuild on without requests', async () => {
   const dir = mkdtempSync(fileURLToPath(new URL('../.form-', import.meta.url)));
   const persist = join(dir, 'do');

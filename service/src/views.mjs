@@ -309,7 +309,9 @@ export function happened(s, { since = null, limit = 100 } = {}) {
 // (their slices so far). The rows are asked for by provider or by module (usestable.mjs, GET /uses/rows and /uses/module).
 // Uses data out of GitHub, part 2: each branch's sets by module (a module with none on a branch: { none: true }), each module's
 // past sets (the sets merges replaced, and the sets they made current, until each merge's notify is done), the modules a merge
-// left stale, and `caps.branch_sets`, which says the store takes branch sets (a tool sends them only where it does).
+// left stale, and `caps.branch_sets`, which says the store takes branch sets (a tool sends them only where it does). What a
+// deploy actually advertises in `caps` is gated by the USES_BRANCH_SETS switch (worker.js advertisedCaps); USES_CAPS is the
+// cutover's full capability set, used here and by the tests, not the per-deploy advertisement.
 export const USES_CAPS = { branch_sets: 1 };
 export function usesIndex(s) {
   const pending = {};

@@ -33,6 +33,14 @@ const FOLD_BODY = `CASE kind WHEN 'uses.slice' THEN json_remove(body, '$.rows', 
   WHEN 'uses.projected' THEN (CASE WHEN json_type(body, '$.uses') = 'object' THEN json_set(json_remove(body, '$.uses'), '$.had_uses', json('true')) ELSE body END)
   ELSE body END`;
 
+// Whether this deploy advertises the branch-sets cutover (uses data out of GitHub). A tool sends branch sets only where the
+// store's GET /uses says caps.branch_sets, so this is the one switch that turns the cutover on or off for every product the
+// store serves. It is off unless the deploy sets env USES_BRANCH_SETS === '1' (wrangler.toml [vars]), so an unproven cutover
+// is never live by default (the owner's "Decision: B", 8 Dec 2026, deferred it for civicsmith's version move). The feature's
+// code and tests are unchanged — the test harness sets it on (service/lib/local.mjs) — so flipping the var and redeploying
+// enables it once it is proven, with no code change.
+const advertisedCaps = (env) => (env && env.USES_BRANCH_SETS === '1' ? { ...USES_CAPS } : {});
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -54,6 +62,7 @@ export default {
 export class P4StateProduct extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.env = env;
     this.sql = ctx.storage.sql;
     ctx.blockConcurrencyWhile(async () => { this.load(); await this.pace(); });
   }
@@ -298,11 +307,12 @@ export class P4StateProduct extends DurableObject {
         // every module's current set; a module's own rows (?modules=a,b[&after=n]) or its uses file put together again (&whole=on),
         // or only its rows' places and identities (&ids=on); its set on a branch (&branch=b) or a merge's before or after set
         // (&pr=n&side=before|after) in place of its current one. Each answer is bounded, `next` (or `deferred`) naming where to
-        // read on. The index says, in `caps`, what the store takes (branch sets), also while its tables are rebuilt.
+        // read on. The index says, in `caps`, what the store takes (branch sets) where this deploy enables them (advertisedCaps),
+        // also while its tables are rebuilt.
         case 'GET /uses': {
-          if (!this.rebuilding) return json(usesIndex(this.state));
+          if (!this.rebuilding) { const idx = usesIndex(this.state); idx.caps = advertisedCaps(this.env); return json(idx); }
           const m = usesMeta(this.q);
-          return json({ seq: this.state.seq, modules: {}, pending: {}, caps: { ...USES_CAPS }, rebuilding: { at: m.seq, of: m.of, steps: m.steps } });
+          return json({ seq: this.state.seq, modules: {}, pending: {}, caps: advertisedCaps(this.env), rebuilding: { at: m.seq, of: m.of, steps: m.steps } });
         }
         case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, kinds: q.kinds, after: q.after, limit: q.limit }));
         case 'GET /uses/module': {

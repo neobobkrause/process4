@@ -16,6 +16,12 @@ class_name = "P4StateProduct"
 tag = "v1"
 new_sqlite_classes = ["P4StateProduct"]
 
+# The branch-sets cutover switch (uses data out of GitHub). Off ("0") by default, so the deployed store does not advertise
+# caps.branch_sets and no tool sends branch sets — the unproven cutover stays dormant (the owner's "Decision: B", 8 Dec 2026,
+# deferred it for civicsmith's version move). Set to "1" and redeploy to enable it once it is proven; no code change needed.
+[vars]
+USES_BRANCH_SETS = "0"
+
 # R2 for transient and bulk state that can be aged out (design section 3): events past a retention window once
 # folded into a durable snapshot, exports, large one-off blobs, with lifecycle rules deleting them after a point.
 # Uniquely named; the ported worker does not use it yet (the prototype had none) — the binding reserves the name.
