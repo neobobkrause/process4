@@ -311,7 +311,7 @@ const note = (m, i, facts) => {
 for (const [i, m] of merges.slice(0, lo).entries()) note(m, i, prFacts(m.pr, m.branch));
 const mayTellAt = () => (OFFLINE ? null : [...converted.entries()].filter(([, i]) => i > lastDrop).map(([mod]) => mod));
 
-let prevProgram = null;
+const gc = () => { if (global.gc) global.gc(); }; // run node with --expose-gc; a no-op otherwise
 for (let index = lo; index < hi; index++) {
   const m = merges[index];
   const id = `merge-${m.sha.slice(0, 10)}`;
@@ -362,12 +362,19 @@ for (let index = lo; index < hi; index++) {
     if (providers.length) {
       const first = Math.min(...providers.map((p) => treeA.byId.get(p).index));
       const later = treeA.modules.filter((x) => x.index > first).map((x) => x.id);
-      const pB = programFor(treeB, prevProgram), pA = programFor(treeA, pB);
-      prevProgram = pA;
+      // Hold ONE whole-product TypeScript program at a time: take every later module's errors before the merge, release that
+      // program, then build the after-program and diff. No program is carried to the next merge, so memory returns to
+      // baseline each merge instead of climbing until it OOMs. Dropping the incremental program reuse changes only speed,
+      // not the diagnostics TypeScript reports — so the result is identical, only the run is memory-bounded.
+      let pB = programFor(treeB);
+      const before = new Map();
+      for (const u of later) before.set(u, treeB.byId.has(u) ? [...errorsOf(treeB, pB, u)] : []);
+      pB = null; gc();
+      const pA = programFor(treeA);
       const typeBroken = {};
       for (const u of later) {
-        const before = treeB.byId.has(u) ? errorsOf(treeB, pB, u) : new Set();
-        const fresh = [...errorsOf(treeA, pA, u)].filter((x) => !before.has(x));
+        const was = new Set(before.get(u));
+        const fresh = [...errorsOf(treeA, pA, u)].filter((x) => !was.has(x));
         if (fresh.length) typeBroken[u] = fresh.slice(0, 3);
       }
       rec.typeBroken = typeBroken;
@@ -400,5 +407,6 @@ for (let index = lo; index < hi; index++) {
   rec.ms = Date.now() - t0;
   fs.appendFileSync(CASES, `${JSON.stringify(rec)}\n`);
   log(`${index + 1}/${merges.length} ${id} ${m.branch ?? ''}: ${rec.error ? `error ${rec.error}` : `providers ${rec.providers?.join(',') || 'none'}, told ${Object.keys(rec.told ?? {}).length}, broken ${new Set([...Object.keys(rec.typeBroken ?? {}), ...Object.keys(rec.testBroken ?? {})]).size}, uses worked out ${rec.usesWorkedOut}`} (${Math.round(rec.ms / 1000)} s)`);
+  gc(); // release this merge's trees, programs and buffers before the next merge
 }
 log('done');

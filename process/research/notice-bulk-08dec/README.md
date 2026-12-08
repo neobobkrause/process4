@@ -26,11 +26,17 @@ In civicsmith's repository root, on the tranche branch, with its packages instal
    then `npm ci` in `/tmp/p4bulk/tool`.
 2. The plan, in minutes (reads git only): `node /tmp/p4bulk/process/research/notice-bulk-08dec/bulk.mjs --product . --out /tmp/bulk-out --plan`.
    Send PROCESS the count it prints and `/tmp/bulk-out/plan.json`'s `candidates` and `byModule`, and wait for the go-ahead.
-3. The run: the same command without `--plan`. It works out every module's uses once at its start (the longest single
-   step), then one merge after another; it can be stopped and run again (it resumes). Several sessions can share it with
-   `--shard 0/3`, `--shard 1/3`, `--shard 2/3`, each with its own `--out`.
-4. The report: `node /tmp/p4bulk/process/research/notice-bulk-08dec/bulk.mjs --report /tmp/bulk-out`, then send PROCESS
-   `/tmp/bulk-out/report.md`.
+3. The run: the same command without `--plan`, started with node's memory flags —
+   `node --max-old-space-size=6144 --expose-gc /tmp/p4bulk/process/research/notice-bulk-08dec/bulk.mjs --product . --out /tmp/bulk-out`
+   (raise `--max-old-space-size` toward the session's free RAM; `--expose-gc` lets it release each merge's memory). It
+   works out every module's uses once at its start (the longest single step), then one merge after another. It holds **one**
+   whole-product type-check in memory at a time and frees it between merges, so memory returns to baseline each merge rather
+   than climbing; it writes each merge's result to `cases.jsonl` as it finishes and **resumes** a stopped or crashed run
+   (a merge already in `cases.jsonl` is skipped). To run in parallel across sessions, give each `--shard i/n` with its own
+   `--out` (e.g. `--shard 0/8` … `--shard 7/8`); each shard is a contiguous, independent run. Gather every shard's
+   `cases.jsonl` into one folder before the report.
+4. The report: `node /tmp/p4bulk/process/research/notice-bulk-08dec/bulk.mjs --report <folder with the gathered cases.jsonl>`,
+   then send PROCESS that folder's `report.md`.
 
 The test writes nothing to civicsmith's repository, its GitHub or its store; it reads each merged pull request's
 comments once (cached in `pull-requests.json`).
