@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadTree } from '../lib/notice/model.mjs';
-import { changedItems, memberChanges } from '../lib/notice/notice.mjs';
+import { changedItems, describe, memberChanges } from '../lib/notice/notice.mjs';
 import { moduleMeans } from '../lib/notice/means.mjs';
 import { loadReader } from '../lib/notice/ts.mjs';
 import { config, write } from './helpers.mjs';
@@ -315,4 +315,21 @@ export function make() { return /** @type {Bag} */ ({ size: 0, [Symbol.toStringT
   const hb = `/** @typedef {{ at(i: number): number, [Symbol.iterator](): Iterator<number> }} Seq */\n/** @returns {Seq} */\nexport function seq() { return /** @type {Seq} */ (null); }\n`;
   const handle = moduleMeans(product({ p: hb }), 'p').items.Seq;
   assert.ok(handle.handsBack.names.includes('[Symbol.iterator]') && !handle.handsBack.names.some((k) => /__@/.test(k)), JSON.stringify(handle.handsBack.names));
+});
+
+test('kinds whose members name kinds on many paths are written out once per depth, so a deep product lists (8 Dec 2026)', () => {
+  // three kinds a level, each naming the next level's kinds: 3^14 paths, which crashed the listing ("Invalid string length")
+  let kinds = '/** @typedef {{end: true}} U14 */\n';
+  for (let i = 13; i >= 0; i--) {
+    const ms = [0, 1, 2].map((j) => `M${i}_${j}`);
+    kinds += ms.map((m, j) => `/** @typedef {{tag: 'm${j}', next${j}: U${i + 1}, v${i}_${j}: number}} ${m} */\n`).join('');
+    kinds += `/** @typedef {${ms.join(' | ')}} U${i} */\n`;
+  }
+  loadReader();
+  const started = Date.now();
+  const m = moduleMeans(product({ p: `${kinds}${fn(['{U0} x'], 'string', 'return String(x);')}` }), 'p');
+  assert.ok(Date.now() - started < 30_000, 'listed in well under a minute');
+  assert.ok(m.items.f && m.items.U0);
+  const d = describe(m.items.f);
+  assert.equal(d.accepts, '(arg0: p.U0)', 'a named kind too large to write out is written by its name');
 });

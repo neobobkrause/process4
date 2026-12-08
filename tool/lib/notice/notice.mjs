@@ -42,7 +42,7 @@ import path from 'node:path';
 import { loadTree } from './model.mjs';
 import { forEachNode, loadReader, makeStandardProgram, readerVersion, ts, typeText } from './ts.mjs';
 import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
-import { same, standsIn, render } from './canon.mjs';
+import { anyPart, formKey, render, same, standsIn, textsIn } from './canon.mjs';
 import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, transitiveReach, usesPath } from '../usesfile.mjs';
 
 /** The modules whose uses files this process has read (notify reports how many: a targeted read reads fewer). */
@@ -141,7 +141,7 @@ function buildSame(treeB, treeA, moduleId) {
   const sides = () => [meansSideOf(treeB, moduleId) ?? (treeB.byId.has(moduleId) ? (moduleMeans(treeB, moduleId), meansSideOf(treeB, moduleId)) : null),
     meansSideOf(treeA, moduleId) ?? (treeA.byId.has(moduleId) ? (moduleMeans(treeA, moduleId), meansSideOf(treeA, moduleId)) : null)];
   const q = (s) => JSON.stringify(s);
-  const generic = (c) => !!c && /"k":"generic"|"tparams"/.test(JSON.stringify(c));
+  const generic = (c) => anyPart(c, (x) => x.k === 'generic' || 'tparams' in x);
   /** The type of an item's declaration on one side (S, the side's module), and of its parts, as the checker writes them. */
   function exprsOf(name, meta, simple, S) {
     let whole = null;
@@ -395,7 +395,7 @@ export function compareItem(b, a, { conversion = false } = {}) {
   const k = describedBy(b, a, conversion);
   const ba = k(b.accepts, a.accepts), bh = k(b.handsBack, a.handsBack);
   // Iteration 5 (rule 33): an added overload that keeps every old signature accepts more.
-  const sigPairs = (accepts, handsBack) => (accepts?.k === 'overloads' ? accepts.of.map((p, i) => JSON.stringify([p, handsBack?.of?.[i]])) : accepts?.k === 'params' ? [JSON.stringify([accepts, handsBack])] : null);
+  const sigPairs = (accepts, handsBack) => (accepts?.k === 'overloads' ? accepts.of.map((p, i) => JSON.stringify([formKey(p), formKey(handsBack?.of?.[i] ?? null)])) : accepts?.k === 'params' ? [JSON.stringify([formKey(accepts), formKey(handsBack ?? null)])] : null);
   const pb = sigPairs(ba, bh), pa = sigPairs(a.accepts, a.handsBack);
   // Where the written forms differ, the type checker is asked about the declarations themselves (makeSame): a part it
   // finds the same is unchanged (a kind's name given or dropped, a type parameter renamed).
@@ -677,8 +677,8 @@ export function changedItems(treeB, treeA, moduleId, { named = [], conversion = 
     if (!byMeans(c) || c.members) continue;
     const b = mb.items[c.item], a = ma.items[c.item];
     if (onlyInside(b, a, names, conversion)) {
-      const text = JSON.stringify([b.accepts, b.handsBack, a.accepts, a.handsBack]);
-      c.through = [...names].filter((x) => text.includes(JSON.stringify(x))).map((x) => x.slice(moduleId.length + 1));
+      const texts = textsIn([b.accepts, b.handsBack, a.accepts, a.handsBack]);
+      c.through = [...names].filter((x) => texts.has(x)).map((x) => x.slice(moduleId.length + 1));
     }
   }
   return { module: moduleId, changed: out, fresh, conversion };
