@@ -30,8 +30,8 @@ switch (design part 4 §10, build text 5 §3). **C — a true one-click switch �
 halt/resume/slot controls.
 
 **The uses data in the store only (build step ii, 9 Dec)** — `uses-store-only-09dec.md`: readers, writers, gaps G1–G8,
-store mode, the two-way check, the way back, U1–U4, limits 11 and 12; `uses-whole-timeout-09dec.md`: the check stopped by
-a 3 s read timeout, fixed. **OPEN: with the owner.**
+store mode, the check, the way back, U1–U4, limits 11, 12; `uses-whole-timeout-09dec.md`: the check's two stops
+(a timeout; damaged sets), fixed. **OPEN: with the owner.**
 
 **The administrator tool / records store** — civicsmith's critical path; the keystone (Rule 4, the write-budget live
 pool and general test-selection all ride on it):
