@@ -71,6 +71,13 @@ record (PR 2144). To fix after the store fixes: a way for ARCH to add the correc
   5,015 ms with them. 84 k-row set (filings' size), 300 removed: **35.8 s** (the kill). Fixed: the removed rows and their
   names go in one statement each, the names found by the base set's (module, sid) index: 50 removed 477 ms; 84 k rows with
   3,000 removed **1.8 s**. Covered on workerd's SQL (a branch's later change removing rows, service.test.mjs).
+- **Not the whole cause.** At 19:43:36, after the deploy (19:40), filings' push (40 slices of change on its 84 k-row branch
+  set) was killed again. The analytics show each kill read **~330–345 M SQL rows** (19:26, 19:29, 19:31, 19:33, 19:43): a
+  scan repeated until the CPU ran out, not JS work. Not reproduced locally (node:sqlite and workerd, synthetic sets: 1.7 s).
+  The Worker's clock stands still while code runs, so time cannot name the phase; rows read can. Built: every write is
+  metered by statement (the cursor's rowsRead); past 40 M rows it is stopped and rolled back in seconds, its costliest
+  statements logged, so only that push fails and nothing queued behind it; a write over 2 M is logged and goes on. The
+  names delete also reads the set's names by its index and deletes by rowid (no plan can make it a scan).
 - **Left:** a job's first push of a module with a current set still copies its kept rows a row at a time (a 20 k-row set:
   1.5 s; no scan); and a change shifts the place of every later row, so B's move rewrites their data a row at a time. Both
   grow with the module, not with the store; watch the logs for requests over 5 s and bound them if any appears.
