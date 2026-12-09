@@ -4,8 +4,9 @@
 // read that were there before, each { module, filesChanged, conversion }; the items whose meaning ARCH named or the pull
 // request declared; those it records as keeping their domain and range; where given, the only modules that may be told
 // (`mayTell`: those whose conversion may have merged), and the only modules whose uses files are read (`usesOnly`: notify's
-// targeted read, usesstore.mjs targetUses); and the file to write the notices into. Its last line names the modules whose
-// uses files it read.
+// targeted read, usesstore.mjs targetUses), with, in store mode, the modules with a set on each side (`usesHeld`: { before,
+// after }; usesread.mjs storeSides); and the file to write the notices into. Its last line names the modules whose uses
+// files it read.
 //
 // The notices are written into that file one JSON line at a time (noticeLines), never as one text: a notice of an early
 // provider can tell a hundred modules, each reason carrying the changed item's parts before and after, and one text of
@@ -87,7 +88,7 @@ export function readNoticeLines(file) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, usesOnly = null, out } = JSON.parse(readFileSync(0, 'utf8'));
+  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, usesOnly = null, usesHeld = null, out } = JSON.parse(readFileSync(0, 'utf8'));
   try {
     const treeB = loadTree(dirB), treeA = loadTree(dirA);
     const fd = openSync(out, 'w');
@@ -97,7 +98,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         for (const m of mods) {
           const report = notice(treeB, treeA, m.module, {
             named: named.filter((n) => n.module === m.module || !n.module), filesChanged: m.filesChanged, conversion: m.conversion,
-            sameAs: sameAs.filter((x) => x.module === m.module || !x.module), mayTell, usesOnly,
+            sameAs: sameAs.filter((x) => x.module === m.module || !x.module), mayTell, usesOnly, usesHeld,
           });
           for (const line of noticeLines(report)) writeSync(fd, `${line}\n`);
         }

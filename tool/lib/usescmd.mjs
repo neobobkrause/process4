@@ -7,6 +7,9 @@
 // `uses <module>` writes one module's uses file into the checkout from the code there and prints what a conversion's
 // first step lists. The uses a rewrite reads (what a file says now, a user's providers, a module's copies before it has a
 // copies file) are read through usesread.mjs.
+// In store mode (the uses data in the store only, U2) no uses file is written or committed: push, test and close send the
+// data they compute as the branch's sets (jobevents.mjs sendBranchData), `uses <module>` prints it alone, and at a merge the
+// modules whose set the merge does not make current are read at the merge commit and sent as current sets (sendMergedUses).
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { availableParallelism, freemem, tmpdir } from 'node:os';
@@ -18,7 +21,10 @@ import { readReferences, ANY } from './notice/refs.mjs';
 import { moduleMeans } from './notice/means.mjs';
 import { readerVersion, whileFilesStay } from './notice/ts.mjs';
 import { isCopiesPath, readUses, sameUses, usesPath, writeUses } from './usesfile.mjs';
-import { usesFor, usesReader } from './usesread.mjs';
+import { fillFolder, folderReader, storeMode, storeUnread, usesFor, usesReader } from './usesread.mjs';
+import { branchSet, storeSet } from './usesstore.mjs';
+import { sendBranchData, sendSet, sendUsesEvent, sendUsesMerged, usesIndexOf } from './jobevents.mjs';
+import { notRecorded } from './stateservice.mjs';
 import { writeOut } from './notify.mjs';
 import { fail, git } from './util.mjs';
 
@@ -43,9 +49,11 @@ export function toolVersion() {
  * the notes on Node's and workerd's facilities the tool does not know (refs.mjs, `unknownHost`), which the file does
  * not keep.
  */
-export function usesReading(tree, moduleId, commit) {
-  // a module with no copies file yet keeps the copies of its uses as merged (usesfile.mjs authoredCopies), read here
-  const r = readReferences(tree, moduleId, { read: usesReader({ root: tree.root }, { current: true, dir: tree.root, cfg: tree.cfg }) });
+export function usesReading(tree, moduleId, commit, { read = null } = {}) {
+  // a module with no copies file yet keeps the copies of its uses as merged (usesfile.mjs authoredCopies), read here: by
+  // `read` where given (usesread.mjs usesReader), else from the uses file in the tree's folder (in store mode filled from
+  // the store by the caller)
+  const r = readReferences(tree, moduleId, { read: read ?? folderReader(tree.root, tree.cfg) });
   const data = {
     module: r.module,
     written: { commit, tool: toolVersion() },
@@ -141,9 +149,13 @@ function modulesToWrite(root, baseTree, headTree, base, head, job, { own, users 
  * and by which tool a file was written is no difference), and commits them. Returns the modules written. No check of a
  * file is made.
  * `readers`: how many processes read the modules (by default, readersFor).
+ * In store mode the same modules are read the same way, against the branch's sets in the store, and those that differ are
+ * sent as the branch's sets at HEAD (jobevents.mjs sendBranchData), whole but the `written` stamp; no file is written or
+ * committed. Returns the modules sent.
  */
 export function writeUsesFiles(ctx, branch, { job = null, base = null, readers = null, conversion = false } = {}) {
   const root = ctx.root;
+  const store = storeMode(ctx);
   const cfg = loadConfig(root, 'HEAD');
   if (!cfg || !loadModules(root, cfg, 'HEAD').length) return [];
   const head = git(['rev-parse', 'HEAD'], { cwd: root });
@@ -170,9 +182,12 @@ export function writeUsesFiles(ctx, branch, { job = null, base = null, readers =
     let baseTree = null;
     if (base && base !== head && loadConfig(root, base) && loadModules(root, loadConfig(root, base), base).length) baseTree = loadTree(writeOut(root, base, tmp));
     const inHead = { dir: headTree.root, cfg: headTree.cfg };
-    const sets = { own: usesReader(ctx, { branch, head, ...inHead }), users: usesReader(ctx, { current: true, ...inHead }) };
+    const sets = { own: usesReader(ctx, { branch, head, ...inHead }), users: usesReader(ctx, { current: true, ...inHead }, { prefetch: headTree.modules.map((m) => m.id) }) };
     const mods = base ? modulesToWrite(root, baseTree, headTree, base, head, job, sets) : new Set(job && headTree.byId.has(job) ? [job] : []);
     const ids = headTree.modules.map((m) => m.id).filter((x) => mods.has(x));
+    // in store mode the head's folder holds the modules' current sets, not git's files, for the copies of a module with no
+    // copies file yet (usesReading), read there by every reader process
+    if (store && ids.length) fillFolder(ctx, headTree.root, headTree.cfg, ids, { current: true }, { all: true });
     const read = readAllUses(headTree, ids, head, join(tmp, 'uses-read'), readers);
     // what each file says now, as the branch's head commit holds it (the last set written: the branch's, or the merged one)
     const was = usesFor(ctx, ids, { branch, head, commit: 'HEAD', cfg: headTree.cfg });
@@ -183,12 +198,17 @@ export function writeUsesFiles(ctx, branch, { job = null, base = null, readers =
       // 2-C phased per module, 7 Dec 2026); from then its places that name no module tell no one. Kept once set.
       if (old?.cleared || (conversion && id === job)) data.cleared = true;
       if (sameUses(old, data)) continue;
-      written.push({ module: id, file: writeUses(root, id, data, { cfg: headTree.cfg }), data });
+      written.push({ module: id, file: store ? null : writeUses(root, id, data, { cfg: headTree.cfg }), data });
     }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
   if (!written.length) return [];
+  if (store) {
+    const r = sendBranchData(ctx, { branch, head, sets: new Map(written.map((w) => [w.module, w.data])) });
+    for (const w of written) ctx.log(`sent the uses of ${w.module} to the store as ${branch}'s set at ${head.slice(0, 10)}${r.unchanged.includes(w.module) ? ' (held already)' : ''}: ${w.data.providers.length} provider(s), ${w.data.uses.length} use(s), ${w.data.outside.length} place(s) outside the standard, ${w.data.orderFaults.length} order fault(s)`);
+    return written.map((w) => w.module);
+  }
   const who = git(['config', 'user.email'], { cwd: root, allowFail: true }).stdout?.trim() ? [] : ['-c', 'user.name=Claude', '-c', 'user.email=noreply@anthropic.com'];
   git(['add', '--', ...written.map((w) => w.file)], { cwd: root });
   git([...who, 'commit', '-q', '-m', `Uses files of ${written.map((w) => w.module).join(', ')}, written by the tool from ${head.slice(0, 10)}`, '--', ...written.map((w) => w.file)], { cwd: root });
@@ -240,7 +260,9 @@ export function printedUses(r) {
 }
 
 // 28. uses <module>: reads the module's code and tests in the checkout, writes its uses file into the checkout, and
-// prints what a conversion's first step lists. Writes nothing to GitHub.
+// prints what a conversion's first step lists. Writes nothing to GitHub. In store mode it prints the data, and whether it
+// differs from the set the store holds for the checkout's branch, and writes and sends nothing (push sends it); the copies
+// of a module with no copies file are read from its current set in the store (G7: it takes the store's transport).
 export function usesCmd(ctx, moduleId) {
   if (!MODULE.test(moduleId || '')) fail('name the module');
   if (!existsSync(join(ctx.root, 'process.json'))) fail('this checkout has no process.json');
@@ -249,6 +271,13 @@ export function usesCmd(ctx, moduleId) {
   const want = tree.cfg.language_reader;
   if (want?.version && want.version !== readerVersion()) ctx.log(`note: process.json names ${want.name ?? 'typescript'} ${want.version}; this copy of the tool reads with TypeScript ${readerVersion()}`);
   const head = git(['rev-parse', 'HEAD'], { cwd: ctx.root, allowFail: true });
+  if (storeMode(ctx)) {
+    const { data, reading } = usesReading(tree, moduleId, head.code === 0 ? head.stdout.trim() : null, { read: usesReader(ctx, { current: true }) });
+    ctx.log(printedUses(reading));
+    const was = usesFor(ctx, [moduleId], checkoutAtOf(ctx.root)).get(moduleId);
+    ctx.log(`${was ? (sameUses(was, data) ? 'the same as' : 'differs from') : 'none is'} the set the store holds for ${moduleId}, from the code in the checkout; nothing written (the store holds the uses data: push sends it)`);
+    return 0;
+  }
   const { data, reading } = usesReading(tree, moduleId, head.code === 0 ? head.stdout.trim() : null);
   const before = readUses(ctx.root, moduleId, { cfg: tree.cfg });
   const file = usesPath(tree.cfg, moduleId);
@@ -256,4 +285,69 @@ export function usesCmd(ctx, moduleId) {
   ctx.log(printedUses(reading));
   ctx.log(`${sameUses(before, data) ? 'unchanged' : 'written'}: ${file}, from the code in the checkout; push carries it`);
   return 0;
+}
+
+// The checkout's branch, as an `at` naming its set (the current set where it is on no branch).
+function checkoutAtOf(root) {
+  const b = git(['branch', '--show-current'], { cwd: root, allowFail: true });
+  const branch = b.code === 0 && b.stdout.trim() ? b.stdout.trim() : null;
+  return branch ? { branch } : { current: true };
+}
+
+/**
+ * The uses at a merge into the tranche branch (pull request `pr`, from `branch` at `head`, merged as `commit`). Outside
+ * store mode, jobevents.mjs sendUsesMerged. In store mode `uses.merged` makes the branch's sets current, as there; then each
+ * module whose set the merge does not make current — one the store flags stale for this merge (its branch set was formed
+ * from a set another merge replaced meanwhile), and one whose code, tests or copies the merge changed (against its first
+ * parent; and where it changed the module list, the modules it touches and their users) with no set on the branch — is read
+ * at the merge commit from its code (usesReading) and sent as its current set, with no blob (usesstore.mjs branchSet,
+ * branch null), as a change against the current set where it can be; nothing where the store holds that very data, but for
+ * a stale module, whose set read at the merge is sent whole all the same (it is the merge's after set). A merge commit the
+ * checkout cannot have, or a store that cannot be read, stops the command: nothing else holds the uses data. Not recorded,
+ * the command fails (decision 6); a re-run's parts collapse on their keys. Returns { merged, sent }.
+ */
+export function sendMergedUses(ctx, { branch, pr, commit, head }, { did = null, readers = null } = {}) {
+  if (!storeMode(ctx)) return sendUsesMerged(ctx, { branch, pr, commit, head }, { did });
+  const root = ctx.root;
+  const cfg = loadConfig(root) || {};
+  const call = { call: ctx.serviceCall };
+  if (!/^[0-9a-f]{40,64}$/.test(commit || '')) return { skipped: true };
+  const index = () => usesIndexOf(ctx, cfg) || fail(storeUnread(new Error('its index did not answer'), `the merge of pull request ${pr}`).message);
+  const idx = index();
+  const onBranch = new Set(Object.keys((branch && idx.branch?.[branch]) || {}));
+  if (branch && pr != null && /^[0-9a-f]{40,64}$/.test(head || '')) {
+    sendUsesEvent(ctx, cfg, 'uses.merged', `uses.merged:${branch}:${pr}`, { branch, pr, commit, head }, `the merge of ${branch}'s uses sets (pull request ${pr})`, did);
+  }
+  const have = () => git(['cat-file', '-e', `${commit}^{commit}`], { cwd: root, allowFail: true }).code === 0;
+  if (!have()) git(['fetch', '-q', 'origin', commit], { cwd: root, allowFail: true });
+  if (!have()) fail(`${did ? `${did}, but ` : ''}the merge commit ${commit.slice(0, 10)} could not be fetched, so the uses of the modules it changed could not be read for the store; run the same command again once it can be`);
+  const after = index();
+  const stale = new Set(Object.entries(after.stale || {}).filter(([, st]) => String(st?.pr) === String(pr)).map(([m]) => m));
+  const parent = git(['rev-parse', '-q', '--verify', `${commit}^1`], { cwd: root, allowFail: true });
+  const tmp = mkdtempSync(join(tmpdir(), 'p4-uses-merged-'));
+  const sent = [];
+  try {
+    const headTree = loadTree(writeOut(root, commit, tmp));
+    const was = parent.code === 0 ? parent.stdout.trim() : null;
+    const wasCfg = was ? loadConfig(root, was) : null;
+    const baseTree = wasCfg && loadModules(root, wasCfg, was).length ? loadTree(writeOut(root, was, tmp)) : null;
+    const users = usesReader(ctx, { current: true }, { prefetch: headTree.modules.map((m) => m.id) });
+    const changed = was ? modulesToWrite(root, baseTree, headTree, was, commit, null, { own: () => null, users }) : new Set(headTree.modules.map((m) => m.id));
+    const ids = headTree.modules.map((m) => m.id).filter((m) => stale.has(m) || (changed.has(m) && !onBranch.has(m)));
+    if (!ids.length) return { merged: true, sent };
+    fillFolder(ctx, headTree.root, headTree.cfg, ids, { current: true }, { all: true });
+    const read = readAllUses(headTree, ids, commit, join(tmp, 'uses-read'), readers);
+    for (const m of ids) {
+      let held = null;
+      if (!stale.has(m)) { try { held = storeSet(cfg, call, m); } catch (e) { throw notRecorded(`the uses set of ${m} at ${commit.slice(0, 10)} (its set in the store could not be read)`, e, did); } }
+      const set = branchSet(m, { branch: null, commit, data: read.get(m), held, pending: after.pending?.[m], store: true });
+      if (set.unchanged) continue;
+      sendSet(ctx, cfg, set, `the uses set of ${m} at ${commit.slice(0, 10)}`, did);
+      sent.push(m);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  if (sent.length) ctx.log(`the uses of ${sent.join(', ')} read at the merge commit ${commit.slice(0, 10)} and sent to the store as current`);
+  return { merged: true, sent };
 }

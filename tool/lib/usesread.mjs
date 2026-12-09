@@ -6,15 +6,133 @@
 //   { pr, side: 'before' | 'after' } the sets either side of a pull request's merge (notify).
 // Each form also carries what the uses files are read from: `dir`, a product written out or the checkout's folder; else
 // `commit`, read from git in ctx.root; else the checkout's working tree. With `cfg`, the product's config there (else it is
-// read where the file is). Today every form is read from the uses files, exactly as each reader read them before; the state
-// service's sets are read through the same calls later, the backend chosen here, so no reader changes. `ctx` is the
-// command's context ({ root }, and the state service's transport where one is configured).
-import { readUses, usesPath } from './usesfile.mjs';
-import { readStoreUses, targetUses } from './usesstore.mjs';
-import { git } from './util.mjs';
+// read where the file is). `ctx` is the command's context ({ root }, and the state service's transport where one is
+// configured).
+// Store mode (the uses data in the store only, U2; process/research/uses-store-only-09dec.md): a product is in store mode once
+// its store records `uses.migrated` (GET /uses says `migrated`), read once for a command. There the store is the uses data's
+// one home: every form is answered from the store's set for it (GET /uses/module ... &whole=on, the file put together again
+// from its rows), never from a uses file, whatever git still holds; a store that cannot be read stops the command with its
+// reason, as nothing else holds the data (no fallback to the files, G6). Outside store mode every form is read from the uses
+// files, exactly as each reader read them before.
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { loadConfig } from './config.mjs';
+import { readUses, sameUses, transitiveReach, usesPath, writeUses } from './usesfile.mjs';
+import { readStoreUses, selectUses, storeRowsNaming, targetUses } from './usesstore.mjs';
+import { base, serviceView } from './stateservice.mjs';
+import { Fail, git } from './util.mjs';
+import { rowNames, usesRows } from '../../service/src/usesrows.mjs';
 
-/** A reader of the set `at` names: (module) -> its uses data, or null where it has none (or none that reads). */
-export function usesReader(ctx, at = {}) {
+const MODE = new WeakMap();
+
+/**
+ * Whether the product is in store mode (its process config names a state service, and that store's GET /uses says
+ * `migrated`), read once for the command (`ctx`). A store with no uses index, or one from before store mode (no
+ * `caps.store_only`), holds no product in store mode. Where the store cannot say (it cannot be reached, or it is rebuilding
+ * and its answer does not say), the tree decides: a product is migrated only once its ARCH has deleted the uses files
+ * (`uses.migrated` is sent after that, development stopped meanwhile), so a checkout, or its head commit, that still holds a
+ * uses file is not in store mode and reads its files as before; one that holds none stops the command, as the uses data may
+ * be held in the store alone and no reader can tell where to read it.
+ */
+export function storeMode(ctx) {
+  if (MODE.has(ctx)) return MODE.get(ctx);
+  const cfg = loadConfig(ctx.root) || {};
+  let on = false;
+  const { url, product } = base(cfg);
+  if (url && product) {
+    let idx = null;
+    let unsaid = null;
+    try { idx = serviceView(cfg, 'uses', {}, { call: ctx.serviceCall }); } catch (e) {
+      if (e?.unreachable) unsaid = `the store's uses index could not be read (${String(e.message).slice(0, 200)}), so whether the uses data is held there alone cannot be told, and this checkout holds no uses file; run the command again once the store answers`;
+    }
+    if (idx?.caps?.store_only) {
+      if (idx.rebuilding && !('migrated' in idx)) unsaid = 'the store\'s uses index is rebuilding, and its answer does not say whether the uses data is held there alone, and this checkout holds no uses file; run the command again once it is rebuilt';
+      else on = !!idx.migrated;
+    }
+    if (unsaid && !holdsUsesFiles(ctx.root, cfg)) throw new Fail(unsaid);
+  }
+  MODE.set(ctx, on);
+  return on;
+}
+
+// Whether the checkout's folder, or its head commit, holds any uses file under the modules folder (a product not migrated).
+function holdsUsesFiles(root, cfg) {
+  const dir = dirname(usesPath(cfg, 'x'));
+  const folder = join(root, dir);
+  if (existsSync(folder) && readdirSync(folder).some((f) => f.endsWith('.uses.json'))) return true;
+  const r = git(['ls-tree', '--name-only', 'HEAD', `${dir}/`], { cwd: root, allowFail: true });
+  return r.code === 0 && r.stdout.split('\n').some((f) => f.endsWith('.uses.json'));
+}
+
+/** A failure that stops a command in store mode: the store's sets could not be read, and nothing else holds them. */
+export function storeUnread(e, what = 'the uses data') {
+  if (e instanceof Fail && /^the store's uses/.test(e.message)) return e;
+  return new Fail(`the store's uses could not be read for ${what} (${String(e?.message || e).slice(0, 200)}); the store alone holds the uses data, so nothing is read in its place: run the command again once it answers`);
+}
+
+const ASK = 40; // modules to a question (the service's bound)
+
+// The question's side, for GET /uses/module: the current sets; a branch's (its own, else the current set); a merge's side.
+const sideOf = (at) => (at.pr != null && at.side ? { pr: at.pr, side: at.side } : at.branch ? { branch: at.branch } : {});
+
+/**
+ * Each named module's uses data in the store's set that `at` names (store mode): module -> the file put together again from
+ * the set's rows (whole; a set sent in store mode carries no `written`), or null where it has none on that side. A branch
+ * with no set of a module reads its current set (the store answers so); a merge's side that did not replace a module reads
+ * its current set (the two sides differ only in the modules the merge replaced). A commit named alone is the set as merged:
+ * the store addresses no set by an arbitrary commit. A store that cannot be read stops the command (storeUnread).
+ */
+export function storeUses(ctx, modules, at = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const call = { call: ctx.serviceCall };
+  const out = new Map();
+  const ask = (ms, side) => {
+    const missing = [];
+    for (let i = 0; i < ms.length; i += ASK) {
+      let rest = ms.slice(i, i + ASK);
+      while (rest.length) {
+        let r;
+        try { r = serviceView(cfg, 'uses/module', { modules: rest.join(','), whole: 'on', ...side }, call) || {}; } catch (e) { throw storeUnread(e, `${rest.slice(0, 3).join(', ')}${rest.length > 3 ? ' and more' : ''}`); }
+        for (const [m, data] of Object.entries(r.files || {})) out.set(m, data);
+        for (const m of r.none || []) out.set(m, null);
+        missing.push(...(r.missing || []));
+        // the answer is bounded: the modules it left for another question (at least one comes back each time)
+        const deferred = (r.deferred || []).filter((m) => !out.has(m));
+        if (deferred.length >= rest.length) throw storeUnread(new Error('it answered none of the sets asked'), rest.join(', '));
+        rest = deferred;
+      }
+    }
+    return missing;
+  };
+  const want = [...new Set([].concat(modules))];
+  const side = sideOf(at);
+  const missing = ask(want, side);
+  // a merge's side with no set of its own for the module: the merge did not replace it, so it reads its current set
+  for (const m of side.pr != null ? ask(missing, {}) : missing) out.set(m, null);
+  for (const m of want) if (!out.has(m)) out.set(m, null);
+  return out;
+}
+
+/** A reader of a folder's uses files alone (a product written out, which the caller has filled where it must). */
+export const folderReader = (dir, cfg) => (module) => readUses(dir, module, { cfg });
+
+/**
+ * A reader of the set `at` names: (module) -> its uses data, or null where it has none (or none that reads). In store mode
+ * from the store, each module asked once; `prefetch` names the modules a reader will ask, asked together at the first read.
+ */
+export function usesReader(ctx, at = {}, { prefetch = null } = {}) {
+  if (storeMode(ctx)) {
+    const got = new Map();
+    let first = true;
+    return (module) => {
+      if (!got.has(module)) {
+        const want = first && prefetch ? [...new Set([module, ...prefetch])] : [module];
+        first = false;
+        for (const [m, d] of storeUses(ctx, want, at)) got.set(m, d);
+      }
+      return got.get(module) ?? null;
+    };
+  }
   const root = at.dir ?? ctx.root;
   const ref = at.dir ? undefined : at.commit;
   return (module) => readUses(root, module, { cfg: at.cfg, ref });
@@ -22,25 +140,61 @@ export function usesReader(ctx, at = {}) {
 
 /** Each named module's uses data in the set `at` names: module -> data, or null where it has none. */
 export function usesFor(ctx, modules, at = {}) {
+  if (storeMode(ctx)) return storeUses(ctx, modules, at);
   const read = usesReader(ctx, at);
   return new Map([].concat(modules).map((m) => [m, read(m)]));
 }
 
 /**
- * Whether a module's uses differ between two sets (each `at` with its `commit`; `to.cfg` names where the file is): today,
- * whether git sees its uses file differ between the two commits.
+ * Whether a module's uses differ between two sets (each `at` with its `commit`; `to.cfg` names where the file is): whether
+ * git sees its uses file differ between the two commits. In store mode, whether the store's two sets say the same (apart
+ * from when they were written: usesfile.mjs sameUses): the branch's set against the current one, as the store addresses no
+ * set by the commit where the branch left its base (G2).
  */
 export function usesDiffer(ctx, module, from, to) {
+  if (storeMode(ctx)) {
+    const a = storeUses(ctx, [module], from).get(module);
+    const b = storeUses(ctx, [module], to).get(module);
+    return !(a == null && b == null) && !sameUses(a, b);
+  }
   return !!git(['diff', '--name-only', from.commit, to.commit, '--', usesPath(to.cfg, module)], { cwd: ctx.root });
+}
+
+/**
+ * Puts the store's sets (`at`) of the named modules into a product written out at `dir` as their uses files, and takes away
+ * the file of each that has none there (store mode), so code that reads the folder's files reads the store's data, never a
+ * file git still holds. With `all`, every uses file the folder holds goes first. Returns the modules written.
+ */
+export function fillFolder(ctx, dir, cfg, modules, at = {}, { all = false } = {}) {
+  if (all) clearUses(dir, cfg);
+  return putFiles(dir, cfg, storeUses(ctx, modules, at));
+}
+
+// Each module's data (module -> data or null) as its uses file in the folder, or no file; the modules written.
+function putFiles(dir, cfg, files) {
+  const written = [];
+  for (const [m, data] of files) {
+    if (data) { writeUses(dir, m, data, { cfg }); written.push(m); } else rmSync(join(dir, usesPath(cfg, m)), { force: true });
+  }
+  return written.sort();
+}
+
+/** Every uses file of a product written out at `dir` taken away (store mode: git's files are not the data). */
+export function clearUses(dir, cfg) {
+  const folder = join(dir, dirname(usesPath(cfg, 'x')));
+  if (!existsSync(folder)) return;
+  for (const f of readdirSync(folder)) if (f.endsWith('.uses.json')) rmSync(join(folder, f), { force: true });
 }
 
 /**
  * Puts each named module's uses file into a product written out at `dir` (at.commit its commit), for code that reads the
  * files of a side's folder (related). The folder holds the commit's files already; on the service backend a module whose
  * current set in the store is that very file is put together from the store's rows (usesstore.mjs readStoreUses). Returns
- * { store, files } (the modules read each way), or null on the GitHub backend.
+ * { store, files } (the modules read each way), or null on the GitHub backend. In store mode the store's set that `at` names
+ * is put in, whatever the folder held: { store, files: [] }.
  */
 export function fillSide(ctx, dir, modules, at) {
+  if (storeMode(ctx)) return { store: fillFolder(ctx, dir, loadConfig(dir) || {}, [].concat(modules), at), files: [] };
   return readStoreUses(ctx, [{ dir, commit: at.commit }], { modules: [].concat(modules) });
 }
 
@@ -48,10 +202,76 @@ export function fillSide(ctx, dir, modules, at) {
  * The two sides of a merge for the notice (`sides`: each { dir, tree, at }, at.commit its commit), filled for a change to
  * the modules `seeds`: on the service backend, the modules whose uses the notice must read are found from the store's
  * index and put together from its rows where it holds the file each side holds (usesstore.mjs targetUses). Returns what
- * targetUses returns ({ only, store, files, total }), or null on the GitHub backend, where the folders hold every file.
+ * targetUses returns ({ only, store, files, total }), or null on the GitHub backend, where the folders hold every file. In
+ * store mode from the store's sets alone (storeSides), with `held`.
  */
-export function fillSides(ctx, sides, { seeds }) {
+export function fillSides(ctx, sides, { seeds, all = false }) {
+  if (storeMode(ctx)) return storeSides(ctx, sides, seeds, { all });
   return targetUses(ctx, sides.map((s) => ({ dir: s.dir, commit: s.at.commit, tree: s.tree })), seeds);
+}
+
+/**
+ * notify in store mode (`sides`: the product written out before and after the merge of pull request at.pr, each { dir,
+ * tree, at }): every uses file git wrote out is taken away, and the modules whose uses the notice must read are found from
+ * the store alone — the rows naming the changed providers among the current sets (GET /uses/rows), and the rows of the sets
+ * the merge replaced (its before side, read whole: the two sides differ only in those modules), followed hop by hop as
+ * targetUses follows them (selectUses) — and only their sets are written in, each side's from that side. Which modules have
+ * a set on each side (`held`: { before, after }) is said apart, as the notice reads a module with a set it did not read as
+ * one naming none of the changed modules, and one with none from its code. With `all` (a notice that reads every module's
+ * uses: a new name answered by the gathered tables), every module's set on each side is written in. A store that cannot be
+ * read stops the command. Returns { only, store, files: [], total, held }.
+ */
+export function storeSides(ctx, sides, seeds, { all = false } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const call = { call: ctx.serviceCall };
+  const [B, A] = sides;
+  const pr = A.at.pr;
+  for (const s of sides) clearUses(s.dir, s.tree.cfg);
+  let idx;
+  try { idx = serviceView(cfg, 'uses', {}, call) || {}; } catch (e) { throw storeUnread(e, `the notice of pull request ${pr}`); }
+  // the modules the merge replaced, and their set on each side (null: none); every other module is its current set both sides
+  const replaced = new Map();
+  for (const [m, list] of Object.entries(idx.past || {})) {
+    const p = (list || []).find((x) => String(x.pr) === String(pr));
+    if (p) replaced.set(m, { before: p.set ?? null, after: p.stale ? idx.modules?.[m]?.set ?? null : p.after ?? null });
+  }
+  const hasOn = (m, side) => (replaced.has(m) ? replaced.get(m)[side] != null : !!idx.modules?.[m]);
+  const ids = [...new Set(sides.flatMap((s) => s.tree.modules.map((m) => m.id)))];
+  const held = { before: ids.filter((m) => hasOn(m, 'before')).sort(), after: ids.filter((m) => hasOn(m, 'after')).sort() };
+  const total = new Set([...held.before, ...held.after]).size;
+  const read = (modules, side) => {
+    const at = { pr, side };
+    return new Map([...storeUses(ctx, modules, at)].filter(([m]) => hasOn(m, side)));
+  };
+  if (all) {
+    const store = new Set([...putFiles(B.dir, B.tree.cfg, read(held.before, 'before')), ...putFiles(A.dir, A.tree.cfg, read(held.after, 'after'))]);
+    return { only: null, store: [...store].sort(), files: [], total, held };
+  }
+  // the before sets of the modules the merge replaced, read whole, their rows asked of here; the rest asked of the store
+  const before = read([...replaced.keys()].filter((m) => hasOn(m, 'before')), 'before');
+  const local = [];
+  for (const [m, data] of before) if (data && typeof data === 'object') for (const row of usesRows(data).rows) local.push({ module: m, row });
+  const kinds = ['use', 'mock', 'outside', 'order-fault', 'copy'];
+  const rowsNaming = (names) => {
+    const want = new Set(names);
+    let rows;
+    try { rows = storeRowsNaming(cfg, call, names, { kinds }); } catch (e) { throw storeUnread(e, `the notice of pull request ${pr}`); }
+    return [...rows, ...local.filter((x) => kinds.includes(x.row.k) && rowNames(x.row).some((n) => want.has(n.name)))];
+  };
+  const trees = sides.map((s) => s.tree);
+  const indexOf = (id) => trees.map((t) => t.byId.get(id)?.index).find((i) => i !== undefined) ?? -1;
+  const caches = new Map(trees.map((t) => [t, new Map()]));
+  const reachOf = (u) => new Set(trees.filter((t) => t.byId.has(u)).flatMap((t) => [...transitiveReach(t, t.byId.get(u), caches.get(t)).reach]));
+  // a module with no set on a side is read from its code there, re-exports included (as targetUses follows them)
+  const lacking = ids.filter((m) => sides.some((s, i) => s.tree.byId.has(m) && !hasOn(m, i === 0 ? 'before' : 'after')));
+  const extra = lacking.some((m) => !hasOn(m, 'before') && !hasOn(m, 'after')) ? lacking : [];
+  const { selected } = selectUses({ seeds, extra, rowsNaming, indexOf, reachOf });
+  const chosen = [...selected].sort();
+  const store = new Set([
+    ...putFiles(B.dir, B.tree.cfg, read(chosen.filter((m) => hasOn(m, 'before')), 'before')),
+    ...putFiles(A.dir, A.tree.cfg, read(chosen.filter((m) => hasOn(m, 'after')), 'after')),
+  ]);
+  return { only: chosen, store: [...store].sort(), files: [], total, held };
 }
 
 /** The checkout's branch and head commit as an `at` ({ branch, head, dir }), each null where git cannot say. */

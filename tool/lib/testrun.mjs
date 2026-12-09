@@ -13,6 +13,7 @@ import { block } from './github.mjs';
 import { JOB, jobBlockOf, jobRecordOf } from './round.mjs';
 import { pushPace } from './commands.mjs';
 import { writeUsesFiles } from './usescmd.mjs';
+import { storeMode } from './usesread.mjs';
 import { DROP, decideScope, runModules } from './scope.mjs';
 import { TEST_MARK, noticeSeq, recordNeed, recordStands, testRecordOf } from './testrecord.mjs';
 import { sendBranchUses, sendHead, sendJobEvent, testsBody, testsInstance } from './jobevents.mjs';
@@ -80,7 +81,7 @@ export function scopeForPR(ctx, pr, { jobBlock = null, related = true } = {}) {
   const dir = join(mkdtempSync(join(tmpdir(), 'p4-merged-')), 'tree');
   git(['worktree', 'add', '-q', '--detach', dir, merged], { cwd });
   try {
-    return { ...decideScope(dir, { base: baseTip, baseRef, branch, draft: false, jobBlock, related }), base: baseTip, merged };
+    return { ...decideScope(dir, { base: baseTip, baseRef, branch, draft: false, jobBlock, related, ctx }), base: baseTip, merged };
   } finally {
     git(['worktree', 'remove', '--force', dir], { cwd, allowFail: true });
     rmSync(join(dir, '..'), { recursive: true, force: true });
@@ -147,6 +148,9 @@ export function bringBaseIn(ctx, pr) {
  * a store that does not record them fails the command before the run (decision 6); a re-run sends nothing it holds already.
  */
 function sendTestedUses(ctx, pr, head, baseTip) {
+  // in store mode push, and the base merged in above, sent the branch's sets as they computed them; no uses file is ever in
+  // the diff (moot)
+  if (storeMode(ctx)) return;
   const branch = pr.head.ref;
   const cfg = loadConfig(ctx.root, head) ?? loadConfig(ctx.root);
   if (!cfg) return;

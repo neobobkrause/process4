@@ -51,15 +51,18 @@ export const USES_READ = new Set();
 /**
  * A module's uses file on one side, its lists made lists (build text 2c), or null where it has none (or none that reads).
  * With `only` (notify's targeted read on the service backend, usesstore.mjs targetUses): a module not in it is known to name
- * none of the changed modules, so its file, where it has one, reads as one with empty lists, and is not read.
+ * none of the changed modules, so its file, where it has one, reads as one with empty lists, and is not read. With `held`
+ * (store mode: the modules with a set on this side), whether it has one is read from there, not from the folder.
  */
 // The places outside the standard that depend on a provider's file content, not its interface: reading its files by
 // path (S5) and starting its program by path (S6). They hear of any change to its files (point 3).
 const CONTENT_RULES = new Set(['S5', 'S6']);
 
-function usesOf(tree, module, only = null) {
+function usesOf(tree, module, only = null, held = null) {
   if (only && !only.has(module)) {
-    return tree.byId.has(module) && fs.existsSync(path.join(tree.root, usesPath(tree.cfg, module))) ? { uses: [], outside: [], orderFaults: [], copies: [], packages: [] } : null;
+    // in store mode the folder holds only the files read: whether the module has a set on this side is said apart
+    const has = held ? held.has(module) : fs.existsSync(path.join(tree.root, usesPath(tree.cfg, module)));
+    return tree.byId.has(module) && has ? { uses: [], outside: [], orderFaults: [], copies: [], packages: [] } : null;
   }
   const d = tree.byId.has(module) ? readUses(tree.root, module, { cfg: tree.cfg }) : null;
   if (d) USES_READ.add(module);
@@ -709,9 +712,9 @@ function starExportAt(trees, w) {
  *   (`<provider> <name> now reaches it through a re-export`), told to each use of it through that module.
  * @returns changed items, each { module, item, found: 'means', changes, tells: true, words, resolves? }
  */
-export function resolvesAnew(B, A, provider, fresh, order, only = null) {
+export function resolvesAnew(B, A, provider, fresh, order, only = null, held = null) {
   if (!fresh.length) return [];
-  const files = new Map(order.map((id) => [id, [usesOf(B, id, only), usesOf(A, id, only)].filter(Boolean)]));
+  const files = new Map(order.map((id) => [id, [usesOf(B, id, only, held?.before), usesOf(A, id, only, held?.after)].filter(Boolean)]));
   const allUses = [...files.entries()].flatMap(([user, fs2]) => fs2.flatMap((f) => f.uses.map((u) => ({ ...u, user }))));
   const out = new Map();
   const add = (c) => { const k = `${c.module}|${c.item}`; if (!out.has(k)) out.set(k, c); };
@@ -761,9 +764,12 @@ export function resolvesAnew(B, A, provider, fresh, order, only = null) {
  * @param o.usesOnly where given, the only modules whose uses files are read (usesOf): the rest name none of the changed
  *   modules. A new name answered by gathered tables (`op:`, resolvesAnew) is looked up by item, not by provider, so a provider
  *   with one reads every uses file.
+ * @param o.usesHeld where given (store mode), the modules with a set on each side ({ before, after }), as the folders hold
+ *   only the files of `usesOnly`. Where the notice reads every uses file all the same (a new name the gathered tables
+ *   answer), the report says so (`usesWhole`), for notify to fill every module's set in and read the notice again.
  * @param o.typeCheck false to tell each user of a changed stated type without asking the type checker (typeChecks)
  */
-export function notice(before, after, provider, { named = [], filesChanged = true, conversion = false, sameAs = [], mayTell = null, usesOnly = null, typeCheck = true } = {}) {
+export function notice(before, after, provider, { named = [], filesChanged = true, conversion = false, sameAs = [], mayTell = null, usesOnly = null, usesHeld = null, typeCheck = true } = {}) {
   loadReader();
   const treeOf = (x) => (typeof x === 'string' ? loadTree(x) : x);
   const B = treeOf(before), A = treeOf(after);
@@ -773,14 +779,16 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
   if (may) report.untold = [];
   const mine = changedItems(B, A, provider, { named, conversion, sameAs });
   const only = usesOnly && !mine.fresh.some((x) => /^[a-z]+:/.test(x)) ? new Set(usesOnly) : null;
-  const usesAt = (t, id) => usesOf(t, id, only);
+  const held = usesHeld && only ? { before: new Set(usesHeld.before || []), after: new Set(usesHeld.after || []) } : null;
+  if (usesHeld && usesOnly && !only) report.usesWhole = true;
+  const usesAt = (t, id) => usesOf(t, id, only, held ? (t === B ? held.before : held.after) : null);
   report.fresh = mine.fresh;
   report.changed.push(...mine.changed);
   const order = [...new Set([...A.modules.map((m) => m.id), ...B.modules.map((m) => m.id)])];
   const indexOf = (id) => A.byId.get(id)?.index ?? B.byId.get(id)?.index ?? -1;
   // A new item that changes what a name already used resolves to: a lookup in the uses files and the providers' own
   // export lists, with no user's code read.
-  report.changed.push(...resolvesAnew(B, A, provider, mine.fresh, order, only));
+  report.changed.push(...resolvesAnew(B, A, provider, mine.fresh, order, only, held));
   const telling = report.changed.filter((c) => c.tells);
   // The modules whose changed items are told; and the provider, whose files changed, for those that hear of any change.
   const byModule = new Map();

@@ -311,11 +311,13 @@ export class P4StateProduct extends DurableObject {
         // every module's current set; a module's own rows (?modules=a,b[&after=n]) or its uses file put together again (&whole=on),
         // or only its rows' places and identities (&ids=on); its set on a branch (&branch=b) or a merge's before or after set
         // (&pr=n&side=before|after) in place of its current one. Each answer is bounded, `next` (or `deferred`) naming where to
-        // read on. The index says, in `caps`, what the store takes (branch sets), also while its tables are rebuilt.
+        // read on. The index says, in `caps`, what the store takes (branch sets), also while its tables are rebuilt; and, in
+        // `migrated`, whether the uses data is held here alone (store mode: the fold says it, so it is said while rebuilding too,
+        // and the tool stops rather than read files that are not the data).
         case 'GET /uses': {
           if (!this.rebuilding) return json(usesIndex(this.state));
           const m = usesMeta(this.q);
-          return json({ seq: this.state.seq, modules: {}, pending: {}, caps: { ...USES_CAPS }, rebuilding: { at: m.seq, of: m.of, steps: m.steps } });
+          return json({ seq: this.state.seq, modules: {}, pending: {}, migrated: this.state.uses_migrated ?? null, caps: { ...USES_CAPS }, rebuilding: { at: m.seq, of: m.of, steps: m.steps } });
         }
         case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, kinds: q.kinds, after: q.after, limit: q.limit }));
         case 'GET /uses/module': {

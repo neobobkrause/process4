@@ -607,6 +607,7 @@ test('uses correction (2): a reducer version change refolds the fold alone (the 
       if (!idx.rebuilding) break;
       steps += 1;
       assert.deepEqual(idx.modules, {}, 'while rebuilding the index holds nothing: its readers read the files');
+      assert.ok('migrated' in idx && idx.migrated === null, 'and says whether the uses data is held there alone (store mode), from the fold');
       // (this request takes a step too, which may be the last)
       const r = await t3.c.usesRows({ names: 'dates' }).catch((e) => e);
       if (r instanceof Error) assert.ok(r.status === 503 && /rebuilding/.test(r.message), r.message);

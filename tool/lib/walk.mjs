@@ -145,7 +145,7 @@ export function walkAreas(ctx) {
   for (const w of records['waiting-work']?.data?.work || []) if (w.kind === 'notice') changed.add(w.module);
   // Users of a module: the modules whose declared uses name it (their uses as merged, or without a uses file their imports).
   let users = null;
-  const usersIn = (tree) => usersMap(tree, { read: usesReader(ctx, { current: true, dir: tree.root, cfg: tree.cfg }) });
+  const usersIn = (tree) => usersMap(tree, { read: usesReader(ctx, { current: true, dir: tree.root, cfg: tree.cfg }, { prefetch: tree.modules.map((m) => m.id) }) });
   const usersOf = (name) => (users ??= usersIn(loadTree(ctx.root))).get(name) ?? [];
 
   const internal = new Map(); const external = new Map(); // page -> Set of "module (source)"

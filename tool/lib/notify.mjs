@@ -111,13 +111,13 @@ function changedModules(root, before, after, B, A) {
  * one: notify then says so plainly.
  * P4_READ_HEAP_MB, where set, is that process's heap in megabytes (for a test of running out).
  */
-function readNotices(dirB, dirA, mods, n, named, sameAs, mayTell = null, usesOnly = null) {
+function readNotices(dirB, dirA, mods, n, named, sameAs, mayTell = null, usesOnly = null, usesHeld = null) {
   const child = fileURLToPath(new URL('./notice/notices.mjs', import.meta.url));
   const heap = process.execArgv.filter((a) => /^--(max-old-space-size|stack-size)=/.test(a));
   if (process.env.P4_READ_HEAP_MB) heap.push(`--max-old-space-size=${Number(process.env.P4_READ_HEAP_MB)}`);
   // The notices come back in a file of JSON lines, beside the two folders, read a line at a time (notices.mjs).
   const out = join(dirname(dirA), 'notices.jsonl');
-  const r = spawnSync(process.execPath, [...heap, child], { input: JSON.stringify({ dirB, dirA, mods, named, sameAs, mayTell, usesOnly, out }), encoding: 'utf8', maxBuffer: 1 << 26 });
+  const r = spawnSync(process.execPath, [...heap, child], { input: JSON.stringify({ dirB, dirA, mods, named, sameAs, mayTell, usesOnly, usesHeld, out }), encoding: 'utf8', maxBuffer: 1 << 26 });
   if (r.status === 0) return readNoticeLines(out);
   const err = `${r.stderr ?? ''}${r.error ? ` ${r.error.message}` : ''}`;
   if (/heap out of memory|Allocation failed|out of memory|ENOMEM/i.test(err) || r.signal === 'SIGABRT' || r.signal === 'SIGKILL' || r.status === 134) {
@@ -284,8 +284,17 @@ export function notifyCmd(ctx, n) {
       // On the service backend the notices read the uses of only the modules whose rows name a changed module (the store's
       // targeted index, Decision C; usesread.mjs fillSides), put together from the store's rows where it holds the uses file
       // each side's commit holds, else from the files: every other module names none of them, so the notices are the same.
-      const target = read.length ? fillSides(ctx, [{ dir: dirB, tree: treeB, at: { pr: n, side: 'before', commit: before } }, { dir: dirA, tree: treeA, at: { pr: n, side: 'after', commit: after } }], { seeds: read }) : null;
-      const got = read.length ? readNotices(dirB, dirA, read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion })), n, named, sameAs, mayTell, target?.only ?? null) : [];
+      // In store mode (usesread.mjs storeSides) the sides hold the store's sets alone: those of the modules whose rows name a
+      // changed module, the rest said apart (`held`); a notice that reads every module's uses all the same (a new name the
+      // gathered tables answer) is read again with every module's set put in.
+      const sidesOf = [{ dir: dirB, tree: treeB, at: { pr: n, side: 'before', commit: before } }, { dir: dirA, tree: treeA, at: { pr: n, side: 'after', commit: after } }];
+      let target = read.length ? fillSides(ctx, sidesOf, { seeds: read }) : null;
+      const readAll = (t) => readNotices(dirB, dirA, read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion })), n, named, sameAs, mayTell, t?.only ?? null, t?.held ?? null);
+      let got = read.length ? readAll(target) : [];
+      if (target?.held && got.some((r) => r.usesWhole)) {
+        target = fillSides(ctx, sidesOf, { seeds: read, all: true });
+        got = readAll(target);
+      }
       if (target) ctx.log(`the uses of ${(got.usesRead ?? []).length} of ${target.total} module(s) read${target.store.length ? `, ${target.store.length} from the store` : ''}`);
       const reports = new Map(got.map((r) => [r.provider, r]));
       for (const m of mods) {
