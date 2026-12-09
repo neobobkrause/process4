@@ -188,13 +188,14 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs) {
   return rest;
 }
 
-// 11. notify <pr>: for a merged pull request, the notice for each module whose files the merge changed, in module
-// order; each told user's reasons go into its open job's block, or, with no open job, into the notice comments on the
-// merged pull request (noticecomments.mjs), and the waiting-work record only names the notice, for the module's next
-// job (build text 1b, command 11).
-export function notifyCmd(ctx, n) {
-  const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
-  if (!pr.merged_at || !pr.merge_commit_sha) fail(`pull request ${n} is not merged`);
+/**
+ * The notices of the merge of pull request `n` (`pr`, merged), worked out and nothing written: no job block, notice comment,
+ * waiting-work record or store event (notifyCmd writes them; `uses verify` works a merge's notices out from the files and
+ * from the store and compares them). Reads GitHub (the pull request's comments, the pull requests into the tranche branch)
+ * and git, and the uses data as usesread.mjs says. Returns { told: [{ module, kind, from, merged, uses }], tranche, prs,
+ * conversion }: `conversion` ({ module }) where the merge is a conversion's, which tells no one.
+ */
+export function mergeNotices(ctx, n, pr) {
   const after = pr.merge_commit_sha;
   if (git(['cat-file', '-e', `${after}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) {
     git(['fetch', '-q', 'origin', after], { cwd: ctx.root });
@@ -209,8 +210,7 @@ export function notifyCmd(ctx, n) {
   if (merged?.kind === 'conversion') {
     const module = pr.head?.ref?.match(JOB)?.[1] ?? merged.module ?? null;
     ctx.log(`pull request ${n} is the conversion of ${module ?? 'its module'}: a conversion's merge tells no one. Nobody is told.`);
-    if (module) clearNotices(ctx, module, n);
-    return 0;
+    return { told: [], tranche: null, prs: null, conversion: { module } };
   }
   const base = tempBase();
   let told = [];
@@ -331,6 +331,24 @@ export function notifyCmd(ctx, n) {
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
+  return { told, tranche, prs, conversion: null };
+}
+
+// 11. notify <pr>: for a merged pull request, the notice for each module whose files the merge changed, in module
+// order; each told user's reasons go into its open job's block, or, with no open job, into the notice comments on the
+// merged pull request (noticecomments.mjs), and the waiting-work record only names the notice, for the module's next
+// job (build text 1b, command 11).
+export function notifyCmd(ctx, n) {
+  const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
+  if (!pr.merged_at || !pr.merge_commit_sha) fail(`pull request ${n} is not merged`);
+  const worked = mergeNotices(ctx, n, pr);
+  // a conversion's merge clears the notices waiting for its module (mergeNotices says why), and tells no one
+  if (worked.conversion) {
+    if (worked.conversion.module) clearNotices(ctx, worked.conversion.module, n);
+    return 0;
+  }
+  const { tranche, prs } = worked;
+  let { told } = worked;
   // The store's side of the fan-out (build-plan redesign PR 4): each told user as a notice.arrived with its items and places,
   // then notify.done for the merge — a no-op where no state service is configured; not recorded, the command fails
   // (jobevents.mjs). Sent last, once the job blocks and the waiting work are written, so the store holds the fan-out owed
