@@ -72,10 +72,14 @@ marked ready with its pass standing at its head, and a held-flaw job's slot free
 Reproduction `stop` (writes refused; the owner sets the stop; the store recovers; ARCH hands out) handed out a job while the
 stop waited in the owner's spool. Now `state write stop` fails, not recorded; the owner sets it again; next-job declines.
 
-## G6 What is shown is what governs — (a, c, d) and the slot count cleared, (b) left
+## G6 What is shown is what governs — (a, b, c, d) and the slot count cleared
 - (a) Cleared (part 2): reproduction `shown` — a pass on a draft, or a push after a pass, showed "merges" that merge would
   not do. The panel's "merges" now needs the store's ready-to-merge, which needs the mark and a pass at the current head.
-- (b) Left: at bring-up every converted module with no work is `needs-work` in the store and listed in the panel's plan,
+- (b) **Cleared 9 Dec (PR 748, the owner's item 7):** import and reconcile read, once per converted module with no work
+  and no open job, its newest merged job's pass (and a nothing-to-change close before it), which the store keeps on the
+  ended job; `close --nothing-to-change` now marks its close in the store. The module settles at the round boundary. On
+  civicsmith at most 77 comment reads per import or reconcile. Seed 1 at 200 steps shows one G8 (a command owed its
+  re-run at step 190), on main before these changes too: not yet traced. The fault was: at bring-up every converted module with no work is `needs-work` in the store and listed in the panel's plan,
   which next-job never offers, and it never settles. Cause: the import seeds converted modules `needs-work`; DONE is proven
   only by a round record's verdict or a merged job with a pass (`reducer.mjs` doneOf); round open lists only modules with
   work or a job. A `finished` verdict for them is not within `settled` (decision 2, clause 3: "a recorded standing pass at
