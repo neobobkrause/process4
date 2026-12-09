@@ -556,6 +556,15 @@ test('uses branch sets through the object: caps, a branch change set formed by t
   await c.append('notify.done', { pr: 7 }, { key: 'notify.done:7' });
   assert.deepEqual((await c.uses()).past, {});
   assert.deepEqual((await c.usesModule({ modules: 'orders', pr: 7, side: 'before' })).missing, ['orders']);
+  // a branch's later change that removes rows (its base the branch's own earlier set: moved, its removed rows and their names
+  // deleted by that set, on workerd's SQL; process/research/store-stalls-09dec.md, "The names scan")
+  const y1 = changeSet('orders', C1, null, b.set, file('orders', 20, 4), file('orders', 20, 2), { branch: 'work/y' });
+  for (const e of y1.events) await c.append(e.kind, e.body, { key: e.key });
+  const y2 = changeSet('orders', C2, null, y1.set, file('orders', 20, 2), file('orders', 12, 2), { branch: 'work/y' });
+  for (const e of y2.events) await c.append(e.kind, e.body, { key: e.key });
+  assert.equal((await c.uses()).branch['work/y'].orders.set, y2.set);
+  assert.deepEqual((await c.usesModule({ modules: 'orders', branch: 'work/y', whole: true })).files.orders, file('orders', 12, 2));
+  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, file('orders', 20, 4));
   const before = { idx: await c.uses(), mod: await c.usesModule({ modules: 'orders', whole: true }), state: await reader(svc.keys.reader)('/p/usesbr/state') };
   await fetch(`${svc.url}/p/usesbr/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.import}` } });
   await untilBuilt(c);

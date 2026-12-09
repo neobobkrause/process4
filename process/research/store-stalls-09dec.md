@@ -59,3 +59,18 @@ record (PR 2144). To fix after the store fixes: a way for ARCH to add the correc
   whole set over 8 MB for a caller that pages, and still answers an older tool whole until every product is moved; an event
   page is cut at 8 MB for a reader that asks (`bytes=on`), which reads on to an empty page; an older reader is answered as
   before. So the store can be deployed before any product moves, and B takes effect for every version at the deploy.
+
+## The names scan (PROCESS #81, 9 Dec ~19:30)
+- **What happened:** 19:27:03 a civicsmith `POST /events` ran ~39 s and the object was killed for CPU (`exceededCpu`); the
+  10 requests queued behind it failed at 19:27:42 (PROCESS's own `GET /uses` among them). No out-of-memory error.
+- **Cause (B's move path, and any change on the main line):** a change set's removed rows were deleted one at a time, each
+  with `DELETE FROM uses_names WHERE row = ?`. `uses_names` is indexed by (name, item) and (module, sid), not by `row`, so each
+  delete read the whole table: every module's names, about 2.5 M rows on civicsmith. A conversion removes hundreds to thousands
+  of rows; the rolled-back request then repeats on every re-push.
+- **Measured** (node:sqlite, the store's code, 2.5 M other names): 20 k-row set, 50 rows removed: 616 ms with no other names,
+  5,015 ms with them. 84 k-row set (filings' size), 300 removed: **35.8 s** (the kill). Fixed: the removed rows and their
+  names go in one statement each, the names found by the base set's (module, sid) index: 50 removed 477 ms; 84 k rows with
+  3,000 removed **1.8 s**. Covered on workerd's SQL (a branch's later change removing rows, service.test.mjs).
+- **Left:** a job's first push of a module with a current set still copies its kept rows a row at a time (a 20 k-row set:
+  1.5 s; no scan); and a change shifts the place of every later row, so B's move rewrites their data a row at a time. Both
+  grow with the module, not with the store; watch the logs for requests over 5 s and bound them if any appears.

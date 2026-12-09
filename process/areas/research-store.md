@@ -29,8 +29,8 @@ switch (design part 4 §10, build text 5 §3). **C — a true one-click switch �
 (`control-panel-01dec.md`: how a panel click becomes the owner's authenticated marked word), which also upgrades the
 halt/resume/slot controls.
 
-**Why the store stalls and resets (9 Dec)** — `store-stalls-09dec.md`: 152 out-of-memory resets from whole answers; two
-35 s stalls from a job's uses change copied whole; what to change. **OPEN: building the fixes.**
+**Why the store stalls and resets (9 Dec)** — `store-stalls-09dec.md`: out-of-memory resets, stalls and a CPU kill
+from whole answers, whole copies and a scan of every name; fixed. **OPEN: watching the logs.**
 
 **The uses data in the store only (build step ii, 9 Dec)** — `uses-store-only-09dec.md`: readers, writers, gaps G1–G8,
 store mode, the check, the way back, U1–U4, limits 11, 12; `uses-whole-timeout-09dec.md`: the check's two stops
