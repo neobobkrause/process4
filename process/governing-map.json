@@ -1945,9 +1945,9 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5612,
+      "bytes": 5696,
       "header": null,
-      "lines": 72,
+      "lines": 73,
       "last_section": null,
       "homes": [
         {
@@ -2284,6 +2284,11 @@
           "subject": "The build-plan redesign (build state, the three loops,",
           "line": 72,
           "key": "process/decisions-index.md§the build plan redesign build state the three"
+        },
+        {
+          "subject": "What the store keeps of the uses data",
+          "line": 73,
+          "key": "process/decisions-index.md§what the store keeps of the uses data"
         }
       ]
     },
@@ -3208,6 +3213,16 @@
           "key": "An urgent fix while a tranche is open"
         }
       ]
+    },
+    {
+      "path": "process/decisions/uses-records.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1750,
+      "header": null,
+      "lines": 24,
+      "last_section": "The owner's words",
+      "homes": []
     },
     {
       "path": "process/decisions/velocity.md",
