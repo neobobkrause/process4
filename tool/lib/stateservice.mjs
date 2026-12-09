@@ -158,17 +158,32 @@ export function servicePushLease(cfg, slug, role, { call = syncCall, session = n
 }
 
 // The whole event log, oldest first, read a page at a time (the service returns events with seq above `after`, at most
-// `limit`). Used by migration to export the log and to replay it; it reads, never writes.
+// `limit`). Used by migration to export the log and to replay it; it reads, never writes. A page of large events can be
+// more than the service can answer at once (civicsmith's uses slices, 9 Dec: 1,000 from seq 7,000 failed with the Worker's
+// error 1101; 250 came back, 9 MB), so a page the service fails on, or does not answer, is asked again at half the size,
+// down to one event, and the size doubles back after three pages in a row answer; each page is given PAGE_TIMEOUT.
+export const PAGE_TIMEOUT = 60000;
 export function serviceEvents(cfg, { call = syncCall, limit = 1000 } = {}) {
   const { product } = base(cfg);
   const out = [];
   let after = 0;
+  let size = limit;
+  let run = 0;
   for (;;) {
-    const page = call(cfg, `/p/${product}/events?after=${after}&limit=${limit}`, { method: 'GET' }) || [];
+    let page;
+    try {
+      page = call(cfg, `/p/${product}/events?after=${after}&limit=${size}`, { method: 'GET', timeoutMs: PAGE_TIMEOUT }) || [];
+    } catch (e) {
+      if (!e?.unreachable || size === 1) throw e;
+      size = Math.max(1, Math.floor(size / 2));
+      run = 0;
+      continue;
+    }
     if (!page.length) break;
     out.push(...page);
     after = page[page.length - 1].seq;
-    if (page.length < limit) break;
+    if (page.length < size) break;
+    if ((run += 1) >= 3) { size = Math.min(limit, size * 2); run = 0; }
   }
   return out;
 }

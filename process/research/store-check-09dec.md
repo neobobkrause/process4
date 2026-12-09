@@ -72,6 +72,9 @@ The uses way back (`state export --uses`) reads `/uses`, not the log, and is not
 - **A — delete the small dead data (b1–b3), about 10 MB.** An admin write path on the store for half a percent; not worth it.
 - **B — hold the uses rows once.** Move the slices' rows to R2, the log keeping each slice's key and hash; a rebuild reads
   R2. Saves about 790 MB (40 %); changes "the log rebuilds" for the uses data, and adds a second storage to keep healthy.
-- **F — fix the export's paging** (a measured fault): page by bytes, halving the page where the store refuses.
+- **F — fix the export's paging** (a measured fault): page by bytes, halving the page where the store refuses. **Done,
+  9 Dec (PROCESS #80, on the owner's "There's always urgency ... Go!"):** `serviceEvents` halves a page the store fails on
+  (from seq 6,800: 1,000 failed with error 1101 or "Invalid string length", 500 and 250 answered, 9 MB a page) and doubles
+  back after three pages answer; 60 s a page. The store choice (A/B/C) stays his.
 PROCESS recommends **0 for the data and F for the fault**: nothing measured is near a limit, and B is a design change
 worth making only when the size costs something.
