@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig, readAt } from './config.mjs';
-import { branchTip, migrationTip, modulesWithUses, serviceCfg, storeLine, usesIndexOrFail } from './migrate.mjs';
+import { branchTip, chosenModules, migrationTip, modulesWithUses, serviceCfg, storeLine, usesIndexOrFail } from './migrate.mjs';
 import { mergeNotices, writeOut } from './notify.mjs';
 import { check } from './notice/check.mjs';
 import { loadTree } from './notice/model.mjs';
@@ -23,7 +23,7 @@ import { relatedList } from './notice/related.mjs';
 import { loadReader } from './notice/ts.mjs';
 import { serviceReadRecords, serviceWriteRecord } from './stateservice.mjs';
 import { usesPath, usesText } from './usesfile.mjs';
-import { usesReader } from './usesread.mjs';
+import { storeUses, usesReader } from './usesread.mjs';
 import { blobId } from './usesstore.mjs';
 import { Fail, fail, git, now } from './util.mjs';
 
@@ -59,10 +59,10 @@ function firstLine(a, b) {
  * (a) Each module's set on one line of the store against git's uses file at that line's commit, byte for byte: the set put
  * together again (usesText) must have the very object id git's file has. Returns the differences' words.
  */
-function compareLine(ctx, svcCfg, idx, line) {
+function compareLine(ctx, svcCfg, idx, line, only = null) {
   const cfg = loadConfig(ctx.root, line.commit) || svcCfg;
-  const inGit = modulesWithUses(ctx.root, cfg, line.commit);
-  const inStore = storeLine(ctx, idx, line.at, inGit);
+  const inGit = modulesWithUses(ctx.root, cfg, line.commit).filter((m) => !only || only.has(m));
+  const inStore = only ? storeUses(ctx, [...only].sort(), line.at === 'main' ? { branch: 'main' } : { current: true }) : storeLine(ctx, idx, line.at, inGit);
   const out = [];
   for (const m of [...inStore.keys()].sort()) {
     const rel = usesPath(cfg, m);
@@ -112,17 +112,22 @@ function bothWays(work) {
 const same = (both) => JSON.stringify(both.files) === JSON.stringify(both.store);
 
 export function usesVerify(ctx, a) {
-  const merges = a.merges === undefined ? MERGES : Number(a.merges);
+  // --modules: the named modules alone, part (a) only unless --merges is given; such a check records nothing, so only a check
+  // of every module lets uses migrate --mark record the migration (the owner's decision of 9 Dec, with PROCESS's guard)
+  const merges = a.merges === undefined ? (a.modules === undefined ? MERGES : 0) : Number(a.merges);
   if (!Number.isInteger(merges) || merges < 0) fail('say --merges <a count>');
   const { cfg: svcCfg, product } = serviceCfg(ctx);
   const { branch, tip } = migrationTip(ctx, svcCfg);
   const main = branchTip(ctx, 'main') || fail('main could not be fetched from origin');
   const idx = usesIndexOrFail(ctx, svcCfg, 'nothing is checked');
   const diffs = [];
+  const only = a.modules === undefined ? null : chosenModules(a, new Set([
+    ...modulesWithUses(ctx.root, loadConfig(ctx.root, tip) || svcCfg, tip), ...modulesWithUses(ctx.root, loadConfig(ctx.root, main) || svcCfg, main),
+    ...Object.keys(idx.modules || {}), ...Object.keys(idx.branch?.main || {})]));
 
   // (a) both lines, byte for byte
   const lines = [{ name: `${branch}'s tip`, commit: tip, at: 'current' }, { name: 'main', commit: main, at: 'main' }];
-  for (const line of lines) diffs.push(...compareLine(ctx, svcCfg, idx, line));
+  for (const line of lines) diffs.push(...compareLine(ctx, svcCfg, idx, line, only));
 
   // (b) behaviour both ways over the last merges into the tranche branch; GitHub read, never written
   const gh = readOnly(ctx.gh);
@@ -181,12 +186,17 @@ export function usesVerify(ctx, a) {
   const held = setsOf(idx);
   if (JSON.stringify(setsOf(after)) !== JSON.stringify(held)) diffs.push('the store\'s sets changed while they were checked: run uses verify again once nothing is sent');
 
-  const head = `uses verify at ${branch} ${tip.slice(0, 10)} and main ${main.slice(0, 10)} (${product}): ${Object.keys(held.sets).length} current set(s), ${Object.keys(held.mainSets).length} on main; ${prs.length} merge(s), ${new Set(told.map((t) => t.module)).size} told module(s), ${checked} checked, both ways`;
+  const sets = only ? `${only.size} named module(s) (${[...only].sort().join(', ')})` : `${Object.keys(held.sets).length} current set(s), ${Object.keys(held.mainSets).length} on main`;
+  const head = `uses verify at ${branch} ${tip.slice(0, 10)} and main ${main.slice(0, 10)} (${product}): ${sets}; ${prs.length} merge(s), ${new Set(told.map((t) => t.module)).size} told module(s), ${checked} checked, both ways`;
   ctx.log(head);
   if (diffs.length) {
     for (const d of diffs) ctx.log(`  differs: ${d}`);
     ctx.log(`${diffs.length} difference(s): nothing is recorded, and uses migrate --mark is refused until uses verify passes`);
     return 1;
+  }
+  if (only) {
+    ctx.log('no difference in the modules named: nothing is recorded, as only a check of every module lets uses migrate --mark record the migration');
+    return 0;
   }
   const data = { tip, main, ...held, merges: prs.map((p) => p.number), passed: true, at: now() };
   const { records } = serviceReadRecords(svcCfg, { call: ctx.serviceCall });

@@ -437,6 +437,19 @@ export function exportUses(ctx, a) {
   return 0;
 }
 
+/**
+ * `--modules a,b`: the modules a run is limited to (the owner's decision of 9 Dec: the migration's copy step and check can run
+ * on chosen modules, to work on a failure), or null for every module. A name not in `known` stops the run, naming it.
+ */
+export function chosenModules(a, known) {
+  if (a.modules === undefined) return null;
+  const only = String(a.modules === true ? '' : a.modules).split(',').map((m) => m.trim()).filter(Boolean);
+  if (!only.length) fail('say --modules <module>[,<module>...]');
+  const unknown = only.filter((m) => !known.has(m));
+  if (unknown.length) fail(`--modules names ${unknown.join(', ')}, which the tip, main and the store hold no uses data of`);
+  return new Set(only);
+}
+
 // Whether the set the store holds for a module (`at`, as storeUses names it) is not git's file `blob` when put together again:
 // true or false, or null where it could not be read back.
 function damaged(ctx, module, at, blob) {
@@ -455,11 +468,13 @@ function doUsesMigrate(ctx, a) {
   if (writeCopies && !dry && git(['rev-parse', 'HEAD^{tree}'], { cwd: ctx.root }) !== git(['rev-parse', `${tip}^{tree}`], { cwd: ctx.root })) {
     fail(`--write-copies writes into this checkout, whose files must be ${branch}'s tip ${tip.slice(0, 10)}: make a working branch from it first (p4 branch work/<name>) and check it out`);
   }
-  const modules = modulesWithUses(ctx.root, cfg, tip);
   const call = { call: ctx.serviceCall };
   // the store's index (module -> its complete set's commit, reader_version, blob): what it already holds, read once
   let idx = {}; let pend = {}; let onMain = {};
   try { const u = serviceView(svcCfg, 'uses', {}, call) || {}; idx = u.modules || {}; pend = u.pending || {}; onMain = u.branch?.main || {}; } catch (e) { ctx.log(`note: the store's uses index could not be read (${e.message}); every uses set is sent`); }
+  const atTip = modulesWithUses(ctx.root, cfg, tip);
+  const only = chosenModules(a, new Set([...atTip, ...Object.keys(idx), ...Object.keys(onMain)]));
+  const modules = only ? atTip.filter((m) => only.has(m)) : atTip;
 
   const copies = { written: [], toWrite: [], present: 0, none: 0, failed: [] };
   const proj = { sent: 0, duplicate: 0, unsent: 0, failed: 0, unread: 0, slices: 0, toSend: [], changes: 0, bytes: 0, whole: 0, resent: [] };
@@ -524,7 +539,7 @@ function doUsesMigrate(ctx, a) {
   else {
     line.main = mainTip;
     const mainCfg = loadConfig(ctx.root, mainTip) || svcCfg;
-    const onMainMods = modulesWithUses(ctx.root, mainCfg, mainTip);
+    const onMainMods = modulesWithUses(ctx.root, mainCfg, mainTip).filter((m) => !only || only.has(m));
     const send = (events, module) => {
       if (dry) { line.toSend.push(module); return; }
       if (outage) { line.unsent += 1; return; }
@@ -577,7 +592,7 @@ function doUsesMigrate(ctx, a) {
   for (const n of notes) ctx.log(n);
   const failed = proj.failed + copies.failed.length + line.failed;
   if (failed > NOTES) ctx.log(`(${failed - notes.length} more failure(s) not listed)`);
-  const head = `uses migrate at ${branch} ${tip.slice(0, 10)} (${product}): ${modules.length} module(s) with a uses file`;
+  const head = `uses migrate at ${branch} ${tip.slice(0, 10)} (${product}): ${modules.length} module(s) with a uses file${only ? ` (only those named: ${[...only].join(', ')})` : ''}`;
   const skipped = `${copies.present + copies.none} skipped (${copies.present} already have one, ${copies.none} hold no hand-written copies)`;
   if (dry) {
     ctx.log(`${head}; dry run, nothing sent or written`);
