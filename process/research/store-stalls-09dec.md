@@ -78,6 +78,12 @@ record (PR 2144). To fix after the store fixes: a way for ARCH to add the correc
   metered by statement (the cursor's rowsRead); past 40 M rows it is stopped and rolled back in seconds, its costliest
   statements logged, so only that push fails and nothing queued behind it; a write over 2 M is logged and goes on. The
   names delete also reads the set's names by its index and deletes by rowid (no plan can make it a scan).
+- **Outcome (20:12).** From the 19:56 deploy on, six pushes went through (plan-work 19:59, filings 20:00:16 in 6.9 s / 5.2 s
+  CPU, escalation, action-plans, link-sweep, following), none stopped by the guard, none killed; the 20:00 minute read 1.8 M
+  rows in all. The only statement changed between filings' kill at 19:43 and its success at 20:00 is the names delete: so
+  762's `row IN (SELECT value FROM json_each(?))`, a single pass on node:sqlite and local workerd, was run by the live store
+  as a search per removed row (inferred, not seen: the plan is not readable there). Lesson: on the live store, write deletes
+  and updates that key on the rowid or a whole index, whatever a local plan shows; the meter is the check.
 - **Left:** a job's first push of a module with a current set still copies its kept rows a row at a time (a 20 k-row set:
   1.5 s; no scan); and a change shifts the place of every later row, so B's move rewrites their data a row at a time. Both
   grow with the module, not with the store; watch the logs for requests over 5 s and bound them if any appears.
