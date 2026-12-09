@@ -1,0 +1,42 @@
+# Why civicsmith's store stalls and resets (9 Dec 2026)
+
+The owner's question (9 Dec, PROCESS #80): what the runtime experience with the store teaches; why it resets; what our usage
+does to cause it; what to change. Measured read-only from Cloudflare's analytics for the `p4-state` Durable Object
+(`durableObjectsPeriodicGroups`, `durableObjectsInvocationsAdaptiveGroups`), the store's event log and `/stats`, and its code.
+
+## What the store is
+One Durable Object per product: a single-threaded worker with its own SQLite, at most 128 MB of memory. One request runs at a
+time; every other waits behind it. A request that runs out of memory resets the object, and every request then in flight fails.
+
+## What happened today (all times UTC)
+- **152 out-of-memory resets** (`exceededMemoryErrors`), **0 CPU-limit errors**. Clusters: 13:35–13:44 (16; PROCESS #79's
+  store check), 16:32–16:41 (92; PROCESS #80's own timing reads of whole uses sets and of 1,000-event pages), 16:58–17:43 (16;
+  the migration's re-sends, read-backs and checks), 17:52–18:11 (28; ARCH's full check and reconcile, then PROCESS #80's
+  history scan at 18:10–18:11). Attributed by time, not by request (no logs then). None since 18:11.
+  Each came from one request building a very large answer: a module's whole uses set (to 45 MB) or a page of 1,000 large
+  events ("Invalid string length", error 1101).
+- **Two long stalls, both the filings job's push:** 18:44 (32.5 s CPU, 675,570 rows written in the minute; one request ran
+  35.4 s and ended "internalError"; 16 more failed at 18:45) and 18:53 (30.8 s CPU, 677,503 rows written). In each minute
+  the log shows filings' `uses.set` followed by the object's own `uses.current` (18:44:59, 18:53:48); nothing else heavy.
+
+## Causes, in our usage
+1. **A job's uses change is copied whole, in one request.** `usestable.mjs` usesSwitch: on a branch, a change set's kept rows
+   are copied from the base (a new row and its names for each), so every push of a job on a large module rewrites the whole
+   module's rows and name index (filings: ~676 k row writes) while every other request waits. The design kept the base live
+   (it may be the current set), and did not bound the work.
+2. **Whole answers built in memory.** Store-mode readers (`usesread.mjs` storeUses) ask for each module's set whole; the
+   object answers one set per question however large (ratification 40.6 MB). An event page is bounded by count, not bytes.
+3. **The uses data is large.** 1,283,335 current rows across 138 modules, about 785 MB; a module's set is a row per use with
+   every place it is used. Size multiplies 1 and 2.
+4. **Bulk reads on a live store.** Most of today's resets were checks and measurements (PROCESS's among them) reading whole
+   sets or long pages while the product's work ran.
+
+## What to change (PROCESS's technical calls; tool and service corrections)
+- **No request does unbounded work.** Making a change set current moves or copies rows in bounded steps off the request path
+  (the object's alarm, as the tables' rebuild already does), readers of that branch reading its base meanwhile; or, where the
+  base is the branch's own earlier set (no longer live), moves rows instead of copying them.
+- **No answer larger than a bound.** A whole set is answered in byte-bounded pages the tool puts together; event pages bounded
+  by bytes on the store's side as well as the tool's (756).
+- **No bulk diagnostic reads against a live product's store**; PROCESS measures from the analytics and logs (on since 18:52)
+  and, where a read is needed, pages it.
+- **Watch the counters**: out-of-memory and long requests per minute, read from the analytics after each change.
