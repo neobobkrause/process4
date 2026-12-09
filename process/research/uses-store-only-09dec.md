@@ -67,3 +67,30 @@ The way back: `state export --uses` writes every current set (and `main`'s) back
 U1 (service): blob optional; `uses.copy`; `uses.migrated` in the state and GET /uses. U2 (tool): store mode in the
 accessor and the writers, the refusal. U3 (tool): migrate's two lines, the two-way check, the write-back. U4 (canon):
 build texts 01b §4, 02c §10, 05c §6–7; design part 2 §6–§8 (02e §10 "Who uses what"), 02b, 03b, 06c.
+
+## The two limits of what was built (11 and 12), worked out for the owner (PROCESS #79, 9 Dec)
+
+**11 — in store mode `notify` reads a user at its current set.** `notify` for a merge M works out what changed in the
+merged module from the code (git's two commits, as before) and then who uses the changed items, from the users' uses data.
+In file mode it reads each user's uses file at M's merge commit. In store mode the store keeps the current set of each module
+and, for M, only the sets M itself replaced (until M's `notify.done`, at most four per module: `reducer.mjs` USES_PAST_CAP),
+so a user is read at its current set. Why: sets are retired as soon as nothing names them — the store's bound; keeping every
+module's set as it stood at every merge was not built. When it differs: only when a user U merges its own change after M and
+before M's notify ends (notify runs in the background up to two hours while ARCH goes on merging). Then: where U's new code
+dropped the use, U is not told — its code no longer uses the item; where U's new code added a use of the changed item, U is
+told — which file mode would miss when U's tests ran before M merged; the places named are U's current lines, the ones its
+next job edits. Inferred, not measured: no store-mode merge has run. The edge: more than four merges of one module before the
+first's notify ends drops the oldest's sides, and that notify then reads the module's current set for it. The exact
+alternative (A): at each merge, record which set each module had (a list of ids, a few KB) and keep a set alive until every
+merge naming it is notified. PROCESS recommends 0, no change: the current read tells by the code as it stands, and A costs
+store and code for a case not yet seen.
+
+**12 — `uses verify` (b) checks reading, not each merge's history.** The migration's check has two parts. (a) rebuilds every
+module's uses file from the store's rows, at the tranche tip and at main, and compares it byte for byte with git's: this is
+the data check, complete for every module. (b) works out the notices of the last five merges both ways (files; store) and
+compares them, with the told modules' related tests and check. For a merge whose notify is done — every merge, on a stopped
+product — the store no longer holds that merge's sides (11), so the store side reads users at the tip and the file side at
+the merge commit; (b) therefore proves the store's readers answer as the files do, not that the store held that merge's
+history. Why: that history is retired by design. Impact: the data is proven by (a); the reading of a merge's two sides from
+the store is proven by the service's tests and first meets real data at the first merge after the migration. PROCESS
+recommends 0, no change.

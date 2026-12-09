@@ -1623,9 +1623,9 @@
       "path": "process/areas/research-rounds.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 2116,
+      "bytes": 2078,
       "header": null,
-      "lines": 21,
+      "lines": 20,
       "last_section": null,
       "homes": [
         {
@@ -1777,9 +1777,9 @@
       "path": "process/areas/research-store.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 6504,
+      "bytes": 6935,
       "header": null,
-      "lines": 62,
+      "lines": 66,
       "last_section": null,
       "homes": [
         {
@@ -1804,48 +1804,53 @@
         },
         {
           "subject": "The administrator tool / records store",
-          "line": 37,
+          "line": 36,
           "key": "process/areas/research-store.md§the administrator tool records store"
         },
         {
           "subject": "`trial-launch-01dec.md`: the launch path for the records-store trial",
-          "line": 39,
+          "line": 38,
           "key": "process/areas/research-store.md§trial launch 01dec md the launch path for"
         },
         {
           "subject": "`admin-tool-design-30nov.md`: the concrete load-bearing design (function set; the",
-          "line": 42,
+          "line": 41,
           "key": "process/areas/research-store.md§admin tool design 30nov md the concrete load"
         },
         {
           "subject": "`admin-tool-27nov/`: the whole-design study (parts A–C, synthesis D;",
-          "line": 45,
+          "line": 44,
           "key": "process/areas/research-store.md§admin tool 27nov the whole design study parts"
         },
         {
           "subject": "`admin-tool-architecture-30nov.md`: the architecture finalisation (the five Claude shortcomings;",
-          "line": 46,
+          "line": 45,
           "key": "process/areas/research-store.md§admin tool architecture 30nov md the architecture finalisation"
         },
         {
           "subject": "`cloudflare-account-check-30nov.md`: the account read (`Biocloudflare@…`, paid; ≥8 SQLite",
-          "line": 48,
+          "line": 47,
           "key": "process/areas/research-store.md§cloudflare account check 30nov md the account read"
         },
         {
           "subject": "`control-panel-01dec.md`: the owner's widget set for the development",
-          "line": 52,
+          "line": 51,
           "key": "process/areas/research-store.md§control panel 01dec md the owner s widget"
         },
         {
           "subject": "`merge-gate-uses-source-01dec.md`: a latent service-merge-gate gap — `import`/`reconcile` set",
-          "line": 56,
+          "line": 55,
           "key": "process/areas/research-store.md§merge gate uses source 01dec md a latent"
         },
         {
           "subject": "`uses-store-targeted-06dec.md`: the uses data is held as one",
-          "line": 60,
+          "line": 59,
           "key": "process/areas/research-store.md§uses store targeted 06dec md the uses data"
+        },
+        {
+          "subject": "civicsmith's store: contents, dead data, aging (9 Dec)",
+          "line": 63,
+          "key": "process/areas/research-store.md§civicsmith s store contents dead data aging 9 dec"
         }
       ]
     },
