@@ -75,3 +75,13 @@ and the run fails, to be run again. A tool-correctness fix (PROCESS's authority)
 merge sends its module's uses set (`jobevents.mjs` sendSet) and a merge's `uses.merged` (sendUsesEvent) with the same 3 s
 and no retry, so a whole set of a large module would fail a job's push or merge. The wait-and-send-again moved into
 `stateservice.mjs` sendPatiently, used by `uses migrate` and both of those; its waits are the context's (`ctx.wait`).
+
+**After jobs resumed (18:44Z): the store itself stalled.** ARCH: filings' push (PR 2134) failed three times (its uses send,
+then twice reading the uses index); `p4 sessions --from` failed with a timeout and an HTML error page; small reads fine
+before and after (0.2 s from PROCESS at 18:47). Cloudflare analytics: one Durable Object request ran 35.4 s and ended
+"internalError" at 18:44, and 16 more ended "internalError" at 18:45 (the object reset); the Worker front shows 17
+"scriptThrewException". The event log shows nothing written 18:44:06–18:44:42, then filings' set landing whole at 18:44:59.
+Which request ran 35 s is **not known**: Workers Logs were off. Candidate (unmeasured): `GET /uses/rows` for a widely used
+name, whose SQL (`DISTINCT` over the rows' data, then `ORDER BY`) is bounded in its answer but not in its work.
+**Done:** a store read that does not answer is asked again after 2, 5, 10, 20 s (`syncCall`; writes keep their own
+handling); Workers Logs turned on for `p4-state`, so the next slow request names itself. Then measure, then fix the request.

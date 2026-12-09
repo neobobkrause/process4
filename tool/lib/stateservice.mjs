@@ -30,7 +30,21 @@ export function base(cfg) {
 // local/dev service and the tests (which run the Worker on localhost through miniflare) stay direct and unaffected; only a
 // real remote host is proxied. NODE_EXTRA_CA_CERTS is inherited, so the re-terminated TLS verifies. A dead child or a
 // non-2xx answer is a plain failure with what it said.
-export function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000, key } = {}) {
+// A read (GET) that finds the store not answering is asked again after short waits before it fails: one heavy request can
+// hold the product's store busy, or reset it, for tens of seconds (civicsmith, 9 Dec 18:44Z: one call ran 35 s, then 16
+// failed), and a read changes nothing, so asking again is safe. A write keeps its own handling (sendPatiently, the spool).
+export const READ_WAITS = [2000, 5000, 10000, 20000];
+export function syncCall(cfg, path, opts = {}) {
+  if ((opts.method || 'GET') !== 'GET') return syncCallOnce(cfg, path, opts);
+  for (let i = 0; ; i += 1) {
+    try { return syncCallOnce(cfg, path, opts); } catch (e) {
+      if (!e?.unreachable || i >= READ_WAITS.length) throw e;
+      sleep(READ_WAITS[i]);
+    }
+  }
+}
+
+function syncCallOnce(cfg, path, { method = 'GET', body, timeoutMs = 3000, key } = {}) {
   const url = base(cfg).url.replace(/\/$/, '') + path;
   const p = spawnSync(process.execPath, [CHILD], {
     input: JSON.stringify({ url, key: key || process.env.P4_STATE_KEY || 'x', method, body, timeoutMs }),
