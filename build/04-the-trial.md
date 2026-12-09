@@ -83,14 +83,14 @@ Tried:
 
 ### Stage 4. The notice
 
-Needs first: nothing of the owner's. The forms are in build texts 2b and 5. The tool's tests are 150 recorded changes on made-up modules, with 13 further breaks, recorded under the means and the uses files, and the coding standard's 27 cases (`process/research/uses-metadata-25nov/`).
+Needs first: nothing of the owner's. The forms are in build texts 2b and 5. The tool's tests are 150 recorded changes on made-up modules, with 13 further breaks, recorded under the means and the uses sets, and the coding standard's 27 cases (`process/research/uses-metadata-25nov/`).
 
-Built: `listing` (the means), `uses` and the uses file at `push`, `notify`, `check`, with those as the tool's tests; uses files for the made-up product, written by the tool; then the related scope and `related`.
+Built: `listing` (the means), `uses` and the uses set at `push`, `notify`, `check`, with those as the tool's tests; uses sets for the made-up product, written by the tool; then the related scope and `related`.
 
 Tried:
 1. A conversion on the trial product, then a change: a provider's change of means tells exactly the users of the changed item, in a running round and not only on made-up changes replayed.
 2. A told job reads its uses from its pull request, changes what is needed, and `test` runs only the related tests; the required run passes on its record.
-3. A place outside the standard is told of every change of the modules it may refer to, and a module with no uses file of every change of an earlier module it imports, whose whole tests then run (build text 5, sections 6 and 7).
+3. A place outside the standard is told of every change of the modules it may refer to, and a module with no uses set of every change of an earlier module it imports, whose whole tests then run (build text 5, sections 6 and 7).
 4. A notice to a module whose job is open reaches that job at once: it is added to the job block, ARCH tells the job, and the job runs its tests again before it can merge.
 
 ### Stage 5. The walks

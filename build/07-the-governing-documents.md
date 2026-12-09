@@ -39,7 +39,7 @@ Marks: **Decided here:** a choice of this text. **Unproven:** never shown to wor
 ## 3. The map, written by the tool
 
 - **`p4 doc map`** rewrites `process/governing-map.json` from the documents. It reads the checkout alone and writes nothing
-  to GitHub. The session commits it and `p4 push` pushes it, as with a uses file.
+  to GitHub. The session commits it and `p4 push` pushes it.
 - **Decided here:** the map carries no date and no tool version, and its documents and homes are in a fixed order, so a
   regeneration that changed nothing is byte-identical. That lets the check compare the committed map to a fresh one byte for
   byte and know at once whether it is current. Gives: the map can never silently drift. Costs: the map is regenerated and

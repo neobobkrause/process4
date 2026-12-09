@@ -149,3 +149,8 @@ looks correct" (on the Doc's table of where each fact lives). Then, answering #7
 Yes, the system should not run on an un-migrated system.
 
 With these answers, integrate the answers and assess whether what we have is load-bearing"
+
+On building the rest of the design (items 4, 5, 6, 7 and 9 of PROCESS #78's list of what is unmet: 4 interface records kept
+and compared at a push; 5 requirement changes and walk flaws reaching the store as they happen; 6 the 9 Dec review's X1, X2,
+X3, X5 and X6; 7 a converted module with no work settling on a recorded pass; 9 the canon fold of the uses data in the store),
+9 December 2026, in PROCESS #78's session: "Decision: do 4, 5, 6, 7, 9,"

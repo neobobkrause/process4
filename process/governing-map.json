@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24162,
+      "bytes": 24156,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29538,
+      "bytes": 29279,
       "header": {
         "lines": 70,
         "last": "4. The commands"
@@ -74,7 +74,7 @@
       "path": "build/02-the-forms.md",
       "group": "build",
       "kind": "section",
-      "bytes": 8373,
+      "bytes": 8358,
       "header": {
         "lines": 127,
         "last": "9. What could not be settled"
@@ -118,7 +118,7 @@
       "path": "build/02b-the-comment-and-the-listing.md",
       "group": "build",
       "kind": "section",
-      "bytes": 11026,
+      "bytes": 11025,
       "header": {
         "lines": 129,
         "last": "6. An interface listing, and an item's means"
@@ -142,16 +142,16 @@
       "path": "build/02c-the-coding-standard.md",
       "group": "build",
       "kind": "section",
-      "bytes": 16996,
+      "bytes": 16985,
       "header": {
         "lines": 92,
-        "last": "10. The coding standard and the uses file"
+        "last": "10. The coding standard and the uses set"
       },
       "lines": 92,
-      "last_section": "10. The coding standard and the uses file",
+      "last_section": "10. The coding standard and the uses set",
       "homes": [
         {
-          "subject": "10. The coding standard and the uses file",
+          "subject": "10. The coding standard and the uses set",
           "line": 7,
           "key": "02§10"
         }
@@ -204,7 +204,7 @@
       "path": "build/03b-areas-and-the-walks.md",
       "group": "build",
       "kind": "section",
-      "bytes": 7726,
+      "bytes": 7725,
       "header": {
         "lines": 74,
         "last": "7. \"Without flaws\", and what the tool needs"
@@ -257,7 +257,7 @@
       "path": "build/04-the-trial.md",
       "group": "build",
       "kind": "section",
-      "bytes": 14110,
+      "bytes": 14106,
       "header": {
         "lines": 141,
         "last": "5. What the trial cannot show"
@@ -335,7 +335,7 @@
       "path": "build/05b-pull-request-comments.md",
       "group": "build",
       "kind": "section",
-      "bytes": 9754,
+      "bytes": 9748,
       "header": {
         "lines": 65,
         "last": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's"
@@ -354,7 +354,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5768,
+      "bytes": 5687,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -427,7 +427,7 @@
       "path": "build/07-the-governing-documents.md",
       "group": "build",
       "kind": "section",
-      "bytes": 11020,
+      "bytes": 10999,
       "header": {
         "lines": 121,
         "last": "7. A product under the gate"
@@ -476,7 +476,7 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6468,
+      "bytes": 6466,
       "header": {
         "lines": 120,
         "last": "Build text 7"
@@ -604,7 +604,7 @@
       "path": "design/00b-words-used.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7281,
+      "bytes": 7280,
       "header": {
         "lines": 52,
         "last": "6. Words used"
@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24614,
+      "bytes": 24602,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -735,7 +735,7 @@
       "path": "design/02b-slots-and-other-changes.md",
       "group": "design",
       "kind": "section",
-      "bytes": 2612,
+      "bytes": 2611,
       "header": {
         "lines": 20,
         "last": "9. Changes that are not a job's"
@@ -759,7 +759,7 @@
       "path": "design/02e-notice-internals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7511,
+      "bytes": 7500,
       "header": {
         "lines": 31,
         "last": "10. The notice: how the tool finds the change"
@@ -802,7 +802,7 @@
       "path": "design/03b-the-tranche-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6707,
+      "bytes": 6706,
       "header": {
         "lines": 46,
         "last": "8. Support beyond the process"
@@ -1068,7 +1068,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5529,
+      "bytes": 5518,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1236,7 +1236,7 @@
       "path": "design/10-open-and-unproven.md",
       "group": "design",
       "kind": "section",
-      "bytes": 11143,
+      "bytes": 11142,
       "header": {
         "lines": 103,
         "last": "6. Risks with no trial"
@@ -2339,9 +2339,9 @@
       "path": "process/decisions/build-plan-redesign.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 14449,
+      "bytes": 14899,
       "header": null,
-      "lines": 151,
+      "lines": 156,
       "last_section": null,
       "homes": [
         {
@@ -3460,7 +3460,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6961,
+      "bytes": 6958,
       "header": {
         "lines": 26,
         "last": "Rules"
