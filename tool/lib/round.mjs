@@ -9,6 +9,7 @@
 import { loadModules, needConfig, notYetMet, readAt, requirementsFile } from './config.mjs';
 import { parseBlock } from './github.mjs';
 import { liveNotes } from './state.mjs';
+import { testRecordOf } from './testrecord.mjs';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -184,6 +185,9 @@ export function readView(ctx, { records, store = null } = {}) {
       const c = commentsOf(n).find((x) => parseBlock(x.body, RECORD_MARK));
       return c ? { ...parseBlock(c.body, RECORD_MARK).data, at: c.updated_at || c.created_at || '' } : null;
     },
+    // a pull request's test record (testrecord.mjs), read from the same comments (a merged one's are read once, by the
+    // converted check where the machine's merged-kinds file lacks it): state import / reconcile send a module's standing pass
+    testRecord: (n) => testRecordOf(commentsOf(n))?.data || null,
   };
   return view;
 }

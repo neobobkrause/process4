@@ -44,8 +44,10 @@ export const SCENARIOS = {
   // G5 (cleared by decision 6): the owner's stop written while the store refuses writes used to wait in the owner's spool while
   // ARCH handed out work. Now `state write stop` fails; the owner sets it again once the store answers, and next-job declines.
   stop: { product: only({ orders: 1 }), acts: [a('outage', 'store', ['write5xx']), a('stop', 'owner', [true]), a('outage', 'store', [null]), handout()] },
-  // G6: at bring-up the store's plan holds every converted module needing work, which next-job does not offer (b, open); a
-  // pass on a draft used to show "merges" on the panel, which merge refuses (a, cleared by part 2).
+  // G6: at bring-up the store's plan used to hold every converted module needing work, which next-job does not offer (b,
+  // cleared by the module's standing pass: import reads each such module's newest merged job's test record, and the first
+  // round's boundary settles it); a pass on a draft used to show "merges" on the panel, which merge refuses (a, cleared by
+  // part 2).
   shown: { product: only({ orders: 1 }), acts: [handout(), work(2), test(2)] },
   // G7 (its spool part cleared by decision 6): a round opened while the store refuses writes used to say it opened while the
   // store held the old round. Now round open fails; ARCH opens it again once the store answers.

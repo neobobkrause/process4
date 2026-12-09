@@ -186,15 +186,21 @@ test('state import loads the records, the module list (converted) and each job P
   const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
   assert.equal(importState(ctx, {}), 0);
   const kinds = svc.posted.map((e) => e.kind);
-  // module list, four job.opened (two conversions + two live), three job.merged, and every record. No job.tests: the
-  // only test record is on the merged dates job, and a terminal PR's comments (its test/block/kind detail) are no longer
-  // read — those facts are all on the PR object, and the detail is not shown for historical PRs. The one open PR (orders.2)
+  // module list, four job.opened (two conversions + two live), three job.merged, and every record. A terminal PR's comments
+  // (its test/block/kind detail) are not read — those facts are all on the PR object — save one: the newest merged job of a
+  // converted module with no work and no job open, whose test record is the module's standing pass (simulator G6 b). So one
+  // job.tests: dates.2's pass, right after its merge; orders has its job open, so none for it. The one open PR (orders.2)
   // emits a job.kind (its kind on its own separate key); the terminal PRs emit none.
   assert.equal(kinds.filter((k) => k === 'module.declared').length, 1);
   assert.equal(kinds.filter((k) => k === 'job.opened').length, 4);
   assert.equal(kinds.filter((k) => k === 'job.merged').length, 3);
   assert.equal(kinds.filter((k) => k === 'job.kind').length, 1);
-  assert.equal(kinds.filter((k) => k === 'job.tests').length, 0);
+  const d2 = gh.s.prs.find((p) => p.head.ref === 'job/dates.2').number;
+  const tests = svc.posted.filter((e) => e.kind === 'job.tests');
+  assert.deepEqual(tests.map((e) => e.body), [{ pr: d2, passed: true, count: 3, cause: 'unknown', ran_at: '2026-11-10T00:30Z' }]);
+  assert.equal(tests[0].key, jobKey('tests', d2, `${'h'.repeat(40)}:2026-11-10T00:30Z:pass:0`)); // the live send's key
+  const i = svc.posted.indexOf(tests[0]);
+  assert.deepEqual([svc.posted[i - 1].kind, svc.posted[i - 1].body], ['job.merged', { pr: d2 }]);
   assert.equal(kinds.filter((k) => k === 'record.put').length, PRODUCT_RECORDS.length);
   // the module list carries each module's converted state, worked out from the merged conversion jobs
   const mod = svc.posted.find((e) => e.kind === 'module.declared');
@@ -364,4 +370,87 @@ test('PR 8: import and reconcile are the rebuild path — converted from GitHub\
     assert.deepEqual(mod.body.modules.map((m) => [m.name, m.converted]), [['dates', false], ['orders', false]]);
     assert.ok(!seen.some((p) => /build-(states|plan)/.test(p)), seen.join(', '));
   }
+});
+
+// A module's standing pass (simulator G6 (b); decision 2, Done clause 3). Four converted modules: `alpha`, no work, its newest
+// job merged on a pass; `beta`, the same but an unmet requirement (work); `gamma`, a job open; `delta`, its newest job closed
+// unmerged. Only alpha's newest merged job's test record is read for its pass and sent, after its merge, under the live key.
+function passRepo() {
+  const mods = ['alpha', 'beta', 'gamma', 'delta'];
+  const files = { 'process.json': config({ state: { url: 'https://svc.example', product: 'proddy' }, slots: { default: 8, share: 2 } }), 'process/modules/order.txt': `${mods.join('\n')}\n` };
+  for (const m of mods) {
+    files[`process/modules/${m}.json`] = { name: m, files: [`src/${m}/`], tests: [`test/${m}/`], uses: [] };
+    files[`process/modules/${m}.md`] = m === 'beta' ? '- **R1** [met] one\n- **R2** [not yet met] two\n' : '- **R1** [met] one\n';
+  }
+  const root = makeRepo(files);
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  const gh = fakeGitHub();
+  converted(gh, mods); // merged conversions job/<m>.1, with no test record
+  create(gh, 'o/product', PRODUCT_RECORDS, () => {});
+  const job = (head, at, end, written) => {
+    const pr = gh.createPR('o/product', { head, base: 'tranche', title: head, draft: false });
+    Object.assign(pr, { created_at: at, ...end });
+    if (written) gh.addComment('o/product', pr.number, block(TEST_MARK, { commit: 'h'.repeat(40), scope: 'whole module', passed: 2, failed: 0, result: 'pass', fails_total: 0, written, run: `run-${pr.number}` }));
+    return pr;
+  };
+  const merged = (at) => ({ state: 'closed', merged_at: at, closed_at: at });
+  const a2 = job('job/alpha.2', '2026-11-10T00:00:00Z', merged('2026-11-10T01:00:00Z'), '2026-11-10T00:30Z');
+  job('job/beta.2', '2026-11-10T00:00:00Z', merged('2026-11-10T01:00:00Z'), '2026-11-10T00:30Z');
+  job('job/gamma.2', '2026-11-10T00:00:00Z', merged('2026-11-10T01:00:00Z'), '2026-11-10T00:30Z');
+  job('job/gamma.3', '2026-11-11T00:00:00Z', {}, null);
+  job('job/delta.2', '2026-11-10T00:00:00Z', merged('2026-11-10T01:00:00Z'), '2026-11-10T00:30Z');
+  job('job/delta.3', '2026-11-11T00:00:00Z', { state: 'closed', closed_at: '2026-11-11T01:00:00Z' }, null);
+  return { root, gh, a2: a2.number };
+}
+
+test('G6 b: import and reconcile send the standing pass of each converted module with no work, its newest merged job\'s record, read once', () => {
+  const svc = fakeImportService();
+  const { root, gh, a2 } = passRepo();
+  const reads = [];
+  const counted = { ...gh, comments: (slug, n) => { reads.push(n); return gh.comments(slug, n); } };
+  const { ctx } = ctxFor(root, counted, { serviceCall: svc.call });
+  assert.equal(importState(ctx, {}), 0);
+  const tests = svc.posted.filter((e) => e.kind === 'job.tests');
+  assert.deepEqual(tests.map((e) => [e.key, e.body, e.at]), [[jobKey('tests', a2, `${'h'.repeat(40)}:run-run-${a2}`),
+    { pr: a2, passed: true, count: 2, cause: 'unknown', ran_at: '2026-11-10T00:30Z', run: `run-${a2}` }, '2026-11-10T01:00:00Z']]);
+  // no pull request's comments are read twice in a run: the pass is read from the comments the converted check read
+  assert.equal(new Set(reads).size, reads.length, reads.join(','));
+  // with the machine's merged-kinds file warm (a second run), the pull requests read are the open job's and alpha's pass
+  // alone (the shared-state issue's comments are the records)
+  reads.length = 0;
+  assert.equal(importState(ctx, {}), 0);
+  const open = gh.s.prs.find((p) => p.head.ref === 'job/gamma.3').number;
+  const issue = gh.s.issues[0].number;
+  assert.deepEqual(reads.filter((x) => x !== issue).sort((x, y) => x - y), [a2, open].sort((x, y) => x - y));
+  // reconcile sends the same fact with no time: a duplicate of import's
+  const n = svc.posted.length;
+  assert.equal(reconcileState(ctx), 0);
+  const again = svc.posted.slice(n).filter((e) => e.kind === 'job.tests');
+  assert.deepEqual(again.map((e) => [e.key, e.at ?? null]), [[tests[0].key, null]]);
+});
+
+test('G6 b: folded by the store, the imported pass settles alpha at a round boundary; the others stay in the plan', async () => {
+  const { fold, apply } = await import('../../service/src/reducer.mjs');
+  const { buildPlan } = await import('../../service/src/views.mjs');
+  const svc = fakeImportService();
+  const { root, gh } = passRepo();
+  const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
+  importState(ctx, {});
+  const seen = new Set();
+  const events = svc.posted.filter((e) => !seen.has(e.key) && seen.add(e.key)).map((e, i) => ({ seq: i + 1, at: e.at, kind: e.kind, body: e.body, key: e.key, actor: null }));
+  const s = fold(events);
+  // each conversion merged (merged-frozen); the later jobs reach a frozen module, as an import's facts always have
+  assert.deepEqual(['alpha', 'beta', 'gamma', 'delta'].map((m) => s.modules[m].build_state), ['merged-frozen', 'merged-frozen', 'merged-frozen', 'merged-frozen']);
+  // ARCH's round opens (their round records): the boundaries
+  const open = (n) => apply(s, { seq: events.length + n, at: `2026-12-0${n}T00:00:00Z`, kind: 'record.put', key: `round-${n}`, actor: null, body: { key: 'round', data: { data: { tranche: 't1', round: n, since: `2026-12-0${n}T00:00:00Z`, modules: [] }, words: '' } } });
+  // the first: alpha's second job opened, in the import's one span with no boundary, on the module its conversion froze, which
+  // the machine marks reentry_pending (Done clause 6); this boundary takes it into the plan and clears the mark
+  open(1);
+  assert.deepEqual(['alpha', 'beta', 'gamma', 'delta'].map((m) => s.modules[m].build_state), ['needs-work', 'needs-work', 'needs-work', 'needs-work']);
+  assert.equal(s.modules.alpha.reentry_pending, false);
+  // the next: alpha settles on its newest merged job's pass and leaves the plan; beta (its pass not read: it has work), gamma
+  // (a job open) and delta (its newest job closed) stay in it
+  open(2);
+  assert.deepEqual(['alpha', 'beta', 'gamma', 'delta'].map((m) => s.modules[m].build_state), ['settled', 'needs-work', 'needs-work', 'needs-work']);
+  assert.deepEqual(buildPlan(s).plan.map((e) => e.module), ['beta', 'gamma', 'delta']);
 });
