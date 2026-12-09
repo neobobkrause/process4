@@ -171,7 +171,15 @@ function usesSwitch(q, s, module, set, plan, branch = null) {
       for (const n of rowNames(JSON.parse(text))) q('INSERT INTO uses_names (row, module, sid, name, item) VALUES (?, ?, ?, ?, ?)', row, module, set, n.name, n.item);
     }
   } else if (p.ok) {
-    for (const id of p.removed) { q('DELETE FROM uses_rows WHERE id = ?', id); q('DELETE FROM uses_names WHERE row = ?', id); }
+    // The removed rows and their names, each in one statement found by the base set: uses_names has no index on `row`, so a
+    // delete by row alone read the whole table (every module's names, ~2.5 M on civicsmith) once a removed row, and a change
+    // removing a few hundred rows ran past the object's 30 s of CPU (civicsmith, 9 Dec 19:27; process/research/
+    // store-stalls-09dec.md, "The names scan").
+    if (p.removed.length) {
+      const ids = JSON.stringify(p.removed);
+      q('DELETE FROM uses_rows WHERE id IN (SELECT value FROM json_each(?))', ids);
+      q('DELETE FROM uses_names WHERE module = ? AND sid = ? AND row IN (SELECT value FROM json_each(?))', module, cur.base, ids);
+    }
     q('UPDATE uses_rows SET sid = ? WHERE module = ? AND sid = ?', set, module, cur.base);
     q('UPDATE uses_names SET sid = ? WHERE module = ? AND sid = ?', set, module, cur.base);
     for (const [id, , data] of p.kept) if (data) q('UPDATE uses_rows SET data = ? WHERE id = ?', data, id);
