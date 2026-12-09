@@ -113,3 +113,13 @@ The classification, and what each now is:
 - **X7 — dropped** by his word (point 3 above).
 
 His "Decision: do 4, 5, 6, 7, 9," (9 Dec, in #78's session; item 6 being X1, X2, X3, X5 and X6) is the go for these.
+
+Done (PR 747, 9 Dec): **X1** — the store answering "no charter" is known, not unknown: the default purpose stands and
+ordinary work is handed out; only an unreadable store still holds (decision 6). It supersedes the fail-safe hold of
+`build-plan-implementation-plan-06dec.md` (PR 5 finding (f)) and `build-plan-state-machine-05dec.md`. One consequence: a
+store rebuilt from GitHub has lost a charter that was set, so the default stands until ARCH sets the plan again.
+**X2** — the path was live: an oversized notice in a job block became one `whole` reason and a full re-run; now the reasons
+spill into part comments on the job's pull request, read back as one; `whole` remains only for a reason that cannot fit.
+**X6** — reproduced from civicsmith's log: about 683 facts sent by older tools under the same keys with older bodies (634
+openings, 47 merges, a few runs) answered 409 on every run, though the store showed the same facts. `reconcile` now reads the
+store's state once and sends only what it lacks; a real conflict is said once and kept. **X5** — folded (design 02b §9).
