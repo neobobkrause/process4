@@ -284,9 +284,11 @@ export function storeFrozen(view, module) {
 //    GitHub shows no open pull request, still open (fail-safe: the store's open job holds the module until its close reaches
 //    the store — reconcile repairs a lost one);
 //  - merged-frozen, or a module at/before the merge-frontier, with work: `frozen` — no job this round (the machine refuses one
-//    on a frozen module), carried into the next round; settled with work: `settled` — the store lacks the change, which
-//    next-job / round open tell it (storeSignals) before reading it again (one it holds reentry_pending is told); at a round
-//    boundary (round open) nothing is marked frozen: the frontier resets there; superseded: finished (its successors carry it).
+//    on a frozen module), carried into the next round; settled with work: `settled` — the store was never told of the work
+//    (each act that gives work tells it as it happens: requirementSignals, waitingSignals, notify; so only a fact that reached
+//    GitHub outside the tool, such as a merge not made by `p4 merge`), no job (the machine refuses one on a settled module) and
+//    the hold named (one it holds reentry_pending was told, and re-enters at the boundary); at a round boundary (round open)
+//    nothing is marked frozen: the frontier resets there; superseded: finished (its successors carry it).
 // A module the store does not declare is the facts' (the machine does not track it until its first push declares it, which
 // adopts the open job, reducer v12); so is an open job the store does not track (opened before PR 8, or by hand).
 const STORE_OPEN = new Set(['in-progress', 'ready-to-merge']);
@@ -320,7 +322,7 @@ function followStore(view, g) {
   if (!frozen && !untold) return g;
   const f = view.store.frontier;
   const at = bs === 'merged-frozen' ? 'merged this round' : `at/before the merge-frontier (${f?.module}, pull request ${f?.pr})`;
-  const why = frozen ? `frozen in the store, ${at}: its work waits for the next round` : 'the store holds it settled until it is told of this work';
+  const why = frozen ? `frozen in the store, ${at}: its work waits for the next round` : 'the store holds it settled: it was not told of this work';
   return { ...g, ...(frozen ? { frozen: true } : {}), ...(untold ? { settled: true } : {}), why: `${g.why}; ${why}` };
 }
 
@@ -348,26 +350,60 @@ export function finishedIn(view, module) {
   return { finished: false, why: e.why };
 }
 
-// The change-signals the store lacks (PR 8): for each module the store holds settled while the facts give it work, one fact
-// telling the store of it — requirement.changed for an unmet requirement or a change of meaning, notice.arrived for a notice,
-// walk.flaw for a flaw — so the machine re-enters it (needs-work; or, at/before the merge-frontier, reentry_pending for the
-// next round) instead of the picker handing out a job the machine refuses or the work stranding. The tool is the store's only
-// writer: this is the fact a requirement change or a recorded flaw should have sent. Keyed by the module, the round and the
-// work's content, so a re-run collapses and the same work found again in a later round is told again.
+// The facts that give a module work, told to the store as they happen (the build-plan redesign, decision 3, item 5: every fact
+// that changes the build state flows in through the tool as it happens, not re-derived-and-compared). They replace the
+// change-signals next-job and round open once derived from the facts and compared with the store (PR 8's storeSignals). The
+// machine takes each as a change-signal: a settled module re-enters (needs-work; or, at/before the merge-frontier,
+// reentry_pending for the next round), a merged-frozen one carries reentry_pending, a module whose job is open records it.
+// Each key names the act and the content, so a re-run of the command collapses. `hash` gives a hex digest of a text.
 const SIGNAL_CAP = 20;
-export function storeSignals(view, states, hash) {
+const UNMET = /^- \*\*(R\d+)\*\* \[not yet met\].*$/gm;
+const unmetLines = (text) => [...(text || '').matchAll(UNMET)].map((m) => [m[1], m[0].trim()]);
+
+/**
+ * A requirement not yet met is work where the tranche's scope holds it (workOf), so two acts make one work: a merge into the
+ * tranche branch that writes it into the module's requirements file (new, reworded, or put back to not yet met: build text 2,
+ * section 4), and a round record whose scope takes it in. For each module whose requirements not yet met within the scope
+ * gain a line, one requirement.changed naming them. A line marked met, or deleted, sends nothing: the work shrinks, and the
+ * machine takes any requirement.changed as a re-entry (a job's own marking would re-enter its module).
+ * `before`/`after`: module -> its requirements text before and after the act; `holdsBefore`/`holdsAfter`: the scope before and
+ * after (scopeOf; null: every requirement); `act`: the act's name in the key (the merge commit, or the scope written).
+ */
+export function requirementSignals(modules, { before, after, holdsBefore = null, holdsAfter = holdsBefore, act, hash }) {
   const out = [];
-  const r = view.round || {};
-  for (const s of states.filter((x) => x.settled)) {
-    const w = workOf(view, s.module);
-    const lines = workLines(w).slice(0, SIGNAL_CAP);
-    const first = w.mine[0];
-    let kind; let body;
-    if (w.reqs.length || first?.kind === 'meaning') { kind = 'requirement.changed'; body = { module: s.module, req: w.reqs[0] || first.item, work: lines }; }
-    else if (first?.kind === 'notice') { kind = 'notice.arrived'; body = { module: s.module, provider: first.from ?? null, pr: first.merged ?? null, items: [], places: [] }; }
-    else { kind = 'walk.flaw'; body = { module: s.module, flaw: first?.flaw ?? null, link: first?.link ?? null, work: lines }; }
-    const key = `store.signal:${kind}:${s.module}:${r.tranche ?? '-'}:${r.round ?? '-'}:${hash(JSON.stringify(body)).slice(0, 16)}`;
-    out.push({ module: s.module, lines, event: { key, kind, body } });
+  for (const module of modules) {
+    const had = new Set(unmetLines(before[module]).filter(([r]) => inScope(holdsBefore, module, r)).map(([, l]) => l));
+    const fresh = unmetLines(after[module]).filter(([r, l]) => inScope(holdsAfter, module, r) && !had.has(l)).map(([r]) => r);
+    if (!fresh.length) continue;
+    const body = { module, req: fresh[0], work: fresh.slice(0, SIGNAL_CAP) };
+    out.push({ module, lines: fresh, event: { key: `requirement.changed:${module}:${act}:${hash(JSON.stringify(body)).slice(0, 16)}`, kind: 'requirement.changed', body } });
+  }
+  return out;
+}
+
+// One waiting-work entry as a text that does not depend on its fields' order, so an entry written back unchanged is the same.
+const entryText = (x) => JSON.stringify(x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x);
+
+/**
+ * The waiting work ARCH places by `state write waiting-work` — a walk flaw (build text 3, section 6), a flaw a job handed back
+ * (design part 2, section 3), a change of meaning ARCH names (design part 2, section 7) — told as it is placed: for each entry
+ * the record gains (`had` the record's work before, `now` after), walk.flaw for a flaw (the store's one flaw fact) and
+ * requirement.changed for a change of meaning, as storeSignals sorted them. A notice is notify's, which tells the store as it
+ * writes it (jobevents.mjs sendNotices), so none is sent here. Keyed by the module, the round (`round`, the round record's
+ * data) and the entry, so a re-run, or the entry written back unchanged, collapses.
+ */
+export function waitingSignals(had, now, round, hash) {
+  const seen = new Set((Array.isArray(had) ? had : []).map(entryText));
+  const r = round || {};
+  const out = [];
+  for (const x of Array.isArray(now) ? now : []) {
+    if (!x || typeof x.module !== 'string' || x.kind === 'notice' || seen.has(entryText(x))) continue;
+    seen.add(entryText(x));
+    const at = `${r.tranche ?? '-'}:${r.round ?? '-'}:${hash(entryText(x)).slice(0, 16)}`;
+    const event = x.kind === 'meaning'
+      ? { key: `requirement.changed:${x.module}:meaning:${at}`, kind: 'requirement.changed', body: { module: x.module, req: x.item ?? null, work: [describe(x)] } }
+      : { key: `walk.flaw:${x.module}:${at}`, kind: 'walk.flaw', body: { module: x.module, flaw: x.flaw ?? null, link: x.link ?? null, work: [describe(x)] } };
+    out.push({ module: x.module, lines: [describe(x)], event });
   }
   return out;
 }
