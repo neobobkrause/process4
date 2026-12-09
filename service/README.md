@@ -8,8 +8,10 @@ words, the charter, session ids — and a mirror of GitHub facts.
 Each product's Durable Object holds an **append-only event log**. The derived state (the merge queue, anomalies, the
 next work, owed acts, a role's brief, records) is **folded from that log by a pure reducer** `(state, event) -> state`
 (`src/reducer.mjs`); the views (`src/views.mjs`) are pure functions of the folded state and a time. The object keeps
-the folded state in memory and in one snapshot row; a change to the reducer's meaning bumps `REDUCER_VERSION`, and the
-object refolds the whole log on its next start (the schema migration). Every view takes `now=` (for "how long") and
+the folded state in memory and as many small rows (`src/staterows.mjs`): each entry of a growing map (jobs, modules,
+sessions, the uses index, ...) and of an append-only list is its own row, written only when an event changes it, the rest
+one small core row; GET `/stats` reports what is kept and written (`state`). A change to the reducer's meaning bumps
+`REDUCER_VERSION`, and the object refolds the whole log on its next start (the schema migration). Every view takes `now=` (for "how long") and
 `asof=` (the log folded up to a past time). The Worker checks a bearer key (SHA-256 against a role: reader, writer,
 import) and hands each request to the product's object, which stamps every event with its own clock and writes each
 one whole inside a single synchronous transaction, so concurrent writers cannot interleave.
