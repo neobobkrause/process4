@@ -84,6 +84,12 @@ record (PR 2144). To fix after the store fixes: a way for ARCH to add the correc
   762's `row IN (SELECT value FROM json_each(?))`, a single pass on node:sqlite and local workerd, was run by the live store
   as a search per removed row (inferred, not seen: the plan is not readable there). Lesson: on the live store, write deletes
   and updates that key on the rowid or a whole index, whatever a local plan shows; the meter is the check.
+- **Big saves still failed on the job's side (owner, 20:3x).** filings 19:57-20:00 and 20:10-20:14: the store recorded each
+  (its final step 6.9 s at 20:00:16, 5.7 s at 20:14:20) after civicsmith's tool (c977775: 3 s, no retry, no read-back
+  after the last part) had given up; the 20:19 re-run took ~2.5 min end to end. Fixed store-side, no move: a change set of
+  20,000 rows or more is formed by the object's alarm right after its last part, its writer answered at once; readers read
+  the module's previous set for those seconds. Then filings' 83 k rows: 74% takes-in, which no reader reads (stopping them
+  is the next tool change).
 - **Left:** a job's first push of a module with a current set still copies its kept rows a row at a time (a 20 k-row set:
   1.5 s; no scan); and a change shifts the place of every later row, so B's move rewrites their data a row at a time. Both
   grow with the module, not with the store; watch the logs for requests over 5 s and bound them if any appears.

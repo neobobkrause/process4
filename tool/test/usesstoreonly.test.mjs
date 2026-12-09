@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import { close, drop, merge, push } from '../lib/commands.mjs';
 import { sendUsesProjections } from '../lib/jobevents.mjs';
 import { checkCmd, notifyCmd, relatedCmd } from '../lib/notify.mjs';
-import { sendMergedUses, usesCmd, writeUsesFiles } from '../lib/usescmd.mjs';
+import { sendMergedUses, usesCmd, usesRefresh, writeUsesFiles } from '../lib/usescmd.mjs';
 import { testCmd } from '../lib/testrun.mjs';
 import { allDirectUsesAt } from '../lib/uses.mjs';
 import { fillSide, storeMode, usesDiffer, usesFor, usesReader } from '../lib/usesread.mjs';
@@ -201,7 +201,7 @@ test('store mode: every form is read from the store\'s sets, never from the uses
   git(['checkout', '-q', 'main'], { cwd: x.root });
 });
 
-test('store mode: push sends the uses it computes as the branch\'s set, whole but the written stamp, and commits no uses file; pushed again unchanged, nothing; uses <m> prints it and writes nothing', () => {
+test('store mode: push sends the uses it computes as the branch\'s set, whole but the written stamp and takesIn, and commits no uses file; pushed again unchanged, nothing; uses <m> prints it and writes nothing', () => {
   const x = migrated();
   const { ctx, out } = fresh(x);
   git(['checkout', '-q', '-b', 'job/orders.4'], { cwd: x.root });
@@ -215,7 +215,7 @@ test('store mode: push sends the uses it computes as the branch\'s set, whole bu
   const head = sent.at(-1);
   assert.deepEqual([head.kind, head.body.branch, head.body.commit, 'blob' in head.body], ['uses.set', 'job/orders.4', sha, false]);
   assert.ok(!head.body.head.keys.includes('written'), 'no written stamp');
-  assert.ok(head.body.head.keys.includes('packages') && head.body.head.keys.includes('takesIn'), 'whole: not cut down (G3)');
+  assert.ok(head.body.head.keys.includes('packages') && !head.body.head.keys.includes('takesIn'), 'whole (G3) but takesIn, which no reader reads from the store');
   const held = wholeOf(x.svc, 'orders', '&branch=job/orders.4');
   assert.equal(held.written, undefined);
   assert.ok(held.outside.every((o) => 'tests' in o), 'a place keeps its tests');
@@ -257,6 +257,29 @@ test('store mode: push puts the commits on GitHub before it sends the uses, so a
   assert.equal(push(ctx, { _: [] }), 0);
   assert.equal(usesEvents(x.svc.posted.slice(n)).at(-1).body.branch, 'job/orders.5');
   git(['checkout', '-q', 'main'], { cwd: x.root });
+});
+
+test('uses refresh: every current set sent again from the tip\'s code in the store\'s form, without takes-in; one held as read is left; a re-run sends nothing', () => {
+  const x = migrated();
+  const held = (m) => wholeOf(x.svc, m);
+  const had = Object.fromEntries(MODULES.map((m) => [m, held(m)]).filter(([, f]) => f));
+  assert.ok(Object.values(had).some((f) => 'takesIn' in f), 'the migration stored takes-in');
+  const { ctx, out } = fresh(x);
+  assert.equal(usesRefresh(ctx, { 'dry-run': true }), 0);
+  assert.ok(out.some((l) => /^uses refresh at tranche [0-9a-f]{10}: \d+ to send/.test(l)), out.join('\n'));
+  const n = x.svc.posted.length;
+  const r = fresh(x);
+  assert.equal(usesRefresh(r.ctx, {}), 0);
+  assert.ok(usesEvents(x.svc.posted.slice(n)).length > 0, 'sent');
+  for (const m of Object.keys(had)) {
+    const now = held(m);
+    assert.ok(!('takesIn' in now), `${m} holds no takes-in`);
+    const { takesIn, written, ...rest } = had[m];
+    assert.deepEqual(now, rest, `${m}: the same data but takes-in`);
+  }
+  const k = x.svc.posted.length;
+  assert.equal(usesRefresh(fresh(x).ctx, {}), 0);
+  assert.deepEqual(usesEvents(x.svc.posted.slice(k)), [], 're-run: nothing sent');
 });
 
 test('store mode: a merge makes the branch\'s sets current, and reads at the merge commit, from its code, a module the merge changed with no set on its branch, sent as current with no blob', () => {

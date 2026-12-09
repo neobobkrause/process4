@@ -23,7 +23,7 @@ import { interfaceRecord } from './notice/iface.mjs';
 import { readerVersion, whileFilesStay } from './notice/ts.mjs';
 import { isCopiesPath, readUses, sameUses, usesPath, writeUses } from './usesfile.mjs';
 import { fillFolder, folderReader, storeMode, storeUnread, usesFor, usesReader } from './usesread.mjs';
-import { branchSet, storeSet } from './usesstore.mjs';
+import { branchSet, storeForm, storeSet } from './usesstore.mjs';
 import { sendBranchData, sendSet, sendUsesEvent, sendUsesMerged, usesIndexOf } from './jobevents.mjs';
 import { notRecorded } from './stateservice.mjs';
 import { writeOut } from './notify.mjs';
@@ -207,7 +207,7 @@ export function writeUsesFiles(ctx, branch, { job = null, base = null, readers =
       // `cleared`: a conversion job has written this module's file, clearing what places it could (the owner's decision
       // 2-C phased per module, 7 Dec 2026); from then its places that name no module tell no one. Kept once set.
       if (old?.cleared || (conversion && id === job)) data.cleared = true;
-      if (sameUses(old, data)) continue;
+      if (store ? sameUses(old && storeForm(old), storeForm(data)) : sameUses(old, data)) continue;
       written.push({ module: id, file: store ? null : writeUses(root, id, data, { cfg: headTree.cfg }), data });
     }
   } finally {
@@ -285,7 +285,7 @@ export function usesCmd(ctx, moduleId) {
     const { data, reading } = usesReading(tree, moduleId, head.code === 0 ? head.stdout.trim() : null, { read: usesReader(ctx, { current: true }) });
     ctx.log(printedUses(reading));
     const was = usesFor(ctx, [moduleId], checkoutAtOf(ctx.root)).get(moduleId);
-    ctx.log(`${was ? (sameUses(was, data) ? 'the same as' : 'differs from') : 'none is'} the set the store holds for ${moduleId}, from the code in the checkout; nothing written (the store holds the uses data: push sends it)`);
+    ctx.log(`${was ? (sameUses(storeForm(was), storeForm(data)) ? 'the same as' : 'differs from') : 'none is'} the set the store holds for ${moduleId}, from the code in the checkout; nothing written (the store holds the uses data: push sends it)`);
     return 0;
   }
   const { data, reading } = usesReading(tree, moduleId, head.code === 0 ? head.stdout.trim() : null);
@@ -360,4 +360,64 @@ export function sendMergedUses(ctx, { branch, pr, commit, head }, { did = null, 
   }
   if (sent.length) ctx.log(`the uses of ${sent.join(', ')} read at the merge commit ${commit.slice(0, 10)} and sent to the store as current`);
   return { merged: true, sent };
+}
+
+/**
+ * `uses refresh [--modules <a,b>] [--dry-run]` (store mode; the owner's word of 9 Dec 2026, process/decisions/uses-records.md):
+ * reads every module (or those named) from its code at the tranche branch's tip and sends it as its current set in the
+ * store's form (usesstore.mjs storeForm: no `written`, no `takesIn`), as a change against the set the store holds, so the
+ * rows no reader reads go from the store's tables, and the set they were held in is retired to stubs in its log. A module the
+ * store holds that very data for is left as it is; a converted module keeps its `cleared` mark; a module whose current set
+ * was read at a commit the tip does not hold (a merge since the tip was read) is left for that merge, so nothing newer is
+ * overwritten. Re-runnable: a re-run sends only what still differs. Run with no job pushing or merging (at a move, slots 0).
+ * Prints each module sent, left or refused, and the rows before and after; exit 1 where a set was not recorded.
+ */
+export function usesRefresh(ctx, a = {}) {
+  if (!storeMode(ctx)) fail('uses refresh is for a product whose uses data is held in the store alone (store mode)');
+  const root = ctx.root;
+  const cfg = loadConfig(root) || {};
+  const call = { call: ctx.serviceCall };
+  const line = cfg.tranche_branch || 'main';
+  const remote = git(['ls-remote', '--heads', 'origin', `refs/heads/${line}`], { cwd: root, allowFail: true });
+  const tip = remote.code === 0 ? remote.stdout.split(/\s/)[0] : '';
+  if (!/^[0-9a-f]{40}$/.test(tip)) fail(`the tip of ${line} could not be read`);
+  const has = (sha) => git(['cat-file', '-e', `${sha}^{commit}`], { cwd: root, allowFail: true }).code === 0;
+  if (!has(tip)) git(['fetch', '-q', 'origin', `refs/heads/${line}`], { cwd: root, allowFail: true });
+  if (!has(tip)) fail(`the tip of ${line} (${tip.slice(0, 10)}) could not be fetched`);
+  const named = typeof a.modules === 'string' ? a.modules.split(',').map((x) => x.trim()).filter(Boolean) : null;
+  const tmp = mkdtempSync(join(tmpdir(), 'p4-uses-refresh-'));
+  const sent = []; const same = []; const left = []; const none = [];
+  let before = 0; let after = 0;
+  try {
+    const tree = loadTree(writeOut(root, tip, tmp));
+    const all = tree.modules.map((m) => m.id);
+    const unknown = (named || []).filter((m) => !all.includes(m));
+    if (unknown.length) fail(`no module is named ${unknown.join(', ')} at ${line}'s tip`);
+    const ids = named || all;
+    const idx = usesIndexOf(ctx, cfg) || fail('the store\'s uses index could not be read');
+    fillFolder(ctx, tree.root, tree.cfg, ids, { current: true }, { all: true });
+    const read = readAllUses(tree, ids, tip, join(tmp, 'uses-read'));
+    for (const m of ids) {
+      let held;
+      try { held = storeSet(cfg, call, m); } catch (e) { throw notRecorded(`the uses set of ${m} (its set in the store could not be read)`, e); }
+      if (!held || held.none) { none.push(m); continue; }
+      const at = held.entry?.commit;
+      if (/^[0-9a-f]{40}$/.test(at || '')) {
+        if (!has(at)) git(['fetch', '-q', 'origin', at], { cwd: root, allowFail: true });
+        if (!has(at) || git(['merge-base', '--is-ancestor', at, tip], { cwd: root, allowFail: true }).code !== 0) { left.push(m); continue; }
+      }
+      const data = read.get(m);
+      if (held.head?.values?.cleared === true) data.cleared = true;
+      const set = branchSet(m, { branch: null, commit: tip, data, held, pending: idx.pending?.[m], store: true });
+      if (set.unchanged) { same.push(m); continue; }
+      before += held.ids.length; after += set.rows;
+      if (!a['dry-run']) sendSet(ctx, cfg, set, `the uses set of ${m} at ${tip.slice(0, 10)}`, sent.length ? `${sent.length} module(s) refreshed` : null);
+      sent.push(m);
+      ctx.log(`${a['dry-run'] ? 'would send' : 'sent'} ${m}: ${held.ids.length} rows held, ${set.rows} in its new set${set.delta ? ' (as a change)' : ' (whole)'}`);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  ctx.log(`uses refresh at ${line} ${tip.slice(0, 10)}: ${sent.length} ${a['dry-run'] ? 'to send' : 'sent'} (${before} rows held, ${after} after), ${same.length} held already as read${left.length ? `, ${left.length} left for a merge newer than the tip (${left.join(', ')})` : ''}${none.length ? `, ${none.length} with no current set (${none.join(', ')})` : ''}`);
+  return 0;
 }
