@@ -116,7 +116,7 @@ Listing of pricing
 | `type error in its code` | Its code no longer matches its stated types: an error it did not have. Its code changed while the same errors stand is none | Its users |
 | `meaning changed` | ARCH named, or the pull request declared, a change of meaning | Its users |
 | `<module> now answers the same name` | A second module answers an operation's name | That operation's users |
-| `<provider> <name> now reaches it through a re-export` | A module hands the provider on by `export *`, and the provider has a new item of a name some uses file reaches through that module (`resolves: { via }`) | That name's users through that module |
+| `<provider> <name> now reaches it through a re-export` | A module hands the provider on by `export *`, and the provider has a new item of a name some uses set reaches through that module (`resolves: { via }`) | That name's users through that module |
 
 ```
 Notice for a change to pricing (TypeScript 5.6.3)

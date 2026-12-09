@@ -131,6 +131,11 @@
 // flagged stale (s.uses_stale) until a set read at the merge arrives. `uses.closed {branch}` drops the branch's sets. These
 // three maps are made only when such an event comes, so a log without them folds to the very state it folded to before (no
 // version bump; the uses tables' form is unchanged too).
+// (v19, unchanged) A change-signal answered by a later verdict (9 Dec; the tool now tells each change of work as it happens):
+// at a round boundary, a `finished` verdict in a round record the store took after a module's newest signal no longer lets that
+// signal refute DONE (doneOf). Without it a signal sent while a new tranche's round held every requirement, its scope then
+// narrowed, kept the module needs-work in the store for ever while the tool said finished. It reads only a log holding a signal
+// followed by such a verdict; civicsmith's holds none that it changes (compat-civicsmith.test.mjs), so no version bump.
 // (v19, unchanged) A module's standing pass (simulator G6 (b), 9 Dec): a test fact for a job already merged or closed is
 // kept on the job's row at its run's own time and steps no machine (job.tests below); `state import`/`reconcile` send one
 // for the newest merged job of each converted module with no work, so doneOf can prove Done clause 3 for a module converted
@@ -277,13 +282,19 @@ const beforeFrontier = (s, module) => {
 //   proves (3) itself only by the module's newest job (other than a nothing-to-change close) having MERGED on a standing pass
 //   (its run sent live by `p4 test`, or, for a module converted before the store held its runs, read from that job's test
 //   record by `state import`/`reconcile` and kept on the ended job: job.tests).
-function doneOf(s, module, evidence = null) {
+// A `finished` verdict in a round record the store took AFTER the signal (`evidenceAt`, that record's event time, on the store's
+// own clock as signal_at is) settles the question the signal raised: the tool wrote it from the facts after the signal, so the
+// work the signal named is gone or out of the tranche's scope (a new tranche's round holds every requirement until ARCH writes
+// its scope, and a narrowing removes what it took in; the tool tells a change of work as it happens: round.mjs
+// requirementSignals). A `has work` verdict, a verdict as old as the signal or older, or none, leaves the signal refuting.
+function doneOf(s, module, evidence = null, evidenceAt = null) {
   const m = s.modules[module];
   if (!m || !m.converted || m.notice_open || m.reentry_pending) return false;
   const jobs = jobsOfModule(s, module);
   if (jobs.some((j) => j.state === 'open')) return false;
   const newest = jobs[0] || null;
-  if (m.signal_at && (!newest || ms(m.signal_at) > ms(newest.opened.at))) return false;
+  const answered = evidence === true && evidenceAt != null && m.signal_at && ms(evidenceAt) > ms(m.signal_at);
+  if (m.signal_at && (!newest || ms(m.signal_at) > ms(newest.opened.at)) && !answered) return false;
   if (evidence === false) return false;
   if (evidence === true) return true;
   const proof = jobs.find((j) => !(j.state === 'closed' && j.nothing_to_change));
@@ -358,7 +369,7 @@ function roundBoundary(s, ev, id) {
   for (const name of Object.keys(s.modules)) {
     const m = s.modules[name];
     if (!m.build_state) continue;
-    const res = routeStep(s, name, 'round.advanced', { tranche, round }, { done: doneOf(s, name, name in evidence ? evidence[name] : null) }, ev, null);
+    const res = routeStep(s, name, 'round.advanced', { tranche, round }, { done: doneOf(s, name, name in evidence ? evidence[name] : null, ev.at) }, ev, null);
     if (res && res.changed) (res.build_state === 'settled' ? resolved.settled : resolved.needs_work).push(name);
   }
   s.round = { tranche, round, since: id.since || ev.at, at: ev.at, resolved };
