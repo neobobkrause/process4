@@ -387,7 +387,7 @@ test('uses index: a module\'s rows in slices; read once complete, by provider (a
   assert.ok((await c.usesRows({ names: 'dates' })).rows.every((x) => x.set === later.set));
   // a malformed part is refused before anything is written
   await assert.rejects(c.append('uses.slice', { ...orders.events[0].body, slice: 5, of: 2 }, { key: 'uses.slice:bad:1' }), (e) => e.status === 400);
-  await assert.rejects(c.append('uses.set', { ...orders.events.at(-1).body, blob: null }, { key: 'uses.set:bad:1' }), (e) => e.status === 400);
+  await assert.rejects(c.append('uses.set', { ...orders.events.at(-1).body, blob: 'not-an-object-id' }, { key: 'uses.set:bad:1' }), (e) => e.status === 400);
 });
 
 test('uses index: no per-module size limit — a uses file over 1 MB goes as slices each well under the one-event limit, pages back, and a rebuild from the log gives the same tables', async () => {
@@ -525,7 +525,7 @@ test('uses corrections (1) and (3): a change set is formed by the object, checke
 test('uses branch sets through the object: caps, a branch change set formed by the object, the module by branch, merged, by pr and side, identities, notify.done, a rebuild', async () => {
   const { wholeSet, changeSet, usesFile: file } = await import('./usesmem.mjs');
   const c = w('usesbr');
-  assert.deepEqual((await c.uses()).caps, { branch_sets: 1 });
+  assert.deepEqual((await c.uses()).caps, { branch_sets: 1, copy: 1, store_only: 1 });
   const a = wholeSet('orders', C1, B1, file('orders', 20));
   await send(c, a.events);
   const b = changeSet('orders', C2, null, a.set, file('orders', 20), file('orders', 20, 4), { branch: 'work/x' });

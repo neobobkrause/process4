@@ -164,6 +164,9 @@ export const KINDS = new Set([
   'uses.set', 'uses.slice', 'uses.current',
   // A branch's uses sets made current at its merge, dropped at its close, or a module with none on it (uses data out of GitHub).
   'uses.merged', 'uses.closed', 'uses.none',
+  // The uses data in the store only (build step (ii), 9 Dec): one line's sets pointed at from another (current to `main` at a
+  // tranche's merge into main; `main`'s to a drop branch), and the mark that the product's uses data has moved into the store.
+  'uses.copy', 'uses.migrated',
 ]);
 
 export const initial = () => ({
@@ -495,11 +498,11 @@ export function validate(kind, b) {
     case 'uses.set':
       req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && typeof b.commit === 'string' && HEX.test(b.commit)
         && typeof b.reader_version === 'string' && b.reader_version && b.reader_version.length <= 100
-        && (typeof b.blob === 'string' ? HEX.test(b.blob) : b.blob == null && b.branch != null) && typeof b.set === 'string' && SET.test(b.set)
+        && (typeof b.blob === 'string' ? HEX.test(b.blob) : b.blob == null) && typeof b.set === 'string' && SET.test(b.set)
         && Number.isInteger(b.slices) && b.slices >= 0 && b.slices <= 100000 && Number.isInteger(b.rows) && b.rows >= 0
         && b.head && typeof b.head === 'object' && Array.isArray(b.head.keys) && branchOk(b.branch)
         && (b.digest == null || (typeof b.digest === 'string' && DIGEST.test(b.digest)))
-        && (b.base == null || (typeof b.base === 'string' && SET.test(b.base) && b.base !== b.set && typeof b.digest === 'string')), 'uses.set: {module, commit, reader_version, blob, set, slices, rows, head: {keys, values, lists}, base?, digest?, branch?} (blob may be left out on a branch)');
+        && (b.base == null || (typeof b.base === 'string' && SET.test(b.base) && b.base !== b.set && typeof b.digest === 'string')), 'uses.set: {module, commit, reader_version, blob, set, slices, rows, head: {keys, values, lists}, base?, digest?, branch?} (blob may be left out)');
       break;
     case 'uses.slice':
       req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && typeof b.commit === 'string' && HEX.test(b.commit)
@@ -514,6 +517,11 @@ export function validate(kind, b) {
     case 'uses.merged': req(branchOk(b.branch) && b.branch != null && b.pr != null && typeof b.commit === 'string' && HEX.test(b.commit) && typeof b.head === 'string' && HEX.test(b.head), 'uses.merged: {branch, pr, commit, head}'); break;
     case 'uses.closed': req(branchOk(b.branch) && b.branch != null, 'uses.closed: {branch}'); break;
     case 'uses.none': req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && branchOk(b.branch) && b.branch != null, 'uses.none: {module, branch}'); break;
+    case 'uses.copy': req(branchOk(b.from) && branchOk(b.to) && b.to != null && b.to !== b.from && typeof b.commit === 'string' && HEX.test(b.commit)
+      && Array.isArray(b.modules) && b.modules.length <= 5000 && b.modules.every((m) => typeof m === 'string' && /^[a-z0-9-]{1,100}$/.test(m)),
+      'uses.copy: {from (a branch, or null: the current sets), to: a branch, commit (the merge into main, or the drop\'s), modules: [...]}'); break;
+    case 'uses.migrated': req(typeof b.tip === 'string' && HEX.test(b.tip) && (b.main == null || (typeof b.main === 'string' && HEX.test(b.main))) && Number.isInteger(b.modules) && b.modules >= 0,
+      'uses.migrated: {tip: a commit, main: a commit or null, modules: a count}'); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -873,7 +881,9 @@ export function apply(s, ev) {
     // v15: a uses set's header or one of its slices; the set becomes the module's current one once all have arrived.
     case 'uses.set': case 'uses.slice': case 'uses.current': applyUses(s, ev); break;
     // a branch's uses sets made current at its merge, dropped at its close; a module with none on a branch
-    case 'uses.merged': case 'uses.closed': case 'uses.none': applyUses(s, ev); break;
+    case 'uses.merged': case 'uses.closed': case 'uses.none': case 'uses.copy': applyUses(s, ev); break;
+    // the product's uses data has moved into the store (written once its two-way check has passed): from here on its one home
+    case 'uses.migrated': s.uses_migrated = { tip: b.tip, main: b.main ?? null, modules: b.modules, seq: ev.seq, at: ev.at }; break;
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }
@@ -898,6 +908,7 @@ export function applyUses(s, ev) {
     case 'uses.merged': usesMerged(s, ev); break;
     case 'uses.closed': usesClosed(s, ev.body.branch); break;
     case 'uses.none': usesBranchPut(s, ev.body.branch, ev.body.module, { none: true, seq: ev.seq, at: ev.at }); break;
+    case 'uses.copy': usesCopy(s, ev); break;
     case 'notify.done': usesNotified(s, ev.body.pr); break;
     default:
   }
@@ -914,6 +925,7 @@ export function usesTouched(s, ev) {
   const b = ev.body || {};
   switch (ev.kind) {
     case 'uses.set': case 'uses.slice': case 'uses.current': case 'uses.none': return typeof b.module === 'string' ? [b.module] : [];
+    case 'uses.copy': return [...new Set(b.modules || [])].sort();
     case 'uses.merged': case 'uses.closed':
       return [...new Set([...Object.keys(s.uses_branch?.[b.branch] || {}), ...Object.values(s.uses_pending || {}).filter((p) => p.branch === b.branch).map((p) => p.module)])].sort();
     case 'notify.done': return Object.keys(s.uses_past || {}).filter((m) => s.uses_past[m].some((p) => String(p.pr) === String(b.pr))).sort();
@@ -1043,6 +1055,20 @@ function usesMerged(s, ev) {
     if (s.uses_stale) delete s.uses_stale[module];
   }
   usesClosed(s, b.branch);
+}
+
+// `uses.copy {from, to, commit, modules}` (`commit` the one it is made for: a tranche's merge into main, or a drop's): each named module's set on `from` (a branch, or the current set where `from` is null) becomes
+// its set on branch `to`, pointed at, not copied (its rows stay under their set id, kept while any line keeps the set); a
+// module with none there has none on `to`. The copy is a whole set on `to`: its merge makes it current whatever is current then
+// (no `root`), as a drop's restored sets must be. Its `chain` stays, so the events it was formed from are kept.
+function usesCopy(s, ev) {
+  const b = ev.body;
+  for (const module of [...new Set(b.modules)].sort()) {
+    const src = b.from == null ? s.uses_index?.[module] : s.uses_branch?.[b.from]?.[module];
+    if (!src || src.none) { usesBranchPut(s, b.to, module, { none: true, seq: ev.seq, at: ev.at }); continue; }
+    const { root, pr, merged, ...rest } = src;
+    usesBranchPut(s, b.to, module, { ...rest, seq: ev.seq, at: ev.at, copied: b.from ?? 'current' });
+  }
 }
 
 // `uses.closed {branch}` (and the end of a merge): the branch's sets, complete or arriving, go.

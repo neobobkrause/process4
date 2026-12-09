@@ -310,11 +310,11 @@ export function happened(s, { since = null, limit = 100 } = {}) {
 // Uses data out of GitHub, part 2: each branch's sets by module (a module with none on a branch: { none: true }), each module's
 // past sets (the sets merges replaced, and the sets they made current, until each merge's notify is done), the modules a merge
 // left stale, and `caps.branch_sets`, which says the store takes branch sets (a tool sends them only where it does).
-export const USES_CAPS = { branch_sets: 1 };
+export const USES_CAPS = { branch_sets: 1, copy: 1, store_only: 1 };
 export function usesIndex(s) {
   const pending = {};
   for (const p of Object.values(s.uses_pending || {})) (pending[p.module] ||= []).push({ commit: p.commit, set: p.set, slices: p.slices, got: p.got.length, ...(p.base ? { base: p.base, ready: !!p.ready } : {}), ...(p.branch != null ? { branch: p.branch } : {}) });
-  return { seq: s.seq, modules: { ...(s.uses_index || {}) }, pending, branch: { ...(s.uses_branch || {}) }, past: { ...(s.uses_past || {}) }, stale: { ...(s.uses_stale || {}) }, caps: { ...USES_CAPS } };
+  return { seq: s.seq, modules: { ...(s.uses_index || {}) }, pending, branch: { ...(s.uses_branch || {}) }, past: { ...(s.uses_past || {}) }, stale: { ...(s.uses_stale || {}) }, migrated: s.uses_migrated ?? null, caps: { ...USES_CAPS } };
 }
 
 // The modules a module uses, directly or through others.
