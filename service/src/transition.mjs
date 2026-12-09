@@ -9,11 +9,11 @@
 //     old silent `default:` and its silent `if (j) ...` no-ops.
 //   - Where a transition's correctness needs a condition that is ABSENT, it emits `HOLD(reason) + flag('missing-input')`
 //     and does not change build_state (the totality principle). Here `cause` (the failure cause, fed since PR 1) and
-//     `session_liveness` (fed by the reducer from the session facts + session.liveness, PR 5) are load-bearing. `halt` and
-//     `gating_fed` are NOT inputs of the per-module fold: they gate the orchestration RECOMMENDATION (spec: "halt.set does
+//     `session_liveness` (fed by the reducer from the session facts + session.liveness, PR 5) are load-bearing. `halt` and the
+//     charter are NOT inputs of the per-module fold: they gate the orchestration RECOMMENDATION (spec: "halt.set does
 //     not change ready-to-merge"; a job.merged FACT folds regardless), so PR 5 makes them load-bearing in the views that
 //     recommend — the merge queue / owed / next / brief read the one halt the reducer folds from the stop record, and the
-//     charter gating holds (`gating-unknown`) where the store-only charter is not fed (views.mjs) — never here.
+//     charter gates by its kind, the default purpose (ordinary) where none is recorded (views.mjs, X1) — never here.
 //
 // The orchestration effects (freeze-frontier / free-slot / archive-session / notice->users / derived-unblock /
 // design-question->ARCH / revert-conversion / make-successors) are RETURNED here; the reducer's orchestration layer
@@ -90,7 +90,7 @@ export function step(buildState, fields0, event, conditions = {}) {
     pass_stands = false,                // job.unblocked / derived-unblock: the job's recorded pass stands (PR 6)
     marks = false,                      // the job is under the ready-mark and head facts' rule (part 2); pass_stands then
                                         // means marked ready, its newest run at its current head passed after every notice
-    // halt, gating_fed: not conditions of the fold — they gate the orchestration recommendation in the views (PR 5).
+    // halt, the charter: not conditions of the fold — they gate the orchestration recommendation in the views (PR 5).
   } = conditions;
 
   const F = (over) => ({ ...fields, ...(over || {}) });

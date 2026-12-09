@@ -119,29 +119,30 @@ test('next-job on the service backend hands out nothing when the charter holds e
   assert.match(out.join('\n'), /none the charter \(conversions-only\) allows/);
 });
 
-test('next-job on the service backend holds (gating-unknown) when the store holds no charter — never "allow all" (PR 5, (f))', () => {
-  // After a bring-up the store-only charter is null. The service's /next view says so (fed:false); an older service sent the null
-  // charter as an ordinary one with no words; a view with no charter at all is the same. Each holds the pick (fail-safe) rather
-  // than handing out every kind of work — until ARCH's plan set / charter set feeds the gating.
+test('next-job on the service backend: no charter recorded is known none — the default purpose stands; only an answer with no charter holds (X1)', () => {
+  // design part 2 §3: "With no purposes the default stands from the start, so nothing changes". The store answers that it
+  // records no charter (the /next view's fed:false — this service sends kind 'ordinary' with it, an older one sent kind null;
+  // an older one still sent an ordinary charter with no words): the default purpose stands and ordinary work is handed out
+  // (X1 of the 9 Dec review). Only a view that carries no charter at all — the store could not say — holds (decision 6).
   const gh = fakeGitHub();
-  converted(gh, ['dates', 'orders']); // orders has R2 not yet met: ordinary work an ordinary charter would hand out
+  converted(gh, ['dates', 'orders']); // orders has R2 not yet met: ordinary work the default purpose hands out
   for (const next of [
+    { charter: { kind: 'ordinary', n: null, words: null, notices: 'hold', fed: false } },
     { charter: { kind: null, n: null, words: null, notices: 'hold', fed: false } },
     { charter: { kind: 'ordinary', n: null, words: null, notices: 'hold' } },
-    {},
+    { charter: { kind: 'ordinary', n: null, words: 'Refactor', notices: 'hold', fed: true } },
   ]) {
     const svc = fakeService({ records: baseRecords(), next });
     const { ctx, out } = ctxFor(repo(), gh, { serviceCall: svc.call });
     assert.equal(nextJob(ctx), 0);
-    const text = out.join('\n');
-    assert.match(text, /gating-unknown: the store holds no charter/, JSON.stringify(next));
-    assert.doesNotMatch(text, /module: orders/);
+    assert.match(out.join('\n'), /module: orders/, JSON.stringify(next));
   }
-  // fed (an ordinary charter with its words, fed:true): the same work is handed out
-  const svc = fakeService({ records: baseRecords(), next: { charter: { kind: 'ordinary', n: null, words: 'Refactor', notices: 'hold', fed: true } } });
+  // the store's answer carries no charter: what the purpose allows cannot be said, so none is handed out (fail-safe)
+  const svc = fakeService({ records: baseRecords(), next: {} });
   const { ctx, out } = ctxFor(repo(), gh, { serviceCall: svc.call });
   assert.equal(nextJob(ctx), 0);
-  assert.match(out.join('\n'), /module: orders/);
+  assert.match(out.join('\n'), /gating-unknown: the store's answer carried no charter/);
+  assert.doesNotMatch(out.join('\n'), /module: orders/);
 });
 
 test('next-job on the service backend skips a job number whose branch still exists on origin (a dropped tranche left it)', () => {
@@ -324,7 +325,7 @@ test('PR 8: the slots are the store\'s occupancy, and a job the store holds bloc
 
 test('PR 8: the halt and gating-unknown still hold on the store\'s path', () => {
   const states = { dates: st('settled', 1), orders: st('needs-work', 2) };
-  const svc = fakeService({ records: baseRecords(), next: { charter: { kind: null, fed: false } }, states, plan: { frontier: null, slots: { holders: [] } } });
+  const svc = fakeService({ records: baseRecords(), next: {}, states, plan: { frontier: null, slots: { holders: [] } } });
   const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call });
   assert.equal(nextJob(ctx), 0);
   assert.match(out.join('\n'), /gating-unknown/);

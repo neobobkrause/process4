@@ -1165,10 +1165,10 @@ function nextJobViaService(ctx, cfg) {
     const firedRS = armRoundStop(store, issue, records, (Number.isInteger(records.round?.data?.round) ? records.round.data.round - 1 : 0), new Date(ctx.nowMs()).toISOString(), 'the owner');
     if (firedRS) { ctx.log(`the owner's scheduled stop at the end of round ${firedRS.round} has come; development is stopped; none handed out.`); return 0; }
     stopGate(ctx, records); // A5: no job while the owner's stop stands (the dual record)
-    // The current purpose's charter gates the pick (the pick itself is the tool's, over the records); null where none is set.
-    // A store is configured here, so a charter is expected: a view that carries none is gating-unknown (round.mjs gatingUnknown),
-    // never the GitHub backend's "no charter, gate nothing" (finding (f), PR 5).
-    charter = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall })?.charter || { kind: null, fed: false };
+    // The current purpose's charter gates the pick (the pick itself is the tool's, over the records). Where the store records
+    // none (`fed: false`) the default purpose stands, ordinary (X1); a view that carries no charter at all is gating-unknown
+    // (round.mjs gatingUnknown), never the GitHub backend's "no charter, gate nothing".
+    charter = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall })?.charter || { kind: null };
     ({ view, states } = storeView(ctx, cfg, records, { tell: true }));
   } catch (e) {
     if (!(e && e.unreachable)) throw e; // a real refusal (the stop gate, a 4xx) stands; only an outage holds fail-safe
@@ -1206,7 +1206,7 @@ export function nextPick(ctx) {
   const { records } = recordStore(ctx).readRecords();
   const stop = records.stop?.data;
   if (stop?.stopped) return { next: null, why: `the owner's stop stands${stop.words ? `: "${stop.words}"` : ''}; next-job hands out none` };
-  const charter = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall })?.charter || { kind: null, fed: false };
+  const charter = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall })?.charter || { kind: null };
   const { view, states } = storeView(ctx, cfg, records);
   const { pick, why, above } = chooseNext(view, states, slots(view, states), charter);
   if (!pick) return { next: null, why: `next-job hands out none: ${why}` };

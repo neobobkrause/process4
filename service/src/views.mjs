@@ -3,9 +3,9 @@
 // PR 6 of the build-plan redesign: the views read the ONE build_state. A module's status — working, blocked, held, ready to
 // merge, merged and owing its archive, needing its conversion, holding a slot — is read off s.modules[name].build_state (+ its
 // fields own_fail_count / reentry_pending / notice_open) and the orchestration state the merge transition feeds (frontier,
-// slot_holders, archive_owed, notices_owed), with the fed conditions (the halt, session liveness, the charter's gating). The
-// field-combinations the views used to recompute (standing() for "ready", j.blocked for "blocked", merged_at||closed_at for
-// "ended and owes an archive" — finding (b) — open-and-not-blocked for "holds a slot", converted for "needs its conversion",
+// slot_holders, archive_owed, notices_owed), with the fed conditions (the halt, session liveness) and the charter (the default
+// purpose where none is recorded). The field-combinations the views used to recompute (standing() for "ready", j.blocked for
+// "blocked", merged_at||closed_at for "ended and owes an archive" — finding (b) — open-and-not-blocked for "holds a slot", converted for "needs its conversion",
 // merged-and-not-notify_done for "owes a notice") are gone as state derivations. What a view still reads off a job row is that
 // job's HISTORY: which pr is open on which module, its kind, session, starter and merger, its opening (rule Y), the times of its
 // runs, block, notice and end (the ledger's stage times, ready_since, the reasons the views print), and its block's `by` list.
@@ -43,12 +43,13 @@ const splitOcc = (occ) => { const live = occ.filter((h) => !h.freed); const fini
 //    the owner's existing stop, which the tool's stopGate already applies; the readouts stop contradicting it.
 //  - session liveness: a job's slot is occupied only while its session is not reconciled as ended or archived (a session end
 //    frees the slot); a session named but absent from the store keeps the slot (fail-safe) and is flagged stale-slot.
-//  - gating fed: the charter (focus) is store-only, set by ARCH's plan set / charter set and not carried by an import. A store
-//    that holds modules but no charter has NOT been fed its gating: `gating-unknown` — next names nothing, the build plan marks
-//    its modules held, and the anomaly is raised — never read as "ordinary, allow all" (the usesKnown -> unknown bias, below).
+//  - the charter (focus): store-only, set by ARCH's plan set / charter set and not carried by an import. A store that records
+//    none KNOWS it has none, and there the default purpose stands — ordinary work: unmet requirements, flaws and notices
+//    (design part 2 §3: "With no purposes the default stands from the start, so nothing changes"; X1 of the 9 Dec review).
+//    The store never reads its own state as unknown; only the tool, where the store cannot answer, holds (decision 6).
+//    `fed` on the focus and next's charter says whether a charter is recorded (false: none, the default stands).
 const haltOf = (s) => (s.stop ? { words: s.stop.words, at: s.stop.at } : null);
-const gatingUnknown = (s) => !s.charter && Object.keys(s.modules || {}).length > 0;
-const GATING_UNKNOWN_WHY = 'gating-unknown: no charter (focus) is recorded in the store — the store-only plan/charter is not fed (ARCH\'s plan set or charter set feeds it); nothing is named until it is (fail-safe, never "allow all")';
+const DEFAULT_CHARTER = { kind: 'ordinary', n: null, notices: 'hold', words: null };
 const endedLiveness = (l) => l === 'ended' || l === 'archived';
 // A job's run HISTORY: when its tests stood (its newest run passed after the newest notice that reached its module), or why
 // not. Read for the times and reasons the views print (ready_since, the ledger's stage times) — and, for an open job the machine
@@ -146,10 +147,8 @@ export function buildStates(s) {
 // notice fan-outs owed. A pure view; it binds nothing and is a new gate nowhere. Its slots are the one occupancy (PR 6).
 const IN_PLAN = new Set(['needs-conversion', 'needs-work', 'in-progress', 'blocked-provider', 'ready-to-merge']);
 export function buildPlan(s) {
-  // PR 5: a store with modules but no charter has not been fed its gating — the focus is unknown, so every planned module is held
-  // (`gating-unknown`), never read as an ordinary "allow all" focus.
-  const unknownGating = gatingUnknown(s);
-  const c = s.charter || { kind: 'ordinary', n: null, notices: 'hold', words: null };
+  // No charter recorded: the default purpose stands (ordinary), so nothing is held for it (X1).
+  const c = s.charter || DEFAULT_CHARTER;
   const purposes = s.plan?.purposes || [];
   const cur = s.plan ? s.plan.current : null;
   const p = cur != null ? purposes[cur] : null;
@@ -175,8 +174,8 @@ export function buildPlan(s) {
   const plan = [];
   const outside = [];
   for (const m of mods.filter((x) => IN_PLAN.has(x.build_state))) {
-    if (!unknownGating && !inFocus(m)) { outside.push(m.name); continue; }
-    plan.push({ module: m.name, order: m.order ?? null, build_state: m.build_state, work: workOf(m), frozen: frozen(m), reentry_pending: !!m.reentry_pending, notice_open: !!m.notice_open, ...(unknownGating ? { held: 'gating-unknown' } : {}) });
+    if (!inFocus(m)) { outside.push(m.name); continue; }
+    plan.push({ module: m.name, order: m.order ?? null, build_state: m.build_state, work: workOf(m), frozen: frozen(m), reentry_pending: !!m.reentry_pending, notice_open: !!m.notice_open });
   }
   const count = (bs) => mods.filter((m) => m.build_state === bs).length;
   // The slots the merge transition's bookkeeping holds (s.slot_holders), reconciled against session liveness (finding (e)): a
@@ -186,8 +185,8 @@ export function buildPlan(s) {
   const occupied = holders.filter((h) => !h.freed);
   return {
     purpose: p ? { index: cur, kind: p.kind, name: p.name, focus: p.focus ?? null, condition: p.condition ?? null, n: p.n ?? null } : null,
-    focus: unknownGating ? { kind: null, n: null, notices: null, words: null, fed: false } : { kind: c.kind, n: c.n ?? null, notices: c.notices ?? 'hold', words: c.words ?? null, fed: true },
-    gating: unknownGating ? 'unknown' : 'known',
+    focus: { kind: c.kind, n: c.n ?? null, notices: c.notices ?? 'hold', words: c.words ?? null, fed: !!s.charter },
+    gating: 'known', // the store always knows its charter or that it has none (X1); kept for the readers of the field
     halt: haltOf(s),
     round: s.round ? { tranche: s.round.tranche, round: s.round.round, since: s.round.since } : null,
     frontier: f ? { module: f.module, order: f.order, pr: f.pr, at: f.at } : null,
@@ -380,6 +379,8 @@ const KIND_ALLOWED = {
 const allowed = (c, w) => KIND_ALLOWED[c?.kind || 'ordinary'](w, c || {});
 
 export function anomalies(s, { now, y = false, grace = 10 } = {}) {
+  // gating_unknown: never raised since X1 (a store with no charter has the default purpose, not an unknown one); kept, null,
+  // for the readers of the field
   const out = { merged_not_archived: [], ready_waiting: [], open_no_session: [], over_slots: null, outside_charter: [], scope_vs_charter: [], stale_slots: [], gating_unknown: null };
   // merged-not-archived (finding (b), structural since PR 6): the archive the MERGE transition owes (s.archive_owed, `on:
   // merge`) — never merged_at||closed_at, so a CLOSED job never reads as merged. The archive a close owes is owed (owed's
@@ -414,8 +415,6 @@ export function anomalies(s, { now, y = false, grace = 10 } = {}) {
   // HELD, and a slot its open job holds cannot be reconciled (kept, fail-safe). session.liveness or the session facts lift it.
   for (const a of Object.values(s.archive_owed || {})) if (a.held) out.stale_slots.push({ pr: a.pr, module: a.module, session: a.session, why: `the ${a.on} owes an archive of ${a.session}, which the store does not know; held` });
   for (const h of occ) if (h.stale) out.stale_slots.push({ pr: h.pr, module: h.module, session: h.session, why: `its slot is counted, but its session ${h.session} is not known to the store` });
-  // flag(gating-unknown) (finding (f)): the store holds modules but its gating (the charter) was never fed.
-  if (gatingUnknown(s)) out.gating_unknown = { why: GATING_UNKNOWN_WHY };
   if (s.charter) for (const w of s.scope_log.filter((x) => ms(x.at) > ms(s.charter.at))) out.scope_vs_charter.push({ at: w.at, by: w.by, widened: w.what || (w.modules || []).join(', '), charter: `${s.charter.kind}${s.charter.n ? ` ${s.charter.n}` : ''}: "${s.charter.words}"` });
   return out;
 }
@@ -429,17 +428,15 @@ export function anomalies(s, { now, y = false, grace = 10 } = {}) {
 // PR 6: a module's conversion is waiting where its build_state is needs-conversion (and no job is open on it); the slots in use
 // are the reconciled occupancy (s.slot_holders + liveness). Every declared module carries a build_state, so "whether it is
 // converted is not recorded" no longer arises for one.
-// PR 5: the halt (the stop record, folded) and the gating feed are read here as everywhere. `charter.fed` says whether the store
-// holds a charter; where it does not (and there are modules to gate) the charter's kind is null and nothing is named
-// (gating-unknown) — the tool's next-job reads `charter` from this view and holds the pick the same way (round.mjs charterAllows).
+// PR 5: the halt (the stop record, folded) is read here as everywhere. `charter.fed` says whether the store holds a charter;
+// where it does not, the default purpose stands (ordinary, X1) — the tool's next-job reads `charter` from this view and gates
+// the pick by it (round.mjs charterAllows); it holds only where this view cannot be read (decision 6).
 export function next(s, { now } = {}) {
-  const unknownGating = gatingUnknown(s);
-  const c = s.charter || { kind: unknownGating ? null : 'ordinary', words: null };
+  const c = s.charter || DEFAULT_CHARTER;
   const base = { charter: { kind: c.kind, n: c.n ?? null, words: c.words, notices: c.notices ?? 'hold', fed: !!s.charter } };
   const res = (x) => ({ ...base, ...x });
   const halt = haltOf(s);
   if (halt) return res({ next: null, why: `the owner's stop stands: "${halt.words}"` });
-  if (unknownGating) return res({ next: null, why: GATING_UNKNOWN_WHY, gating: 'unknown' });
   const mods = Object.entries(s.modules).map(([name, m]) => ({ name, ...m }));
   const known = mods.filter((m) => m.order != null).sort((a, b) => a.order - b.order);
   const unordered = mods.filter((m) => m.order == null).map((m) => m.name);
@@ -807,7 +804,7 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
     tranche: round?.scope?.tranche ?? round?.tranche ?? s.round?.tranche ?? null,
     round: round?.round ?? s.round?.round ?? null,
     focus: s.charter ? { kind: s.charter.kind, n: s.charter.n ?? null, words: s.charter.words } : null,
-    gating: gatingUnknown(s) ? 'unknown' : 'known',
+    gating: 'known', // never 'unknown' since X1 (above); kept for its readers
     plan: planView(s),
     plan_progress: planProgress(s),
     feeds,
@@ -845,7 +842,7 @@ export function brief(s, { role = 'arch', session = null, now, y = false, max = 
   const render = (k) => {
     const cut = (list, f) => [...list.slice(0, k).map(f), ...(list.length > k ? [`  (+${list.length - k} more)`] : [])];
     const L = [`# brief: ${role}${session ? ` ${session}` : ''}, as of ${now} (event ${s.seq})`];
-    L.push(s.charter ? `charter (${s.charter.kind}${s.charter.n ? ` ${s.charter.n}` : ''}), the owner's words exactly: "${s.charter.words}"` : `charter: none recorded${gatingUnknown(s) ? ' — gating unknown; nothing is named until the plan/charter is fed (fail-safe)' : ''}`);
+    L.push(s.charter ? `charter (${s.charter.kind}${s.charter.n ? ` ${s.charter.n}` : ''}), the owner's words exactly: "${s.charter.words}"` : 'charter: none recorded — the default purpose stands (ordinary: unmet requirements, flaws and notices)');
     const halt = haltOf(s);
     L.push(halt ? `STOP: "${halt.words}" (${halt.at})` : 'stop: none');
     if (role === 'arch' || role === 'coordinator') {

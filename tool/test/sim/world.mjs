@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as cmd from '../../lib/commands.mjs';
-import { charterSetCmd, sessionsCmd } from '../../lib/charter.mjs';
+import { sessionsCmd } from '../../lib/charter.mjs';
 import { importState, reconcileState } from '../../lib/migrate.mjs';
 import { notifyCmd } from '../../lib/notify.mjs';
 import { JOB } from '../../lib/round.mjs';
@@ -27,7 +27,8 @@ export const USERS = Object.fromEntries(MODULES.map((m) => [m, MODULES.filter((u
 /**
  * The world for one run. `trace` (optional) receives one line per act; `product` passes makeProduct's options (which
  * modules start converted, how many requirements each has unmet). Bring-up is as a product's: `state import` from GitHub
- * into the empty store, the owner's charter (ordinary: every kind of work), and ARCH's first `round open --tranche t1`.
+ * into the empty store and ARCH's first `round open --tranche t1`. No purpose is set, so the default purpose stands
+ * (design part 2 §3; X1 of the 9 Dec review: a store with no charter hands out ordinary work, it does not hold).
  */
 export function makeWorld({ trace = null, product = {} } = {}) {
   // every folder the world makes is under one of its own, removed by cleanup()
@@ -272,7 +273,7 @@ export function makeWorld({ trace = null, product = {} } = {}) {
   // Bring-up.
   w.bringUp = () => {
     const out = [];
-    for (const [what, fn] of [['import', (ctx) => importState(ctx, {})], ['charter', (ctx) => charterSetCmd(ctx, { kind: 'ordinary', words: 'the default purpose' })],
+    for (const [what, fn] of [['import', (ctx) => importState(ctx, {})],
       ['round open', (ctx) => cmd.roundOpenCmd(ctx, { tranche: 't1' })]]) {
       const r = as(w.arch, fn);
       if (!r.ok) throw new Error(`bring-up ${what} failed: ${r.refused || r.crash?.stack}`);
