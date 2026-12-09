@@ -23,7 +23,7 @@ import { interfaceRecord } from './notice/iface.mjs';
 import { readerVersion, whileFilesStay } from './notice/ts.mjs';
 import { isCopiesPath, readUses, sameUses, usesPath, writeUses } from './usesfile.mjs';
 import { fillFolder, folderReader, storeMode, storeUnread, usesFor, usesReader } from './usesread.mjs';
-import { branchSet, storeSet } from './usesstore.mjs';
+import { branchSet, storeForm, storeSet } from './usesstore.mjs';
 import { sendBranchData, sendSet, sendUsesEvent, sendUsesMerged, usesIndexOf } from './jobevents.mjs';
 import { notRecorded } from './stateservice.mjs';
 import { writeOut } from './notify.mjs';
@@ -207,7 +207,7 @@ export function writeUsesFiles(ctx, branch, { job = null, base = null, readers =
       // `cleared`: a conversion job has written this module's file, clearing what places it could (the owner's decision
       // 2-C phased per module, 7 Dec 2026); from then its places that name no module tell no one. Kept once set.
       if (old?.cleared || (conversion && id === job)) data.cleared = true;
-      if (sameUses(old, data)) continue;
+      if (store ? sameUses(old && storeForm(old), storeForm(data)) : sameUses(old, data)) continue;
       written.push({ module: id, file: store ? null : writeUses(root, id, data, { cfg: headTree.cfg }), data });
     }
   } finally {
@@ -285,7 +285,7 @@ export function usesCmd(ctx, moduleId) {
     const { data, reading } = usesReading(tree, moduleId, head.code === 0 ? head.stdout.trim() : null, { read: usesReader(ctx, { current: true }) });
     ctx.log(printedUses(reading));
     const was = usesFor(ctx, [moduleId], checkoutAtOf(ctx.root)).get(moduleId);
-    ctx.log(`${was ? (sameUses(was, data) ? 'the same as' : 'differs from') : 'none is'} the set the store holds for ${moduleId}, from the code in the checkout; nothing written (the store holds the uses data: push sends it)`);
+    ctx.log(`${was ? (sameUses(storeForm(was), storeForm(data)) ? 'the same as' : 'differs from') : 'none is'} the set the store holds for ${moduleId}, from the code in the checkout; nothing written (the store holds the uses data: push sends it)`);
     return 0;
   }
   const { data, reading } = usesReading(tree, moduleId, head.code === 0 ? head.stdout.trim() : null);

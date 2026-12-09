@@ -137,12 +137,15 @@ export function sentForm(data) {
 }
 
 /**
- * A uses file in the form a set is sent in store mode (the uses data in the store only, U2; G3): whole, but its `written`
- * stamp, so every reader reads from the store what it read from the file (a place's tests, the packages), and a set the same
- * as the one held is not sent again for being written anew.
+ * A uses file in the form a set is sent in store mode (the uses data in the store only, U2; G3): whole, so every reader reads
+ * from the store what it read from the file (a place's tests, the packages), but its `written` stamp, so a set the same as the
+ * one held is not sent again for being written anew, and its `takesIn`, which no reader reads from the store (the notice and
+ * the interface records work a provider's errors and channels out from the code; `uses <module>` prints a fresh reading):
+ * on civicsmith three quarters of a module's rows (filings, 9 Dec: 61,377 of 83,266). A set held with them loses them at its
+ * module's next push, as a change.
  */
 export function storeForm(data) {
-  const { written, ...rest } = data;
+  const { written, takesIn, ...rest } = data;
   return rest;
 }
 
