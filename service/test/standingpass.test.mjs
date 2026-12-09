@@ -81,3 +81,41 @@ test('a closed job\'s late run is history too: kept, in time order, with no step
   assert.deepEqual(s.jobs['903'].tests.map((x) => x.passed), [true, false]);
   assert.equal(s.modules.orders.build_state, 'needs-work');
 });
+
+// A told job that closes with nothing to change (the tool's `close --nothing-to-change`, sent as job.closed {pr,
+// nothing_to_change: true} under a key of its own): its notices are answered and the module's DONE is proved by its earlier
+// merged job. A plain close of it (what the tool sent before) left the module needs-work for ever.
+const closed = (m, pr, nothing) => ev(m, 'job.closed', nothing ? { pr, nothing_to_change: true } : { pr }, `import:job.closed:${pr}${nothing ? ':nothing-to-change' : ''}`);
+const settledDates = () => [...bringUp(), pass(2, 900, '2026-12-07T09:50Z'), round(3)];
+const notice = (m, pr) => ev(m, 'notice.arrived', { module: 'dates', provider: 'clock', pr });
+
+test('a told job closed with nothing to change: the store marks it, answers the notice, and the module settles', () => {
+  // the notice came while the module had no job; next-job handed out the told job, which found nothing to change
+  const before = [...settledDates(), notice(4, 7), ev(5, 'job.opened', { pr: 904, module: 'dates' })];
+  assert.equal(fold(before).modules.dates.build_state, 'in-progress');
+  const s = fold([...before, closed(6, 904, true)]);
+  assert.equal(s.jobs['904'].nothing_to_change, true);
+  assert.equal(s.modules.dates.build_state, 'settled');
+  assert.ok(!buildPlan(s).plan.some((e) => e.module === 'dates'));
+  const plain = fold([...before, closed(6, 904, false), round(7, 2)]);
+  assert.equal(plain.modules.dates.build_state, 'needs-work'); // the fault: it never settled
+  // a second notice reached the told job while it was open (notice_open): the close answers it
+  const during = [...before, notice(6, 8)];
+  assert.equal(fold(during).modules.dates.notice_open, true);
+  const answered = fold([...during, closed(7, 904, true)]);
+  assert.deepEqual([answered.modules.dates.notice_open, answered.modules.dates.build_state], [false, 'settled']);
+  const unanswered = fold([...during, closed(7, 904, false), round(8, 2)]);
+  assert.deepEqual([unanswered.modules.dates.notice_open, unanswered.modules.dates.build_state], [true, 'needs-work']);
+});
+
+test('a nothing-to-change close reaching the store after a plain close of the same job marks it; the boundary settles the module', () => {
+  const during = [...settledDates(), notice(4, 7), ev(5, 'job.opened', { pr: 904, module: 'dates' }), notice(6, 8)];
+  const s = fold([...during, closed(7, 904, false), closed(8, 904, true)]);
+  assert.deepEqual([s.jobs['904'].nothing_to_change, s.jobs['904'].closed_at, s.modules.dates.notice_open, s.modules.dates.build_state], [true, t(7), false, 'needs-work']);
+  assert.equal(fold([...during, closed(7, 904, false), closed(8, 904, true), round(9, 2)]).modules.dates.build_state, 'settled');
+  // not where a newer job of the module is open: that job's notice is its own
+  const newer = fold([...during, closed(7, 904, false), ev(8, 'job.opened', { pr: 905, module: 'dates' }), notice(9, 9), closed(10, 904, true)]);
+  assert.deepEqual([newer.jobs['904'].nothing_to_change, newer.modules.dates.notice_open], [true, true]);
+  // the flagged close again is one close (no second mark, no change)
+  assert.equal(fold([...during, closed(7, 904, true), closed(8, 904, true)]).modules.dates.build_state, 'settled');
+});

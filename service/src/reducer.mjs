@@ -134,7 +134,10 @@
 // (v19, unchanged) A module's standing pass (simulator G6 (b), 9 Dec): a test fact for a job already merged or closed is
 // kept on the job's row at its run's own time and steps no machine (job.tests below); `state import`/`reconcile` send one
 // for the newest merged job of each converted module with no work, so doneOf can prove Done clause 3 for a module converted
-// before the store held its runs. A log with no run sent after its job ended folds as before (no version bump).
+// before the store held its runs. A log with no run sent after its job ended folds as before (no version bump). And a close
+// that found nothing to change (job.closed {pr, nothing_to_change: true}, which the tool sends from 9 Dec under a key of its
+// own) answers the notice its job took (notice_open), and marks a job a plain close already ended; a log with none folds as
+// before.
 import { step } from './transition.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
@@ -792,8 +795,25 @@ export function apply(s, ev) {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
       if (j.state === 'merged') { if (s.modules[j.module]) recordEffects(s, ev, j.module, b.pr, 'job.closed', { flags: ['contradictory-terminal'] }); break; }
-      if (j.state === 'closed') break; // idempotent
+      const nothing = b.nothing_to_change === true;
+      // A close that found nothing to change (the tool's `close --nothing-to-change`, sent under a key of its own: tool
+      // jobevents.mjs closedFact) answers the notices its job took: its record says they need no change, so the notice the
+      // machine holds open (notice_open) is answered, and doneOf proves the module by its earlier merged job — or the
+      // module's told job closing so would never let it settle (simulator G6 b, by that route). Reaching the store after a
+      // plain close of the same job (the plain key, which import/reconcile and an older tool send), it marks the job and
+      // answers the notice where the job is still the module's newest and none is open; the round boundary does the rest.
+      // A log with no such fact (no tool sent one before 9 Dec) folds as before.
+      const answered = () => { const mm = s.modules[j.module]; if (mm && !hasOtherOpenWork(s, j.module, b.pr)) mm.notice_open = false; };
+      if (j.state === 'closed') { // idempotent
+        if (nothing && !j.nothing_to_change) {
+          j.nothing_to_change = true;
+          answer(s, j.module, at, 'nothing-to-change', b.pr);
+          if (jobsOfModule(s, j.module)[0] === j) answered();
+        }
+        break;
+      }
       j.state = 'closed'; j.closed_at = at; j.close_bound = b.bound || 'exact';
+      if (nothing) answered();
       if (b.nothing_to_change === true) { j.nothing_to_change = true; answer(s, j.module, at, 'nothing-to-change', b.pr); } // v14
       // The DONE predicate is fed (v10): a nothing-to-change close settles only where the store can prove DONE with nothing
       // else open; otherwise it lands in needs-work and a later round boundary proves it (fail-safe).

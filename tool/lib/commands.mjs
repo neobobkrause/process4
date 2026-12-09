@@ -32,7 +32,7 @@ import { writeOut } from './notify.mjs';
 import { sendMergedUses, usesReading, writeUsesFiles } from './usescmd.mjs';
 import { isCopiesPath, isUsesPath } from './usesfile.mjs';
 import { storeMode, storeUnread, usesDiffer, usesFor, usesReader } from './usesread.mjs';
-import { actingSession, blockInstance, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendTrancheDropped, sendUsesClosed, sendUsesCopy, sendUsesNone, usesIndexOf } from './jobevents.mjs';
+import { actingSession, blockInstance, sendClosed, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendTrancheDropped, sendUsesClosed, sendUsesCopy, sendUsesNone, usesIndexOf } from './jobevents.mjs';
 import { jobOwnFacts } from './migrate.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
@@ -986,7 +986,8 @@ export function close(ctx, n, a) {
   // Closed already, unmerged: a re-run (decision 6) records the close a first run could not; GitHub is not asked again.
   if (pr.state !== 'open' && !pr.merged_at && JOB.test(pr.head?.ref || '') && serviceOn(loadConfig(ctx.root) || {})) {
     ctx.log(`pull request ${n} is closed already; its close is recorded in the store`);
-    sendJobEvent(ctx, 'closed', n, { pr: n }, { did: `pull request ${n} is closed on GitHub` });
+    const nothing = !!jobRecordOf(ctx.gh.comments(ctx.slug, n))?.data?.nothing_to_change; // as the first run sent it
+    sendClosed(ctx, n, nothing, { did: `pull request ${n} is closed on GitHub` });
     sendUsesClosed(ctx, pr.head.ref, n, { did: `pull request ${n} is closed on GitHub` });
     return 0;
   }
@@ -1008,17 +1009,21 @@ export function close(ctx, n, a) {
   }
   // The job's own facts first, as GitHub's records hold them (the store decides, part 3): a run, a head, a mark or a block its
   // command could not record and owes a re-run of would be lost with the pull request, as the job runs nothing on it after.
+  // Whether the job found nothing to change, as its record says (this close's flag wrote it just now, or an earlier one did).
+  let nothing = why !== undefined;
   if (JOB.test(pr.head?.ref || '') && serviceOn(loadConfig(ctx.root) || {})) {
     const comments = ctx.gh.comments(ctx.slug, n);
     const now = ctx.gh.getPR(ctx.slug, n) || pr;
-    const r = sendJobFacts(ctx, jobOwnFacts(now, { jobRecord: jobRecordOf(comments), testRecord: testRecordOf(comments)?.data || null }));
+    const jr = jobRecordOf(comments);
+    nothing ||= !!jr?.data?.nothing_to_change;
+    const r = sendJobFacts(ctx, jobOwnFacts(now, { jobRecord: jr, testRecord: testRecordOf(comments)?.data || null }));
     if (r.sent) ctx.log(`recorded ${r.sent} fact(s) of pull request ${n} the store lacked (its test run, head, mark or block, as GitHub holds them)`);
   }
   ctx.gh.closePR(ctx.slug, n);
   ctx.log(`closed pull request ${n} unmerged`);
   // The close of a job in the store where one is configured (a no-op otherwise; not recorded, the command fails: decision 6),
   // and of the branch's uses sets where the store holds any (jobevents.mjs sendUsesClosed).
-  if (pr.head?.ref?.match(JOB)) sendJobEvent(ctx, 'closed', n, { pr: n }, { did: `closed pull request ${n} on GitHub` });
+  if (pr.head?.ref?.match(JOB)) sendClosed(ctx, n, nothing, { did: `closed pull request ${n} on GitHub` });
   sendUsesClosed(ctx, pr.head?.ref, n, { did: `closed pull request ${n} on GitHub` });
   return 0;
 }
