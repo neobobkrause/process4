@@ -263,31 +263,20 @@ test('PR 8: a module the store holds frozen gets no job though GitHub\'s recompu
   }
 });
 
-test('PR 8: a module the store holds settled while the repo gives it work is told to the store first, then follows its answer', () => {
-  // the store takes the change (fold): orders re-enters needs-work and is handed out in the same call
+test('a module the store holds settled while the repo gives it work: next-job derives no fact and tells the store nothing; no job, and the hold is named', () => {
+  // Each act that gives work tells the store as it happens (decision 3, item 5), so next-job sends no store.signal: orders is held
+  // (never a job the machine refuses: job-on-settled-module) and the line says how such a fact reached GitHub, and its repair.
   const svc = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders: st('settled', 2) }, plan: { frontier: null, slots: { holders: [] } }, fold: true });
   const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call });
   assert.equal(nextJob(ctx), 0);
-  const told = svc.posted.filter((e) => /^store\.signal:/.test(e.key));
-  assert.equal(told.length, 1);
-  assert.equal(told[0].kind, 'requirement.changed');
-  assert.equal(told[0].body.module, 'orders');
-  assert.match(told[0].key, /^store\.signal:requirement\.changed:orders:t3:1:[0-9a-f]{16}$/);
+  assert.deepEqual(svc.posted.filter((e) => e.kind !== 'record.put').map((e) => e.key), []);
   const text = out.join('\n');
-  assert.match(text, /note: orders has work \(R2\) the store did not know, holding it settled; told it \(requirement\.changed\)/);
-  assert.match(text, /module: orders/);
-  // the store has not taken it (no fold): no job, and the hold is named — never a job the machine refuses (job-on-settled-module)
-  const svc2 = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders: st('settled', 2) }, plan: { frontier: null, slots: { holders: [] } } });
-  const t2 = ctxFor(repo(), refactorRepo(), { serviceCall: svc2.call });
-  assert.equal(nextJob(t2.ctx), 0);
-  assert.doesNotMatch(t2.out.join('\n'), /module: orders/);
-  assert.match(t2.out.join('\n'), /held: the store holds orders settled/);
-  // frozen: the store keeps it settled with reentry_pending (it re-enters at the round boundary); no job this round
-  const svc3 = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders: st('settled', 2) }, plan: { frontier: { module: 'orders', order: 2, pr: 50 }, slots: { holders: [] } }, fold: true });
+  assert.doesNotMatch(text, /module: orders/);
+  assert.match(text, /held: the store holds orders settled and was not told of the work it has \(.*p4 merge <n> on its merged pull request\)/);
+  // told (reentry_pending, at/before the frontier): frozen, carried into the next round, not held
+  const svc3 = fakeService({ records: baseRecords(), next: ORDINARY, states: { dates: st('settled', 1), orders: st('settled', 2, { reentry_pending: true }) }, plan: { frontier: { module: 'orders', order: 2, pr: 50 }, slots: { holders: [] } } });
   const t3 = ctxFor(repo(), refactorRepo(), { serviceCall: svc3.call });
   assert.equal(nextJob(t3.ctx), 0);
-  assert.equal(svc3.posted.filter((e) => /^store\.signal:/.test(e.key)).length, 1);
-  assert.equal(t3.out.filter((l) => /^note: orders has work/.test(l)).length, 1);
   assert.match(t3.out.join('\n'), /waiting for the next round \(the store holds them frozen this round\): orders/);
   assert.doesNotMatch(t3.out.join('\n'), /module: orders|held: the store holds/);
 });
@@ -341,14 +330,13 @@ test('PR 8: a service too old to answer the build_state views (404): the module 
   assert.equal(out[1], 'module: orders');
 });
 
-test('PR 8: round open tells the store of a settled module\'s work before the round record makes the boundary', () => {
+test('round open derives no change-signal: it writes the round record, its verdicts the facts\' (the DONE evidence)', () => {
   const svc = fakeService({ records: baseRecords(), states: { dates: st('settled', 1), orders: st('settled', 2) }, plan: { frontier: null, slots: { holders: [] } } });
   const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call, nowMs: () => Date.parse('2026-12-02T10:00:00Z') });
   assert.equal(roundOpenCmd(ctx, {}), 0);
   assert.match(out.join('\n'), /opened t3 round 2/);
-  const told = svc.posted.findIndex((e) => /^store\.signal:requirement\.changed:orders:/.test(e.key));
+  assert.deepEqual(svc.posted.map((e) => e.kind), ['record.put'], 'the round record alone');
   const put = svc.posted.findIndex((e) => e.kind === 'record.put' && e.body.key === 'round');
-  assert.ok(told >= 0 && put > told, 'the change is told before the round record');
   // the verdicts stay the facts' (the DONE evidence): orders has work, dates is finished
   const mods = svc.posted[put].body.data.data.modules;
   assert.equal(mods.find((m) => m.module === 'orders').state, 'has work');
