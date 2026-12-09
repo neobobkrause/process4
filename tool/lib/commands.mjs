@@ -237,11 +237,26 @@ export function push(ctx, a) {
   bringToolCommitsIn(ctx, name);
   const kept = {};
   const conversion = job ? isConversion(ctx, name) : false;
-  const changedUses = writeUsesFiles(ctx, name, { job, conversion, keep: job ? kept : null });
-  pushPace(ctx);
-  git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root });
-  const sha = git(['rev-parse', 'HEAD'], { cwd: ctx.root });
-  ctx.log(`pushed ${sha} to ${name}`);
+  // In store mode nothing is committed for the uses, so the commits go to GitHub first and the uses are sent after: a store
+  // that does not answer then leaves the job's work on its branch, not only on its machine (civicsmith, 9 Dec: four jobs'
+  // converted work held locally while the store failed; a re-run sends the uses). Otherwise the uses files are committed first.
+  const store = storeMode(ctx);
+  const sendOut = () => {
+    pushPace(ctx);
+    git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root });
+    const at = git(['rev-parse', 'HEAD'], { cwd: ctx.root });
+    ctx.log(`pushed ${at} to ${name}`);
+    return at;
+  };
+  const early = store ? sendOut() : null;
+  let changedUses;
+  try {
+    changedUses = writeUsesFiles(ctx, name, { job, conversion, keep: job ? kept : null });
+  } catch (e) {
+    if (early && !String(e.message).includes(`pushed ${early.slice(0, 10)}`)) e.message = `pushed ${early.slice(0, 10)} to ${name}, but ${e.message}`;
+    throw e;
+  }
+  const sha = early ?? sendOut();
   warnUncommitted(ctx);
   // The store's uses for each module whose uses file this push rewrote, so the merge gate reads the job's head providers, and
   // a job's own module always: unchanged, a duplicate; so a re-run records a refresh its first run could not (decision 6).

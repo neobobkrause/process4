@@ -242,6 +242,23 @@ test('store mode: push sends the uses it computes as the branch\'s set, whole bu
   git(['checkout', '-q', 'main'], { cwd: x.root });
 });
 
+test('store mode: push puts the commits on GitHub before it sends the uses, so a store that does not answer leaves the work on the branch; pushed again, the uses are sent', () => {
+  const x = migrated();
+  let down = true;
+  const call = (cfg, path, o = {}) => { if (down && o.method === 'POST' && /\/events/.test(path)) { const e = new Error('the state service did not answer: TimeoutError'); e.unreachable = true; throw e; } return x.svc.call(cfg, path, o); };
+  const { ctx } = ctxFor(x.root, x.gh, { serviceCall: call });
+  git(['checkout', '-q', '-b', 'job/orders.5'], { cwd: x.root });
+  const sha = commit(x.root, { 'test/orders/more.test.mjs': MORE });
+  const n = x.svc.posted.length;
+  assert.throws(() => push(ctx, { _: [] }), new RegExp(`pushed ${sha.slice(0, 10)} to job/orders\\.5, but the store did not record the uses set of orders .*run the same command again`));
+  assert.equal(git(['ls-remote', '--heads', 'origin', 'refs/heads/job/orders.5'], { cwd: x.root }).split(/\s/)[0], sha, 'the commits are on the branch');
+  assert.deepEqual(usesEvents(x.svc.posted.slice(n)), []);
+  down = false;
+  assert.equal(push(ctx, { _: [] }), 0);
+  assert.equal(usesEvents(x.svc.posted.slice(n)).at(-1).body.branch, 'job/orders.5');
+  git(['checkout', '-q', 'main'], { cwd: x.root });
+});
+
 test('store mode: a merge makes the branch\'s sets current, and reads at the merge commit, from its code, a module the merge changed with no set on its branch, sent as current with no blob', () => {
   const x = migrated();
   const { ctx } = fresh(x);
