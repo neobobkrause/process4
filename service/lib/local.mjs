@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const hash = (k) => createHash('sha256').update(k).digest('hex');
 
-export async function startService({ persist = false, port = 0, scriptDir = null } = {}) {
+export async function startService({ persist = false, port = 0, scriptDir = null, bindings = {} } = {}) {
   const keys = { writer: `w-${randomBytes(16).toString('hex')}`, reader: `r-${randomBytes(16).toString('hex')}`, import: `i-${randomBytes(16).toString('hex')}` };
   const dir = scriptDir || here('../src');
   const mf = new Miniflare({
@@ -17,7 +17,7 @@ export async function startService({ persist = false, port = 0, scriptDir = null
     compatibilityDate: '2025-09-01',
     durableObjects: { P4STATE_PRODUCT: { className: 'P4StateProduct', useSQLite: true } },
     durableObjectsPersist: persist || false,
-    bindings: { KEYS: JSON.stringify(Object.fromEntries(Object.entries(keys).map(([role, k]) => [hash(k), role]))) },
+    bindings: { ...bindings, KEYS: JSON.stringify(Object.fromEntries(Object.entries(keys).map(([role, k]) => [hash(k), role]))) },
     port,
   });
   const url = (await mf.ready).toString().replace(/\/$/, '');

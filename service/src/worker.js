@@ -36,6 +36,7 @@ const EVENTS_PAGE_BYTES = 8 * 1024 * 1024;
 // fails that one request in seconds instead of running the object past its 30 s of CPU, which killed every request queued
 // behind it (civicsmith, 9 Dec: five pushes each read ~330 M rows; process/research/store-stalls-09dec.md, "The names scan").
 // A write reading more than WRITE_ROWS_LOG is logged the same way and goes on.
+const USES_DEFER_ROWS = 20000;
 const WRITE_ROWS_MAX = 40_000_000;
 const WRITE_ROWS_LOG = 2_000_000;
 const costliest = (m) => [...m.by].sort((x, y) => y[1].read - x[1].read).slice(0, 5).map(([sql, e]) => ({ sql: sql.replace(/\s+/g, ' ').slice(0, 160), calls: e.n, read: e.read }));
@@ -169,7 +170,32 @@ export class P4StateProduct extends DurableObject {
     apply(this.state, ev);
     if (records) ifaceRetire(this.q, this.state, ev.body.module, records);
     if (!this.rebuilding) { usesTableApply(this.q, this.state, ev, plan, touched); usesMetaAt(this.q, ev.seq); }
-    if (ev.kind !== 'uses.current') for (const m of touched) usesFollow(this.q, this.state, m, before[m], { rebuilding: this.rebuilding, append: (e, p) => this.own(e, p) });
+    if (ev.kind === 'uses.current') return;
+    for (const m of touched) {
+      // A large change set made ready is formed by the alarm right after this request, not inside it: its writer is answered at
+      // once (civicsmith, 9 Dec: filings' 83 k-row set took 2.5-7 s to form, and a tool that waits 3 s gave up on a push the
+      // store had recorded). Readers read the module's previous set meanwhile, a few seconds; every event of the module
+      // until then is deferred with it, so the follow-up runs once, in order, as the rebuild's end runs it.
+      if (!this.rebuilding && this.bigReady(m)) { this.deferred = true; continue; }
+      usesFollow(this.q, this.state, m, before[m], { rebuilding: this.rebuilding, append: (e, p) => this.own(e, p) });
+    }
+  }
+
+  // Whether the module has a change set, every part arrived, of at least USES_DEFER_ROWS rows (the binding, else 20,000).
+  bigReady(m) {
+    const most = Number(this.env?.USES_DEFER_ROWS ?? USES_DEFER_ROWS);
+    return Object.values(this.state.uses_pending || {}).some((p) => p.module === m && p.base && p.ready && (p.rows ?? 0) >= most);
+  }
+
+  // The deferred follow-ups: each module with a ready change set, formed and its old sets retired, as at a rebuild's end.
+  followDeferred() {
+    if (this.rebuilding) return;
+    this.ctx.storage.transactionSync(() => {
+      for (const m of new Set(Object.values(this.state.uses_pending || {}).filter((p) => p.ready).map((p) => p.module))) {
+        usesFollow(this.q, this.state, m, keptUsesSets(this.state, m), { append: (e, p) => this.own(e, p) });
+      }
+      this.saveSnapshot();
+    });
   }
 
   // An event the object writes itself (a checked set's `uses.current`): stamped, stored and taken like any other; its key is
@@ -203,6 +229,7 @@ export class P4StateProduct extends DurableObject {
 
   async alarm() {
     this.rebuildStep();
+    try { this.followDeferred(); } catch (e) { this.load(); console.log(JSON.stringify({ deferred: 'not formed', error: e.message })); }
     await this.pace();
   }
 
@@ -238,13 +265,16 @@ export class P4StateProduct extends DurableObject {
     if (input.at && this.state.last_at && at < this.state.last_at) return json({ error: `an event at ${at} is older than the newest (${this.state.last_at}); import in time order` }, 409);
     try {
       this.meter = { what: `${kind} ${key}`, read: 0, by: new Map() };
-      return this.ctx.storage.transactionSync(() => {
+      this.deferred = false;
+      const answer = this.ctx.storage.transactionSync(() => {
         const seq = this.sql.exec('INSERT INTO events (key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq', key, at, received, kind, actor, text, hash).one().seq;
         this.take({ seq, key, at, kind, actor, body });
         if (kind === 'record.put') this.sql.exec('INSERT INTO records (key, data, seq, at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq, at = excluded.at', body.key, JSON.stringify(body.data ?? null), seq, at);
         this.saveSnapshot();
         return json({ seq, at, duplicate: false }, 201);
       });
+      if (this.deferred) await this.ctx.storage.setAlarm(Date.now());
+      return answer;
     } catch (e) {
       this.meter = null;
       this.load(); // the transaction rolled back; the in-memory state may be half-applied, so read it again
