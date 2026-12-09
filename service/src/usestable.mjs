@@ -498,3 +498,43 @@ export function retirePlan(s, events, modules) {
   }
   return { updates, retired: updates.length, bytes, modules: [...done].sort(), refused };
 }
+
+// ---- the takes-in rows dropped (the owner's "Decision: stop storing takes-in records", 9 Dec 2026) ----
+
+/** The rows' kind the store no longer keeps: no reader reads it from the store (process/decisions/uses-records.md). */
+export const DROPPED_KIND = 'takes-in';
+const HEAD_WITH = '%"takesIn"%';
+/** At most this many rows a drop step deletes, one set at least. */
+export const USES_DROP_BUDGET = 60000;
+
+/** Whether any set's header still names takes-in (a set held from before the decision). */
+export const usesHasDropped = (q) => q('SELECT 1 AS x FROM uses_heads WHERE head LIKE ? LIMIT 1', HEAD_WITH).length > 0;
+
+/**
+ * One bounded step of dropping the takes-in rows from the tables, set by set, each set whole in its step so a reader never
+ * sees a set half done: its takes-in rows and their names deleted (by rowid, found by the set's indexes), and `takesIn` taken
+ * out of its header's keys and lists, so the set reads back as the tool now sends it (usesstore.mjs storeForm). Reads no code
+ * and holds one set's row ids at a time. The fold (its entries' row counts) and the log are left: a set's next change, or the
+ * module's next set, replaces them, and a rebuild from the log is followed by the same drop. Answers { done, sets, rows }.
+ */
+export function usesDropStep(q, budget = USES_DROP_BUDGET) {
+  let sets = 0; let rows = 0;
+  for (;;) {
+    const h = q('SELECT module, sid, head FROM uses_heads WHERE head LIKE ? LIMIT 1', HEAD_WITH)[0];
+    if (!h) return { done: true, sets, rows };
+    if (sets && rows >= budget) return { done: false, sets, rows };
+    const ids = q('SELECT id FROM uses_rows WHERE module = ? AND sid = ? AND kind = ?', h.module, h.sid, DROPPED_KIND).map((r) => r.id);
+    if (ids.length) {
+      const gone = new Set(ids);
+      const names = q('SELECT rowid AS r, row FROM uses_names WHERE module = ? AND sid = ?', h.module, h.sid).filter((n) => gone.has(n.row)).map((n) => n.r);
+      q('DELETE FROM uses_rows WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
+      if (names.length) q('DELETE FROM uses_names WHERE rowid IN (SELECT value FROM json_each(?))', JSON.stringify(names));
+    }
+    const head = JSON.parse(h.head);
+    head.keys = (head.keys || []).filter((k) => k !== 'takesIn');
+    if (head.lists) delete head.lists.takesIn;
+    if (head.values) delete head.values.takesIn;
+    q('UPDATE uses_heads SET head = ? WHERE module = ? AND sid = ?', JSON.stringify(head), h.module, h.sid);
+    sets += 1; rows += ids.length;
+  }
+}

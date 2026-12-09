@@ -5,7 +5,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex, USES_CAPS } from './views.mjs';
 import { keptUsesSets, usesTouched } from './reducer.mjs';
-import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, usesFollow, usesRetireAll,
+import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesDropStep, usesHasDropped, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, usesFollow, usesRetireAll,
   usesMeta, usesMetaSet, usesMetaAt, usesRebuildStart, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
 import { ifaceQuery, ifaceRetire, ifaceSeqs } from './iface.mjs';
@@ -142,6 +142,8 @@ export class P4StateProduct extends DurableObject {
       this.rebuilding = true;
       this.loaded.uses = `rebuild (form ${meta.form} at ${meta.seq} -> form ${USES_FORM_VERSION} at ${top})`;
     }
+    // The takes-in rows a set held from before the owner's decision of 9 Dec are dropped in bounded steps by the alarm.
+    this.dropping = !this.rebuilding && usesHasDropped(this.q);
     this.saveSnapshot();
   }
 
@@ -215,6 +217,7 @@ export class P4StateProduct extends DurableObject {
       const r = usesRebuildStep(this.q, budget);
       if (r.done) {
         this.rebuilding = false;
+        this.dropping = usesHasDropped(this.q);
         for (const m of new Set(Object.values(this.state.uses_pending || {}).filter((p) => p.ready).map((p) => p.module))) {
           usesFollow(this.q, this.state, m, keptUsesSets(this.state, m), { append: (e, p) => this.own(e, p) });
         }
@@ -225,11 +228,20 @@ export class P4StateProduct extends DurableObject {
   }
 
   // While the tables are rebuilt, an alarm takes the next step after a pause, so the rebuild goes on without requests too.
-  async pace() { if (this.rebuilding) await this.ctx.storage.setAlarm(Date.now() + USES_REBUILD_PAUSE); }
+  async pace() { if (this.rebuilding || this.dropping) await this.ctx.storage.setAlarm(Date.now() + USES_REBUILD_PAUSE); }
+
+  // One step of dropping the takes-in rows, alone in its transaction (usestable.mjs usesDropStep).
+  dropStep() {
+    if (this.rebuilding || !this.dropping) return null;
+    const r = this.ctx.storage.transactionSync(() => usesDropStep(this.q));
+    if (r.done) { this.dropping = false; console.log(JSON.stringify({ dropped: 'takes-in', done: true })); }
+    return r;
+  }
 
   async alarm() {
     this.rebuildStep();
     try { this.followDeferred(); } catch (e) { this.load(); console.log(JSON.stringify({ deferred: 'not formed', error: e.message })); }
+    this.dropStep();
     await this.pace();
   }
 

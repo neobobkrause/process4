@@ -588,6 +588,34 @@ test('uses: a large change set is formed by the alarm right after its last part,
   } finally { await one.stop(); }
 });
 
+test('uses: the takes-in rows a set holds are dropped by the alarm after a start, set by set, the rest of each set as it was and its names gone', async () => {
+  const { wholeSet, usesFile: file } = await import('./usesmem.mjs');
+  const dir = mkdtempSync(fileURLToPath(new URL('../.drop-', import.meta.url)));
+  const persist = join(dir, 'do');
+  const withIn = (n) => ({ ...file('orders', n), takesIn: Array.from({ length: 30 }, (_, i) => ({ item: `f${i}`, provider: 'dates', providerItem: 'parseDay', part: 'errors' })) });
+  try {
+    const one = await startService({ persist });
+    const c1 = connect({ url: one.url, key: one.keys.writer, product: 'drop' });
+    const a = wholeSet('orders', C1, B1, withIn(12));
+    for (const e of a.events) await c1.append(e.kind, e.body, { key: e.key });
+    const b = wholeSet('orders', C2, null, withIn(14), { branch: 'job/orders.3' });
+    for (const e of b.events) await c1.append(e.kind, e.body, { key: e.key });
+    assert.equal((await c1.usesModule({ modules: 'orders', whole: true })).files.orders.takesIn.length, 30);
+    await one.stop();
+    const two = await startService({ persist });
+    try {
+      const c = connect({ url: two.url, key: two.keys.writer, product: 'drop' });
+      const strip = (f) => { const { takesIn, ...rest } = f; return rest; };
+      let cur;
+      for (let i = 0; i < 50; i++) { cur = (await c.usesModule({ modules: 'orders', whole: true })).files.orders; if (!('takesIn' in cur)) break; await new Promise((r) => setTimeout(r, 100)); }
+      assert.deepEqual(cur, strip(withIn(12)), 'the current set: the same but takes-in');
+      assert.deepEqual((await c.usesModule({ modules: 'orders', branch: 'job/orders.3', whole: true })).files.orders, strip(withIn(14)), 'the branch set too');
+      assert.equal((await c.usesModule({ modules: 'orders', ids: true })).ids.orders.filter((r) => r[0] === 'takes-in').length, 0);
+      assert.ok((await c.usesRows({ names: 'dates' })).rows.every((r) => r.row.k !== 'takes-in'), 'no name finds a takes-in row');
+    } finally { await two.stop(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('uses correction (2): a reducer version change refolds the fold alone (the uses tables untouched, their row ids the same); a form change rebuilds them in bounded steps across requests, readers told to read the files meanwhile, to the same answers; alarms carry a rebuild on without requests', async () => {
   const dir = mkdtempSync(fileURLToPath(new URL('../.form-', import.meta.url)));
   const persist = join(dir, 'do');
