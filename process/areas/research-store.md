@@ -29,6 +29,11 @@ switch (design part 4 §10, build text 5 §3). **C — a true one-click switch �
 (`control-panel-01dec.md`: how a panel click becomes the owner's authenticated marked word), which also upgrades the
 halt/resume/slot controls.
 
+**The uses data in the store only (build step ii, 9 Dec)** — `uses-store-only-09dec.md`: the inventory of every uses-file
+reader and writer, the gaps (G1–G8), the design (store mode after `uses.migrated`; sets whole; main as branch `main`;
+`uses.copy`; readers fill their folders from the store; the migration's two-way check; the way back) and its four pull
+requests. **OPEN: building (U1 the service).**
+
 **The administrator tool / records store** — civicsmith's critical path; the keystone (Rule 4, the write-budget live
 pool and general test-selection all ride on it):
 - `trial-launch-01dec.md`: the launch path for the records-store trial on process3-probes (pure build A–D done) — the
