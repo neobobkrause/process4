@@ -105,6 +105,10 @@ export function storeUnread(e, what = 'the uses data') {
 }
 
 const ASK = 40; // modules to a question (the service's bound)
+// A whole set comes back in one answer however large: civicsmith's largest (40-45 MB) took 3.2-3.7 s on 9 Dec, past the
+// 3 s a small read is given, so `uses verify` stopped (process/research/uses-whole-timeout-09dec.md). 60 s is ~16 times that.
+// Applies to this read alone; every other read keeps its own timeout.
+export const WHOLE_TIMEOUT = 60000;
 
 // The question's side, for GET /uses/module: the current sets; a branch's (its own, else the current set); a merge's side.
 const sideOf = (at) => (at.pr != null && at.side ? { pr: at.pr, side: at.side } : at.branch ? { branch: at.branch } : {});
@@ -118,7 +122,7 @@ const sideOf = (at) => (at.pr != null && at.side ? { pr: at.pr, side: at.side } 
  */
 export function storeUses(ctx, modules, at = {}) {
   const cfg = loadConfig(ctx.root) || {};
-  const call = { call: ctx.serviceCall };
+  const call = { call: ctx.serviceCall, timeoutMs: WHOLE_TIMEOUT };
   const out = new Map();
   const ask = (ms, side) => {
     const missing = [];
@@ -126,7 +130,10 @@ export function storeUses(ctx, modules, at = {}) {
       let rest = ms.slice(i, i + ASK);
       while (rest.length) {
         let r;
-        try { r = serviceView(cfg, 'uses/module', { modules: rest.join(','), whole: 'on', ...side }, call) || {}; } catch (e) { throw storeUnread(e, `${rest.slice(0, 3).join(', ')}${rest.length > 3 ? ' and more' : ''}`); }
+        // a read, so asked once more where the store did not answer: about 1 in 20 of the largest sets' reads came back as a
+        // server error on 9 Dec, the next read of the same set whole
+        const once = () => serviceView(cfg, 'uses/module', { modules: rest.join(','), whole: 'on', ...side }, call) || {};
+        try { try { r = once(); } catch (e) { if (!e?.unreachable) throw e; r = once(); } } catch (e) { throw storeUnread(e, `${rest.slice(0, 3).join(', ')}${rest.length > 3 ? ' and more' : ''}`); }
         for (const [m, data] of Object.entries(r.files || {})) out.set(m, data);
         for (const m of r.none || []) out.set(m, null);
         missing.push(...(r.missing || []));
