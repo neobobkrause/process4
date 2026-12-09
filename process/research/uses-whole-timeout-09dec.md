@@ -59,7 +59,14 @@ answer ... TimeoutError". Run 2 (tip b4bf193f0d): 3 still damaged, 1 sent (62 sl
 owner's stop condition (anything but the five re-sent) was not met. Each run records at least one more set; ARCH re-runs
 while each makes progress, then `uses verify` in full.
 
-**Reading (not measured further):** the send of a large set's parts gives up at `syncCall`'s 3 s while the store is still
-taking in the set before. **No change now** (PROCESS rule 6 weighed: it is measured, but it blocks nothing, since each run
-progresses, and the migration is one-time). Fix as 751 did (a longer timeout for uses sends) if a run stops progressing,
-or at the next change to the send path.
+**Measured on the store's side** (Cloudflare analytics, read-only, 16:20–17:45Z): the Worker answered 2,932 requests, 20
+"clientDisconnected" (the tool giving up at 3 s), no exceeded-memory or exceeded-resources status; its Durable Object
+2,036 successes, 1 client disconnect. So not memory, as the owner asked (each tool call is a fresh child process): the store
+takes longer than 3 s over these large sets.
+
+**Fixed on the owner's ask** ("can't it be caught so that the tool can recover gracefully", and "can all operations from a
+prior migration be confirmed as completed before the next migration begins?", 9 Dec, conversation): `uses migrate` gives
+each send 60 s, and on a timeout waits and sends the same event again (5, 10, 20, 40 s; its natural key makes a part the
+store took collapse as a duplicate) before calling the store unreachable; after a module's set is sent it reads the store's
+index until that set is complete and current (up to about a minute) before the next module; one never confirmed is named
+and the run fails, to be run again. A tool-correctness fix (PROCESS's authority).
