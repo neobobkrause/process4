@@ -50,3 +50,16 @@ rows, so the damaged set looked held and an ordinary re-send collapses as duplic
 it would skip as held and compares it with git's file (the check's own comparison), and sends a damaged one again whole
 under a new set id, which the store makes current (the latest set to complete). The migration's steps stay as instructed:
 re-run `uses migrate`, then `uses verify`.
+
+## The re-send at 19aabb3: a send-path timeout, worked round by re-running (~17:39Z)
+
+**Reported** by ARCH #71 through coordinator #48. Run 1 (tip aca96cb68a): "held damaged, sent again whole: basis-versions,
+case-disclosures, case-inputs, ratification, run-productions"; 1 sent (214 slices), 4 not sent: "the state service did not
+answer ... TimeoutError". Run 2 (tip b4bf193f0d): 3 still damaged, 1 sent (62 slices), 2 not sent, the same timeout. The
+owner's stop condition (anything but the five re-sent) was not met. Each run records at least one more set; ARCH re-runs
+while each makes progress, then `uses verify` in full.
+
+**Reading (not measured further):** the send of a large set's parts gives up at `syncCall`'s 3 s while the store is still
+taking in the set before. **No change now** (PROCESS rule 6 weighed: it is measured, but it blocks nothing, since each run
+progresses, and the migration is one-time). Fix as 751 did (a longer timeout for uses sends) if a run stops progressing,
+or at the next change to the send path.
