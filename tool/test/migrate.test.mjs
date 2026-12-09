@@ -474,11 +474,16 @@ test('G6 b: import and reconcile send the standing pass of each converted module
   const open = gh.s.prs.find((p) => p.head.ref === 'job/gamma.3').number;
   const issue = gh.s.issues[0].number;
   assert.deepEqual(reads.filter((x) => x !== issue).sort((x, y) => x - y), [a2, open, d3, e2, e3].sort((x, y) => x - y));
-  // reconcile sends the same fact with no time: a duplicate of import's
+  // reconcile derives the same facts and finds the store shows each run (by its id), so it sends none again (X6: a read-only
+  // check plus explicit corrections)
   const n = svc.posted.length;
   assert.equal(reconcileState(ctx), 0);
-  const again = svc.posted.slice(n).filter((e) => e.kind === 'job.tests');
-  assert.deepEqual(again.map((e) => [e.key, e.at ?? null]).sort(), tests.map((e) => [e.key, null]).sort());
+  assert.deepEqual(svc.posted.slice(n).filter((e) => e.kind === 'job.tests'), []);
+  // a store that lacks them: reconcile sends the same facts import sent, with no time
+  const bare = fakeImportService();
+  assert.equal(reconcileState(ctxFor(root, gh, { serviceCall: bare.call }).ctx), 0);
+  const sent = bare.posted.filter((e) => e.kind === 'job.tests');
+  assert.deepEqual(sent.map((e) => [e.key, e.at ?? null]).sort(), tests.map((e) => [e.key, null]).sort());
 });
 
 test('G6 b: folded by the store, the imported passes settle alpha and epsilon at a round boundary; the others stay in the plan', async () => {
