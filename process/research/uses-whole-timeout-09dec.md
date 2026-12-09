@@ -50,3 +50,23 @@ rows, so the damaged set looked held and an ordinary re-send collapses as duplic
 it would skip as held and compares it with git's file (the check's own comparison), and sends a damaged one again whole
 under a new set id, which the store makes current (the latest set to complete). The migration's steps stay as instructed:
 re-run `uses migrate`, then `uses verify`.
+
+## The re-send at 19aabb3: a send-path timeout, worked round by re-running (~17:39Z)
+
+**Reported** by ARCH #71 through coordinator #48. Run 1 (tip aca96cb68a): "held damaged, sent again whole: basis-versions,
+case-disclosures, case-inputs, ratification, run-productions"; 1 sent (214 slices), 4 not sent: "the state service did not
+answer ... TimeoutError". Run 2 (tip b4bf193f0d): 3 still damaged, 1 sent (62 slices), 2 not sent, the same timeout. The
+owner's stop condition (anything but the five re-sent) was not met. Each run records at least one more set; ARCH re-runs
+while each makes progress, then `uses verify` in full.
+
+**Measured on the store's side** (Cloudflare analytics, read-only, 16:20–17:45Z): the Worker answered 2,932 requests, 20
+"clientDisconnected" (the tool giving up at 3 s), no exceeded-memory or exceeded-resources status; its Durable Object
+2,036 successes, 1 client disconnect. So not memory, as the owner asked (each tool call is a fresh child process): the store
+takes longer than 3 s over these large sets.
+
+**Fixed on the owner's ask** ("can't it be caught so that the tool can recover gracefully", and "can all operations from a
+prior migration be confirmed as completed before the next migration begins?", 9 Dec, conversation): `uses migrate` gives
+each send 60 s, and on a timeout waits and sends the same event again (5, 10, 20, 40 s; its natural key makes a part the
+store took collapse as a duplicate) before calling the store unreachable; after a module's set is sent it reads the store's
+index until that set is complete and current (up to about a minute) before the next module; one never confirmed is named
+and the run fails, to be run again. A tool-correctness fix (PROCESS's authority).

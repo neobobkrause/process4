@@ -20,7 +20,7 @@ import { storeUses } from './usesread.mjs';
 import { blockInstance, closedFact, headBody, jobKey, testsBody, testsInstance } from './jobevents.mjs';
 import { setBulk } from './pace.mjs';
 import { allDirectUsesAt } from './uses.mjs';
-import { fail, git, now } from './util.mjs';
+import { fail, git, now, sleep } from './util.mjs';
 
 // Each module's store `uses` is its real direct providers (its uses file where it has one, else its imports) — the same
 // reading the merge wait uses (design part 2 §8), read from the product tree at the tranche's newest commit (FETCH_HEAD,
@@ -437,6 +437,36 @@ export function exportUses(ctx, a) {
   return 0;
 }
 
+// A uses send that recovers from a timeout (the owner's ask of 9 Dec: catch it, do not give up): each event goes under its
+// natural key, so one that timed out, which the store may have taken, is sent again and collapses as a duplicate where it
+// was. Each try is given USES_SEND_TIMEOUT; the waits between tries total 75 s; only then is the store unreachable.
+export const USES_SEND_TIMEOUT = 60000;
+const SEND_WAITS = [5000, 10000, 20000, 40000];
+function sendPatiently(ctx, svcCfg, event) {
+  const base = ctx.serviceCall || syncCall;
+  const call = (cfg, path, o) => base(cfg, path, { ...o, timeoutMs: USES_SEND_TIMEOUT });
+  for (let i = 0; ; i += 1) {
+    try { return serviceSend(svcCfg, event, { call }); } catch (e) {
+      if (!e?.unreachable || i >= SEND_WAITS.length) throw e;
+      (ctx.sleep || sleep)(SEND_WAITS[i]);
+    }
+  }
+}
+
+// Whether the store has made `set` the module's set on its line (current, or main's) once its parts are sent: asked until it
+// says so, for up to a minute, so that a module's set is confirmed whole before the next module's is sent. False where it
+// never does (the run then says so and fails, to be run again; nothing later is held back by it).
+function confirmed(ctx, svcCfg, module, set, line = null) {
+  for (const wait of [0, 2000, 5000, 10000, 20000, 30000]) {
+    if (wait) (ctx.sleep || sleep)(wait);
+    let u;
+    try { u = serviceView(svcCfg, 'uses', {}, { call: ctx.serviceCall }) || {}; } catch { continue; }
+    const e = line === 'main' ? u.branch?.main?.[module] : u.modules?.[module];
+    if (e?.set === set && (e.complete || line === 'main')) return true;
+  }
+  return false;
+}
+
 /**
  * `--modules a,b`: the modules a run is limited to (the owner's decision of 9 Dec: the migration's copy step and check can run
  * on chosen modules, to work on a failure), or null for every module. A name not in `known` stops the run, naming it.
@@ -477,7 +507,7 @@ function doUsesMigrate(ctx, a) {
   const modules = only ? atTip.filter((m) => only.has(m)) : atTip;
 
   const copies = { written: [], toWrite: [], present: 0, none: 0, failed: [] };
-  const proj = { sent: 0, duplicate: 0, unsent: 0, failed: 0, unread: 0, slices: 0, toSend: [], changes: 0, bytes: 0, whole: 0, resent: [] };
+  const proj = { sent: 0, duplicate: 0, unsent: 0, failed: 0, unread: 0, slices: 0, toSend: [], changes: 0, bytes: 0, whole: 0, resent: [], unconfirmed: [] };
   const notes = [];
   const note = (x) => { if (notes.length < NOTES) notes.push(x); };
   let outage = false;
@@ -516,9 +546,10 @@ function doUsesMigrate(ctx, a) {
     let dup = 0;
     try {
       for (const event of send.events) {
-        const r = serviceSend(svcCfg, event, call);
+        const r = sendPatiently(ctx, svcCfg, event);
         if (r?.duplicate) dup += 1;
       }
+      if (dup !== send.events.length && !confirmed(ctx, svcCfg, module, send.set)) { proj.unconfirmed.push(module); continue; }
       if (dup === send.events.length) proj.duplicate += 1; else proj.sent += 1;
       proj.slices += send.events.length - 1;
       if (send.delta && dup !== send.events.length) { proj.changes += 1; proj.bytes += send.bytes; proj.whole += send.delta.whole; }
@@ -533,7 +564,7 @@ function doUsesMigrate(ctx, a) {
   // as its set on the branch `main`, whole with its blob, so a drop restores main's sets from the store once git holds none; a
   // module with a set at the tip and no uses file at main has none there (uses.none), so main's line never reads its current
   // set in its place. A set the store holds there already is skipped, as on the tip's line.
-  const line = { main: null, sent: 0, duplicate: 0, none: 0, unsent: 0, failed: 0, unread: 0, toSend: [], resent: [] };
+  const line = { main: null, sent: 0, duplicate: 0, none: 0, unsent: 0, failed: 0, unread: 0, toSend: [], resent: [], unconfirmed: [] };
   const mainTip = branchTip(ctx, 'main');
   if (!mainTip) { line.failed += 1; note('main could not be fetched from origin: main\'s sets are not sent; run again once it can be'); }
   else {
@@ -545,7 +576,9 @@ function doUsesMigrate(ctx, a) {
       if (outage) { line.unsent += 1; return; }
       try {
         let dup = 0;
-        for (const event of events) if (serviceSend(svcCfg, event, call)?.duplicate) dup += 1;
+        for (const event of events) if (sendPatiently(ctx, svcCfg, event)?.duplicate) dup += 1;
+        const set = events.find((e) => e.kind === 'uses.set')?.body.set;
+        if (set && dup !== events.length && !confirmed(ctx, svcCfg, module, set, 'main')) { line.unconfirmed.push(module); return; }
         if (dup === events.length) line.duplicate += 1; else if (events[0].kind === 'uses.none') line.none += 1; else line.sent += 1;
       } catch (e) {
         if (e?.unreachable) { outage = e; line.unsent += 1; return; }
@@ -590,7 +623,7 @@ function doUsesMigrate(ctx, a) {
   }
 
   for (const n of notes) ctx.log(n);
-  const failed = proj.failed + copies.failed.length + line.failed;
+  const failed = proj.failed + copies.failed.length + line.failed + proj.unconfirmed.length + line.unconfirmed.length;
   if (failed > NOTES) ctx.log(`(${failed - notes.length} more failure(s) not listed)`);
   const head = `uses migrate at ${branch} ${tip.slice(0, 10)} (${product}): ${modules.length} module(s) with a uses file${only ? ` (only those named: ${[...only].join(', ')})` : ''}`;
   const skipped = `${copies.present + copies.none} skipped (${copies.present} already have one, ${copies.none} hold no hand-written copies)`;
@@ -605,6 +638,7 @@ function doUsesMigrate(ctx, a) {
   ctx.log(`copies files: ${copies.written.length} written${copies.written.length ? ` (${named(copies.written)})` : ''}, ${skipped}${copies.toWrite.length ? `, ${copies.toWrite.length} to write with --write-copies (${named(copies.toWrite)})` : ''}${copies.failed.length ? `, ${copies.failed.length} failed` : ''}`);
   ctx.log(`uses sets: ${proj.sent} sent (${proj.slices} slice(s)), ${proj.duplicate} duplicate, ${proj.unsent} not sent, ${proj.failed} failed${proj.unread ? `, ${proj.unread} not read` : ''}`);
   for (const [what, l] of [['', proj.resent], [' on main', line.resent]]) if (l.length) ctx.log(`held damaged${what}, sent again whole: ${l.join(', ')}`);
+  for (const [what, l] of [['', proj.unconfirmed], [' on main', line.unconfirmed]]) if (l.length) ctx.log(`sent, but not confirmed whole in the store within a minute${what} (run again): ${l.join(', ')}`);
   if (line.main) ctx.log(`main's sets (main ${line.main.slice(0, 10)}): ${line.sent} sent, ${line.none} none, ${line.duplicate} duplicate, ${line.unsent} not sent, ${line.failed} failed${line.unread ? `, ${line.unread} not read` : ''}`);
   if (proj.changes) ctx.log(`${proj.changes} of them sent as changes against the store's sets (${proj.bytes} bytes; whole, ${proj.whole})`);
   if (retired.done) ctx.log(`${retired.blocks} superseded block(s) retired (${retired.bytes} bytes freed)`);
