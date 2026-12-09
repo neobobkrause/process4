@@ -11,8 +11,8 @@ import { noticeLines, readLines, readNoticeLines } from '../lib/notice/notices.m
 import { moduleMeans } from '../lib/notice/means.mjs';
 import { check } from '../lib/notice/check.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
-import { NOTICE_LIMIT, NOTICE_MARK, cutReason, noticeParts, noticeReasons, writeNotice } from '../lib/noticecomments.mjs';
-import { JOB_MARK, MEANING_MARK, RECORD_MARK } from '../lib/round.mjs';
+import { NOTICE_LIMIT, NOTICE_MARK, cutReason, jobBlockBodies, noticeParts, noticeReasons, writeJobBlock, writeNotice } from '../lib/noticecomments.mjs';
+import { JOB_MARK, MEANING_MARK, RECORD_MARK, USES_MARK, jobBlockOf } from '../lib/round.mjs';
 import { create, mark } from '../lib/state.mjs';
 import { Fail, git } from '../lib/util.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, write } from './helpers.mjs';
@@ -293,7 +293,7 @@ test('a job merged while its block took the notice did not carry it: the block i
   assert.deepEqual(Object.keys(noticeComments(gh, 7)[0].users), ['orders', 'report']);
 });
 
-test('a job block stays under one comment\'s size: reasons without their words, or one reason that says the whole module runs', () => {
+test('a job block stays under one comment\'s size: reasons without their words, then spilled into further comments, never the whole module', () => {
   // The reasons orders is told, read from a first run with no open job.
   const reasonsOf = () => {
     const root = makeRepo(productFiles());
@@ -304,7 +304,6 @@ test('a job block stays under one comment\'s size: reasons without their words, 
     return noticeReasons(gh, 'o/product', { module: 'orders', kind: 'notice', from: 'dates', merged: 7 });
   };
   const reasons = reasonsOf();
-  const tooMany = { module: 'dates', whole: `the notice from dates (pull request 7) has ${reasons.length} reasons, too many for the job block; the whole module's tests run` };
   // A job block already holding `k` characters of earlier uses, and what it is with the notice's `uses` added.
   const data = (k) => ({ module: 'orders', work: ['R1'], kind: 'ordinary', uses: [{ module: 'dates', item: 'old', note: 'x'.repeat(k) }] });
   const withNotice = (k, uses) => block(JOB_MARK, { ...data(k), work: ['R1', 'notice from dates (pull request 7)'], uses: [...data(k).uses, ...uses], notice_seq: 1, notices: [{ from: 'dates', merged: 7 }] }).length;
@@ -318,23 +317,28 @@ test('a job block stays under one comment\'s size: reasons without their words, 
     mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
     const { ctx, out } = ctxFor(root, gh);
     notifyCmd(ctx, 7);
-    const body = gh.s.comments.find((x) => x.on === 20).body;
-    assert.ok(body.length < NOTICE_LIMIT);
+    const mine = gh.s.comments.filter((x) => x.on === 20);
+    assert.ok(mine.every((x) => x.body.length < NOTICE_LIMIT));
     assert.match(out.join('\n'), /message the job of orders \(pull request 20\): a notice from dates reached it \(its reasons shortened to fit the job block\)/);
-    return parseBlock(body, JOB_MARK).data.uses.slice(1);
+    return { uses: jobBlockOf(mine).data.uses.slice(1), parts: mine.filter((x) => parseBlock(x.body, USES_MARK)).length, out: out.join('\n') };
   };
   // Room for the reasons without their before and after, not with them.
   const k1 = fill(reasons.map(cutReason));
   assert.ok(withNotice(k1, reasons) >= NOTICE_LIMIT);
-  assert.deepEqual(run(k1), reasons.map(cutReason));
-  assert.ok(run(k1).every((r) => r.cut && r.before === undefined && r.places.length));
-  // Room only for one reason: the job's related tests err to its whole module.
-  const k2 = fill([tooMany]);
+  const r1 = run(k1);
+  assert.deepEqual([r1.uses, r1.parts], [reasons.map(cutReason), 0]);
+  assert.ok(r1.uses.every((r) => r.cut && r.before === undefined && r.places.length));
+  // Room for not even the cut reasons: they spill into a further comment, each kept with its places, so the related tests
+  // are still chosen from them (the owner's 29 Nov fold, Group 1 rule 4) — never one reason that runs the whole module.
+  const k2 = NOTICE_LIMIT - 10 - withNotice(0, []);
   assert.ok(withNotice(k2, reasons.map(cutReason)) >= NOTICE_LIMIT);
-  assert.deepEqual(run(k2), [tooMany]);
+  const r2 = run(k2);
+  assert.deepEqual(r2.uses, reasons.map(cutReason));
+  assert.ok(r2.parts >= 1 && r2.uses.every((r) => !r.whole));
+  assert.match(r2.out, /its reasons go on in \d+ further comment\(s\) on its pull request/);
 });
 
-test('a job block too full even for one reason still takes the notice at once: its earlier uses give way', () => {
+test('a job block too full even for one reason still takes the notice at once: its earlier uses and the new spill, none given way', () => {
   // Design part 2, section 7: a notice reaches an open job at once; part 6, section 5: nothing is refused for size.
   const root = makeRepo(productFiles());
   const gh = convertedGitHub();
@@ -346,18 +350,41 @@ test('a job block too full even for one reason still takes the notice at once: i
   mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
   const { ctx, out } = ctxFor(root, gh);
   assert.equal(notifyCmd(ctx, 7), 0);
-  const body = gh.s.comments.find((x) => x.on === 20).body;
-  assert.ok(body.length < NOTICE_LIMIT);
-  const b = parseBlock(body, JOB_MARK).data;
+  const mine = gh.s.comments.filter((x) => x.on === 20);
+  assert.ok(mine.every((x) => x.body.length < NOTICE_LIMIT));
+  const b = jobBlockOf(mine).data;
   assert.deepEqual(b.work, ['R1', 'notice from dates (pull request 7)']);
   assert.equal(b.notice_seq, 1);
   assert.deepEqual(b.notices, [{ from: 'dates', merged: 7 }]);
-  assert.equal(b.uses.length, 1);
-  assert.match(b.uses[0].whole, /^the notice from dates \(pull request 7\) has \d+ reasons, too many for the job block, which is full: its 3 earlier reason\(s\) are left out; the whole module's tests run$/);
-  assert.match(out.join('\n'), /message the job of orders \(pull request 20\): a notice from dates reached it \(its reasons shortened to fit the job block\)/);
+  // the earlier reasons, then the notice's, each kept (cut of its before and after), none the whole module's tests
+  assert.deepEqual(b.uses.slice(0, 3), old);
+  assert.ok(b.uses.length > 3 && b.uses.slice(3).every((u) => u.module === 'dates' && u.cut && !u.whole));
+  assert.match(out.join('\n'), /message the job of orders \(pull request 20\): a notice from dates reached it \(its reasons shortened to fit the job block\); its reasons go on in \d+ further comment\(s\) on its pull request/);
   // It did not wait for orders' next job.
   assert.doesNotMatch(out.join('\n'), /waits for its next job/);
   assert.deepEqual(waitingWork(gh).work.map((w) => w.module), ['report']);
+});
+
+test('a job block\'s spilled reasons are rewritten in place, read back as one, and a missing part runs the whole module', () => {
+  const gh = fakeGitHub();
+  const r = (i) => ({ module: 'dates', item: `i${i}`, changes: ['bound changed'], places: [`src/orders/index.mjs:${i}`], note: 'x'.repeat(9000) });
+  const dataWith = (uses) => ({ module: 'orders', work: ['R1'], kind: 'told', uses });
+  const reasonsOf = (k) => Array.from({ length: k }, (_, i) => r(i));
+  // 20 reasons of about 9,000 characters: the block and two or more parts
+  const first = jobBlockBodies(dataWith, '', [], reasonsOf(20));
+  assert.ok(first.spilled >= 2 && first.bodies.every((b) => b.length < NOTICE_LIMIT));
+  writeJobBlock(gh, 'o/product', 20, first.bodies, gh.comments('o/product', 20));
+  assert.deepEqual(jobBlockOf(gh.comments('o/product', 20)).data.uses, reasonsOf(20));
+  // written again with fewer: each part over its own comment, the block last; nothing added
+  const count = gh.s.comments.length;
+  const second = jobBlockBodies(dataWith, '', [], reasonsOf(12));
+  writeJobBlock(gh, 'o/product', 20, second.bodies, gh.comments('o/product', 20));
+  assert.equal(gh.s.comments.length, count);
+  assert.deepEqual(jobBlockOf(gh.comments('o/product', 20)).data.uses, reasonsOf(12));
+  // a part not on the pull request: the reasons it held cannot be read, so the whole module's tests run for them
+  const lost = gh.comments('o/product', 20).filter((c) => parseBlock(c.body, USES_MARK)?.data.part !== 1);
+  const uses = jobBlockOf(lost).data.uses;
+  assert.match(uses[uses.length - 1].whole, /^part 1 of the job block's reasons is not on its pull request; the whole module's tests run$/);
 });
 
 test('notify on a merge that changes no module\'s files says so before reading any code', () => {

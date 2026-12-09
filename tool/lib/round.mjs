@@ -17,19 +17,42 @@ import { git } from './util.mjs';
 
 export const JOB_MARK = 'process4-job';
 export const RECORD_MARK = 'process4-job-record';
+// The further comments a job block's reasons spill into, when they are too many for the block (noticecomments.mjs
+// jobBlockBodies): each { part, uses }.
+export const USES_MARK = 'process4-job-uses';
 // A job's branch is job/<module>.<n>: one flat name under job/, so it never meets a branch named job/<module>
 // that a product kept from an earlier process. The earlier form job/<module>/<n> is still read as a job's.
 export const JOB = /^job\/([a-z0-9-]+)[./](\d+)$/;
 export const jobBranch = (module, n) => `job/${module}.${n}`;
 export const REQUIRED = 'module-tests';
 
-/** A pull request's job block among its comments, the first marked <!-- process4-job --> (build text 5, section 5): { data, words, comment }, or null. */
+/**
+ * A pull request's job block among its comments, the first marked <!-- process4-job --> (build text 5, section 5): { data,
+ * words, comment }, or null. Where its reasons spilled into further comments (`uses_parts`), they are put back after its
+ * own, in part order, so every reader reads one `uses`.
+ */
 export function jobBlockOf(comments) {
   for (const c of comments || []) {
     const b = parseBlock(c.body, JOB_MARK);
-    if (b) return { ...b, comment: c };
+    if (b) return { ...b, data: spilledIn(b.data, comments), comment: c };
   }
   return null;
+}
+
+// The reasons a job block spilled into its parts (the owner's 29 Nov fold, Group 1 rule 4: an oversized notice spills
+// across comments rather than collapsing to the whole module). A part not found among the comments is a reason the tool
+// cannot read, so in its place the whole module's tests run, the widest step, as where a uses file cannot be read.
+function spilledIn(data, comments) {
+  const k = Number(data?.uses_parts) || 0;
+  if (!k) return data;
+  const parts = new Map();
+  for (const c of comments) {
+    const p = parseBlock(c.body, USES_MARK)?.data;
+    if (p && Array.isArray(p.uses)) parts.set(p.part, p.uses);
+  }
+  const lost = (i) => [{ module: data.module, whole: `part ${i} of the job block's reasons is not on its pull request; the whole module's tests run` }];
+  const { uses_parts: _k, ...rest } = data;
+  return { ...rest, uses: [...(data.uses || []), ...Array.from({ length: k }, (_, i) => parts.get(i + 1) ?? lost(i + 1)).flat()] };
 }
 
 /** A pull request's job record among its comments, the first marked <!-- process4-job-record -->, written only by the job's session: { data, words, comment }, or null. */
@@ -450,8 +473,9 @@ export function slots(view, states) {
 // correction is not deadlocked by the charter (design part 2 §3; the owner's "Decision: A", 3 December 2026). It loosens only
 // and is auto-closing: a provider drops out the moment no blocked conversion names it (its block ends when the correction
 // merges, or its conversion job closes). An ordinary charter — and the GitHub backend, which passes none — needs none.
-export function providersBlockingConversion(view, charter) {
+export function providersBlockingConversion(view, charter0) {
   const out = new Set();
+  const charter = gatingCharter(charter0);
   if (!charter || charter.kind === 'ordinary' || gatingUnknown(charter)) return out;
   const scope = charter.kind === 'first-n'
     ? new Set(view.modules.filter((m) => m.order != null).sort((a, b) => a.order - b.order).slice(0, charter.n || 0).map((m) => m.name))
@@ -478,21 +502,26 @@ export function providersBlockingConversion(view, charter) {
 // blocked in-scope conversion waits on (`unblockers`, from providersBlockingConversion) is allowed its work whatever its kind,
 // so the conversion purpose is not deadlocked by a provider correction it needs (the owner's "Decision: A", 3 December 2026).
 //
-// Gating fed (finding (f), build-plan redesign PR 5): on the state-service backend the charter is store-only — set by ARCH's
-// plan set / charter set and NOT carried by an import — so after a bring-up the store may hold none. The service's `next` view
-// then says so (`fed: false`, kind null); an older service sends the null charter as `{ kind: 'ordinary', words: null }` (a set
-// charter always carries its words). Either way the gating is UNKNOWN, and nothing is allowed (fail-safe, the merge gate's
-// usesKnown -> unknown bias) — never the ordinary "allow all". Only a charter that is PASSED can be unknown: the GitHub backend,
-// with no store, passes none, and there an absent charter legitimately gates nothing.
+// Known none and unknown are two answers (X1 of the 9 Dec review). On the state-service backend the charter is store-only — set
+// by ARCH's plan set / charter set and not carried by an import — so the store may hold none. Where the store answers that it
+// records none (the `next` view's `fed: false`; an older service sent kind null with it, or `{ kind: 'ordinary', words: null }`),
+// the default purpose stands: ordinary work, every kind handed out (design part 2 §3: "With no purposes the default stands from
+// the start, so nothing changes"). Only where the store cannot say — its answer carries no charter at all — is the gating
+// UNKNOWN, and nothing is handed out (decision 6: a fact that cannot be read holds; an unreachable store is caught before here).
+// The GitHub backend, with no store, passes no charter, and gates nothing.
+const DEFAULT_CHARTER = { kind: 'ordinary', n: null, words: null, notices: 'hold', fed: false };
+export function gatingCharter(charter) {
+  if (!charter) return charter; // the GitHub backend (no store): no charter is expected
+  return charter.fed === false ? DEFAULT_CHARTER : charter;
+}
 export function gatingUnknown(charter) {
-  if (!charter) return false; // the GitHub backend (no store): no charter is expected
-  if (charter.fed === false) return true;
-  if (charter.fed === true) return false;
-  return charter.kind == null || (charter.kind === 'ordinary' && charter.words == null);
+  const c = gatingCharter(charter);
+  return !!c && c.kind == null;
 }
 
-export function charterAllows(charter, view, module, w, unblockers = null) {
-  if (gatingUnknown(charter)) return false; // a store's gating not fed: hold (gating-unknown), never "allow all"
+export function charterAllows(charter0, view, module, w, unblockers = null) {
+  const charter = gatingCharter(charter0);
+  if (gatingUnknown(charter)) return false; // the store could not say what gates: hold, never "allow all"
   if (!charter || charter.kind === 'ordinary') return true;
   const kindOk = w.kind === 'conversion' || (w.kind === 'told' && charter.notices === 'work');
   const unblocks = !!unblockers && unblockers.has(module);
@@ -527,7 +556,7 @@ export function chooseNext(view, states, s, charter) {
   const ready = rankReady(view, charter ? all.filter((x) => x.ready_again || charterAllows(charter, view, x.module, workOf(view, x.module), unblockers)) : all);
   if (!ready.length) {
     const why = !all.length ? 'none ready'
-      : gatingUnknown(charter) ? 'gating-unknown: the store holds no charter (its plan/charter is not fed — ARCH\'s plan set or charter set feeds it); nothing is handed out until it is (fail-safe)'
+      : gatingUnknown(charter) ? 'gating-unknown: the store\'s answer carried no charter, so what the current purpose allows cannot be said; nothing is handed out until it can (fail-safe)'
         : `none the charter (${charter.kind}) allows`;
     return { pick: null, why, later: [] };
   }

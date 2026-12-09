@@ -173,10 +173,10 @@ test('next: surfaces the earliest conversion the charter allows; a converted mod
   // an unordered module (ordinary charter) -> cannot say
   const unordered = next(fold([...base, ordinary, ev('20:05', 'module.declared', { modules: [{ name: 'x', order: null }] })]));
   assert.match(unordered.why, /order is not recorded/);
-  // no charter at all (the store-only gating not fed): gating-unknown — nothing named, never "ordinary, allow all" (PR 5, (f))
-  const unfed = next(fold(base));
-  assert.deepEqual([unfed.next, unfed.gating, unfed.charter.fed, unfed.charter.kind], [null, 'unknown', false, null]);
-  assert.match(unfed.why, /gating-unknown/);
+  // no charter at all: the store knows it has none, so the default purpose stands (ordinary) and the earliest conversion is
+  // named — known none is not unknown (X1 of the 9 Dec review; design part 2 §3)
+  const unset = next(fold(base));
+  assert.deepEqual([unset.next, unset.gating, unset.charter.fed, unset.charter.kind], [{ module: 'm3', kind: 'conversion' }, undefined, false, 'ordinary']);
 });
 
 test('owed: ARCH owes the archive, notify and a merge that no longer waits; a job owes a test run after a notice', () => {
@@ -522,11 +522,10 @@ test('R2.1/R6.3/R9.1 bring-up round-trip: a bare import is honest-but-degraded; 
   assert.deepEqual(dashboard(imported, { now: '2026-11-26T21:00:00.000Z' }).feeds, { any: true, plan: false, charter: false, roles: false });
   const n1 = next(imported, { now: '2026-11-26T21:00:00.000Z' });
   assert.equal(n1.charter.words, null, 'no charter recorded after a bare import');
-  // PR 5 (finding (f)): the gating lapsed with the import, so next holds (gating-unknown) instead of failing open to "every kind"
-  assert.equal(n1.next, null, 'without a charter, next names nothing (fail-safe), never the ordinary "allow all"');
-  assert.equal(n1.charter.fed, false);
-  assert.match(n1.why, /gating-unknown/);
-  assert.ok(anomalies(imported, { now: '2026-11-26T21:00:00.000Z' }).gating_unknown, 'the lapse is flagged');
+  // X1 (9 Dec): with no charter recorded the default purpose stands — ordinary, every kind, earliest first — not a hold
+  assert.deepEqual(n1.next, { module: 'm2', kind: 'conversion' }, 'without a charter, the default purpose stands');
+  assert.deepEqual([n1.charter.fed, n1.charter.kind], [false, 'ordinary']);
+  assert.equal(anomalies(imported, { now: '2026-11-26T21:00:00.000Z' }).gating_unknown, null, 'no charter is no anomaly');
   // the pre-import merge names a session the store never recorded: history, not a lapse, so it is not flagged (4 Dec 2026)
   assert.equal(anomalies(imported, { now: '2026-11-26T21:00:00.000Z' }).merged_not_archived.length, 0, 'an unrecorded session is history, not a lapse');
   // ARCH re-sets the plan (syncs the charter) and feeds the session listing (sessions --from): the documented re-set.
@@ -543,7 +542,6 @@ test('R2.1/R6.3/R9.1 bring-up round-trip: a bare import is honest-but-degraded; 
   assert.equal(n2.charter.kind, 'conversions-only', 'the plan drives the charter after the re-set');
   assert.deepEqual(n2.next, { module: 'm2', kind: 'conversion' });
   assert.equal(n2.charter.fed, true);
-  assert.equal(anomalies(brought_up, { now: '2026-11-26T21:00:00.000Z' }).gating_unknown, null, 'fed: no gating-unknown flag');
   assert.equal(anomalies(brought_up, { now: '2026-11-26T21:00:00.000Z' }).merged_not_archived.length, 0, 'quiet once the session feed carries the archive');
 });
 
@@ -854,14 +852,14 @@ test('build plan: derived from build_state (not settled, in the table\'s in-plan
     ev('20:03', 'job.opened', { pr: 4, module: 'm4' }), ev('20:03', 'job.kind', { pr: 4, kind: 'conversion' }),
     ev('20:04', 'job.blocked', { pr: 4, by: ['m2'] }),      // m4's conversion waits on m2
   ];
-  // no charter: the gating is not fed (PR 5, finding (f)) — every module not settled is in the plan, each HELD gating-unknown,
-  // never an ordinary "allow all" focus
+  // no charter: the default purpose stands (X1 of the 9 Dec review; design part 2 §3) — every module not settled is in the
+  // plan, in order, none held; the focus is ordinary and says no charter is recorded (fed: false)
   let p = buildPlan(fold(base));
   assert.deepEqual(p.plan.map((x) => [x.module, x.build_state, x.work, x.held]), [
-    ['m2', 'needs-work', 'ordinary', 'gating-unknown'], ['m3', 'in-progress', 'conversion', 'gating-unknown'],
-    ['m4', 'blocked-provider', 'conversion', 'gating-unknown'], ['m5', 'needs-conversion', 'conversion', 'gating-unknown'],
+    ['m2', 'needs-work', 'ordinary', undefined], ['m3', 'in-progress', 'conversion', undefined],
+    ['m4', 'blocked-provider', 'conversion', undefined], ['m5', 'needs-conversion', 'conversion', undefined],
   ]);
-  assert.deepEqual([p.settled, p.outside_focus, p.focus.kind, p.focus.fed, p.gating, p.round.round], [1, [], null, false, 'unknown', 1]);
+  assert.deepEqual([p.settled, p.outside_focus, p.focus.kind, p.focus.fed, p.gating, p.round.round], [1, [], 'ordinary', false, 'known', 1]);
   // an ordinary charter: the focus is known, every module not settled, in order, none held
   p = buildPlan(fold([...base, ev('20:05', 'charter.set', { words: 'every kind', kind: 'ordinary' })]));
   assert.deepEqual([p.plan.map((x) => x.module), p.plan.some((x) => x.held), p.focus.kind, p.gating], [['m2', 'm3', 'm4', 'm5'], false, 'ordinary', 'known']);
@@ -1016,17 +1014,18 @@ test('session liveness (e): a session named but absent HOLDs the archive and fla
   assert.deepEqual(anomalies(s, { now }).stale_slots, []);
 });
 
-test('gating fed (f): modules but no charter is gating-unknown everywhere — never "allow all"; a fed charter is known', () => {
+test('no charter recorded is known none, not unknown: the default purpose stands everywhere (X1, 9 Dec); a set charter gates', () => {
+  // design part 2 §3: "With no purposes the default stands from the start, so nothing changes". The store answers for its own
+  // state, so it never reads it as unknown; only the tool, where the store cannot answer, holds (round.mjs gatingUnknown).
   const now = '2026-11-26T22:00:00.000Z';
-  const unfed = fold([mods(3, 1)]);
-  assert.deepEqual(anomalies(unfed, { now }).gating_unknown && true, true);
-  assert.equal(dashboard(unfed, { now }).gating, 'unknown');
-  assert.match(dashboard(unfed, { now }).jobs.next_why, /gating-unknown/);
-  assert.match(brief(unfed, { role: 'arch', now }).text, /charter: none recorded — gating unknown/);
-  assert.equal(buildPlan(unfed).gating, 'unknown');
-  // no modules at all (nothing to gate, e.g. the process's own store): not flagged
-  assert.equal(anomalies(fold([ev('20:00', 'owner.words', { text: 'hi' })]), { now }).gating_unknown, null);
-  // fed by charter.set or plan.set (each lands a charter)
+  const unset = fold([mods(3, 1)]);
+  assert.equal(anomalies(unset, { now }).gating_unknown, null);
+  assert.equal(dashboard(unset, { now }).gating, 'known');
+  assert.deepEqual(dashboard(unset, { now }).jobs.next, { module: 'm2', kind: 'conversion' });
+  assert.match(brief(unset, { role: 'arch', now }).text, /charter: none recorded — the default purpose stands/);
+  assert.deepEqual([buildPlan(unset).gating, buildPlan(unset).focus.kind, buildPlan(unset).focus.fed], ['known', 'ordinary', false]);
+  assert.deepEqual([next(unset, { now }).charter.kind, next(unset, { now }).charter.fed], ['ordinary', false]);
+  // a charter set by charter.set or plan.set (each lands one) gates by its kind
   for (const feed of [ordinaryCharter, ev('20:01', 'plan.set', { purposes: [{ kind: 'conversions-only', name: 'Convert' }] })]) {
     const s = fold([mods(3, 1), feed]);
     assert.equal(anomalies(s, { now }).gating_unknown, null);

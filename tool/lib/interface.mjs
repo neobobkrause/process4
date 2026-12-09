@@ -8,7 +8,7 @@
 //                     with its build state and open job, the merge its job waits on and the merges it holds;
 //   happened          what has happened — merges, closes, blocks, runs and every transition the machine recorded with an
 //                     effect, flag or hold, newest first (--since <t> keeps the newer);
-//   ahead             what happens next — the derived plan in module order with its holds (the halt, gating-unknown, the
+//   ahead             what happens next — the derived plan in module order with its holds (the halt, the
 //                     merge-frontier, the focus), and what the round owes.
 // PR 10 adds the three change-questions of the bounded versioning window (the store's s.history, retention pruned to them):
 //   why <module>      why it re-entered the plan — the signal(s) that took it out (or parked it), when and from what;
@@ -73,11 +73,13 @@ const verdictWords = (r) => (r.verdict === 'merges' ? 'merges — nothing holds 
   : r.verdict === 'held' ? "held by the owner's stop"
     : r.verdict === 'waits' ? `waits for ${(r.holders || []).map((h) => (typeof h === 'string' ? h : `${h.module}${h.pr != null ? ` (${h.pr})` : ''}`)).join(', ')}`
       : `unknown — ${r.uses_known === false ? "the store does not know its module's uses" : 'the store cannot say nothing holds it'} (the merge gate holds it)`);
-const GATING = 'GATING UNKNOWN: no charter (focus) is recorded in the store; nothing is named and every planned module is held until ARCH\'s plan set or charter set feeds it (fail-safe)';
+// The focus line: the charter the store records, or — where it records none (`fed: false`) — the default purpose, which stands
+// (design part 2 §3; X1 of the 9 Dec review: known none is not unknown).
+const focusLine = (c) => `focus: ${c.fed === false ? 'none recorded — the default purpose stands (ordinary: unmet requirements, flaws and notices)' : `${c.kind}${c.n ? ` ${c.n}` : ''}${c.words ? `, the owner's words: "${c.words}"` : ''}`}`;
 const untrackedNote = 'the machine does not track it (its module undeclared, or its open refused: opened by hand or before the picker read the store); read off its own runs';
 
 // next: what runs next. The next start is next-job's own pick (`pick`, reports.mjs shownPick), the one derivation; the /next
-// view is read for the focus and gating it carries. Without a pick (a caller of answer() that passes none), the view's own.
+// view is read for the focus it carries. Without a pick (a caller of answer() that passes none), the view's own.
 function askNext(read, pick = null) {
   const v = read('next');
   const n = pick ? { ...v, next: pick.next, why: pick.why, would_be: null, candidates: null } : v;
@@ -89,11 +91,8 @@ function askNext(read, pick = null) {
   return (k) => {
     const L = ['# ask next: what runs next'];
     L.push(haltLine(p.halt || q.halt));
-    if (p.gating === 'unknown' || n.gating === 'unknown') L.push(GATING);
-    const c = n.charter || {};
-    L.push(`focus: ${c.fed === false ? 'not fed (gating-unknown)' : `${c.kind}${c.n ? ` ${c.n}` : ''}${c.words ? `, the owner's words: "${c.words}"` : ''}`}`);
-    const why = n.gating === 'unknown' ? 'gating unknown (above)' : n.why;
-    L.push(n.next ? `start next: ${n.next.module} (${n.next.kind}) — ${n.why}` : `start next: none — ${why}${n.would_be ? ` (it would be ${n.would_be.module})` : ''}`);
+    L.push(focusLine(n.charter || {}));
+    L.push(n.next ? `start next: ${n.next.module} (${n.next.kind}) — ${n.why}` : `start next: none — ${n.why}${n.would_be ? ` (it would be ${n.would_be.module})` : ''}`);
     if (Array.isArray(n.candidates) && n.candidates.length) L.push(...cut(k, n.candidates, (x) => `  candidate: ${x.module}${x.kind ? ` (${x.kind})` : ''}`));
     L.push(`merge next: ${ready.length} ready, oldest first`, ...cut(k, ready, (r) => `  ${r.module} (${r.pr}): ${verdictWords(r)}; ready ${r.waited_min ?? '?'} min${r.tracked === false ? ' [untracked]' : ''}`));
     L.push(`not ready: ${notReady.length}`, ...cut(k, notReady, (r) => `  ${r.module} (${r.pr}, ${r.tracked === false ? 'untracked' : r.build_state || 'untracked'}): ${r.why}`));
@@ -167,7 +166,7 @@ function askAhead(read) {
     const L = ['# ask ahead: what happens next — the derived plan (the modules not settled, by the focus), in module order'];
     L.push(haltLine(p.halt));
     const f = p.focus || {};
-    L.push(p.gating === 'unknown' ? GATING : `focus: ${f.kind}${f.n ? ` ${f.n}` : ''}${f.words ? `, the owner's words: "${f.words}"` : ''}`);
+    L.push(focusLine(f));
     if (p.purpose) L.push(`purpose: ${p.purpose.name} (${p.purpose.kind})${p.purpose.condition ? `; it ends when ${p.purpose.condition}` : ''}`);
     L.push(p.round ? `round: ${p.round.tranche} round ${p.round.round}, since ${p.round.since}` : 'round: none recorded');
     L.push(p.frontier ? `merge-frontier: ${p.frontier.module} (order ${p.frontier.order}, pr ${p.frontier.pr}) — it and every earlier module are frozen for this plan` : 'merge-frontier: none yet this round');

@@ -397,7 +397,7 @@ test('charter option A: a non-conversion blocked job does not open the exception
   assert.equal(providersBlockingConversion(vLate, { kind: 'first-n', n: 2 }).has('dates'), false);
 });
 
-test('charter gating fed (PR 5, finding (f)): a store charter that is not fed holds every kind (gating-unknown), never "allow all"', () => {
+test('charter gating (X1, 9 Dec): a store that records no charter has the default purpose; only an answer with no charter is unknown', () => {
   const view = charterView({
     modules: [{ name: 'dates', order: 1 }, { name: 'orders', order: 2 }],
     converted: ['dates'],
@@ -409,10 +409,17 @@ test('charter gating fed (PR 5, finding (f)): a store charter that is not fed ho
   assert.equal(gatingUnknown(undefined), false);
   assert.equal(gatingUnknown(null), false);
   for (const kind of ['conversion', 'ordinary', 'told']) assert.equal(charterAllows(undefined, view, 'orders', { kind }), true);
-  // the state-service backend with no charter in the store: the service says fed:false (kind null) — or, an older service, the
-  // null charter as { kind: 'ordinary', words: null } — and every kind of work is held, the blocked-conversion loosening included
-  const unfed = [{ kind: null, n: null, words: null, notices: 'hold', fed: false }, { kind: 'ordinary', n: null, words: null, notices: 'hold' }, { kind: null, fed: false }];
-  for (const charter of unfed) {
+  // the state-service backend with no charter in the store: the service answers fed:false (kind 'ordinary'; an older one kind
+  // null) — or, older still, an ordinary charter with no words. The store KNOWS it holds none, so the default purpose stands:
+  // every kind of work is allowed (design part 2 §3), and the blocked-conversion loosening is not needed
+  const none = [{ kind: 'ordinary', n: null, words: null, notices: 'hold', fed: false }, { kind: null, n: null, words: null, notices: 'hold', fed: false }, { kind: 'ordinary', n: null, words: null, notices: 'hold' }, { kind: null, fed: false }];
+  for (const charter of none) {
+    assert.equal(gatingUnknown(charter), false, JSON.stringify(charter));
+    assert.equal(providersBlockingConversion(view, charter).size, 0);
+    for (const kind of ['conversion', 'ordinary', 'told']) assert.equal(charterAllows(charter, view, 'dates', { kind }), true, `${JSON.stringify(charter)} ${kind}`);
+  }
+  // the store's answer carries no charter (it could not say): unknown, and every kind is held, the loosening included
+  for (const charter of [{ kind: null }, { kind: null, n: null, words: null }]) {
     assert.equal(gatingUnknown(charter), true, JSON.stringify(charter));
     const unblockers = providersBlockingConversion(view, charter);
     assert.equal(unblockers.size, 0);

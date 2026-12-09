@@ -14,6 +14,7 @@ import { JOB_MARK, RECORD_MARK } from '../lib/round.mjs';
 import { TEST_MARK } from '../lib/testrecord.mjs';
 import { git } from '../lib/util.mjs';
 import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles, write } from './helpers.mjs';
+import { apply, initial } from '../../service/src/reducer.mjs';
 
 // A state service held in memory, seeded with records and an event log; it answers GET /records and GET /events the way
 // the real Worker does (records are the packed { data, words } value; events carry a seq). It refuses any write, so the
@@ -98,28 +99,35 @@ test('state export --to-issue refuses when the service holds no records', () => 
 // A state service that enforces what the real Worker enforces for a replay: idempotency by key (a key reused with the
 // same body is a duplicate; with a different body, a 409), and time order (an imported event older than the newest is a
 // 409). So a test that passes proves import sent its events in ascending time order.
-function fakeImportService() {
+// It folds what it takes with the service's own reducer and answers GET /state with it, as the Worker does; `seed` events go
+// in first, as a log the store already holds.
+function fakeImportService({ seed = [] } = {}) {
   const byKey = new Map();
   const records = {};
   const posted = [];
+  const s = initial();
   let lastAt = null;
   let seq = 0;
-  const call = (cfg, path, { method = 'GET', body } = {}) => {
-    if (method === 'POST' && path.endsWith('/events')) {
-      posted.push(body);
-      const hash = JSON.stringify([body.kind, body.body, body.actor ?? null]);
-      if (byKey.has(body.key)) {
-        if (byKey.get(body.key) !== hash) throw new Error('the state service answered 409: a key was used for a different event');
-        return { seq, at: body.at, duplicate: true };
-      }
-      if (body.at && lastAt && body.at < lastAt) throw new Error(`the state service answered 409: an event at ${body.at} is older than the newest (${lastAt})`);
-      byKey.set(body.key, hash);
-      seq += 1;
-      lastAt = body.at || lastAt;
-      if (body.kind === 'record.put') records[body.body.key] = body.body.data;
-      return { seq, at: body.at, duplicate: false };
+  const take = (body) => {
+    const hash = JSON.stringify([body.kind, body.body, body.actor ?? null]);
+    if (byKey.has(body.key)) {
+      if (byKey.get(body.key) !== hash) throw new Error(`the state service answered 409: key ${body.key} was used for a different event`);
+      return { seq, at: body.at, duplicate: true };
     }
+    if (body.at && lastAt && body.at < lastAt) throw new Error(`the state service answered 409: an event at ${body.at} is older than the newest (${lastAt})`);
+    byKey.set(body.key, hash);
+    seq += 1;
+    const at = body.at || lastAt || '2026-11-01T00:00:00Z';
+    lastAt = at;
+    if (body.kind === 'record.put') records[body.body.key] = body.body.data;
+    apply(s, { seq, key: body.key, at, kind: body.kind, actor: body.actor ?? null, body: body.body });
+    return { seq, at: body.at, duplicate: false };
+  };
+  for (const e of seed) take(e);
+  const call = (cfg, path, { method = 'GET', body } = {}) => {
+    if (method === 'POST' && path.endsWith('/events')) { posted.push(body); return take(body); }
     if (method === 'GET' && path.endsWith('/records')) return { ...records };
+    if (method === 'GET' && path.endsWith('/state')) return JSON.parse(JSON.stringify(s));
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted, records };
@@ -333,14 +341,47 @@ test('reconcile sends every job fact with no time, and fills a fact that appeare
   assert.ok(out.some((l) => /1 correction\(s\) sent, \d+ already matched/.test(l)));
 });
 
-test('reconcile is idempotent: with nothing changed, every fact already matches', () => {
+test('reconcile is idempotent: with nothing changed, every fact already matches, and none is sent again', () => {
   const svc = fakeImportService();
   const { root, gh } = importRepo();
   const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
   reconcileState(ctx);
   out.length = 0;
+  const before = svc.posted.length;
   assert.equal(reconcileState(ctx), 0);
   assert.ok(out.some((l) => /0 correction\(s\) sent, \d+ already matched/.test(l)));
+  // the read-only check: only the facts the store's jobs cannot show (the module list, a block) are sent again, each a duplicate
+  assert.ok(svc.posted.slice(before).every((e) => !['job.opened', 'job.merged', 'job.closed', 'job.kind', 'job.head', 'job.ready', 'job.tests'].includes(e.kind)), JSON.stringify(svc.posted.slice(before).map((e) => e.kind)));
+});
+
+test('X6 (9 Dec): reconcile matches the facts the store holds in their older form, tells a real conflict once and goes on', () => {
+  // civicsmith's log holds 634 job.opened events with the job's kind and session in the body, and 47 job.merged with its
+  // merger: the form before the v8 split. Re-sent under the same keys in today's form, each was refused (409), so every run
+  // ended in some 680 "conflicts" and a real one was lost among them. Here the store holds every job's opening and merge in
+  // that older form, and one job's opening under another module (a real difference).
+  const { root, gh } = importRepo();
+  const jobs = [...gh.s.earlier, ...gh.s.prs].filter((p) => /^job\//.test(p.head.ref));
+  const moduleOf = (p) => p.head.ref.match(/^job\/([a-z0-9-]+)[./]/)[1];
+  const wrong = jobs[0];
+  const seed = [];
+  for (const p of jobs) {
+    seed.push({ key: jobKey('opened', p.number), kind: 'job.opened', body: { pr: p.number, module: p === wrong ? 'elsewhere' : moduleOf(p), kind: 'ordinary', session: 'S1' } });
+    if (p.merged_at) seed.push({ key: jobKey('merged', p.number), kind: 'job.merged', body: { pr: p.number, by: 'ARCH1' } });
+  }
+  const svc = fakeImportService({ seed });
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+  assert.equal(reconcileState(ctx), 1, out.join('\n'));
+  const lines = out.filter((l) => /^conflict:/.test(l));
+  assert.equal(lines.length, 1, out.join('\n'));
+  assert.match(lines[0], new RegExp(`^conflict: job\\.opened of pull request ${wrong.number}: GitHub gives \\{"pr":${wrong.number},"module":"${moduleOf(wrong)}"\\}; the store shows the job of elsewhere`));
+  // no older-form fact was sent again; the run went on past the conflict and sent what the store lacked
+  assert.ok(!svc.posted.some((e) => (e.kind === 'job.opened' && e.body.pr !== wrong.number) || e.kind === 'job.merged'), JSON.stringify(svc.posted.map((e) => e.key)));
+  assert.ok(out.some((l) => /\d+ correction\(s\) sent, \d+ already matched, 1 conflict\(s\)/.test(l)), out.join('\n'));
+  // without the real difference, the same store reconciles clean
+  const svc2 = fakeImportService({ seed: seed.map((e) => (e.body.module === 'elsewhere' ? { ...e, body: { ...e.body, module: moduleOf(wrong) } } : e)) });
+  const c2 = ctxFor(root, gh, { serviceCall: svc2.call });
+  assert.equal(reconcileState(c2.ctx), 0, c2.out.join('\n'));
+  assert.ok(!c2.out.some((l) => /conflict/.test(l)));
 });
 
 test('import then reconcile agree: reconcile matches every fact import wrote (shared keys)', () => {
@@ -433,11 +474,16 @@ test('G6 b: import and reconcile send the standing pass of each converted module
   const open = gh.s.prs.find((p) => p.head.ref === 'job/gamma.3').number;
   const issue = gh.s.issues[0].number;
   assert.deepEqual(reads.filter((x) => x !== issue).sort((x, y) => x - y), [a2, open, d3, e2, e3].sort((x, y) => x - y));
-  // reconcile sends the same fact with no time: a duplicate of import's
+  // reconcile derives the same facts and finds the store shows each run (by its id), so it sends none again (X6: a read-only
+  // check plus explicit corrections)
   const n = svc.posted.length;
   assert.equal(reconcileState(ctx), 0);
-  const again = svc.posted.slice(n).filter((e) => e.kind === 'job.tests');
-  assert.deepEqual(again.map((e) => [e.key, e.at ?? null]).sort(), tests.map((e) => [e.key, null]).sort());
+  assert.deepEqual(svc.posted.slice(n).filter((e) => e.kind === 'job.tests'), []);
+  // a store that lacks them: reconcile sends the same facts import sent, with no time
+  const bare = fakeImportService();
+  assert.equal(reconcileState(ctxFor(root, gh, { serviceCall: bare.call }).ctx), 0);
+  const sent = bare.posted.filter((e) => e.kind === 'job.tests');
+  assert.deepEqual(sent.map((e) => [e.key, e.at ?? null]).sort(), tests.map((e) => [e.key, null]).sort());
 });
 
 test('G6 b: folded by the store, the imported passes settle alpha and epsilon at a round boundary; the others stay in the plan', async () => {

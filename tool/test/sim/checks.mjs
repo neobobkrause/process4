@@ -169,7 +169,7 @@ export function makeChecks(w) {
     const view = readView(obsCtx, { records, store: { states: states0, frontier: plan.frontier || null, holders: plan.slots?.holders || null } });
     const states = moduleStates(view);
     const sl = slots(view, states);
-    const charter = store.call(cfg, `/p/${PRODUCT}/next?now=${encodeURIComponent(w.clock.iso())}`)?.charter || { kind: null, fed: false };
+    const charter = store.call(cfg, `/p/${PRODUCT}/next?now=${encodeURIComponent(w.clock.iso())}`)?.charter || { kind: null };
     const ready = states.filter((s) => s.state === 'has work' && !s.frozen && !s.settled && (s.ready_again || workOf(view, s.module).any));
     // the panel as the tool shows it (`p4 dashboard`: the store's dashboard view, its next job next-job's own pick)
     const lines = [];
