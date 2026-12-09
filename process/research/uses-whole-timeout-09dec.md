@@ -70,3 +70,8 @@ each send 60 s, and on a timeout waits and sends the same event again (5, 10, 20
 store took collapse as a duplicate) before calling the store unreachable; after a module's set is sent it reads the store's
 index until that set is complete and current (up to about a minute) before the next module; one never confirmed is named
 and the run fails, to be run again. A tool-correctness fix (PROCESS's authority).
+
+**Carried to every uses send (PROCESS #80, 9 Dec, before civicsmith resumes jobs):** after the migration each push and
+merge sends its module's uses set (`jobevents.mjs` sendSet) and a merge's `uses.merged` (sendUsesEvent) with the same 3 s
+and no retry, so a whole set of a large module would fail a job's push or merge. The wait-and-send-again moved into
+`stateservice.mjs` sendPatiently, used by `uses migrate` and both of those; its waits are the context's (`ctx.wait`).

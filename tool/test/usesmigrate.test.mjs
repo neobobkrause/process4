@@ -216,7 +216,7 @@ test('uses migrate stops at an outage and fails, nothing spooled, to be run agai
   const svc = store();
   svc.o.down = true;
   const { ctx, out } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
-  const slept = []; ctx.sleep = (ms) => slept.push(ms);
+  const slept = []; ctx.wait = (ms) => slept.push(ms);
   assert.throws(() => usesMigrate(ctx, { _: [] }), (e) => e.notRecorded && /did not record 3 uses set\(s\) .*run the same command again once the store answers/.test(e.message));
   assert.deepEqual(readSpool('migry'), []);
   assert.deepEqual(slept, [5000, 10000, 20000, 40000], 'a send that does not answer is waited on and sent again, four times');

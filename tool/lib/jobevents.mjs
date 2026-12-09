@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { loadConfig, readAt, requirementsFile } from './config.mjs';
 import { requirementSignals, scopeOf } from './round.mjs';
-import { base, notRecorded, serviceSend, serviceView } from './stateservice.mjs';
+import { base, notRecorded, sendPatiently, serviceSend, serviceView } from './stateservice.mjs';
 import { isUsesPath } from './usesfile.mjs';
 import { usesFor } from './usesread.mjs';
 import { branchSet, heldIs, storeSet, usesSet } from './usesstore.mjs';
@@ -252,10 +252,13 @@ function changedUses(ctx, atCfg, commit) {
     .map((f) => f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length)).filter((m) => /^[a-z0-9-]+$/.test(m));
 }
 
+// A uses send waits and sends again on a timeout (stateservice.mjs sendPatiently); the waits are the context's (ctx.wait).
+const patience = (ctx) => ({ ...(ctx.serviceCall ? { call: ctx.serviceCall } : {}), ...(ctx.wait ? { wait: ctx.wait } : {}) });
+
 // One set's events, in order; the first not recorded fails the command (decision 6).
 export function sendSet(ctx, cfg, set, what, did) {
   try {
-    for (const ev of set.events) serviceSend(cfg, ev, { call: ctx.serviceCall });
+    for (const ev of set.events) sendPatiently(cfg, ev, patience(ctx));
   } catch (e) {
     throw notRecorded(what, e, did);
   }
@@ -265,7 +268,7 @@ export function sendSet(ctx, cfg, set, what, did) {
 // command fails.
 export function sendUsesEvent(ctx, cfg, kind, key, body, what, did) {
   try {
-    serviceSend(cfg, { key, kind, body }, { call: ctx.serviceCall });
+    sendPatiently(cfg, { key, kind, body }, patience(ctx));
   } catch (e) {
     throw notRecorded(what, e, did);
   }
