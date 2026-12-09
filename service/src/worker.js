@@ -29,6 +29,8 @@ const SLUG = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const short = (v) => (typeof v === 'string' && v.length <= 100 ? v : null);
 // While the uses tables are rebuilt, the next step starts this long after the last (an alarm), besides one per request.
 const USES_REBUILD_PAUSE = 50;
+// The bytes of event bodies one page of the log (GET /events) carries, one event at least.
+const EVENTS_PAGE_BYTES = 8 * 1024 * 1024;
 // The fold alone (a refold on a reducer version change, an --asof read) reads no uses row, removed identity, header or block:
 // SQLite drops them before the body reaches the fold (the fold reads the rest exactly as it stands; a block read as `had_uses`).
 const FOLD_BODY = `CASE kind WHEN 'uses.slice' THEN json_remove(body, '$.rows', '$.gone') WHEN 'uses.set' THEN json_remove(body, '$.head')
@@ -268,6 +270,21 @@ export class P4StateProduct extends DurableObject {
     return json({ ...answer, sets });
   }
 
+  // A page of the log (GET /events): the events after `after`, at most `limit`, and about EVENTS_PAGE_BYTES of their bodies
+  // (one event at least): a page of 1,000 large events, built as one answer, ran the object out of memory (process/research/
+  // store-stalls-09dec.md). A page cut short by its bytes is shorter than asked; the reader reads on until a page is empty
+  // (tool/lib/stateservice.mjs serviceEvents). The rows are read from the cursor one at a time, never the whole page first.
+  eventsPage(after, limit) {
+    const out = [];
+    let bytes = 0;
+    for (const r of this.sql.exec('SELECT seq, key, at, received, kind, actor, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?', after, limit)) {
+      if (out.length && bytes >= EVENTS_PAGE_BYTES) break;
+      out.push({ ...r, body: JSON.parse(r.body) });
+      bytes += r.body.length;
+    }
+    return out;
+  }
+
   async fetch(req) {
     const url = new URL(req.url);
     const role = req.headers.get('x-p4-role');
@@ -292,7 +309,7 @@ export class P4StateProduct extends DurableObject {
         case 'POST /events': return this.append(role, await req.json());
         case 'POST /push-lease': return this.pushLease(role, await req.json());
         case 'POST /uses/retire': return this.retireUses(await req.json());
-        case 'GET /events': return json(this.sql.exec('SELECT seq, key, at, received, kind, actor, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?', Number(q.after || 0), Math.min(Number(q.limit || 500), 5000)).toArray().map((r) => ({ ...r, body: JSON.parse(r.body) })));
+        case 'GET /events': return json(this.eventsPage(Number(q.after || 0), Math.min(Number(q.limit || 500), 5000)));
         case 'GET /brief': return json(brief(s, { role: q.role || 'arch', session: q.session || null, now, y, max: Number(q.max || 8000) }));
         case 'GET /next': return json(next(s, { now }));
         case 'GET /owed': return json(owed(s, { session: q.session, now, y }));
@@ -313,7 +330,7 @@ export class P4StateProduct extends DurableObject {
         case 'GET /told': return json(told(s, { pr: q.pr || null }));
         // Decision C (v15): the targeted uses index notify/related read, always as it stands now (an --asof read does not apply):
         // what is held (the small index); the rows naming providers (?names=a,b[&items=x,y][&kinds=use,mock][&after=n]), across
-        // every module's current set; a module's own rows (?modules=a,b[&after=n]) or its uses file put together again (&whole=on),
+        // every module's current set; a module's own rows (?modules=a,b[&after=n][&cap=bytes]) or its uses file put together again (&whole=on; a set too large for one answer is named in `paged`, read in pages),
         // or only its rows' places and identities (&ids=on); its set on a branch (&branch=b) or a merge's before or after set
         // (&pr=n&side=before|after) in place of its current one. Each answer is bounded, `next` (or `deferred`) naming where to
         // read on. The index says, in `caps`, what the store takes (branch sets), also while its tables are rebuilt; and, in
@@ -330,7 +347,7 @@ export class P4StateProduct extends DurableObject {
         case 'GET /uses/module': {
           if (this.rebuilding) rebuilding();
           const on = (x) => ['on', '1', 'true'].includes(x);
-          return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, pr: q.pr || null, side: q.side || null }));
+          return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, cap: q.cap, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, pr: q.pr || null, side: q.side || null }));
         }
         case 'GET /statuses': {
           // the slot number lives in the standing-notes record, as for the dashboard below; and the standing roles come from

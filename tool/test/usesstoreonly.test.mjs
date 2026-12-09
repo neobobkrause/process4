@@ -180,6 +180,24 @@ test('store mode: every form is read from the store\'s sets, never from the uses
   write(dir, { 'process.json': readFileSync(join(x.root, 'process.json'), 'utf8'), 'process/modules/orders.uses.json': '{"module":"orders","stale":true}\n' });
   assert.deepEqual(fillSide(ctx, dir, ['orders', 'nobody'], { branch: 'job/orders.3', head, commit: head }), { store: ['orders'], files: [] });
   assert.ok(sameUses(readUses(dir, 'orders'), on.get('orders')));
+  // read in pages of a few hundred bytes (each set over several pages, the modules' rows interleaved), every set put together
+  // here is the very object the store's whole answer gives, current and on the branch (store-stalls-09dec: no set is asked whole)
+  const small = (cfg, path, o) => x.svc.call(cfg, path.replace(/cap=\d+/, 'cap=300'), o);
+  const sc = ctxFor(x.root, x.gh, { serviceCall: small }).ctx;
+  const pagesBefore = x.svc.reads.length;
+  const paged = usesFor(sc, MODULES, { current: true });
+  assert.ok(x.svc.reads.slice(pagesBefore).filter((p) => /^GET \/uses\/module\?/.test(p)).length > 3, 'several pages');
+  for (const m of MODULES) assert.deepEqual(paged.get(m), wholeOf(x.svc, m), m);
+  assert.deepEqual(usesFor(sc, ['orders'], { branch: 'job/orders.3', head }).get('orders'), wholeOf(x.svc, 'orders', '&branch=job%2Forders.3'));
+  // a set that changes between its pages (made current meanwhile) is read again from its start, never put together from two sets
+  let flip = 0;
+  const changing = (cfg, path, o) => {
+    const r = small(cfg, path, o);
+    if (/^\/p\/proddy\/uses\/module\?/.test(path) && /after=0&/.test(path) && flip++ === 0) return { ...r, sets: { ...r.sets, orders: { ...r.sets.orders, set: 'f'.repeat(24) } } };
+    return r;
+  };
+  assert.deepEqual(usesFor(ctxFor(x.root, x.gh, { serviceCall: changing }).ctx, ['orders'], { current: true }).get('orders'), wholeOf(x.svc, 'orders'));
+  assert.ok(flip > 1, 'read again');
   git(['checkout', '-q', 'main'], { cwd: x.root });
 });
 
@@ -319,7 +337,9 @@ test('store mode: notify reads the store\'s sets alone — the rows naming the c
   const fromStore = run(x.svc.call);
   const asked = x.svc.reads.slice(reads);
   assert.ok(asked.some((p) => /^GET \/uses\/rows\?names=dates/.test(p)), asked.join('\n'));
-  assert.ok(asked.some((p) => /^GET \/uses\/module\?modules=orders&whole=on&pr=7&side=before/.test(p)), asked.join('\n'));
+  // the set read a page of rows at a time, bounded by bytes, and put together here: never asked for whole (store-stalls-09dec)
+  assert.ok(asked.some((p) => /^GET \/uses\/module\?modules=orders&pr=7&side=before&after=0&cap=4194304$/.test(p)), asked.join('\n'));
+  assert.ok(!asked.some((p) => /whole=on/.test(p)), asked.join('\n'));
   assert.match(fromStore.out.join('\n'), /TOLD orders/);
   assert.match(fromStore.out.join('\n'), /TOLD report/);
   assert.ok(fromStore.out.some((l) => /^the uses of \d+ of 4 module\(s\) read, \d+ from the store$/.test(l)), fromStore.out.join('\n'));
@@ -372,7 +392,8 @@ test('store mode: related and check read the told module\'s set from the store, 
   const r = fresh(x, gh);
   const reads = x.svc.reads.length;
   assert.equal(relatedCmd(r.ctx, pr.number), 0);
-  assert.ok(x.svc.reads.slice(reads).some((p) => /^GET \/uses\/module\?modules=orders&whole=on&branch=job%2Forders\.9/.test(p)), x.svc.reads.slice(reads).join('\n'));
+  assert.ok(x.svc.reads.slice(reads).some((p) => /^GET \/uses\/module\?modules=orders&branch=job%2Forders\.9&after=0&cap=\d+$/.test(p)), x.svc.reads.slice(reads).join('\n'));
+  assert.ok(!x.svc.reads.slice(reads).some((p) => /whole=on/.test(p)), x.svc.reads.slice(reads).join('\n'));
   assert.ok(r.out.some((l) => /test\/orders\/index\.test\.mjs/.test(l)), r.out.join('\n'));
   assert.ok(!r.out.some((l) => /has no uses file yet/.test(l)), 'the set is read: not the whole module for want of a file');
 });

@@ -19,9 +19,9 @@
 //
 // Uses data out of GitHub, part 2 (PROCESS #74; reducer.mjs, its uses part): the tables also keep the rows of each module's set
 // on each branch and of the before and after sets of each merge until its notify is done, all under their own set ids. A set
-// sent as a change on a branch is formed by copying its base's kept rows (its base stays: the current set, or the branch's
-// earlier set), as is a set formed from a base that stays live (a merge's before or after set); otherwise the base's rows are
-// moved, as before. A merge that makes a branch set current only re-points `uses_current` (its rows stay under their set id),
+// sent as a change is formed by copying its base's kept rows where the base stays live (the current set a branch's change is
+// formed from, or a merge's before or after set); otherwise — the branch's own earlier set, or a main-line base — the base's
+// rows are moved (usesSwitch). A merge that makes a branch set current only re-points `uses_current` (its rows stay under their set id),
 // and one that leaves a module none deletes its `uses_current` row. A module's rows are asked for by its current set, its set
 // on a branch, or a merge's before or after set (`usesModuleQuery`): whole, a page of rows, or only their identities. A log
 // without the branch kinds gives the very tables it gave before, so their form is unchanged.
@@ -149,13 +149,20 @@ export function usesSettle(q, s, module) {
 // `uses.current`, after the fold made the set current: its rows are the base's kept rows (moved to it, at their new places)
 // and its own added ones; the base's removed rows go. In a replay over retired parts (a chain later superseded whole) the
 // formation may not fit; the set then keeps its own rows, and a later set replaces them all, as it did when they were live.
-// On a branch (the set is now the branch's), or where the base stays live (a merge's before or after set), the base keeps its
-// rows: the kept ones are copied to the set instead (new rows, at their new places).
+// Only where the base stays live — the current set a branch's first change is formed from, a set another branch points at
+// (uses.copy), or a merge's before or after set — does the base keep its rows: the kept ones are copied to the set instead
+// (new rows, at their new places). A base no longer live once the fold has applied the event — on a branch, typically the
+// branch's own earlier set, which its next push replaces (process/research/store-stalls-09dec.md: civicsmith's filings job,
+// ~676 k rows copied in one request, 9 Dec) — has its rows moved, as on the main line: a few statements, not a write a row.
+// The tables are the same either way but for the rows' ids (a set's rows are read by place and identity, never by id), and
+// a replay decides as the live object did (the same fold at the same event), so a rebuild gives the very tables.
+// The copy from a live base remains a write a kept row (and its names) in the one request: bounding it needs readers of the
+// set to read its base meanwhile, which is left for a later change.
 function usesSwitch(q, s, module, set, plan, branch = null) {
   const cur = branch == null ? s.uses_index?.[module] : s.uses_branch?.[branch]?.[module];
   if (cur?.set !== set || !cur.base) return 0;
   const p = plan?.ok ? plan : usesPlan(q, module, set, cur.base);
-  if (p.ok && (branch != null || liveUsesSets(s, module).includes(cur.base))) {
+  if (p.ok && liveUsesSets(s, module).includes(cur.base)) {
     const had = new Map(q('SELECT id, slice, kind, data FROM uses_rows WHERE module = ? AND sid = ?', module, cur.base).map((r) => [r.id, r]));
     for (const [id, , data] of p.kept) {
       const r = had.get(id);
@@ -298,6 +305,13 @@ export function usesRebuildStep(q, budget = USES_REBUILD_BUDGET) {
 export const USES_ASK_MAX = 40;
 export const USES_ROWS_MAX = 5000;
 export const USES_ANSWER_BYTES = 400 * 1024;
+// A module's own rows may be asked for in pages of up to this many bytes (`cap`), and a set larger than it is not put
+// together whole in one answer (`whole`: it is named in `deferred` and `paged`, to be read in pages and put together by the
+// caller): a whole set of 45 MB, built as one string, ran the object (128 MB) out of memory (process/research/store-stalls-09dec.md).
+export const USES_PAGE_BYTES = 8 * 1024 * 1024;
+// Rows are read from the table this many at a time while a page is filled, so a page holds about its bytes, never its row limit
+// of rows each as large as a row may be.
+const USES_READ_BATCH = 256;
 
 const list = (x) => (Array.isArray(x) ? x : typeof x === 'string' && x ? x.split(',') : []).map((y) => String(y).trim()).filter(Boolean);
 function bounded(what, xs) {
@@ -315,6 +329,22 @@ function page(found, limit, cap) {
     rows.push(r); bytes += r.data.length;
   }
   return { rows, next: found.length > limit ? rows[rows.length - 1].id : null };
+}
+
+// As page(), the rows read from `read(after, n)` (rows in id order after `after`, at most n) a batch at a time, so no more is
+// read than the page takes and one batch.
+function pageRead(read, from, limit, cap) {
+  const rows = [];
+  let bytes = 0; let at = from;
+  for (;;) {
+    const batch = read(at, USES_READ_BATCH);
+    for (const r of batch) {
+      if (rows.length && (rows.length >= limit || bytes >= cap)) return { rows, next: rows[rows.length - 1].id };
+      rows.push(r); bytes += r.data.length;
+    }
+    if (batch.length < USES_READ_BATCH) return { rows, next: null };
+    at = batch[batch.length - 1].id;
+  }
 }
 
 /**
@@ -376,13 +406,17 @@ function usesSideOf(s, { branch = null, pr = null, side = null } = {}) {
 
 /**
  * Named modules' own uses: each one's current set (its index entry and header) and its rows, read on from `after` (a
- * bounded answer, `next` for the rest). With `whole`, each module's uses file put together again from its rows instead
- * (for an export or a rebuild), as many whole modules as fit an answer, one at least; the rest named `deferred`. With `ids`,
+ * bounded answer, `next` for the rest; `cap` its bytes, at most USES_PAGE_BYTES, USES_ANSWER_BYTES where not given). With
+ * `whole`, each module's uses file put together again from its rows instead (for an export or a rebuild), as many whole
+ * modules as fit an answer, one at least; the rest named `deferred`. A set of more than `most` bytes (USES_PAGE_BYTES) is
+ * not put together here: it is named in `deferred` and in `paged`, and the caller reads its rows in pages (without
+ * `whole`) and puts it together itself (usesrows.mjs reassemble), as the tool does (usesread.mjs storeUses); a tool that
+ * reads whole sets alone stops on it with its reason ("answered none"), as before, never takes it for none. With `ids`,
  * only each row's place and identity — [k, i, p, id] (usesrows.mjs rowId), by module — a page at a time: the base a change
  * against the set is worked out from. With `branch`, or `pr` and `side`, another set of each module than its current one
  * (usesSideOf): each set's entry then says which (`of`), and the modules with none on that side are named in `none`.
  */
-export function usesModuleQuery(q, s, { modules, after = 0, limit = USES_ROWS_MAX, cap = USES_ANSWER_BYTES, whole = false, ids = false, branch = null, pr = null, side = null } = {}) {
+export function usesModuleQuery(q, s, { modules, after = 0, limit = USES_ROWS_MAX, cap = USES_ANSWER_BYTES, whole = false, ids = false, branch = null, pr = null, side = null, most = USES_PAGE_BYTES } = {}) {
   const ms = bounded('modules', list(modules));
   if (!ms.length) refuse('name a module (modules=a,b)');
   const other = branch != null || pr != null || side != null;
@@ -399,26 +433,30 @@ export function usesModuleQuery(q, s, { modules, after = 0, limit = USES_ROWS_MA
   const rowsOf = (mods, from, n) => q(`SELECT r.id AS id, r.module AS module, r.sid AS sid, r.data AS data FROM uses_rows r
     WHERE r.id > ? AND (${mods.map(() => '(r.module = ? AND r.sid = ?)').join(' OR ')}) ORDER BY r.id LIMIT ?`, from, ...mods.flatMap((x) => [x, sets[x].set]), n);
   if (whole) {
-    const files = {}; const deferred = [];
+    const files = {}; const deferred = []; const paged = [];
     let bytes = 0;
     for (const x of ms.filter((y) => sets[y])) {
       if (Object.keys(files).length && bytes >= cap) { deferred.push(x); continue; }
+      // its size first, from the table: a set too large to build as one answer is left to be read in pages
+      const size = q('SELECT COALESCE(SUM(length(data)), 0) AS b FROM uses_rows WHERE module = ? AND sid = ?', x, sets[x].set)[0].b;
+      if (size > most) { deferred.push(x); paged.push(x); continue; }
       const rows = rowsOf([x], 0, 1e9);
       files[x] = reassemble(sets[x].head, rows.map((r) => JSON.parse(r.data)));
-      bytes += rows.reduce((t, r) => t + r.data.length, 0);
+      bytes += size;
     }
-    return { seq: s.seq, sets, files, deferred, missing, ...named };
+    return { seq: s.seq, sets, files, deferred, ...(paged.length ? { paged } : {}), missing, ...named };
   }
   const have = Object.keys(sets);
+  const read = (from, k) => rowsOf(have, from, k);
   if (ids) {
     const n = Math.max(1, Math.min(Number(limit) || USES_IDS_MAX, USES_IDS_MAX));
-    const p = have.length ? page(rowsOf(have, Number(after) || 0, n + 1), n, USES_IDS_READ) : { rows: [], next: null };
+    const p = have.length ? pageRead(read, Number(after) || 0, n, USES_IDS_READ) : { rows: [], next: null };
     const out = {};
     for (const r of p.rows) { const row = JSON.parse(r.data); (out[r.module] ||= []).push([row.k, row.i, row.p ?? null, rowId(row)]); }
     return { seq: s.seq, sets, ids: out, next: p.next, missing, ...named };
   }
   const n = Math.max(1, Math.min(Number(limit) || USES_ROWS_MAX, USES_ROWS_MAX));
-  const p = have.length ? page(rowsOf(have, Number(after) || 0, n + 1), n, Number(cap) || USES_ANSWER_BYTES) : { rows: [], next: null };
+  const p = have.length ? pageRead(read, Number(after) || 0, n, Math.min(Number(cap) || USES_ANSWER_BYTES, USES_PAGE_BYTES)) : { rows: [], next: null };
   return { seq: s.seq, sets, rows: p.rows.map((r) => ({ module: r.module, set: r.sid, row: JSON.parse(r.data) })), next: p.next, missing, ...named };
 }
 

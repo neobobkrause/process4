@@ -10,8 +10,8 @@
 // configured).
 // Store mode (the uses data in the store only, U2; process/research/uses-store-only-09dec.md): a product is in store mode once
 // its store records `uses.migrated` (GET /uses says `migrated`), read once for a command. There the store is the uses data's
-// one home: every form is answered from the store's set for it (GET /uses/module ... &whole=on, the file put together again
-// from its rows), never from a uses file, whatever git still holds; a store that cannot be read stops the command with its
+// one home: every form is answered from the store's set for it (GET /uses/module, its header and rows read in pages bounded
+// by bytes, the file put together again from them here), never from a uses file, whatever git still holds; a store that cannot be read stops the command with its
 // reason, as nothing else holds the data (no fallback to the files, G6). Outside store mode every form is read from the uses
 // files, exactly as each reader read them before.
 import { existsSync, readdirSync, rmSync } from 'node:fs';
@@ -21,7 +21,7 @@ import { readUses, sameUses, transitiveReach, usesPath, writeUses } from './uses
 import { readStoreUses, selectUses, storeRowsNaming, targetUses } from './usesstore.mjs';
 import { base, serviceView } from './stateservice.mjs';
 import { Fail, git } from './util.mjs';
-import { rowNames, usesRows } from '../../service/src/usesrows.mjs';
+import { reassemble, rowNames, usesRows } from '../../service/src/usesrows.mjs';
 
 const MARK = new WeakMap();
 
@@ -105,10 +105,15 @@ export function storeUnread(e, what = 'the uses data') {
 }
 
 const ASK = 40; // modules to a question (the service's bound)
-// A whole set comes back in one answer however large: civicsmith's largest (40-45 MB) took 3.2-3.7 s on 9 Dec, past the
-// 3 s a small read is given, so `uses verify` stopped (process/research/uses-whole-timeout-09dec.md). 60 s is ~16 times that.
-// Applies to this read alone; every other read keeps its own timeout.
+// A set is read a page of rows at a time, each page about this many bytes (the service answers at most 8 MB a page, and 400
+// KB where it does not know `cap`), and put together here: a whole set asked for in one answer (`whole=on`, to 45 MB) ran the
+// store out of memory (process/research/store-stalls-09dec.md). Each page is given WHOLE_TIMEOUT, as the whole set was
+// (process/research/uses-whole-timeout-09dec.md); every other read keeps its own timeout.
+export const USES_PAGE = 4 * 1024 * 1024;
 export const WHOLE_TIMEOUT = 60000;
+// A set that changes while its pages are read (made current, or replaced on its branch, meanwhile) is read again from its
+// start, at most this many times more.
+const REREAD = 2;
 
 // The question's side, for GET /uses/module: the current sets; a branch's (its own, else the current set); a merge's side.
 const sideOf = (at) => (at.pr != null && at.side ? { pr: at.pr, side: at.side } : at.branch ? { branch: at.branch } : {});
@@ -118,30 +123,49 @@ const sideOf = (at) => (at.pr != null && at.side ? { pr: at.pr, side: at.side } 
  * the set's rows (whole; a set sent in store mode carries no `written`), or null where it has none on that side. A branch
  * with no set of a module reads its current set (the store answers so); a merge's side that did not replace a module reads
  * its current set (the two sides differ only in the modules the merge replaced). A commit named alone is the set as merged:
- * the store addresses no set by an arbitrary commit. A store that cannot be read stops the command (storeUnread).
+ * the store addresses no set by an arbitrary commit. Each set's header and rows are read in pages (GET /uses/module with
+ * `after` and `cap`, no `whole`) and put together here with the store's own reassemble, the very object `whole=on` gives. A
+ * store that cannot be read stops the command (storeUnread).
  */
 export function storeUses(ctx, modules, at = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const call = { call: ctx.serviceCall, timeoutMs: WHOLE_TIMEOUT };
   const out = new Map();
+  const what = (ms) => `${ms.slice(0, 3).join(', ')}${ms.length > 3 ? ' and more' : ''}`;
+  // a read, so asked once more where the store did not answer: about 1 in 20 of the largest sets' reads came back as a server
+  // error on 9 Dec, the next read of the same set whole
+  const page = (ms, side, after) => {
+    const once = () => serviceView(cfg, 'uses/module', { modules: ms.join(','), ...side, after, cap: USES_PAGE }, call) || {};
+    try { try { return once(); } catch (e) { if (!e?.unreachable) throw e; return once(); } } catch (e) { throw storeUnread(e, what(ms)); }
+  };
+  // the sets of `ms` on `side`, read page by page from their first row: { sets, rows: module -> [row], none, missing }, or
+  // null where a set changed while it was read
+  const pages = (ms, side) => {
+    let sets = null; let none = []; let missing = [];
+    const rows = {};
+    let after = 0;
+    for (;;) {
+      const r = page(ms, side, after);
+      const now = r.sets || {};
+      if (!sets) { sets = now; none = r.none || []; missing = r.missing || []; } else if (Object.keys(sets).some((m) => now[m]?.set !== sets[m].set)) return null;
+      for (const x of r.rows || []) if (sets[x.module]?.set === x.set) (rows[x.module] ||= []).push(x.row);
+      if (r.next == null || r.next <= after) break;
+      after = r.next;
+    }
+    return { sets, rows, none, missing };
+  };
   const ask = (ms, side) => {
     const missing = [];
     for (let i = 0; i < ms.length; i += ASK) {
-      let rest = ms.slice(i, i + ASK);
-      while (rest.length) {
-        let r;
-        // a read, so asked once more where the store did not answer: about 1 in 20 of the largest sets' reads came back as a
-        // server error on 9 Dec, the next read of the same set whole
-        const once = () => serviceView(cfg, 'uses/module', { modules: rest.join(','), whole: 'on', ...side }, call) || {};
-        try { try { r = once(); } catch (e) { if (!e?.unreachable) throw e; r = once(); } } catch (e) { throw storeUnread(e, `${rest.slice(0, 3).join(', ')}${rest.length > 3 ? ' and more' : ''}`); }
-        for (const [m, data] of Object.entries(r.files || {})) out.set(m, data);
-        for (const m of r.none || []) out.set(m, null);
-        missing.push(...(r.missing || []));
-        // the answer is bounded: the modules it left for another question (at least one comes back each time)
-        const deferred = (r.deferred || []).filter((m) => !out.has(m));
-        if (deferred.length >= rest.length) throw storeUnread(new Error('it answered none of the sets asked'), rest.join(', '));
-        rest = deferred;
+      const part = ms.slice(i, i + ASK);
+      let got = null;
+      for (let n = 0; !got && n <= REREAD; n++) got = pages(part, side);
+      if (!got) throw storeUnread(new Error('its sets changed each time they were read'), what(part));
+      for (const [m, e] of Object.entries(got.sets)) {
+        try { out.set(m, reassemble(e.head, got.rows[m] || [])); } catch (err) { throw storeUnread(new Error(`its set could not be put together again (${err.message})`), m); }
       }
+      for (const m of got.none) out.set(m, null);
+      missing.push(...got.missing);
     }
     return missing;
   };
