@@ -190,7 +190,7 @@ function changedUses(ctx, atCfg, commit) {
 }
 
 // One set's events, in order; the first not recorded fails the command (decision 6).
-function sendSet(ctx, cfg, set, what, did) {
+export function sendSet(ctx, cfg, set, what, did) {
   try {
     for (const ev of set.events) serviceSend(cfg, ev, { call: ctx.serviceCall });
   } catch (e) {
@@ -198,8 +198,9 @@ function sendSet(ctx, cfg, set, what, did) {
   }
 }
 
-// One uses event of a branch (uses.merged, uses.closed, uses.none), under its natural key; not recorded, the command fails.
-function sendUsesEvent(ctx, cfg, kind, key, body, what, did) {
+// One uses event of a branch (uses.merged, uses.closed, uses.none, uses.copy), under its natural key; not recorded, the
+// command fails.
+export function sendUsesEvent(ctx, cfg, kind, key, body, what, did) {
   try {
     serviceSend(cfg, { key, kind, body }, { call: ctx.serviceCall });
   } catch (e) {
@@ -310,6 +311,40 @@ export function sendUsesNone(ctx, branch, commit, modules, { did = null } = {}) 
   const none = [...new Set(modules)].filter((m) => idx.modules?.[m]).sort();
   for (const module of none) sendUsesEvent(ctx, cfg, 'uses.none', `uses.none:${module}:${branch}:${commit}`, { module, branch }, `that ${module} has no uses on ${branch}`, did);
   return { none };
+}
+
+// Store mode (the uses data in the store only, U2): the uses data push, test and close compute (`sets`: module -> the uses
+// data read from the code at `head`) sent as the branch's sets, whole but the `written` stamp (usesstore.mjs storeForm, G3),
+// each as a change against the store's set for the branch (its own, or else the module's current set) where it can be, and
+// nothing where the store holds that very data already; nothing is committed. A set not recorded fails the command
+// (decision 6); a re-run's parts collapse on their keys. Returns { sent, unchanged } (modules).
+export function sendBranchData(ctx, { branch, head, sets }, { did = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const call = { call: ctx.serviceCall };
+  const idx = usesIndexOf(ctx, cfg);
+  const out = { sent: [], unchanged: [] };
+  for (const [module, data] of [...sets].sort(([a], [b]) => a.localeCompare(b))) {
+    let held;
+    try { held = storeSet(cfg, call, module, { branch }); } catch (e) { throw notRecorded(`the uses set of ${module} on ${branch} (its set in the store could not be read)`, e, did); }
+    const set = branchSet(module, { branch, commit: head, data, held, pending: idx?.pending?.[module], store: true });
+    if (set.unchanged) { out.unchanged.push(module); continue; }
+    sendSet(ctx, cfg, set, `the uses set of ${module} on ${branch} at ${head.slice(0, 10)}`, did);
+    out.sent.push(module);
+  }
+  return out;
+}
+
+// Store mode: `uses.copy {from, to, commit, modules}` points line `to`'s sets of the modules at line `from`'s (null: the
+// current sets) — a drop's branch at main's (`from` 'main'), and main at the current sets at a tranche's merge into main — a
+// module with none there having none on `to`. Keyed by the two lines and the commit it is made for, so a re-send collapses.
+// Not recorded, the command fails (decision 6).
+export function sendUsesCopy(ctx, { from, to, commit, modules }, { did = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const names = [...new Set(modules || [])].filter((m) => /^[a-z0-9-]{1,100}$/.test(m)).sort();
+  if (!names.length) return { skipped: true };
+  sendUsesEvent(ctx, cfg, 'uses.copy', `uses.copy:${from ?? 'current'}:${to}:${commit}`, { from: from ?? null, to, commit, modules: names },
+    `the copy of ${from ?? 'the current'} uses sets of ${names.length} module(s) to ${to}`, did);
+  return { copied: names };
 }
 
 // The notice→users fan-out mirror (build-plan redesign PR 4): `notify` is where a NON-conversion merge's notice reaches its

@@ -29,10 +29,10 @@ import {
 import { earlierUsesAt } from './uses.mjs';
 import { loadTree } from './notice/model.mjs';
 import { writeOut } from './notify.mjs';
-import { usesReading, writeUsesFiles } from './usescmd.mjs';
+import { sendMergedUses, usesReading, writeUsesFiles } from './usescmd.mjs';
 import { isCopiesPath, isUsesPath } from './usesfile.mjs';
-import { usesDiffer, usesFor } from './usesread.mjs';
-import { actingSession, blockInstance, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendTrancheDropped, sendUsesClosed, sendUsesMerged, sendUsesNone } from './jobevents.mjs';
+import { storeMode, storeUnread, usesDiffer, usesFor, usesReader } from './usesread.mjs';
+import { actingSession, blockInstance, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendTrancheDropped, sendUsesClosed, sendUsesCopy, sendUsesNone, usesIndexOf } from './jobevents.mjs';
 import { jobOwnFacts } from './migrate.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
@@ -389,9 +389,12 @@ export function drop(ctx, a) {
 
   const differs = git(['diff', '--no-renames', '--name-only', '-z', main, tip], { cwd: ctx.root }).split('\0').filter(Boolean);
   // A module's uses file is written from its code (design part 2, section 7): it goes back to main's with that code, and so
-  // does its copies file, the authored home of the uses file's copies (PR 9), as those did inside the uses file.
-  const usesFile = (f) => cfgs.some((c) => isUsesPath(c, f) || isCopiesPath(c, f));
-  const files = differs.filter((f) => usesFile(f) || (ownerOf(modules, f) && !kept(f)));
+  // does its copies file, the authored home of the uses file's copies (PR 9), as those did inside the uses file. In store
+  // mode no uses file is the data (a file git still holds is left as it is): the store's sets go back to main's instead
+  // (uses.copy, below).
+  const store = storeMode(ctx);
+  const usesFile = (f) => cfgs.some((c) => (!store && isUsesPath(c, f)) || isCopiesPath(c, f));
+  const files = differs.filter((f) => usesFile(f) || (ownerOf(modules, f) && !kept(f) && !(store && cfgs.some((c) => isUsesPath(c, f)))));
   if (!files.length) fail(`nothing to restore: no file a module owns differs between main and ${tranche}`);
 
   // main's version of each, into a separate index made from the tranche's tip.
@@ -431,6 +434,14 @@ export function drop(ctx, a) {
   });
   ctx.log(`pull request ${pr.number}: ${pr.html_url}`);
   ctx.log(`${restored} file(s) restored to main's, ${deleted} deleted`);
+  // In store mode each module the drop restores (one owning a file it restores or deletes, by either branch's module list, or
+  // whose copies file it puts back) has main's set on the drop's branch, pointed at, not sent again (uses.copy from the
+  // store's line `main`), none where main has none; its merge makes them current.
+  if (store) {
+    const restoredModules = [...new Set(files.map((f) => ownerOf(modules, f)?.name ?? (cfgs.some((x) => isCopiesPath(x, f)) ? f.slice(f.lastIndexOf('/') + 1, -'.copies.json'.length) : null)).filter(Boolean))].sort();
+    sendUsesCopy(ctx, { from: 'main', to: head, commit: c, modules: restoredModules }, { did: `opened pull request ${pr.number} from ${head}` });
+    return 0;
+  }
   // A module whose uses file the drop deletes (main has none: its conversion is reverted) has no uses on the drop's branch, so
   // its merge leaves the store with none for it (jobevents.mjs sendUsesNone); a file put back to main's is read at that merge.
   const gone = files.filter((f) => !onMain.has(f) && cfgs.some((x) => isUsesPath(x, f))).map((f) => f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length));
@@ -707,7 +718,7 @@ function conversionReport(ctx, pr, module) {
     const tmp = mkdtempSync(join(tmpdir(), 'p4-conversion-'));
     try {
       const tree = loadTree(writeOut(ctx.root, baseSha, tmp));
-      if (tree.byId.has(module)) base = usesReading(tree, module, baseSha).data;
+      if (tree.byId.has(module)) base = usesReading(tree, module, baseSha, { read: usesReader(ctx, { current: true, dir: tree.root, cfg: tree.cfg }) }).data;
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -888,7 +899,8 @@ export function merge(ctx, n) {
 // converted-state at once (register R7.1). A merge into the tranche branch sends the store each uses file it changed, once,
 // as its uses set, for notify and related to read (PR 9; rows since Decision C); where the store takes a branch's sets, it
 // makes the branch's sets merged instead, re-reading at the merge commit only the modules whose merged set is not the file
-// the merge holds (jobevents.mjs sendUsesMerged).
+// the merge holds (jobevents.mjs sendUsesMerged); in store mode, only those whose set the merge does not make current, from
+// their code (usescmd.mjs sendMergedUses).
 function mergeFacts(ctx, pr, sha, did) {
   const n = pr.number;
   const module = pr.head?.ref?.match(JOB)?.[1];
@@ -896,7 +908,14 @@ function mergeFacts(ctx, pr, sha, did) {
     sendJobEvent(ctx, 'merged', n, { pr: n }, { did });
     sendJobEvent(ctx, 'mergedby', n, { pr: n, by: actingSession() }, { did, held: true });
   } else { const dropped = pr.head?.ref?.match(DROP)?.[1]; if (dropped) sendTrancheDropped(ctx, dropped, { did }); }
-  if (sha && pr.base?.ref && pr.base.ref === (loadConfig(ctx.root) || {}).tranche_branch) sendUsesMerged(ctx, { branch: pr.head?.ref, pr: n, commit: sha, head: pr.head?.sha }, { did });
+  const cfg = loadConfig(ctx.root) || {};
+  if (sha && pr.base?.ref && pr.base.ref === cfg.tranche_branch) sendMergedUses(ctx, { branch: pr.head?.ref, pr: n, commit: sha, head: pr.head?.sha }, { did });
+  // A tranche's merge into main, in store mode: main's sets become the current ones (the store's line `main`, which a drop
+  // later restores from: G5), every module the store holds a set of on either line, none where none is current.
+  if (sha && pr.base?.ref === 'main' && cfg.tranche_branch && cfg.tranche_branch !== 'main' && pr.head?.ref === cfg.tranche_branch && storeMode(ctx)) {
+    const idx = usesIndexOf(ctx, cfg) || fail(storeUnread(new Error('its index did not answer'), `the merge of ${cfg.tranche_branch} into main`).message);
+    sendUsesCopy(ctx, { from: null, to: 'main', commit: sha, modules: [...Object.keys(idx.modules || {}), ...Object.keys(idx.branch?.main || {})] }, { did });
+  }
 }
 
 // 16. state read [<record>] [--repository <owner/name>]
@@ -1006,12 +1025,15 @@ export function close(ctx, n, a) {
 
 /**
  * For close --nothing-to-change: rewrites the module's uses file from the code in this checkout, where it is at the
- * pull request's branch, and pushes it where it changed; then whether the branch differs from its base in that file.
+ * pull request's branch, and pushes it where it changed; then whether the branch differs from its base in that file. In
+ * store mode the uses are sent as the branch's set, and whether it differs from the current set is the store's to say
+ * (usesread.mjs usesDiffer).
  */
 function usesFileDiffers(ctx, pr, module) {
   const here = branchOrNone(ctx.root);
   if (here === pr.head.ref) {
-    if (writeUsesFiles(ctx, here, { job: module }).length) {
+    // in store mode the uses are sent as the branch's set (usescmd.mjs writeUsesFiles): nothing is committed, so nothing to push
+    if (writeUsesFiles(ctx, here, { job: module }).length && !storeMode(ctx)) {
       pushPace(ctx);
       git(['push', '-q', 'origin', `HEAD:refs/heads/${here}`], { cwd: ctx.root });
       ctx.log(`pushed ${git(['rev-parse', 'HEAD'], { cwd: ctx.root })} to ${here}, with the rewritten uses file of ${module}`);

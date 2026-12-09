@@ -38,9 +38,10 @@ const orderOf = (trees) => [...new Set(trees.flatMap((t) => t.modules.map((x) =>
 const ctxOf = (ctxOrRoot) => (typeof ctxOrRoot === 'string' ? { root: ctxOrRoot } : ctxOrRoot);
 
 // The product written out at an `at`'s commit, with the reader of its uses there.
-function treeAt(ctx, at, base) {
+// With `all`, every module's uses are asked at once (in store mode, a question to the store for each forty, not each one).
+function treeAt(ctx, at, base, { all = false } = {}) {
   const tree = loadTree(writeOut(ctx.root, at.commit, base));
-  return { tree, read: usesReader(ctx, { ...at, dir: tree.root, cfg: tree.cfg }) };
+  return { tree, read: usesReader(ctx, { ...at, dir: tree.root, cfg: tree.cfg }, all ? { prefetch: tree.modules.map((m) => m.id) } : {}) };
 }
 
 /**
@@ -74,7 +75,7 @@ export function allDirectUsesAt(ctx, sha) {
   ctx = ctxOf(ctx);
   const base = mkdtempSync(path.join(tmpdir(), 'p4-uses-'));
   try {
-    const { tree, read } = treeAt(ctx, { current: true, commit: sha }, base);
+    const { tree, read } = treeAt(ctx, { current: true, commit: sha }, base, { all: true });
     const order = tree.modules.map((m) => m.id);
     const out = new Map();
     for (let i = 0; i < order.length; i++) {

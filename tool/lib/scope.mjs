@@ -26,9 +26,10 @@ export const DROP = /^drop\/([A-Za-z0-9._-]+)$/;
 // `mainRef` is the main branch as the checkout holds it (fetch-depth 0 brings origin/main), read
 // only for a drop's pull request (branch drop/<tranche>).
 // `related: false` makes no related list: a told job is judged as needing its test record, as the required run's
-// verdict judges it (it runs no reader on GitHub's machines).
+// verdict judges it (it runs no reader on GitHub's machines). `ctx`, the command's context, reads the told module's uses
+// for its related list (usesread.mjs: in store mode the store's set); without one, the uses file in `root`.
 // Returns { scope, why, config_from, modules: [{ name, files, related?, left_out? }] }.
-export function decideScope(root, { base, baseRef, branch, draft, jobBlock = null, mainRef = 'origin/main', related = true }) {
+export function decideScope(root, { base, baseRef, branch, draft, jobBlock = null, mainRef = 'origin/main', related = true, ctx = null }) {
   const [headSha, ...parents] = git(['rev-list', '--parents', '-n', '1', 'HEAD'], { cwd: root }).split(' ');
   const mergedBase = parents.length === 2 ? parents[0] : base;
   let cfg = loadConfig(root, mergedBase);
@@ -70,7 +71,7 @@ export function decideScope(root, { base, baseRef, branch, draft, jobBlock = nul
       let r;
       try {
         // the told module's uses as its branch holds them at its head (the merge's second parent), read from the checkout
-        r = relatedList({ dir: root, gitRoot: root, base: mergedBase, after: 'HEAD', module: job, uses: jobBlock.uses || [], usesAt: { branch, head: parents.length === 2 ? parents[1] : headSha } });
+        r = relatedList({ dir: root, gitRoot: root, base: mergedBase, after: 'HEAD', module: job, uses: jobBlock.uses || [], ctx, usesAt: { branch, head: parents.length === 2 ? parents[1] : headSha } });
       } catch (e) {
         return out('whole module', `told job of ${job}, but the reader could not make the related list (${e.message}): the whole module, the widest step`, whole([m]));
       }

@@ -72,7 +72,7 @@ export function memoryStore({ product = 'proddy' } = {}) {
       if (o.noUses) fail(404, `no ${method} ${route}`);
       // `noCaps`: a store from before a branch's sets (its index says no caps)
       if (method === 'GET' && route === '/uses') {
-        const idx = st.rebuilding ? { seq: st.s.seq, modules: {}, pending: {}, caps: { ...USES_CAPS }, rebuilding: { at: usesMeta(q).seq } } : usesIndex(st.s);
+        const idx = st.rebuilding ? { seq: st.s.seq, modules: {}, pending: {}, migrated: st.s.uses_migrated ?? null, caps: { ...USES_CAPS }, rebuilding: { at: usesMeta(q).seq } } : usesIndex(st.s);
         if (o.noCaps) { const { caps, branch, past, stale, ...old } = idx; return old; }
         return idx;
       }

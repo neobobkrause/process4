@@ -130,6 +130,16 @@ export function sentForm(data) {
   return out;
 }
 
+/**
+ * A uses file in the form a set is sent in store mode (the uses data in the store only, U2; G3): whole, but its `written`
+ * stamp, so every reader reads from the store what it read from the file (a place's tests, the packages), and a set the same
+ * as the one held is not sent again for being written anew.
+ */
+export function storeForm(data) {
+  const { written, ...rest } = data;
+  return rest;
+}
+
 const idsKey = (ids) => ids.map(([k, i, p, id]) => `${k}|${i}|${p ?? ''}|${id}`).sort().join('\n');
 /** Whether the rows and header `head` are the store's set `held` ({ head, ids }, its places and identities) exactly. */
 const sameAs = (head, rows, held) => JSON.stringify(head) === JSON.stringify(held.head) && idsKey(rows.map((r) => [r.k, r.i, r.p ?? null, rowId(r)])) === idsKey(held.ids);
@@ -138,9 +148,11 @@ const sameAs = (head, rows, held) => JSON.stringify(head) === JSON.stringify(hel
  * Whether a module's uses file `data` is what the store's set `held` holds (a set read by storeSet), in the form a branch's
  * set is sent in or whole (a set read at a commit): no set, or none, is not.
  */
-export function heldIs(data, held) {
+export function heldIs(data, held, { store = false } = {}) {
   if (!held?.set || !data || typeof data !== 'object' || Array.isArray(data)) return false;
   try {
+    // in store mode (`store`) only the store's form counts: a set cut down (sentForm) is not what the store is to hold
+    if (store) { const w = usesRows(storeForm(data)); return sameAs(w.head, w.rows, held); }
     const cut = usesRows(sentForm(data));
     if (sameAs(cut.head, cut.rows, held)) return true;
     const whole = usesRows(data);
@@ -175,15 +187,17 @@ export function storeSet(cfg, call, module, { branch = null } = {}) {
  * the set's id a hash naming the branch and commit). `held` is the store's set for the branch (storeSet): where the file is
  * what it holds, { unchanged: true } and nothing to send; else the set is sent as a change against it where it can be
  * (changeFromIds), whole otherwise, a whole set carrying its rows' digest. `pending`: the module's sets still arriving.
+ * In store mode (`store`) the set is the uses data in the store's form (storeForm: whole, but its `written`), and with
+ * `branch` null it is a current set (read at a merge commit: the module's set as merged), with no blob either way.
  */
-export function branchSet(module, { branch, commit, data, held = null, pending = [] }) {
-  if (heldIs(data, held)) return { module, commit, unchanged: true, events: [], bytes: 0 };
+export function branchSet(module, { branch, commit, data, held = null, pending = [], store = false }) {
+  if (heldIs(data, held, { store })) return { module, commit, unchanged: true, events: [], bytes: 0 };
   const reader = readerPin();
-  const { head, rows } = usesRows(sentForm(data));
+  const { head, rows } = usesRows(store ? storeForm(data) : sentForm(data));
   const digest = setDigest(rows);
   const slices = usesSlices(rows);
   const set = sha(JSON.stringify([module, branch, commit, reader, head, slices.map((s) => sha(JSON.stringify(s)))])).slice(0, 24);
-  const common = { module, commit, reader_version: reader, branch };
+  const common = { module, commit, reader_version: reader, ...(branch != null || !store ? { branch } : {}) };
   const events = slices.map((s, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: slices.length, rows: s } }));
   events.push({ key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, set, slices: slices.length, rows: rows.length, head, digest } });
   const whole = { module, commit, set, rows: rows.length, events, delta: null, bytes: sent(events) };
@@ -211,7 +225,7 @@ function changeFromIds(whole, { head, rows, digest, held, pending, reader, branc
   const parts = deltaSlices(change);
   const { module, commit } = whole;
   const set = sha(JSON.stringify([module, branch, commit, reader, head, 'change', held.set, digest, parts.map((s) => sha(JSON.stringify(s)))])).slice(0, 24);
-  const common = { module, commit, reader_version: reader, branch };
+  const common = { module, commit, reader_version: reader, ...(branch != null ? { branch } : {}) };
   const events = parts.map((s, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: parts.length, base: held.set, rows: s.rows, gone: s.gone } }));
   events.push({ key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, set, slices: parts.length, rows: rows.length, head, base: held.set, digest } });
   const bytes = sent(events);
