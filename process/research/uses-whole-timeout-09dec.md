@@ -1,4 +1,4 @@
-# `uses verify` stopped by the whole-set read's timeout (9 Dec 2026)
+# `uses verify` at civicsmith: the whole-set read's timeout, then five sets damaged in transit (9 Dec 2026)
 
 **Reported** by civicsmith ARCH #71 through coordinator #47 (9 Dec ~16:34Z), migration at Process4 68ddcc6: `p4 uses verify`
 failed twice, each time "the store's uses could not be read for ... (the state service did not answer: ... TimeoutError)",
@@ -27,3 +27,26 @@ it: the owner named 68ddcc6, so the move to the fixed version is his to approve 
 **Also reported (fault 1, does not stop work):** arch.md names `uses` among ARCH's acts but not `uses migrate`,
 `uses verify`, `reconcile` or `state export --uses`, which the tool's usage gives to "ROOT or ARCH". ARCH #71 carries on
 under the owner's marked instruction. A starting-text change needs his word; put to him on his page.
+
+## The check's second run: five sets damaged in transit (~17:05Z)
+
+**Reported** by ARCH #71 through coordinator #48: `uses verify` at 8b61d63 (p4-tranche 92113fc10d) ran whole; 133 of 138
+sets matched, 5 did not: basis-versions (from line 52), case-disclosures (425), case-inputs (321), ratification (68),
+run-productions (539). Nothing deleted; `--mark` refused.
+
+**Measured** by PROCESS #80 (read-only, civicsmith's store): each of the five, put together again, is not the blob the store
+itself recorded for it (git's file at send), while case-document and case-grammar are. Each first differing line is exactly
+the file's first line holding U+FFFD; every U+FFFD replaces a multi-byte character (an em dash as three marks, `§` as two)
+in a test's name. Only those five hold any; civicsmith's records (328 KB) and folded state (748 KB) hold none.
+
+**Cause:** `service/lib/sync-call.mjs`, the child every store call goes through, read its stdin as
+`for await (const c of process.stdin) input += c`: each 64 KB chunk decoded alone, so a character split across a chunk
+boundary became replacement marks. Any request over 64 KB with non-ASCII text was exposed; a uses slice is up to 96 KB.
+Reproduced: a 390 KB request of em dashes to a local echo server came back with 2 marks through the old child, identical
+through the fixed one. The store cannot tell: a whole set carries no rows' digest, and its slices' keys come from the true
+rows, so the damaged set looked held and an ordinary re-send collapses as duplicates.
+
+**Fix** (PROCESS's authority; no new step): the child joins the bytes and decodes once; `uses migrate` reads back each set
+it would skip as held and compares it with git's file (the check's own comparison), and sends a damaged one again whole
+under a new set id, which the store makes current (the latest set to complete). The migration's steps stay as instructed:
+re-run `uses migrate`, then `uses verify`.

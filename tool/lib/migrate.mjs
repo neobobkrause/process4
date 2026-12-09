@@ -15,7 +15,7 @@ import { JOB, jobBlockOf, jobRecordOf, readView, workOf } from './round.mjs';
 import { testRecordOf } from './testrecord.mjs';
 import { base, notRecorded, serviceAppend, serviceEvents, serviceReadRecords, serviceSend, serviceView, syncCall } from './stateservice.mjs';
 import { authoredCopies, copiesPath, handCopies, readUses, usesPath, usesText } from './usesfile.mjs';
-import { readerPin, usesSet } from './usesstore.mjs';
+import { blobId, readerPin, usesSet } from './usesstore.mjs';
 import { storeUses } from './usesread.mjs';
 import { blockInstance, closedFact, headBody, jobKey, testsBody, testsInstance } from './jobevents.mjs';
 import { setBulk } from './pace.mjs';
@@ -437,6 +437,14 @@ export function exportUses(ctx, a) {
   return 0;
 }
 
+// Whether the set the store holds for a module (`at`, as storeUses names it) is not git's file `blob` when put together again:
+// true or false, or null where it could not be read back.
+function damaged(ctx, module, at, blob) {
+  let data;
+  try { data = storeUses(ctx, [module], at).get(module); } catch { return null; }
+  return !data || blobId(usesText(data), blob) !== blob;
+}
+
 function doUsesMigrate(ctx, a) {
   const { cfg: svcCfg, product } = serviceCfg(ctx);
   const dry = !!a['dry-run'];
@@ -454,7 +462,7 @@ function doUsesMigrate(ctx, a) {
   try { const u = serviceView(svcCfg, 'uses', {}, call) || {}; idx = u.modules || {}; pend = u.pending || {}; onMain = u.branch?.main || {}; } catch (e) { ctx.log(`note: the store's uses index could not be read (${e.message}); every uses set is sent`); }
 
   const copies = { written: [], toWrite: [], present: 0, none: 0, failed: [] };
-  const proj = { sent: 0, duplicate: 0, unsent: 0, failed: 0, unread: 0, slices: 0, toSend: [], changes: 0, bytes: 0, whole: 0 };
+  const proj = { sent: 0, duplicate: 0, unsent: 0, failed: 0, unread: 0, slices: 0, toSend: [], changes: 0, bytes: 0, whole: 0, resent: [] };
   const notes = [];
   const note = (x) => { if (notes.length < NOTES) notes.push(x); };
   let outage = false;
@@ -478,18 +486,27 @@ function doUsesMigrate(ctx, a) {
     const held = idx[module];
     const set = usesSet(ctx.root, cfg, tip, module, { held, pending: pend[module] });
     if (!set) { proj.unread += 1; note(`${module}: its uses file does not read as an object; not sent (its readers read the file)`); continue; }
-    if (set.held || (held && held.complete && held.blob === set.blob && held.reader_version === readerPin())) { proj.duplicate += 1; continue; }
+    let send = set;
+    if (set.held || (held && held.complete && held.blob === set.blob && held.reader_version === readerPin())) {
+      // held: read back whole and compared with git's file, so a set the store holds damaged is sent again (9 Dec: five
+      // sets held with characters lost in transit; process/research/uses-whole-timeout-09dec.md)
+      const bad = damaged(ctx, module, { current: true }, set.blob);
+      if (bad === false) { proj.duplicate += 1; continue; }
+      if (bad === null) { proj.unread += 1; note(`${module}: its set in the store could not be read back to check it; not sent again (run again once it can be)`); continue; }
+      proj.resent.push(module);
+      send = usesSet(ctx.root, cfg, tip, module, { resend: held.set });
+    }
     if (dry) { proj.toSend.push(module); continue; }
     if (outage) { proj.unsent += 1; continue; }
     let dup = 0;
     try {
-      for (const event of set.events) {
+      for (const event of send.events) {
         const r = serviceSend(svcCfg, event, call);
         if (r?.duplicate) dup += 1;
       }
-      if (dup === set.events.length) proj.duplicate += 1; else proj.sent += 1;
-      proj.slices += set.events.length - 1;
-      if (set.delta && dup !== set.events.length) { proj.changes += 1; proj.bytes += set.bytes; proj.whole += set.delta.whole; }
+      if (dup === send.events.length) proj.duplicate += 1; else proj.sent += 1;
+      proj.slices += send.events.length - 1;
+      if (send.delta && dup !== send.events.length) { proj.changes += 1; proj.bytes += send.bytes; proj.whole += send.delta.whole; }
     } catch (e) {
       if (e?.unreachable) { outage = e; proj.unsent += 1; continue; }
       proj.failed += 1;
@@ -501,7 +518,7 @@ function doUsesMigrate(ctx, a) {
   // as its set on the branch `main`, whole with its blob, so a drop restores main's sets from the store once git holds none; a
   // module with a set at the tip and no uses file at main has none there (uses.none), so main's line never reads its current
   // set in its place. A set the store holds there already is skipped, as on the tip's line.
-  const line = { main: null, sent: 0, duplicate: 0, none: 0, unsent: 0, failed: 0, unread: 0, toSend: [] };
+  const line = { main: null, sent: 0, duplicate: 0, none: 0, unsent: 0, failed: 0, unread: 0, toSend: [], resent: [] };
   const mainTip = branchTip(ctx, 'main');
   if (!mainTip) { line.failed += 1; note('main could not be fetched from origin: main\'s sets are not sent; run again once it can be'); }
   else {
@@ -524,7 +541,14 @@ function doUsesMigrate(ctx, a) {
     for (const module of onMainMods) {
       const set = usesSet(ctx.root, mainCfg, mainTip, module, { branch: 'main', held: onMain[module] });
       if (!set) { line.unread += 1; note(`${module}: its uses file at main does not read as an object; not sent`); continue; }
-      if (set.held) { line.duplicate += 1; continue; }
+      if (set.held) {
+        const bad = damaged(ctx, module, { branch: 'main' }, set.blob);
+        if (bad === false) { line.duplicate += 1; continue; }
+        if (bad === null) { line.unread += 1; note(`${module}: its set on main could not be read back to check it; not sent again (run again once it can be)`); continue; }
+        line.resent.push(module);
+        send(usesSet(ctx.root, mainCfg, mainTip, module, { branch: 'main', resend: onMain[module].set }).events, module);
+        continue;
+      }
       send(set.events, module);
     }
     for (const module of modules.filter((m) => !onMainMods.includes(m))) {
@@ -558,13 +582,14 @@ function doUsesMigrate(ctx, a) {
   if (dry) {
     ctx.log(`${head}; dry run, nothing sent or written`);
     ctx.log(`copies files: ${copies.toWrite.length} to write${copies.toWrite.length ? ` (${named(copies.toWrite)})` : ''}, ${skipped}`);
-    ctx.log(`uses sets: ${proj.toSend.length} to send, ${proj.duplicate} already held`);
+    ctx.log(`uses sets: ${proj.toSend.length} to send, ${proj.duplicate} already held${proj.resent.length ? ` (${proj.resent.length} of those to send held damaged: ${proj.resent.join(', ')})` : ''}`);
     if (line.main) ctx.log(`main's sets (main ${line.main.slice(0, 10)}): ${line.toSend.length} to send, ${line.duplicate} already held`);
     return 0;
   }
   ctx.log(head);
   ctx.log(`copies files: ${copies.written.length} written${copies.written.length ? ` (${named(copies.written)})` : ''}, ${skipped}${copies.toWrite.length ? `, ${copies.toWrite.length} to write with --write-copies (${named(copies.toWrite)})` : ''}${copies.failed.length ? `, ${copies.failed.length} failed` : ''}`);
   ctx.log(`uses sets: ${proj.sent} sent (${proj.slices} slice(s)), ${proj.duplicate} duplicate, ${proj.unsent} not sent, ${proj.failed} failed${proj.unread ? `, ${proj.unread} not read` : ''}`);
+  for (const [what, l] of [['', proj.resent], [' on main', line.resent]]) if (l.length) ctx.log(`held damaged${what}, sent again whole: ${l.join(', ')}`);
   if (line.main) ctx.log(`main's sets (main ${line.main.slice(0, 10)}): ${line.sent} sent, ${line.none} none, ${line.duplicate} duplicate, ${line.unsent} not sent, ${line.failed} failed${line.unread ? `, ${line.unread} not read` : ''}`);
   if (proj.changes) ctx.log(`${proj.changes} of them sent as changes against the store's sets (${proj.bytes} bytes; whole, ${proj.whole})`);
   if (retired.done) ctx.log(`${retired.blocks} superseded block(s) retired (${retired.bytes} bytes freed)`);
