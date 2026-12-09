@@ -16,3 +16,6 @@ Archived entries: `research-rounds-archive*.md`, moved there by `p4 doc archive`
   keys; the tool against the store): nine more, 1-4 able to stop or mis-order a merge, all but one unmeasured. **OPEN.**
 - **Making build management load-bearing** — `load-bearing-07dec.md`: eight guarantees; his B. The simulator's
   work list, `simulator-findings-07dec.md`: G2, G5, G8 hold; the rest break. **OPEN: building B.**
+- **The build-management design, made load-bearing (9 Dec)** — `build-design-decisions-09dec.md`: his four answers on the
+  reference Doc's residue (interface records kept and compared at push; the uses migration's safe shape; X7 dropped; X4
+  handed to PROCESS, kept), what the canon resolves, the build order. **OPEN: his marked go to build.**
