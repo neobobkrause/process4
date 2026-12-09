@@ -19,6 +19,7 @@ import { commit, config, ctxFor, fakeGitHub, makeRepo, productFiles } from './he
 import { makeClock } from './sim/product.mjs';
 import { simStore } from './sim/store.mjs';
 import { memoryStore } from './usesservice.mjs';
+import { withUsesFiles } from './usesfiles.mjs';
 
 process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-write-order-spool-'));
 
@@ -205,4 +206,42 @@ test('merge: GitHub merged, the store did not record the branch\'s uses.merged: 
   assert.equal(merge(ctx, pr.number), 0);
   assert.equal(gh.s.calls.filter((c) => c[0] === 'merge').length, 1, 'GitHub is not asked to merge again');
   assert.deepEqual(svc.posted.filter((e) => e.kind === 'uses.merged').map((e) => e.body), [{ branch: 'job/orders.1', pr: pr.number, commit: merged, head: 'a'.repeat(40) }]);
+});
+
+test('close --nothing-to-change records the close as one that found nothing to change, under a key of its own; its re-run collapses (G6 b)', () => {
+  const root = makeRepo(withUsesFiles(serviceFiles())); // each module's uses file as its code gives it, so the close does not rewrite one
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  git(['push', '-q', 'origin', 'HEAD:refs/heads/job/orders/1'], { cwd: root });
+  const gh = fakeGitHub();
+  const st = simStore({ clock: makeClock(), product: 'proddy' });
+  const svc = { posted: [] };
+  // the store does not answer the close's own fact (it takes the rest); the facts it took anew are kept
+  let refuseClose = true;
+  const call = (cfg, path, o = {}) => {
+    if (refuseClose && o.method === 'POST' && o.body?.kind === 'job.closed') { const e = new Error('the state service answered 500: not recorded'); e.unreachable = true; throw e; }
+    const r = st.call(cfg, path, o);
+    if (o.method === 'POST' && /\/events$/.test(path) && !r?.duplicate) svc.posted.push(o.body);
+    return r;
+  };
+  const { ctx } = ctxFor(root, gh, { serviceCall: call });
+  const pr = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh.addComment('o/product', pr.number, block(JOB_MARK, { module: 'orders', work: ['notice from dates'], kind: 'told', notice_seq: 1 }));
+  pr.head.sha = git(['rev-parse', 'HEAD'], { cwd: root });
+  // GitHub closes it; the store does not record the close: the command fails, naming both
+  assert.throws(() => close(ctx, pr.number, { _: [], 'nothing-to-change': 'the notice changes nothing here' }), (e) => e.notRecorded && /closed pull request/.test(e.message));
+  assert.equal(gh.getPR('o/product', pr.number).state, 'closed');
+  refuseClose = false;
+  // the re-run, with the flag or without it (the job's record says it found nothing), sends the one fact; again, it collapses
+  assert.equal(close(ctx, pr.number, { _: [] }), 0);
+  assert.equal(close(ctx, pr.number, { _: [], 'nothing-to-change': 'the notice changes nothing here' }), 0);
+  const closes = svc.posted.filter((e) => e.kind === 'job.closed');
+  assert.deepEqual(closes.map((e) => [e.key, e.body]), [[jobKey('closed', pr.number, 'nothing-to-change'), { pr: pr.number, nothing_to_change: true }]]);
+  // a plain close (no record that it found nothing) keeps the plain key and body, as import and reconcile send it
+  const p2 = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh.addComment('o/product', p2.number, block(JOB_MARK, { module: 'orders', work: ['R2'], kind: 'ordinary' }));
+  p2.head.sha = pr.head.sha;
+  assert.equal(close(ctx, p2.number, { _: [] }), 0);
+  const last = svc.posted.filter((e) => e.kind === 'job.closed').at(-1);
+  assert.deepEqual([last.key, last.body], [jobKey('closed', p2.number), { pr: p2.number }]);
 });

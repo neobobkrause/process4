@@ -78,6 +78,20 @@ export function sendHead(ctx, pr, sha, { did = null } = {}) {
 }
 export const sendReady = (ctx, pr, { did = null } = {}) => sendJobEvent(ctx, 'ready', pr, { pr }, { did });
 
+// A job's close. Where the job found nothing to change (its record says so: `close --nothing-to-change` writes it before it
+// closes), the fact says so — `nothing_to_change`, which the store reads to answer the notices the job took and to prove the
+// module's DONE by its earlier merged job (reducer.mjs job.closed, doneOf); without it a told module whose job closed with
+// nothing to change never settled (simulator G6 b, by another route). That fact has a key of its own (`:nothing-to-change`):
+// `state import`/`reconcile` send a closed job's plain `{pr}` under the plain key, reading no closed job's record, and an
+// older tool's close sent it there; one key for both bodies would refuse (409) whichever came second. A plain close and a
+// nothing-to-change close of one job are then two facts, which the store folds as one close (the flag kept, whichever
+// came first). A re-run sends the same fact under the same key (decision 6).
+export const closedFact = (pr, nothing) => (nothing ? { extra: 'nothing-to-change', body: { pr, nothing_to_change: true } } : { extra: null, body: { pr } });
+export function sendClosed(ctx, pr, nothing, { did = null } = {}) {
+  const f = closedFact(pr, nothing);
+  return sendJobEvent(ctx, 'closed', pr, f.body, { extra: f.extra, did });
+}
+
 // A job's own facts as GitHub's records hold them (migrate.mjs jobOwnFacts), each under its live key, before its pull request
 // closes (the store decides, part 3): a fact the job's command owed a re-run of is recorded here, or is a duplicate. A key the
 // store holds for another body (409) is held already, as reconcile counts it; not recorded, the command fails (decision 6).

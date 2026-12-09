@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { JOB, jobBlockOf, jobRecordOf } from '../../lib/round.mjs';
 import { create } from '../../lib/state.mjs';
-import { recordStands, testRecordOf } from '../../lib/testrecord.mjs';
+import { TEST_MARK, recordStands, testRecordOf } from '../../lib/testrecord.mjs';
 import { git } from '../../lib/util.mjs';
 import { config, converted, fakeGitHub, makeRepo } from '../helpers.mjs';
 import { withUsesFiles } from '../usesfiles.mjs';
@@ -121,6 +121,13 @@ export function makeProduct({ clock, home = tmpdir(), convertedModules = MODULES
   });
   Object.defineProperty(gh.s, 'time', { get: () => clock.iso(), set: () => {} });
   converted(gh, convertedModules, TRANCHE);
+  // Each conversion merged on its pass, as GitHub's required run demands: its test record (`p4 test`'s, written before the
+  // merge), which `state import` reads as the module's standing pass (migrate.mjs standingPassReads; simulator G6 b).
+  for (const pr of gh.s.earlier) {
+    const m = pr.head.ref.match(JOB)[1];
+    const rec = { commit: pr.head.sha, notice_seq: 0, scope: 'whole module', why: 'the conversion', modules: [m], files: [`test/${m}/${m}.test.mjs`], passed: 1, failed: 0, result: 'pass', fails_total: 0, written: '2026-10-31T23:50Z', run: `conv-${m}` };
+    pr.comments.push({ id: 9500 + pr.number, on: pr.number, body: `<!-- ${TEST_MARK} -->\n\`\`\`json\n${JSON.stringify(rec)}\n\`\`\`\n` });
+  }
   // The GitHub shared-state issue, as a product has it from before its move to the store (notify still writes its
   // waiting-work there: notify.mjs).
   create(gh, SLUG, ['roles', 'stop', 'standing-notes', 'round', 'waiting-work'], () => {});
