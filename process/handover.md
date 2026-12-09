@@ -55,9 +55,27 @@ jobs are mid-write). Both are now in place:
   (`session_012hdw2QoBNjjDWBvnUeXPzk`), **ARCH #39** (`session_012hdw2S3MRoWppeRN3ocRNK`). (Coordinator/ARCH refreshed from
   #18/#38 during this session; ROOT still #17. Address the current ones; ROOT #17 relays to the others.)
 - It **re-moved onto the drop fix and the fix is working** — it re-offered the previously-reverted conversions (jobs
-  1859-1862). **The owner has now stopped it** ("I've told civicsmith to stop development"). So it should be stopping.
-- **Tell civicsmith** the latest version (PR 562 tip) carries the stopped-state fix + conversion-report fix, so it can move
-  there while stopped (stays stopped) for the dashboard cut-over. ARCH holds PR 1855 (config) until the import is confirmed.
+  1859-1862). **It is NOT stopped** (coordinator #19, 14:30Z: stop record `stopped: false`, four+ conversion jobs running in
+  t4 round 1). The owner's instruction is to **halt once this conversions-only round is done, and not start the round after
+  it** — a conditional halt, not yet in effect. (The owner told #44 "I've told civicsmith to stop development"; that is this
+  conditional halt, which triggers when the round finishes.)
+- **The dashboard cut-over happens when the round finishes and civicsmith halts** (its stop record true), not now. A move to
+  the latest version now would land at the round boundary or restart open jobs; the clean cut-over is: round done → civicsmith
+  halts → move to the latest version (stays stopped, PR 562) → fresh ROOT imports before reading → ARCH merges PR 1855 (the
+  config it holds) → coordinator renders the dashboard. The latest version (1b47c1d) carries every fix (stopped-state +
+  conversion-report included). Surface the single move/cut-over step to the owner when the round is done.
+
+## BACKLOG for #45 (does not block work; research + likely the owner's decision)
+- **Own-channel gap: a format a module reads by its own requirements.** civicsmith ARCH #39 (2 Dec): where a module's
+  requirements make it the reader/owner of a format its callers hand it (record-grammar's bundle files and front matter;
+  signatures' allowed-keys list and release notice), `p4 uses` does not see the handed-in data as the module's own channel —
+  it lists each guard or cast as an R2/R16 place "waiting on the owner of the data: its reader", though the module IS that
+  owner. The places cannot be converted without changing results for malformed input, so they stay listed indefinitely and
+  each may over-tell. Found at record-grammar #7 (PR 1860, R2×3 R16×5) and signatures #5 (PR 1869, R2×3). ARCH's
+  civicsmith-side decision (PR 1871) keeps them listed until the tool recognises a handed-in format as the module's own. This
+  is a who-is-told / coding-standard own-channel gap, kin to the A/B/C/D Worker-platform cluster and the own `ctx.storage.sql`
+  piece — research it and put it to the owner (likely a tool recognition, possibly a coding-standard form, which would be a
+  build-text 2c change needing his marked word). Raised via coordinator #19; does NOT stop work.
 
 ## DONE THIS SESSION (#44)
 - Start (gen 44; ROOT #16→#17 messaged; archived #43). Registry updated to ROOT #17 on its refresh.
