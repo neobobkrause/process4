@@ -593,6 +593,41 @@ test('round boundary — merged-frozen resolves to settled (clean) or needs-work
   assert.equal(s4.modules.a.build_state, 'needs-work');
 });
 
+test('round boundary — a finished verdict the store took AFTER a signal settles what the signal raised; one older, or has work, does not', () => {
+  // The narrowing: a and b settled in t1; t2's round opens with every requirement in scope until ARCH writes its scope, so the
+  // tool tells the store of b's requirement the old scope left out (requirement.changed: b re-enters); ARCH's scope then leaves
+  // it out again; the next round open's verdict for b, written from the facts after the signal, is `finished` — b settles.
+  seq = 470;
+  const narrowing = [ABC(), roundRec(1, 1, fin('a', 'b', 'c')), roundRec(2, 1, [], 't2'),
+    tev(3, 'requirement.changed', { module: 'b', req: 'R4', work: ['R4'] })];
+  let s = fold(narrowing);
+  assert.equal(s.modules.b.build_state, 'needs-work');
+  s = fold([...narrowing, roundRec(5, 2, fin('a', 'b', 'c'), 't2')]);
+  assert.deepEqual([s.modules.b.build_state, s.round.resolved.settled], ['settled', ['b']]);
+  // a `has work` verdict keeps it: the work the signal named stands
+  s = fold([...narrowing, roundRec(5, 2, [{ module: 'b', state: 'has work', why: 'R4' }], 't2')]);
+  assert.equal(s.modules.b.build_state, 'needs-work');
+  // the guard: a signal AFTER the verdict is not answered by it — b, settled at round 2, re-enters on a flaw placed after, and a
+  // later boundary whose verdict says it has work (or that gives none) keeps it; one at the same moment as the verdict refutes
+  seq = 480;
+  const after = [ABC(), roundRec(1, 1, fin('a', 'b', 'c')), tev(3, 'requirement.changed', { module: 'b', req: 'R4' }), roundRec(4, 2, fin('a', 'b', 'c')),
+    tev(5, 'walk.flaw', { module: 'b', flaw: 'F1' })];
+  s = fold(after);
+  assert.equal(s.modules.b.build_state, 'needs-work');
+  s = fold([...after, roundRec(6, 3, [...fin('a', 'c'), { module: 'b', state: 'has work', why: 'walk flaw F1' }])]);
+  assert.equal(s.modules.b.build_state, 'needs-work');
+  s = fold([...after, roundRec(6, 3)]);
+  assert.equal(s.modules.b.build_state, 'needs-work');
+  seq = 490;
+  s = fold([ABC(), roundRec(1, 1, fin('a', 'b', 'c')), tev(3, 'requirement.changed', { module: 'b', req: 'R4' }), roundRec(3, 2, fin('a', 'b', 'c'))]);
+  assert.equal(s.modules.b.build_state, 'needs-work');
+  // every other clause still comes first: a re-entry pending, an open job
+  seq = 495;
+  s = fold([ABC(), roundRec(1, 1, fin('a', 'b', 'c')), tev(2, 'requirement.changed', { module: 'b', req: 'R4' }),
+    tev(3, 'job.opened', { pr: 9, module: 'b' }), tev(3, 'job.kind', { pr: 9, kind: 'ordinary' }), roundRec(4, 2, fin('a', 'b', 'c'))]);
+  assert.equal(s.modules.b.build_state, 'in-progress');
+});
+
 test('notice→users — a NON-conversion merge owes its fan-out until notify.done; a conversion merge sends none (a notice naming it is refused)', () => {
   seq = 500;
   const s = fold([
