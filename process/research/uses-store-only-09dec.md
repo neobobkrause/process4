@@ -83,7 +83,8 @@ next job edits. Inferred, not measured: no store-mode merge has run. The edge: m
 first's notify ends drops the oldest's sides, and that notify then reads the module's current set for it. The exact
 alternative (A): at each merge, record which set each module had (a list of ids, a few KB) and keep a set alive until every
 merge naming it is notified. PROCESS recommends 0, no change: the current read tells by the code as it stands, and A costs
-store and code for a case not yet seen.
+store and code for a case not yet seen. Moot while civicsmith's purpose holds notices (a conversion sends none, and held notices
+are not acted on), so it cannot arise there before the purpose changes.
 
 **12 — `uses verify` (b) checks reading, not each merge's history.** The migration's check has two parts. (a) rebuilds every
 module's uses file from the store's rows, at the tranche tip and at main, and compares it byte for byte with git's: this is

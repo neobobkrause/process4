@@ -12,4 +12,4 @@ genuine-global-ripple; decision-folding and single-home). Read first for scale w
 **The discipline gate (4 Dec)** — `discipline-gate-04dec.md` (its Revision section last), grounds `read-budget-04dec.md`:
 every start-read document governed; a home never longer, one home per rule, budgets per role; two-level indexes, archived
 by status. The owner's two marked words of 4 Dec are in `decisions/discipline-gate.md`. Built: the tool (PR 625), the set for
-`process/decisions/`, and this layout. Open: the budgets file, the owner's to merge; the product side (P).
+`process/decisions/`, and this layout. Open: the product side (P).
