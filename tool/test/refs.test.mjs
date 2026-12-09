@@ -1345,7 +1345,7 @@ const { viewer, id } = r;
 /** @returns {Promise<void>} */
 export function stop() { return new Miniflare({}).dispose(); }
 /** @returns {string} */
-export function hash() { return createHash('sha256').update(viewer + id).digest('hex') + ns.f(); }
+export function hash() { return createHash('sha256').update(viewer, 'utf8').update(id).digest('hex') + ns.f(); }
 /** @returns {object} */
 export function trap() { return new Proxy({}, {}); }
 `;
@@ -1360,9 +1360,9 @@ export function trap() { return new Proxy({}, {}); }
   // on the list, the package's facilities are no place; the product's own members (a kind Record makes) are no facility
   assert.ok(!r14.some((x) => /miniflare|@a\/b|viewer|\bid\b/.test(x)), r14.join('; '));
   assert.ok(!r1.facilities.some((f) => f === 'viewer' || f === 'id' || /__type/.test(f)), r1.facilities.join(', '));
-  // the Hash createHash returns: the host's, named by createHash, in the process
-  assert.ok(r1.packages.some((p) => p.package === 'node' && p.facility === 'node:crypto.createHash.update'));
-  assert.ok(r1.packages.some((p) => p.package === 'node' && p.facility === 'node:crypto.createHash.update.digest'));
+  // the hash createHash returns: the host's NodeHash, in the process
+  assert.ok(r1.packages.some((p) => p.package === 'node' && p.facility === 'NodeHash.update'));
+  assert.ok(r1.packages.some((p) => p.package === 'node' && p.facility === 'NodeHash.digest'));
   assert.ok(!r14.some((x) => /createHash/.test(x)), r14.join('; '));
   // Proxy is now a recognised host facility, classified `in` (the owner's decision C, 2 Dec 2026): no place at all
   assert.deepEqual(r14, []);

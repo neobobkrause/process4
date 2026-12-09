@@ -99,7 +99,7 @@ export function packageOf(sym) {
  * A facility's qualified name, as the tool's classification and the facility list name it: the host's by its qualified
  * declaration, a module's name without its quotes (node:fs.readFileSync); a package's as `package:Export.member`
  * (pg:Client.query), the path to the package's file left out, so the name is the same on every machine. A member of an
- * unnamed kind is named by the declaration the kind is written in (console.log, node:crypto.createHash.update).
+ * unnamed kind is named by the declaration the kind is written in (console.log).
  * Shared by refs.mjs and facilities-build.mjs, so a use and the classification name a facility alike.
  */
 export function qualifiedName(checker, sym, pkg = packageOf(sym)) {
