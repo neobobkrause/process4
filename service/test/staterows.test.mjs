@@ -98,6 +98,16 @@ test('a map replaced wholesale, a key deleted and set again, an entry changed in
   same(st, new StateRows(q).read(), 'after the round aged out');
   assert.ok(c.deleted >= 2, 'the aged round and its moves are deleted');
   assert.equal(q("SELECT COUNT(*) AS n FROM state_rows WHERE part LIKE 'list:moves.%'")[0].n, 2);
+  st.uses_branch = { 'job/a.1': { a: { set: 'x' } } }; // a map the fold makes when first needed: kept as rows from then on
+  (st.uses_past ||= {}).a = [{ set: 'y', pr: 3 }];
+  rows.flush({ v: 1, seq: 5 });
+  same(st, new StateRows(q).read(), 'maps made later');
+  assert.equal(q("SELECT COUNT(*) AS n FROM state_rows WHERE part IN ('map:uses_branch', 'map:uses_past')")[0].n, 2);
+  assert.ok(!q("SELECT v FROM state_rows WHERE part = 'core'")[0].v.includes('job/a.1'), 'not in the core');
+  st.uses_branch['job/a.1'].b = { none: true };   // recorded through the new proxy
+  const c2 = rows.flush({ v: 1, seq: 6 });
+  assert.equal(c2.rows, 1);
+  same(st, new StateRows(q).read(), 'a later change to a map made later');
   st.uses_pending = null;                        // a map that is not an object stands in the core
   rows.flush({ v: 1, seq: 5 });
   same(st, new StateRows(q).read(), 'a null map');
@@ -114,4 +124,23 @@ test('a view reads unrecorded: rendering every view between events writes nothin
   rows.quiet(() => { V.dashboard(rows.state, { now }); V.mergeQueue(rows.state, { now }); V.statuses(rows.state, { now }); V.anomalies(rows.state, { now }); V.ledger(rows.state, { now }); V.brief(rows.state, { role: 'arch', now }); });
   const c = rows.flush({ v: R.REDUCER_VERSION, seq: s.seq });
   assert.deepEqual([c.rows, c.deleted], [0, 0]);
+});
+
+test('a state kept before a map was a row part (the map in the core) reads whole and moves into rows at the next flush', () => {
+  const q = memDb();
+  const rows = new StateRows(q);
+  const s = R.initial();
+  rows.writeAll(s, { v: 1, seq: 0 });
+  // the core as the layout before this map was a row part wrote it: the map among the core's values
+  const core = JSON.parse(q("SELECT v FROM state_rows WHERE part = 'core'")[0].v);
+  core.order.push('uses_branch'); core.vals.uses_branch = { 'job/a.1': { a: { set: 'x' } }, 'job/b.2': { b: { none: true } } };
+  q("UPDATE state_rows SET v = ? WHERE part = 'core'", JSON.stringify(core));
+  const back = new StateRows(q);
+  const st = back.read();
+  assert.deepEqual(Object.keys(st.uses_branch), ['job/a.1', 'job/b.2']);
+  st.jobs[1] = { pr: 1 };
+  back.flush({ v: 1, seq: 1 });
+  const again = new StateRows(q).read();
+  same(st, again, 'moved into rows');
+  assert.equal(q("SELECT COUNT(*) AS n FROM state_rows WHERE part = 'map:uses_branch'")[0].n, 2);
 });
