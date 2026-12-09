@@ -25,12 +25,26 @@ test('every recorded change has an expected answer, and every expected answer a 
   assert.deepEqual(t, recorded.totals);
 });
 
+// The preflight's comparison of the provider's interface records (design part 2 §10, rule 6; preflight.mjs), on every change:
+// it never misses an item notify's means find changed; it finds more only where notify's type checker finds two written
+// forms the same (a kind's name given or dropped), which a record, with no checker beside it, cannot ask.
+const extra = {};
+const missed = [];
+
 for (const series of SERIES) {
   test(`the recorded changes of ${series} are answered as recorded`, () => {
     const wrong = [];
     for (const id of listChanges(series)) {
       const e = expected[id];
       const a = answer(readChange(series, id));
+      if (a.records) {
+        // (a new item that changes what a used name of another module resolves to is that module's: the preflight lists new
+        // items and says notify decides them)
+        const means = a.notice.changed.filter((c) => c.found === 'means' && c.module === readChange(series, id).provider).map((c) => c.item);
+        for (const x of means) if (!a.records.includes(x)) missed.push(`${series}/${id}: ${x}`);
+        const more = a.records.filter((x) => !means.includes(x));
+        if (more.length) extra[`${series}/${id}`] = more.length;
+      }
       const got = { told: a.told, refuses: a.refuses };
       const want = { told: e.told, refuses: e.refuses };
       try { assert.deepEqual(got, want); } catch { wrong.push(`${id}: got ${JSON.stringify(got)}, recorded ${JSON.stringify(want)}`); }
@@ -38,3 +52,10 @@ for (const series of SERIES) {
     assert.deepEqual(wrong, []);
   });
 }
+
+test('the interface records\' comparison misses no changed item, and finds more only where the checker finds two forms the same', () => {
+  assert.deepEqual(missed, []);
+  assert.deepEqual(extra, {
+    'planned/P13-kind-renamed': 4, 'adversarial-independent/X05-stale-write': 1, 'round5-independent/V13-states-named': 11, 'round6-independent/W14-list-kind-named': 1,
+  });
+});

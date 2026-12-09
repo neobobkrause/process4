@@ -1,8 +1,8 @@
 // A state service in memory for the uses tests: events folded by the service's own reducer, kept in an events table, and the
 // targeted uses index kept by the service's own table code (service/src/usestable.mjs) over node:sqlite, so the follow-up the
 // object makes to a uses event (a change set checked and made current by its own `uses.current`, the sets no longer kept
-// retired to stubs) and the bounded rebuild of the tables run the very code the worker runs. /records, /uses, /uses/rows, /uses/module and
-// /uses/retire are answered as the worker answers them, so the tool is tested against the real store semantics.
+// retired to stubs) and the bounded rebuild of the tables run the very code the worker runs. /records, /uses, /uses/rows, /uses/module,
+// /uses/retire and /iface are answered as the worker answers them, so the tool is tested against the real store semantics.
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { initial, apply, validate, keptUsesSets, usesTouched } from '../../service/src/reducer.mjs';
@@ -11,6 +11,7 @@ import {
   USES_FORM_VERSION, retirePlan, usesFollow, usesMeta, usesMetaAt, usesMetaSet, usesModuleQuery, usesRebuildStart, usesRebuildStep,
   usesRetireAll, usesRowsQuery, usesTableApply, usesTableReset,
 } from '../../service/src/usestable.mjs';
+import { ifaceQuery, ifaceRetire, ifaceSeqs } from '../../service/src/iface.mjs';
 
 const AT = '2026-12-06T00:00:00Z';
 const hash = (kind, text) => createHash('sha256').update(JSON.stringify([kind, text, null])).digest('hex');
@@ -30,7 +31,9 @@ export function memoryStore({ product = 'proddy' } = {}) {
   const take = (ev, plan = null) => {
     const touched = usesTouched(st.s, ev);
     const before = Object.fromEntries(touched.map((m) => [m, keptUsesSets(st.s, m)]));
+    const records = ev.kind === 'iface.record' ? ifaceSeqs(st.s, ev.body.module) : null;
     apply(st.s, ev);
+    if (records) ifaceRetire(q, st.s, ev.body.module, records);
     if (!st.rebuilding) { usesTableApply(q, st.s, ev, plan, touched); usesMetaAt(q, ev.seq); }
     if (ev.kind !== 'uses.current') for (const m of touched) usesFollow(q, st.s, m, before[m], { rebuilding: st.rebuilding, append: own });
   };
@@ -46,7 +49,7 @@ export function memoryStore({ product = 'proddy' } = {}) {
     const route = url.pathname.replace(`/p/${product}`, '');
     const p = Object.fromEntries(url.searchParams);
     if (method === 'POST' && route === '/events') {
-      if (o.refuse) fail(400, `unknown kind ${body.kind}`);
+      if (o.refuse || o.refuseKinds?.includes(body.kind)) fail(400, `unknown kind ${body.kind}`);
       validate(body.kind, body.body);
       if (body.kind === 'uses.current') fail(403, 'uses.current is written by the object itself');
       const text = JSON.stringify(body.body);
@@ -67,6 +70,8 @@ export function memoryStore({ product = 'proddy' } = {}) {
       for (const e of events().filter((x) => x.kind === 'record.put')) { const b = JSON.parse(e.body); out[b.key] = b.data; }
       return out;
     }
+    // an interface record (service/src/iface.mjs), as the worker answers it
+    if (method === 'GET' && route === '/iface') { reads.push(`${method} ${route}${url.search}`); if (o.noIface) fail(404, 'no GET /iface'); return ifaceQuery(q, st.s, p); }
     if (route.startsWith('/uses')) {
       reads.push(`${method} ${route}${url.search}`);
       if (o.noUses) fail(404, `no ${method} ${route}`);

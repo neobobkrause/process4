@@ -21,6 +21,8 @@ import { isUsesPath, usesPath } from './usesfile.mjs';
 import { loadConfig, readAt } from './config.mjs';
 import { sendNotices } from './jobevents.mjs';
 import { checkoutAt, clearUses, fillSide, fillSides, storeMode, usesReader } from './usesread.mjs';
+import { moduleDigests, sendRecord } from './ifacestore.mjs';
+import { base as serviceBase } from './stateservice.mjs';
 import { fail, git, run } from './util.mjs';
 
 const MODULE = /^[a-z0-9-]+$/;
@@ -215,7 +217,8 @@ function putUsesAt(root, dir, commit) {
  * waiting-work record or store event (notifyCmd writes them; `uses verify` works a merge's notices out from the files and
  * from the store and compares them). Reads GitHub (the pull request's comments, the pull requests into the tranche branch)
  * and git, and the uses data as usesread.mjs says. Returns { told: [{ module, kind, from, merged, uses }], tranche, prs,
- * conversion }: `conversion` ({ module }) where the merge is a conversion's, which tells no one.
+ * conversion, records }: `conversion` ({ module }) where the merge is a conversion's, which tells no one; `records` each read
+ * module's interface record after the merge ({ module, record }, notice/iface.mjs), for notifyCmd to send.
  * `usesAtTip` (a commit; `uses verify` alone, for a merge whose notify is done, so the store keeps no set it replaced): the
  * users' uses are read on both sides as they stand at that commit, while the changed modules' items are still read from the
  * code at the merge's two commits. Read from the files, both folders hold git's uses files at that commit, every one read; read
@@ -246,6 +249,7 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
   const untold = new Set();
   let mayTell = null;
   let isConverted = null;
+  let records = [];
   try {
     // Both products are written out first. Which modules the merge changed is read from the module lists and the
     // changed file names alone; only when one changed, or an item's meaning was named or declared, is the code read: the
@@ -326,6 +330,7 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
         got = readAll(target);
       }
       if (target) ctx.log(`the uses of ${(got.usesRead ?? []).length} of ${target.total} module(s) read${target.store.length ? `, ${target.store.length} from the store` : ''}`);
+      records = got.iface ?? [];
       const reports = new Map(got.map((r) => [r.provider, r]));
       for (const m of mods) {
         if (!treeB.byId.has(m)) { ctx.log(`${m} is a new module: its items are new, and nobody is told.`); continue; }
@@ -361,7 +366,17 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
-  return { told, tranche, prs, conversion: null };
+  return { told, tranche, prs, conversion: null, records };
+}
+
+// Each read module's interface record after the merge, sent to the store (design part 2 §10, rule 6; ifacestore.mjs): the
+// tranche tip's record, which a later push's preflight compares with. It was worked out for the notice already; a record the
+// store does not take is a note, and the command goes on (a cache, PROCESS's ruling (3), 9 Dec 2026).
+function sendRecords(ctx, pr, records) {
+  const cfg = loadConfig(ctx.root) || {};
+  if (!records?.length || !serviceBase(cfg).url) return;
+  const digests = moduleDigests(ctx.root, pr.merge_commit_sha, records.map((r) => r.module));
+  for (const r of records) sendRecord(ctx, cfg, { module: r.module, digest: digests.get(r.module), commit: pr.merge_commit_sha, record: r.record });
 }
 
 // 11. notify <pr>: for a merged pull request, the notice for each module whose files the merge changed, in module
@@ -384,7 +399,7 @@ export function notifyCmd(ctx, n) {
   // (jobevents.mjs). Sent last, once the job blocks and the waiting work are written, so the store holds the fan-out owed
   // until all of it is recorded; a re-run sends every told user again under the same keys.
   const all = told;
-  const done = () => { sendNotices(ctx, n, all); return 0; };
+  const done = () => { sendNotices(ctx, n, all); sendRecords(ctx, pr, worked.records); return 0; };
   if (!told.length) return done();
   told = toOpenJobs(ctx, tranche, told, n, pr.merged_at, prs);
   if (!told.length) return done();

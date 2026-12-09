@@ -77,6 +77,22 @@ export function textsIn(c, out = new Set(), seen = new Set()) {
  */
 export const memberKey = (p) => { const e = String(p.escapedName ?? p.name ?? ''); const m = /^__@([^@]+)@\d+$/.exec(e); return m ? `[Symbol.${m[1]}]` : (p.name ?? e); };
 
+// Where each part of a form was declared, where it is a kind of the product written by its name or a class's instances: noted
+// beside the part (never in it, so no form, fingerprint or notice changes), for an interface record to name another module's
+// kind by reference rather than hold its facts (design part 2 §10, rule 6; iface.mjs). A part kept once that two declarations
+// (or one generic kind with two sets of arguments) made alike is noted as mixed, and a record writes it out in full.
+const ORIGIN = new WeakMap(); // part -> { module, name, cls?, args } | MIXED
+const MIXED = Symbol('p4.canon.mixed');
+const originKey = (o) => JSON.stringify([o.module, o.name, !!o.cls, o.args]);
+function noteOrigin(part, o) {
+  if (!o || !isObj(part)) return;
+  const had = ORIGIN.get(part);
+  if (had === undefined) ORIGIN.set(part, o);
+  else if (had !== MIXED && originKey(had) !== originKey(o)) ORIGIN.set(part, MIXED);
+}
+/** Where a part was declared ({ module, name, cls?, args: [type texts] }), or null where it is not known or not one. */
+export const originOf = (part) => { const o = isObj(part) ? ORIGIN.get(part) : undefined; return o && o !== MIXED ? o : null; };
+
 export function makeCanon(checker, tree) {
   const isProductDecl = (d) => d && !d.getSourceFile().isDeclarationFile && tree.moduleOfFile(d.getSourceFile().fileName);
 
@@ -130,7 +146,26 @@ export function makeCanon(checker, tree) {
    * @param top true when writing the named kind itself (so a handle is opened, not named)
    */
   function canon(t, ctx, top = false) {
-    return keep(canonOf(t, ctx, top));
+    const part = keep(canonOf(t, ctx, top));
+    noteOrigin(part, declaredAt(t, part));
+    return part;
+  }
+
+  /** The product kind a part was written for (noteOrigin): a kind written by its name, or a class's instances. */
+  function declaredAt(t, part) {
+    if (!isObj(part) || Array.isArray(part) || part.k === 'handle') return null;
+    const text = (x) => typeText(checker, x, undefined, ts.TypeFormatFlags.NoTruncation);
+    const alias = (t.flags & (ts.TypeFlags.Object | ts.TypeFlags.Union | ts.TypeFlags.Intersection)) ? productAlias(t) : null;
+    if (alias) return part.name === `${alias.module}.${alias.name}` ? { module: alias.module, name: alias.name, args: (t.aliasTypeArguments ?? []).map(text) } : null;
+    if (!(t.flags & ts.TypeFlags.Object) || part.k !== 'obj' || part.name) return null;
+    const target = t.objectFlags & ts.ObjectFlags.Reference ? t.target : t;
+    if (!(target?.objectFlags & ts.ObjectFlags.Class)) return null;
+    const sym = target.symbol;
+    const d = sym?.declarations?.[0];
+    if (!d || sym.name.startsWith('__') || !isProductDecl(d)) return null;
+    const n = target.typeParameters?.length ?? 0;
+    const args = t === target ? [] : checker.getTypeArguments(t).slice(0, n).map(text);
+    return { module: tree.moduleOfFile(d.getSourceFile().fileName), name: sym.name, cls: true, args };
   }
 
   function canonOf(t, ctx, top) {
@@ -442,6 +477,8 @@ export function render(c) {
     case 'fn': return `${c.tparams ? `<${c.tparams.join(', ')}>` : ''}(${c.params.map((p, i) => `${p.rest ? '...' : ''}arg${i}${p.opt ? '?' : ''}: ${render(p.t)}`).join(', ')}) => ${render(c.ret)}`;
     case 'overloads': return c.of.map(render).join(' & ');
     case 'names': return `names: ${c.names.join(', ')}`;
+    // another module's kind as an interface record names it (iface.mjs)
+    case 'named': return `${c.cls ? 'instance of ' : ''}${c.name}${c.args?.length ? `<${c.args.join(', ')}>` : ''}`;
     case 'obj': {
       const parts = Object.entries(c.props).map(([n, p]) => `${p.ro ? 'readonly ' : ''}${n}${p.opt ? '?' : ''}: ${render(p.t)}`);
       if (c.index) parts.push(...c.index.map((i) => `[key: ${render(i.key)}]: ${render(i.t)}`));

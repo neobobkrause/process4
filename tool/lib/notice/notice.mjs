@@ -460,7 +460,7 @@ export function partsThatDiffer(b, a, words) {
 }
 
 /** Whether a used item is reached by a changed one: the same item, or a member or field of it (Amount.cents, Rooms.find of Rooms). */
-const matches = (changed, used) => used === changed || used.startsWith(`${changed}.`) || used.startsWith(`${changed}#`);
+export const matches = (changed, used) => used === changed || used.startsWith(`${changed}.`) || used.startsWith(`${changed}#`);
 
 /** Uses of an item that call it (by its name, or by an operation's written-out name), take what a call hands back, or only name it. */
 const CALLED = new Set(['call', 'operation by name', 'receive', 'import', 'type named', 're-export']);
@@ -549,7 +549,7 @@ function onlyInside(b, a, names, conversion = false) {
  * only by a change of that member (removed, changed or made optional); a use that only names the item, or holds its
  * value under a name, by none. A class's static members (`Quote.make`) are items of their own, not its instances'.
  */
-function reaches(c, u) {
+export function reaches(c, u) {
   const m = c.members;
   const hit = (name) => m.removed.includes(name) || m.changed.includes(name) || m.optional.includes(name);
   if (u.item === c.item) {
