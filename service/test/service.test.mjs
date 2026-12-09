@@ -571,6 +571,23 @@ test('uses branch sets through the object: caps, a branch change set formed by t
   assert.deepEqual(noIds({ idx: await c.uses(), mod: await c.usesModule({ modules: 'orders', whole: true }), state: await reader(svc.keys.reader)('/p/usesbr/state') }), noIds(before));
 });
 
+test('uses: a large change set is formed by the alarm right after its last part, its writer answered at once; readers read the previous set meanwhile, then the new one', async () => {
+  const { wholeSet, changeSet, usesFile: file } = await import('./usesmem.mjs');
+  const one = await startService({ bindings: { USES_DEFER_ROWS: '10' } });
+  try {
+    const c = connect({ url: one.url, key: one.keys.writer, product: 'defer' });
+    const a = wholeSet('orders', C1, null, file('orders', 20), { branch: 'job/orders.2' });
+    for (const e of a.events) await c.append(e.kind, e.body, { key: e.key });
+    const b = changeSet('orders', C2, null, a.set, file('orders', 20), file('orders', 14, 3), { branch: 'job/orders.2' });
+    for (const e of b.events) await c.append(e.kind, e.body, { key: e.key });
+    let idx = await c.uses();
+    for (let i = 0; i < 50 && idx.branch['job/orders.2'].orders.set !== b.set; i++) { await new Promise((r) => setTimeout(r, 100)); idx = await c.uses(); }
+    assert.equal(idx.branch['job/orders.2'].orders.set, b.set, 'formed by the alarm');
+    assert.deepEqual(idx.pending, {});
+    assert.deepEqual((await c.usesModule({ modules: 'orders', branch: 'job/orders.2', whole: true })).files.orders, file('orders', 14, 3));
+  } finally { await one.stop(); }
+});
+
 test('uses correction (2): a reducer version change refolds the fold alone (the uses tables untouched, their row ids the same); a form change rebuilds them in bounded steps across requests, readers told to read the files meanwhile, to the same answers; alarms carry a rebuild on without requests', async () => {
   const dir = mkdtempSync(fileURLToPath(new URL('../.form-', import.meta.url)));
   const persist = join(dir, 'do');
