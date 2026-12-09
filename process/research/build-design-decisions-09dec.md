@@ -53,6 +53,16 @@ one home (store or GitHub), and with it the model.
 
 The two requirement wordings (2 and 9) are laid as suggestions in his Doc for his accept, since the Doc is his.
 
+## Built, 9 Dec (PROCESS #79, on "Decision: do 4, 5, 6, 7, 9,")
+
+(ii) the uses data in the store only: U1–U3 (739–741), U4 the canon (742). (iii) interface records and the push preflight
+(746): a record per module and digest of its files, stamped with a hash of the means-making code and the reader's version
+(PROCESS's reading of rule 6's "tool-and-reader version"); notify sends the after side; push prints whom a job's change would
+tell, never refusing; notify still works both sides from code. Measured: 3.6–7.1 KB a record on the proof product, ~23 KB on
+a real-size module without type errors; over the 150 proof changes no item notify finds is missed, 4 over-told. Rule 6(b)
+holds for named kinds, classes, bounds and errors, not for unnamed parts (19 of 973 provider-only pairs differ by reference):
+the preflight over-tells there, the safe side. (iv) the change signals as they happen (745). Item 7 (748). X1, X2, X6: 747.
+
 ## The build order, once he gives the go
 
 (i) The store holds its growing data (modules, jobs, sessions, the uses index, history) as many small indexed rows, not
