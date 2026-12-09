@@ -28,8 +28,11 @@ const MODE = new WeakMap();
 /**
  * Whether the product is in store mode (its process config names a state service, and that store's GET /uses says
  * `migrated`), read once for the command (`ctx`). A store with no uses index, or one from before store mode (no
- * `caps.store_only`), holds no product in store mode. A store that cannot be reached, or one rebuilding whose answer does not
- * say, stops the command: the uses data may be held there alone, so no reader can tell where to read it.
+ * `caps.store_only`), holds no product in store mode. Where the store cannot say (it cannot be reached, or it is rebuilding
+ * and its answer does not say), the tree decides: a product is migrated only once its ARCH has deleted the uses files
+ * (`uses.migrated` is sent after that, development stopped meanwhile), so a checkout, or its head commit, that still holds a
+ * uses file is not in store mode and reads its files as before; one that holds none stops the command, as the uses data may
+ * be held in the store alone and no reader can tell where to read it.
  */
 export function storeMode(ctx) {
   if (MODE.has(ctx)) return MODE.get(ctx);
@@ -38,16 +41,27 @@ export function storeMode(ctx) {
   const { url, product } = base(cfg);
   if (url && product) {
     let idx = null;
+    let unsaid = null;
     try { idx = serviceView(cfg, 'uses', {}, { call: ctx.serviceCall }); } catch (e) {
-      if (e?.unreachable) throw new Fail(`the store's uses index could not be read (${String(e.message).slice(0, 200)}), so whether the uses data is held there alone cannot be told; run the command again once the store answers`);
+      if (e?.unreachable) unsaid = `the store's uses index could not be read (${String(e.message).slice(0, 200)}), so whether the uses data is held there alone cannot be told, and this checkout holds no uses file; run the command again once the store answers`;
     }
     if (idx?.caps?.store_only) {
-      if (idx.rebuilding && !('migrated' in idx)) throw new Fail('the store\'s uses index is rebuilding, and its answer does not say whether the uses data is held there alone; run the command again once it is rebuilt');
-      on = !!idx.migrated;
+      if (idx.rebuilding && !('migrated' in idx)) unsaid = 'the store\'s uses index is rebuilding, and its answer does not say whether the uses data is held there alone, and this checkout holds no uses file; run the command again once it is rebuilt';
+      else on = !!idx.migrated;
     }
+    if (unsaid && !holdsUsesFiles(ctx.root, cfg)) throw new Fail(unsaid);
   }
   MODE.set(ctx, on);
   return on;
+}
+
+// Whether the checkout's folder, or its head commit, holds any uses file under the modules folder (a product not migrated).
+function holdsUsesFiles(root, cfg) {
+  const dir = dirname(usesPath(cfg, 'x'));
+  const folder = join(root, dir);
+  if (existsSync(folder) && readdirSync(folder).some((f) => f.endsWith('.uses.json'))) return true;
+  const r = git(['ls-tree', '--name-only', 'HEAD', `${dir}/`], { cwd: root, allowFail: true });
+  return r.code === 0 && r.stdout.split('\n').some((f) => f.endsWith('.uses.json'));
 }
 
 /** A failure that stops a command in store mode: the store's sets could not be read, and nothing else holds them. */

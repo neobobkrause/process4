@@ -118,12 +118,25 @@ test('store mode: on once the store records uses.migrated, read once for a comma
   git(['checkout', '-q', '--', 'process.json'], { cwd: root });
 });
 
-test('store mode fails closed: a store that cannot be reached, or one rebuilding, stops the command with its reason, and no uses file is read in its place', () => {
-  const x = migrated({ keep: true });
+test('a store that cannot say: a checkout that still holds uses files is not migrated and reads them as before; one that holds none stops with the reason', () => {
+  // not migrated, the uses files in the checkout: the store unreachable changes nothing (file mode, as before)
+  const root = makeRepo(product(STATE));
+  const svc = memoryStore({ product: 'proddy' });
+  svc.o.down = true;
+  const a = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(storeMode(a.ctx), false);
+  assert.ok(sameUses(usesFor(a.ctx, ['orders'], { current: true }).get('orders'), readUses(root, 'orders')), 'the file is read');
+  assert.equal(checkCmd(ctxFor(root, fakeGitHub(), { serviceCall: svc.call }).ctx, 'orders', {}), 0);
+  // migrated, the files deleted: the store unreachable stops the command (fail closed)
+  const x = migrated();
   x.svc.o.down = true;
-  assert.throws(() => storeMode(fresh(x).ctx), /the store's uses index could not be read .*whether the uses data is held there alone cannot be told/);
+  assert.throws(() => storeMode(fresh(x).ctx), /the store's uses index could not be read .*cannot be told, and this checkout holds no uses file/);
   assert.throws(() => checkCmd(fresh(x).ctx, 'orders', {}), /the store's uses index could not be read/);
   x.svc.o.down = false;
+});
+
+test('store mode fails closed: a store reached and then lost, or one rebuilding, stops the command with its reason, and no uses file is read in its place', () => {
+  const x = migrated({ keep: true });
   // a store reached once, then lost: the read stops, never falling back to the file git still holds
   const { ctx } = fresh(x);
   assert.equal(storeMode(ctx), true);
