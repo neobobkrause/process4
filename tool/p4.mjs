@@ -279,7 +279,7 @@ export function main(argv, overrides) {
   try {
     const ctx = context(name, overrides);
     // an un-migrated product runs only the migration's commands and the reads of its state (unmigrated.mjs, decision 5)
-    refuseUnmigrated(ctx, name);
+    refuseUnmigrated(ctx, name, a);
     // a print, never a stop: a config the command itself cannot read is that command's own failure to report
     if (!overrides?.root) {
       try {

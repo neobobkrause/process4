@@ -6,7 +6,8 @@
 //     file on one side and none on the other, is a difference;
 // (b) behaviour both ways: over the last N merged pull requests into the tranche branch (default 5), each merge's notices
 //     worked out reading the files and reading the store (store mode forced for the check alone: ctx.usesFrom), nothing
-//     posted (notify.mjs mergeNotices), and the told modules and what each is told compared; then, at the tip, each told
+//     posted (notify.mjs mergeNotices), and the told modules and what each is told compared (a merge whose notify is done
+//     with the users' uses read at the tip both ways, below); then, at the tip, each told
 //     module's related tests (with the reasons it was told) and its check, worked out both ways and compared.
 // Each difference is printed and the command exits 1. On a clean check it writes the store's `uses-verify` record ({ tip,
 // main, sets, mainSets, merges, passed, at }), which `uses migrate --mark` reads before it records the migration.
@@ -129,8 +130,15 @@ export function usesVerify(ctx, a) {
   const prs = merges ? gh.allPRs(ctx.slug, branch).filter((p) => p.base?.ref === branch && p.merged_at && p.merge_commit_sha)
     .sort((x, y) => (x.merged_at < y.merged_at ? 1 : x.merged_at > y.merged_at ? -1 : y.number - x.number)).slice(0, merges) : [];
   const told = [];
+  // A merge whose notify is not done: the store still keeps the sets it replaced (its past entries for the pull request), so
+  // its true before and after are compared both ways. An older one: the store keeps no set it replaced, so the users' uses
+  // are read on both sides at the tip both ways (the files at the tip, the current sets), the changed module's items still
+  // from the code at the merge's two commits: otherwise a user whose uses changed since would differ for no fault of the store.
+  const keeps = (n) => Object.values(idx.past || {}).some((list) => (list || []).some((p) => String(p.pr) === String(n)));
   for (const pr of prs) {
-    const both = bothWays((from) => mergeNotices(way(from), pr.number, pr));
+    const atMerge = keeps(pr.number);
+    ctx.log(`pull request ${pr.number}: ${atMerge ? 'compared at its merge (the store keeps the sets it replaced)' : 'compared with the users\' uses read at the tip both ways (its notify is done: the store keeps no set it replaced)'}`);
+    const both = bothWays((from) => mergeNotices(way(from), pr.number, pr, atMerge ? {} : { usesAtTip: tip }));
     diffs.push(...compareNotices(pr.number, both));
     if (both.files.told && both.store.told) {
       const s = toldMap(both.store.told);

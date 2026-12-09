@@ -94,7 +94,7 @@ function ready() {
   const gh = fakeGitHub();
   converted(gh, ['dates', 'orders', 'report', 'misc']);
   gh.s.prs.push({ number: 7, state: 'closed', merged_at: '2026-11-20T10:00:00Z', closed_at: '2026-11-20T10:00:00Z', merge_commit_sha: tip, head: { ref: 'job/dates.7', sha: head }, base: { ref: 'tranche' } });
-  return { root, svc, gh, tip, main: mainTip, run: () => ctxFor(root, gh, { serviceCall: svc.call }) };
+  return { root, svc, gh, tip, head, main: mainTip, run: () => ctxFor(root, gh, { serviceCall: svc.call }) };
 }
 const migrate = (x, a = {}) => { const { ctx, out } = x.run(); return { code: usesMigrate(ctx, { _: [], ...a }), out }; };
 const verify = (x, a = {}) => { const { ctx, out } = x.run(); return { code: usesVerify(ctx, { _: [], ...a }), out }; };
@@ -197,23 +197,46 @@ test('uses verify finds a module with a file in git and no set in the store, and
   assert.equal(record(x), null);
 });
 
-test('uses verify finds a behaviour difference: a merge told differently reading the files and reading the store', () => {
+test('uses verify, a merge whose notify is done: the users\' uses read at the tip both ways, so a user whose uses changed since is no difference; a store set that says otherwise than git\'s file still is', () => {
   const x = ready();
-  // after the merge, report stops using dates (its code and uses file at the tip say so): the files at the merge tell report,
-  // the store (the sets as merged now) does not
+  // after the merge, report stops using dates (its code and uses file at the tip say so): read at the merge, the files would
+  // tell report and the current sets would not; read at the tip both ways, neither does
   commit(x.root, { 'src/report/index.mjs': '/** @param {number} n @returns {string} */\nexport const show = (n) => String(n);\n' });
   const tree = loadTree(x.root);
   commit(x.root, { [usesFile('report')]: usesText(usesData(tree, 'report', 'test')) });
   git(['push', '-q', 'origin', 'tranche'], { cwd: x.root });
   migrate(x);
   const r = verify(x);
-  assert.equal(r.code, 1);
-  const said = r.out.filter((l) => /differs:/.test(l));
-  assert.deepEqual(said, ['  differs: pull request 7: report is told of dates reading the files, not reading the store'], r.out.join('\n'));
-  assert.equal(record(x), null);
-  // --merges 0 leaves the merges out: the lines alone, clean
-  assert.equal(verify(x, { merges: '0' }).code, 0);
-  assert.deepEqual(record(x).merges, []);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.ok(r.out.includes('pull request 7: compared with the users\' uses read at the tip both ways (its notify is done: the store keeps no set it replaced)'), r.out.join('\n'));
+  assert.ok(r.out.some((l) => /1 merge\(s\), 1 told module\(s\), 1 checked, both ways$/.test(l)), r.out.join('\n'));
+  // a current set of orders that names no use of dates, unlike git's file: a byte difference, and orders is told reading the
+  // files, not reading the store
+  const data = readUses(x.root, 'orders');
+  for (const e of branchSet('orders', { branch: null, commit: x.tip, data: { ...data, providers: [], uses: [] }, store: true }).events) send(x, e);
+  const bad = verify(x);
+  assert.equal(bad.code, 1);
+  const said = bad.out.filter((l) => /differs:/.test(l));
+  assert.ok(said.some((l) => /orders: the store's set at tranche's tip, put together again, is not git's file byte for byte/.test(l)), said.join('\n'));
+  assert.ok(said.includes('  differs: pull request 7: orders is told of dates reading the files, not reading the store'), said.join('\n'));
+  // --merges 0 leaves the merges out: the lines alone, still the byte difference
+  const lines = verify(x, { merges: '0' });
+  assert.equal(lines.code, 1);
+  assert.equal(lines.out.filter((l) => /differs:/.test(l)).length, 1);
+});
+
+test('uses verify, a merge whose notify is not done: its true before and after compared both ways', () => {
+  const x = ready();
+  migrate(x);
+  // the merge replaced dates' set (sent from its job branch, made current by uses.merged), and its notify is not done
+  for (const e of usesSet(x.root, CFG, x.tip, 'dates', { branch: 'job/dates.7' }).events) send(x, e);
+  send(x, { key: 'uses.merged:job/dates.7:7', kind: 'uses.merged', body: { branch: 'job/dates.7', pr: 7, commit: x.tip, head: x.head } });
+  assert.ok(x.svc.s.uses_past.dates.some((p) => p.pr === 7));
+  const r = verify(x);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.ok(r.out.includes('pull request 7: compared at its merge (the store keeps the sets it replaced)'), r.out.join('\n'));
+  assert.ok(r.out.some((l) => /1 merge\(s\), 2 told module\(s\), 2 checked, both ways$/.test(l)), r.out.join('\n'));
+  assert.equal(record(x).sets.dates, x.svc.s.uses_index.dates.set);
 });
 
 test('uses migrate --mark is refused with no passed uses verify, before the files are deleted, with more than the files changed, once the store\'s sets changed, and once main moved; accepted where all hold', () => {
@@ -308,10 +331,30 @@ test('the refusal: on a store that takes the uses data alone and has not recorde
   }
   for (const name of ['uses migrate', 'uses verify', 'state read', 'state write', 'state export', 'state import', 'reconcile', 'compare',
     'latest-version', 'brief', 'next-work', 'owed', 'anomalies', 'merge-queue', 'ledger', 'statuses', 'dashboard', 'ask', 'charter', 'plan',
-    'sessions', 'words', 'doc map', 'doc check', 'doc home', 'doc update', 'doc archive', 'self-test', 'sizes', 'walk read', 'failed-runs', 'results']) {
+    'sessions', 'words', 'doc map', 'doc check', 'doc home', 'doc update', 'doc archive', 'self-test', 'sizes', 'walk read', 'failed-runs',
+    'run verdict', 'self-test verdict']) {
     assert.ok(RUN_UNMIGRATED.has(name), name);
     assert.doesNotThrow(() => refuseUnmigrated(x.run().ctx, name), name);
   }
+  // the migration's own pull requests (ARCH's, on work/ branches) are made, pushed, opened, tested and merged; a job's or a
+  // drop's are refused with the same reason
+  const ctx = () => x.run().ctx;
+  const work = x.gh.createPR('o/product', { head: 'work/uses-files-deleted', base: 'tranche', draft: true });
+  const drop = x.gh.createPR('o/product', { head: 'drop/dates', base: 'tranche', draft: true });
+  for (const [name, a] of [['branch', { _: ['work/copies'] }], ['open', { _: [], branch: 'work/copies' }], ['merge', { _: [String(work.number)] }],
+    ['ready', { _: [String(work.number)] }], ['test', { _: [String(work.number)] }], ['results', { _: [], branch: 'work/copies' }]]) {
+    assert.doesNotThrow(() => refuseUnmigrated(ctx(), name, a), name);
+  }
+  for (const [name, a] of [['branch', { _: ['job/dates.8'] }], ['open', { _: [], branch: 'job/dates.8' }], ['open', { _: [], module: 'dates' }],
+    ['merge', { _: ['7'] }], ['merge', { _: [String(drop.number)] }], ['ready', { _: [String(drop.number)] }], ['test', { _: ['7'] }], ['results', { _: [] }]]) {
+    assert.throws(() => refuseUnmigrated(ctx(), name, a), refused, `${name} ${JSON.stringify(a)}`);
+  }
+  git(['checkout', '-q', '-b', 'work/copies'], { cwd: x.root });
+  assert.doesNotThrow(() => refuseUnmigrated(ctx(), 'push', { _: [] }));
+  assert.doesNotThrow(() => refuseUnmigrated(ctx(), 'results', { _: [] }));
+  git(['checkout', '-q', 'job/dates.7'], { cwd: x.root });
+  assert.throws(() => refuseUnmigrated(ctx(), 'push', { _: [] }), refused);
+  git(['checkout', '-q', 'tranche'], { cwd: x.root });
   // through the command line: refused before it runs, exit 1, the one line
   const said = [];
   const log = console.log;

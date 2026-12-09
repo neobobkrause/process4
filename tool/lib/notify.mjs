@@ -1,7 +1,7 @@
 // The commands that read code (build text 1b, commands 10, 11 and 18): listing, notify, check. They load the
 // language reader (TypeScript, the tool's one dependency) when they run; no other command loads it.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,9 +17,10 @@ import { NOTICE_LIMIT, fitReasons, writeNotice } from './noticecomments.mjs';
 import { JOB, JOB_MARK, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, meaningsOf } from './round.mjs';
 import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { recordStore } from './recordstore.mjs';
-import { isUsesPath } from './usesfile.mjs';
+import { isUsesPath, usesPath } from './usesfile.mjs';
+import { loadConfig, readAt } from './config.mjs';
 import { sendNotices } from './jobevents.mjs';
-import { checkoutAt, fillSide, fillSides, usesReader } from './usesread.mjs';
+import { checkoutAt, clearUses, fillSide, fillSides, storeMode, usesReader } from './usesread.mjs';
 import { fail, git, run } from './util.mjs';
 
 const MODULE = /^[a-z0-9-]+$/;
@@ -188,14 +189,33 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs) {
   return rest;
 }
 
+// A product written out at `dir` given git's uses files at `commit` in place of its own (mergeNotices' usesAtTip).
+function putUsesAt(root, dir, commit) {
+  const cfg = loadConfig(dir) || {};
+  clearUses(dir, cfg);
+  const atCfg = loadConfig(root, commit) || cfg;
+  const r = git(['ls-tree', '-r', '--name-only', commit, '--', `${dirname(usesPath(atCfg, 'x'))}/`], { cwd: root, allowFail: true });
+  for (const f of r.code === 0 ? r.stdout.split('\n').filter((x) => isUsesPath(atCfg, x)) : []) {
+    const m = f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length);
+    const to = join(dir, usesPath(cfg, m));
+    mkdirSync(dirname(to), { recursive: true });
+    writeFileSync(to, readAt(root, f, commit));
+  }
+}
+
 /**
  * The notices of the merge of pull request `n` (`pr`, merged), worked out and nothing written: no job block, notice comment,
  * waiting-work record or store event (notifyCmd writes them; `uses verify` works a merge's notices out from the files and
  * from the store and compares them). Reads GitHub (the pull request's comments, the pull requests into the tranche branch)
  * and git, and the uses data as usesread.mjs says. Returns { told: [{ module, kind, from, merged, uses }], tranche, prs,
  * conversion }: `conversion` ({ module }) where the merge is a conversion's, which tells no one.
+ * `usesAtTip` (a commit; `uses verify` alone, for a merge whose notify is done, so the store keeps no set it replaced): the
+ * users' uses are read on both sides as they stand at that commit, while the changed modules' items are still read from the
+ * code at the merge's two commits. Read from the files, both folders hold git's uses files at that commit, every one read; read
+ * from the store (store mode), the sides already hold the current sets, which are the tip's, as the merge replaced none the
+ * store still keeps. So the two ways differ only in where the uses data is read from.
  */
-export function mergeNotices(ctx, n, pr) {
+export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
   const after = pr.merge_commit_sha;
   if (git(['cat-file', '-e', `${after}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) {
     git(['fetch', '-q', 'origin', after], { cwd: ctx.root });
@@ -226,6 +246,8 @@ export function mergeNotices(ctx, n, pr) {
     // text 1b, command 11).
     const dirB = writeOut(ctx.root, before, base);
     const dirA = writeOut(ctx.root, after, base);
+    const tipFiles = usesAtTip && !storeMode(ctx);
+    if (tipFiles) for (const dir of [dirB, dirA]) putUsesAt(ctx.root, dir, usesAtTip);
     const treeB = loadTree(dirB), treeA = loadTree(dirA);
     tranche = treeA.cfg.tranche_branch;
     // A module whose conversion has not merged into the tranche branch is told of nothing (the owner's decision A, 27 Nov
@@ -288,7 +310,8 @@ export function mergeNotices(ctx, n, pr) {
       // changed module, the rest said apart (`held`); a notice that reads every module's uses all the same (a new name the
       // gathered tables answer) is read again with every module's set put in.
       const sidesOf = [{ dir: dirB, tree: treeB, at: { pr: n, side: 'before', commit: before } }, { dir: dirA, tree: treeA, at: { pr: n, side: 'after', commit: after } }];
-      let target = read.length ? fillSides(ctx, sidesOf, { seeds: read }) : null;
+      // (with the tip's files put in, every one is read: the store's rows stand for the merge's own files, not the tip's)
+      let target = read.length && !tipFiles ? fillSides(ctx, sidesOf, { seeds: read }) : null;
       const readAll = (t) => readNotices(dirB, dirA, read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion })), n, named, sameAs, mayTell, t?.only ?? null, t?.held ?? null);
       let got = read.length ? readAll(target) : [];
       if (target?.held && got.some((r) => r.usesWhole)) {
