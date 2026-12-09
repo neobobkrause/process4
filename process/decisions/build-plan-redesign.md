@@ -106,7 +106,8 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
      part 2 §10, rule 6).
    - **The uses data moves wholly into the store** by the safe migration (stop; every session onto the new version; every
      copies file written; each uses file copied into records, every set whole, at the tranche tip and main; a two-way check
-     before anything is deleted; a write-back way back). It starts when he lifts the build gate. A version that holds the
+     before anything is deleted; a write-back way back). The copy step and the check can each run on chosen modules, to work
+     on a failure; only a check of every module allows the deletion (PROCESS's guard). It starts when he lifts the build gate. A version that holds the
      move refuses to run on a product not yet migrated.
    - **No routine store-against-GitHub check at a round's boundary.** The read-only comparison PROCESS runs on demand (6)
      stays.
@@ -154,3 +155,9 @@ On building the rest of the design (items 4, 5, 6, 7 and 9 of PROCESS #78's list
 and compared at a push; 5 requirement changes and walk flaws reaching the store as they happen; 6 the 9 Dec review's X1, X2,
 X3, X5 and X6; 7 a converted module with no work settling on a recorded pass; 9 the canon fold of the uses data in the store),
 9 December 2026, in PROCESS #78's session: "Decision: do 4, 5, 6, 7, 9,"
+
+On running the migration's copy step and check on chosen modules (7), 9 December 2026, in PROCESS #80's session, after
+PROCESS asked once whether to record his unmarked words as a decision and he first typed "Decision: v": "Decision: The
+migration tool and check process need to be flexible enough that they can run on specific modules rather than all modules
+every time the tools are run. This will allow the work to identify the cause of the 5 modules failing migration to be
+focused on so that they can be fixed."
