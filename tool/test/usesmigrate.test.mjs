@@ -216,9 +216,11 @@ test('uses migrate stops at an outage and fails, nothing spooled, to be run agai
   const svc = store();
   svc.o.down = true;
   const { ctx, out } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  const slept = []; ctx.sleep = (ms) => slept.push(ms);
   assert.throws(() => usesMigrate(ctx, { _: [] }), (e) => e.notRecorded && /did not record 3 uses set\(s\) .*run the same command again once the store answers/.test(e.message));
   assert.deepEqual(readSpool('migry'), []);
-  assert.equal(svc.calls.filter((c) => c.startsWith('POST')).length, 1, 'once the service cannot be reached, the rest are not tried');
+  assert.deepEqual(slept, [5000, 10000, 20000, 40000], 'a send that does not answer is waited on and sent again, four times');
+  assert.equal(svc.calls.filter((c) => c.startsWith('POST')).length, 5, 'once the service cannot be reached after the waits, the rest are not tried');
   assert.ok(out.some((l) => /^uses sets: 0 sent \(\d+ slice\(s\)\), 0 duplicate, 3 not sent, 0 failed$/.test(l)), out.join('\n'));
   assert.ok(!out.some((l) => /retired/.test(l)), 'nothing is retired while the sets are not sent');
   // run again once the service answers: every set is sent
