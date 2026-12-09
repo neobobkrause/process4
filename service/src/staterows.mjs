@@ -29,7 +29,9 @@ export const STATE_FORM = 1;
 
 // The growing maps, by path in the folded state. Everything else in the state is the core, but for the lists below.
 export const MAPS = ['jobs', 'modules', 'sessions', 'uses_index', 'uses_projected', 'uses_pending', 'notices_owed', 'archive_owed',
-  'slot_holders', 'meta_queue', 'pre_opened', 'records', 'history.why', 'history.merges'];
+  'slot_holders', 'meta_queue', 'pre_opened', 'records', 'history.why', 'history.merges',
+  // made by the fold when first needed (s.x ||= {}): a branch's uses sets, the sets a merge replaced, the modules flagged stale
+  'uses_branch', 'uses_past', 'uses_stale'];
 const LIST = 'effects_log';
 
 const getPath = (s, path) => path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), s);
@@ -109,6 +111,13 @@ export class StateRows {
     }
     this.core = coreRow.v;
     this.attach(s);
+    // a map the core still holds (kept before it was a row part): unwrapped, so the next flush writes it whole as rows
+    for (const path of MAPS) {
+      const m = this.maps.get(path);
+      if (rows.has(path) || !m?.proxy) continue;
+      setPath(s, path, m.target);
+      m.proxy = null; m.target = null;
+    }
     return s;
   }
 
