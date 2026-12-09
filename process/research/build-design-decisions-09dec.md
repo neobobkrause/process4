@@ -64,3 +64,42 @@ until its two-way check passes, and its move stays off until he lifts it. (iii) 
 
 His "Okay, so go build the design well. But refresh first" (9 Dec, 02:12Z) carries no "Decision:" or "Instruction:" mark,
 and building was the line he marked. PROCESS #78 asks him once for the marked go before any build work starts.
+
+## The rules X1 to X7, recovered (PROCESS #79, 9 Dec)
+
+The owner's Doc held a table, "Rules that trace to no requirement or decision of yours", X1 to X7 (there is no X8); #77
+removed it when it cleaned the Doc (revision 286) and never wrote it into the repository. #79 recovered it from #77's
+transcript (`session_01RAN5emHZKTQxQy4AgFpEX8`): the rows as #77 read them from the Doc at 01:46Z, and #77's canon worker's
+classification of each (its question 5, delivered 01:49Z). The rows, verbatim:
+
+- X1 "Charter not fed": on a product with a store and no purpose set, no job is handed out at all. The design says the
+  default should stand.
+- X2 Too large a notice: a notice too big for one comment makes the job re-run its whole module's tests. Your 29 Nov fold
+  said to spill it across comments instead.
+- X3 `ready` refuses a third failure: added during the simulator work; no words of yours cover a refusal at that point.
+- X4 Blocked twice by one module: becomes a design question for ARCH; no words of yours found.
+- X5 Mechanical edit waits for no open job: timed to a per-round walk that no longer exists.
+- X6 The repair command always fails: it stops on about 683 old events every run, hiding real conflicts.
+- X7 The round-boundary store check: a one-off comparison you have said to drop.
+
+The classification, and what each now is:
+
+- **X1 — a fault to fix.** The fail-safe "gating not fed: hold" (`tool/lib/round.mjs` gatingUnknown, ~441-490;
+  `panel.mjs` "Charter not fed.") traces to decision 6 (pause when a fact is unknown), but it conflates *unknown* with
+  *known to be none*: design part 2 §3 says with no purposes the default stands from the start. Fix: hold only while the
+  store cannot say; where it records no purpose, the default stands.
+- **X2 — a fault to fix.** The fold of 29 Nov (`process/decisions/conservative-fold.md`, Group 1 rule 4; also
+  `notify-reads.md`) says an oversized notice spills across comments rather than collapsing to the whole module; a path that
+  still collapses to whole-module tests contradicts it and is removed.
+- **X3 — keep, no change.** It traces to requirement 7 and the Group 4 fold (`conservative-fold.md`: at the third failed
+  run the job is recorded blocked and goes to ARCH as a design question); `ready` refusing the mark while held is only that
+  rule's mechanism (simulator-findings G6(d)).
+- **X4 — kept as PROCESS's ruling** (his "a technical question I'm not suited to answer", recorded above, point 4).
+- **X5 — a stale line to fold.** The rule (a mechanical edit merges when no job is open) traces to design part 2 §9; only
+  its timing, "between a round's last merge and its internal walk", is stale since the walks moved up to the tranche
+  (part 3 §2–§3). Fold the timing; keep the rule.
+- **X6 — a fault to fix.** `reconcile` is to be a read-only check plus explicit corrections (requirement 35; the redesign's
+  item 6). No transcript names the file and line of the "683 old events" failure: it is to be reproduced first.
+- **X7 — dropped** by his word (point 3 above).
+
+His "Decision: do 4, 5, 6, 7, 9," (9 Dec, in #78's session; item 6 being X1, X2, X3, X5 and X6) is the go for these.
