@@ -1,0 +1,66 @@
+# The build-management design made load-bearing: the owner's decisions of 9 Dec 2026
+
+Recorded by PROCESS #78 from PROCESS #77's session (`session_01RAN5emHZKTQxQy4AgFpEX8`), where #77 put the residue to the
+owner and he answered; #76 (`session_01RAN5ejwy4yVm4ioq1iwnSy`) held the earlier design conversation. Background, not
+governing text.
+
+## The design it settles
+
+The owner's reference Doc "Process4 build management: design against requirements" (claude.ai, revision 286 at 9 Dec):
+the requirements of build management (46, numbered) and the design that meets them, with five diagrams. Two research
+threads of #77 checked every open question against the canon; most resolved there. The residue went to the owner as four
+points, worked out with options and a recommendation each, and two flagged without a question.
+
+## The four points and his answers (#77, 9 Dec, 01:52Z; his answers 01:57Z)
+
+1. **Keep interface records and compare at push (preflight).** Design part 2 rule 6 had both sides of a comparison worked
+   out at once from the code, so nothing of an interface was kept. Piece 2 keeps each module's interface record in the store
+   and compares a push's interface with it, so a job learns before it is ready whom its change would tell. A stale stored
+   side is ruled out by two conditions: (a) a stored record is compared only where the same tool-and-reader version made
+   both sides, else both are worked out afresh from the code; (b) a record holds only its own module's facts and names a
+   provider's kinds and errors by reference, so a provider's change never stales a user's record. A (recommended) / 0 (no
+   change: no real preflight). **He chose A.**
+2. **The uses-data migration (piece 1).** The store becomes the one source of uses data and GitHub holds none, by the safe
+   shape: stop civicsmith; move every session onto the new version from its branch; write every copies file; copy each uses
+   file into records, every set whole, for the tranche tip and main; a two-way check (rebuild each file from the records
+   and compare byte for byte; `notify`, `related` and the check both ways over recent merges) before anything is deleted;
+   a write-back command as the way back. A (recommended) / B change the shape / 0 the files stay the source. **He chose A;
+   the go rides with his lifting the build gate.**
+3. **Drop the round-boundary store check (X7)**: a routine store-against-GitHub comparison at each round's boundary, which
+   contradicts requirement 35 (nothing routinely compares the two). It was in the Doc's design only, not in the canon or
+   the tool. **He chose to drop it.** The read-only `compare` command PROCESS runs on demand (his "Decision: B", 7 Dec) is
+   not routine and stays.
+4. **A module blocked twice by one provider becomes a design question for ARCH (X4)**: an anti-loop rule following
+   requirement 7's intent. **He handed it to PROCESS** ("a technical question I'm not suited to answer"). PROCESS keeps it:
+   without it a module can loop on one provider. PROCESS's ruling, not his.
+
+Flagged, not asked: the new version refuses to run on a product not yet migrated (firmer than today's warning); he
+answered "Yes". And his later word that the migration went well is what retires the migration and write-back commands.
+
+Earlier the same night (01:39Z): "Decided: the where everything goes table looks correct" — the Doc's table of each fact's
+one home (store or GitHub), and with it the model.
+
+## What PROCESS resolves from the canon (no question to him)
+
+- Requirement changes reach the store through the tool's merge record (piece 4 builds that path).
+- Store and GitHub failures are treated alike (requirement 32, reads included); one build text 5 §1 line to reconcile when
+  piece 4 is built.
+- Frozen wins over told-at-once (the redesign of 6 Dec): requirement 9 gains "unless it is frozen until the round ends".
+- "Settled" means every in-scope requirement met (his Done definition): requirement 2's wording.
+- A pass after a notice (requirements 19 and 25): no conflict.
+- Rules X1, X2, X3, X5 and X6 trace to his decisions or the design, or are faults to fix when building.
+- The six requirements inferred rather than quoted (3, 11, 17, 41, 44, 46) each trace to a marked decision or the design.
+
+The two requirement wordings (2 and 9) are laid as suggestions in his Doc for his accept, since the Doc is his.
+
+## The build order, once he gives the go
+
+(i) The store holds its growing data (modules, jobs, sessions, the uses index, history) as many small indexed rows, not
+one snapshot, with metrics built in for analysis on request. (ii) Piece 1, the migration, as above; civicsmith stays stopped
+until its two-way check passes, and its move stays off until he lifts it. (iii) Piece 2, interface records and preflight.
+(iv) Piece 4, the merge record's change signal. (v) The conformance fixes.
+
+## The go itself
+
+His "Okay, so go build the design well. But refresh first" (9 Dec, 02:12Z) carries no "Decision:" or "Instruction:" mark,
+and building was the line he marked. PROCESS #78 asks him once for the marked go before any build work starts.

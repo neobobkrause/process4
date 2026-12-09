@@ -1,4 +1,4 @@
-### Subject: The build-plan management redesign — the per-module build state, the three loops, the Done/`settled` definition, and the store as the one source of truth
+### Subject: The build-plan management redesign — the per-module build state, the three loops, the Done/`settled` definition, the store as the one source of truth, and the build-management design (9 Dec)
 
 **The rule as it now stands.** The management of a product's build is one system over **one persistent truth: each module's
 build state.** The build plan, the rounds, the tranche and the walks are all derived from, or drive, that one truth, so the
@@ -96,6 +96,23 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
    condition: none of it may materially slow civicsmith's development — few GitHub writes, a reducer deployed only after
    civicsmith's log refolds to the same state, and civicsmith moved to a new version only on his approval.
 
+7. **The build-management design (9 December).** The owner's reference Doc "Process4 build management: design against
+   requirements" states build management's requirements and the design that meets them; its table of where each fact lives
+   (store or GitHub, one home each) is accepted. Within it:
+   - **Interface records are kept and compared at a push** (preflight), so a job learns before it is ready whom its change
+     would tell; a record is kept until no comparison needs it. Two conditions keep a stored side from going stale: a stored
+     record is compared only where the same tool-and-reader version made both sides, else both are worked out afresh from
+     the code; and a record holds only its own module's facts, naming a provider's kinds and errors by reference (design
+     part 2 §10, rule 6).
+   - **The uses data moves wholly into the store** by the safe migration (stop; every session onto the new version; every
+     copies file written; each uses file copied into records, every set whole, at the tranche tip and main; a two-way check
+     before anything is deleted; a write-back way back). It starts when he lifts the build gate. A version that holds the
+     move refuses to run on a product not yet migrated.
+   - **No routine store-against-GitHub check at a round's boundary.** The read-only comparison PROCESS runs on demand (6)
+     stays.
+   - **A module blocked twice by one provider becomes a design question for ARCH** — PROCESS's ruling on the question he
+     handed it, following the anti-loop intent of a flaw handed back twice; not his word.
+
 Why: the owner's directive (PROCESS #63) was to review the build-plan management as one system and make the accounting
 load-bearing, not to patch readouts and counters one at a time. The AS-IS reducer was an event-folding field-bag, not a
 transition table: terminal states were not absorbing, out-of-order facts were silently discarded, and the derived accounting
@@ -105,7 +122,7 @@ read through the tool. The migration of the ~65 already-converted modules' uses 
 done by workers, not one Process4 job per module (the owner's 6 Dec directive; carried in the implementation, not a gate).
 Grounds: `process/research/build-plan-state-machine-05dec.md` (the agreed model, the full state×event transition table, the
 AS-IS maps and findings, the data-boundary analysis), superseding the held accounting patches of
-`build-plan-accounting-review-04dec.md`.
+`build-plan-accounting-review-04dec.md`; for 7, `build-design-decisions-09dec.md`.
 
 **The owner's words.** 6 December 2026, in PROCESS #65's session.
 On delegating the Done definition to PROCESS: "I'd throw that question back at you — so that there's no chance that I'm
@@ -120,3 +137,15 @@ The fix I'd make (three corrections, no new gates or stops): approved".
 On making build management load-bearing (6), 7 December 2026, in PROCESS #70's session: "Decision: B; pause in an outage;
 keep the trimmed copy All of this, but only if this won't materially slow down civicsmith development going on at the same
 time."
+
+On the build-management design (7), 9 December 2026, in PROCESS #77's session: "1. Decided: the where everything goes table
+looks correct" (on the Doc's table of where each fact lives). Then, answering #77's four points:
+"1. The design says that the system should kep all records until they're no longer needed. So, Decided: A
+2. Decided: A
+3. Decided, as recommended
+4. That is a technical question I'm not suited to answer
+
+
+Yes, the system should not run on an un-migrated system.
+
+With these answers, integrate the answers and assess whether what we have is load-bearing"
