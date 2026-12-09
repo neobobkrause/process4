@@ -17,7 +17,7 @@ import { base, notRecorded, serviceAppend, serviceEvents, serviceReadRecords, se
 import { authoredCopies, copiesPath, handCopies, readUses, usesPath, usesText } from './usesfile.mjs';
 import { readerPin, usesSet } from './usesstore.mjs';
 import { storeUses } from './usesread.mjs';
-import { blockInstance, headBody, jobKey, testsBody, testsInstance } from './jobevents.mjs';
+import { blockInstance, closedFact, headBody, jobKey, testsBody, testsInstance } from './jobevents.mjs';
 import { setBulk } from './pace.mjs';
 import { allDirectUsesAt } from './uses.mjs';
 import { fail, git, now } from './util.mjs';
@@ -96,8 +96,8 @@ export function exportState(ctx, a) {
 // blocked record, which belong to the round's live, open jobs and are not shown for historical PRs on the dashboard. This
 // matters at scale: a product with a long tranche has hundreds of terminal job PRs, and one comments-read each — serial,
 // paced at ~22 REST points/min — makes `state import`/`reconcile` crawl; open jobs are a handful. (One exception, bounded by
-// the modules: the newest merged job of a converted module with no work, whose test record is its standing pass;
-// standingPassReads below.) A terminal PR emits no
+// the modules: the newest merged job of a converted module with no work, whose test record is its standing pass, and the
+// record of each told job closed after it; standingPassReads below.) A terminal PR emits no
 // `job.kind` (its kind is deemed irrelevant; the live-sent `job.kind` from when it was open persists, or it defaults), and
 // the module's converted state is unaffected: it is carried by the `module.declared` event (moduleList's `view.converted`,
 // read from the job blocks of merged PRs) and never depends on a job's kind. Every emitted event keeps the same natural
@@ -133,23 +133,38 @@ export function jobOwnFacts(pr, { opened = null, jobRecord: jr = null, testRecor
 // pull request's comments already: readView's memo), paced as every GitHub read is; on civicsmith at most its converted
 // modules with no job open whose newest job merged (73 of its 75 converted in its log of 7 Dec), fewer those with work.
 // (reconcile reads no records, so a notice waiting for a module is not work here; the store holds it as a signal, which
-// doneOf reads.) Returns the pull requests to read, by number.
+// doneOf reads.)
+// Its newest job may have closed unmerged instead: a told job that found nothing to change, which doneOf passes over to the
+// merged job before it, where the store knows the close found nothing (reducer.mjs job.closed; an older tool's close, and the
+// plain close import and reconcile send, do not say so). So, newest first, each job closed unmerged has its job record read once
+// (readView's jobRecord, the same comments memo); where it says nothing_to_change, the close is sent so (jobevents.mjs
+// closedFact, its own key) and the walk goes on to the job before it; where it does not, the walk stops (doneOf's proof is
+// that close: unproven). The merged job it reaches has its pass read as above. The cost on civicsmith's log of 7 Dec: two
+// modules end so, each with one such close before a merged job, so at most four reads more (77 in all, at most).
+// Returns { passes, nothing }: the pull requests whose pass is read, and those whose close is sent as finding nothing.
 function standingPassReads(view) {
-  const out = new Set();
-  if (!Array.isArray(view.modules) || typeof view.converted !== 'function' || typeof view.testRecord !== 'function') return out;
+  const passes = new Set();
+  const nothing = new Set();
+  const out = { passes, nothing };
+  if (!Array.isArray(view.modules) || typeof view.converted !== 'function' || typeof view.testRecord !== 'function' || typeof view.jobRecord !== 'function') return out;
   const at = (p) => Date.parse(p.created_at || p.merged_at || p.closed_at || 0) || 0;
   for (const m of view.modules) {
     if (!view.converted(m.name) || workOf(view, m.name).any) continue;
     // the module's job pull requests, newest first, as doneOf orders a module's jobs (opening time, then number)
     const jobs = view.prs.filter((p) => (p.head?.ref || '').match(JOB)?.[1] === m.name).sort((a, b) => (at(b) - at(a)) || (b.number - a.number));
-    if (jobs[0]?.merged_at && !jobs.some((p) => p.state === 'open')) out.add(jobs[0].number);
+    if (jobs.some((p) => p.state === 'open')) continue;
+    let i = 0;
+    const told = [];
+    while (jobs[i] && !jobs[i].merged_at && jobs[i].state === 'closed' && view.jobRecord(jobs[i].number)?.nothing_to_change) told.push(jobs[i++].number);
+    for (const n of told) nothing.add(n);
+    if (jobs[i]?.merged_at) passes.add(jobs[i].number);
   }
   return out;
 }
 
 export function jobFactEvents(ctx, view) {
   const events = [];
-  const passes = standingPassReads(view);
+  const { passes, nothing } = standingPassReads(view);
   for (const pr of view.prs) {
     const m = (pr.head?.ref || '').match(JOB);
     if (!m) continue;
@@ -170,7 +185,11 @@ export function jobFactEvents(ctx, view) {
         // the module's standing pass, after its merge (the store keeps a run of an ended job at the run's own time)
         const tr = passes.has(pr.number) ? view.testRecord(pr.number) : null;
         if (tr && tr.commit) events.push({ at: pr.merged_at, key: jobKey('tests', pr.number, testsInstance(tr)), kind: 'job.tests', body: testsBody(pr.number, tr) });
-      } else if (pr.state === 'closed') events.push({ at: pr.closed_at || opened, key: jobKey('closed', pr.number), kind: 'job.closed', body: { pr: pr.number } });
+      } else if (pr.state === 'closed') {
+        events.push({ at: pr.closed_at || opened, key: jobKey('closed', pr.number), kind: 'job.closed', body: { pr: pr.number } });
+        // a told job's close that found nothing to change, said so (after the plain close, which the store keeps as one)
+        if (nothing.has(pr.number)) { const f = closedFact(pr.number, true); events.push({ at: pr.closed_at || opened, key: jobKey('closed', pr.number, f.extra), kind: 'job.closed', body: f.body }); }
+      }
     }
   }
   return events;
