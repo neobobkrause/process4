@@ -511,6 +511,25 @@ function advanceOntoBase(ctx, pr) {
   sendHead(ctx, pr.number, made, { did: `pushed ${made.slice(0, 10)} to ${branch}` }); // its new head (the store decides, part 2)
 }
 
+// open --module <name> --correction "<what>", on a conversion's job already open: ARCH names the correction of a test of the
+// module's own that already fails on the tranche branch, which the job found once its tests ran (design part 2, section 3;
+// civicsmith ARCH #71's fault of 9 Dec: only the opening wrote the block). It joins the block's `correction` list, the block
+// rewritten in place; the same words again add nothing. Only a conversion's block takes one (an ordinary job's failing test
+// is its own work).
+function addCorrection(ctx, pr, module, what, comments) {
+  if (typeof what !== 'string' || !what.trim()) fail('say --correction "<the correction, in one line>"');
+  const c = comments.find((x) => parseBlock(x.body, JOB_MARK));
+  const data = c && parseBlock(c.body, JOB_MARK)?.data;
+  if (!data) fail(`pull request ${pr.number} has no job block to name the correction in`);
+  if (data.kind !== 'conversion') fail(`pull request ${pr.number} is ${module}'s ${data.kind || 'ordinary'} job: only a conversion's block takes a correction (part 2, section 3)`);
+  const list = Array.isArray(data.correction) ? data.correction : [];
+  if (list.includes(what.trim())) { ctx.log(`its job block names that correction already`); return; }
+  const body = block(JOB_MARK, { ...data, correction: [...list, what.trim()] });
+  if (body.length > NOTICE_LIMIT) fail(`the job block would pass GitHub's comment limit with that correction; say it in fewer words`);
+  ctx.gh.editComment(ctx.slug, c.id, body);
+  ctx.log(`named the correction in ${module}'s job block (pull request ${pr.number}); tell the job to read its block again (open --module ${module})`);
+}
+
 // 3. open --module <name> | --title "<t>" [--into-main | --into <branch>] [--branch <b>]: a draft pull request.
 // With no pull request to open, prints the one open for the branch and its job block.
 export function open(ctx, a) {
@@ -527,6 +546,7 @@ export function open(ctx, a) {
   const hadComments = had && module ? ctx.gh.comments(ctx.slug, had.number) : [];
   const blockless = had && module && !hadComments.some((c) => parseBlock(c.body, JOB_MARK));
   if (had && !blockless) {
+    if (module && a.correction !== undefined) addCorrection(ctx, had, module, a.correction, hadComments);
     if (module) recordOpened(ctx, cfg, had, module);
     advanceOntoBase(ctx, had); printJob(ctx, cfg, had); return 0;
   }
