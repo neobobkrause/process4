@@ -628,6 +628,8 @@ test('uses correction (2): a reducer version change refolds the fold alone (the 
   };
   const answers = async (c) => ({ idx: await c.uses(), page: await c.usesRows({ names: 'dates', limit: 1 }), rows: await c.usesRows({ names: 'dates,calendar,^' }), mod: await c.usesModule({ modules: 'orders,dates', whole: true }) });
   const at = (s) => ({ c: connect({ url: s.url, key: s.keys.writer, product: 'form' }), get: (path) => fetch(`${s.url}/p/form${path}`, { headers: { authorization: `Bearer ${s.keys.reader}` } }).then((x) => x.json()) });
+  // the sets hold no takes-in, which a start drops (usesDropStep): this test is of the refold and the rebuild alone
+  const noTakesIn = (...x) => { const { takesIn, ...rest } = manyUses(...x); return rest; };
   const noV = (st) => { const { v, ...rest } = st; return rest; };
   const running = [];
   const start = async (o) => { const x = await startService(o); running.push(x); return x; };
@@ -635,9 +637,9 @@ test('uses correction (2): a reducer version change refolds the fold alone (the 
     const one = await start({ persist });
     const { c, get } = at(one);
     for (let i = 0; i < 12; i++) await c.append('owner.words', { text: `w${i}` });
-    const a = await setEvents('orders', C1, B1, manyUses(4000));
+    const a = await setEvents('orders', C1, B1, noTakesIn(4000));
     await send(c, a.events);
-    const d = await changeEvents('orders', C2, B2, a.set, manyUses(4000), manyUses(4000, 9));
+    const d = await changeEvents('orders', C2, B2, a.set, noTakesIn(4000), noTakesIn(4000, 9));
     for (const e of d.events) await c.append(e.kind, e.body, { key: e.key });
     const old = await setEvents('dates', C1, B3, { module: 'dates', providers: [], uses: [], outside: [{ rule: 'R20', file: 'x', side: 'code', line: 1, mayRefer: [] }] });
     await send(c, old.events);
