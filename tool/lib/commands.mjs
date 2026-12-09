@@ -30,6 +30,7 @@ import { earlierUsesAt } from './uses.mjs';
 import { loadTree } from './notice/model.mjs';
 import { writeOut } from './notify.mjs';
 import { sendMergedUses, usesReading, writeUsesFiles } from './usescmd.mjs';
+import { preflightSafe } from './preflight.mjs';
 import { isCopiesPath, isUsesPath } from './usesfile.mjs';
 import { storeMode, storeUnread, usesDiffer, usesFor, usesReader } from './usesread.mjs';
 import { actingSession, blockInstance, sendClosed, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendRequirementChanges, sendSignals, sendTrancheDropped, sendUsesClosed, sendUsesCopy, sendUsesNone, usesIndexOf } from './jobevents.mjs';
@@ -234,7 +235,9 @@ export function push(ctx, a) {
   const same = sames.map((item, i) => ({ item: String(item), why: String(words.same[i]).trim() }));
   const job = name.match(JOB)?.[1] ?? null;
   bringToolCommitsIn(ctx, name);
-  const changedUses = writeUsesFiles(ctx, name, { job, conversion: job ? isConversion(ctx, name) : false });
+  const kept = {};
+  const conversion = job ? isConversion(ctx, name) : false;
+  const changedUses = writeUsesFiles(ctx, name, { job, conversion, keep: job ? kept : null });
   pushPace(ctx);
   git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root });
   const sha = git(['rev-parse', 'HEAD'], { cwd: ctx.root });
@@ -249,6 +252,9 @@ export function push(ctx, a) {
     const open = ctx.gh.prForBranch(ctx.slug, name);
     if (open) sendHead(ctx, open.number, sha, { did: `pushed ${sha.slice(0, 10)} to ${name}` });
   }
+  // The preflight (the owner's choice A, 9 Dec 2026; preflight.mjs): whom the job's change would tell, from its module's
+  // interface record here and the tranche tip's. It prints only, after the push, and any failure of it is a note (rule 2).
+  if (job) preflightSafe(ctx, job, kept, { conversion });
   const prOf2 = (what) => ctx.gh.prForBranch(ctx.slug, name) || fail(`${name} has no open pull request to ${what}`);
   if (a.blocked !== undefined) {
     const pr = prOf2('record the block on');

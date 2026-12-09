@@ -8,6 +8,7 @@ import { keptUsesSets, usesTouched } from './reducer.mjs';
 import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, usesFollow, usesRetireAll,
   usesMeta, usesMetaSet, usesMetaAt, usesRebuildStart, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
+import { ifaceQuery, ifaceRetire, ifaceSeqs } from './iface.mjs';
 import { StateRows, STATE_FORM } from './staterows.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
@@ -32,6 +33,7 @@ const USES_REBUILD_PAUSE = 50;
 // SQLite drops them before the body reaches the fold (the fold reads the rest exactly as it stands; a block read as `had_uses`).
 const FOLD_BODY = `CASE kind WHEN 'uses.slice' THEN json_remove(body, '$.rows', '$.gone') WHEN 'uses.set' THEN json_remove(body, '$.head')
   WHEN 'uses.projected' THEN (CASE WHEN json_type(body, '$.uses') = 'object' THEN json_set(json_remove(body, '$.uses'), '$.had_uses', json('true')) ELSE body END)
+  WHEN 'iface.record' THEN json_remove(body, '$.record')
   ELSE body END`;
 
 export default {
@@ -135,7 +137,10 @@ export class P4StateProduct extends DurableObject {
   take(ev, plan = null) {
     const touched = usesTouched(this.state, ev);
     const before = Object.fromEntries(touched.map((m) => [m, keptUsesSets(this.state, m)]));
+    // an interface record the index then keeps no longer has its body retired to a stub (iface.mjs)
+    const records = ev.kind === 'iface.record' ? ifaceSeqs(this.state, ev.body.module) : null;
     apply(this.state, ev);
+    if (records) ifaceRetire(this.q, this.state, ev.body.module, records);
     if (!this.rebuilding) { usesTableApply(this.q, this.state, ev, plan, touched); usesMetaAt(this.q, ev.seq); }
     if (ev.kind !== 'uses.current') for (const m of touched) usesFollow(this.q, this.state, m, before[m], { rebuilding: this.rebuilding, append: (e, p) => this.own(e, p) });
   }
@@ -319,6 +324,8 @@ export class P4StateProduct extends DurableObject {
           const m = usesMeta(this.q);
           return json({ seq: this.state.seq, modules: {}, pending: {}, migrated: this.state.uses_migrated ?? null, caps: { ...USES_CAPS }, rebuilding: { at: m.seq, of: m.of, steps: m.steps } });
         }
+        // An interface record (iface.mjs): a module's, made from one content (digest) by one means version and reader, or none.
+        case 'GET /iface': return json(ifaceQuery(this.q, this.state, { module: q.module, digest: q.digest, means_version: q.means_version, reader: q.reader }));
         case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, kinds: q.kinds, after: q.after, limit: q.limit }));
         case 'GET /uses/module': {
           if (this.rebuilding) rebuilding();

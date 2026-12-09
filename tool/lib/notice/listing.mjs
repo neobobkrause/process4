@@ -48,9 +48,16 @@ export function makeLister(program, tree) {
    */
   function nestedBounds(kctx) {
     const out = [];
-    for (const [, decl] of [...kctx.kinds.entries()].sort()) for (const tag of tagsOf(decl, 'bound')) out.push(tagText(tag));
+    for (const [key, decl] of [...kctx.kinds.entries()].sort()) for (const tag of tagsOf(decl, 'bound')) { const l = tagText(tag); boundFrom(l, key); out.push(l); }
     return out;
   }
+
+  // Where each bound line of the module being listed was written: the kinds (`<module>.<name>`) whose comments hold it, or
+  // `<module>.*` for one written on the module's own entry, so that an interface record can name a provider's bound lines by
+  // their kind, not hold them (design part 2 §10, rule 6; iface.mjs). Read by nothing else.
+  let from = null;
+  const boundFrom = (line, key) => { if (!from) return; if (!from.has(line)) from.set(line, new Set()); from.get(line).add(key); };
+  const own = (lines, mod) => { for (const l of lines) boundFrom(l, `${mod.id}.*`); return lines; };
 
   function rangeOf(node, kind) {
     const sf = node.getSourceFile();
@@ -61,6 +68,7 @@ export function makeLister(program, tree) {
 
   /** @param mod the module to list */
   function list(mod) {
+    from = new Map();
     const entries = {};
     const ranges = [];
     const kindsIn = { accepts: new Map(), handsBack: new Map() }; // data kind key -> entries mentioning it
@@ -89,7 +97,7 @@ export function makeLister(program, tree) {
         if (entries[name]) continue; // the same thing exported again from a second file stays one entry
         if (sym.flags & ts.SymbolFlags.TypeAlias) {
           const t = checker.getDeclaredTypeOfSymbol(sym);
-          const bounds = tagsOf(decl, 'bound').map(tagText);
+          const bounds = own(tagsOf(decl, 'bound').map(tagText), mod);
           ranges.push({ entry: name, ...rangeOf(decl, 'jsdoc') });
           if (tagsOf(decl, 'optable').length) {
             const props = checker.getPropertiesOfType(t);
@@ -156,7 +164,7 @@ export function makeLister(program, tree) {
         const sigs = t.getCallSignatures();
         const host = ts.isVariableDeclaration(decl) ? decl.parent.parent : decl;
         ranges.push({ entry: name, ...rangeOf(host) });
-        const ownBounds = tagsOf(decl, 'bound').map(tagText);
+        const ownBounds = own(tagsOf(decl, 'bound').map(tagText), mod);
         const a = newCtx(), h = newCtx();
         const ctors = t.getConstructSignatures();
         if (ctors.length) {
@@ -174,7 +182,7 @@ export function makeLister(program, tree) {
             const ma = newCtx(), mh = newCtx();
             // The member's own bound lines, as a class's and a function's are listed (design part 2, section 7, rule 3
             // for the tool): a changed one tells its users.
-            const memberBounds = memberOwnBounds(p.declarations?.[0]);
+            const memberBounds = own(memberOwnBounds(p.declarations?.[0]), mod);
             if (msigs.length) { const mc = C.canonSig(msigs[0], ma, mh); entries[e] = { kind: 'class member', accepts: { k: 'params', items: mc.params }, handsBack: mc.ret, bounds: [...memberBounds, ...nestedBounds(ma), ...nestedBounds(mh)], where }; }
             else entries[e] = { kind: 'class member', accepts: null, handsBack: C.canon(mt, mh), bounds: [...memberBounds, ...nestedBounds(mh)], where };
             const md = p.declarations?.[0];
@@ -242,7 +250,7 @@ export function makeLister(program, tree) {
           // the comment of the method, or, for a shorthand member ({ quote }), of the variable it names
           let doc = prop;
           if (ts.isShorthandPropertyAssignment(prop)) { const vd = checker.getShorthandAssignmentValueSymbol(prop)?.declarations?.[0]; if (vd) doc = vd; }
-          const bnds = tagsOf(doc, 'bound').map(tagText);
+          const bnds = own(tagsOf(doc, 'bound').map(tagText), mod);
           if (bnds.length) entries[target].bounds = [...new Set([...(entries[target].bounds ?? []), ...bnds])].sort();
           const fn = ts.isMethodDeclaration(prop) ? prop : ts.isPropertyAssignment(prop) && (ts.isArrowFunction(prop.initializer) || ts.isFunctionExpression(prop.initializer)) ? prop.initializer : null;
           let body = fn?.body;
@@ -270,7 +278,9 @@ export function makeLister(program, tree) {
     }
     for (const e of Object.values(entries)) e.bounds = [...new Set(e.bounds)].sort();
     const sorted = Object.fromEntries(Object.keys(entries).sort().map((k) => [k, entries[k]]));
-    return { module: mod.id, hasInterfaceComments: hasInterfaceComments(mod), entries: sorted, ranges };
+    const boundsFrom = from;
+    from = null;
+    return { module: mod.id, hasInterfaceComments: hasInterfaceComments(mod), entries: sorted, ranges, boundsFrom };
   }
 
   return { list, checker, canonApi: C };

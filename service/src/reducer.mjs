@@ -144,6 +144,7 @@
 // own) answers the notice its job took (notice_open), and marks a job a plain close already ended; a log with none folds as
 // before.
 import { step } from './transition.mjs';
+import { applyIface, ifaceValid } from './iface.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
 export const REDUCER_VERSION = 19;
@@ -182,6 +183,9 @@ export const KINDS = new Set([
   // The way back (U3): the mark taken away once every set has been written back as files (`state export --uses`) and those
   // committed, so the tool reads the files again. Additive: an earlier log never holds one, so no refold is needed.
   'uses.unmigrated',
+  // An interface record (design part 2 §10 rule 6; iface.mjs): a cache of one module's means, kept as a small index while live.
+  // Additive: an earlier log never holds one, so no refold is needed.
+  'iface.record',
 ]);
 
 export const initial = () => ({
@@ -546,6 +550,7 @@ export function validate(kind, b) {
     case 'uses.migrated': req(typeof b.tip === 'string' && HEX.test(b.tip) && (b.main == null || (typeof b.main === 'string' && HEX.test(b.main))) && Number.isInteger(b.modules) && b.modules >= 0,
       'uses.migrated: {tip: a commit, main: a commit or null, modules: a count}'); break;
     case 'uses.unmigrated': req(typeof b.tip === 'string' && HEX.test(b.tip), 'uses.unmigrated: {tip: a commit}'); break;
+    case 'iface.record': ifaceValid(b); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -939,6 +944,8 @@ export function apply(s, ev) {
     case 'uses.migrated': s.uses_migrated = { tip: b.tip, main: b.main ?? null, modules: b.modules, seq: ev.seq, at: ev.at }; break;
     // the way back: the uses files are the data again (written back from the store and committed at `tip`), so no mark stands
     case 'uses.unmigrated': s.uses_migrated = null; break;
+    // an interface record: the newest of the module's kept as an index, its record in this event's body (iface.mjs)
+    case 'iface.record': applyIface(s, ev); break;
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }

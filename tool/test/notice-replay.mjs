@@ -11,6 +11,9 @@ import { notice } from '../lib/notice/notice.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { check } from '../lib/notice/check.mjs';
 import { makeProgram } from '../lib/notice/ts.mjs';
+import { meansSideOf } from '../lib/notice/means.mjs';
+import { decodeRecord, encodeRecord, interfaceRecord } from '../lib/notice/iface.mjs';
+import { compareRecords } from '../lib/preflight.mjs';
 import { usesPath, usesText } from '../lib/usesfile.mjs';
 import { writeAllUses } from './usesfiles.mjs';
 
@@ -84,13 +87,18 @@ export const brief = (r) => (r.item ? `${r.module} ${r.item}: ${r.changes.join('
   : `${r.module}: ${r.outside ? 'a place outside the standard' : r.orderFault ? 'an order fault' : 'no uses file'}`);
 
 /**
- * The tool's answer to one change: who is told and, briefly, why; the changed items' words; whose check refuses after it.
+ * The tool's answer to one change: who is told and, briefly, why; the changed items' words; whose check refuses after it; and
+ * the items the provider's interface records before and after differ in (`records`, the preflight's comparison: iface.mjs).
  * @param o.named false to leave out the items the change's `meaning` names (ARCH's placed work)
  */
 export function answer(change, { named = true } = {}) {
   const { base, before, after } = buildTrees(change);
   try {
-    const n = notice(loadTree(before), loadTree(after), change.provider, { named: named ? (change.meaning ?? []).map((x) => ({ found: 'named', ...x })) : [] });
+    const B = loadTree(before), A = loadTree(after);
+    const n = notice(B, A, change.provider, { named: named ? (change.meaning ?? []).map((x) => ({ found: 'named', ...x })) : [] });
+    // the provider's records, from the means the notice worked out on each side
+    const record = (t) => (meansSideOf(t, change.provider) ? decodeRecord(encodeRecord(interfaceRecord(meansSideOf(t, change.provider), change.provider))) : null);
+    const rb = record(B), ra = record(A);
     const told = {};
     for (const t of n.told) told[t.user] = [...new Set(t.reasons.map(brief))];
     const tree = loadTree(after);
@@ -102,6 +110,7 @@ export function answer(change, { named = true } = {}) {
       told,
       refuses,
       notice: n,
+      records: rb && ra ? compareRecords(rb, ra).changed.map((c) => c.item) : null,
     };
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
