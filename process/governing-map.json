@@ -2728,9 +2728,9 @@
       "path": "process/decisions/owner-clarity.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1560,
+      "bytes": 2888,
       "header": null,
-      "lines": 17,
+      "lines": 31,
       "last_section": null,
       "homes": [
         {
@@ -3446,7 +3446,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7186,
+      "bytes": 7185,
       "header": {
         "lines": 32,
         "last": "Rules"
@@ -3503,12 +3503,12 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6913,
+      "bytes": 6850,
       "header": {
-        "lines": 34,
+        "lines": 33,
         "last": "Rules"
       },
-      "lines": 34,
+      "lines": 33,
       "last_section": "Rules",
       "homes": [
         {
