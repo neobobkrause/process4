@@ -29,10 +29,10 @@ const GROUPS = [
 // store decides, part 1 (notify's waiting work through the record store; the panel and ask name next-job's own pick) cleared G1
 // and G6's next start; part 2 (the store told of a job's ready mark and its heads; a held-flaw job's unblock lets it go on)
 // cleared G4, G6 (a, d) and G7; part 3 (a test run's key names it by the id `p4 test` makes; close records the job's own
-// facts first; the store counts a job ready again after its block only once next-job hands it out) cleared G3.
-const TODO = {
-  6: 'work item: converted modules with no work, seeded needs-work at bring-up, never settle (G6 b: needs a recorded standing pass)',
-};
+// facts first; the store counts a job ready again after its block only once next-job hands it out) cleared G3; a module's
+// standing pass (state import/reconcile read the newest merged job's test record of each converted module with no work, and
+// the store keeps it on the ended job) cleared G6 (b), the last. None is left.
+const TODO = {};
 
 let runs;
 before(async () => {

@@ -51,8 +51,15 @@ function readerNote(ctx, tree) {
   if (want?.version && want.version !== readerVersion()) ctx.log(`note: process.json names ${want.name ?? 'typescript'} ${want.version}; this copy of the tool reads with TypeScript ${readerVersion()}`);
 }
 
-/** A listing in build text 2b, section 6's printed form: each item, its stated kinds and bounds, and the rest of its means. */
-export function listingText(l) {
+// A listing in build text 2b, section 6's printed form: each item, its stated kinds and bounds, and the rest of its means.
+// A printed part longer than this is cut, its length said: a product's expanded forms can pass the language's longest string
+// when joined (civicsmith's `actions`, 9 Dec: "Invalid string length"), and no reader reads a line that long. The listing's
+// own data is unchanged; the notice reads it, not this text.
+export const LISTING_LINE_MAX = 20000;
+const cutLine = (s) => (s.length <= LISTING_LINE_MAX ? s : `${s.slice(0, LISTING_LINE_MAX)} … (cut: ${s.length} characters in all)`);
+
+/** The listing as lines, each part cut at LISTING_LINE_MAX characters. */
+export function listingLines(l) {
   const L = [`Listing of ${l.module}${l.hasInterfaceComments ? '' : ' (no interface comments)'}`];
   for (const [name, e] of Object.entries(l.entries)) {
     L.push(`  ${e.kind} ${name}   [${e.where}]`);
@@ -70,8 +77,11 @@ export function listingText(l) {
     if (e.program) L.push(`      the program it starts: ${e.program.join('; ')}`);
     if (e.typeErrors) L.push(`      type errors: ${e.typeErrors.join('; ')}`);
   }
-  return L.join('\n');
+  return L.map(cutLine);
 }
+
+/** The listing in build text 2b, section 6's printed form, as one text. */
+export const listingText = (l) => listingLines(l).join('\n');
 
 /** One module's listing in a product folder: each item's means (notice/means.mjs). */
 export function listingOf(tree, moduleId) {
@@ -89,7 +99,7 @@ export function listingCmd(ctx, moduleId, a) {
   try {
     const tree = loadTree(writeOut(ctx.root, sha, base));
     readerNote(ctx, tree);
-    ctx.log(listingText(listingOf(tree, moduleId)));
+    for (const line of listingLines(listingOf(tree, moduleId))) ctx.log(line); // line by line: never one string past the language's limit
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

@@ -47,7 +47,7 @@ sections are.
 ## Build text 2c
 
 `02c-the-coding-standard.md`: section 10 of build text 2.
-- 10. The coding standard (a reference; S1 to S13; R1 to R22, R9 not used; the checker's settings), the facility list, how each rule is read, the conversion and its table, the uses file's form (its `mock` uses, `packages` and `takesIn`).
+- 10. The coding standard (a reference; S1 to S13; R1 to R22, R9 not used; the checker's settings), the facility list, how each rule is read, the conversion and its table, the uses set's form (its `mock` uses, `packages` and `takesIn`).
 
 ## Build text 3
 
@@ -94,7 +94,7 @@ sections are.
 ## Build text 5c
 
 `05c-the-means.md`: sections 6 and 7 of build text 5.
-- 6. How the tool works out the means (the closure's order, the implicit members, a module that keeps no state) and who is told, from the uses files' fields.
+- 6. How the tool works out the means (the closure's order, the implicit members, a module that keeps no state) and who is told, from the uses sets' fields.
 - 7. How the tool makes a told job's related tests.
 
 ## Build text 6

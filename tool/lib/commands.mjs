@@ -14,7 +14,7 @@ import {
 // The records store is reached through recordStore(ctx), which picks the GitHub backend (state.mjs) or the state service
 // (stateservice.mjs) by the product's config; the call sites below are the same whichever is in force.
 import { recordStore } from './recordstore.mjs';
-import { base, serviceSend, serviceView } from './stateservice.mjs';
+import { base, serviceView } from './stateservice.mjs';
 import { Fail, ORDER, fail, git, underPath } from './util.mjs';
 import { roleFor, take } from './pace.mjs';
 import { DROP } from './scope.mjs';
@@ -23,7 +23,7 @@ import { recordsOf, scopeForPR, usesOnly } from './testrun.mjs';
 
 import {
   JOB, JOB_MARK, RECORD_MARK, REQUIRED, chooseNext, describe, finishedIn, isBlocked, jobBlockOf, jobRecordOf, MEANING_MARK, meaningsOf,
-  convertedBlocks, dropMergedAt, hasConverted, jobBranch, moduleStates, nextJobName, openJob, readView, roundDone as isRoundDone, slots, storeSignals,
+  convertedBlocks, dropMergedAt, hasConverted, jobBranch, moduleStates, nextJobName, openJob, readView, requirementSignals, roundDone as isRoundDone, scopeOf, slots, waitingSignals,
   workLines, workOf,
 } from './round.mjs';
 import { earlierUsesAt } from './uses.mjs';
@@ -32,7 +32,7 @@ import { writeOut } from './notify.mjs';
 import { sendMergedUses, usesReading, writeUsesFiles } from './usescmd.mjs';
 import { isCopiesPath, isUsesPath } from './usesfile.mjs';
 import { storeMode, storeUnread, usesDiffer, usesFor, usesReader } from './usesread.mjs';
-import { actingSession, blockInstance, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendTrancheDropped, sendUsesClosed, sendUsesCopy, sendUsesNone, usesIndexOf } from './jobevents.mjs';
+import { actingSession, blockInstance, sendClosed, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendRequirementChanges, sendSignals, sendTrancheDropped, sendUsesClosed, sendUsesCopy, sendUsesNone, usesIndexOf } from './jobevents.mjs';
 import { jobOwnFacts } from './migrate.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
@@ -829,7 +829,7 @@ export function merge(ctx, n) {
   // gates are passed over: the merge has happened, and the store is to hold it whether or not the owner's stop now stands.
   if (pr.merged_at) {
     ctx.log(`pull request ${n} is merged already${pr.merge_commit_sha ? ` (${pr.merge_commit_sha})` : ''}; nothing merged${serviceOn(loadConfig(ctx.root) || {}) ? '; its merge is recorded in the store' : ''}`);
-    mergeFacts(ctx, pr, pr.merge_commit_sha, `pull request ${n} is merged on GitHub`);
+    mergeFacts(ctx, pr, pr.merge_commit_sha, `pull request ${n} is merged on GitHub`, records);
     return 0;
   }
   const held = notesInForce(ctx, records).find((x) => x.kind === 'held-merge' && Number(x.pull_request) === n);
@@ -879,7 +879,7 @@ export function merge(ctx, n) {
   const r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`);
   if (!r?.merged) fail(`GitHub did not merge pull request ${n}: ${r?.message || 'no answer'}`);
   ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
-  mergeFacts(ctx, pr, r.sha, `merged pull request ${n} on GitHub`);
+  mergeFacts(ctx, pr, r.sha, `merged pull request ${n} on GitHub`, records);
   return 0;
 }
 
@@ -891,8 +891,10 @@ export function merge(ctx, n) {
 // as its uses set, for notify and related to read (PR 9; rows since Decision C); where the store takes a branch's sets, it
 // makes the branch's sets merged instead, re-reading at the merge commit only the modules whose merged set is not the file
 // the merge holds (jobevents.mjs sendUsesMerged); in store mode, only those whose set the merge does not make current, from
-// their code (usescmd.mjs sendMergedUses).
-function mergeFacts(ctx, pr, sha, did) {
+// their code (usescmd.mjs sendMergedUses). A merge into the tranche branch that gives a module a requirement not yet met within
+// the round's scope (`records`, as merge read them) tells the store requirement.changed, after the job's own merge, so a module
+// the merge froze carries it to the next round (jobevents.mjs sendRequirementChanges; any pull request: a job's, ARCH's own).
+function mergeFacts(ctx, pr, sha, did, records) {
   const n = pr.number;
   const module = pr.head?.ref?.match(JOB)?.[1];
   if (module) {
@@ -900,7 +902,10 @@ function mergeFacts(ctx, pr, sha, did) {
     sendJobEvent(ctx, 'mergedby', n, { pr: n, by: actingSession() }, { did, held: true });
   } else { const dropped = pr.head?.ref?.match(DROP)?.[1]; if (dropped) sendTrancheDropped(ctx, dropped, { did }); }
   const cfg = loadConfig(ctx.root) || {};
-  if (sha && pr.base?.ref && pr.base.ref === cfg.tranche_branch) sendMergedUses(ctx, { branch: pr.head?.ref, pr: n, commit: sha, head: pr.head?.sha }, { did });
+  if (sha && pr.base?.ref && pr.base.ref === cfg.tranche_branch) {
+    sendRequirementChanges(ctx, sha, records?.round?.data, { did });
+    sendMergedUses(ctx, { branch: pr.head?.ref, pr: n, commit: sha, head: pr.head?.sha }, { did });
+  }
   // A tranche's merge into main, in store mode: main's sets become the current ones (the store's line `main`, which a drop
   // later restores from: G5), every module the store holds a set of on either line, none where none is current.
   if (sha && pr.base?.ref === 'main' && cfg.tranche_branch && cfg.tranche_branch !== 'main' && pr.head?.ref === cfg.tranche_branch && storeMode(ctx)) {
@@ -957,6 +962,10 @@ export function stateWrite(ctx, key, a) {
     if (kept.length !== data.notes.length) ctx.log(`left out ${data.notes.length - kept.length} ended note(s)`);
     data = { ...data, notes: kept };
   }
+  // The work the record gives, told to the store before the record is written, so a re-run finds it still to tell (decision 6):
+  // a flaw or a change of meaning ARCH places (waiting-work), the requirements a round record's scope takes in (round).
+  if (key === 'waiting-work') sendSignals(ctx, waitingSignals(records['waiting-work']?.data?.work, data?.work, records.round?.data, hex));
+  if (key === 'round') sendSignals(ctx, scopeSignals(ctx, loadConfig(ctx.root) || {}, records.round?.data, data));
   const body = store.writeRecord(issue, records, key, data, words);
   // The GitHub backend hands back the comment body (a string); the service backend hands back the stored value.
   ctx.log(`wrote ${key}${issue.number ? ` in issue ${issue.number}` : ' to the state service'}: ${Buffer.byteLength(typeof body === 'string' ? body : JSON.stringify(body))} bytes`);
@@ -977,7 +986,8 @@ export function close(ctx, n, a) {
   // Closed already, unmerged: a re-run (decision 6) records the close a first run could not; GitHub is not asked again.
   if (pr.state !== 'open' && !pr.merged_at && JOB.test(pr.head?.ref || '') && serviceOn(loadConfig(ctx.root) || {})) {
     ctx.log(`pull request ${n} is closed already; its close is recorded in the store`);
-    sendJobEvent(ctx, 'closed', n, { pr: n }, { did: `pull request ${n} is closed on GitHub` });
+    const nothing = !!jobRecordOf(ctx.gh.comments(ctx.slug, n))?.data?.nothing_to_change; // as the first run sent it
+    sendClosed(ctx, n, nothing, { did: `pull request ${n} is closed on GitHub` });
     sendUsesClosed(ctx, pr.head.ref, n, { did: `pull request ${n} is closed on GitHub` });
     return 0;
   }
@@ -999,17 +1009,21 @@ export function close(ctx, n, a) {
   }
   // The job's own facts first, as GitHub's records hold them (the store decides, part 3): a run, a head, a mark or a block its
   // command could not record and owes a re-run of would be lost with the pull request, as the job runs nothing on it after.
+  // Whether the job found nothing to change, as its record says (this close's flag wrote it just now, or an earlier one did).
+  let nothing = why !== undefined;
   if (JOB.test(pr.head?.ref || '') && serviceOn(loadConfig(ctx.root) || {})) {
     const comments = ctx.gh.comments(ctx.slug, n);
     const now = ctx.gh.getPR(ctx.slug, n) || pr;
-    const r = sendJobFacts(ctx, jobOwnFacts(now, { jobRecord: jobRecordOf(comments), testRecord: testRecordOf(comments)?.data || null }));
+    const jr = jobRecordOf(comments);
+    nothing ||= !!jr?.data?.nothing_to_change;
+    const r = sendJobFacts(ctx, jobOwnFacts(now, { jobRecord: jr, testRecord: testRecordOf(comments)?.data || null }));
     if (r.sent) ctx.log(`recorded ${r.sent} fact(s) of pull request ${n} the store lacked (its test run, head, mark or block, as GitHub holds them)`);
   }
   ctx.gh.closePR(ctx.slug, n);
   ctx.log(`closed pull request ${n} unmerged`);
   // The close of a job in the store where one is configured (a no-op otherwise; not recorded, the command fails: decision 6),
   // and of the branch's uses sets where the store holds any (jobevents.mjs sendUsesClosed).
-  if (pr.head?.ref?.match(JOB)) sendJobEvent(ctx, 'closed', n, { pr: n }, { did: `closed pull request ${n} on GitHub` });
+  if (pr.head?.ref?.match(JOB)) sendClosed(ctx, n, nothing, { did: `closed pull request ${n} on GitHub` });
   sendUsesClosed(ctx, pr.head?.ref, n, { did: `closed pull request ${n} on GitHub` });
   return 0;
 }
@@ -1093,10 +1107,13 @@ function heldByStore(ctx, states) {
   const frozen = states.filter((x) => x.frozen).map((x) => x.module);
   const settled = states.filter((x) => x.settled).map((x) => x.module);
   if (frozen.length) ctx.log(`waiting for the next round (the store holds them frozen this round): ${frozen.join(', ')}`);
-  if (settled.length) ctx.log(`held: the store holds ${settled.join(', ')} settled; it was told of the work and has not taken it yet`);
+  // Each act that gives work tells the store as it happens (round.mjs requirementSignals, waitingSignals; notify), so the store
+  // holding such a module settled means the fact reached GitHub outside the tool; next-job does not derive it and tell it.
+  if (settled.length) ctx.log(`held: the store holds ${settled.join(', ')} settled and was not told of the work it has (a fact that reached GitHub outside the tool: a requirements change merged other than by p4 merge is recorded by p4 merge <n> on its merged pull request)`);
 }
 
 const serviceOn = (cfg) => !!base(cfg).url;
+const hex = (t) => createHash('sha256').update(t).digest('hex');
 
 // The store's build_state answers the round's commands read where a state service is configured (build-plan redesign PR 8;
 // decision item 5: one runtime source, read through the tool): /build-states (each declared module's one build_state) and
@@ -1116,28 +1133,36 @@ function storeAnswer(ctx, cfg) {
 }
 
 // The round's view on the store's path (PR 8): GitHub's facts and the records (the store's inputs, and the work's content), with
-// the store's build_state over them — moduleStates follows the store. With `tell` (next-job, round open), a module the store
-// holds settled while the facts give it work is first told to the store (storeSignals: the change-signal it lacks), and the
-// store is read again, so the pick and the round record follow the store's answer, never a job the machine would refuse.
+// the store's build_state over them — moduleStates follows the store, so the pick and the round record never name a job the
+// machine would refuse. It tells the store nothing: each fact that gives a module work was told as it happened (the build-plan
+// redesign, decision 3, item 5), and a module the store holds settled with work stays held and is named (heldByStore).
 // With `boundary` (round open) nothing is marked frozen: the record it writes opens the next round, whose frontier is reset.
-function storeView(ctx, cfg, records, { tell = false, boundary = false } = {}) {
-  const answer = () => { const a = storeAnswer(ctx, cfg); return a && boundary ? { ...a, boundary: true } : a; };
-  const view = readView(ctx, { records, store: answer() });
-  let states = moduleStates(view);
-  if (tell && view.store) {
-    const signals = storeSignals(view, states, (t) => createHash('sha256').update(t).digest('hex'));
-    for (const g of signals) {
-      try {
-        serviceSend(cfg, g.event, { call: ctx.serviceCall }); // an outage throws: none handed out (fail-safe)
-        ctx.log(`note: ${g.module} has work (${g.lines.join('; ')}) the store did not know, holding it settled; told it (${g.event.kind})`);
-      } catch (e) {
-        if (e && e.unreachable) throw e;
-        ctx.log(`note: ${g.module} has work the store holds settled, and the store refused being told (${e.message}); it stays held`);
-      }
-    }
-    if (signals.length) { view.store = answer() || view.store; states = moduleStates(view); }
+function storeView(ctx, cfg, records, { boundary = false } = {}) {
+  const a = storeAnswer(ctx, cfg);
+  const view = readView(ctx, { records, store: a && boundary ? { ...a, boundary: true } : a });
+  return { view, states: moduleStates(view) };
+}
+
+// The requirements a round record's scope takes in (build text 5, section 2; round.mjs scopeOf), told as the record is written
+// by `state write round` or `round open` (a new tranche's round, whose scope until ARCH writes one is every requirement): each
+// module whose requirements not yet met within the scope gain one is told requirement.changed, keyed by the scope written
+// (round.mjs requirementSignals). Nothing where the scope keeps or narrows what it held, or with no service. `view` is the
+// round's view where the command has read it; else the tranche branch's requirements are read (a fetch and local reads).
+function scopeSignals(ctx, cfg, was, now, view = null) {
+  if (!serviceOn(cfg)) return [];
+  const before = scopeOf(was || {});
+  const after = scopeOf(now || {});
+  if (!before || (after && [...after].every((h) => before.has(h)))) return [];
+  let modules; let reqs;
+  if (view) ({ modules, requirements: reqs } = view);
+  else {
+    const c = needConfig(ctx.root);
+    git(['fetch', '-q', 'origin', `refs/heads/${c.tranche_branch}`], { cwd: ctx.root });
+    modules = loadModules(ctx.root, c, 'FETCH_HEAD');
+    reqs = Object.fromEntries(modules.map((m) => [m.name, readAt(ctx.root, requirementsFile(c, m.name), 'FETCH_HEAD')]));
   }
-  return { view, states };
+  const act = `scope:${now?.tranche ?? '-'}:${hex(JSON.stringify(after ? [...after].sort() : null)).slice(0, 16)}`;
+  return requirementSignals(modules.map((m) => m.name), { before: reqs, after: reqs, holdsBefore: before, holdsAfter: after, act, hash: hex });
 }
 
 // next-job on the state-service backend (the records store, design B3): the selector is the proven one (chooseNext/workOf over
@@ -1160,7 +1185,7 @@ function nextJobViaService(ctx, cfg) {
     // none (`fed: false`) the default purpose stands, ordinary (X1); a view that carries no charter at all is gating-unknown
     // (round.mjs gatingUnknown), never the GitHub backend's "no charter, gate nothing".
     charter = serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall })?.charter || { kind: null };
-    ({ view, states } = storeView(ctx, cfg, records, { tell: true }));
+    ({ view, states } = storeView(ctx, cfg, records));
   } catch (e) {
     if (!(e && e.unreachable)) throw e; // a real refusal (the stop gate, a 4xx) stands; only an outage holds fail-safe
     ctx.log('the state service is unreachable, so the next job cannot be chosen; none handed out (fail-safe)');
@@ -1190,8 +1215,8 @@ export function nextJob(ctx) {
 // yet met at the tranche's newest commit, its notices and flaws) is read from the repo and the records, which the store does
 // not fold, so a second derivation there could not name the same pick. This reads what next-job reads (the records, the
 // charter from /next, storeView over GitHub's facts) and runs the same chooseNext; it tells the store nothing and writes no
-// round record. A module the store holds settled while the facts give it work is not named here; next-job first tells the
-// store of it, then offers it. Store path only. Returns { next: { module, kind, pr? } | null, why }.
+// round record. A module the store holds settled while the facts give it work is not named here, nor offered by next-job (the
+// store was not told of the work: heldByStore). Store path only. Returns { next: { module, kind, pr? } | null, why }.
 export function nextPick(ctx) {
   const cfg = loadConfig(ctx.root) || {};
   const { records } = recordStore(ctx).readRecords();
@@ -1276,9 +1301,9 @@ export function roundOpenCmd(ctx, a) {
   const store = recordStore(ctx);
   const { issue, records } = store.readRecords();
   const cfg = loadConfig(ctx.root) || {};
-  // On the store's path the module states carried forward follow the store (PR 8), a settled module with work told to it first,
-  // so the boundary this record makes re-enters it; their `finished`/`has work` verdicts stay the facts' — the DONE evidence.
-  const { view, states } = serviceOn(cfg) && !(typeof a.tranche === 'string' && a.tranche) ? storeView(ctx, cfg, records, { tell: true, boundary: true }) : { view: readView(ctx, { records }) };
+  // On the store's path the module states carried forward follow the store (PR 8); their `finished`/`has work` verdicts stay the
+  // facts' — the DONE evidence.
+  const { view, states } = serviceOn(cfg) && !(typeof a.tranche === 'string' && a.tranche) ? storeView(ctx, cfg, records, { boundary: true }) : { view: readView(ctx, { records }) };
   const prev = view.round || {};
   const newTranche = typeof a.tranche === 'string' && a.tranche ? a.tranche : null;
   const tranche = newTranche || prev.tranche || null;
@@ -1295,7 +1320,10 @@ export function roundOpenCmd(ctx, a) {
   const round = newTranche ? 1 : (Number.isInteger(prev.round) ? prev.round + 1 : 1);
   const since = nowIso;
   const modules = newTranche ? [] : states || moduleStates(view);
-  store.writeRecord(issue, records, 'round', { ...prev, tranche, round, since, modules });
+  const next = { ...prev, tranche, round, since, modules };
+  // A new tranche's round holds every requirement until ARCH writes its scope: the requirements that takes in are told first.
+  sendSignals(ctx, scopeSignals(ctx, cfg, prev, next, view));
+  store.writeRecord(issue, records, 'round', next);
   ctx.log(`opened ${tranche} round ${round} (since ${since})`);
   const scoped = prev.scope && prev.scope.tranche === tranche && Array.isArray(prev.scope.holds);
   ctx.log(scoped ? `scope: ${prev.scope.holds.length} held` : 'scope: none recorded for this tranche (every requirement in)');

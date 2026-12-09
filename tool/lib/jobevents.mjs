@@ -5,7 +5,8 @@
 // under the same key, so the store takes it or answers duplicate. Where no state service is configured (process4's own
 // repository, or a product still on the GitHub backend) each is a no-op.
 import { createHash } from 'node:crypto';
-import { loadConfig } from './config.mjs';
+import { loadConfig, readAt, requirementsFile } from './config.mjs';
+import { requirementSignals, scopeOf } from './round.mjs';
 import { base, notRecorded, serviceSend, serviceView } from './stateservice.mjs';
 import { isUsesPath } from './usesfile.mjs';
 import { usesFor } from './usesread.mjs';
@@ -77,6 +78,20 @@ export function sendHead(ctx, pr, sha, { did = null } = {}) {
 }
 export const sendReady = (ctx, pr, { did = null } = {}) => sendJobEvent(ctx, 'ready', pr, { pr }, { did });
 
+// A job's close. Where the job found nothing to change (its record says so: `close --nothing-to-change` writes it before it
+// closes), the fact says so — `nothing_to_change`, which the store reads to answer the notices the job took and to prove the
+// module's DONE by its earlier merged job (reducer.mjs job.closed, doneOf); without it a told module whose job closed with
+// nothing to change never settled (simulator G6 b, by another route). That fact has a key of its own (`:nothing-to-change`):
+// `state import`/`reconcile` send a closed job's plain `{pr}` under the plain key, reading no closed job's record, and an
+// older tool's close sent it there; one key for both bodies would refuse (409) whichever came second. A plain close and a
+// nothing-to-change close of one job are then two facts, which the store folds as one close (the flag kept, whichever
+// came first). A re-run sends the same fact under the same key (decision 6).
+export const closedFact = (pr, nothing) => (nothing ? { extra: 'nothing-to-change', body: { pr, nothing_to_change: true } } : { extra: null, body: { pr } });
+export function sendClosed(ctx, pr, nothing, { did = null } = {}) {
+  const f = closedFact(pr, nothing);
+  return sendJobEvent(ctx, 'closed', pr, f.body, { extra: f.extra, did });
+}
+
 // A job's own facts as GitHub's records hold them (migrate.mjs jobOwnFacts), each under its live key, before its pull request
 // closes (the store decides, part 3): a fact the job's command owed a re-run of is recorded here, or is a duplicate. A key the
 // store holds for another body (409) is held already, as reconcile counts it; not recorded, the command fails (decision 6).
@@ -110,6 +125,54 @@ export function sendTrancheDropped(ctx, tranche, { did = null } = {}) {
     throw notRecorded(`the drop of tranche ${tranche}`, e, did);
   }
   return { sent: true };
+}
+
+// The change-signals an act makes (round.mjs requirementSignals, waitingSignals), sent as it happens, each under the key that
+// names the act, and said. A no-op where no service is configured; not recorded, the command fails (decision 6) — the caller
+// sends them before it writes the record that holds the work, so a re-run finds the work still to tell and sends the same
+// facts under the same keys.
+export function sendSignals(ctx, signals, { did = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product || !signals?.length) return { skipped: true };
+  for (const s of signals) {
+    const what = `${s.event.kind} for ${s.module} (${s.lines.slice(0, 3).join('; ')}${s.lines.length > 3 ? '; ...' : ''})`;
+    try {
+      serviceSend(cfg, s.event, { call: ctx.serviceCall });
+    } catch (e) {
+      throw notRecorded(what, e, did);
+    }
+    ctx.log(`told the store: ${what}`);
+  }
+  return { sent: signals.map((s) => s.module) };
+}
+
+// The requirements a merge into the tranche branch changed (build text 2, section 4: a module's requirements file,
+// `<process folder>modules/<name>.md`), told as it merges: the files are found by the merge commit's diff against its first
+// parent — the local diff the uses sets are found by (changedUses), no GitHub read — and each is read at both commits; the
+// round's scope (`round`, the round record's data, as merge read it) says which requirements are work (round.mjs
+// requirementSignals). Keyed by the merge commit, so a re-run of merge collapses; a merge `p4 merge` did not make is recorded
+// by `p4 merge <n>` on the merged pull request, as its other facts are. A no-op where no service is configured, and where the
+// merge commit cannot be had (as the uses sets). Not recorded, the command fails (decision 6).
+export function sendRequirementChanges(ctx, commit, round, { did = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product || !/^[0-9a-f]{40,64}$/.test(commit || '') || !haveCommit(ctx, commit)) return { skipped: true };
+  const parent = git(['rev-parse', '-q', '--verify', `${commit}^1`], { cwd: ctx.root, allowFail: true });
+  if (parent.code !== 0) return { skipped: true };
+  const was = parent.stdout.trim();
+  const atCfg = loadConfig(ctx.root, commit) || cfg;
+  const dir = requirementsFile(atCfg, '').slice(0, -'.md'.length);
+  const diff = git(['diff', '--name-only', '--no-renames', was, commit], { cwd: ctx.root, allowFail: true });
+  const named = (diff.code === 0 ? diff.stdout.split('\n') : []).filter((f) => f.startsWith(dir) && f.endsWith('.md'))
+    .map((f) => f.slice(dir.length, -'.md'.length)).filter((m) => /^[a-z0-9-]+$/.test(m));
+  if (!named.length) return { sent: [] };
+  const listed = new Set((readAt(ctx.root, `${dir}order.txt`, commit) || '').split('\n').map((l) => l.trim()));
+  const modules = named.filter((m) => listed.has(m));
+  const text = (ref) => Object.fromEntries(modules.map((m) => [m, readAt(ctx.root, requirementsFile(atCfg, m), ref)]));
+  const hash = (t) => createHash('sha256').update(t).digest('hex');
+  const signals = requirementSignals(modules, { before: text(was), after: text(commit), holdsBefore: scopeOf(round), act: commit, hash });
+  return signals.length ? sendSignals(ctx, signals, { did }) : { sent: [] };
 }
 
 // The live uses refresh (records store; the module.declared freshness the handover names): when a push rewrites a module's

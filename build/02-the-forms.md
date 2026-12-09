@@ -2,13 +2,13 @@ Length: 127 lines. Last section: "9. What could not be settled".
 
 # Process4 build text 2: the forms of the files the design names
 
-Beside the design (`design/`), not in it. **Status: proposed. The tool reads these forms, but nothing here has run in a process in force.** Sections 5 and 6 are in `02b-the-comment-and-the-listing.md` (build text 2b); section 7, the process config, in `02d-the-process-config.md` (build text 2d); and section 10, the coding standard and the uses file, in `02c-the-coding-standard.md` (build text 2c). The numbers are kept.
+Beside the design (`design/`), not in it. **Status: proposed. The tool reads these forms, but nothing here has run in a process in force.** Sections 5 and 6 are in `02b-the-comment-and-the-listing.md` (build text 2b); section 7, the process config, in `02d-the-process-config.md` (build text 2d); and section 10, the standard and uses sets, in `02c-the-coding-standard.md` (build text 2c). The numbers are kept.
 
 Marks: **Decided here:** a choice made in this text. **Unproven:** never shown to work in this form. Every example is made up: a product in plain JavaScript with modules `dates`, `pricing` and `orders`.
 
 ## 1. What the forms of sections 5 and 6 are for
 
-Sections 5 and 6 (build text 2b) give the structured comment and the interface listing. The design finds users from the uses files of section 10 and changes from each item's means (build text 5, section 6), with no refusal the owner has not approved. Not proven: these forms on the real product, comments written by real jobs, and what a told job does.
+Sections 5 and 6 (build text 2b) give the structured comment and the interface listing. The design finds users from the uses sets of section 10 and changes from each item's means (build text 5, section 6), with no refusal the owner has not approved. Not proven: these forms on the real product, comments written by real jobs, and what a told job does.
 
 ## 2. Where everything is
 
@@ -20,7 +20,7 @@ Sections 5 and 6 (build text 2b) give the structured comment and the interface l
 | Module order | `process/modules/order.txt` | ARCH |
 | A module's entry | `process/modules/<name>.json` | ARCH |
 | A module's requirements | `process/modules/<name>.md` | ARCH the text; the job the word `met` |
-| A module's uses file; the facility list | `process/modules/<name>.uses.json`; `process/modules/facilities.json` (section 10) | The tool, at each push; ARCH |
+| A module's uses set; the facility list | `process/modules/<name>.uses.json`; `process/modules/facilities.json` (section 10) | The tool, at each push; ARCH |
 | Ranking page | `process/ranking.md` | ARCH |
 | The owner's decisions on the product | `process/decisions/owner.md` | The coordinator |
 | ARCH's technical decisions | `process/decisions/arch.md` | ARCH |
@@ -55,10 +55,10 @@ orders
 - `files`: the paths of the code the module owns. A path ending in `/` is a folder with everything under it. A file belongs to the module with the longest matching path.
 - `tests`: the paths of its tests, read the same way. Its walk steps are under these paths too, in `walk/internal/` and `walk/external/`, and the module's test command never runs those two folders (build text 3, section 3).
 - `public`: its interface files, read the same way: the files whose exports, with the further entries named there, make its listing (build text 2b, section 6). A helper for other modules' tests is one too.
-- The requirements file is not named: it is always the `.md` of the same name, and the uses file the `.uses.json`, which names the module's declared uses (section 10). An entry that holds `uses` is read without fault; nothing reads that field. The test command is not here either: it is one line of the process config (section 7).
+- The requirements file is not named: it is always the `.md` of the same name, and the uses set the `.uses.json`, which names the module's declared uses (section 10). An entry that holds `uses` is read without fault; nothing reads that field. The test command is not here either: it is one line of the process config (section 7).
 - A module is identified everywhere by its `name`: in the tool's commands, in a job's branch `job/<name>.<n>` (build text 1b, command 1), and in the records.
 
-**How "a module may use only modules before it" reads:** every provider the module's uses file names stands on an earlier line of the order file than the module's own. `orders` is on line 3, `dates` and `pricing` on lines 1 and 2, so it holds. Otherwise it is an order fault (part 2, sections 1 and 6; build text 1b, command 18). A job changes nothing in the list.
+**How "a module may use only modules before it" reads:** every provider the module's uses set names stands on an earlier line of the order file than the module's own. `orders` is on line 3, `dates` and `pricing` on lines 1 and 2, so it holds. Otherwise it is an order fault (part 2, sections 1 and 6; build text 1b, command 18). A job changes nothing in the list.
 
 ## 4. A module's requirements file
 
