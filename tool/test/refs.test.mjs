@@ -587,6 +587,54 @@ test('u > reads a saved row', () => { fixture(); });
   assert.equal(o.waitsOn, 'p: an exported reader or accessor');
 });
 
+// A product's fault (plan-work, 9 Dec): its test world is another module's fixture world with its own parts added
+// (Object.assign: a value of kind A & B). Each member from A is still a read of A's provider, as for A alone; B's are its own.
+const WORLD = `/** @typedef {{ plans: string[], owner: string, toString(): string }} World */
+/** @returns {World} */
+export function world() { return { plans: [], owner: 'x', toString: () => 'world' }; }
+`;
+/** The reads, implicit members and S5 places of p's fixture members in u's test, for the world made as `make`. */
+function fixtureReads(make, use) {
+  const root = product('export const x = 1;\n', { 'test/p/fixture.mjs': WORLD, 'test/u/u.test.mjs': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { world } from '../p/fixture.mjs';
+test('u > reads the world', () => {
+  ${make}
+  ${use}
+});
+` });
+  const r = read(root, 'u');
+  return {
+    uses: usesOf(r).filter((u) => / (read|implicit member)$/.test(u) && !/:world /.test(u)),
+    s5: r.outside.filter((o) => o.rule === 'S5' && o.line === 5 + make.split('\n').length).map((o) => o.what).sort(),
+  };
+}
+
+test('S5: a whole read of a value whose kind is an intersection reads each member of another module\'s part, as of that part alone', () => {
+  const alone = 'const w = world();';
+  const assigned = 'const w = Object.assign(world(), { own: 1 });';
+  const annotated = `/** @type {import('../p/fixture.mjs').World & { own: number }} */
+  const w = Object.assign(world(), { own: 1 });`;
+  const every = ['p:test/p/fixture.mjs:owner read', 'p:test/p/fixture.mjs:plans read', 'p:test/p/fixture.mjs:toString read'];
+  for (const use of ['assert.deepEqual(w, {});', 'JSON.stringify(w);']) {
+    assert.deepEqual(fixtureReads(alone, use).uses, every, `${use} of World`);
+    for (const make of [assigned, annotated]) {
+      const got = fixtureReads(make, use);
+      assert.deepEqual(got.uses, every, `${use} of World & { own }: ${make}`);
+      assert.deepEqual(got.s5, fixtureReads(alone, use).s5, 'the same places as for World alone');
+      assert.ok(got.s5.some((w) => /test\/p\/fixture\.mjs:plans/.test(w)), JSON.stringify(got.s5));
+    }
+  }
+});
+
+test('S5: a member read, and an implicit member, of a value whose kind is an intersection are its parts\' own', () => {
+  for (const make of ['const w = world();', 'const w = Object.assign(world(), { own: 1 });', `/** @type {import('../p/fixture.mjs').World & { own: number }} */
+  const w = Object.assign(world(), { own: 1 });`]) {
+    assert.deepEqual(fixtureReads(make, 'void [w.plans, w.owner];').uses, ['p:test/p/fixture.mjs:owner read', 'p:test/p/fixture.mjs:plans read'], make);
+    assert.deepEqual(fixtureReads(make, 'void `${w}`;').uses, ['p:test/p/fixture.mjs:toString implicit member'], make);
+  }
+});
+
 test('S5: a file in a temporary folder the test makes itself (mkdtemp) or under the system\'s (tmpdir) is no place (R22)', () => {
   const root = product('export const x = 1;\n', { 'test/u/u.test.mjs': `import { test, beforeEach } from 'node:test';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

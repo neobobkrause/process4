@@ -531,6 +531,12 @@ export function readReferences(tree, moduleId, opts = {}) {
 
   // ---- kinds ----
   const isObj = (t) => !!(t.flags & ts.TypeFlags.Object);
+  /**
+   * The object kinds whose members a value of type t has, each as it is alone: t itself, or each part of an intersection
+   * of objects (`Object.assign(world(), own)`: A & B), so that a member from A is A's provider's and one from B is B's.
+   * An intersection with anything but objects (a branded string, a type parameter) has none, as before.
+   */
+  const objectParts = (t) => (!t ? [] : isObj(t) ? [t] : t.flags & ts.TypeFlags.Intersection && t.types.every(isObj) ? t.types : []);
   /** The declarations of other product modules a kind is made of: its name, its parts, its items, its signatures. */
   function kindDecls(t, depth = 0, out = [], seen = new Set()) {
     if (!t || depth > 3 || seen.has(t)) return out;
@@ -1200,7 +1206,7 @@ export function readReferences(tree, moduleId, opts = {}) {
     for (const d of td) addUse(entryOf(d), node, 'conversion', 'direct', mark(entryOf(d)));
     // a value handed to a slot of kind unknown, object, {} or any: every member it has is read
     if (T.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any) || (isObj(T) && !checker.getPropertiesOfType(T).length && !T.getCallSignatures().length)) {
-      for (const p of isObj(S) ? checker.getPropertiesOfType(S) : []) for (const d of p.declarations ?? []) addUse(entryOf(d), node, 'read', route);
+      for (const o of objectParts(S)) for (const p of checker.getPropertiesOfType(o)) for (const d of p.declarations ?? []) addUse(entryOf(d), node, 'read', route);
     }
     // S4: a value of another module's kind given a kind this module writes itself, a copy of it under another name
     // (never `@typedef {Amount} Price`, which is the provider's kind): the copy's readers read the provider's kind
@@ -1301,8 +1307,7 @@ export function readReferences(tree, moduleId, opts = {}) {
   // ---- implicitly invoked members (R11) ----
   function implicit(t, names, node) {
     if (!t) return;
-    for (const u of t.flags & ts.TypeFlags.Union ? t.types : [t]) {
-      if (!isObj(u)) continue;
+    for (const u of (t.flags & ts.TypeFlags.Union ? t.types : [t]).flatMap(objectParts)) {
       for (const p of checker.getPropertiesOfType(u)) {
         if (!names.some((n) => (n.startsWith('__@') ? p.escapedName.startsWith(n) : p.name === n))) continue;
         for (const d of p.declarations ?? []) addUse(entryOf(d), node, names.includes('__@iterator') ? 'iterate' : 'implicit member');
@@ -2033,7 +2038,7 @@ export function readReferences(tree, moduleId, opts = {}) {
       }
       for (const a of f === 'ObjectConstructor.assign' ? args.slice(1) : args.slice(0, 1)) {
         const t = typeAt(a);
-        for (const u of t && isObj(t) ? checker.getPropertiesOfType(t) : []) for (const d of u.declarations ?? []) addUse(entryOf(d), a, 'read', viaOf(a, entryOf(d)?.module));
+        for (const o of objectParts(t)) for (const u of checker.getPropertiesOfType(o)) for (const d of u.declarations ?? []) addUse(entryOf(d), a, 'read', viaOf(a, entryOf(d)?.module));
         if (WIDENS.has(f) && t && isObj(t) && productKind(t) && !checker.getIndexInfosOfType(t).length && !isFresh(a)) place('R17', a, { what: `${f} reads every member of ${typeText(checker, t)}, those its kind hides as well`, mayRefer: kindOwners(t, ...originOf(a)) });
       }
       if (f === 'JSON.stringify' && args[0]) implicit(typeAt(args[0]), ['toJSON'], args[0]);
