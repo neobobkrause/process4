@@ -1,5 +1,6 @@
 // The state a product's object derives from its event log. Pure: (state, event) -> state, no clock, no I/O.
-// The object keeps the folded state in memory and in one snapshot row; a change to this file's meaning bumps
+// The object keeps the folded state in memory and as small rows, each written when an event changes it (staterows.mjs); a
+// change to this file's meaning bumps
 // REDUCER_VERSION, and the object then refolds the whole log on its next start (the schema migration).
 // v6: the dead work-selection event parallel is removed (the owner's "reuse the proven picker over the store records", 3 Dec;
 // R10.1). The next job is picked by the tool's records-reading selector (tool/lib/round.mjs chooseNext/workOf over the stored

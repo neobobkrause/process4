@@ -2,6 +2,7 @@
 // restart from disk and a reducer version change (the schema migration), and the sync client.
 import { test, before, after } from 'node:test';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -282,6 +283,48 @@ test('restart and migration: the log survives a restart; a new reducer version r
 // Decision C (v15): the uses data as a targeted reference index — a module's uses file as rows in bounded slices and a header,
 // indexed by the modules each row names, a set read only once complete, rebuilt exactly from the log; and the retirement of
 // PR 9's superseded whole-block projections by tombstones.
+// The folded state kept as rows (staterows.mjs): an object the Worker before it wrote (the whole state in one snapshot row) moves
+// into rows on its next start, once, and answers as before; from there on an event writes only the rows it changed.
+const ROWS_BASE = 'db03f8ecdfadff3e93a150fa716f2ee01f9af61b';
+test('state rows: an object with the one-row snapshot moves into rows on start, the same state; an event then writes a few rows', async (t) => {
+  let old;
+  try { old = execFileSync('git', ['show', `${ROWS_BASE}:service/src/worker.js`], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' }); } catch { old = null; }
+  if (!old) { t.skip(`the checkout does not hold ${ROWS_BASE.slice(0, 10)}`); return; }
+  const dir = mkdtempSync(fileURLToPath(new URL('../.rows-', import.meta.url)));
+  const persist = join(dir, 'do');
+  const copy = join(dir, 'src-old');
+  cpSync(fileURLToPath(new URL('../src', import.meta.url)), copy, { recursive: true });
+  writeFileSync(join(copy, 'worker.js'), old);
+  const get = (u, key) => (path) => fetch(`${u}/p/rows${path}`, { headers: { authorization: `Bearer ${key}` } }).then((x) => x.json());
+  const one = await startService({ persist, scriptDir: copy });
+  const c1 = connect({ url: one.url, key: one.keys.writer, product: 'rows' });
+  await c1.append('module.declared', { modules: ['a', 'b', 'c'].map((name, i) => ({ name, order: i + 1, uses: i ? ['a'] : [] })) });
+  for (let i = 1; i <= 6; i++) { await c1.append('job.opened', { pr: i, module: 'abc'[i % 3] }); if (i % 2) await c1.append('job.merged', { pr: i }); }
+  await c1.append('owner.words', { text: 'kept' });
+  const before = await get(one.url, one.keys.reader)('/state');
+  const dash = await get(one.url, one.keys.reader)('/dashboard?now=2026-12-09T00:00:00Z');
+  await one.stop();
+  const two = await startService({ persist });
+  const r2 = get(two.url, two.keys.reader);
+  const s2 = await r2('/stats');
+  assert.equal(s2.loaded.how, 'snapshot');
+  assert.equal(s2.loaded.state, 'moved from the one-row snapshot into rows');
+  assert.deepEqual(await r2('/state'), before);
+  assert.deepEqual(await r2('/dashboard?now=2026-12-09T00:00:00Z'), dash);
+  const c2 = connect({ url: two.url, key: two.keys.writer, product: 'rows' });
+  await c2.append('job.opened', { pr: 7, module: 'a' });
+  const s3 = await r2('/stats');
+  assert.ok(s3.state.last.rows > 0 && s3.state.last.rows <= 6, `one job opened wrote ${s3.state.last.rows} rows`);
+  await two.stop();
+  const three = await startService({ persist });
+  const s4 = await get(three.url, three.keys.reader)('/stats');
+  assert.equal(s4.loaded.how, 'snapshot');
+  assert.equal(s4.loaded.state, undefined, 'moved once');
+  assert.equal((await get(three.url, three.keys.reader)('/state')).jobs['7'].module, 'a');
+  await three.stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+
 const C1 = 'a'.repeat(40); const C2 = 'b'.repeat(40); const B1 = '1'.repeat(40); const B2 = '2'.repeat(40);
 const place = (i) => ({ file: 'src/orders/index.mjs', side: 'code', line: i + 1, in: `f${i}` });
 const usesFile = (module, n = 1) => ({
