@@ -40,3 +40,22 @@ time; every other waits behind it. A request that runs out of memory resets the 
 - **No bulk diagnostic reads against a live product's store**; PROCESS measures from the analytics and logs (on since 18:52)
   and, where a read is needed, pages it.
 - **Watch the counters**: out-of-memory and long requests per minute, read from the analytics after each change.
+
+## Also reported (19:00Z, non-stopping): an open job's block cannot take a correction
+ARCH #71 via coordinator #49: design part 2 §3 and the job text have ARCH name, in a conversion's job block, the correction of
+its own module's test that already fails on the tranche branch; only `open` writes the block (and `notify` its notices), and
+the failure is found once the job runs. ARCH named following's correction (civicsmith PR 2140) by message and in its decision
+record (PR 2144). To fix after the store fixes: a way for ARCH to add the correction to the open block (tool only).
+
+## The fixes (pull request 761) and what the logs show since
+- **Logs (on from 18:52):** 18:54:19, filings' push `POST /events` 30 s; 8 requests queued behind it failed. 18:58:44,
+  PROCESS's own `GET /stats` held the object 9 s (it totals the 904 MB log): PROCESS no longer calls it. 19:11:18, a
+  `POST /events` of 27.7 s CPU hit the 30 s wall limit ("exceededWallTime") with filings' branch set being read; 20 failed.
+  ARCH then held filings' pushes until fix B is deployed.
+- **B:** a branch's change set whose base is no longer live (its own earlier set) moves the base's rows (two statements)
+  instead of copying each (a row and its names per kept row). Left: a job's first push, built on the live current set, still
+  copies in one request; bounding it needs readers to read base plus change meanwhile (a later change).
+- **A:** the tool reads every set in pages of at most 4 MB (`paged=on`) and puts it together itself; the store builds no
+  whole set over 8 MB for a caller that pages, and still answers an older tool whole until every product is moved; an event
+  page is cut at 8 MB for a reader that asks (`bytes=on`), which reads on to an empty page; an older reader is answered as
+  before. So the store can be deployed before any product moves, and B takes effect for every version at the deploy.

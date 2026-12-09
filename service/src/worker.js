@@ -274,11 +274,12 @@ export class P4StateProduct extends DurableObject {
   // (one event at least): a page of 1,000 large events, built as one answer, ran the object out of memory (process/research/
   // store-stalls-09dec.md). A page cut short by its bytes is shorter than asked; the reader reads on until a page is empty
   // (tool/lib/stateservice.mjs serviceEvents). The rows are read from the cursor one at a time, never the whole page first.
-  eventsPage(after, limit) {
+  // Only a reader that asks (`bytes=on`) is cut short: an older one took a short page for the log's end.
+  eventsPage(after, limit, cut = false) {
     const out = [];
     let bytes = 0;
     for (const r of this.sql.exec('SELECT seq, key, at, received, kind, actor, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?', after, limit)) {
-      if (out.length && bytes >= EVENTS_PAGE_BYTES) break;
+      if (cut && out.length && bytes >= EVENTS_PAGE_BYTES) break;
       out.push({ ...r, body: JSON.parse(r.body) });
       bytes += r.body.length;
     }
@@ -309,7 +310,7 @@ export class P4StateProduct extends DurableObject {
         case 'POST /events': return this.append(role, await req.json());
         case 'POST /push-lease': return this.pushLease(role, await req.json());
         case 'POST /uses/retire': return this.retireUses(await req.json());
-        case 'GET /events': return json(this.eventsPage(Number(q.after || 0), Math.min(Number(q.limit || 500), 5000)));
+        case 'GET /events': return json(this.eventsPage(Number(q.after || 0), Math.min(Number(q.limit || 500), 5000), ['on', '1', 'true'].includes(q.bytes)));
         case 'GET /brief': return json(brief(s, { role: q.role || 'arch', session: q.session || null, now, y, max: Number(q.max || 8000) }));
         case 'GET /next': return json(next(s, { now }));
         case 'GET /owed': return json(owed(s, { session: q.session, now, y }));
@@ -347,7 +348,10 @@ export class P4StateProduct extends DurableObject {
         case 'GET /uses/module': {
           if (this.rebuilding) rebuilding();
           const on = (x) => ['on', '1', 'true'].includes(x);
-          return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, cap: q.cap, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, pr: q.pr || null, side: q.side || null }));
+          // a tool from before paged reads asks for whole sets only and reads none it is not given: it is answered whole as before
+          // (until every product is on a version that pages); a caller that pages says so (`paged=on`), and a set over the bound
+          // is then left to be read in pages
+          return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, cap: q.cap, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, pr: q.pr || null, side: q.side || null, ...(on(q.paged) ? {} : { most: Infinity }) }));
         }
         case 'GET /statuses': {
           // the slot number lives in the standing-notes record, as for the dashboard below; and the standing roles come from

@@ -135,7 +135,7 @@ export function storeUses(ctx, modules, at = {}) {
   // a read, so asked once more where the store did not answer: about 1 in 20 of the largest sets' reads came back as a server
   // error on 9 Dec, the next read of the same set whole
   const page = (ms, side, after) => {
-    const once = () => serviceView(cfg, 'uses/module', { modules: ms.join(','), ...side, after, cap: USES_PAGE }, call) || {};
+    const once = () => serviceView(cfg, 'uses/module', { modules: ms.join(','), ...side, after, cap: USES_PAGE, paged: 'on' }, call) || {};
     try { try { return once(); } catch (e) { if (!e?.unreachable) throw e; return once(); } } catch (e) { throw storeUnread(e, what(ms)); }
   };
   // the sets of `ms` on `side`, read page by page from their first row: { sets, rows: module -> [row], none, missing }, or

@@ -338,7 +338,7 @@ test('store mode: notify reads the store\'s sets alone — the rows naming the c
   const asked = x.svc.reads.slice(reads);
   assert.ok(asked.some((p) => /^GET \/uses\/rows\?names=dates/.test(p)), asked.join('\n'));
   // the set read a page of rows at a time, bounded by bytes, and put together here: never asked for whole (store-stalls-09dec)
-  assert.ok(asked.some((p) => /^GET \/uses\/module\?modules=orders&pr=7&side=before&after=0&cap=4194304$/.test(p)), asked.join('\n'));
+  assert.ok(asked.some((p) => /^GET \/uses\/module\?modules=orders&pr=7&side=before&after=0&cap=4194304&paged=on$/.test(p)), asked.join('\n'));
   assert.ok(!asked.some((p) => /whole=on/.test(p)), asked.join('\n'));
   assert.match(fromStore.out.join('\n'), /TOLD orders/);
   assert.match(fromStore.out.join('\n'), /TOLD report/);
@@ -392,7 +392,7 @@ test('store mode: related and check read the told module\'s set from the store, 
   const r = fresh(x, gh);
   const reads = x.svc.reads.length;
   assert.equal(relatedCmd(r.ctx, pr.number), 0);
-  assert.ok(x.svc.reads.slice(reads).some((p) => /^GET \/uses\/module\?modules=orders&branch=job%2Forders\.9&after=0&cap=\d+$/.test(p)), x.svc.reads.slice(reads).join('\n'));
+  assert.ok(x.svc.reads.slice(reads).some((p) => /^GET \/uses\/module\?modules=orders&branch=job%2Forders\.9&after=0&cap=\d+&paged=on$/.test(p)), x.svc.reads.slice(reads).join('\n'));
   assert.ok(!x.svc.reads.slice(reads).some((p) => /whole=on/.test(p)), x.svc.reads.slice(reads).join('\n'));
   assert.ok(r.out.some((l) => /test\/orders\/index\.test\.mjs/.test(l)), r.out.join('\n'));
   assert.ok(!r.out.some((l) => /has no uses file yet/.test(l)), 'the set is read: not the whole module for want of a file');

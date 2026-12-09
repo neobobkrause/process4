@@ -204,7 +204,7 @@ export function serviceEvents(cfg, { call = syncCall, limit = 1000 } = {}) {
   for (;;) {
     let page;
     try {
-      page = call(cfg, `/p/${product}/events?after=${after}&limit=${size}`, { method: 'GET', timeoutMs: PAGE_TIMEOUT }) || [];
+      page = call(cfg, `/p/${product}/events?after=${after}&limit=${size}&bytes=on`, { method: 'GET', timeoutMs: PAGE_TIMEOUT }) || [];
     } catch (e) {
       if (!e?.unreachable || size === 1) throw e;
       size = Math.max(1, Math.floor(size / 2));
