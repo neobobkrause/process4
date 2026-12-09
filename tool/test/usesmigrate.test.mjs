@@ -54,6 +54,8 @@ const tipOf = (root) => git(['rev-parse', 'main'], { cwd: root });
 const run = (root, svc, a = {}) => { const { ctx, out } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call }); return { code: usesMigrate(ctx, { _: [], ...a }), out }; };
 
 const setKeys = (root, tip, m) => usesSet(root, { process_folder: 'process/' }, tip, m).events.map((e) => e.key);
+// main's line (U3): each module's file at main as its set on the branch `main`
+const mainKeys = (root, main, m) => usesSet(root, { process_folder: 'process/' }, main, m, { branch: 'main' }).events.map((e) => e.key);
 
 test('uses migrate sends every module\'s uses set at the tranche tip, once, under natural keys; a re-run collapses; a changed one is sent as new', () => {
   const root = product();
@@ -62,7 +64,7 @@ test('uses migrate sends every module\'s uses set at the tranche tip, once, unde
   const svc = store();
   const r1 = run(root, svc);
   assert.equal(r1.code, 0, r1.out.join('\n'));
-  assert.deepEqual(svc.posted.map((e) => e.key), ['p', 'u', 'w'].flatMap((m) => setKeys(root, tip, m)));
+  assert.deepEqual(svc.posted.map((e) => e.key), [...['p', 'u', 'w'].flatMap((m) => setKeys(root, tip, m)), ...['p', 'u', 'w'].flatMap((m) => mainKeys(root, tip, m))]);
   for (const m of ['p', 'u', 'w']) {
     const head = svc.posted.find((e) => e.kind === 'uses.set' && e.body.module === m).body;
     assert.equal(head.commit, tip);
@@ -116,7 +118,10 @@ test('uses migrate sends every module\'s uses set at the tranche tip, once, unde
   assert.ok(r5.out.some((l) => /^uses sets: 0 sent \(0 slice\(s\)\), 3 duplicate/.test(l)), r5.out.join('\n'));
   // the superseded set's rows are gone from the store's tables; only the current sets' remain
   assert.deepEqual(svc.tables().current.map((x) => x.module), ['p', 'u', 'w']);
-  assert.ok(svc.tables().rows.every((r) => r.sid === svc.s.uses_index[r.module].set));
+  // (and main's line, U3: each module's set on main, a set of its own kept while main keeps it)
+  assert.ok(svc.tables().rows.every((r) => r.sid === svc.s.uses_index[r.module].set || r.sid === svc.s.uses_branch.main[r.module].set));
+  assert.ok(!svc.tables().rows.some((r) => r.sid === wSet), 'the superseded set of w is gone');
+  assert.deepEqual(Object.keys(svc.s.uses_branch.main).sort(), ['p', 'u', 'w']);
 });
 
 // The cleanup of the superseded whole-block projections (PR 9's uses.projected, the owner's request of 6 Dec 2026): retired by
@@ -220,7 +225,7 @@ test('uses migrate stops at an outage and fails, nothing spooled, to be run agai
   svc.o.down = false;
   const back = run(root, svc);
   assert.equal(back.code, 0);
-  assert.deepEqual(svc.posted.map((e) => e.key), ['p', 'u', 'w'].flatMap((m) => setKeys(root, tip, m)));
+  assert.deepEqual(svc.posted.map((e) => e.key), [...['p', 'u', 'w'].flatMap((m) => setKeys(root, tip, m)), ...['p', 'u', 'w'].flatMap((m) => mainKeys(root, tip, m))]);
   assert.ok(back.out.some((l) => /^uses sets: 3 sent \(\d+ slice\(s\)\), 0 duplicate, 0 not sent, 0 failed$/.test(l)), back.out.join('\n'));
   assert.ok(Object.values(svc.s.uses_index).every((e) => e.complete));
   // a service that refuses the kind (one too old): each is a failure, exit 1

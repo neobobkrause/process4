@@ -23,36 +23,70 @@ import { base, serviceView } from './stateservice.mjs';
 import { Fail, git } from './util.mjs';
 import { rowNames, usesRows } from '../../service/src/usesrows.mjs';
 
-const MODE = new WeakMap();
+const MARK = new WeakMap();
+
+/**
+ * What the product's store says of its uses data, read once for the command (`ctx`): { service } false where the process
+ * config names no state service (the GitHub backend); else { service, storeOnly } (the store's GET /uses says
+ * `caps.store_only`: a store from U1 on), `migrated` (it records `uses.migrated`), and `unsaid`, the reason where the store
+ * cannot say (it cannot be reached, or it is rebuilding and its answer does not say), else null. A store with no uses index,
+ * or one that refuses the question, is one from before store mode: no product is in store mode there, nor refused (unmigrated.mjs).
+ * storeMode and the refusal of an un-migrated product (unmigrated.mjs) both read it here, so the store is asked once.
+ */
+export function storeMark(ctx) {
+  if (MARK.has(ctx)) return MARK.get(ctx);
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  let out = { service: false, storeOnly: false, migrated: false, unsaid: null };
+  if (url && product) {
+    out = { ...out, service: true };
+    let idx = null;
+    try { idx = serviceView(cfg, 'uses', {}, { call: ctx.serviceCall }); } catch (e) {
+      if (e?.unreachable) out.unsaid = `the store's uses index could not be read (${String(e.message).slice(0, 200)}), so whether the uses data is held there alone cannot be told, and this checkout holds no uses file; run the command again once the store answers`;
+    }
+    if (idx?.caps?.store_only) {
+      out.storeOnly = true;
+      if (idx.rebuilding && !('migrated' in idx)) out.unsaid = 'the store\'s uses index is rebuilding, and its answer does not say whether the uses data is held there alone, and this checkout holds no uses file; run the command again once it is rebuilt';
+      else out.migrated = !!idx.migrated;
+    }
+  }
+  MARK.set(ctx, out);
+  return out;
+}
 
 /**
  * Whether the product is in store mode (its process config names a state service, and that store's GET /uses says
- * `migrated`), read once for the command (`ctx`). A store with no uses index, or one from before store mode (no
+ * `migrated`), read once for the command (`ctx`, storeMark). A store with no uses index, or one from before store mode (no
  * `caps.store_only`), holds no product in store mode. Where the store cannot say (it cannot be reached, or it is rebuilding
  * and its answer does not say), the tree decides: a product is migrated only once its ARCH has deleted the uses files
  * (`uses.migrated` is sent after that, development stopped meanwhile), so a checkout, or its head commit, that still holds a
  * uses file is not in store mode and reads its files as before; one that holds none stops the command, as the uses data may
  * be held in the store alone and no reader can tell where to read it.
+ * `ctx.usesFrom` ('store' or 'files'), set by `uses verify` alone, works a reader out one way or the other whatever the
+ * store says, so that the two-way check compares the same command's output read from the files and from the store.
  */
 export function storeMode(ctx) {
-  if (MODE.has(ctx)) return MODE.get(ctx);
-  const cfg = loadConfig(ctx.root) || {};
-  let on = false;
-  const { url, product } = base(cfg);
-  if (url && product) {
-    let idx = null;
-    let unsaid = null;
-    try { idx = serviceView(cfg, 'uses', {}, { call: ctx.serviceCall }); } catch (e) {
-      if (e?.unreachable) unsaid = `the store's uses index could not be read (${String(e.message).slice(0, 200)}), so whether the uses data is held there alone cannot be told, and this checkout holds no uses file; run the command again once the store answers`;
-    }
-    if (idx?.caps?.store_only) {
-      if (idx.rebuilding && !('migrated' in idx)) unsaid = 'the store\'s uses index is rebuilding, and its answer does not say whether the uses data is held there alone, and this checkout holds no uses file; run the command again once it is rebuilt';
-      else on = !!idx.migrated;
-    }
-    if (unsaid && !holdsUsesFiles(ctx.root, cfg)) throw new Fail(unsaid);
+  if (ctx.usesFrom) return ctx.usesFrom === 'store';
+  const m = storeMark(ctx);
+  if (!m.service) return false;
+  if (m.unsaid) {
+    if (holdsUsesFiles(ctx.root, loadConfig(ctx.root) || {})) return false;
+    throw new Fail(m.unsaid);
   }
-  MODE.set(ctx, on);
-  return on;
+  return m.storeOnly && m.migrated;
+}
+
+/**
+ * Why a command may not run on this product (the owner's decision 5, 9 Dec: "the system should not run on an un-migrated
+ * system"), or null where it may: its store holds products in store mode (`caps.store_only`) and has not recorded this one's
+ * migration. Where the store cannot say, the tree decides as storeMode does: a checkout that still holds a uses file is not
+ * migrated (refused), one that holds none is. The GitHub backend (no state service) is never refused.
+ */
+export function unmigratedReason(ctx) {
+  const m = storeMark(ctx);
+  if (!m.service) return null;
+  const not = m.unsaid ? holdsUsesFiles(ctx.root, loadConfig(ctx.root) || {}) : m.storeOnly && !m.migrated;
+  return not ? 'this product\'s uses data has not been moved into its store, and this tool reads it from the store alone: its ARCH runs `uses migrate`, `uses verify` and `uses migrate --mark` first' : null;
 }
 
 // Whether the checkout's folder, or its head commit, holds any uses file under the modules folder (a product not migrated).

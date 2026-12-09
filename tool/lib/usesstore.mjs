@@ -51,9 +51,11 @@ export const USES_DELTA_DEPTH = 8;
  * each slice, then the header — each with its natural key. Null where the commit holds no uses file for it, or none that
  * reads as an object (its readers then read the file, as they would). With `held` (the store's index entry for the module)
  * and `pending` (its sets still arriving), the set is sent as a change against the held set (`changeAgainst`) where it can
- * be; `delta` then names its base and the bytes the whole would have taken.
+ * be; `delta` then names its base and the bytes the whole would have taken. With `branch` (main's line, sent by `uses
+ * migrate`: the uses data in the store only, U3), the set is that branch's, whole and with its blob, its id naming the branch
+ * (so main's set at the tip's very commit is a set of its own, not the current one), `held` the store's set of it there.
  */
-export function usesSet(root, cfg, commit, module, { held = null, pending = [] } = {}) {
+export function usesSet(root, cfg, commit, module, { held = null, pending = [], branch = null } = {}) {
   const rel = usesPath(cfg, module);
   const r = git(['rev-parse', '-q', '--verify', `${commit}:${rel}`], { cwd: root, allowFail: true });
   if (r.code !== 0) return null;
@@ -65,14 +67,16 @@ export function usesSet(root, cfg, commit, module, { held = null, pending = [] }
   const reader = readerPin();
   const { head, rows } = usesRows(data);
   const slices = usesSlices(rows);
-  const set = sha(JSON.stringify([module, commit, reader, blob, head, slices.map((s) => sha(JSON.stringify(s)))])).slice(0, 24);
-  const common = { module, commit, reader_version: reader };
+  const named = [module, ...(branch != null ? ['branch', branch] : []), commit, reader, blob, head, slices.map((s) => sha(JSON.stringify(s)))];
+  const set = sha(JSON.stringify(named)).slice(0, 24);
+  const common = { module, commit, reader_version: reader, ...(branch != null ? { branch } : {}) };
   const events = slices.map((s, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: slices.length, rows: s } }));
   events.push({ key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, blob, set, slices: slices.length, rows: rows.length, head } });
   const whole = { module, commit, blob, set, rows: rows.length, events, delta: null, bytes: sent(events) };
   // the store holds this very file at this commit already (a re-send): nothing new to send
   if (held?.complete && held.commit === commit && held.blob === blob && held.reader_version === reader) return { ...whole, held: true };
-  return changeAgainst(root, whole, { head, rows, held, pending, reader }) || whole;
+  // a branch's set goes whole: the change path forms current sets alone
+  return (branch == null && changeAgainst(root, whole, { head, rows, held, pending, reader })) || whole;
 }
 
 const sent = (events) => events.reduce((t, e) => t + JSON.stringify(e.body).length, 0);

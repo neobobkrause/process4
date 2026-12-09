@@ -285,3 +285,16 @@ test('uses.migrated: the mark that the uses data lives in the store, shown in th
   sameAgain(x);
 });
 
+test('uses.unmigrated: the way back takes the mark away (shown as migrated: null), and a later mark stands again', () => {
+  const x = memStore();
+  x.send('uses.migrated', { tip: C('a'), main: C('b'), modules: 2 });
+  x.send('uses.unmigrated', { tip: C('c') });
+  assert.equal(usesIndex(x.st.s).migrated, null);
+  assert.equal(x.st.s.uses_migrated, null);
+  x.send('uses.migrated', { tip: C('d'), main: C('b'), modules: 2 }, 'uses.migrated:again');
+  assert.equal(usesIndex(x.st.s).migrated.tip, C('d'));
+  assert.throws(() => validate('uses.unmigrated', {}), /uses.unmigrated/);
+  assert.throws(() => validate('uses.unmigrated', { tip: 'nope' }), /uses.unmigrated/);
+  sameAgain(x);
+});
+

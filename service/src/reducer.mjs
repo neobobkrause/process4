@@ -167,6 +167,9 @@ export const KINDS = new Set([
   // The uses data in the store only (build step (ii), 9 Dec): one line's sets pointed at from another (current to `main` at a
   // tranche's merge into main; `main`'s to a drop branch), and the mark that the product's uses data has moved into the store.
   'uses.copy', 'uses.migrated',
+  // The way back (U3): the mark taken away once every set has been written back as files (`state export --uses`) and those
+  // committed, so the tool reads the files again. Additive: an earlier log never holds one, so no refold is needed.
+  'uses.unmigrated',
 ]);
 
 export const initial = () => ({
@@ -522,6 +525,7 @@ export function validate(kind, b) {
       'uses.copy: {from (a branch, or null: the current sets), to: a branch, commit (the merge into main, or the drop\'s), modules: [...]}'); break;
     case 'uses.migrated': req(typeof b.tip === 'string' && HEX.test(b.tip) && (b.main == null || (typeof b.main === 'string' && HEX.test(b.main))) && Number.isInteger(b.modules) && b.modules >= 0,
       'uses.migrated: {tip: a commit, main: a commit or null, modules: a count}'); break;
+    case 'uses.unmigrated': req(typeof b.tip === 'string' && HEX.test(b.tip), 'uses.unmigrated: {tip: a commit}'); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -884,6 +888,8 @@ export function apply(s, ev) {
     case 'uses.merged': case 'uses.closed': case 'uses.none': case 'uses.copy': applyUses(s, ev); break;
     // the product's uses data has moved into the store (written once its two-way check has passed): from here on its one home
     case 'uses.migrated': s.uses_migrated = { tip: b.tip, main: b.main ?? null, modules: b.modules, seq: ev.seq, at: ev.at }; break;
+    // the way back: the uses files are the data again (written back from the store and committed at `tip`), so no mark stands
+    case 'uses.unmigrated': s.uses_migrated = null; break;
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }
