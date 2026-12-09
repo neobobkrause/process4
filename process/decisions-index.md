@@ -70,3 +70,4 @@ dated words). The design states each rule as it now stands.
 - Putting things to the owner in plain words — `owner-clarity.md`
 - The checks inventory — `checks-inventory.md`
 - The build-plan redesign (build state, the three loops, Done) — `build-plan-redesign.md`
+- What the store keeps of the uses data (takes-in not stored) — `uses-records.md`

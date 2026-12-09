@@ -201,7 +201,7 @@ test('store mode: every form is read from the store\'s sets, never from the uses
   git(['checkout', '-q', 'main'], { cwd: x.root });
 });
 
-test('store mode: push sends the uses it computes as the branch\'s set, whole but the written stamp, and commits no uses file; pushed again unchanged, nothing; uses <m> prints it and writes nothing', () => {
+test('store mode: push sends the uses it computes as the branch\'s set, whole but the written stamp and takesIn, and commits no uses file; pushed again unchanged, nothing; uses <m> prints it and writes nothing', () => {
   const x = migrated();
   const { ctx, out } = fresh(x);
   git(['checkout', '-q', '-b', 'job/orders.4'], { cwd: x.root });
@@ -215,7 +215,7 @@ test('store mode: push sends the uses it computes as the branch\'s set, whole bu
   const head = sent.at(-1);
   assert.deepEqual([head.kind, head.body.branch, head.body.commit, 'blob' in head.body], ['uses.set', 'job/orders.4', sha, false]);
   assert.ok(!head.body.head.keys.includes('written'), 'no written stamp');
-  assert.ok(head.body.head.keys.includes('packages') && head.body.head.keys.includes('takesIn'), 'whole: not cut down (G3)');
+  assert.ok(head.body.head.keys.includes('packages') && !head.body.head.keys.includes('takesIn'), 'whole (G3) but takesIn, which no reader reads from the store');
   const held = wholeOf(x.svc, 'orders', '&branch=job/orders.4');
   assert.equal(held.written, undefined);
   assert.ok(held.outside.every((o) => 'tests' in o), 'a place keeps its tests');
