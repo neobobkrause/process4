@@ -208,20 +208,48 @@ function doImportState(ctx, a) {
 
 // reconcile
 // GitHub wins on PR facts (design part 3 §3); disaster recovery, not the normal path (PR 8). After an outage, the store may be
-// missing job events that happened while it was unreachable. reconcile re-reads every job pull request and re-sends its facts under the same natural keys import
-// uses, so a fact already in the store is a duplicate and a missing one is written. It sends no time, so the service
-// stamps each with its own clock and the "older than the newest" constraint never bites — a correction after an outage can
-// never be forced into the past. It restores the fact (opened, tested, blocked, merged, closed); the precise historical
-// time of a late-written fact is not guaranteed, which the fail-safe views already tolerate (an uncertain time reads as
-// unknown, never a wrong forced merge). It also re-sends the module list (each module's real direct providers, order and
-// converted state) under the shared content-hash key, repairing a module's providers the store lacks (the live path is each
-// push's uses refresh, jobevents.mjs sendModuleUses) — unchanged, it collapses to a duplicate. It touches no shared-state
-// record (those are not PR facts).
+// missing job events that happened while it was unreachable. reconcile is a read-only check plus explicit corrections (the
+// build-plan redesign, item 6): it reads every job pull request's facts as import does (jobFactEvents) and the store's folded
+// state once (GET /state), and sends only a fact the store's job does not show; one it shows is matched and not sent again,
+// whatever form its event was sent in. (Before the v8 split job.opened carried the job's kind and session and job.merged its
+// merger, now facts of their own, and a test run had no cause: re-sent under the same key, each such fact — some 680 on
+// civicsmith — was refused as a different event, so every run failed and a real difference was lost among them: X6 of the
+// 9 Dec review.) A correction goes under the same natural key import uses, so a fact already in the store is a duplicate. It
+// sends no time, so the service stamps each with its own clock and the "older than the newest" constraint never bites — a
+// correction after an outage can never be forced into the past; the precise historical time of a late-written fact is not
+// guaranteed, which the fail-safe views already tolerate (an uncertain time reads as unknown, never a wrong forced merge). It
+// also re-sends the module list (each module's real direct providers, order and converted state) under the shared
+// content-hash key, repairing a module's providers the store lacks (the live path is each push's uses refresh, jobevents.mjs
+// sendModuleUses) — unchanged, it collapses to a duplicate. It touches no shared-state record (those are not PR facts).
+// A fact the store does not show and holds another event under its key for (409) is a conflict: never overwritten, told once,
+// plainly, with GitHub's fact and what the store shows; the run goes on, and exits 1 where there was one. Where the store
+// cannot be reached nothing more can be recorded, and it fails (decision 6); it is run again once the store answers.
 export function reconcileState(ctx) {
   // A bulk operation, like import: its reads yield write-headroom so a role's own writes never starve behind it (pace.mjs).
   setBulk(true);
   try { return doReconcileState(ctx); } finally { setBulk(false); }
 }
+
+// What the store's folded job (service/src/reducer.mjs) shows of a fact, by its kind: where it shows it, the fact is held. A
+// kind not here (a block, its end, the module list) is sent, and the store answers duplicate or takes it.
+const SHOWS = {
+  'job.opened': (j, b) => j.module === b.module,
+  'job.merged': (j) => j.state === 'merged',
+  'job.closed': (j) => j.state === 'closed',
+  'job.kind': (j, b) => j.kind === b.kind,
+  'job.head': (j, b) => j.head === b.head,
+  'job.ready': (j) => !!j.ready_at,
+  // a run by its id, else by its written minute, else (an older record) by its result and count
+  'job.tests': (j, b) => (j.tests || []).some((t) => t.passed === b.passed
+    && (b.run ? t.run === b.run : b.ran_at ? t.ran_at === b.ran_at : (t.count ?? null) === (b.count ?? null))),
+};
+const jobOf = (s, e) => (e.body?.pr != null ? s?.jobs?.[String(e.body.pr)] : null) || null;
+export const storeShows = (s, e) => { const j = jobOf(s, e); return !!(j && SHOWS[e.kind]?.(j, e.body)); };
+const storeSays = (s, e) => {
+  const j = jobOf(s, e);
+  return j ? `the job of ${j.module}, ${j.state}${j.kind ? `, ${j.kind}` : ''}${j.head ? `, at ${String(j.head).slice(0, 10)}` : ''}${j.tests?.length ? `, ${j.tests.length} run(s)` : ''}` : 'no such job';
+};
+
 function doReconcileState(ctx) {
   const { cfg, product } = serviceCfg(ctx);
   const opt = { call: ctx.serviceCall }; // the writer key; no `at`, so the import key is not needed
@@ -229,21 +257,25 @@ function doReconcileState(ctx) {
   const events = jobFactEvents(ctx, view);
   const modules = moduleList(ctx, view);
   events.push({ key: `import:modules:${sha256hex(JSON.stringify(modules))}`, kind: 'module.declared', body: { modules } });
+  // The check: the store's folded state, read once (an outage fails here, before anything is sent).
+  const s = serviceView(cfg, 'state', {}, { call: ctx.serviceCall }) || {};
   let sent = 0;
   let matched = 0;
   let conflicts = 0;
   for (const e of events) {
+    if (storeShows(s, e)) { matched += 1; continue; }
     let r;
     try {
       r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body }, opt); // no `at`: the service stamps it now
     } catch (err) {
+      if (err?.unreachable) throw notRecorded(`${e.kind} (${e.key})`, err, `reconcile sent ${sent} correction(s)`);
       conflicts += 1;
-      ctx.log(`could not reconcile ${e.kind} (${e.key}): ${err.message}`);
+      ctx.log(`conflict: ${e.kind} of pull request ${e.body?.pr ?? '-'}: GitHub gives ${JSON.stringify(e.body)}; the store shows ${storeSays(s, e)} and keeps its own (${err.message})`);
       continue;
     }
     if (r?.duplicate) matched += 1; else sent += 1;
   }
-  ctx.log(`reconciled ${view.prs.length} job pull request(s) against the ${product} state service: ${sent} correction(s) sent, ${matched} already matched${conflicts ? `, ${conflicts} conflict(s) (a fact the store holds differently)` : ''}`);
+  ctx.log(`reconciled ${view.prs.length} job pull request(s) against the ${product} state service: ${sent} correction(s) sent, ${matched} already matched${conflicts ? `, ${conflicts} conflict(s) (a fact the store holds differently; each told above)` : ''}`);
   return conflicts ? 1 : 0;
 }
 
