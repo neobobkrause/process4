@@ -13,7 +13,7 @@ import { loadConfig, readAt } from './config.mjs';
 import { checkKey, create, readRecords, writeRecord } from './state.mjs';
 import { JOB, jobBlockOf, jobRecordOf, readView, workOf } from './round.mjs';
 import { testRecordOf } from './testrecord.mjs';
-import { base, notRecorded, serviceAppend, serviceEvents, serviceReadRecords, serviceSend, serviceView, syncCall } from './stateservice.mjs';
+import { base, notRecorded, sendPatiently, serviceAppend, serviceEvents, serviceReadRecords, serviceSend, serviceView, syncCall } from './stateservice.mjs';
 import { authoredCopies, copiesPath, handCopies, readUses, usesPath, usesText } from './usesfile.mjs';
 import { blobId, readerPin, usesSet } from './usesstore.mjs';
 import { storeUses } from './usesread.mjs';
@@ -437,28 +437,15 @@ export function exportUses(ctx, a) {
   return 0;
 }
 
-// A uses send that recovers from a timeout (the owner's ask of 9 Dec: catch it, do not give up): each event goes under its
-// natural key, so one that timed out, which the store may have taken, is sent again and collapses as a duplicate where it
-// was. Each try is given USES_SEND_TIMEOUT; the waits between tries total 75 s; only then is the store unreachable.
-export const USES_SEND_TIMEOUT = 60000;
-const SEND_WAITS = [5000, 10000, 20000, 40000];
-function sendPatiently(ctx, svcCfg, event) {
-  const base = ctx.serviceCall || syncCall;
-  const call = (cfg, path, o) => base(cfg, path, { ...o, timeoutMs: USES_SEND_TIMEOUT });
-  for (let i = 0; ; i += 1) {
-    try { return serviceSend(svcCfg, event, { call }); } catch (e) {
-      if (!e?.unreachable || i >= SEND_WAITS.length) throw e;
-      (ctx.sleep || sleep)(SEND_WAITS[i]);
-    }
-  }
-}
+// A uses send that recovers from a timeout: stateservice.mjs sendPatiently, waits injectable (ctx.wait).
+const sendPatientlyCtx = (ctx, svcCfg, event) => sendPatiently(svcCfg, event, { call: ctx.serviceCall || syncCall, ...(ctx.wait ? { wait: ctx.wait } : {}) });
 
 // Whether the store has made `set` the module's set on its line (current, or main's) once its parts are sent: asked until it
 // says so, for up to a minute, so that a module's set is confirmed whole before the next module's is sent. False where it
 // never does (the run then says so and fails, to be run again; nothing later is held back by it).
 function confirmed(ctx, svcCfg, module, set, line = null) {
   for (const wait of [0, 2000, 5000, 10000, 20000, 30000]) {
-    if (wait) (ctx.sleep || sleep)(wait);
+    if (wait) (ctx.wait || sleep)(wait);
     let u;
     try { u = serviceView(svcCfg, 'uses', {}, { call: ctx.serviceCall }) || {}; } catch { continue; }
     const e = line === 'main' ? u.branch?.main?.[module] : u.modules?.[module];
@@ -546,7 +533,7 @@ function doUsesMigrate(ctx, a) {
     let dup = 0;
     try {
       for (const event of send.events) {
-        const r = sendPatiently(ctx, svcCfg, event);
+        const r = sendPatientlyCtx(ctx, svcCfg, event);
         if (r?.duplicate) dup += 1;
       }
       if (dup !== send.events.length && !confirmed(ctx, svcCfg, module, send.set)) { proj.unconfirmed.push(module); continue; }
@@ -576,7 +563,7 @@ function doUsesMigrate(ctx, a) {
       if (outage) { line.unsent += 1; return; }
       try {
         let dup = 0;
-        for (const event of events) if (sendPatiently(ctx, svcCfg, event)?.duplicate) dup += 1;
+        for (const event of events) if (sendPatientlyCtx(ctx, svcCfg, event)?.duplicate) dup += 1;
         const set = events.find((e) => e.kind === 'uses.set')?.body.set;
         if (set && dup !== events.length && !confirmed(ctx, svcCfg, module, set, 'main')) { line.unconfirmed.push(module); return; }
         if (dup === events.length) line.duplicate += 1; else if (events[0].kind === 'uses.none') line.none += 1; else line.sent += 1;

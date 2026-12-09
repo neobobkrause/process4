@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { Fail, fail } from './util.mjs';
+import { Fail, fail, sleep } from './util.mjs';
 import { flushSpool } from './spool.mjs';
 
 const sha256hex = (text) => createHash('sha256').update(text).digest('hex');
@@ -78,6 +78,22 @@ export function serviceSend(cfg, event, { call = syncCall, key } = {}) {
   const { product } = base(cfg);
   flushSpool(product, (ev) => serviceAppend(cfg, ev, { call, key }));
   return serviceAppend(cfg, event, { call, key });
+}
+
+// A uses send that recovers from a timeout (the owner's ask of 9 Dec: catch it, do not give up): the store can take longer
+// than a small call's 3 s over a large uses set or a merge of a branch's sets. Each event goes under its natural key, so one
+// that timed out, which the store may have taken, is sent again and collapses as a duplicate where it was. Each try is given
+// USES_SEND_TIMEOUT; the waits between tries (`wait`, injectable) total 75 s; only then is the store unreachable.
+export const USES_SEND_TIMEOUT = 60000;
+export const SEND_WAITS = [5000, 10000, 20000, 40000];
+export function sendPatiently(cfg, event, { call = syncCall, wait = sleep } = {}) {
+  const patient = (c, path, o) => call(c, path, { ...o, timeoutMs: USES_SEND_TIMEOUT });
+  for (let i = 0; ; i += 1) {
+    try { return serviceSend(cfg, event, { call: patient }); } catch (e) {
+      if (!e?.unreachable || i >= SEND_WAITS.length) throw e;
+      wait(SEND_WAITS[i]);
+    }
+  }
 }
 
 // Every record, in the shape state.mjs's readAll hands back (key -> { id, data, words, more, body, bodies }), so the call
