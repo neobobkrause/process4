@@ -31,6 +31,14 @@ const short = (v) => (typeof v === 'string' && v.length <= 100 ? v : null);
 const USES_REBUILD_PAUSE = 50;
 // The bytes of event bodies one page of the log (GET /events) carries, one event at least.
 const EVENTS_PAGE_BYTES = 8 * 1024 * 1024;
+// A write is metered: the SQL rows its statements read (the cursor's rowsRead), by statement. One that reads more than
+// WRITE_ROWS_MAX is stopped and rolled back, naming its costliest statements in the log, so a scan repeated a row at a time
+// fails that one request in seconds instead of running the object past its 30 s of CPU, which killed every request queued
+// behind it (civicsmith, 9 Dec: five pushes each read ~330 M rows; process/research/store-stalls-09dec.md, "The names scan").
+// A write reading more than WRITE_ROWS_LOG is logged the same way and goes on.
+const WRITE_ROWS_MAX = 40_000_000;
+const WRITE_ROWS_LOG = 2_000_000;
+const costliest = (m) => [...m.by].sort((x, y) => y[1].read - x[1].read).slice(0, 5).map(([sql, e]) => ({ sql: sql.replace(/\s+/g, ' ').slice(0, 160), calls: e.n, read: e.read }));
 // The fold alone (a refold on a reducer version change, an --asof read) reads no uses row, removed identity, header or block:
 // SQLite drops them before the body reaches the fold (the fold reads the rest exactly as it stands; a block read as `had_uses`).
 const FOLD_BODY = `CASE kind WHEN 'uses.slice' THEN json_remove(body, '$.rows', '$.gone') WHEN 'uses.set' THEN json_remove(body, '$.head')
@@ -77,7 +85,24 @@ export class P4StateProduct extends DurableObject {
     // version (the owner's correction (2), 6 Dec 2026): a reducer version change refolds the fold alone and leaves them as
     // they stand; they are rebuilt only when their form changes (or on /admin/rebuild), and then in bounded steps across
     // requests and alarms (usesRebuildStep), never in one start-up, readers told to read the files meanwhile.
-    this.q = (text, ...params) => this.sql.exec(text, ...params).toArray();
+    this.meter = null;
+    this.q = (text, ...params) => {
+      const c = this.sql.exec(text, ...params);
+      const rows = c.toArray();
+      const m = this.meter;
+      if (m) {
+        const read = c.rowsRead ?? 0;
+        m.read += read;
+        const e = m.by.get(text) || { n: 0, read: 0 };
+        e.n += 1; e.read += read;
+        m.by.set(text, e);
+        if (m.read > WRITE_ROWS_MAX) {
+          console.log(JSON.stringify({ stopped: m.what, rowsRead: m.read, costliest: costliest(m) }));
+          throw new Error(`stopped after reading ${m.read} rows (at most ${WRITE_ROWS_MAX} for one write); the store's log names the statement`);
+        }
+      }
+      return rows;
+    };
     usesTableInit(this.q);
     // The folded state is kept as many small rows, each written only when an event changes it (staterows.mjs). An object
     // that still holds the one-row snapshot of the whole state moves it into rows on this start, once.
@@ -212,6 +237,7 @@ export class P4StateProduct extends DurableObject {
     // The views fold in sequence order; an imported event older than the newest would put the log out of time order.
     if (input.at && this.state.last_at && at < this.state.last_at) return json({ error: `an event at ${at} is older than the newest (${this.state.last_at}); import in time order` }, 409);
     try {
+      this.meter = { what: `${kind} ${key}`, read: 0, by: new Map() };
       return this.ctx.storage.transactionSync(() => {
         const seq = this.sql.exec('INSERT INTO events (key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq', key, at, received, kind, actor, text, hash).one().seq;
         this.take({ seq, key, at, kind, actor, body });
@@ -220,8 +246,13 @@ export class P4StateProduct extends DurableObject {
         return json({ seq, at, duplicate: false }, 201);
       });
     } catch (e) {
+      this.meter = null;
       this.load(); // the transaction rolled back; the in-memory state may be half-applied, so read it again
       return json({ error: `not recorded: ${e.message}` }, 500);
+    } finally {
+      const m = this.meter;
+      this.meter = null;
+      if (m && m.read > WRITE_ROWS_LOG) console.log(JSON.stringify({ write: m.what, rowsRead: m.read, costliest: costliest(m) }));
     }
   }
 
