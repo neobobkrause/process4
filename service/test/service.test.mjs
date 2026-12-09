@@ -69,6 +69,17 @@ test('concurrent writers: 200 parallel events, none lost or doubled; 200 paralle
   const res2 = await Promise.all(Array.from({ length: 200 }, (_, i) => c2.append('owner.words', { text: `g${i % 100}` }, { key: `dup-key-${i % 100}` })));
   assert.equal(res2.filter((x) => x.duplicate).length, 100);
   assert.equal((await c2.stats()).events, 100);
+  // a page of the log is bounded by its bytes too (about 8 MB, one event at least: store-stalls-09dec), so a page shorter than
+  // asked is not the end; reading on from its last event gives the rest
+  const c3 = w('evbytes');
+  const pad = 'p'.repeat(250 * 1024);
+  for (let i = 0; i < 36; i++) await c3.append('session.liveness', { session: `s${i}`, live: true, pad }, { key: `evbytes-${i}` });
+  // only a reader that asks is cut short (bytes=on): an older one took a short page for the log's end
+  assert.equal((await c3.events({ limit: 100 })).length, 36, 'a reader that does not ask is answered as before');
+  const first = await c3.events({ limit: 100, bytes: 'on' });
+  assert.ok(first.length > 0 && first.length < 36, `a page cut by its bytes (${first.length})`);
+  const rest = await c3.events({ after: first.at(-1).seq, limit: 100, bytes: 'on' });
+  assert.deepEqual([...first, ...rest].map((e) => e.key), Array.from({ length: 36 }, (_, i) => `evbytes-${i}`));
 });
 
 test('clock: the object stamps time; a writer may not give one; an import key may (a replay)', async () => {

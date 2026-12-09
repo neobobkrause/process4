@@ -174,7 +174,16 @@ test('a branch set formed from the branch\'s own earlier set (a second push) is 
   const b1 = changeSet('orders', C('2'), null, a.set, usesFile('orders', 12), usesFile('orders', 12, 3), { branch: 'work/p' });
   x.sendAll(b1.events);
   const b2 = changeSet('orders', C('3'), null, b1.set, usesFile('orders', 12, 3), usesFile('orders', 12, 7, 'again'), { branch: 'work/p' });
+  // the branch's first set, from the current set (live), was formed by copying its kept rows; its second, from the branch's own
+  // earlier set (live no more), by moving them, as on the main line: no row of b1 is copied (store-stalls-09dec)
+  const idsOf = (set) => x.q('SELECT id FROM uses_rows WHERE sid = ?', set).map((r) => r.id);
+  const b1ids = idsOf(b1.set);
+  const top = x.q('SELECT MAX(id) AS m FROM uses_rows')[0].m;
   x.sendAll(b2.events);
+  const b2ids = idsOf(b2.set);
+  assert.ok(b2ids.filter((id) => id <= top).length > 0 && b2ids.filter((id) => id <= top).every((id) => b1ids.includes(id)), 'b1\'s kept rows moved to b2');
+  assert.ok(b2ids.filter((id) => id > top).length < b1ids.length, 'only b2\'s own added rows are new');
+  assert.ok(!idsOf(a.set).some((id) => b2ids.includes(id)), 'the current set keeps its own rows');
   const s = x.st.s;
   const e = s.uses_branch['work/p'].orders;
   assert.deepEqual([e.set, e.base, e.root, e.chain], [b2.set, b1.set, a.set, [a.set, b1.set]]);
@@ -213,6 +222,15 @@ test('the uses index says caps.branch_sets, and shows the branch, past and stale
   const { rows } = usesRows(usesFile('orders', 25));
   assert.deepEqual(ids.map((r) => r.join(' ')).sort(), rows.map((r) => [r.k, r.i, r.p ?? null, rowId(r)].join(' ')).sort());
   assert.equal(usesModuleQuery(x.q, x.st.s, { modules: 'orders', ids: true, branch: 'work/v' }).ids.orders.length, usesRows(usesFile('orders', 26)).rows.length);
+  // a set larger than an answer may hold whole (`most` bytes) is not put together there: named deferred and paged, read in pages
+  // bounded by bytes (`cap`) and put together by the caller, the very file (store-stalls-09dec)
+  const big = usesModuleQuery(x.q, x.st.s, { modules: 'orders', whole: true, most: 100 });
+  assert.deepEqual([big.files, big.deferred, big.paged], [{}, ['orders'], ['orders']]);
+  assert.equal('paged' in usesModuleQuery(x.q, x.st.s, { modules: 'orders', whole: true }), false, 'a set that fits: the answer as before');
+  const got = []; let from = 0; let pages = 0;
+  for (;;) { const r = usesModuleQuery(x.q, x.st.s, { modules: 'orders', cap: 200, after: from }); got.push(...r.rows.map((y) => y.row)); pages += 1; if (r.next == null) break; from = r.next; }
+  assert.ok(pages > 3, `several pages (${pages})`);
+  assert.deepEqual(reassemble(usesModuleQuery(x.q, x.st.s, { modules: 'orders' }).sets.orders.head, got), usesFile('orders', 25));
   // the branch set's rows, put together again from a page of rows, are its file
   assert.deepEqual(reassemble(usesModuleQuery(x.q, x.st.s, { modules: 'orders', branch: 'work/v' }).sets.orders.head, usesModuleQuery(x.q, x.st.s, { modules: 'orders', branch: 'work/v' }).rows.map((r) => r.row)), usesFile('orders', 26));
   // a question by branch and pr at once, or by pr without a side, is refused
