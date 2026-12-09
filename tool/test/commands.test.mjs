@@ -8,7 +8,7 @@ import { NOTICE_LIMIT, cutReason, writeNotice } from '../lib/noticecomments.mjs'
 import { mark } from '../lib/state.mjs';
 import { TEST_MARK, noticeAfterTests, recordNeed, recordStands } from '../lib/testrecord.mjs';
 import { usesOnly } from '../lib/testrun.mjs';
-import { MEANING_MARK } from '../lib/round.mjs';
+import { MEANING_MARK, USES_MARK, jobBlockOf } from '../lib/round.mjs';
 import { Fail, git, parseArgs } from '../lib/util.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, productFiles, write } from './helpers.mjs';
 
@@ -759,7 +759,7 @@ const limited = () => fakeGitHub({
   },
 });
 
-test('open --module cuts a starting job\'s block to fit one comment: before and after first, then the largest notices one by one', () => {
+test('open --module keeps a starting job\'s block to one comment: before and after first, then the reasons spill into further comments (rule 4)', () => {
   const root = makeRepo({ ...productFiles(), 'process/modules/orders.md': '- **R1** [met] one\n' });
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
   const gh = limited();
@@ -775,11 +775,19 @@ test('open --module cuts a starting job\'s block to fit one comment: before and 
   branch(ctx, 'job/orders/1');
   assert.equal(open(ctx, { _: [], module: 'orders' }), 0);
   const c = gh.s.comments.find((x) => parseBlock(x.body, JOB_MARK));
-  assert.ok(c.body.length < 60000);
-  const job = parseBlock(c.body, JOB_MARK).data;
-  assert.equal(job.uses.length, 31);
-  assert.ok(job.uses.slice(0, 30).every((u) => u.before === undefined && /left out/.test(u.cut)));
-  assert.deepEqual(job.uses[30], { module: 'dates', whole: 'the notice from dates (pull request 8) has 20 reasons, too many for the job block; the whole module\'s tests run' });
+  // every comment on the job's pull request stays under one comment's size; the block names its further parts
+  const mine = gh.s.comments.filter((x) => x.on === c.on);
+  assert.ok(mine.every((x) => x.body.length < 60000));
+  const head = parseBlock(c.body, JOB_MARK).data;
+  const parts = mine.filter((x) => parseBlock(x.body, USES_MARK));
+  assert.ok(head.uses_parts >= 1);
+  assert.equal(parts.length, head.uses_parts);
+  // read back as one: all 50 reasons, cut, in order — none collapsed to the whole module's tests (the 29 Nov fold, rule 4)
+  const job = jobBlockOf(mine).data;
+  assert.equal(job.uses.length, 50);
+  assert.ok(job.uses.every((u) => u.before === undefined && /left out/.test(u.cut) && !u.whole));
+  assert.deepEqual(job.uses.map((u) => u.lines[0]), [...Array.from({ length: 30 }, (_, i) => `src/orders/index.mjs:${i}`), ...Array.from({ length: 20 }, (_, i) => `src/orders/index.mjs:${i}`)]);
+  assert.equal(job.uses_parts, undefined);
   assert.deepEqual(job.notices, [{ from: 'dates', merged: 7 }, { from: 'dates', merged: 8 }]);
 });
 

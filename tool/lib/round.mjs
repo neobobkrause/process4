@@ -16,19 +16,42 @@ import { git } from './util.mjs';
 
 export const JOB_MARK = 'process4-job';
 export const RECORD_MARK = 'process4-job-record';
+// The further comments a job block's reasons spill into, when they are too many for the block (noticecomments.mjs
+// jobBlockBodies): each { part, uses }.
+export const USES_MARK = 'process4-job-uses';
 // A job's branch is job/<module>.<n>: one flat name under job/, so it never meets a branch named job/<module>
 // that a product kept from an earlier process. The earlier form job/<module>/<n> is still read as a job's.
 export const JOB = /^job\/([a-z0-9-]+)[./](\d+)$/;
 export const jobBranch = (module, n) => `job/${module}.${n}`;
 export const REQUIRED = 'module-tests';
 
-/** A pull request's job block among its comments, the first marked <!-- process4-job --> (build text 5, section 5): { data, words, comment }, or null. */
+/**
+ * A pull request's job block among its comments, the first marked <!-- process4-job --> (build text 5, section 5): { data,
+ * words, comment }, or null. Where its reasons spilled into further comments (`uses_parts`), they are put back after its
+ * own, in part order, so every reader reads one `uses`.
+ */
 export function jobBlockOf(comments) {
   for (const c of comments || []) {
     const b = parseBlock(c.body, JOB_MARK);
-    if (b) return { ...b, comment: c };
+    if (b) return { ...b, data: spilledIn(b.data, comments), comment: c };
   }
   return null;
+}
+
+// The reasons a job block spilled into its parts (the owner's 29 Nov fold, Group 1 rule 4: an oversized notice spills
+// across comments rather than collapsing to the whole module). A part not found among the comments is a reason the tool
+// cannot read, so in its place the whole module's tests run, the widest step, as where a uses file cannot be read.
+function spilledIn(data, comments) {
+  const k = Number(data?.uses_parts) || 0;
+  if (!k) return data;
+  const parts = new Map();
+  for (const c of comments) {
+    const p = parseBlock(c.body, USES_MARK)?.data;
+    if (p && Array.isArray(p.uses)) parts.set(p.part, p.uses);
+  }
+  const lost = (i) => [{ module: data.module, whole: `part ${i} of the job block's reasons is not on its pull request; the whole module's tests run` }];
+  const { uses_parts: _k, ...rest } = data;
+  return { ...rest, uses: [...(data.uses || []), ...Array.from({ length: k }, (_, i) => parts.get(i + 1) ?? lost(i + 1)).flat()] };
 }
 
 /** A pull request's job record among its comments, the first marked <!-- process4-job-record -->, written only by the job's session: { data, words, comment }, or null. */

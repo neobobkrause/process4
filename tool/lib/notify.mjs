@@ -12,9 +12,9 @@ import { moduleMeans } from './notice/means.mjs';
 import { describe, noticeSummary, noticeText } from './notice/notice.mjs';
 import { check } from './notice/check.mjs';
 import { relatedList } from './notice/related.mjs';
-import { block, parseBlock } from './github.mjs';
-import { NOTICE_LIMIT, fitReasons, writeNotice } from './noticecomments.mjs';
-import { JOB, JOB_MARK, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, meaningsOf } from './round.mjs';
+import { parseBlock } from './github.mjs';
+import { jobBlockBodies, writeJobBlock, writeNotice } from './noticecomments.mjs';
+import { JOB, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, meaningsOf } from './round.mjs';
 import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { recordStore } from './recordstore.mjs';
 import { isUsesPath, usesPath } from './usesfile.mjs';
@@ -135,9 +135,9 @@ function readNotices(dirB, dirA, mods, n, named, sameAs, mayTell = null, usesOnl
 // stands), and `notices` naming it by provider and merged pull request. The block's kind stays as it is. Also:
 // - no repeats: a told user whose job pull request of any state, open, merged or closed, already names the notice in
 //   its block's `notices` has it; nothing more is written for it;
-// - a job block stays under the size of one comment, and the notice always goes in: its reasons are cut by
-//   fitReasons, down to one reason that runs the whole module's tests (and, where the block is full, its earlier uses
-//   cut or left out);
+// - a job block stays under the size of one comment, and the notice always goes in: its reasons lose their before and
+//   after, then the block's earlier ones too, and where they still do not fit they spill into further comments on the
+//   job's pull request (noticecomments.mjs jobBlockBodies), never collapsing to the whole module's tests;
 // - a job merged or closed while its block was written did not carry the notice: the block is put back as it was, and
 //   the user counts as having no open job.
 // Returns the told users with no open job, whose notices wait for their next job. `prs` are the pull requests into the
@@ -147,11 +147,12 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs) {
   // Every job pull request into the tranche branch that was still open when the merge was made.
   const jobs = (prs ?? ctx.gh.allPRs(ctx.slug, base)).filter((p) => p.base?.ref === base && JOB.test(p.head?.ref || '')
     && (p.state === 'open' || !mergedAt || !p.closed_at || p.closed_at >= mergedAt));
-  const blocks = new Map();
-  const blockOf = (pr) => {
-    if (!blocks.has(pr.number)) blocks.set(pr.number, jobBlockOf(ctx.gh.comments(ctx.slug, pr.number)));
-    return blocks.get(pr.number);
+  const comments = new Map();
+  const commentsOf = (pr) => {
+    if (!comments.has(pr.number)) comments.set(pr.number, ctx.gh.comments(ctx.slug, pr.number));
+    return comments.get(pr.number);
   };
+  const blockOf = (pr) => jobBlockOf(commentsOf(pr));
   const names = (b, t) => (Array.isArray(b?.data.notices) ? b.data.notices : []).some((x) => x.from === t.from && Number(x.merged) === n);
   const rest = [];
   for (const t of told) {
@@ -167,24 +168,20 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs) {
     if (!pr) { rest.push(t); continue; }
     const b = blockOf(pr);
     if (!b) { ctx.log(`pull request ${pr.number} of ${t.module} has no job block; the notice from ${t.from} waits for its next job`); rest.push(t); continue; }
-    const { comment: c, data, words } = b;
-    const bodyWith = (uses) => block(JOB_MARK, { ...data, work: [...(data.work || []), workLine(t)], uses, notice_seq: noticeSeq(data) + 1, notices: [...(data.notices || []), { from: t.from, merged: n }] }, words);
-    const held = data.uses || [];
-    const reasons = t.uses || [];
-    const whole = (dropped) => ({ module: t.from, whole: `the notice from ${t.from} (pull request ${n}) has ${reasons.length} reasons, too many for the job block${dropped ? `, which is full: its ${dropped} earlier reason(s) are left out` : ''}; the whole module's tests run` });
-    const body = bodyWith(fitReasons({ held, reasons, fits: (uses) => bodyWith(uses).length < NOTICE_LIMIT, whole }));
-    const was = c.body;
-    ctx.gh.editComment(ctx.slug, c.id, body);
-    blocks.delete(pr.number);
+    const { data, words } = b;
+    const dataWith = (uses) => ({ ...data, work: [...(data.work || []), workLine(t)], uses, notice_seq: noticeSeq(data) + 1, notices: [...(data.notices || []), { from: t.from, merged: n }] });
+    const { bodies, cut, spilled } = jobBlockBodies(dataWith, words, data.uses || [], t.uses || []);
+    const undo = writeJobBlock(ctx.gh, ctx.slug, pr.number, bodies, commentsOf(pr));
+    comments.delete(pr.number);
     // A job merged or closed meanwhile ran its tests without the notice: its block is put back, and the notice waits.
     const now = ctx.gh.getPR(ctx.slug, pr.number);
     if (!now || now.state !== 'open' || now.merged_at) {
-      ctx.gh.editComment(ctx.slug, c.id, was);
+      undo();
       ctx.log(`the job of ${t.module} (pull request ${pr.number}) ${now?.merged_at ? 'merged' : 'closed'} while the notice from ${t.from} was written; it waits for its next job`);
       rest.push(t);
       continue;
     }
-    ctx.log(`message the job of ${t.module} (pull request ${pr.number}): a notice from ${t.from} reached it${body === bodyWith([...held, ...reasons]) ? '' : ' (its reasons shortened to fit the job block)'}`);
+    ctx.log(`message the job of ${t.module} (pull request ${pr.number}): a notice from ${t.from} reached it${cut ? ' (its reasons shortened to fit the job block)' : ''}${spilled ? `; its reasons go on in ${spilled} further comment(s) on its pull request` : ''}`);
   }
   return rest;
 }
