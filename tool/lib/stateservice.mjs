@@ -138,13 +138,13 @@ export function serviceAppend(cfg, { key, kind, body = {}, actor = null, at = nu
 // writes, so an outage is a plain failure (no spool) — a report is re-run, not held. The transport is injectable as every
 // service call is. A boolean param is sent as `on` (the service reads y as on/1/true) and a false/null/undefined param is
 // left off.
-export function serviceView(cfg, view, params = {}, { call = syncCall } = {}) {
+export function serviceView(cfg, view, params = {}, { call = syncCall, timeoutMs } = {}) {
   const { product } = base(cfg);
   const q = Object.entries(params)
     .filter(([, v]) => v !== undefined && v !== null && v !== false && v !== '')
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v === true ? 'on' : v)}`)
     .join('&');
-  return call(cfg, `/p/${product}/${view}${q ? `?${q}` : ''}`, { method: 'GET' });
+  return call(cfg, `/p/${product}/${view}${q ? `?${q}` : ''}`, { method: 'GET', ...(timeoutMs ? { timeoutMs } : {}) });
 }
 
 // Asks the product's state service for one push to the repository `slug` (POST /p/<product>/push-lease): the service hands
