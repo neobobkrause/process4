@@ -438,13 +438,13 @@ test('uses retire: superseded whole-block projections become tombstones — refu
   const s = await setEvents('orders', C2, B2, usesFile('orders'));
   await send(c, s.events);
   const st0 = await (await fetch(`${svc.url}/p/usesret/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
-  const bytes0 = (await c.stats()).event_bytes;
+  const bytes0 = (await c.stats({ bytes: true })).event_bytes;
   const r1 = await c.retireUses(['orders', 'nobody']);
   assert.equal(r1.retired, 1);
   assert.deepEqual(r1.refused, ['nobody']);
   assert.deepEqual(r1.modules, ['orders']);
   assert.ok(r1.bytes > 10000);
-  assert.equal(bytes0 - (await c.stats()).event_bytes, r1.bytes, 'the bytes freed are the log\'s');
+  assert.equal(bytes0 - (await c.stats({ bytes: true })).event_bytes, r1.bytes, 'the bytes freed are the log\'s');
   const ev = (await c.events({ limit: 100 })).find((e) => e.key === key);
   assert.deepEqual(ev.body, { module: 'orders', commit: C1, reader_version: 'typescript 5.6.3', blob: B1, superseded_by: C2, had_uses: true });
   // idempotent; a replay of the old event still collapses on its key (its stored hash is the old body's)
@@ -504,14 +504,14 @@ test('uses corrections (1) and (3): a change set is formed by the object, checke
   // the base is kept whole (the set is formed from it on a rebuild)
   assert.ok((await log()).filter((e) => e.key.startsWith(`uses.slice:orders:${a.set}:`)).every((e) => Array.isArray(e.body.rows)));
   // a whole set supersedes the chain: its sets' events become stubs (key and stored hash kept), the log shrinks
-  const bytes0 = (await c.stats()).event_bytes;
+  const bytes0 = (await c.stats({ bytes: true })).event_bytes;
   const wh = await setEvents('orders', C3, B3, manyUses(10));
   await send(c, wh.events);
   assert.equal((await c.uses()).modules.orders.set, wh.set);
   const stubs = (await log()).filter((e) => e.kind !== 'uses.current' && (e.key.includes(`:${a.set}`) || e.key.includes(`:${d.set}`)));
   assert.equal(stubs.length, a.events.length + d.events.length);
   assert.ok(stubs.every((e) => e.body.retired === true && e.body.superseded_by === wh.set && !Array.isArray(e.body.rows) && !e.body.head && !e.body.gone));
-  assert.ok((await c.stats()).event_bytes < bytes0, 'the superseded sets\' rows are gone from the log');
+  assert.ok((await c.stats({ bytes: true })).event_bytes < bytes0, 'the superseded sets\' rows are gone from the log');
   assert.ok((await send(c, [...a.events, ...d.events])).every((r) => r.duplicate), 'a replay still collapses');
   // a change that does not form what its header says: ready, but pending; the whole set stays current, its rows read
   const bad = await changeEvents('orders', C4, B4, wh.set, manyUses(10), manyUses(10, 1));

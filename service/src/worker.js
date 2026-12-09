@@ -449,7 +449,11 @@ export class P4StateProduct extends DurableObject {
         }
         case 'GET /state': return json(s);
         case 'GET /stats': {
-          const st = this.sql.exec('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(body)), 0) AS bytes FROM events').one();
+          // the log's bytes only where asked (`bytes=on`): totalling them reads every event's body, ~900 MB on civicsmith, and held
+          // the object 7-9 s (9 Dec); db_bytes, the database's size, answers the size at once
+          const st = ['on', '1', 'true'].includes(q.bytes)
+            ? this.sql.exec('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(body)), 0) AS bytes FROM events').one()
+            : { n: this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS n FROM events').one().n, bytes: null };
           const m = usesMeta(this.q);
           // `state`: the folded state's rows, what is kept and what was written since the object loaded (the built-in metrics)
           return json({ events: st.n, event_bytes: st.bytes, snapshot_bytes: JSON.stringify(s).length, reducer: REDUCER_VERSION, loaded: this.loaded, db_bytes: this.ctx.storage.sql.databaseSize,
