@@ -18,7 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig, loadModules } from './config.mjs';
 import { loadTree } from './notice/model.mjs';
 import { readReferences, ANY } from './notice/refs.mjs';
-import { moduleMeans } from './notice/means.mjs';
+import { meansSideOf, moduleMeans } from './notice/means.mjs';
+import { interfaceRecord } from './notice/iface.mjs';
 import { readerVersion, whileFilesStay } from './notice/ts.mjs';
 import { isCopiesPath, readUses, sameUses, usesPath, writeUses } from './usesfile.mjs';
 import { fillFolder, folderReader, storeMode, storeUnread, usesFor, usesReader } from './usesread.mjs';
@@ -152,8 +153,11 @@ function modulesToWrite(root, baseTree, headTree, base, head, job, { own, users 
  * In store mode the same modules are read the same way, against the branch's sets in the store, and those that differ are
  * sent as the branch's sets at HEAD (jobevents.mjs sendBranchData), whole but the `written` stamp; no file is written or
  * committed. Returns the modules sent.
+ * `keep` (push's preflight, preflight.mjs): an object given the tranche tip and the base the change was read against, the head,
+ * and, where the job's module was read in this process, its interface record at the head (notice/iface.mjs), so the preflight
+ * reads no code again for that side.
  */
-export function writeUsesFiles(ctx, branch, { job = null, base = null, readers = null, conversion = false } = {}) {
+export function writeUsesFiles(ctx, branch, { job = null, base = null, readers = null, conversion = false, keep = null } = {}) {
   const root = ctx.root;
   const store = storeMode(ctx);
   const cfg = loadConfig(root, 'HEAD');
@@ -167,8 +171,9 @@ export function writeUsesFiles(ctx, branch, { job = null, base = null, readers =
     return has(sha) ? sha : null;
   };
   // the base: where the branch's change starts, against the branch pull requests go into
+  let into = null;
   if (!base) {
-    const into = tipOf(cfg.tranche_branch) ?? tipOf('main');
+    into = tipOf(cfg.tranche_branch) ?? tipOf('main');
     const mb = into ? git(['merge-base', into, head], { cwd: root, allowFail: true }) : null;
     base = mb?.code === 0 ? mb.stdout.trim() : null;
   } else {
@@ -189,6 +194,11 @@ export function writeUsesFiles(ctx, branch, { job = null, base = null, readers =
     // copies file yet (usesReading), read there by every reader process
     if (store && ids.length) fillFolder(ctx, headTree.root, headTree.cfg, ids, { current: true }, { all: true });
     const read = readAllUses(headTree, ids, head, join(tmp, 'uses-read'), readers);
+    if (keep) {
+      Object.assign(keep, { tip: into, base, head });
+      const side = job && meansSideOf(headTree, job);
+      if (side) keep.record = interfaceRecord(side, job);
+    }
     // what each file says now, as the branch's head commit holds it (the last set written: the branch's, or the merged one)
     const was = usesFor(ctx, ids, { branch, head, commit: 'HEAD', cfg: headTree.cfg });
     for (const id of ids) {

@@ -46,7 +46,7 @@ function walk(root, rel = '', seen = new Set(), out = []) {
 }
 
 /** The module that owns a path, and whether it is one of its tests: the longest matching path of any entry. */
-function owner(entries, rel) {
+export function owner(entries, rel) {
   let best = null;
   let len = -1;
   for (const e of entries) {
