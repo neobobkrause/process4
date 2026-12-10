@@ -49,6 +49,7 @@ import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
 import { anyPart, FORM_TEXT_MAX, formKey, formSize, render, same, settle, standsIn, textsIn } from './canon.mjs';
 import { fitReason } from '../noticecomments.mjs';
 import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, transitiveReach, usesPath } from '../usesfile.mjs';
+import { note, timed } from '../times.mjs';
 
 /** The modules whose uses files this process has read (notify reports how many: a targeted read reads fewer). */
 export const USES_READ = new Set();
@@ -69,6 +70,9 @@ function usesOf(tree, module, only = null, held = null) {
     const has = held ? held.has(module) : fs.existsSync(path.join(tree.root, usesPath(tree.cfg, module)));
     return tree.byId.has(module) && has ? { uses: [], outside: [], orderFaults: [], copies: [], packages: [] } : null;
   }
+  return timed('uses sets parsed', () => usesRead(tree, module), { reads: 1 }); // only timed (times.mjs)
+}
+function usesRead(tree, module) {
   const d = tree.byId.has(module) ? readUses(tree.root, module, { cfg: tree.cfg }) : null;
   if (d) USES_READ.add(module);
   if (!d || typeof d !== 'object') return null;
@@ -492,21 +496,33 @@ function slotsIn(tree, moduleId) {
  * value: the checker judges nothing of it, so it is not known to still fit (be conservative: tell). Before is read only
  * where there is something after.
  */
+// Only timed (times.mjs): a side's check of one module's files, the module and its files counted the first time on that side.
+const SIDE_SEEN = new WeakMap();
+function sideTimed(name, tree, user, fn) {
+  return timed(name, fn, () => {
+    if (!SIDE_SEEN.has(tree)) SIDE_SEEN.set(tree, new Set());
+    const seen = SIDE_SEEN.get(tree);
+    if (seen.has(user)) return null;
+    seen.add(user);
+    return { modules: 1, files: tree.byId.get(user)?.files.length ?? 0 };
+  });
+}
+
 export function newTypeErrors(B, A, user) {
   const fresh = [];
-  const after = errorsIn(A, user);
+  const after = sideTimed('type check, after side', A, user, () => errorsIn(A, user));
   if (after.length) {
     const had = new Map();
-    for (const e of B.byId.has(user) ? errorsIn(B, user) : []) had.set(e.key, (had.get(e.key) ?? 0) + 1);
+    for (const e of B.byId.has(user) ? sideTimed('type check, before side', B, user, () => errorsIn(B, user)) : []) had.set(e.key, (had.get(e.key) ?? 0) + 1);
     fresh.push(...after.filter((e) => {
       const n = had.get(e.key) ?? 0;
       if (n) had.set(e.key, n - 1);
       return !n;
     }));
   }
-  const slots = slotsIn(A, user);
+  const slots = sideTimed('type check, after side', A, user, () => slotsIn(A, user));
   if (![...slots.values()].some((x) => x.slots.size)) return fresh;
-  const before = B.byId.has(user) ? slotsIn(B, user) : new Map();
+  const before = B.byId.has(user) ? sideTimed('type check, before side', B, user, () => slotsIn(B, user)) : new Map();
   for (const [file, a] of slots) {
     const b = before.get(file);
     for (const [at, x] of a.slots) {
@@ -924,7 +940,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
   const report = { provider, reader: `TypeScript ${readerVersion()}`, conversion, changed: [], fresh: [], told: [], summary: '' };
   const may = mayTell ? new Set(mayTell) : null;
   if (may) report.untold = [];
-  const mine = changedItems(B, A, provider, { named, conversion, sameAs });
+  const mine = timed('changed items worked out', () => changedItems(B, A, provider, { named, conversion, sameAs }));
   const only = usesOnly && !mine.fresh.some((x) => /^[a-z]+:/.test(x)) ? new Set(usesOnly) : null;
   const held = usesHeld && only ? { before: new Set(usesHeld.before || []), after: new Set(usesHeld.after || []) } : null;
   if (usesHeld && usesOnly && !only) report.usesWhole = true;
@@ -979,6 +995,8 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
     }
     return { reach };
   };
+  // each told module's reasons first, then, a module at a time in the same order, those the type checker judges (typeChecks)
+  const toCheck = [];
   for (const user of order) {
     const before = [...byModule.keys()].filter((m) => indexOf(m) < indexOf(user));
     // An order fault is a use of a later module: the module that holds it may come before the changed one.
@@ -1120,6 +1138,12 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
     if (!reasons.length) continue;
     // A module whose conversion has not merged is told of nothing; its conversion works on the newest code.
     if (may && !may.has(user)) { report.untold.push(user); continue; }
+    toCheck.push({ user, reasons });
+  }
+  // a line for a watcher of a timed run (times.mjs), before the type check, which says nothing while it runs
+  const checked = typeCheck ? toCheck.filter((x) => typedOf(x.reasons, hitsOf).length).length : 0;
+  if (checked) note(`checking ${checked} module(s)' uses against the changed types of ${provider} …`);
+  for (const { user, reasons } of toCheck) {
     if (typeCheck) typeChecks(report, B, A, user, reasons, hitsOf);
     if (reasons.length) report.told.push({ user, reasons });
   }
@@ -1138,12 +1162,13 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
  * value may carry the new type there); otherwise it is dropped, and the report's `stillTypeChecks` says so. Where the
  * checker cannot be run, every reason stays. Edits `reasons` in place.
  */
+const typedOf = (reasons, hitsOf) => reasons.filter((r) => {
+  const h = hitsOf.get(r);
+  return h?.c && TYPE_ONLY.has(h.c) && h.c.found === 'means' && !h.c.namedBy && !r.copy && !h.marked && h.hits.length
+    && h.hits.every((u) => !UNCHECKED.has(u.type) && u.where.length && u.where.every((w) => typeof w.file === 'string' && w.file));
+});
 function typeChecks(report, B, A, user, reasons, hitsOf) {
-  const typed = reasons.filter((r) => {
-    const h = hitsOf.get(r);
-    return h?.c && TYPE_ONLY.has(h.c) && h.c.found === 'means' && !h.c.namedBy && !r.copy && !h.marked && h.hits.length
-      && h.hits.every((u) => !UNCHECKED.has(u.type) && u.where.length && u.where.every((w) => typeof w.file === 'string' && w.file));
-  });
+  const typed = typedOf(reasons, hitsOf);
   if (!typed.length) return;
   let fresh;
   try { fresh = newTypeErrors(B, A, user); } catch { return; }

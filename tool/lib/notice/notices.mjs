@@ -21,6 +21,7 @@ import { encodeRecord, interfaceRecord } from './iface.mjs';
 import { whileFilesStay } from './ts.mjs';
 import { Fail } from '../util.mjs';
 import { fitReason } from '../noticecomments.mjs';
+import * as times from '../times.mjs';
 
 /**
  * One notice as JSON lines: { notice } (the report, its changed items and told modules written as null), then { changed } for
@@ -96,8 +97,11 @@ export function readNoticeLines(file) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, usesOnly = null, usesHeld = null, out } = JSON.parse(readFileSync(0, 'utf8'));
+  // A timed run (times.mjs; notify sets P4_TIMES_OF): this process's times go back on one line of standard error, last, and
+  // its running line goes to notify's own standard error (descriptor 3) where notify handed it on.
+  if (process.env.P4_TIMES_OF) times.begin({ say: process.env.P4_NOTE_FD === '3' ? (line) => { try { writeSync(3, `${line}\n`); } catch { /* not handed on */ } } : () => {} });
   try {
-    const treeB = loadTree(dirB), treeA = loadTree(dirA);
+    const [treeB, treeA] = times.timed('module lists read', () => [loadTree(dirB), loadTree(dirA)]);
     const fd = openSync(out, 'w');
     try {
       // the two folders stay as they are while they are read: the programs of every module share what they read of them
@@ -122,5 +126,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     if (!(e instanceof Fail)) throw e;
     process.stderr.write(`p4-fail: ${e.message}\n`);
     process.exitCode = 2;
+  } finally {
+    const r = times.report();
+    if (r) { try { process.stderr.write(`${times.timesLine(r)}\n`); } catch { /* the times are lost, nothing else */ } }
   }
 }
