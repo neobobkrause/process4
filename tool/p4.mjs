@@ -3,7 +3,7 @@
 // Usage: node <copy>/tool/p4.mjs <command> [arguments]
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { totalmem } from 'node:os';
+import { constants as osConstants, totalmem } from 'node:os';
 import { getHeapStatistics } from 'node:v8';
 import { fileURLToPath } from 'node:url';
 import * as c from './lib/commands.mjs';
@@ -307,6 +307,33 @@ export function heapFlag(name, { total = totalmem(), limit = getHeapStatistics()
   return limit / 1048576 >= mb ? null : `--max-old-space-size=${mb}`;
 }
 
+// The commands a run cut short may simply be run again: `uses` reads the checkout and writes one file whole from it; `push`
+// rewrites each uses file against the head commit, sends a commit GitHub already holds as nothing new, and records in the
+// store under keys a re-run repeats (decision 6).
+const RERUN_SAFE = new Set(['uses', 'push']);
+
+/**
+ * Runs the command again in a process with the heap `flag`, and gives its exit code. A process ended by a signal has no
+ * exit code and may have printed nothing (the kernel's kill for a memory limit is SIGKILL: no handler runs, nothing is
+ * flushed): that is said plainly on stderr, with the signal, and the code is 128 + the signal's number, as a shell gives.
+ */
+export function relaunch(flag, name, args, { spawn = spawnSync, say = (l) => process.stderr.write(`${l}\n`), env = process.env } = {}) {
+  const r = spawn(process.execPath, [flag, ...args], { stdio: 'inherit', env: { ...env, P4_HEAP: '1' } });
+  if (typeof r.status === 'number') return r.status;
+  if (r.signal) {
+    const why = r.signal === 'SIGKILL'
+      ? 'most likely the machine\'s memory limit (the kernel ends a process this way when the machine runs out, as when another p4 command that reads code runs at the same time)'
+      : 'not the tool\'s own exit';
+    const again = RERUN_SAFE.has(name)
+      ? 'running it again is safe: it does again only what it had not finished; run it when no other p4 command is running'
+      : 'what it had done before then stands, and what it had not is not done; run it again when no other p4 command is running';
+    say(`p4 ${name}: the run was ended by the signal ${r.signal} before it finished, and may have printed nothing: ${why}; ${again}`);
+    return 128 + (osConstants.signals[r.signal] ?? 0) || 1;
+  }
+  say(`p4 ${name}: the run could not be started${r.error ? ` (${r.error.message})` : ''}`);
+  return 1;
+}
+
 // Resolve symlinks on BOTH sides before comparing. The fetch line invokes the tool through a symlink
 // (/root/process4/current -> the real copy), and Node realpaths import.meta.url but keeps argv[1]'s symlink
 // spelling, so a raw href comparison is false under the symlink and main() would silently never run (exit 0,
@@ -317,10 +344,10 @@ try { invokedDirectly = !!process.argv[1] && realpathSync(fileURLToPath(import.m
 if (invokedDirectly) {
   // Resolve a two-word command name (e.g. "state import") the way main() does, so the heap flag applies to it too.
   const words = process.argv.slice(2).filter((x, i, all) => !x.startsWith('-') && all[i - 1] !== '--as');
-  const flag = heapFlag(commands[words.slice(0, 2).join(' ')] ? words.slice(0, 2).join(' ') : words[0]);
+  const name = commands[words.slice(0, 2).join(' ')] ? words.slice(0, 2).join(' ') : words[0];
+  const flag = heapFlag(name);
   if (flag) {
-    const r = spawnSync(process.execPath, [flag, process.argv[1], ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, P4_HEAP: '1' } });
-    process.exitCode = r.status ?? 1;
+    process.exitCode = relaunch(flag, name, [process.argv[1], ...process.argv.slice(2)]);
   } else {
     process.exitCode = main(process.argv.slice(2));
   }
