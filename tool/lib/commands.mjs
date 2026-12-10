@@ -243,7 +243,16 @@ export function push(ctx, a) {
   const store = storeMode(ctx);
   const sendOut = () => {
     pushPace(ctx);
-    git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root });
+    const send = () => git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root, allowFail: true });
+    let r = send();
+    // the tool's own commit (ARCH's correction's restart merge) landed on the branch while this push ran: brought in as at the
+    // start, and sent once more; anyone else's commit is still refused (civicsmith screens-settings, 10 Dec)
+    if (r.code !== 0 && /non-fast-forward|fetch first|\[rejected\]/.test(r.stderr)) {
+      bringToolCommitsIn(ctx, name);
+      pushPace(ctx);
+      r = send();
+    }
+    if (r.code !== 0) fail(`git push failed: ${r.stderr.trim()}`);
     const at = git(['rev-parse', 'HEAD'], { cwd: ctx.root });
     ctx.log(`pushed ${at} to ${name}`);
     return at;

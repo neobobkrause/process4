@@ -93,6 +93,30 @@ test('push first brings in the tool\'s own commits on the remote branch (a start
   assert.equal(remote(root, 'job/orders/1'), other);
 });
 
+test('a restart merge that lands while the push runs is brought in and the push sent again, once (civicsmith, 10 Dec)', () => {
+  const root = product();
+  const { ctx } = ctxFor(root, fakeGitHub());
+  const main = git(['rev-parse', 'main'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1', main], { cwd: root });
+  commit(root, { 'src/orders/index.mjs': 'export const o = 2;\n' });
+  assert.equal(push(ctx, { _: [] }), 0);
+  commit(root, { 'src/orders/index.mjs': 'export const o = 3;\n' });
+  // ARCH's correction lands its restart merge on GitHub after the push looked, just before it sends
+  const now = ctx.nowMs;
+  let landed = null;
+  ctx.nowMs = () => {
+    if (!landed) {
+      const tip = remote(root, 'job/orders/1');
+      landed = git(['commit-tree', `${tip}^{tree}`, '-p', tip, '-p', main, '-m', 'Merge tranche into job/orders/1 at a restart (bring it onto the current version)'], { cwd: root });
+      git(['push', '-q', 'origin', `${landed}:refs/heads/job/orders/1`], { cwd: root });
+    }
+    return now();
+  };
+  assert.equal(push(ctx, { _: [] }), 0);
+  assert.equal(git(['merge-base', '--is-ancestor', landed, remote(root, 'job/orders/1')], { cwd: root, allowFail: true }).code, 0);
+  assert.equal(remote(root, 'job/orders/1'), git(['rev-parse', 'HEAD'], { cwd: root }));
+});
+
 test('a conversion job\'s push marks its module\'s uses file cleared, and the mark stays; an ordinary job\'s does not set it', () => {
   const root = product();
   const gh = fakeGitHub();
