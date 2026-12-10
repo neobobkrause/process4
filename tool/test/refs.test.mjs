@@ -986,6 +986,47 @@ export function fails() {
   assert.ok(types('PError').includes('throw') && types('PError').includes('catch'), types('PError').join(', '));
 });
 
+test('conversion sites: a shorthand member and a method member are judged as `name: value` is, whatever the parameter: optional, required or a union', () => {
+  // The literal's expected kind is a union for every optional parameter (`Init | undefined`) and for `A | B`: the member's
+  // expected kind is the checker's, never a member looked up by name on that union (which it does not give).
+  const files = {
+    'node_modules/mf/package.json': { name: 'mf', types: 'index.d.ts' },
+    'node_modules/mf/index.d.ts': `export interface Hdrs { authorization: string; extra?: string }
+export interface Init { method?: string; headers?: Hdrs; make?: () => Hdrs; }
+export interface Other { other: number; }
+export declare class Client { optional(url: string, init?: Init): void; required(init: Init): void; either(init: Init | Other): void; }
+`,
+    'src/a/index.mjs': '/** @typedef {{ authorization: string }} Auth */\n/** @returns {Auth} */\nexport function f() { return { authorization: \'x\' }; }\n',
+  };
+  const head = `import { Client } from 'mf';
+import { f } from '../a/index.mjs';
+const c = new Client();
+const method = 'POST';
+const headers = f();
+/** @type {import('mf').Hdrs} */
+const stated = { authorization: 'x' };
+`;
+  const calls = { optional: (lit) => `c.optional('u', ${lit});`, required: (lit) => `c.required(${lit});`, either: (lit) => `c.either(${lit});` };
+  const listed = (body) => {
+    const r = read(caseProduct({ ...files, 'src/u/index.mjs': `${head}${body}\nexport {};\n` }), 'u');
+    return r.outside.filter((o) => o.rule !== 'R14' && o.line === 8).map((o) => `${o.rule} ${o.what.replace(/^(field|method) /, '')} ${JSON.stringify(o.mayRefer)}`).sort();
+  };
+  for (const [param, call] of Object.entries(calls)) {
+    const field = listed(call('{ method, headers: f() }'));
+    assert.deepEqual(field, ['R6 headers: optional member extra that Auth may hold under another kind ["a"]'], `${param}: name: value`);
+    assert.deepEqual(listed(call('{ method, headers }')), field, `${param}: shorthand`);
+    assert.deepEqual(listed(call('{ method, headers: headers }')), field, `${param}: a variable by name`);
+    const made = listed(call('{ method, make: () => f() }'));
+    assert.ok(made.length === 1 && made.every((x) => x.startsWith('R6 ') && x.endsWith(' ["a"]')), `${param}: a function by name: ${made.join('; ')}`);
+    assert.deepEqual(listed(call('{ method, /** @returns {import(\'../a/index.mjs\').Auth} */ make() { return f(); } }')), made, `${param}: method member`);
+    // a value whose stated kind is the one expected: nothing is listed
+    assert.deepEqual(listed(call('{ method, headers: stated }')), [], `${param}: stated, name: value`);
+  }
+  // the shorthand of a variable whose stated kind matches
+  const r = read(caseProduct({ ...files, 'src/u/index.mjs': `${head.replace('const headers = f();', '/** @type {import(\'mf\').Hdrs} */\nconst headers = { authorization: \'x\' };').replace("/** @type {import('mf').Hdrs} */\nconst stated = { authorization: 'x' };\n", '')}c.optional('u', { method, headers });\nc.required({ method, headers });\nc.either({ method, headers });\nexport {};\n` }), 'u');
+  assert.deepEqual(places(r), [], r.outside.map((o) => `${o.rule}:${o.line} ${o.what}`).join('; '));
+});
+
 test('conversion sites: a decorator receives the value it decorates', () => {
   const root = caseProduct({ ...BASE, 'src/a/index.mjs': `${A}
 /**
