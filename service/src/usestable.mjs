@@ -26,7 +26,7 @@
 // on a branch, or a merge's before or after set (`usesModuleQuery`): whole, a page of rows, or only their identities. A log
 // without the branch kinds gives the very tables it gave before, so their form is unchanged.
 import { applyUses, keptUsesSets, liveUsesSets, usesTouched } from './reducer.mjs';
-import { applyDelta, digest, reassemble, rowId, rowNames, setDigest } from './usesrows.mjs';
+import { applyDelta, canonical, digest, reassemble, rowId, rowNames } from './usesrows.mjs';
 
 /**
  * The form of the uses tables. Raise it when what the tables hold for an event changes (their columns, the row form, which
@@ -36,9 +36,6 @@ import { applyDelta, digest, reassemble, rowId, rowNames, setDigest } from './us
 export const USES_FORM_VERSION = 1;
 /** The bytes (of event bodies read, and of rows moved forming a changed set) one rebuild step takes on, one event at least. */
 export const USES_REBUILD_BUDGET = 8 * 1024 * 1024;
-/** The most row text (a change's base and its own rows together) a change is formed from in memory: see usesPlan. */
-export const USES_FORM_BYTES = 24 * 1024 * 1024;
-const FORM_SIZES = new Map(); // module, base and set -> their rows' text length, once summed
 export const USES_KINDS = new Set(['uses.set', 'uses.slice', 'uses.current']);
 /** The kinds the uses state follows (reducer.mjs applyUses): a set's parts, the branch kinds, and notify.done (past sets). */
 export const USES_REPLAY_KINDS = new Set([...USES_KINDS, 'uses.merged', 'uses.closed', 'uses.none', 'uses.copy', 'notify.done']);
@@ -112,45 +109,122 @@ function usesKeepLive(q, s, module) {
   else q('DELETE FROM uses_current WHERE module = ?', module);
 }
 
+// ---- a changed set formed in bounded memory ----
+// A change is planned on each row's small tuple — { id, k, i, p, was (its stored place), rid (its identity, rowId) } — never on
+// the rows themselves: the base's and the set's rows are read FORM_BATCH at a time (in the set index's order, then put in id
+// order, as they were read before), each parsed for its tuple and its text dropped. applyDelta runs on the tuples as it ran on
+// the rows (it reads only k, i and p, and a base row's identity through `idOf`), so the plan is the very plan it was. The
+// digest is a stream over the new set's texts in the canonical order, read again by id FORM_BATCH at a time (a moved row's
+// text written as before: the stored row with its new place, JSON.stringify({ ...row, i })). usesSwitch copies or moves rows
+// by id in SQL a batch at a time. What the isolate holds grows with the rows' count, not with their text: a plan keeps ~250
+// bytes a row, and forming one peaks at ~0.5 KB a row (measured on node: 26 k rows of 52 MB of text formed in a 24 MB heap,
+// where the code before needed over 192 MB), and ~5 s of CPU for 50 k rows (100 MB of text).
+
 /**
- * How a set sent as a change is formed from its base's rows (pure over the tables): { ok, rows (the new set's rows), kept:
- * [[row id, new place, new JSON or null where its place is unchanged]], removed: [row id], error }.
+ * The rows (a change's base and its own together) a change is formed from at most: ~50 MB of heap at its peak and ~10 s of
+ * CPU, inside the object's 128 MB and 30 s (formed in the alarm where it is large: worker.js bigReady).
  */
-export function usesPlan(q, module, set, base, most = USES_FORM_BYTES) {
+export const USES_FORM_ROWS = 100000;
+/** Rows read, copied or written a statement at a time while a change is formed (each at most ROW_MAX: a batch at most ~8 MB). */
+export const FORM_BATCH = 512;
+const FORM_SIZES = new Map(); // module, base and set -> their rows' count, once counted
+
+// Each row of a set ({ id, data, ... } as `cols` reads), a batch at a time in the set index's order (slice, then id).
+function eachRow(q, module, sid, cols, fn) {
+  const from = `SELECT ${cols}, slice FROM uses_rows WHERE module = ? AND sid = ?`;
+  let batch = q(`${from} ORDER BY slice, id LIMIT ?`, module, sid, FORM_BATCH);
+  while (batch.length) {
+    for (const r of batch) fn(r);
+    if (batch.length < FORM_BATCH) return;
+    const { slice, id } = batch[batch.length - 1];
+    batch = q(`${from} AND slice = ? AND id > ? ORDER BY id LIMIT ?`, module, sid, slice, id, FORM_BATCH);
+    if (batch.length < FORM_BATCH) batch.push(...q(`${from} AND slice > ? ORDER BY slice, id LIMIT ?`, module, sid, slice, FORM_BATCH - batch.length));
+  }
+}
+
+// A set's rows as tuples, in id order (with their identities where `ids`); `fn` sees each row's text as it passes.
+function setTuples(q, module, sid, ids, fn = null) {
+  const out = [];
+  eachRow(q, module, sid, 'id, data', (r) => {
+    if (fn) fn(r);
+    const row = JSON.parse(r.data);
+    out.push({ id: r.id, k: row?.k, i: row?.i, p: row?.p, was: row?.i, ...(ids ? { rid: rowId(row) } : {}) });
+  });
+  return out.sort((x, y) => x.id - y.id);
+}
+
+// Rows' texts by id, `ids` a batch: id -> data.
+const textsOf = (q, ids) => new Map(q('SELECT id, data FROM uses_rows WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)).map((r) => [r.id, r.data]));
+// A row's text at a new place, as it was always written: the stored row with its `i` replaced (or, missing, put last).
+const movedText = (data, i) => JSON.stringify({ ...JSON.parse(data), i });
+
+// Each name of a set's rows, a batch at a time by rowid through the set's index: { r (its rowid), row }.
+function eachName(q, module, sid, fn) {
+  let after = 0;
+  for (;;) {
+    const batch = q('SELECT rowid AS r, row FROM uses_names WHERE module = ? AND sid = ? AND rowid > ? ORDER BY rowid LIMIT ?', module, sid, after, 4 * FORM_BATCH);
+    for (const n of batch) fn(n);
+    if (batch.length < 4 * FORM_BATCH) return;
+    after = batch[batch.length - 1].r;
+  }
+}
+
+/**
+ * How a set sent as a change is formed from its base's rows (pure over the tables): { ok, rows (the new set's rows as tuples,
+ * for its digest: usesPlanDigest), kept: [[row id, new place, moved (its place changed)]], removed: [row id], work, error }.
+ */
+export function usesPlan(q, module, set, base, most = USES_FORM_ROWS) {
   const h = q('SELECT head FROM uses_heads WHERE module = ? AND sid = ?', module, set)[0];
   if (!h) return { ok: false, error: 'no header' };
-  // Formed in memory, a change holds its base's rows and its own about four times over (texts, parsed rows, the digest, the
-  // moved rows): past USES_FORM_BYTES of row text together it passed the object's 128 MB and reset it, failing every request
-  // in flight, and the alarm tried again at once (civicsmith store-assembly, 10 Dec 02:02-02:38: ~105 MB of rows). Such a set
-  // is not formed: it stays pending, its base stays the module's set (fail-safe, as a set that does not match), and it is
-  // said once in the log. Its size is summed in SQL, so the check itself holds nothing.
-  // A ready set's rows and its base's no longer change, so their size is summed once and kept (the alarm asks again on every
-  // pass: summed each time it read ~30 M rows a minute on civicsmith, 10 Dec 02:47-02:50).
+  // A change is planned on its rows' tuples (above), so what it holds grows with its rows' count, not their text. Until 10 Dec
+  // it held every row's text about four times over and, past ~24 MB of row text, ran the object past its 128 MB (civicsmith
+  // store-assembly, 10 Dec 02:02-02:38: ~105 MB of rows), so it was bounded by the text; now by the count. A set over it is
+  // not formed: it stays pending, its base stays the module's set (fail-safe, as a set that does not match), and it is said
+  // once in the log. A ready set's rows and its base's no longer change, so their count is taken once and kept (the alarm asks
+  // again on every pass: summed each time it read ~30 M rows a minute on civicsmith, 10 Dec 02:47-02:50).
   const key = `${module}\u0000${base}\u0000${set}`;
-  let bytes = FORM_SIZES.get(key);
-  if (bytes == null) {
-    bytes = q('SELECT COALESCE(SUM(length(data)), 0) AS b FROM uses_rows WHERE module = ? AND sid IN (?, ?)', module, base, set)[0].b;
+  let n = FORM_SIZES.get(key);
+  if (n == null) {
+    n = q('SELECT COUNT(*) AS n FROM uses_rows WHERE module = ? AND sid IN (?, ?)', module, base, set)[0].n;
     if (FORM_SIZES.size > 1000) FORM_SIZES.clear();
-    FORM_SIZES.set(key, bytes);
+    FORM_SIZES.set(key, n);
   }
-  if (bytes > most) return { ok: false, error: `too large to form in memory (${bytes} bytes of rows; at most ${most})`, tooLarge: true };
-  const had = q('SELECT id, data FROM uses_rows WHERE module = ? AND sid = ? ORDER BY id', module, base);
-  const rows = had.map((r) => JSON.parse(r.data));
-  const added = q('SELECT data FROM uses_rows WHERE module = ? AND sid = ? ORDER BY id', module, set).map((r) => JSON.parse(r.data));
+  if (n > most) return { ok: false, error: `too large to form (${n} rows; at most ${most})`, tooLarge: true };
+  let work = 0;
+  const had = setTuples(q, module, base, true, (r) => { work += r.data.length; });
+  const added = setTuples(q, module, set, false);
   const gone = q('SELECT rid FROM uses_gone WHERE module = ? AND sid = ? ORDER BY slice, rowid', module, set).map((r) => r.rid);
   try {
-    const d = applyDelta(JSON.parse(h.head), rows, gone, added);
-    return { ok: true, rows: d.rows, kept: d.kept.map(([j, i]) => [had[j].id, i, rows[j].i === i ? null : JSON.stringify({ ...rows[j], i })]), removed: d.removed.map((j) => had[j].id), work: had.reduce((t, r) => t + r.data.length, 0) };
+    const d = applyDelta(JSON.parse(h.head), had, gone, added, (t) => t.rid);
+    return { ok: true, rows: d.rows, kept: d.kept.map(([j, i]) => [had[j].id, i, had[j].i !== i]), removed: d.removed.map((j) => had[j].id), work };
   } catch (e) {
     return { ok: false, error: e.message };
   }
 }
 
 /**
+ * The digest of a planned set's rows (usesrows.mjs setDigest, the very value): of each row's text in the canonical order, read
+ * by id FORM_BATCH at a time and streamed through the digest, a moved row's text at its new place.
+ */
+export function usesPlanDigest(q, plan) {
+  const { rows } = plan;
+  const order = canonical(rows);
+  function* texts() {
+    for (let a = 0; a < order.length; a += FORM_BATCH) {
+      const part = order.slice(a, a + FORM_BATCH).map((j) => rows[j]);
+      const by = textsOf(q, part.map((t) => t.id));
+      for (const t of part) { const data = by.get(t.id); yield t.i === t.was ? data : movedText(data, t.i); }
+    }
+  }
+  return digest(texts());
+}
+
+/**
  * The module's sets sent as a change that are ready (every part arrived), based on its current set (a set on a branch: on the
  * current set or on the branch's own set of the module), and whose formation matches their header (row count and digest),
- * latest first: [{ set, base, branch?, plan }]. The object appends `uses.current` for them (usesFollow; the fold then makes
- * each the branch's set, or current); one that does not match stays pending, and its base stays (fail-safe).
+ * latest first: [{ set, base, branch?, plan }] (each plan without its tuples). The object appends `uses.current` for them
+ * (usesFollow; the fold then makes each the branch's set, or current); one that does not match stays pending, and its base
+ * stays (fail-safe).
  */
 export function usesSettle(q, s, module) {
   const cur = s.uses_index?.[module]?.set;
@@ -158,10 +232,20 @@ export function usesSettle(q, s, module) {
   const ready = Object.values(s.uses_pending || {}).filter((p) => p.module === module && p.ready && p.base && based(p)).sort((x, y) => y.seq - x.seq);
   const out = [];
   for (const p of ready) {
-    const plan = usesPlan(q, module, p.set, p.base);
-    if (plan.ok && plan.rows.length === p.rows && setDigest(plan.rows) === p.digest) out.push({ set: p.set, base: p.base, ...(p.branch != null ? { branch: p.branch } : {}), plan });
+    const { rows, ...plan } = usesPlan(q, module, p.set, p.base);
+    if (plan.ok && rows.length === p.rows && usesPlanDigest(q, { rows }) === p.digest) out.push({ set: p.set, base: p.base, ...(p.branch != null ? { branch: p.branch } : {}), plan });
   }
   return out;
+}
+
+// Each moved kept row's text written at its new place (by its id in the set: `to` maps a base row's id to its copy's).
+function writeMoved(q, kept, to = null) {
+  const moved = kept.filter((k) => k[2]);
+  for (let a = 0; a < moved.length; a += FORM_BATCH) {
+    const part = moved.slice(a, a + FORM_BATCH);
+    const by = textsOf(q, part.map((k) => k[0]));
+    for (const [id, i] of part) q('UPDATE uses_rows SET data = ? WHERE id = ?', movedText(by.get(id), i), to ? to.get(id) : id);
+  }
 }
 
 // `uses.current`, after the fold made the set current: its rows are the base's kept rows (moved to it, at their new places)
@@ -174,35 +258,47 @@ export function usesSettle(q, s, module) {
 // ~676 k rows copied in one request, 9 Dec) — has its rows moved, as on the main line: a few statements, not a write a row.
 // The tables are the same either way but for the rows' ids (a set's rows are read by place and identity, never by id), and
 // a replay decides as the live object did (the same fold at the same event), so a rebuild gives the very tables.
-// The copy from a live base remains a write a kept row (and its names) in the one request: bounding it needs readers of the
-// set to read its base meanwhile, which is left for a later change.
+// The copy from a live base is made in SQL, FORM_BATCH rows a statement in the kept rows' order (so the copies take the ids
+// they took copied a row at a time), each batch's names copied from the base's names of those rows by rowid, in order (so
+// they stand as rowNames gave them); only a moved row's text passes through the isolate, to be written at its new place.
 function usesSwitch(q, s, module, set, plan, branch = null) {
   const cur = branch == null ? s.uses_index?.[module] : s.uses_branch?.[branch]?.[module];
   if (cur?.set !== set || !cur.base) return 0;
   const p = plan?.ok ? plan : usesPlan(q, module, set, cur.base);
   if (p.ok && liveUsesSets(s, module).includes(cur.base)) {
-    const had = new Map(q('SELECT id, slice, kind, data FROM uses_rows WHERE module = ? AND sid = ?', module, cur.base).map((r) => [r.id, r]));
-    for (const [id, , data] of p.kept) {
-      const r = had.get(id);
-      const text = data ?? r.data;
-      const row = q('INSERT INTO uses_rows (module, sid, slice, kind, data) VALUES (?, ?, ?, ?, ?) RETURNING id', module, set, r.slice, r.kind, text)[0].id;
-      for (const n of rowNames(JSON.parse(text))) q('INSERT INTO uses_names (row, module, sid, name, item) VALUES (?, ?, ?, ?, ?)', row, module, set, n.name, n.item);
+    const names = new Map(); // a base row's id -> the rowids of its names, in order
+    eachName(q, module, cur.base, (n) => { const a = names.get(n.row); if (a) a.push(n.r); else names.set(n.row, [n.r]); });
+    const to = new Map(); // a kept base row's id -> its copy's
+    for (let a = 0; a < p.kept.length; a += FORM_BATCH) {
+      const part = p.kept.slice(a, a + FORM_BATCH);
+      // the copies' ids, given in insertion order (AUTOINCREMENT), are matched to the batch's rows in that order
+      const made = q('INSERT INTO uses_rows (module, sid, slice, kind, data) SELECT r.module, ?, r.slice, r.kind, r.data FROM json_each(?) j JOIN uses_rows r ON r.id = j.value ORDER BY j.key RETURNING id',
+        set, JSON.stringify(part.map((k) => k[0]))).map((r) => r.id).sort((x, y) => x - y);
+      if (made.length !== part.length) throw new Error(`${module}: ${part.length - made.length} kept rows of ${cur.base} are missing`);
+      const pairs = [];
+      part.forEach(([id], x) => { to.set(id, made[x]); for (const r of names.get(id) || []) pairs.push([r, made[x]]); });
+      for (let b = 0; b < pairs.length; b += 4 * FORM_BATCH) {
+        q(`INSERT INTO uses_names (row, module, sid, name, item) SELECT json_extract(j.value, '$[1]'), n.module, ?, n.name, n.item FROM json_each(?) j
+          JOIN uses_names n ON n.rowid = json_extract(j.value, '$[0]') ORDER BY j.key`, set, JSON.stringify(pairs.slice(b, b + 4 * FORM_BATCH)));
+      }
     }
+    writeMoved(q, p.kept, to);
   } else if (p.ok) {
-    // The removed rows and their names, each in one statement found by the base set: uses_names has no index on `row`, so a
-    // delete by row alone read the whole table (every module's names, ~2.5 M on civicsmith) once a removed row, and a change
-    // removing a few hundred rows ran past the object's 30 s of CPU (civicsmith, 9 Dec 19:27; process/research/
-    // store-stalls-09dec.md, "The names scan").
-    // The names are read by the set's index and deleted by their own rowids, so no plan can turn the delete into a scan.
+    // The removed rows and their names, each found by the base set: uses_names has no index on `row`, so a delete by row
+    // alone read the whole table (every module's names, ~2.5 M on civicsmith) once a removed row, and a change removing a few
+    // hundred rows ran past the object's 30 s of CPU (civicsmith, 9 Dec 19:27; process/research/store-stalls-09dec.md, "The
+    // names scan"). The names are read by the set's index (a batch at a time) and deleted by their own rowids, so no plan can
+    // turn the delete into a scan.
     if (p.removed.length) {
       const gone = new Set(p.removed);
-      const names = q('SELECT rowid AS r, row FROM uses_names WHERE module = ? AND sid = ?', module, cur.base).filter((n) => gone.has(n.row)).map((n) => n.r);
-      q('DELETE FROM uses_rows WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(p.removed));
-      if (names.length) q('DELETE FROM uses_names WHERE rowid IN (SELECT value FROM json_each(?))', JSON.stringify(names));
+      const names = [];
+      eachName(q, module, cur.base, (n) => { if (gone.has(n.row)) names.push(n.r); });
+      for (let a = 0; a < p.removed.length; a += 4 * FORM_BATCH) q('DELETE FROM uses_rows WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(p.removed.slice(a, a + 4 * FORM_BATCH)));
+      for (let a = 0; a < names.length; a += 4 * FORM_BATCH) q('DELETE FROM uses_names WHERE rowid IN (SELECT value FROM json_each(?))', JSON.stringify(names.slice(a, a + 4 * FORM_BATCH)));
     }
     q('UPDATE uses_rows SET sid = ? WHERE module = ? AND sid = ?', set, module, cur.base);
     q('UPDATE uses_names SET sid = ? WHERE module = ? AND sid = ?', set, module, cur.base);
-    for (const [id, , data] of p.kept) if (data) q('UPDATE uses_rows SET data = ? WHERE id = ?', data, id);
+    writeMoved(q, p.kept);
   }
   q('DELETE FROM uses_gone WHERE module = ? AND sid = ?', module, set);
   return p.ok ? p.work : 0;
@@ -224,9 +320,12 @@ export function usesCurrentEvent(module, c) {
 export function usesFollow(q, s, module, before, { rebuilding = false, append }) {
   let made = null; const branches = []; const on = new Set();
   if (!rebuilding) {
-    const next = () => usesSettle(q, s, module).find((x) => x.branch != null && !on.has(x.branch));
-    for (let c = next(); c; c = next()) { on.add(c.branch); append(usesCurrentEvent(module, c), c.plan); branches.push(c.set); }
-    const c = usesSettle(q, s, module).find((x) => x.branch == null);
+    // (settled again after each append, which changes what is ready; the last settling serves the main line too, as nothing
+    // changed after it: a large set is planned and digested once fewer)
+    let all = usesSettle(q, s, module);
+    const next = () => all.find((x) => x.branch != null && !on.has(x.branch));
+    for (let c = next(); c; c = next()) { on.add(c.branch); append(usesCurrentEvent(module, c), c.plan); branches.push(c.set); all = usesSettle(q, s, module); }
+    const c = all.find((x) => x.branch == null);
     if (c) { append(usesCurrentEvent(module, c), c.plan); made = c.set; }
   }
   const kept = keptUsesSets(s, module);
