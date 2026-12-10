@@ -12,7 +12,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from './config.mjs';
 import { base, notRecorded, serviceSend, serviceView } from './stateservice.mjs';
-import { recordStore } from './recordstore.mjs';
+import { dropNote, recordStore } from './recordstore.mjs';
 import { JOB } from './round.mjs';
 import { jobKey } from './jobevents.mjs';
 import { fail, git } from './util.mjs';
@@ -101,8 +101,7 @@ function armPurposeStop(store, issue, records, nowIso, actor) {
   const fired = list.find((n) => n && n.kind === 'stop-after-purpose');
   if (!fired) return null;
   store.writeRecord(issue, records, 'stop', { stopped: true, words: fired.words || `stop at the end of the ${fired.purpose ? `"${fired.purpose}" ` : ''}purpose`, since: nowIso, by: actor || 'the owner' });
-  const rest = list.filter((n) => n !== fired);
-  store.writeRecord(issue, records, 'standing-notes', Array.isArray(nd?.notes) ? { ...nd, notes: rest } : rest);
+  dropNote(store, fired);
   return fired;
 }
 

@@ -306,6 +306,12 @@ export class P4StateProduct extends DurableObject {
   // events in one turn can carry the same time: the order is the sequence number, the time only a stamp.
   stamp() { return new Date().toISOString(); }
 
+  // A record's version: the seq and time of its last write and that event's actor (0 and nulls where it was never written).
+  recordVersion(key) {
+    const r = this.sql.exec('SELECT r.seq, r.at, e.actor FROM records r LEFT JOIN events e ON e.seq = r.seq WHERE r.key = ?', key).toArray()[0];
+    return { seq: r?.seq ?? 0, at: r?.at ?? null, by: r?.actor ?? null };
+  }
+
   async append(role, input) {
     const { key, kind, body = {}, actor = null } = input || {};
     if (typeof key !== 'string' || key.length < 8 || key.length > 200) return json({ error: 'an idempotency key of 8 to 200 characters is needed' }, 400);
@@ -320,6 +326,16 @@ export class P4StateProduct extends DurableObject {
     const had = this.sql.exec('SELECT seq, at, hash, kind, body FROM events WHERE key = ?', key).toArray()[0];
     if (had && had.hash !== hash && sameOpening(had, kind, body)) return json({ seq: had.seq, at: had.at, duplicate: true });
     if (had) return had.hash === hash ? json({ seq: had.seq, at: had.at, duplicate: true }) : json({ error: `key ${key} was used for a different event (seq ${had.seq})` }, 409);
+    // A record write may name the version of the record it was made from (`base`: the seq of the record's last write, 0 for a
+    // record never written). Where the record has moved on since, the write is refused and nothing is written: the writer read
+    // an older copy, and writing it whole would drop what was written between (civicsmith, 10 Dec: 54 notice entries lost to a
+    // hand write made from a copy read before them). A write with no base is taken as before. Checked here, in the one
+    // synchronous step, after the duplicate answer above: a write already taken, sent again, is still that write.
+    if (kind === 'record.put' && input.base != null) {
+      if (!Number.isInteger(input.base) || input.base < 0) return json({ error: 'a record write\'s base is the seq of the record as it was read (0 where it was not written)' }, 400);
+      const cur = this.recordVersion(body.key);
+      if (cur.seq !== input.base) return json({ error: `the ${body.key} record changed since it was read (seq ${input.base}): it is at seq ${cur.seq}${cur.at ? `, written at ${cur.at}${cur.by ? ` by ${cur.by}` : ''}` : ''}; nothing is written`, conflict: true, record: body.key, base: input.base, seq: cur.seq, at: cur.at, by: cur.by }, 409);
+    }
     const received = this.stamp();
     const at = input.at || received;
     // The views fold in sequence order; an imported event older than the newest would put the log out of time order.
@@ -509,6 +525,8 @@ export class P4StateProduct extends DurableObject {
         }
         case 'GET /records': {
           if (q.key) { const r = this.sql.exec('SELECT key, data, seq, at FROM records WHERE key = ?', q.key).toArray()[0]; return r ? json({ ...r, data: JSON.parse(r.data) }) : json({ error: `no record ${q.key}` }, 404); }
+          // ?versions=on: each record with its version (seq, at, by), for a writer that sends it back as its write's base
+          if (['on', '1', 'true'].includes(q.versions)) return json({ versions: 1, records: Object.fromEntries(this.sql.exec('SELECT r.key, r.data, r.seq, r.at, e.actor FROM records r LEFT JOIN events e ON e.seq = r.seq').toArray().map((r) => [r.key, { data: JSON.parse(r.data), seq: r.seq, at: r.at, by: r.actor ?? null }])) });
           return json(Object.fromEntries(this.sql.exec('SELECT key, data FROM records').toArray().map((r) => [r.key, JSON.parse(r.data)])));
         }
         case 'GET /state': return json(s);
