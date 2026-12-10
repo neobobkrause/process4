@@ -1723,3 +1723,19 @@ test('clock', (t) => {
   // Temporal is not a global of Node 22: still the checker's complaint
   assert.ok(r.outside.some((o) => o.rule === 'S4' && o.file === 'test/u/u.test.mjs' && o.line === 12), places(r).join('; '));
 });
+
+test('a member set by this.x = in more than one place is its own item at each; unlisted, it is named, not left unnamed', () => {
+  const cls = 'export class C {\n  constructor() { this.count = 0; this.label = \'\'; }\n  reset() { this.count = 0; }\n}\n';
+  // listed: a read of count is a use of C#count alone, not of the method that sets it again
+  const listed = usesOf(read(caseProduct({ 'src/p/index.mjs': cls, 'src/u/index.mjs': "import { C } from '../p/index.mjs';\nexport function f() { return new C().count; }\n" }, { order: ['p', 'u'] }), 'u'));
+  assert.ok(listed.includes('p:C#count read'), listed.join('; '));
+  assert.ok(!listed.some((u) => u.startsWith('p:C#reset')), listed.join('; '));
+  // outside the interface files: each member by its own name
+  const unlisted = usesOf(read(caseProduct({
+    'src/p/impl.mjs': cls,
+    'src/p/index.mjs': "import { C } from './impl.mjs';\n/** @returns {C} */\nexport function make() { return new C(); }\n",
+    'src/u/index.mjs': "import { make } from '../p/index.mjs';\nexport function f() { const c = make(); return [c.count, c.label]; }\n",
+  }, { order: ['p', 'u'] }), 'u'));
+  for (const u of ['p:src/p/impl.mjs:count read', 'p:src/p/impl.mjs:label read']) assert.ok(unlisted.includes(u), unlisted.join('; '));
+  assert.ok(!unlisted.some((u) => /\(unnamed\)/.test(u)), unlisted.join('; '));
+});

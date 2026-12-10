@@ -1479,9 +1479,9 @@
       "path": "process/areas/research-notices.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 681,
+      "bytes": 906,
       "header": null,
-      "lines": 9,
+      "lines": 12,
       "last_section": null,
       "homes": [
         {
@@ -1498,6 +1498,11 @@
           "subject": "Uses data and notices: is telling per push?",
           "line": 8,
           "key": "process/areas/research-notices.md§uses data and notices is telling per push"
+        },
+        {
+          "subject": "The reader and class members set by `this.x =`",
+          "line": 11,
+          "key": "process/areas/research-notices.md§the reader and class members set by this x"
         }
       ]
     },
