@@ -162,12 +162,22 @@ test('notify tells the users of a changed item, found in their uses files: their
   assert.deepEqual(day, { module: 'dates', item: 'Day', found: 'means', changes: ['bound changed'], why: null, route: 'direct',
     places: ['src/orders/index.mjs:6 orderDay'], before: { bounds: ['n: whole number, 1 to 31'] }, after: { bounds: ['n: whole number, 1 to 30'] } });
   assert.deepEqual(uses.map((u) => u.item).sort(), ['Day', 'parseDay']);
-  // Run again for the same merge: its own entries and its own comments are rewritten, not doubled.
+  // Run again for the same merge: its own entries are rewritten, not doubled; the notice's comment, there already as
+  // it should be, is not written again, and the printout says so.
   const count = gh.s.comments.length;
+  const bodies = gh.s.comments.filter((c) => c.on === 7).map((c) => c.body);
+  const writes = [];
+  const [add, edit] = [gh.addComment, gh.editComment];
+  gh.addComment = (slug, n, body) => { writes.push(body); return add(slug, n, body); };
+  gh.editComment = (slug, id, body) => { writes.push(body); return edit(slug, id, body); };
+  out.length = 0;
   notifyCmd(ctx, 7);
   assert.equal(waitingWork(gh).work.length, 3);
   assert.equal(gh.s.comments.length, count);
   assert.deepEqual(noticeComments(gh, 7), notices);
+  assert.deepEqual(gh.s.comments.filter((c) => c.on === 7).map((c) => c.body), bodies);
+  assert.deepEqual(writes.filter((b) => parseBlock(b, NOTICE_MARK)), []);
+  assert.match(out.join('\n'), /the notice from dates is written on pull request 7 \(1 comment\(s\); 0 written now, the rest there already, unchanged\)/);
 });
 
 // G1 of simulator-findings-07dec: on a store product the waiting work is the store's record, which next-job, open and
@@ -724,7 +734,7 @@ test('a notice too large for one comment is written in parts, each under the lim
   const parts = noticeParts('dates', 7, users);
   assert.ok(parts.length >= 3);
   assert.deepEqual(parts.map((p) => p.part), parts.map((_, i) => i + 1));
-  for (const p of parts) assert.ok(block(NOTICE_MARK, p).length < NOTICE_LIMIT);
+  for (const p of parts) assert.ok(block(NOTICE_MARK, p, '', 0).length < NOTICE_LIMIT); // as written, on one line
   // Written as comments on the merged pull request and read back for each module: every reason, in order.
   const gh = fakeGitHub();
   writeNotice(gh, 'o/product', 7, 'dates', users);
@@ -754,7 +764,7 @@ test('one user\'s reason too large for a comment even without its words is cut t
   const small = { module: 'dates', item: 'e2', changes: ['removed'], places: [{ file: 'src/orders/index.mjs', side: 'code', line: 1 }] };
   const users = [['orders', [huge, small]], ['report', [small]]];
   const parts = noticeParts('dates', 7, users);
-  for (const p of parts) assert.ok(block(NOTICE_MARK, p).length < NOTICE_LIMIT);
+  for (const p of parts) assert.ok(block(NOTICE_MARK, p, '', 0).length < NOTICE_LIMIT); // as written, on one line
   const gh = fakeGitHub();
   writeNotice(gh, 'o/product', 7, 'dates', users);
   const read = (module) => noticeReasons(gh, 'o/product', { module, kind: 'notice', from: 'dates', merged: 7 });
@@ -762,6 +772,116 @@ test('one user\'s reason too large for a comment even without its words is cut t
   assert.deepEqual(cut, { module: 'dates', whole: 'a reason of orders in the notice from dates (pull request 7) is too large for one comment even without its before and after; the whole module\'s tests run' });
   assert.deepEqual(kept, small);
   assert.deepEqual(read('report'), [small]);
+});
+
+// A fake GitHub that counts the comments added and edited.
+const countingGitHub = () => {
+  const gh = fakeGitHub();
+  const writes = { added: 0, edited: 0 };
+  const [add, edit] = [gh.addComment, gh.editComment];
+  gh.addComment = (...a) => { writes.added += 1; return add(...a); };
+  gh.editComment = (...a) => { writes.edited += 1; return edit(...a); };
+  return { gh, writes };
+};
+
+test('a notice or a job block written a second time the same writes no comment; one stopped part way goes on from where it stopped', () => {
+  const reason = (i) => ({ module: 'dates', item: `e${i}`, changes: ['bound changed'], places: [`src/orders/index.mjs:${i}`], before: { bounds: ['x'.repeat(3000)] }, after: { bounds: ['y'] } });
+  const users = [['orders', Array.from({ length: 50 }, (_, i) => reason(i))], ['report', [reason(99)]]];
+  const { gh, writes } = countingGitHub();
+  const first = writeNotice(gh, 'o/product', 7, 'dates', users);
+  assert.ok(first.parts >= 3);
+  assert.deepEqual([first.written, first.emptied, writes], [first.parts, 0, { added: first.parts, edited: 0 }]);
+  const bodies = gh.s.comments.map((c) => c.body);
+  assert.deepEqual(writeNotice(gh, 'o/product', 7, 'dates', users), { parts: first.parts, written: 0, emptied: 0 });
+  assert.deepEqual(writes, { added: first.parts, edited: 0 });
+  assert.deepEqual(gh.s.comments.map((c) => c.body), bodies);
+  // A run stopped after its first comment: the run after it adds only the comments still missing.
+  const stopped = countingGitHub();
+  const add = stopped.gh.addComment;
+  stopped.gh.addComment = (...a) => { if (stopped.gh.s.comments.length) throw new Error('GitHub: secondary rate limit'); return add(...a); };
+  assert.throws(() => writeNotice(stopped.gh, 'o/product', 7, 'dates', users), /could not write the notice from dates on pull request 7: GitHub: secondary rate limit; nobody is told/);
+  stopped.gh.addComment = add;
+  assert.deepEqual(writeNotice(stopped.gh, 'o/product', 7, 'dates', users), { parts: first.parts, written: first.parts - 1, emptied: 0 });
+  assert.deepEqual(stopped.gh.s.comments.map((c) => c.body), bodies);
+  // A changed notice writes only the parts that differ: here the last, which alone holds report.
+  writes.added = 0;
+  assert.deepEqual(writeNotice(gh, 'o/product', 7, 'dates', [users[0], ['report', [reason(100)]]]), { parts: first.parts, written: 1, emptied: 0 });
+  assert.deepEqual(writes, { added: 0, edited: 1 });
+  // A job block and its spilled parts, the same way; and what was not written is not put back by undo.
+  const job = countingGitHub();
+  const dataWith = (uses) => ({ module: 'orders', work: ['R1'], kind: 'told', uses });
+  const { bodies: blocks, spilled } = jobBlockBodies(dataWith, '', [], users[0][1].map((r) => ({ ...r, note: 'z'.repeat(6000) })));
+  assert.ok(spilled >= 2);
+  writeJobBlock(job.gh, 'o/product', 20, blocks, job.gh.comments('o/product', 20));
+  assert.deepEqual(job.writes, { added: blocks.length, edited: 0 });
+  const undo = writeJobBlock(job.gh, 'o/product', 20, blocks, job.gh.comments('o/product', 20));
+  undo();
+  assert.deepEqual(job.writes, { added: blocks.length, edited: 0 });
+});
+
+test('the comments written before, their JSON indented, read the same as those written now on one line; a second run rewrites them and empties a part no longer needed', () => {
+  const reason = (i) => ({ module: 'dates', item: `e"${i}\n\`\`\``, changes: ['bound changed'], places: [`src/orders/index.mjs:${i}`], before: { bounds: ['x'.repeat(2000)] }, after: { bounds: ['y'.repeat(2000)] } });
+  const reasons = Array.from({ length: 40 }, (_, i) => reason(i));
+  const read = (gh, module) => noticeReasons(gh, 'o/product', { module, kind: 'notice', from: 'dates', merged: 7 });
+  // As an earlier notify wrote it: six parts, each indented, the first holding report.
+  const { gh, writes } = countingGitHub();
+  const earlier = [{ report: [reason(99)] }, ...[0, 1, 2, 3, 4].map((p) => ({ orders: reasons.slice(p * 8, p * 8 + 8) }))].map((us, p) => ({ from: 'dates', merged: 7, part: p + 1, users: us }));
+  for (const p of earlier) gh.addComment('o/product', 7, block(NOTICE_MARK, p));
+  assert.ok(gh.s.comments.every((c) => c.body.split('\n').length > 10 && c.body.length < NOTICE_LIMIT));
+  const before = [read(gh, 'orders'), read(gh, 'report')];
+  assert.deepEqual(before, [reasons, [reason(99)]]);
+  // The same notice written now: on one line, in fewer parts, over the same comments; the part left over is emptied.
+  const users = [['report', [reason(99)]], ['orders', reasons]];
+  const parts = noticeParts('dates', 7, users);
+  assert.equal(parts.length, 4);
+  writes.added = 0;
+  assert.deepEqual(writeNotice(gh, 'o/product', 7, 'dates', users), { parts: 4, written: 4, emptied: 2 });
+  assert.deepEqual(writes, { added: 0, edited: 6 });
+  assert.ok(gh.s.comments.every((c) => c.body.split('\n').length === 5 && c.body.length < NOTICE_LIMIT));
+  assert.deepEqual(noticeComments(gh, 7).map((d) => [d.part, Object.keys(d.users)]), [[1, ['report']], [2, ['orders']], [3, ['orders']], [4, ['orders']], [5, []], [6, []]]);
+  assert.deepEqual([read(gh, 'orders'), read(gh, 'report')], before);
+  // and once more: nothing is written
+  assert.deepEqual(writeNotice(gh, 'o/product', 7, 'dates', users), { parts: 4, written: 0, emptied: 0 });
+  // A job block's spilled parts: indented as before or on one line as now, the block reads back the same `uses`.
+  const dataWith = (uses) => ({ module: 'orders', work: ['R1'], kind: 'told', uses });
+  const { bodies, spilled } = jobBlockBodies(dataWith, '', [], reasons.map((r) => ({ ...r, note: 'z'.repeat(5000) })));
+  assert.ok(spilled >= 2 && bodies.slice(1).every((b) => b.split('\n').length === 5));
+  assert.ok(bodies[0].split('\n').length > 50); // the job block itself is indented as before
+  const indented = [bodies[0], ...bodies.slice(1).map((b) => block(USES_MARK, parseBlock(b, USES_MARK).data))];
+  assert.ok(indented.slice(1).every((b, i) => b.length > bodies[i + 1].length));
+  const asComments = (bs) => bs.map((body, id) => ({ id, body }));
+  assert.deepEqual(jobBlockOf(asComments(indented)).data, jobBlockOf(asComments(bodies)).data);
+  assert.equal(jobBlockOf(asComments(bodies)).data.uses.length, 40);
+});
+
+test('a notice of 20,000 reasons is fitted to its comments in well under a second, each under the limit, in fewer comments than indented', () => {
+  // A place outside the standard in each of 20,000 reasons, for one user.
+  const reason = (i) => ({ module: 'dates', item: `item${i}`, found: ['its means'], changes: ['bound changed'], outside: `no-deep-import src/orders/file${i % 400}.mjs:${i}`, places: [`src/orders/file${i % 400}.mjs:${i}`] });
+  const reasons = Array.from({ length: 20000 }, (_, i) => reason(i));
+  const t = process.hrtime.bigint();
+  const parts = noticeParts('dates', 7, [['orders', reasons]]);
+  const ms = Number(process.hrtime.bigint() - t) / 1e6;
+  assert.ok(ms < 500, `${ms} ms`);
+  const bodies = parts.map((p) => block(NOTICE_MARK, p, '', 0));
+  assert.ok(bodies.every((b) => b.length < NOTICE_LIMIT));
+  // 62 comments; indented, the same reasons took 107 (the packing before this change)
+  assert.equal(parts.length, 62);
+  // each part is as full as it can be: the next part's first reason would not have fitted
+  parts.slice(0, -1).forEach((p, i) => assert.ok(bodies[i].length + JSON.stringify(parts[i + 1].users.orders[0]).length + 1 >= NOTICE_LIMIT));
+  assert.deepEqual(parts.flatMap((p) => p.users.orders), reasons);
+  // written and read back whole; a second writing writes nothing
+  const { gh, writes } = countingGitHub();
+  assert.deepEqual(writeNotice(gh, 'o/product', 7, 'dates', [['orders', reasons]]), { parts: 62, written: 62, emptied: 0 });
+  assert.deepEqual(gh.s.comments.map((c) => c.body), bodies);
+  assert.deepEqual(noticeReasons(gh, 'o/product', { module: 'orders', kind: 'notice', from: 'dates', merged: 7 }), reasons);
+  writeNotice(gh, 'o/product', 7, 'dates', [['orders', reasons]]);
+  assert.deepEqual(writes, { added: 62, edited: 0 });
+  // a job block's spilled parts, the same reasons: fitted as fast, each under the limit
+  const t2 = process.hrtime.bigint();
+  const job = jobBlockBodies((uses) => ({ module: 'orders', work: ['R1'], kind: 'told', uses }), '', [], reasons);
+  assert.ok(Number(process.hrtime.bigint() - t2) / 1e6 < 1000);
+  assert.ok(job.spilled >= 50 && job.bodies.every((b) => b.length < NOTICE_LIMIT));
+  assert.deepEqual(jobBlockOf(job.bodies.map((body, id) => ({ id, body }))).data.uses, reasons);
 });
 
 test('notify runs once for each module the merge changed, in module order', () => {

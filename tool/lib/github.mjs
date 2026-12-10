@@ -2,9 +2,10 @@
 import { basename } from 'node:path';
 import { fail, gh as realGh } from './util.mjs';
 
-// A machine-readable comment: the hidden mark, one fenced JSON block, then any plain words.
-export const block = (mark, data, words = '') =>
-  `<!-- ${mark} -->\n\`\`\`json\n${JSON.stringify(data, null, 2)}\n\`\`\`\n${words ? `\n${words.trim()}\n` : ''}`;
+// A machine-readable comment: the hidden mark, one fenced JSON block, then any plain words. `indent` 0 writes the JSON on
+// one line, for the comments that hold many reasons (noticecomments.mjs); parseBlock reads either form.
+export const block = (mark, data, words = '', indent = 2) =>
+  `<!-- ${mark} -->\n\`\`\`json\n${JSON.stringify(data, null, indent)}\n\`\`\`\n${words ? `\n${words.trim()}\n` : ''}`;
 
 export function parseBlock(body, mark) {
   if (typeof body !== 'string' || body.split('\n')[0].trim() !== `<!-- ${mark} -->`) return null;
