@@ -195,13 +195,14 @@ test('on a store product notify writes the waiting work to the store\'s record, 
   const call = svc.call;
   ctx.serviceCall = (cfg, path, o = {}) => { if (o.body?.kind === 'record.put') { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; } return call(cfg, path, o); };
   assert.throws(() => notifyCmd(ctx, 7), (e) => e instanceof Fail && e.notRecorded
-    && /wrote the notices of pull request 7 on GitHub, but the store did not record the waiting-work record .*run the same command again once the store answers/.test(e.message));
+    && /sent the reasons of the notices of pull request 7 to the store, but the store did not record the waiting-work record .*run the same command again once the store answers/.test(e.message));
   assert.equal(stored(), undefined);
   assert.ok(!svc.log.some((e) => e.kind === 'notify.done'), 'the store holds the fan-out owed until all of it is recorded');
   ctx.serviceCall = call;
   out.length = 0;
   assert.equal(notifyCmd(ctx, 7), 0);
-  assert.deepEqual(stored().work, [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7 }, { module: 'report', kind: 'notice', from: 'dates', merged: 7 }]);
+  // (the store takes a notice's reasons, so each entry names its set there: noticestore.test.mjs)
+  assert.deepEqual(stored().work.map(({ reasons, digest, ...w }) => w), [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7, store: true }, { module: 'report', kind: 'notice', from: 'dates', merged: 7, store: true }]);
   assert.equal(gh.s.issues.length, 0, 'no GitHub shared-state issue is made or written');
   assert.equal(waitingWork(gh), undefined);
   assert.match(out.join('\n'), /waiting work: orders \(notice from dates\), report \(notice from dates\)/);

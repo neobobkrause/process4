@@ -72,7 +72,7 @@ Where ARCH records the tranche's scope (the design, part 2, section 3), `scope` 
     "sessions": [ { "number": 1, "session": "session_01F", "live": true, "copy": null } ] } ] }
 ```
 
-**Waiting work.** What is placed against a module for its next job: a notice, a walk flaw, a flaw another module's job reported, and each interface change ARCH names in the work it places (`meaning`: the item, and one line of what it was and is now; the design, part 2, section 7). A requirement not yet met is not here; it is read from the requirements file. A notice's uses are not kept here but in the notice comments on the merged provider's pull request (section 5). `open --module` copies a module's entries into its job block, reading each notice's uses from those comments, and takes them out of this record. An entry that carries `uses` is read as it is.
+**Waiting work.** What is placed against a module for its next job: a notice, a walk flaw, a flaw another module's job reported, and each interface change ARCH names in the work it places (`meaning`: the item, and one line of what it was and is now; the design, part 2, section 7). A requirement not yet met is not here; it is read from the requirements file. A notice's uses are not kept here: its entry names them, in the store where it carries `"store": true` with `reasons`, their count, and `digest`, else in the notice comments on the merged provider's pull request (section 5). `open --module` copies a module's entries into its job block, a store entry as its pointer, any other with its uses read from those comments, and takes them out of this record. An entry that carries `uses` is read as it is.
 
 ```json
 { "work": [

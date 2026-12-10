@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { CONFIG_FILE, fetchLine, loadConfig, loadModules, needConfig, ownerOf, readAt, requiredCheck, requirementsFile } from './config.mjs';
 import { block, parseBlock } from './github.mjs';
 import { NOTICE_LIMIT, jobBlockBodies, noticeReasons, writeJobBlock } from './noticecomments.mjs';
+import { firstReasons, guardReason, pointer, sendCarried, storeNotices } from './noticestore.mjs';
 import {
   HANDOVER_MAX, PROCESS_RECORDS, PRODUCT_RECORDS, checkKey, laneRefusal, liveNotes,
   noteEnded, parseRecordFile, readRecords,
@@ -509,8 +510,32 @@ function printJob(ctx, cfg, pr) {
   if (!job) return;
   ctx.log('job block:');
   ctx.log(JSON.stringify(job.data, null, 2));
+  printStoreNotices(ctx, pr, job.data);
   ctx.log('starting instructions:');
   ctx.log(jobText(ctx, cfg, { module: job.data.module, branch: pr.head.ref, url: pr.html_url }));
+}
+
+// The most reasons of one notice `open` prints where they are in the store, and the most characters of each;
+// `related <pr> --reasons` prints all, whole.
+export const PRINT_REASONS = 40;
+export const PRINT_REASON_CHARS = 400;
+// A block's notices whose reasons are in the store (noticestore.mjs): for each, its provider, merged pull request and count,
+// then its first reasons without their before and after, each cut to a line's length, and one line for the rest, so a large
+// notice does not fill the job's session. Only the set's first pieces are read (firstReasons). A set the store does not
+// give is said, as every reader reads it: the whole module's tests run.
+function printStoreNotices(ctx, pr, data) {
+  for (const n of storeNotices(data)) {
+    const got = firstReasons(ctx, n, data.module, PRINT_REASONS);
+    if (got.why) { ctx.log(`note: the reasons from ${n.from} (pull request ${n.merged}) could not be read from the store (${got.why}); the whole module's tests run`); continue; }
+    ctx.log(`notice from ${n.from} (pull request ${n.merged}): ${got.count} reason(s), in the store${got.reasons.length ? `; the first ${got.reasons.length}, without their before and after:` : ''}`);
+    for (const r of got.reasons) {
+      const { before, after, ...rest } = r;
+      const line = JSON.stringify(rest);
+      ctx.log(`  ${line.length > PRINT_REASON_CHARS ? `${line.slice(0, PRINT_REASON_CHARS)} ... (${line.length} characters)` : line}`);
+    }
+    if (got.count > got.reasons.length) ctx.log(`  and ${got.count - got.reasons.length} more`);
+    ctx.log(`  p4 related ${pr.number} lists the tests these reasons choose; p4 related ${pr.number} --reasons prints every reason whole`);
+  }
 }
 
 // At a restart — a version move, an account switch, or a block that ended — a job's branch is brought onto its base's
@@ -621,9 +646,11 @@ export function open(ctx, a) {
   // Each notice's reasons for this module: from its entry where it carries them, else from the notice comments on its
   // merged pull request (noticecomments.mjs).
   const comments = new Map();
-  const reasons = notices.map((w) => noticeReasons(ctx.gh, ctx.slug, w, comments));
+  // A notice whose reasons are in the store (its entry says `store`) is copied as its pointer, with one guard reason, and no
+  // reason is read (noticestore.mjs).
+  const reasons = notices.map((w) => (w.store === true ? [guardReason(w.from)] : noticeReasons(ctx.gh, ctx.slug, w, comments)));
   // The notices the job carries, by provider and merged pull request, so a re-run of notify knows it has them (no repeats).
-  if (notices.length) job.notices = notices.map((w) => ({ from: w.from, merged: Number(w.merged) }));
+  if (notices.length) job.notices = notices.map((w) => (w.store === true ? pointer(w.from, w.merged, w) : { from: w.from, merged: Number(w.merged) }));
   const bodies = jobBlockComments(job, notices, reasons);
   const n = Number(name.match(JOB)[2]);
   const pr = had || ctx.gh.createPR(ctx.slug, { head: name, base, title: `${module}: job ${n}`, body: `The job for ${module}. Its work is in the job block below.`, draft: true });
@@ -634,6 +661,7 @@ export function open(ctx, a) {
   // import/reconcile send and collapses to one event; the live-only metadata (the job's kind, the acting session that started
   // it) rides its own separate keys, so it never collides with the shared fact ("Decision: B", 4 Dec 2026).
   sendOpened(ctx, pr.number, module, job.kind, did, pr.head?.sha);
+  sendCarried(ctx, pr.number, module, job.notices, { did }); // which sets this job answers, so the store keeps them until it ends
   if (mine.length) {
     store.writeRecord(issue, records, 'waiting-work', { ...records['waiting-work'].data, work: waiting.filter((w) => w.module !== module) }, undefined, { did });
   }
@@ -659,6 +687,7 @@ function recordOpened(ctx, cfg, pr, module) {
   if (!jb) return;
   const did = `pull request ${pr.number} for ${module} is open`;
   sendOpened(ctx, pr.number, module, jb.kind || 'ordinary', did, pr.head?.sha);
+  if (pr.state === 'open') sendCarried(ctx, pr.number, module, jb.notices, { did });
   const store = recordStore(ctx);
   const { issue, records } = store.readRecords();
   const work = records['waiting-work']?.data?.work || [];

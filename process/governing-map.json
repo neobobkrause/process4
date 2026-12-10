@@ -55,12 +55,12 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29267,
+      "bytes": 30465,
       "header": {
-        "lines": 70,
+        "lines": 71,
         "last": "4. The commands"
       },
-      "lines": 70,
+      "lines": 71,
       "last_section": "4. The commands",
       "homes": [
         {
@@ -296,7 +296,7 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 12843,
+      "bytes": 12988,
       "header": {
         "lines": 123,
         "last": "8. Unproven, and not settled here"
@@ -335,7 +335,7 @@
       "path": "build/05b-pull-request-comments.md",
       "group": "build",
       "kind": "section",
-      "bytes": 9726,
+      "bytes": 11453,
       "header": {
         "lines": 65,
         "last": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's"
@@ -354,7 +354,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5687,
+      "bytes": 5762,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -1787,7 +1787,7 @@
       "path": "process/areas/research-store.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 7831,
+      "bytes": 7836,
       "header": null,
       "lines": 77,
       "last_section": null,
@@ -3338,9 +3338,9 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 22435,
+      "bytes": 22570,
       "header": null,
-      "lines": 210,
+      "lines": 211,
       "last_section": null,
       "homes": [
         {

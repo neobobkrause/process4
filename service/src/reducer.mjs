@@ -145,6 +145,7 @@
 // before.
 import { step } from './transition.mjs';
 import { applyIface, ifaceValid } from './iface.mjs';
+import { applyCarried, applyReasons, carriedEnded, carriedValid, clearedValid, reasonsValid } from './noticereasons.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
 export const REDUCER_VERSION = 19;
@@ -186,6 +187,11 @@ export const KINDS = new Set([
   // An interface record (design part 2 §10 rule 6; iface.mjs): a cache of one module's means, kept as a small index while live.
   // Additive: an earlier log never holds one, so no refold is needed.
   'iface.record',
+  // A notice's full reasons (noticereasons.mjs): one told module's set for one merge and provider, as pieces of text, kept as
+  // a small index; and which job carries which set. Additive: an earlier log never holds one, so no refold is needed.
+  'notice.reasons', 'notice.carried',
+  // The notices of a module cleared from the waiting work unanswered (its conversion merged): their sets go (noticereasons.mjs).
+  'notice.cleared',
 ]);
 
 export const initial = () => ({
@@ -551,6 +557,9 @@ export function validate(kind, b) {
       'uses.migrated: {tip: a commit, main: a commit or null, modules: a count}'); break;
     case 'uses.unmigrated': req(typeof b.tip === 'string' && HEX.test(b.tip), 'uses.unmigrated: {tip: a commit}'); break;
     case 'iface.record': ifaceValid(b); break;
+    case 'notice.reasons': reasonsValid(b); break;
+    case 'notice.carried': carriedValid(b); break;
+    case 'notice.cleared': clearedValid(b); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -790,6 +799,7 @@ export function apply(s, ev) {
       // job.mergedby already set, else the event's actor — and it never overwrites an already-set value with null. An old
       // job.merged {pr, by} still folds by its own `by`.
       j.state = 'merged'; j.merged_at = at; j.merged_by = b.by || j.merged_by || ev.actor; j.merge_bound = b.bound || 'exact';
+      carriedEnded(s, b.pr); // the notices' sets it carried are answered (noticereasons.mjs)
       recordMerge(s, j, at); // v14: what this merge tells whom
       if (j.kind === 'conversion' && s.modules[j.module]) { s.modules[j.module].converted = true; s.modules[j.module].converted_at = at; }
       const unblocked = endBlocks(s, j.module, at);
@@ -823,6 +833,7 @@ export function apply(s, ev) {
       if (j.state === 'closed') { // idempotent
         if (nothing && !j.nothing_to_change) {
           j.nothing_to_change = true;
+          carriedEnded(s, b.pr);
           answer(s, j.module, at, 'nothing-to-change', b.pr);
           if (jobsOfModule(s, j.module)[0] === j) answered();
         }
@@ -830,7 +841,7 @@ export function apply(s, ev) {
       }
       j.state = 'closed'; j.closed_at = at; j.close_bound = b.bound || 'exact';
       if (nothing) answered();
-      if (b.nothing_to_change === true) { j.nothing_to_change = true; answer(s, j.module, at, 'nothing-to-change', b.pr); } // v14
+      if (b.nothing_to_change === true) { j.nothing_to_change = true; carriedEnded(s, b.pr); answer(s, j.module, at, 'nothing-to-change', b.pr); } // v14
       // The DONE predicate is fed (v10): a nothing-to-change close settles only where the store can prove DONE with nothing
       // else open; otherwise it lands in needs-work and a later round boundary proves it (fail-safe).
       if (s.modules[j.module]) routeStep(s, j.module, 'job.closed', b, { done: doneOf(s, j.module), has_other_open_work: hasOtherOpenWork(s, j.module, b.pr), session_liveness: livenessOf(s, j.session), converted: !!s.modules[j.module].converted }, ev, b.pr);
@@ -946,6 +957,9 @@ export function apply(s, ev) {
     case 'uses.unmigrated': s.uses_migrated = null; break;
     // an interface record: the newest of the module's kept as an index, its record in this event's body (iface.mjs)
     case 'iface.record': applyIface(s, ev); break;
+    // a notice's full reasons: the index of its pieces, their text in the events' bodies; and the job that carries a set
+    case 'notice.reasons': applyReasons(s, ev); break;
+    case 'notice.carried': applyCarried(s, ev); break;
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }
