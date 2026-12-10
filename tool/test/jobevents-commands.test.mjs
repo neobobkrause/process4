@@ -203,6 +203,30 @@ test('open sends a canonical job.opened plus separate job.kind and job.starter',
   }
 });
 
+test('open on a pull request whose opening the store holds in an older, wider body goes on (409 on job.opened is held)', () => {
+  // civicsmith capture, 10 Dec: `open --module capture` on pull request 1964 (opened 4 Dec by a tool that sent the kind and
+  // starter inside job.opened) exited 1 on the store's 409, printing no job block and merging no tranche work.
+  const root = makeRepo({ ...serviceFiles(), 'process/modules/orders.md': '- **R1** [met] one\n' });
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']);
+  const posted = [];
+  const records = { 'waiting-work': { data: { work: [] }, words: '' }, round: { data: {}, words: '' } };
+  const call = (_cfg, path, { method = 'GET', body } = {}) => {
+    if (method === 'GET' && /\/records$/.test(path)) return records;
+    if (method === 'GET' && /\/build-(states|plan)$/.test(path)) return {};
+    if (method === 'POST' && /\/events$/.test(path)) {
+      if (body.kind === 'job.opened') throw new Error(`the state service answered 409: key ${body.key} was used for a different event (seq 1869)`);
+      posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false };
+    }
+    throw new Error(`fake service: no ${method} ${path}`);
+  };
+  const { ctx } = ctxFor(root, gh, { serviceCall: call });
+  branch(ctx, 'job/orders/1');
+  assert.equal(open(ctx, { _: [], module: 'orders' }), 0);
+  assert.ok(posted.some((e) => e.kind === 'job.kind'), 'the rest of the opening is still sent');
+});
+
 test('ready with no test run needed tells the store as a pass, so the store can merge the job (audit 2, 1)', () => {
   const root = makeRepo(serviceFiles());
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });

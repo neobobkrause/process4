@@ -642,7 +642,9 @@ export function open(ctx, a) {
 }
 
 function sendOpened(ctx, n, module, kind, did, head = null) {
-  sendJobEvent(ctx, 'opened', n, { pr: n, module }, { did });
+  // held: an opening the store already holds under this key in an older tool's wider body (civicsmith capture, pull request
+  // 1964, opened 4 Dec: `open` on its restart was refused 409) is the same opening of the same pull request: recorded.
+  sendJobEvent(ctx, 'opened', n, { pr: n, module }, { did, held: true });
   sendJobEvent(ctx, 'kind', n, { pr: n, kind }, { did, held: true });
   sendJobEvent(ctx, 'starter', n, { pr: n, started_by: actingSession() }, { did, held: true });
   if (head) sendHead(ctx, n, head, { did }); // the head it opens at (the store decides, part 2)
