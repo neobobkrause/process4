@@ -238,12 +238,19 @@ export function context(name, overrides = {}) {
   // (pace.mjs, STOPPED_SHARES): the stop record, read through the product's record store.
   if (ctx.slug && existsSync(`${root}/process.json`)) {
     setStopProbe(() => !!recordStore(ctx).readRecords().records?.stop?.data?.stopped);
-    // And, where the state service holds a live roster, flexes the backstopped per-minute limits to it (pace.mjs flexedShare):
-    // the /statuses view as a role -> live-count map, read only when a request would otherwise wait, fail-safe to the static
-    // shares (liveNow swallows a throw, and liveFleet returns null for an empty/garbled answer).
+    // And, where the state service holds a live roster, flexes the backstopped limits (a minute and an hour) to it (pace.mjs
+    // flexedShare): the /statuses view as a role -> live-count map, read only when a request would otherwise wait, fail-safe to
+    // the static shares (liveNow swallows a throw, and liveFleet returns null for an empty/garbled answer). The view does not
+    // show lanes, so the live lanes are counted from the product's `lanes` record, one more read of the records (the read the
+    // stop probe makes); where that read fails or holds no such record, the lanes stay taken at their peak.
     const cfg = loadConfig(ctx.root);
     if (cfg?.state?.url || process.env.P4_STATE_URL) {
-      setLiveProbe(() => liveFleet(serviceView(cfg, 'statuses', {}, { call: ctx.serviceCall })));
+      setLiveProbe(() => {
+        const st = serviceView(cfg, 'statuses', {}, { call: ctx.serviceCall });
+        let lanes;
+        try { lanes = recordStore(ctx).readRecords().records?.lanes?.data; } catch { lanes = undefined; }
+        return liveFleet(st, lanes);
+      });
       // And hands out GitHub's six pushes a minute to the repository across the product's machines (pace.mjs, the push
       // lease): each push asks the service's one object, race-free. Any failure falls back to the role's static share.
       setPushLeaseProbe(({ slug, role }) => servicePushLease(cfg, slug, role, { call: ctx.serviceCall }));
@@ -252,15 +259,18 @@ export function context(name, overrides = {}) {
   return ctx;
 }
 
-// The live fleet pace.mjs flexes by: role -> live count from the state service's /statuses view. Roles the view does not
-// resolve (lanes, PROCESS) are left out, so pace.mjs takes them at their peak (an unseen role is assumed present, never
-// absent — conservative). Null for an empty or garbled answer, which keeps the static shares.
-export function liveFleet(st) {
+// The live fleet pace.mjs flexes by: role -> live count from the state service's /statuses view (walking sessions are its
+// live walk sessions), and the lanes from the `lanes` record's data where it is given whole ({ lanes: [...] }: its entries
+// with live true). PROCESS, and the lanes where the record is not given or is garbled, are left out, so pace.mjs takes them
+// at their peak (an unseen role is assumed present, never absent — conservative). Null for an empty or garbled answer,
+// which keeps the static shares.
+export function liveFleet(st, lanes) {
   if (!st || typeof st !== 'object' || (!st.roles && !st.counts)) return null;
   const r = st.roles || {};
   const c = st.counts || {};
   const m = { arch: r.arch ? 1 : 0, coordinator: r.coordinator ? 1 : 0, root: r.root ? 1 : 0, watcher: r.watcher ? 1 : 0, job: c.open_jobs, walker: c.walk_sessions };
   for (const k of Object.keys(m)) if (!Number.isFinite(m[k])) delete m[k];
+  if (lanes && typeof lanes === 'object' && Array.isArray(lanes.lanes) && lanes.lanes.every((l) => l && typeof l === 'object')) m.lane = lanes.lanes.filter((l) => l.live === true).length;
   return m;
 }
 

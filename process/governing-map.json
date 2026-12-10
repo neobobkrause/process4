@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24155,
+      "bytes": 24147,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -1929,9 +1929,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 2233,
+      "bytes": 2600,
       "header": null,
-      "lines": 25,
+      "lines": 28,
       "last_section": null,
       "homes": [
         {
@@ -1968,6 +1968,11 @@
           "subject": "**civicsmith's overnight tool faults (10 Dec)** — `host-description-10dec.md`:",
           "line": 23,
           "key": "process/areas/research-tool.md§civicsmith s overnight tool faults 10 dec host"
+        },
+        {
+          "subject": "**ARCH's fixed hour against a quiet fleet (10",
+          "line": 26,
+          "key": "process/areas/research-tool.md§arch s fixed hour against a quiet fleet"
         }
       ]
     },
@@ -2800,7 +2805,7 @@
       "path": "process/decisions/pacer.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3370,
+      "bytes": 3366,
       "header": null,
       "lines": 32,
       "last_section": null,
