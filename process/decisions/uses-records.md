@@ -22,3 +22,8 @@ had failed repeatedly and could not give real-world figures.
 "No! You had me start this measurement yesterday. We wasted 2 hours, it kept failing, and we gave up after you admitted that it wouldn't provide real world information any way.
 
 Decision: stop storing takes-in records"
+
+**ARCH's starting text names the migration's commands (10 December 2026; PR 752).** `uses migrate`, `uses verify`, `reconcile`
+and `state export` were not among the acts `arch.md` lists; an ARCH stopped over it on 9 Dec. They are named there now, the
+text no longer than before. The owner's words, in PROCESS #83's session, 10 December 2026: "Decision: name the migration
+commands in ARCH's starting text".

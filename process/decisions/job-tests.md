@@ -63,3 +63,9 @@ On a version move's re-tests (a move merges the new process version into each op
 no longer stood though no module code changed; options 0 no change, A a version-only change keeps the record, B trial
 refreshing an open job in place of replacing it): "Decision: A, and trial B" — 7 December 2026. A: a record stands for a
 head that differs from its commit only in the module's uses file or the process version `process.json` names.
+
+**The provider's placeholder in the job's starting text (10 December 2026).** `job.md` wrote `test --provider <module>`, and the
+tool fills every `<module>` of that text with the job's own module, so each job read its own name where the provider's
+belongs (civicsmith's admission job, 10 Dec: it did not use the flag, and the provider's failure was counted against it).
+The placeholder is now `<provider>`, which the tool leaves for the job. The owner's words, in PROCESS #83's session, 10
+December 2026: "Decision: write the provider's placeholder as <provider> in the job's starting text".
