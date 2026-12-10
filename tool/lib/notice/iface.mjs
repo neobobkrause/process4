@@ -18,7 +18,7 @@
 // them in memory: a form written out in full repeats the same parts on every path down to it.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { formKey, originOf } from './canon.mjs';
+import { formKey, originOf, settle } from './canon.mjs';
 import { readerVersion } from './ts.mjs';
 
 /**
@@ -74,7 +74,9 @@ function byReference(c, own, memo) {
       out.of = [...seen.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map((e) => e[1]);
     }
   }
-  memo.set(c, out);
+  // made of parts settled already and never changed after, it is settled (canon.mjs): the members above are ordered by
+  // their formKey, which on a form not kept is worked out along every path to a shared part (civicsmith, 10 Dec 2026)
+  memo.set(c, settle(out));
   return out;
 }
 
@@ -146,5 +148,6 @@ export function decodeRecord(r) {
     for (const [k, v] of Object.entries(p)) out[Array.isArray(p) ? Number(k) : k] = v && typeof v === 'object' ? ('$' in v ? r.texts[v.$] : dec(v['#'])) : v;
     return out;
   };
-  return dec(r.top);
+  // each part made once and never changed after: settled (canon.mjs), so comparing two records walks each part once
+  return settle(dec(r.top));
 }

@@ -37,12 +37,14 @@
 // conversion, neither a place outside the standard nor a module with no uses file is told for any change (hearsAny).
 // Each is told once, with the reasons of build text 5, section 5. A package's or the host's version bump tells no one
 // (the owner's Group 1-6 fold, G2).
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadTree } from './model.mjs';
 import { forEachNode, loadReader, makeStandardProgram, readerVersion, ts, typeText } from './ts.mjs';
 import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
-import { anyPart, formKey, render, same, standsIn, textsIn } from './canon.mjs';
+import { anyPart, FORM_TEXT_MAX, formKey, formSize, render, same, settle, standsIn, textsIn } from './canon.mjs';
+import { fitReason } from '../noticecomments.mjs';
 import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, transitiveReach, usesPath } from '../usesfile.mjs';
 
 /** The modules whose uses files this process has read (notify reports how many: a targeted read reads fewer). */
@@ -90,16 +92,31 @@ const admitsAll = (c) => !!c && typeof c === 'object' && !Array.isArray(c) && (c
  * (no stated type, or a stated `unknown`) and a narrower kind is stated after, and the item's code is unchanged or the
  * change is its module's conversion, only what the reader knows changed (describedBy). `known(before, after)` is the
  * canonical form before with each such part replaced by the kind stated at the same place after, so that only the other
- * differences are judged. Places are matched by field name, and lists item by item (the members of a union only where
- * both have as many). Worked out once for each pair of parts: a part kept once (canon.mjs) gives one part.
+ * differences are judged. Places are matched by field name, and lists item by item; the members of a union, only where
+ * both have as many, each with the member after that it is, else one it describes, else by place, and then ordered as
+ * canon.mjs orders a union's members (a member described can sort elsewhere: `any[] | "x"[]` stated `string[] | "x"[]`
+ * is written `"x"[] | string[]`). A part with nothing read as any value is itself. Worked out once for each pair of parts:
+ * a part kept once (canon.mjs) gives one part.
  */
 const KNOWN = new WeakMap(); // part before -> part after -> known
 export function known(b, a) {
   if (!b || !a || typeof b !== 'object' || typeof a !== 'object') return knownOf(b, a);
+  if (b === a || !readsAny(b)) return b; // nothing read as any value: nothing described
   if (!KNOWN.has(b)) KNOWN.set(b, new WeakMap());
   const byA = KNOWN.get(b);
-  if (!byA.has(a)) byA.set(a, knownOf(b, a));
+  // made of kept parts and never changed after, it is settled (canon.mjs), so its size and fingerprint are kept as theirs
+  if (!byA.has(a)) byA.set(a, settle(knownOf(b, a)));
   return byA.get(a);
+}
+/** Whether any part of a form is read as any value (admitsAll), each part looked at once. */
+const READS_ANY = new WeakMap();
+function readsAny(c) {
+  if (!c || typeof c !== 'object') return false;
+  if (READS_ANY.has(c)) return READS_ANY.get(c);
+  READS_ANY.set(c, false);
+  const r = admitsAll(c) || Object.values(c).some(readsAny);
+  READS_ANY.set(c, r);
+  return r;
 }
 function knownOf(b, a) {
   if (admitsAll(b) && a && typeof a === 'object' && !Array.isArray(a) && a.k !== undefined && !admitsAll(a)) return a;
@@ -107,8 +124,25 @@ function knownOf(b, a) {
   if (!b || !a || typeof b !== 'object' || typeof a !== 'object' || Array.isArray(a)) return b;
   if (b.k === 'union' && a.k === 'union' && b.of?.length !== a.of?.length) return b;
   const out = {};
-  for (const [k, v] of Object.entries(b)) out[k] = k in a ? known(v, a[k]) : v;
+  for (const [k, v] of Object.entries(b)) out[k] = k in a ? (k === 'of' && b.k === 'union' && a.k === 'union' ? knownMembers(v, a.of) : known(v, a[k])) : v;
   return out;
+}
+/** A union's members before, each read against the member after it is, else one it describes, else by place (known). */
+function knownMembers(bs, as) {
+  const left = [...as];
+  const pairs = new Array(bs.length);
+  const take = (fits) => bs.forEach((x, i) => {
+    if (pairs[i] !== undefined) return;
+    const j = left.findIndex((y) => y !== undefined && fits(x, y));
+    if (j >= 0) { pairs[i] = known(x, left[j]); left[j] = undefined; }
+  });
+  take((x, y) => same(x, y));
+  take((x, y) => same(known(x, y), y));
+  const rest = left.filter((y) => y !== undefined);
+  bs.forEach((x, i) => { if (pairs[i] === undefined) pairs[i] = known(x, rest.shift()); });
+  const byKey = new Map();
+  for (const x of pairs) byKey.set(formKey(x), x);
+  return [...byKey.entries()].sort((p, q) => (p[0] < q[0] ? -1 : 1)).map((e) => e[1]);
 }
 
 /**
@@ -130,6 +164,14 @@ export const describedBy = (b, a, conversion = false) => (conversion || b.code =
  */
 const SAMES = new WeakMap();
 let sameFiles = 0;
+/**
+ * The checker is not asked about a part whose written form, on either side, is larger than this (16 times FORM_TEXT_MAX,
+ * about a megabyte): such a part is taken to differ, the conservative answer, as its written forms already differ. An unnamed
+ * kind reached along many paths (an inferred return type whose members hold the same kinds, civicsmith, 10 Dec 2026) made
+ * the checker's identity and assignability questions run past the machine's memory: ten levels of three took 38 s and 3 GB,
+ * thirteen ran out at 8 GB. A part this large that only a name tells apart still tells, where it may not have had to.
+ */
+export const SAME_ASK_MAX = FORM_TEXT_MAX * 16;
 export function makeSame(treeB, treeA, moduleId) {
   if (!SAMES.has(treeB)) SAMES.set(treeB, new WeakMap());
   const byA = SAMES.get(treeB);
@@ -182,10 +224,14 @@ function buildSame(treeB, treeA, moduleId) {
       const eb = ib && exprsOf(name, sb.meta[name] ?? {}, simple, 'B'), ea = ia && exprsOf(name, sa.meta[name] ?? {}, simple, 'A');
       answers.set(name, { accepts: false, handsBack: false });
       if (!eb || !ea || eb.way !== ea.way) continue;
+      // a part too large to ask about differs (SAME_ASK_MAX); asked part by part, the other part is still asked, else neither
+      const large = (part) => [ib, ia].some((it) => formSize(it[part] ?? null) > SAME_ASK_MAX);
+      const asked = ['accepts', 'handsBack'].filter((part) => !large(part));
+      if (!asked.length || (asked.length < 2 && eb.way !== 'parts')) continue;
       k++;
       // the same: identical, and each assignable to the other (the identity relation takes a stated undefined and the
       // mark of an optional member for one; assignability under exactOptionalPropertyTypes does not)
-      for (const part of ['accepts', 'handsBack']) {
+      for (const part of asked) {
         add(name, part, `declare var q${k}_${part}: ${eb[part]};\ndeclare var q${k}_${part}: ${ea[part]};\n`
           + `declare const q${k}_${part}_b: ${eb[part]};\nconst q${k}_${part}_ba: ${ea[part]} = q${k}_${part}_b;\n`
           + `declare const q${k}_${part}_a: ${ea[part]};\nconst q${k}_${part}_ab: ${eb[part]} = q${k}_${part}_a;`);
@@ -318,8 +364,17 @@ function takesAny(checker, n) {
 }
 
 /**
+ * A slot's type as it is kept: the start of the text the checker writes (as much as a reason shows of it, typeChecks), and
+ * a digest of the whole, by which two are compared. The whole text, kept for every slot of every file on both sides, ran to
+ * more than a megabyte a slot for an unnamed kind reached along many paths (civicsmith, 10 Dec 2026).
+ */
+export const SLOT_TYPE_SHOWN = 240;
+const slotType = (full) => ({ type: full.slice(0, SLOT_TYPE_SHOWN), digest: createHash('sha1').update(full).digest('hex') });
+
+/**
  * The expressions of one module's files on one side that stand where the checker takes any value (takesAny), each file
- * as { text, slots: Map(position -> { line, type }) }, the type as the checker writes it, the side's folder left out.
+ * as { text, slots: Map(position -> { line, type, digest }) }, the type as the checker writes it, the side's folder left
+ * out, kept as slotType says.
  */
 function slotsIn(tree, moduleId) {
   const m = tree.byId.get(moduleId);
@@ -335,8 +390,8 @@ function slotsIn(tree, moduleId) {
       const slots = new Map();
       forEachNode(sf, (n) => {
         if (!takesAny(checker, n)) return;
-        const type = typeText(checker, checker.getTypeAtLocation(n), undefined, ts.TypeFormatFlags.NoTruncation).split(tree.root).join('');
-        slots.set(`${n.getStart(sf)}:${n.end}`, { line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, type });
+        const full = typeText(checker, checker.getTypeAtLocation(n), undefined, ts.TypeFormatFlags.NoTruncation).split(tree.root).join('');
+        slots.set(`${n.getStart(sf)}:${n.end}`, { line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, ...slotType(full) });
       });
       k.slots.set(f, { text: sf.text, slots });
     }
@@ -371,7 +426,7 @@ export function newTypeErrors(B, A, user) {
     const b = before.get(file);
     for (const [at, x] of a.slots) {
       const was = b && b.text === a.text ? b.slots.get(at) : undefined;
-      if (was && was.type === x.type) continue;
+      if (was && was.digest === x.digest) continue;
       fresh.push({ file, line: x.line, text: `a value of kind ${x.type}${was ? ` (was ${was.type})` : ''} stands where any value is taken, which the checker does not judge` });
     }
   }
@@ -444,7 +499,8 @@ const PARTS_OF = {
  * The parts of the means that differ, for the reason a told job reads (before and after), each as it was and is: the
  * parts its words (`changes`) name, as build text 5, section 5 has both. A part that differs in no way that is a change
  * is not among them: one only described (what was read as any value now stated; design part 2, section 7, "Not a
- * change"), a type error gone, or a part that tells no one.
+ * change"), a type error gone, or a part that tells no one. Where the two alone pass what one comment holds (NOTICE_LIMIT),
+ * they are left out here, as cutReason leaves them out of a reason, before anything writes them: { cut }.
  * @param words the words of the change (compareItem's `parts`)
  */
 export function partsThatDiffer(b, a, words) {
@@ -456,7 +512,7 @@ export function partsThatDiffer(b, a, words) {
     before[k] = db[k] ?? null;
     after[k] = da[k] ?? null;
   }
-  return { before, after };
+  return fitReason({ before, after });
 }
 
 /** Whether a used item is reached by a changed one: the same item, or a member or field of it (Amount.cents, Rooms.find of Rooms). */
@@ -519,7 +575,7 @@ function byName(c, names) {
   if (!c || typeof c !== 'object') return c;
   if (!BY_NAME.has(names)) BY_NAME.set(names, new WeakMap());
   const done = BY_NAME.get(names);
-  if (!done.has(c)) done.set(c, byNameOf(c, names));
+  if (!done.has(c)) done.set(c, settle(byNameOf(c, names))); // settled, as known's are
   return done.get(c);
 }
 function byNameOf(c, names) {
@@ -911,7 +967,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
           if (through.length) {
             const reason = { module: m, item: c.item, found: c.found, ...(c.namedBy ? { namedBy: c.namedBy } : {}), changes: [...c.changes], why: c.why ?? null,
               route: { via: through[0].provider, item: through[0].item.split(/[.#]/)[0] }, copy: `${through[0].provider} ${through[0].item.split(/[.#]/)[0]}`,
-              places: firstPlaces(through.flatMap((h) => h.where)), ...(c.before !== undefined ? { before: c.before, after: c.after } : {}) };
+              places: firstPlaces(through.flatMap((h) => h.where)), ...(c.before !== undefined ? { before: c.before, after: c.after } : c.cut ? { cut: c.cut } : {}) };
             hitsOf.set(reason, { hits: through, marked: 0, user });
             reasons.push(reason);
             continue;
@@ -921,7 +977,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
           const reason = { module: m, item: c.item, found: c.found, ...(c.namedBy ? { namedBy: c.namedBy } : {}), changes: [...c.changes], why: c.why ?? null, route,
             ...(c.members ? { members: membersText(c.members) } : {}),
             places: firstPlaces([...hits.flatMap((h) => h.where), ...marked.map((x) => ({ file: x.file, line: x.line, pointer: x.pointer }))]),
-            ...(c.before !== undefined ? { before: c.before, after: c.after } : {}) };
+            ...(c.before !== undefined ? { before: c.before, after: c.after } : c.cut ? { cut: c.cut } : {}) };
           hitsOf.set(reason, { hits, marked: marked.length, user, c });
           reasons.push(reason);
         }
@@ -1002,7 +1058,7 @@ function typeChecks(report, B, A, user, reasons, hitsOf) {
     const ws = where(r);
     const at = new Set(ws.map((w) => `${w.file}:${w.line}`)), files = new Set(ws.map((w) => w.file));
     const e = fresh.find((x) => at.has(`${x.file}:${x.line}`)) ?? fresh.find((x) => files.has(x.file)) ?? loose[0];
-    if (e) r.typeError = `${e.file}:${e.line} ${e.text}`.slice(0, 240);
+    if (e) r.typeError = `${e.file}:${e.line} ${e.text}`.slice(0, SLOT_TYPE_SHOWN);
     else dropped.add(r);
   }
   if (!dropped.size) return;
@@ -1021,8 +1077,16 @@ export function noticeSummary(report) {
     : `${report.changed.length ? 'No changed item tells anyone (each one the pull request records as keeping its domain and range)' : report.conversion ? `${report.provider}'s conversion: no item's means changed, describing aside` : 'No item\'s means changed'}; ${report.told.length ? `${report.told.length} module(s) that hear of any change told.` : 'nobody is told.'}`) + untold;
 }
 
-/** Writes a notice for people (build text 2b, section 6). */
-export function noticeText(r) {
+/**
+ * A line for people longer than this is cut, its length said: a product's expanded forms can pass the language's longest
+ * string when joined (civicsmith's `actions`, 9 Dec 2026, in a listing; 10 Dec, a notice's `means` of many large kinds), and
+ * no reader reads a line that long. What is cut is only the text; the data it was written from is unchanged.
+ */
+export const LINE_MAX = 20000;
+export const cutLine = (s) => (s.length <= LINE_MAX ? s : `${s.slice(0, LINE_MAX)} … (cut: ${s.length} characters in all)`);
+
+/** Writes a notice for people (build text 2b, section 6), as lines, each cut at LINE_MAX characters (notify logs them one by one). */
+export function noticeTextLines(r) {
   const L = [`Notice for a change to ${r.provider} (${r.reader})`, r.summary];
   for (const c of r.changed) {
     L.push(`  ${c.module} ${c.item}: ${c.changes.join(', ')} [found by ${[c.found, ...(c.namedBy ?? [])].map((f) => FOUND[f] ?? f).join(', ')}] -> tells ${!c.tells ? 'no one' : c.through ? `its users through ${c.through.join(', ')}` : c.members ? 'the users its members reach' : 'its users'}`);
@@ -1041,5 +1105,8 @@ export function noticeText(r) {
     }
   }
   for (const s of r.stillTypeChecks ?? []) L.push(`  NOT TOLD ${s.user} of ${s.module} ${s.item} (${s.changes.join(', ')}): its uses still type-check, at ${(s.places ?? []).join(', ') || 'no place named'}`);
-  return L.join('\n');
+  return L.map(cutLine);
 }
+
+/** A notice for people as one text (noticeTextLines). */
+export const noticeText = (r) => noticeTextLines(r).join('\n');
