@@ -177,7 +177,17 @@ test('a server error is still tried again after 5, 10, 15 and 20 seconds; the he
   // a caller that asks for the headers itself gets them
   const f = answers({ code: 0, stdout: headed('201 Created', {}, '') });
   assert.match(makeGh({ exec: f.exec, wait: c.wait, nowMs: c.nowMs, pace: () => {} })(['api', '-i', '-X', 'POST', 'y']), /^HTTP\/2\.0 201/);
-  assert.deepEqual(splitHeaders('HTTP/2.0 403 Forbidden\r\nRetry-After: 7\r\n\r\n{"a":1}'), { headers: { 'retry-after': '7' }, body: '{"a":1}' });
+  assert.deepEqual(splitHeaders('HTTP/2.0 403 Forbidden\r\nRetry-After: 7\r\n\r\n{"a":1}'), { headers: { 'retry-after': '7' }, body: '{"a":1}', status: 403 });
+});
+
+test('a refusal with no body names its status: a 502 so answered is tried again, and another ends naming the status', () => {
+  const c = clock();
+  const empty = (status) => ({ code: 1, stdout: headed(status, {}, ''), stderr: 'unexpected end of JSON input' });
+  const e = answers(empty('502 Bad Gateway'), { code: 0, stdout: headed('201 Created', {}, '{"number":7}') });
+  assert.deepEqual(makeGh({ exec: e.exec, wait: c.wait, nowMs: c.nowMs, pace: () => {} })(['api', '-X', 'POST', 'x']), { number: 7 });
+  assert.deepEqual(c.waits, [5000]);
+  const f = answers(empty('403 Forbidden'));
+  assert.throws(() => makeGh({ exec: f.exec, wait: c.wait, nowMs: c.nowMs, pace: () => {} })(['api', '-X', 'POST', 'x']), (err) => err instanceof Fail && /GitHub refused: unexpected end of JSON input \(HTTP 403\)/.test(err.message));
 });
 
 test('a file at a commit larger than git\'s output is read is a failure naming it and its size, never "no file"', () => {

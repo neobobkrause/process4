@@ -86,7 +86,7 @@ export function splitHeaders(out) {
     const c = line.indexOf(':');
     if (c > 0) headers[line.slice(0, c).trim().toLowerCase()] = line.slice(c + 1).trim();
   }
-  return { headers, body };
+  return { headers, body, status: Number(/^HTTP\/[\d.]+ (\d{3})/.exec(s)[1]) };
 }
 
 /**
@@ -144,6 +144,9 @@ export function makeGh({ exec = (args, input) => run('gh', args, { input }), wai
       const split = own ? splitHeaders(r.stdout) : { headers: {}, body: r.stdout };
       let headers = split.headers;
       if (own) r = { ...r, stdout: split.body };
+      // a refusal whose answer has no body leaves gh nothing to print but its own parse error ("unexpected end of JSON
+      // input"): the answer's status is then said, so that a 429 or a 5xx is waited for as one, and the refusal names it
+      if (own && r.code !== 0 && split.status && !/HTTP \d{3}/.test(r.stderr || '')) r = { ...r, stderr: `${(r.stderr || '').trim()} (HTTP ${split.status})` };
       if (primaryOf(headers)) remember({ primaryUntil: primaryOf(headers) });
       if (r.code === 0) break;
       const text = `${r.stderr}\n${r.stdout}`;

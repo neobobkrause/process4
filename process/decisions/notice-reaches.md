@@ -22,6 +22,13 @@
 5. **A refused write** to GitHub ends with GitHub's own words, its message and errors included (`tool/lib/notify.mjs`,
    `noticecomments.mjs`, `util.mjs`).
 
+6. **The reasons are kept in the store, not in GitHub comments** (decided 10 December 2026; being built, and brought in
+   when proven; until then points 2 and 3 stand as written). `notify` sends each told module's reasons to the store, whole;
+   a job's block and a waiting-work entry keep a pointer and a count; what waits on GitHub is migrated, checked both ways,
+   and the comments stay as the way back. Why: 45,216 reasons took hundreds of comments against ARCH's 350 an hour, an
+   hour of writing; and passing data does not belong in git. Options put to him: build it and bring it in when proven
+   (recommended); build it and hold round 3; no change. Research: `process/research/notice-reasons-store-10dec.md`.
+
 The cost: a user merged meanwhile may need a small told job afterwards; until then its merged code has not been judged
 against the provider's change, as for any user whose job was not open.
 
@@ -41,3 +48,4 @@ whether it also answers the other item on his page, the stale-branch test, which
 "A job's tests run on its branch brought up to the tranche").
 On an unknown kind becoming known, nothing lost to size or a race, and no repeats: "Decision: B, as recommended" — 25 November 2026 (in PROCESS #12's session, on the three fixes put
 to him together).
+On keeping a notice's reasons in the store: "Decision: keep a notice's reasons in the store, not in GitHub comments; bring it in when proven" — 10 December 2026 (in PROCESS #84's session).
