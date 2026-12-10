@@ -20,7 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ts, loadReader, options, forEachNode, NODE_DESCRIPTION, HOST_DESCRIPTION } from './ts.mjs';
+import { ts, loadReader, options, forEachNode, NODE_DESCRIPTION, HOST_DESCRIPTION, STANDARD_DESCRIPTION } from './ts.mjs';
 import { neverRule, qualifiedName, HOST } from './refs.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -172,7 +172,7 @@ export function classify(name) {
 /** Every facility the pinned declarations describe, named as refs.mjs names a use (its qualified name, quotes left out). */
 export function facilitiesDescribed() {
   loadReader();
-  const program = ts.createProgram([NODE_DESCRIPTION, HOST_DESCRIPTION], options());
+  const program = ts.createProgram([NODE_DESCRIPTION, HOST_DESCRIPTION, STANDARD_DESCRIPTION], options());
   const checker = program.getTypeChecker();
   const names = new Set(['Date()']);
   // named as refs.mjs names a use: a member of an unnamed kind by the declaration the kind is written in

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadTree } from '../lib/notice/model.mjs';
 import { check } from '../lib/notice/check.mjs';
+import { loadReader, makeProgram, makeStandardProgram, NODE_DESCRIPTION, HOST_DESCRIPTION, STANDARD_DESCRIPTION } from '../lib/notice/ts.mjs';
 import { hostFacilities, packageOf, isHostFacility } from '../lib/notice/refs.mjs';
 import { usesReading } from '../lib/usescmd.mjs';
 import { caseProduct, read } from './refs-helpers.mjs';
@@ -523,4 +524,118 @@ test('all', async (t) => {
   for (const f of ['node:util.deprecate', 'node:util.parseArgs']) assert.equal(cls.get(f), 'out', f);
   for (const f of ['NodeTestContext.before', 'NodeTestContext.after', 'NodeTestContext.beforeEach', 'NodeTestContext.afterEach', 'NodeTestContext.diagnostic',
     'NodeTestContext.signal', 'NodeTestContext.fullName']) assert.equal(cls.get(f), 'tests', f);
+});
+
+// ---- The host description every reading reads (faults a product's conversion jobs reported, 10 Dec 2026) ----
+const checkerLines = (r) => r.outside.filter((o) => o.rule === 'S4' || o.rule === 'R1').map((o) => `${o.rule} ${o.line} ${o.what}`);
+
+test('the check reads the host description the reading reads: a name `uses` finds, `check` finds (DurableObjectState, SqlStorage)', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `/** @param {DurableObjectState} state @returns {number} */
+export function rows(state) {
+  /** @type {SqlStorage} */
+  const sql = state.storage.sql;
+  return sql.exec('select 1').toArray().length;
+}
+` });
+  assert.deepEqual(checkerLines(read(root, 'u')), []);
+  const c = check(loadTree(root), 'u');
+  assert.deepEqual(c.refusals, []); // before: Cannot find name 'DurableObjectState', Cannot find name 'SqlStorage'
+  assert.deepEqual(c.cannotTell, []);
+});
+
+test('both programs hold node.d.ts and host.d.ts; only the reading under the standard holds standard.d.ts (JSON.parse unknown)', () => {
+  loadReader();
+  const root = caseProduct({ 'src/u/index.mjs': `/** @param {string} s @returns {{ a: number }} */
+export function parse(s) {
+  /** @type {{ a: number }} */
+  const v = JSON.parse(s);
+  return v;
+}
+` });
+  const file = `${root}/src/u/index.mjs`;
+  const names = (p) => new Set(p.getSourceFiles().map((sf) => sf.fileName));
+  const plain = names(makeProgram([file])), standard = names(makeStandardProgram([file]));
+  for (const d of [NODE_DESCRIPTION, HOST_DESCRIPTION]) { assert.ok(plain.has(d), d); assert.ok(standard.has(d), d); }
+  assert.ok(standard.has(STANDARD_DESCRIPTION) && !plain.has(STANDARD_DESCRIPTION));
+  // the check's JSON.parse is the language's own (any): a value read from text never makes a refusal there
+  const c = check(loadTree(root), 'u');
+  assert.deepEqual(c.refusals, []);
+  assert.deepEqual(c.cannotTell, []);
+  // the reading's is unknown: R2 lists the decoding
+  assert.ok(read(root, 'u').outside.some((o) => o.line === 4));
+});
+
+test('FormData, File and RequestInit are described: no "Cannot find name", in the reading or the check', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `/** @param {Request} req @param {RequestInit} init @param {File} file @returns {Promise<string>} */
+export async function form(req, init, file) {
+  const fd = new FormData();
+  fd.append('a', 'b');
+  fd.set('f', file, file.name);
+  /** @type {FormData} */
+  const got = await req.formData();
+  const v = got.get('a');
+  /** @type {RequestInit} */
+  const i2 = { method: 'POST', headers: [['a', 'b']], body: fd, redirect: 'manual', signal: AbortSignal.timeout(5) };
+  const f = new File(['a'], 'a.txt', { type: 'text/plain', lastModified: 1 });
+  const again = new Request('https://example.com/', i2);
+  const size = f.size + file.lastModified + (init.method ?? '').length + again.url.length;
+  for (const [k, e] of got) if (typeof e !== 'string') return k + e.name;
+  return typeof v === 'string' ? v : String(size);
+}
+/** @param {RequestInit} init @returns {Promise<Response>} */
+export function send(init) { return fetch('https://example.com/', init); }
+` });
+  assert.deepEqual(checkerLines(read(root, 'u')), []);
+  const c = check(loadTree(root), 'u');
+  assert.deepEqual(c.refusals, []);
+  assert.deepEqual(c.cannotTell, []);
+  assert.equal(hostFacilities().get('Request.formData'), 'in');
+  assert.equal(hostFacilities().get('Response.formData'), 'in');
+});
+
+test('the node:fs, node:fs/promises, node:module and node:url members the jobs named are described and classified by their module', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `import fs, { accessSync, constants, cpSync, realpathSync, symlinkSync, readlinkSync, linkSync, rmdirSync, utimesSync, truncateSync, ftruncateSync, fstatSync, fsyncSync, readSync, writeSync, promises } from 'node:fs';
+import { access, appendFile, chmod, copyFile, cp, lstat, realpath, unlink, rmdir, symlink, readlink, link, utimes, truncate } from 'node:fs/promises';
+import { isBuiltin, findPackageJSON, syncBuiltinESMExports } from 'node:module';
+import { URL as NodeURL, URLSearchParams as NodeParams, domainToASCII, domainToUnicode, urlToHttpOptions, format, parse } from 'node:url';
+/** @param {string} p @param {number} fd @returns {Promise<string>} */
+export async function all(p, fd) {
+  accessSync(p, constants.R_OK); cpSync(p, p, { recursive: true }); symlinkSync(p, p); linkSync(p, p); rmdirSync(p);
+  utimesSync(p, 0, new Date(0)); truncateSync(p, 0); ftruncateSync(fd); fsyncSync(fd); fs.accessSync(p, fs.constants.F_OK);
+  const n = readSync(fd, new Uint8Array(4), 0, 4, null) + writeSync(fd, 'x') + fstatSync(fd).size;
+  await access(p); await appendFile(p, 'x'); await chmod(p, 0o600); await copyFile(p, p); await cp(p, p, { recursive: true });
+  await unlink(p); await rmdir(p); await symlink(p, p); await link(p, p); await utimes(p, 0, 0); await truncate(p);
+  const st = (await lstat(p)).size + (await promises.stat(p)).size;
+  const u = new NodeURL('https://example.com/a?b=c');
+  const parts = [realpathSync(p), readlinkSync(p), await realpath(p), await readlink(p), String(isBuiltin('node:fs')), findPackageJSON('x', p) ?? '',
+    domainToASCII('x'), domainToUnicode('x'), urlToHttpOptions(u).hostname, format(u, { search: false }), format({ pathname: '/a' }), parse('/a?b').pathname ?? '',
+    new NodeParams('a=b').toString(), String(n + st)];
+  syncBuiltinESMExports();
+  return parts.join(' ');
+}
+` });
+  assert.deepEqual(checkerLines(read(root, 'u')), []);
+  const c = check(loadTree(root), 'u');
+  assert.deepEqual(c.refusals, []);
+  assert.deepEqual(c.cannotTell, []);
+  const cls = hostFacilities();
+  for (const f of ['node:fs.cpSync', 'node:fs.accessSync', 'node:fs.constants', 'node:fs.promises', 'node:fs/promises.cp', 'node:fs/promises.lstat', 'node:module.isBuiltin',
+    'node:module.findPackageJSON']) assert.equal(cls.get(f), 'out', f);
+  for (const f of ['node:url.format', 'node:url.parse', 'node:url.domainToASCII', 'node:url.urlToHttpOptions', 'node:url.URL']) assert.equal(cls.get(f), 'in', f);
+});
+
+test('the timers take a handler, a delay and the handler\'s arguments, as globals and as members of globalThis', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `/** @param {(a: number, b: string) => void} f @returns {void} */
+export function later(f) {
+  const t = globalThis.setTimeout(f, 10, 1, 'x');
+  globalThis.clearTimeout(t);
+  globalThis.clearInterval(globalThis.setInterval(f, 10, 1, 'x'));
+  clearTimeout(setTimeout(f, 10, 1, 'x'));
+  globalThis.setTimeout(() => {});
+}
+` });
+  assert.deepEqual(checkerLines(read(root, 'u')), []);
+  const c = check(loadTree(root), 'u');
+  assert.deepEqual(c.refusals, []);
+  assert.deepEqual(c.cannotTell, []);
 });

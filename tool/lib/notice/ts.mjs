@@ -29,7 +29,7 @@ export const options = () => (loadReader(), {
   target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.NodeNext,
   moduleResolution: ts.ModuleResolutionKind.NodeNext,
-  // The language's own library only; what the product uses of Node is described in node.d.ts (iteration 2: the
+  // The language's own library only; what the product uses of Node is described in node.d.ts and host.d.ts (iteration 2: the
   // browser's description gave Node's timers the wrong kind).
   // The language library of the Node version the product runs on: 2023 (iteration 3), and the later parts Node 22 has
   // (iteration 4).
@@ -38,12 +38,18 @@ export const options = () => (loadReader(), {
   skipLibCheck: true,
 });
 
-/** Reads the given files (and whatever they import) as one program. */
 export const NODE_DESCRIPTION = fileURLToPath(new URL('./node.d.ts', import.meta.url));
+/** The rest of the tool's description of the host (Node's modules a product names, workerd's Durable Object storage). */
+export const HOST_DESCRIPTION = fileURLToPath(new URL('./host.d.ts', import.meta.url));
 
+/**
+ * Reads the given files (and whatever they import) as one program, with the tool's description of the host: the same
+ * two files the reading under the standard reads (makeStandardProgram), so that a host name `uses` finds, `check`
+ * finds too (a product's job: DurableObjectState, found by the one, was "Cannot find name" to the other).
+ */
 export function makeProgram(files, host = undefined) {
   const o = options();
-  return ts.createProgram([...files, NODE_DESCRIPTION], o, resolvingQueries(host ?? ts.createCompilerHost(o), o));
+  return ts.createProgram([...files, NODE_DESCRIPTION, HOST_DESCRIPTION], o, resolvingQueries(host ?? ts.createCompilerHost(o), o));
 }
 
 /**
@@ -66,12 +72,13 @@ function resolvingQueries(host, o, cache = null) {
 
 /**
  * The reading under the coding standard (build text 2, section 10; design part 2, section 7): every reading's settings,
- * with the checker's further strictness the standard names, and the rest of the tool's description of the host
- * (host.d.ts: Node's modules a product names, and every untyped channel, such as JSON.parse, given the kind unknown).
+ * with the checker's further strictness the standard names, and, beside the description of the host every reading
+ * reads (node.d.ts, host.d.ts), every untyped channel, such as JSON.parse, given the kind unknown (standard.d.ts).
  * The uses file and the means are written from this reading only, both sides of a comparison by the same version (rule
- * 6 for the tool); the check's two refusals keep options() as they are, so that no new refusal comes from these settings.
+ * 6 for the tool); the check's two refusals keep options() as they are, and do not read standard.d.ts, so that no new
+ * refusal comes from these settings.
  */
-export const HOST_DESCRIPTION = fileURLToPath(new URL('./host.d.ts', import.meta.url));
+export const STANDARD_DESCRIPTION = fileURLToPath(new URL('./standard.d.ts', import.meta.url));
 export const standardOptions = () => ({
   ...options(),
   useUnknownInCatchVariables: true,
@@ -152,7 +159,7 @@ export function makeStandardProgram(files, oldProgram = undefined, virtual = nul
     host.fileExists = (f) => virtual.has(f) || fileExists.call(host, f);
     host.readFile = (f) => (virtual.has(f) ? virtual.get(f) : readFile.call(host, f));
   }
-  return ts.createProgram([...files, ...(virtual?.keys() ?? []), NODE_DESCRIPTION, HOST_DESCRIPTION], o, host, oldProgram);
+  return ts.createProgram([...files, ...(virtual?.keys() ?? []), NODE_DESCRIPTION, HOST_DESCRIPTION, STANDARD_DESCRIPTION], o, host, oldProgram);
 }
 
 export const readerVersion = () => loadReader().version;

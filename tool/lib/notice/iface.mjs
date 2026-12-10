@@ -22,10 +22,10 @@ import { formKey, originOf, settle } from './canon.mjs';
 import { readerVersion } from './ts.mjs';
 
 /**
- * The files whose code makes an item's means and its record: means.mjs and what it imports in this folder, the two
- * descriptions every reading reads, and this file. A test holds the list to that import closure.
+ * The files whose code makes an item's means and its record: means.mjs and what it imports in this folder, the
+ * descriptions of the host the reading reads, and this file. A test holds the list to that import closure.
  */
-export const MEANS_FILES = ['means.mjs', 'listing.mjs', 'canon.mjs', 'carriers.mjs', 'ts.mjs', 'model.mjs', 'iface.mjs', 'node.d.ts', 'host.d.ts'];
+export const MEANS_FILES = ['means.mjs', 'listing.mjs', 'canon.mjs', 'carriers.mjs', 'ts.mjs', 'model.mjs', 'iface.mjs', 'node.d.ts', 'host.d.ts', 'standard.d.ts'];
 
 /** The record's own form: raise it when what a record holds or how it is written changes. */
 export const RECORD_FORM = 1;
