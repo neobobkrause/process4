@@ -297,6 +297,70 @@ test('a conversion\'s merge tells no module by point 3; an ordinary job\'s merge
   assert.deepEqual(conv2.told.find((t) => t.user === 'orders').reasons.map((x) => x.item ?? x.found), ['LIMIT']);
 });
 
+test('a change that only accepts more tells no place outside the standard and no order fault; any other change, a declared meaning and a file read by path still tell them (the owner\'s decision of 10 Dec 2026)', () => {
+  // early, before dates in the order, calls dates: an order fault. loose calls it untyped: places that may refer to its
+  // providers (`^`), and one written here as naming dates. reader reads a file of dates by a path (S5).
+  const made = withUsesFiles(files({
+    'process/modules/order.txt': 'early\ndates\norders\nreport\nloose\nreader\n',
+    'process/modules/early.json': entry('early'), 'process/modules/loose.json': entry('loose'), 'process/modules/reader.json': entry('reader'),
+    'src/dates/table.json': '{}\n',
+    'src/early/index.mjs': "import { formatDay } from '../dates/index.mjs';\n/** @returns {string} */\nexport const e = () => formatDay(1);\n",
+    'src/loose/index.mjs': "import { parseDay } from '../dates/index.mjs';\nexport function l(x) { return parseDay(x); }\n",
+    'src/reader/index.mjs': "import { readFileSync } from 'node:fs';\n/** @returns {string} */\nexport const t = () => readFileSync('src/dates/table.json', 'utf8');\n",
+  }));
+  const loose = made['process/modules/loose.uses.json'];
+  const f = { ...made, 'process/modules/loose.uses.json': { ...loose, outside: [...loose.outside, { rule: 'R2', file: 'src/loose/index.mjs', side: 'code', line: 2, mayRefer: ['dates'], waitsOn: 'this module', tests: [] }] } };
+  assert.ok(f['process/modules/early.uses.json'].orderFaults.some((x) => x.provider === 'dates'));
+  assert.ok(loose.outside.some((o) => o.mayRefer.includes('^')));
+  assert.deepEqual(f['process/modules/reader.uses.json'].outside.filter((o) => o.rule === 'S5').map((o) => o.mayRefer), [['dates']]);
+  const run = (after, o) => { const [b, a] = sides(f, { ...f, ...after }); return notice(b, a, 'dates', o); };
+  // who is told by point 3, and by which of: a place outside the standard, an order fault (a listed use, point 1, is left out)
+  const how = (r) => Object.fromEntries(r.told.map((t) => [t.user, [...new Set(t.reasons.filter((x) => x.outside || x.orderFault).map((x) => (x.outside ? `outside ${x.outside.split(' ')[0]}` : 'order fault')))].sort()]).filter(([, v]) => v.length));
+  const words = (r) => r.changed.map((c) => `${c.item}: ${c.changes}`);
+  const wider = DATES().replace('@param {string} text', '@param {string | number} text');
+  const dates = (text) => ({ 'src/dates/index.mjs': text });
+  // only `accepts more`: the places and the order fault have nothing to hear; the place reading a file by path hears of
+  // any change to the provider's files, as before
+  const more = run(dates(wider));
+  assert.deepEqual(words(more), ['parseDay: accepts more']);
+  assert.deepEqual(how(more), { reader: ['outside S5'] });
+  // two items, each only accepting more: the same
+  const both = run(dates(wider.replace('@param {number} n', '@param {number | bigint} n')));
+  assert.deepEqual(words(both), ['formatDay: accepts more', 'parseDay: accepts more']);
+  assert.deepEqual(how(both), { reader: ['outside S5'] });
+  // one item only accepts more and another hands back differently: an item changed otherwise, so all are told
+  const all = { early: ['order fault'], loose: ['outside R1', 'outside R2', 'outside S4'], reader: ['outside S5'] };
+  const mixed = run(dates(wider.replace('@param {number} n @returns {string}', '@param {number} n @returns {string | null}')));
+  assert.deepEqual(words(mixed), ['formatDay: hands back differently', 'parseDay: accepts more']);
+  assert.deepEqual(how(mixed), all);
+  // one item that accepts more and hands back differently
+  const back = run(dates(wider.replace('@returns {number}', '@returns {number | null}')));
+  assert.deepEqual(words(back), ['parseDay: accepts more,hands back differently']);
+  assert.deepEqual(how(back), all);
+  // hands back differently alone; cannot stand in; a bound line
+  assert.deepEqual(how(run(dates(DATES().replace('@returns {number}', '@returns {number | null}')))), all);
+  const narrow = run(dates(DATES().replace('@param {string} text', "@param {'1' | '2'} text")));
+  assert.deepEqual(words(narrow), ['parseDay: cannot stand in']);
+  assert.deepEqual(how(narrow), all);
+  const bound = run(dates(DATES().replace(' * @returns {number}', ' * @returns {number}\n * @bound text: a day, 1 to 31')));
+  assert.deepEqual(words(bound), ['parseDay: bound changed']);
+  assert.deepEqual(how(bound), all);
+  // the same widening with a change of meaning the pull request declares (push --meaning), or ARCH names: told
+  for (const found of ['declared', 'named']) {
+    const meant = run(dates(wider), { named: [{ item: 'parseDay', line: 'days from 0; days from 1', found }] });
+    assert.deepEqual(words(meant), ['parseDay: accepts more,meaning changed']);
+    assert.deepEqual(how(meant), all);
+  }
+  // an item removed beside it
+  const gone = run(dates(wider.slice(0, wider.indexOf('/** @param {number} n'))));
+  assert.deepEqual(words(gone), ['formatDay: removed', 'parseDay: accepts more']);
+  assert.deepEqual(how(gone), all);
+  // a new item alone is no changed item: as before, only the place reading by path hears
+  const fresh = run(dates(`${DATES()}/** @returns {number} */\nexport const more = () => 1;\n`));
+  assert.deepEqual([fresh.changed, fresh.fresh], [[], ['more']]);
+  assert.deepEqual(how(fresh), { reader: ['outside S5'] });
+});
+
 // A merged pull request whose merge commit is real.
 function mergedPR(root, gh, branch, files, n = 7) {
   git(['checkout', '-q', '-b', branch], { cwd: root });

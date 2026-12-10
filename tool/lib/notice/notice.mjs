@@ -35,6 +35,9 @@
 // follow (read as text: usesfile.mjs, reachedModules and reExportsReached). A module with no uses file yet is the other
 // case where a told module's own files are read: as text, for what they import, never by the reader. At the provider's
 // conversion, neither a place outside the standard nor a module with no uses file is told for any change (hearsAny).
+// A place outside the standard (save one reading the provider's files by path or starting its program) and an order fault
+// in a uses file hear only where an item changed otherwise than by accepting more only (onlyAcceptsMore; the owner's
+// decisions of 7 and 10 December 2026).
 // Each is told once, with the reasons of build text 5, section 5. A package's or the host's version bump tells no one
 // (the owner's Group 1-6 fold, G2).
 import { createHash } from 'node:crypto';
@@ -293,6 +296,14 @@ function askerOf(b, a) {
  * declared change, a new type error in its code, its kind, a message's channel and every other word tell every user.
  */
 const TYPE_WORDS = new Set(['accepts more', 'cannot stand in', 'hands back differently', 'may now be missing']);
+/**
+ * Whether a changed item's words are `accepts more` alone (the owner's "Decision: a change that only accepts more tells no
+ * one through places outside the standard", 10 December 2026): what it accepts is wider and nothing else of its means
+ * differs, so no existing use of it, readable or not, can break. Any other word beside it (`hands back differently`,
+ * `cannot stand in`, `bound changed`, `meaning changed` of a named or declared item, `removed`, a name that resolves anew,
+ * and the rest) is another change, and tells as before. `words` is the item's `changes` (notify) or `words` (the pre-flight).
+ */
+export const onlyAcceptsMore = (words) => Array.isArray(words) && words.length > 0 && words.every((w) => w === 'accepts more');
 /** The changed items, of changedItems, whose change is to their stated types alone. */
 const TYPE_ONLY = new WeakSet();
 /**
@@ -852,6 +863,10 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
   if (filesChanged && !byModule.has(provider)) byModule.set(provider, []);
   const itemsOf = (m) => byModule.get(m).map((c) => c.item);
   const anyChange = (m) => (itemsOf(m).length ? `${itemsOf(m).join(', ')} changed` : `its files changed, though no item's means did`);
+  // The changed items a place outside the standard and an order fault hear of (point 3): every one but an item that only
+  // accepts more (onlyAcceptsMore). Where a module's every changed item only accepts more, they are told as where no item
+  // changed: only a place that reads its files by path or starts its program hears (CONTENT_RULES).
+  const heardOf = (m) => byModule.get(m).filter((c) => !onlyAcceptsMore(c.changes)).map((c) => c.item);
   const hitsOf = new Map();
   // A conversion's merge tells no place outside the standard and no module with no uses file of any change to the
   // provider's files (point 3) while no item of the provider changed: its statement that it changes no behaviour stands
@@ -995,7 +1010,8 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
             // Only where an item of the provider changed (the owner's "Decision: point 3 only on an interface change", 7 Dec
             // 2026), save a place that reads the provider's files by path (S5) or starts its program (S6): those depend on
             // the files' content, so they still hear of any change to them.
-            if (!itemsOf(m).length && !CONTENT_RULES.has(o.rule)) continue;
+            // An item that only accepts more is no such change (the owner's decision of 10 Dec 2026; heardOf).
+            if (!heardOf(m).length && !CONTENT_RULES.has(o.rule)) continue;
             const may = placeMayRefer(o);
             // Once its conversion has cleared the module's places (`cleared`), a place naming no module tells no one
             // (the owner's decision 2-C phased per module, 7 Dec 2026); before, `^` and `*` reach as below.
@@ -1011,7 +1027,8 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       // An order fault is a place outside the standard: the module that holds it hears of any change to the files of the
       // module it names, whether or not an item changed, until it is converted (design part 2, section 7).
       for (const m of faultable) {
-        if (!(m === provider ? filesChanged : byModule.get(m).length) || !itemsOf(m).length) continue; // an interface change only (the owner's decision, 7 Dec 2026)
+        // an interface change only (the owner's decision, 7 Dec 2026), and not one that only accepts more (10 Dec 2026)
+        if (!(m === provider ? filesChanged : byModule.get(m).length) || !heardOf(m).length) continue;
         for (const f of faults) {
           const names = typeof f === 'string' ? [f] : [f.provider, f.module, ...(Array.isArray(f.mayRefer) ? f.mayRefer : [])].filter(Boolean);
           if (!names.includes(m)) continue;

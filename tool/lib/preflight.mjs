@@ -23,7 +23,7 @@ import { loadConfig, loadModules } from './config.mjs';
 import { loadTree } from './notice/model.mjs';
 import { meansSideOf, moduleMeans } from './notice/means.mjs';
 import { decodeRecord, encodeRecord, interfaceRecord } from './notice/iface.mjs';
-import { compareItem, matches, memberChanges, reaches } from './notice/notice.mjs';
+import { compareItem, matches, memberChanges, onlyAcceptsMore, reaches } from './notice/notice.mjs';
 import { moduleDigests, readRecord, sendRecord } from './ifacestore.mjs';
 import { storeMode } from './usesread.mjs';
 import { storeRowsNaming } from './usesstore.mjs';
@@ -75,21 +75,25 @@ export function compareRecords(before, after) {
 /**
  * Who the changed items would tell, at most, from the later modules' uses rows that name `module` ([{ module, row }], as the
  * store keeps them): { byItem: user -> [items], any: user -> [why] (told of any change to the module's files), wild: users
- * with a place outside the standard that names no module }.
+ * with a place outside the standard that names no module }. Where every changed item only accepts more (`acceptsMoreOnly`
+ * says so), no place outside the standard, save one that reads the module's files by path or starts its program, and no
+ * order fault is among them, as notify tells none (notice.mjs onlyAcceptsMore; the owner's decision of 10 Dec 2026).
  */
 export function wouldTell(module, changed, rows) {
   const byItem = new Map(), any = new Map(), wild = new Set();
   const add = (m, u, x) => { if (!m.has(u)) m.set(u, new Set()); m.get(u).add(x); };
+  const acceptsMoreOnly = changed.length > 0 && changed.every((c) => onlyAcceptsMore(c.words));
   for (const { module: u, row } of rows) {
     const v = row?.v;
     if (u === module || !v) continue;
     if (row.k === 'outside') {
       const may = Array.isArray(v.mayRefer) ? v.mayRefer : null;
+      if (acceptsMoreOnly && !['S5', 'S6'].includes(v.rule)) continue;
       if (may?.includes(module)) add(any, u, `a place outside the standard (${v.rule})`);
       else if (!may || may.some((x) => x === '*' || x === '^')) wild.add(u);
       continue;
     }
-    if (row.k === 'order-fault') { add(any, u, 'an order fault'); continue; }
+    if (row.k === 'order-fault') { if (!acceptsMoreOnly) add(any, u, 'an order fault'); continue; }
     if (row.k === 'mock' && v.provider === module) add(any, u, `a test that replaces ${v.item}`);
     if (!['use', 'mock', 'copy'].includes(row.k) || typeof v.item !== 'string') continue;
     for (const c of changed) {
@@ -101,7 +105,7 @@ export function wouldTell(module, changed, rows) {
     }
   }
   const list = (m) => new Map([...m].map(([u, s]) => [u, [...s].sort()]));
-  return { byItem: list(byItem), any: list(any), wild: [...wild].sort() };
+  return { byItem: list(byItem), any: list(any), wild: [...wild].sort(), acceptsMoreOnly };
 }
 
 /** The later modules' uses rows that name `module`: from the store (store mode), else from the uses files at `tip`. */
@@ -192,6 +196,7 @@ export function preflight(ctx, module, kept, { conversion = false, declared = []
   } else if (changed.length) L.push('  no later module\'s uses name a changed item');
   const anyUsers = [...tell.any.keys()];
   if (anyUsers.length) L.push(`  told of any change to ${module}'s files (${anyUsers.length}): ${cut(anyUsers.map((u) => `${u} (${cut(tell.any.get(u), 3)})`))}`);
+  if (tell.acceptsMoreOnly) L.push('  a change that only accepts more tells no place outside the standard and no order fault (one reading its files by path or starting its program still hears); a change of meaning the pull request declares tells them still');
   if (tell.wild.length) L.push(`  ${tell.wild.length} module(s) with a place outside the standard that names no module (${cut(tell.wild, 5)}): notify decides whether they hear it`);
   for (const l of L) ctx.log(l);
   return { changed, added, tell, source, ms };

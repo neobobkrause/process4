@@ -152,20 +152,7 @@
       ]
     },
     "P07-accept-optional": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -839,20 +826,7 @@
       "needs": []
     },
     "A12-caught-error-makes-user-unfollowed": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -937,24 +911,8 @@
     },
     "X01-optional-param-callback": {
       "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
         "billing": [
-          "money formatAmount: accepts more",
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money formatAmount: accepts more"
         ]
       },
       "refuses": [
@@ -1521,21 +1479,8 @@
     },
     "Z07-handle-method-handed-on": {
       "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
-        "door": [
-          "rooms: a place outside the standard"
-        ],
-        "billing": [
-          "rooms: a place outside the standard"
-        ],
         "front": [
-          "rooms Rooms.find: accepts more",
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
-          "rooms: a place outside the standard"
+          "rooms Rooms.find: accepts more"
         ]
       },
       "refuses": [
@@ -1998,26 +1943,7 @@
       "needs": []
     },
     "V14-overload-added": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -2691,8 +2617,8 @@
   },
   "totals": {
     "needed": 112,
-    "told": 417,
-    "toldWithoutNeed": 320,
+    "told": 394,
+    "toldWithoutNeed": 297,
     "neededAndMissed": 15
   },
   "changed_on_purpose": [
@@ -2703,6 +2629,10 @@
     {
       "date": "2026-12-07",
       "why": "A changed stated type tells a user only where the user's own uses no longer type-check (the owner's decision 1 of 7 Dec 2026: \"Decision: B if we can legitimately expect that the new reasoning will be correct, otherwise A\"); unsure, the user is told. Here: three users not needed are no longer told (P09 rooms, P21 rooms, W16 rooms); in 23 changes type-only reasons drop from users still told; needed and missed unchanged."
+    },
+    {
+      "date": "2026-12-10",
+      "why": "A change that only accepts more tells no place outside the standard and no order fault (the owner's \"Decision: a change that only accepts more tells no one through places outside the standard\", 10 Dec 2026). Five changes whose every changed item only accepts more: P07, A12 and V14 now tell no one (4, 4 and 6 users, none needed); X01 and Z07 still tell the one user each needs (billing; front), by its listed use, and no longer the 5 and 4 others. Told 417 -> 394, told without need 320 -> 297, needed and missed unchanged at 15; no `needs` edited."
     }
   ]
 }
