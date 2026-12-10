@@ -1919,9 +1919,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1865,
+      "bytes": 2233,
       "header": null,
-      "lines": 22,
+      "lines": 25,
       "last_section": null,
       "homes": [
         {
@@ -1953,6 +1953,11 @@
           "subject": "**A uses file over GitHub's 100 MB limit**",
           "line": 21,
           "key": "process/areas/research-tool.md§a uses file over github s 100 mb"
+        },
+        {
+          "subject": "**civicsmith's overnight tool faults (10 Dec)** — `host-description-10dec.md`:",
+          "line": 23,
+          "key": "process/areas/research-tool.md§civicsmith s overnight tool faults 10 dec host"
         }
       ]
     },
