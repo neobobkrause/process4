@@ -517,25 +517,55 @@ test('hour flex: a write, ARCH\'s charge and next-job\'s room all use the one fl
 
 test('hour flex while stopped: the larger of the borrowed and the flexed hour, never their sum, never below either', () => {
   const fill = (n) => { const f = file(); writeFileSync(f, JSON.stringify({ charges: [[T0 - 45 * 60000, n]] })); return f; };
-  const go = (f) => { const c = clock(); take({ kind: 'write', role: 'arch', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say }); return c; };
+  const go = (f, role = 'arch') => { const c = clock(); take({ kind: 'write', role, file: f, nowMs: c.nowMs, wait: c.wait, say: c.say }); return c; };
   try {
     setStopProbe(() => true);
-    assert.equal(STOPPED_SHARES.arch.hour, 418);
-    // no walker, no lane: flexed 412 is below the borrowed 418, which stands (and is not named as flexed)
+    // the hour lends nothing while stopped (the jobs' hour is inside ARCH's 350): the borrowed hour is the static one
+    for (const r of ['arch', 'coordinator', 'root', 'watcher', 'lane']) assert.equal(STOPPED_SHARES[r].hour, SHARES[r].hour, r);
+    // no walker, no lane: the flexed 412 stands
     setLiveProbe(() => ({ ...NONJOB, job: 0, walker: 0, lane: 0 }));
-    assert.deepEqual(go(fill(417)).waits, []);
-    assert.match(go(fill(418)).said[0], /arch share of content writes, 418 an hour on this machine/);
-    // ARCH and the coordinator alone: flexed floor(350 x 475 / 369) = 450 is above the borrowed 418, and stands alone
+    assert.deepEqual(go(fill(411)).waits, []);
+    assert.match(go(fill(412)).said[0], /arch share of content writes, 412 \(flexed to the live fleet\) an hour on this machine/);
+    // ARCH and the coordinator alone: flexed floor(350 x 475 / 369) = 450
     setLiveProbe(() => ({ arch: 1, coordinator: 1, root: 0, watcher: 0, walker: 0, process: 0, lane: 0, job: 0 }));
     assert.deepEqual(go(fill(449)).waits, []);
     assert.match(go(fill(450)).said[0], /arch share of content writes, 450 \(flexed to the live fleet\) an hour on this machine/);
-    // the roster failing while stopped: the borrowed share, as before
+    // the roster failing while stopped: the static share, as running
     setLiveProbe(() => { throw new Error('no roster'); });
-    assert.match(go(fill(418)).said[0], /arch share of content writes, 418 an hour on this machine/);
+    assert.match(go(fill(350)).said[0], /arch share of content writes, 350 an hour on this machine/);
+    assert.match(go(fill(19), 'coordinator').said[0], /coordinator share of content writes, 19 an hour on this machine/);
   } finally {
     setStopProbe(null);
     setLiveProbe(null);
   }
+});
+
+// The owner's 95%: all roles together stay at 475 content writes an hour (GitHub's 500). The hour a role is held to is the
+// larger of its static-or-borrowed share and its flexed one (limits(), `eff`); the jobs' writes are inside ARCH's hour.
+test('the hour\'s total is never above 475: stopped or running, every fleet shape, and with no roster', () => {
+  const hourOf = (r, stopped, live) => { const sh = sharesFor(r, stopped).hour; const f = flexedShare(r, 'hour', live); return f == null || f <= sh ? sh : f; };
+  const total = (stopped, counts, live) => Object.entries(counts).reduce((n, [r, k]) => n + k * hourOf(r, stopped, live), 0);
+  const roles = Object.keys(NONJOB);
+  let shapes = 0;
+  for (const stopped of [false, true]) {
+    // no roster (the PROCESS repository, the GitHub backend, a failed read): the static or borrowed shares, at peak exactly 475
+    assert.equal(total(stopped, NONJOB, null), 475, `stopped ${stopped}, no roster`);
+    // every fleet from none to the peak of each role, each live session dividing by the same roster
+    const each = (i, counts) => {
+      if (i === roles.length) {
+        shapes++;
+        const t = total(stopped, counts, { ...counts, job: stopped ? 0 : 8 });
+        assert.ok(t <= 475, `stopped ${stopped} ${JSON.stringify(counts)}: ${t}`);
+        assert.ok(total(stopped, counts, null) <= 475, `stopped ${stopped} ${JSON.stringify(counts)}, no roster`);
+        return;
+      }
+      for (let k = 0; k <= NONJOB[roles[i]]; k++) each(i + 1, { ...counts, [roles[i]]: k });
+    };
+    each(0, {});
+  }
+  assert.equal(shapes, 2 * 800);
+  // a stop changes no hour
+  for (const r of roles) assert.equal(sharesFor(r, true).hour, SHARES[r].hour, r);
 });
 
 test('flex: undercount cannot persistently exceed — pushes ignore the roster, and the backstop still clamps an over-allocation', () => {

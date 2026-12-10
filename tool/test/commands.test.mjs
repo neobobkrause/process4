@@ -402,6 +402,13 @@ test('ready on a ready pull request whose head has no required run puts it to dr
   assert.throws(() => merge(ctxFor(makeRepo(), refused).ctx, 1), /is expected\.; no module-tests run exists on hhhhhhhhhh: run ready 1, which starts it/);
 });
 
+test('merge refused while the required run is in progress prints GitHub\'s words and says to merge once results says passed', () => {
+  const refused = fakeGitHub({ mergePR: () => ({ merged: false, message: 'Required status check "module-tests" is in progress.' }) });
+  converted(refused, ['dates', 'orders']);
+  refused.createPR('o/product', { head: 'work/a', base: 'tranche', draft: false });
+  assert.throws(() => merge(ctxFor(makeRepo(), refused).ctx, 1), /is in progress\.; the newest module-tests run on hhhhhhhhhh has not ended \(a pass while it was a draft checked nothing\): run merge 1 again once results 1 says passed/);
+});
+
 test('results reads the required run on the head commit', () => {
   const gh = fakeGitHub();
   converted(gh, ['dates', 'orders']);
