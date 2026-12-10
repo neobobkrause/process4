@@ -444,9 +444,11 @@ export function usesModuleQuery(q, s, { modules, after = 0, limit = USES_ROWS_MA
     WHERE r.id > ? AND (${mods.map(() => '(r.module = ? AND r.sid = ?)').join(' OR ')}) ORDER BY r.id LIMIT ?`, from, ...mods.flatMap((x) => [x, sets[x].set]), n);
   if (whole) {
     const files = {}; const deferred = []; const paged = [];
+    // as many sets as fit `cap`, itself at most USES_PAGE_BYTES (as a page's), each at most `most`: an answer bounded whoever asks
+    const fits = Math.min(Number(cap) || USES_ANSWER_BYTES, USES_PAGE_BYTES);
     let bytes = 0;
     for (const x of ms.filter((y) => sets[y])) {
-      if (Object.keys(files).length && bytes >= cap) { deferred.push(x); continue; }
+      if (Object.keys(files).length && bytes >= fits) { deferred.push(x); continue; }
       // its size first, from the table: a set too large to build as one answer is left to be read in pages
       const size = q('SELECT COALESCE(SUM(length(data)), 0) AS b FROM uses_rows WHERE module = ? AND sid = ?', x, sets[x].set)[0].b;
       if (size > most) { deferred.push(x); paged.push(x); continue; }
@@ -479,8 +481,9 @@ export function usesModuleQuery(q, s, { modules, after = 0, limit = USES_ROWS_MA
  * duplicate, and the fold reads the tombstone as it read the block (reducer.mjs: `has` from `had_uses`), so a refold gives
  * the same state. Nothing reads a block any more (readers read the rows), so an `--asof` read, a refold or an export after
  * the retirement loses only the old blocks' bodies. A module with no complete set is refused, and an event already a
- * tombstone is left as it is (a second run retires nothing). Pure: `events` are { seq, body (its stored text) }; returns the
- * new bodies by seq and what was done.
+ * tombstone is left as it is (a second run retires nothing). Pure: `events` are { seq, body (its stored text, or only the
+ * fields read here: retireCandidates), size (the stored body's length, where `body` is not all of it) }; returns the new
+ * bodies by seq and what was done.
  */
 export function retirePlan(s, events, modules) {
   const want = new Set(modules);
@@ -493,10 +496,22 @@ export function retirePlan(s, events, modules) {
     if (!b || !want.has(b.module) || refused.includes(b.module) || b.superseded_by || b.uses == null) continue;
     const body = JSON.stringify({ module: b.module, commit: b.commit, reader_version: b.reader_version, blob: b.blob ?? null, superseded_by: s.uses_index[b.module].commit, had_uses: true });
     updates.push({ seq: e.seq, body });
-    bytes += e.body.length - body.length;
+    bytes += (e.size ?? e.body.length) - body.length;
     done.add(b.module);
   }
   return { updates, retired: updates.length, bytes, modules: [...done].sort(), refused };
+}
+
+/**
+ * The `uses.projected` events retirePlan reads for `modules`, chosen in SQL: only the named modules' events that still carry a
+ * block, each body without its block (`uses` true in its place, as the fold reads it: worker.js FOLD_BODY) and with its
+ * stored length (`size`), so no block is read into the isolate. Selecting every projection's body at once, blocks and all,
+ * and parsing each could take the isolate's memory on a log of large blocks.
+ */
+export function retireCandidates(q, modules) {
+  return q(`SELECT seq, length(body) AS size, json_set(json_remove(body, '$.uses'), '$.uses', json('true')) AS body FROM events
+    WHERE kind = 'uses.projected' AND json_extract(body, '$.module') IN (SELECT value FROM json_each(?))
+      AND json_type(body, '$.uses') IS NOT NULL AND json_type(body, '$.uses') != 'null' ORDER BY seq`, JSON.stringify(modules));
 }
 
 // ---- the takes-in rows dropped (the owner's "Decision: stop storing takes-in records", 9 Dec 2026) ----

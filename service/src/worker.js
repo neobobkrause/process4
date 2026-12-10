@@ -5,7 +5,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex, USES_CAPS } from './views.mjs';
 import { keptUsesSets, usesTouched } from './reducer.mjs';
-import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesDropStep, usesHasDropped, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, usesFollow, usesRetireAll,
+import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesDropStep, usesHasDropped, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, retireCandidates, usesFollow, USES_PAGE_BYTES, usesRetireAll,
   usesMeta, usesMetaSet, usesMetaAt, usesRebuildStart, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
 import { ifaceQuery, ifaceRetire, ifaceSeqs } from './iface.mjs';
@@ -15,6 +15,32 @@ const json = (v, status = 200) => new Response(JSON.stringify(v), { status, head
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async (text) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 const MAX_BODY = 256 * 1024; // one event; a Durable Object's SQLite takes at most 2 MB in a row
+// The most bytes a POST may carry, refused (413) before it is read whole: one event's body is checked after parsing, in
+// characters (MAX_BODY), and a character is at most 3 bytes in UTF-8, so a body the event check takes fits; the margin is the
+// event's key, kind, actor and time, or the other POSTs' small inputs (a retirement's 500 module names). A POST read whole and
+// parsed before any check let one oversized request take the isolate's memory.
+const MAX_REQUEST = 3 * MAX_BODY + 64 * 1024;
+const OVER = `the request is over ${MAX_REQUEST} bytes; an event's body is at most ${MAX_BODY}`;
+// A request's text, read only where it fits MAX_REQUEST: refused at once by its content-length, and otherwise (no length
+// given, or one not kept to) read a chunk at a time and stopped as soon as it is over. Null where it is too large.
+async function boundedText(req) {
+  const n = Number(req.headers.get('content-length'));
+  if (Number.isFinite(n) && n > MAX_REQUEST) return null;
+  if (!req.body) return '';
+  const reader = req.body.getReader();
+  const parts = []; let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > MAX_REQUEST) { await reader.cancel(); return null; }
+    parts.push(value);
+  }
+  const all = new Uint8Array(bytes);
+  let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.byteLength; }
+  return new TextDecoder().decode(all);
+}
 
 // The push lease (the pacer redesign, option B, 4 Dec 2026). GitHub takes about six pushes a minute to one repository,
 // and a `git push` answers with no rate-limit header, so no machine can see the limit coming; each machine alone can only
@@ -60,8 +86,10 @@ export default {
     const h = new Headers(req.headers);
     h.delete('authorization');
     h.set('x-p4-role', role);
+    const body = req.method === 'GET' ? undefined : await boundedText(req);
+    if (body === null) return json({ error: OVER }, 413);
     const stub = env.P4STATE_PRODUCT.get(env.P4STATE_PRODUCT.idFromName(m[1]));
-    return stub.fetch(new Request(`https://object${m[2]}${url.search}`, { method: req.method, headers: h, body: req.method === 'GET' ? undefined : await req.text() }));
+    return stub.fetch(new Request(`https://object${m[2]}${url.search}`, { method: req.method, headers: h, body }));
   },
 };
 
@@ -331,8 +359,7 @@ export class P4StateProduct extends DurableObject {
   retireUses(input) {
     const modules = [...new Set((Array.isArray(input?.modules) ? input.modules : []).filter((m) => typeof m === 'string' && /^[a-z0-9-]{1,100}$/.test(m)))];
     if (!modules.length || modules.length > 500) return json({ error: 'name 1 to 500 modules' }, 400);
-    const events = this.q("SELECT seq, body FROM events WHERE kind = 'uses.projected' ORDER BY seq");
-    const plan = retirePlan(this.state, events, modules);
+    const plan = retirePlan(this.state, retireCandidates(this.q, modules), modules);
     if (plan.refused.length === modules.length) return json({ error: `no complete set of uses rows is held for ${plan.refused.join(', ')}; nothing retired`, ...plan, updates: undefined }, 409);
     const sets = { retired: 0, bytes: 0 };
     this.ctx.storage.transactionSync(() => {
@@ -347,16 +374,20 @@ export class P4StateProduct extends DurableObject {
   // (one event at least): a page of 1,000 large events, built as one answer, ran the object out of memory (process/research/
   // store-stalls-09dec.md). A page cut short by its bytes is shorter than asked; the reader reads on until a page is empty
   // (tool/lib/stateservice.mjs serviceEvents). The rows are read from the cursor one at a time, never the whole page first.
-  // Only a reader that asks (`bytes=on`) is cut short: an older one took a short page for the log's end.
-  eventsPage(after, limit, cut = false) {
+  // Every page is cut (a reader's `bytes=on` is still taken, and changes nothing): a page of 5,000 events uncut came to ~1.28
+  // GB, past the longest string V8 makes ("Invalid string length"). Each stored body is JSON the object wrote itself, so it
+  // goes into the answer as it is stored, not parsed and written again: the answer is the same JSON, one copy of it.
+  eventsPage(after, limit) {
     const out = [];
     let bytes = 0;
     for (const r of this.sql.exec('SELECT seq, key, at, received, kind, actor, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?', after, limit)) {
-      if (cut && out.length && bytes >= EVENTS_PAGE_BYTES) break;
-      out.push({ ...r, body: JSON.parse(r.body) });
+      if (out.length && bytes >= EVENTS_PAGE_BYTES) break;
+      // the event's own fields, then its body spliced in last (where the parsed body stood)
+      const head = JSON.stringify({ seq: r.seq, key: r.key, at: r.at, received: r.received, kind: r.kind, actor: r.actor, body: 0 });
+      out.push(`${head.slice(0, -2)}${r.body}}`);
       bytes += r.body.length;
     }
-    return out;
+    return new Response(`[${out.join(',')}]`, { headers: { 'content-type': 'application/json' } });
   }
 
   async fetch(req) {
@@ -375,15 +406,22 @@ export class P4StateProduct extends DurableObject {
     const view = req.method === 'GET';
     if (view) this.rows.recording = false;
     const rebuilding = () => { const m = usesMeta(this.q); const e = new Error(`the uses index is rebuilding (at event ${m.seq} of ${m.of}); read the uses files`); e.status = 503; throw e; };
+    // A POST's input, its text read only where it fits MAX_REQUEST (a request reaching the object by another way than the front
+    // Worker is held to the same bound), else refused (413) unread.
+    const input = async () => {
+      const t = await boundedText(req);
+      if (t === null) { const e = new Error(OVER); e.status = 413; throw e; }
+      return JSON.parse(t);
+    };
     // A shared-state record's content: records are stored as { data, words } by tool/lib/stateservice.mjs writeRecord, so the
     // content is .data (a bare value is taken as is). Null where the record is not written.
     const rec = (key) => { const r = this.sql.exec('SELECT data FROM records WHERE key = ?', key).toArray()[0]; if (!r) return null; const v = JSON.parse(r.data); return v?.data ?? v; };
     try {
       switch (`${req.method} ${url.pathname}`) {
-        case 'POST /events': return this.append(role, await req.json());
-        case 'POST /push-lease': return this.pushLease(role, await req.json());
-        case 'POST /uses/retire': return this.retireUses(await req.json());
-        case 'GET /events': return json(this.eventsPage(Number(q.after || 0), Math.min(Number(q.limit || 500), 5000), ['on', '1', 'true'].includes(q.bytes)));
+        case 'POST /events': return this.append(role, await input());
+        case 'POST /push-lease': return this.pushLease(role, await input());
+        case 'POST /uses/retire': return this.retireUses(await input());
+        case 'GET /events': return this.eventsPage(Number(q.after || 0), Math.min(Number(q.limit || 500), 5000));
         case 'GET /brief': return json(brief(s, { role: q.role || 'arch', session: q.session || null, now, y, max: Number(q.max || 8000) }));
         case 'GET /next': return json(next(s, { now }));
         case 'GET /owed': return json(owed(s, { session: q.session, now, y }));
@@ -421,10 +459,13 @@ export class P4StateProduct extends DurableObject {
         case 'GET /uses/module': {
           if (this.rebuilding) rebuilding();
           const on = (x) => ['on', '1', 'true'].includes(x);
-          // a tool from before paged reads asks for whole sets only and reads none it is not given: it is answered whole as before
-          // (until every product is on a version that pages); a caller that pages says so (`paged=on`), and a set over the bound
-          // is then left to be read in pages
-          return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, cap: q.cap, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, pr: q.pr || null, side: q.side || null, ...(on(q.paged) ? {} : { most: Infinity }) }));
+          // a set over the bound (USES_PAGE_BYTES) is never put together whole here, whoever asks: it is named in `deferred` and
+          // `paged`, to be read in pages (the tool reads every set so, usesread.mjs storeUses, and says `paged=on`, still taken).
+          // Answering a tool from before paged reads with whole sets of any size ran the object out of memory on a 45 MB set; such
+          // a tool now stops on the set it is not given, with its reason, never takes it for none. (The binding USES_WHOLE_BYTES
+          // may lower the bound, for tests; nothing raises it.)
+          const most = Math.min(Number(this.env?.USES_WHOLE_BYTES) || USES_PAGE_BYTES, USES_PAGE_BYTES);
+          return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, cap: q.cap, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, pr: q.pr || null, side: q.side || null, most }));
         }
         case 'GET /statuses': {
           // the slot number lives in the standing-notes record, as for the dashboard below; and the standing roles come from
