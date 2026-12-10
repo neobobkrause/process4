@@ -59,9 +59,9 @@ The tool decides both, because each has one right answer:
 
 ## 7. The notice to user modules
 
-- It is a notice, not a test. Its purpose is to save work. In the owner's words: "A user module is told only when the part of a provider item it actually uses changed, as its uses data records it." A missed use is fixed in the uses data, never by telling extra modules. An item's **domain** is its interface, what it accepts and hands back; its **range**, the values valid there, with their **meaning**: what they stand for, their order and units, and the timing, effects and state the item requires. Its **means** is the part of its domain and range the tool can check (below); a **change of meaning** is a change to its domain or range that its means cannot show. No test of users runs before a provider's change merges.
+- It is a notice, not a test: it saves work. In the owner's words: "A user module is told only when the part of a provider item it actually uses changed, as its uses data records it." A missed use is fixed in the uses data, never by telling more modules. An item's **domain** is its interface, what it accepts and hands back; its **range**, the values valid there, with their **meaning**: what they stand for, their order and units, and the timing, effects and state the item requires. Its **means** is the part of them the tool can check (below); a **change of meaning** is a change to its domain or range that its means cannot show. No test of users runs before a provider's change merges.
 
-**Who knows that an interface changes.** Every change to a provider's code has a cause, and someone who knows then whether it changes an item's domain or range:
+**Who knows that an interface changes.** Each change to a provider's code has a cause, and someone then knows whether it changes an item's domain or range:
 
 | The change comes from | Who knows |
 |---|---|
@@ -71,9 +71,9 @@ The tool decides both, because each has one right answer:
 | A mechanical edit; a module-list change; a dropped tranche | ARCH, which makes it (section 9; below; part 3, section 5) |
 | An urgent fix | ARCH, as for any work; the paused tranche's taking the main branch in is told as any merge (part 3, section 7) |
 
-How that knowledge reaches the tool:
+It reaches the tool so:
 
-- **ARCH** names in the work it places each interface change it decided: the item, and what it was and is now. So the job can tell what is beyond its work. Held by text.
+- **ARCH** names in the work it places each interface change it decided: the item, and what it was and is now, so the job can tell what is beyond its work. Held by text.
 - **The job** recognizes, from what it changed and from each notice that reaches it, whether any of its items' domain or range changed: an item of its own changes with a provider's when it computes a value from the changed item or hands back its bound. Where a type can carry the change, it changes the stated type; a bound no type can express it rewords on the item's marked bound line; a change of meaning (for example, the order of two values of one type, or what a program it starts writes on its streams) it declares in its pull request, one line saying what was and is now, as ARCH does for its own. A changed expected answer in its own tests at the interface is such a change. Held by text, as its tests are.
 - **The provider's own tests** test every requirement at its interface (section 6), which for a program it starts is the item that starts it. They catch a change of meaning made by accident; then the users' tests at their next job, and the walks.
 - **The tool** works out the means, adds what is named and declared, takes off what the job records (part 2 §10), and tells the users.
@@ -90,13 +90,13 @@ How that knowledge reaches the tool:
 
 **Not a change.** Describing an item: stating a part that the type checker read as any value (no stated type, or one that admits every value), where the item's code is unchanged or the change is its module's conversion. A new item, which no one uses yet, unless it changes what a name already used resolves to (two items of one name reaching a module through its re-exports); then that name's users are told. A change to the insides only, which leaves every item's domain and range, meaning included, as they were.
 
-**The coding standard.** Every module's code and tests keep the coding standard (build text 2c), derived from the language's own definitions. Under it, every way a change to an earlier module can change what a later module's code or tests do is a listed use, direct or through a middle module, or a listed place outside the standard, never refused. It rests on two premises: that the pinned type checker computes types as documented, and that each host's descriptions of its facilities are true. The tool classifies the facilities of the hosts the product runs on; ARCH names the boundary modules and classifies the product's packages, in its facility list.
+**The coding standard.** Every module's code and tests keep the coding standard (build text 2c), derived from the language's own definitions. Under it, every way a change to an earlier module can change what a later module's code or tests do is a listed use, direct or through a middle module, or a listed place outside the standard, never refused. It rests on two premises: the pinned type checker computes types as documented, and each host's descriptions of its facilities are true. The tool classifies the facilities of the hosts the product runs on; ARCH names the boundary modules and classifies the product's packages, in its facility list.
 
-**Who is told.** A merge sends one notice for each module whose files it changed (a conversion's merge sends none; below), and each notice tells each module once, naming each changed item it uses and the places. A module whose conversion has not merged is told of nothing: its conversion works on the tranche's newest code. The others told are:
+**Who is told.** A merge sends one notice for each module whose files it changed (a conversion's merge sends none; below), and each notice tells each module once, naming each changed item it uses and the places. A module whose conversion has not merged is told of nothing: its conversion works on the tranche's newest code. Also told:
 
 1. each later module whose uses set names a changed item, or a member of a changed kind, by any route, where the change reaches the part the use touches (part 2 §10);
 2. each module that holds a marked copy of a changed item, or reads a kind relabelled from one;
-3. where an item of the provider changed: each later module with a place outside the standard that names the provider or, until its conversion has cleared its places, may refer to it; and each earlier module with an order fault naming it, read from its uses set. A place reading the provider's files by path, or starting its program, hears of any change to its files. A test that replaces or mocks a member of the provider is told only where that member's interface changed (point 1), not on any other change.
+3. where an item of the provider changed, unless it only asks less of what it took (a kind widened in place, a member dropped): each later module with a place outside the standard that names the provider or, until its conversion has cleared its places, may refer to it; and each earlier module with an order fault naming it, read from its uses set. A place reading the provider's files by path, or starting its program, hears of any change to its files. A test that replaces or mocks a member of the provider is told only where that member's interface changed (point 1).
 
 **What a told module does.**
 
