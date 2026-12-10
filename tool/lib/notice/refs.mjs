@@ -350,7 +350,8 @@ export function readReferences(tree, moduleId, opts = {}) {
     } else if (m && m !== mod.id) {
       const l = sf.isDeclarationFile ? null : listingOf(m);
       // located by its name, so a kind is not mistaken for its last member; a kind written in place, by its start
-      const at = decl.name ? decl.name.end - 1 : decl.getStart(sf);
+      const dn = ts.getNameOfDeclaration(decl);
+      const at = dn ? dn.end - 1 : decl.getStart(sf);
       let best = null;
       for (const r of l?.ranges ?? []) if (r.file === sf.fileName && r.start <= at && at < r.end && (!best || r.end - r.start < best.end - best.start)) best = r;
       if (best) out = { module: m, item: best.entry, kind: itemKind(l.entries[best.entry]?.kind), listed: true, decl };
@@ -359,7 +360,8 @@ export function readReferences(tree, moduleId, opts = {}) {
     entries.set(decl, out);
     return out;
   }
-  const nameOf = (d) => (d.name && (ts.isIdentifier(d.name) || ts.isStringLiteral(d.name) || ts.isPrivateIdentifier(d.name)) ? d.name.text : d.name?.getText?.() ?? (ts.isSourceFile(d) ? '*' : '(unnamed)'));
+  // the name as the language finds it: a member set by this.x = is named x, not left unnamed
+  const nameOf = (d) => { const n = ts.isSourceFile(d) ? null : ts.getNameOfDeclaration(d); return n && (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isPrivateIdentifier(n)) ? n.text : n?.getText?.() ?? (ts.isSourceFile(d) ? '*' : '(unnamed)'); };
   const isHostFile = (sf) => sf.isDeclarationFile && !tree.moduleOfFile(sf.fileName);
   const resolve = (sym) => { if (sym && sym.flags & ts.SymbolFlags.Alias) { try { return checker.getAliasedSymbol(sym); } catch { return undefined; } } return sym; };
 

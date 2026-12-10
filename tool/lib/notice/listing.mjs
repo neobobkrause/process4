@@ -185,8 +185,9 @@ export function makeLister(program, tree) {
             const memberBounds = own(memberOwnBounds(p.declarations?.[0]), mod);
             if (msigs.length) { const mc = C.canonSig(msigs[0], ma, mh); entries[e] = { kind: 'class member', accepts: { k: 'params', items: mc.params }, handsBack: mc.ret, bounds: [...memberBounds, ...nestedBounds(ma), ...nestedBounds(mh)], where }; }
             else entries[e] = { kind: 'class member', accepts: null, handsBack: C.canon(mt, mh), bounds: [...memberBounds, ...nestedBounds(mh)], where };
-            const md = p.declarations?.[0];
-            if (md) ranges.push({ entry: e, ...rangeOf(md) });
+            // every declaration: a member set in more than one place (this.x = in the constructor and in a method) is
+            // found at each, not inside the method that holds a later one
+            for (const md of p.declarations ?? []) ranges.push({ entry: e, ...rangeOf(md) });
           }
         } else if (sigs.length && checker.getPropertiesOfType(t).length === 0) {
           const c = C.canonSig(sigs[0], a, h);

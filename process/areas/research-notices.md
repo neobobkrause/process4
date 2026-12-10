@@ -7,3 +7,6 @@ coding standard's design and proofs ("Decision: C, the full standard, with the f
 
 **Uses data and notices: is telling per push?** — `uses-and-notices-07dec.md`: no — merge only, items named; the
 waste is needless tells. Decided 7 Dec: tell only where the used part changed.
+
+**The reader and class members set by `this.x =`** — `reader-members-10dec.md`: `(unnamed)` loses no notice; a
+member set in two places over-told through the second method's range. Fixed (every declaration ranged; named).
