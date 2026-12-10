@@ -38,6 +38,7 @@ export const USES_FORM_VERSION = 1;
 export const USES_REBUILD_BUDGET = 8 * 1024 * 1024;
 /** The most row text (a change's base and its own rows together) a change is formed from in memory: see usesPlan. */
 export const USES_FORM_BYTES = 24 * 1024 * 1024;
+const FORM_SIZES = new Map(); // module, base and set -> their rows' text length, once summed
 export const USES_KINDS = new Set(['uses.set', 'uses.slice', 'uses.current']);
 /** The kinds the uses state follows (reducer.mjs applyUses): a set's parts, the branch kinds, and notify.done (past sets). */
 export const USES_REPLAY_KINDS = new Set([...USES_KINDS, 'uses.merged', 'uses.closed', 'uses.none', 'uses.copy', 'notify.done']);
@@ -123,7 +124,15 @@ export function usesPlan(q, module, set, base, most = USES_FORM_BYTES) {
   // in flight, and the alarm tried again at once (civicsmith store-assembly, 10 Dec 02:02-02:38: ~105 MB of rows). Such a set
   // is not formed: it stays pending, its base stays the module's set (fail-safe, as a set that does not match), and it is
   // said once in the log. Its size is summed in SQL, so the check itself holds nothing.
-  const bytes = q('SELECT COALESCE(SUM(length(data)), 0) AS b FROM uses_rows WHERE module = ? AND sid IN (?, ?)', module, base, set)[0].b;
+  // A ready set's rows and its base's no longer change, so their size is summed once and kept (the alarm asks again on every
+  // pass: summed each time it read ~30 M rows a minute on civicsmith, 10 Dec 02:47-02:50).
+  const key = `${module}\u0000${base}\u0000${set}`;
+  let bytes = FORM_SIZES.get(key);
+  if (bytes == null) {
+    bytes = q('SELECT COALESCE(SUM(length(data)), 0) AS b FROM uses_rows WHERE module = ? AND sid IN (?, ?)', module, base, set)[0].b;
+    if (FORM_SIZES.size > 1000) FORM_SIZES.clear();
+    FORM_SIZES.set(key, bytes);
+  }
   if (bytes > most) return { ok: false, error: `too large to form in memory (${bytes} bytes of rows; at most ${most})`, tooLarge: true };
   const had = q('SELECT id, data FROM uses_rows WHERE module = ? AND sid = ? ORDER BY id', module, base);
   const rows = had.map((r) => JSON.parse(r.data));
