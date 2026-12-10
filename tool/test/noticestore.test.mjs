@@ -648,8 +648,13 @@ test('open copies two notices of one provider, and one in the earlier form, into
   const bodies = jobBlockBodies((uses) => ({ module: 'orders', work: ['notice from dates (pull request 3)'], kind: 'told', notices: [{ from: 'dates', merged: 3 }], uses }), '', [], big).bodies;
   assert.ok(bodies.length > 1, 'the earlier reasons spill');
   writeJobBlock(s.gh, 'o/product', 20, bodies, had);
+  s.out.length = 0;
   assert.equal(notifyCmd(s.ctx, 7), 0);
   const mixed = blockOn(s, 20);
+  // the line says whose reasons spilled: the block's earlier ones, held inline, not the notice's, which are in the store
+  const said = s.out.find((l) => /^message the job of orders \(pull request 20\): a notice from dates reached it/.test(l));
+  assert.match(said, /reached it; its reasons are in the store, and the block's earlier reasons, held in it, were (shortened to fit it and )?spilled into \d+ further comment\(s\) on its pull request$/, said);
+  assert.doesNotMatch(said, /its reasons go on in/);
   const raw = parseBlock(s.gh.s.comments.find((x) => x.on === 20 && parseBlock(x.body, JOB_MARK)).body, JOB_MARK).data;
   assert.ok(raw.uses_parts >= 1 && s.gh.s.comments.filter((x) => x.on === 20 && parseBlock(x.body, USES_MARK)).length >= raw.uses_parts);
   assert.equal(mixed.notices.length, 2);

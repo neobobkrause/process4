@@ -243,7 +243,12 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs, sets = null) {
       continue;
     }
     if (set) sendCarried(ctx, pr.number, t.module, [entry], { did: `wrote the notice from ${t.from} into the job block of pull request ${pr.number}` });
-    ctx.log(`message the job of ${t.module} (pull request ${pr.number}): a notice from ${t.from} reached it${cut ? ' (its reasons shortened to fit the job block)' : ''}${spilled ? `; its reasons go on in ${spilled} further comment(s) on its pull request` : ''}`);
+    // `cut` and `spilled` are the whole block's: in the store form the notice's own reasons are in the store, and what was
+    // shortened or spilled is the block's earlier reasons, held inline (civicsmith doorbell, pull request 2240)
+    const fitted = set
+      ? (cut || spilled ? `; its reasons are in the store, and the block's earlier reasons, held in it, were ${[cut ? 'shortened to fit it' : '', spilled ? `spilled into ${spilled} further comment(s) on its pull request` : ''].filter(Boolean).join(' and ')}` : '')
+      : `${cut ? ' (its reasons shortened to fit the job block)' : ''}${spilled ? `; its reasons go on in ${spilled} further comment(s) on its pull request` : ''}`;
+    ctx.log(`message the job of ${t.module} (pull request ${pr.number}): a notice from ${t.from} reached it${fitted}`);
   }
   return rest;
 }
