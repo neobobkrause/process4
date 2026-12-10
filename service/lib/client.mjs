@@ -40,7 +40,7 @@ function api(call, product) {
   return views;
 }
 
-const unwrap = (r) => { if (r.status >= 400) { const e = new Error(r.body?.error || `status ${r.status}`); e.status = r.status; throw e; } return r.body; };
+const unwrap = (r) => { if (r.status >= 400) { const e = new Error(r.body?.error || `status ${r.status}`); e.status = r.status; e.body = r.body; throw e; } return r.body; };
 
 export function connect(opts) {
   const { url, key, product, timeoutMs = 3000, fetchImpl = fetch, retries = 2 } = need(opts);
@@ -55,11 +55,13 @@ export function connect(opts) {
     throw last;
   };
   const views = api(call, product);
-  const append = (kind, body, o = {}) => call('POST', `/p/${product}/events`, { key: o.key || `${product}:${randomUUID()}`, kind, body, actor: o.actor ?? null, ...(o.at ? { at: o.at } : {}) });
+  const append = (kind, body, o = {}) => call('POST', `/p/${product}/events`, { key: o.key || `${product}:${randomUUID()}`, kind, body, actor: o.actor ?? null, ...(o.at ? { at: o.at } : {}), ...(o.base != null ? { base: o.base } : {}) });
   return {
     ...views, append,
     retireUses: (modules) => call('POST', `/p/${product}/uses/retire`, { modules }),
+    readRecordVersions: async () => (await call('GET', `/p/${product}/records?versions=on`)).records,
     readRecords: async () => ({ records: Object.fromEntries(Object.entries(await call('GET', `/p/${product}/records`)).map(([k, data]) => [k, { data }])) }),
+    // o.base: the record's seq as read (readRecordVersions); the write is refused (409, e.body.conflict) where it has moved on
     writeRecord: (k, data, words = '', o = {}) => append('record.put', { key: k, data, words }, o),
   };
 }
@@ -73,11 +75,13 @@ export function connectSync(opts) {
     return unwrap(JSON.parse(p.stdout));
   };
   const views = api(call, product);
-  const append = (kind, body, o = {}) => call('POST', `/p/${product}/events`, { key: o.key || `${product}:${randomUUID()}`, kind, body, actor: o.actor ?? null, ...(o.at ? { at: o.at } : {}) });
+  const append = (kind, body, o = {}) => call('POST', `/p/${product}/events`, { key: o.key || `${product}:${randomUUID()}`, kind, body, actor: o.actor ?? null, ...(o.at ? { at: o.at } : {}), ...(o.base != null ? { base: o.base } : {}) });
   return {
     ...views, append,
     retireUses: (modules) => call('POST', `/p/${product}/uses/retire`, { modules }),
+    readRecordVersions: () => call('GET', `/p/${product}/records?versions=on`).records,
     readRecords: () => ({ records: Object.fromEntries(Object.entries(call('GET', `/p/${product}/records`)).map(([k, data]) => [k, { data }])) }),
+    // o.base: the record's seq as read (readRecordVersions); the write is refused (409, e.body.conflict) where it has moved on
     writeRecord: (k, data, words = '', o = {}) => append('record.put', { key: k, data, words }, o),
   };
 }

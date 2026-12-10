@@ -45,6 +45,8 @@ export function memoryStore({ product = 'proddy' } = {}) {
     const seq = q('INSERT INTO events (key, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?) RETURNING seq', e.key, e.kind, e.actor, JSON.stringify(e.body), e.hash)[0].seq;
     take({ seq, at: AT, kind: e.kind, actor: e.actor, body: e.body }, plan);
   }
+  // each record with its version, as the worker answers GET /records?versions=on
+  const versions = () => { const out = {}; for (const e of events().filter((x) => x.kind === 'record.put')) { const b = JSON.parse(e.body); out[b.key] = { data: b.data, seq: e.seq, at: AT, by: null }; } return out; };
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
     calls.push(`${method} ${path}`);
     if (o.down) { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
@@ -62,6 +64,11 @@ export function memoryStore({ product = 'proddy' } = {}) {
         if (had.hash !== h) fail(409, `key ${body.key} was used for a different event`);
         return { seq: had.seq, duplicate: true };
       }
+      // a record write naming the version it was made from (worker.js append): refused, nothing written, where it moved on
+      if (body.kind === 'record.put' && body.base != null) {
+        const cur = versions()[body.body.key]?.seq ?? 0;
+        if (cur !== body.base) { const e = new Error(`the state service answered 409: the ${body.body.key} record changed since it was read`); e.status = 409; e.body = { conflict: true, record: body.body.key, base: body.base, seq: cur, at: cur ? AT : null, by: null }; throw e; }
+      }
       const seq = q('INSERT INTO events (key, kind, actor, body, hash) VALUES (?, ?, NULL, ?, ?) RETURNING seq', body.key, body.kind, text, h)[0].seq;
       posted.push(body);
       take({ seq, at: AT, kind: body.kind, actor: null, body: body.body });
@@ -69,6 +76,7 @@ export function memoryStore({ product = 'proddy' } = {}) {
     }
     // the records, as the worker keeps them: each record.put's value under its key, the newest standing
     if (method === 'GET' && route === '/records') {
+      if (p.versions === 'on' && !o.noVersions) return { versions: 1, records: versions() };
       const out = {};
       for (const e of events().filter((x) => x.kind === 'record.put')) { const b = JSON.parse(e.body); out[b.key] = b.data; }
       return out;

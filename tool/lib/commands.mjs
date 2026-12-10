@@ -14,8 +14,8 @@ import {
 } from './state.mjs';
 // The records store is reached through recordStore(ctx), which picks the GitHub backend (state.mjs) or the state service
 // (stateservice.mjs) by the product's config; the call sites below are the same whichever is in force.
-import { recordStore } from './recordstore.mjs';
-import { base, serviceView } from './stateservice.mjs';
+import { dropNote, recordStore } from './recordstore.mjs';
+import { base, changedBy, serviceView } from './stateservice.mjs';
 import { Fail, ORDER, fail, git, underPath } from './util.mjs';
 import { roleFor, take } from './pace.mjs';
 import { DROP } from './scope.mjs';
@@ -620,7 +620,8 @@ export function open(ctx, a) {
   if (roleOf(ctx) === 'arch') paceFor(ctx, 'charge');
   git(['fetch', '-q', 'origin', `refs/heads/${base}`], { cwd: ctx.root });
   const store = recordStore(ctx);
-  const { issue, records } = store.readRecords();
+  const read = store.readRecords();
+  const { records } = read;
   stopGate(ctx, records); // A5: no job pull request is opened while the owner's stop stands
   const waiting = records['waiting-work']?.data?.work || [];
   const round = records.round?.data || {};
@@ -663,7 +664,10 @@ export function open(ctx, a) {
   sendOpened(ctx, pr.number, module, job.kind, did, pr.head?.sha);
   sendCarried(ctx, pr.number, module, job.notices, { did }); // which sets this job answers, so the store keeps them until it ends
   if (mine.length) {
-    store.writeRecord(issue, records, 'waiting-work', { ...records['waiting-work'].data, work: waiting.filter((w) => w.module !== module) }, undefined, { did });
+    // The entries the job block now carries are taken out of the record as it stands when it is written (recordstore.mjs
+    // update): an entry another writer placed since this command read it, for this module or any other, stays.
+    const took = new Set(mine.map((w) => JSON.stringify(w)));
+    store.update('waiting-work', (had) => ({ ...had, work: (had.work || []).filter((w) => !took.has(JSON.stringify(w))) }), { did, first: read });
   }
   printJob(ctx, cfg, pr);
   return 0;
@@ -689,11 +693,12 @@ function recordOpened(ctx, cfg, pr, module) {
   sendOpened(ctx, pr.number, module, jb.kind || 'ordinary', did, pr.head?.sha);
   if (pr.state === 'open') sendCarried(ctx, pr.number, module, jb.notices, { did });
   const store = recordStore(ctx);
-  const { issue, records } = store.readRecords();
-  const work = records['waiting-work']?.data?.work || [];
   const lines = new Set(jb.work || []);
-  const kept = work.filter((w) => !(w.module === module && lines.has(describe(w))));
-  if (kept.length !== work.length) store.writeRecord(issue, records, 'waiting-work', { ...records['waiting-work'].data, work: kept }, undefined, { did });
+  store.update('waiting-work', (had) => {
+    const work = had.work || [];
+    const kept = work.filter((w) => !(w.module === module && lines.has(describe(w))));
+    return kept.length !== work.length ? { ...had, work: kept } : null;
+  }, { did });
 }
 
 // A starting job's block, kept under the size of one comment as notify keeps a running job's (the owner's decision B of
@@ -1021,12 +1026,17 @@ export function stateRead(ctx, keys, a) {
   for (const k of named) checkKey(k);
   // `--repository` reads ANOTHER repository's GitHub shared state directly; the service backend is for the current product
   // only, so a named repository always comes from its GitHub issue comments.
-  const { issue, records } = typeof a.repository === 'string' ? readRecords(ctx.gh, slug) : recordStore(ctx).readRecords();
+  const store = typeof a.repository === 'string' ? null : recordStore(ctx);
+  const { issue, records } = store ? store.readRecords() : readRecords(ctx.gh, slug);
   ctx.log(issue.number ? `issue ${issue.number} of ${slug}` : `the state service for ${slug}`);
-  for (const k of named.length ? named : Object.keys(records)) {
+  const shown = named.length ? named : Object.keys(records);
+  for (const k of shown) {
     const r = records[k] || { data: {}, words: '' };
     ctx.log(`== ${k}\n${JSON.stringify(r.data, null, 2)}${r.words ? `\n\n${r.words}` : ''}`);
   }
+  // Each record printed is the copy this session now holds: its version is kept on this machine, and `state write` names it
+  // as its write's base (recordstore.mjs READS_FILE). Only where the store tells versions.
+  if (store?.versioned(records)) store.remember(Object.fromEntries(shown.map((k) => [k, { seq: records[k]?.seq ?? 0, at: records[k]?.at ?? null }])));
   return 0;
 }
 
@@ -1062,11 +1072,24 @@ export function stateWrite(ctx, key, a) {
     if (kept.length !== data.notes.length) ctx.log(`left out ${data.notes.length - kept.length} ended note(s)`);
     data = { ...data, notes: kept };
   }
+  // A hand write is made from the copy `state read` last printed on this machine. Where the record has changed since that
+  // read, writing the copy whole would drop what was written between, with no sign (civicsmith, 10 Dec: 54 notice entries
+  // gone under a write made from an earlier copy). So the write names the version read as its base, and is refused where the
+  // record has moved on. This corrects a write that destroyed data silently; it is not a new gate: a write made from the
+  // record as it stands is taken as before, and so is one on a machine that never read the record (no base). The stop record
+  // is left out: it is never an edited copy, always the owner's present word whole, and must not wait on a second read.
+  const read = a.create || key === 'stop' ? null : store.lastRead(key);
+  const stale = (now) => fail(`${key} is not written: the record changed since you read it${changedBy(now)}. Read it again (p4 state read ${key}), make your change to that copy, and write it.`);
+  if (read && store.versioned(records) && (records[key]?.seq ?? 0) !== read.seq) stale(records[key]);
   // The work the record gives, told to the store before the record is written, so a re-run finds it still to tell (decision 6):
   // a flaw or a change of meaning ARCH places (waiting-work), the requirements a round record's scope takes in (round).
   if (key === 'waiting-work') sendSignals(ctx, waitingSignals(records['waiting-work']?.data?.work, data?.work, records.round?.data, hex));
   if (key === 'round') sendSignals(ctx, scopeSignals(ctx, loadConfig(ctx.root) || {}, records.round?.data, data));
-  const body = store.writeRecord(issue, records, key, data, words);
+  let body;
+  let wrote = null;
+  try { body = store.writeRecord(issue, records, key, data, words, { base: read ? read.seq : undefined, took: (answer) => { wrote = answer; } }); } catch (e) { if (e?.conflict) stale(e.conflict); throw e; }
+  // what is written is now this session's copy: a second write made from it needs no read between
+  if (wrote?.seq != null) store.remember({ [key]: { seq: wrote.seq, at: wrote.at ?? null } });
   // The GitHub backend hands back the comment body (a string); the service backend hands back the stored value.
   ctx.log(`wrote ${key}${issue.number ? ` in issue ${issue.number}` : ' to the state service'}: ${Buffer.byteLength(typeof body === 'string' ? body : JSON.stringify(body))} bytes`);
   return 0;
@@ -1161,7 +1184,10 @@ function usesFileDiffers(ctx, pr, module) {
 function handOutNext(ctx, store, issue, records, charter, view = readView(ctx, { records }), states = moduleStates(view)) {
   const s = slots(view, states);
   const { pick, above, why, later, latest } = chooseNext(view, states, s, charter);
-  const write = (modules) => store.writeRecord(issue, records, 'round', { ...view.round, modules });
+  // the module states set in the round record as it stands when it is written (recordstore.mjs update), so a scope ARCH wrote
+  // by hand since this command read the record stays
+  let first = { issue, records };
+  const write = (modules) => { store.update('round', (r) => ({ ...r, modules }), { first }); first = undefined; };
   const wait = () => { if (later.length) ctx.log(`waiting their turn (after ${latest ? `${latest.module}, the latest running job` : 'no running job'}): ${later.join(', ')}, each with a notice waiting`); };
   if (!pick) {
     write(states);
@@ -1392,8 +1418,7 @@ function armRoundStop(store, issue, records, completedRound, nowIso, actor) {
   const fired = list.find((n) => n && n.kind === 'stop-after-round' && Number.isInteger(Number(n.round)) && Number(n.round) <= completedRound);
   if (!fired) return null;
   store.writeRecord(issue, records, 'stop', { stopped: true, words: fired.words || `stop at the end of round ${fired.round}`, since: nowIso, by: actor || 'the owner' });
-  const rest = list.filter((n) => n !== fired);
-  store.writeRecord(issue, records, 'standing-notes', Array.isArray(nd?.notes) ? { ...nd, notes: rest } : rest);
+  dropNote(store, fired);
   return fired;
 }
 
@@ -1423,7 +1448,8 @@ export function roundOpenCmd(ctx, a) {
   const next = { ...prev, tranche, round, since, modules };
   // A new tranche's round holds every requirement until ARCH writes its scope: the requirements that takes in are told first.
   sendSignals(ctx, scopeSignals(ctx, cfg, prev, next, view));
-  store.writeRecord(issue, records, 'round', next);
+  // set in the round record as it stands when it is written (recordstore.mjs update); the first try is this command's read
+  store.update('round', (r) => ({ ...r, tranche, round, since, modules }), { first: { issue, records } });
   ctx.log(`opened ${tranche} round ${round} (since ${since})`);
   const scoped = prev.scope && prev.scope.tranche === tranche && Array.isArray(prev.scope.holds);
   ctx.log(scoped ? `scope: ${prev.scope.holds.length} held` : 'scope: none recorded for this tranche (every requirement in)');
