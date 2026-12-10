@@ -44,14 +44,18 @@ export function syncCall(cfg, path, opts = {}) {
   }
 }
 
-function syncCallOnce(cfg, path, { method = 'GET', body, timeoutMs = 3000, key } = {}) {
+// The most of an answer a call reads (`maxBuffer` to change it). A page of events or the whole state passes 1 MB, spawnSync's
+// default, on a product of civicsmith's size (ENOBUFS, 7 Dec). An answer larger still is a plain failure naming the size: the
+// store did answer, so it is not unreachable, and asking again would read the same answer.
+export const ANSWER_MAX = 1 << 28;
+function syncCallOnce(cfg, path, { method = 'GET', body, timeoutMs = 3000, key, maxBuffer = ANSWER_MAX } = {}) {
   const url = base(cfg).url.replace(/\/$/, '') + path;
   const p = spawnSync(process.execPath, [CHILD], {
     input: JSON.stringify({ url, key: key || process.env.P4_STATE_KEY || 'x', method, body, timeoutMs }),
-    // A page of events or the whole state passes 1 MB, spawnSync's default, on a product of civicsmith's size (ENOBUFS, 7 Dec).
-    encoding: 'utf8', timeout: timeoutMs + 2000, maxBuffer: 1 << 28,
+    encoding: 'utf8', timeout: timeoutMs + 2000, maxBuffer,
     env: { ...process.env, NODE_USE_ENV_PROXY: '1', NODE_NO_WARNINGS: '1' },
   });
+  if (p.error?.code === 'ENOBUFS') fail(`the state service's answer to ${method} ${path.split('?')[0]} was larger than ${maxBuffer} bytes, the most this tool reads of one answer`);
   // "Did not answer" means the service is unreachable (a dead child, a timeout). An HTTP status is the service answering — a
   // refusal (4xx) is a plain failure; a server error (5xx) or a "too many requests" (429) is the service not taking the event
   // now, so it is unreachable too (the second audit of 7 Dec, finding 8): the command's fact is not recorded, and it fails.

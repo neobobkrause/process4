@@ -125,6 +125,20 @@ function dropCheck(root, mergedBase, mainRef) {
 const P4 = new URL('../p4.mjs', import.meta.url).pathname;
 const runCheck = (root, name) => run(process.execPath, [P4, 'check', name], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'] });
 const countOf = (text, k) => { const m = text.match(new RegExp(`^(?:ℹ|#) ${k} (\\d+)`, 'm')); return m ? Number(m[1]) : null; };
+// A run's output is kept only as its last OUT_LINES lines a stream (with its trailing blank space): testrun prints no more of
+// it (the last 40 lines of the two together, the very lines it printed of the whole), and a module's tests can write
+// hundreds of megabytes, which were kept whole.
+export const OUT_LINES = 40;
+export function lastLines(text) {
+  let i = text.trimEnd().length;
+  for (let n = 0; n < OUT_LINES; n++) {
+    i = i > 0 ? text.lastIndexOf('\n', i - 1) : -1;
+    if (i < 0) return text;
+  }
+  return text.slice(i); // from the newline before them, so that what the stream before it ended with stays a line of its own
+}
+// The counts are read from the whole output (its standard output first, as when the two were read together).
+const countIn = (r, k) => countOf(r.stdout, k) ?? countOf(r.stderr, k);
 
 export function runModules(root, scope, { check = runCheck, onStart = () => {}, onEnd = () => {} } = {}) {
   if (scope.scope === 'nothing') return [];
@@ -134,14 +148,14 @@ export function runModules(root, scope, { check = runCheck, onStart = () => {}, 
   for (const m of scope.modules) {
     onStart(m, `${cmd} ${[...args, ...m.files].join(' ')}`);
     const c = check(root, m.name);
-    const res = { name: m.name, files: m.files, check: { code: c.code, out: c.stdout + c.stderr }, code: null, out: '', passed: 0, failed: 0, tests: 0 };
+    const res = { name: m.name, files: m.files, check: { code: c.code, out: lastLines(c.stdout) + lastLines(c.stderr) }, code: null, out: '', passed: 0, failed: 0, tests: 0 };
     if (m.files.length) {
       const r = run(cmd, [...args, ...m.files], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'] });
       res.code = r.code;
-      res.out = r.stdout + r.stderr;
-      res.tests = countOf(res.out, 'tests');
-      res.passed = countOf(res.out, 'pass');
-      res.failed = countOf(res.out, 'fail');
+      res.out = lastLines(r.stdout) + lastLines(r.stderr);
+      res.tests = countIn(r, 'tests');
+      res.passed = countIn(r, 'pass');
+      res.failed = countIn(r, 'fail');
     }
     res.ok = c.code === 0 && (res.code === null || res.code === 0);
     results.push(res);

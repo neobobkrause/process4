@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decideScope, runModules } from '../lib/scope.mjs';
+import { OUT_LINES, decideScope, lastLines, runModules } from '../lib/scope.mjs';
 import { git } from '../lib/util.mjs';
 import { commit, config, makeRepo, productFiles } from './helpers.mjs';
 
@@ -105,4 +105,18 @@ test('the module tests run the tool\'s check before a module\'s tests, and a dis
   assert.notEqual(r.check.code, 0);
   assert.equal(r.code, 0);
   assert.equal(r.ok, false);
+});
+
+test('a module\'s test output is kept only as its last lines a stream, the very lines testrun prints of the whole, and its counts are read from the whole', () => {
+  const noisy = "import { test } from 'node:test';\nfor (let i = 0; i < 500; i++) console.log(`line ${i}`);\nfor (let i = 0; i < 300; i++) console.error(`err ${i}`);\ntest('R1 holds', () => {});\n";
+  const { root, base } = merged({ 'src/orders/index.mjs': USES, 'test/orders/a.test.mjs': noisy });
+  const [r] = runModules(root, decideScope(root, { base, baseRef: 'tranche', branch: 'job/orders/1', draft: false }));
+  assert.deepEqual([r.ok, r.tests, r.passed, r.failed], [true, 1, 1, 0]);
+  assert.ok(r.out.split('\n').length <= 2 * OUT_LINES + 2, `${r.out.split('\n').length} lines kept`);
+  assert.doesNotMatch(r.out, /^line 0$/m);
+  // what testrun prints of it (its last 40 lines) is what it would print of the two streams whole
+  const tail = (text) => text.trimEnd().split('\n').slice(-40).join('\n');
+  const out = Array.from({ length: 90 }, (_, i) => `o${i}`).join('\n');
+  const err = `${Array.from({ length: 70 }, (_, i) => `e${i}`).join('\n')}\n\n`;
+  for (const [a, b] of [[out, err], [`${out}\n`, 'e'], [out, ''], ['', err], ['a\nb', 'c\n'], [out, 'x\ny']]) assert.equal(tail(lastLines(a) + lastLines(b)), tail(a + b));
 });

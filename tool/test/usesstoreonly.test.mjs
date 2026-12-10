@@ -16,8 +16,9 @@ import { checkCmd, notifyCmd, relatedCmd } from '../lib/notify.mjs';
 import { sendMergedUses, usesCmd, writeUsesFiles } from '../lib/usescmd.mjs';
 import { testCmd } from '../lib/testrun.mjs';
 import { allDirectUsesAt } from '../lib/uses.mjs';
-import { fillSide, storeMode, usesDiffer, usesFor, usesReader } from '../lib/usesread.mjs';
-import { readUses, sameUses, usesText } from '../lib/usesfile.mjs';
+import { fillFolder, fillSide, storeMode, storeUses, usesDiffer, usesFor, usesNaming, usesReader } from '../lib/usesread.mjs';
+import { providersOnly, readUses, sameUses, usersMap, usesText } from '../lib/usesfile.mjs';
+import { loadTree } from '../lib/notice/model.mjs';
 import { branchSet } from '../lib/usesstore.mjs';
 import { block } from '../lib/github.mjs';
 import { JOB_MARK } from '../lib/round.mjs';
@@ -550,4 +551,83 @@ test('store mode: import and reconcile\'s module list reads each module\'s provi
   const files = allDirectUsesAt(ctxFor(x.root, fakeGitHub()).ctx, git(['rev-parse', 'HEAD'], { cwd: x.root }));
   git(['checkout', '-q', '--', 'process.json'], { cwd: x.root });
   assert.deepEqual(files.get('orders'), []);
+});
+
+// Forty modules to a question of the store (usesread.mjs storeUses): with modules past forty (those with no set, `ghost-n`),
+// the sets are read in two questions, and a caller that takes them as they arrive holds no more than one question's.
+const GHOSTS = Array.from({ length: 41 }, (_, i) => `ghost-${i}`);
+const moduleReads = (svc) => svc.reads.filter((r) => r.startsWith('GET /uses/module?')).length;
+
+test('store mode: storeUses with `each` hands each module\'s set on as its question of forty is answered, keeping none, each module once', () => {
+  const x = migrated();
+  const { ctx } = fresh(x);
+  const want = [...MODULES, ...GHOSTS];
+  const first = moduleReads(x.svc);
+  const seen = [];
+  const got = storeUses(ctx, want, { current: true }, { each: (m, d) => seen.push({ m, d, asked: moduleReads(x.svc) - first }) });
+  assert.deepEqual([...got].sort(), [...want].sort(), 'the answer names the modules handed, not their sets');
+  assert.deepEqual(seen.map((e) => e.m).sort(), [...want].sort(), 'each module once');
+  // the sets of the first question's modules are handed on before the second question is asked (a module the store does not
+  // know, none on any side, is handed as none once every question is answered)
+  assert.equal(moduleReads(x.svc) - first, 2, 'two questions');
+  assert.ok(seen.filter((e) => MODULES.includes(e.m)).every((e) => e.asked === 1), JSON.stringify(seen.map((e) => [e.m, e.asked])));
+  for (const e of seen) assert.deepEqual(e.d, MODULES.includes(e.m) ? wholeOf(x.svc, e.m) : null, e.m);
+  // without `each`, the same sets in a map, as before
+  const all = storeUses(ctx, want, { current: true });
+  for (const m of want) assert.deepEqual(all.get(m), seen.find((e) => e.m === m).d, m);
+});
+
+test('store mode: a folder filled from the store (notify\'s sides, push\'s head) has each question\'s files written before the next question is asked', () => {
+  const x = migrated();
+  const dir = mkdtempSync(join(tmpdir(), 'p4-fill-'));
+  write(dir, { 'process.json': readFileSync(join(x.root, 'process.json'), 'utf8') });
+  const atAsk = [];
+  const call = (cfg, path, o) => {
+    if (/\/uses\/module\?/.test(path) && /after=0&/.test(path)) atAsk.push(MODULES.filter((m) => existsSync(join(dir, `process/modules/${m}.uses.json`))));
+    return x.svc.call(cfg, path, o);
+  };
+  const { ctx } = ctxFor(x.root, x.gh, { serviceCall: call });
+  assert.deepEqual(fillFolder(ctx, dir, loadTree(x.root).cfg, [...MODULES, ...GHOSTS], { current: true }), [...MODULES].sort());
+  assert.deepEqual(atAsk, [[], MODULES], 'the first question\'s files are written before the second is asked');
+  for (const m of MODULES) assert.ok(sameUses(readUses(dir, m), x.data[m]), m);
+});
+
+test('store mode: walk areas\' users (usersMap) keep only each set\'s providers, read forty to a question, and say what the whole sets say', () => {
+  const x = migrated();
+  const { ctx } = fresh(x);
+  const tree = loadTree(x.root);
+  const before = moduleReads(x.svc);
+  const read = usesReader(ctx, { current: true, dir: tree.root, cfg: tree.cfg }, { prefetch: tree.modules.map((m) => m.id), keep: providersOnly });
+  const users = usersMap(tree, { read });
+  assert.equal(moduleReads(x.svc), before + 1, 'one question for the four modules');
+  assert.deepEqual(read('orders'), { providers: x.data.orders.providers, orderFaults: [] }, 'only the providers kept');
+  assert.deepEqual(users, usersMap(tree, { read: usesReader(ctx, { current: true }) }));
+  assert.deepEqual(users.get('dates'), ['orders', 'report']);
+});
+
+test('store mode: the users of a changed module list are found from the store\'s rows naming its modules, not from every module\'s set', () => {
+  const x = migrated();
+  const { ctx } = fresh(x);
+  const reads = x.svc.reads.length;
+  assert.deepEqual([...usesNaming(ctx, ['dates'], MODULES)], ['orders', 'report']);
+  assert.deepEqual([...usesNaming(ctx, ['misc', 'report'], MODULES)], []);
+  const asked = x.svc.reads.slice(reads);
+  assert.ok(asked.some((r) => /^GET \/uses\/rows\?names=dates&kinds=use%2Cmock%2Corder-fault/.test(r)), asked.join('\n'));
+  assert.ok(!asked.some((r) => r.startsWith('GET /uses/module')), asked.join('\n'));
+  // the same as reading each module's whole set
+  const whole = usesFor(ctx, MODULES, { current: true });
+  const names = (d, t) => [...(d?.providers ?? []), ...(d?.uses ?? []).map((u) => u.provider), ...(d?.orderFaults ?? []).map((o) => o.provider)].includes(t);
+  for (const t of MODULES) assert.deepEqual([...usesNaming(ctx, [t], MODULES)], MODULES.filter((m) => names(whole.get(m), t)), t);
+  // push on a branch that changes the module list (dates' entry): its users found by the rows naming dates, and misc, which
+  // names none of the modules it touches, is never asked of the store
+  git(['checkout', '-q', '-b', 'work/list', 'tranche'], { cwd: x.root });
+  commit(x.root, { 'process/modules/dates.json': { ...entry('dates'), public: ['src/dates/index.mjs', 'src/dates/more.mjs'] } });
+  const n = x.svc.reads.length;
+  writeUsesFiles(ctx, 'work/list', { base: x.tip });
+  const push = x.svc.reads.slice(n);
+  assert.ok(push.some((r) => /^GET \/uses\/rows\?names=dates&/.test(r)), push.join('\n'));
+  const named = push.filter((r) => r.startsWith('GET /uses/module?')).map((r) => decodeURIComponent(new URL(`https://x${r.slice(4)}`).searchParams.get('modules')));
+  assert.ok(named.length && named.every((ms) => !ms.split(',').includes('misc')), named.join('\n'));
+  assert.ok(named.some((ms) => ms.split(',').includes('orders')) && named.some((ms) => ms.split(',').includes('report')), named.join('\n'));
+  git(['checkout', '-q', 'main'], { cwd: x.root });
 });

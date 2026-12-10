@@ -11,7 +11,7 @@
 // data they compute as the branch's sets (jobevents.mjs sendBranchData), `uses <module>` prints it alone, and at a merge the
 // modules whose set the merge does not make current are read at the merge commit and sent as current sets (sendMergedUses).
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ import { meansSideOf, moduleMeans } from './notice/means.mjs';
 import { interfaceRecord } from './notice/iface.mjs';
 import { readerVersion, whileFilesStay } from './notice/ts.mjs';
 import { isCopiesPath, readUses, sameUses, usesPath, writeUses } from './usesfile.mjs';
-import { fillFolder, folderReader, storeMode, storeUnread, usesFor, usesReader } from './usesread.mjs';
+import { fillFolder, folderReader, storeMode, storeUnread, usesFor, usesNaming, usesReader } from './usesread.mjs';
 import { branchSet, storeForm, storeSet } from './usesstore.mjs';
 import { sendBranchData, sendSet, sendUsesEvent, sendUsesMerged, usesIndexOf } from './jobevents.mjs';
 import { notRecorded } from './stateservice.mjs';
@@ -79,25 +79,32 @@ const READER = fileURLToPath(new URL('./usesworker.mjs', import.meta.url));
 export const readersFor = (n) => Math.max(1, Math.min(4, Math.floor(n / 8), availableParallelism(), Math.floor(freemem() / 2 ** 31)));
 
 /**
- * The uses file of each of the modules named, by module, from a product written out (a commit, which stays as it is
- * while it is read): read here, one module after another, with their programs sharing what they read of the files
- * (notice/ts.mjs, whileFilesStay); or, with more than one reader, in that many processes at once (usesworker.mjs), each
- * a share of the modules. Each module's file is the same either way: a module's reading depends on the product alone.
- * A module a reader did not give back is read here.
+ * The uses file of each of the modules named, from a product written out (a commit, which stays as it is while it is
+ * read): read here, one module after another, with their programs sharing what they read of the files (notice/ts.mjs,
+ * whileFilesStay); or, with more than one reader, in that many processes at once (usesworker.mjs), each a share of the
+ * modules. Each module's file is the same either way: a module's reading depends on the product alone. A module a reader
+ * did not give back is read here. Each is kept in `dir` as <module>.json, not in memory (a rewrite of every module's file
+ * held them all at once): the answer's get(module) reads one back (where it cannot, it reads the module again here), and
+ * its `here` names the modules read in this process.
  */
 export function readAllUses(tree, ids, commit, dir, readers = null) {
   const k = Math.min(readers ?? readersFor(ids.length), ids.length);
-  const got = new Map();
+  const fileOf = (id) => join(dir, `${id}.json`);
+  mkdirSync(dir, { recursive: true });
   if (k > 1) {
-    mkdirSync(dir, { recursive: true });
     const shares = Array.from({ length: k }, (_, i) => ids.filter((_, j) => j % k === i));
     const heap = process.execArgv.filter((a) => /^--(max-old-space-size|stack-size)=/.test(a));
     spawnSync(process.execPath, [...heap, READER], { input: JSON.stringify({ root: tree.root, commit, shares, out: dir }), stdio: ['pipe', 'ignore', 'pipe'], maxBuffer: 1 << 26 });
-    for (const id of ids) { try { got.set(id, JSON.parse(readFileSync(join(dir, `${id}.json`), 'utf8'))); } catch { /* read here */ } }
   }
-  const rest = ids.filter((id) => !got.has(id));
-  if (rest.length) whileFilesStay(() => { for (const id of rest) got.set(id, usesData(tree, id, commit)); });
-  return got;
+  // a reader writes a module's file whole or not at all (usesworker.mjs: written, then renamed)
+  const here = ids.filter((id) => k <= 1 || !existsSync(fileOf(id)));
+  if (here.length) whileFilesStay(() => { for (const id of here) writeFileSync(fileOf(id), JSON.stringify(usesData(tree, id, commit))); });
+  return {
+    here,
+    get(id) {
+      try { return JSON.parse(readFileSync(fileOf(id), 'utf8')); } catch { return usesData(tree, id, commit); }
+    },
+  };
 }
 
 /** Files changed between two commits. */
@@ -110,7 +117,8 @@ const changedFiles = (root, from, to) => git(['diff', '--name-only', '--no-renam
  * (an entry, the order), also the modules it touches (an entry changed, added or removed; a file whose owner changed)
  * and every module whose uses file names one of them, or a provider no longer in the list. A change to the facility
  * list or to process.json's Process4 version adds none. `own` reads the job's module's uses as the branch holds them;
- * `users` the other modules' uses as merged (usesread.mjs usesReader, each here read from the head's folder).
+ * `users(names)` answers the modules whose uses as merged name one of `names` (usesread.mjs usesNaming: in store mode the
+ * store's rows naming them, never every module's set).
  */
 function modulesToWrite(root, baseTree, headTree, base, head, job, { own, users }) {
   const files = changedFiles(root, base, head);
@@ -136,11 +144,7 @@ function modulesToWrite(root, baseTree, headTree, base, head, job, { own, users 
   for (const f of all) { const a = ownerAt(baseTree, f), b = ownerAt(headTree, f); if (a !== b) { if (a) touched.add(a); if (b) touched.add(b); } }
   for (const id of touched) if (headTree.byId.has(id)) out.add(id);
   // every user whose uses file names a moved or renamed item: one that names a touched module, or one gone
-  for (const m of headTree.modules) {
-    const d = users(m.id);
-    const named = new Set([...(d?.providers ?? []), ...(d?.uses ?? []).map((u) => u.provider), ...(d?.orderFaults ?? []).map((u) => u.provider)]);
-    if ([...touched].some((t) => named.has(t))) out.add(m.id);
-  }
+  for (const m of users([...touched])) out.add(m);
   return out;
 }
 
@@ -187,7 +191,7 @@ export function writeUsesFiles(ctx, branch, { job = null, base = null, readers =
     let baseTree = null;
     if (base && base !== head && loadConfig(root, base) && loadModules(root, loadConfig(root, base), base).length) baseTree = loadTree(writeOut(root, base, tmp));
     const inHead = { dir: headTree.root, cfg: headTree.cfg };
-    const sets = { own: usesReader(ctx, { branch, head, ...inHead }), users: usesReader(ctx, { current: true, ...inHead }, { prefetch: headTree.modules.map((m) => m.id) }) };
+    const sets = { own: usesReader(ctx, { branch, head, ...inHead }), users: (names) => usesNaming(ctx, names, headTree.modules.map((m) => m.id), { current: true, ...inHead }) };
     const mods = base ? modulesToWrite(root, baseTree, headTree, base, head, job, sets) : new Set(job && headTree.byId.has(job) ? [job] : []);
     const ids = headTree.modules.map((m) => m.id).filter((x) => mods.has(x));
     // in store mode the head's folder holds the modules' current sets, not git's files, for the copies of a module with no
@@ -199,34 +203,43 @@ export function writeUsesFiles(ctx, branch, { job = null, base = null, readers =
       const side = job && meansSideOf(headTree, job);
       if (side) keep.record = interfaceRecord(side, job);
     }
-    // what each file says now, as the branch's head commit holds it (the last set written: the branch's, or the merged one)
-    const was = usesFor(ctx, ids, { branch, head, commit: 'HEAD', cfg: headTree.cfg });
-    for (const id of ids) {
-      const data = read.get(id);
-      const old = was.get(id);
-      // `cleared`: a conversion job has written this module's file, clearing what places it could (the owner's decision
-      // 2-C phased per module, 7 Dec 2026); from then its places that name no module tell no one. Kept once set.
-      if (old?.cleared || (conversion && id === job)) data.cleared = true;
-      if (store ? sameUses(old && storeForm(old), storeForm(data)) : sameUses(old, data)) continue;
-      written.push({ module: id, file: store ? null : writeUses(root, id, data, { cfg: headTree.cfg }), data });
+    // a batch of modules at a time, so that no more than a batch's uses are held (every module's together ran ARCH's machine
+    // out of memory, 9 Dec): what each file says now, as the branch's head commit holds it (the last set written: the
+    // branch's, or the merged one), against what was read; in store mode those that differ are sent as their batch is done
+    for (let i = 0; i < ids.length; i += BATCH) {
+      const part = ids.slice(i, i + BATCH);
+      const was = usesFor(ctx, part, { branch, head, commit: 'HEAD', cfg: headTree.cfg });
+      const sets = new Map();
+      for (const id of part) {
+        const data = read.get(id);
+        const old = was.get(id);
+        // `cleared`: a conversion job has written this module's file, clearing what places it could (the owner's decision
+        // 2-C phased per module, 7 Dec 2026); from then its places that name no module tell no one. Kept once set.
+        if (old?.cleared || (conversion && id === job)) data.cleared = true;
+        if (store ? sameUses(old && storeForm(old), storeForm(data)) : sameUses(old, data)) continue;
+        written.push({ module: id, file: store ? null : writeUses(root, id, data, { cfg: headTree.cfg }), says: counts(data) });
+        if (store) sets.set(id, data);
+      }
+      if (!sets.size) continue;
+      const r = sendBranchData(ctx, { branch, head, sets });
+      for (const w of written.filter((x) => sets.has(x.module))) ctx.log(`sent the uses of ${w.module} to the store as ${branch}'s set at ${head.slice(0, 10)}${r.unchanged.includes(w.module) ? ' (held already)' : ''}: ${w.says}`);
     }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
   if (!written.length) return [];
-  if (store) {
-    const r = sendBranchData(ctx, { branch, head, sets: new Map(written.map((w) => [w.module, w.data])) });
-    for (const w of written) ctx.log(`sent the uses of ${w.module} to the store as ${branch}'s set at ${head.slice(0, 10)}${r.unchanged.includes(w.module) ? ' (held already)' : ''}: ${w.data.providers.length} provider(s), ${w.data.uses.length} use(s), ${w.data.outside.length} place(s) outside the standard, ${w.data.orderFaults.length} order fault(s)`);
-    return written.map((w) => w.module);
-  }
+  if (store) return written.map((w) => w.module);
   const who = git(['config', 'user.email'], { cwd: root, allowFail: true }).stdout?.trim() ? [] : ['-c', 'user.name=Claude', '-c', 'user.email=noreply@anthropic.com'];
   git(['add', '--', ...written.map((w) => w.file)], { cwd: root });
   git([...who, 'commit', '-q', '-m', `Uses files of ${written.map((w) => w.module).join(', ')}, written by the tool from ${head.slice(0, 10)}`, '--', ...written.map((w) => w.file)], { cwd: root });
-  for (const w of written) {
-    ctx.log(`wrote ${w.file}: ${w.data.providers.length} provider(s), ${w.data.uses.length} use(s), ${w.data.outside.length} place(s) outside the standard, ${w.data.orderFaults.length} order fault(s)`);
-  }
+  for (const w of written) ctx.log(`wrote ${w.file}: ${w.says}`);
   return written.map((w) => w.module);
 }
+
+// The modules a rewrite holds the uses of at once (usesread.mjs storeUses asks the store forty to a question).
+const BATCH = 40;
+// What a uses file says, in a line: its counts.
+const counts = (d) => `${d.providers.length} provider(s), ${d.uses.length} use(s), ${d.outside.length} place(s) outside the standard, ${d.orderFaults.length} order fault(s)`;
 
 const placeText = (w) => `${w.file}:${w.line}${w.test ? ` test "${w.test}"` : w.in ? ` in ${w.in}` : ''}`;
 const routeText = (r) => (r === 'direct' ? 'direct' : `via ${r.via} ${r.item}`);
@@ -341,7 +354,7 @@ export function sendMergedUses(ctx, { branch, pr, commit, head }, { did = null, 
     const was = parent.code === 0 ? parent.stdout.trim() : null;
     const wasCfg = was ? loadConfig(root, was) : null;
     const baseTree = wasCfg && loadModules(root, wasCfg, was).length ? loadTree(writeOut(root, was, tmp)) : null;
-    const users = usesReader(ctx, { current: true }, { prefetch: headTree.modules.map((m) => m.id) });
+    const users = (names) => usesNaming(ctx, names, headTree.modules.map((m) => m.id), { current: true });
     const changed = was ? modulesToWrite(root, baseTree, headTree, was, commit, null, { own: () => null, users }) : new Set(headTree.modules.map((m) => m.id));
     const ids = headTree.modules.map((m) => m.id).filter((m) => stale.has(m) || (changed.has(m) && !onBranch.has(m)));
     if (!ids.length) return { merged: true, sent };

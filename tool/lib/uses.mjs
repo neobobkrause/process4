@@ -8,7 +8,7 @@ import path from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { loadTree } from './notice/model.mjs';
-import { declaredUses } from './usesfile.mjs';
+import { declaredUses, providersOnly } from './usesfile.mjs';
 import { usesReader } from './usesread.mjs';
 import { writeOut } from './notify.mjs';
 
@@ -38,10 +38,11 @@ const orderOf = (trees) => [...new Set(trees.flatMap((t) => t.modules.map((x) =>
 const ctxOf = (ctxOrRoot) => (typeof ctxOrRoot === 'string' ? { root: ctxOrRoot } : ctxOrRoot);
 
 // The product written out at an `at`'s commit, with the reader of its uses there.
-// With `all`, every module's uses are asked at once (in store mode, a question to the store for each forty, not each one).
+// With `all`, every module's uses are asked at once (in store mode, a question to the store for each forty, not each one),
+// only their providers kept (usesOf reads no more).
 function treeAt(ctx, at, base, { all = false } = {}) {
   const tree = loadTree(writeOut(ctx.root, at.commit, base));
-  return { tree, read: usesReader(ctx, { ...at, dir: tree.root, cfg: tree.cfg }, all ? { prefetch: tree.modules.map((m) => m.id) } : {}) };
+  return { tree, read: usesReader(ctx, { ...at, dir: tree.root, cfg: tree.cfg }, all ? { prefetch: tree.modules.map((m) => m.id), keep: providersOnly } : {}) };
 }
 
 /**

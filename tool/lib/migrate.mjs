@@ -396,12 +396,15 @@ function usesFileModule(cfg, f) {
  * main's sets), as the store puts it together again from its rows (usesread.mjs storeUses): module -> data, or null where it
  * has none there. The modules asked are those the store's index (`idx`, its GET /uses) holds on the line, those it holds as
  * current (main's line answers a module with no set of its own there with its current set), and `extra`. Shared by `uses
- * verify`, which compares them with git's files, and `state export --uses`, which writes them back as files.
+ * verify`, which compares them with git's files, and `state export --uses`, which writes them back as files. With `each`,
+ * each module's data is handed to `each(module, data)` as its question's sets arrive and none is kept (storeUses `each`): a
+ * product's every set held at once runs a machine out of memory.
  */
-export function storeLine(ctx, idx, line, extra = []) {
+export function storeLine(ctx, idx, line, extra = [], { each = null } = {}) {
   const onMain = line === 'main' ? Object.keys(idx.branch?.main || {}) : [];
   const modules = [...new Set([...extra, ...Object.keys(idx.modules || {}), ...onMain])].sort();
-  return modules.length ? storeUses(ctx, modules, line === 'main' ? { branch: 'main' } : { current: true }) : new Map();
+  if (!modules.length) return each ? [] : new Map();
+  return storeUses(ctx, modules, line === 'main' ? { branch: 'main' } : { current: true }, { each });
 }
 
 /** The store's uses index (GET /uses), or a plain failure naming why it could not be read and `what` follows. */
@@ -420,20 +423,23 @@ export function exportUses(ctx, a) {
   for (const k of ['out', 'main']) if (a[k] !== undefined && (typeof a[k] !== 'string' || !a[k])) fail(`say --${k} <dir>`);
   const idx = usesIndexOrFail(ctx, svcCfg, 'nothing is written');
   const cfg = loadConfig(ctx.root) || svcCfg;
-  const put = (files, dir) => {
+  // each line's sets written as their question's sets arrive, none held after (storeLine `each`)
+  const put = (line, dir) => {
     let n = 0;
-    for (const [m, data] of files) {
-      if (!data) continue;
-      const file = dir ? join(dir, `${m}.uses.json`) : join(ctx.root, usesPath(cfg, m));
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, usesText(data));
-      n += 1;
-    }
+    storeLine(ctx, idx, line, [], {
+      each: (m, data) => {
+        if (!data) return;
+        const file = dir ? join(dir, `${m}.uses.json`) : join(ctx.root, usesPath(cfg, m));
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, usesText(data));
+        n += 1;
+      },
+    });
     return n;
   };
-  const cur = put(storeLine(ctx, idx, 'current'), a.out ?? null);
+  const cur = put('current', a.out ?? null);
   ctx.log(`wrote ${cur} uses file(s) of ${product}'s current sets into ${a.out ?? dirname(usesPath(cfg, 'x'))}`);
-  if (a.main) ctx.log(`wrote ${put(storeLine(ctx, idx, 'main'), a.main)} uses file(s) of main's sets into ${a.main}`);
+  if (a.main) ctx.log(`wrote ${put('main', a.main)} uses file(s) of main's sets into ${a.main}`);
   return 0;
 }
 
