@@ -226,6 +226,7 @@ export function makeCanon(checker, tree) {
   // written above it only where a cycle is cut at one of them or the depth runs out, so a kind is written afresh where a
   // kind it reaches is among those above it, or where a cycle under it was cut at a kind above it; else the form written
   // before at that depth is the same form, and the data kinds it noted are noted again, in the order first noted.
+  const constraining = new Set(); // the constraints being written (constraintForm)
   const written = new Map(); // type -> `${top}|${depth}` -> { form, kinds: Map, reach: Set of types }
   function noteKind(ctx, key, decl) {
     ctx.kinds.set(key, decl);
@@ -241,7 +242,8 @@ export function makeCanon(checker, tree) {
     }
     if (ctx.stack.length > 14) return { k: 'deep', t: typeText(checker, t) };
     const parent = frames[frames.length - 1];
-    const key = `${top ? 1 : 0}|${ctx.stack.length}`;
+    // a form written inside a constraint being written may name that constraint (constraintForm), so it is kept apart
+    const key = `${top ? 1 : 0}|${ctx.stack.length}${constraining.size ? `|${[...constraining].map((c) => c.id).sort((a, b) => a - b).join(',')}` : ''}`;
     const had = written.get(t)?.get(key);
     if (had && !ctx.stack.some((s) => had.reach.has(s))) {
       for (const [k, d] of had.kinds) noteKind(ctx, k, d);
@@ -383,6 +385,18 @@ export function makeCanon(checker, tree) {
     return false;
   }
 
+  // A type parameter's constraint is written from an empty stack, so it is the same form wherever its signature is reached.
+  // A constraint whose own members reach a signature with that constraint again (a class whose method takes
+  // `T extends` that class: civicsmith's plane, 10 Dec 2026, "Maximum call stack size exceeded") would be written inside
+  // itself for ever, the empty stack cutting no cycle: one being written is written by its name there.
+  function constraintForm(c) {
+    if (!c) return 'unknown';
+    // (or, eight constraints deep, one that is made anew at each level and so never met again)
+    if (constraining.has(c) || constraining.size >= 8) return typeText(checker, c, undefined, ts.TypeFormatFlags.NoTruncation);
+    constraining.add(c);
+    try { return formKey(canon(c, { kinds: new Map(), stack: [] })); } finally { constraining.delete(c); }
+  }
+
   function canonSig(sig, ctx, retCtx = ctx) {
     const params = sig.getParameters().map((p) => {
       notePrimitiveKind(p.valueDeclaration, ctx);
@@ -400,7 +414,7 @@ export function makeCanon(checker, tree) {
     const out = { k: 'fn', params, ret: canon(sig.getReturnType(), retCtx) };
     // a type parameter's constraint in the tool's own (ordered) form, so the same constraint printed in another order
     // is the same (iteration 4)
-    if (sig.typeParameters?.length) out.tparams = sig.typeParameters.map((tp) => typeText(checker, tp) + ' extends ' + (tp.getConstraint() ? formKey(canon(tp.getConstraint(), { kinds: new Map(), stack: [] })) : 'unknown'));
+    if (sig.typeParameters?.length) out.tparams = sig.typeParameters.map((tp) => typeText(checker, tp) + ' extends ' + constraintForm(tp.getConstraint()));
     return out;
   }
 
