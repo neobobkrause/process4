@@ -276,6 +276,14 @@ test('the object retires a set when its job merges or closes with nothing to cha
   m.put('job.merged', { pr: 99 }, 'a-merge-of-a-job-the-store-never-saw-open');
   m.put('notice.cleared', { module: 'late', notices: [{ from: 'dates', merged: 7 }, { from: 'dates', merged: 98 }] });
   assert.deepEqual([state('late'), texts()], [[true, true, 0], 0]);
+  // a set whose carrying job closed unmerged waits again: kept, and a later clearing retires it (the closed job carries nothing)
+  m.send(setOf(A, { pr: 8 }));
+  m.put('job.opened', { pr: 15, module: 'orders' });
+  m.put('notice.carried', { job: 15, module: 'orders', notices: [{ from: 'dates', merged: 8 }] });
+  m.put('job.closed', { pr: 15 });
+  assert.deepEqual([state('orders', 8), texts()], [[true, false, 0], a.length], 'closed unmerged: kept for the next job');
+  m.put('notice.cleared', { module: 'orders', notices: [{ from: 'dates', merged: 8 }] });
+  assert.deepEqual([state('orders', 8), texts()], [[true, true, 0], 0]);
   // the log, folded afresh without the follow-up, gives the same state: the stubs say what was retired
   assert.deepEqual(plain(m.refold()), plain(m.s));
   assert.throws(() => clearedValid({ module: 'late', notices: [] }), /notice\.cleared: \{module, notices/);

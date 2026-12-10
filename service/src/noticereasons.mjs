@@ -19,7 +19,8 @@
 // `notice.carried {job, module, notices: [{from, merged}]}` says which job answers which sets (the store cannot see a job
 // block): indexed in `s.notice_carried["<merged>:<from>:<module>"] = { job, seq }`, the newest standing, until that job merges
 // or closes with nothing to change. A set is retired to stubs (reasonsFollow) when its job so ends, when a `notice.cleared
-// {module, notices}` names it and no job carries it, and when a newer whole set replaces it.
+// {module, notices}` names it and no job carries it (a job closed unmerged carries nothing: liveCarrier), and when a newer
+// whole set replaces it.
 //
 // Both indexes are made only when the first such event comes, so a log without one folds to the very state it folded to before.
 
@@ -130,6 +131,17 @@ export function clearedValid(b) {
 }
 
 /**
+ * Whether a job still carries the set: `notice.carried` names one, and the store does not hold that job closed (a job closed
+ * unmerged answered nothing; a job the store never saw open is taken to carry it). A merged job's carrying is gone already.
+ */
+export function liveCarrier(s, k) {
+  const c = s.notice_carried?.[k];
+  if (!c) return false;
+  const j = s.jobs?.[String(c.job)];
+  return !(j && j.state === 'closed');
+}
+
+/**
  * Before an event is folded: the sets it may make needless, for reasonsFollow. A piece's own set (a newer whole set replaces
  * an older); the sets a job carries, at its merge or close; the sets a `notice.cleared` names that no job carries. Null
  * where the log holds no set.
@@ -143,7 +155,8 @@ export function reasonsTouched(s, ev) {
       const keys = Object.keys(s.notice_carried || {}).filter((k) => s.notice_carried[k].job === b.pr);
       return keys.length ? { carried: keys } : null;
     }
-    case 'notice.cleared': return { cleared: b.notices.map((n) => reasonsKey(n.merged, n.from, b.module)).filter((k) => !s.notice_carried?.[k]) };
+    // a set whose carrier closed unmerged is carried by no job: the notice waits again, and its clearing retires it
+    case 'notice.cleared': return { cleared: b.notices.map((n) => reasonsKey(n.merged, n.from, b.module)).filter((k) => !liveCarrier(s, k)) };
     default: return null;
   }
 }
