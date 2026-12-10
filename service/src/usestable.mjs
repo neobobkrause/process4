@@ -582,6 +582,8 @@ export function usesRowsQuery(q, s, { names, items, under, kinds, hands = false,
   const ks = bounded('kinds', list(kinds));
   if (!ns.length) { const e = new Error('name a module (names=a,b)'); e.status = 400; throw e; }
   if (us.length > USES_UNDER_MAX) { const e = new Error(`at most ${USES_UNDER_MAX} items to a question by under; ask again for the rest`); e.status = 400; throw e; }
+  // a name, the cursor and the limit, each item, five values for each item under, each kind: the object's SQL binds at most 100
+  if (3 + is.length + 5 * us.length + ks.length > 100) { const e = new Error('too many items, items under and kinds to one question; ask again for the rest'); e.status = 400; throw e; }
   const n = Math.max(1, Math.min(Number(limit) || USES_ROWS_MAX, USES_ROWS_MAX));
   const bytes = Math.min(Number(cap) || USES_ANSWER_BYTES, USES_PAGE_BYTES);
   const m = (xs) => xs.map(() => '?').join(', ');

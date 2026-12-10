@@ -72,6 +72,8 @@ test('under: more items than a question takes, or a list that is no list of name
   const many = Array.from({ length: USES_UNDER_MAX + 1 }, (_, i) => `i${i}`);
   assert.throws(() => usesRowsQuery(x.q, x.st.s, { names: 'dates', under: JSON.stringify(many) }), (e) => e.status === 400);
   assert.throws(() => usesRowsQuery(x.q, x.st.s, { names: 'dates', under: '[1]' }), (e) => e.status === 400);
+  // more bound values than one statement of the object takes: refused as a question, not failed as a statement
+  assert.throws(() => usesRowsQuery(x.q, x.st.s, { names: 'dates', under: JSON.stringify(many.slice(1)), items: Array.from({ length: 40 }, (_, i) => `j${i}`).join(',') }), (e) => e.status === 400);
   assert.equal(usesRowsQuery(x.q, x.st.s, { names: 'dates', under: JSON.stringify(many.slice(1)), items: Array.from({ length: 20 }, (_, i) => `j${i}`).join(','), kinds: 'use,mock,copy' }).next, null);
 });
 
