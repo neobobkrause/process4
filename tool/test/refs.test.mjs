@@ -635,6 +635,32 @@ test('S5: a member read, and an implicit member, of a value whose kind is an int
   }
 });
 
+// civicsmith (10 Dec 2026): a helper for other modules' tests is an interface file (build text 2, section 3), and it lies
+// under its module's tests; the model drew interface files from code files alone, so every use of one was an S5 place.
+test('S5: a helper for other modules\' tests that its module lists in `public` is in its interface; one it does not list is not', () => {
+  const HARNESS = `/** @param {string} x
+ * @returns {{ ok: true, value: string }} */
+export function ok(x) { return { ok: true, value: x }; }
+/** @returns {Promise<string>} */
+export async function boot() { return 'up'; }
+`;
+  const files = { 'test/p/fixture.mjs': WORLD, 'test/p/harness.mjs': HARNESS, 'test/u/u.test.mjs': `import { test } from 'node:test';
+import { world } from '../p/fixture.mjs';
+import { ok, boot } from '../p/harness.mjs';
+/** @import { World } from '../p/fixture.mjs' */
+test('u > uses the shared world', async () => {
+  /** @type {World} */
+  const w = world();
+  void w.plans; void ok('a'); void (await boot());
+});
+` };
+  const listed = read(caseProduct(files, { entries: { p: { public: ['src/p/index.mjs', 'test/p/fixture.mjs', 'test/p/harness.mjs'] } } }), 'u');
+  assert.deepEqual(places(listed), []);
+  assert.deepEqual(usesOf(listed).filter((u) => / (call|read|type named)$/.test(u)), ['p:World read', 'p:World type named', 'p:World.plans read', 'p:boot call', 'p:ok call', 'p:world call']);
+  const unlisted = read(caseProduct(files), 'u');
+  assert.ok(places(unlisted).length && places(unlisted).every((p) => p.startsWith('S5 test/u/u.test.mjs:')), JSON.stringify(places(unlisted)));
+});
+
 test('S5: a file in a temporary folder the test makes itself (mkdtemp) or under the system\'s (tmpdir) is no place (R22)', () => {
   const root = product('export const x = 1;\n', { 'test/u/u.test.mjs': `import { test, beforeEach } from 'node:test';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
