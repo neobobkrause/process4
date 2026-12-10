@@ -7,6 +7,9 @@ Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (
   0.24 s). Again 9 Dec (monitoring, link-sweep; `render`): an unnamed kind over 64 KB was still written along every path;
   since 10 Dec written one level deep, large parts by size and fingerprint (display only; forms compare unchanged).
 
+- **The string-length and memory sweep (10 Dec)** — `string-length-sweep-10dec.md`: the reader's texts, time and
+  memory; commands holding every module's uses; the store's answers. Fixed in PRs 775-778; who is told unchanged.
+
 - **A store read over 1 MB failed (ENOBUFS), and export does not fit civicsmith's log** — measured 7 Dec at civicsmith's
   restart: spawnSync's 1 MB default broke `state export`; fixed (maxBuffer). The 525 MB event log still cannot be exported
   whole (a 1,000-event page is a 500; the dump passes V8's string limit). No act needs it: no change.

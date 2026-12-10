@@ -1914,9 +1914,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1635,
+      "bytes": 1865,
       "header": null,
-      "lines": 19,
+      "lines": 22,
       "last_section": null,
       "homes": [
         {
@@ -1930,18 +1930,23 @@
           "key": "process/areas/research-tool.md§listing crashed on kinds reached by many paths"
         },
         {
-          "subject": "**A store read over 1 MB failed (ENOBUFS),",
+          "subject": "**The string-length and memory sweep (10 Dec)** —",
           "line": 10,
+          "key": "process/areas/research-tool.md§the string length and memory sweep 10 dec"
+        },
+        {
+          "subject": "**A store read over 1 MB failed (ENOBUFS),",
+          "line": 13,
           "key": "process/areas/research-tool.md§a store read over 1 mb failed enobufs"
         },
         {
           "subject": "**A push refused for the tool's own commit**",
-          "line": 14,
+          "line": 17,
           "key": "process/areas/research-tool.md§a push refused for the tool s own"
         },
         {
           "subject": "**A uses file over GitHub's 100 MB limit**",
-          "line": 18,
+          "line": 21,
           "key": "process/areas/research-tool.md§a uses file over github s 100 mb"
         }
       ]
