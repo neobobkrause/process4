@@ -211,24 +211,25 @@ test('the store form and the comment form tell the same modules the same reasons
   const vr = (data) => { try { return verdict(s.root, { base: git(['rev-parse', 'HEAD~1'], { cwd: s.root }), baseRef: 'tranche', branch: 'job/orders.2', draft: false, head: 'a'.repeat(40), jobBlock: data, record: rec, log: () => {}, summary: null }); } catch (e) { return e.message; } };
   assert.equal(vr(sBlock), vr(cBlock));
 
-  // The store keeps a set while its job is open, and retires it when the job merges, or closes with nothing to change.
+  // The store keeps a set while its job is open, and retires it when the job merges, or closes with nothing to change; a
+  // retired set no job carries then leaves the index ('gone')
   const send = (kind, body) => s.svc.call(null, '/p/proddy/events', { method: 'POST', body: { key: `${kind}:${JSON.stringify(body)}`, kind, body } });
-  const kept = (m) => s.svc.s.notice_reasons[`7:dates:${m}`].retired;
+  const kept = (m) => { const e = s.svc.s.notice_reasons[`7:dates:${m}`]; return e ? e.retired : 'gone'; };
   send('job.opened', { pr: 20, module: 'orders' });
   assert.deepEqual([kept('orders'), kept('report')], [false, false]);
   send('job.closed', { pr: n }); // closed otherwise: its set is kept
   assert.equal(kept('report'), false);
   send('job.closed', { pr: n, nothing_to_change: true });
-  assert.deepEqual([kept('orders'), kept('report')], [false, true]);
+  assert.deepEqual([kept('orders'), kept('report')], [false, 'gone']);
   send('job.merged', { pr: 20 });
-  assert.equal(kept('orders'), true);
+  assert.equal(kept('orders'), 'gone');
   assert.equal(s.svc.log.filter((e) => e.kind === 'notice.reasons' && JSON.parse(e.body).text !== undefined).length, 0);
   assert.deepEqual(s.svc.s.notice_carried, {});
   // a set wrongly gone reads as the whole module's tests, and says so: more tests, never fewer
   s.out.length = 0;
   const lost = blockReasons(s.ctx, sBlock);
   assert.deepEqual(lost.map((r) => [r.module, r.item ?? null, !!r.whole]), [['dates', 'old', false], ['dates', null, true]]);
-  assert.match(lost[1].whole, /the reasons from dates \(pull request 7\) could not be read from the store \(they are retired\); the whole module's tests run/);
+  assert.match(lost[1].whole, /the reasons from dates \(pull request 7\) could not be read from the store \(the store holds none\); the whole module's tests run/);
   assert.match(s.out.join('\n'), /^note: the reasons from dates \(pull request 7\) could not be read from the store/);
   const wide = related(s, 20);
   assert.ok(wide.some((x) => /test\/orders\/plain\.test\.mjs/.test(x)) && wide.some((x) => /left out: none/.test(x)), `every test of the module runs:\n${wide.join('\n')}`);
@@ -429,13 +430,13 @@ test('notice migrate moves the waiting notices\' reasons from the comments to th
   sendReasons(p.ctx, 7, [{ module: 'report', from: 'dates', uses: forReport }]);
   // the way back: the comments hold the reasons again (they were never emptied), the entry names them, the store retires the set
   assert.equal(noticeExport(p.ctx, 7), 0);
-  assert.equal(readReasons(p.ctx, STATE, 7, 'dates', 'report').retired, true);
+  assert.equal(readReasons(p.ctx, STATE, 7, 'dates', 'report').none, true, 'retired, and gone from the index');
   // moved again after the way back: the retired set is sent again and held whole
   assert.equal(noticeMigrate(p.ctx, {}), 0);
   assert.deepEqual(reasonsOf(p.ctx, [{ from: 'dates', merged: 7 }], 'report'), forReport);
   assert.equal(noticeVerify(p.ctx, {}), 0);
   assert.equal(noticeExport(p.ctx, 7), 0);
-  assert.equal(readReasons(p.ctx, STATE, 7, 'dates', 'report').retired, true, 'retired again, under a key of that run');
+  assert.equal(readReasons(p.ctx, STATE, 7, 'dates', 'report').none, true, 'retired again, under a key of that run, and gone');
   assert.deepEqual(waiting(p), [{ module: 'report', kind: 'notice', from: 'dates', merged: 7 }]);
   assert.deepEqual(noticeData(p.gh, 7)[0].users.report, forReport);
   assert.equal(comments(), was);
@@ -460,7 +461,7 @@ test('a conversion\'s merge clears its module\'s waiting notices, and the store 
   sendCleared(s.ctx, 'orders', [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7, store: true }], { by: 31 });
   assert.equal(s.svc.s.notice_reasons['7:dates:orders'].retired, false);
   sendCleared(s.ctx, 'report', entries, { by: 31 });
-  assert.equal(s.svc.s.notice_reasons['7:dates:report'].retired, true);
+  assert.equal(s.svc.s.notice_reasons['7:dates:report'], undefined, 'retired, and gone from the index');
   assert.deepEqual(posted(s.svc, 'notice.cleared').map((e) => e.body), [{ module: 'orders', notices: [{ from: 'dates', merged: 7 }] }, { module: 'report', notices: [{ from: 'dates', merged: 7 }] }]);
   // entries in the comment form are not the store's to clear
   const n = s.svc.posted.length;
@@ -478,7 +479,7 @@ test('a retired set is not held: notify run again sends it again, the store hold
   const was = reasonsOf(s.ctx, [{ from: 'dates', merged: 7 }], 'report');
   const entry = waiting(s)[0];
   sendCleared(s.ctx, 'report', waiting(s), { by: 31 });
-  assert.deepEqual(readReasons(s.ctx, STATE, 7, 'dates', 'report'), { retired: true, digest: entry.digest, count: entry.reasons });
+  assert.deepEqual(readReasons(s.ctx, STATE, 7, 'dates', 'report'), { none: true }, 'retired, and gone from the index');
   s.w.line.length = 0;
   assert.equal(notifyCmd(s.ctx, 7), 0);
   assert.ok(s.w.line.filter((x) => x.endsWith('notice.reasons')).length >= 1, 'the retired set is sent again');
@@ -491,7 +492,7 @@ test('a retired set is not held: notify run again sends it again, the store hold
   let held = idx(); s.svc.refoldFold(); assert.equal(idx(), held);
   sendCleared(s.ctx, 'report', waiting(s), { by: 32 });
   held = idx(); s.svc.refoldFold(); assert.equal(idx(), held);
-  assert.equal(readReasons(s.ctx, STATE, 7, 'dates', 'report').retired, true);
+  assert.equal(readReasons(s.ctx, STATE, 7, 'dates', 'report').none, true);
 });
 
 test('notify run again where an open job\'s block names another set than the one standing: the pointer is rewritten, the notice count rises, the job is messaged', () => {
@@ -586,7 +587,7 @@ test('p4 test on a told job whose set is missing, not yet whole, or retired runs
   s.svc.call(null, '/p/proddy/events', { method: 'POST', body: { key: 'job.merged:20-x', kind: 'job.merged', body: { pr: 20 } } });
   const retired = run({ ...good, uses: [guardReason('dates')] });
   assert.deepEqual(retired.files, all);
-  assert.match(retired.out, /\(they are retired\); the whole module's tests run/);
+  assert.match(retired.out, /\(the store holds none\); the whole module's tests run/); // retired, and gone from the index
 });
 
 test('open prints of a store notice its count and at most its first 40 reasons, each cut to a line, and reads only the set\'s first pieces', () => {

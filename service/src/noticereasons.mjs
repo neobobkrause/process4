@@ -20,7 +20,7 @@
 // block): indexed in `s.notice_carried["<merged>:<from>:<module>"] = { job, seq }`, the newest standing, until that job merges
 // or closes with nothing to change. A set is retired to stubs (reasonsFollow) when its job so ends, when a `notice.cleared
 // {module, notices}` names it and no job carries it (a job closed unmerged carries nothing: liveCarrier), and when a newer
-// whole set replaces it.
+// whole set replaces it. A retired set no job carries then leaves the index (reasonsPrune), its stubs kept in the log.
 //
 // Both indexes are made only when the first such event comes, so a log without one folds to the very state it folded to before.
 
@@ -120,7 +120,15 @@ export function applyCarried(s, ev) {
 export function carriedEnded(s, job) {
   const idx = s.notice_carried;
   if (!idx) return;
-  for (const k of Object.keys(idx)) if (idx[k].job === job) delete idx[k];
+  const ended = [];
+  for (const k of Object.keys(idx)) if (idx[k].job === job) { delete idx[k]; ended.push(k); }
+  reasonsPrune(s, ended); // where the set is retired already (a refold reads its stubs), its entry goes now
+}
+
+/** The fold of a `notice.cleared`: the sets it names that are retired already, and carried by no job, go (reasonsPrune). */
+export function applyCleared(s, ev) {
+  const b = ev.body;
+  if (s.notice_reasons) reasonsPrune(s, b.notices.map((n) => reasonsKey(n.merged, n.from, b.module)));
 }
 
 /** Validation of a `notice.cleared` body: a module's notices taken from the waiting work unanswered. */
@@ -139,6 +147,23 @@ export function liveCarrier(s, k) {
   if (!c) return false;
   const j = s.jobs?.[String(c.job)];
   return !(j && j.state === 'closed');
+}
+
+/**
+ * The index entries of sets no reader needs any more go (fault 3, 10 Dec): a set retired (its text out of the log already)
+ * that no job carries and no newer set is arriving beside; with it, the carrying a closed job left. Called by the fold at the
+ * events that end a set (a carrying job's merge or nothing-to-change close, a clearing) and by the object right after it
+ * retires a set at such an event, so the kept state and a refold (where the stubs fold retired) drop the same entries. A read
+ * of a dropped set answers { none: true } where it answered { retired: true }; a reader takes both as no whole set (the whole
+ * module's tests run; notify sends the set again).
+ */
+export function reasonsPrune(s, keys) {
+  for (const k of keys || []) {
+    const e = s.notice_reasons?.[k];
+    if (!e || !e.retired || e.next || liveCarrier(s, k)) continue;
+    delete s.notice_reasons[k];
+    if (s.notice_carried) delete s.notice_carried[k];
+  }
 }
 
 /**
@@ -175,6 +200,7 @@ export function reasonsFollow(q, s, touched) {
   for (const k of touched?.replaced || []) if (s.notice_reasons?.[k]?.old.length) add(reasonsRetire(q, s, k, { replaced: true }));
   for (const k of touched?.carried || []) if (!s.notice_carried?.[k] && s.notice_reasons?.[k] && !s.notice_reasons[k].retired) add(reasonsRetire(q, s, k));
   for (const k of touched?.cleared || []) if (s.notice_reasons?.[k] && !s.notice_reasons[k].retired) add(reasonsRetire(q, s, k));
+  reasonsPrune(s, [...(touched?.carried || []), ...(touched?.cleared || [])]);
   return out;
 }
 

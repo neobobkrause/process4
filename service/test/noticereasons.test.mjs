@@ -236,10 +236,10 @@ test('notice.carried is indexed by the set it names, the newest standing; a log 
   assert.deepEqual(plain(m.refold()), plain(m.s));
 });
 
-test('the object retires a set when its job merges or closes with nothing to change, when it is cleared uncarried, and when a newer whole set replaces it; never one a job still carries', () => {
+test('the object retires a set when its job merges or closes with nothing to change, when it is cleared uncarried, and when a newer whole set replaces it; never one a job still carries; a retired set no job carries leaves the index', () => {
   const m = mem({ follow: true });
   const texts = () => m.q("SELECT COUNT(*) AS n FROM events WHERE kind = 'notice.reasons' AND json_extract(body, '$.text') IS NOT NULL")[0].n;
-  const state = (module, pr = 7) => { const e = m.s.notice_reasons[`${pr}:dates:${module}`]; return [e.complete || e.retired, e.retired, e.old.length]; };
+  const state = (module, pr = 7) => { const e = m.s.notice_reasons[`${pr}:dates:${module}`]; return e ? [e.complete || e.retired, e.retired, e.old.length] : 'gone'; };
   const a = setOf(A); const b = setOf(B);
   m.put('module.declared', { modules: ['dates', 'orders', 'report', 'late'].map((name, i) => ({ name, order: i + 1, uses: [] })) });
   // a newer whole set replaces: the older one's bodies go at once, the newer is read
@@ -256,26 +256,24 @@ test('the object retires a set when its job merges or closes with nothing to cha
   assert.deepEqual(state('orders'), [true, false, 0], 'a clearing does not retire a set a job carries');
   m.put('job.closed', { pr: 12 });
   assert.deepEqual([state('orders'), m.s.notice_carried['7:dates:orders'].job], [[true, false, 0], 12], 'closed otherwise: kept');
-  // the notice goes to the next job, which closes with nothing to change: retired
+  // the notice goes to the next job, which closes with nothing to change: retired, and its entry goes
   m.put('job.opened', { pr: 13, module: 'orders' });
   m.put('notice.carried', { job: 13, module: 'orders', notices: [{ from: 'dates', merged: 7 }] });
   m.put('job.merged', { pr: 12 }, 'a-merge-after-the-close-of-12');
   assert.deepEqual(state('orders'), [true, false, 0], 'another job\'s end does not retire it');
   m.put('job.closed', { pr: 13, nothing_to_change: true });
-  assert.deepEqual([state('orders'), texts(), 'x' in (m.s.notice_carried || {})], [[true, true, 0], 0, false]);
-  assert.deepEqual(m.s.notice_carried, {});
-  const head = reasonsQuery(m.q, m.s, { pr: '7', provider: 'dates', module: 'orders' });
-  assert.deepEqual([head.retired, head.complete, head.count, head.digest, head.parts], [true, false, 1, b[0].body.digest, []]);
-  // carried by a job that merges: retired at the merge; a set never carried is kept until cleared
+  assert.deepEqual([state('orders'), texts(), m.s.notice_carried], ['gone', 0, {}]);
+  assert.deepEqual(reasonsQuery(m.q, m.s, { pr: '7', provider: 'dates', module: 'orders' }), { none: true, job: null });
+  // carried by a job that merges: retired at the merge, and gone; a set never carried is kept until cleared
   m.send(setOf(A, { module: 'report' }));
   m.send(setOf(A, { module: 'late' }));
   m.put('job.opened', { pr: 14, module: 'report' });
   m.put('notice.carried', { job: 14, module: 'report', notices: [{ from: 'dates', merged: 7 }, { from: 'dates', merged: 99 }] });
   m.put('job.merged', { pr: 14 });
-  assert.deepEqual([state('report'), state('late'), texts()], [[true, true, 0], [true, false, 0], a.length]);
+  assert.deepEqual([state('report'), state('late'), texts()], ['gone', [true, false, 0], a.length]);
   m.put('job.merged', { pr: 99 }, 'a-merge-of-a-job-the-store-never-saw-open');
   m.put('notice.cleared', { module: 'late', notices: [{ from: 'dates', merged: 7 }, { from: 'dates', merged: 98 }] });
-  assert.deepEqual([state('late'), texts()], [[true, true, 0], 0]);
+  assert.deepEqual([state('late'), texts()], ['gone', 0]);
   // a set whose carrying job closed unmerged waits again: kept, and a later clearing retires it (the closed job carries nothing)
   m.send(setOf(A, { pr: 8 }));
   m.put('job.opened', { pr: 15, module: 'orders' });
@@ -283,8 +281,11 @@ test('the object retires a set when its job merges or closes with nothing to cha
   m.put('job.closed', { pr: 15 });
   assert.deepEqual([state('orders', 8), texts()], [[true, false, 0], a.length], 'closed unmerged: kept for the next job');
   m.put('notice.cleared', { module: 'orders', notices: [{ from: 'dates', merged: 8 }] });
-  assert.deepEqual([state('orders', 8), texts()], [[true, true, 0], 0]);
-  // the log, folded afresh without the follow-up, gives the same state: the stubs say what was retired
+  assert.deepEqual([state('orders', 8), texts(), m.s.notice_carried], ['gone', 0, {}]);
+  // a set sent again after it went is held afresh
+  m.send(setOf(A, { module: 'late' }).map((e) => ({ ...e, key: `${e.key}:again` })));
+  assert.deepEqual(state('late'), [true, false, 0]);
+  // the log, folded afresh without the follow-up, gives the same state: the stubs say what was retired, and it goes
   assert.deepEqual(plain(m.refold()), plain(m.s));
   assert.throws(() => clearedValid({ module: 'late', notices: [] }), /notice\.cleared: \{module, notices/);
   assert.ok(KINDS.has('notice.cleared'));
@@ -339,10 +340,10 @@ test('on workerd: pieces are taken, read back in pages and collapse when sent ag
   await c.append('job.opened', { pr: 12, module: 'orders' });
   await c.append('job.merged', { pr: 12 });
   const gone = await r('nrs').noticeReasons({ pr: 7, provider: 'dates', module: 'orders' });
-  assert.deepEqual([gone.retired, gone.complete, gone.count, gone.parts, gone.job], [true, false, 30, [], null]);
+  assert.deepEqual(gone, { none: true, job: null }, 'retired, and its entry gone from the index');
   assert.ok(full - await bytes() > 600000, 'the text is out of the log');
   const then = await state();
-  assert.deepEqual([then[0]['7:dates:orders'].retired, then[1]], [true, {}]);
+  assert.deepEqual([then[0], then[1]], [{}, {}]);
   await (await fetch(`${svc.url}/p/nrs/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.import}` } })).json();
   assert.deepEqual(await state(), then);
 });
