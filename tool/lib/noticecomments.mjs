@@ -11,7 +11,14 @@ export const NOTICE_MARK = 'process4-notice';
 /** The most characters one notice comment, or one job block, holds; GitHub takes 65,536. */
 export const NOTICE_LIMIT = 60000;
 
-const bodyOf = (data) => block(NOTICE_MARK, data);
+// The notice comments and a job block's spilled parts hold their JSON on one line, so that more reasons fit each
+// comment; every reader goes through parseBlock, which reads this and the indented form the earlier comments have.
+const bodyOf = (data) => block(NOTICE_MARK, data, '', 0);
+const partBodyOf = (n, uses) => block(USES_MARK, { part: n, uses }, '', 0);
+/** The characters a reason takes in a one-line JSON array. */
+const sizeOf = (r) => (JSON.stringify(r) ?? 'null').length;
+/** Whether a comment already holds this body, so that writing it again changes nothing; the space at its end is not counted. */
+const holds = (c, body) => typeof c?.body === 'string' && c.body.trimEnd() === body.trimEnd();
 
 /** A reason without its before and after (the words of what changed); its item, changes and places, which choose the related tests, are kept. */
 export const cutReason = (r) => {
@@ -69,26 +76,37 @@ export function jobBlockBodies(dataWith, words, held, added) {
   const i = steps.findIndex((uses) => fits(blockWith(uses)));
   if (i >= 0) return { bodies: [blockWith(steps[i])], cut: i > 0 || fitted.some((r, n) => r !== all[n]), spilled: 0 };
   const uses = steps[2];
-  // the block takes the first reasons that fit beside the largest part count it could name
+  // the block takes the first reasons that fit beside the largest part count it could name: the most, found by halving,
+  // as a block with more reasons is never shorter
   let k = 0;
-  while (k < uses.length && fits(blockWith(uses.slice(0, k + 1), 9999))) k += 1;
+  for (let over = uses.length + 1; over - k > 1;) {
+    const mid = Math.floor((k + over) / 2);
+    if (fits(blockWith(uses.slice(0, mid), 9999))) k = mid; else over = mid;
+  }
   if (!k && !fits(blockWith([], 9999))) fail(`the job block of ${dataWith([]).module} is too large for one comment even with its reasons in further comments`);
-  const partOf = (n, us) => block(USES_MARK, { part: n, uses: us });
+  // Each part's length is kept as its reasons are added (an empty part's, each reason's, and a comma between two), so
+  // no part is written out again for each reason it takes.
   const parts = [];
   let cur = [];
+  let len = 0;
+  const begin = () => { cur = []; len = partBodyOf(parts.length + 1, []).length; };
+  begin();
   for (const r of uses.slice(k)) {
-    if (fits(partOf(parts.length + 1, [...cur, r]))) { cur.push(r); continue; }
-    if (cur.length) { parts.push(cur); cur = []; }
-    cur = fitOne(r, (rs) => fits(partOf(parts.length + 1, rs)), { module: r.module, whole: `a reason of ${dataWith([]).module} from ${r.module ?? 'a provider'} is too large for one comment even without its before and after; the whole module's tests run` });
+    const add = sizeOf(r) + (cur.length ? 1 : 0);
+    if (len + add < NOTICE_LIMIT) { cur.push(r); len += add; continue; }
+    if (cur.length) { parts.push(cur); begin(); }
+    cur = fitOne(r, (rs) => fits(partBodyOf(parts.length + 1, rs)), { module: r.module, whole: `a reason of ${dataWith([]).module} from ${r.module ?? 'a provider'} is too large for one comment even without its before and after; the whole module's tests run` });
+    len = partBodyOf(parts.length + 1, cur).length;
   }
   if (cur.length) parts.push(cur);
-  return { bodies: [blockWith(uses.slice(0, k), parts.length), ...parts.map((us, n) => partOf(n + 1, us))], cut: true, spilled: parts.length };
+  return { bodies: [blockWith(uses.slice(0, k), parts.length), ...parts.map((us, n) => partBodyOf(n + 1, us))], cut: true, spilled: parts.length };
 }
 
 /**
  * Writes a job block's comments (jobBlockBodies) on pull request n, whose comments are `comments`: each part over the
  * comment holding that part already, else added; then the block, edited in place or added, last, as it names how many
- * parts are read. A part no longer named is left; it is not read. Returns undo(), which puts back each comment it edited.
+ * parts are read. A part no longer named is left; it is not read. A comment that already holds its body is not written
+ * again, so a run stopped part way goes on from where it stopped. Returns undo(), which puts back each comment it edited.
  */
 export function writeJobBlock(gh, slug, n, bodies, comments = []) {
   const [head, ...parts] = bodies;
@@ -97,6 +115,7 @@ export function writeJobBlock(gh, slug, n, bodies, comments = []) {
   const edited = [];
   const put = (c, body) => {
     if (!c) return gh.addComment(slug, n, body);
+    if (holds(c, body)) return c;
     edited.push({ id: c.id, was: c.body });
     return gh.editComment(slug, c.id, body);
   };
@@ -112,50 +131,69 @@ export function writeJobBlock(gh, slug, n, bodies, comments = []) {
  * @param users [module, reasons][] in the notice's order
  */
 export function noticeParts(from, merged, users) {
+  // The length of the part being filled is kept as reasons are added, not found by writing the whole part out again for
+  // each: an empty part's length, then, on one line, each user's `"<module>":[...]`, each reason, and a comma between two.
   const parts = [];
   let cur = null;
-  const start = () => { cur = { from, merged, part: parts.length + 1, users: {} }; parts.push(cur); };
-  const withAdded = (module, reasons) => ({ ...cur, users: { ...cur.users, [module]: [...(cur.users[module] ?? []), ...reasons] } });
-  const fits = (module, reasons) => bodyOf(withAdded(module, reasons)).length < NOTICE_LIMIT;
-  const add = (module, reasons) => { cur.users[module] = withAdded(module, reasons).users[module]; };
-  const tryAdd = (module, reasons) => fits(module, reasons) && (add(module, reasons), true);
+  let len = 0;
+  let count = 0; // the users in the part being filled
+  const start = () => { cur = { from, merged, part: parts.length + 1, users: {} }; parts.push(cur); len = bodyOf(cur).length; count = 0; };
+  const has = (module) => Object.hasOwn(cur.users, module);
+  const costOf = (module, sizes) => {
+    const total = sizes.reduce((a, b) => a + b, 0);
+    if (has(module)) return total + sizes.length - (cur.users[module].length || !sizes.length ? 0 : 1);
+    return (count ? 1 : 0) + JSON.stringify(String(module)).length + 3 + total + Math.max(0, sizes.length - 1);
+  };
+  const add = (module, reasons, cost) => {
+    if (!has(module)) { cur.users[module] = []; count += 1; }
+    for (const r of reasons) cur.users[module].push(r);
+    len += cost;
+  };
+  const tryAdd = (module, reasons, sizes) => { const cost = costOf(module, sizes); return len + cost < NOTICE_LIMIT && (add(module, reasons, cost), true); };
   start();
   for (const [module, all] of users) {
     const reasons = all.map(fitReason); // without the before and after no comment holds (fitReason)
-    if (tryAdd(module, reasons)) continue;
-    if (Object.keys(cur.users).length) { start(); if (tryAdd(module, reasons)) continue; }
-    for (const r of reasons) {
-      if (tryAdd(module, [r])) continue;
-      if (Object.keys(cur.users).length) start();
-      add(module, fitOne(r, (rs) => fits(module, rs), { module: r.module ?? from, whole: `a reason of ${module} in the notice from ${from} (pull request ${merged}) is too large for one comment even without its before and after; the whole module's tests run` }));
-    }
+    const sizes = reasons.map(sizeOf);
+    if (tryAdd(module, reasons, sizes)) continue;
+    if (count) { start(); if (tryAdd(module, reasons, sizes)) continue; }
+    reasons.forEach((r, i) => {
+      if (tryAdd(module, [r], [sizes[i]])) return;
+      if (count) start();
+      const one = fitOne(r, (rs) => len + costOf(module, rs.map(sizeOf)) < NOTICE_LIMIT, { module: r.module ?? from, whole: `a reason of ${module} in the notice from ${from} (pull request ${merged}) is too large for one comment even without its before and after; the whole module's tests run` });
+      add(module, one, costOf(module, one.map(sizeOf)));
+    });
   }
-  if (!Object.keys(cur.users).length && parts.length > 1) parts.pop();
+  if (!count && parts.length > 1) parts.pop();
   return parts;
 }
 
-/** The notice comments on pull request n: { id, data } of each, every notice's. */
-const noticeComments = (gh, slug, n) => gh.comments(slug, n).map((c) => ({ id: c.id, data: parseBlock(c.body, NOTICE_MARK)?.data })).filter((c) => c.data);
+/** The notice comments on pull request n: { id, body, data } of each, every notice's. */
+const noticeComments = (gh, slug, n) => gh.comments(slug, n).map((c) => ({ id: c.id, body: c.body, data: parseBlock(c.body, NOTICE_MARK)?.data })).filter((c) => c.data);
 
 /**
  * Writes one changed module's notice on the merged pull request n. A second run for the same merge rewrites its own
  * comments, in order, and adds one only where the notice now needs more parts; a part it no longer needs is emptied.
- * A comment GitHub will not write fails with GitHub's own words; nobody is told and the notice is owed.
+ * A comment that already holds its body is not written again, so a run stopped part way, run again, goes on from where
+ * it stopped. A comment GitHub will not write fails with GitHub's own words; nobody is told and the notice is owed.
  * @param users [module, reasons][]
- * @returns the number of comments written
+ * @returns { parts: the comments the notice takes, written: how many of them this run wrote, emptied: how many it emptied }
  */
 export function writeNotice(gh, slug, n, from, users) {
   const parts = noticeParts(from, n, users);
   const had = noticeComments(gh, slug, n).filter((c) => c.data.from === from && Number(c.data.merged) === n).sort((a, b) => a.data.part - b.data.part);
   const emptied = had.slice(parts.length).map((c, i) => ({ from, merged: n, part: parts.length + i + 1, users: {} }));
+  const wrote = [0, 0]; // of the notice's parts, of the parts emptied
   try {
     [...parts, ...emptied].forEach((data, i) => {
-      if (had[i]) gh.editComment(slug, had[i].id, bodyOf(data)); else gh.addComment(slug, n, bodyOf(data));
+      const body = bodyOf(data);
+      if (holds(had[i], body)) return;
+      if (had[i]) gh.editComment(slug, had[i].id, body); else gh.addComment(slug, n, body);
+      wrote[i < parts.length ? 0 : 1] += 1;
     });
   } catch (e) {
     fail(`could not write the notice from ${from} on pull request ${n}: ${e.message}; nobody is told; the notice for pull request ${n} is owed`);
   }
-  return parts.length;
+  return { parts: parts.length, written: wrote[0], emptied: wrote[1] };
 }
 
 /**

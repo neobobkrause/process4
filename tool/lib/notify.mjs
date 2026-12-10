@@ -409,8 +409,9 @@ export function notifyCmd(ctx, n) {
   if (!told.length) return done();
   // The reasons first, on the merged pull request, one notice for each changed module; then the record that names them.
   for (const from of [...new Set(told.map((t) => t.from))]) {
-    const parts = writeNotice(ctx.gh, ctx.slug, n, from, told.filter((t) => t.from === from).map((t) => [t.module, t.uses]));
-    ctx.log(`the notice from ${from} is written on pull request ${n} (${parts} comment(s))`);
+    const { parts, written } = writeNotice(ctx.gh, ctx.slug, n, from, told.filter((t) => t.from === from).map((t) => [t.module, t.uses]));
+    // a run that found comments of the notice there already, as they should be, says how many it wrote now
+    ctx.log(`the notice from ${from} is written on pull request ${n} (${parts} comment(s)${written < parts ? `; ${written} written now, the rest there already, unchanged` : ''})`);
   }
   told = told.map(({ uses, ...w }) => w);
   // The waiting work goes where every other command reads it (recordstore.mjs): the GitHub issue, or the store where one is
