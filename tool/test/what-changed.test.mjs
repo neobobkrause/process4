@@ -14,6 +14,7 @@ import { loadTree } from '../lib/notice/model.mjs';
 import { changedItems, describe, memberChanges } from '../lib/notice/notice.mjs';
 import { moduleMeans } from '../lib/notice/means.mjs';
 import { loadReader } from '../lib/notice/ts.mjs';
+import { FORM_TEXT_MAX, render } from '../lib/notice/canon.mjs';
 import { config, write } from './helpers.mjs';
 
 const entry = (name) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`] });
@@ -332,4 +333,18 @@ test('kinds whose members name kinds on many paths are written out once per dept
   assert.ok(m.items.f && m.items.U0);
   const d = describe(m.items.f);
   assert.equal(d.accepts, '(arg0: p.U0)', 'a named kind too large to write out is written by its name');
+});
+
+test('an unnamed kind too large to write out is written one level deep, its large parts short (civicsmith, 9 Dec 2026)', () => {
+  // twelve levels of an unnamed kind whose three members each hold the next level's one kind: written out along every
+  // path it is about 3^12 leaves, the shape that passed the string limit in monitoring's and link-sweep's listings
+  let k = { k: 'prim', n: 'number' };
+  for (let i = 0; i < 12; i++) k = { k: 'obj', props: { a: { t: k }, b: { t: k }, c: { t: k } } };
+  const text = render(k);
+  assert.ok(text.length < 4 * FORM_TEXT_MAX, `${text.length} characters`);
+  assert.match(text, /^\{ a: \(a kind of about \d+ characters, [0-9a-f]{12}\); b: \(a kind of about /);
+  // inside a larger kind it is itself written short, so two such kinds that differ are told apart by their fingerprints
+  assert.match(render({ k: 'fn', params: [{ t: k }], ret: { k: 'prim', n: 'string' } }), /^\(arg0: \(a kind of about \d+ characters, [0-9a-f]{12}\)\) => string$/);
+  // a small kind is written out in full, as before
+  assert.equal(render({ k: 'obj', props: { a: { t: { k: 'prim', n: 'number' } } } }), '{ a: number }');
 });

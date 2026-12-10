@@ -453,11 +453,18 @@ export function standsIn(old, nu) {
 
 // ---- writing a canonical form for people ----
 
-export function render(c) {
+export function render(c, open = true) {
   if (c == null) return '-';
   // a named kind too large to write out in full is written by its name, which a reader looks up as an entry of its own;
   // an unnamed part is written out, its own too-large named parts by their names
   if (c.name && isObj(c) && formSize(c) > FORM_TEXT_MAX) return c.name;
+  // an unnamed one is written one level deep, each of its parts as large written short (its size and fingerprint): written
+  // out in full along every path that reaches its shared parts, such a kind passed the language's string limit (civicsmith
+  // monitoring and link-sweep, 9 Dec)
+  const big = isObj(c) && formSize(c) > FORM_TEXT_MAX;
+  if (big && !open) return `(a kind of about ${formSize(c)} characters, ${fingerprint(c).slice(0, 12)})`;
+  const part = (x) => render(x, !big);
+  const wrap = (x) => (x?.k === 'union' || x?.k === 'and' || x?.k === 'fn' ? `(${part(x)})` : part(x));
   switch (c.k) {
     case 'any': return 'anything';
     case 'prim': return c.n;
@@ -467,25 +474,25 @@ export function render(c) {
     case 'other': return c.t;
     case 'cycle': return `(${c.t} again)`;
     case 'deep': return `(${c.t})`;
-    case 'union': return c.of.map(render).join(' | ');
+    case 'union': return c.of.map(part).join(' | ');
     case 'and': return c.of.map(wrap).join(' & ');
     case 'arr': return `${c.ro ? 'readonly ' : ''}${wrap(c.of)}[]`;
-    case 'tuple': return `${c.ro ? 'readonly ' : ''}[${c.items.map((i) => `${i.rest ? '...' : ''}${render(i.t)}${i.opt ? '?' : ''}`).join(', ')}]`;
-    case 'params': return `(${c.items.map((i, n) => `${i.rest ? '...' : ''}${i.name ?? 'arg' + n}${i.opt ? '?' : ''}: ${render(i.t)}`).join(', ')})`;
+    case 'tuple': return `${c.ro ? 'readonly ' : ''}[${c.items.map((i) => `${i.rest ? '...' : ''}${part(i.t)}${i.opt ? '?' : ''}`).join(', ')}]`;
+    case 'params': return `(${c.items.map((i, n) => `${i.rest ? '...' : ''}${i.name ?? 'arg' + n}${i.opt ? '?' : ''}: ${part(i.t)}`).join(', ')})`;
     case 'handle': return `handle ${c.name}`;
-    case 'ref': return c.args?.length ? `${c.name}<${c.args.map(render).join(', ')}>` : c.name;
-    case 'fn': return `${c.tparams ? `<${c.tparams.join(', ')}>` : ''}(${c.params.map((p, i) => `${p.rest ? '...' : ''}arg${i}${p.opt ? '?' : ''}: ${render(p.t)}`).join(', ')}) => ${render(c.ret)}`;
-    case 'overloads': return c.of.map(render).join(' & ');
+    case 'ref': return c.args?.length ? `${c.name}<${c.args.map(part).join(', ')}>` : c.name;
+    case 'fn': return `${c.tparams ? `<${c.tparams.join(', ')}>` : ''}(${c.params.map((p, i) => `${p.rest ? '...' : ''}arg${i}${p.opt ? '?' : ''}: ${part(p.t)}`).join(', ')}) => ${part(c.ret)}`;
+    case 'overloads': return c.of.map(part).join(' & ');
     case 'names': return `names: ${c.names.join(', ')}`;
     // another module's kind as an interface record names it (iface.mjs)
     case 'named': return `${c.cls ? 'instance of ' : ''}${c.name}${c.args?.length ? `<${c.args.join(', ')}>` : ''}`;
     case 'obj': {
-      const parts = Object.entries(c.props).map(([n, p]) => `${p.ro ? 'readonly ' : ''}${n}${p.opt ? '?' : ''}: ${render(p.t)}`);
-      if (c.index) parts.push(...c.index.map((i) => `[key: ${render(i.key)}]: ${render(i.t)}`));
-      if (c.calls) parts.push(...c.calls.map(render));
+      const parts = Object.entries(c.props).map(([n, p]) => `${p.ro ? 'readonly ' : ''}${n}${p.opt ? '?' : ''}: ${part(p.t)}`);
+      if (c.index) parts.push(...c.index.map((i) => `[key: ${part(i.key)}]: ${part(i.t)}`));
+      if (c.calls) parts.push(...c.calls.map(part));
       return `{ ${parts.join('; ')} }`;
     }
     default: return JSON.stringify(c);
   }
 }
-const wrap = (c) => (c.k === 'union' || c.k === 'and' || c.k === 'fn' ? `(${render(c)})` : render(c));
+

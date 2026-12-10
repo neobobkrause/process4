@@ -1914,9 +1914,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1726,
+      "bytes": 1635,
       "header": null,
-      "lines": 20,
+      "lines": 19,
       "last_section": null,
       "homes": [
         {
@@ -1931,17 +1931,17 @@
         },
         {
           "subject": "**A store read over 1 MB failed (ENOBUFS),",
-          "line": 11,
+          "line": 10,
           "key": "process/areas/research-tool.md§a store read over 1 mb failed enobufs"
         },
         {
           "subject": "**A push refused for the tool's own commit**",
-          "line": 15,
+          "line": 14,
           "key": "process/areas/research-tool.md§a push refused for the tool s own"
         },
         {
           "subject": "**A uses file over GitHub's 100 MB limit**",
-          "line": 19,
+          "line": 18,
           "key": "process/areas/research-tool.md§a uses file over github s 100 mb"
         }
       ]
