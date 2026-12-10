@@ -20,7 +20,7 @@ function fakeService() {
       events.add(body.key);
       return { seq: events.size, duplicate };
     }
-    if (method === 'GET' && path.endsWith('/records')) return { ...records };
+    if (method === 'GET' && path.split('?')[0].endsWith('/records')) return { ...records };
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, records, posted };

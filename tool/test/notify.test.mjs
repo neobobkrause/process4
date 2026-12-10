@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkCmd, listingCmd, notifyCmd } from '../lib/notify.mjs';
+import { stateRead, stateWrite } from '../lib/commands.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { notice, noticeText } from '../lib/notice/notice.mjs';
 import { noticeLines, readLines, readNoticeLines } from '../lib/notice/notices.mjs';
@@ -1577,4 +1578,65 @@ test('a conversion\'s merge clears every notice waiting for its module, in one r
   edits.length = 0;
   assert.equal(notifyCmd(ctx, 7), 0);
   assert.equal(edits.length, 0);
+});
+
+// civicsmith, 10 Dec: notify wrote 54 notice entries into the waiting-work record; ARCH, which places a flaw by reading the
+// record, adding its entry and writing the record whole, wrote a copy read before them, and they were gone with no sign.
+function storeProduct() {
+  const root = makeRepo(productFiles());
+  write(root, { 'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] }, state: { url: 'https://svc.example', product: 'proddy' } }) });
+  git(['commit', '-q', '-am', 'the store'], { cwd: root });
+  const gh = convertedGitHub();
+  const svc = memoryStore({ product: 'proddy' });
+  mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
+  const stored = () => svc.call(null, '/p/proddy/records')['waiting-work']?.data;
+  // ARCH's hand write: the record as `state read` printed it, one flaw entry added, written whole
+  const FLAW = { module: 'dates', kind: 'job-flaw', from: 'orders', words: 'a leap day is refused' };
+  const arch = ctxFor(root, gh, { serviceCall: svc.call });
+  const read = () => { arch.out.length = 0; stateRead(arch.ctx, ['waiting-work'], {}); return JSON.parse(arch.out[1].replace(/^== waiting-work\n/, '')); };
+  const writeCopy = (copy) => { const f = join(mkdtempSync(join(tmpdir(), 'p4-hand-')), 'ww.json'); writeFileSync(f, JSON.stringify(copy)); return stateWrite(arch.ctx, 'waiting-work', { _: [], from: f }); };
+  const place = (copy) => writeCopy({ ...copy, work: [...(copy.work || []), FLAW] });
+  const names = () => stored().work.map((w) => `${w.module} ${w.kind}`).sort();
+  return { root, gh, svc, stored, arch, read, place, writeCopy, names, FLAW };
+}
+
+test('a hand write of waiting work made from a copy read before notify wrote is refused and writes nothing; read again and written, both stand', () => {
+  const p = storeProduct();
+  stateWrite(p.arch.ctx, 'waiting-work', { _: [], create: true, from: (() => { const f = join(mkdtempSync(join(tmpdir(), 'p4-hand-')), 'ww.json'); writeFileSync(f, '{"work":[]}'); return f; })() });
+  const copy = p.read(); // ARCH reads; then the notify lands
+  assert.equal(notifyCmd(ctxFor(p.root, p.gh, { serviceCall: p.svc.call }).ctx, 7), 0);
+  assert.deepEqual(p.names(), ['orders notice', 'report notice']);
+  const puts = () => p.svc.log.filter((e) => e.kind === 'record.put').length;
+  const before = puts();
+  assert.throws(() => p.place(copy), (e) => e instanceof Fail
+    && /^waiting-work is not written: the record changed since you read it \(at [^)]+\)\. Read it again \(p4 state read waiting-work\), make your change to that copy, and write it\.$/.test(e.message));
+  assert.equal(puts(), before, 'nothing is written');
+  assert.deepEqual(p.names(), ['orders notice', 'report notice'], 'the notices stand');
+  // read again, the same change made to that copy: taken, and a second write from the copy it wrote needs no read between
+  const fresh = p.read();
+  assert.equal(p.place(fresh), 0);
+  assert.deepEqual(p.names(), ['dates job-flaw', 'orders notice', 'report notice']);
+  assert.equal(p.writeCopy({ ...p.stored(), work: [...p.stored().work, { module: 'report', kind: 'job-flaw', from: 'orders', words: 'x' }] }), 0);
+  assert.equal(p.stored().work.length, 4);
+});
+
+test('notify and a hand write at once: the hand write lands between notify\'s read and its write; notify makes its change again to the record as it stands, and both stand', () => {
+  const p = storeProduct();
+  const { ctx } = ctxFor(p.root, p.gh, { serviceCall: p.svc.call });
+  let between = 0;
+  ctx.serviceCall = (cfg, path, o = {}) => {
+    // as notify sends its record: ARCH, which read the record as it stood, places its flaw first
+    if (o.body?.kind === 'record.put' && o.body.body.key === 'waiting-work' && !between) { between += 1; assert.equal(p.place(p.read()), 0); }
+    return p.svc.call(cfg, path, o);
+  };
+  assert.equal(notifyCmd(ctx, 7), 0);
+  assert.equal(between, 1);
+  assert.deepEqual(p.names(), ['dates job-flaw', 'orders notice', 'report notice']);
+  // on a machine that never read the record, a hand write names no base and is taken as it always was
+  const other = ctxFor(p.root, p.gh, { serviceCall: p.svc.call });
+  const f = join(mkdtempSync(join(tmpdir(), 'p4-hand-')), 'ww.json');
+  writeFileSync(f, JSON.stringify({ work: [p.FLAW] }));
+  assert.equal(stateWrite(other.ctx, 'waiting-work', { _: [], from: f }), 0);
+  assert.equal(p.svc.posted.at(-1).base, undefined);
+  assert.deepEqual(p.names(), ['dates job-flaw']);
 });

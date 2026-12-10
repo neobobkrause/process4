@@ -147,7 +147,7 @@ test('merge into the tranche branch sends the uses sets of the uses files the me
   const pr = gh.createPR('o/product', { head: 'job/orders.3', base: 'tranche', draft: false });
   const svc = store();
   const call = (cfg, path, o = {}) => (/\/merge-queue/.test(path) ? { ready: [{ pr: pr.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] }
-    : /\/records$/.test(path) ? { 'standing-notes': { data: { notes: [] }, words: '' } } : svc.call(cfg, path, o));
+    : /\/records(\?|$)/.test(path) ? { 'standing-notes': { data: { notes: [] }, words: '' } } : svc.call(cfg, path, o));
   const { ctx } = ctxFor(root, gh, { serviceCall: call });
   assert.equal(merge(ctx, pr.number), 0);
   const ev = svc.posted.find((e) => e.kind === 'uses.set');
@@ -640,7 +640,7 @@ test('part 3: a merge sends uses.merged in place of the re-send; the branch\'s s
   const pa = gh.createPR('o/product', { head: 'job/orders.60', base: 'tranche', draft: false });
   pa.head.sha = ha;
   const q = { ready: [{ pr: pa.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] };
-  const mergeCall = (cfg, path, o = {}) => (/\/merge-queue/.test(path) ? q : /\/records$/.test(path) ? { 'standing-notes': { data: { notes: [] }, words: '' } } : svc.call(cfg, path, o));
+  const mergeCall = (cfg, path, o = {}) => (/\/merge-queue/.test(path) ? q : /\/records(\?|$)/.test(path) ? { 'standing-notes': { data: { notes: [] }, words: '' } } : svc.call(cfg, path, o));
   let n = svc.posted.length;
   assert.equal(merge({ ...ctx, serviceCall: mergeCall }, pa.number), 0);
   const sent = svc.posted.slice(n).filter((e) => e.kind.startsWith('uses.'));

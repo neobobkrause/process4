@@ -176,7 +176,7 @@ test('open sends a canonical job.opened plus separate job.kind and job.starter',
       round: { data: {}, words: '' },
     };
     const call = (_cfg, path, { method = 'GET', body } = {}) => {
-      if (method === 'GET' && /\/records$/.test(path)) return records;
+      if (method === 'GET' && /\/records(\?|$)/.test(path)) return records;
       if (method === 'GET' && /\/build-(states|plan)$/.test(path)) return {}; // PR 8: open reads the store's build_state (none declared)
       if (method === 'POST' && /\/events$/.test(path)) { posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false }; }
       throw new Error(`fake service: no ${method} ${path}`);
@@ -213,7 +213,7 @@ test('open on a pull request whose opening the store holds in an older, wider bo
   const posted = [];
   const records = { 'waiting-work': { data: { work: [] }, words: '' }, round: { data: {}, words: '' } };
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
-    if (method === 'GET' && /\/records$/.test(path)) return records;
+    if (method === 'GET' && /\/records(\?|$)/.test(path)) return records;
     if (method === 'GET' && /\/build-(states|plan)$/.test(path)) return {};
     if (method === 'POST' && /\/events$/.test(path)) {
       if (body.kind === 'job.opened') throw new Error(`the state service answered 409: key ${body.key} was used for a different event (seq 1869)`);

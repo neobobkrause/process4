@@ -30,7 +30,7 @@ function fakeService({ records = {}, next = null, states = {}, plan = {}, fold =
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
     if (down) { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
     if (method === 'GET') reads.push(path);
-    if (method === 'GET' && /\/records$/.test(path)) return records;
+    if (method === 'GET' && /\/records(\?|$)/.test(path)) return records;
     if (method === 'GET' && /\/next(\?|$)/.test(path)) return next;
     if (method === 'GET' && /\/build-(states|plan)$/.test(path)) {
       if (old) throw new Fail('the state service answered 404: no such route');

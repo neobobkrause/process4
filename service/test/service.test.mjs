@@ -943,3 +943,75 @@ test('a change too large to form is not formed: it stays pending, its base stays
   // under the bound it is planned as before (here it fails on its made-up header, not on its size)
   assert.notEqual(usesPlan(q, 'big', 'new', 'base').tooLarge, true);
 });
+
+// A record write that names the version it was made from (10 Dec: a hand write from a copy read before a notify's write
+// replaced the whole waiting-work record, and 54 notice entries were gone).
+test('records: a write naming the version it was read at is taken where the record has not moved, refused (409) with the present version where it has; a write naming none is as before', async () => {
+  const c = w('cas');
+  const a = await c.writeRecord('waiting-work', { work: [1] }); // no base: as before
+  let v = await c.readRecordVersions();
+  assert.deepEqual(v['waiting-work'], { data: { work: [1] }, seq: a.seq, at: a.at, by: null });
+  const b = await c.writeRecord('waiting-work', { work: [1, 2] }, '', { base: a.seq, actor: 'session_A' });
+  assert.equal(b.duplicate, false);
+  const events = (await c.stats()).events;
+  // a second writer that read at a.seq: refused, nothing written, the answer names where the record is
+  await assert.rejects(c.writeRecord('waiting-work', { work: [1, 3] }, '', { base: a.seq }), (e) => {
+    assert.equal(e.status, 409);
+    assert.deepEqual({ ...e.body, error: null }, { error: null, conflict: true, record: 'waiting-work', base: a.seq, seq: b.seq, at: b.at, by: 'session_A' });
+    assert.match(e.body.error, /the waiting-work record changed since it was read \(seq \d+\): it is at seq \d+, written at .* by session_A; nothing is written/);
+    return true;
+  });
+  assert.equal((await c.stats()).events, events, 'the refused write is no event');
+  v = await c.readRecordVersions();
+  assert.deepEqual(v['waiting-work'].data, { work: [1, 2] });
+  // read again, write again: taken
+  const d = await c.writeRecord('waiting-work', { work: [1, 2, 3] }, '', { base: v['waiting-work'].seq });
+  assert.equal(d.duplicate, false);
+  // the same write sent again under its key (a lost answer) is still that write, though the record is past its base
+  const key = 'cas:record.put:again-1';
+  const e1 = await c.writeRecord('lanes', { lanes: [] }, '', { base: 0, key });
+  const e2 = await c.writeRecord('lanes', { lanes: [] }, '', { base: 0, key });
+  assert.deepEqual([e1.duplicate, e2.duplicate, e2.seq], [false, true, e1.seq]);
+  // base 0 is "never written": refused once the record is there; a base that is no seq is a bad request
+  await assert.rejects(c.writeRecord('lanes', { lanes: [1] }, '', { base: 0 }), (e) => e.status === 409 && e.body.seq === e1.seq);
+  await assert.rejects(c.writeRecord('lanes', { lanes: [1] }, '', { base: 'x' }), (e) => e.status === 400);
+  // unconditional, as it always was: the last write stands; the plain read is the same shape as before
+  await c.writeRecord('waiting-work', { work: [] });
+  assert.deepEqual((await c.readRecords()).records['waiting-work'].data, { work: [] });
+  assert.deepEqual(Object.keys((await c.readRecords()).records).sort(), ['lanes', 'waiting-work']);
+});
+
+test('records: a log written by the Worker before conditional writes folds to the same state under this one, and a write with a base is the same event as one without', async (t) => {
+  const repo = fileURLToPath(new URL('../..', import.meta.url));
+  const dir = mkdtempSync(fileURLToPath(new URL('../.mig-cas-', import.meta.url)));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const BASE = 'db55200';
+  try { execFileSync('sh', ['-c', `git -C "${repo}" archive ${BASE} service/src | tar -x -C "${dir}"`], { stdio: 'pipe' }); } catch { t.skip(`the checkout does not hold ${BASE}`); return; }
+  const persist = join(dir, 'do');
+  const state = async (s) => (await fetch(`${s.url}/p/old/state`, { headers: { authorization: `Bearer ${s.keys.reader}` } })).json();
+  const one = await startService({ persist, scriptDir: join(dir, 'service/src') });
+  const c1 = connect({ url: one.url, key: one.keys.writer, product: 'old' });
+  await c1.append('module.declared', { modules: [{ name: 'a', order: 1, converted: true }] });
+  await c1.writeRecord('round', { tranche: 't', round: 1, since: '2026-12-01T00:00:00.000Z', modules: [{ module: 'a', state: 'has work' }] });
+  await c1.writeRecord('waiting-work', { work: [{ module: 'a', kind: 'job-flaw', from: 'b', words: 'x' }] });
+  await c1.writeRecord('stop', { stopped: true, words: 'Instruction: stop.' });
+  await c1.append('job.opened', { pr: 1, module: 'a' });
+  const s1 = await state(one);
+  const l1 = await c1.events();
+  await one.stop();
+  const two = await startService({ persist });
+  const c2 = connect({ url: two.url, key: two.keys.writer, product: 'old' });
+  assert.deepEqual(await state(two), s1, 'the state as the old Worker left it');
+  assert.equal((await c2.stats()).loaded.how, 'snapshot', 'no refold: the reducer version is the same');
+  const rb = await (await fetch(`${two.url}/p/old/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${two.keys.import}` } })).json();
+  assert.equal(rb.rebuilt, true);
+  assert.deepEqual(await state(two), s1, 'folded afresh from the old log: the same state');
+  assert.deepEqual(await c2.events(), l1);
+  // the old records carry their versions, so a write made from them is checked
+  const v = await c2.readRecordVersions();
+  assert.equal(v.stop.seq, l1.find((e) => e.kind === 'record.put' && e.body.key === 'stop').seq);
+  const put = await c2.writeRecord('stop', { stopped: false }, '', { base: v.stop.seq, key: 'old:record.put:lift-1' });
+  const ev = (await c2.events({ after: put.seq - 1 }))[0];
+  assert.deepEqual(ev.body, { key: 'stop', data: { stopped: false }, words: '' }, 'the base is no part of the event');
+  await two.stop();
+});

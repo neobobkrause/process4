@@ -20,10 +20,11 @@ const sha256 = (t) => createHash('sha256').update(t).digest('hex');
 
 // What syncCall makes of each answer (stateservice.mjs): "did not answer", a 5xx and a 429 are unreachable (the command's fact
 // is not recorded, and it fails: decision 6); any other 4xx is a plain failure.
-function answered(status, error) {
+function answered(status, error, more = {}) {
   const e = new Fail(`the state service answered ${status}${error ? `: ${error}` : ''}${status >= 500 || status === 429 ? '; try again later' : ''}`);
   if (status >= 500 || status === 429) e.unreachable = true;
   e.status = status;
+  e.body = { error, ...more };
   return e;
 }
 function noAnswer() {
@@ -62,6 +63,9 @@ export function simStore({ clock, product }) {
     take({ seq, key: e.key, at, kind: e.kind, actor: e.actor ?? null, body: e.body }, plan);
   }
 
+  // A record's version, as worker.js recordVersion gives it.
+  const version = (key) => { const r = q('SELECT r.seq, r.at, e.actor FROM records r LEFT JOIN events e ON e.seq = r.seq WHERE r.key = ?', key)[0]; return { seq: r?.seq ?? 0, at: r?.at ?? null, by: r?.actor ?? null }; };
+
   // POST /events (worker.js append): a writer key (the simulator runs none other) may not give an event its time.
   function append(input) {
     const { key, kind, body = {}, actor = null } = input || {};
@@ -76,6 +80,12 @@ export function simStore({ clock, product }) {
       if (had.hash === hash) return { seq: had.seq, at: had.at, duplicate: true };
       o.refused.push({ key, kind, at: clock.iso() });
       throw answered(409, `key ${key} was used for a different event (seq ${had.seq})`);
+    }
+    // a record write naming the version it was made from (worker.js append): refused, nothing written, where the record moved on
+    if (kind === 'record.put' && input.base != null) {
+      if (!Number.isInteger(input.base) || input.base < 0) throw answered(400, 'a record write\'s base is the seq of the record as it was read (0 where it was not written)');
+      const cur = version(body.key);
+      if (cur.seq !== input.base) throw answered(409, `the ${body.key} record changed since it was read (seq ${input.base}): it is at seq ${cur.seq}${cur.at ? `, written at ${cur.at}${cur.by ? ` by ${cur.by}` : ''}` : ''}; nothing is written`, { conflict: true, record: body.key, base: input.base, seq: cur.seq, at: cur.at, by: cur.by });
     }
     const at = clock.iso();
     const seq = q('INSERT INTO events (key, at, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq', key, at, kind, actor, text, hash)[0].seq;
@@ -105,7 +115,9 @@ export function simStore({ clock, product }) {
     try {
       switch (route) {
         case 'POST /events': return append(body);
-        case 'GET /records': return Object.fromEntries(q('SELECT key, data FROM records').map((r) => [r.key, JSON.parse(r.data)]));
+        case 'GET /records':
+          if (['on', '1', 'true'].includes(qp.versions)) return { versions: 1, records: Object.fromEntries(q('SELECT r.key, r.data, r.seq, r.at, e.actor FROM records r LEFT JOIN events e ON e.seq = r.seq').map((r) => [r.key, { data: JSON.parse(r.data), seq: r.seq, at: r.at, by: r.actor ?? null }])) };
+          return Object.fromEntries(q('SELECT key, data FROM records').map((r) => [r.key, JSON.parse(r.data)]));
         case 'GET /merge-queue': return mergeQueue(s, { now, y });
         case 'GET /build-states': return buildStates(s);
         case 'GET /build-plan': return buildPlan(s);
