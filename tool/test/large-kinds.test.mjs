@@ -166,3 +166,18 @@ test('describing a union member that then sorts elsewhere is no change; a member
   // a change beside the describing still tells
   assert.deepEqual(changes('any[] | "x"[]', 'string[] | "y"[]'), ['f: accepts more']);
 });
+
+test('a class whose method takes a kind constrained by the class itself is written, and the same whichever item is read first', () => {
+  // civicsmith's plane, 10 Dec 2026: `p4 uses` and `p4 push` died with "Maximum call stack size exceeded": a type parameter's
+  // constraint is written from an empty stack, which cut no cycle where the constraint's own method is constrained by it again.
+  loadReader();
+  const chain = `export class Chain {\n  /**\n   * @template {Chain} T\n   * @param {T} x\n   * @returns {T}\n   */\n  add(x) { return x; }\n}\n`;
+  const f = `/**\n * @param {Chain} b\n * @returns {number}\n */\nexport function f(b) { return 1; }\n`;
+  const g = `/**\n * @template {Chain} T\n * @param {T} b\n * @returns {T}\n */\nexport function g(b) { return b; }\n`;
+  const one = moduleMeans(product({ p: chain + f + g }), 'p').items;
+  const other = moduleMeans(product({ p: chain + g + f }), 'p').items;
+  assert.ok(JSON.stringify(one.f.accepts).includes('T extends'));
+  assert.deepEqual(one.f.accepts, other.f.accepts);
+  assert.deepEqual(one.g.accepts, other.g.accepts);
+  assert.deepEqual(one.Chain, { ...other.Chain, where: one.Chain.where });
+});
