@@ -18,5 +18,6 @@ sha256 with the old statements kept verbatim.
 names 28.8 M to 0.94 M; rows `*,^` 1.17 M to 0.20 M; every module's set in 4 MB pages 106.9 M to 1.01 M. The index build
 runs once at the object's start: 625,000 rows read, 124 ms locally.
 
-**Not measured:** the build's time on the live object; the effect on a `notify` run's 33 minutes (to be read from
-Cloudflare's metrics after the deploy and ARCH's next notice run).
+**Measured live** (Cloudflare, civicsmith's object, 10 Dec): `notify 2221`, 15:36-15:58Z, wholly on the new code:
+25 M rows read and 83 s of CPU for all traffic; 2223 (14:00-14:25Z) 1.62 billion and 750 s; 2228 (15:10-15:32Z) 1.19
+billion and 633 s. The run's own reading time did not fall (22 min): it is the tool's, not the store's. **Resolved.**

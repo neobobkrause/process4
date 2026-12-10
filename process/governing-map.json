@@ -1787,9 +1787,9 @@
       "path": "process/areas/research-store.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 7470,
+      "bytes": 7831,
       "header": null,
-      "lines": 73,
+      "lines": 77,
       "last_section": null,
       "homes": [
         {
@@ -1871,6 +1871,11 @@
           "subject": "The store's paged reads (10 Dec)",
           "line": 71,
           "key": "process/areas/research-store.md§the store s paged reads 10 dec"
+        },
+        {
+          "subject": "A notice's reasons in the store, not in GitHub comments (10 Dec)",
+          "line": 75,
+          "key": "process/areas/research-store.md§a notice s reasons in the store not in github comments 10 dec"
         }
       ]
     },

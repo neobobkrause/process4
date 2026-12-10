@@ -70,4 +70,8 @@ page civicsmith's log (HTTP 500 at 1,000). Options 0/A/B/F to him; PROCESS recom
 
 **The store's paged reads (10 Dec)** — `store-page-reads-10dec.md`: 1.6 billion rows read in a half hour of civicsmith's
 notice run, no failure; two paged reads sorted every candidate row on every page. Two indexes and keyset streams; answers
-identical; 28.8 M to 0.94 M and 106.9 M to 1.01 M rows a whole read. **OPEN: measure on the live store after the deploy.**
+identical; 28.8 M to 0.94 M and 106.9 M to 1.01 M rows a whole read; live, 1.6 billion to 25 M a notice run. **Resolved.**
+
+**A notice's reasons in the store, not in GitHub comments (10 Dec)** — `notice-reasons-store-10dec.md`: the map of every
+writer and reader, the store form, the migration, the texts it changes, stages. The write phase's hour is ARCH's 350
+comments an hour; meanwhile a re-run skips comments in place and they are packed on one line. **OPEN: with the owner.**
