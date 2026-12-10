@@ -473,7 +473,7 @@ export class P4StateProduct extends DurableObject {
         case 'GET /iface': return json(ifaceQuery(this.q, this.state, { module: q.module, digest: q.digest, means_version: q.means_version, reader: q.reader }));
         // A notice's full reasons for one told module (noticereasons.mjs): the standing set's pieces, a bounded page at a time.
         case 'GET /notice/reasons': return json(reasonsQuery(this.q, this.state, { pr: q.pr, provider: q.provider, module: q.module, after: q.after, cap: q.cap, head: q.head }));
-        case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, kinds: q.kinds, after: q.after, limit: q.limit }));
+        case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, under: q.under, kinds: q.kinds, hands: q.hands, after: q.after, limit: q.limit, cap: q.cap }));
         case 'GET /uses/module': {
           if (this.rebuilding) rebuilding();
           const on = (x) => ['on', '1', 'true'].includes(x);

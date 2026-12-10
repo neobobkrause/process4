@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadTree } from './notice/model.mjs';
-import { readNoticeLines } from './notice/notices.mjs';
+import { readLines, readNoticeLines } from './notice/notices.mjs';
 import { loadReader, readerVersion } from './notice/ts.mjs';
 import { moduleMeans } from './notice/means.mjs';
 import { LINE_MAX, cutLine, describe, noticeSummary, noticeTextLines } from './notice/notice.mjs';
@@ -126,20 +126,36 @@ function changedModules(root, before, after, B, A) {
  * P4_READ_HEAP_MB, where set, is that process's heap in megabytes (for a test of running out).
  */
 function readNotices(dirB, dirA, mods, n, named, sameAs, mayTell = null, usesOnly = null, usesHeld = null) {
+  return readNoticeLines(runReader(dirA, { dirB, dirA, mods, named, sameAs, mayTell, usesOnly, usesHeld }, n, 'the reader', 'notices.jsonl'));
+}
+
+/**
+ * What changed in each of `mods`, read from their code alone by the same process as the notices, before any uses data is
+ * read (notices.mjs changedFacts): store mode reads only the rows of the uses the notice can use of them (usesread.mjs
+ * narrowSides). The notices then work the changed items out again, from the same code.
+ */
+function readFacts(dirB, dirA, mods, n, named, sameAs) {
+  const facts = [];
+  readLines(runReader(dirA, { dirB, dirA, mods, named, sameAs, factsOnly: true }, n, 'the changed items found', 'facts.jsonl'), (x) => { if (x.facts) facts.push(x.facts); });
+  return facts;
+}
+
+// The reading process run on `input`, its answer written into the file `name` beside the two folders: the file's path.
+function runReader(dirA, input, n, part, name) {
   const child = fileURLToPath(new URL('./notice/notices.mjs', import.meta.url));
   const heap = process.execArgv.filter((a) => /^--(max-old-space-size|stack-size)=/.test(a));
   if (process.env.P4_READ_HEAP_MB) heap.push(`--max-old-space-size=${Number(process.env.P4_READ_HEAP_MB)}`);
   // The notices come back in a file of JSON lines, beside the two folders, read a line at a time (notices.mjs).
-  const out = join(dirname(dirA), 'notices.jsonl');
+  const out = join(dirname(dirA), name);
   // Where the run is timed (times.mjs), the reading says its own times on one line of its standard error, taken out here
   // before anything else reads what it said, and its running line on this process's standard error (its descriptor 3).
   const fd = times.noteFd();
   const watched = times.active() ? { env: { ...process.env, P4_TIMES_OF: 'reader', ...(fd === null ? {} : { P4_NOTE_FD: '3' }) }, ...(fd === null ? {} : { stdio: ['pipe', 'pipe', 'pipe', fd] }) } : {};
-  const r = spawnSync(process.execPath, [...heap, child], { input: JSON.stringify({ dirB, dirA, mods, named, sameAs, mayTell, usesOnly, usesHeld, out }), encoding: 'utf8', maxBuffer: 1 << 26, ...watched });
+  const r = spawnSync(process.execPath, [...heap, child], { input: JSON.stringify({ ...input, out }), encoding: 'utf8', maxBuffer: 1 << 26, ...watched });
   const said = times.takeTimes(r.stderr);
-  times.mark('the reader');
-  times.under('the reader', said.times);
-  if (r.status === 0) return readNoticeLines(out);
+  times.mark(part);
+  times.under(part, said.times);
+  if (r.status === 0) return out;
   const err = `${r.stderr == null ? '' : said.rest}${r.error ? ` ${r.error.message}` : ''}`;
   if (/heap out of memory|Allocation failed|out of memory|ENOMEM/i.test(err) || r.signal === 'SIGABRT' || r.signal === 'SIGKILL' || r.status === 134) {
     fail(`could not read the product within this machine's memory; nobody is told; the notice for pull request ${n} is owed`);
@@ -367,9 +383,12 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
       // (with the tip's files put in, every one is read: the store's rows stand for the merge's own files, not the tip's)
       times.mark('the changed modules found');
       const usesRead = (t) => times.mark('the uses read', { modules: t?.store?.length ?? 0 });
-      let target = read.length && !tipFiles ? fillSides(ctx, sidesOf, { seeds: read }) : null;
+      const readMods = read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion }));
+      // (store mode, a store that takes the narrow question: which items changed is read from the code first, and only the
+      // rows of the uses the notice can use of them are read; usesread.mjs storeSides, narrowSides)
+      let target = read.length && !tipFiles ? fillSides(ctx, sidesOf, { seeds: read, facts: () => readFacts(dirB, dirA, readMods, n, named, sameAs) }) : null;
       usesRead(target);
-      const readAll = (t) => readNotices(dirB, dirA, read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion })), n, named, sameAs, mayTell, t?.only ?? null, t?.held ?? null);
+      const readAll = (t) => readNotices(dirB, dirA, readMods, n, named, sameAs, mayTell, t?.only ?? null, t?.held ?? null);
       let got = read.length ? readAll(target) : [];
       if (target?.held && got.some((r) => r.usesWhole)) {
         target = fillSides(ctx, sidesOf, { seeds: read, all: true });

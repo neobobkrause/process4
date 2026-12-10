@@ -25,7 +25,7 @@ export function memoryStore({ product = 'proddy' } = {}) {
   usesMetaSet(q, { form: USES_FORM_VERSION, seq: 0, rebuilding: false });
   const st = { s: initial(), rebuilding: false };
   const posted = []; const reads = []; const calls = [];
-  const o = { down: false, noUses: false, refuse: false, noCaps: false };
+  const o = { down: false, noUses: false, refuse: false, noCaps: false, noNarrow: false };
   const fail = (status, msg) => { const e = new Error(`the state service answered ${status}: ${msg}`); e.status = status; throw e; };
   // as the worker's take/own: the fold, the tables (unless rebuilding), then a uses event's follow-up for each module it touches
   // (a set's part its own; a branch's merge or close, or a notify.done, every module with a set it changes)
@@ -90,10 +90,15 @@ export function memoryStore({ product = 'proddy' } = {}) {
         if (o.noCaps) { const { caps, branch, past, stale, ...old } = idx; return old; }
         // `noReasons`: a store from before a notice's reasons (its caps do not say notice_reasons): notify writes them on GitHub
         if (o.noReasons) { const { notice_reasons: _n, ...caps } = idx.caps; return { ...idx, caps }; }
+        // `noNarrow`: a store from before the narrow rows question (its caps do not say narrow_rows; it reads no `under`, `hands` or `cap`)
+        if (o.noNarrow) { const { narrow_rows: _r, ...caps } = idx.caps; return { ...idx, caps }; }
         return idx;
       }
       if (method === 'GET' && st.rebuilding) fail(503, 'the uses index is rebuilding; read the uses files');
-      if (method === 'GET' && route === '/uses/rows') return usesRowsQuery(q, st.s, p);
+      if (method === 'GET' && route === '/uses/rows') {
+        if (o.noNarrow) { const { under: _u, hands: _h, cap: _c, ...old } = p; return usesRowsQuery(q, st.s, old); }
+        try { return usesRowsQuery(q, st.s, p); } catch (e) { if (e.status) fail(e.status, e.message); throw e; }
+      }
       if (method === 'GET' && route === '/uses/module') return usesModuleQuery(q, st.s, { ...p, whole: p.whole === 'on', ids: p.ids === 'on' });
       if (method === 'POST' && route === '/uses/retire') {
         const plan = retirePlan(st.s, q("SELECT seq, body FROM events WHERE kind = 'uses.projected' ORDER BY seq"), body.modules);

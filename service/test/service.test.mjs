@@ -434,6 +434,12 @@ test('uses index: a module\'s rows in slices; read once complete, by provider (a
   assert.deepEqual((await c.usesRows({ names: 'report' })).rows.map((x) => x.row.k), ['order-fault']);
   assert.deepEqual((await c.usesRows({ names: 'dates', items: 'MAX' })).rows.map((x) => x.row.k), ['copy']);
   assert.deepEqual((await c.usesRows({ names: 'dates', kinds: ['use', 'mock'] })).rows.length, 2);
+  // asked narrowly (caps.narrow_rows): an item and what is under it; the rows that hand the module on; a larger page
+  assert.deepEqual((await c.usesRows({ names: 'dates', under: JSON.stringify(['MAX']), kinds: ['use', 'mock', 'copy'] })).rows.map((x) => x.row.k), ['copy']);
+  assert.deepEqual((await c.usesRows({ names: 'dates', under: 'nothing', kinds: ['use', 'mock', 'copy'] })).rows, []);
+  assert.deepEqual((await c.usesRows({ names: 'dates', hands: 'on' })).rows, []);
+  assert.equal((await c.usesRows({ names: 'dates', cap: 4194304 })).rows.length, dates.length);
+  await assert.rejects(c.usesRows({ names: 'dates', under: JSON.stringify(Array.from({ length: 13 }, (_, i) => `i${i}`)) }), (e) => e.status === 400);
   // by module: the rows, and the file put together again
   const mod = await c.usesModule({ modules: 'orders,nobody' });
   assert.deepEqual(mod.missing, ['nobody']);
@@ -646,7 +652,7 @@ test('uses corrections (1) and (3): a change set is formed by the object, checke
 test('uses branch sets through the object: caps, a branch change set formed by the object, the module by branch, merged, by pr and side, identities, notify.done, a rebuild', async () => {
   const { wholeSet, changeSet, usesFile: file } = await import('./usesmem.mjs');
   const c = w('usesbr');
-  assert.deepEqual((await c.uses()).caps, { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1 });
+  assert.deepEqual((await c.uses()).caps, { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1 });
   const a = wholeSet('orders', C1, B1, file('orders', 20));
   await send(c, a.events);
   const b = changeSet('orders', C2, null, a.set, file('orders', 20), file('orders', 20, 4), { branch: 'work/x' });

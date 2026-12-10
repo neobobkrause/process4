@@ -265,14 +265,21 @@ const ASK = 40; // names or modules to a question (the service's bound)
 /**
  * The rows naming any of `names`, across the store's modules (each its current set): [{ module, set, row }]. With `each`,
  * none is kept: each row is handed to `each(row)` as its page arrives (the rows naming a much-used module can be most of
- * the store's uses data), and the answer is [].
+ * the store's uses data), and the answer is []. Asked narrowly only of a store that says `caps.narrow_rows` (a store from
+ * before reads none of these): `items`, only the rows by those items of a name; `under`, also by each item under one of
+ * those (the item, its members and fields); `hands`, only the rows that hand a name on; `cap`, the bytes of a page;
+ * `timeoutMs`, how long a page may take.
  */
-export function storeRowsNaming(cfg, call, names, { kinds = null, each = null } = {}) {
+export function storeRowsNaming(cfg, call, names, { kinds = null, each = null, items = null, under = null, hands = false, cap = null, timeoutMs = null } = {}) {
   const out = [];
+  const opts = timeoutMs ? { ...call, timeoutMs } : call;
   for (let i = 0; i < names.length; i += ASK) {
     let after = 0;
     for (;;) {
-      const r = serviceView(cfg, 'uses/rows', { names: names.slice(i, i + ASK).join(','), ...(kinds ? { kinds: kinds.join(',') } : {}), after }, call) || {};
+      const r = serviceView(cfg, 'uses/rows', {
+        names: names.slice(i, i + ASK).join(','), ...(kinds ? { kinds: kinds.join(',') } : {}), ...(items?.length ? { items: items.join(',') } : {}),
+        ...(under?.length ? { under: JSON.stringify(under) } : {}), ...(hands ? { hands: 'on' } : {}), ...(cap ? { cap } : {}), after,
+      }, opts) || {};
       if (each) for (const x of r.rows || []) each(x);
       else out.push(...(r.rows || []));
       if (r.next == null || r.next <= after) break;

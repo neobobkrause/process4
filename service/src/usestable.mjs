@@ -514,26 +514,89 @@ function pageOf(q, ids, limit, cap) {
   }
 }
 
+// A question by items under a name (`under`): at most this many (each takes five of a statement's hundred bound values).
+export const USES_UNDER_MAX = 12;
+// A question that keeps only some of the rows it reads (`hands`) reads about this many bytes of rows to an answer, whatever
+// it keeps of them: the rows naming a much-used module are hundreds of megabytes, and few of them hand it on.
+export const USES_SCAN_BYTES = 8 * 1024 * 1024;
+
+// `under`, a list of items: a JSON list (an item's name may hold a comma), else names with commas between.
+function itemList(x) {
+  if (typeof x === 'string' && x.trim().startsWith('[')) {
+    let v = null;
+    try { v = JSON.parse(x); } catch { v = null; }
+    if (!Array.isArray(v) || v.some((y) => typeof y !== 'string' || !y)) { const e = new Error('under: a JSON list of item names'); e.status = 400; throw e; }
+    return v;
+  }
+  return list(x);
+}
+
+// Whether a row hands its provider on (the tool's usesstore.mjs selectUses, notice.mjs reExportsOf): a re-export, or an
+// import of its module object (`*`). The text is looked at first, so a row that cannot be one is not parsed.
+function handsOn(data) {
+  if (!data.includes('"re-export"') && !data.includes('"*"')) return false;
+  let row = null;
+  try { row = JSON.parse(data); } catch { return false; }
+  const v = row?.v;
+  return (row?.k === 'use' || row?.k === 'mock') && !!v && typeof v === 'object' && (v.type === 're-export' || (v.item === '*' && v.type === 'import'));
+}
+
+// A page of the rows of `ids` that `keep` keeps, in their order: the rows are read TEXTS_AT_ONCE at a time until the kept ones
+// reach `limit` rows or `cap` bytes, or `scan` bytes of rows were read: { rows, next } — `next` the last row read (kept or
+// not) where more may follow, null at the end. An answer may hold no row and still name a `next`.
+function pageKept(q, ids, limit, cap, scan, keep) {
+  const rows = [];
+  let bytes = 0; let read = 0; let last = null;
+  for (;;) {
+    const batch = ids(TEXTS_AT_ONCE);
+    if (!batch.length) return { rows, next: null };
+    const some = batch.slice();
+    while (some.length < TEXTS_AT_ONCE) some.push(null);
+    const got = new Map(q(TEXTS_SQL, ...some).map((r) => [r.id, r]));
+    for (const id of batch) {
+      last = id;
+      const r = got.get(id);
+      if (!r) continue;
+      read += r.data.length;
+      if (keep(r.data)) { rows.push(r); bytes += r.data.length; }
+    }
+    if (batch.length < TEXTS_AT_ONCE) return { rows, next: null };
+    if (rows.length >= limit || bytes >= cap || read >= scan) return { rows, next: last };
+  }
+}
+
 /**
  * The rows naming any of `names` (a provider, a middle module, a module a place may refer to, `^` or `*`), across every
  * module, each of its current set only; with `items`, a name that comes with a provider's item counts only for those items;
- * with `kinds`, only those kinds of row. Answer: { seq, rows: [{ module, set, row }], next } — `next` the cursor (`after`)
- * for the rest, null where there is none.
+ * with `under` (USES_UNDER_MAX at most), also for each item under one of those: the item itself, a member or a field of it
+ * (`Amount`, `Amount.cents`, `Rooms#find`: the tool's notice.mjs `matches`); with `kinds`, only those kinds of row; with
+ * `hands`, only the rows that hand their provider on (a re-export, an import of its module object), about USES_SCAN_BYTES of
+ * rows read for an answer, so one may hold few rows, or none, and still name a `next`. `cap`: the answer's bytes, at most
+ * USES_PAGE_BYTES (USES_ANSWER_BYTES where not given). Answer: { seq, rows: [{ module, set, row }], next } — `next` the
+ * cursor (`after`) for the rest, null where there is none.
  */
-export function usesRowsQuery(q, s, { names, items, kinds, after = 0, limit = USES_ROWS_MAX, cap = USES_ANSWER_BYTES } = {}) {
+export function usesRowsQuery(q, s, { names, items, under, kinds, hands = false, after = 0, limit = USES_ROWS_MAX, cap = USES_ANSWER_BYTES } = {}) {
   const ns = bounded('names', list(names));
   const is = bounded('items', list(items));
+  const us = [...new Set(itemList(under))];
   const ks = bounded('kinds', list(kinds));
   if (!ns.length) { const e = new Error('name a module (names=a,b)'); e.status = 400; throw e; }
+  if (us.length > USES_UNDER_MAX) { const e = new Error(`at most ${USES_UNDER_MAX} items to a question by under; ask again for the rest`); e.status = 400; throw e; }
   const n = Math.max(1, Math.min(Number(limit) || USES_ROWS_MAX, USES_ROWS_MAX));
+  const bytes = Math.min(Number(cap) || USES_ANSWER_BYTES, USES_PAGE_BYTES);
   const m = (xs) => xs.map(() => '?').join(', ');
+  // an item under `u`: `u` itself, or one that begins `u.` or `u#` (the texts from `u.` up to `u/`, and from `u#` up to `u$`:
+  // the column is compared byte by byte, and `/` and `$` are the characters next after `.` and `#`)
+  const underSql = us.map(() => 'n.item = ? OR (n.item >= ? AND n.item < ?) OR (n.item >= ? AND n.item < ?)');
+  const underArgs = us.flatMap((u) => [u, `${u}.`, `${u}/`, `${u}#`, `${u}$`]);
+  const byItem = is.length || us.length ? ` AND (n.item IS NULL${is.length ? ` OR n.item IN (${m(is)})` : ''}${us.length ? ` OR ${underSql.join(' OR ')}` : ''})` : '';
   // one name's rows on from the cursor, through uses_names_row (name, row, ...): the joins in this order, each by its key
   const sql = `SELECT n.row AS id FROM uses_names n INDEXED BY uses_names_row CROSS JOIN uses_current c ON c.module = n.module AND c.sid = n.sid
     CROSS JOIN uses_rows r ON r.id = n.row
-    WHERE n.name = ? AND n.row > ?${is.length ? ` AND (n.item IS NULL OR n.item IN (${m(is)}))` : ''}${ks.length ? ` AND r.kind IN (${m(ks)})` : ''}
+    WHERE n.name = ? AND n.row > ?${byItem}${ks.length ? ` AND r.kind IN (${m(ks)})` : ''}
     ORDER BY n.row LIMIT ?`;
-  const ids = mergedIds(ns.map((name) => (from, k) => q(sql, name, from, ...is, ...ks, k).map((r) => r.id)), Number(after) || 0);
-  const p = pageOf(q, ids, n, Number(cap) || USES_ANSWER_BYTES);
+  const ids = mergedIds(ns.map((name) => (from, k) => q(sql, name, from, ...is, ...underArgs, ...ks, k).map((r) => r.id)), Number(after) || 0);
+  const p = ['on', '1', 'true', true].includes(hands) ? pageKept(q, ids, n, bytes, USES_SCAN_BYTES, handsOn) : pageOf(q, ids, n, bytes);
   return { seq: s.seq, rows: p.rows.map((r) => ({ module: r.module, set: r.sid, row: JSON.parse(r.data) })), next: p.next };
 }
 
