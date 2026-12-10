@@ -367,7 +367,8 @@ test('ready says plainly where there is nothing to mark: already ready, merged o
   const gh = fakeGitHub();
   converted(gh, ['dates', 'orders']);
   const { ctx, out } = ctxFor(makeRepo(), gh);
-  gh.createPR('o/product', { head: 'work/a', base: 'tranche', draft: false });
+  const a = gh.createPR('o/product', { head: 'work/a', base: 'tranche', draft: false });
+  gh.s.wfruns.push({ id: 5, name: 'module-tests', head_sha: a.head.sha, status: 'in_progress', conclusion: null, created_at: '1', html_url: 'W5' });
   const merged = gh.createPR('o/product', { head: 'work/b', base: 'tranche', draft: false });
   merged.state = 'closed'; merged.merged_at = '2026-11-25T02:40:00Z';
   const closed = gh.createPR('o/product', { head: 'work/c', base: 'tranche', draft: true });
@@ -376,9 +377,29 @@ test('ready says plainly where there is nothing to mark: already ready, merged o
   assert.equal(ready(ctx, 2), 0);
   assert.equal(ready(ctx, 3), 0);
   const text = out.join('\n');
-  assert.match(text, /pull request 1 is ready already; nothing marked/);
+  assert.match(text, /pull request 1 is ready already; nothing marked \(module-tests on hhhhhhhhhh is in_progress: W5\)/);
   assert.match(text, /pull request 2 is merged; there is nothing to mark ready/);
   assert.match(text, /pull request 3 is closed; there is nothing to mark ready/);
+  assert.deepEqual(gh.s.calls, []); // a run on the head, in any state, is left
+});
+
+test('ready on a ready pull request whose head has no required run puts it to draft and marks it ready again (civicsmith #2085)', () => {
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']);
+  const { ctx, out } = ctxFor(makeRepo(), gh);
+  const marked = gh.markReady;
+  gh.markReady = (slug, n) => { gh.s.calls.push(['ready', n]); marked(slug, n); };
+  const pr = gh.createPR('o/product', { head: 'work/a', base: 'tranche', draft: false });
+  passFor(gh, pr);
+  assert.equal(ready(ctx, pr.number), 0);
+  assert.deepEqual(gh.s.calls, [['draft', 1], ['ready', 1]]);
+  assert.equal(pr.draft, false);
+  assert.match(out.join('\n'), /no module-tests run on hhhhhhhhhh: put pull request 1 to draft and marked it ready again, so GitHub starts module-tests/);
+  // merge names `ready` where GitHub expects the required check and none exists on the head
+  const refused = fakeGitHub({ mergePR: () => ({ merged: false, message: 'Required status check "module-tests" is expected.' }) });
+  converted(refused, ['dates', 'orders']);
+  refused.createPR('o/product', { head: 'work/a', base: 'tranche', draft: false });
+  assert.throws(() => merge(ctxFor(makeRepo(), refused).ctx, 1), /is expected\.; no module-tests run exists on hhhhhhhhhh: run ready 1, which starts it/);
 });
 
 test('results reads the required run on the head commit', () => {

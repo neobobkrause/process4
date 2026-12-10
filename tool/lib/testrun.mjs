@@ -96,14 +96,31 @@ function writeTestRecord(ctx, n, data, words) {
   if (had) ctx.gh.editComment(ctx.slug, had.id, body); else ctx.gh.addComment(ctx.slug, n, body);
 }
 
-// After a pass on a pull request that is not a draft, the newest required run on the head is run again, so that a run
-// which started before the record was written reads it. A run that has passed already is left; a refusal (a run still going) is said and passed over.
-function askRerun(ctx, head) {
+// The required check's runs on a head, newest first.
+export function requiredRuns(ctx, head) {
   const required = requiredCheck(ctx.root);
-  const runs = (ctx.gh.runsForHead(ctx.slug, head) || []).filter((r) => r.name === required)
+  return (ctx.gh.runsForHead(ctx.slug, head) || []).filter((r) => r.name === required)
     .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)) || (y.id - x.id));
-  const r = runs[0];
-  if (!r) { ctx.log(`no ${required} run on ${short(head)} yet; the next one reads the record`); return; }
+}
+
+// A ready pull request whose head has no run of the required check at all has nothing to re-run, and GitHub merges it only
+// on one ("Required status check ... is expected"): it is put to draft and marked ready again, so that the ready_for_review
+// event starts the run, which reads the test record and runs no test. The store's facts are untouched (its ready mark is
+// sticky, at the same head). Used by `ready` on a ready pull request and by `test` after a pass (askRerun).
+export function startRequiredRun(ctx, n, head) {
+  const required = requiredCheck(ctx.root);
+  ctx.gh.convertToDraft(ctx.slug, n);
+  ctx.gh.markReady(ctx.slug, n);
+  ctx.log(`no ${required} run on ${short(head)}: put pull request ${n} to draft and marked it ready again, so GitHub starts ${required}, which reads the test record and runs no test`);
+}
+
+// After a pass on a pull request that is not a draft, the newest required run on the head is run again, so that a run
+// which started before the record was written reads it; where there is none, one is started (startRequiredRun). A run that
+// has passed already is left; a refusal (a run still going) is said and passed over.
+function askRerun(ctx, n, head) {
+  const required = requiredCheck(ctx.root);
+  const r = requiredRuns(ctx, head)[0];
+  if (!r) { startRequiredRun(ctx, n, head); return; }
   if (r.status === 'completed' && r.conclusion === 'success') { ctx.log(`the newest ${required} run on ${short(head)} has passed already: ${r.html_url}`); return; }
   if (ctx.gh.rerunRun(ctx.slug, r.id)) ctx.log(`asked GitHub to run ${required} again on ${short(head)}: ${r.html_url}`);
   else ctx.log(`GitHub refused to run ${required} again on ${short(head)} (${r.status}${r.conclusion ? `, ${r.conclusion}` : ''}); run results, and ask again when it ends: ${r.html_url}`);
@@ -209,7 +226,7 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
       sendHead(ctx, n, last.commit); // the head the run was at, which the first run may not have recorded (part 2)
       ctx.log(`the test record on pull request ${n} (${last.result} at ${short(last.commit)}, written ${last.written}) was not in the store; it is recorded now, and nothing was run (run test again to run the tests anew)`);
       if (last.result !== 'pass') return 1;
-      if (ctx.gh.getPR(ctx.slug, n)?.draft !== true) askRerun(ctx, last.commit);
+      if (ctx.gh.getPR(ctx.slug, n)?.draft !== true) askRerun(ctx, n, last.commit);
       return 0;
     }
   }
@@ -264,7 +281,7 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   // the record when it runs (shims/module-tests.yml): no run is asked for again (the owner's decision K1). Read after the
   // record is written, so a pull request marked ready meanwhile is asked for as before.
   if (ctx.gh.getPR(ctx.slug, n)?.draft === true) ctx.log(`pull request ${n} is a draft: ready asks for the required run, which reads this record`);
-  else askRerun(ctx, head);
+  else askRerun(ctx, n, head);
   return 0;
 }
 

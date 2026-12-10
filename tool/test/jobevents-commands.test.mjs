@@ -223,10 +223,15 @@ test('ready with no test run needed tells the store as a pass, so the store can 
   assert.deepEqual(kinds.slice(kinds.indexOf('job.tests')), ['job.tests', 'job.head', 'job.ready']);
   assert.deepEqual(svc.posted.find((e) => e.kind === 'job.head'), { key: `import:job.head:${pr.number}:${pr.head.sha}`, kind: 'job.head', body: { pr: pr.number, head: pr.head.sha }, actor: null });
   assert.deepEqual(svc.posted.find((e) => e.kind === 'job.ready'), { key: `import:job.ready:${pr.number}`, kind: 'job.ready', body: { pr: pr.number }, actor: null });
-  // a re-run (decision 6): ready already, the mark is sent again under the same keys
+  // a re-run (decision 6): ready already, the mark is sent again under the same keys. Its head has no required run, so it
+  // is put to draft and marked ready again (civicsmith #2085); the store's facts are unchanged: no new kind, the same keys.
   const before = svc.posted.length;
   assert.equal(ready(ctx, pr.number), 0);
-  assert.deepEqual(svc.posted.slice(before).map((e) => e.key).filter((k) => /job\.(head|ready)/.test(k)), [`import:job.head:${pr.number}:${pr.head.sha}`, `import:job.ready:${pr.number}`]);
+  assert.deepEqual(gh.s.calls.filter((c) => c[0] === 'draft'), [['draft', pr.number]]);
+  assert.equal(pr.draft, false);
+  const again = svc.posted.slice(before);
+  assert.ok(again.every((e) => svc.posted.slice(0, before).some((x) => x.key === e.key)), 'only keys the store holds already');
+  assert.deepEqual(again.map((e) => e.key).filter((k) => /job\.(head|ready)/.test(k)), [`import:job.head:${pr.number}:${pr.head.sha}`, `import:job.ready:${pr.number}`]);
 });
 
 test('ready does not mark a job the store holds held-flaw (a design question with ARCH), and sends nothing', () => {

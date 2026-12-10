@@ -59,7 +59,7 @@ A pull request's module tests run once, in the session that owns it, and GitHub'
 - **The scope** is decided on the merge of the head into the base's newest commit, made by `git merge-tree` into a temporary checkout outside the working tree, by the steps below.
 - **What runs.** For each module in scope, `check` and then the module's test command over the files in scope, one module after another. A check disagreement counts as a failure.
 - **The test record.** One comment on the pull request, hidden mark `<!-- process4-test-record -->`, rewritten in place; its form is in build text 5, section 5. Scope nothing writes a pass with no files.
-- **After a pass** `p4 test` asks GitHub to run the head's newest required run again, so a run that started before the record passes. Where none exists, or GitHub refuses, it says so in one line.
+- **After a pass** `p4 test` asks GitHub to run the head's newest required run again, so a run begun before the record passes; where none exists or GitHub refuses, see build text 1b, command 27.
 - **`ready`** runs nothing and marks ready only where the record stands for the head, or where the scope is nothing and no record is needed (build text 5, section 5; build text 1b, command 4).
 - **What defines the required run.** One workflow file, `.github/workflows/module-tests.yml`, copied into the product from `shims/module-tests.yml`. It runs on every pull request event that changes the head, the base, or draft to ready.
 - **Its one name.** The check GitHub requires is named `module-tests`, the workflow's one job.

@@ -19,7 +19,7 @@ import { Fail, ORDER, fail, git, underPath } from './util.mjs';
 import { roleFor, take } from './pace.mjs';
 import { DROP } from './scope.mjs';
 import { noticeAfterTests, noticeSeq, recordNeed, recordStands, testRecordOf } from './testrecord.mjs';
-import { recordsOf, scopeForPR, usesOnly } from './testrun.mjs';
+import { recordsOf, requiredRuns, scopeForPR, startRequiredRun, usesOnly } from './testrun.mjs';
 
 import {
   JOB, JOB_MARK, RECORD_MARK, REQUIRED, chooseNext, describe, finishedIn, isBlocked, jobBlockOf, jobRecordOf, MEANING_MARK, meaningsOf,
@@ -681,17 +681,24 @@ export function jobBlockComments(job, notices, reasons) {
 // Where a state service is configured (the store decides, part 2): a job the store holds held-flaw — a design question with
 // ARCH after its third failed run — is not marked (ARCH restarts or ends the work); and the mark is sent to the store with the
 // head it was made at (job.ready, job.head), so the store holds the job running until then.
+// On a pull request ready already whose head has no run of the required check at all, it starts one (startRequiredRun).
 export function ready(ctx, n) {
   const before = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   // Nothing to mark: said plainly, ending ok (build text 1b, command 4).
   if (before.merged_at) { ctx.log(`pull request ${n} is merged; there is nothing to mark ready`); return 0; }
   if (before.state === 'closed') { ctx.log(`pull request ${n} is closed; there is nothing to mark ready`); return 0; }
   // Ready already: a re-run (decision 6) sends the mark and the no-test answer a first run could not record, and writes the
-  // conversion's report where it is not yet written; with a service off nothing is sent, as before.
+  // conversion's report where it is not yet written; with a service off nothing is sent, as before. Where its head has no
+  // run of the required check, one is started; a run in any state is left (results and test's re-run read it).
   const again = before.draft === false;
+  if (again) {
+    const run = requiredRuns(ctx, before.head.sha)[0];
+    if (run) ctx.log(`pull request ${n} is ready already; nothing marked (${requiredCheck(ctx.root)} on ${before.head.sha.slice(0, 10)} is ${run.status}${run.conclusion ? `, ${run.conclusion}` : ''}: ${run.html_url})`);
+    else startRequiredRun(ctx, n, before.head.sha);
+  }
   const cfg = loadConfig(ctx.root) || {};
   const told = serviceOn(cfg) && JOB.test(before.head?.ref || '');
-  if (again && !told) { ctx.log(`pull request ${n} is ready already; nothing marked`); return 0; }
+  if (again && !told) return 0;
   const { jobBlock, jobRecord, record } = recordsOf(ctx, n);
   const st = recordStands(record?.data, before.head.sha, jobBlock, { usesOnly: usesOnly(ctx.root, before.head.ref), jobRecord });
   const mark = (pr) => {
@@ -699,8 +706,7 @@ export function ready(ctx, n) {
     sendHead(ctx, n, pr.head?.sha, { did });
     sendReady(ctx, n, { did });
   };
-  if (again) ctx.log(`pull request ${n} is ready already; nothing marked`);
-  else if (st.ok) ctx.log(st.why);
+  if (!again && st.ok) ctx.log(st.why);
   if (!st.ok) {
     const need = recordNeed(scopeForPR(ctx, before, { jobBlock, related: false }), jobBlock, jobRecord);
     if (need.needed) { if (again) { mark(before); return 0; } fail(`not marked ready: ${st.why} (${need.why})`); }
@@ -934,8 +940,13 @@ export function merge(ctx, n) {
   const last = ctx.gh.closedPRs(ctx.slug).map((p) => p.merged_at).filter(Boolean).sort().pop();
   const since = last ? ctx.nowMs() - Date.parse(last) : Infinity;
   if (since < 60000) { ctx.log(`waiting ${Math.ceil((60000 - since) / 1000)} s since the last merge into ${ctx.slug}`); ctx.wait(60000 - since); }
-  const r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`);
-  if (!r?.merged) fail(`GitHub did not merge pull request ${n}: ${r?.message || 'no answer'}`);
+  // GitHub's "Required status check ... is expected" where the head has no run of it: `ready` starts one (startRequiredRun).
+  const expected = (words) => (/status check .* is expected/i.test(words) && !requiredRuns(ctx, pr.head.sha).length
+    ? `${words}; no ${requiredCheck(ctx.root)} run exists on ${pr.head.sha.slice(0, 10)}: run ready ${n}, which starts it` : words);
+  let r;
+  try { r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`); }
+  catch (e) { if (e instanceof Fail) fail(expected(e.message)); throw e; }
+  if (!r?.merged) fail(`GitHub did not merge pull request ${n}: ${expected(r?.message || 'no answer')}`);
   ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
   mergeFacts(ctx, pr, r.sha, `merged pull request ${n} on GitHub`, records);
   return 0;
