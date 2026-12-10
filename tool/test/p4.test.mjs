@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { HELP, heapFlag, main } from '../p4.mjs';
+import { HELP, heapFlag, main, relaunch } from '../p4.mjs';
 import { requiredCheck } from '../lib/config.mjs';
 import { block } from '../lib/github.mjs';
 import { TEST_MARK } from '../lib/testrecord.mjs';
@@ -109,6 +111,44 @@ test('the commands that read code run with most of the machine\'s memory; others
   assert.equal(heapFlag('listing', { total: 16 * GB, limit: 13 * GB, env: {} }), null);
   assert.equal(heapFlag('notify', { total: 16 * GB, limit: 8 * GB, env: { P4_HEAP: '1' } }), null);
   assert.equal(heapFlag('merge', { total: 16 * GB, limit: 1 * GB, env: {} }), null);
+});
+
+// A product's jobs, 10 Dec 2026: the run with the larger heap was killed by the kernel for the machine's memory limit, and
+// p4 exited 1 with no output at all.
+test('a run ended by a signal says so on stderr, with the signal, and exits non-zero; an exit code passes through', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p4-relaunch-'));
+  try {
+    const killed = join(dir, 'killed.mjs');
+    writeFileSync(killed, "if (process.env.P4_HEAP !== '1') process.exit(9);\nprocess.kill(process.pid, 'SIGKILL');\n");
+    const said = [];
+    // a real process, really killed: spawnSync gives status null and signal SIGKILL
+    assert.equal(relaunch('--max-old-space-size=64', 'push', [killed], { say: (l) => said.push(l) }), 137);
+    assert.equal(said.length, 1);
+    assert.match(said[0], /^p4 push: the run was ended by the signal SIGKILL before it finished, and may have printed nothing: most likely the machine's memory limit/);
+    assert.match(said[0], /running it again is safe.*when no other p4 command is running$/);
+    // a command whose re-run is not known to repeat nothing is not called safe
+    said.length = 0;
+    assert.equal(relaunch('--max-old-space-size=64', 'notify', [killed], { say: (l) => said.push(l) }), 137);
+    assert.doesNotMatch(said[0], /is safe/);
+    assert.match(said[0], /run it again when no other p4 command is running$/);
+    // another signal is named, and not put down to memory
+    said.length = 0;
+    assert.equal(relaunch('-x', 'uses', [], { spawn: () => ({ status: null, signal: 'SIGTERM' }), say: (l) => said.push(l) }), 143);
+    assert.match(said[0], /the signal SIGTERM/);
+    assert.doesNotMatch(said[0], /memory/);
+    // an exit code, 0 among them, passes through and nothing is said
+    said.length = 0;
+    const exits = join(dir, 'exits.mjs');
+    writeFileSync(exits, 'process.exit(Number(process.argv[2]));\n');
+    assert.equal(relaunch('--max-old-space-size=64', 'uses', [exits, '0'], { say: (l) => said.push(l) }), 0);
+    assert.equal(relaunch('--max-old-space-size=64', 'uses', [exits, '3'], { say: (l) => said.push(l) }), 3);
+    assert.deepEqual(said, []);
+    // a process that could not be started at all is said too
+    assert.equal(relaunch('-x', 'uses', [], { spawn: () => ({ status: null, signal: null, error: new Error('spawn ENOMEM') }), say: (l) => said.push(l) }), 1);
+    assert.match(said[0], /could not be started \(spawn ENOMEM\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // The owner's "Decision: as recommended" (4 Dec 2026, A and B): a leading P4_ROLE=<role> keeps an allow rule from matching
