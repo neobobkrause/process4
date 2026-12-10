@@ -178,6 +178,7 @@ test('push --meaning declares a change of meaning in the pull request\'s meaning
   gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
   push(ctx, { _: ['the whole stay; one night', 'a day; a day and a time'], meaning: ['total', 'parseDay'] });
   assert.match(out.join('\n'), /declared on pull request 1: a change of meaning of total \(the whole stay; one night\)/);
+  assert.doesNotMatch(out.join('\n'), /conversion's merge tells no one/); // an ordinary job's declaration is carried by its notice
   push(ctx, { _: ['dates refuses a leap day', 'the whole stay; two nights'], blocked: 'dates', meaning: 'total' });
   const meaning = gh.s.comments.map((c) => parseBlock(c.body, MEANING_MARK)).filter(Boolean);
   assert.deepEqual(meaning.map((r) => r.data), [{ meaning: [{ item: 'parseDay', line: 'a day; a day and a time' }, { item: 'total', line: 'the whole stay; two nights' }] }]);

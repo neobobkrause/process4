@@ -121,11 +121,18 @@ function rowsNaming(ctx, cfg, module, tip) {
 /**
  * The preflight of a job's push of `module`: `kept` is what writeUsesFiles kept ({ tip, base, head, record? }). Prints what it
  * finds; answers it ({ changed, added, tell, source, ms }) for the tests. Never throws for what it cannot read: it says so.
- * A conversion's merge tells no one (the owner's decision, 26 Nov 2026), so its push compares nothing.
+ * A conversion's merge tells no one (the owner's decision, 26 Nov 2026), so its push compares nothing; where its pull
+ * request declares a change of meaning (`declared`), it says that no user is told of it.
  */
-export function preflight(ctx, module, kept, { conversion = false } = {}) {
+export function preflight(ctx, module, kept, { conversion = false, declared = [] } = {}) {
   const t0 = performance.now();
-  if (conversion) { ctx.log(`pre-flight of ${module}: this is ${module}'s conversion, whose merge tells no one`); return null; }
+  if (conversion) {
+    ctx.log(`pre-flight of ${module}: this is ${module}'s conversion, whose merge tells no one`);
+    // `declared`: the changes of meaning its pull request declares ([{ item }]). A conversion declares none by design, so
+    // no notice carries them: the job is told so, and reports them to ARCH.
+    if (declared.length) ctx.log(`pre-flight of ${module}: its pull request declares a change of meaning of ${declared.map((x) => x.item).join(', ')}: no user is told of it by notice, as a conversion's merge tells no one. Report it to ARCH, who places it.`);
+    return null;
+  }
   const root = ctx.root;
   const { tip, base, head } = kept ?? {};
   if (!tip || !head) { ctx.log(`pre-flight of ${module}: the tranche branch's newest commit could not be read; nothing compared`); return null; }
