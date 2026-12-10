@@ -442,7 +442,9 @@ test('uses index: a module\'s rows in slices; read once complete, by provider (a
 
 test('uses index: no per-module size limit — a uses file over 1 MB goes as slices each well under the one-event limit, pages back, and a rebuild from the log gives the same tables', async () => {
   const c = w('usesbig');
-  const big = usesFile('orders', 16000);
+  // with no takes-in rows: the store drops those itself, in its alarm, at a moment of its own, and a comparison across that
+  // moment failed now and then (the drop, PR 769)
+  const { takesIn, ...big } = usesFile('orders', 16000);
   assert.ok(JSON.stringify(big).length > 1024 * 1024);
   const s = await setEvents('orders', C1, B1, big);
   assert.ok(s.events.length > 10);
