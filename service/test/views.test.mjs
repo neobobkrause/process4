@@ -25,6 +25,24 @@ test('merge queue: a ready job waits on a provider job, and rule Y frees it when
   assert.equal(on.ready[0].verdict, 'waits');
 });
 
+test('merge queue: a provider job held as a design question (held-flaw) holds no one, as a blocked job holds no one', () => {
+  // civicsmith, 10 Dec: control-plane (ready) waited six hours on screens-inquiry, whose job was held-flaw after its third
+  // failed run. No job runs on a held-flaw module until ARCH restarts or ends the work, so it must not hold its users.
+  const s = fold([
+    mods(3, 3),
+    ev('21:00', 'job.opened', { pr: 20, module: 'm2', kind: 'ordinary' }),
+    ev('21:01', 'job.tests', { pr: 20, passed: false, cause: 'held-flaw' }),
+    ev('21:05', 'job.opened', { pr: 21, module: 'm3', kind: 'ordinary' }),
+    ev('21:10', 'job.tests', { pr: 21, passed: true }),
+  ]);
+  assert.equal(s.modules.m2.build_state, 'held-flaw');
+  const q = mergeQueue(s, { now: '2026-11-26T21:30:00.000Z' });
+  const r = q.ready.find((x) => x.pr === 21);
+  assert.equal(r.verdict, 'merges');
+  assert.deepEqual(r.holders, []);
+  assert.match(q.not_ready.find((x) => x.pr === 20).why, /^held-flaw/);
+});
+
 test('merge queue: a ready job whose module was never declared is "unknown" (uses unrecorded), never "merges"', () => {
   // No module.declared for mX: the store cannot know its uses, so a provider might hold it unseen. The view says "unknown"
   // (uses_known false) rather than "merges", and the merge gate then holds (fail-safe) instead of forcing a merge.
