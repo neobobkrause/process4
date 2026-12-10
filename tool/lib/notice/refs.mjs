@@ -286,6 +286,18 @@ const TEMP_FOLDERS = new Set(['"node:fs".mkdtempSync', '"node:fs".mkdtemp', '"no
 const TWO_PATHS = new Set(['renameSync', 'copyFileSync', 'rename', 'copyFile', 'cp', 'cpSync', 'linkSync', 'symlinkSync']);
 const PROGRAMS = /^"node:child_process"\.(spawn|spawnSync|execFile|execFileSync|fork|exec|execSync)$/;
 const WILD = '\u0000';
+/** Own text (ownText, R2): how far it is followed (nested steps, and expressions looked at for one question), and the
+ * language's own methods that only cut, join or measure text. */
+const OWN_DEPTH = 12;
+const OWN_STEPS = 256;
+const OWN_TEXT_METHODS = new Set(['slice', 'substring', 'substr', 'trim', 'trimStart', 'trimEnd', 'split', 'replace', 'replaceAll', 'toString', 'at', 'charAt', 'join', 'concat', 'subarray', 'padStart', 'padEnd', 'toLowerCase', 'toUpperCase', 'normalize', 'indexOf', 'lastIndexOf', 'search']);
+const OWN_OUTPUTS = new Set(['stdout', 'stderr']);
+const OWN_STARTS = new Set(['spawn', 'execFile', 'exec', 'fork']);
+const OWN_LISTENS = new Set(['on', 'once', 'addListener', 'prependListener']);
+const OWN_EACH = new Set(['forEach', 'map', 'filter', 'flatMap', 'find', 'some', 'every']);
+/** Methods that add to a list where it stands (what they add must be own text), and those that change a list or buffer otherwise. */
+const OWN_ADDS = new Set(['push', 'unshift']);
+const OWN_CHANGES = new Set(['splice', 'fill', 'copyWithin', 'set', 'write', 'pop', 'shift', 'sort', 'reverse', 'swap16', 'swap32', 'swap64']);
 /** An item's kind in the uses file's words (build text 2c): the listing's kinds of plain data are types. */
 const itemKind = (k) => (k === 'kind' ? 'type' : k === 'handle kind' ? 'handle type' : k ?? 'item');
 /** The items whose uses say what of the value they use (build text 2c, the uses file's `value`): kinds of plain data,
@@ -923,6 +935,10 @@ export function readReferences(tree, moduleId, opts = {}) {
   // ---- origins: whether a value comes from the module's own channel (R2), and through which middle module (route) ----
   function ownChannel(e, depth = 0, stored = false) {
     if (!e || depth > 6) return false;
+    // read from the channel where it stands, or text derived only from the module's own files and its own programs' output
+    return ownDirect(e, depth, stored) || ownDerived(e);
+  }
+  function ownDirect(e, depth, stored) {
     while (ts.isParenthesizedExpression(e) || ts.isAwaitExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
     if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e) || ts.isNumericLiteral(e) || ts.isObjectLiteralExpression(e) || ts.isArrayLiteralExpression(e)) return true;
     if (ts.isCallExpression(e)) {
@@ -977,6 +993,215 @@ export function readReferences(tree, moduleId, opts = {}) {
       }
     }
     return false;
+  }
+  // ---- own text: what is the module's own channel by construction, after it is cut up or collected (R2) ----
+  // Text read from a file the module owns, or printed by a program it starts from a file it owns, stays its own while
+  // only that text and written-out values go into it: cut or joined by the language's own text methods, held in a
+  // const, or in a variable every write to which is such text, or gathered from the program's stream. A parameter, a
+  // function's result, another module's file or program, or anything the tool does not follow, makes it not own.
+  // Bounded: OWN_DEPTH nested steps and OWN_STEPS expressions looked at for one question; each question and each
+  // variable is answered once (memo), and a file's names are gathered in one walk, once.
+  const OWN_JOINS = new Set([ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken]);
+  const ownMemo = new Map();
+  const ownNames = new Map();
+  const ownRefs = new Map();
+  const ownOpen = new Set();
+  let ownBudget = 0;
+  function ownDerived(e) {
+    let r = ownMemo.get(e);
+    if (r === undefined) {
+      ownBudget = OWN_STEPS;
+      ownOpen.clear();
+      r = ownText(e, 0) || ownResult(e, 0);
+      ownMemo.set(e, r);
+    }
+    return r;
+  }
+  const ownSkip = (e) => { while (e && (ts.isParenthesizedExpression(e) || ts.isAwaitExpression(e) || ts.isNonNullExpression(e))) e = e.expression; return e; };
+  const ownSpent = (e, depth) => !e || depth > OWN_DEPTH || --ownBudget < 0;
+  const ownFile = (d) => { const sf = d.getSourceFile(); return !sf.isDeclarationFile && tree.moduleOfFile(sf.fileName) === mod.id; };
+  /** The const a name stands for, declared in the module's own files: its declaration, or undefined. */
+  function ownConst(e) {
+    if (!e || !ts.isIdentifier(e)) return undefined;
+    const d = resolve(checker.getSymbolAtLocation(e))?.valueDeclaration;
+    return d && ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.initializer && d.parent.flags & ts.NodeFlags.Const && ts.isVariableStatement(d.parent.parent) && ownFile(d) ? d : undefined;
+  }
+  /** Every place a variable's file names it (its declaration left out); the file's names are gathered in one walk. */
+  function ownUses(sym, d) {
+    const sf = d.getSourceFile();
+    let byName = ownRefs.get(sf);
+    if (!byName) {
+      byName = new Map();
+      forEachNode(sf, (x) => { if (ts.isIdentifier(x)) { const l = byName.get(x.text); if (l) l.push(x); else byName.set(x.text, [x]); } });
+      ownRefs.set(sf, byName);
+    }
+    return (byName.get(d.name.text) ?? []).filter((x) => {
+      if (x === d.name) return false;
+      const s = x.parent && ts.isShorthandPropertyAssignment(x.parent) ? checker.getShorthandAssignmentValueSymbol(x.parent) : checker.getSymbolAtLocation(x);
+      return s === sym;
+    });
+  }
+  /** Text (or a position in it) derived only from the module's own files, its own programs' output and written-out values. */
+  function ownText(e, depth) {
+    if (ownSpent(e, depth)) return false;
+    e = ownSkip(e);
+    if (!e) return false;
+    if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e) || ts.isNumericLiteral(e) || ts.isRegularExpressionLiteral(e)) return true;
+    if (ts.isPrefixUnaryExpression(e)) return (e.operator === ts.SyntaxKind.MinusToken || e.operator === ts.SyntaxKind.PlusToken) && ownText(e.operand, depth + 1);
+    if (ts.isTemplateExpression(e)) return e.templateSpans.every((s) => ownText(s.expression, depth + 1));
+    if (ts.isBinaryExpression(e)) return OWN_JOINS.has(e.operatorToken.kind) && ownText(e.left, depth + 1) && ownText(e.right, depth + 1);
+    if (ts.isConditionalExpression(e)) return ownText(e.whenTrue, depth + 1) && ownText(e.whenFalse, depth + 1);
+    if (ts.isElementAccessExpression(e)) return ownText(e.expression, depth + 1) && ownText(e.argumentExpression, depth + 1);
+    if (ts.isPropertyAccessExpression(e)) {
+      if (e.name.text === 'length') return ownText(e.expression, depth + 1);
+      // what a program of its own printed, of its finished run (spawnSync, an awaited promisified execFile)
+      return OWN_OUTPUTS.has(e.name.text) && ownResult(e.expression, depth + 1);
+    }
+    if (ts.isCallExpression(e)) {
+      const f = calleeFacility(e);
+      const read = f && FS.exec(f)?.[2];
+      if (read) {
+        if (read !== 'readFileSync' && read !== 'readFile') return false;
+        // as the direct form decides it: a file in the module's own folder, or in a temporary folder it made itself
+        const c = classifyPath(evaluate(e.arguments[0], e.getSourceFile().fileName));
+        return (!c.unknown && !c.cwd && !c.others.length) || madeTemp(e.arguments[0]);
+      }
+      if (f && PROGRAMS.test(f)) return PROGRAMS.exec(f)[1] === 'execFileSync' && ownProgram(e, 'execFileSync');
+      if (f === 'StringConstructor' || f === 'String') return e.arguments.length === 1 && ownText(e.arguments[0], depth + 1);
+      if (!ts.isPropertyAccessExpression(e.expression)) return false;
+      const recv = e.expression.expression, name = e.expression.name.text;
+      // Buffer.concat(chunks): the pieces of its own program's stream, gathered
+      if (name === 'concat' && ts.isIdentifier(recv) && recv.text === 'Buffer') return !!f && e.arguments.length >= 1 && e.arguments.every((a) => ownText(a, depth + 1));
+      return OWN_TEXT_METHODS.has(name) && ownText(recv, depth + 1) && e.arguments.every((a) => ownText(a, depth + 1));
+    }
+    if (ts.isIdentifier(e)) return ownTextName(e, depth);
+    return false;
+  }
+  /** A name that holds own text: a const, a variable only ever written with it, a list it is gathered in, a piece its own stream hands over. */
+  function ownTextName(e, depth) {
+    const sym = resolve(checker.getSymbolAtLocation(e));
+    const d = sym?.valueDeclaration;
+    if (!d || !ownFile(d)) return false;
+    if (ts.isParameter(d)) return ownPiece(d, depth);
+    if (ts.isBindingElement(d)) {
+      // const { stdout } = await run(node, [OWN]): the output of its own program's finished run
+      const decl = d.parent.parent;
+      const key = d.propertyName ?? d.name;
+      return ts.isObjectBindingPattern(d.parent) && ts.isVariableDeclaration(decl) && !!(decl.parent.flags & ts.NodeFlags.Const) && !d.dotDotDotToken && !d.initializer
+        && ts.isIdentifier(d.name) && ts.isIdentifier(key) && OWN_OUTPUTS.has(key.text) && ownResult(decl.initializer, depth + 1);
+    }
+    if (!ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent)) return false;
+    const holder = d.parent.parent;
+    // for (const line of text.split('\n')), for await (const chunk of child.stdout)
+    if (ts.isForOfStatement(holder)) return !!(d.parent.flags & ts.NodeFlags.Const) && (ownStream(holder.expression, depth + 1) || ownText(holder.expression, depth + 1));
+    if (!ts.isVariableStatement(holder)) return false;
+    if (ownOpen.has(sym)) return true; // the variable's own earlier text, joined on (out = out + chunk)
+    const known = ownNames.get(sym);
+    if (known !== undefined) return known;
+    const settled = ownOpen.size === 0;
+    ownOpen.add(sym);
+    const r = ownHeld(sym, d, depth);
+    ownOpen.delete(sym);
+    // a "yes" that leaned on a variable still being judged is not kept: that variable may yet turn out not own
+    if (settled || !r) ownNames.set(sym, r);
+    return r;
+  }
+  /** Is every value a const or variable of the module's is given, and everything put into it where it stands, own text? */
+  function ownHeld(sym, d, depth) {
+    if (d.parent.flags & ts.NodeFlags.Const && !d.initializer) return false;
+    // a list the text is gathered in (const chunks = []): every use of it is a read the tool knows, or adds own text
+    const first = ownSkip(d.initializer);
+    const gathers = !!first && ts.isArrayLiteralExpression(first);
+    if (gathers && !first.elements.every((el) => !ts.isSpreadElement(el) && ownText(el, depth + 1))) return false;
+    const written = first && !gathers ? [first] : [];
+    for (const x of ownUses(sym, d)) {
+      if (--ownBudget < 0) return false;
+      const p = x.parent;
+      if (ts.isBinaryExpression(p) && p.left === x && p.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && p.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+        if (p.operatorToken.kind !== ts.SyntaxKind.EqualsToken && p.operatorToken.kind !== ts.SyntaxKind.PlusEqualsToken) return false;
+        written.push(p.right);
+        continue;
+      }
+      if ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && (p.operator === ts.SyntaxKind.PlusPlusToken || p.operator === ts.SyntaxKind.MinusMinusToken)) return false;
+      if ((ts.isForOfStatement(p) || ts.isForInStatement(p)) && p.initializer === x) return false;
+      // written through a pattern ([a, out] = ..., ({ out } = ...)): not followed
+      let top = x;
+      while (top.parent && (ts.isArrayLiteralExpression(top.parent) || ts.isObjectLiteralExpression(top.parent) || ts.isPropertyAssignment(top.parent) || ts.isShorthandPropertyAssignment(top.parent) || ts.isSpreadElement(top.parent) || ts.isSpreadAssignment(top.parent) || ts.isParenthesizedExpression(top.parent))) top = top.parent;
+      if (top !== x && top.parent && ts.isBinaryExpression(top.parent) && top.parent.left === top && top.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) return false;
+      // what is put into the value where it stands: a member written, or a method that changes it
+      if ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === x) {
+        const g = p.parent;
+        if (isAssignTarget(p)) return false;
+        const called = g && ts.isCallExpression(g) && g.expression === p && ts.isPropertyAccessExpression(p) ? p.name.text : null;
+        if (called && OWN_ADDS.has(called)) { if (!g.arguments.every((a) => !ts.isSpreadElement(a) && ownText(a, depth + 1))) return false; continue; }
+        if (called && OWN_CHANGES.has(called)) return false;
+        if (gathers && !(called ? OWN_TEXT_METHODS.has(called) : ts.isElementAccessExpression(p) || p.name.text === 'length')) return false;
+        continue;
+      }
+      if (gathers) {
+        // Buffer.concat(chunks) and for (const c of chunks) read it; handed anywhere else, it may be added to there
+        const concat = ts.isCallExpression(p) && p.arguments.includes(x) && ts.isPropertyAccessExpression(p.expression) && p.expression.name.text === 'concat' && ts.isIdentifier(p.expression.expression) && p.expression.expression.text === 'Buffer';
+        if (!concat && !(ts.isForOfStatement(p) && p.expression === x)) return false;
+      }
+    }
+    return written.length + (gathers ? 1 : 0) > 0 && written.every((w) => ownText(w, depth + 1));
+  }
+  /** A parameter handed a piece of own text: by its own program's stream ('data'), by execFile's callback, or by a list of own text. */
+  function ownPiece(d, depth) {
+    const fn = d.parent;
+    if (ownSpent(fn, depth) || !(ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) || d.dotDotDotToken || d.initializer || !ts.isIdentifier(d.name)) return false;
+    const call = fn.parent;
+    if (!call || !ts.isCallExpression(call) || !call.arguments.includes(fn)) return false;
+    const at = fn.parameters.indexOf(d);
+    const f = calleeFacility(call);
+    const how = f && PROGRAMS.exec(f)?.[1];
+    // execFile(node, [OWN], (error, stdout, stderr) => ...)
+    if (how) return how === 'execFile' && call.arguments[call.arguments.length - 1] === fn && (at === 1 || at === 2) && ownProgram(call, how);
+    if (at !== 0 || !ts.isPropertyAccessExpression(call.expression)) return false;
+    const recv = call.expression.expression, name = call.expression.name.text;
+    // child.stdout.on('data', (chunk) => ...)
+    if (OWN_LISTENS.has(name)) return call.arguments[1] === fn && ts.isStringLiteral(call.arguments[0]) && call.arguments[0].text === 'data' && ownStream(recv, depth + 1);
+    // text.split('\n').forEach((line) => ...)
+    return OWN_EACH.has(name) && call.arguments[0] === fn && ownText(recv, depth + 1);
+  }
+  /** The output stream (stdout, stderr) of a program the module started from a file of its own. */
+  function ownStream(e, depth) {
+    if (ownSpent(e, depth)) return false;
+    e = ownSkip(e);
+    if (ts.isPropertyAccessExpression(e)) return OWN_OUTPUTS.has(e.name.text) && ownChild(e.expression, depth + 1);
+    if (ts.isCallExpression(e)) return ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === 'setEncoding' && ownStream(e.expression.expression, depth + 1);
+    const d = ownConst(e);
+    return !!d && ownStream(d.initializer, depth + 1);
+  }
+  /** A running program the module started from a file of its own (spawn, execFile, fork), written there or held in a const. */
+  function ownChild(e, depth) {
+    if (ownSpent(e, depth)) return false;
+    e = ownSkip(e);
+    if (ts.isCallExpression(e)) {
+      const f = calleeFacility(e);
+      const how = f && PROGRAMS.exec(f)?.[1];
+      return !!how && OWN_STARTS.has(how) && ownProgram(e, how);
+    }
+    const d = ownConst(e);
+    return !!d && ownChild(d.initializer, depth + 1);
+  }
+  /** The finished run of a program of the module's own: spawnSync's result, or an awaited promisified execFile's. */
+  function ownResult(e, depth) {
+    if (ownSpent(e, depth)) return false;
+    e = ownSkip(e);
+    if (ts.isCallExpression(e)) {
+      const f = calleeFacility(e);
+      if (f && PROGRAMS.test(f)) return PROGRAMS.exec(f)[1] === 'spawnSync' && ownProgram(e, 'spawnSync');
+      // const run = promisify(execFile); await run(node, [OWN])
+      const made = ownConst(e.expression)?.initializer;
+      if (!made || !ts.isCallExpression(made) || calleeFacility(made) !== '"node:util".promisify' || made.arguments.length !== 1) return false;
+      const of = made.arguments[0];
+      const s = resolve(checker.getSymbolAtLocation(ts.isPropertyAccessExpression(of) ? of.name : of));
+      const sd = s?.declarations?.[0];
+      return !!sd && isHostFile(sd.getSourceFile()) && facilityName(s) === '"node:child_process".execFile' && ownProgram(e, 'execFile');
+    }
+    const d = ownConst(e);
+    return !!d && ownResult(d.initializer, depth + 1);
   }
   /**
    * Whether a function's guard (`v is T`) is written by hand: in its own return type, its @returns, or a @type on it or

@@ -192,6 +192,83 @@ export function h(s) { const r = spawnSync(process.execPath, [s], { encoding: 'u
   assert.deepEqual(at(read(root, 'u'), 'R2'), ['R2 20', 'R2 22', 'R2 24', 'R2 26']);
 });
 
+// The module's own channel by construction (R2): the text of a file it owns and the output of a program it starts from
+// a file it owns stay its own after they are cut up, held in a variable, or gathered from the program's stream. One
+// form a line in a test file of module u; the function's name says which.
+const OWN_TEXT_HEAD = `import { execFile, execFileSync, exec, fork, spawn, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { login } from '../../src/u/index.mjs';
+const CHILD = fileURLToPath(new URL('../../src/u/child.mjs', import.meta.url));
+const OWN_URL = new URL('../../src/u/child.mjs', import.meta.url);
+const OTHER = fileURLToPath(new URL('../../src/a/data.txt', import.meta.url));
+const run = promisify(execFile);
+let held = '';
+export function setUp() { held = readFileSync(CHILD, 'utf8'); }
+`;
+const ownTextProduct = (forms) => {
+  const text = OWN_TEXT_HEAD + forms.join('\n') + '\n';
+  const root = caseProduct({
+    'src/u/child.mjs': 'process.stdout.write(\'{"a":1}\');\n',
+    'src/u/index.mjs': '/** @returns {Promise<Response>} */\nexport async function login() { return new Response(\'\', { headers: { \'set-cookie\': \'s=%7B%7D\' } }); }\n',
+    'src/a/index.mjs': 'export const other = 1;\n',
+    'src/a/data.txt': '{}',
+    'test/u/x.test.mjs': text,
+  }, { order: ['a', 'u'] });
+  const lines = text.split('\n');
+  return [...new Set(outside(read(root, 'u'), 'R2').map((o) => /function (\w+)/.exec(lines[o.line - 1] ?? '')?.[1] ?? `line ${o.line}`))];
+};
+
+test('R2: own-file text and own-program output stay the module\'s own channel through text transforms, variables and streams', () => {
+  assert.deepEqual(ownTextProduct([
+    // as before: read where it stands
+    'export function syncSpawn() { const v = JSON.parse(spawnSync(process.execPath, [CHILD]).stdout); return v.a; }',
+    'export function syncExecFile() { const v = JSON.parse(execFileSync(process.execPath, [CHILD])); return v.a; }',
+    // (a) the text of a file the module owns, cut up
+    'export function sliced() { const v = JSON.parse(readFileSync(CHILD, \'utf8\').slice(1)); return v.a; }',
+    'export async function awaitedSliced() { const t = await readFile(OWN_URL, \'utf8\'); const v = JSON.parse(t.slice(t.indexOf(\'{\'), t.lastIndexOf(\'}\') + 1).trim()); return v.a; }',
+    'export function letText() { let t = \'\'; t = readFileSync(CHILD, \'utf8\'); const v = JSON.parse(t); return v.a; }',
+    'export function letElsewhere() { const v = JSON.parse(held.trim()); return v.a; }',
+    'export function decoded() { const b = readFileSync(CHILD); const v = JSON.parse(b.toString(\'utf8\').replace(/x/g, \'\')); return v.a; }',
+    'export function template() { const t = readFileSync(CHILD, \'utf8\'); const v = JSON.parse(`[${t.substring(1)}]` + \'\'); return v.a; }',
+    'export function splitIndex() { const v = JSON.parse(String(readFileSync(CHILD)).split(\'\\n\')[0]); return v.a; }',
+    'export function eachLine() { for (const line of readFileSync(CHILD, \'utf8\').split(\'\\n\')) { const v = JSON.parse(line.trim()); if (v.a) return v.a; } return 0; }',
+    'export function mapLine() { return readFileSync(CHILD, \'utf8\').split(\'\\n\').map((line) => { const v = JSON.parse(line.trim()); return v.a; }); }',
+    // (b) the output of a program started from a file the module owns, gathered from its stream
+    'export async function dataListener() { const c = spawn(process.execPath, [CHILD]); let out = \'\'; c.stdout.on(\'data\', (d) => { out += d; }); await new Promise((r) => c.on(\'close\', r)); const v = JSON.parse(out); return v.a; }',
+    'export async function stderrListener() { const c = spawn(process.execPath, [CHILD]); let err = \'\'; c.stderr.setEncoding(\'utf8\'); c.stderr.on(\'data\', (d) => { err = err + d; }); const v = JSON.parse(err); return v.a; }',
+    'export async function forAwait() { const c = spawn(process.execPath, [CHILD]); let out = \'\'; for await (const chunk of c.stdout) out += chunk; const v = JSON.parse(out.trim()); return v.a; }',
+    'export async function chunkList() { const c = spawn(process.execPath, [CHILD]); const chunks = []; c.stdout.on(\'data\', (d) => chunks.push(d)); await new Promise((r) => c.on(\'close\', r)); const v = JSON.parse(Buffer.concat(chunks).toString()); return v.a; }',
+    'export async function forked() { const c = fork(CHILD, [], { silent: true }); let out = \'\'; c.stdout?.on(\'data\', (d) => { out += String(d); }); const v = JSON.parse(out); return v.a; }',
+    'export async function promisified() { const { stdout } = await run(process.execPath, [CHILD]); const v = JSON.parse(stdout); return v.a; }',
+    'export async function promisifiedResult() { const r = await run(process.execPath, [CHILD]); const v = JSON.parse(r.stdout.split(\'\\n\')[0]); return v.a; }',
+    'export function callback() { execFile(process.execPath, [CHILD], (error, stdout) => { const v = JSON.parse(stdout.trim()); return v.a; }); }',
+  ]), []);
+});
+
+test('R2: text that is not the module\'s own by construction is still a place, with the same transforms', () => {
+  const forms = [
+    'export function otherFile() { const v = JSON.parse(readFileSync(OTHER, \'utf8\').slice(1)); return v.a; }',
+    'export function ownJoinedWithOther() { const t = readFileSync(CHILD, \'utf8\'); const v = JSON.parse(t.slice(1) + readFileSync(OTHER, \'utf8\')); return v.a; }',
+    '/** @param {string} p */\nexport function letAlsoFromParameter(p) { let t = readFileSync(CHILD, \'utf8\'); if (p) t = p; const v = JSON.parse(t); return v.a; }',
+    'export async function ownFunctionCookie() { const r = await login(); const c = r.headers.get(\'set-cookie\') ?? \'\'; const v = JSON.parse(decodeURIComponent(c.slice(2))); return v.a; }',
+    'export async function otherProgram() { const c = spawn(\'ls\', [OTHER]); let out = \'\'; c.stdout.on(\'data\', (d) => { out += d; }); const v = JSON.parse(out); return v.a; }',
+    '/** @param {string} p */\nexport async function seededFromParameter(p) { const c = spawn(process.execPath, [CHILD]); let out = p; c.stdout.on(\'data\', (d) => { out += d; }); const v = JSON.parse(out); return v.a; }',
+    'export async function twoPrograms() { const c = spawn(process.execPath, [CHILD]); const o = spawn(\'ls\', [OTHER]); let out = \'\'; c.stdout.on(\'data\', (d) => { out += d; }); o.stdout.on(\'data\', (d) => { out += d; }); const v = JSON.parse(out); return v.a; }',
+    '/** @param {string} p */\nexport function replacedWithParameter(p) { const t = readFileSync(CHILD, \'utf8\'); const v = JSON.parse(t.replace(\'x\', p)); return v.a; }',
+    '/** @param {ReturnType<typeof spawn>} c */\nexport async function childHandedIn(c) { let out = \'\'; c.stdout.on(\'data\', (d) => { out += d; }); const v = JSON.parse(out); return v.a; }',
+    'export async function promisifiedOther() { const { stdout } = await run(\'ls\', [OTHER]); const v = JSON.parse(stdout); return v.a; }',
+    'export async function throughPromise() { const out = await new Promise((res) => { execFile(process.execPath, [CHILD], (error, stdout) => res(stdout)); }); const v = JSON.parse(String(out)); return v.a; }',
+    '/** @param {string} p */\nexport async function listAlsoParameter(p) { const c = spawn(process.execPath, [CHILD]); const chunks = [p]; c.stdout.on(\'data\', (d) => chunks.push(d)); const v = JSON.parse(Buffer.concat(chunks).toString()); return v.a; }',
+    '/** @param {(l: string[]) => void} add */\nexport async function listHandedOn(add) { const c = spawn(process.execPath, [CHILD]); const chunks = []; c.stdout.on(\'data\', (d) => chunks.push(d)); add(chunks); const v = JSON.parse(Buffer.concat(chunks).toString()); return v.a; }',
+    'export async function shellLine() { const c = exec(`node ${CHILD}`); let out = \'\'; c.stdout?.on(\'data\', (d) => { out += d; }); const v = JSON.parse(out); return v.a; }',
+    'export function otherListener() { const c = spawn(process.execPath, [CHILD]); let out = \'\'; c.stdout.on(\'data\', (d) => { out += d; }); process.stdin.on(\'data\', (d) => { out += d; }); const v = JSON.parse(out); return v.a; }',
+  ];
+  assert.deepEqual(ownTextProduct(forms), forms.map((f) => /function (\w+)/.exec(f)?.[1]));
+});
+
 test('J: a member keyed by a well-known symbol is looked up by its own name (R17); one really dropped is still a place', () => {
   const root = caseProduct({ 'src/u/index.mjs': `/** @typedef {{ name: string, [Symbol.asyncIterator]: () => AsyncIterator<string> }} Lines */
 /** @returns {Lines} */
