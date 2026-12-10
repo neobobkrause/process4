@@ -169,8 +169,11 @@ export function digest(strings) {
 /** A row's identity: its content without its place (kind, part, parts, field cut, entry). */
 export const rowId = (r) => digest([JSON.stringify([r.k, r.p ?? null, r.n ?? null, r.f ?? null, r.v])]);
 
-// The rows' indices in the canonical order: by list (LISTS' order), place, part.
-function canonical(rows) {
+/**
+ * The rows' indices in the canonical order: by list (LISTS' order), place, part; rows alike in all three keep their order in
+ * `rows`. Reads only each row's k, i and p, so the store orders a set by small tuples of them (usestable.mjs usesPlan).
+ */
+export function canonical(rows) {
   const at = (r) => LIST_KEYS.indexOf(LIST_OF[r.k]);
   return rows.map((r, j) => j).sort((x, y) => at(rows[x]) - at(rows[y]) || rows[x].i - rows[y].i || (rows[x].p ?? 0) - (rows[y].p ?? 0));
 }
