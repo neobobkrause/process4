@@ -82,7 +82,10 @@ test('p4 test records a fail, counts every fail across runs, and rewrites the on
   j.pr.draft = false;
   j.out.length = 0;
   assert.equal(testCmd(j.ctx, j.pr.number), 0);
-  assert.match(j.out.join('\n'), /no module-tests run on .* yet; the next one reads the record/);
+  // with no run of the required check on the head, nothing could re-run: it is put to draft and marked ready again (civicsmith #2085)
+  assert.match(j.out.join('\n'), /no module-tests run on .*: put pull request 1 to draft and marked it ready again/);
+  assert.deepEqual(j.gh.s.calls.filter((c) => c[0] === 'draft'), [['draft', 1]]);
+  assert.equal(j.pr.draft, false);
 });
 
 test('p4 test records cause unknown by default; a fail marked --provider is the provider\'s, with its why, and not counted', () => {
