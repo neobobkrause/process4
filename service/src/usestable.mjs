@@ -36,6 +36,8 @@ import { applyDelta, digest, reassemble, rowId, rowNames, setDigest } from './us
 export const USES_FORM_VERSION = 1;
 /** The bytes (of event bodies read, and of rows moved forming a changed set) one rebuild step takes on, one event at least. */
 export const USES_REBUILD_BUDGET = 8 * 1024 * 1024;
+/** The most row text (a change's base and its own rows together) a change is formed from in memory: see usesPlan. */
+export const USES_FORM_BYTES = 24 * 1024 * 1024;
 export const USES_KINDS = new Set(['uses.set', 'uses.slice', 'uses.current']);
 /** The kinds the uses state follows (reducer.mjs applyUses): a set's parts, the branch kinds, and notify.done (past sets). */
 export const USES_REPLAY_KINDS = new Set([...USES_KINDS, 'uses.merged', 'uses.closed', 'uses.none', 'uses.copy', 'notify.done']);
@@ -113,9 +115,16 @@ function usesKeepLive(q, s, module) {
  * How a set sent as a change is formed from its base's rows (pure over the tables): { ok, rows (the new set's rows), kept:
  * [[row id, new place, new JSON or null where its place is unchanged]], removed: [row id], error }.
  */
-export function usesPlan(q, module, set, base) {
+export function usesPlan(q, module, set, base, most = USES_FORM_BYTES) {
   const h = q('SELECT head FROM uses_heads WHERE module = ? AND sid = ?', module, set)[0];
   if (!h) return { ok: false, error: 'no header' };
+  // Formed in memory, a change holds its base's rows and its own about four times over (texts, parsed rows, the digest, the
+  // moved rows): past USES_FORM_BYTES of row text together it passed the object's 128 MB and reset it, failing every request
+  // in flight, and the alarm tried again at once (civicsmith store-assembly, 10 Dec 02:02-02:38: ~105 MB of rows). Such a set
+  // is not formed: it stays pending, its base stays the module's set (fail-safe, as a set that does not match), and it is
+  // said once in the log. Its size is summed in SQL, so the check itself holds nothing.
+  const bytes = q('SELECT COALESCE(SUM(length(data)), 0) AS b FROM uses_rows WHERE module = ? AND sid IN (?, ?)', module, base, set)[0].b;
+  if (bytes > most) return { ok: false, error: `too large to form in memory (${bytes} bytes of rows; at most ${most})`, tooLarge: true };
   const had = q('SELECT id, data FROM uses_rows WHERE module = ? AND sid = ? ORDER BY id', module, base);
   const rows = had.map((r) => JSON.parse(r.data));
   const added = q('SELECT data FROM uses_rows WHERE module = ? AND sid = ? ORDER BY id', module, set).map((r) => JSON.parse(r.data));
