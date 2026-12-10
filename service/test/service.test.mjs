@@ -132,6 +132,19 @@ test('POST bodies over the bound are refused (413) before they are read whole, a
   assert.equal((await c.stats()).events, 1);
 });
 
+test('a record may pass an event\'s body cap, up to the record cap (civicsmith\'s waiting-work, 269,024 characters, 10 Dec)', async () => {
+  const c = w('bigrec');
+  // ASCII as civicsmith's, and the worst case of 3 bytes a character, both under the row limit
+  const work = { work: Array.from({ length: 1700 }, (_, i) => ({ module: `module-${i}`, flaw: 'f'.repeat(300) })) };
+  assert.ok(JSON.stringify(work).length > 262144);
+  await c.writeRecord('waiting-work', work);
+  assert.deepEqual((await c.readRecords()).records['waiting-work'].data, work);
+  assert.equal((await c.append('record.put', { key: 'wide', data: '€'.repeat(590 * 1024) }, { key: 'wide-record-1' })).duplicate, false);
+  await assert.rejects(c.append('record.put', { key: 'wide', data: 'x'.repeat(610 * 1024) }, { key: 'wide-record-2' }), (e) => e.status === 413 && /at most 614400/.test(e.message));
+  // any other event is held to its own cap still
+  await assert.rejects(c.append('owner.words', { text: 'x'.repeat(300 * 1024) }, { key: 'wide-words-1' }), (e) => e.status === 413);
+});
+
 test('clock: the object stamps time; a writer may not give one; an import key may (a replay)', async () => {
   const before = Date.now();
   const a = await w('clock').append('slots.set', { number: 2 });
@@ -148,7 +161,7 @@ test('bad events are refused before anything is written', async () => {
   const c = w('bad');
   await assert.rejects(c.append('no.such', {}), (e) => e.status === 400);
   await assert.rejects(c.append('job.opened', { module: 'x' }), (e) => e.status === 400);
-  await assert.rejects(c.append('record.put', { key: 'round', data: 'x'.repeat(300 * 1024) }), (e) => e.status === 413);
+  await assert.rejects(c.append('record.put', { key: 'round', data: 'x'.repeat(700 * 1024) }), (e) => e.status === 413);
   assert.equal((await c.stats()).events, 0);
 });
 
