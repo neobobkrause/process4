@@ -20,6 +20,7 @@ import { meansSideOf } from './means.mjs';
 import { encodeRecord, interfaceRecord } from './iface.mjs';
 import { whileFilesStay } from './ts.mjs';
 import { Fail } from '../util.mjs';
+import { fitReason } from '../noticecomments.mjs';
 
 /**
  * One notice as JSON lines: { notice } (the report, its changed items and told modules written as null), then { changed } for
@@ -27,7 +28,10 @@ import { Fail } from '../util.mjs';
  * their before and after are that item's own (written there as null).
  */
 export function* noticeLines(report) {
-  const { changed, told } = report;
+  // a before and after that no comment holds are left out before they are written (fitReason): a reason that shares them
+  // with its changed item loses them as the item does
+  const changed = report.changed.map(fitReason);
+  const told = report.told.map((t) => ({ ...t, reasons: t.reasons.map(fitReason) }));
   yield JSON.stringify({ notice: { ...report, changed: null, told: null } });
   const index = new Map();
   for (const [i, c] of changed.entries()) {

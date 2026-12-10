@@ -9,7 +9,7 @@ import { loadTree } from './notice/model.mjs';
 import { readNoticeLines } from './notice/notices.mjs';
 import { loadReader, readerVersion } from './notice/ts.mjs';
 import { moduleMeans } from './notice/means.mjs';
-import { describe, noticeSummary, noticeText } from './notice/notice.mjs';
+import { LINE_MAX, cutLine, describe, noticeSummary, noticeTextLines } from './notice/notice.mjs';
 import { check } from './notice/check.mjs';
 import { relatedList } from './notice/related.mjs';
 import { parseBlock } from './github.mjs';
@@ -54,11 +54,10 @@ function readerNote(ctx, tree) {
 }
 
 // A listing in build text 2b, section 6's printed form: each item, its stated kinds and bounds, and the rest of its means.
-// A printed part longer than this is cut, its length said: a product's expanded forms can pass the language's longest string
-// when joined (civicsmith's `actions`, 9 Dec: "Invalid string length"), and no reader reads a line that long. The listing's
-// own data is unchanged; the notice reads it, not this text.
-export const LISTING_LINE_MAX = 20000;
-const cutLine = (s) => (s.length <= LISTING_LINE_MAX ? s : `${s.slice(0, LISTING_LINE_MAX)} … (cut: ${s.length} characters in all)`);
+// A printed part longer than this is cut, its length said (notice.mjs cutLine, as a notice's lines are): a product's expanded
+// forms can pass the language's longest string when joined (civicsmith's `actions`, 9 Dec: "Invalid string length"), and no
+// reader reads a line that long. The listing's own data is unchanged; the notice reads it, not this text.
+export const LISTING_LINE_MAX = LINE_MAX;
 
 /** The listing as lines, each part cut at LISTING_LINE_MAX characters. */
 export function listingLines(l) {
@@ -336,7 +335,7 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
         if (!treeB.byId.has(m)) { ctx.log(`${m} is a new module: its items are new, and nobody is told.`); continue; }
         const r = reports.get(m);
         if (settle(r, (t) => t.user)) r.summary = noticeSummary(r);
-        ctx.log(noticeText(r));
+        for (const line of noticeTextLines(r)) ctx.log(line); // line by line, each cut (notice.mjs cutLine)
         for (const t of r.told) told.push({ module: t.user, kind: 'notice', from: m, merged: n, uses: t.reasons });
       }
     }

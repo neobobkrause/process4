@@ -24,6 +24,19 @@ const P = (n) => ({ k: 'prim', n });
 // through those parts, never through the whole text. A part kept is never changed, so what is worked out for it is kept.
 const KEPT = new WeakSet(); // the parts keep has kept
 const isObj = (v) => !!v && typeof v === 'object';
+/**
+ * Marks a form made outside makeCanon as kept: one read back from a record (iface.mjs), or made from kept parts (notice.mjs
+ * known, byName). Such a form, never changed after, otherwise has its size and fingerprint worked out again along every path
+ * that reaches a shared part, which grows as the number of paths (civicsmith, 10 Dec 2026: three kinds a level to fourteen
+ * levels). Each part is looked at once; a part kept already, and so its own parts, is not walked again.
+ */
+export function settle(c, seen = new Set()) {
+  if (!isObj(c) || KEPT.has(c) || seen.has(c)) return c;
+  seen.add(c);
+  for (const v of Object.values(c)) settle(v, seen);
+  KEPT.add(c);
+  return c;
+}
 const fpOf = new WeakMap();
 const sizeOf = new WeakMap();
 /** A form's fingerprint: equal exactly where the two forms' full JSON texts are equal, worked out part by part. */
@@ -465,6 +478,26 @@ export function render(c, open = true) {
   if (big && !open) return `(a kind of about ${formSize(c)} characters, ${fingerprint(c).slice(0, 12)})`;
   const part = (x) => render(x, !big);
   const wrap = (x) => (x?.k === 'union' || x?.k === 'and' || x?.k === 'fn' ? `(${part(x)})` : part(x));
+  // Opened, its parts are written until what is written passes FORM_TEXT_MAX characters, the rest counted: a kind of many
+  // parts, each short enough to write out, made text of many megabytes, and a notice of a few such items passed the
+  // language's string limit (civicsmith, 10 Dec 2026). The count names the whole kind's fingerprint, so two kinds that differ
+  // only in the parts left out are still told apart. A kind not too large is written whole, as before.
+  let used = 0;
+  const list = (xs, write, sep, formOf = (x) => x) => {
+    const out = [];
+    for (let i = 0; i < xs.length; i++) {
+      if (big && used > FORM_TEXT_MAX) {
+        const rest = xs.slice(i);
+        const size = rest.reduce((n, x) => n + formSize(formOf(x)), 0);
+        out.push(`… and ${rest.length} more part${rest.length === 1 ? '' : 's'} (about ${size} characters, ${fingerprint(c).slice(0, 12)})`);
+        break;
+      }
+      const s = write(xs[i], i);
+      used += s.length;
+      out.push(s);
+    }
+    return out.join(sep);
+  };
   switch (c.k) {
     case 'any': return 'anything';
     case 'prim': return c.n;
@@ -474,23 +507,24 @@ export function render(c, open = true) {
     case 'other': return c.t;
     case 'cycle': return `(${c.t} again)`;
     case 'deep': return `(${c.t})`;
-    case 'union': return c.of.map(part).join(' | ');
-    case 'and': return c.of.map(wrap).join(' & ');
+    case 'union': return list(c.of, part, ' | ');
+    case 'and': return list(c.of, wrap, ' & ');
     case 'arr': return `${c.ro ? 'readonly ' : ''}${wrap(c.of)}[]`;
-    case 'tuple': return `${c.ro ? 'readonly ' : ''}[${c.items.map((i) => `${i.rest ? '...' : ''}${part(i.t)}${i.opt ? '?' : ''}`).join(', ')}]`;
-    case 'params': return `(${c.items.map((i, n) => `${i.rest ? '...' : ''}${i.name ?? 'arg' + n}${i.opt ? '?' : ''}: ${part(i.t)}`).join(', ')})`;
+    case 'tuple': return `${c.ro ? 'readonly ' : ''}[${list(c.items, (i) => `${i.rest ? '...' : ''}${part(i.t)}${i.opt ? '?' : ''}`, ', ')}]`;
+    case 'params': return `(${list(c.items, (i, n) => `${i.rest ? '...' : ''}${i.name ?? 'arg' + n}${i.opt ? '?' : ''}: ${part(i.t)}`, ', ')})`;
     case 'handle': return `handle ${c.name}`;
-    case 'ref': return c.args?.length ? `${c.name}<${c.args.map(part).join(', ')}>` : c.name;
-    case 'fn': return `${c.tparams ? `<${c.tparams.join(', ')}>` : ''}(${c.params.map((p, i) => `${p.rest ? '...' : ''}arg${i}${p.opt ? '?' : ''}: ${part(p.t)}`).join(', ')}) => ${part(c.ret)}`;
-    case 'overloads': return c.of.map(part).join(' & ');
+    case 'ref': return c.args?.length ? `${c.name}<${list(c.args, part, ', ')}>` : c.name;
+    case 'fn': return `${c.tparams ? `<${c.tparams.join(', ')}>` : ''}(${list(c.params, (p, i) => `${p.rest ? '...' : ''}arg${i}${p.opt ? '?' : ''}: ${part(p.t)}`, ', ')}) => ${part(c.ret)}`;
+    case 'overloads': return list(c.of, part, ' & ');
     case 'names': return `names: ${c.names.join(', ')}`;
     // another module's kind as an interface record names it (iface.mjs)
     case 'named': return `${c.cls ? 'instance of ' : ''}${c.name}${c.args?.length ? `<${c.args.join(', ')}>` : ''}`;
     case 'obj': {
-      const parts = Object.entries(c.props).map(([n, p]) => `${p.ro ? 'readonly ' : ''}${n}${p.opt ? '?' : ''}: ${part(p.t)}`);
-      if (c.index) parts.push(...c.index.map((i) => `[key: ${part(i.key)}]: ${part(i.t)}`));
-      if (c.calls) parts.push(...c.calls.map(part));
-      return `{ ${parts.join('; ')} }`;
+      // each part as [its form, how it is written]
+      const parts = Object.entries(c.props).map(([n, p]) => [p, () => `${p.ro ? 'readonly ' : ''}${n}${p.opt ? '?' : ''}: ${part(p.t)}`]);
+      if (c.index) parts.push(...c.index.map((i) => [i, () => `[key: ${part(i.key)}]: ${part(i.t)}`]));
+      if (c.calls) parts.push(...c.calls.map((s) => [s, () => part(s)]));
+      return `{ ${list(parts, (x) => x[1](), '; ', (x) => x[0])} }`;
     }
     default: return JSON.stringify(c);
   }

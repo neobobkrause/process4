@@ -20,6 +20,28 @@ export const cutReason = (r) => {
   return { ...rest, cut: 'its before and after are left out: too large for one comment' };
 };
 
+/** Whether a reason's (or a changed item's) before and after alone pass NOTICE_LIMIT, their text counted no further than that. */
+function wordsPass(r) {
+  let left = NOTICE_LIMIT;
+  const count = (x) => {
+    if (left < 0) return;
+    if (typeof x === 'string') left -= x.length + 2;
+    else if (Array.isArray(x)) for (const v of x) count(v);
+    else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { left -= k.length + 4; count(v); }
+    else left -= String(x).length + 1;
+  };
+  count(r.before);
+  count(r.after);
+  return left < 0;
+}
+
+/**
+ * A reason as it can go into a comment: without its before and after (cutReason) where those alone pass NOTICE_LIMIT, as no
+ * comment holds them; left out before any comment is written, rather than written out to find they do not fit (a reason of
+ * a large kind could hold megabytes of them, civicsmith, 10 Dec 2026). Every other reason as it is.
+ */
+export const fitReason = (r) => (r && !r.whole && (r.before !== undefined || r.after !== undefined) && wordsPass(r) ? cutReason(r) : r);
+
 // One reason in a comment of its own: whole where it fits, else without its before and after; where even that is too
 // large, `whole`, one reason in its place that runs the told module's whole tests. A reason holds its places as the first
 // six and a count (build text 5b), so this guards only a single reason of extreme size, the last of "nothing is refused for
@@ -40,9 +62,12 @@ const fitOne = (r, fits, whole) => [[r], [cutReason(r)]].find(fits) ?? [whole];
 export function jobBlockBodies(dataWith, words, held, added) {
   const fits = (body) => body.length < NOTICE_LIMIT;
   const blockWith = (uses, k = 0) => block(JOB_MARK, { ...dataWith(uses), ...(k ? { uses_parts: k } : {}) }, words);
-  const steps = [[...held, ...added], [...held, ...added.map(cutReason)], [...held, ...added].map(cutReason)];
+  // a reason whose before and after no comment holds goes without them from the first attempt (fitReason)
+  const all = [...held, ...added];
+  const fitted = all.map(fitReason);
+  const steps = [fitted, [...held.map(fitReason), ...added.map(cutReason)], all.map(cutReason)];
   const i = steps.findIndex((uses) => fits(blockWith(uses)));
-  if (i >= 0) return { bodies: [blockWith(steps[i])], cut: i > 0, spilled: 0 };
+  if (i >= 0) return { bodies: [blockWith(steps[i])], cut: i > 0 || fitted.some((r, n) => r !== all[n]), spilled: 0 };
   const uses = steps[2];
   // the block takes the first reasons that fit beside the largest part count it could name
   let k = 0;
@@ -95,7 +120,8 @@ export function noticeParts(from, merged, users) {
   const add = (module, reasons) => { cur.users[module] = withAdded(module, reasons).users[module]; };
   const tryAdd = (module, reasons) => fits(module, reasons) && (add(module, reasons), true);
   start();
-  for (const [module, reasons] of users) {
+  for (const [module, all] of users) {
+    const reasons = all.map(fitReason); // without the before and after no comment holds (fitReason)
     if (tryAdd(module, reasons)) continue;
     if (Object.keys(cur.users).length) { start(); if (tryAdd(module, reasons)) continue; }
     for (const r of reasons) {
