@@ -25,7 +25,7 @@ import { Fail } from './util.mjs';
  * a minute to one repository (below 1: one push every 1/share minutes). With eight jobs, one ARCH, coordinator, ROOT,
  * watcher and PROCESS, four walkers and four lanes, they come to about 95% of each of GitHub's limits (the owner's
  * decision A, 27 Nov 2026): content 76 of 80 a minute and 475 of 500 an hour, points 854 of 900 a minute, pushes 5.69
- * of 6 a minute. The hour: ARCH's 350 holds its own writes and a charge of one job's hour (10) for each job it opens,
+ * of 6 a minute (the minute, the points and the non-job hour flex to the live fleet, below). The hour: ARCH's 350 holds its own writes and a charge of one job's hour (10) for each job it opens,
  * so the jobs' writes are counted there, not again; with the others' 125 that is 475. A job's own 10 an hour leaves room
  * for a job with a failed run and notices (about 13 in its life). Content and points are whole numbers (a share holds
  * whole requests); their rounding is taken up by ARCH's minute and hour, and by the coordinator's minute.
@@ -62,8 +62,7 @@ export const sharesFor = (role, stopped = false) => (stopped && STOPPED_SHARES[r
  * concurrency (the design "flex to actual load", 4 Dec 2026). The static SHARES divide each limit across the PEAK fleet; when
  * fewer sessions are live, a role may safely use more of the per-minute REST-points and content-writes budgets, because any
  * brief overshoot from a stale roster is caught by the reactive backstop (primaryUntil/notBefore reach the whole machine, so
- * it cannot persist). Pushes (a git push gives no header, so pace.mjs has no backstop for them) and the hourly limit (a job's
- * hour is charged to ARCH's, JOB_CHARGE, so flexing a job's hour would decouple it from that charge) are NEVER flexed this way.
+ * it cannot persist). Pushes (a git push gives no header, so pace.mjs has no backstop for them) are NEVER flexed this way.
  * PEAK is the fleet the static shares sum to; BUDGET[m] is that sum (points 854, minute 76 — about 95% of GitHub's 900 and 80).
  * A role's flexed share is static x BUDGET / W, where W sums each present role's static share over the live counts (clamped to
  * [0, peak]; the computing role's own count forced to at least one, so a brand-new session not yet in the roster still counts
@@ -71,16 +70,29 @@ export const sharesFor = (role, stopped = false) => (stopped && STOPPED_SHARES[r
  * exceed peak, so W <= BUDGET and a flexed share is never below the static one; and when every machine divides by the same W,
  * the live sessions' shares sum to exactly BUDGET (<= the limit). An undercounting roster makes W too small on the machine that
  * undercounts, so it over-allocates a per-minute budget — caught by the backstop, so it cannot persistently exceed the limit.
+ *
+ * The hour flexes the same way (the owner's "Decision: the hourly write limit follows the sessions actually running, as the
+ * per-minute limits do", 10 Dec 2026), with two differences. A job is left out: its own 10 an hour never flexes (it is what
+ * ARCH's JOB_CHARGE for each opening stands for) and its count is not in W, since the jobs' hour is inside ARCH's; so
+ * BUDGET.hour is the non-job roles' sum at peak, 475, and W sums the present non-job roles. And the share is a whole number
+ * (floor), so the live sessions' hours sum to at most 475: with no walker and no lane ARCH's is floor(350 x 475 / 403) = 412,
+ * at peak exactly 350. While development is stopped the hour is the LARGER of the borrowed share (STOPPED_SHARES) and the
+ * flexed one, never their sum, so no share is below what either rule alone gives (limits(), `eff`). The borrowed hours
+ * were, and are, above the 475 by themselves (the jobs' 80 is lent though it is inside ARCH's 350: 486 for the standing roles
+ * at peak); the flex adds nothing to a borrowed share, and off the stop the total is never above 475.
  */
 const PEAK = { arch: 1, job: 8, coordinator: 1, root: 1, watcher: 1, walker: 4, process: 1, lane: 4 };
-const FLEX_METRICS = ['minute', 'points'];
-export const BUDGET = Object.fromEntries(FLEX_METRICS.map((m) => [m, Object.entries(PEAK).reduce((n, [r, k]) => n + SHARES[r][m] * k, 0)]));
+const FLEX_METRICS = ['minute', 'points', 'hour'];
+/** The roles a metric is flexed over: every role, but for the hour every role except a job. */
+const flexRoles = (m) => Object.keys(PEAK).filter((r) => m !== 'hour' || r !== 'job');
+export const BUDGET = Object.fromEntries(FLEX_METRICS.map((m) => [m, flexRoles(m).reduce((n, r) => n + SHARES[r][m] * PEAK[r], 0)]));
 export function flexedShare(role, m, live) {
-  if (!live || !FLEX_METRICS.includes(m) || !SHARES[role]) return null;
+  if (!live || !FLEX_METRICS.includes(m) || !SHARES[role] || !flexRoles(m).includes(role)) return null;
   const count = (r) => Math.max(0, Math.min(Number.isFinite(live[r]) ? live[r] : (PEAK[r] ?? 0), PEAK[r] ?? 0));
   let w = 0;
-  for (const r of Object.keys(PEAK)) w += (r === role ? Math.max(count(r), 1) : count(r)) * SHARES[r][m];
-  return w > 0 ? (SHARES[role][m] * BUDGET[m]) / w : null;
+  for (const r of flexRoles(m)) w += (r === role ? Math.max(count(r), 1) : count(r)) * SHARES[r][m];
+  if (!(w > 0)) return null;
+  return m === 'hour' ? Math.floor((SHARES[role][m] * BUDGET[m]) / w) : (SHARES[role][m] * BUDGET[m]) / w;
 }
 
 let stopProbe = null;
@@ -99,7 +111,7 @@ function stoppedNow() {
 let liveProbe = null;
 let liveSeen;
 /**
- * The live fleet (a map role -> live count) used to flex the backstopped per-minute limits, asked only when a request would
+ * The live fleet (a map role -> live count) used to flex the backstopped limits (a minute and an hour), asked only when a request would
  * otherwise wait (p4.mjs sets it from the state service's /statuses view). Null where no roster is available — the PROCESS
  * single-session repository, and products on the GitHub backend — which keeps the static shares (today's safe division).
  */
@@ -232,11 +244,18 @@ const pushWindow = (share) => (share >= 1 ? { ms: MINUTE, count: Math.floor(shar
 function limits(s, { kind, role, slug, now, stopped = false, live = null }) {
   const sh = sharesFor(role, stopped);
   const out = [];
-  // The per-minute backstopped limits (REST points, content writes a minute) flex to the live fleet where a roster is
-  // available; where it is not (live null), the flexed share is null and the static/borrowed share stands. The hourly limit
-  // and pushes are never flexed. `flexed` marks a share whose number moved, for the waiting line.
-  const eff = (m) => { const f = flexedShare(role, m, live); return f == null ? { val: sh[m], flexed: false } : { val: f, flexed: Math.round(f) !== Math.round(sh[m]) }; };
+  // The backstopped limits (REST points, content writes a minute and an hour) flex to the live fleet where a roster is
+  // available; where it is not (live null), the flexed share is null and the static/borrowed share stands. Pushes are never
+  // flexed, nor a job's hour. The hour takes the larger of the borrowed-or-static share and the flexed one, so it is never
+  // below either; a write, ARCH's charge and next-job's room all read this one hour share. `flexed` marks a share whose
+  // number moved, for the waiting line.
+  const eff = (m) => {
+    const f = flexedShare(role, m, live);
+    if (f == null || (m === 'hour' && f <= sh[m])) return { val: sh[m], flexed: false };
+    return { val: f, flexed: Math.round(f) !== Math.round(sh[m]) };
+  };
   const named = (e, tail) => `${Math.round(e.val * 100) / 100}${e.flexed ? ' (flexed to the live fleet)' : ''} ${tail}`;
+  const hour = eff('hour');
   const hourEvents = () => [...s.writes.filter((t) => t > now - HOUR).map((t) => [t, 1]), ...s.charges.filter(([t]) => t > now - HOUR)];
   if (kind === 'read' || kind === 'write') {
     out.push([s.primaryUntil, "GitHub's primary limit (x-ratelimit-remaining 0) until its reset"]);
@@ -252,10 +271,10 @@ function limits(s, { kind, role, slug, now, stopped = false, live = null }) {
     out.push([s.notBefore, "GitHub's refusal (a secondary rate limit) on this machine"]);
     out.push([s.last ? s.last + GAP : 0, 'one second between writes']);
     out.push([roomAt(s.writes.filter((t) => t > now - MINUTE).map((t) => [t, 1]), MINUTE, minute.val, 1), `the ${role} share of content writes, ${named(minute, 'a minute on this machine')}`]);
-    out.push([roomAt(hourEvents(), HOUR, sh.hour, 1), `the ${role} share of content writes, ${sh.hour} an hour on this machine`]);
+    out.push([roomAt(hourEvents(), HOUR, hour.val, 1), `the ${role} share of content writes, ${named(hour, 'an hour on this machine')}`]);
   }
   if (kind === 'charge' || kind === 'room') {
-    out.push([roomAt(hourEvents(), HOUR, sh.hour, JOB_CHARGE), `the ${role} share of content writes, ${sh.hour} an hour (each job opened counts ${JOB_CHARGE})`]);
+    out.push([roomAt(hourEvents(), HOUR, hour.val, JOB_CHARGE), `the ${role} share of content writes, ${named(hour, `an hour (each job opened counts ${JOB_CHARGE})`)}`]);
   }
   if (kind === 'push') {
     const w = pushWindow(sh.pushes);
@@ -329,7 +348,7 @@ export function take({ kind, role = currentRole(), slug = null, file = PACE_FILE
     });
     if (!until) return;
     // a request that would wait asks once (only then, to keep the no-wait path free of roster reads) whether development is
-    // stopped (to borrow the idle jobs' shares, race-free) and what the live fleet is (to flex the backstopped per-minute
+    // stopped (to borrow the idle jobs' shares, race-free) and what the live fleet is (to flex the backstopped
     // limits); it is then judged again on those shares. Both probes cache, so the asks happen at most once on this machine.
     if (!probed) {
       probed = true;

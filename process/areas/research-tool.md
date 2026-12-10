@@ -23,3 +23,6 @@ Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (
 - **civicsmith's overnight tool faults (10 Dec)** — `host-description-10dec.md`: `check` read less of the host description
   than `uses`, missing FormData/File/RequestInit and Node members (fixed, measured: no new refusal); a silent memory kill
   (785); the heap ceiling unmeasured; R2 own channel a real gap. **OPEN: own channel with the owner; the heap ceiling.**
+- **ARCH's fixed hour against a quiet fleet (10 Dec)** — `arch-hour-share-10dec.md`: civicsmith's ARCH waited 414 s and
+  709 s to hand out jobs on its 350 an hour with no walking session or lane. Resolved ("Decision: the hourly write limit
+  follows the sessions actually running, as the per-minute limits do"): the hour flexes to the live fleet, a job's 10 kept.

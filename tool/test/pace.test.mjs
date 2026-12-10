@@ -366,7 +366,7 @@ test('flex: an idle fleet gets a much larger per-minute share, where the static 
     const idle = { arch: 0, coordinator: 1, root: 0, watcher: 0, walker: 0, job: 0, process: 0, lane: 0 };
     assert.equal(Math.round(flexedShare('coordinator', 'points', idle)), BUDGET.points);
     assert.equal(Math.round(flexedShare('coordinator', 'minute', idle)), BUDGET.minute);
-    assert.equal(flexedShare('coordinator', 'hour', idle), null, 'the hour is never flexed');
+    assert.equal(flexedShare('coordinator', 'hour', idle), BUDGET.hour, 'the hour flexes too (10 Dec 2026)');
     assert.equal(flexedShare('coordinator', 'pushes', idle), null, 'pushes are never flexed');
 
     // flex off: the 44th read of a minute waits on the static 43
@@ -409,6 +409,133 @@ test('flex: a full live fleet divides to the static shares, so the aggregate sta
   // an OVERcounting roster is clamped to the peak, so a flexed share never drops below the static one
   const over = { arch: 9, coordinator: 9, root: 9, watcher: 9, walker: 99, job: 99, process: 9, lane: 99 };
   for (const role of Object.keys(SHARES)) assert.ok(flexedShare(role, 'points', over) >= SHARES[role].points - 1e-9, role);
+});
+
+// The owner's "Decision: the hourly write limit follows the sessions actually running, as the per-minute limits do" (10 Dec
+// 2026): the hour flexes over the non-job roles (475 at peak), floored; a job's own 10 and ARCH's charge of 10 never flex.
+const NONJOB = { arch: 1, coordinator: 1, root: 1, watcher: 1, walker: 4, process: 1, lane: 4 };
+test('hour flex: no walker and no lane gives ARCH 412; the peak fleet gives exactly the static shares, summing to 475', () => {
+  assert.equal(BUDGET.hour, 475);
+  const quiet = { ...NONJOB, job: 8, walker: 0, lane: 0 };
+  const got = Object.fromEntries(Object.keys(NONJOB).map((r) => [r, flexedShare(r, 'hour', quiet)]));
+  // an absent role asking counts itself once, so a walker or a lane reads 10 (W = 412)
+  assert.deepEqual(got, { arch: 412, coordinator: 22, root: 4, watcher: 2, walker: 10, process: 33, lane: 10 });
+  assert.ok(got.arch + got.coordinator + got.root + got.watcher + got.process <= 475);
+  // the jobs' count does not move the hour (their writes are inside ARCH's), and a job's own hour never flexes
+  for (const job of [0, 3, 8, 99]) assert.equal(flexedShare('arch', 'hour', { ...quiet, job }), 412);
+  for (const live of [quiet, { ...NONJOB, job: 8 }, { job: 1 }, {}]) assert.equal(flexedShare('job', 'hour', live), null);
+  assert.equal(JOB_CHARGE, 10);
+  // the peak fleet, an overcounting roster, and a roster naming no role (each taken at its peak): exactly the static shares
+  for (const live of [{ ...NONJOB, job: 8 }, { arch: 9, coordinator: 9, root: 9, watcher: 9, walker: 99, job: 99, process: 9, lane: 99 }, {}]) {
+    let total = 0;
+    for (const [r, k] of Object.entries(NONJOB)) { assert.equal(flexedShare(r, 'hour', live), SHARES[r].hour, r); total += k * flexedShare(r, 'hour', live); }
+    assert.equal(total, 475);
+  }
+  // whichever mix is live: whole numbers, never below the static share, the live sessions never over 475 together
+  for (const walker of [0, 1, 4]) for (const lane of [0, 2, 4]) for (const process of [0, 1]) for (const arch of [0, 1]) {
+    const live = { arch, coordinator: 1, root: 1, watcher: 1, walker, process, lane, job: 5 };
+    let total = 0;
+    for (const r of Object.keys(NONJOB)) {
+      const f = flexedShare(r, 'hour', live);
+      assert.ok(Number.isInteger(f) && f >= SHARES[r].hour, `${r} ${f}`);
+      total += live[r] * f;
+    }
+    assert.ok(total <= 475, `${JSON.stringify(live)}: ${total}`);
+  }
+  // a roster that leaves out the lanes and PROCESS (the lanes record unread): both are then taken at their peak
+  assert.equal(flexedShare('arch', 'hour', { arch: 1, coordinator: 1, root: 1, watcher: 1, job: 8, walker: 0 }), 378);
+});
+
+test('hour flex: the lanes are counted from the lanes record; a failed or absent read leaves them at their peak', () => {
+  const st = { roles: { arch: { session: 'a' }, coordinator: { session: 'c' }, root: { session: 'r' }, watcher: { session: 'w' } }, counts: { open_jobs: 8, walk_sessions: 0 } };
+  const lane = (name, live) => ({ name, session: live ? `s-${name}` : null, live });
+  const arch = (lanes, m = 'hour') => flexedShare('arch', m, liveFleet(st, lanes));
+  // no live lane (an empty record, or only ended ones), no walker; PROCESS is always taken as present: 350 x 475 / 403
+  assert.equal(arch({ lanes: [] }), 412);
+  assert.equal(arch({ lanes: [lane('a', false), lane('b', false)] }), 412);
+  assert.equal(liveFleet(st, { lanes: [] }).lane, 0);
+  // each live lane lowers it: W = 403 + 9 a lane; more than four are clamped to the peak
+  assert.equal(arch({ lanes: [lane('a', true), lane('b', false)] }), Math.floor((350 * 475) / 412));
+  assert.equal(arch({ lanes: [lane('a', true)] }), 403);
+  assert.equal(arch({ lanes: [lane('a', true), lane('b', true)] }), 394);
+  assert.equal(arch({ lanes: ['a', 'b', 'c', 'd', 'e'].map((n) => lane(n, true)) }), 378);
+  // the read failed, the record is absent or garbled: lanes left out of the roster, taken at their peak
+  for (const bad of [undefined, null, {}, { lanes: 'none' }, { lanes: [null] }, []]) {
+    assert.equal('lane' in liveFleet(st, bad), false);
+    assert.equal(arch(bad), 378);
+  }
+  // the same counts feed the minute and the points
+  const w = (m, lanes) => ['arch', 'coordinator', 'root', 'watcher', 'process'].reduce((n, r) => n + SHARES[r][m], 0) + 8 * SHARES.job[m] + lanes * SHARES.lane[m];
+  for (const m of ['minute', 'points']) {
+    assert.ok(Math.abs(arch({ lanes: [] }, m) - (SHARES.arch[m] * BUDGET[m]) / w(m, 0)) < 1e-9, m);
+    assert.ok(Math.abs(arch(undefined, m) - (SHARES.arch[m] * BUDGET[m]) / w(m, 4)) < 1e-9, m);
+    assert.ok(arch({ lanes: [] }, m) > arch({ lanes: [lane('a', true)] }, m) && arch({ lanes: [lane('a', true)] }, m) > arch(undefined, m), m);
+  }
+});
+
+test('hour flex: a write, ARCH\'s charge and next-job\'s room all use the one flexed hour; a failed roster keeps the static one', () => {
+  const quiet = { ...NONJOB, job: 8, walker: 0, lane: 0 };
+  const fill = (n) => { const f = file(); writeFileSync(f, JSON.stringify({ charges: [[T0 - 45 * 60000, n]] })); return f; };
+  const go = (kind, f, role = 'arch') => { const c = clock(); take({ kind, role, file: f, nowMs: c.nowMs, wait: c.wait, say: c.say }); return c; };
+  try {
+    for (const probe of [null, () => { throw new Error('no roster'); }, () => null]) {
+      setLiveProbe(probe);
+      // the static 350: 340 used leaves room for one opening, 341 does not, for the charge and for the room alike
+      for (const kind of ['room', 'charge']) {
+        assert.deepEqual(go(kind, fill(340)).waits, []);
+        const c = go(kind, fill(341));
+        assert.equal(c.waits.length, 1);
+        assert.match(c.said[0], /arch share of content writes, 350 an hour \(each job opened counts 10\)/);
+      }
+      assert.match(go('write', fill(350)).said[0], /arch share of content writes, 350 an hour on this machine/);
+    }
+    setLiveProbe(() => quiet);
+    // flexed to 412: where the static share would wait, neither waits; at 403 both wait, naming the same share
+    for (const used of [341, 400, 402]) for (const kind of ['room', 'charge']) assert.deepEqual(go(kind, fill(used)).waits, [], `${kind} ${used}`);
+    for (const kind of ['room', 'charge']) {
+      const c = go(kind, fill(403));
+      assert.equal(c.waits.length, 1, kind);
+      assert.match(c.said[0], /arch share of content writes, 412 \(flexed to the live fleet\) an hour \(each job opened counts 10\)/);
+    }
+    // what room allows the charge takes: ten openings from 312 fill the hour to 412 with no wait, the eleventh waits
+    const f = fill(312);
+    const c = clock();
+    for (let i = 0; i < 10; i++) { take({ kind: 'room', role: 'arch', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say }); take({ kind: 'charge', role: 'arch', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say }); }
+    assert.deepEqual(c.waits, []);
+    take({ kind: 'room', role: 'arch', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    assert.equal(c.waits.length, 1);
+    // a write reads the same hour
+    assert.deepEqual(go('write', fill(411)).waits, []);
+    assert.match(go('write', fill(412)).said[0], /arch share of content writes, 412 \(flexed to the live fleet\) an hour on this machine/);
+    // a job's own hour stays 10 under the same roster
+    assert.deepEqual(go('write', fill(9), 'job').waits, []);
+    assert.match(go('write', fill(10), 'job').said[0], /job share of content writes, 10 an hour on this machine/);
+  } finally {
+    setLiveProbe(null);
+  }
+});
+
+test('hour flex while stopped: the larger of the borrowed and the flexed hour, never their sum, never below either', () => {
+  const fill = (n) => { const f = file(); writeFileSync(f, JSON.stringify({ charges: [[T0 - 45 * 60000, n]] })); return f; };
+  const go = (f) => { const c = clock(); take({ kind: 'write', role: 'arch', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say }); return c; };
+  try {
+    setStopProbe(() => true);
+    assert.equal(STOPPED_SHARES.arch.hour, 418);
+    // no walker, no lane: flexed 412 is below the borrowed 418, which stands (and is not named as flexed)
+    setLiveProbe(() => ({ ...NONJOB, job: 0, walker: 0, lane: 0 }));
+    assert.deepEqual(go(fill(417)).waits, []);
+    assert.match(go(fill(418)).said[0], /arch share of content writes, 418 an hour on this machine/);
+    // ARCH and the coordinator alone: flexed floor(350 x 475 / 369) = 450 is above the borrowed 418, and stands alone
+    setLiveProbe(() => ({ arch: 1, coordinator: 1, root: 0, watcher: 0, walker: 0, process: 0, lane: 0, job: 0 }));
+    assert.deepEqual(go(fill(449)).waits, []);
+    assert.match(go(fill(450)).said[0], /arch share of content writes, 450 \(flexed to the live fleet\) an hour on this machine/);
+    // the roster failing while stopped: the borrowed share, as before
+    setLiveProbe(() => { throw new Error('no roster'); });
+    assert.match(go(fill(418)).said[0], /arch share of content writes, 418 an hour on this machine/);
+  } finally {
+    setStopProbe(null);
+    setLiveProbe(null);
+  }
 });
 
 test('flex: undercount cannot persistently exceed — pushes ignore the roster, and the backstop still clamps an over-allocation', () => {
@@ -457,7 +584,7 @@ test('liveFleet maps the /statuses view to live counts, and is null-safe (static
     liveFleet({ roles: { coordinator: { session: 'x' }, arch: { session: 'y' } }, counts: { open_jobs: 3, walk_sessions: 2 } }),
     { arch: 1, coordinator: 1, root: 0, watcher: 0, job: 3, walker: 2 },
   );
-  // roles the view does not resolve (lanes, PROCESS) are left out, so pace.mjs takes them at their peak (conservative)
+  // PROCESS, and the lanes where no lanes record is given, are left out, so pace.mjs takes them at their peak (conservative)
   const m = liveFleet({ roles: {}, counts: {} });
   assert.deepEqual(m, { arch: 0, coordinator: 0, root: 0, watcher: 0 });
 });
