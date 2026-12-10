@@ -1,14 +1,11 @@
 # Research area: the tool
 Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (resolved or superseded; read on demand).
 
-- **Listing crashed on kinds reached by many paths ("Invalid string length")** — civicsmith 7-8 Dec: actions (PR 2103),
-  conformance (2095), consequences (2098) at canon.mjs:107 after `ready`. Cause, reproduced on a made-up product (14 levels
-  of 3 kinds, each naming the next level's): `canonObject` walked each kind once per path (12 levels: 69 s) and the union
-  key `JSON.stringify` passed V8's string limit. Fixed on the owner's "Decision: A" (8 Dec): a kind's form kept per depth;
-  forms compared, ordered and searched part by part; a named kind over 64 KB written by its name. 12 levels: 0.24 s; the
-  notice-proof product's means byte-identical; notice-proof 10/10, fast suite pass. Again 9 Dec (monitoring, link-sweep;
-  canon.mjs:486 `render`, from `describe`): an UNNAMED kind over 64 KB was still written out along every path. Since 10 Dec
-  it is written one level deep, its parts as large by size and fingerprint (a display text only; forms compare unchanged).
+- **Listing crashed on kinds reached by many paths ("Invalid string length")** — civicsmith 7-8 Dec (actions, conformance,
+  consequences; canon.mjs:107): each kind walked once per path, the union key past V8's string limit. Fixed ("Decision: A",
+  8 Dec): forms kept per depth, compared part by part, a named kind over 64 KB written by its name (12 levels 69 s to
+  0.24 s). Again 9 Dec (monitoring, link-sweep; `render`): an unnamed kind over 64 KB was still written along every path;
+  since 10 Dec written one level deep, large parts by size and fingerprint (display only; forms compare unchanged).
 
 - **A store read over 1 MB failed (ENOBUFS), and export does not fit civicsmith's log** — measured 7 Dec at civicsmith's
   restart: spawnSync's 1 MB default broke `state export`; fixed (maxBuffer). The 525 MB event log still cannot be exported
