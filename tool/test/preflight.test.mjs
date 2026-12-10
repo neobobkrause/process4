@@ -284,17 +284,27 @@ test('the preflight says as notify does of a change that only accepts more: no p
     { module: 'orders', row: { k: 'use', v: { provider: 'dates', item: 'parseDay', type: 'call' } } },
   ];
   const said = (changed) => { const t = wouldTell('dates', changed, rows); return { byItem: [...t.byItem.keys()], any: [...t.any.keys()], wild: t.wild, only: t.acceptsMoreOnly }; };
-  const more = { item: 'parseDay', words: ['accepts more'] };
+  const more = { item: 'parseDay', words: ['accepts more'], inPlace: true };
   // every changed item only accepts more: its users by their uses (notify asks the type checker), and the places that
   // read its files
   assert.deepEqual(said([more]), { byItem: ['orders'], any: ['reader', 'starter'], wild: [], only: true });
-  assert.deepEqual(said([more, { item: 'formatDay', words: ['accepts more'] }]), { byItem: ['orders'], any: ['reader', 'starter'], wild: [], only: true });
+  assert.deepEqual(said([more, { item: 'formatDay', words: ['accepts more'], inPlace: true }]), { byItem: ['orders'], any: ['reader', 'starter'], wild: [], only: true });
   // any other word, on that item or on another: as before
   const before = { byItem: ['orders'], any: ['loose', 'reader', 'starter', 'early'], wild: ['wild'], only: false };
+  // accepting more that is not shown to be in place (a parameter added; a record that does not say): as before
+  assert.deepEqual(said([{ item: 'parseDay', words: ['accepts more'] }]), before);
+  assert.deepEqual(said([more, { item: 'formatDay', words: ['accepts more'] }]), before);
   assert.deepEqual(said([{ item: 'parseDay', words: ['accepts more', 'hands back differently'] }]), before);
   assert.deepEqual(said([{ item: 'parseDay', words: ['cannot stand in'] }]), before);
   assert.deepEqual(said([{ item: 'parseDay', words: ['bound changed'] }]), before);
   assert.deepEqual(said([more, { item: 'formatDay', words: ['removed'] }]), before);
+  // the comparison of two records carries it: a parameter's kind widened is in place, a parameter added is not
+  const rec = (items) => ({ f: { kind: 'function', accepts: { k: 'params', items }, handsBack: { k: 'prim', n: 'number' }, bounds: [] } });
+  const text = { k: 'prim', n: 'string' }, num = { k: 'prim', n: 'number' };
+  const cmp = (b, a) => compareRecords(rec(b), rec(a)).changed.map((c) => [c.words, c.inPlace ?? false]);
+  assert.deepEqual(cmp([{ t: text }], [{ t: { k: 'union', of: [num, text] } }]), [[['accepts more'], true]]);
+  assert.deepEqual(cmp([{ t: text }], [{ t: text }, { t: num, opt: true }]), [[['accepts more'], false]]);
+  assert.deepEqual(cmp([{ t: text }], [{ t: text, opt: true }]), [[['accepts more'], false]]);
   // no changed item: as before
   assert.deepEqual(said([]), { ...before, byItem: [] });
 });

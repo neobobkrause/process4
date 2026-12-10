@@ -296,14 +296,77 @@ function askerOf(b, a) {
  * declared change, a new type error in its code, its kind, a message's channel and every other word tell every user.
  */
 const TYPE_WORDS = new Set(['accepts more', 'cannot stand in', 'hands back differently', 'may now be missing']);
+/** Whether a written form holds a function or an object written out, at any depth. */
+function holdsFnOrObj(c, seen = new Set()) {
+  if (!c || typeof c !== 'object' || seen.has(c)) return false;
+  seen.add(c);
+  if (!Array.isArray(c) && ['fn', 'obj', 'overloads', 'params'].includes(c.k)) return true;
+  return Object.values(c).some((x) => holdsFnOrObj(x, seen));
+}
+
 /**
- * Whether a changed item's words are `accepts more` alone (the owner's "Decision: a change that only accepts more tells no
- * one through places outside the standard", 10 December 2026): what it accepts is wider and nothing else of its means
- * differs, so no existing use of it, readable or not, can break. Any other word beside it (`hands back differently`,
- * `cannot stand in`, `bound changed`, `meaning changed` of a named or declared item, `removed`, a name that resolves anew,
- * and the rest) is another change, and tells as before. `words` is the item's `changes` (notify) or `words` (the pre-flight).
+ * Whether what is accepted widened in place: `nu` takes everything `old` took (standsIn said so) and no existing call or
+ * hand-over of the item can behave otherwise for it (the owner's decision of 10 Dec 2026, narrowed so that it is sound:
+ * an added optional parameter reads `accepts more`, yet a function handed on to `map` is then given a second argument;
+ * process/research/precision-26nov/misses.md, section 5). True only where the two forms have the same build and only the
+ * kinds of existing places widened:
+ * - a parameter list (or a fixed list): the same number of parameters, each as required, optional or rest as before, each
+ *   one's kind widened in place; the same type parameters;
+ * - an object written out: the same members by name, each as optional and as read-only as before, each one's kind widened
+ *   in place; the same index members and call forms (a member added, even optional, may meet a member an existing value
+ *   already carries under that name);
+ * - a list or a promise: what it holds widened in place;
+ * - a union that keeps every member it had and gains members that hold no function and no object written out; and a
+ *   member-less kind widened to another (`'a'` to `string`), or to any value, where no function is among what was accepted;
+ * - a function accepted (a callback), overloads, handles, generics and every other form: only the same form.
+ * Anything else, a form missing on either side included, is not shown to be in place, and tells as before.
  */
-export const onlyAcceptsMore = (words) => Array.isArray(words) && words.length > 0 && words.every((w) => w === 'accepts more');
+export function widensInPlace(old, nu) {
+  if (old == null || nu == null) return false;
+  if (same(old, nu)) return true;
+  const list = (oi, ni) => Array.isArray(oi) && Array.isArray(ni) && oi.length === ni.length
+    && oi.every((x, i) => !!x.opt === !!ni[i].opt && !!x.rest === !!ni[i].rest && widensInPlace(x.t, ni[i].t));
+  if (old.k === 'union' || nu.k === 'union') {
+    const om = old.k === 'union' ? old.of : [old], nm = nu.k === 'union' ? nu.of : [nu];
+    if (!Array.isArray(om) || !Array.isArray(nm)) return false;
+    const kept = om.every((m) => nm.some((x) => same(m, x)));
+    return kept && nm.filter((x) => !om.some((m) => same(m, x))).every((x) => !holdsFnOrObj(x));
+  }
+  if (!holdsFnOrObj(old) && !holdsFnOrObj(nu)) return standsIn(old, nu);
+  if (old.k !== nu.k) return false;
+  switch (old.k) {
+    case 'params':
+    case 'tuple':
+      return !!old.ro === !!nu.ro && JSON.stringify(old.tparams ?? null) === JSON.stringify(nu.tparams ?? null) && list(old.items, nu.items);
+    case 'obj': {
+      if (!old.props || !nu.props || !same(old.index ?? null, nu.index ?? null) || !same(old.calls ?? null, nu.calls ?? null)) return false;
+      const on = Object.keys(old.props).sort(), nn = Object.keys(nu.props).sort();
+      if (on.length !== nn.length || on.some((x, i) => x !== nn[i])) return false;
+      return on.every((x) => !!old.props[x].opt === !!nu.props[x].opt && !!old.props[x].ro === !!nu.props[x].ro && widensInPlace(old.props[x].t, nu.props[x].t));
+    }
+    case 'arr':
+      return !!old.ro === !!nu.ro && widensInPlace(old.of, nu.of);
+    case 'promise':
+      return widensInPlace(old.of, nu.of);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether a changed item only accepts more, in place (the owner's "Decision: a change that only accepts more tells no one
+ * through places outside the standard", 10 December 2026): its words are `accepts more` alone, and the comparison showed
+ * the widening to be in place (`inPlace`, compareItem by widensInPlace), so no existing use of it, readable or not, can
+ * break or behave otherwise. Any other word beside it (`hands back differently`, `cannot stand in`, `bound changed`,
+ * `meaning changed` of a named or declared item, `removed`, a name that resolves anew, and the rest) is another change; and
+ * an item that accepts more otherwise (a parameter added, even optional or rest; a required one made optional; an overload
+ * added; a member added to an accepted object) is not exempt: each tells as before. `c` is a changed item of notify
+ * (`changes`) or of the pre-flight (`words`); one that carries no `inPlace` is not exempt.
+ */
+export const onlyAcceptsMore = (c) => {
+  const words = c?.changes ?? c?.words;
+  return c?.inPlace === true && Array.isArray(words) && words.length > 0 && words.every((w) => w === 'accepts more');
+};
 /** The changed items, of changedItems, whose change is to their stated types alone. */
 const TYPE_ONLY = new WeakSet();
 /**
@@ -469,9 +532,15 @@ export function compareItem(b, a, { conversion = false } = {}) {
   // Where the written forms differ, the type checker is asked about the declarations themselves (makeSame): a part it
   // finds the same is unchanged (a kind's name given or dropped, a type parameter renamed).
   const isSame = askerOf(b, a);
+  // whether what it accepts, where it differs, only widened in place (widensInPlace); an added overload did not
+  let inPlace = false;
   if (pb && pa && (ba?.k === 'overloads' || a.accepts?.k === 'overloads') && pb.length < pa.length && pb.every((x, i) => pa[i] === x)) differ('accepts more', render(ba), render(a.accepts));
   else {
-    if (!same(ba ?? null, a.accepts ?? null) && !isSame?.('accepts')) differ(standsIn(ba ?? null, a.accepts ?? null) ? 'accepts more' : 'cannot stand in', ba, a.accepts, (u) => (u ? render(u) : 'nothing'));
+    if (!same(ba ?? null, a.accepts ?? null) && !isSame?.('accepts')) {
+      const more = standsIn(ba ?? null, a.accepts ?? null);
+      inPlace = more && widensInPlace(ba ?? null, a.accepts ?? null);
+      differ(more ? 'accepts more' : 'cannot stand in', ba, a.accepts, (u) => (u ? render(u) : 'nothing'));
+    }
     if (!same(bh ?? null, a.handsBack ?? null) && !isSame?.('handsBack')) differ('hands back differently', bh, a.handsBack, (u) => (u ? render(u) : 'nothing'));
   }
   // A message's channel (`@message stdin`) is part of what it hands back (build text 2b).
@@ -491,7 +560,7 @@ export function compareItem(b, a, { conversion = false } = {}) {
   // November); an error gone is none: stating a type where the checker read any value takes away its "implicitly has an
   // 'any' type" (civicsmith, 26 Nov 2026: such a conversion told every module importing it).
   if (newTypeError(b, a)) differ('type error in its code', b.typeErrors ?? [], a.typeErrors);
-  return parts.length ? { parts, why: whys.join('; ') } : null;
+  return parts.length ? { parts, why: whys.join('; '), ...(inPlace ? { inPlace: true } : {}) } : null;
 }
 
 /**
@@ -701,7 +770,7 @@ export function changedItems(treeB, treeA, moduleId, { named = [], conversion = 
     if (!b) { fresh.push(item); continue; }
     const c = compareItem(b, a, { conversion });
     if (!c) continue;
-    const x = { module: moduleId, item, found: 'means', changes: c.parts, tells: true, why: null, words: c.why, ...partsThatDiffer(b, a, c.parts) };
+    const x = { module: moduleId, item, found: 'means', changes: c.parts, tells: true, why: null, words: c.why, ...(c.inPlace ? { inPlace: true } : {}), ...partsThatDiffer(b, a, c.parts) };
     if (c.parts.every((w) => TYPE_WORDS.has(w)) && (b.message ?? null) === (a.message ?? null)) TYPE_ONLY.add(x);
     out.push(x);
   }
@@ -864,9 +933,9 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
   const itemsOf = (m) => byModule.get(m).map((c) => c.item);
   const anyChange = (m) => (itemsOf(m).length ? `${itemsOf(m).join(', ')} changed` : `its files changed, though no item's means did`);
   // The changed items a place outside the standard and an order fault hear of (point 3): every one but an item that only
-  // accepts more (onlyAcceptsMore). Where a module's every changed item only accepts more, they are told as where no item
+  // accepts more, in place (onlyAcceptsMore). Where a module's every changed item only accepts more, they are told as where no item
   // changed: only a place that reads its files by path or starts its program hears (CONTENT_RULES).
-  const heardOf = (m) => byModule.get(m).filter((c) => !onlyAcceptsMore(c.changes)).map((c) => c.item);
+  const heardOf = (m) => byModule.get(m).filter((c) => !onlyAcceptsMore(c)).map((c) => c.item);
   const hitsOf = new Map();
   // A conversion's merge tells no place outside the standard and no module with no uses file of any change to the
   // provider's files (point 3) while no item of the provider changed: its statement that it changes no behaviour stands

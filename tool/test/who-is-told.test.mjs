@@ -297,13 +297,15 @@ test('a conversion\'s merge tells no module by point 3; an ordinary job\'s merge
   assert.deepEqual(conv2.told.find((t) => t.user === 'orders').reasons.map((x) => x.item ?? x.found), ['LIMIT']);
 });
 
-test('a change that only accepts more tells no place outside the standard and no order fault; any other change, a declared meaning and a file read by path still tell them (the owner\'s decision of 10 Dec 2026)', () => {
+test('a change that only widens the kinds of what is already accepted tells no place outside the standard and no order fault; accepting more otherwise, any other change, a declared meaning and a file read by path still tell them (the owner\'s decision of 10 Dec 2026)', () => {
   // early, before dates in the order, calls dates: an order fault. loose calls it untyped: places that may refer to its
   // providers (`^`), and one written here as naming dates. reader reads a file of dates by a path (S5).
+  const OF = '/** @param {{ day: number }} o @returns {number} */\nexport function dayOf(o) { return Number(o.day); }\n';
   const made = withUsesFiles(files({
     'process/modules/order.txt': 'early\ndates\norders\nreport\nloose\nreader\n',
     'process/modules/early.json': entry('early'), 'process/modules/loose.json': entry('loose'), 'process/modules/reader.json': entry('reader'),
     'src/dates/table.json': '{}\n',
+    'src/dates/index.mjs': DATES() + OF,
     'src/early/index.mjs': "import { formatDay } from '../dates/index.mjs';\n/** @returns {string} */\nexport const e = () => formatDay(1);\n",
     'src/loose/index.mjs': "import { parseDay } from '../dates/index.mjs';\nexport function l(x) { return parseDay(x); }\n",
     'src/reader/index.mjs': "import { readFileSync } from 'node:fs';\n/** @returns {string} */\nexport const t = () => readFileSync('src/dates/table.json', 'utf8');\n",
@@ -318,7 +320,8 @@ test('a change that only accepts more tells no place outside the standard and no
   const how = (r) => Object.fromEntries(r.told.map((t) => [t.user, [...new Set(t.reasons.filter((x) => x.outside || x.orderFault).map((x) => (x.outside ? `outside ${x.outside.split(' ')[0]}` : 'order fault')))].sort()]).filter(([, v]) => v.length));
   const words = (r) => r.changed.map((c) => `${c.item}: ${c.changes}`);
   const wider = DATES().replace('@param {string} text', '@param {string | number} text');
-  const dates = (text) => ({ 'src/dates/index.mjs': text });
+  const dates = (text, of = OF) => ({ 'src/dates/index.mjs': text + of });
+  const all = { early: ['order fault'], loose: ['outside R1', 'outside R2', 'outside S4'], reader: ['outside S5'] };
   // only `accepts more`: the places and the order fault have nothing to hear; the place reading a file by path hears of
   // any change to the provider's files, as before
   const more = run(dates(wider));
@@ -328,8 +331,25 @@ test('a change that only accepts more tells no place outside the standard and no
   const both = run(dates(wider.replace('@param {number} n', '@param {number | bigint} n')));
   assert.deepEqual(words(both), ['formatDay: accepts more', 'parseDay: accepts more']);
   assert.deepEqual(how(both), { reader: ['outside S5'] });
+  // a member of an accepted object widened: in place too
+  const member = run(dates(DATES(), OF.replace('{ day: number }', '{ day: number | string }')));
+  assert.deepEqual(words(member), ['dayOf: accepts more']);
+  assert.deepEqual(how(member), { reader: ['outside S5'] });
+  // accepting more otherwise is not exempt, as an existing hand-over or value may behave otherwise (a function handed to
+  // `map` is given a second argument; a value may already carry a member of the new name): a parameter added, optional; a
+  // required parameter made optional; an optional member added to an accepted object. All are told as before
+  const added = run(dates(DATES().replace(' * @param {string} text', ' * @param {string} text\n * @param {number} [base]').replace('parseDay(text)', 'parseDay(text, base)')));
+  assert.deepEqual(words(added), ['parseDay: accepts more']);
+  assert.deepEqual(how(added), all);
+  const optional = run(dates(DATES().replace('@param {string} text', '@param {string} [text]')));
+  assert.deepEqual(words(optional), ['parseDay: accepts more']);
+  assert.deepEqual(how(optional), all);
+  const grown = run(dates(DATES(), OF.replace('{ day: number }', '{ day: number, month?: number }')));
+  assert.deepEqual(words(grown), ['dayOf: accepts more']);
+  assert.deepEqual(how(grown), all);
+  // one item widened in place and another accepting more otherwise: told
+  assert.deepEqual(how(run(dates(wider, OF.replace('{ day: number }', '{ day: number, month?: number }')))), all);
   // one item only accepts more and another hands back differently: an item changed otherwise, so all are told
-  const all = { early: ['order fault'], loose: ['outside R1', 'outside R2', 'outside S4'], reader: ['outside S5'] };
   const mixed = run(dates(wider.replace('@param {number} n @returns {string}', '@param {number} n @returns {string | null}')));
   assert.deepEqual(words(mixed), ['formatDay: hands back differently', 'parseDay: accepts more']);
   assert.deepEqual(how(mixed), all);
@@ -352,11 +372,11 @@ test('a change that only accepts more tells no place outside the standard and no
     assert.deepEqual(how(meant), all);
   }
   // an item removed beside it
-  const gone = run(dates(wider.slice(0, wider.indexOf('/** @param {number} n'))));
-  assert.deepEqual(words(gone), ['formatDay: removed', 'parseDay: accepts more']);
+  const gone = run(dates(wider.slice(0, wider.indexOf('/** @param {number} n')), ''));
+  assert.deepEqual(words(gone), ['dayOf: removed', 'formatDay: removed', 'parseDay: accepts more']);
   assert.deepEqual(how(gone), all);
   // a new item alone is no changed item: as before, only the place reading by path hears
-  const fresh = run(dates(`${DATES()}/** @returns {number} */\nexport const more = () => 1;\n`));
+  const fresh = run(dates(DATES(), `${OF}/** @returns {number} */\nexport const more = () => 1;\n`));
   assert.deepEqual([fresh.changed, fresh.fresh], [[], ['more']]);
   assert.deepEqual(how(fresh), { reader: ['outside S5'] });
 });
