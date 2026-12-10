@@ -16,12 +16,17 @@ const json = (v, status = 200) => new Response(JSON.stringify(v), { status, head
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async (text) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 const MAX_BODY = 256 * 1024; // one event; a Durable Object's SQLite takes at most 2 MB in a row
+// A shared-state record (record.put) is written whole, as one event, each time it changes: civicsmith's waiting-work record
+// passed MAX_BODY on 10 Dec (269,024 characters) and every notice run that adds to it was refused. A record may be larger,
+// kept under the row limit at 3 bytes a character (600 KB of characters, at most 1.8 MB, in the event's row and the record's).
+const MAX_RECORD = 600 * 1024;
+const maxBody = (kind) => (kind === 'record.put' ? MAX_RECORD : MAX_BODY);
 // The most bytes a POST may carry, refused (413) before it is read whole: one event's body is checked after parsing, in
-// characters (MAX_BODY), and a character is at most 3 bytes in UTF-8, so a body the event check takes fits; the margin is the
+// characters (maxBody), and a character is at most 3 bytes in UTF-8, so a body the event check takes fits; the margin is the
 // event's key, kind, actor and time, or the other POSTs' small inputs (a retirement's 500 module names). A POST read whole and
 // parsed before any check let one oversized request take the isolate's memory.
-const MAX_REQUEST = 3 * MAX_BODY + 64 * 1024;
-const OVER = `the request is over ${MAX_REQUEST} bytes; an event's body is at most ${MAX_BODY}`;
+const MAX_REQUEST = 3 * MAX_RECORD + 64 * 1024;
+const OVER = `the request is over ${MAX_REQUEST} bytes; an event's body is at most ${MAX_BODY} (a record's, ${MAX_RECORD})`;
 // A request's text, read only where it fits MAX_REQUEST: refused at once by its content-length, and otherwise (no length
 // given, or one not kept to) read a chunk at a time and stopped as soon as it is over. Null where it is too large.
 async function boundedText(req) {
@@ -308,7 +313,7 @@ export class P4StateProduct extends DurableObject {
     if (kind === 'uses.current') return json({ error: 'uses.current is written by the object itself, once it has checked the set' }, 403);
     if (input.at && role !== 'import') return json({ error: 'only an import key may give an event its time; the object stamps it' }, 403);
     const text = JSON.stringify(body);
-    if (text.length > MAX_BODY) return json({ error: `the body is ${text.length} bytes; at most ${MAX_BODY}` }, 413);
+    if (text.length > maxBody(kind)) return json({ error: `the body is ${text.length} bytes; at most ${maxBody(kind)}` }, 413);
     const hash = await sha256(JSON.stringify([kind, text, actor]));
     // From here to the end nothing awaits: the check, the insert, the fold and the snapshot are one synchronous step,
     // which the object runs alone, so concurrent writers cannot interleave inside it.
