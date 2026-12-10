@@ -155,6 +155,33 @@ interface Blob {
   stream(): ReadableStream<Uint8Array>;
 }
 declare var Blob: { prototype: Blob; new (blobParts?: readonly (ArrayBuffer | ArrayBufferView | Blob | string)[], options?: { type?: string; endings?: 'transparent' | 'native' }): Blob };
+// The File API's File, Node 22's and workerd's global (globals.html#class-file, buffer.html#class-file): a Blob with a
+// name and a time of last change.
+interface File extends Blob {
+  readonly name: string;
+  readonly lastModified: number;
+}
+declare var File: {
+  prototype: File;
+  new (fileBits: readonly (ArrayBuffer | ArrayBufferView | Blob | string)[], fileName: string, options?: { type?: string; endings?: 'transparent' | 'native'; lastModified?: number }): File;
+};
+// FormData (WHATWG XMLHttpRequest standard, xhr.spec.whatwg.org/#interface-formdata), Node 22's and workerd's global
+// (globals.html#class-formdata): the names and values of a form, held in memory; a value is text or a File.
+type FormDataEntryValue = File | string;
+interface FormData {
+  append(name: string, value: string | Blob, fileName?: string): void;
+  delete(name: string): void;
+  get(name: string): FormDataEntryValue | null;
+  getAll(name: string): FormDataEntryValue[];
+  has(name: string): boolean;
+  set(name: string, value: string | Blob, fileName?: string): void;
+  forEach(callback: (value: FormDataEntryValue, key: string, parent: FormData) => void): void;
+  keys(): IterableIterator<string>;
+  values(): IterableIterator<FormDataEntryValue>;
+  entries(): IterableIterator<[string, FormDataEntryValue]>;
+  [Symbol.iterator](): IterableIterator<[string, FormDataEntryValue]>;
+}
+declare var FormData: { prototype: FormData; new (): FormData };
 
 // The Streams Standard (WHATWG, streams.spec.whatwg.org), Node 22's globals (webstreams.html). A chunk's kind is the
 // stream's; with none stated, unknown.
@@ -281,7 +308,25 @@ interface Headers {
   [Symbol.iterator](): IterableIterator<[string, string]>;
 }
 declare var Headers: { prototype: Headers; new (init?: Headers | Record<string, string> | readonly (readonly [string, string])[]): Headers };
-type NodeBodyInit = string | Uint8Array | ArrayBuffer | ArrayBufferView | Blob | ReadableStream | URLSearchParams | null;
+type NodeBodyInit = string | Uint8Array | ArrayBuffer | ArrayBufferView | Blob | ReadableStream | URLSearchParams | FormData | null;
+// The Fetch standard's RequestInit (fetch.spec.whatwg.org/#requestinit), as Node 22 and workerd take it: what a product
+// names for the options of `fetch` and of `new Request`. Every member `fetch` and `new Request` take below is here with
+// the same kind, so a value of this kind is one they take.
+interface RequestInit {
+  method?: string;
+  headers?: Headers | Record<string, string> | readonly (readonly [string, string])[];
+  body?: NodeBodyInit;
+  signal?: AbortSignal;
+  redirect?: string;
+  cache?: string;
+  credentials?: string;
+  mode?: string;
+  referrer?: string;
+  referrerPolicy?: string;
+  integrity?: string;
+  keepalive?: boolean;
+  duplex?: 'half';
+}
 // Response's and Request's body members are written on each (not a shared base), so each is named by its own kind
 // (Response.text, Request.json): the body is read in memory, so these classify `in` with the rest of Response/Request.
 interface Response {
@@ -297,6 +342,7 @@ interface Response {
   arrayBuffer(): Promise<ArrayBuffer>;
   bytes(): Promise<Uint8Array>;
   blob(): Promise<Blob>;
+  formData(): Promise<FormData>;
   text(): Promise<string>;
   json(): Promise<unknown>;
   clone(): Response;
@@ -319,6 +365,7 @@ interface Request {
   arrayBuffer(): Promise<ArrayBuffer>;
   bytes(): Promise<Uint8Array>;
   blob(): Promise<Blob>;
+  formData(): Promise<FormData>;
   text(): Promise<string>;
   json(): Promise<unknown>;
   clone(): Request;
@@ -364,5 +411,5 @@ declare namespace WebAssembly {
   const Memory: { prototype: Memory; new (descriptor: { initial: number; maximum?: number; shared?: boolean }): Memory };
   const Table: { prototype: Table; new (descriptor: { element: string; initial: number; maximum?: number }): Table };
 }
-declare function fetch(input: string | URL | Request, init?: { method?: string; headers?: Headers | Record<string, string>; body?: NodeBodyInit; signal?: AbortSignal }): Promise<Response>;
+declare function fetch(input: string | URL | Request, init?: { method?: string; headers?: Headers | Record<string, string> | readonly (readonly [string, string])[]; body?: NodeBodyInit; signal?: AbortSignal; redirect?: string }): Promise<Response>;
 declare var performance: { now(): number };
