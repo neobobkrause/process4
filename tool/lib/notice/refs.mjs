@@ -2132,8 +2132,11 @@ export function readReferences(tree, moduleId, opts = {}) {
       const ct = (() => { try { return checker.getContextualType(n.parent); } catch { return undefined; } })();
       if (ct && !(ts.isBinaryExpression(n.parent.parent) && n.parent.parent.left === n.parent)) {
         if (ts.isPropertyAssignment(n)) conversionAt(n.initializer, `field ${n.name.getText()}`, 'store');
-        if (ts.isShorthandPropertyAssignment(n)) { const p = checker.getPropertyOfType(ct, n.name.text); const vs = checker.getShorthandAssignmentValueSymbol(n); if (p && vs) relate(checker.getTypeOfSymbol(vs), checker.getTypeOfSymbol(p), n.name, n, `field ${n.name.text}`, { source: 'store' }); }
-        if (ts.isMethodDeclaration(n) && n.name) { const p = checker.getPropertyOfType(ct, n.name.getText()); if (p) relate(typeAt(n), checker.getTypeOfSymbol(p), n, n, `method ${n.name.getText()}`); }
+        // a shorthand member and a method member take the kind expected of them from the checker, as `name: value` does
+        // (conversionAt): the literal's own expected kind may be a union (every optional parameter is one, with
+        // undefined), of which the checker gives no member by name
+        if (ts.isShorthandPropertyAssignment(n)) { const T = memberTarget(n, n.name); const vs = checker.getShorthandAssignmentValueSymbol(n); if (T && vs) relate(checker.getTypeOfSymbol(vs), T, n.name, n, `field ${n.name.text}`, { source: 'store' }); }
+        if (ts.isMethodDeclaration(n) && n.name) { const T = memberTarget(n, null); if (T) relate(typeAt(n), T, n, n, `method ${n.name.getText()}`); }
         if (ts.isSpreadAssignment(n)) relate(typeAt(n.expression), ct, n.expression, n, 'a value spread into an object', { source: 'store' });
       }
     }
@@ -2146,6 +2149,13 @@ export function readReferences(tree, moduleId, opts = {}) {
       const tag = ts.getJSDocSatisfiesTag?.(n);
       if (tag?.typeExpression) relate(typeAt(n.expression), checker.getTypeFromTypeNode(tag.typeExpression.type), n.expression, n, 'satisfies', { check: false });
     }
+  }
+  /**
+   * The kind expected of a member of an object literal written in place: the checker's contextual type, of the member's
+   * value where it has one to ask by (a shorthand's name), else of the member itself (a method).
+   */
+  function memberTarget(member, valueNode) {
+    try { return valueNode ? checker.getContextualType(valueNode) : checker.getContextualTypeForObjectLiteralElement?.(member); } catch { return undefined; }
   }
   /** An assignment that takes a value apart ({ a, b: x } = v, [a, b] = v): each target receives a member of the value. */
   function takenApart(pattern, S, node) {
