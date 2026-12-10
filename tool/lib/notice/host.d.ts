@@ -233,10 +233,16 @@ interface NodeDecipher {
   setAuthTag(buffer: Uint8Array): NodeDecipher;
   setAutoPadding(autoPadding?: boolean): NodeDecipher;
 }
+interface NodeHash {
+  update(data: string | Uint8Array, inputEncoding?: string): NodeHash;
+  digest(): Buffer;
+  digest(encoding: string): string;
+  copy(): NodeHash;
+}
 interface NodeWebCrypto { readonly subtle: SubtleCrypto; getRandomValues<T extends ArrayBufferView>(a: T): T; randomUUID(): string; }
 declare module 'node:crypto' {
   export function randomUUID(): string;
-  export function createHash(algorithm: string): { update(data: string | Uint8Array): { digest(encoding: string): string; digest(): Buffer } };
+  export function createHash(algorithm: string): NodeHash;
   export class KeyObject {
     private constructor();
     readonly type: 'secret' | 'public' | 'private';

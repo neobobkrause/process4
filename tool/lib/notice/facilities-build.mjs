@@ -117,7 +117,7 @@ const IN_NODE = (name) => {
     return true;
   }
   return starts(name, ['URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'NodeAssert', 'assert', 'NodeDirent', 'NodeStats', 'NodeReadOptions', 'NodeRmOptions',
-    'NodeSpawnOptions', 'NodeSpawnResult', 'NodePathLike', 'NodeProcessVersions', 'NodeMemoryUsage', 'NodeCpuUsage', 'NodeKeyInput', 'NodeCipher',
+    'NodeSpawnOptions', 'NodeSpawnResult', 'NodePathLike', 'NodeProcessVersions', 'NodeMemoryUsage', 'NodeCpuUsage', 'NodeKeyInput', 'NodeCipher', 'NodeHash',
     'NodeDecipher', 'NodeUtilTypes', 'NodeZlibInput', 'NodeZlibOptions', 'NodeBrotliOptions', 'NodeZlibStream', 'NodeBufferSource', 'NodeAlgorithmIdentifier', 'NodeJsonWebKey',
     'NodeSQLInputValue', 'NodeSQLOutputValue', 'NodeHeaderValue', 'NodeRequestOptions', 'NodeZlibConstants', 'NodeWebCrypto.subtle',
     // workerd's Durable Object SQL row value (developers.cloudflare.com/durable-objects/api/sql-api): plain data a row
