@@ -74,12 +74,51 @@ test('concurrent writers: 200 parallel events, none lost or doubled; 200 paralle
   const c3 = w('evbytes');
   const pad = 'p'.repeat(250 * 1024);
   for (let i = 0; i < 36; i++) await c3.append('session.liveness', { session: `s${i}`, live: true, pad }, { key: `evbytes-${i}` });
-  // only a reader that asks is cut short (bytes=on): an older one took a short page for the log's end
-  assert.equal((await c3.events({ limit: 100 })).length, 36, 'a reader that does not ask is answered as before');
+  // every page is cut, asked or not (a page of 5,000 events uncut passed V8's longest string); `bytes=on` is still taken
   const first = await c3.events({ limit: 100, bytes: 'on' });
   assert.ok(first.length > 0 && first.length < 36, `a page cut by its bytes (${first.length})`);
+  assert.deepEqual((await c3.events({ limit: 100 })).map((e) => e.key), first.map((e) => e.key), 'a reader that does not ask is cut the same');
   const rest = await c3.events({ after: first.at(-1).seq, limit: 100, bytes: 'on' });
   assert.deepEqual([...first, ...rest].map((e) => e.key), Array.from({ length: 36 }, (_, i) => `evbytes-${i}`));
+});
+
+test('GET /events: each stored body spliced into the answer unparsed is the same event as before: its fields in order, any body', async () => {
+  const c = w('evsplice');
+  const bodies = [{ session: 'é€😀 "q" \\ \n', live: true, n: [1, -2.5, 1e21, null], o: { a: {} } }, {}, { more: '</script> ' }];
+  for (const [i, b] of bodies.entries()) await c.append('owner.words', { text: 'x', ...b }, { key: `evsplice-${i}`, actor: i === 1 ? 'coordinator' : null });
+  const raw = await (await fetch(`${svc.url}/p/evsplice/events?limit=10`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).text();
+  const got = JSON.parse(raw);
+  assert.deepEqual(got.map((e) => Object.keys(e)), got.map(() => ['seq', 'key', 'at', 'received', 'kind', 'actor', 'body']));
+  assert.deepEqual(got.map((e) => e.body), bodies.map((b) => ({ text: 'x', ...b })));
+  assert.deepEqual(got.map((e) => [e.seq, e.key, e.kind, e.actor]), bodies.map((_, i) => [i + 1, `evsplice-${i}`, 'owner.words', i === 1 ? 'coordinator' : null]));
+  assert.equal(raw, JSON.stringify(got), 'the answer is the JSON the parsed page would be written as');
+  assert.deepEqual(await c.events({ after: 3 }), [], 'past the end: an empty page');
+});
+
+test('POST bodies over the bound are refused (413) before they are read whole, at the front Worker and at the object; an event at the body cap still goes', async () => {
+  const c = w('big');
+  const post = (path, body) => fetch(`${svc.url}/p/big/${path}`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.writer}`, 'content-type': 'application/json' }, body, duplex: 'half' });
+  const big = JSON.stringify({ key: 'big-key-1', kind: 'owner.words', body: { text: 'x'.repeat(2 * 1024 * 1024) } });
+  // by its content-length
+  const a = await post('events', big);
+  assert.equal(a.status, 413);
+  assert.match((await a.json()).error, /over \d+ bytes/);
+  // no content-length (sent in chunks): read only until it is over
+  const n = big.length / 8;
+  const chunks = new ReadableStream({ start(k) { for (let i = 0; i < 8; i++) k.enqueue(new TextEncoder().encode(big.slice(i * n, (i + 1) * n))); k.close(); } });
+  assert.equal((await post('events', chunks)).status, 413);
+  // the retirement and the push lease are held to the same bound
+  for (const path of ['uses/retire', 'push-lease']) assert.equal((await post(path, big)).status, 413, path);
+  // the object itself, reached without the front Worker
+  const ns = await svc.mf.getDurableObjectNamespace('P4STATE_PRODUCT');
+  const d = await ns.get(ns.idFromName('big')).fetch('https://object/events', { method: 'POST', headers: { 'x-p4-role': 'writer' }, body: big });
+  assert.equal(d.status, 413);
+  assert.match((await d.json()).error, /over \d+ bytes/);
+  assert.equal((await c.stats()).events, 0, 'nothing written');
+  // a body the event check takes (256 KB of characters, each 3 bytes in UTF-8) still fits the request bound
+  assert.equal((await c.append('owner.words', { text: '€'.repeat(250 * 1024) }, { key: 'big-key-2' })).duplicate, false);
+  await assert.rejects(c.append('owner.words', { text: '€'.repeat(300 * 1024) }, { key: 'big-key-3' }), (e) => e.status === 413);
+  assert.equal((await c.stats()).events, 1);
 });
 
 test('clock: the object stamps time; a writer may not give one; an import key may (a replay)', async () => {
@@ -455,6 +494,64 @@ test('uses retire: superseded whole-block projections become tombstones — refu
   const st1 = await (await fetch(`${svc.url}/p/usesret/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
   assert.deepEqual(st1, st0);
   assert.equal(st1.uses_projected.orders.has, true);
+});
+
+test('uses retire reads only the named modules\' projections still carrying a block, each without its block: another module\'s block is left, the answer as before', async () => {
+  const c = w('usesret2');
+  const block = (module, commit) => ({ module, commit, reader_version: 'typescript 5.6.3', blob: B1, uses: usesFile(module, 50) });
+  await c.append('uses.projected', block('orders', C1), { key: `uses.projected:orders:${C1}` });
+  await c.append('uses.projected', block('orders', C3), { key: `uses.projected:orders:${C3}` });
+  await c.append('uses.projected', block('dates', C1), { key: `uses.projected:dates:${C1}` });
+  await send(c, (await setEvents('orders', C2, B2, usesFile('orders'))).events);
+  await send(c, (await setEvents('dates', C2, B2, usesFile('dates'))).events);
+  const bytes0 = (await c.stats({ bytes: true })).event_bytes;
+  const r1 = await c.retireUses(['orders']);
+  assert.deepEqual([r1.retired, r1.modules, r1.refused], [2, ['orders'], []]);
+  assert.equal(bytes0 - (await c.stats({ bytes: true })).event_bytes, r1.bytes, 'the bytes freed are the log\'s');
+  const evs = await c.events({ limit: 100 });
+  assert.deepEqual(evs.filter((e) => e.kind === 'uses.projected').map((e) => [e.body.module, e.body.commit, !!e.body.uses, e.body.superseded_by ?? null]),
+    [['orders', C1, false, C2], ['orders', C3, false, C2], ['dates', C1, true, null]]);
+  assert.equal((await c.retireUses(['orders'])).retired, 0, 'tombstones are not chosen again');
+  // the choice itself (on SQLite's own JSON functions): named modules only, blocks still held only, no block read
+  const { DatabaseSync } = await import('node:sqlite');
+  const { retireCandidates, retirePlan } = await import('../src/usestable.mjs');
+  const db = new DatabaseSync(':memory:');
+  const q = (text, ...p) => db.prepare(text).all(...p);
+  q('CREATE TABLE events (seq INTEGER PRIMARY KEY, kind TEXT, body TEXT)');
+  for (const e of evs) q('INSERT INTO events (seq, kind, body) VALUES (?, ?, ?)', e.seq, e.kind, JSON.stringify(e.body));
+  q('INSERT INTO events (seq, kind, body) VALUES (?, ?, ?)', 1000, 'uses.projected', JSON.stringify({ module: 'orders', commit: C4, reader_version: 'r', uses: null }));
+  q('INSERT INTO events (seq, kind, body) VALUES (?, ?, ?)', 1001, 'uses.projected', JSON.stringify(block('orders', C4)));
+  const got = retireCandidates(q, ['orders', 'nobody']);
+  assert.deepEqual(got.map((e) => [e.seq, JSON.parse(e.body)]), [[1001, { module: 'orders', commit: C4, reader_version: 'typescript 5.6.3', blob: B1, uses: true }]]);
+  assert.equal(got[0].size, JSON.stringify(block('orders', C4)).length);
+  const s = { uses_index: { orders: { complete: true, commit: C2 } } };
+  const full = retirePlan(s, [{ seq: 1001, body: JSON.stringify(block('orders', C4)) }], ['orders']);
+  assert.deepEqual(retirePlan(s, got, ['orders']), full, 'the plan from the chosen fields is the plan from the whole body');
+});
+
+test('uses by module, whole, without `paged=on`: a set over the bound is not put together, named in deferred and paged as the paged form answers; read in pages it is the same file', async () => {
+  const small = await startService({ bindings: { USES_WHOLE_BYTES: '2000' } });
+  try {
+    const c = connect({ url: small.url, key: small.keys.writer, product: 'whole' });
+    await send(c, (await setEvents('orders', C1, B1, usesFile('orders', 100))).events);
+    await send(c, (await setEvents('dates', C1, B1, usesFile('dates'))).events);
+    const old = await c.usesModule({ modules: 'orders,dates', whole: true });
+    const paged = await c.usesModule({ modules: 'orders,dates', whole: true, paged: 'on' });
+    assert.deepEqual(old, paged, 'asked as an older tool asks, answered as the paged form');
+    assert.deepEqual([Object.keys(old.files), old.deferred, old.paged], [['dates'], ['orders'], ['orders']]);
+    assert.deepEqual(old.files.dates, usesFile('dates'), 'a set under the bound: whole as before');
+    // the set read in pages, as the tool reads it (usesread.mjs storeUses), and put together again
+    const { reassemble } = await import('../src/usesrows.mjs');
+    const rows = []; let after = 0; let head = null;
+    for (;;) {
+      const p = await c.usesModule({ modules: 'orders', after, cap: 1500, paged: 'on' });
+      head ||= p.sets.orders.head;
+      rows.push(...p.rows.map((x) => x.row));
+      if (p.next == null || p.next <= after) break;
+      after = p.next;
+    }
+    assert.deepEqual(reassemble(head, rows), usesFile('orders', 100));
+  } finally { await small.stop(); }
 });
 
 // The owner's three corrections (6 Dec 2026): a set sent as a change against the current one, formed and checked by the object
