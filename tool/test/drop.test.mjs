@@ -1,7 +1,10 @@
 // A dropped tranche: the drop command, and the required run's rule for its pull request.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { drop, push } from '../lib/commands.mjs';
+import { drop, merge, push } from '../lib/commands.mjs';
+import { sendUsesProjections } from '../lib/jobevents.mjs';
+import { write } from './helpers.mjs';
+import { memoryStore } from './usesservice.mjs';
 import { decideScope } from '../lib/scope.mjs';
 import { git } from '../lib/util.mjs';
 import { commit, config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
@@ -75,6 +78,32 @@ test('drop restores module code and tests to main\'s, deletes what main lacks, a
   const s = decideScope(root, { base: tranche, baseRef: 'tranche', branch: 'drop/t1', draft: false });
   assert.equal(s.scope, 'nothing');
   assert.match(s.why, /^drop of tranche t1: every one of the 8 changed file\(s\) is main's/);
+});
+
+test('part 3: where the store takes a branch\'s sets, a drop says each module whose uses file it deletes has none on its branch; its merge leaves the store with none for it, and reads a file put back to main\'s at the merge', () => {
+  const root = product();
+  write(root, { 'process.json': config({ lanes: [{ name: 'ux', folder: 'lanes/ux/' }], state: { url: 'https://svc.example', product: 'proddy' } }) });
+  const svc = memoryStore({ product: 'proddy' });
+  const gh = fakeGitHub();
+  const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
+  const tranche = remote(root, 'tranche');
+  sendUsesProjections(ctx, tranche, { modules: ['orders', 'pricing'] }); // the merged sets, as the tranche holds them
+  assert.deepEqual(Object.keys(svc.s.uses_index).sort(), ['orders', 'pricing']);
+  assert.equal(drop(ctx, { _: [], tranche: 't1' }), 0);
+  const tip = remote(root, 'drop/t1');
+  const none = svc.posted.filter((e) => e.kind === 'uses.none');
+  assert.deepEqual(none.map((e) => [e.key, e.body]), [[`uses.none:pricing:drop/t1:${tip}`, { module: 'pricing', branch: 'drop/t1' }]], 'orders, put back to main\'s, is not none');
+  // its merge (made here as GitHub makes it): pricing has none; orders is read at the merge commit, main's file
+  git(['fetch', '-q', 'origin', 'drop/t1'], { cwd: root });
+  const sha = git(['commit-tree', git(['merge-tree', '--write-tree', tranche, tip], { cwd: root }).split('\n')[0], '-p', tranche, '-p', tip, '-m', 'Merge drop/t1'], { cwd: root });
+  gh.mergePR = (slug, n, head) => { gh.s.calls.push(['merge', n, head]); return { merged: true, sha }; };
+  const pr = gh.s.prs[0];
+  pr.head.sha = tip;
+  pr.draft = false;
+  assert.equal(merge(ctx, pr.number), 0);
+  assert.equal(svc.s.uses_index.pricing, undefined);
+  assert.deepEqual([svc.s.uses_index.orders.commit, svc.s.uses_index.orders.blob], [sha, git(['rev-parse', `${sha}:process/modules/orders.uses.json`], { cwd: root })]);
+  assert.deepEqual(svc.posted.filter((e) => e.kind === 'uses.merged').map((e) => e.body), [{ branch: 'drop/t1', pr: pr.number, commit: sha, head: tip }]);
 });
 
 test('PR 9: a drop puts a module\'s copies file back to main\'s with its uses file, as the copies inside it went before', () => {

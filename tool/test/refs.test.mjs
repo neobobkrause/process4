@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { loadTree } from '../lib/notice/model.mjs';
 import { loadReader, makeProgram, ts } from '../lib/notice/ts.mjs';
 import { check } from '../lib/notice/check.mjs';
+import { newTypeErrors } from '../lib/notice/notice.mjs';
 import { push } from '../lib/commands.mjs';
 import { usesCmd, usesData, usesReading } from '../lib/usescmd.mjs';
 import { authoredCopies, copiesPath, isCopiesPath, readUses, sameUses, usesPath, usesText, writeUses } from '../lib/usesfile.mjs';
@@ -586,6 +587,80 @@ test('u > reads a saved row', () => { fixture(); });
   assert.equal(o.waitsOn, 'p: an exported reader or accessor');
 });
 
+// A product's fault (plan-work, 9 Dec): its test world is another module's fixture world with its own parts added
+// (Object.assign: a value of kind A & B). Each member from A is still a read of A's provider, as for A alone; B's are its own.
+const WORLD = `/** @typedef {{ plans: string[], owner: string, toString(): string }} World */
+/** @returns {World} */
+export function world() { return { plans: [], owner: 'x', toString: () => 'world' }; }
+`;
+/** The reads, implicit members and S5 places of p's fixture members in u's test, for the world made as `make`. */
+function fixtureReads(make, use) {
+  const root = product('export const x = 1;\n', { 'test/p/fixture.mjs': WORLD, 'test/u/u.test.mjs': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { world } from '../p/fixture.mjs';
+test('u > reads the world', () => {
+  ${make}
+  ${use}
+});
+` });
+  const r = read(root, 'u');
+  return {
+    uses: usesOf(r).filter((u) => / (read|implicit member)$/.test(u) && !/:world /.test(u)),
+    s5: r.outside.filter((o) => o.rule === 'S5' && o.line === 5 + make.split('\n').length).map((o) => o.what).sort(),
+  };
+}
+
+test('S5: a whole read of a value whose kind is an intersection reads each member of another module\'s part, as of that part alone', () => {
+  const alone = 'const w = world();';
+  const assigned = 'const w = Object.assign(world(), { own: 1 });';
+  const annotated = `/** @type {import('../p/fixture.mjs').World & { own: number }} */
+  const w = Object.assign(world(), { own: 1 });`;
+  const every = ['p:test/p/fixture.mjs:owner read', 'p:test/p/fixture.mjs:plans read', 'p:test/p/fixture.mjs:toString read'];
+  for (const use of ['assert.deepEqual(w, {});', 'JSON.stringify(w);']) {
+    assert.deepEqual(fixtureReads(alone, use).uses, every, `${use} of World`);
+    for (const make of [assigned, annotated]) {
+      const got = fixtureReads(make, use);
+      assert.deepEqual(got.uses, every, `${use} of World & { own }: ${make}`);
+      assert.deepEqual(got.s5, fixtureReads(alone, use).s5, 'the same places as for World alone');
+      assert.ok(got.s5.some((w) => /test\/p\/fixture\.mjs:plans/.test(w)), JSON.stringify(got.s5));
+    }
+  }
+});
+
+test('S5: a member read, and an implicit member, of a value whose kind is an intersection are its parts\' own', () => {
+  for (const make of ['const w = world();', 'const w = Object.assign(world(), { own: 1 });', `/** @type {import('../p/fixture.mjs').World & { own: number }} */
+  const w = Object.assign(world(), { own: 1 });`]) {
+    assert.deepEqual(fixtureReads(make, 'void [w.plans, w.owner];').uses, ['p:test/p/fixture.mjs:owner read', 'p:test/p/fixture.mjs:plans read'], make);
+    assert.deepEqual(fixtureReads(make, 'void `${w}`;').uses, ['p:test/p/fixture.mjs:toString implicit member'], make);
+  }
+});
+
+// civicsmith (10 Dec 2026): a helper for other modules' tests is an interface file (build text 2, section 3), and it lies
+// under its module's tests; the model drew interface files from code files alone, so every use of one was an S5 place.
+test('S5: a helper for other modules\' tests that its module lists in `public` is in its interface; one it does not list is not', () => {
+  const HARNESS = `/** @param {string} x
+ * @returns {{ ok: true, value: string }} */
+export function ok(x) { return { ok: true, value: x }; }
+/** @returns {Promise<string>} */
+export async function boot() { return 'up'; }
+`;
+  const files = { 'test/p/fixture.mjs': WORLD, 'test/p/harness.mjs': HARNESS, 'test/u/u.test.mjs': `import { test } from 'node:test';
+import { world } from '../p/fixture.mjs';
+import { ok, boot } from '../p/harness.mjs';
+/** @import { World } from '../p/fixture.mjs' */
+test('u > uses the shared world', async () => {
+  /** @type {World} */
+  const w = world();
+  void w.plans; void ok('a'); void (await boot());
+});
+` };
+  const listed = read(caseProduct(files, { entries: { p: { public: ['src/p/index.mjs', 'test/p/fixture.mjs', 'test/p/harness.mjs'] } } }), 'u');
+  assert.deepEqual(places(listed), []);
+  assert.deepEqual(usesOf(listed).filter((u) => / (call|read|type named)$/.test(u)), ['p:World read', 'p:World type named', 'p:World.plans read', 'p:boot call', 'p:ok call', 'p:world call']);
+  const unlisted = read(caseProduct(files), 'u');
+  assert.ok(places(unlisted).length && places(unlisted).every((p) => p.startsWith('S5 test/u/u.test.mjs:')), JSON.stringify(places(unlisted)));
+});
+
 test('S5: a file in a temporary folder the test makes itself (mkdtemp) or under the system\'s (tmpdir) is no place (R22)', () => {
   const root = product('export const x = 1;\n', { 'test/u/u.test.mjs': `import { test, beforeEach } from 'node:test';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -930,6 +1005,58 @@ export class Kennel extends Dog {
   assert.ok(usesOf(r).includes('a:register conversion'), usesOf(r).join('; '));
 });
 
+test('conversion sites: a choice or a list of object literals, one with a getter, handed to a stated parameter is written out (civicsmith: the pinned reader stopped in typeToString)', () => {
+  // Stored, the literals are widened: the one without the getter's member gets it as optional, copied from the getter,
+  // which the pinned reader could not write ("Cannot read properties of undefined (reading 'id')").
+  const root = caseProduct({ ...BASE, 'src/p/index.mjs': `/** @typedef {{ value: number }} Fact */
+/** @typedef {{ read(): Fact, size?: number, count?: number, note?: string }} Reader */
+/**
+ * @param {Reader} reader
+ * @returns {number}
+ */
+export function factReader(reader) { return reader.read().value; }
+/**
+ * @param {unknown} value
+ * @returns {void}
+ */
+export function keep(value) { void value; }
+`, 'src/u/index.mjs': `import { factReader, keep } from '../p/index.mjs';
+/**
+ * @param {boolean} cond
+ * @returns {number}
+ */
+export function either(cond) {
+  const reader = cond ? { read() { return { value: 1 }; } } : {
+    read() { return { value: 2 }; },
+    get size() { return 3; },
+  };
+  return factReader(reader);
+}
+/** @returns {number} */
+export function all() {
+  const readers = [{ read() { return { value: 1 }; } }, {
+    read() { return { value: 2 }; },
+    get count() { return 3; },
+  }];
+  keep(readers);
+  let total = 0;
+  for (const each of readers) total += factReader(each);
+  return total;
+}
+` });
+  const r = read(root, 'u');
+  const what = r.outside.map((o) => `${o.rule} ${o.line} ${o.what}`);
+  // each literal is converted to Reader, the one without the getter written with its copy of the getter's member
+  for (const [line, member] of [[11, 'size'], [21, 'count']]) {
+    for (const m of [`readonly ${member}?: never;`, `readonly ${member}: number;`]) {
+      assert.ok(what.includes(`R6 ${line} an argument: optional member note that { read(): { value: number; }; ${m} } may hold under another kind`), what.join('; '));
+    }
+  }
+  // a value handed where any value is taken is written out too (notify: newTypeErrors), here the list
+  const tree = loadTree(root);
+  assert.deepEqual(newTypeErrors(tree, tree, 'u'), []);
+});
+
 test('S7: a call by name through a door written as build text 2b, section 5 now writes it is a use of the operation; R20 holds for the old form', () => {
   const root = caseProduct({ ...BASE,
     'src/p/index.mjs': `${P}
@@ -1244,7 +1371,7 @@ const { viewer, id } = r;
 /** @returns {Promise<void>} */
 export function stop() { return new Miniflare({}).dispose(); }
 /** @returns {string} */
-export function hash() { return createHash('sha256').update(viewer + id).digest('hex') + ns.f(); }
+export function hash() { return createHash('sha256').update(viewer, 'utf8').update(id).digest('hex') + ns.f(); }
 /** @returns {object} */
 export function trap() { return new Proxy({}, {}); }
 `;
@@ -1259,9 +1386,9 @@ export function trap() { return new Proxy({}, {}); }
   // on the list, the package's facilities are no place; the product's own members (a kind Record makes) are no facility
   assert.ok(!r14.some((x) => /miniflare|@a\/b|viewer|\bid\b/.test(x)), r14.join('; '));
   assert.ok(!r1.facilities.some((f) => f === 'viewer' || f === 'id' || /__type/.test(f)), r1.facilities.join(', '));
-  // the Hash createHash returns: the host's, named by createHash, in the process
-  assert.ok(r1.packages.some((p) => p.package === 'node' && p.facility === 'node:crypto.createHash.update'));
-  assert.ok(r1.packages.some((p) => p.package === 'node' && p.facility === 'node:crypto.createHash.update.digest'));
+  // the hash createHash returns: the host's NodeHash, in the process
+  assert.ok(r1.packages.some((p) => p.package === 'node' && p.facility === 'NodeHash.update'));
+  assert.ok(r1.packages.some((p) => p.package === 'node' && p.facility === 'NodeHash.digest'));
   assert.ok(!r14.some((x) => /createHash/.test(x)), r14.join('; '));
   // Proxy is now a recognised host facility, classified `in` (the owner's decision C, 2 Dec 2026): no place at all
   assert.deepEqual(r14, []);
@@ -1621,4 +1748,20 @@ test('clock', (t) => {
   assert.deepEqual(r.outside.filter((o) => o.rule === 'R14').map((o) => `${o.file}:${o.line} ${o.what}`), ['src/u/index.mjs:4 uses NodeProcess.versions, which reaches out, outside a boundary module', 'src/u/index.mjs:5 uses node:process.versions, which reaches out, outside a boundary module']);
   // Temporal is not a global of Node 22: still the checker's complaint
   assert.ok(r.outside.some((o) => o.rule === 'S4' && o.file === 'test/u/u.test.mjs' && o.line === 12), places(r).join('; '));
+});
+
+test('a member set by this.x = in more than one place is its own item at each; unlisted, it is named, not left unnamed', () => {
+  const cls = 'export class C {\n  constructor() { this.count = 0; this.label = \'\'; }\n  reset() { this.count = 0; }\n}\n';
+  // listed: a read of count is a use of C#count alone, not of the method that sets it again
+  const listed = usesOf(read(caseProduct({ 'src/p/index.mjs': cls, 'src/u/index.mjs': "import { C } from '../p/index.mjs';\nexport function f() { return new C().count; }\n" }, { order: ['p', 'u'] }), 'u'));
+  assert.ok(listed.includes('p:C#count read'), listed.join('; '));
+  assert.ok(!listed.some((u) => u.startsWith('p:C#reset')), listed.join('; '));
+  // outside the interface files: each member by its own name
+  const unlisted = usesOf(read(caseProduct({
+    'src/p/impl.mjs': cls,
+    'src/p/index.mjs': "import { C } from './impl.mjs';\n/** @returns {C} */\nexport function make() { return new C(); }\n",
+    'src/u/index.mjs': "import { make } from '../p/index.mjs';\nexport function f() { const c = make(); return [c.count, c.label]; }\n",
+  }, { order: ['p', 'u'] }), 'u'));
+  for (const u of ['p:src/p/impl.mjs:count read', 'p:src/p/impl.mjs:label read']) assert.ok(unlisted.includes(u), unlisted.join('; '));
+  assert.ok(!unlisted.some((u) => /\(unnamed\)/.test(u)), unlisted.join('; '));
 });

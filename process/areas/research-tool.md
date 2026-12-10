@@ -1,6 +1,15 @@
 # Research area: the tool
 Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (resolved or superseded; read on demand).
 
+- **Listing crashed on kinds reached by many paths ("Invalid string length")** — civicsmith 7-8 Dec (actions, conformance,
+  consequences; canon.mjs:107): each kind walked once per path, the union key past V8's string limit. Fixed ("Decision: A",
+  8 Dec): forms kept per depth, compared part by part, a named kind over 64 KB written by its name (12 levels 69 s to
+  0.24 s). Again 9 Dec (monitoring, link-sweep; `render`): an unnamed kind over 64 KB was still written along every path;
+  since 10 Dec written one level deep, large parts by size and fingerprint (display only; forms compare unchanged).
+
+- **The string-length and memory sweep (10 Dec)** — `string-length-sweep-10dec.md`: the reader's texts, time and
+  memory; commands holding every module's uses; the store's answers. Fixed in PRs 775-778; who is told unchanged.
+
 - **A store read over 1 MB failed (ENOBUFS), and export does not fit civicsmith's log** — measured 7 Dec at civicsmith's
   restart: spawnSync's 1 MB default broke `state export`; fixed (maxBuffer). The 525 MB event log still cannot be exported
   whole (a 1,000-event page is a 500; the dump passes V8's string limit). No act needs it: no change.
@@ -11,3 +20,6 @@ Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (
 
 - **A uses file over GitHub's 100 MB limit** — civicsmith case-authoring, 7 Dec: 138 MB, each of 8,114 places listing
   every test case reaching a shared helper; the push refused (GH001). Fixed: three names per place, then a count.
+- **civicsmith's overnight tool faults (10 Dec)** — `host-description-10dec.md`: `check` read less of the host description
+  than `uses`, missing FormData/File/RequestInit and Node members (fixed, measured: no new refusal); a silent memory kill
+  (785); the heap ceiling unmeasured; R2 own channel a real gap. **OPEN: own channel with the owner; the heap ceiling.**

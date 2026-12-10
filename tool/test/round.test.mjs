@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { close, finishedCmd, nextJob, open, push, roundDoneCmd, branch, stateWrite } from '../lib/commands.mjs';
-import { dropMergedAt, hasConverted, charterAllows, chooseNext, finishedIn, gatingUnknown, moduleStates, providersBlockingConversion, roundDone as roundDoneDirect, slots, storeSignals } from '../lib/round.mjs';
+import { dropMergedAt, hasConverted, charterAllows, chooseNext, finishedIn, gatingUnknown, moduleStates, providersBlockingConversion, requirementSignals, roundDone as roundDoneDirect, slots, waitingSignals } from '../lib/round.mjs';
 import { parseBlock } from '../lib/github.mjs';
 import { mark } from '../lib/state.mjs';
 import { git } from '../lib/util.mjs';
@@ -397,7 +397,7 @@ test('charter option A: a non-conversion blocked job does not open the exception
   assert.equal(providersBlockingConversion(vLate, { kind: 'first-n', n: 2 }).has('dates'), false);
 });
 
-test('charter gating fed (PR 5, finding (f)): a store charter that is not fed holds every kind (gating-unknown), never "allow all"', () => {
+test('charter gating (X1, 9 Dec): a store that records no charter has the default purpose; only an answer with no charter is unknown', () => {
   const view = charterView({
     modules: [{ name: 'dates', order: 1 }, { name: 'orders', order: 2 }],
     converted: ['dates'],
@@ -409,10 +409,17 @@ test('charter gating fed (PR 5, finding (f)): a store charter that is not fed ho
   assert.equal(gatingUnknown(undefined), false);
   assert.equal(gatingUnknown(null), false);
   for (const kind of ['conversion', 'ordinary', 'told']) assert.equal(charterAllows(undefined, view, 'orders', { kind }), true);
-  // the state-service backend with no charter in the store: the service says fed:false (kind null) — or, an older service, the
-  // null charter as { kind: 'ordinary', words: null } — and every kind of work is held, the blocked-conversion loosening included
-  const unfed = [{ kind: null, n: null, words: null, notices: 'hold', fed: false }, { kind: 'ordinary', n: null, words: null, notices: 'hold' }, { kind: null, fed: false }];
-  for (const charter of unfed) {
+  // the state-service backend with no charter in the store: the service answers fed:false (kind 'ordinary'; an older one kind
+  // null) — or, older still, an ordinary charter with no words. The store KNOWS it holds none, so the default purpose stands:
+  // every kind of work is allowed (design part 2 §3), and the blocked-conversion loosening is not needed
+  const none = [{ kind: 'ordinary', n: null, words: null, notices: 'hold', fed: false }, { kind: null, n: null, words: null, notices: 'hold', fed: false }, { kind: 'ordinary', n: null, words: null, notices: 'hold' }, { kind: null, fed: false }];
+  for (const charter of none) {
+    assert.equal(gatingUnknown(charter), false, JSON.stringify(charter));
+    assert.equal(providersBlockingConversion(view, charter).size, 0);
+    for (const kind of ['conversion', 'ordinary', 'told']) assert.equal(charterAllows(charter, view, 'dates', { kind }), true, `${JSON.stringify(charter)} ${kind}`);
+  }
+  // the store's answer carries no charter (it could not say): unknown, and every kind is held, the loosening included
+  for (const charter of [{ kind: null }, { kind: null, n: null, words: null }]) {
     assert.equal(gatingUnknown(charter), true, JSON.stringify(charter));
     const unblockers = providersBlockingConversion(view, charter);
     assert.equal(unblockers.size, 0);
@@ -502,19 +509,51 @@ test('PR 8: the slots are the store\'s holders, less a job ready again after its
   assert.equal(slots(storeView(null), moduleStates(storeView(null))).inUse, 1);
 });
 
-test('PR 8: storeSignals tells the store of a settled module\'s work by its kind, keyed by the module, the round and the content', () => {
+test('requirementSignals: a module whose requirements not yet met within the scope gain a line is told, keyed by the act; a line marked met or deleted tells nothing', () => {
   const hash = (t) => `h${t.length}`.padEnd(20, '0');
-  const settled = { states: { dates: bs('settled', 1), orders: bs('settled', 3) }, frontier: null, holders: [] };
-  const v = storeView(settled, { waiting: [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7 }] });
-  const sig = storeSignals(v, moduleStates(v), hash);
-  assert.deepEqual(sig.map((x) => [x.module, x.event.kind]), [['dates', 'requirement.changed'], ['orders', 'notice.arrived']]);
-  assert.deepEqual(sig[0].event.body, { module: 'dates', req: 'R1', work: ['R1'] });
-  assert.match(sig[0].event.key, /^store\.signal:requirement\.changed:dates:t1:3:h/);
-  assert.deepEqual(sig[1].event.body, { module: 'orders', provider: 'dates', pr: 7, items: [], places: [] });
-  const flaw = storeView(settled, { waiting: [{ module: 'orders', kind: 'walk-flaw', flaw: 'F1', link: 'https://x' }] });
-  assert.equal(storeSignals(flaw, moduleStates(flaw), hash)[1].event.kind, 'walk.flaw');
-  // nothing settled, nothing told; the GitHub path has no store and tells nothing
-  assert.deepEqual(storeSignals(storeView(null), moduleStates(storeView(null)), hash), []);
+  const req = (...lines) => `# x\n\n${lines.join('\n')}\n`;
+  const before = { dates: req('- **R1** [met] a', '- **R2** [not yet met] b'), orders: req('- **R1** [not yet met] c'), stock: req('- **R1** [not yet met] d') };
+  const after = {
+    dates: req('- **R1** [met] a', '- **R2** [not yet met] b', '- **R3** [not yet met] new'), // a new requirement
+    orders: req('- **R1** [met] c'), // the job's own marking: the work shrinks
+    stock: req('- **R1** [not yet met] d, reworded'), // reworded while not yet met
+  };
+  const sig = requirementSignals(['dates', 'orders', 'stock'], { before, after, act: 'c0ffee', hash });
+  assert.deepEqual(sig.map((x) => [x.module, x.event.kind, x.event.body]), [
+    ['dates', 'requirement.changed', { module: 'dates', req: 'R3', work: ['R3'] }],
+    ['stock', 'requirement.changed', { module: 'stock', req: 'R1', work: ['R1'] }],
+  ]);
+  assert.match(sig[0].event.key, /^requirement\.changed:dates:c0ffee:h/);
+  // a met requirement put back to not yet met is work again
+  assert.equal(requirementSignals(['orders'], { before: after, after: before, act: 'a', hash })[0].event.body.req, 'R1');
+  // within the scope only: a requirement the scope leaves for a later tranche tells nothing; a scope that takes it in tells it
+  const holds = new Set(['stock']);
+  assert.deepEqual(requirementSignals(['dates', 'stock'], { before, after, holdsBefore: holds, act: 'a', hash }).map((x) => x.module), ['stock']);
+  const widened = requirementSignals(['dates', 'stock'], { before: after, after, holdsBefore: holds, holdsAfter: new Set(['stock', 'dates R3']), act: 'scope', hash });
+  assert.deepEqual(widened.map((x) => x.event.body), [{ module: 'dates', req: 'R3', work: ['R3'] }]);
+  // unchanged: nothing
+  assert.deepEqual(requirementSignals(['dates', 'orders', 'stock'], { before, after: before, act: 'a', hash }), []);
+});
+
+test('waitingSignals: each entry ARCH places is told as it is placed — a flaw as walk.flaw, a change of meaning as requirement.changed; a notice is notify\'s', () => {
+  const hash = (t) => `h${t.length}`.padEnd(20, '0');
+  const round = { tranche: 't1', round: 3 };
+  const notice = { module: 'orders', kind: 'notice', from: 'dates', merged: 7 };
+  const walk = { module: 'orders', kind: 'walk-flaw', flaw: 't1-3-I-1-2', link: 'https://x/9#c1' };
+  const flaw = { ref: 'f', module: 'dates', kind: 'flaw', from: 'orders', words: 'it breaks' };
+  const meaning = { module: 'stock', kind: 'meaning', item: 'level', line: 'units; now dozens' };
+  const sig = waitingSignals([notice], [notice, walk, flaw, meaning], round, hash);
+  assert.deepEqual(sig.map((x) => [x.module, x.event.kind, x.event.body]), [
+    ['orders', 'walk.flaw', { module: 'orders', flaw: 't1-3-I-1-2', link: 'https://x/9#c1', work: ['walk flaw t1-3-I-1-2 https://x/9#c1'] }],
+    ['dates', 'walk.flaw', { module: 'dates', flaw: null, link: null, work: ['flaw from orders: it breaks'] }],
+    ['stock', 'requirement.changed', { module: 'stock', req: 'level', work: ['change of meaning of level: units; now dozens'] }],
+  ]);
+  assert.match(sig[0].event.key, /^walk\.flaw:orders:t1:3:h/);
+  assert.match(sig[2].event.key, /^requirement\.changed:stock:meaning:t1:3:h/);
+  // a notice notify wrote tells nothing here; the record written back unchanged (its fields in another order) tells nothing
+  assert.deepEqual(waitingSignals([], [notice], round, hash), []);
+  const reordered = { link: walk.link, flaw: walk.flaw, kind: walk.kind, module: walk.module };
+  assert.deepEqual(waitingSignals([walk, flaw], [flaw, reordered], round, hash), []);
 });
 
 test('PR 8: a blocked conversion\'s providers follow the store\'s block where it declares the module', () => {

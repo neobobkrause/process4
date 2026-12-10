@@ -13,9 +13,10 @@ import { block } from './github.mjs';
 import { JOB, jobBlockOf, jobRecordOf } from './round.mjs';
 import { pushPace } from './commands.mjs';
 import { writeUsesFiles } from './usescmd.mjs';
+import { storeMode } from './usesread.mjs';
 import { DROP, decideScope, runModules } from './scope.mjs';
 import { TEST_MARK, noticeSeq, recordNeed, recordStands, testRecordOf } from './testrecord.mjs';
-import { sendHead, sendJobEvent, testsBody, testsInstance } from './jobevents.mjs';
+import { sendBranchUses, sendHead, sendJobEvent, testsBody, testsInstance } from './jobevents.mjs';
 import { ORDER, fail, git } from './util.mjs';
 
 const short = (sha) => String(sha).slice(0, 10);
@@ -80,7 +81,7 @@ export function scopeForPR(ctx, pr, { jobBlock = null, related = true } = {}) {
   const dir = join(mkdtempSync(join(tmpdir(), 'p4-merged-')), 'tree');
   git(['worktree', 'add', '-q', '--detach', dir, merged], { cwd });
   try {
-    return { ...decideScope(dir, { base: baseTip, baseRef, branch, draft: false, jobBlock, related }), base: baseTip, merged };
+    return { ...decideScope(dir, { base: baseTip, baseRef, branch, draft: false, jobBlock, related, ctx }), base: baseTip, merged };
   } finally {
     git(['worktree', 'remove', '--force', dir], { cwd, allowFail: true });
     rmSync(join(dir, '..'), { recursive: true, force: true });
@@ -158,6 +159,26 @@ export function bringBaseIn(ctx, pr) {
 }
 
 /**
+ * The uses data out of GitHub, part 3: the branch's uses sets at the head the tests run on (one run per head), where the store
+ * takes a branch's sets (jobevents.mjs sendBranchUses; a no-op elsewhere): the job's own module, and each module whose uses
+ * file the branch changes against its base (as `push` and the base merged in above wrote them). Sent before the tests run, so
+ * a store that does not record them fails the command before the run (decision 6); a re-run sends nothing it holds already.
+ */
+function sendTestedUses(ctx, pr, head, baseTip) {
+  // in store mode push, and the base merged in above, sent the branch's sets as they computed them; no uses file is ever in
+  // the diff (moot)
+  if (storeMode(ctx)) return;
+  const branch = pr.head.ref;
+  const cfg = loadConfig(ctx.root, head) ?? loadConfig(ctx.root);
+  if (!cfg) return;
+  const own = branch.match(JOB)?.[1];
+  const d = baseTip ? git(['diff', '--name-only', '--no-renames', `${baseTip}...${head}`], { cwd: ctx.root, allowFail: true }) : null;
+  const changed = (d?.code === 0 ? d.stdout.split('\n') : []).filter((f) => isUsesPath(cfg, f)).map((f) => f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length));
+  const modules = [...new Set([...(own ? [own] : []), ...changed])].filter((m) => /^[a-z0-9-]+$/.test(m));
+  sendBranchUses(ctx, { branch, head, modules }, { did: head !== pr.head.sha ? `pushed ${short(head)} to ${branch}` : null });
+}
+
+/**
  * test's words: `--provider <module> "<why>"` (the owner's decision of 7 Dec 2026, item 4) takes the word given after its
  * module as its why; the rest name the pull request. Returns { rest, provider: { module, why } | null }.
  */
@@ -216,6 +237,7 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   const scope = scopeForPR(ctx, at, { jobBlock });
   ctx.log(`pull request ${n}: ${pr.head.ref} at ${short(head)}${scope.base ? `, merged into ${pr.base.ref} at ${short(scope.base)}` : ` into ${pr.base.ref}`}`);
   ctx.log(`scope: ${scope.scope}, because ${scope.why}`);
+  sendTestedUses(ctx, pr, head, scope.base);
   const results = runner(cwd, scope, {
     onStart: (m) => ctx.log(`${m.name}: started, check then ${m.files.length} test file(s)`),
     onEnd: (r) => ctx.log(`${r.name}: ${r.ok ? 'passed' : 'FAILED'}${r.check.code !== 0 ? ', check found a disagreement' : ''}; ${r.code === null ? 'no test files' : `${r.passed ?? '?'} passed, ${r.failed ?? '?'} failed (exit ${r.code})`}`),

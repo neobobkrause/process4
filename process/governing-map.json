@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24161,
+      "bytes": 24155,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29538,
+      "bytes": 29267,
       "header": {
         "lines": 70,
         "last": "4. The commands"
@@ -74,7 +74,7 @@
       "path": "build/02-the-forms.md",
       "group": "build",
       "kind": "section",
-      "bytes": 8373,
+      "bytes": 8358,
       "header": {
         "lines": 127,
         "last": "9. What could not be settled"
@@ -118,7 +118,7 @@
       "path": "build/02b-the-comment-and-the-listing.md",
       "group": "build",
       "kind": "section",
-      "bytes": 11026,
+      "bytes": 11025,
       "header": {
         "lines": 129,
         "last": "6. An interface listing, and an item's means"
@@ -142,16 +142,16 @@
       "path": "build/02c-the-coding-standard.md",
       "group": "build",
       "kind": "section",
-      "bytes": 16996,
+      "bytes": 16985,
       "header": {
         "lines": 92,
-        "last": "10. The coding standard and the uses file"
+        "last": "10. The coding standard and the uses set"
       },
       "lines": 92,
-      "last_section": "10. The coding standard and the uses file",
+      "last_section": "10. The coding standard and the uses set",
       "homes": [
         {
-          "subject": "10. The coding standard and the uses file",
+          "subject": "10. The coding standard and the uses set",
           "line": 7,
           "key": "02§10"
         }
@@ -204,7 +204,7 @@
       "path": "build/03b-areas-and-the-walks.md",
       "group": "build",
       "kind": "section",
-      "bytes": 7726,
+      "bytes": 7725,
       "header": {
         "lines": 74,
         "last": "7. \"Without flaws\", and what the tool needs"
@@ -257,7 +257,7 @@
       "path": "build/04-the-trial.md",
       "group": "build",
       "kind": "section",
-      "bytes": 14110,
+      "bytes": 14106,
       "header": {
         "lines": 141,
         "last": "5. What the trial cannot show"
@@ -335,7 +335,7 @@
       "path": "build/05b-pull-request-comments.md",
       "group": "build",
       "kind": "section",
-      "bytes": 9754,
+      "bytes": 9726,
       "header": {
         "lines": 65,
         "last": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's"
@@ -354,7 +354,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5768,
+      "bytes": 5687,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -427,7 +427,7 @@
       "path": "build/07-the-governing-documents.md",
       "group": "build",
       "kind": "section",
-      "bytes": 11020,
+      "bytes": 10999,
       "header": {
         "lines": 121,
         "last": "7. A product under the gate"
@@ -476,7 +476,7 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6468,
+      "bytes": 6466,
       "header": {
         "lines": 120,
         "last": "Build text 7"
@@ -604,7 +604,7 @@
       "path": "design/00b-words-used.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7281,
+      "bytes": 7280,
       "header": {
         "lines": 52,
         "last": "6. Words used"
@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24614,
+      "bytes": 24602,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -735,7 +735,7 @@
       "path": "design/02b-slots-and-other-changes.md",
       "group": "design",
       "kind": "section",
-      "bytes": 2612,
+      "bytes": 2606,
       "header": {
         "lines": 20,
         "last": "9. Changes that are not a job's"
@@ -759,12 +759,12 @@
       "path": "design/02e-notice-internals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7513,
+      "bytes": 7500,
       "header": {
-        "lines": 33,
+        "lines": 31,
         "last": "10. The notice: how the tool finds the change"
       },
-      "lines": 33,
+      "lines": 31,
       "last_section": "10. The notice: how the tool finds the change",
       "homes": [
         {
@@ -802,7 +802,7 @@
       "path": "design/03b-the-tranche-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6707,
+      "bytes": 6706,
       "header": {
         "lines": 46,
         "last": "8. Support beyond the process"
@@ -1068,7 +1068,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5529,
+      "bytes": 5518,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1236,7 +1236,7 @@
       "path": "design/10-open-and-unproven.md",
       "group": "design",
       "kind": "section",
-      "bytes": 11143,
+      "bytes": 11142,
       "header": {
         "lines": 103,
         "last": "6. Risks with no trial"
@@ -1479,9 +1479,9 @@
       "path": "process/areas/research-notices.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 681,
+      "bytes": 906,
       "header": null,
-      "lines": 9,
+      "lines": 12,
       "last_section": null,
       "homes": [
         {
@@ -1498,6 +1498,11 @@
           "subject": "Uses data and notices: is telling per push?",
           "line": 8,
           "key": "process/areas/research-notices.md§uses data and notices is telling per push"
+        },
+        {
+          "subject": "The reader and class members set by `this.x =`",
+          "line": 11,
+          "key": "process/areas/research-notices.md§the reader and class members set by this x"
         }
       ]
     },
@@ -1541,7 +1546,7 @@
       "path": "process/areas/research-reading.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1297,
+      "bytes": 1257,
       "header": null,
       "lines": 15,
       "last_section": null,
@@ -1623,9 +1628,9 @@
       "path": "process/areas/research-rounds.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1768,
+      "bytes": 2410,
       "header": null,
-      "lines": 18,
+      "lines": 24,
       "last_section": null,
       "homes": [
         {
@@ -1652,6 +1657,16 @@
           "subject": "**Making build management load-bearing** — `load-bearing-07dec.md`: eight guarantees;",
           "line": 17,
           "key": "process/areas/research-rounds.md§making build management load bearing load bearing 07dec"
+        },
+        {
+          "subject": "**The build-management design, made load-bearing (9 Dec)** —",
+          "line": 19,
+          "key": "process/areas/research-rounds.md§the build management design made load bearing 9"
+        },
+        {
+          "subject": "**A held-flaw job held its users' merges (10",
+          "line": 22,
+          "key": "process/areas/research-rounds.md§a held flaw job held its users merges"
         }
       ]
     },
@@ -1772,9 +1787,9 @@
       "path": "process/areas/research-store.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 6093,
+      "bytes": 7101,
       "header": null,
-      "lines": 57,
+      "lines": 69,
       "last_section": null,
       "homes": [
         {
@@ -1793,49 +1808,64 @@
           "key": "process/areas/research-store.md§the round boundary and the scheduled round stop switch"
         },
         {
-          "subject": "The administrator tool / records store",
+          "subject": "Why the store stalls and resets (9 Dec)",
           "line": 32,
+          "key": "process/areas/research-store.md§why the store stalls and resets 9 dec"
+        },
+        {
+          "subject": "The uses data in the store only (build step ii, 9 Dec)",
+          "line": 35,
+          "key": "process/areas/research-store.md§the uses data in the store only build step ii 9 dec"
+        },
+        {
+          "subject": "The administrator tool / records store",
+          "line": 39,
           "key": "process/areas/research-store.md§the administrator tool records store"
         },
         {
           "subject": "`trial-launch-01dec.md`: the launch path for the records-store trial",
-          "line": 34,
+          "line": 41,
           "key": "process/areas/research-store.md§trial launch 01dec md the launch path for"
         },
         {
           "subject": "`admin-tool-design-30nov.md`: the concrete load-bearing design (function set; the",
-          "line": 37,
+          "line": 44,
           "key": "process/areas/research-store.md§admin tool design 30nov md the concrete load"
         },
         {
           "subject": "`admin-tool-27nov/`: the whole-design study (parts A–C, synthesis D;",
-          "line": 40,
+          "line": 47,
           "key": "process/areas/research-store.md§admin tool 27nov the whole design study parts"
         },
         {
           "subject": "`admin-tool-architecture-30nov.md`: the architecture finalisation (the five Claude shortcomings;",
-          "line": 41,
+          "line": 48,
           "key": "process/areas/research-store.md§admin tool architecture 30nov md the architecture finalisation"
         },
         {
           "subject": "`cloudflare-account-check-30nov.md`: the account read (`Biocloudflare@…`, paid; ≥8 SQLite",
-          "line": 43,
+          "line": 50,
           "key": "process/areas/research-store.md§cloudflare account check 30nov md the account read"
         },
         {
           "subject": "`control-panel-01dec.md`: the owner's widget set for the development",
-          "line": 47,
+          "line": 54,
           "key": "process/areas/research-store.md§control panel 01dec md the owner s widget"
         },
         {
           "subject": "`merge-gate-uses-source-01dec.md`: a latent service-merge-gate gap — `import`/`reconcile` set",
-          "line": 51,
+          "line": 58,
           "key": "process/areas/research-store.md§merge gate uses source 01dec md a latent"
         },
         {
           "subject": "`uses-store-targeted-06dec.md`: the uses data is held as one",
-          "line": 55,
+          "line": 62,
           "key": "process/areas/research-store.md§uses store targeted 06dec md the uses data"
+        },
+        {
+          "subject": "civicsmith's store: contents, dead data, aging (9 Dec)",
+          "line": 66,
+          "key": "process/areas/research-store.md§civicsmith s store contents dead data aging 9 dec"
         }
       ]
     },
@@ -1889,9 +1919,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1029,
+      "bytes": 2233,
       "header": null,
-      "lines": 13,
+      "lines": 25,
       "last_section": null,
       "homes": [
         {
@@ -1900,19 +1930,34 @@
           "key": "process/areas/research-tool.md§(preamble)"
         },
         {
-          "subject": "**A store read over 1 MB failed (ENOBUFS),",
+          "subject": "**Listing crashed on kinds reached by many paths",
           "line": 4,
+          "key": "process/areas/research-tool.md§listing crashed on kinds reached by many paths"
+        },
+        {
+          "subject": "**The string-length and memory sweep (10 Dec)** —",
+          "line": 10,
+          "key": "process/areas/research-tool.md§the string length and memory sweep 10 dec"
+        },
+        {
+          "subject": "**A store read over 1 MB failed (ENOBUFS),",
+          "line": 13,
           "key": "process/areas/research-tool.md§a store read over 1 mb failed enobufs"
         },
         {
           "subject": "**A push refused for the tool's own commit**",
-          "line": 8,
+          "line": 17,
           "key": "process/areas/research-tool.md§a push refused for the tool s own"
         },
         {
           "subject": "**A uses file over GitHub's 100 MB limit**",
-          "line": 12,
+          "line": 21,
           "key": "process/areas/research-tool.md§a uses file over github s 100 mb"
+        },
+        {
+          "subject": "**civicsmith's overnight tool faults (10 Dec)** — `host-description-10dec.md`:",
+          "line": 23,
+          "key": "process/areas/research-tool.md§civicsmith s overnight tool faults 10 dec host"
         }
       ]
     },
@@ -1920,9 +1965,9 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5612,
+      "bytes": 5696,
       "header": null,
-      "lines": 72,
+      "lines": 73,
       "last_section": null,
       "homes": [
         {
@@ -2259,6 +2304,11 @@
           "subject": "The build-plan redesign (build state, the three loops,",
           "line": 72,
           "key": "process/decisions-index.md§the build plan redesign build state the three"
+        },
+        {
+          "subject": "What the store keeps of the uses data",
+          "line": 73,
+          "key": "process/decisions-index.md§what the store keeps of the uses data"
         }
       ]
     },
@@ -2324,15 +2374,15 @@
       "path": "process/decisions/build-plan-redesign.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 12202,
+      "bytes": 15572,
       "header": null,
-      "lines": 122,
+      "lines": 163,
       "last_section": null,
       "homes": [
         {
-          "subject": "The build-plan management redesign — the per-module build state, the three loops, the Done/`settled` definition, and the store as the one source of truth",
+          "subject": "The build-plan management redesign — the per-module build state, the three loops, the Done/`settled` definition, the store as the one source of truth, and the build-management design (9 Dec)",
           "line": 1,
-          "key": "The build-plan management redesign — the per-module build state, the three loops, the Done/`settled` definition, and the store as the one source of truth"
+          "key": "The build-plan management redesign — the per-module build state, the three loops, the Done/`settled` definition, the store as the one source of truth, and the build-management design (9 Dec)"
         }
       ]
     },
@@ -2580,9 +2630,9 @@
       "path": "process/decisions/job-commit.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2057,
+      "bytes": 2568,
       "header": null,
-      "lines": 21,
+      "lines": 25,
       "last_section": null,
       "homes": [
         {
@@ -2708,9 +2758,9 @@
       "path": "process/decisions/owner-clarity.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1560,
+      "bytes": 2888,
       "header": null,
-      "lines": 17,
+      "lines": 31,
       "last_section": null,
       "homes": [
         {
@@ -3185,6 +3235,16 @@
       ]
     },
     {
+      "path": "process/decisions/uses-records.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1750,
+      "header": null,
+      "lines": 24,
+      "last_section": "The owner's words",
+      "homes": []
+    },
+    {
       "path": "process/decisions/velocity.md",
       "group": "record",
       "kind": "subject",
@@ -3426,7 +3486,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7186,
+      "bytes": 7185,
       "header": {
         "lines": 32,
         "last": "Rules"
@@ -3445,7 +3505,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6961,
+      "bytes": 6958,
       "header": {
         "lines": 26,
         "last": "Rules"
@@ -3483,12 +3543,12 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6913,
+      "bytes": 6850,
       "header": {
-        "lines": 34,
+        "lines": 33,
         "last": "Rules"
       },
-      "lines": 34,
+      "lines": 33,
       "last_section": "Rules",
       "homes": [
         {

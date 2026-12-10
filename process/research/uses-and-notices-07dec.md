@@ -201,4 +201,7 @@ decision 3 deferred the same way: one more. Requirement changes and walk flaws r
 GitHub's facts, finds a module the store holds settled with work, and sends the signal then (round.mjs `storeSignals`,
 "the fact a requirement change or a recorded flaw should have sent") — the re-derive-and-compare decision 3 rules out.
 Correction, after the uses build: the command that records a requirement change or a flaw sends its fact as it happens.
+**Done, 9 Dec (PR 745, the owner's item 5):** merge, `state write` (waiting work, round scope) and `round open` send the
+facts; storeSignals is gone. A round's `finished` verdict newer than a signal settles what the signal raised (a narrowed
+scope). Known limit, unmeasured: a signal landing between round open's read of the facts and its record is answered by it.
 The rest is housekeeping (the untracked-job history reading) or settled (blob bodies, superseded sets: done).

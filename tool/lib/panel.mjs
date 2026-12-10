@@ -41,7 +41,7 @@ function purposeCard(p, role, i) {
 export const STALE_MIN = 15;
 
 // The human label and severity for an anomaly kind, and the detail-row text builders.
-const SEV = { ready_waiting: 'warn', open_no_session: 'bad', merged_not_archived: 'warn', over_slots: 'bad', outside_charter: 'bad', scope_vs_charter: 'warn', stale_slots: 'warn', gating_unknown: 'bad' };
+const SEV = { ready_waiting: 'warn', open_no_session: 'bad', merged_not_archived: 'warn', over_slots: 'bad', outside_charter: 'bad', scope_vs_charter: 'warn', stale_slots: 'warn' };
 const NOTE = {
   ready_waiting: 'ready but waiting',
   open_no_session: 'open with no session',
@@ -50,7 +50,6 @@ const NOTE = {
   outside_charter: 'work outside the charter',
   scope_vs_charter: 'scope widened past the charter',
   stale_slots: 'session unknown to the store',
-  gating_unknown: 'charter not fed',
 };
 
 function anomRow(sev, title, sub) {
@@ -82,12 +81,12 @@ function anomaliesHtml(an) {
       `${esc(x.widened)}${x.by ? ` by ${esc(x.by)}` : ''}${x.at ? ` at ${esc(x.at)}` : ''}.`));
   }
   if (a.over_slots) rows.push(anomRow('bad', 'Over the slot limit.', `${esc(a.over_slots.in_use)} in use of ${esc(a.over_slots.number)}.`));
-  // the fed-condition flags (build-plan redesign PR 5): a session the store does not know (stale-slot), and a charter not fed
+  // the fed-condition flag (build-plan redesign PR 5): a session the store does not know (stale-slot). A store with no charter
+  // is no anomaly: the default purpose stands there (X1 of the 9 Dec review).
   for (const x of a.stale_slots || []) {
     rows.push(anomRow('warn', 'Session unknown to the store.',
       `<b>${esc(x.module)}</b>${x.pr != null ? ` (${esc(x.pr)})` : ''}: ${esc(x.why)}.`));
   }
-  if (a.gating_unknown) rows.push(anomRow('bad', 'Charter not fed.', `${esc(a.gating_unknown.why)}.`));
   if (!rows.length) return `<div class="allclear"><span class="sev"></span>All clear — the records show nothing off.</div>`;
   return rows.join('\n        ');
 }
@@ -158,10 +157,10 @@ function focusBoxHtml(d) {
   // The build plan and charter are store-only (import does not carry them); ARCH sets the plan after a bring-up.
   if (d.feeds?.any && !d.feeds?.plan && !d.feeds?.charter) {
     return `<div class="focus"><div class="kind"><span class="pill">Purpose</span> Not fed yet</div>
-        <div class="fline">The store is imported but no build plan or charter has been set. ARCH sets the plan (<code>plan set</code>) to aim the work; until then this reads empty, which is expected, not a fault.</div></div>`;
+        <div class="fline">The store is imported but no build plan or charter has been set, so the default purpose stands: unmet requirements, flaws and notices. ARCH sets the plan (<code>plan set</code>) to aim the work otherwise.</div></div>`;
   }
   return `<div class="focus"><div class="kind"><span class="pill">Purpose</span> No purpose set</div>
-        <div class="fline">No build plan or charter is recorded. Set one at the coordinator to aim the work.</div></div>`;
+        <div class="fline">No build plan or charter is recorded, so the default purpose stands: unmet requirements, flaws and notices. Set one at the coordinator to aim the work otherwise.</div></div>`;
 }
 
 // A row in the Open-jobs drill-down: module, pull request, a status word and a short detail. Built from the merge-queue view.

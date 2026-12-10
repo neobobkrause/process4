@@ -29,6 +29,13 @@ switch (design part 4 §10, build text 5 §3). **C — a true one-click switch �
 (`control-panel-01dec.md`: how a panel click becomes the owner's authenticated marked word), which also upgrades the
 halt/resume/slot controls.
 
+**Why the store stalls and resets (9 Dec)** — `store-stalls-09dec.md`: out-of-memory resets, stalls and a CPU kill
+from whole answers, whole copies and a scan of every name; fixed. **OPEN: watching the logs.**
+
+**The uses data in the store only (build step ii, 9 Dec)** — `uses-store-only-09dec.md`: readers, writers, gaps G1–G8,
+store mode, the check, the way back, U1–U4, limits 11, 12; `uses-whole-timeout-09dec.md`: the check's two stops
+(a timeout; damaged sets), fixed. **OPEN: with the owner.**
+
 **The administrator tool / records store** — civicsmith's critical path; the keystone (Rule 4, the write-budget live
 pool and general test-selection all ride on it):
 - `trial-launch-01dec.md`: the launch path for the records-store trial on process3-probes (pure build A–D done) — the
@@ -55,3 +62,8 @@ pool and general test-selection all ride on it):
 - `uses-store-targeted-06dec.md`: the uses data is held as one block per module but read by provider; A/B/C put to the
   owner, who chose C (a targeted reference index; PR 674-675). Measured after civicsmith's re-run: correct, but 184 MB of log,
   a whole set re-sent per merge, a ~10.5 s refold; corrections (1)-(3) proposed.
+
+**civicsmith's store: contents, dead data, aging (9 Dec)** — `store-check-09dec.md`: the owner's check, read-only. 2.0 GB,
+97 % of the log the uses slices; the uses rows held twice (log and tables, ~790 MB each); no replaced set exists yet, so the
+built retirement has not run; ~10 MB of dead record bodies; the log is never pruned, by design. Found: `state export` cannot
+page civicsmith's log (HTTP 500 at 1,000). Options 0/A/B/F to him; PROCESS recommends 0 and F. **OPEN: with the owner.**

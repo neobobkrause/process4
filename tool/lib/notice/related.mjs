@@ -13,7 +13,7 @@ import path from 'node:path';
 import { loadTree } from './model.mjs';
 import { ts, loadReader, makeProgram, options, forEachNode } from './ts.mjs';
 import { fileSpecifier, git } from '../util.mjs';
-import { usesFor } from '../usesread.mjs';
+import { folderReader, usesFor } from '../usesread.mjs';
 import { CODE, hunkRuns, tokensOf } from './running.mjs';
 
 const WALK = /(^|\/)walk\/(internal|external)\//;
@@ -73,7 +73,8 @@ const isPiece = (n) => (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)
  * @param o.after the merged result's commit
  * @param o.module the told module
  * @param o.uses the job block's `uses`
- * @param o.ctx the command's context, for the told module's uses (usesread.mjs; by default { root: o.dir })
+ * @param o.ctx the command's context, for the told module's uses (usesread.mjs; in store mode from the store); without
+ *   one, the uses file in o.dir
  * @param o.usesAt the set the told module's uses are read from (usesread.mjs `at`: the branch at its head), here read
  *   from the merged result's folder
  * @returns {{ whole: boolean, files: { file: string, reasons: string[] }[], leftOut: string[] }}
@@ -93,13 +94,14 @@ export function relatedList({ dir, gitRoot, base, after, module, uses = [], ctx 
   };
 
   // The whole module: where the module has no uses file yet, or a reason says its whole tests run (a module told with
-  // no uses file, a notice too large for the job block), or a reason names no item the tool can look up.
-  const usesFile = usesFor(ctx ?? { root: dir }, [module], { ...(usesAt ?? { branch: null, head: after }), dir: tree.root, cfg: tree.cfg }).get(module);
+  // no uses file, a reason the tool cannot read), or a reason names no item the tool can look up.
+  const usesFile = ctx ? usesFor(ctx, [module], { ...(usesAt ?? { branch: null, head: after }), dir: tree.root, cfg: tree.cfg }).get(module) : folderReader(tree.root, tree.cfg)(module);
   // The whole module where the uses file is missing or unreadable (dead for a told job, which has a merged conversion, but
-  // kept defensive: without it the reach cannot be trusted), or where a reason says so (a notice too large for the job
-  // block: `whole`; a user with no uses file: `noUsesFile`), or names no item the tool can look up and is not a mock (a
-  // package notice). A mock's recorded places pick the tests that mock the member (below), not the whole module (the
-  // owner's Group 1-6 fold, Rule 2).
+  // kept defensive: without it the reach cannot be trusted), or where a reason says so (`whole`: a reason too large for a
+  // comment even without its before and after, or a spilled part of the job block not found — an oversized notice itself
+  // spills, round.mjs jobBlockOf, and keeps its related tests; a user with no uses file: `noUsesFile`), or names no item
+  // the tool can look up and is not a mock (a package notice). A mock's recorded places pick the tests that mock the
+  // member (below), not the whole module (the owner's Group 1-6 fold, Rule 2).
   const whole = !usesFile || typeof usesFile !== 'object' ? [`${module} has no uses file yet`]
     : uses.filter((u) => u.whole || u.noUsesFile || (!(u.item || u.outside || u.orderFault) && !u.mock))
       .map((u) => (u.whole ? String(u.whole) : u.noUsesFile ? String(u.noUsesFile) : `a reason from ${u.module ?? 'a provider'} that names no item`));

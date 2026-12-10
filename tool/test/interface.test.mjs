@@ -109,15 +109,17 @@ test('ask next with the owner\'s stop names nothing, as next-job hands out nothi
   assert.match(text, /start next: none — the owner's stop stands: "Instruction: stop\."/);
 });
 
-test('ask next surfaces the halt and gating-unknown, and names nothing', () => {
+test('ask next surfaces the halt and names nothing; no charter recorded reads as the default purpose, not unknown (X1)', () => {
   const halt = { words: 'Instruction: stop proddy development.', at: '2026-12-06T08:00:00Z' };
-  const n = { charter: { kind: null, n: null, words: null, notices: 'hold', fed: false }, next: null, why: 'gating-unknown: ...', gating: 'unknown' };
-  const { text } = ask({ next: n, 'merge-queue': { ...QUEUE, halt, ready: [{ ...QUEUE.ready[0], verdict: 'held', held_by: 'halt' }] }, 'build-plan': { ...PLAN, halt, gating: 'unknown' } }, { _: ['next'] });
+  const n = { charter: { kind: 'ordinary', n: null, words: null, notices: 'hold', fed: false }, next: null, why: 'the owner\'s stop stands: "Instruction: stop proddy development."' };
+  const { text } = ask({ next: n, 'merge-queue': { ...QUEUE, halt, ready: [{ ...QUEUE.ready[0], verdict: 'held', held_by: 'halt' }] }, 'build-plan': { ...PLAN, halt } }, { _: ['next'] });
   assert.match(text, /HALT: the owner's stop stands: "Instruction: stop proddy development\." \(since 2026-12-06T08:00:00Z\)/);
-  assert.match(text, /GATING UNKNOWN: no charter \(focus\) is recorded/);
-  assert.match(text, /focus: not fed \(gating-unknown\)/);
-  assert.match(text, /start next: none — gating unknown/);
+  assert.match(text, /focus: none recorded — the default purpose stands \(ordinary/);
+  assert.doesNotMatch(text, /GATING UNKNOWN|gating-unknown|not fed/);
   assert.match(text, /m2 \(2\): held by the owner's stop/);
+  // an older service's answer for no charter (kind null, fed false) reads the same: known none, the default stands
+  const old = ask({ next: { ...n, charter: { kind: null, n: null, words: null, notices: 'hold', fed: false } }, 'merge-queue': QUEUE, 'build-plan': PLAN }, { _: ['next'] }).text;
+  assert.match(old, /focus: none recorded — the default purpose stands/);
 });
 
 test('ask depends <module>: its state and job, providers and users with theirs, its merge and what it holds', () => {
@@ -179,10 +181,10 @@ test('ask ahead: the derived plan in order with its holds, the frontier, the pur
   assert.match(text, /m0 \(re-enters\)/);
   assert.match(text, /settled: 5; superseded: 0/);
   assert.match(text, /owed: 1 archive\(s\), 1 notice fan-out\(s\)/);
-  // gating-unknown: every planned module held; no modules at all: cannot say
-  const g = ask({ 'build-plan': { ...PLAN, gating: 'unknown', focus: { fed: false }, plan: PLAN.plan.map((x) => ({ ...x, held: 'gating-unknown' })) } }, { _: ['ahead'] }).text;
-  assert.match(g, /GATING UNKNOWN/);
-  assert.match(g, /1\. m1: in-progress, ordinary, HELD \(gating-unknown\)/);
+  // no charter recorded: the default purpose stands (X1), nothing held for it; no modules at all: cannot say
+  const g = ask({ 'build-plan': { ...PLAN, focus: { kind: 'ordinary', n: null, notices: 'hold', words: null, fed: false } } }, { _: ['ahead'] }).text;
+  assert.match(g, /focus: none recorded — the default purpose stands/);
+  assert.match(g, /1\. m1: in-progress, ordinary\n/);
   const empty = ask({ 'build-plan': { ...PLAN, frontier: null, plan: [], held: [], merged_frozen: [], settled: 0, archive_owed: [], notices_owed: [] } }, { _: ['ahead'] }).text;
   assert.match(empty, /cannot say: the store holds no declared module/);
 });

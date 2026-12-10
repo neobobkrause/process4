@@ -169,7 +169,7 @@ export function makeChecks(w) {
     const view = readView(obsCtx, { records, store: { states: states0, frontier: plan.frontier || null, holders: plan.slots?.holders || null } });
     const states = moduleStates(view);
     const sl = slots(view, states);
-    const charter = store.call(cfg, `/p/${PRODUCT}/next?now=${encodeURIComponent(w.clock.iso())}`)?.charter || { kind: null, fed: false };
+    const charter = store.call(cfg, `/p/${PRODUCT}/next?now=${encodeURIComponent(w.clock.iso())}`)?.charter || { kind: null };
     const ready = states.filter((s) => s.state === 'has work' && !s.frozen && !s.settled && (s.ready_again || workOf(view, s.module).any));
     // the panel as the tool shows it (`p4 dashboard`: the store's dashboard view, its next job next-job's own pick)
     const lines = [];
@@ -183,7 +183,7 @@ export function makeChecks(w) {
 
   // ---- 1. Nothing stranded (design part 2 sections 3-4): every module not settled is in exactly one of: holding a slot with a
   // live session; blocked by something that can still end it; frozen until the round boundary; ready to hand out — which is
-  // the tool's word: next-job's derivation offers it (or tells the store of it first, round.mjs storeSignals). A job whose
+  // the tool's word: next-job's derivation offers it (the store told of its work as the work arose). A job whose
   // session went counts as holding only while the store shows it to ARCH (anomalies: open_no_session), who restarts it. And
   // the store holds no module in an open-job state with no job open on GitHub (a slot held by nothing).
   function g1(step, o, t, anomalies) {
@@ -208,8 +208,9 @@ export function makeChecks(w) {
         }
       } else if (x.work.length) {
         if (x.frozen) continue;
-        // a module the store holds settled is told of its work at next-job, which then offers it (round.mjs storeSignals)
-        if (!readyNames.has(m) && !st[m]?.settled) out.push(v(1, step, `${m}: has work (${x.work.join('; ')}), not frozen, no open job, but the tool does not offer it`, `tool ${st[m]?.state ?? 'absent'}${st[m]?.why ? `: ${st[m].why}` : ''}; store ${bs}${t.bs[m]?.reentry_pending ? ' (reentry_pending)' : ''}`));
+        // every act that gives a module work tells the store as it happens (a merge's requirement change, a flaw placed, notify's
+        // notice), so a module the store holds settled with work is stranded unless that act is owed a re-run (decision 6)
+        if (!readyNames.has(m) && !(st[m]?.settled && owedFor((y) => y.kind === 'merge'))) out.push(v(1, step, `${m}: has work (${x.work.join('; ')}), not frozen, no open job, but the tool does not offer it`, `tool ${st[m]?.state ?? 'absent'}${st[m]?.why ? `: ${st[m].why}` : ''}; store ${bs}${t.bs[m]?.reentry_pending ? ' (reentry_pending)' : ''}`));
       } else if (OPEN_STATES.has(bs) && !owedFor((x) => x.pr != null && moduleOfPR(x.pr) === m)) {
         out.push(v(1, step, `${m}: the store holds it ${bs} though GitHub has no open job for it: its slot and state are held by nothing`, ''));
       }

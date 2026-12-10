@@ -1,5 +1,6 @@
 // The state a product's object derives from its event log. Pure: (state, event) -> state, no clock, no I/O.
-// The object keeps the folded state in memory and in one snapshot row; a change to this file's meaning bumps
+// The object keeps the folded state in memory and as small rows, each written when an event changes it (staterows.mjs); a
+// change to this file's meaning bumps
 // REDUCER_VERSION, and the object then refolds the whole log on its next start (the schema migration).
 // v6: the dead work-selection event parallel is removed (the owner's "reuse the proven picker over the store records", 3 Dec;
 // R10.1). The next job is picked by the tool's records-reading selector (tool/lib/round.mjs chooseNext/workOf over the stored
@@ -130,7 +131,20 @@
 // flagged stale (s.uses_stale) until a set read at the merge arrives. `uses.closed {branch}` drops the branch's sets. These
 // three maps are made only when such an event comes, so a log without them folds to the very state it folded to before (no
 // version bump; the uses tables' form is unchanged too).
+// (v19, unchanged) A change-signal answered by a later verdict (9 Dec; the tool now tells each change of work as it happens):
+// at a round boundary, a `finished` verdict in a round record the store took after a module's newest signal no longer lets that
+// signal refute DONE (doneOf). Without it a signal sent while a new tranche's round held every requirement, its scope then
+// narrowed, kept the module needs-work in the store for ever while the tool said finished. It reads only a log holding a signal
+// followed by such a verdict; civicsmith's holds none that it changes (compat-civicsmith.test.mjs), so no version bump.
+// (v19, unchanged) A module's standing pass (simulator G6 (b), 9 Dec): a test fact for a job already merged or closed is
+// kept on the job's row at its run's own time and steps no machine (job.tests below); `state import`/`reconcile` send one
+// for the newest merged job of each converted module with no work, so doneOf can prove Done clause 3 for a module converted
+// before the store held its runs. A log with no run sent after its job ended folds as before (no version bump). And a close
+// that found nothing to change (job.closed {pr, nothing_to_change: true}, which the tool sends from 9 Dec under a key of its
+// own) answers the notice its job took (notice_open), and marks a job a plain close already ended; a log with none folds as
+// before.
 import { step } from './transition.mjs';
+import { applyIface, ifaceValid } from './iface.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
 export const REDUCER_VERSION = 19;
@@ -163,6 +177,15 @@ export const KINDS = new Set([
   'uses.set', 'uses.slice', 'uses.current',
   // A branch's uses sets made current at its merge, dropped at its close, or a module with none on it (uses data out of GitHub).
   'uses.merged', 'uses.closed', 'uses.none',
+  // The uses data in the store only (build step (ii), 9 Dec): one line's sets pointed at from another (current to `main` at a
+  // tranche's merge into main; `main`'s to a drop branch), and the mark that the product's uses data has moved into the store.
+  'uses.copy', 'uses.migrated',
+  // The way back (U3): the mark taken away once every set has been written back as files (`state export --uses`) and those
+  // committed, so the tool reads the files again. Additive: an earlier log never holds one, so no refold is needed.
+  'uses.unmigrated',
+  // An interface record (design part 2 §10 rule 6; iface.mjs): a cache of one module's means, kept as a small index while live.
+  // Additive: an earlier log never holds one, so no refold is needed.
+  'iface.record',
 ]);
 
 export const initial = () => ({
@@ -260,14 +283,22 @@ const beforeFrontier = (s, module) => {
 //   (1) converted; (4) no unanswered notice; (6) no open job and no reentry_pending; no change-signal (B/C) the store recorded
 //   after the module's newest job opened (a signal the job did not take up); then (2)/(5) requirements met / no open flaw and
 //   (3) own tests pass: the round record's `finished` proves them, a `has work` verdict refutes them; with no verdict the store
-//   proves (3) itself only by the module's newest job (other than a nothing-to-change close) having MERGED on a standing pass.
-function doneOf(s, module, evidence = null) {
+//   proves (3) itself only by the module's newest job (other than a nothing-to-change close) having MERGED on a standing pass
+//   (its run sent live by `p4 test`, or, for a module converted before the store held its runs, read from that job's test
+//   record by `state import`/`reconcile` and kept on the ended job: job.tests).
+// A `finished` verdict in a round record the store took AFTER the signal (`evidenceAt`, that record's event time, on the store's
+// own clock as signal_at is) settles the question the signal raised: the tool wrote it from the facts after the signal, so the
+// work the signal named is gone or out of the tranche's scope (a new tranche's round holds every requirement until ARCH writes
+// its scope, and a narrowing removes what it took in; the tool tells a change of work as it happens: round.mjs
+// requirementSignals). A `has work` verdict, a verdict as old as the signal or older, or none, leaves the signal refuting.
+function doneOf(s, module, evidence = null, evidenceAt = null) {
   const m = s.modules[module];
   if (!m || !m.converted || m.notice_open || m.reentry_pending) return false;
   const jobs = jobsOfModule(s, module);
   if (jobs.some((j) => j.state === 'open')) return false;
   const newest = jobs[0] || null;
-  if (m.signal_at && (!newest || ms(m.signal_at) > ms(newest.opened.at))) return false;
+  const answered = evidence === true && evidenceAt != null && m.signal_at && ms(evidenceAt) > ms(m.signal_at);
+  if (m.signal_at && (!newest || ms(m.signal_at) > ms(newest.opened.at)) && !answered) return false;
   if (evidence === false) return false;
   if (evidence === true) return true;
   const proof = jobs.find((j) => !(j.state === 'closed' && j.nothing_to_change));
@@ -342,7 +373,7 @@ function roundBoundary(s, ev, id) {
   for (const name of Object.keys(s.modules)) {
     const m = s.modules[name];
     if (!m.build_state) continue;
-    const res = routeStep(s, name, 'round.advanced', { tranche, round }, { done: doneOf(s, name, name in evidence ? evidence[name] : null) }, ev, null);
+    const res = routeStep(s, name, 'round.advanced', { tranche, round }, { done: doneOf(s, name, name in evidence ? evidence[name] : null, ev.at) }, ev, null);
     if (res && res.changed) (res.build_state === 'settled' ? resolved.settled : resolved.needs_work).push(name);
   }
   s.round = { tranche, round, since: id.since || ev.at, at: ev.at, resolved };
@@ -494,11 +525,11 @@ export function validate(kind, b) {
     case 'uses.set':
       req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && typeof b.commit === 'string' && HEX.test(b.commit)
         && typeof b.reader_version === 'string' && b.reader_version && b.reader_version.length <= 100
-        && (typeof b.blob === 'string' ? HEX.test(b.blob) : b.blob == null && b.branch != null) && typeof b.set === 'string' && SET.test(b.set)
+        && (typeof b.blob === 'string' ? HEX.test(b.blob) : b.blob == null) && typeof b.set === 'string' && SET.test(b.set)
         && Number.isInteger(b.slices) && b.slices >= 0 && b.slices <= 100000 && Number.isInteger(b.rows) && b.rows >= 0
         && b.head && typeof b.head === 'object' && Array.isArray(b.head.keys) && branchOk(b.branch)
         && (b.digest == null || (typeof b.digest === 'string' && DIGEST.test(b.digest)))
-        && (b.base == null || (typeof b.base === 'string' && SET.test(b.base) && b.base !== b.set && typeof b.digest === 'string')), 'uses.set: {module, commit, reader_version, blob, set, slices, rows, head: {keys, values, lists}, base?, digest?, branch?} (blob may be left out on a branch)');
+        && (b.base == null || (typeof b.base === 'string' && SET.test(b.base) && b.base !== b.set && typeof b.digest === 'string')), 'uses.set: {module, commit, reader_version, blob, set, slices, rows, head: {keys, values, lists}, base?, digest?, branch?} (blob may be left out)');
       break;
     case 'uses.slice':
       req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && typeof b.commit === 'string' && HEX.test(b.commit)
@@ -513,6 +544,13 @@ export function validate(kind, b) {
     case 'uses.merged': req(branchOk(b.branch) && b.branch != null && b.pr != null && typeof b.commit === 'string' && HEX.test(b.commit) && typeof b.head === 'string' && HEX.test(b.head), 'uses.merged: {branch, pr, commit, head}'); break;
     case 'uses.closed': req(branchOk(b.branch) && b.branch != null, 'uses.closed: {branch}'); break;
     case 'uses.none': req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && branchOk(b.branch) && b.branch != null, 'uses.none: {module, branch}'); break;
+    case 'uses.copy': req(branchOk(b.from) && branchOk(b.to) && b.to != null && b.to !== b.from && typeof b.commit === 'string' && HEX.test(b.commit)
+      && Array.isArray(b.modules) && b.modules.length <= 5000 && b.modules.every((m) => typeof m === 'string' && /^[a-z0-9-]{1,100}$/.test(m)),
+      'uses.copy: {from (a branch, or null: the current sets), to: a branch, commit (the merge into main, or the drop\'s), modules: [...]}'); break;
+    case 'uses.migrated': req(typeof b.tip === 'string' && HEX.test(b.tip) && (b.main == null || (typeof b.main === 'string' && HEX.test(b.main))) && Number.isInteger(b.modules) && b.modules >= 0,
+      'uses.migrated: {tip: a commit, main: a commit or null, modules: a count}'); break;
+    case 'uses.unmigrated': req(typeof b.tip === 'string' && HEX.test(b.tip), 'uses.unmigrated: {tip: a commit}'); break;
+    case 'iface.record': ifaceValid(b); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -670,6 +708,18 @@ export function apply(s, ev) {
       const old = !b.run && b.ran_at && j.tests.find((t) => !t.ran_at && t.passed === b.passed && (t.count ?? null) === (b.count ?? null)
         && Math.abs(ms(t.at) - ms(b.ran_at)) <= 15 * 60000);
       if (old) { old.ran_at = b.ran_at; break; }
+      // Simulator G6 (b), Done clause 3 ("its own module tests pass — a recorded standing pass at the current tip"): a run of a
+      // job already merged or closed — the newest merged job's test record, which `state import`/`reconcile` read once for a
+      // converted module with no work (tool migrate.mjs jobFactEvents) — is that job's history: kept on its row, in time
+      // order at the run's own time (ran_at), where doneOf reads it as the module's recorded pass at the round boundary. It
+      // steps no machine and answers no notice, as its job is no longer open. A log with no run sent after its job ended
+      // folds as before.
+      if (j.state !== 'open') {
+        const t = b.ran_at && !Number.isNaN(ms(b.ran_at)) ? b.ran_at : at;
+        const i = j.tests.findIndex((x) => ms(x.at) > ms(t));
+        j.tests.splice(i < 0 ? j.tests.length : i, 0, { at: t, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown', ...(b.ran_at ? { ran_at: b.ran_at } : {}), ...(b.run ? { run: b.run } : {}) });
+        break;
+      }
       const commit = marksOn(s, j) ? runCommit(ev) : null; // part 2: the run's commit, read against the job's head
       j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown', ...(b.ran_at ? { ran_at: b.ran_at } : {}), ...(b.run ? { run: b.run } : {}), ...(commit ? { commit } : {}) });
       if (b.passed === true) answer(s, j.module, at, 'pass', b.pr); // v14: a pass after a notice answers it
@@ -761,8 +811,25 @@ export function apply(s, ev) {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
       if (j.state === 'merged') { if (s.modules[j.module]) recordEffects(s, ev, j.module, b.pr, 'job.closed', { flags: ['contradictory-terminal'] }); break; }
-      if (j.state === 'closed') break; // idempotent
+      const nothing = b.nothing_to_change === true;
+      // A close that found nothing to change (the tool's `close --nothing-to-change`, sent under a key of its own: tool
+      // jobevents.mjs closedFact) answers the notices its job took: its record says they need no change, so the notice the
+      // machine holds open (notice_open) is answered, and doneOf proves the module by its earlier merged job — or the
+      // module's told job closing so would never let it settle (simulator G6 b, by that route). Reaching the store after a
+      // plain close of the same job (the plain key, which import/reconcile and an older tool send), it marks the job and
+      // answers the notice where the job is still the module's newest and none is open; the round boundary does the rest.
+      // A log with no such fact (no tool sent one before 9 Dec) folds as before.
+      const answered = () => { const mm = s.modules[j.module]; if (mm && !hasOtherOpenWork(s, j.module, b.pr)) mm.notice_open = false; };
+      if (j.state === 'closed') { // idempotent
+        if (nothing && !j.nothing_to_change) {
+          j.nothing_to_change = true;
+          answer(s, j.module, at, 'nothing-to-change', b.pr);
+          if (jobsOfModule(s, j.module)[0] === j) answered();
+        }
+        break;
+      }
       j.state = 'closed'; j.closed_at = at; j.close_bound = b.bound || 'exact';
+      if (nothing) answered();
       if (b.nothing_to_change === true) { j.nothing_to_change = true; answer(s, j.module, at, 'nothing-to-change', b.pr); } // v14
       // The DONE predicate is fed (v10): a nothing-to-change close settles only where the store can prove DONE with nothing
       // else open; otherwise it lands in needs-work and a later round boundary proves it (fail-safe).
@@ -872,7 +939,13 @@ export function apply(s, ev) {
     // v15: a uses set's header or one of its slices; the set becomes the module's current one once all have arrived.
     case 'uses.set': case 'uses.slice': case 'uses.current': applyUses(s, ev); break;
     // a branch's uses sets made current at its merge, dropped at its close; a module with none on a branch
-    case 'uses.merged': case 'uses.closed': case 'uses.none': applyUses(s, ev); break;
+    case 'uses.merged': case 'uses.closed': case 'uses.none': case 'uses.copy': applyUses(s, ev); break;
+    // the product's uses data has moved into the store (written once its two-way check has passed): from here on its one home
+    case 'uses.migrated': s.uses_migrated = { tip: b.tip, main: b.main ?? null, modules: b.modules, seq: ev.seq, at: ev.at }; break;
+    // the way back: the uses files are the data again (written back from the store and committed at `tip`), so no mark stands
+    case 'uses.unmigrated': s.uses_migrated = null; break;
+    // an interface record: the newest of the module's kept as an index, its record in this event's body (iface.mjs)
+    case 'iface.record': applyIface(s, ev); break;
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }
@@ -897,6 +970,7 @@ export function applyUses(s, ev) {
     case 'uses.merged': usesMerged(s, ev); break;
     case 'uses.closed': usesClosed(s, ev.body.branch); break;
     case 'uses.none': usesBranchPut(s, ev.body.branch, ev.body.module, { none: true, seq: ev.seq, at: ev.at }); break;
+    case 'uses.copy': usesCopy(s, ev); break;
     case 'notify.done': usesNotified(s, ev.body.pr); break;
     default:
   }
@@ -913,6 +987,7 @@ export function usesTouched(s, ev) {
   const b = ev.body || {};
   switch (ev.kind) {
     case 'uses.set': case 'uses.slice': case 'uses.current': case 'uses.none': return typeof b.module === 'string' ? [b.module] : [];
+    case 'uses.copy': return [...new Set(b.modules || [])].sort();
     case 'uses.merged': case 'uses.closed':
       return [...new Set([...Object.keys(s.uses_branch?.[b.branch] || {}), ...Object.values(s.uses_pending || {}).filter((p) => p.branch === b.branch).map((p) => p.module)])].sort();
     case 'notify.done': return Object.keys(s.uses_past || {}).filter((m) => s.uses_past[m].some((p) => String(p.pr) === String(b.pr))).sort();
@@ -1042,6 +1117,20 @@ function usesMerged(s, ev) {
     if (s.uses_stale) delete s.uses_stale[module];
   }
   usesClosed(s, b.branch);
+}
+
+// `uses.copy {from, to, commit, modules}` (`commit` the one it is made for: a tranche's merge into main, or a drop's): each named module's set on `from` (a branch, or the current set where `from` is null) becomes
+// its set on branch `to`, pointed at, not copied (its rows stay under their set id, kept while any line keeps the set); a
+// module with none there has none on `to`. The copy is a whole set on `to`: its merge makes it current whatever is current then
+// (no `root`), as a drop's restored sets must be. Its `chain` stays, so the events it was formed from are kept.
+function usesCopy(s, ev) {
+  const b = ev.body;
+  for (const module of [...new Set(b.modules)].sort()) {
+    const src = b.from == null ? s.uses_index?.[module] : s.uses_branch?.[b.from]?.[module];
+    if (!src || src.none) { usesBranchPut(s, b.to, module, { none: true, seq: ev.seq, at: ev.at }); continue; }
+    const { root, pr, merged, ...rest } = src;
+    usesBranchPut(s, b.to, module, { ...rest, seq: ev.seq, at: ev.at, copied: b.from ?? 'current' });
+  }
 }
 
 // `uses.closed {branch}` (and the end of a merge): the branch's sets, complete or arriving, go.

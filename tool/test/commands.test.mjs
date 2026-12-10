@@ -8,7 +8,7 @@ import { NOTICE_LIMIT, cutReason, writeNotice } from '../lib/noticecomments.mjs'
 import { mark } from '../lib/state.mjs';
 import { TEST_MARK, noticeAfterTests, recordNeed, recordStands } from '../lib/testrecord.mjs';
 import { usesOnly } from '../lib/testrun.mjs';
-import { MEANING_MARK } from '../lib/round.mjs';
+import { MEANING_MARK, USES_MARK, jobBlockOf } from '../lib/round.mjs';
 import { Fail, git, parseArgs } from '../lib/util.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, productFiles, write } from './helpers.mjs';
 
@@ -91,6 +91,30 @@ test('push first brings in the tool\'s own commits on the remote branch (a start
   commit(root, { 'src/orders/index.mjs': 'export const o = 4;\n' });
   assert.throws(() => push(ctx, { _: [] }), /git push failed/);
   assert.equal(remote(root, 'job/orders/1'), other);
+});
+
+test('a restart merge that lands while the push runs is brought in and the push sent again, once (civicsmith, 10 Dec)', () => {
+  const root = product();
+  const { ctx } = ctxFor(root, fakeGitHub());
+  const main = git(['rev-parse', 'main'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1', main], { cwd: root });
+  commit(root, { 'src/orders/index.mjs': 'export const o = 2;\n' });
+  assert.equal(push(ctx, { _: [] }), 0);
+  commit(root, { 'src/orders/index.mjs': 'export const o = 3;\n' });
+  // ARCH's correction lands its restart merge on GitHub after the push looked, just before it sends
+  const now = ctx.nowMs;
+  let landed = null;
+  ctx.nowMs = () => {
+    if (!landed) {
+      const tip = remote(root, 'job/orders/1');
+      landed = git(['commit-tree', `${tip}^{tree}`, '-p', tip, '-p', main, '-m', 'Merge tranche into job/orders/1 at a restart (bring it onto the current version)'], { cwd: root });
+      git(['push', '-q', 'origin', `${landed}:refs/heads/job/orders/1`], { cwd: root });
+    }
+    return now();
+  };
+  assert.equal(push(ctx, { _: [] }), 0);
+  assert.equal(git(['merge-base', '--is-ancestor', landed, remote(root, 'job/orders/1')], { cwd: root, allowFail: true }).code, 0);
+  assert.equal(remote(root, 'job/orders/1'), git(['rev-parse', 'HEAD'], { cwd: root }));
 });
 
 test('a conversion job\'s push marks its module\'s uses file cleared, and the mark stays; an ordinary job\'s does not set it', () => {
@@ -780,7 +804,7 @@ const limited = () => fakeGitHub({
   },
 });
 
-test('open --module cuts a starting job\'s block to fit one comment: before and after first, then the largest notices one by one', () => {
+test('open --module keeps a starting job\'s block to one comment: before and after first, then the reasons spill into further comments (rule 4)', () => {
   const root = makeRepo({ ...productFiles(), 'process/modules/orders.md': '- **R1** [met] one\n' });
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
   const gh = limited();
@@ -796,11 +820,19 @@ test('open --module cuts a starting job\'s block to fit one comment: before and 
   branch(ctx, 'job/orders/1');
   assert.equal(open(ctx, { _: [], module: 'orders' }), 0);
   const c = gh.s.comments.find((x) => parseBlock(x.body, JOB_MARK));
-  assert.ok(c.body.length < 60000);
-  const job = parseBlock(c.body, JOB_MARK).data;
-  assert.equal(job.uses.length, 31);
-  assert.ok(job.uses.slice(0, 30).every((u) => u.before === undefined && /left out/.test(u.cut)));
-  assert.deepEqual(job.uses[30], { module: 'dates', whole: 'the notice from dates (pull request 8) has 20 reasons, too many for the job block; the whole module\'s tests run' });
+  // every comment on the job's pull request stays under one comment's size; the block names its further parts
+  const mine = gh.s.comments.filter((x) => x.on === c.on);
+  assert.ok(mine.every((x) => x.body.length < 60000));
+  const head = parseBlock(c.body, JOB_MARK).data;
+  const parts = mine.filter((x) => parseBlock(x.body, USES_MARK));
+  assert.ok(head.uses_parts >= 1);
+  assert.equal(parts.length, head.uses_parts);
+  // read back as one: all 50 reasons, cut, in order — none collapsed to the whole module's tests (the 29 Nov fold, rule 4)
+  const job = jobBlockOf(mine).data;
+  assert.equal(job.uses.length, 50);
+  assert.ok(job.uses.every((u) => u.before === undefined && /left out/.test(u.cut) && !u.whole));
+  assert.deepEqual(job.uses.map((u) => u.lines[0]), [...Array.from({ length: 30 }, (_, i) => `src/orders/index.mjs:${i}`), ...Array.from({ length: 20 }, (_, i) => `src/orders/index.mjs:${i}`)]);
+  assert.equal(job.uses_parts, undefined);
   assert.deepEqual(job.notices, [{ from: 'dates', merged: 7 }, { from: 'dates', merged: 8 }]);
 });
 

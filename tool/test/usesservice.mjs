@@ -1,16 +1,17 @@
 // A state service in memory for the uses tests: events folded by the service's own reducer, kept in an events table, and the
 // targeted uses index kept by the service's own table code (service/src/usestable.mjs) over node:sqlite, so the follow-up the
 // object makes to a uses event (a change set checked and made current by its own `uses.current`, the sets no longer kept
-// retired to stubs) and the bounded rebuild of the tables run the very code the worker runs. /records, /uses, /uses/rows, /uses/module and
-// /uses/retire are answered as the worker answers them, so the tool is tested against the real store semantics.
+// retired to stubs) and the bounded rebuild of the tables run the very code the worker runs. /records, /uses, /uses/rows, /uses/module,
+// /uses/retire and /iface are answered as the worker answers them, so the tool is tested against the real store semantics.
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { initial, apply, validate, keptUsesSets } from '../../service/src/reducer.mjs';
-import { usesIndex } from '../../service/src/views.mjs';
+import { initial, apply, validate, keptUsesSets, usesTouched } from '../../service/src/reducer.mjs';
+import { USES_CAPS, usesIndex } from '../../service/src/views.mjs';
 import {
-  USES_FORM_VERSION, USES_KINDS, retirePlan, usesFollow, usesMeta, usesMetaAt, usesMetaSet, usesModuleQuery, usesRebuildStart, usesRebuildStep,
+  USES_FORM_VERSION, retirePlan, usesFollow, usesMeta, usesMetaAt, usesMetaSet, usesModuleQuery, usesRebuildStart, usesRebuildStep,
   usesRetireAll, usesRowsQuery, usesTableApply, usesTableReset,
 } from '../../service/src/usestable.mjs';
+import { ifaceQuery, ifaceRetire, ifaceSeqs } from '../../service/src/iface.mjs';
 
 const AT = '2026-12-06T00:00:00Z';
 const hash = (kind, text) => createHash('sha256').update(JSON.stringify([kind, text, null])).digest('hex');
@@ -23,15 +24,18 @@ export function memoryStore({ product = 'proddy' } = {}) {
   usesMetaSet(q, { form: USES_FORM_VERSION, seq: 0, rebuilding: false });
   const st = { s: initial(), rebuilding: false };
   const posted = []; const reads = []; const calls = [];
-  const o = { down: false, noUses: false, refuse: false };
+  const o = { down: false, noUses: false, refuse: false, noCaps: false };
   const fail = (status, msg) => { const e = new Error(`the state service answered ${status}: ${msg}`); e.status = status; throw e; };
-  // as the worker's take/own: the fold, the tables (unless rebuilding), then a uses event's follow-up
+  // as the worker's take/own: the fold, the tables (unless rebuilding), then a uses event's follow-up for each module it touches
+  // (a set's part its own; a branch's merge or close, or a notify.done, every module with a set it changes)
   const take = (ev, plan = null) => {
-    const m = USES_KINDS.has(ev.kind) ? ev.body.module : null;
-    const before = m ? keptUsesSets(st.s, m) : [];
+    const touched = usesTouched(st.s, ev);
+    const before = Object.fromEntries(touched.map((m) => [m, keptUsesSets(st.s, m)]));
+    const records = ev.kind === 'iface.record' ? ifaceSeqs(st.s, ev.body.module) : null;
     apply(st.s, ev);
-    if (!st.rebuilding) { usesTableApply(q, st.s, ev, plan); usesMetaAt(q, ev.seq); }
-    if (m && ev.kind !== 'uses.current') usesFollow(q, st.s, m, before, { rebuilding: st.rebuilding, append: own });
+    if (records) ifaceRetire(q, st.s, ev.body.module, records);
+    if (!st.rebuilding) { usesTableApply(q, st.s, ev, plan, touched); usesMetaAt(q, ev.seq); }
+    if (ev.kind !== 'uses.current') for (const m of touched) usesFollow(q, st.s, m, before[m], { rebuilding: st.rebuilding, append: own });
   };
   function own(e, plan) {
     if (q('SELECT 1 AS x FROM events WHERE key = ?', e.key).length) return;
@@ -45,7 +49,7 @@ export function memoryStore({ product = 'proddy' } = {}) {
     const route = url.pathname.replace(`/p/${product}`, '');
     const p = Object.fromEntries(url.searchParams);
     if (method === 'POST' && route === '/events') {
-      if (o.refuse) fail(400, `unknown kind ${body.kind}`);
+      if (o.refuse || o.refuseKinds?.includes(body.kind)) fail(400, `unknown kind ${body.kind}`);
       validate(body.kind, body.body);
       if (body.kind === 'uses.current') fail(403, 'uses.current is written by the object itself');
       const text = JSON.stringify(body.body);
@@ -66,13 +70,20 @@ export function memoryStore({ product = 'proddy' } = {}) {
       for (const e of events().filter((x) => x.kind === 'record.put')) { const b = JSON.parse(e.body); out[b.key] = b.data; }
       return out;
     }
+    // an interface record (service/src/iface.mjs), as the worker answers it
+    if (method === 'GET' && route === '/iface') { reads.push(`${method} ${route}${url.search}`); if (o.noIface) fail(404, 'no GET /iface'); return ifaceQuery(q, st.s, p); }
     if (route.startsWith('/uses')) {
       reads.push(`${method} ${route}${url.search}`);
       if (o.noUses) fail(404, `no ${method} ${route}`);
-      if (method === 'GET' && route === '/uses') return st.rebuilding ? { seq: st.s.seq, modules: {}, pending: {}, rebuilding: { at: usesMeta(q).seq } } : usesIndex(st.s);
+      // `noCaps`: a store from before a branch's sets (its index says no caps)
+      if (method === 'GET' && route === '/uses') {
+        const idx = st.rebuilding ? { seq: st.s.seq, modules: {}, pending: {}, migrated: st.s.uses_migrated ?? null, caps: { ...USES_CAPS }, rebuilding: { at: usesMeta(q).seq } } : usesIndex(st.s);
+        if (o.noCaps) { const { caps, branch, past, stale, ...old } = idx; return old; }
+        return idx;
+      }
       if (method === 'GET' && st.rebuilding) fail(503, 'the uses index is rebuilding; read the uses files');
       if (method === 'GET' && route === '/uses/rows') return usesRowsQuery(q, st.s, p);
-      if (method === 'GET' && route === '/uses/module') return usesModuleQuery(q, st.s, { ...p, whole: p.whole === 'on' });
+      if (method === 'GET' && route === '/uses/module') return usesModuleQuery(q, st.s, { ...p, whole: p.whole === 'on', ids: p.ids === 'on' });
       if (method === 'POST' && route === '/uses/retire') {
         const plan = retirePlan(st.s, q("SELECT seq, body FROM events WHERE kind = 'uses.projected' ORDER BY seq"), body.modules);
         if (plan.refused.length === body.modules.length) fail(409, 'no complete set of uses rows is held');
@@ -89,7 +100,7 @@ export function memoryStore({ product = 'proddy' } = {}) {
   // the fold and the tables rebuilt from the log in one go, as the v15 worker's refold did
   const refold = () => {
     st.s = initial(); usesTableReset(q);
-    for (const e of events()) { const ev = { seq: e.seq, at: AT, kind: e.kind, actor: e.actor, body: JSON.parse(e.body) }; apply(st.s, ev); usesTableApply(q, st.s, ev); }
+    for (const e of events()) { const ev = { seq: e.seq, at: AT, kind: e.kind, actor: e.actor, body: JSON.parse(e.body) }; const touched = usesTouched(st.s, ev); apply(st.s, ev); usesTableApply(q, st.s, ev, null, touched); }
   };
   // a reducer version change: the fold alone, the tables left as they stand
   const refoldFold = () => { st.s = initial(); for (const e of events()) apply(st.s, { seq: e.seq, at: AT, kind: e.kind, actor: e.actor, body: JSON.parse(e.body) }); };

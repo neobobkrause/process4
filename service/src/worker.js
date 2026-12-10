@@ -5,14 +5,42 @@ import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex, USES_CAPS } from './views.mjs';
 import { keptUsesSets, usesTouched } from './reducer.mjs';
-import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, usesFollow, usesRetireAll,
+import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesDropStep, usesHasDropped, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, retireCandidates, usesFollow, USES_PAGE_BYTES, usesRetireAll,
   usesMeta, usesMetaSet, usesMetaAt, usesRebuildStart, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
+import { ifaceQuery, ifaceRetire, ifaceSeqs } from './iface.mjs';
+import { StateRows, STATE_FORM } from './staterows.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async (text) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
-const MAX_BODY = 256 * 1024; // one event; a Durable Object's SQLite takes at most 8 MB in a row (D1: 2 MB), and the snapshot row holds all state
+const MAX_BODY = 256 * 1024; // one event; a Durable Object's SQLite takes at most 2 MB in a row
+// The most bytes a POST may carry, refused (413) before it is read whole: one event's body is checked after parsing, in
+// characters (MAX_BODY), and a character is at most 3 bytes in UTF-8, so a body the event check takes fits; the margin is the
+// event's key, kind, actor and time, or the other POSTs' small inputs (a retirement's 500 module names). A POST read whole and
+// parsed before any check let one oversized request take the isolate's memory.
+const MAX_REQUEST = 3 * MAX_BODY + 64 * 1024;
+const OVER = `the request is over ${MAX_REQUEST} bytes; an event's body is at most ${MAX_BODY}`;
+// A request's text, read only where it fits MAX_REQUEST: refused at once by its content-length, and otherwise (no length
+// given, or one not kept to) read a chunk at a time and stopped as soon as it is over. Null where it is too large.
+async function boundedText(req) {
+  const n = Number(req.headers.get('content-length'));
+  if (Number.isFinite(n) && n > MAX_REQUEST) return null;
+  if (!req.body) return '';
+  const reader = req.body.getReader();
+  const parts = []; let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > MAX_REQUEST) { await reader.cancel(); return null; }
+    parts.push(value);
+  }
+  const all = new Uint8Array(bytes);
+  let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.byteLength; }
+  return new TextDecoder().decode(all);
+}
 
 // The push lease (the pacer redesign, option B, 4 Dec 2026). GitHub takes about six pushes a minute to one repository,
 // and a `git push` answers with no rate-limit header, so no machine can see the limit coming; each machine alone can only
@@ -27,10 +55,22 @@ const SLUG = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const short = (v) => (typeof v === 'string' && v.length <= 100 ? v : null);
 // While the uses tables are rebuilt, the next step starts this long after the last (an alarm), besides one per request.
 const USES_REBUILD_PAUSE = 50;
+// The bytes of event bodies one page of the log (GET /events) carries, one event at least.
+const EVENTS_PAGE_BYTES = 8 * 1024 * 1024;
+// A write is metered: the SQL rows its statements read (the cursor's rowsRead), by statement. One that reads more than
+// WRITE_ROWS_MAX is stopped and rolled back, naming its costliest statements in the log, so a scan repeated a row at a time
+// fails that one request in seconds instead of running the object past its 30 s of CPU, which killed every request queued
+// behind it (civicsmith, 9 Dec: five pushes each read ~330 M rows; process/research/store-stalls-09dec.md, "The names scan").
+// A write reading more than WRITE_ROWS_LOG is logged the same way and goes on.
+const USES_DEFER_ROWS = 20000;
+const WRITE_ROWS_MAX = 40_000_000;
+const WRITE_ROWS_LOG = 2_000_000;
+const costliest = (m) => [...m.by].sort((x, y) => y[1].read - x[1].read).slice(0, 5).map(([sql, e]) => ({ sql: sql.replace(/\s+/g, ' ').slice(0, 160), calls: e.n, read: e.read }));
 // The fold alone (a refold on a reducer version change, an --asof read) reads no uses row, removed identity, header or block:
 // SQLite drops them before the body reaches the fold (the fold reads the rest exactly as it stands; a block read as `had_uses`).
 const FOLD_BODY = `CASE kind WHEN 'uses.slice' THEN json_remove(body, '$.rows', '$.gone') WHEN 'uses.set' THEN json_remove(body, '$.head')
   WHEN 'uses.projected' THEN (CASE WHEN json_type(body, '$.uses') = 'object' THEN json_set(json_remove(body, '$.uses'), '$.had_uses', json('true')) ELSE body END)
+  WHEN 'iface.record' THEN json_remove(body, '$.record')
   ELSE body END`;
 
 export default {
@@ -46,8 +86,10 @@ export default {
     const h = new Headers(req.headers);
     h.delete('authorization');
     h.set('x-p4-role', role);
+    const body = req.method === 'GET' ? undefined : await boundedText(req);
+    if (body === null) return json({ error: OVER }, 413);
     const stub = env.P4STATE_PRODUCT.get(env.P4STATE_PRODUCT.idFromName(m[1]));
-    return stub.fetch(new Request(`https://object${m[2]}${url.search}`, { method: req.method, headers: h, body: req.method === 'GET' ? undefined : await req.text() }));
+    return stub.fetch(new Request(`https://object${m[2]}${url.search}`, { method: req.method, headers: h, body }));
   },
 };
 
@@ -61,6 +103,7 @@ export class P4StateProduct extends DurableObject {
   load() {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE,
       at TEXT NOT NULL, received TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT, body TEXT NOT NULL, hash TEXT NOT NULL)`);
+    // The one-row snapshot of the whole folded state, read only to move an older object's state into its rows (staterows.mjs).
     this.sql.exec('CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), v INTEGER, seq INTEGER, state TEXT)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, data TEXT, seq INTEGER, at TEXT)');
     // The push grants of the last minute, kept on disk (not in memory) so a restart of the object cannot forget them and
@@ -71,9 +114,31 @@ export class P4StateProduct extends DurableObject {
     // version (the owner's correction (2), 6 Dec 2026): a reducer version change refolds the fold alone and leaves them as
     // they stand; they are rebuilt only when their form changes (or on /admin/rebuild), and then in bounded steps across
     // requests and alarms (usesRebuildStep), never in one start-up, readers told to read the files meanwhile.
-    this.q = (text, ...params) => this.sql.exec(text, ...params).toArray();
+    this.meter = null;
+    this.q = (text, ...params) => {
+      const c = this.sql.exec(text, ...params);
+      const rows = c.toArray();
+      const m = this.meter;
+      if (m) {
+        const read = c.rowsRead ?? 0;
+        m.read += read;
+        const e = m.by.get(text) || { n: 0, read: 0 };
+        e.n += 1; e.read += read;
+        m.by.set(text, e);
+        if (m.read > WRITE_ROWS_MAX) {
+          console.log(JSON.stringify({ stopped: m.what, rowsRead: m.read, costliest: costliest(m) }));
+          throw new Error(`stopped after reading ${m.read} rows (at most ${WRITE_ROWS_MAX} for one write); the store's log names the statement`);
+        }
+      }
+      return rows;
+    };
     usesTableInit(this.q);
-    const snap = this.sql.exec('SELECT v, seq, state FROM snapshot WHERE id = 1').toArray()[0];
+    // The folded state is kept as many small rows, each written only when an event changes it (staterows.mjs). An object
+    // that still holds the one-row snapshot of the whole state moves it into rows on this start, once.
+    this.rows = new StateRows(this.q);
+    const kept = this.rows.meta();
+    const legacy = kept ? null : this.sql.exec('SELECT v, seq, state FROM snapshot WHERE id = 1').toArray()[0];
+    const snap = kept ? { v: kept.form === STATE_FORM ? kept.v : null, seq: kept.seq } : legacy ? { v: legacy.v, seq: legacy.seq } : null;
     const top = this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS m FROM events').one().m;
     let meta = usesMeta(this.q);
     if (!meta) {
@@ -84,23 +149,29 @@ export class P4StateProduct extends DurableObject {
       meta = usesMeta(this.q);
     }
     this.rebuilding = !!meta.rebuilding;
-    if (snap && snap.v === REDUCER_VERSION) {
-      this.state = JSON.parse(snap.state);
+    const read = snap && snap.v === REDUCER_VERSION ? (kept ? this.rows.read() : JSON.parse(legacy.state)) : null;
+    if (read) {
+      this.state = read;
       const together = !this.rebuilding && meta.form === USES_FORM_VERSION && meta.seq === snap.seq;
       if (snap.seq < top) this.foldFrom(snap.seq, together);
       this.loaded = { how: snap.seq < top ? 'snapshot+tail' : 'snapshot'};
+      if (!kept) { this.rows.writeAll(this.state, { v: REDUCER_VERSION, seq: this.state.seq }); this.loaded.state = 'moved from the one-row snapshot into rows'; }
     } else {
       const t0 = Date.now();
       this.state = initial();
       this.foldFrom(0, false);
-      this.loaded = { how: snap ? `refold (reducer ${snap.v} -> ${REDUCER_VERSION})` : 'refold', ms: Date.now() - t0 };
+      this.rows.writeAll(this.state, { v: REDUCER_VERSION, seq: this.state.seq });
+      this.loaded = { how: snap ? `refold (reducer ${snap.v ?? `state form ${kept?.form}`} -> ${REDUCER_VERSION})` : 'refold', ms: Date.now() - t0 };
     }
+    this.sql.exec('DELETE FROM snapshot');
     meta = usesMeta(this.q);
     if (!meta.rebuilding && (meta.form !== USES_FORM_VERSION || meta.seq !== top)) {
       usesRebuildStart(this.q, top);
       this.rebuilding = true;
       this.loaded.uses = `rebuild (form ${meta.form} at ${meta.seq} -> form ${USES_FORM_VERSION} at ${top})`;
     }
+    // The takes-in rows a set held from before the owner's decision of 9 Dec are dropped in bounded steps by the alarm.
+    this.dropping = !this.rebuilding && usesHasDropped(this.q);
     this.saveSnapshot();
   }
 
@@ -124,9 +195,37 @@ export class P4StateProduct extends DurableObject {
   take(ev, plan = null) {
     const touched = usesTouched(this.state, ev);
     const before = Object.fromEntries(touched.map((m) => [m, keptUsesSets(this.state, m)]));
+    // an interface record the index then keeps no longer has its body retired to a stub (iface.mjs)
+    const records = ev.kind === 'iface.record' ? ifaceSeqs(this.state, ev.body.module) : null;
     apply(this.state, ev);
+    if (records) ifaceRetire(this.q, this.state, ev.body.module, records);
     if (!this.rebuilding) { usesTableApply(this.q, this.state, ev, plan, touched); usesMetaAt(this.q, ev.seq); }
-    if (ev.kind !== 'uses.current') for (const m of touched) usesFollow(this.q, this.state, m, before[m], { rebuilding: this.rebuilding, append: (e, p) => this.own(e, p) });
+    if (ev.kind === 'uses.current') return;
+    for (const m of touched) {
+      // A large change set made ready is formed by the alarm right after this request, not inside it: its writer is answered at
+      // once (civicsmith, 9 Dec: filings' 83 k-row set took 2.5-7 s to form, and a tool that waits 3 s gave up on a push the
+      // store had recorded). Readers read the module's previous set meanwhile, a few seconds; every event of the module
+      // until then is deferred with it, so the follow-up runs once, in order, as the rebuild's end runs it.
+      if (!this.rebuilding && this.bigReady(m)) { this.deferred = true; continue; }
+      usesFollow(this.q, this.state, m, before[m], { rebuilding: this.rebuilding, append: (e, p) => this.own(e, p) });
+    }
+  }
+
+  // Whether the module has a change set, every part arrived, of at least USES_DEFER_ROWS rows (the binding, else 20,000).
+  bigReady(m) {
+    const most = Number(this.env?.USES_DEFER_ROWS ?? USES_DEFER_ROWS);
+    return Object.values(this.state.uses_pending || {}).some((p) => p.module === m && p.base && p.ready && (p.rows ?? 0) >= most);
+  }
+
+  // The deferred follow-ups: each module with a ready change set, formed and its old sets retired, as at a rebuild's end.
+  followDeferred() {
+    if (this.rebuilding) return;
+    this.ctx.storage.transactionSync(() => {
+      for (const m of new Set(Object.values(this.state.uses_pending || {}).filter((p) => p.ready).map((p) => p.module))) {
+        usesFollow(this.q, this.state, m, keptUsesSets(this.state, m), { append: (e, p) => this.own(e, p) });
+      }
+      this.saveSnapshot();
+    });
   }
 
   // An event the object writes itself (a checked set's `uses.current`): stamped, stored and taken like any other; its key is
@@ -146,6 +245,7 @@ export class P4StateProduct extends DurableObject {
       const r = usesRebuildStep(this.q, budget);
       if (r.done) {
         this.rebuilding = false;
+        this.dropping = usesHasDropped(this.q);
         for (const m of new Set(Object.values(this.state.uses_pending || {}).filter((p) => p.ready).map((p) => p.module))) {
           usesFollow(this.q, this.state, m, keptUsesSets(this.state, m), { append: (e, p) => this.own(e, p) });
         }
@@ -156,10 +256,20 @@ export class P4StateProduct extends DurableObject {
   }
 
   // While the tables are rebuilt, an alarm takes the next step after a pause, so the rebuild goes on without requests too.
-  async pace() { if (this.rebuilding) await this.ctx.storage.setAlarm(Date.now() + USES_REBUILD_PAUSE); }
+  async pace() { if (this.rebuilding || this.dropping) await this.ctx.storage.setAlarm(Date.now() + USES_REBUILD_PAUSE); }
+
+  // One step of dropping the takes-in rows, alone in its transaction (usestable.mjs usesDropStep).
+  dropStep() {
+    if (this.rebuilding || !this.dropping) return null;
+    const r = this.ctx.storage.transactionSync(() => usesDropStep(this.q));
+    if (r.done) { this.dropping = false; console.log(JSON.stringify({ dropped: 'takes-in', done: true })); }
+    return r;
+  }
 
   async alarm() {
     this.rebuildStep();
+    try { this.followDeferred(); } catch (e) { this.load(); console.log(JSON.stringify({ deferred: 'not formed', error: e.message })); }
+    this.dropStep();
     await this.pace();
   }
 
@@ -169,10 +279,8 @@ export class P4StateProduct extends DurableObject {
     return st;
   }
 
-  saveSnapshot() {
-    this.sql.exec('INSERT INTO snapshot (id, v, seq, state) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET v = excluded.v, seq = excluded.seq, state = excluded.state',
-      REDUCER_VERSION, this.state.seq, JSON.stringify(this.state));
-  }
+  // What the events since the last save changed, written as rows (staterows.mjs), with the state's version and sequence.
+  saveSnapshot() { return this.rows.flush({ v: REDUCER_VERSION, seq: this.state.seq }); }
 
   // The object's own time. Inside a Worker the clock does not move while code runs (it moves only across I/O), so two
   // events in one turn can carry the same time: the order is the sequence number, the time only a stamp.
@@ -196,16 +304,25 @@ export class P4StateProduct extends DurableObject {
     // The views fold in sequence order; an imported event older than the newest would put the log out of time order.
     if (input.at && this.state.last_at && at < this.state.last_at) return json({ error: `an event at ${at} is older than the newest (${this.state.last_at}); import in time order` }, 409);
     try {
-      return this.ctx.storage.transactionSync(() => {
+      this.meter = { what: `${kind} ${key}`, read: 0, by: new Map() };
+      this.deferred = false;
+      const answer = this.ctx.storage.transactionSync(() => {
         const seq = this.sql.exec('INSERT INTO events (key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq', key, at, received, kind, actor, text, hash).one().seq;
         this.take({ seq, key, at, kind, actor, body });
         if (kind === 'record.put') this.sql.exec('INSERT INTO records (key, data, seq, at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq, at = excluded.at', body.key, JSON.stringify(body.data ?? null), seq, at);
         this.saveSnapshot();
         return json({ seq, at, duplicate: false }, 201);
       });
+      if (this.deferred) await this.ctx.storage.setAlarm(Date.now());
+      return answer;
     } catch (e) {
+      this.meter = null;
       this.load(); // the transaction rolled back; the in-memory state may be half-applied, so read it again
       return json({ error: `not recorded: ${e.message}` }, 500);
+    } finally {
+      const m = this.meter;
+      this.meter = null;
+      if (m && m.read > WRITE_ROWS_LOG) console.log(JSON.stringify({ write: m.what, rowsRead: m.read, costliest: costliest(m) }));
     }
   }
 
@@ -242,8 +359,7 @@ export class P4StateProduct extends DurableObject {
   retireUses(input) {
     const modules = [...new Set((Array.isArray(input?.modules) ? input.modules : []).filter((m) => typeof m === 'string' && /^[a-z0-9-]{1,100}$/.test(m)))];
     if (!modules.length || modules.length > 500) return json({ error: 'name 1 to 500 modules' }, 400);
-    const events = this.q("SELECT seq, body FROM events WHERE kind = 'uses.projected' ORDER BY seq");
-    const plan = retirePlan(this.state, events, modules);
+    const plan = retirePlan(this.state, retireCandidates(this.q, modules), modules);
     if (plan.refused.length === modules.length) return json({ error: `no complete set of uses rows is held for ${plan.refused.join(', ')}; nothing retired`, ...plan, updates: undefined }, 409);
     const sets = { retired: 0, bytes: 0 };
     this.ctx.storage.transactionSync(() => {
@@ -252,6 +368,26 @@ export class P4StateProduct extends DurableObject {
     });
     const { updates, ...answer } = plan;
     return json({ ...answer, sets });
+  }
+
+  // A page of the log (GET /events): the events after `after`, at most `limit`, and about EVENTS_PAGE_BYTES of their bodies
+  // (one event at least): a page of 1,000 large events, built as one answer, ran the object out of memory (process/research/
+  // store-stalls-09dec.md). A page cut short by its bytes is shorter than asked; the reader reads on until a page is empty
+  // (tool/lib/stateservice.mjs serviceEvents). The rows are read from the cursor one at a time, never the whole page first.
+  // Every page is cut (a reader's `bytes=on` is still taken, and changes nothing): a page of 5,000 events uncut came to ~1.28
+  // GB, past the longest string V8 makes ("Invalid string length"). Each stored body is JSON the object wrote itself, so it
+  // goes into the answer as it is stored, not parsed and written again: the answer is the same JSON, one copy of it.
+  eventsPage(after, limit) {
+    const out = [];
+    let bytes = 0;
+    for (const r of this.sql.exec('SELECT seq, key, at, received, kind, actor, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?', after, limit)) {
+      if (out.length && bytes >= EVENTS_PAGE_BYTES) break;
+      // the event's own fields, then its body spliced in last (where the parsed body stood)
+      const head = JSON.stringify({ seq: r.seq, key: r.key, at: r.at, received: r.received, kind: r.kind, actor: r.actor, body: 0 });
+      out.push(`${head.slice(0, -2)}${r.body}}`);
+      bytes += r.body.length;
+    }
+    return new Response(`[${out.join(',')}]`, { headers: { 'content-type': 'application/json' } });
   }
 
   async fetch(req) {
@@ -265,16 +401,27 @@ export class P4StateProduct extends DurableObject {
     // while the uses tables are rebuilt, each request takes one bounded step of it; the uses routes answer that they are
     // rebuilding, and their readers read the uses files (fail-safe)
     if (this.rebuilding) this.rebuildStep();
+    // A GET only renders a view: its reads of the state need no writing (staterows.mjs); no GET below awaits, so the switch is
+    // back on before any other request runs.
+    const view = req.method === 'GET';
+    if (view) this.rows.recording = false;
     const rebuilding = () => { const m = usesMeta(this.q); const e = new Error(`the uses index is rebuilding (at event ${m.seq} of ${m.of}); read the uses files`); e.status = 503; throw e; };
+    // A POST's input, its text read only where it fits MAX_REQUEST (a request reaching the object by another way than the front
+    // Worker is held to the same bound), else refused (413) unread.
+    const input = async () => {
+      const t = await boundedText(req);
+      if (t === null) { const e = new Error(OVER); e.status = 413; throw e; }
+      return JSON.parse(t);
+    };
     // A shared-state record's content: records are stored as { data, words } by tool/lib/stateservice.mjs writeRecord, so the
     // content is .data (a bare value is taken as is). Null where the record is not written.
     const rec = (key) => { const r = this.sql.exec('SELECT data FROM records WHERE key = ?', key).toArray()[0]; if (!r) return null; const v = JSON.parse(r.data); return v?.data ?? v; };
     try {
       switch (`${req.method} ${url.pathname}`) {
-        case 'POST /events': return this.append(role, await req.json());
-        case 'POST /push-lease': return this.pushLease(role, await req.json());
-        case 'POST /uses/retire': return this.retireUses(await req.json());
-        case 'GET /events': return json(this.sql.exec('SELECT seq, key, at, received, kind, actor, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?', Number(q.after || 0), Math.min(Number(q.limit || 500), 5000)).toArray().map((r) => ({ ...r, body: JSON.parse(r.body) })));
+        case 'POST /events': return this.append(role, await input());
+        case 'POST /push-lease': return this.pushLease(role, await input());
+        case 'POST /uses/retire': return this.retireUses(await input());
+        case 'GET /events': return this.eventsPage(Number(q.after || 0), Math.min(Number(q.limit || 500), 5000));
         case 'GET /brief': return json(brief(s, { role: q.role || 'arch', session: q.session || null, now, y, max: Number(q.max || 8000) }));
         case 'GET /next': return json(next(s, { now }));
         case 'GET /owed': return json(owed(s, { session: q.session, now, y }));
@@ -295,20 +442,30 @@ export class P4StateProduct extends DurableObject {
         case 'GET /told': return json(told(s, { pr: q.pr || null }));
         // Decision C (v15): the targeted uses index notify/related read, always as it stands now (an --asof read does not apply):
         // what is held (the small index); the rows naming providers (?names=a,b[&items=x,y][&kinds=use,mock][&after=n]), across
-        // every module's current set; a module's own rows (?modules=a,b[&after=n]) or its uses file put together again (&whole=on),
+        // every module's current set; a module's own rows (?modules=a,b[&after=n][&cap=bytes]) or its uses file put together again (&whole=on; a set too large for one answer is named in `paged`, read in pages),
         // or only its rows' places and identities (&ids=on); its set on a branch (&branch=b) or a merge's before or after set
         // (&pr=n&side=before|after) in place of its current one. Each answer is bounded, `next` (or `deferred`) naming where to
-        // read on. The index says, in `caps`, what the store takes (branch sets), also while its tables are rebuilt.
+        // read on. The index says, in `caps`, what the store takes (branch sets), also while its tables are rebuilt; and, in
+        // `migrated`, whether the uses data is held here alone (store mode: the fold says it, so it is said while rebuilding too,
+        // and the tool stops rather than read files that are not the data).
         case 'GET /uses': {
           if (!this.rebuilding) return json(usesIndex(this.state));
           const m = usesMeta(this.q);
-          return json({ seq: this.state.seq, modules: {}, pending: {}, caps: { ...USES_CAPS }, rebuilding: { at: m.seq, of: m.of, steps: m.steps } });
+          return json({ seq: this.state.seq, modules: {}, pending: {}, migrated: this.state.uses_migrated ?? null, caps: { ...USES_CAPS }, rebuilding: { at: m.seq, of: m.of, steps: m.steps } });
         }
+        // An interface record (iface.mjs): a module's, made from one content (digest) by one means version and reader, or none.
+        case 'GET /iface': return json(ifaceQuery(this.q, this.state, { module: q.module, digest: q.digest, means_version: q.means_version, reader: q.reader }));
         case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, kinds: q.kinds, after: q.after, limit: q.limit }));
         case 'GET /uses/module': {
           if (this.rebuilding) rebuilding();
           const on = (x) => ['on', '1', 'true'].includes(x);
-          return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, pr: q.pr || null, side: q.side || null }));
+          // a set over the bound (USES_PAGE_BYTES) is never put together whole here, whoever asks: it is named in `deferred` and
+          // `paged`, to be read in pages (the tool reads every set so, usesread.mjs storeUses, and says `paged=on`, still taken).
+          // Answering a tool from before paged reads with whole sets of any size ran the object out of memory on a 45 MB set; such
+          // a tool now stops on the set it is not given, with its reason, never takes it for none. (The binding USES_WHOLE_BYTES
+          // may lower the bound, for tests; nothing raises it.)
+          const most = Math.min(Number(this.env?.USES_WHOLE_BYTES) || USES_PAGE_BYTES, USES_PAGE_BYTES);
+          return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, cap: q.cap, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, pr: q.pr || null, side: q.side || null, most }));
         }
         case 'GET /statuses': {
           // the slot number lives in the standing-notes record, as for the dashboard below; and the standing roles come from
@@ -333,16 +490,22 @@ export class P4StateProduct extends DurableObject {
         }
         case 'GET /state': return json(s);
         case 'GET /stats': {
-          const st = this.sql.exec('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(body)), 0) AS bytes FROM events').one();
+          // the log's bytes only where asked (`bytes=on`): totalling them reads every event's body, ~900 MB on civicsmith, and held
+          // the object 7-9 s (9 Dec); db_bytes, the database's size, answers the size at once
+          const st = ['on', '1', 'true'].includes(q.bytes)
+            ? this.sql.exec('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(body)), 0) AS bytes FROM events').one()
+            : { n: this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS n FROM events').one().n, bytes: null };
           const m = usesMeta(this.q);
+          // `state`: the folded state's rows, what is kept and what was written since the object loaded (the built-in metrics)
           return json({ events: st.n, event_bytes: st.bytes, snapshot_bytes: JSON.stringify(s).length, reducer: REDUCER_VERSION, loaded: this.loaded, db_bytes: this.ctx.storage.sql.databaseSize,
+            state: this.rows.stats(),
             uses: { form: m.form, at: m.seq, rebuilding: !!m.rebuilding, of: m.of, steps: m.steps } });
         }
         case 'POST /admin/rebuild': {
           if (role !== 'import') return json({ error: 'an import key rebuilds' }, 403);
           // the fold afresh, at once; the uses tables in bounded steps from here (each request and alarm takes one)
           this.ctx.storage.transactionSync(() => {
-            this.sql.exec('DELETE FROM snapshot');
+            this.rows.clear();
             usesRebuildStart(this.q, this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS m FROM events').one().m);
             this.load();
           });
@@ -353,6 +516,8 @@ export class P4StateProduct extends DurableObject {
       }
     } catch (e) {
       return json({ error: e.message }, e.status || 500);
+    } finally {
+      if (view) this.rows.recording = true;
     }
   }
 }

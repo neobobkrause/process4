@@ -26,9 +26,10 @@ export const DROP = /^drop\/([A-Za-z0-9._-]+)$/;
 // `mainRef` is the main branch as the checkout holds it (fetch-depth 0 brings origin/main), read
 // only for a drop's pull request (branch drop/<tranche>).
 // `related: false` makes no related list: a told job is judged as needing its test record, as the required run's
-// verdict judges it (it runs no reader on GitHub's machines).
+// verdict judges it (it runs no reader on GitHub's machines). `ctx`, the command's context, reads the told module's uses
+// for its related list (usesread.mjs: in store mode the store's set); without one, the uses file in `root`.
 // Returns { scope, why, config_from, modules: [{ name, files, related?, left_out? }] }.
-export function decideScope(root, { base, baseRef, branch, draft, jobBlock = null, mainRef = 'origin/main', related = true }) {
+export function decideScope(root, { base, baseRef, branch, draft, jobBlock = null, mainRef = 'origin/main', related = true, ctx = null }) {
   const [headSha, ...parents] = git(['rev-list', '--parents', '-n', '1', 'HEAD'], { cwd: root }).split(' ');
   const mergedBase = parents.length === 2 ? parents[0] : base;
   let cfg = loadConfig(root, mergedBase);
@@ -70,7 +71,7 @@ export function decideScope(root, { base, baseRef, branch, draft, jobBlock = nul
       let r;
       try {
         // the told module's uses as its branch holds them at its head (the merge's second parent), read from the checkout
-        r = relatedList({ dir: root, gitRoot: root, base: mergedBase, after: 'HEAD', module: job, uses: jobBlock.uses || [], usesAt: { branch, head: parents.length === 2 ? parents[1] : headSha } });
+        r = relatedList({ dir: root, gitRoot: root, base: mergedBase, after: 'HEAD', module: job, uses: jobBlock.uses || [], ctx, usesAt: { branch, head: parents.length === 2 ? parents[1] : headSha } });
       } catch (e) {
         return out('whole module', `told job of ${job}, but the reader could not make the related list (${e.message}): the whole module, the widest step`, whole([m]));
       }
@@ -124,6 +125,20 @@ function dropCheck(root, mergedBase, mainRef) {
 const P4 = new URL('../p4.mjs', import.meta.url).pathname;
 const runCheck = (root, name) => run(process.execPath, [P4, 'check', name], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'] });
 const countOf = (text, k) => { const m = text.match(new RegExp(`^(?:ℹ|#) ${k} (\\d+)`, 'm')); return m ? Number(m[1]) : null; };
+// A run's output is kept only as its last OUT_LINES lines a stream (with its trailing blank space): testrun prints no more of
+// it (the last 40 lines of the two together, the very lines it printed of the whole), and a module's tests can write
+// hundreds of megabytes, which were kept whole.
+export const OUT_LINES = 40;
+export function lastLines(text) {
+  let i = text.trimEnd().length;
+  for (let n = 0; n < OUT_LINES; n++) {
+    i = i > 0 ? text.lastIndexOf('\n', i - 1) : -1;
+    if (i < 0) return text;
+  }
+  return text.slice(i); // from the newline before them, so that what the stream before it ended with stays a line of its own
+}
+// The counts are read from the whole output (its standard output first, as when the two were read together).
+const countIn = (r, k) => countOf(r.stdout, k) ?? countOf(r.stderr, k);
 
 export function runModules(root, scope, { check = runCheck, onStart = () => {}, onEnd = () => {} } = {}) {
   if (scope.scope === 'nothing') return [];
@@ -133,14 +148,14 @@ export function runModules(root, scope, { check = runCheck, onStart = () => {}, 
   for (const m of scope.modules) {
     onStart(m, `${cmd} ${[...args, ...m.files].join(' ')}`);
     const c = check(root, m.name);
-    const res = { name: m.name, files: m.files, check: { code: c.code, out: c.stdout + c.stderr }, code: null, out: '', passed: 0, failed: 0, tests: 0 };
+    const res = { name: m.name, files: m.files, check: { code: c.code, out: lastLines(c.stdout) + lastLines(c.stderr) }, code: null, out: '', passed: 0, failed: 0, tests: 0 };
     if (m.files.length) {
       const r = run(cmd, [...args, ...m.files], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'] });
       res.code = r.code;
-      res.out = r.stdout + r.stderr;
-      res.tests = countOf(res.out, 'tests');
-      res.passed = countOf(res.out, 'pass');
-      res.failed = countOf(res.out, 'fail');
+      res.out = lastLines(r.stdout) + lastLines(r.stderr);
+      res.tests = countIn(r, 'tests');
+      res.passed = countIn(r, 'pass');
+      res.failed = countIn(r, 'fail');
     }
     res.ok = c.code === 0 && (res.code === null || res.code === 0);
     results.push(res);

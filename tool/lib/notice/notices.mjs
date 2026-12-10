@@ -4,8 +4,9 @@
 // read that were there before, each { module, filesChanged, conversion }; the items whose meaning ARCH named or the pull
 // request declared; those it records as keeping their domain and range; where given, the only modules that may be told
 // (`mayTell`: those whose conversion may have merged), and the only modules whose uses files are read (`usesOnly`: notify's
-// targeted read, usesstore.mjs targetUses); and the file to write the notices into. Its last line names the modules whose
-// uses files it read.
+// targeted read, usesstore.mjs targetUses), with, in store mode, the modules with a set on each side (`usesHeld`: { before,
+// after }; usesread.mjs storeSides); and the file to write the notices into. Its last line names the modules whose uses
+// files it read; after each module's notice comes its interface record after the change ({ iface: { module, record } }).
 //
 // The notices are written into that file one JSON line at a time (noticeLines), never as one text: a notice of an early
 // provider can tell a hundred modules, each reason carrying the changed item's parts before and after, and one text of
@@ -15,8 +16,11 @@ import { closeSync, openSync, readFileSync, readSync, writeSync } from 'node:fs'
 import { pathToFileURL } from 'node:url';
 import { loadTree } from './model.mjs';
 import { notice, USES_READ } from './notice.mjs';
+import { meansSideOf } from './means.mjs';
+import { encodeRecord, interfaceRecord } from './iface.mjs';
 import { whileFilesStay } from './ts.mjs';
 import { Fail } from '../util.mjs';
+import { fitReason } from '../noticecomments.mjs';
 
 /**
  * One notice as JSON lines: { notice } (the report, its changed items and told modules written as null), then { changed } for
@@ -24,7 +28,10 @@ import { Fail } from '../util.mjs';
  * their before and after are that item's own (written there as null).
  */
 export function* noticeLines(report) {
-  const { changed, told } = report;
+  // a before and after that no comment holds are left out before they are written (fitReason): a reason that shares them
+  // with its changed item loses them as the item does
+  const changed = report.changed.map(fitReason);
+  const told = report.told.map((t) => ({ ...t, reasons: t.reasons.map(fitReason) }));
   yield JSON.stringify({ notice: { ...report, changed: null, told: null } });
   const index = new Map();
   for (const [i, c] of changed.entries()) {
@@ -72,6 +79,7 @@ export function readNoticeLines(file) {
   let r = null;
   readLines(file, (x) => {
     if (x.usesRead) { reports.usesRead = x.usesRead; return; }
+    if (x.iface) { (reports.iface ||= []).push(x.iface); return; }
     if (x.notice) { r = Object.assign(x.notice, { changed: [], told: [] }); reports.push(r); return; }
     if (x.changed) { r.changed.push(x.changed); return; }
     const reasons = x.told.reasons.map((y) => {
@@ -87,7 +95,7 @@ export function readNoticeLines(file) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, usesOnly = null, out } = JSON.parse(readFileSync(0, 'utf8'));
+  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, usesOnly = null, usesHeld = null, out } = JSON.parse(readFileSync(0, 'utf8'));
   try {
     const treeB = loadTree(dirB), treeA = loadTree(dirA);
     const fd = openSync(out, 'w');
@@ -97,9 +105,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         for (const m of mods) {
           const report = notice(treeB, treeA, m.module, {
             named: named.filter((n) => n.module === m.module || !n.module), filesChanged: m.filesChanged, conversion: m.conversion,
-            sameAs: sameAs.filter((x) => x.module === m.module || !x.module), mayTell, usesOnly,
+            sameAs: sameAs.filter((x) => x.module === m.module || !x.module), mayTell, usesOnly, usesHeld,
           });
           for (const line of noticeLines(report)) writeSync(fd, `${line}\n`);
+          // the module's interface record after the merge, from the means worked out for the notice (design part 2 §10, rule 6;
+          // iface.mjs): notify sends it to the store, for a later push's preflight to compare with
+          const side = meansSideOf(treeA, m.module);
+          if (side) writeSync(fd, `${JSON.stringify({ iface: { module: m.module, record: encodeRecord(interfaceRecord(side, m.module)) } })}\n`);
         }
       });
       writeSync(fd, `${JSON.stringify({ usesRead: [...USES_READ].sort() })}\n`);

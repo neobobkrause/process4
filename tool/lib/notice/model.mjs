@@ -46,7 +46,7 @@ function walk(root, rel = '', seen = new Set(), out = []) {
 }
 
 /** The module that owns a path, and whether it is one of its tests: the longest matching path of any entry. */
-function owner(entries, rel) {
+export function owner(entries, rel) {
   let best = null;
   let len = -1;
   for (const e of entries) {
@@ -83,9 +83,12 @@ export function loadTree(root) {
     (o.isTest ? m.tests : m.src).push(abs);
     m.files.push(abs);
   }
+  // An interface file may lie under the module's tests: "a helper for other modules' tests is one too" (build text 2,
+  // section 3). Drawn from src alone, such a helper's exports were in no listing, and every use of them by another
+  // module's tests was an S5 place (civicsmith, 10 Dec 2026: some 32,000 on interface-shell's harness.mjs).
   for (const m of modules) {
     for (const p of m.entry.public ?? []) {
-      for (const f of m.src) if (underPath(path.relative(root, f).split(path.sep).join('/'), p) && !m.public.includes(f)) m.public.push(f);
+      for (const f of m.files) if (underPath(path.relative(root, f).split(path.sep).join('/'), p) && !m.public.includes(f)) m.public.push(f);
     }
   }
   const owners = new Map();

@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import * as R0 from '../src/reducer.mjs';
 import * as T0 from '../src/usestable.mjs';
-import { deltaSlices, setDigest, usesDelta, usesRows, usesSlices } from '../src/usesrows.mjs';
+import { deltaSlices, digest, rowId, setDigest, usesDelta, usesRows, usesSlices } from '../src/usesrows.mjs';
 
 const sha = (x) => createHash('sha256').update(x).digest('hex');
 const timeOf = (seq) => new Date(Date.UTC(2026, 11, 7) + seq * 1000).toISOString();
@@ -128,4 +128,62 @@ export function changeSet(module, commit, blob, base, from, to, { branch = null 
   const common = { module, commit, reader_version: 'typescript 5.6.3', ...(branch != null ? { branch } : {}) };
   return { set, rows: rows.length, events: [...parts.map((p, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: parts.length, base, rows: p.rows, gone: p.gone } })),
     { key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, ...(blob != null ? { blob } : {}), set, slices: parts.length, rows: rows.length, head, base, digest: setDigest(rows) } }] };
+}
+
+// ---- large sets, made a slice at a time (no whole file held): a base of many uses entries and changes against it ----
+
+const bigWhere = (x, places) => Array.from({ length: places }, (_, y) => ({ file: `src/big/part${x % 97}/file${y}.mjs`, side: 'code', line: y + 1, in: `fn${x}_${y}` }));
+/** Entry number `x` of a large module's uses (`places` places, ~70 bytes a place): a use, or every 7th a mock. */
+export const bigEntry = (x, places = 24) => ({ provider: `p${x % 50}`, item: `it${x}`, itemKind: 'function', type: x % 7 === 3 ? 'mock' : 'call', route: x % 5 === 1 ? { via: `m${x % 9}`, item: `v${x}` } : 'direct', standard: true, where: bigWhere(x, places) });
+const bigRow = (i, e) => ({ k: e.type === 'mock' ? 'mock' : 'use', i, v: e });
+const bigHead = (module, n) => ({ keys: ['module', 'written', 'providers', 'uses'], values: { module, written: { commit: C('a'), tool: 't' }, providers: ['dates'] }, lists: { uses: n } });
+
+// Rows in slices of about `max` JSON bytes, a slice at a time.
+function* chunks(rows, max) {
+  let cur = []; let n = 0;
+  for (const r of rows) {
+    const s = JSON.stringify(r).length + 1;
+    if (cur.length && n + s > max) { yield cur; cur = []; n = 0; }
+    cur.push(r); n += s;
+  }
+  if (cur.length) yield cur;
+}
+
+/**
+ * A large module's sets, made a slice at a time: a set is given as the entry numbers at each place of its uses list (bigEntry
+ * gives each entry). whole(entries): a whole set; change(base, from, to): a set sent as a change against `base` (whose entries
+ * are `from`) giving `to` — the entries of `from` not in `to` removed, those of `to` not in `from` added, the rest kept in their
+ * order. Each answers { set, rows, digest, events() (a generator of its events, a slice at a time) }.
+ */
+export function bigSets(module, { places = 24, max = 200 * 1024, branch = null, commit = C('b') } = {}) {
+  const common = { module, commit, reader_version: 'typescript 5.6.3', ...(branch != null ? { branch } : {}) };
+  const rowsOf = function* (entries) { for (let i = 0; i < entries.length; i++) yield bigRow(i, bigEntry(entries[i], places)); };
+  const digestOf = (entries) => digest((function* () { for (const r of rowsOf(entries)) yield JSON.stringify(r); })());
+  const idOf = (...x) => sha(JSON.stringify([module, branch, ...x])).slice(0, 24);
+  return {
+    whole(entries) {
+      const set = idOf('whole', entries.length, entries[0], entries[entries.length - 1]);
+      let of = 0;
+      for (const _ of chunks(rowsOf(entries), max)) of += 1;
+      function* events() {
+        let i = 0;
+        for (const rows of chunks(rowsOf(entries), max)) { yield { key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of, rows } }; i += 1; }
+        yield { key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, set, slices: of, rows: entries.length, head: bigHead(module, entries.length) } };
+      }
+      return { set, rows: entries.length, digest: digestOf(entries), events };
+    },
+    change(base, from, to) {
+      const now = new Set(to); const had = new Set(from);
+      const gone = []; from.forEach((x, i) => { if (!now.has(x)) gone.push(rowId(bigRow(i, bigEntry(x, places)))); });
+      const added = []; to.forEach((x, i) => { if (!had.has(x)) added.push(bigRow(i, bigEntry(x, places))); });
+      const parts = deltaSlices({ gone, added });
+      const set = idOf('change', base, gone, added.map((r) => [r.i, r.v.item]), to.length);
+      const d = digestOf(to);
+      function* events() {
+        for (let i = 0; i < parts.length; i++) yield { key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: parts.length, base, rows: parts[i].rows, gone: parts[i].gone } };
+        yield { key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, set, slices: parts.length, rows: to.length, head: bigHead(module, to.length), base, digest: d } };
+      }
+      return { set, rows: to.length, digest: d, events };
+    },
+  };
 }

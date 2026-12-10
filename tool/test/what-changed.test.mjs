@@ -11,9 +11,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadTree } from '../lib/notice/model.mjs';
-import { changedItems, memberChanges } from '../lib/notice/notice.mjs';
+import { changedItems, describe, memberChanges } from '../lib/notice/notice.mjs';
 import { moduleMeans } from '../lib/notice/means.mjs';
 import { loadReader } from '../lib/notice/ts.mjs';
+import { FORM_TEXT_MAX, render } from '../lib/notice/canon.mjs';
 import { config, write } from './helpers.mjs';
 
 const entry = (name) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`] });
@@ -315,4 +316,35 @@ export function make() { return /** @type {Bag} */ ({ size: 0, [Symbol.toStringT
   const hb = `/** @typedef {{ at(i: number): number, [Symbol.iterator](): Iterator<number> }} Seq */\n/** @returns {Seq} */\nexport function seq() { return /** @type {Seq} */ (null); }\n`;
   const handle = moduleMeans(product({ p: hb }), 'p').items.Seq;
   assert.ok(handle.handsBack.names.includes('[Symbol.iterator]') && !handle.handsBack.names.some((k) => /__@/.test(k)), JSON.stringify(handle.handsBack.names));
+});
+
+test('kinds whose members name kinds on many paths are written out once per depth, so a deep product lists (8 Dec 2026)', () => {
+  // three kinds a level, each naming the next level's kinds: 3^14 paths, which crashed the listing ("Invalid string length")
+  let kinds = '/** @typedef {{end: true}} U14 */\n';
+  for (let i = 13; i >= 0; i--) {
+    const ms = [0, 1, 2].map((j) => `M${i}_${j}`);
+    kinds += ms.map((m, j) => `/** @typedef {{tag: 'm${j}', next${j}: U${i + 1}, v${i}_${j}: number}} ${m} */\n`).join('');
+    kinds += `/** @typedef {${ms.join(' | ')}} U${i} */\n`;
+  }
+  loadReader();
+  const started = Date.now();
+  const m = moduleMeans(product({ p: `${kinds}${fn(['{U0} x'], 'string', 'return String(x);')}` }), 'p');
+  assert.ok(Date.now() - started < 30_000, 'listed in well under a minute');
+  assert.ok(m.items.f && m.items.U0);
+  const d = describe(m.items.f);
+  assert.equal(d.accepts, '(arg0: p.U0)', 'a named kind too large to write out is written by its name');
+});
+
+test('an unnamed kind too large to write out is written one level deep, its large parts short (civicsmith, 9 Dec 2026)', () => {
+  // twelve levels of an unnamed kind whose three members each hold the next level's one kind: written out along every
+  // path it is about 3^12 leaves, the shape that passed the string limit in monitoring's and link-sweep's listings
+  let k = { k: 'prim', n: 'number' };
+  for (let i = 0; i < 12; i++) k = { k: 'obj', props: { a: { t: k }, b: { t: k }, c: { t: k } } };
+  const text = render(k);
+  assert.ok(text.length < 4 * FORM_TEXT_MAX, `${text.length} characters`);
+  assert.match(text, /^\{ a: \(a kind of about \d+ characters, [0-9a-f]{12}\); b: \(a kind of about /);
+  // inside a larger kind it is itself written short, so two such kinds that differ are told apart by their fingerprints
+  assert.match(render({ k: 'fn', params: [{ t: k }], ret: { k: 'prim', n: 'string' } }), /^\(arg0: \(a kind of about \d+ characters, [0-9a-f]{12}\)\) => string$/);
+  // a small kind is written out in full, as before
+  assert.equal(render({ k: 'obj', props: { a: { t: { k: 'prim', n: 'number' } } } }), '{ a: number }');
 });

@@ -8,6 +8,12 @@ name = "p4-state"
 main = "src/worker.js"
 compatibility_date = "2025-09-01"
 
+# Per-request logs (Workers Logs), so a slow or failed request names itself (9 Dec: one call ran 35 s and reset the object,
+# and nothing recorded which). Read-only to PROCESS through the account's observability API.
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 [[durable_objects.bindings]]
 name = "P4STATE_PRODUCT"
 class_name = "P4StateProduct"

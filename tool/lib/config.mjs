@@ -1,14 +1,19 @@
 // The process config and the module list (build text 2, sections 2, 3 and 7).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fail, git, underPath } from './util.mjs';
+import { RUN_MAX, fail, git, underPath } from './util.mjs';
 
 export const CONFIG_FILE = 'process.json';
 
-// Reads a file from the working tree, or with a commit, from that commit. Null when absent.
-export function readAt(root, path, ref) {
+// Reads a file from the working tree, or with a commit, from that commit. Null when absent. A file at a commit larger than
+// git's output is read (util.mjs RUN_MAX; `maxBuffer` to change it) is a failure naming it and its size, never "no file".
+export function readAt(root, path, ref, { maxBuffer } = {}) {
   if (!ref) return existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null;
-  const r = git(['show', `${ref}:${path}`], { cwd: root, allowFail: true });
+  const r = git(['show', `${ref}:${path}`], { cwd: root, allowFail: true, maxBuffer });
+  if (r.overflow) {
+    const size = git(['cat-file', '-s', `${ref}:${path}`], { cwd: root, allowFail: true });
+    fail(`${path} at ${String(ref).slice(0, 10)} is ${size.code === 0 ? `${size.stdout.trim()} bytes` : 'too large'}, more than the ${maxBuffer ?? RUN_MAX} bytes this tool reads of a file from git, so it could not be read`);
+  }
   return r.code === 0 ? r.stdout : null;
 }
 

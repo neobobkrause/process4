@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as cmd from '../../lib/commands.mjs';
-import { charterSetCmd, sessionsCmd } from '../../lib/charter.mjs';
+import { sessionsCmd } from '../../lib/charter.mjs';
 import { importState, reconcileState } from '../../lib/migrate.mjs';
 import { notifyCmd } from '../../lib/notify.mjs';
 import { JOB } from '../../lib/round.mjs';
@@ -27,7 +27,8 @@ export const USERS = Object.fromEntries(MODULES.map((m) => [m, MODULES.filter((u
 /**
  * The world for one run. `trace` (optional) receives one line per act; `product` passes makeProduct's options (which
  * modules start converted, how many requirements each has unmet). Bring-up is as a product's: `state import` from GitHub
- * into the empty store, the owner's charter (ordinary: every kind of work), and ARCH's first `round open --tranche t1`.
+ * into the empty store and ARCH's first `round open --tranche t1`. No purpose is set, so the default purpose stands
+ * (design part 2 §3; X1 of the 9 Dec review: a store with no charter hands out ordinary work, it does not hold).
  */
 export function makeWorld({ trace = null, product = {} } = {}) {
   // every folder the world makes is under one of its own, removed by cleanup()
@@ -239,17 +240,24 @@ export function makeWorld({ trace = null, product = {} } = {}) {
       if (r.ok) { startJob(n, j.branch); listing(); }
       return r;
     },
-    // A new requirement lands on the tranche branch for a module (ARCH's development work, merged): the tool learns of it from
-    // the facts at next-job (round.mjs storeSignals). Made in GitHub's own clone, as a merged pull request would be.
+    // A new requirement for a module (ARCH's development work): ARCH's own pull request into the tranche branch, merged by
+    // `p4 merge`, which tells the store of it as it merges (jobevents.mjs sendRequirementChanges). Its branch is made in
+    // GitHub's own clone; its required run passes (it changes no code). Where the store did not record the merge's facts, ARCH
+    // runs the merge again (decision 6); where merge declined before merging, the pull request is left open, unmerged.
     develop(module) {
       const hub = p.hub;
+      w.developed = (w.developed || 0) + 1;
+      const branch = `work/req-${module}-${w.developed}`;
       git(['fetch', '-q', 'origin'], { cwd: hub });
-      git(['checkout', '-q', '-B', TRANCHE, `origin/${TRANCHE}`], { cwd: hub });
+      git(['checkout', '-q', '-B', branch, `origin/${TRANCHE}`], { cwd: hub });
       const md = git(['show', `HEAD:process/modules/${module}.md`], { cwd: hub });
       const reqs = [...md.matchAll(/^- \*\*R\d+\*\* \[(met|not yet met)\]/gm)].map((m) => m[1] === 'met');
       commit(hub, { [`process/modules/${module}.md`]: reqText(module, [...reqs, false]) }, `ARCH: a new requirement for ${module}`);
-      git(['push', '-q', 'origin', `HEAD:refs/heads/${TRANCHE}`], { cwd: hub });
-      return { ok: true, what: `develop ${module}` };
+      git(['push', '-q', 'origin', `HEAD:refs/heads/${branch}`], { cwd: hub });
+      const pr = p.gh.createPR(SLUG, { head: branch, base: TRANCHE, title: `ARCH: a new requirement for ${module}`, draft: false });
+      p.checks.set(pr.head.sha, 'success');
+      const owe = { id: `merge ${pr.number}`, kind: 'merge', pr: pr.number, run: () => as(w.arch, (ctx) => cmd.merge(ctx, pr.number), null, owe) };
+      return { what: `develop ${module}`, ...as(w.arch, (ctx) => cmd.merge(ctx, pr.number), null, owe) };
     },
     // The owner's stop set or lifted (the stop record, written as `state write stop` writes it; design part 6 section 7).
     stop(on) {
@@ -272,7 +280,7 @@ export function makeWorld({ trace = null, product = {} } = {}) {
   // Bring-up.
   w.bringUp = () => {
     const out = [];
-    for (const [what, fn] of [['import', (ctx) => importState(ctx, {})], ['charter', (ctx) => charterSetCmd(ctx, { kind: 'ordinary', words: 'the default purpose' })],
+    for (const [what, fn] of [['import', (ctx) => importState(ctx, {})],
       ['round open', (ctx) => cmd.roundOpenCmd(ctx, { tranche: 't1' })]]) {
       const r = as(w.arch, fn);
       if (!r.ok) throw new Error(`bring-up ${what} failed: ${r.refused || r.crash?.stack}`);

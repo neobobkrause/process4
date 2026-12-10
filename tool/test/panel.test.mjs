@@ -138,6 +138,7 @@ test('renderPanel shows "not fed yet" for plan/charter and roles when the store 
   const html = renderPanel({ dashboard: notFed, anomalies: fullAnomalies, product: 'civicsmith' });
   assert.ok(html.includes('Not fed yet'), 'the focus box says not fed yet');
   assert.ok(html.includes('plan set'), 'it names the plan set command');
+  assert.ok(html.includes('the default purpose stands'), 'with no plan or charter the default purpose stands (X1), not a hold');
   assert.ok(html.includes('sessions --from'), 'the roles block names the sessions feed');
   assert.ok(!html.includes('No build plan or charter is recorded'), 'not the bare "none recorded" empty state');
   // a genuinely fresh store (no events) keeps the calm empty states, not "not fed yet"
@@ -145,6 +146,7 @@ test('renderPanel shows "not fed yet" for plan/charter and roles when the store 
   const h2 = renderPanel({ dashboard: fresh, anomalies: fullAnomalies, product: 'civicsmith' });
   assert.ok(!h2.includes('Not fed yet'), 'a fresh store does not say not fed yet');
   assert.ok(h2.includes('No standing roles recorded'), 'a fresh store keeps the calm empty roles state');
+  assert.ok(h2.includes('the default purpose stands'), 'and says the default purpose stands');
 });
 
 test('renderPanel offers a compact stop-at-end-of-this-round checkbox, and a clear control when one is pending', () => {
@@ -250,16 +252,16 @@ test('renderPanel shows the roles as the roles record names them: no conflict, t
   assert.ok(!h2.includes('sessions --from'));
 });
 
-test('renderPanel lists the fed-condition flags (stale-slot, gating-unknown) the anomaly tile counts (PR 5)', () => {
+test('renderPanel lists the fed-condition flag (stale-slot) the anomaly tile counts (PR 5); no charter is no anomaly (X1)', () => {
   const anomalies = {
     ready_waiting: [], open_no_session: [], merged_not_archived: [], over_slots: null, outside_charter: [], scope_vs_charter: [],
     stale_slots: [{ pr: 7, module: 'dates', session: 'S9', why: 'the merge owes an archive of S9, which the store does not know; held' }],
-    gating_unknown: { why: 'gating-unknown: no charter (focus) is recorded in the store' },
+    gating_unknown: null,
   };
-  const dashboard = { ...fullDashboard, anomaly_counts: { stale_slots: 1, gating_unknown: 1 } };
+  const dashboard = { ...fullDashboard, anomaly_counts: { stale_slots: 1, gating_unknown: 0 } };
   const html = renderPanel({ dashboard, anomalies, product: 'civicsmith' });
   assert.match(html, /Session unknown to the store\./);
   assert.match(html, /the merge owes an archive of S9/);
-  assert.match(html, /Charter not fed\./);
+  assert.doesNotMatch(html, /Charter not fed/);
   assert.doesNotMatch(html, /All clear/);
 });

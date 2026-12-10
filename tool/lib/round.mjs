@@ -9,6 +9,7 @@
 import { loadModules, needConfig, notYetMet, readAt, requirementsFile } from './config.mjs';
 import { parseBlock } from './github.mjs';
 import { liveNotes } from './state.mjs';
+import { testRecordOf } from './testrecord.mjs';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,19 +17,42 @@ import { git } from './util.mjs';
 
 export const JOB_MARK = 'process4-job';
 export const RECORD_MARK = 'process4-job-record';
+// The further comments a job block's reasons spill into, when they are too many for the block (noticecomments.mjs
+// jobBlockBodies): each { part, uses }.
+export const USES_MARK = 'process4-job-uses';
 // A job's branch is job/<module>.<n>: one flat name under job/, so it never meets a branch named job/<module>
 // that a product kept from an earlier process. The earlier form job/<module>/<n> is still read as a job's.
 export const JOB = /^job\/([a-z0-9-]+)[./](\d+)$/;
 export const jobBranch = (module, n) => `job/${module}.${n}`;
 export const REQUIRED = 'module-tests';
 
-/** A pull request's job block among its comments, the first marked <!-- process4-job --> (build text 5, section 5): { data, words, comment }, or null. */
+/**
+ * A pull request's job block among its comments, the first marked <!-- process4-job --> (build text 5, section 5): { data,
+ * words, comment }, or null. Where its reasons spilled into further comments (`uses_parts`), they are put back after its
+ * own, in part order, so every reader reads one `uses`.
+ */
 export function jobBlockOf(comments) {
   for (const c of comments || []) {
     const b = parseBlock(c.body, JOB_MARK);
-    if (b) return { ...b, comment: c };
+    if (b) return { ...b, data: spilledIn(b.data, comments), comment: c };
   }
   return null;
+}
+
+// The reasons a job block spilled into its parts (the owner's 29 Nov fold, Group 1 rule 4: an oversized notice spills
+// across comments rather than collapsing to the whole module). A part not found among the comments is a reason the tool
+// cannot read, so in its place the whole module's tests run, the widest step, as where a uses file cannot be read.
+function spilledIn(data, comments) {
+  const k = Number(data?.uses_parts) || 0;
+  if (!k) return data;
+  const parts = new Map();
+  for (const c of comments) {
+    const p = parseBlock(c.body, USES_MARK)?.data;
+    if (p && Array.isArray(p.uses)) parts.set(p.part, p.uses);
+  }
+  const lost = (i) => [{ module: data.module, whole: `part ${i} of the job block's reasons is not on its pull request; the whole module's tests run` }];
+  const { uses_parts: _k, ...rest } = data;
+  return { ...rest, uses: [...(data.uses || []), ...Array.from({ length: k }, (_, i) => parts.get(i + 1) ?? lost(i + 1)).flat()] };
 }
 
 /** A pull request's job record among its comments, the first marked <!-- process4-job-record -->, written only by the job's session: { data, words, comment }, or null. */
@@ -184,6 +208,9 @@ export function readView(ctx, { records, store = null } = {}) {
       const c = commentsOf(n).find((x) => parseBlock(x.body, RECORD_MARK));
       return c ? { ...parseBlock(c.body, RECORD_MARK).data, at: c.updated_at || c.created_at || '' } : null;
     },
+    // a pull request's test record (testrecord.mjs), read from the same comments (a merged one's are read once, by the
+    // converted check where the machine's merged-kinds file lacks it): state import / reconcile send a module's standing pass
+    testRecord: (n) => testRecordOf(commentsOf(n))?.data || null,
   };
   return view;
 }
@@ -284,9 +311,11 @@ export function storeFrozen(view, module) {
 //    GitHub shows no open pull request, still open (fail-safe: the store's open job holds the module until its close reaches
 //    the store — reconcile repairs a lost one);
 //  - merged-frozen, or a module at/before the merge-frontier, with work: `frozen` — no job this round (the machine refuses one
-//    on a frozen module), carried into the next round; settled with work: `settled` — the store lacks the change, which
-//    next-job / round open tell it (storeSignals) before reading it again (one it holds reentry_pending is told); at a round
-//    boundary (round open) nothing is marked frozen: the frontier resets there; superseded: finished (its successors carry it).
+//    on a frozen module), carried into the next round; settled with work: `settled` — the store was never told of the work
+//    (each act that gives work tells it as it happens: requirementSignals, waitingSignals, notify; so only a fact that reached
+//    GitHub outside the tool, such as a merge not made by `p4 merge`), no job (the machine refuses one on a settled module) and
+//    the hold named (one it holds reentry_pending was told, and re-enters at the boundary); at a round boundary (round open)
+//    nothing is marked frozen: the frontier resets there; superseded: finished (its successors carry it).
 // A module the store does not declare is the facts' (the machine does not track it until its first push declares it, which
 // adopts the open job, reducer v12); so is an open job the store does not track (opened before PR 8, or by hand).
 const STORE_OPEN = new Set(['in-progress', 'ready-to-merge']);
@@ -320,7 +349,7 @@ function followStore(view, g) {
   if (!frozen && !untold) return g;
   const f = view.store.frontier;
   const at = bs === 'merged-frozen' ? 'merged this round' : `at/before the merge-frontier (${f?.module}, pull request ${f?.pr})`;
-  const why = frozen ? `frozen in the store, ${at}: its work waits for the next round` : 'the store holds it settled until it is told of this work';
+  const why = frozen ? `frozen in the store, ${at}: its work waits for the next round` : 'the store holds it settled: it was not told of this work';
   return { ...g, ...(frozen ? { frozen: true } : {}), ...(untold ? { settled: true } : {}), why: `${g.why}; ${why}` };
 }
 
@@ -348,26 +377,60 @@ export function finishedIn(view, module) {
   return { finished: false, why: e.why };
 }
 
-// The change-signals the store lacks (PR 8): for each module the store holds settled while the facts give it work, one fact
-// telling the store of it — requirement.changed for an unmet requirement or a change of meaning, notice.arrived for a notice,
-// walk.flaw for a flaw — so the machine re-enters it (needs-work; or, at/before the merge-frontier, reentry_pending for the
-// next round) instead of the picker handing out a job the machine refuses or the work stranding. The tool is the store's only
-// writer: this is the fact a requirement change or a recorded flaw should have sent. Keyed by the module, the round and the
-// work's content, so a re-run collapses and the same work found again in a later round is told again.
+// The facts that give a module work, told to the store as they happen (the build-plan redesign, decision 3, item 5: every fact
+// that changes the build state flows in through the tool as it happens, not re-derived-and-compared). They replace the
+// change-signals next-job and round open once derived from the facts and compared with the store (PR 8's storeSignals). The
+// machine takes each as a change-signal: a settled module re-enters (needs-work; or, at/before the merge-frontier,
+// reentry_pending for the next round), a merged-frozen one carries reentry_pending, a module whose job is open records it.
+// Each key names the act and the content, so a re-run of the command collapses. `hash` gives a hex digest of a text.
 const SIGNAL_CAP = 20;
-export function storeSignals(view, states, hash) {
+const UNMET = /^- \*\*(R\d+)\*\* \[not yet met\].*$/gm;
+const unmetLines = (text) => [...(text || '').matchAll(UNMET)].map((m) => [m[1], m[0].trim()]);
+
+/**
+ * A requirement not yet met is work where the tranche's scope holds it (workOf), so two acts make one work: a merge into the
+ * tranche branch that writes it into the module's requirements file (new, reworded, or put back to not yet met: build text 2,
+ * section 4), and a round record whose scope takes it in. For each module whose requirements not yet met within the scope
+ * gain a line, one requirement.changed naming them. A line marked met, or deleted, sends nothing: the work shrinks, and the
+ * machine takes any requirement.changed as a re-entry (a job's own marking would re-enter its module).
+ * `before`/`after`: module -> its requirements text before and after the act; `holdsBefore`/`holdsAfter`: the scope before and
+ * after (scopeOf; null: every requirement); `act`: the act's name in the key (the merge commit, or the scope written).
+ */
+export function requirementSignals(modules, { before, after, holdsBefore = null, holdsAfter = holdsBefore, act, hash }) {
   const out = [];
-  const r = view.round || {};
-  for (const s of states.filter((x) => x.settled)) {
-    const w = workOf(view, s.module);
-    const lines = workLines(w).slice(0, SIGNAL_CAP);
-    const first = w.mine[0];
-    let kind; let body;
-    if (w.reqs.length || first?.kind === 'meaning') { kind = 'requirement.changed'; body = { module: s.module, req: w.reqs[0] || first.item, work: lines }; }
-    else if (first?.kind === 'notice') { kind = 'notice.arrived'; body = { module: s.module, provider: first.from ?? null, pr: first.merged ?? null, items: [], places: [] }; }
-    else { kind = 'walk.flaw'; body = { module: s.module, flaw: first?.flaw ?? null, link: first?.link ?? null, work: lines }; }
-    const key = `store.signal:${kind}:${s.module}:${r.tranche ?? '-'}:${r.round ?? '-'}:${hash(JSON.stringify(body)).slice(0, 16)}`;
-    out.push({ module: s.module, lines, event: { key, kind, body } });
+  for (const module of modules) {
+    const had = new Set(unmetLines(before[module]).filter(([r]) => inScope(holdsBefore, module, r)).map(([, l]) => l));
+    const fresh = unmetLines(after[module]).filter(([r, l]) => inScope(holdsAfter, module, r) && !had.has(l)).map(([r]) => r);
+    if (!fresh.length) continue;
+    const body = { module, req: fresh[0], work: fresh.slice(0, SIGNAL_CAP) };
+    out.push({ module, lines: fresh, event: { key: `requirement.changed:${module}:${act}:${hash(JSON.stringify(body)).slice(0, 16)}`, kind: 'requirement.changed', body } });
+  }
+  return out;
+}
+
+// One waiting-work entry as a text that does not depend on its fields' order, so an entry written back unchanged is the same.
+const entryText = (x) => JSON.stringify(x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x);
+
+/**
+ * The waiting work ARCH places by `state write waiting-work` — a walk flaw (build text 3, section 6), a flaw a job handed back
+ * (design part 2, section 3), a change of meaning ARCH names (design part 2, section 7) — told as it is placed: for each entry
+ * the record gains (`had` the record's work before, `now` after), walk.flaw for a flaw (the store's one flaw fact) and
+ * requirement.changed for a change of meaning, as storeSignals sorted them. A notice is notify's, which tells the store as it
+ * writes it (jobevents.mjs sendNotices), so none is sent here. Keyed by the module, the round (`round`, the round record's
+ * data) and the entry, so a re-run, or the entry written back unchanged, collapses.
+ */
+export function waitingSignals(had, now, round, hash) {
+  const seen = new Set((Array.isArray(had) ? had : []).map(entryText));
+  const r = round || {};
+  const out = [];
+  for (const x of Array.isArray(now) ? now : []) {
+    if (!x || typeof x.module !== 'string' || x.kind === 'notice' || seen.has(entryText(x))) continue;
+    seen.add(entryText(x));
+    const at = `${r.tranche ?? '-'}:${r.round ?? '-'}:${hash(entryText(x)).slice(0, 16)}`;
+    const event = x.kind === 'meaning'
+      ? { key: `requirement.changed:${x.module}:meaning:${at}`, kind: 'requirement.changed', body: { module: x.module, req: x.item ?? null, work: [describe(x)] } }
+      : { key: `walk.flaw:${x.module}:${at}`, kind: 'walk.flaw', body: { module: x.module, flaw: x.flaw ?? null, link: x.link ?? null, work: [describe(x)] } };
+    out.push({ module: x.module, lines: [describe(x)], event });
   }
   return out;
 }
@@ -410,8 +473,9 @@ export function slots(view, states) {
 // correction is not deadlocked by the charter (design part 2 §3; the owner's "Decision: A", 3 December 2026). It loosens only
 // and is auto-closing: a provider drops out the moment no blocked conversion names it (its block ends when the correction
 // merges, or its conversion job closes). An ordinary charter — and the GitHub backend, which passes none — needs none.
-export function providersBlockingConversion(view, charter) {
+export function providersBlockingConversion(view, charter0) {
   const out = new Set();
+  const charter = gatingCharter(charter0);
   if (!charter || charter.kind === 'ordinary' || gatingUnknown(charter)) return out;
   const scope = charter.kind === 'first-n'
     ? new Set(view.modules.filter((m) => m.order != null).sort((a, b) => a.order - b.order).slice(0, charter.n || 0).map((m) => m.name))
@@ -438,21 +502,26 @@ export function providersBlockingConversion(view, charter) {
 // blocked in-scope conversion waits on (`unblockers`, from providersBlockingConversion) is allowed its work whatever its kind,
 // so the conversion purpose is not deadlocked by a provider correction it needs (the owner's "Decision: A", 3 December 2026).
 //
-// Gating fed (finding (f), build-plan redesign PR 5): on the state-service backend the charter is store-only — set by ARCH's
-// plan set / charter set and NOT carried by an import — so after a bring-up the store may hold none. The service's `next` view
-// then says so (`fed: false`, kind null); an older service sends the null charter as `{ kind: 'ordinary', words: null }` (a set
-// charter always carries its words). Either way the gating is UNKNOWN, and nothing is allowed (fail-safe, the merge gate's
-// usesKnown -> unknown bias) — never the ordinary "allow all". Only a charter that is PASSED can be unknown: the GitHub backend,
-// with no store, passes none, and there an absent charter legitimately gates nothing.
+// Known none and unknown are two answers (X1 of the 9 Dec review). On the state-service backend the charter is store-only — set
+// by ARCH's plan set / charter set and not carried by an import — so the store may hold none. Where the store answers that it
+// records none (the `next` view's `fed: false`; an older service sent kind null with it, or `{ kind: 'ordinary', words: null }`),
+// the default purpose stands: ordinary work, every kind handed out (design part 2 §3: "With no purposes the default stands from
+// the start, so nothing changes"). Only where the store cannot say — its answer carries no charter at all — is the gating
+// UNKNOWN, and nothing is handed out (decision 6: a fact that cannot be read holds; an unreachable store is caught before here).
+// The GitHub backend, with no store, passes no charter, and gates nothing.
+const DEFAULT_CHARTER = { kind: 'ordinary', n: null, words: null, notices: 'hold', fed: false };
+export function gatingCharter(charter) {
+  if (!charter) return charter; // the GitHub backend (no store): no charter is expected
+  return charter.fed === false ? DEFAULT_CHARTER : charter;
+}
 export function gatingUnknown(charter) {
-  if (!charter) return false; // the GitHub backend (no store): no charter is expected
-  if (charter.fed === false) return true;
-  if (charter.fed === true) return false;
-  return charter.kind == null || (charter.kind === 'ordinary' && charter.words == null);
+  const c = gatingCharter(charter);
+  return !!c && c.kind == null;
 }
 
-export function charterAllows(charter, view, module, w, unblockers = null) {
-  if (gatingUnknown(charter)) return false; // a store's gating not fed: hold (gating-unknown), never "allow all"
+export function charterAllows(charter0, view, module, w, unblockers = null) {
+  const charter = gatingCharter(charter0);
+  if (gatingUnknown(charter)) return false; // the store could not say what gates: hold, never "allow all"
   if (!charter || charter.kind === 'ordinary') return true;
   const kindOk = w.kind === 'conversion' || (w.kind === 'told' && charter.notices === 'work');
   const unblocks = !!unblockers && unblockers.has(module);
@@ -487,7 +556,7 @@ export function chooseNext(view, states, s, charter) {
   const ready = rankReady(view, charter ? all.filter((x) => x.ready_again || charterAllows(charter, view, x.module, workOf(view, x.module), unblockers)) : all);
   if (!ready.length) {
     const why = !all.length ? 'none ready'
-      : gatingUnknown(charter) ? 'gating-unknown: the store holds no charter (its plan/charter is not fed — ARCH\'s plan set or charter set feeds it); nothing is handed out until it is (fail-safe)'
+      : gatingUnknown(charter) ? 'gating-unknown: the store\'s answer carried no charter, so what the current purpose allows cannot be said; nothing is handed out until it can (fail-safe)'
         : `none the charter (${charter.kind}) allows`;
     return { pick: null, why, later: [] };
   }

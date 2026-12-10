@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fetchLine, loadModules, notYetMet, ownerOf } from '../lib/config.mjs';
+import { fetchLine, loadModules, notYetMet, ownerOf, readAt } from '../lib/config.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -178,4 +178,12 @@ test('a server error is still tried again after 5, 10, 15 and 20 seconds; the he
   const f = answers({ code: 0, stdout: headed('201 Created', {}, '') });
   assert.match(makeGh({ exec: f.exec, wait: c.wait, nowMs: c.nowMs, pace: () => {} })(['api', '-i', '-X', 'POST', 'y']), /^HTTP\/2\.0 201/);
   assert.deepEqual(splitHeaders('HTTP/2.0 403 Forbidden\r\nRetry-After: 7\r\n\r\n{"a":1}'), { headers: { 'retry-after': '7' }, body: '{"a":1}' });
+});
+
+test('a file at a commit larger than git\'s output is read is a failure naming it and its size, never "no file"', () => {
+  const root = makeRepo({ ...productFiles(), 'big.txt': 'x'.repeat(5000) });
+  assert.equal(readAt(root, 'big.txt', 'HEAD').length, 5000);
+  assert.equal(readAt(root, 'none.txt', 'HEAD'), null, 'a file not there is still none');
+  assert.throws(() => readAt(root, 'big.txt', 'HEAD', { maxBuffer: 1000 }), (e) => e instanceof Fail && /^big\.txt at HEAD is 5000 bytes, more than the 1000 bytes/.test(e.message));
+  assert.equal(readAt(root, 'none.txt', 'HEAD', { maxBuffer: 1000 }), null);
 });

@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { Fail, fail } from './util.mjs';
+import { Fail, fail, sleep } from './util.mjs';
 import { flushSpool } from './spool.mjs';
 
 const sha256hex = (text) => createHash('sha256').update(text).digest('hex');
@@ -30,14 +30,32 @@ export function base(cfg) {
 // local/dev service and the tests (which run the Worker on localhost through miniflare) stay direct and unaffected; only a
 // real remote host is proxied. NODE_EXTRA_CA_CERTS is inherited, so the re-terminated TLS verifies. A dead child or a
 // non-2xx answer is a plain failure with what it said.
-export function syncCall(cfg, path, { method = 'GET', body, timeoutMs = 3000, key } = {}) {
+// A read (GET) that finds the store not answering is asked again after short waits before it fails: one heavy request can
+// hold the product's store busy, or reset it, for tens of seconds (civicsmith, 9 Dec 18:44Z: one call ran 35 s, then 16
+// failed), and a read changes nothing, so asking again is safe. A write keeps its own handling (sendPatiently, the spool).
+export const READ_WAITS = [2000, 5000, 10000, 20000];
+export function syncCall(cfg, path, opts = {}) {
+  if ((opts.method || 'GET') !== 'GET') return syncCallOnce(cfg, path, opts);
+  for (let i = 0; ; i += 1) {
+    try { return syncCallOnce(cfg, path, opts); } catch (e) {
+      if (!e?.unreachable || i >= READ_WAITS.length) throw e;
+      sleep(READ_WAITS[i]);
+    }
+  }
+}
+
+// The most of an answer a call reads (`maxBuffer` to change it). A page of events or the whole state passes 1 MB, spawnSync's
+// default, on a product of civicsmith's size (ENOBUFS, 7 Dec). An answer larger still is a plain failure naming the size: the
+// store did answer, so it is not unreachable, and asking again would read the same answer.
+export const ANSWER_MAX = 1 << 28;
+function syncCallOnce(cfg, path, { method = 'GET', body, timeoutMs = 3000, key, maxBuffer = ANSWER_MAX } = {}) {
   const url = base(cfg).url.replace(/\/$/, '') + path;
   const p = spawnSync(process.execPath, [CHILD], {
     input: JSON.stringify({ url, key: key || process.env.P4_STATE_KEY || 'x', method, body, timeoutMs }),
-    // A page of events or the whole state passes 1 MB, spawnSync's default, on a product of civicsmith's size (ENOBUFS, 7 Dec).
-    encoding: 'utf8', timeout: timeoutMs + 2000, maxBuffer: 1 << 28,
+    encoding: 'utf8', timeout: timeoutMs + 2000, maxBuffer,
     env: { ...process.env, NODE_USE_ENV_PROXY: '1', NODE_NO_WARNINGS: '1' },
   });
+  if (p.error?.code === 'ENOBUFS') fail(`the state service's answer to ${method} ${path.split('?')[0]} was larger than ${maxBuffer} bytes, the most this tool reads of one answer`);
   // "Did not answer" means the service is unreachable (a dead child, a timeout). An HTTP status is the service answering — a
   // refusal (4xx) is a plain failure; a server error (5xx) or a "too many requests" (429) is the service not taking the event
   // now, so it is unreachable too (the second audit of 7 Dec, finding 8): the command's fact is not recorded, and it fails.
@@ -78,6 +96,22 @@ export function serviceSend(cfg, event, { call = syncCall, key } = {}) {
   const { product } = base(cfg);
   flushSpool(product, (ev) => serviceAppend(cfg, ev, { call, key }));
   return serviceAppend(cfg, event, { call, key });
+}
+
+// A uses send that recovers from a timeout (the owner's ask of 9 Dec: catch it, do not give up): the store can take longer
+// than a small call's 3 s over a large uses set or a merge of a branch's sets. Each event goes under its natural key, so one
+// that timed out, which the store may have taken, is sent again and collapses as a duplicate where it was. Each try is given
+// USES_SEND_TIMEOUT; the waits between tries (`wait`, injectable) total 75 s; only then is the store unreachable.
+export const USES_SEND_TIMEOUT = 60000;
+export const SEND_WAITS = [5000, 10000, 20000, 40000];
+export function sendPatiently(cfg, event, { call = syncCall, wait = sleep } = {}) {
+  const patient = (c, path, o) => call(c, path, { ...o, timeoutMs: USES_SEND_TIMEOUT });
+  for (let i = 0; ; i += 1) {
+    try { return serviceSend(cfg, event, { call: patient }); } catch (e) {
+      if (!e?.unreachable || i >= SEND_WAITS.length) throw e;
+      wait(SEND_WAITS[i]);
+    }
+  }
 }
 
 // Every record, in the shape state.mjs's readAll hands back (key -> { id, data, words, more, body, bodies }), so the call
@@ -138,13 +172,13 @@ export function serviceAppend(cfg, { key, kind, body = {}, actor = null, at = nu
 // writes, so an outage is a plain failure (no spool) — a report is re-run, not held. The transport is injectable as every
 // service call is. A boolean param is sent as `on` (the service reads y as on/1/true) and a false/null/undefined param is
 // left off.
-export function serviceView(cfg, view, params = {}, { call = syncCall } = {}) {
+export function serviceView(cfg, view, params = {}, { call = syncCall, timeoutMs } = {}) {
   const { product } = base(cfg);
   const q = Object.entries(params)
     .filter(([, v]) => v !== undefined && v !== null && v !== false && v !== '')
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v === true ? 'on' : v)}`)
     .join('&');
-  return call(cfg, `/p/${product}/${view}${q ? `?${q}` : ''}`, { method: 'GET' });
+  return call(cfg, `/p/${product}/${view}${q ? `?${q}` : ''}`, { method: 'GET', ...(timeoutMs ? { timeoutMs } : {}) });
 }
 
 // Asks the product's state service for one push to the repository `slug` (POST /p/<product>/push-lease): the service hands
@@ -158,17 +192,33 @@ export function servicePushLease(cfg, slug, role, { call = syncCall, session = n
 }
 
 // The whole event log, oldest first, read a page at a time (the service returns events with seq above `after`, at most
-// `limit`). Used by migration to export the log and to replay it; it reads, never writes.
+// `limit`). Used by migration to export the log and to replay it; it reads, never writes. A page of large events can be
+// more than the service can answer at once (civicsmith's uses slices, 9 Dec: 1,000 from seq 7,000 failed with the Worker's
+// error 1101; 250 came back, 9 MB), so a page the service fails on, or does not answer, is asked again at half the size,
+// down to one event, and the size doubles back after three pages in a row answer; each page is given PAGE_TIMEOUT. The
+// service also cuts a page short by its bytes (worker.js eventsPage), so a page shorter than asked is not the log's end: the
+// log is read on until a page comes back empty.
+export const PAGE_TIMEOUT = 60000;
 export function serviceEvents(cfg, { call = syncCall, limit = 1000 } = {}) {
   const { product } = base(cfg);
   const out = [];
   let after = 0;
+  let size = limit;
+  let run = 0;
   for (;;) {
-    const page = call(cfg, `/p/${product}/events?after=${after}&limit=${limit}`, { method: 'GET' }) || [];
+    let page;
+    try {
+      page = call(cfg, `/p/${product}/events?after=${after}&limit=${size}&bytes=on`, { method: 'GET', timeoutMs: PAGE_TIMEOUT }) || [];
+    } catch (e) {
+      if (!e?.unreachable || size === 1) throw e;
+      size = Math.max(1, Math.floor(size / 2));
+      run = 0;
+      continue;
+    }
     if (!page.length) break;
     out.push(...page);
     after = page[page.length - 1].seq;
-    if (page.length < limit) break;
+    if ((run += 1) >= 3) { size = Math.min(limit, size * 2); run = 0; }
   }
   return out;
 }

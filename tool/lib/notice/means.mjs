@@ -33,7 +33,7 @@
 import crypto from 'node:crypto';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
-import { ts, loadReader, makeStandardProgram, forEachNode } from './ts.mjs';
+import { ts, loadReader, makeStandardProgram, forEachNode, typeText } from './ts.mjs';
 import { makeLister } from './listing.mjs';
 import { carrierOf } from './carriers.mjs';
 
@@ -385,7 +385,7 @@ function makeCode(program, checker, tree, mod) {
       }
     }
     let t;
-    try { t = checker.typeToString(checker.getTypeAtLocation(e)); } catch { t = '?'; }
+    try { t = typeText(checker, checker.getTypeAtLocation(e)); } catch { t = '?'; }
     return [t];
   }
 
@@ -950,7 +950,7 @@ function makeCode(program, checker, tree, mod) {
   return { pieces, byNode, members, keys, factsOf, setItemPieces, rel };
 }
 
-/** The key, on each item's means, of where it was read from: { side: { tree, moduleId, items, meta }, name }. */
+/** The key, on each item's means, of where it was read from: { side: { tree, moduleId, items, meta, boundsFrom }, name }. */
 export const MEANS_SIDE = Symbol('p4.means.side');
 const SIDES = new WeakMap(); // tree -> moduleId -> the side last worked out
 /** The means last worked out for a module of a product (moduleMeans), or null. */
@@ -1101,7 +1101,8 @@ export function moduleMeans(tree, moduleId) {
       if (table) meta[name].table = table[0];
     }
   }
-  const side = { tree, moduleId, items, meta };
+  // (with where each bound line was written, for an interface record: iface.mjs)
+  const side = { tree, moduleId, items, meta, boundsFrom: listing.boundsFrom };
   if (!SIDES.has(tree)) SIDES.set(tree, new Map());
   SIDES.get(tree).set(moduleId, side);
   for (const [name, it] of Object.entries(items)) Object.defineProperty(it, MEANS_SIDE, { value: { side, name } });

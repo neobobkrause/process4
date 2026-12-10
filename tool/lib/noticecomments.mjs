@@ -4,6 +4,7 @@
 // entry only names the notice ({ module, kind: 'notice', from, merged }); open --module copies that module's reasons
 // from these comments into its job block's `uses`.
 import { block, parseBlock } from './github.mjs';
+import { JOB_MARK, USES_MARK } from './round.mjs';
 import { fail } from './util.mjs';
 
 export const NOTICE_MARK = 'process4-notice';
@@ -19,27 +20,95 @@ export const cutReason = (r) => {
   return { ...rest, cut: 'its before and after are left out: too large for one comment' };
 };
 
+/** Whether a reason's (or a changed item's) before and after alone pass NOTICE_LIMIT, their text counted no further than that. */
+function wordsPass(r) {
+  let left = NOTICE_LIMIT;
+  const count = (x) => {
+    if (left < 0) return;
+    if (typeof x === 'string') left -= x.length + 2;
+    else if (Array.isArray(x)) for (const v of x) count(v);
+    else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { left -= k.length + 4; count(v); }
+    else left -= String(x).length + 1;
+  };
+  count(r.before);
+  count(r.after);
+  return left < 0;
+}
+
 /**
- * Reasons cut to fit one comment: the one rule for a notice comment and for a job block. The tool refuses nothing for
- * size (design part 6, section 5), so this never fails. It tries, in order: `held` and the reasons whole; the reasons
- * without their before and after; in their place one reason that runs the told module's whole tests, `whole()` (design
- * part 2, section 7, the three points; build text 1b, command 11); that one with `held` cut too.
- * It returns the first that `fits`; where none does, `whole(held.length)` alone, leaving `held` out.
- * @param held reasons the comment holds already, kept ahead of the new ones (a job block's earlier `uses`)
- * @param fits (reasons) => whether the comment holds them
- * @param whole (dropped) => the one reason that runs the whole module; `dropped` counts the held reasons left out, if any
+ * A reason as it can go into a comment: without its before and after (cutReason) where those alone pass NOTICE_LIMIT, as no
+ * comment holds them; left out before any comment is written, rather than written out to find they do not fit (a reason of
+ * a large kind could hold megabytes of them, civicsmith, 10 Dec 2026). Every other reason as it is.
  */
-export function fitReasons({ held = [], reasons, fits, whole }) {
-  const one = whole();
-  const steps = [[...held, ...reasons], [...held, ...reasons.map(cutReason)], [...held, one], [...held.map(cutReason), one]];
-  return steps.find(fits) ?? [whole(held.length)];
+export const fitReason = (r) => (r && !r.whole && (r.before !== undefined || r.after !== undefined) && wordsPass(r) ? cutReason(r) : r);
+
+// One reason in a comment of its own: whole where it fits, else without its before and after; where even that is too
+// large, `whole`, one reason in its place that runs the told module's whole tests. A reason holds its places as the first
+// six and a count (build text 5b), so this guards only a single reason of extreme size, the last of "nothing is refused for
+// size" (design part 6, section 5); it is not how an oversized notice is handled: that spills (noticeParts, jobBlockBodies).
+const fitOne = (r, fits, whole) => [[r], [cutReason(r)]].find(fits) ?? [whole];
+
+/**
+ * A job block's comments, each under NOTICE_LIMIT, at `open` as at `notify` (build text 5b, section 5). `held`, the reasons
+ * the block holds already, and `added`, the new ones, go in whole where they fit; otherwise the new ones lose their before
+ * and after (cutReason; the owner's decision B of 25 Nov 2026), then the held ones too. Where they still do not fit, they
+ * spill, never collapsing to the whole module (the owner's 29 Nov fold, Group 1 rule 4): the block holds the job's fields and
+ * the first reasons that fit, with `uses_parts`, the count of further comments, each marked USES_MARK and holding { part,
+ * uses }, the next reasons in order. round.mjs jobBlockOf reads them back as one `uses`, so the related tests are chosen from
+ * every reason. Fails plainly only where the job's fields alone pass the limit.
+ * @param dataWith (uses) => the block's data holding those reasons
+ * @returns { bodies: [the block, ...its parts], cut: whether any reason lost its before and after, spilled: the parts }
+ */
+export function jobBlockBodies(dataWith, words, held, added) {
+  const fits = (body) => body.length < NOTICE_LIMIT;
+  const blockWith = (uses, k = 0) => block(JOB_MARK, { ...dataWith(uses), ...(k ? { uses_parts: k } : {}) }, words);
+  // a reason whose before and after no comment holds goes without them from the first attempt (fitReason)
+  const all = [...held, ...added];
+  const fitted = all.map(fitReason);
+  const steps = [fitted, [...held.map(fitReason), ...added.map(cutReason)], all.map(cutReason)];
+  const i = steps.findIndex((uses) => fits(blockWith(uses)));
+  if (i >= 0) return { bodies: [blockWith(steps[i])], cut: i > 0 || fitted.some((r, n) => r !== all[n]), spilled: 0 };
+  const uses = steps[2];
+  // the block takes the first reasons that fit beside the largest part count it could name
+  let k = 0;
+  while (k < uses.length && fits(blockWith(uses.slice(0, k + 1), 9999))) k += 1;
+  if (!k && !fits(blockWith([], 9999))) fail(`the job block of ${dataWith([]).module} is too large for one comment even with its reasons in further comments`);
+  const partOf = (n, us) => block(USES_MARK, { part: n, uses: us });
+  const parts = [];
+  let cur = [];
+  for (const r of uses.slice(k)) {
+    if (fits(partOf(parts.length + 1, [...cur, r]))) { cur.push(r); continue; }
+    if (cur.length) { parts.push(cur); cur = []; }
+    cur = fitOne(r, (rs) => fits(partOf(parts.length + 1, rs)), { module: r.module, whole: `a reason of ${dataWith([]).module} from ${r.module ?? 'a provider'} is too large for one comment even without its before and after; the whole module's tests run` });
+  }
+  if (cur.length) parts.push(cur);
+  return { bodies: [blockWith(uses.slice(0, k), parts.length), ...parts.map((us, n) => partOf(n + 1, us))], cut: true, spilled: parts.length };
+}
+
+/**
+ * Writes a job block's comments (jobBlockBodies) on pull request n, whose comments are `comments`: each part over the
+ * comment holding that part already, else added; then the block, edited in place or added, last, as it names how many
+ * parts are read. A part no longer named is left; it is not read. Returns undo(), which puts back each comment it edited.
+ */
+export function writeJobBlock(gh, slug, n, bodies, comments = []) {
+  const [head, ...parts] = bodies;
+  const had = new Map();
+  for (const c of comments) { const p = parseBlock(c.body, USES_MARK)?.data; if (p) had.set(p.part, c); }
+  const edited = [];
+  const put = (c, body) => {
+    if (!c) return gh.addComment(slug, n, body);
+    edited.push({ id: c.id, was: c.body });
+    return gh.editComment(slug, c.id, body);
+  };
+  parts.forEach((body, i) => put(had.get(i + 1), body));
+  put(comments.find((c) => parseBlock(c.body, JOB_MARK)), head);
+  return () => { for (const e of edited.reverse()) gh.editComment(slug, e.id, e.was); };
 }
 
 /**
  * One notice in parts: { from, merged, part, users: { <module>: reasons } }, each part's comment under NOTICE_LIMIT.
  * Users are kept whole where they fit; a user whose reasons do not fit one part goes on across parts, reason by reason.
- * A single reason too large for a part on its own is cut by fitReasons: first without its before and after; where
- * still too large, one reason in its place that runs the told module's whole tests.
+ * A single reason too large for a part on its own goes without its before and after (fitOne).
  * @param users [module, reasons][] in the notice's order
  */
 export function noticeParts(from, merged, users) {
@@ -51,17 +120,14 @@ export function noticeParts(from, merged, users) {
   const add = (module, reasons) => { cur.users[module] = withAdded(module, reasons).users[module]; };
   const tryAdd = (module, reasons) => fits(module, reasons) && (add(module, reasons), true);
   start();
-  for (const [module, reasons] of users) {
+  for (const [module, all] of users) {
+    const reasons = all.map(fitReason); // without the before and after no comment holds (fitReason)
     if (tryAdd(module, reasons)) continue;
     if (Object.keys(cur.users).length) { start(); if (tryAdd(module, reasons)) continue; }
     for (const r of reasons) {
       if (tryAdd(module, [r])) continue;
       if (Object.keys(cur.users).length) start();
-      add(module, fitReasons({
-        reasons: [r],
-        fits: (rs) => fits(module, rs),
-        whole: () => ({ module: r.module ?? from, whole: `a reason of ${module} in the notice from ${from} (pull request ${merged}) is too large for one comment even without its before and after; the whole module's tests run` }),
-      }));
+      add(module, fitOne(r, (rs) => fits(module, rs), { module: r.module ?? from, whole: `a reason of ${module} in the notice from ${from} (pull request ${merged}) is too large for one comment even without its before and after; the whole module's tests run` }));
     }
   }
   if (!Object.keys(cur.users).length && parts.length > 1) parts.pop();

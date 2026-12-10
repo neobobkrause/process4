@@ -1,15 +1,12 @@
-// The rest of the tool's description of the host, read with node.d.ts by the reading under the coding standard only
-// (ts.mjs, makeStandardProgram; build text 2, section 10). Two things:
-// 1. Every untyped channel has the kind unknown (R1, R2; every-reference §3.1): JSON.parse hands back unknown (an
-//    overload merged ahead of the library's), and what Node hands a listener is any, as Node's own descriptions give it,
-//    so that R1 lists each use.
+// The rest of the tool's description of the host, read with node.d.ts by every reading (ts.mjs: the reading under the
+// coding standard, makeStandardProgram, and the check's, makeProgram; build text 2, section 10), so that a name the one
+// finds the other finds too. Two things:
+// 1. What Node hands a listener is any, as Node's own descriptions give it, so that R1 lists each use. (The one untyped
+//    channel of the language's own library, JSON.parse, is given the kind unknown in standard.d.ts, which the reading
+//    under the standard alone reads.)
 // 2. The Node modules a product names, so that each use is a facility the inventory lists by its qualified name
 //    (R14), and each path, program or worker argument is one the tool evaluates (S5, S6). A member left out is a
 //    complaint of the checker: a place, never invisible (study-references §1.3).
-
-interface JSON {
-  parse(text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown): unknown;
-}
 
 type NodePathLike = string | URL;
 interface NodeDirent { name: string; isFile(): boolean; isDirectory(): boolean; }
@@ -93,7 +90,35 @@ declare module 'node:fs' {
   export function closeSync(fd: number): void;
   export function createReadStream(path: NodePathLike): NodeReadable;
   export function createWriteStream(path: NodePathLike): NodeWritable;
+  // fs.html (Node 22): the rest of the synchronous calls a product's jobs named, each as its section there gives it.
+  // accessSync throws where the path cannot be reached in the mode given (constants.F_OK and its kin).
+  export function accessSync(path: NodePathLike, mode?: number): void;
+  export function cpSync(from: NodePathLike, to: NodePathLike, options?: { recursive?: boolean; force?: boolean; errorOnExist?: boolean; dereference?: boolean; preserveTimestamps?: boolean }): void;
+  export function realpathSync(path: NodePathLike): string;
+  export function symlinkSync(target: NodePathLike, path: NodePathLike, type?: string | null): void;
+  export function readlinkSync(path: NodePathLike): string;
+  export function linkSync(existingPath: NodePathLike, newPath: NodePathLike): void;
+  export function rmdirSync(path: NodePathLike): void;
+  export function utimesSync(path: NodePathLike, atime: number | string | Date, mtime: number | string | Date): void;
+  export function truncateSync(path: NodePathLike, length?: number): void;
+  export function ftruncateSync(fd: number, length?: number): void;
+  export function fstatSync(fd: number): NodeStats;
+  export function fsyncSync(fd: number): void;
+  export function readSync(fd: number, buffer: Uint8Array, offset?: number, length?: number, position?: number | null): number;
+  export function writeSync(fd: number, data: string | Uint8Array, position?: number | null, encoding?: string): number;
+  export const constants: {
+    readonly F_OK: number; readonly R_OK: number; readonly W_OK: number; readonly X_OK: number;
+    readonly COPYFILE_EXCL: number; readonly COPYFILE_FICLONE: number; readonly COPYFILE_FICLONE_FORCE: number;
+    readonly O_RDONLY: number; readonly O_WRONLY: number; readonly O_RDWR: number; readonly O_CREAT: number; readonly O_EXCL: number;
+    readonly O_TRUNC: number; readonly O_APPEND: number;
+  };
+  // fs.promises (fs.html#fspromises): the same object as node:fs/promises
+  export const promises: typeof import('node:fs/promises');
   const fs: {
+    accessSync: typeof accessSync; cpSync: typeof cpSync; realpathSync: typeof realpathSync; symlinkSync: typeof symlinkSync;
+    readlinkSync: typeof readlinkSync; linkSync: typeof linkSync; rmdirSync: typeof rmdirSync; utimesSync: typeof utimesSync;
+    truncateSync: typeof truncateSync; ftruncateSync: typeof ftruncateSync; fstatSync: typeof fstatSync; fsyncSync: typeof fsyncSync;
+    readSync: typeof readSync; writeSync: typeof writeSync; constants: typeof constants; promises: typeof promises;
     readFileSync: typeof readFileSync; writeFileSync: typeof writeFileSync; appendFileSync: typeof appendFileSync;
     existsSync: typeof existsSync; readdirSync: typeof readdirSync; mkdirSync: typeof mkdirSync; mkdtempSync: typeof mkdtempSync;
     rmSync: typeof rmSync; unlinkSync: typeof unlinkSync; renameSync: typeof renameSync; copyFileSync: typeof copyFileSync;
@@ -126,6 +151,21 @@ declare module 'node:fs/promises' {
   export function rename(from: NodePathLike, to: NodePathLike): Promise<void>;
   export function open(path: NodePathLike, flags?: string | number, mode?: string | number): Promise<NodeFileHandle>;
   export function stat(path: NodePathLike): Promise<NodeStats>;
+  // fs.html (Node 22), promises API: the rest of the calls a product's jobs named
+  export function lstat(path: NodePathLike): Promise<NodeStats>;
+  export function access(path: NodePathLike, mode?: number): Promise<void>;
+  export function appendFile(path: NodePathLike, data: string | Uint8Array, options?: string | { encoding?: string }): Promise<void>;
+  export function chmod(path: NodePathLike, mode: string | number): Promise<void>;
+  export function copyFile(from: NodePathLike, to: NodePathLike, mode?: number): Promise<void>;
+  export function cp(from: NodePathLike, to: NodePathLike, options?: { recursive?: boolean; force?: boolean; errorOnExist?: boolean; dereference?: boolean; preserveTimestamps?: boolean }): Promise<void>;
+  export function realpath(path: NodePathLike): Promise<string>;
+  export function unlink(path: NodePathLike): Promise<void>;
+  export function rmdir(path: NodePathLike): Promise<void>;
+  export function symlink(target: NodePathLike, path: NodePathLike, type?: string | null): Promise<void>;
+  export function readlink(path: NodePathLike): Promise<string>;
+  export function link(existingPath: NodePathLike, newPath: NodePathLike): Promise<void>;
+  export function utimes(path: NodePathLike, atime: number | string | Date, mtime: number | string | Date): Promise<void>;
+  export function truncate(path: NodePathLike, length?: number): Promise<void>;
 }
 declare module 'node:path' {
   export function join(...parts: string[]): string;
@@ -146,6 +186,16 @@ declare module 'node:path' {
 declare module 'node:url' {
   export function fileURLToPath(url: string | URL): string;
   export function pathToFileURL(path: string): URL;
+  // url.html (Node 22): the WHATWG URL classes, the same as the globals; the domain conversions; a URL as the options
+  // http.request takes; a URL written out (url.format(URL, options)); and the legacy parse and format of a URL's parts
+  // (url.html#legacy-url-api), all computed on their arguments.
+  export { URL, URLSearchParams };
+  export function domainToASCII(domain: string): string;
+  export function domainToUnicode(domain: string): string;
+  export function urlToHttpOptions(url: URL): { protocol: string; hostname: string; hash: string; search: string; pathname: string; path: string; href: string; port?: number; auth?: string };
+  export function format(url: URL, options?: { auth?: boolean; fragment?: boolean; search?: boolean; unicode?: boolean }): string;
+  export function format(urlObject: string | { protocol?: string | null; slashes?: boolean | null; auth?: string | null; host?: string | null; port?: string | number | null; hostname?: string | null; hash?: string | null; search?: string | null; query?: string | Record<string, unknown> | null; pathname?: string | null }): string;
+  export function parse(urlString: string): { protocol: string | null; slashes: boolean | null; auth: string | null; host: string | null; port: string | null; hostname: string | null; hash: string | null; search: string | null; query: string | null; pathname: string | null; path: string | null; href: string };
 }
 declare module 'node:os' {
   export function tmpdir(): string;
@@ -204,6 +254,11 @@ declare module 'node:module' {
   // Declared so a use is recognised and placed by its rule, not read as a missing export (a gap in the description).
   export function register(specifier: string | URL, parentURL?: string | URL, options?: { data?: unknown; transferList?: unknown[] }): void;
   export const builtinModules: string[];
+  // module.html (Node 22): whether a name is one of Node's own modules; the package.json that governs a specifier
+  // (v22.14.0); and module.syncBuiltinESMExports
+  export function isBuiltin(moduleName: string): boolean;
+  export function findPackageJSON(specifier: string | URL, base?: string | URL): string | undefined;
+  export function syncBuiltinESMExports(): void;
 }
 declare module 'node:diagnostics_channel' {
   export function channel(name: string): { publish(message: unknown): void; subscribe(listener: (message: any) => void): void };
@@ -233,10 +288,16 @@ interface NodeDecipher {
   setAuthTag(buffer: Uint8Array): NodeDecipher;
   setAutoPadding(autoPadding?: boolean): NodeDecipher;
 }
+interface NodeHash {
+  update(data: string | Uint8Array, inputEncoding?: string): NodeHash;
+  digest(): Buffer;
+  digest(encoding: string): string;
+  copy(): NodeHash;
+}
 interface NodeWebCrypto { readonly subtle: SubtleCrypto; getRandomValues<T extends ArrayBufferView>(a: T): T; randomUUID(): string; }
 declare module 'node:crypto' {
   export function randomUUID(): string;
-  export function createHash(algorithm: string): { update(data: string | Uint8Array): { digest(encoding: string): string; digest(): Buffer } };
+  export function createHash(algorithm: string): NodeHash;
   export class KeyObject {
     private constructor();
     readonly type: 'secret' | 'public' | 'private';

@@ -22,7 +22,7 @@ Part 0's other sections: 1-5 in `00-index.md`.
 - **Trial repository:** the throwaway repository in which the process is rehearsed before any product uses it.
 - **Module:** one part of the product, with its own code files, tests and requirements file. The product is one ordered list of modules, and a module may use only modules before it.
 - **Provider and user:** a **provider** is a module that provides a service to other modules through an interface; a **user** is a module that uses the service of another module through the provider's interface.
-- **Interface:** what a module accepts and what it hands back. An item's **domain** is its interface, its **range** the values valid there with their **meaning**; its **means**, the part of these the tool can check. **Uses file:** the tool's record of what a module uses; **declared uses**, the providers it names. **The coding standard:** the forms under which the tool finds every use. **Conversion:** a module's first job under it. All in part 2, section 7.
+- **Interface:** what a module accepts and what it hands back. An item's **domain** is its interface, its **range** the values valid there with their **meaning**; its **means**, the part of these the tool can check. **Uses set:** the tool's record of what a module uses; **declared uses**, the providers it names. **The coding standard:** the forms under which the tool finds every use. **Conversion:** a module's first job under it. All in part 2, section 7.
 - **Job:** one session's work on one module, delivered as one pull request.
 - **Slot:** room for one job to run. Eight by default, counted across the account.
 - **Tranche:** one batch of product work, built on the tranche branch and reaching the main branch only as a whole.

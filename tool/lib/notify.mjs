@@ -1,7 +1,7 @@
 // The commands that read code (build text 1b, commands 10, 11 and 18): listing, notify, check. They load the
 // language reader (TypeScript, the tool's one dependency) when they run; no other command loads it.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,17 +9,20 @@ import { loadTree } from './notice/model.mjs';
 import { readNoticeLines } from './notice/notices.mjs';
 import { loadReader, readerVersion } from './notice/ts.mjs';
 import { moduleMeans } from './notice/means.mjs';
-import { describe, noticeSummary, noticeText } from './notice/notice.mjs';
+import { LINE_MAX, cutLine, describe, noticeSummary, noticeTextLines } from './notice/notice.mjs';
 import { check } from './notice/check.mjs';
 import { relatedList } from './notice/related.mjs';
-import { block, parseBlock } from './github.mjs';
-import { NOTICE_LIMIT, fitReasons, writeNotice } from './noticecomments.mjs';
-import { JOB, JOB_MARK, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, meaningsOf } from './round.mjs';
+import { parseBlock } from './github.mjs';
+import { jobBlockBodies, writeJobBlock, writeNotice } from './noticecomments.mjs';
+import { JOB, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, meaningsOf } from './round.mjs';
 import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { recordStore } from './recordstore.mjs';
-import { isUsesPath } from './usesfile.mjs';
+import { isUsesPath, usesPath } from './usesfile.mjs';
+import { loadConfig, readAt } from './config.mjs';
 import { sendNotices } from './jobevents.mjs';
-import { checkoutAt, fillSide, fillSides, usesReader } from './usesread.mjs';
+import { checkoutAt, clearUses, fillSide, fillSides, storeMode, usesReader } from './usesread.mjs';
+import { moduleDigests, sendRecord } from './ifacestore.mjs';
+import { base as serviceBase } from './stateservice.mjs';
 import { fail, git, run } from './util.mjs';
 
 const MODULE = /^[a-z0-9-]+$/;
@@ -50,8 +53,14 @@ function readerNote(ctx, tree) {
   if (want?.version && want.version !== readerVersion()) ctx.log(`note: process.json names ${want.name ?? 'typescript'} ${want.version}; this copy of the tool reads with TypeScript ${readerVersion()}`);
 }
 
-/** A listing in build text 2b, section 6's printed form: each item, its stated kinds and bounds, and the rest of its means. */
-export function listingText(l) {
+// A listing in build text 2b, section 6's printed form: each item, its stated kinds and bounds, and the rest of its means.
+// A printed part longer than this is cut, its length said (notice.mjs cutLine, as a notice's lines are): a product's expanded
+// forms can pass the language's longest string when joined (civicsmith's `actions`, 9 Dec: "Invalid string length"), and no
+// reader reads a line that long. The listing's own data is unchanged; the notice reads it, not this text.
+export const LISTING_LINE_MAX = LINE_MAX;
+
+/** The listing as lines, each part cut at LISTING_LINE_MAX characters. */
+export function listingLines(l) {
   const L = [`Listing of ${l.module}${l.hasInterfaceComments ? '' : ' (no interface comments)'}`];
   for (const [name, e] of Object.entries(l.entries)) {
     L.push(`  ${e.kind} ${name}   [${e.where}]`);
@@ -69,8 +78,11 @@ export function listingText(l) {
     if (e.program) L.push(`      the program it starts: ${e.program.join('; ')}`);
     if (e.typeErrors) L.push(`      type errors: ${e.typeErrors.join('; ')}`);
   }
-  return L.join('\n');
+  return L.map(cutLine);
 }
+
+/** The listing in build text 2b, section 6's printed form, as one text. */
+export const listingText = (l) => listingLines(l).join('\n');
 
 /** One module's listing in a product folder: each item's means (notice/means.mjs). */
 export function listingOf(tree, moduleId) {
@@ -88,7 +100,7 @@ export function listingCmd(ctx, moduleId, a) {
   try {
     const tree = loadTree(writeOut(ctx.root, sha, base));
     readerNote(ctx, tree);
-    ctx.log(listingText(listingOf(tree, moduleId)));
+    for (const line of listingLines(listingOf(tree, moduleId))) ctx.log(line); // line by line: never one string past the language's limit
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
@@ -111,13 +123,13 @@ function changedModules(root, before, after, B, A) {
  * one: notify then says so plainly.
  * P4_READ_HEAP_MB, where set, is that process's heap in megabytes (for a test of running out).
  */
-function readNotices(dirB, dirA, mods, n, named, sameAs, mayTell = null, usesOnly = null) {
+function readNotices(dirB, dirA, mods, n, named, sameAs, mayTell = null, usesOnly = null, usesHeld = null) {
   const child = fileURLToPath(new URL('./notice/notices.mjs', import.meta.url));
   const heap = process.execArgv.filter((a) => /^--(max-old-space-size|stack-size)=/.test(a));
   if (process.env.P4_READ_HEAP_MB) heap.push(`--max-old-space-size=${Number(process.env.P4_READ_HEAP_MB)}`);
   // The notices come back in a file of JSON lines, beside the two folders, read a line at a time (notices.mjs).
   const out = join(dirname(dirA), 'notices.jsonl');
-  const r = spawnSync(process.execPath, [...heap, child], { input: JSON.stringify({ dirB, dirA, mods, named, sameAs, mayTell, usesOnly, out }), encoding: 'utf8', maxBuffer: 1 << 26 });
+  const r = spawnSync(process.execPath, [...heap, child], { input: JSON.stringify({ dirB, dirA, mods, named, sameAs, mayTell, usesOnly, usesHeld, out }), encoding: 'utf8', maxBuffer: 1 << 26 });
   if (r.status === 0) return readNoticeLines(out);
   const err = `${r.stderr ?? ''}${r.error ? ` ${r.error.message}` : ''}`;
   if (/heap out of memory|Allocation failed|out of memory|ENOMEM/i.test(err) || r.signal === 'SIGABRT' || r.signal === 'SIGKILL' || r.status === 134) {
@@ -134,9 +146,9 @@ function readNotices(dirB, dirA, mods, n, named, sameAs, mayTell = null, usesOnl
 // stands), and `notices` naming it by provider and merged pull request. The block's kind stays as it is. Also:
 // - no repeats: a told user whose job pull request of any state, open, merged or closed, already names the notice in
 //   its block's `notices` has it; nothing more is written for it;
-// - a job block stays under the size of one comment, and the notice always goes in: its reasons are cut by
-//   fitReasons, down to one reason that runs the whole module's tests (and, where the block is full, its earlier uses
-//   cut or left out);
+// - a job block stays under the size of one comment, and the notice always goes in: its reasons lose their before and
+//   after, then the block's earlier ones too, and where they still do not fit they spill into further comments on the
+//   job's pull request (noticecomments.mjs jobBlockBodies), never collapsing to the whole module's tests;
 // - a job merged or closed while its block was written did not carry the notice: the block is put back as it was, and
 //   the user counts as having no open job.
 // Returns the told users with no open job, whose notices wait for their next job. `prs` are the pull requests into the
@@ -146,11 +158,12 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs) {
   // Every job pull request into the tranche branch that was still open when the merge was made.
   const jobs = (prs ?? ctx.gh.allPRs(ctx.slug, base)).filter((p) => p.base?.ref === base && JOB.test(p.head?.ref || '')
     && (p.state === 'open' || !mergedAt || !p.closed_at || p.closed_at >= mergedAt));
-  const blocks = new Map();
-  const blockOf = (pr) => {
-    if (!blocks.has(pr.number)) blocks.set(pr.number, jobBlockOf(ctx.gh.comments(ctx.slug, pr.number)));
-    return blocks.get(pr.number);
+  const comments = new Map();
+  const commentsOf = (pr) => {
+    if (!comments.has(pr.number)) comments.set(pr.number, ctx.gh.comments(ctx.slug, pr.number));
+    return comments.get(pr.number);
   };
+  const blockOf = (pr) => jobBlockOf(commentsOf(pr));
   const names = (b, t) => (Array.isArray(b?.data.notices) ? b.data.notices : []).some((x) => x.from === t.from && Number(x.merged) === n);
   const rest = [];
   for (const t of told) {
@@ -166,35 +179,52 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs) {
     if (!pr) { rest.push(t); continue; }
     const b = blockOf(pr);
     if (!b) { ctx.log(`pull request ${pr.number} of ${t.module} has no job block; the notice from ${t.from} waits for its next job`); rest.push(t); continue; }
-    const { comment: c, data, words } = b;
-    const bodyWith = (uses) => block(JOB_MARK, { ...data, work: [...(data.work || []), workLine(t)], uses, notice_seq: noticeSeq(data) + 1, notices: [...(data.notices || []), { from: t.from, merged: n }] }, words);
-    const held = data.uses || [];
-    const reasons = t.uses || [];
-    const whole = (dropped) => ({ module: t.from, whole: `the notice from ${t.from} (pull request ${n}) has ${reasons.length} reasons, too many for the job block${dropped ? `, which is full: its ${dropped} earlier reason(s) are left out` : ''}; the whole module's tests run` });
-    const body = bodyWith(fitReasons({ held, reasons, fits: (uses) => bodyWith(uses).length < NOTICE_LIMIT, whole }));
-    const was = c.body;
-    ctx.gh.editComment(ctx.slug, c.id, body);
-    blocks.delete(pr.number);
+    const { data, words } = b;
+    const dataWith = (uses) => ({ ...data, work: [...(data.work || []), workLine(t)], uses, notice_seq: noticeSeq(data) + 1, notices: [...(data.notices || []), { from: t.from, merged: n }] });
+    const { bodies, cut, spilled } = jobBlockBodies(dataWith, words, data.uses || [], t.uses || []);
+    const undo = writeJobBlock(ctx.gh, ctx.slug, pr.number, bodies, commentsOf(pr));
+    comments.delete(pr.number);
     // A job merged or closed meanwhile ran its tests without the notice: its block is put back, and the notice waits.
     const now = ctx.gh.getPR(ctx.slug, pr.number);
     if (!now || now.state !== 'open' || now.merged_at) {
-      ctx.gh.editComment(ctx.slug, c.id, was);
+      undo();
       ctx.log(`the job of ${t.module} (pull request ${pr.number}) ${now?.merged_at ? 'merged' : 'closed'} while the notice from ${t.from} was written; it waits for its next job`);
       rest.push(t);
       continue;
     }
-    ctx.log(`message the job of ${t.module} (pull request ${pr.number}): a notice from ${t.from} reached it${body === bodyWith([...held, ...reasons]) ? '' : ' (its reasons shortened to fit the job block)'}`);
+    ctx.log(`message the job of ${t.module} (pull request ${pr.number}): a notice from ${t.from} reached it${cut ? ' (its reasons shortened to fit the job block)' : ''}${spilled ? `; its reasons go on in ${spilled} further comment(s) on its pull request` : ''}`);
   }
   return rest;
 }
 
-// 11. notify <pr>: for a merged pull request, the notice for each module whose files the merge changed, in module
-// order; each told user's reasons go into its open job's block, or, with no open job, into the notice comments on the
-// merged pull request (noticecomments.mjs), and the waiting-work record only names the notice, for the module's next
-// job (build text 1b, command 11).
-export function notifyCmd(ctx, n) {
-  const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
-  if (!pr.merged_at || !pr.merge_commit_sha) fail(`pull request ${n} is not merged`);
+// A product written out at `dir` given git's uses files at `commit` in place of its own (mergeNotices' usesAtTip).
+function putUsesAt(root, dir, commit) {
+  const cfg = loadConfig(dir) || {};
+  clearUses(dir, cfg);
+  const atCfg = loadConfig(root, commit) || cfg;
+  const r = git(['ls-tree', '-r', '--name-only', commit, '--', `${dirname(usesPath(atCfg, 'x'))}/`], { cwd: root, allowFail: true });
+  for (const f of r.code === 0 ? r.stdout.split('\n').filter((x) => isUsesPath(atCfg, x)) : []) {
+    const m = f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length);
+    const to = join(dir, usesPath(cfg, m));
+    mkdirSync(dirname(to), { recursive: true });
+    writeFileSync(to, readAt(root, f, commit));
+  }
+}
+
+/**
+ * The notices of the merge of pull request `n` (`pr`, merged), worked out and nothing written: no job block, notice comment,
+ * waiting-work record or store event (notifyCmd writes them; `uses verify` works a merge's notices out from the files and
+ * from the store and compares them). Reads GitHub (the pull request's comments, the pull requests into the tranche branch)
+ * and git, and the uses data as usesread.mjs says. Returns { told: [{ module, kind, from, merged, uses }], tranche, prs,
+ * conversion, records }: `conversion` ({ module }) where the merge is a conversion's, which tells no one; `records` each read
+ * module's interface record after the merge ({ module, record }, notice/iface.mjs), for notifyCmd to send.
+ * `usesAtTip` (a commit; `uses verify` alone, for a merge whose notify is done, so the store keeps no set it replaced): the
+ * users' uses are read on both sides as they stand at that commit, while the changed modules' items are still read from the
+ * code at the merge's two commits. Read from the files, both folders hold git's uses files at that commit, every one read; read
+ * from the store (store mode), the sides already hold the current sets, which are the tip's, as the merge replaced none the
+ * store still keeps. So the two ways differ only in where the uses data is read from.
+ */
+export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
   const after = pr.merge_commit_sha;
   if (git(['cat-file', '-e', `${after}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) {
     git(['fetch', '-q', 'origin', after], { cwd: ctx.root });
@@ -209,8 +239,7 @@ export function notifyCmd(ctx, n) {
   if (merged?.kind === 'conversion') {
     const module = pr.head?.ref?.match(JOB)?.[1] ?? merged.module ?? null;
     ctx.log(`pull request ${n} is the conversion of ${module ?? 'its module'}: a conversion's merge tells no one. Nobody is told.`);
-    if (module) clearNotices(ctx, module, n);
-    return 0;
+    return { told: [], tranche: null, prs: null, conversion: { module } };
   }
   const base = tempBase();
   let told = [];
@@ -219,6 +248,7 @@ export function notifyCmd(ctx, n) {
   const untold = new Set();
   let mayTell = null;
   let isConverted = null;
+  let records = [];
   try {
     // Both products are written out first. Which modules the merge changed is read from the module lists and the
     // changed file names alone; only when one changed, or an item's meaning was named or declared, is the code read: the
@@ -226,6 +256,8 @@ export function notifyCmd(ctx, n) {
     // text 1b, command 11).
     const dirB = writeOut(ctx.root, before, base);
     const dirA = writeOut(ctx.root, after, base);
+    const tipFiles = usesAtTip && !storeMode(ctx);
+    if (tipFiles) for (const dir of [dirB, dirA]) putUsesAt(ctx.root, dir, usesAtTip);
     const treeB = loadTree(dirB), treeA = loadTree(dirA);
     tranche = treeA.cfg.tranche_branch;
     // A module whose conversion has not merged into the tranche branch is told of nothing (the owner's decision A, 27 Nov
@@ -284,15 +316,26 @@ export function notifyCmd(ctx, n) {
       // On the service backend the notices read the uses of only the modules whose rows name a changed module (the store's
       // targeted index, Decision C; usesread.mjs fillSides), put together from the store's rows where it holds the uses file
       // each side's commit holds, else from the files: every other module names none of them, so the notices are the same.
-      const target = read.length ? fillSides(ctx, [{ dir: dirB, tree: treeB, at: { pr: n, side: 'before', commit: before } }, { dir: dirA, tree: treeA, at: { pr: n, side: 'after', commit: after } }], { seeds: read }) : null;
-      const got = read.length ? readNotices(dirB, dirA, read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion })), n, named, sameAs, mayTell, target?.only ?? null) : [];
+      // In store mode (usesread.mjs storeSides) the sides hold the store's sets alone: those of the modules whose rows name a
+      // changed module, the rest said apart (`held`); a notice that reads every module's uses all the same (a new name the
+      // gathered tables answer) is read again with every module's set put in.
+      const sidesOf = [{ dir: dirB, tree: treeB, at: { pr: n, side: 'before', commit: before } }, { dir: dirA, tree: treeA, at: { pr: n, side: 'after', commit: after } }];
+      // (with the tip's files put in, every one is read: the store's rows stand for the merge's own files, not the tip's)
+      let target = read.length && !tipFiles ? fillSides(ctx, sidesOf, { seeds: read }) : null;
+      const readAll = (t) => readNotices(dirB, dirA, read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion })), n, named, sameAs, mayTell, t?.only ?? null, t?.held ?? null);
+      let got = read.length ? readAll(target) : [];
+      if (target?.held && got.some((r) => r.usesWhole)) {
+        target = fillSides(ctx, sidesOf, { seeds: read, all: true });
+        got = readAll(target);
+      }
       if (target) ctx.log(`the uses of ${(got.usesRead ?? []).length} of ${target.total} module(s) read${target.store.length ? `, ${target.store.length} from the store` : ''}`);
+      records = got.iface ?? [];
       const reports = new Map(got.map((r) => [r.provider, r]));
       for (const m of mods) {
         if (!treeB.byId.has(m)) { ctx.log(`${m} is a new module: its items are new, and nobody is told.`); continue; }
         const r = reports.get(m);
         if (settle(r, (t) => t.user)) r.summary = noticeSummary(r);
-        ctx.log(noticeText(r));
+        for (const line of noticeTextLines(r)) ctx.log(line); // line by line, each cut (notice.mjs cutLine)
         for (const t of r.told) told.push({ module: t.user, kind: 'notice', from: m, merged: n, uses: t.reasons });
       }
     }
@@ -322,12 +365,40 @@ export function notifyCmd(ctx, n) {
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
+  return { told, tranche, prs, conversion: null, records };
+}
+
+// Each read module's interface record after the merge, sent to the store (design part 2 §10, rule 6; ifacestore.mjs): the
+// tranche tip's record, which a later push's preflight compares with. It was worked out for the notice already; a record the
+// store does not take is a note, and the command goes on (a cache, PROCESS's ruling (3), 9 Dec 2026).
+function sendRecords(ctx, pr, records) {
+  const cfg = loadConfig(ctx.root) || {};
+  if (!records?.length || !serviceBase(cfg).url) return;
+  const digests = moduleDigests(ctx.root, pr.merge_commit_sha, records.map((r) => r.module));
+  for (const r of records) sendRecord(ctx, cfg, { module: r.module, digest: digests.get(r.module), commit: pr.merge_commit_sha, record: r.record });
+}
+
+// 11. notify <pr>: for a merged pull request, the notice for each module whose files the merge changed, in module
+// order; each told user's reasons go into its open job's block, or, with no open job, into the notice comments on the
+// merged pull request (noticecomments.mjs), and the waiting-work record only names the notice, for the module's next
+// job (build text 1b, command 11).
+export function notifyCmd(ctx, n) {
+  const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
+  if (!pr.merged_at || !pr.merge_commit_sha) fail(`pull request ${n} is not merged`);
+  const worked = mergeNotices(ctx, n, pr);
+  // a conversion's merge clears the notices waiting for its module (mergeNotices says why), and tells no one
+  if (worked.conversion) {
+    if (worked.conversion.module) clearNotices(ctx, worked.conversion.module, n);
+    return 0;
+  }
+  const { tranche, prs } = worked;
+  let { told } = worked;
   // The store's side of the fan-out (build-plan redesign PR 4): each told user as a notice.arrived with its items and places,
   // then notify.done for the merge — a no-op where no state service is configured; not recorded, the command fails
   // (jobevents.mjs). Sent last, once the job blocks and the waiting work are written, so the store holds the fan-out owed
   // until all of it is recorded; a re-run sends every told user again under the same keys.
   const all = told;
-  const done = () => { sendNotices(ctx, n, all); return 0; };
+  const done = () => { sendNotices(ctx, n, all); sendRecords(ctx, pr, worked.records); return 0; };
   if (!told.length) return done();
   told = toOpenJobs(ctx, tranche, told, n, pr.merged_at, prs);
   if (!told.length) return done();

@@ -32,7 +32,7 @@ function api(call, product) {
     usesModule: (o = {}) => call('GET', `/p/${product}/uses/module${qs(lists(o))}`),
     statuses: (o = {}) => call('GET', `/p/${product}/statuses${qs(o)}`),
     dashboard: (o = {}) => call('GET', `/p/${product}/dashboard${qs(o)}`),
-    stats: () => call('GET', `/p/${product}/stats`),
+    stats: ({ bytes = false } = {}) => call('GET', `/p/${product}/stats${bytes ? '?bytes=on' : ''}`),
     events: (o = {}) => call('GET', `/p/${product}/events${qs(o)}`),
   };
   return views;
