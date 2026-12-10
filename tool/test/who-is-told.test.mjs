@@ -341,12 +341,20 @@ test('a change that only widens the kinds of what is already accepted tells no p
   const added = run(dates(DATES().replace(' * @param {string} text', ' * @param {string} text\n * @param {number} [base]').replace('parseDay(text)', 'parseDay(text, base)')));
   assert.deepEqual(words(added), ['parseDay: accepts more']);
   assert.deepEqual(how(added), all);
+  // (a required parameter made optional may change the function's own `length`, which code handed the function may read)
   const optional = run(dates(DATES().replace('@param {string} text', '@param {string} [text]')));
   assert.deepEqual(words(optional), ['parseDay: accepts more']);
   assert.deepEqual(how(optional), all);
   const grown = run(dates(DATES(), OF.replace('{ day: number }', '{ day: number, month?: number }')));
   assert.deepEqual(words(grown), ['dayOf: accepts more']);
   assert.deepEqual(how(grown), all);
+  // a member of an accepted object made optional, or read-only: in place. Every existing value holds it (`{ day: 3 }`
+  // is still taken, and read as before); read-only asks less of the caller
+  for (const to of ['{ day?: number }', '{ readonly day: number }']) {
+    const less = run(dates(DATES(), OF.replace('{ day: number }', to).replace('Number(o.day)', 'Number(o.day ?? 0)')));
+    assert.deepEqual(words(less), ['dayOf: accepts more'], to);
+    assert.deepEqual(how(less), { reader: ['outside S5'] }, to);
+  }
   // one item widened in place and another accepting more otherwise: told
   assert.deepEqual(how(run(dates(wider, OF.replace('{ day: number }', '{ day: number, month?: number }')))), all);
   // one item only accepts more and another hands back differently: an item changed otherwise, so all are told
@@ -371,6 +379,48 @@ test('a change that only widens the kinds of what is already accepted tells no p
     assert.deepEqual(words(meant), ['parseDay: accepts more,meaning changed']);
     assert.deepEqual(how(meant), all);
   }
+  // A product's merge (bundler, 10 Dec 2026), its two functions' forms as its notice printed them.
+  // limitsReadBack: its first parameter's kind widened to any value, in place: an existing call
+  // `limitsReadBack({ limits: { subrequests: 5 } }, { subrequests: 5 })` is taken, and bound, as before.
+  // buildMember: the parameter list as it was; its first parameter's named kind is another named kind, which asks for fewer
+  // members (dir, name, bundle.manifest; containers, entry, image, kind, bundle.assets), each kept member read-only, and a
+  // list read-only. An existing call `buildMember({ abs, dir, name, bundle: { entry, manifest, outfile } })` passes a value
+  // that still holds all that is asked for; what is no longer asked for is not read. (A caller's object written in place
+  // with a dropped member no longer type-checks: a listed use, told by point 1.)
+  const KINDS = `/** @typedef {{ ascii?: unknown, assets?: unknown, entry: string, external?: string[], manifest: string, outfile: string }} BundleBlock */
+/** @typedef {{ bind?: unknown, build?: unknown, bundle?: BundleBlock, class_name?: unknown, containers?: unknown, entry?: string, image?: unknown, kind?: unknown, max_instances?: unknown, name?: string, [key: string]: unknown }} FleetMarker */
+/** @typedef {{ abs: string, containers?: { class_name: unknown, image: { [key: string]: unknown } }[], dir: string, entry?: null | string, image?: { [key: string]: unknown } | null, kind?: string, marker?: FleetMarker, name: string, wholeWordTable?: boolean }} FleetMember */
+/** @typedef {FleetMember & { bundle: BundleBlock }} BundledMember */
+`;
+  const TARGET = '{ readonly abs: string, readonly bundle: { readonly ascii?: unknown, readonly entry: string, readonly external?: readonly string[], readonly outfile: string }, readonly marker?: FleetMarker, readonly wholeWordTable?: boolean }';
+  const B = (target, settings, member) => `${KINDS}${member === 'BuildTarget' ? `/** @typedef {${target}} BuildTarget */` : ''}
+/**
+ * @param {${settings}} settings
+ * @param {{ subrequests: unknown }} want
+ * @returns {boolean}
+ */
+export function limitsReadBack(settings, want) { return !!settings && !!want; }
+/**
+ * @param {${member}} member
+ * @param {{ mutateEntry?: null | string, write?: boolean }} [options]
+ * @returns {string}
+ */
+export function buildMember(member, options) { return member.abs + String(!!options); }
+`;
+  const was = B(TARGET, '{ limits?: { subrequests?: unknown } | null } | null | undefined', 'BundledMember');
+  const merge = (a, b) => { const [x, y] = sides({ ...f, ...dates(DATES(), OF + a) }, { ...f, ...dates(DATES(), OF + b) }); return notice(x, y, 'dates'); };
+  const bundler = merge(was, B(TARGET, 'unknown', 'BuildTarget'));
+  assert.deepEqual(words(bundler), ['buildMember: accepts more', 'limitsReadBack: accepts more']);
+  assert.deepEqual(bundler.changed.map((c) => c.inPlace), [true, true]);
+  assert.deepEqual(how(bundler), { reader: ['outside S5'] });
+  // each alone, too
+  assert.deepEqual(how(merge(was, B(TARGET, 'unknown', 'BundledMember'))), { reader: ['outside S5'] });
+  assert.deepEqual(how(merge(was, B(TARGET, '{ limits?: { subrequests?: unknown } | null } | null | undefined', 'BuildTarget'))), { reader: ['outside S5'] });
+  // with one optional member added to the kind accepted after, an existing value may hold that name: told again
+  const plus = merge(was, B(TARGET.replace('readonly wholeWordTable?', 'readonly fresh?: boolean, readonly wholeWordTable?'), 'unknown', 'BuildTarget'));
+  assert.deepEqual(words(plus), ['buildMember: accepts more', 'limitsReadBack: accepts more']);
+  assert.deepEqual(plus.changed.map((c) => c.inPlace ?? false), [false, true]);
+  assert.deepEqual(how(plus), all);
   // an item removed beside it
   const gone = run(dates(wider.slice(0, wider.indexOf('/** @param {number} n')), ''));
   assert.deepEqual(words(gone), ['dayOf: removed', 'formatDay: removed', 'parseDay: accepts more']);

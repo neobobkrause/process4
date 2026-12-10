@@ -296,13 +296,17 @@ function askerOf(b, a) {
  * declared change, a new type error in its code, its kind, a message's channel and every other word tell every user.
  */
 const TYPE_WORDS = new Set(['accepts more', 'cannot stand in', 'hands back differently', 'may now be missing']);
-/** Whether a written form holds a function or an object written out, at any depth. */
-function holdsFnOrObj(c, seen = new Set()) {
+/** Whether a written form holds one of the forms `ks`, at any depth. */
+function holds(c, ks, seen = new Set()) {
   if (!c || typeof c !== 'object' || seen.has(c)) return false;
   seen.add(c);
-  if (!Array.isArray(c) && ['fn', 'obj', 'overloads', 'params'].includes(c.k)) return true;
-  return Object.values(c).some((x) => holdsFnOrObj(x, seen));
+  if (!Array.isArray(c) && ks.includes(c.k)) return true;
+  return Object.values(c).some((x) => holds(x, ks, seen));
 }
+/** Whether a written form holds a function or an object written out, at any depth. */
+const holdsFnOrObj = (c) => holds(c, ['fn', 'obj', 'overloads', 'params']);
+/** Whether a written form holds a function (one accepted, or a member that is one), at any depth. */
+const holdsFn = (c) => holds(c, ['fn', 'overloads', 'params']);
 
 /**
  * Whether what is accepted widened in place: `nu` takes everything `old` took (standsIn said so) and no existing call or
@@ -311,10 +315,15 @@ function holdsFnOrObj(c, seen = new Set()) {
  * process/research/precision-26nov/misses.md, section 5). True only where the two forms have the same build and only the
  * kinds of existing places widened:
  * - a parameter list (or a fixed list): the same number of parameters, each as required, optional or rest as before, each
- *   one's kind widened in place; the same type parameters;
- * - an object written out: the same members by name, each as optional and as read-only as before, each one's kind widened
- *   in place; the same index members and call forms (a member added, even optional, may meet a member an existing value
- *   already carries under that name);
+ *   one's kind widened in place; the same type parameters. A required parameter made optional is not in place: every
+ *   existing call passes it, but the function's own `length` may be one less (a default given), which a user that hands
+ *   the function to code reading its arity (a currying helper, a test runner's `done`) would see;
+ * - an object written out: no member it did not have (a member added, even optional, may meet a member an existing value
+ *   already carries under that name, of another kind); each member it keeps widened in place, and required only where it
+ *   was (one made optional asks less: every existing value holds it), read-only where it was (one made read-only asks
+ *   less too); a member it had may be dropped (an existing value still holds it, and nothing asks for it); the same index
+ *   members and call forms;
+ * - any value (`unknown`, or any), where no function is among what was accepted there: every existing value is one;
  * - a list or a promise: what it holds widened in place;
  * - a union that keeps every member it had and gains members that hold no function and no object written out; and a
  *   member-less kind widened to another (`'a'` to `string`), or to any value, where no function is among what was accepted;
@@ -326,6 +335,7 @@ export function widensInPlace(old, nu) {
   if (same(old, nu)) return true;
   const list = (oi, ni) => Array.isArray(oi) && Array.isArray(ni) && oi.length === ni.length
     && oi.every((x, i) => !!x.opt === !!ni[i].opt && !!x.rest === !!ni[i].rest && widensInPlace(x.t, ni[i].t));
+  if (nu.k === 'any' || (nu.k === 'prim' && nu.n === 'unknown')) return !holdsFn(old);
   if (old.k === 'union' || nu.k === 'union') {
     const om = old.k === 'union' ? old.of : [old], nm = nu.k === 'union' ? nu.of : [nu];
     if (!Array.isArray(om) || !Array.isArray(nm)) return false;
@@ -340,9 +350,10 @@ export function widensInPlace(old, nu) {
       return !!old.ro === !!nu.ro && JSON.stringify(old.tparams ?? null) === JSON.stringify(nu.tparams ?? null) && list(old.items, nu.items);
     case 'obj': {
       if (!old.props || !nu.props || !same(old.index ?? null, nu.index ?? null) || !same(old.calls ?? null, nu.calls ?? null)) return false;
-      const on = Object.keys(old.props).sort(), nn = Object.keys(nu.props).sort();
-      if (on.length !== nn.length || on.some((x, i) => x !== nn[i])) return false;
-      return on.every((x) => !!old.props[x].opt === !!nu.props[x].opt && !!old.props[x].ro === !!nu.props[x].ro && widensInPlace(old.props[x].t, nu.props[x].t));
+      return Object.entries(nu.props).every(([x, np]) => {
+        const op = old.props[x];
+        return !!op && !(op.opt && !np.opt) && !(op.ro && !np.ro) && widensInPlace(op.t, np.t);
+      });
     }
     case 'arr':
       return !!old.ro === !!nu.ro && widensInPlace(old.of, nu.of);
