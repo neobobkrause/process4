@@ -108,8 +108,9 @@ test('rewriting many modules in one run, here or in several readers, gives each 
     const dir = mkdtempSync(join(tmpdir(), 'p4-uses-read-'));
     const read = readAllUses(loadTree(root), ids, 'c', dir, readers);
     for (const id of IDS) assert.equal(usesText(read.get(id)), alone.get(id), `${id}, ${readers} reader(s)`);
-    // with several readers, each module was read in a reader's process, not again here
-    assert.equal(readdirSync(dir).filter((f) => f.endsWith('.json')).length, readers > 1 ? IDS.length : 0);
+    // with several readers, each module was read in a reader's process, not again here; each is kept on disk, not in memory
+    assert.deepEqual(read.here, readers > 1 ? [] : IDS);
+    assert.equal(readdirSync(dir).filter((f) => f.endsWith('.json')).length, IDS.length);
   }
 
   // a push that changes every module's code rewrites every module's uses file: the same files, in three readers

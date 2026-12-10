@@ -126,11 +126,17 @@ const sideOf = (at) => (at.pr != null && at.side ? { pr: at.pr, side: at.side } 
  * the store addresses no set by an arbitrary commit. Each set's header and rows are read in pages (GET /uses/module with
  * `after` and `cap`, no `whole`) and put together here with the store's own reassemble, the very object `whole=on` gives. A
  * store that cannot be read stops the command (storeUnread).
+ * With `each`, nothing is kept here: each module's data (or null) is handed to `each(module, data)` as its question (ASK
+ * modules) is answered, each module once, and the caller keeps what it needs of it, so no more than one question's sets are
+ * held at a time (a product's every set together ran ARCH's machine out of memory, 9 Dec); the answer is then the modules
+ * handed, in that order.
  */
-export function storeUses(ctx, modules, at = {}) {
+export function storeUses(ctx, modules, at = {}, { each = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const call = { call: ctx.serviceCall, timeoutMs: WHOLE_TIMEOUT };
   const out = new Map();
+  const given = [];
+  const give = each ? (m, d) => { if (!out.has(m)) { out.set(m, true); given.push(m); } each(m, d); } : (m, d) => out.set(m, d);
   const what = (ms) => `${ms.slice(0, 3).join(', ')}${ms.length > 3 ? ' and more' : ''}`;
   // a read, so asked once more where the store did not answer: about 1 in 20 of the largest sets' reads came back as a server
   // error on 9 Dec, the next read of the same set whole
@@ -161,10 +167,13 @@ export function storeUses(ctx, modules, at = {}) {
       let got = null;
       for (let n = 0; !got && n <= REREAD; n++) got = pages(part, side);
       if (!got) throw storeUnread(new Error('its sets changed each time they were read'), what(part));
+      // the question's sets put together first, then handed on (a failure of the caller's `each` is its own, not the store's)
+      const sets = [];
       for (const [m, e] of Object.entries(got.sets)) {
-        try { out.set(m, reassemble(e.head, got.rows[m] || [])); } catch (err) { throw storeUnread(new Error(`its set could not be put together again (${err.message})`), m); }
+        try { sets.push([m, reassemble(e.head, got.rows[m] || [])]); } catch (err) { throw storeUnread(new Error(`its set could not be put together again (${err.message})`), m); }
       }
-      for (const m of got.none) out.set(m, null);
+      for (const [m, d] of sets) give(m, d);
+      for (const m of got.none) give(m, null);
       missing.push(...got.missing);
     }
     return missing;
@@ -173,9 +182,9 @@ export function storeUses(ctx, modules, at = {}) {
   const side = sideOf(at);
   const missing = ask(want, side);
   // a merge's side with no set of its own for the module: the merge did not replace it, so it reads its current set
-  for (const m of side.pr != null ? ask(missing, {}) : missing) out.set(m, null);
-  for (const m of want) if (!out.has(m)) out.set(m, null);
-  return out;
+  for (const m of side.pr != null ? ask(missing, {}) : missing) give(m, null);
+  for (const m of want) if (!out.has(m)) give(m, null);
+  return each ? given : out;
 }
 
 /** A reader of a folder's uses files alone (a product written out, which the caller has filled where it must). */
@@ -184,8 +193,11 @@ export const folderReader = (dir, cfg) => (module) => readUses(dir, module, { cf
 /**
  * A reader of the set `at` names: (module) -> its uses data, or null where it has none (or none that reads). In store mode
  * from the store, each module asked once; `prefetch` names the modules a reader will ask, asked together at the first read.
+ * `keep` (data -> the part of it the reader needs) is what the reader holds of each module's set in store mode, taken as
+ * each question's sets arrive (storeUses `each`), so a reader that prefetches every module holds no more than one question's
+ * whole sets at a time; it is given only data, never null. Outside store mode each file is read when asked, whole.
  */
-export function usesReader(ctx, at = {}, { prefetch = null } = {}) {
+export function usesReader(ctx, at = {}, { prefetch = null, keep = null } = {}) {
   if (storeMode(ctx)) {
     const got = new Map();
     let first = true;
@@ -193,7 +205,7 @@ export function usesReader(ctx, at = {}, { prefetch = null } = {}) {
       if (!got.has(module)) {
         const want = first && prefetch ? [...new Set([module, ...prefetch])] : [module];
         first = false;
-        for (const [m, d] of storeUses(ctx, want, at)) got.set(m, d);
+        storeUses(ctx, want, at, { each: (m, d) => got.set(m, d && keep ? keep(d) : d) });
       }
       return got.get(module) ?? null;
     };
@@ -201,6 +213,31 @@ export function usesReader(ctx, at = {}, { prefetch = null } = {}) {
   const root = at.dir ?? ctx.root;
   const ref = at.dir ? undefined : at.commit;
   return (module) => readUses(root, module, { cfg: at.cfg, ref });
+}
+
+/**
+ * The modules among `modules` whose uses in the set `at` name one of `names`, as a provider, a use's provider or an order
+ * fault's provider: for code that asks only who names a module (usescmd.mjs modulesToWrite). In store mode, among the current
+ * sets (`at` names them: the store's index of names answers those alone), from the store's targeted index: the rows naming
+ * them (GET /uses/rows, of kinds use, mock and order-fault), only their modules kept, never every module's set; a set's
+ * `providers` are its uses' providers (notice/refs.mjs), so its rows say all its header does. Else each module's file in turn.
+ */
+export function usesNaming(ctx, names, modules, at = { current: true }) {
+  const want = new Set(names);
+  if (!want.size) return new Set();
+  const named = new Set();
+  if (storeMode(ctx)) {
+    const cfg = loadConfig(ctx.root) || {};
+    const each = (x) => { if (want.has(x.row?.v?.provider)) named.add(x.module); };
+    try { storeRowsNaming(cfg, { call: ctx.serviceCall }, [...want].sort(), { kinds: ['use', 'mock', 'order-fault'], each }); } catch (e) { throw storeUnread(e, `the modules naming ${[...want].slice(0, 3).join(', ')}${want.size > 3 ? ' and more' : ''}`); }
+  } else {
+    const read = usesReader(ctx, at);
+    for (const m of modules) {
+      const d = read(m);
+      if ([...(d?.providers ?? []), ...(d?.uses ?? []).map((u) => u.provider), ...(d?.orderFaults ?? []).map((u) => u.provider)].some((p) => want.has(p))) named.add(m);
+    }
+  }
+  return new Set(modules.filter((m) => named.has(m)));
 }
 
 /** Each named module's uses data in the set `at` names: module -> data, or null where it has none. */
@@ -232,15 +269,20 @@ export function usesDiffer(ctx, module, from, to) {
  */
 export function fillFolder(ctx, dir, cfg, modules, at = {}, { all = false } = {}) {
   if (all) clearUses(dir, cfg);
-  return putFiles(dir, cfg, storeUses(ctx, modules, at));
+  return putFiles(ctx, dir, cfg, modules, at);
 }
 
-// Each module's data (module -> data or null) as its uses file in the folder, or no file; the modules written.
-function putFiles(dir, cfg, files) {
+// The store's sets (`at`) of the modules each as its uses file in the folder, or no file where it has none, each written as
+// its question's sets arrive and then let go (storeUses `each`); `only` (module -> whether it is written in at all) leaves
+// the others as they are. The modules written.
+function putFiles(ctx, dir, cfg, modules, at, only = () => true) {
   const written = [];
-  for (const [m, data] of files) {
-    if (data) { writeUses(dir, m, data, { cfg }); written.push(m); } else rmSync(join(dir, usesPath(cfg, m)), { force: true });
-  }
+  storeUses(ctx, modules, at, {
+    each: (m, data) => {
+      if (!only(m)) return;
+      if (data) { writeUses(dir, m, data, { cfg }); written.push(m); } else rmSync(join(dir, usesPath(cfg, m)), { force: true });
+    },
+  });
   return written.sort();
 }
 
@@ -304,18 +346,18 @@ export function storeSides(ctx, sides, seeds, { all = false } = {}) {
   const ids = [...new Set(sides.flatMap((s) => s.tree.modules.map((m) => m.id)))];
   const held = { before: ids.filter((m) => hasOn(m, 'before')).sort(), after: ids.filter((m) => hasOn(m, 'after')).sort() };
   const total = new Set([...held.before, ...held.after]).size;
-  const read = (modules, side) => {
-    const at = { pr, side };
-    return new Map([...storeUses(ctx, modules, at)].filter(([m]) => hasOn(m, side)));
-  };
+  // each side's sets of the modules written into its folder as they arrive, a question at a time (putFiles), never all held
+  const put = (s, modules, side) => putFiles(ctx, s.dir, s.tree.cfg, modules, { pr, side }, (m) => hasOn(m, side));
   if (all) {
-    const store = new Set([...putFiles(B.dir, B.tree.cfg, read(held.before, 'before')), ...putFiles(A.dir, A.tree.cfg, read(held.after, 'after'))]);
+    const store = new Set([...put(B, held.before, 'before'), ...put(A, held.after, 'after')]);
     return { only: null, store: [...store].sort(), files: [], total, held };
   }
-  // the before sets of the modules the merge replaced, read whole, their rows asked of here; the rest asked of the store
-  const before = read([...replaced.keys()].filter((m) => hasOn(m, 'before')), 'before');
+  // the before sets of the modules the merge replaced, read whole, their rows asked of here (each set's rows kept as it
+  // arrives); the rest asked of the store
   const local = [];
-  for (const [m, data] of before) if (data && typeof data === 'object') for (const row of usesRows(data).rows) local.push({ module: m, row });
+  storeUses(ctx, [...replaced.keys()].filter((m) => hasOn(m, 'before')), { pr, side: 'before' }, {
+    each: (m, data) => { if (hasOn(m, 'before') && data && typeof data === 'object') for (const row of usesRows(data).rows) local.push({ module: m, row }); },
+  });
   const kinds = ['use', 'mock', 'outside', 'order-fault', 'copy'];
   const rowsNaming = (names) => {
     const want = new Set(names);
@@ -333,8 +375,8 @@ export function storeSides(ctx, sides, seeds, { all = false } = {}) {
   const { selected } = selectUses({ seeds, extra, rowsNaming, indexOf, reachOf });
   const chosen = [...selected].sort();
   const store = new Set([
-    ...putFiles(B.dir, B.tree.cfg, read(chosen.filter((m) => hasOn(m, 'before')), 'before')),
-    ...putFiles(A.dir, A.tree.cfg, read(chosen.filter((m) => hasOn(m, 'after')), 'after')),
+    ...put(B, chosen.filter((m) => hasOn(m, 'before')), 'before'),
+    ...put(A, chosen.filter((m) => hasOn(m, 'after')), 'after'),
   ]);
   return { only: chosen, store: [...store].sort(), files: [], total, held };
 }

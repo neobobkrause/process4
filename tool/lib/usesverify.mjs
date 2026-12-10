@@ -62,21 +62,22 @@ function firstLine(a, b) {
 function compareLine(ctx, svcCfg, idx, line, only = null) {
   const cfg = loadConfig(ctx.root, line.commit) || svcCfg;
   const inGit = modulesWithUses(ctx.root, cfg, line.commit).filter((m) => !only || only.has(m));
-  const inStore = only ? storeUses(ctx, [...only].sort(), line.at === 'main' ? { branch: 'main' } : { current: true }) : storeLine(ctx, idx, line.at, inGit);
-  const out = [];
-  for (const m of [...inStore.keys()].sort()) {
+  // each set compared as its question's sets arrive, none held after (storeUses `each`); the differences in module order
+  const found = [];
+  const each = (m, data) => {
     const rel = usesPath(cfg, m);
     const r = git(['rev-parse', '-q', '--verify', `${line.commit}:${rel}`], { cwd: ctx.root, allowFail: true });
     const blob = r.code === 0 ? r.stdout.trim() : null;
-    const data = inStore.get(m);
-    if (blob && !data) out.push(`${m}: git holds its uses file at ${line.name} (${line.commit.slice(0, 10)}), the store no set there`);
-    else if (!blob && data) out.push(`${m}: the store holds a set at ${line.name}, git no uses file there (${line.commit.slice(0, 10)})`);
+    if (blob && !data) found.push([m, `${m}: git holds its uses file at ${line.name} (${line.commit.slice(0, 10)}), the store no set there`]);
+    else if (!blob && data) found.push([m, `${m}: the store holds a set at ${line.name}, git no uses file there (${line.commit.slice(0, 10)})`]);
     else if (blob && data) {
       const text = usesText(data);
-      if (blobId(text, blob) !== blob) out.push(`${m}: the store's set at ${line.name}, put together again, is not git's file byte for byte (from line ${firstLine(text, readAt(ctx.root, rel, line.commit) ?? '')})`);
+      if (blobId(text, blob) !== blob) found.push([m, `${m}: the store's set at ${line.name}, put together again, is not git's file byte for byte (from line ${firstLine(text, readAt(ctx.root, rel, line.commit) ?? '')})`]);
     }
-  }
-  return out;
+  };
+  if (only) storeUses(ctx, [...only].sort(), line.at === 'main' ? { branch: 'main' } : { current: true }, { each });
+  else storeLine(ctx, idx, line.at, inGit, { each });
+  return found.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, words]) => words);
 }
 
 // A told module's reasons as compared: the same data reads the same reasons, in the same order.

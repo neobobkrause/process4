@@ -375,6 +375,12 @@ export function declaredUses(tree, mod, { read = null } = {}) {
 }
 
 /**
+ * What declaredUses reads of a module's uses data, its providers and its order faults' providers, alone: what a reader that
+ * reads every module's uses for their providers (usersMap, usesOf) keeps of each set (usesread.mjs usesReader `keep`).
+ */
+export const providersOnly = (data) => ({ providers: data.providers, orderFaults: (data.orderFaults ?? []).map((o) => ({ provider: o?.provider })) });
+
+/**
  * Each module's users, by their declared uses: the modules whose uses file (or, without one, imports) names it. `read` as
  * declaredUses takes it.
  */

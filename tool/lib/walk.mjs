@@ -8,7 +8,7 @@ import { fetchLine, loadConfig, loadModules, needConfig, readAt, requirementsFil
 import { readRecords, writeRecord } from './state.mjs';
 import { fail } from './util.mjs';
 import { loadTree } from './notice/model.mjs';
-import { usersMap } from './usesfile.mjs';
+import { providersOnly, usersMap } from './usesfile.mjs';
 import { usesReader } from './usesread.mjs';
 import { stopGate } from './commands.mjs';
 
@@ -145,7 +145,8 @@ export function walkAreas(ctx) {
   for (const w of records['waiting-work']?.data?.work || []) if (w.kind === 'notice') changed.add(w.module);
   // Users of a module: the modules whose declared uses name it (their uses as merged, or without a uses file their imports).
   let users = null;
-  const usersIn = (tree) => usersMap(tree, { read: usesReader(ctx, { current: true, dir: tree.root, cfg: tree.cfg }, { prefetch: tree.modules.map((m) => m.id) }) });
+  // (in store mode every module's set is read, a question of forty at a time, and only its providers kept: usersMap reads no more)
+  const usersIn = (tree) => usersMap(tree, { read: usesReader(ctx, { current: true, dir: tree.root, cfg: tree.cfg }, { prefetch: tree.modules.map((m) => m.id), keep: providersOnly }) });
   const usersOf = (name) => (users ??= usersIn(loadTree(ctx.root))).get(name) ?? [];
 
   const internal = new Map(); const external = new Map(); // page -> Set of "module (source)"

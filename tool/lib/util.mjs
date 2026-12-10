@@ -6,16 +6,19 @@ import { note as paceNote, take } from './pace.mjs';
 export class Fail extends Error {}
 export const fail = (msg) => { throw new Fail(msg); };
 
-// Run a program. Never throws on a non-zero exit.
+// Run a program. Never throws on a non-zero exit. A program's output is read up to RUN_MAX bytes a stream (`maxBuffer` to
+// change it); past that it is stopped, and `overflow` says so (its output then is only a part of what it wrote).
+export const RUN_MAX = 256 * 1024 * 1024;
 export function run(cmd, args = [], opts = {}) {
   const env = { ...process.env, ...(opts.env || {}) };
   for (const k of opts.unset || []) delete env[k];
   const r = spawnSync(cmd, args, {
-    cwd: opts.cwd, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, input: opts.input, timeout: opts.timeout,
+    cwd: opts.cwd, env, encoding: 'utf8', maxBuffer: opts.maxBuffer ?? RUN_MAX, input: opts.input, timeout: opts.timeout,
   });
   return {
     code: r.status === null ? (r.error ? 127 : 1) : r.status,
     stdout: r.stdout || '', stderr: (r.stderr || '') + (r.error ? String(r.error) : ''),
+    ...(r.error?.code === 'ENOBUFS' ? { overflow: true } : {}),
   };
 }
 

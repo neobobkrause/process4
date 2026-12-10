@@ -261,14 +261,19 @@ export function blobsAt(root, cfg, commit) {
 
 const ASK = 40; // names or modules to a question (the service's bound)
 
-/** The rows naming any of `names`, across the store's modules (each its current set): [{ module, set, row }]. */
-export function storeRowsNaming(cfg, call, names, { kinds = null } = {}) {
+/**
+ * The rows naming any of `names`, across the store's modules (each its current set): [{ module, set, row }]. With `each`,
+ * none is kept: each row is handed to `each(row)` as its page arrives (the rows naming a much-used module can be most of
+ * the store's uses data), and the answer is [].
+ */
+export function storeRowsNaming(cfg, call, names, { kinds = null, each = null } = {}) {
   const out = [];
   for (let i = 0; i < names.length; i += ASK) {
     let after = 0;
     for (;;) {
       const r = serviceView(cfg, 'uses/rows', { names: names.slice(i, i + ASK).join(','), ...(kinds ? { kinds: kinds.join(',') } : {}), after }, call) || {};
-      out.push(...(r.rows || []));
+      if (each) for (const x of r.rows || []) each(x);
+      else out.push(...(r.rows || []));
       if (r.next == null || r.next <= after) break;
       after = r.next;
     }
