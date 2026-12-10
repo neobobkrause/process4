@@ -426,8 +426,45 @@ export function makeCanon(checker, tree) {
 export const same = (a, b) => a === b || (isObj(a) && isObj(b) ? fingerprint(a) === fingerprint(b) : JSON.stringify(a) === JSON.stringify(b));
 
 /**
+ * The language's own kinds whose arguments may widen where the kind is accepted: the type checker takes `Promise<'a'>`
+ * where `Promise<'a' | 'b'>` is asked for, and the same of each kind here, argument by argument. Map and Set, which can be
+ * written to, are among them because the checker reads them so (their members are methods, which it compares either way);
+ * `standsIn` follows what the checker accepts, as it does for a list. Each names the kinds it is also taken as.
+ */
+const WIDENS = { Promise: ['PromiseLike'], PromiseLike: [], Map: ['ReadonlyMap'], ReadonlyMap: [], Set: ['ReadonlySet'], ReadonlySet: [] };
+
+/** Whether the text `v` is one the template text kind `t` (as the checker writes it) takes; false where that cannot be told. */
+function textTakes(t, v) {
+  if (typeof t !== 'string' || !/^`[^`\\]*`$/.test(t)) return false;
+  const parts = t.slice(1, -1).split('${string}');
+  if (parts.some((x) => x.includes('${'))) return false; // a number, or another kind, in the text: not told here
+  return new RegExp(`^${parts.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]*')}$`).test(v);
+}
+
+/**
+ * Can a function of the form `old`, handed in, stand in where one of the form `nu` is asked for? As the type checker reads
+ * functions under its strict setting: what `nu` is called with must be taken by `old` (each parameter the other way round:
+ * `old`'s may be wider, never newly required), and what `old` hands back must stand in for what `nu` hands back (any value
+ * where nothing is asked for). Type parameters and rest parameters are not judged: only the same function stands in. The
+ * forms hold neither a stated `this` nor a type predicate (`x is T`), so neither is seen here, as `same` sees neither.
+ */
+function fnStandsIn(old, nu) {
+  if (old.tparams || nu.tparams) return false;
+  const op = old.params, np = nu.params;
+  if ([...op, ...np].some((x) => x.rest)) return false;
+  for (let i = 0; i < op.length; i++) {
+    if (!np[i]) { if (!op[i].opt) return false; continue; } // it would need an argument it is not given
+    if (np[i].opt && !op[i].opt) return false; // it may be called without one, and needs it
+    if (!standsIn(np[i].t, op[i].t)) return false;
+  }
+  return (nu.ret?.k === 'prim' && nu.ret.n === 'void') || standsIn(old.ret, nu.ret);
+}
+
+/**
  * Can `nu` stand in for `old` in what it accepts? True when everything the old one accepted is still accepted
- * the same way: nothing removed or renamed, nothing newly required, nothing newly refused.
+ * the same way: nothing removed or renamed, nothing newly required, nothing newly refused. It answers as the type
+ * checker does of a value of the old kind given where the new is asked for, or more strictly: never true where the
+ * checker refuses (test/stands-in.test.mjs asks the checker of each pair of a table of kinds, both ways).
  */
 export function standsIn(old, nu) {
   if (old == null) return true; // nothing was accepted before: anything accepted now is more (iteration 2)
@@ -437,13 +474,25 @@ export function standsIn(old, nu) {
   if (old.k === 'union') return old.of.every((m) => standsIn(m, nu));
   if (nu.k === 'union') return nu.of.some((m) => standsIn(old, m));
   if (old.k === 'lit' && nu.k === 'prim') return typeof old.v === nu.n;
-  if (old.k === 'lit' && nu.k === 'text') return typeof old.v === 'string';
+  if (old.k === 'lit' && nu.k === 'text') return typeof old.v === 'string' && textTakes(nu.t, old.v);
+  if (old.k === 'text' && nu.k === 'prim') return nu.n === 'string'; // a text of a stated shape is a text
+  // a fixed list given where a list is asked for: each of its places holds what the list holds
+  if (old.k === 'tuple' && nu.k === 'arr') return !(old.ro && !nu.ro) && old.items.every((x) => !x.opt && standsIn(x.t, nu.of));
   if (old.k !== nu.k) return false;
   switch (old.k) {
     case 'obj': {
+      // Members now taken under any name (`Record<string, string>`), where none were before. Taken as anything, the checker
+      // takes any object there. Else it takes an object written out member by member, each member fitting, and never a
+      // class's instances: where the form is known to be one (its origin, noted beside it; a record read back holds none,
+      // and is judged as written out), it does not stand in.
+      const named = !!nu.index && !old.index;
+      const anyMember = named && nu.index.every((i) => i.t?.k === 'any') && nu.index.some((i) => i.key?.k === 'prim' && i.key.n === 'string');
+      if (named && !anyMember && (ORIGIN.get(old) === MIXED || ORIGIN.get(old)?.cls)) return false;
+      const fits = (t) => anyMember || (named && nu.index.every((i) => standsIn(t, i.t)));
       for (const [name, op] of Object.entries(old.props)) {
         const np = nu.props[name];
-        if (!np) return false; // removed or renamed
+        if (named && !fits(op.t)) return false; // a member the new names do not take
+        if (!np) { if (named) continue; return false; } // removed or renamed
         if (op.opt && !np.opt) return false; // newly required
         if (op.ro && !np.ro) return false; // a read-only field made writable: the provider may now change it
         if (!standsIn(op.t, np.t)) return false;
@@ -460,6 +509,7 @@ export function standsIn(old, nu) {
     case 'tuple':
     case 'params': {
       const oi = old.items, ni = nu.items;
+      if (old.ro && !nu.ro) return false; // a read-only fixed list made writable, as a list's
       if (JSON.stringify(old.tparams ?? null) !== JSON.stringify(nu.tparams ?? null)) return false; // iteration 4
       for (let i = 0; i < oi.length; i++) {
         if (!ni[i]) return false; // removed
@@ -472,8 +522,14 @@ export function standsIn(old, nu) {
     }
     case 'promise':
       return standsIn(old.of, nu.of);
+    case 'ref':
+      // one of the language's own kinds whose arguments may widen (WIDENS), each argument standing in for its own
+      if (!WIDENS[old.name] || !(old.name === nu.name || WIDENS[old.name].includes(nu.name)) || old.args.length !== nu.args.length) return false;
+      return old.args.every((x, i) => standsIn(x, nu.args[i]));
+    case 'fn':
+      return fnStandsIn(old, nu);
     default:
-      // functions handed in, handles, library kinds, generics: only the same thing stands in
+      // overloads, handles, the language's other kinds, generics: only the same thing stands in
       return same(old, nu);
   }
 }
