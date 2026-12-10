@@ -43,8 +43,12 @@ export const USES_REPLAY_KINDS = new Set([...USES_KINDS, 'uses.merged', 'uses.cl
 export const USES_TABLES = [
   'CREATE TABLE IF NOT EXISTS uses_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, module TEXT NOT NULL, sid TEXT NOT NULL, slice INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL)',
   'CREATE INDEX IF NOT EXISTS uses_rows_set ON uses_rows (module, sid, slice)',
+  // a set's rows in id order (the paged reads' cursor): usesModuleQuery reads each set on from the cursor through it
+  'CREATE INDEX IF NOT EXISTS uses_rows_set_id ON uses_rows (module, sid, id)',
   'CREATE TABLE IF NOT EXISTS uses_names (row INTEGER NOT NULL, module TEXT NOT NULL, sid TEXT NOT NULL, name TEXT NOT NULL, item TEXT)',
   'CREATE INDEX IF NOT EXISTS uses_names_name ON uses_names (name, item)',
+  // a name's rows in row-id order (the paged reads' cursor), with all usesRowsQuery reads of a name, so it reads the index alone
+  'CREATE INDEX IF NOT EXISTS uses_names_row ON uses_names (name, row, module, sid, item)',
   'CREATE INDEX IF NOT EXISTS uses_names_set ON uses_names (module, sid)',
   'CREATE TABLE IF NOT EXISTS uses_heads (module TEXT NOT NULL, sid TEXT NOT NULL, head TEXT NOT NULL, PRIMARY KEY (module, sid))',
   'CREATE TABLE IF NOT EXISTS uses_current (module TEXT PRIMARY KEY, sid TEXT NOT NULL)',
@@ -447,30 +451,66 @@ function bounded(what, xs) {
   return u;
 }
 
-// Rows read in id order from `after`, at most `limit` and about `cap` bytes (one at least): { rows, next } (next: null at the end).
-function page(found, limit, cap) {
-  const rows = [];
-  let bytes = 0;
-  for (const r of found) {
-    if (rows.length && (rows.length >= limit || bytes >= cap)) return { rows, next: rows[rows.length - 1].id };
-    rows.push(r); bytes += r.data.length;
-  }
-  return { rows, next: found.length > limit ? rows[rows.length - 1].id : null };
+// A page is read through the cursor's own order. (Before, each page of GET /uses/rows found and sorted every row naming its
+// names, and each 256 rows of a GET /uses/module page every row of its sets, to give the few after the cursor: the live
+// store read 1.6 billion rows in half an hour, 10 Dec 2026.) Each name, or each set, is a stream of row ids in ascending
+// order, read on from the cursor through an index that holds them in that order (uses_names_row, uses_rows_set_id); the
+// streams are merged, and the rows' texts read by id, a batch at a time: what is read is about what the page gives.
+const STREAM_FIRST = 16;
+const STREAM_MOST = 1024;
+const TEXTS_AT_ONCE = 64;
+const TEXTS_SQL = `SELECT id, module, sid, data FROM uses_rows WHERE id IN (${new Array(TEXTS_AT_ONCE).fill('?').join(', ')})`;
+
+// The ids of several streams merged, ascending, each once: `reads` are (after, n) -> ids ascending after `after`, at most n
+// (fewer: the stream's end). Answers a function (k) -> the next k ids at most (fewer: the end). A stream is read on only
+// when what was read of it is used up, a little at first and then more at a time.
+function mergedIds(reads, from) {
+  const st = reads.map((read) => ({ read, buf: [], at: 0, last: from, n: 0, done: false }));
+  let prev = null;
+  const head = (x) => {
+    for (;;) {
+      while (x.at < x.buf.length && prev !== null && x.buf[x.at] <= prev) x.at += 1;
+      if (x.at < x.buf.length) return x.buf[x.at];
+      if (x.done) return null;
+      x.n = x.n ? Math.min(x.n * 4, STREAM_MOST) : STREAM_FIRST;
+      x.buf = x.read(x.last, x.n); x.at = 0;
+      if (x.buf.length < x.n) x.done = true;
+      if (x.buf.length) x.last = x.buf[x.buf.length - 1];
+    }
+  };
+  return (k) => {
+    const out = [];
+    while (out.length < k) {
+      let least = null;
+      for (const x of st) { const h = head(x); if (h !== null && (least === null || h < least)) least = h; }
+      if (least === null) break;
+      out.push(least); prev = least;
+    }
+    return out;
+  };
 }
 
-// As page(), the rows read from `read(after, n)` (rows in id order after `after`, at most n) a batch at a time, so no more is
-// read than the page takes and one batch.
-function pageRead(read, from, limit, cap) {
+// A page of the rows of `ids` (a mergedIds function), in their order: at most `limit` rows and about `cap` bytes (one row at
+// least): { rows: [{ id, module, sid, data }], next } — `next` the last row's id where a row follows it, null at the end.
+function pageOf(q, ids, limit, cap) {
   const rows = [];
-  let bytes = 0; let at = from;
+  let bytes = 0;
   for (;;) {
-    const batch = read(at, USES_READ_BATCH);
-    for (const r of batch) {
+    const batch = ids(USES_READ_BATCH);
+    // by their ids as bound values, a fixed count to a statement (the object's SQL takes at most 100): each row read once
+    const got = new Map();
+    for (let a = 0; a < batch.length; a += TEXTS_AT_ONCE) {
+      const some = batch.slice(a, a + TEXTS_AT_ONCE);
+      while (some.length < TEXTS_AT_ONCE) some.push(null);
+      for (const r of q(TEXTS_SQL, ...some)) got.set(r.id, r);
+    }
+    for (const id of batch) {
+      const r = got.get(id);
+      if (!r) continue;
       if (rows.length && (rows.length >= limit || bytes >= cap)) return { rows, next: rows[rows.length - 1].id };
       rows.push(r); bytes += r.data.length;
     }
     if (batch.length < USES_READ_BATCH) return { rows, next: null };
-    at = batch[batch.length - 1].id;
   }
 }
 
@@ -487,11 +527,13 @@ export function usesRowsQuery(q, s, { names, items, kinds, after = 0, limit = US
   if (!ns.length) { const e = new Error('name a module (names=a,b)'); e.status = 400; throw e; }
   const n = Math.max(1, Math.min(Number(limit) || USES_ROWS_MAX, USES_ROWS_MAX));
   const m = (xs) => xs.map(() => '?').join(', ');
-  const found = q(`SELECT DISTINCT r.id AS id, r.module AS module, r.sid AS sid, r.data AS data FROM uses_names n
-    JOIN uses_current c ON c.module = n.module AND c.sid = n.sid JOIN uses_rows r ON r.id = n.row
-    WHERE n.name IN (${m(ns)}) AND r.id > ?${is.length ? ` AND (n.item IS NULL OR n.item IN (${m(is)}))` : ''}${ks.length ? ` AND r.kind IN (${m(ks)})` : ''}
-    ORDER BY r.id LIMIT ?`, ...ns, Number(after) || 0, ...is, ...ks, n + 1);
-  const p = page(found, n, Number(cap) || USES_ANSWER_BYTES);
+  // one name's rows on from the cursor, through uses_names_row (name, row, ...): the joins in this order, each by its key
+  const sql = `SELECT n.row AS id FROM uses_names n INDEXED BY uses_names_row CROSS JOIN uses_current c ON c.module = n.module AND c.sid = n.sid
+    CROSS JOIN uses_rows r ON r.id = n.row
+    WHERE n.name = ? AND n.row > ?${is.length ? ` AND (n.item IS NULL OR n.item IN (${m(is)}))` : ''}${ks.length ? ` AND r.kind IN (${m(ks)})` : ''}
+    ORDER BY n.row LIMIT ?`;
+  const ids = mergedIds(ns.map((name) => (from, k) => q(sql, name, from, ...is, ...ks, k).map((r) => r.id)), Number(after) || 0);
+  const p = pageOf(q, ids, n, Number(cap) || USES_ANSWER_BYTES);
   return { seq: s.seq, rows: p.rows.map((r) => ({ module: r.module, set: r.sid, row: JSON.parse(r.data) })), next: p.next };
 }
 
@@ -576,16 +618,17 @@ export function usesModuleQuery(q, s, { modules, after = 0, limit = USES_ROWS_MA
     return { seq: s.seq, sets, files, deferred, ...(paged.length ? { paged } : {}), missing, ...named };
   }
   const have = Object.keys(sets);
-  const read = (from, k) => rowsOf(have, from, k);
+  // each set's rows on from the cursor, through uses_rows_set_id (module, sid, id): the index alone gives the ids
+  const idsFrom = () => mergedIds(have.map((x) => (from, k) => q('SELECT id FROM uses_rows INDEXED BY uses_rows_set_id WHERE module = ? AND sid = ? AND id > ? ORDER BY id LIMIT ?', x, sets[x].set, from, k).map((r) => r.id)), Number(after) || 0);
   if (ids) {
     const n = Math.max(1, Math.min(Number(limit) || USES_IDS_MAX, USES_IDS_MAX));
-    const p = have.length ? pageRead(read, Number(after) || 0, n, USES_IDS_READ) : { rows: [], next: null };
+    const p = have.length ? pageOf(q, idsFrom(), n, USES_IDS_READ) : { rows: [], next: null };
     const out = {};
     for (const r of p.rows) { const row = JSON.parse(r.data); (out[r.module] ||= []).push([row.k, row.i, row.p ?? null, rowId(row)]); }
     return { seq: s.seq, sets, ids: out, next: p.next, missing, ...named };
   }
   const n = Math.max(1, Math.min(Number(limit) || USES_ROWS_MAX, USES_ROWS_MAX));
-  const p = have.length ? pageRead(read, Number(after) || 0, n, Math.min(Number(cap) || USES_ANSWER_BYTES, USES_PAGE_BYTES)) : { rows: [], next: null };
+  const p = have.length ? pageOf(q, idsFrom(), n, Math.min(Number(cap) || USES_ANSWER_BYTES, USES_PAGE_BYTES)) : { rows: [], next: null };
   return { seq: s.seq, sets, rows: p.rows.map((r) => ({ module: r.module, set: r.sid, row: JSON.parse(r.data) })), next: p.next, missing, ...named };
 }
 
