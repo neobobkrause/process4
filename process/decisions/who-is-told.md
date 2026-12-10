@@ -205,6 +205,7 @@ built is narrower than his words, never wider: exempt is a change whose every ch
 widened, a member dropped, made optional or read-only, a kind widened to `unknown`); a parameter, member or overload added, or
 a required parameter made optional, tells as before. A place reading files by path or starting a program hears of any change,
 as before. Measured: the reference product and the notice-proof product tell exactly as before (missed 16 and 15, unchanged);
-bundler's two functions, in their own before and after forms, tell no place. Design part 2 section 7, point 3. Notices already
+bundler's two functions, in their own before and after forms, are exempt; on civicsmith its notice still told 54 modules by
+the places that read files or start a program (671 lines, from 117 modules and 45,216). Design part 2 section 7, point 3. Notices already
 written for a merge are not withdrawn by the tool (the store's notices are append-only); ARCH clears them by hand.
 

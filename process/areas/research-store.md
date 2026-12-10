@@ -74,4 +74,4 @@ identical; 28.8 M to 0.94 M and 106.9 M to 1.01 M rows a whole read; live, 1.6 b
 
 **A notice's reasons in the store, not in GitHub comments (10 Dec)** — `notice-reasons-store-10dec.md`: the map of every
 writer and reader, the store form, the migration, the texts it changes, stages. The write phase's hour is ARCH's 350
-comments an hour; meanwhile a re-run skips comments in place and they are packed on one line. **OPEN: with the owner.**
+comments an hour. Decided 10 Dec; built in store form, reviewed. **OPEN: deploy, measure, civicsmith's migration.**

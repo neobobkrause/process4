@@ -231,6 +231,9 @@ test('a set is read only once complete: with a slice missing the module is read 
 
 test('notify tells the same from the store\'s rows as from the uses files, on either backend; from the store it reads the uses of only the modules that name the provider', () => {
   const root = makeRepo(product(STATE));
+  // a store that does not take a notice's reasons, so every backend writes them on GitHub and the three are compared whole
+  // (the store form is compared with this one in noticestore.test.mjs)
+  const store = () => { const s = memoryStore({ product: 'proddy' }); s.o.noReasons = true; return s; };
   // orders' uses file over 1 MB (PR 9 held no body over 200 KB), merged; then dates changes
   const base = mergeIn(root, 'job/orders/6', { 'process/modules/orders.uses.json': bigOrders(root) });
   const sha = mergeIn(root, 'job/dates/7', { 'src/dates/index.mjs': DATES('1 to 30') });

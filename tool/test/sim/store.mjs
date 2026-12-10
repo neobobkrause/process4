@@ -13,6 +13,7 @@ import {
 } from '../../../service/src/views.mjs';
 import { moved, told, why } from '../../../service/src/history.mjs';
 import { USES_KINDS, usesFollow, usesModuleQuery, usesRowsQuery, usesTableApply, usesTableReset } from '../../../service/src/usestable.mjs';
+import { reasonsFollow, reasonsQuery, reasonsTouched } from '../../../service/src/noticereasons.mjs';
 import { Fail } from '../../lib/util.mjs';
 
 const sha256 = (t) => createHash('sha256').update(t).digest('hex');
@@ -48,7 +49,9 @@ export function simStore({ clock, product }) {
   const take = (ev, plan = null) => {
     const m = USES_KINDS.has(ev.kind) ? ev.body.module : null;
     const before = m ? keptUsesSets(st.s, m) : [];
+    const reasons = reasonsTouched(st.s, ev);
     apply(st.s, ev);
+    if (reasons) reasonsFollow(q, st.s, reasons);
     usesTableApply(q, st.s, ev, plan);
     if (m && ev.kind !== 'uses.current') usesFollow(q, st.s, m, before, { rebuilding: false, append: own });
   };
@@ -122,6 +125,7 @@ export function simStore({ clock, product }) {
         case 'GET /uses': return usesIndex(s);
         case 'GET /uses/rows': return usesRowsQuery(q, s, { names: qp.names, items: qp.items, kinds: qp.kinds, after: qp.after, limit: qp.limit });
         case 'GET /uses/module': return usesModuleQuery(q, s, { modules: qp.modules, after: qp.after, limit: qp.limit, whole: ['on', '1', 'true'].includes(qp.whole) });
+        case 'GET /notice/reasons': return reasonsQuery(q, s, { pr: qp.pr, provider: qp.provider, module: qp.module, after: qp.after, cap: qp.cap, head: qp.head });
         case 'GET /events': return q('SELECT seq, key, at, kind, actor, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?', Number(qp.after || 0), Math.min(Number(qp.limit || 500), 5000)).map((r) => ({ ...r, body: JSON.parse(r.body) }));
         default: throw answered(404, `no ${method} ${m[2]}`);
       }

@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { SERIES, answer, listChanges, readChange } from './notice-replay.mjs';
+import { SERIES, answer, brief, listChanges, readChange } from './notice-replay.mjs';
+import { readReasons, reasonsSet } from '../lib/noticestore.mjs';
+import { memoryStore } from './usesservice.mjs';
 
 const recorded = JSON.parse(readFileSync(new URL('./fixtures/notice-proof/expected.json', import.meta.url), 'utf8'));
 const expected = recorded.changes;
@@ -31,12 +33,31 @@ test('every recorded change has an expected answer, and every expected answer a 
 const extra = {};
 const missed = [];
 
+// The store form of a notice (noticestore.mjs): each told module's reasons, sent to a store as their set and read back, are
+// the very reasons, and tell the recorded answer; so who is told, and why, is the same whichever form carries the reasons.
+const store = memoryStore({ product: 'proof' });
+const storeCtx = { serviceCall: store.call };
+const storeCfg = { state: { url: 'https://svc.example', product: 'proof' } };
+let merge = 0;
+function throughStore(provider, t) {
+  merge += 1;
+  for (const ev of reasonsSet(merge, provider, t.user, t.reasons).events) store.call(null, '/p/proof/events', { method: 'POST', body: ev });
+  return readReasons(storeCtx, storeCfg, merge, provider, t.user).reasons;
+}
+
 for (const series of SERIES) {
   test(`the recorded changes of ${series} are answered as recorded`, () => {
     const wrong = [];
     for (const id of listChanges(series)) {
       const e = expected[id];
       const a = answer(readChange(series, id));
+      for (const t of a.notice.told) {
+        const back = throughStore(readChange(series, id).provider, t);
+        try {
+          assert.deepEqual(back, JSON.parse(JSON.stringify(t.reasons)));
+          assert.deepEqual([...new Set(back.map(brief))], e.told[t.user]);
+        } catch { wrong.push(`${id}: ${t.user}'s reasons read back from the store are not those it was told`); }
+      }
       if (a.records) {
         // (a new item that changes what a used name of another module resolves to is that module's: the preflight lists new
         // items and says notify decides them)
