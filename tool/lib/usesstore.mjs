@@ -24,6 +24,7 @@ import { loadConfig, readAt } from './config.mjs';
 import { base, serviceView } from './stateservice.mjs';
 import { readUses, transitiveReach, usesPath, usesText } from './usesfile.mjs';
 import { git } from './util.mjs';
+import { mark, note } from './times.mjs';
 import { applyDelta, deltaSlices, reassemble, rowId, rowNames, setDigest, usesDelta, usesRows, usesSlices } from '../../service/src/usesrows.mjs';
 
 let pin = null;
@@ -411,6 +412,8 @@ export function targetUses(ctx, sides, seeds) {
     const lacking = [...new Set(trees.flatMap((t) => t.modules.map((m) => m.id)))].filter((m) => sides.some((s, i) => s.tree.byId.has(m) && !blobs[i].has(m)));
     const extra = lacking.some((m) => !withFile.has(m)) ? lacking : [];
     const { selected } = selectUses({ seeds, extra, rowsNaming, indexOf, reachOf });
+    mark('the rows naming the changed modules');
+    note(`reading the uses of ${[...selected].filter((m) => held.has(m)).length} module(s) …`);
     const fromStore = materialise(cfg, call, sides, [...selected].filter((m) => held.has(m)).sort(), blobs);
     const only = new Set([...selected, ...unread]);
     return { only: [...only].sort(), store: [...fromStore].sort(), files: [...withFile].filter((m) => !held.has(m) || (only.has(m) && !fromStore.has(m))).sort(), total: withFile.size };

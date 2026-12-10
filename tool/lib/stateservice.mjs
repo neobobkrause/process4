@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Fail, fail, sleep } from './util.mjs';
 import { flushSpool } from './spool.mjs';
+import { count } from './times.mjs';
 
 const sha256hex = (text) => createHash('sha256').update(text).digest('hex');
 // The service's own one-call child: reads {url, key, method, body, timeoutMs} on stdin, prints {status, body}, and adds
@@ -55,6 +56,7 @@ function syncCallOnce(cfg, path, { method = 'GET', body, timeoutMs = 3000, key, 
     encoding: 'utf8', timeout: timeoutMs + 2000, maxBuffer,
     env: { ...process.env, NODE_USE_ENV_PROXY: '1', NODE_NO_WARNINGS: '1' },
   });
+  count('bytes', p.stdout?.length ?? 0);
   if (p.error?.code === 'ENOBUFS') fail(`the state service's answer to ${method} ${path.split('?')[0]} was larger than ${maxBuffer} bytes, the most this tool reads of one answer`);
   // "Did not answer" means the service is unreachable (a dead child, a timeout). An HTTP status is the service answering — a
   // refusal (4xx) is a plain failure; a server error (5xx) or a "too many requests" (429) is the service not taking the event
@@ -178,6 +180,7 @@ export function serviceView(cfg, view, params = {}, { call = syncCall, timeoutMs
     .filter(([, v]) => v !== undefined && v !== null && v !== false && v !== '')
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v === true ? 'on' : v)}`)
     .join('&');
+  count('requests'); // only counted, for a timed run's block (times.mjs)
   return call(cfg, `/p/${product}/${view}${q ? `?${q}` : ''}`, { method: 'GET', ...(timeoutMs ? { timeoutMs } : {}) });
 }
 

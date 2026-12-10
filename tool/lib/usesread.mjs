@@ -21,6 +21,7 @@ import { readUses, sameUses, transitiveReach, usesPath, writeUses } from './uses
 import { readStoreUses, selectUses, storeRowsNaming, targetUses } from './usesstore.mjs';
 import { base, serviceView } from './stateservice.mjs';
 import { Fail, git } from './util.mjs';
+import { mark, note } from './times.mjs';
 import { reassemble, rowNames, usesRows } from '../../service/src/usesrows.mjs';
 
 const MARK = new WeakMap();
@@ -349,6 +350,7 @@ export function storeSides(ctx, sides, seeds, { all = false } = {}) {
   // each side's sets of the modules written into its folder as they arrive, a question at a time (putFiles), never all held
   const put = (s, modules, side) => putFiles(ctx, s.dir, s.tree.cfg, modules, { pr, side }, (m) => hasOn(m, side));
   if (all) {
+    note(`reading the uses of ${total} module(s) …`);
     const store = new Set([...put(B, held.before, 'before'), ...put(A, held.after, 'after')]);
     return { only: null, store: [...store].sort(), files: [], total, held };
   }
@@ -374,6 +376,9 @@ export function storeSides(ctx, sides, seeds, { all = false } = {}) {
   const extra = lacking.some((m) => !hasOn(m, 'before') && !hasOn(m, 'after')) ? lacking : [];
   const { selected } = selectUses({ seeds, extra, rowsNaming, indexOf, reachOf });
   const chosen = [...selected].sort();
+  // (a timed run, times.mjs: the rows that name the changed modules apart from the sets then read whole, and a line said first)
+  mark('the rows naming the changed modules');
+  note(`reading the uses of ${chosen.length} module(s) …`);
   const store = new Set([
     ...put(B, chosen.filter((m) => hasOn(m, 'before')), 'before'),
     ...put(A, chosen.filter((m) => hasOn(m, 'after')), 'after'),
