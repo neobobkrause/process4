@@ -67,3 +67,7 @@ pool and general test-selection all ride on it):
 97 % of the log the uses slices; the uses rows held twice (log and tables, ~790 MB each); no replaced set exists yet, so the
 built retirement has not run; ~10 MB of dead record bodies; the log is never pruned, by design. Found: `state export` cannot
 page civicsmith's log (HTTP 500 at 1,000). Options 0/A/B/F to him; PROCESS recommends 0 and F. **OPEN: with the owner.**
+
+**The store's paged reads (10 Dec)** — `store-page-reads-10dec.md`: 1.6 billion rows read in a half hour of civicsmith's
+notice run, no failure; two paged reads sorted every candidate row on every page. Two indexes and keyset streams; answers
+identical; 28.8 M to 0.94 M and 106.9 M to 1.01 M rows a whole read. **OPEN: measure on the live store after the deploy.**

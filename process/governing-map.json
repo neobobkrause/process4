@@ -1787,9 +1787,9 @@
       "path": "process/areas/research-store.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 7101,
+      "bytes": 7470,
       "header": null,
-      "lines": 69,
+      "lines": 73,
       "last_section": null,
       "homes": [
         {
@@ -1866,6 +1866,11 @@
           "subject": "civicsmith's store: contents, dead data, aging (9 Dec)",
           "line": 66,
           "key": "process/areas/research-store.md§civicsmith s store contents dead data aging 9 dec"
+        },
+        {
+          "subject": "The store's paged reads (10 Dec)",
+          "line": 71,
+          "key": "process/areas/research-store.md§the store s paged reads 10 dec"
         }
       ]
     },
