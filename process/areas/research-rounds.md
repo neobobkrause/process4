@@ -19,3 +19,6 @@ Archived entries: `research-rounds-archive*.md`, moved there by `p4 doc archive`
 - **The build-management design, made load-bearing (9 Dec)** — `build-design-decisions-09dec.md`: his four answers on the
   Doc's residue (records at push; the migration; X7 dropped; X4 PROCESS's), the build order; X1–X7 recovered and classified.
   **OPEN: building, on his "Decision: do 4, 5, 6, 7, 9,".**
+- **A held-flaw job held its users' merges (10 Dec)** — `held-flaw-holds-10dec.md`: civicsmith's control-plane waited six
+  hours on screens-inquiry, held as ARCH's design question; the store's merge queue left out only blocked-provider jobs.
+  Fixed in the store (a held-flaw job holds no one, design part 2 §8). **RESOLVED.**

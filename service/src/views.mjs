@@ -352,7 +352,10 @@ export function mergeQueue(s, { now, y = false } = {}) {
     if (!js.ready_since) { notReady.push({ pr: j.pr, module: j.module, why: js.why, ...mark }); continue; }
     const since = js.ready_since;
     const uses = usesOf(s, j.module);
-    const holders = open.filter((h) => h !== j && !jobStatus(s, h).blocked && uses.has(h.module)).map((h) => ({
+    // A blocked job holds no one (design part 2, section 8): blocked on a provider, or held as ARCH's design question
+    // (held-flaw: the design's "recorded as blocked", part 4, section 10) — no job runs on either until its block ends.
+    const holds = (h) => { const hs = jobStatus(s, h); return !hs.blocked && !hs.held; };
+    const holders = open.filter((h) => h !== j && holds(h) && uses.has(h.module)).map((h) => ({
       pr: h.pr, module: h.module, label: h.label, opened: h.opened.at, opened_bound: h.opened.bound,
       ...(y ? { under_y: yEffect(h, since) } : {}),
     }));

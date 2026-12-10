@@ -1628,9 +1628,9 @@
       "path": "process/areas/research-rounds.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 2078,
+      "bytes": 2410,
       "header": null,
-      "lines": 20,
+      "lines": 24,
       "last_section": null,
       "homes": [
         {
@@ -1662,6 +1662,11 @@
           "subject": "**The build-management design, made load-bearing (9 Dec)** —",
           "line": 19,
           "key": "process/areas/research-rounds.md§the build management design made load bearing 9"
+        },
+        {
+          "subject": "**A held-flaw job held its users' merges (10",
+          "line": 22,
+          "key": "process/areas/research-rounds.md§a held flaw job held its users merges"
         }
       ]
     },
