@@ -639,3 +639,30 @@ export function later(f) {
   assert.deepEqual(c.refusals, []);
   assert.deepEqual(c.cannotTell, []);
 });
+
+test('H: the answer of a host call the description writes too small never refuses, though a comment states its kind', () => {
+  const root = caseProduct({ 'src/u/index.mjs': `import { statSync } from 'node:fs';
+/** @param {string} p @returns {bigint} */
+export function size(p) {
+  /** @type {bigint} */
+  const big = statSync(p, { bigint: true }).size;
+  const st = statSync(p, { bigint: true });
+  /** @type {bigint} */
+  const again = st.size;
+  return big + again;
+}
+` });
+  const c = check(loadTree(root), 'u');
+  assert.deepEqual(c.refusals, []);
+  assert.deepEqual(c.cannotTell.map((x) => `${x.at.split(':')[1]} ${x.code}`).sort(), ['5 2322', '5 2554', '6 2554', '8 2322']);
+  // a kind the description does give still disagrees with a comment that states another
+  const wrong = caseProduct({ 'src/u/index.mjs': `import { readFileSync } from 'node:fs';
+/** @param {string} p @returns {string} */
+export function text(p) {
+  /** @type {string} */
+  const s = readFileSync(p);
+  return s;
+}
+` });
+  assert.deepEqual(check(loadTree(wrong), 'u').refusals.map((x) => `${x.at.split(':')[1]} ${x.code}`), ['5 2322']);
+});

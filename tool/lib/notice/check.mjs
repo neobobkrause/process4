@@ -12,7 +12,7 @@ import path from 'node:path';
 import { ts, loadReader, makeProgram, tagText, forEachNode, NODE_DESCRIPTION } from './ts.mjs';
 import { carrierOf } from './carriers.mjs';
 import { declaredUses, placeMayRefer } from '../usesfile.mjs';
-import { makeHostGap } from './refs.mjs';
+import { makeHostGap, SIGNATURE } from './refs.mjs';
 
 /**
  * Complaints that mean "I cannot tell", never a disagreement. Decided here:
@@ -487,7 +487,8 @@ export function check(tree, moduleId, opts = {}) {
     // Calls by a name the reader cannot read: "cannot tell" for the call and for the uses of its answer.
     const unreadCalls = [];
     walk(sf, (n) => { if (ts.isCallExpression(n)) { const c = carrierOf(checker, n); if (c?.kind === 'op' && c.names === null) unreadCalls.push(n); } });
-    const fromUnread = (node, depth = 0) => {
+    const fromUnread = (node, depth = 0, unreadCalls_ = unreadCalls) => {
+      const unreadCalls = unreadCalls_;
       if (!unreadCalls.length || depth > 4) return false;
       if (unreadCalls.some((c) => within(node, c))) return true;
       let e = node;
@@ -499,11 +500,24 @@ export function check(tree, moduleId, opts = {}) {
       const d = s?.declarations?.[0];
       if (!d) return false;
       const vd = ts.isBindingElement(d) ? d.parent?.parent : d;
-      if (vd && ts.isVariableDeclaration(vd) && vd.initializer) return unreadCalls.some((c) => within(c, vd.initializer)) || fromUnread(vd.initializer, depth + 1);
+      if (vd && ts.isVariableDeclaration(vd) && vd.initializer) return unreadCalls.some((c) => within(c, vd.initializer)) || fromUnread(vd.initializer, depth + 1, unreadCalls);
       return false;
     };
 
-    for (const d of [...program.getSyntacticDiagnostics(sf), ...program.getSemanticDiagnostics(sf)]) {
+    const diagnostics = [...program.getSyntacticDiagnostics(sf), ...program.getSemanticDiagnostics(sf)];
+    // Calls of the host that its description, written too small, does not take (`statSync(path, { bigint: true })`):
+    // the reader then gives the call's answer the kind of a signature that does not fit, so a complaint about the use of
+    // that answer rests on the same gap in the description, and is "cannot tell" with it (the owner's decision H).
+    const gapCalls = [];
+    for (const d of diagnostics) {
+      if (!SIGNATURE.has(d.code)) continue;
+      const node = nodeAt(sf, d.start ?? 0);
+      if (!hostGap(d, ts.flattenDiagnosticMessageText(d.messageText, ' '), node)) continue;
+      let c = node;
+      while (c && !ts.isCallExpression(c) && !ts.isNewExpression(c) && !ts.isStatement(c)) c = c.parent;
+      if (c && !ts.isStatement(c)) gapCalls.push(c);
+    }
+    for (const d of diagnostics) {
       const text = ts.flattenDiagnosticMessageText(d.messageText, ' ');
       const at = where(d, tree.root);
       const node = nodeAt(sf, d.start ?? 0);
@@ -546,6 +560,7 @@ export function check(tree, moduleId, opts = {}) {
       // code uses (`new TextDecoder(label, options)`): the host is neither a comment of the module nor a provider's stated
       // interface, so never a refusal (the owner's decision H, 27 Nov 2026; the same judgement as the reading's, refs.mjs).
       if (hostGap(d, text, node)) { cannotTell.push({ at, code: d.code, why: "a part of the host the tool's description of it leaves out or writes too small", text }); continue; }
+      if (fromUnread(node, 0, gapCalls)) { cannotTell.push({ at, code: d.code, why: "the use of the answer of a call of the host that the tool's description of it writes too small", text }); continue; }
       // Iteration 6: a property added to an error object (err.code = '...'), Node's own way.
       if (d.code === 2339 && ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) {
         const rt = checker.getTypeAtLocation(node.parent.expression);

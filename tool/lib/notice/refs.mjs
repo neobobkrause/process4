@@ -160,7 +160,7 @@ const HOST_GLOBALS = new Set(['process', 'Buffer', 'global', 'globalThis', 'requ
  * object written in place with a member the parameter does not name, or one missing), no signature that matches,
  * nothing to call.
  */
-const SIGNATURE = new Set([2554, 2555, 2556, 2557, 2575, 2345, 2769, 2353, 2561, 2322, 2559, 2739, 2740, 2741, 2349, 2351]);
+export const SIGNATURE = new Set([2554, 2555, 2556, 2557, 2575, 2345, 2769, 2353, 2561, 2322, 2559, 2739, 2740, 2741, 2349, 2351]);
 
 /**
  * Whether a checker's complaint stands only because the tool's description of Node or workerd lacks what the code
