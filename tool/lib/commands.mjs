@@ -191,10 +191,13 @@ function warnUncommitted(ctx) {
 // (civicsmith, 7 Dec 2026: a job and the coordinator each had a first push refused as non-fast-forward). Only the
 // commits on the remote's first-parent line are read: a restart merge's second parent is the tranche's, already merged.
 // Any other commit there is someone else's: nothing is brought in, and the push is refused as before, never forced.
-// Whether the branch's job is a conversion, read from the job block on its open pull request.
-function isConversion(ctx, name) {
+// Whether the branch's job is a conversion, read from the job block on its open pull request; and, of a conversion, the
+// changes of meaning its pull request already declares (the same read of its comments), which its merge tells no one of.
+function conversionOf(ctx, name) {
   const pr = ctx.gh.prForBranch(ctx.slug, name);
-  return !!pr && ctx.gh.comments(ctx.slug, pr.number).some((c) => parseBlock(c.body, JOB_MARK)?.data?.kind === 'conversion');
+  const comments = pr ? ctx.gh.comments(ctx.slug, pr.number) : [];
+  const conversion = comments.some((c) => parseBlock(c.body, JOB_MARK)?.data?.kind === 'conversion');
+  return { conversion, declared: conversion ? meaningsOf(comments.map((c) => parseBlock(c.body, MEANING_MARK)?.data).find(Boolean)?.meaning) : [] };
 }
 
 const TOOL_COMMIT = /^(Start (job|work|drop)\/\S+|Merge \S+ into \S+ at a restart \(bring it onto the current version\))$/;
@@ -236,7 +239,7 @@ export function push(ctx, a) {
   const job = name.match(JOB)?.[1] ?? null;
   bringToolCommitsIn(ctx, name);
   const kept = {};
-  const conversion = job ? isConversion(ctx, name) : false;
+  const { conversion, declared } = job ? conversionOf(ctx, name) : { conversion: false, declared: [] };
   // In store mode nothing is committed for the uses, so the commits go to GitHub first and the uses are sent after: a store
   // that does not answer then leaves the job's work on its branch, not only on its machine (civicsmith, 9 Dec: four jobs'
   // converted work held locally while the store failed; a re-run sends the uses). Otherwise the uses files are committed first.
@@ -278,7 +281,9 @@ export function push(ctx, a) {
   }
   // The preflight (the owner's choice A, 9 Dec 2026; preflight.mjs): whom the job's change would tell, from its module's
   // interface record here and the tranche tip's. It prints only, after the push, and any failure of it is a note (rule 2).
-  if (job) preflightSafe(ctx, job, kept, { conversion });
+  // A conversion's pre-flight says of the changes of meaning its pull request already declares that no user is told of them;
+  // those this push declares are said below, where they are declared.
+  if (job) preflightSafe(ctx, job, kept, { conversion, declared: declared.filter((x) => !meaning.some((y) => y.item === x.item)) });
   const prOf2 = (what) => ctx.gh.prForBranch(ctx.slug, name) || fail(`${name} has no open pull request to ${what}`);
   if (a.blocked !== undefined) {
     const pr = prOf2('record the block on');
@@ -324,6 +329,9 @@ export function push(ctx, a) {
     const pr = prOf2(meaning.length ? 'declare the change of meaning on' : 'record the same domain and range on');
     writeMeaning(ctx, pr.number, { meaning, same });
     for (const x of meaning) ctx.log(`declared on pull request ${pr.number}: a change of meaning of ${x.item} (${x.line})`);
+    // A conversion declares no change of meaning, and its merge tells no one (design part 2, section 7): the declaration is
+    // recorded as any other, and the job is told that no notice will carry it. A note only: nothing is refused.
+    if (conversion && meaning.length) ctx.log(`note: pull request ${pr.number} is ${job}'s conversion, and a conversion's merge tells no one: no user is told by notice of the change of meaning declared of ${meaning.map((x) => x.item).join(', ')}. Report it to ARCH, who places it.`);
     for (const x of same) ctx.log(`recorded on pull request ${pr.number}: ${x.item} keeps its domain and range (${x.why}); it tells no one`);
   }
   if (nothing !== undefined) {
@@ -634,7 +642,9 @@ export function open(ctx, a) {
 }
 
 function sendOpened(ctx, n, module, kind, did, head = null) {
-  sendJobEvent(ctx, 'opened', n, { pr: n, module }, { did });
+  // held: an opening the store already holds under this key in an older tool's wider body (civicsmith capture, pull request
+  // 1964, opened 4 Dec: `open` on its restart was refused 409) is the same opening of the same pull request: recorded.
+  sendJobEvent(ctx, 'opened', n, { pr: n, module }, { did, held: true });
   sendJobEvent(ctx, 'kind', n, { pr: n, kind }, { did, held: true });
   sendJobEvent(ctx, 'starter', n, { pr: n, started_by: actingSession() }, { did, held: true });
   if (head) sendHead(ctx, n, head, { did }); // the head it opens at (the store decides, part 2)

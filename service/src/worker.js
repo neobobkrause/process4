@@ -93,6 +93,16 @@ export default {
   },
 };
 
+// A job's opening sent again under its key in today's body ({pr, module}) where the log holds it in an older tool's wider one
+// ({pr, module, kind, session, started_by}: before 4 Dec 2026) is the same opening, held already: a duplicate, not a conflict
+// (civicsmith capture, pull request 1964: `open` on the job's restart was refused 409 and printed no job block).
+function sameOpening(had, kind, body) {
+  if (kind !== 'job.opened' || had.kind !== 'job.opened') return false;
+  let was;
+  try { was = JSON.parse(had.body); } catch { return false; }
+  return was && was.pr === body.pr && was.module === body.module && Object.keys(body).every((k) => JSON.stringify(was[k]) === JSON.stringify(body[k]));
+}
+
 export class P4StateProduct extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -297,7 +307,8 @@ export class P4StateProduct extends DurableObject {
     const hash = await sha256(JSON.stringify([kind, text, actor]));
     // From here to the end nothing awaits: the check, the insert, the fold and the snapshot are one synchronous step,
     // which the object runs alone, so concurrent writers cannot interleave inside it.
-    const had = this.sql.exec('SELECT seq, at, hash FROM events WHERE key = ?', key).toArray()[0];
+    const had = this.sql.exec('SELECT seq, at, hash, kind, body FROM events WHERE key = ?', key).toArray()[0];
+    if (had && had.hash !== hash && sameOpening(had, kind, body)) return json({ seq: had.seq, at: had.at, duplicate: true });
     if (had) return had.hash === hash ? json({ seq: had.seq, at: had.at, duplicate: true }) : json({ error: `key ${key} was used for a different event (seq ${had.seq})` }, 409);
     const received = this.stamp();
     const at = input.at || received;

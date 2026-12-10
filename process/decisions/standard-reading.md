@@ -38,3 +38,12 @@ On the reading faults and Node's features civicsmith's conversion jobs reported 
 the group of 27 November; researched in `process/research/unconverted-told-every-merge-26nov.md`): "Decision: A, G1,
 G2, H, J, N" — 27 November 2026, 00:22 UTC, typed as a comment on his page, sent to PROCESS #20.
 On the Group 1-6 fold (R19 lifted, R13 narrowed): `design-decisions-3.md` — 29 November 2026.
+
+**A test reading its own module's source or its own program's output (10 December 2026).** The coding standard's R2 lets a
+value of type `unknown` take a shape where it is read from the module's own channel, and a module's files and programs are its
+channel (build text 2c). The reader lost the channel where the text was transformed first, held in a `let`, or read from an
+async child's stream, and raised R2 (civicsmith's installer job). It now follows those forms, bounded, and only where nothing
+else flows into the value; a value returned by the module's own function (a cookie from its own login) still raises R2.
+Measured: the same modules told on the reference product. PROCESS first put this to the owner as a choice, then judged it a
+tool fault and said so; his words, in PROCESS #83's session, 10 December 2026, on PROCESS's recommendation: "Decision: I
+agreed with your recommendation".

@@ -22,8 +22,8 @@ import { compareRecords } from '../lib/preflight.mjs';
 import { writeOut } from '../lib/notify.mjs';
 import { readUses, usesText } from '../lib/usesfile.mjs';
 import { git } from '../lib/util.mjs';
-import { block } from '../lib/github.mjs';
-import { JOB_MARK } from '../lib/round.mjs';
+import { block, parseBlock } from '../lib/github.mjs';
+import { JOB_MARK, MEANING_MARK } from '../lib/round.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
 import { withUsesFiles } from './usesfiles.mjs';
 import { memoryStore } from './usesservice.mjs';
@@ -239,6 +239,20 @@ test('with no store (the GitHub backend) the preflight works both sides out from
   const c = ctxFor(root, gh);
   assert.equal(push(c.ctx, { _: [] }), 0);
   assert.match(flight(c.out), /^pre-flight of misc: this is misc's conversion, whose merge tells no one$/m);
+  assert.doesNotMatch(c.out.join('\n'), /declare/);
+  // a change of meaning declared on a conversion is recorded as on any job, and the push says no notice carries it: a note,
+  // the push's answer unchanged
+  assert.equal(push(c.ctx, { _: ['doubles; adds to itself'], meaning: 'twice' }), 0);
+  const first = c.out.join('\n');
+  assert.match(first, /^declared on pull request 1: a change of meaning of twice \(doubles; adds to itself\)$/m);
+  assert.match(first, /^note: pull request 1 is misc's conversion, and a conversion's merge tells no one: no user is told by notice of the change of meaning declared of twice\. Report it to ARCH, who places it\.$/m);
+  assert.doesNotMatch(first, /pre-flight of misc: its pull request declares/); // said once, where it is declared
+  assert.deepEqual(gh.s.comments.map((x) => parseBlock(x.body, MEANING_MARK)?.data).filter(Boolean), [{ meaning: [{ item: 'twice', line: 'doubles; adds to itself' }] }]);
+  // a later push of the conversion, declaring nothing itself, says it of what the pull request holds
+  c.out.length = 0;
+  assert.equal(push(c.ctx, { _: [] }), 0);
+  assert.match(flight(c.out), /^pre-flight of misc: its pull request declares a change of meaning of twice: no user is told of it by notice, as a conversion's merge tells no one\. Report it to ARCH, who places it\.$/m);
+  assert.doesNotMatch(c.out.join('\n'), /^note: pull request 1 is misc's conversion/m);
   git(['checkout', '-q', 'main'], { cwd: root });
 });
 

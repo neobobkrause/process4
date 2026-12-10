@@ -537,7 +537,24 @@ test('a conversion\'s merge tells no one, even where it changed an item; nothing
     assert.match(text, /a conversion's merge tells no one\. Nobody is told\./);
     assert.doesNotMatch(text, /TOLD/);
     assert.doesNotMatch(text, /tells its users/);
+    assert.doesNotMatch(text, /declares a change of meaning/);
     assert.equal(JSON.stringify(gh.s.comments), wrote);
+    // a change of meaning declared on the conversion all the same: said at the merge, so ARCH sees it; still no one is told,
+    // nothing is written, and the pull request's comments are read no more often
+    gh.addComment('o/product', 7, block(MEANING_MARK, { meaning: [{ item: 'parseDay', line: 'a day of the month; a day of the year' }, { item: 'pad', line: '' }] }));
+    const held = JSON.stringify(gh.s.comments);
+    const reads = (fn) => { const was = gh.comments; let k = 0; gh.comments = (...a) => { k++; return was(...a); }; try { fn(); } finally { gh.comments = was; } return k; };
+    out.length = 0;
+    let code;
+    const k = reads(() => { code = notifyCmd(ctx, 7); });
+    assert.equal(code, 0);
+    const again = out.join('\n');
+    assert.match(again, /^pull request 7 declares a change of meaning of parseDay \(a day of the month; a day of the year\), pad \(-\): no one was told of them, as a conversion's merge tells no one\. ARCH places them\.$/m);
+    assert.doesNotMatch(again, /TOLD/);
+    assert.equal(JSON.stringify(gh.s.comments), held);
+    gh.s.comments = gh.s.comments.filter((c) => !parseBlock(c.body, MEANING_MARK));
+    out.length = 0;
+    assert.equal(reads(() => notifyCmd(ctx, 7)), k, 'the declaration costs no further read of the comments');
   }
   // the same change merged by an ordinary job tells orders
   const root = makeRepo(files);

@@ -2614,9 +2614,9 @@
       "path": "process/decisions/job-commands.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2141,
+      "bytes": 2694,
       "header": null,
-      "lines": 25,
+      "lines": 31,
       "last_section": null,
       "homes": [
         {
@@ -2646,9 +2646,9 @@
       "path": "process/decisions/job-tests.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 6636,
+      "bytes": 7229,
       "header": null,
-      "lines": 65,
+      "lines": 71,
       "last_section": null,
       "homes": [
         {
@@ -3094,9 +3094,9 @@
       "path": "process/decisions/standard-reading.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4083,
+      "bytes": 4983,
       "header": null,
-      "lines": 40,
+      "lines": 49,
       "last_section": null,
       "homes": [
         {
@@ -3238,9 +3238,9 @@
       "path": "process/decisions/uses-records.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1750,
+      "bytes": 2158,
       "header": null,
-      "lines": 24,
+      "lines": 29,
       "last_section": "The owner's words",
       "homes": []
     },
@@ -3505,7 +3505,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6958,
+      "bytes": 6957,
       "header": {
         "lines": 26,
         "last": "Rules"

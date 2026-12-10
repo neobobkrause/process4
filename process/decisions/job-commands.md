@@ -23,3 +23,9 @@ with two misleading errors (option B of two: A no change; B say plainly, drop th
 
 **The owner's words.** On fix C: "Decision: adopt the round-4 fixes B, A and C in PR #14" — 19 November 2026.
 On `ready` where there is nothing to mark: "Decision: Mark-ready: as recommended" — 25 November 2026 (in PROCESS #12's session).
+
+**`ready` starts a required run that never started (10 December 2026; PR 731).** On 7 Dec GitHub never started the required
+run on civicsmith's pull request 2085 and no command could; nine pull requests waited for the owner's two clicks. `ready` on a
+ready pull request whose head has no required run now puts it to draft and back to ready, which starts it, and `test` does the
+same after a pass; neither runs a test (build text 1b, commands 4 and 27). The owner's words, in PROCESS #83's session, 10
+December 2026: "Decision: merge pull request 731".

@@ -235,10 +235,15 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
   // Its conversion settles what waited for the module (the owner's decision A, 27 Nov 2026): the conversion works on the
   // tranche's newest code, so every notice waiting for the module is cleared from the waiting-work record, in one
   // rewrite, and only where there is one; its other waiting work stays.
-  const merged = jobBlockOf(ctx.gh.comments(ctx.slug, n))?.data;
+  const mergedComments = ctx.gh.comments(ctx.slug, n);
+  const merged = jobBlockOf(mergedComments)?.data;
   if (merged?.kind === 'conversion') {
     const module = pr.head?.ref?.match(JOB)?.[1] ?? merged.module ?? null;
     ctx.log(`pull request ${n} is the conversion of ${module ?? 'its module'}: a conversion's merge tells no one. Nobody is told.`);
+    // A change of meaning its pull request declared all the same (push --meaning), read from the comments just read: said
+    // here, at the merge, so ARCH sees that no notice carried it. A line only: no one is told, and nothing is written.
+    const untoldOf = meaningsOf(mergedComments.map((c) => parseBlock(c.body, MEANING_MARK)?.data).find(Boolean)?.meaning);
+    if (untoldOf.length) ctx.log(`pull request ${n} declares a change of meaning of ${untoldOf.map((x) => `${x.item} (${x.line || '-'})`).join(', ')}: no one was told of ${untoldOf.length === 1 ? 'it' : 'them'}, as a conversion's merge tells no one. ARCH places ${untoldOf.length === 1 ? 'it' : 'them'}.`);
     return { told: [], tranche: null, prs: null, conversion: { module } };
   }
   const base = tempBase();

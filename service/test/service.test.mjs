@@ -57,6 +57,17 @@ test('v8 canonical shared facts: the live and import job.opened/job.merged bodie
   assert.equal(m.duplicate, true, 'the import-shape job.merged collapses onto the live-shape one');
 });
 
+test('an opening held in an older, wider body: the same opening sent again in today\'s body is a duplicate; another module is refused', async () => {
+  // civicsmith capture, pull request 1964 (opened 4 Dec 2026, before the canonical body): `open` on its restart was refused 409.
+  const c = w('wide');
+  const a = await c.append('job.opened', { pr: 9, module: 'capture', kind: 'conversion', session: null, started_by: 'cse_x' }, { key: 'import:job.opened:9' });
+  const b = await c.append('job.opened', { pr: 9, module: 'capture' }, { key: 'import:job.opened:9' });
+  assert.equal(b.duplicate, true);
+  assert.equal(a.seq, b.seq);
+  await assert.rejects(c.append('job.opened', { pr: 9, module: 'orders' }, { key: 'import:job.opened:9' }), (e) => e.status === 409);
+  assert.equal((await c.stats()).events, 1);
+});
+
 test('concurrent writers: 200 parallel events, none lost or doubled; 200 parallel with 100 keys sent twice record 100', async () => {
   const c = w('conc');
   const res = await Promise.all(Array.from({ length: 200 }, (_, i) => c.append('owner.words', { text: `f${i}` }, { key: `conc-key-${i}` })));
