@@ -18,7 +18,7 @@ import { MEANS_FILES, decodeRecord, encodeRecord, interfaceRecord, meansVersion 
 import { loadTree } from '../lib/notice/model.mjs';
 import { meansSideOf, moduleMeans } from '../lib/notice/means.mjs';
 import { changedItems } from '../lib/notice/notice.mjs';
-import { compareRecords } from '../lib/preflight.mjs';
+import { compareRecords, wouldTell } from '../lib/preflight.mjs';
 import { writeOut } from '../lib/notify.mjs';
 import { readUses, usesText } from '../lib/usesfile.mjs';
 import { git } from '../lib/util.mjs';
@@ -272,6 +272,41 @@ test('a record is the means by reference, each part once, and reads back the sam
   const { changed, added } = compareRecords(dates, { ...dates, formatDay: { ...dates.formatDay, bounds: ['n: whole number, 1 to 5'] }, newOne: dates.parseDay });
   assert.deepEqual(changed.map((c) => [c.item, c.words]), [['formatDay', ['bound changed']]]);
   assert.deepEqual(added, ['newOne']);
+});
+
+test('the preflight says as notify does of a change that only accepts more: no place outside the standard, save one reading files by path or starting a program, and no order fault', () => {
+  const rows = [
+    { module: 'loose', row: { k: 'outside', v: { rule: 'R2', mayRefer: ['dates'] } } },
+    { module: 'wild', row: { k: 'outside', v: { rule: 'R1', mayRefer: ['^'] } } },
+    { module: 'reader', row: { k: 'outside', v: { rule: 'S5', mayRefer: ['dates'] } } },
+    { module: 'starter', row: { k: 'outside', v: { rule: 'S6', mayRefer: ['dates'] } } },
+    { module: 'early', row: { k: 'order-fault', v: { provider: 'dates', item: 'formatDay' } } },
+    { module: 'orders', row: { k: 'use', v: { provider: 'dates', item: 'parseDay', type: 'call' } } },
+  ];
+  const said = (changed) => { const t = wouldTell('dates', changed, rows); return { byItem: [...t.byItem.keys()], any: [...t.any.keys()], wild: t.wild, only: t.acceptsMoreOnly }; };
+  const more = { item: 'parseDay', words: ['accepts more'], inPlace: true };
+  // every changed item only accepts more: its users by their uses (notify asks the type checker), and the places that
+  // read its files
+  assert.deepEqual(said([more]), { byItem: ['orders'], any: ['reader', 'starter'], wild: [], only: true });
+  assert.deepEqual(said([more, { item: 'formatDay', words: ['accepts more'], inPlace: true }]), { byItem: ['orders'], any: ['reader', 'starter'], wild: [], only: true });
+  // any other word, on that item or on another: as before
+  const before = { byItem: ['orders'], any: ['loose', 'reader', 'starter', 'early'], wild: ['wild'], only: false };
+  // accepting more that is not shown to be in place (a parameter added; a record that does not say): as before
+  assert.deepEqual(said([{ item: 'parseDay', words: ['accepts more'] }]), before);
+  assert.deepEqual(said([more, { item: 'formatDay', words: ['accepts more'] }]), before);
+  assert.deepEqual(said([{ item: 'parseDay', words: ['accepts more', 'hands back differently'] }]), before);
+  assert.deepEqual(said([{ item: 'parseDay', words: ['cannot stand in'] }]), before);
+  assert.deepEqual(said([{ item: 'parseDay', words: ['bound changed'] }]), before);
+  assert.deepEqual(said([more, { item: 'formatDay', words: ['removed'] }]), before);
+  // the comparison of two records carries it: a parameter's kind widened is in place, a parameter added is not
+  const rec = (items) => ({ f: { kind: 'function', accepts: { k: 'params', items }, handsBack: { k: 'prim', n: 'number' }, bounds: [] } });
+  const text = { k: 'prim', n: 'string' }, num = { k: 'prim', n: 'number' };
+  const cmp = (b, a) => compareRecords(rec(b), rec(a)).changed.map((c) => [c.words, c.inPlace ?? false]);
+  assert.deepEqual(cmp([{ t: text }], [{ t: { k: 'union', of: [num, text] } }]), [[['accepts more'], true]]);
+  assert.deepEqual(cmp([{ t: text }], [{ t: text }, { t: num, opt: true }]), [[['accepts more'], false]]);
+  assert.deepEqual(cmp([{ t: text }], [{ t: text, opt: true }]), [[['accepts more'], false]]);
+  // no changed item: as before
+  assert.deepEqual(said([]), { ...before, byItem: [] });
 });
 
 test('the means version is a digest of the means-making code: MEANS_FILES is the import closure of means.mjs in its folder, and the two descriptions', () => {

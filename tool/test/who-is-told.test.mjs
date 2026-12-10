@@ -297,6 +297,140 @@ test('a conversion\'s merge tells no module by point 3; an ordinary job\'s merge
   assert.deepEqual(conv2.told.find((t) => t.user === 'orders').reasons.map((x) => x.item ?? x.found), ['LIMIT']);
 });
 
+test('a change that only widens the kinds of what is already accepted tells no place outside the standard and no order fault; accepting more otherwise, any other change, a declared meaning and a file read by path still tell them (the owner\'s decision of 10 Dec 2026)', () => {
+  // early, before dates in the order, calls dates: an order fault. loose calls it untyped: places that may refer to its
+  // providers (`^`), and one written here as naming dates. reader reads a file of dates by a path (S5).
+  const OF = '/** @param {{ day: number }} o @returns {number} */\nexport function dayOf(o) { return Number(o.day); }\n';
+  const made = withUsesFiles(files({
+    'process/modules/order.txt': 'early\ndates\norders\nreport\nloose\nreader\n',
+    'process/modules/early.json': entry('early'), 'process/modules/loose.json': entry('loose'), 'process/modules/reader.json': entry('reader'),
+    'src/dates/table.json': '{}\n',
+    'src/dates/index.mjs': DATES() + OF,
+    'src/early/index.mjs': "import { formatDay } from '../dates/index.mjs';\n/** @returns {string} */\nexport const e = () => formatDay(1);\n",
+    'src/loose/index.mjs': "import { parseDay } from '../dates/index.mjs';\nexport function l(x) { return parseDay(x); }\n",
+    'src/reader/index.mjs': "import { readFileSync } from 'node:fs';\n/** @returns {string} */\nexport const t = () => readFileSync('src/dates/table.json', 'utf8');\n",
+  }));
+  const loose = made['process/modules/loose.uses.json'];
+  const f = { ...made, 'process/modules/loose.uses.json': { ...loose, outside: [...loose.outside, { rule: 'R2', file: 'src/loose/index.mjs', side: 'code', line: 2, mayRefer: ['dates'], waitsOn: 'this module', tests: [] }] } };
+  assert.ok(f['process/modules/early.uses.json'].orderFaults.some((x) => x.provider === 'dates'));
+  assert.ok(loose.outside.some((o) => o.mayRefer.includes('^')));
+  assert.deepEqual(f['process/modules/reader.uses.json'].outside.filter((o) => o.rule === 'S5').map((o) => o.mayRefer), [['dates']]);
+  const run = (after, o) => { const [b, a] = sides(f, { ...f, ...after }); return notice(b, a, 'dates', o); };
+  // who is told by point 3, and by which of: a place outside the standard, an order fault (a listed use, point 1, is left out)
+  const how = (r) => Object.fromEntries(r.told.map((t) => [t.user, [...new Set(t.reasons.filter((x) => x.outside || x.orderFault).map((x) => (x.outside ? `outside ${x.outside.split(' ')[0]}` : 'order fault')))].sort()]).filter(([, v]) => v.length));
+  const words = (r) => r.changed.map((c) => `${c.item}: ${c.changes}`);
+  const wider = DATES().replace('@param {string} text', '@param {string | number} text');
+  const dates = (text, of = OF) => ({ 'src/dates/index.mjs': text + of });
+  const all = { early: ['order fault'], loose: ['outside R1', 'outside R2', 'outside S4'], reader: ['outside S5'] };
+  // only `accepts more`: the places and the order fault have nothing to hear; the place reading a file by path hears of
+  // any change to the provider's files, as before
+  const more = run(dates(wider));
+  assert.deepEqual(words(more), ['parseDay: accepts more']);
+  assert.deepEqual(how(more), { reader: ['outside S5'] });
+  // two items, each only accepting more: the same
+  const both = run(dates(wider.replace('@param {number} n', '@param {number | bigint} n')));
+  assert.deepEqual(words(both), ['formatDay: accepts more', 'parseDay: accepts more']);
+  assert.deepEqual(how(both), { reader: ['outside S5'] });
+  // a member of an accepted object widened: in place too
+  const member = run(dates(DATES(), OF.replace('{ day: number }', '{ day: number | string }')));
+  assert.deepEqual(words(member), ['dayOf: accepts more']);
+  assert.deepEqual(how(member), { reader: ['outside S5'] });
+  // accepting more otherwise is not exempt, as an existing hand-over or value may behave otherwise (a function handed to
+  // `map` is given a second argument; a value may already carry a member of the new name): a parameter added, optional; a
+  // required parameter made optional; an optional member added to an accepted object. All are told as before
+  const added = run(dates(DATES().replace(' * @param {string} text', ' * @param {string} text\n * @param {number} [base]').replace('parseDay(text)', 'parseDay(text, base)')));
+  assert.deepEqual(words(added), ['parseDay: accepts more']);
+  assert.deepEqual(how(added), all);
+  // (a required parameter made optional may change the function's own `length`, which code handed the function may read)
+  const optional = run(dates(DATES().replace('@param {string} text', '@param {string} [text]')));
+  assert.deepEqual(words(optional), ['parseDay: accepts more']);
+  assert.deepEqual(how(optional), all);
+  const grown = run(dates(DATES(), OF.replace('{ day: number }', '{ day: number, month?: number }')));
+  assert.deepEqual(words(grown), ['dayOf: accepts more']);
+  assert.deepEqual(how(grown), all);
+  // a member of an accepted object made optional, or read-only: in place. Every existing value holds it (`{ day: 3 }`
+  // is still taken, and read as before); read-only asks less of the caller
+  for (const to of ['{ day?: number }', '{ readonly day: number }']) {
+    const less = run(dates(DATES(), OF.replace('{ day: number }', to).replace('Number(o.day)', 'Number(o.day ?? 0)')));
+    assert.deepEqual(words(less), ['dayOf: accepts more'], to);
+    assert.deepEqual(how(less), { reader: ['outside S5'] }, to);
+  }
+  // one item widened in place and another accepting more otherwise: told
+  assert.deepEqual(how(run(dates(wider, OF.replace('{ day: number }', '{ day: number, month?: number }')))), all);
+  // one item only accepts more and another hands back differently: an item changed otherwise, so all are told
+  const mixed = run(dates(wider.replace('@param {number} n @returns {string}', '@param {number} n @returns {string | null}')));
+  assert.deepEqual(words(mixed), ['formatDay: hands back differently', 'parseDay: accepts more']);
+  assert.deepEqual(how(mixed), all);
+  // one item that accepts more and hands back differently
+  const back = run(dates(wider.replace('@returns {number}', '@returns {number | null}')));
+  assert.deepEqual(words(back), ['parseDay: accepts more,hands back differently']);
+  assert.deepEqual(how(back), all);
+  // hands back differently alone; cannot stand in; a bound line
+  assert.deepEqual(how(run(dates(DATES().replace('@returns {number}', '@returns {number | null}')))), all);
+  const narrow = run(dates(DATES().replace('@param {string} text', "@param {'1' | '2'} text")));
+  assert.deepEqual(words(narrow), ['parseDay: cannot stand in']);
+  assert.deepEqual(how(narrow), all);
+  const bound = run(dates(DATES().replace(' * @returns {number}', ' * @returns {number}\n * @bound text: a day, 1 to 31')));
+  assert.deepEqual(words(bound), ['parseDay: bound changed']);
+  assert.deepEqual(how(bound), all);
+  // the same widening with a change of meaning the pull request declares (push --meaning), or ARCH names: told
+  for (const found of ['declared', 'named']) {
+    const meant = run(dates(wider), { named: [{ item: 'parseDay', line: 'days from 0; days from 1', found }] });
+    assert.deepEqual(words(meant), ['parseDay: accepts more,meaning changed']);
+    assert.deepEqual(how(meant), all);
+  }
+  // A product's merge (bundler, 10 Dec 2026), its two functions' forms as its notice printed them.
+  // limitsReadBack: its first parameter's kind widened to any value, in place: an existing call
+  // `limitsReadBack({ limits: { subrequests: 5 } }, { subrequests: 5 })` is taken, and bound, as before.
+  // buildMember: the parameter list as it was; its first parameter's named kind is another named kind, which asks for fewer
+  // members (dir, name, bundle.manifest; containers, entry, image, kind, bundle.assets), each kept member read-only, and a
+  // list read-only. An existing call `buildMember({ abs, dir, name, bundle: { entry, manifest, outfile } })` passes a value
+  // that still holds all that is asked for; what is no longer asked for is not read. (A caller's object written in place
+  // with a dropped member no longer type-checks: a listed use, told by point 1.)
+  const KINDS = `/** @typedef {{ ascii?: unknown, assets?: unknown, entry: string, external?: string[], manifest: string, outfile: string }} BundleBlock */
+/** @typedef {{ bind?: unknown, build?: unknown, bundle?: BundleBlock, class_name?: unknown, containers?: unknown, entry?: string, image?: unknown, kind?: unknown, max_instances?: unknown, name?: string, [key: string]: unknown }} FleetMarker */
+/** @typedef {{ abs: string, containers?: { class_name: unknown, image: { [key: string]: unknown } }[], dir: string, entry?: null | string, image?: { [key: string]: unknown } | null, kind?: string, marker?: FleetMarker, name: string, wholeWordTable?: boolean }} FleetMember */
+/** @typedef {FleetMember & { bundle: BundleBlock }} BundledMember */
+`;
+  const TARGET = '{ readonly abs: string, readonly bundle: { readonly ascii?: unknown, readonly entry: string, readonly external?: readonly string[], readonly outfile: string }, readonly marker?: FleetMarker, readonly wholeWordTable?: boolean }';
+  const B = (target, settings, member) => `${KINDS}${member === 'BuildTarget' ? `/** @typedef {${target}} BuildTarget */` : ''}
+/**
+ * @param {${settings}} settings
+ * @param {{ subrequests: unknown }} want
+ * @returns {boolean}
+ */
+export function limitsReadBack(settings, want) { return !!settings && !!want; }
+/**
+ * @param {${member}} member
+ * @param {{ mutateEntry?: null | string, write?: boolean }} [options]
+ * @returns {string}
+ */
+export function buildMember(member, options) { return member.abs + String(!!options); }
+`;
+  const was = B(TARGET, '{ limits?: { subrequests?: unknown } | null } | null | undefined', 'BundledMember');
+  const merge = (a, b) => { const [x, y] = sides({ ...f, ...dates(DATES(), OF + a) }, { ...f, ...dates(DATES(), OF + b) }); return notice(x, y, 'dates'); };
+  const bundler = merge(was, B(TARGET, 'unknown', 'BuildTarget'));
+  assert.deepEqual(words(bundler), ['buildMember: accepts more', 'limitsReadBack: accepts more']);
+  assert.deepEqual(bundler.changed.map((c) => c.inPlace), [true, true]);
+  assert.deepEqual(how(bundler), { reader: ['outside S5'] });
+  // each alone, too
+  assert.deepEqual(how(merge(was, B(TARGET, 'unknown', 'BundledMember'))), { reader: ['outside S5'] });
+  assert.deepEqual(how(merge(was, B(TARGET, '{ limits?: { subrequests?: unknown } | null } | null | undefined', 'BuildTarget'))), { reader: ['outside S5'] });
+  // with one optional member added to the kind accepted after, an existing value may hold that name: told again
+  const plus = merge(was, B(TARGET.replace('readonly wholeWordTable?', 'readonly fresh?: boolean, readonly wholeWordTable?'), 'unknown', 'BuildTarget'));
+  assert.deepEqual(words(plus), ['buildMember: accepts more', 'limitsReadBack: accepts more']);
+  assert.deepEqual(plus.changed.map((c) => c.inPlace ?? false), [false, true]);
+  assert.deepEqual(how(plus), all);
+  // an item removed beside it
+  const gone = run(dates(wider.slice(0, wider.indexOf('/** @param {number} n')), ''));
+  assert.deepEqual(words(gone), ['dayOf: removed', 'formatDay: removed', 'parseDay: accepts more']);
+  assert.deepEqual(how(gone), all);
+  // a new item alone is no changed item: as before, only the place reading by path hears
+  const fresh = run(dates(DATES(), `${OF}/** @returns {number} */\nexport const more = () => 1;\n`));
+  assert.deepEqual([fresh.changed, fresh.fresh], [[], ['more']]);
+  assert.deepEqual(how(fresh), { reader: ['outside S5'] });
+});
+
 // A merged pull request whose merge commit is real.
 function mergedPR(root, gh, branch, files, n = 7) {
   git(['checkout', '-q', '-b', branch], { cwd: root });

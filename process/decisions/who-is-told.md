@@ -194,3 +194,17 @@ proof with no new miss, and on the unconverted proof 540 → 323 with 15 misses 
 tests; options 0 no change, A on an interface change, B the same for test places only): "Decision: point 3 only on an
 interface change." — 7 December 2026. On option 2's first part (the reader names the modules where it holds the kinds
 involved): "Decision: The cheap part, measured" — 7 December 2026.
+
+**A change that only asks less tells no place outside the standard (10 December 2026).** civicsmith's bundler merge (pull
+request 2223) widened what two functions accept; point 3 told 117 modules, 45,216 place lines, an hour of writes. PROCESS put
+it to the owner (options: such a change tells no one through those places; no change), saying such a change cannot break any
+use, seen or not. His words, in PROCESS #83's session: "Decision: a change that only accepts more tells no one through places
+outside the standard". Building it, PROCESS found its claim too wide and told him: an added optional parameter or member also
+reads `accepts more` and can change an existing hand-over (a function given to `map`; a function's `length`). So the rule as
+built is narrower than his words, never wider: exempt is a change whose every changed item only asks less in place (a kind
+widened, a member dropped, made optional or read-only, a kind widened to `unknown`); a parameter, member or overload added, or
+a required parameter made optional, tells as before. A place reading files by path or starting a program hears of any change,
+as before. Measured: the reference product and the notice-proof product tell exactly as before (missed 16 and 15, unchanged);
+bundler's two functions, in their own before and after forms, tell no place. Design part 2 section 7, point 3. Notices already
+written for a merge are not withdrawn by the tool (the store's notices are append-only); ARCH clears them by hand.
+

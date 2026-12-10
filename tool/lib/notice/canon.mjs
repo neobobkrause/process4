@@ -462,7 +462,8 @@ function fnStandsIn(old, nu) {
 
 /**
  * Can `nu` stand in for `old` in what it accepts? True when everything the old one accepted is still accepted
- * the same way: nothing removed or renamed, nothing newly required, nothing newly refused. It answers as the type
+ * the same way: nothing newly required, nothing newly refused (a member of an object no longer asked for is neither: a
+ * value that holds more than is asked is taken; a member renamed is one newly asked for). It answers as the type
  * checker does of a value of the old kind given where the new is asked for, or more strictly: never true where the
  * checker refuses (test/stands-in.test.mjs asks the checker of each pair of a table of kinds, both ways).
  */
@@ -492,12 +493,18 @@ export function standsIn(old, nu) {
       for (const [name, op] of Object.entries(old.props)) {
         const np = nu.props[name];
         if (named && !fits(op.t)) return false; // a member the new names do not take
-        if (!np) { if (named) continue; return false; } // removed or renamed
+        // A member no longer asked for: the checker takes a value that holds more than is asked (a caller's object written
+        // in place with that member is refused by its excess-member rule, at the caller's own listed use).
+        if (!np) continue;
         if (op.opt && !np.opt) return false; // newly required
         if (op.ro && !np.ro) return false; // a read-only field made writable: the provider may now change it
         if (!standsIn(op.t, np.t)) return false;
       }
       for (const [name, np] of Object.entries(nu.props)) if (!old.props[name] && !np.opt) return false; // newly required
+      // every member now asked for may be missing, and the old kind has none of them: the checker refuses a value that
+      // shares no member with such a kind
+      const asked = Object.keys(nu.props);
+      if (asked.length && !nu.index && !nu.calls && Object.keys(old.props).length && !asked.some((x) => old.props[x])) return false;
       if (old.index && !nu.index) return false;
       if (old.index && nu.index && !standsIn({ k: 'union', of: old.index.map((i) => i.t) }, { k: 'union', of: nu.index.map((i) => i.t) })) return false;
       if (old.calls || nu.calls) return same(old.calls, nu.calls);

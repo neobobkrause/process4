@@ -74,6 +74,8 @@ const SEEN = [
   [`() => 'a'`, `() => 'a'|'b'`], [`() => 'a'`, '() => string'], [`() => 'a'`, '() => void'], ['(v?: string) => void', '(v: string) => void'],
   [`() => Promise<'a'>`, '() => Promise<string>'], [`(cb: (v: 'a') => void) => void`, `(cb: (v: 'a'|'b') => void) => void`],
   [`{n: number, cb: () => 'a'}`, `{n: number, cb: () => 'a'|'b'}`], [`{n: number, cb: (v: 'a'|'b') => void}`, `{n: number, cb: (v: 'a') => void}`],
+  // a member no longer asked for (a value that holds more is taken), with one made read-only or optional
+  ['{a: string, b: number}', '{a: string}'], ['{a: string, b: number}', '{readonly a: string}'], ['{a: string, b: number}', '{a?: string}'], ['{a: string, b: number}', '{}'],
 ];
 // Not widenings: the checker refuses each, and so must `standsIn`.
 const REFUSED = [
@@ -82,6 +84,8 @@ const REFUSED = [
   [`Promise<'a'|'b'>`, `Promise<'a'>`], [`ReadonlyMap<string, 'a'|'b'>`, `Map<string, 'a'|'b'>`], [`(v: 'a') => void`, `(v: 'a'|'b') => void`],
   [`() => 'a'|'b'`, `() => 'a'`], ['(v: string, w: number) => void', '(v: string) => void'], ['(v: string) => void', '(v?: string) => void'],
   [`(cb: (v: 'a'|'b') => void) => void`, `(cb: (v: 'a') => void) => void`], [`{n: number, cb: () => 'a'|'b'}`, `{n: number, cb: () => 'a'}`],
+  // every member asked for may be missing, and the old kind has none of them
+  ['{z: string}', '{a?: string}'], ['{a: string, b: number}', '{z?: string}'],
 ];
 
 const entry = (name) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`], uses: [] });

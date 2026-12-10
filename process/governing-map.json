@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24602,
+      "bytes": 24594,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -3333,9 +3333,9 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 20939,
+      "bytes": 22435,
       "header": null,
-      "lines": 196,
+      "lines": 210,
       "last_section": null,
       "homes": [
         {
