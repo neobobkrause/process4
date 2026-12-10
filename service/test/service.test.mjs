@@ -899,3 +899,21 @@ test('v18 through the object: the fold reads a block\'s own time from its key, l
   const state = async () => (await fetch(`${svc.url}/p/${product}/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
   assert.equal((await state()).jobs['2'].blocked.at, '2026-12-07T02:51:04Z');
 });
+
+test('a change too large to form in memory is not formed: it stays pending, its base stays, said by its size (civicsmith store-assembly, 10 Dec)', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { usesPlan } = await import('../src/usestable.mjs');
+  const db = new DatabaseSync(':memory:');
+  const q = (text, ...p) => db.prepare(text).all(...p);
+  q('CREATE TABLE uses_heads (module TEXT, sid TEXT, head TEXT)');
+  q('CREATE TABLE uses_rows (id INTEGER PRIMARY KEY, module TEXT, sid TEXT, slice INTEGER, kind TEXT, data TEXT)');
+  q('CREATE TABLE uses_gone (module TEXT, sid TEXT, slice INTEGER, rid TEXT)');
+  q('INSERT INTO uses_heads VALUES (?, ?, ?)', 'big', 'new', JSON.stringify({}));
+  for (const sid of ['base', 'new']) for (let i = 0; i < 10; i++) q('INSERT INTO uses_rows (module, sid, slice, kind, data) VALUES (?, ?, 0, ?, ?)', 'big', sid, 'use', JSON.stringify({ i, pad: 'x'.repeat(100) }));
+  const plan = usesPlan(q, 'big', 'new', 'base', 1000);
+  assert.equal(plan.ok, false);
+  assert.equal(plan.tooLarge, true);
+  assert.match(plan.error, /too large to form in memory \(\d+ bytes of rows; at most 1000\)/);
+  // under the bound it is planned as before (here it fails on its made-up header, not on its size)
+  assert.notEqual(usesPlan(q, 'big', 'new', 'base').tooLarge, true);
+});
