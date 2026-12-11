@@ -983,3 +983,52 @@ test('open leaves a pre-move branch untouched and fails cleanly when the advance
   assert.throws(() => open(ctx, { _: [], branch: 'job/orders/1' }), /does not merge cleanly with tranche; merge tranche into the branch by hand/);
   assert.equal(remote(root, 'job/orders/1'), jobtip);
 });
+
+// civicsmith ARCH #79 (11 Dec): a told job read its block with `open` after a notice, and `open` merged the tranche (now
+// holding the provider's merge) into its branch and pushed, so its head moved off its tested commit; its `push
+// --notice-nothing` then let no recorded pass stand (the verdict: "the test record is for <tested>, not the head"). The
+// restart merge is for a version move alone: with none, re-opening an open job leaves its branch where it is.
+test('a notice answered by push --notice-nothing after the job re-reads its block with open: its recorded pass stands at the head it was tested at', () => {
+  const root = product();
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']);
+  const { ctx, out } = ctxFor(root, gh);
+  const f = join(root, 'ww.json');
+  writeFileSync(f, JSON.stringify({ work: [] }));
+  stateWrite(ctx, 'waiting-work', { _: [], create: true, from: f });
+  branch(ctx, 'job/orders/1');
+  assert.equal(open(ctx, { _: [], module: 'orders' }), 0);
+  const pr = gh.s.prs[0];
+  // the job works and pushes, and its tests pass at that head
+  git(['fetch', '-q', 'origin', 'refs/heads/job/orders/1'], { cwd: root });
+  git(['checkout', '-q', '-B', 'job/orders/1', 'FETCH_HEAD'], { cwd: root });
+  commit(root, { 'src/orders/index.mjs': "import { d } from '../dates/index.mjs';\nexport const o = d + 1;\n" });
+  push(ctx, { _: [] });
+  const tested = remote(root, 'job/orders/1');
+  pr.head.sha = tested;
+  gh.addComment('o/product', pr.number, block(TEST_MARK, { commit: tested, notice_seq: 0, scope: 'whole module', modules: ['orders'], passed: 3, failed: 0, result: 'pass', fails_total: 0 }));
+  // the provider's job merges into the tranche (its code, no version move), and notify adds its notice to the job block
+  git(['fetch', '-q', 'origin', 'refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-B', 'movetranche', 'FETCH_HEAD'], { cwd: root });
+  commit(root, { 'src/dates/index.mjs': 'export const d = 2;\n' });
+  git(['push', '-q', 'origin', 'HEAD:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', 'job/orders/1'], { cwd: root });
+  const jbc = gh.s.comments.find((c) => parseBlock(c.body, JOB_MARK));
+  gh.editComment('o/product', jbc.id, block(JOB_MARK, { ...parseBlock(jbc.body, JOB_MARK).data, notice_seq: 1, work: ['notice from dates (pull request 4)'] }));
+  // the job reads its block again, and answers that the notice needs no change
+  out.length = 0;
+  assert.equal(open(ctx, { _: [] }), 0);
+  assert.equal(remote(root, 'job/orders/1'), tested, 'reading the block moves no head');
+  assert.doesNotMatch(out.join('\n'), /merged it in and pushed/);
+  push(ctx, parseArgs(['--notice-nothing', 'orders reads d only as a number', '--notice', '1']));
+  assert.equal(remote(root, 'job/orders/1'), tested, 'the notice-nothing push moves no head');
+  pr.head.sha = remote(root, 'job/orders/1');
+  const comments = gh.comments('o/product', pr.number);
+  const jb = jobBlockOf(comments).data;
+  const jobRecord = comments.map((c) => parseBlock(c.body, RECORD_MARK)).find(Boolean).data;
+  const record = comments.map((c) => parseBlock(c.body, TEST_MARK)).find(Boolean).data;
+  const st = recordStands(record, pr.head.sha, jb, { usesOnly: usesOnly(root, 'job/orders/1'), jobRecord });
+  assert.equal(st.ok, true, st.why);
+  // a later notice it has not answered still needs its tests again
+  assert.equal(recordStands(record, pr.head.sha, { ...jb, notice_seq: 2 }, { usesOnly: usesOnly(root, 'job/orders/1'), jobRecord }).ok, false);
+});

@@ -557,7 +557,14 @@ function advanceOntoBase(ctx, pr) {
   if (git(['fetch', '-q', 'origin', `refs/heads/${branch}`], { cwd: ctx.root, allowFail: true }).code !== 0) return;
   const head = git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
   if (git(['merge-base', '--is-ancestor', baseTip, head], { cwd: ctx.root, allowFail: true }).code === 0) return;
-  const mt = git(['merge-tree', '--write-tree', head, baseTip], { cwd: ctx.root, allowFail: true });
+  // Only a version move is brought in: where the base names the process version the head names, the base moved by other
+  // work alone (a provider's merge, which notifies this job), and the branch is left where it is. Merging that in moved a
+  // tested head off its test record each time a job re-read its block with `open` after a notice, so no `push
+  // --notice-nothing` answer let a recorded pass stand (civicsmith ARCH #79, 11 Dec).
+  const versionAt = (c) => { const r = git(['show', `${c}:process.json`], { cwd: ctx.root, allowFail: true }); try { return r.code === 0 ? JSON.stringify(JSON.parse(r.stdout).process ?? null) : null; } catch { return null; } };
+  const atBase = versionAt(baseTip);
+  if (atBase !== null && atBase === versionAt(head)) return;
+  const mt =git(['merge-tree', '--write-tree', head, baseTip], { cwd: ctx.root, allowFail: true });
   if (mt.code !== 0) fail(`${branch} does not merge cleanly with ${baseRef}; merge ${baseRef} into the branch by hand, resolve, push, then open it again (the branch is left as it is)`);
   const tree = mt.stdout.split('\n')[0].trim();
   const env = { GIT_AUTHOR_NAME: 'Claude', GIT_AUTHOR_EMAIL: 'noreply@anthropic.com', GIT_COMMITTER_NAME: 'Claude', GIT_COMMITTER_EMAIL: 'noreply@anthropic.com' };

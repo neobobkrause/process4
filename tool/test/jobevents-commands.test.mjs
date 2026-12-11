@@ -10,7 +10,7 @@ import { JOB_MARK, branch, open, push, ready } from '../lib/commands.mjs';
 import { testCmd } from '../lib/testrun.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
 import { jobKey, testsBody, testsInstance } from '../lib/jobevents.mjs';
-import { testRecordOf } from '../lib/testrecord.mjs';
+import { TEST_MARK, testRecordOf } from '../lib/testrecord.mjs';
 import { git } from '../lib/util.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
@@ -287,4 +287,29 @@ test('push to a job\'s open pull request sends its new head (job.head), keyed by
   assert.equal(push(ctx, { _: [] }), 0);
   const sha = git(['rev-parse', 'HEAD'], { cwd: root });
   assert.deepEqual(svc.posted.filter((e) => e.kind === 'job.head'), [{ key: `import:job.head:${pr.number}:${sha}`, kind: 'job.head', body: { pr: pr.number, head: sha }, actor: null }]);
+});
+
+test('push --notice-nothing tells the store a pass where the recorded pass stands at the head for the notices it answers; at a head moved off it by other code, nothing (civicsmith ARCH #79)', () => {
+  const root = makeRepo(serviceFiles());
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+  const gh = fakeGitHub();
+  const svc = fakeService();
+  const { ctx } = ctxFor(root, gh, { serviceCall: svc.call });
+  const pr = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true });
+  gh.addComment('o/product', pr.number, block(JOB_MARK, { module: 'orders', work: ['R2', 'notice from dates (pull request 4)'], kind: 'ordinary', notice_seq: 1 }));
+  commit(root, { 'src/orders/index.mjs': USES });
+  push(ctx, { _: [] });
+  pr.head.sha = git(['rev-parse', 'HEAD'], { cwd: root });
+  const rec = gh.addComment('o/product', pr.number, block(TEST_MARK, { commit: pr.head.sha, notice_seq: 0, scope: 'whole module', modules: ['orders'], passed: 2, failed: 0, result: 'pass', fails_total: 0 }));
+  assert.equal(push(ctx, { _: [], 'notice-nothing': 'orders reads d only as a number', notice: '1' }), 0);
+  const ev = svc.posted.find((e) => e.kind === 'job.tests');
+  assert.ok(ev, 'the answer was sent as a pass');
+  assert.equal(ev.key, `import:job.tests:${pr.number}:${pr.head.sha}:answered:1`);
+  assert.deepEqual([ev.body.passed, ev.body.answered], [true, 'notice needs no change']);
+  // the record at a commit the head differs from in other code: the answer is recorded, and the store told nothing
+  gh.editComment('o/product', rec.id, block(TEST_MARK, { commit: git(['rev-parse', 'HEAD^^'], { cwd: root }), notice_seq: 0, scope: 'whole module', modules: ['orders'], passed: 2, failed: 0, result: 'pass', fails_total: 0 }));
+  const before = svc.posted.filter((e) => e.kind === 'job.tests').length;
+  assert.equal(push(ctx, { _: [], 'notice-nothing': 'orders reads d only as a number', notice: '1' }), 0);
+  assert.equal(svc.posted.filter((e) => e.kind === 'job.tests').length, before);
 });
