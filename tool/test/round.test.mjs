@@ -616,3 +616,37 @@ test('ARCH\'s round entry blocked with no `by` holds where the job\'s own block 
   echo.merged = v.merged;
   assert.equal(moduleStates(echo)[1].ready_again, true);
 });
+
+test('roundDone with a charter: work the charter does not hand out is carried, and so is a block on it; a provider a blocked conversion waits on is not (civicsmith, 11 Dec)', () => {
+  // p converted with an unmet requirement (ordinary work); a's open ordinary job is blocked on p; o's conversion is blocked on q
+  const view = {
+    ...charterView({
+      modules: [{ name: 'p', order: 1 }, { name: 'q', order: 2 }, { name: 'a', order: 3 }, { name: 'o', order: 4 }],
+      converted: ['p', 'q', 'a'],
+      prs: [{ number: 9, state: 'open', head: { ref: 'job/o.1' } }],
+      jobBlocks: { 9: { kind: 'conversion' } },
+      jobRecords: { 9: { blocked: { by: 'q', why: 'needs q', at: '2026-12-01T00:00:00Z' }, at: '2026-12-01T00:00:00Z' } },
+    }),
+    requirements: { p: '- **R1** [not yet met] x', q: '- **R1** [not yet met] y' },
+    waiting: [],
+  };
+  const states = [
+    { module: 'p', state: 'has work', why: 'pull request 1 merged, but it has work again: R1' },
+    { module: 'q', state: 'has work', why: 'pull request 2 merged, but it has work again: R1' },
+    { module: 'a', state: 'blocked', pull_request: 5, by: 'p', why: 'needs p' },
+    { module: 'o', state: 'blocked', pull_request: 9, by: 'q', why: 'needs q' },
+  ];
+  const conv = { kind: 'conversions-only', n: null, words: 'convert every module', notices: 'hold', fed: true };
+  const r = roundDoneDirect(view, states, conv);
+  assert.match(r.lines[0], /^p: has work; its work \(R1\) is not the charter's \(conversions-only\); carried into the next round$/);
+  assert.match(r.lines[1], /^q: has work \(/);            // q unblocks o's conversion: the charter hands it out (Decision A)
+  assert.match(r.lines[2], /^a: blocked by p, carried into the next round/);
+  assert.match(r.lines[3], /^o: blocked by q, which an open job of the round can clear/);
+  assert.equal(r.done, false);
+  // no charter (the GitHub backend), an ordinary one, or one the store could not say: nothing is carried
+  for (const c of [null, { ...conv, kind: 'ordinary' }, { ...conv, fed: false }, { kind: null }]) {
+    const x = roundDoneDirect(view, states, c);
+    assert.match(x.lines[0], /^p: has work \(/, JSON.stringify(c));
+    assert.match(x.lines[2], /which an open job of the round can clear/);
+  }
+});

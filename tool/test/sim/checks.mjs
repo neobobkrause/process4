@@ -175,7 +175,7 @@ export function makeChecks(w) {
     const lines = [];
     dashboardCmd({ ...obsCtx, log: (l) => lines.push(l) }, { _: [] });
     const dash = JSON.parse(lines.join('\n'));
-    return { records, view, states, slots: sl, plan, bs: states0, charter, choice: chooseNext(view, states, sl, charter), ready, done: roundDone(view, states), dash };
+    return { records, view, states, slots: sl, plan, bs: states0, charter, choice: chooseNext(view, states, sl, charter), ready, done: roundDone(view, states, charter), dash };
   }
 
   // A violation; where commands are owed a re-run, it says how many (the store is behind GitHub until they run).
@@ -354,8 +354,9 @@ export function makeChecks(w) {
   }
 
   // ---- 7. Rounds end exactly when part 2 section 4 says: a round's jobs are done when every module that had work is settled,
-  // frozen, or blocked on a matter no open job can clear. Compared each step with round-done; and at a boundary, a module the
-  // store settles has no work.
+  // frozen, or blocked on a matter no open job can clear; work the current purpose does not take on (the store's plan lists the
+  // module outside its focus) is carried to a later round, never stalled on. Compared each step with round-done; and at a
+  // boundary, a module the store settles has no work.
   function g7(step, act, res, o, t) {
     const out = [];
     const clearable = (by) => by.some((b) => o[b]?.pr && !o[b].block?.holds);
@@ -363,7 +364,7 @@ export function makeChecks(w) {
       const x = o[m];
       if (t.bs[m]?.build_state === 'held-flaw') return false;
       if (x.pr) return !(x.block?.holds && !clearable(x.block.by));
-      return x.work.length > 0 && !x.frozen;
+      return x.work.length > 0 && !x.frozen && !(t.plan.outside_focus || []).includes(m);
     });
     const designDone = pending.length === 0;
     if (designDone !== t.done.done) out.push(v(7, step, `round-done says ${t.done.done ? 'done' : 'not done'}, the design says ${designDone ? 'done' : `not done (${pending.join(', ')})`}`, t.done.lines.filter((l) => !/finished|carried/.test(l)).join(' | ')));

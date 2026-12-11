@@ -583,12 +583,26 @@ export function nextJobName(view, module) {
   return jobBranch(module, Math.max(ns.length, ...ns, 0) + 1);
 }
 
-// 13. Whether the round's jobs are done (design part 2, section 4).
-export function roundDone(view, states) {
+// 13. Whether the round's jobs are done (design part 2, section 4). `charter` is the state-service backend's current purpose, as
+// next-job reads it (the GitHub backend passes none). Work next-job's charter does not hand out this round — a converted module's
+// notice, flaw or unmet requirement under a conversions-only or first-n charter — is carried into the next round, whose focus
+// takes it on, never stalled on (tranche-opens decision, point 4: work a purpose surfaces but does not take on is "carried to a
+// later round whose focus takes it on, never chased and never stalled on"; design part 2 §3), as frozen work is. Only where the
+// charter is known and refuses that module's work as next-job would (charterAllows, with the same unblockers); a job ready again
+// after a block is not re-gated (as next-job), and an unknown charter carries nothing (fail-safe: the round stays not done).
+export function roundDone(view, states, charter = null) {
+  const unblockers = charter && !gatingUnknown(charter) ? providersBlockingConversion(view, charter) : null;
+  const notCharters = (s) => {
+    if (!unblockers || s.state !== 'has work' || s.ready_again || s.frozen || s.settled) return null;
+    const w = workOf(view, s.module);
+    return w.any && !charterAllows(charter, view, s.module, w, unblockers) ? w : null;
+  };
+  const carried = new Map(states.map((s) => [s.module, notCharters(s)]).filter(([, w]) => w));
   // A blocker clears the block this round only where it is open or has work the round can still hand out: work the store holds
-  // frozen (or settled) is carried into the next round, so a block on it is carried too (else the round never reports done).
+  // frozen (or settled), or work the charter does not hand out this round, is carried into the next round, so a block on it is
+  // carried too (else the round never reports done).
   const clearable = (by) => [].concat(by || []).some((one) => states.some((s) => s.module === one
-    && (s.state === 'open' || (s.state === 'has work' && !s.frozen && !s.settled))));
+    && (s.state === 'open' || (s.state === 'has work' && !s.frozen && !s.settled && !carried.has(one)))));
   const lines = states.map((s) => {
     if (s.state === 'finished') return { done: true, line: `${s.module}: finished (${s.why})` };
     if (s.state === 'blocked') {
@@ -600,6 +614,8 @@ export function roundDone(view, states) {
     if (s.state === 'open') return { done: false, line: `${s.module}: open, ${s.pull_request != null ? `pull request ${s.pull_request}` : s.why}` };
     // the store's path: work the store holds frozen this round is carried into the next, as a block no open job can clear is
     if (s.frozen) return { done: true, line: `${s.module}: has work, carried into the next round (${s.why})` };
+    const w = carried.get(s.module);
+    if (w) return { done: true, line: `${s.module}: has work; its work (${workLines(w).join('; ')}) is not the charter's (${gatingCharter(charter).kind}); carried into the next round` };
     return { done: false, line: `${s.module}: has work${s.ready_again ? ', its block ended; ready again' : ''}${s.why ? ` (${s.why})` : ''}` };
   });
   return { done: lines.every((l) => l.done), lines: lines.map((l) => l.line) };
