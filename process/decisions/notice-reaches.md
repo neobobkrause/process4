@@ -29,6 +29,14 @@
    hour of writing; and passing data does not belong in git. Options put to him: build it and bring it in when proven
    (recommended); build it and hold round 3; no change. Research: `process/research/notice-reasons-store-10dec.md`.
 
+7. **A notice is answered in the store** (decided 11 December 2026; to be designed once the product runs on the write pool,
+   and brought to civicsmith after its current round). A told module's related tests are run on the current code; where they
+   pass, the notice is answered and cleared in the store and its reasons retired, and nothing is written on GitHub; only a
+   module whose tests fail gets a job. Notice records no longer needed are cleaned up. Why: on 11 December one merge told about
+   140 modules, and each became a whole GitHub job (a branch, a pull request, its comments, a test record, GitHub's runs, a merge
+   or close) even where its tests passed and nothing changed; about 30 were started in one hour. Options put to him: answer in
+   the store (recommended); no change. Research: `process/research/pacer-overcaution-11dec.md`.
+
 The cost: a user merged meanwhile may need a small told job afterwards; until then its merged code has not been judged
 against the provider's change, as for any user whose job was not open.
 
@@ -49,3 +57,8 @@ whether it also answers the other item on his page, the stale-branch test, which
 On an unknown kind becoming known, nothing lost to size or a race, and no repeats: "Decision: B, as recommended" — 25 November 2026 (in PROCESS #12's session, on the three fixes put
 to him together).
 On keeping a notice's reasons in the store: "Decision: keep a notice's reasons in the store, not in GitHub comments; bring it in when proven" — 10 December 2026 (in PROCESS #84's session).
+On answering a notice in the store, 11 December 2026, about 22:59 UTC, typed in PROCESS #86's session: "Decision: answer a
+notice in the store, with a GitHub job only where the module's tests fail". Before it, in conversation, on the order: "First
+implement the github pool change. This is less disruptive to the currently running civicsmith development. Once civicsmith is
+updated to the pooled implementation, then begin design work to move notifications to the store. But we may wait until after
+the current round ends before migrating notices to the store."
