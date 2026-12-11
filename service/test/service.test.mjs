@@ -145,6 +145,25 @@ test('a record may pass an event\'s body cap, up to the record cap (civicsmith\'
   await assert.rejects(c.append('owner.words', { text: 'x'.repeat(300 * 1024) }, { key: 'wide-words-1' }), (e) => e.status === 413);
 });
 
+test('a notice.arrived whose item names carry very long types is kept to short names and fits (civicsmith provenance 2222, 11 Dec)', async () => {
+  const c = w('bignotice');
+  const items = Array.from({ length: 50 }, (_, i) => `item${i}: ${'{ a: string; '.repeat(450)}}`);
+  const body = { module: 'case-disclosures', provider: 'provenance', pr: 2222, items, places: ['src/x.mjs:1'] };
+  assert.ok(JSON.stringify(body).length > 262144);
+  const a = await c.append('notice.arrived', body, { key: 'notice.arrived:2222:provenance:case-disclosures:aa' });
+  assert.equal(a.duplicate, false);
+  // the same event sent again is a duplicate, not a conflict
+  assert.equal((await c.append('notice.arrived', body, { key: 'notice.arrived:2222:provenance:case-disclosures:aa' })).duplicate, true);
+  const [ev] = (await c.events({ after: 0 })).filter((e) => e.kind === 'notice.arrived');
+  assert.equal(ev.body.items.length, 50);
+  assert.ok(ev.body.items.every((x) => x.length <= 501));
+  assert.ok(ev.body.items[0].startsWith('item0: { a: string;'));
+  assert.deepEqual(ev.body.places, ['src/x.mjs:1']);
+  // a short notice is stored as sent
+  await c.append('notice.arrived', { module: 'm', provider: 'p', pr: 3, items: ['x'], places: [] }, { key: 'notice.arrived:3:p:m:bb' });
+  assert.deepEqual((await c.events({ after: 0 })).filter((e) => e.kind === 'notice.arrived')[1].body.items, ['x']);
+});
+
 test('clock: the object stamps time; a writer may not give one; an import key may (a replay)', async () => {
   const before = Date.now();
   const a = await w('clock').append('slots.set', { number: 2 });
