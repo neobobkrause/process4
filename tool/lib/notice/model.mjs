@@ -58,6 +58,15 @@ export function owner(entries, rel) {
 }
 
 /**
+ * The files a module's items are read from: its code files, and its interface files under its tests (a helper for other
+ * modules' tests, build text 2, section 3). The listing is made over the interface files (build text 2b, section 6), and
+ * an item's means from the code it is written in; drawn from the code files alone, such a helper's exports were in no
+ * listing, and a change to one told no one (civicsmith, 11 Dec 2026: pdf-worker's test/subject.mjs).
+ * @param mod a module of loadTree
+ */
+export const itemFiles = (mod) => [...mod.src, ...mod.public.filter((f) => !mod.src.includes(f))];
+
+/**
  * Loads a product folder (a working tree, or a commit written out).
  * @param {string} root the folder that holds process.json
  */

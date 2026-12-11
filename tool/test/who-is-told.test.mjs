@@ -7,7 +7,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { notifyCmd } from '../lib/notify.mjs';
+import { listingOf, notifyCmd } from '../lib/notify.mjs';
 import { notice, noticeText } from '../lib/notice/notice.mjs';
 import { check } from '../lib/notice/check.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
@@ -686,4 +686,28 @@ test('a type error a changed type makes in another file of the user, holding no 
   const failed = notice(B3, A3, 'dates');
   assert.deepEqual(failed.told.map((t) => t.user), ['orders', 'carry']);
   assert.equal(failed.stillTypeChecks, undefined);
+});
+
+// civicsmith (11 Dec 2026, pdf-worker's test/subject.mjs): a helper for other modules' tests is an interface file (build
+// text 2, section 3) and the listing is made over the interface files (build text 2b, section 6); the means were read
+// from the code files alone, so such a helper's exports were in no listing, and a change to one told no one.
+test('a helper for other modules\' tests that its module lists in `public` is in its listing, and a change to it tells its users', () => {
+  const SUBJECT = (t, v) => `/** @type {${t}} */\nexport const BUNDLE = ${v};\n/** @param {string} s @returns {string} */\nexport function mk(s) { return s; }\n`;
+  const f = withUsesFiles(files({
+    'process/modules/dates.json': entry('dates', { public: ['src/dates/index.mjs', 'test/dates/subject.mjs'] }),
+    'test/dates/subject.mjs': SUBJECT('string', "'a'"),
+    'test/orders/orders.test.mjs': "import { test } from 'node:test';\nimport { BUNDLE, mk } from '../dates/subject.mjs';\n/** @type {string} */\nconst s = BUNDLE;\ntest('orders > uses the bundle', () => { void s; void mk('a'); });\n",
+  }));
+  const [b] = sides(f, f);
+  assert.deepEqual(Object.keys(listingOf(loadTree(b), 'dates').entries).sort(), ['BUNDLE', 'formatDay', 'mk', 'parseDay']);
+  assert.deepEqual(f['process/modules/orders.uses.json'].outside, []);
+  // its stated type changed: its user is told, as for any item
+  const [b1, a1] = sides(f, { ...f, 'test/dates/subject.mjs': SUBJECT('number', '1') });
+  const r = notice(b1, a1, 'dates');
+  assert.deepEqual(r.changed.map((c) => `${c.item}: ${c.changes}`), ['BUNDLE: hands back differently']);
+  assert.deepEqual(r.told.map((t) => t.user), ['orders']);
+  // a constant's value within its stated type tells no one; nor does a change to the helper the code items do not reach
+  const [b2, a2] = sides(f, { ...f, 'test/dates/subject.mjs': SUBJECT('string', "'b'") });
+  assert.deepEqual(notice(b2, a2, 'dates').told, []);
+  assert.deepEqual(notice(b2, a2, 'dates').changed.filter((c) => c.item !== 'BUNDLE'), []);
 });
