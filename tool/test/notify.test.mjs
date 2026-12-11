@@ -1553,6 +1553,27 @@ test('a module with no uses file yet whose conversion has not merged is not told
   }
 });
 
+test('a conversion\'s merge keeps a notice from a merge after its own: its notify run late does not clear it (civicsmith screens-daily, 10 Dec)', () => {
+  const root = makeRepo(productFiles());
+  const gh = fakeGitHub();
+  const { records } = create(gh, 'o/product', ['waiting-work'], () => {});
+  const work = [
+    { module: 'dates', kind: 'notice', from: 'orders', merged: 5 },
+    { module: 'dates', kind: 'notice', from: 'report', merged: 9 },
+  ];
+  gh.editComment('o/product', records['waiting-work'].id, block(mark('waiting-work'), { work }));
+  mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
+  gh.addComment('o/product', 7, block(JOB_MARK, { module: 'dates', work: ['conversion'], kind: 'conversion' }));
+  const at = Date.parse(gh.getPR('o/product', 7).merged_at);
+  gh.s.prs.push({ number: 5, state: 'closed', merged_at: new Date(at - 3600e3).toISOString(), head: { ref: 'job/orders.1', sha: 'a'.repeat(40) }, base: { ref: 'tranche' } });
+  gh.s.prs.push({ number: 9, state: 'closed', merged_at: new Date(at + 3600e3).toISOString(), head: { ref: 'job/report.1', sha: 'b'.repeat(40) }, base: { ref: 'tranche' } });
+  const { ctx, out } = ctxFor(root, gh);
+  assert.equal(notifyCmd(ctx, 7), 0);
+  assert.deepEqual(waitingWork(gh).work, [work[1]]);
+  assert.match(out.join('\n'), /1 notice\(s\) waiting for dates cleared, as its conversion \(pull request 7\) merged: notice from orders \(pull request 5\)/);
+  assert.match(out.join('\n'), /1 notice\(s\) for dates from merges after its conversion \(pull request 7\) kept: notice from report \(pull request 9\)/);
+});
+
 test('a conversion\'s merge clears every notice waiting for its module, in one rewrite, and nothing else; with none waiting nothing is written', () => {
   const root = makeRepo(productFiles());
   const gh = fakeGitHub();
