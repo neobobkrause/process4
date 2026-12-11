@@ -328,11 +328,14 @@ export class P4StateProduct extends DurableObject {
     const text = JSON.stringify(kept);
     if (text.length > maxBody(kind)) return json({ error: `the body is ${text.length} bytes; at most ${maxBody(kind)}` }, 413);
     const hash = await sha256(JSON.stringify([kind, text, actor]));
+    // A notice.arrived recorded before its names were kept short holds the hash of the text as sent: a re-send of the same
+    // event is a duplicate under either form (civicsmith notify 2222's re-run, 11 Dec).
+    const sentHash = kept === body ? hash : await sha256(JSON.stringify([kind, JSON.stringify(body), actor]));
     // From here to the end nothing awaits: the check, the insert, the fold and the snapshot are one synchronous step,
     // which the object runs alone, so concurrent writers cannot interleave inside it.
     const had = this.sql.exec('SELECT seq, at, hash, kind, body FROM events WHERE key = ?', key).toArray()[0];
     if (had && had.hash !== hash && sameOpening(had, kind, body)) return json({ seq: had.seq, at: had.at, duplicate: true });
-    if (had) return had.hash === hash ? json({ seq: had.seq, at: had.at, duplicate: true }) : json({ error: `key ${key} was used for a different event (seq ${had.seq})` }, 409);
+    if (had) return had.hash === hash || had.hash === sentHash ? json({ seq: had.seq, at: had.at, duplicate: true }) : json({ error: `key ${key} was used for a different event (seq ${had.seq})` }, 409);
     // A record write may name the version of the record it was made from (`base`: the seq of the record's last write, 0 for a
     // record never written). Where the record has moved on since, the write is refused and nothing is written: the writer read
     // an older copy, and writing it whole would drop what was written between (civicsmith, 10 Dec: 54 notice entries lost to a
