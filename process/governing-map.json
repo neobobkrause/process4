@@ -142,12 +142,12 @@
       "path": "build/02c-the-coding-standard.md",
       "group": "build",
       "kind": "section",
-      "bytes": 16985,
+      "bytes": 16980,
       "header": {
-        "lines": 92,
+        "lines": 93,
         "last": "10. The coding standard and the uses set"
       },
-      "lines": 92,
+      "lines": 93,
       "last_section": "10. The coding standard and the uses set",
       "homes": [
         {
@@ -3114,9 +3114,9 @@
       "path": "process/decisions/standard-reading.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4983,
+      "bytes": 6379,
       "header": null,
-      "lines": 49,
+      "lines": 62,
       "last_section": null,
       "homes": [
         {

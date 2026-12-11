@@ -47,7 +47,7 @@ sections are.
 ## Build text 2c
 
 `02c-the-coding-standard.md`: section 10 of build text 2.
-- 10. The coding standard (a reference; S1 to S13; R1 to R22, R9 not used; the checker's settings), the facility list, how each rule is read, the conversion and its table, the uses set's form (its `mock` uses, `packages` and `takesIn`).
+- 10. The coding standard (a reference; S1 to S13; R1 to R23, R9 not used; the checker's settings), the facility list, how each rule is read, the conversion and its table, the uses set's form (its `mock` uses, `packages` and `takesIn`).
 
 ## Build text 3
 
