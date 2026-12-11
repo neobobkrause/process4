@@ -37,6 +37,17 @@ row 288,713; `under` 2 items 76,700; 12 items 151,607; `*,^` 104,078; `hands` 26
 
 **Not measured or not addressed.** civicsmith itself. The extra reader run for the changed items (it works out the changed
 modules' means, which the notice works out again: its time shows as `the changed items found`). The `*,^` places are read
-as before (56,008 on civicsmith). The reader's type check (115 s) and peak memory (8.6 GB) are untouched. **Next thread:**
-`notice.mjs` checkedOf builds one checker program over every file of the product on each side (`makeStandardProgram(
-tree.allFiles)`) to check a few told users; a program over the users' files and what they import would be far smaller.
+as before (56,008 on civicsmith).
+
+**The reader's type check (11 Dec).** Seen: `notify 2256`, type check 100 s after side + 99 s before (1,991 files of 75 modules), peak 10.1 GB. **Cause** (`notice.mjs` checkedOf): one checker program
+over every file of each side, both kept for the run. **Change**: a program for one checked module at a time, its files, what
+they import (the reader follows imports itself) and every file that may reach it unimported (a script, `declare global` or
+`module`, a reference directive, any `globalThis`: globalReach; over a quarter of the files such, the whole program as
+before). **Proof** (`notify-typecheck-proof.mjs`; `notice-typecheck-program.test.mjs` for the unimported files): all 300
+changes of both proof products, whole program against narrow: the same 290 not-told entries (154 change-and-module pairs), the same told and
+reasons (1 kept reason cites another new error); every module's findings the same but where the whole program writes a
+union's members in another order (the narrow program finds no such false change). **Synthetic measure**
+(`notify-typecheck-measure.mjs`; not civicsmith): 200 modules, 4,000 files, 75 users checked: 20.6 s, 2.1 GB before; 16.6 s,
+1.1 GB after. 10 users: 10.2 s, 1.8 GB; 3.6 s, 0.3 GB. 8,000 files, 75 users: 44.0 s, 4.3 GB; 32.6 s, 1.8 GB. Checking the
+users' own files stays (11 s of the 20 s): where most modules are checked, the time falls less than the memory.
+**OPEN:** measure on civicsmith.
