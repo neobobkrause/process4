@@ -143,6 +143,12 @@
 // that found nothing to change (job.closed {pr, nothing_to_change: true}, which the tool sends from 9 Dec under a key of its
 // own) answers the notice its job took (notice_open), and marks a job a plain close already ended; a log with none folds as
 // before.
+// (v19, unchanged) ARCH's block in the round record (10 Dec; civicsmith's plane, pull request 2204): an entry `blocked` with no
+// `by` for a module's running job takes the job to held-flaw, freeing its slot, as the tool reads the entry (archBlocks below);
+// the entry gone, the job goes on. A round record with no such entry for a running job changes no job row and moves nothing, so
+// a log without one folds as before (civicsmith's trimmed log folds unchanged: compat-civicsmith.test.mjs). No version bump:
+// a refold of civicsmith's log (about 900 MB) is not paid for it. So an object keeps the state it folded before this change
+// until its round record is written again with the entry; a later refold reads the round records already in the log this way.
 import { step } from './transition.mjs';
 import { applyIface, ifaceValid } from './iface.mjs';
 import { applyCarried, applyReasons, carriedEnded, carriedValid, clearedValid, reasonsValid } from './noticereasons.mjs';
@@ -484,6 +490,43 @@ function endBlocks(s, module, at) {
   return unblocked; // the prs whose block just ended (derived-unblock), so the machine can take each dependent back to in-progress
 }
 
+// ARCH's block in the round record (design part 4 §10: a job ARCH holds as a design question is recorded blocked in the round
+// record, its slot freed; build text 5 §2: a module's state there is `blocked`, with `by` only where the job's own record names
+// a module). The tool reads an entry `blocked` with no `by` as the module's open job blocked (round.mjs archBlocked), so the
+// store does too: when ARCH writes such an entry, a running job (in-progress / ready-to-merge) with no block of its own goes to
+// held-flaw and frees its slot, as the third failed run does; when the entry goes, or names another state, the job goes on
+// (in-progress, or ready-to-merge where its pass stands), as at a block's end; ARCH's restart (job.opened) or the job's own
+// unblock ends the hold too. Only a change of the job's entry acts (j.arch_seen, the entry last read; absent where none was),
+// so the round record rewritten with the same entry, or with the tool's echo of a held-flaw it read from the store, moves
+// nothing. An entry naming another pull request than the module's open job is not that job's. A log whose round records hold
+// no such entry for a running job folds as before: no job row gains a field.
+const noBy = (by) => by == null || (Array.isArray(by) && by.length === 0) || by === '';
+function archBlocks(s, ev, entries) {
+  const held = new Map();
+  for (const e of entries) if (e && typeof e.module === 'string' && e.state === 'blocked' && noBy(e.by)) held.set(e.module, e);
+  for (const j of Object.values(s.jobs)) {
+    if (j.state !== 'open') continue;
+    const e = held.get(j.module);
+    const mine = e && (e.pull_request == null || String(e.pull_request) === String(j.pr)) ? e : null;
+    const sig = mine ? JSON.stringify([mine.pull_request ?? null, mine.why ?? null]) : null;
+    if ((j.arch_seen ?? null) === sig) continue;
+    if (sig) j.arch_seen = sig; else delete j.arch_seen;
+    const m = s.modules[j.module];
+    if (mine) {
+      if (j.arch_held) { j.arch_held.why = typeof mine.why === 'string' ? mine.why : ''; continue; }
+      if (j.blocked || !m || !SLOT_STATES.has(m.build_state)) continue; // its own block holds, or it holds no slot
+      j.arch_held = { at: ev.at, why: typeof mine.why === 'string' ? mine.why : '' };
+      routeStep(s, j.module, 'arch.held', { pr: j.pr }, {}, ev, j.pr);
+    } else if (j.arch_held) archReleased(s, j, ev);
+  }
+}
+// ARCH's hold ends: the job goes on where it is still held-flaw (its pass standing or not), and the hold is forgotten.
+function archReleased(s, j, ev) {
+  delete j.arch_held;
+  const m = s.modules[j.module];
+  if (m && m.build_state === 'held-flaw') routeStep(s, j.module, 'arch.released', { pr: j.pr }, { pass_stands: standsFor(s, j) }, ev, j.pr);
+}
+
 // The gating kinds a charter and a purpose share (no new gating kind is added; a human purpose maps onto one of these).
 const CHARTER_KINDS = ['first-n', 'conversions-only', 'ordinary'];
 
@@ -661,6 +704,7 @@ export function apply(s, ev) {
         // The pr is already live: flag, do NOT wipe the row (unlike the old reducer which overwrote it). The module machine
         // records a reopen-live-pr flag (in-progress / ready-to-merge) or parks it (frozen / settled).
         if (s.modules[existing.module]) routeStep(s, existing.module, 'job.opened', b, { kind: existing.kind }, ev, b.pr);
+        delete existing.arch_held; // ARCH restarted the work it held (held-flaw -> in-progress)
         break;
       }
       // Apply any metadata (kind/starter/session/mergedby) that arrived before this open, then clear the queue.
@@ -783,6 +827,7 @@ export function apply(s, ev) {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
       if (b.from_record && !j.blocked) break; // v18: reconcile's repair of a lost unblock; nothing to end here
+      if (j.arch_held && !j.blocked) { archReleased(s, j, ev); break; } // the job goes on from ARCH's round-record hold
       endBlock(j);
       delete j.again; // part 3: ARCH ended the work's hold; the job goes on in its own session (absent without the rule)
       if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: doneOf(s, j.module), pass_stands: passStands(j), ...markCond(s, j) }, ev, b.pr);
@@ -939,6 +984,8 @@ export function apply(s, ev) {
             if (j && j.again && typeof e.restarted === 'string' && ms(e.restarted) >= ms(j.again)) delete j.again;
           }
         }
+        // ARCH's block (an entry `blocked` with no `by`), as the tool reads it (round.mjs archBlocked): see archBlocks below
+        archBlocks(s, ev, r && Array.isArray(r.modules) ? r.modules : []);
       }
       break;
     }

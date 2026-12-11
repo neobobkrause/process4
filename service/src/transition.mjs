@@ -61,6 +61,9 @@ export const TRANSITION_KINDS = new Set([
   'notice.arrived', 'requirement.changed', 'test.evolved', 'walk.flaw',
   'module.split', 'test.moved', 'iface.changed-by-job', 'providerref.changed',
   'round.advanced',
+  // ARCH's block recorded in the round record (an entry `blocked` with no `by`), folded by the reducer from record.put 'round':
+  // the running job frees its slot as a design question with ARCH (held-flaw), and goes on when ARCH's entry goes.
+  'arch.held', 'arch.released',
 ]);
 
 export const initialFields = () => ({ own_fail_count: 0, reentry_pending: false, notice_open: false });
@@ -213,6 +216,7 @@ export function step(buildState, fields0, event, conditions = {}) {
         : failRun()),
       'job.ready': standsOrRuns, 'job.head': standsOrRuns, // part 2: the mark or the head that completes a standing pass
       'job.blocked': () => ({ to: 'blocked-provider', effects: [fx('free-slot')] }),
+      'arch.held': () => ({ to: 'held-flaw', effects: [fx('free-slot')] }), // ARCH recorded it blocked in the round record
       'job.unblocked': () => ({}), // v17: an unblock after its block already ended (a provider merged): benign
       'notice.arrived': () => ({ fields: F({ notice_open: true }) }), // invalidates any prior pass
       'requirement.changed': () => ({}),
@@ -254,6 +258,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       // job goes on (as a block's end), its count restarted, instead of needs-work with the job still open (simulator G7).
       'job.unblocked': () => (marks ? { ...standsOrRuns(), fields: F({ own_fail_count: 0 }) } : done ? { to: 'settled' } : { to: 'needs-work' }),
       'job.ready': record, 'job.head': record, // part 2: held with ARCH; recorded
+      'arch.released': () => blockEnds(), // ARCH's round entry went: the job goes on, as at a block's end
       'walk.flaw': () => ({}),
       'requirement.changed': () => ({}),
       'notice.arrived': () => ({}),
@@ -275,6 +280,7 @@ export function step(buildState, fields0, event, conditions = {}) {
       // part 2: a new head the pass was not at takes the job back to running (in-progress holds its slot); the mark is recorded
       'job.head': () => (pass_stands ? {} : { to: 'in-progress' }), 'job.ready': record,
       'job.blocked': () => ({ to: 'blocked-provider', effects: [fx('free-slot')] }),
+      'arch.held': () => ({ to: 'held-flaw', effects: [fx('free-slot')] }), // ARCH recorded it blocked in the round record
       'job.unblocked': () => ({}), // v17: an unblock after its block already ended: benign
       'job.closed': () => closeLanding(true), // a slot was held
       'module.split': () => splitTo(true),
