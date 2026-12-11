@@ -391,24 +391,76 @@ const TYPE_ONLY = new WeakSet();
 const UNCHECKED = new Set(['mock', 'operation by name', 'table', 'file', 'marked copy', 'throw', 'catch']);
 
 /**
- * The type checker's errors in one module's files (code and tests) on one side, each { file, line, text, key }: one
- * program of the standard reading over all the product's files on that side, made once and kept with the side, its
- * files' errors asked file by file.
+ * The type checker's errors in one module's files (code and tests) on one side, each { file, line, text, key }, its files'
+ * errors asked file by file and kept with the side. The program (checkedOf) is the standard reading of the module's own
+ * files, what they import (the reader follows every import, require, import() kind and reference itself), and every file
+ * of the side that may change what any file sees without being imported (globalReach), made for one module at a time.
+ * Until 11 Dec 2026 it was one program over every file of the side, kept for the whole run: on civicsmith, 100 s and 10 GB
+ * for the two sides (notify 2256). The narrower program reads the module's files as the whole one did: a file's errors and
+ * kinds depend only on what it imports and on the global scope, and every file that can put a name in the global scope or
+ * add to another module (a script, `declare global`, `declare module`, a reference, globalThis) is read beside it
+ * (proof: test/notify-typecheck-proof.mjs: on every change of both proof products, the same modules not told and the same
+ * told; measure: test/notify-typecheck-measure.mjs).
  */
-const CHECKED = new WeakMap(); // tree -> { program, byFile, checker, slots }
-function checkedOf(tree) {
-  if (!CHECKED.has(tree)) CHECKED.set(tree, { program: null, byFile: new Map() });
-  const k = CHECKED.get(tree);
-  k.program ??= makeStandardProgram(tree.allFiles);
+const CHECKED = new WeakMap(); // tree -> { module, program, checker, byFile, slots, global }
+let PROGRAM_HOW = 'narrow';
+/** The program the type check reads: 'narrow' (checkedOf), or 'full', every file of the side (the tool before 11 Dec 2026), for the proof and the measure. */
+export function typeCheckProgram(how) { PROGRAM_HOW = how; }
+
+/** Extensions the reader always reads as a module (NodeNext), a declaration file aside. */
+const MODULE_BY_NAME = /\.(mjs|cjs|mts|cts)$/;
+/**
+ * Text that may reach past a module's own scope: a global or module augmentation, an ambient or UMD global declaration, a
+ * reference directive (a library or file for the whole program), and any mention of globalThis (the reader makes a global
+ * of `globalThis.x = …`, `globalThis['x'] = …` and `Object.defineProperty(globalThis, 'x', …)` in a module; not of the
+ * same through `global`, `window`, `self` or a copy of globalThis, 11 Dec 2026, reader 5.6.3).
+ */
+const REACHES = /\bdeclare\s+(global|module|namespace)\b|\bexport\s+as\s+namespace\b|\/\/\/\s*<(reference|amd)|\bglobalThis\b/;
+/**
+ * The files of a side that may change what another file sees without being imported by it: every file not certainly a
+ * module (a script's declarations are global), and every module whose text REACHES. Conservative: a file read here
+ * needlessly costs time only.
+ */
+function globalReach(tree) {
+  loadReader();
+  const out = [];
+  for (const f of tree.allFiles) {
+    let text;
+    try { text = fs.readFileSync(f, 'utf8'); } catch { out.push(f); continue; }
+    if (REACHES.test(text)) { out.push(f); continue; }
+    if (MODULE_BY_NAME.test(f) && !/\.d\.[mc]ts$/.test(f)) continue;
+    // another kind of file is a module where it imports or exports; a CommonJS one, or one a package makes a module, is read as a script here
+    if (!ts.isExternalModule(ts.createSourceFile(f, text, ts.ScriptTarget.ES2022, false))) out.push(f);
+  }
+  return out;
+}
+/** Where more than this share of a side's files reach its global scope, each module's program is near the whole one: the whole one is read, once. */
+const REACH_MOST = 0.25;
+function keptOf(tree) {
+  if (!CHECKED.has(tree)) CHECKED.set(tree, { module: null, program: null, checker: null, byFile: new Map() });
+  return CHECKED.get(tree);
+}
+function checkedOf(tree, moduleId) {
+  const k = keptOf(tree);
+  if (PROGRAM_HOW === 'full' || (k.global ??= globalReach(tree)).length > REACH_MOST * tree.allFiles.length) {
+    if (k.module !== '*') Object.assign(k, { module: '*', program: makeStandardProgram(tree.allFiles), checker: null });
+    return k;
+  }
+  if (k.module !== moduleId) {
+    const own = new Set(tree.byId.get(moduleId)?.files ?? []);
+    k.program = null; k.checker = null; // the last module's program goes before the next is made
+    Object.assign(k, { module: moduleId, program: makeStandardProgram([...own, ...k.global.filter((f) => !own.has(f))]) });
+  }
   return k;
 }
 function errorsIn(tree, moduleId) {
   const m = tree.byId.get(moduleId);
   if (!m) throw new Error(`${moduleId} is not on this side`);
-  const k = checkedOf(tree);
+  const k = keptOf(tree);
   const out = [];
   for (const f of m.files) {
     if (!k.byFile.has(f)) {
+      checkedOf(tree, moduleId);
       const sf = k.program.getSourceFile(f);
       if (!sf) throw new Error(`the checker did not read ${f}`);
       const file = path.relative(tree.root, f).split(path.sep).join('/');
@@ -468,12 +520,13 @@ const slotType = (full) => ({ type: full.slice(0, SLOT_TYPE_SHOWN), digest: crea
 function slotsIn(tree, moduleId) {
   const m = tree.byId.get(moduleId);
   if (!m) throw new Error(`${moduleId} is not on this side`);
-  const k = checkedOf(tree);
+  const k = keptOf(tree);
   k.slots ??= new Map();
-  const checker = (k.checker ??= k.program.getTypeChecker());
   const out = new Map();
   for (const f of m.files) {
     if (!k.slots.has(f)) {
+      checkedOf(tree, moduleId);
+      const checker = (k.checker ??= k.program.getTypeChecker());
       const sf = k.program.getSourceFile(f);
       if (!sf) throw new Error(`the checker did not read ${f}`);
       const slots = new Map();

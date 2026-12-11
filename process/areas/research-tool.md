@@ -26,7 +26,7 @@ Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (
 - **notify's time: the two reads of the uses data (10 Dec)** — `notify-time-10dec.md`: civicsmith's notify 2245 and 2221
   spent over half their 730 s and 1,005 s reading every row naming a changed module and those modules' whole sets. Built:
   the changed items first, then only the rows the notice can use; proved byte for byte on both proof products. **OPEN:
-  review, deploy the Worker first, measure on civicsmith; next, the reader's whole-product type check.**
+  review, deploy the Worker first, measure on civicsmith; 11 Dec, the type check narrowed, the same.**
 - **ARCH's fixed hour against a quiet fleet (10 Dec)** — `arch-hour-share-10dec.md`: civicsmith's ARCH waited 414 s and
   709 s to hand out jobs on its 350 an hour with no walking session or lane. Resolved ("Decision: the hourly write limit
   follows the sessions actually running, as the per-minute limits do"): the hour flexes to the live fleet, a job's 10 kept.
