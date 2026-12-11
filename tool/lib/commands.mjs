@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { CONFIG_FILE, fetchLine, loadConfig, loadModules, needConfig, ownerOf, readAt, requiredCheck, requirementsFile } from './config.mjs';
 import { block, parseBlock } from './github.mjs';
 import { NOTICE_LIMIT, jobBlockBodies, noticeReasons, writeJobBlock } from './noticecomments.mjs';
-import { firstReasons, guardReason, pointer, sendCarried, storeNotices } from './noticestore.mjs';
+import { STORE_GUARD, firstReasons, guardReason, pointer, sendCarried, storeNotices } from './noticestore.mjs';
 import {
   HANDOVER_MAX, PROCESS_RECORDS, PRODUCT_RECORDS, checkKey, laneRefusal, liveNotes,
   noteEnded, parseRecordFile, readRecords,
@@ -982,13 +982,37 @@ export function merge(ctx, n) {
   const expected = (words) => (/status check .* is expected/i.test(words) && !requiredRuns(ctx, pr.head.sha).length
     ? `${words}; no ${requiredCheck(ctx.root)} run exists on ${pr.head.sha.slice(0, 10)}: run ready ${n}, which starts it`
     : /status check .* is in progress/i.test(words) ? `${words}; the newest ${requiredCheck(ctx.root)} run on ${pr.head.sha.slice(0, 10)} has not ended (a pass while it was a draft checked nothing): run merge ${n} again once results ${n} says passed` : words);
+  // A refusal while that run is in progress: merge waits for it to end (up to ten minutes, saying so) and asks once more; the
+  // run must still pass, as GitHub's rule, which the tool does not repeat (the owner's decision of 11 December 2026).
   let r;
-  try { r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`); }
-  catch (e) { if (e instanceof Fail) fail(expected(e.message)); throw e; }
-  if (!r?.merged) fail(`GitHub did not merge pull request ${n}: ${expected(r?.message || 'no answer')}`);
+  let refused = null;
+  const ask = () => {
+    try { r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`); refused = r?.merged ? null : { words: r?.message || 'no answer' }; }
+    catch (e) { if (!(e instanceof Fail)) throw e; refused = { words: e.message, thrown: true }; }
+  };
+  ask();
+  if (refused && /status check .* is in progress/i.test(refused.words) && runEnds(ctx, pr.head.sha)) ask();
+  if (refused) fail(refused.thrown ? expected(refused.words) : `GitHub did not merge pull request ${n}: ${expected(refused.words)}`);
   ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
   mergeFacts(ctx, pr, r.sha, `merged pull request ${n} on GitHub`, records);
   return 0;
+}
+
+// Whether the newest required run on the head ends within MERGE_RUN_WAIT, read every MERGE_RUN_POLL; said as it waits.
+const MERGE_RUN_WAIT = 600000;
+const MERGE_RUN_POLL = 30000;
+function runEnds(ctx, head) {
+  const name = `the newest ${requiredCheck(ctx.root)} run on ${head.slice(0, 10)}`;
+  const until = ctx.nowMs() + MERGE_RUN_WAIT;
+  for (let said = false; ; said = true) {
+    const run = requiredRuns(ctx, head)[0];
+    if (!run) return false;
+    if (run.status === 'completed') { ctx.log(`${name} has ended (${run.conclusion}); asking GitHub once more`); return true; }
+    if (!said) ctx.log(`${name} is in progress: waiting for it to end (up to ten minutes), then asking GitHub once more`);
+    const left = until - ctx.nowMs();
+    if (left <= 0) { ctx.log(`${name} has not ended in ten minutes`); return false; }
+    ctx.wait(Math.min(MERGE_RUN_POLL, left));
+  }
 }
 
 // The merge's facts in the store (a no-op where none is configured; not recorded, the command fails: decision 6). job.merged
@@ -1141,14 +1165,16 @@ export function close(ctx, n, a) {
   // command could not record and owes a re-run of would be lost with the pull request, as the job runs nothing on it after.
   // Whether the job found nothing to change, as its record says (this close's flag wrote it just now, or an earlier one did).
   let nothing = why !== undefined;
-  if (JOB.test(pr.head?.ref || '') && serviceOn(loadConfig(ctx.root) || {})) {
-    const comments = ctx.gh.comments(ctx.slug, n);
+  const jobModule = pr.head?.ref?.match(JOB)?.[1];
+  const comments = jobModule ? ctx.gh.comments(ctx.slug, n) : [];
+  const jr = jobModule ? jobRecordOf(comments) : null;
+  nothing ||= !!jr?.data?.nothing_to_change;
+  if (jobModule && serviceOn(loadConfig(ctx.root) || {})) {
     const now = ctx.gh.getPR(ctx.slug, n) || pr;
-    const jr = jobRecordOf(comments);
-    nothing ||= !!jr?.data?.nothing_to_change;
     const r = sendJobFacts(ctx, jobOwnFacts(now, { jobRecord: jr, testRecord: testRecordOf(comments)?.data || null }));
     if (r.sent) ctx.log(`recorded ${r.sent} fact(s) of pull request ${n} the store lacked (its test run, head, mark or block, as GitHub holds them)`);
   }
+  if (jobModule && !nothing) noticesBack(ctx, n, jobModule, jobBlockOf(comments)?.data);
   ctx.gh.closePR(ctx.slug, n);
   ctx.log(`closed pull request ${n} unmerged`);
   // The close of a job in the store where one is configured (a no-op otherwise; not recorded, the command fails: decision 6),
@@ -1156,6 +1182,26 @@ export function close(ctx, n, a) {
   if (pr.head?.ref?.match(JOB)) sendClosed(ctx, n, nothing, { did: `closed pull request ${n} on GitHub` });
   sendUsesClosed(ctx, pr.head?.ref, n, { did: `closed pull request ${n} on GitHub` });
   return 0;
+}
+
+// A job closed unmerged with no nothing-to-change record answered none of the notices it carried (the owner's decision of 11
+// December 2026): before the close, each its block names (`notices`, or a work line of a block from before `notices`) goes
+// back into the waiting work, in the form notify writes it, for the module's next job; a re-run rewrites the same entries. A
+// store pointer names a set the store keeps (a plain close leaves a job's sets standing); an entry of the comment form carries
+// the block's own reasons inline, all of them for each notice (a reason does not say which notice brought it: more tests,
+// never fewer), as the notice comments on the merged pull request hold none for a module told while its job was open; with
+// none inline, the entry names the notice alone, and `open` reads the comments.
+function noticesBack(ctx, n, module, data) {
+  const named = (Array.isArray(data?.notices) ? data.notices : []).filter((x) => x?.from && Number(x.merged));
+  const lines = (data?.work || []).map((l) => /^notice from (\S+) \(pull request (\d+)\)$/.exec(l)).filter(Boolean)
+    .map(([, from, merged]) => ({ from, merged: Number(merged) })).filter((l) => !named.some((x) => x.from === l.from && Number(x.merged) === l.merged));
+  if (!named.length && !lines.length) return;
+  const inline = (Array.isArray(data.uses) ? data.uses : []).filter((r) => r?.whole !== STORE_GUARD);
+  const back = [...named, ...lines].map((x) => (x.store === true ? { module, kind: 'notice', ...pointer(x.from, x.merged, x) }
+    : { module, kind: 'notice', from: x.from, merged: Number(x.merged), ...(inline.length ? { uses: inline } : {}) }));
+  const same = (w) => w.kind === 'notice' && w.module === module && back.some((b) => b.from === w.from && b.merged === Number(w.merged));
+  recordStore(ctx).update('waiting-work', (had) => ({ ...had, work: [...(had.work || []).filter((w) => !same(w)), ...back] }), { did: `pull request ${n} is not closed` });
+  ctx.log(`waiting work: ${back.map((w) => `${module} (notice from ${w.from}, pull request ${w.merged})`).join(', ')}; pull request ${n} closes without answering them, so they wait for ${module}'s next job`);
 }
 
 /**
