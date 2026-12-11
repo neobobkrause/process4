@@ -30,3 +30,6 @@ Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (
 - **ARCH's fixed hour against a quiet fleet (10 Dec)** — `arch-hour-share-10dec.md`: civicsmith's ARCH waited 414 s and
   709 s to hand out jobs on its 350 an hour with no walking session or lane. Resolved ("Decision: the hourly write limit
   follows the sessions actually running, as the per-minute limits do"): the hour flexes to the live fleet, a job's 10 kept.
+- **The pacer over-cautious; notices as GitHub jobs (11 Dec)** — `pacer-overcaution-11dec.md`: ARCH waited 830-917 s on
+  its 412 an hour with GitHub refusing nothing; a charge of 10 per job opened and per-role slices, not GitHub limits, held it;
+  notices answered by whole GitHub jobs. **OPEN: P1 and N1 with the owner.**

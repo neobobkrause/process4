@@ -1929,9 +1929,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 3067,
+      "bytes": 3393,
       "header": null,
-      "lines": 32,
+      "lines": 35,
       "last_section": null,
       "homes": [
         {
@@ -1978,6 +1978,11 @@
           "subject": "**ARCH's fixed hour against a quiet fleet (10",
           "line": 30,
           "key": "process/areas/research-tool.md§arch s fixed hour against a quiet fleet"
+        },
+        {
+          "subject": "**The pacer over-cautious; notices as GitHub jobs (11",
+          "line": 33,
+          "key": "process/areas/research-tool.md§the pacer over cautious notices as github jobs"
         }
       ]
     },
