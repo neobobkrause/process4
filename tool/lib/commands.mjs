@@ -623,7 +623,8 @@ export function open(ctx, a) {
   }
   needConfig(ctx.root);
   // ARCH's hour holds the account's (K3): each job it opens counts JOB_CHARGE in it, kept on this machine only; where
-  // the hour has no room, the opening waits for it.
+  // the hour has no room, the opening waits for it. Where the product's write lease is in use this takes nothing: the job's
+  // own writes take their own leases (pace.mjs).
   if (roleOf(ctx) === 'arch') paceFor(ctx, 'charge');
   git(['fetch', '-q', 'origin', `refs/heads/${base}`], { cwd: ctx.root });
   const store = recordStore(ctx);
@@ -1382,7 +1383,7 @@ function nextJobViaService(ctx, cfg) {
 
 // 9. next-job: one job for each call. Rewrites the round record and prints what open needs.
 export function nextJob(ctx) {
-  // ARCH's hour spent (K3): it waits for room for one more job's charge before handing one out.
+  // ARCH's hour spent (K3): it waits for room for one more job's charge before handing one out (nothing, under the write lease).
   if (roleOf(ctx) === 'arch') paceFor(ctx, 'room');
   // On the state-service backend the store's charter gates the pick; the GitHub path below gates nothing (same selector).
   const cfg = loadConfig(ctx.root) || {};

@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branch, jobText, merge, nextJob, open, stateWrite } from '../lib/commands.mjs';
-import { BUDGET, JOB_CHARGE, SHARES, STOPPED_SHARES, flexedShare, note, paceState, roleFor, roomAt, setBulk, setLiveProbe, setPushLeaseProbe, setStopProbe, sharesFor, take } from '../lib/pace.mjs';
+import { BUDGET, JOB_CHARGE, SHARES, STOPPED_SHARES, flexedShare, note, paceState, roleFor, roomAt, setBulk, setLiveProbe, setPushLeaseProbe, setStopProbe, setWriteLeaseProbe, sharesFor, take, writeLeaseInUse } from '../lib/pace.mjs';
 import { liveFleet } from '../p4.mjs';
-import { servicePushLease } from '../lib/stateservice.mjs';
+import { servicePushLease, serviceSetWriteReserve, serviceWriteLease, serviceWritePool } from '../lib/stateservice.mjs';
 import { mergedKinds } from '../lib/round.mjs';
 import { mark, readRecords, writeRecord } from '../lib/state.mjs';
 import { Fail, git, makeGh, methodOf } from '../lib/util.mjs';
@@ -715,4 +715,184 @@ test('push lease: the client posts the repository and role to the product\'s pus
   assert.deepEqual(calls[0][2].body, { slug: 'o/a', role: 'coordinator' });
   assert.equal(calls[0][2].method, 'POST');
   assert.ok(calls[0][2].timeoutMs <= 3000);
+});
+
+// The write lease (P1 of the pacer review, 11 Dec 2026): where the product's state service counts the product's content
+// writes against GitHub's 500 an hour and 80 a minute (95%: 475 and 76), a write takes a lease from it instead of the role's
+// minute and hour shares, and ARCH's charge for a job it opens takes nothing; the machine's second between writes, its points,
+// the primary limit and a secondary refusal still hold. On any failure of the service the shares hold, exactly as before.
+const write = (c, f, role = 'job') => take({ kind: 'write', role, file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+const WRITE_WHY = "the product's write lease (GitHub's 500 an hour and 80 a minute, 95%, shared by its sessions)";
+
+test('write lease: a granted lease writes past the role\'s minute and hour shares, a second apart, each write recorded on the machine', () => {
+  try {
+    const asked = [];
+    setWriteLeaseProbe((q) => { asked.push(q); return { go: true }; });
+    const c = clock();
+    const f = file();
+    // the coordinator's static shares are 4 a minute and 19 an hour; its hour is spent by writes half an hour ago, yet eight
+    // writes go one second apart (its 43 REST points a minute, which the lease leaves as they are, hold eight writes)
+    writeFileSync(f, JSON.stringify({ writes: Array.from({ length: SHARES.coordinator.hour }, () => T0 - 30 * 60000) }));
+    for (let i = 0; i < 8; i++) write(c, f, 'coordinator');
+    assert.deepEqual(c.waits, Array.from({ length: 7 }, () => 1000));
+    assert.deepEqual(asked, Array.from({ length: 8 }, () => ({ role: 'coordinator' })));
+    assert.deepEqual(paceState(f).writes.filter((t) => t >= T0).map((t) => (t - T0) / 1000), Array.from({ length: 8 }, (_, i) => i));
+    assert.equal(paceState(f).points.reduce((n, [, w]) => n + w, 0), 40);
+    assert.deepEqual(c.said, []);
+    // the ninth waits for the coordinator's points, not for the lease
+    write(c, f, 'coordinator');
+    assert.equal(c.waits.at(-1), 53000);
+    assert.match(c.said[0], /the coordinator share of REST points/);
+    // a read asks nothing
+    take({ kind: 'read', role: 'coordinator', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    assert.equal(asked.length, 9);
+  } finally {
+    setWriteLeaseProbe(null);
+  }
+});
+
+test('write lease: a refused lease waits for the time the service names, saying so, then asks again and writes; past LONGEST it fails', () => {
+  try {
+    const answers = [{ go: false, retryAt: T0 + 45000, waitMs: 45000, hour: { granted: 475, cap: 475 } }, { go: true }];
+    let asked = 0;
+    setWriteLeaseProbe(() => answers[asked++]);
+    const c = clock();
+    const f = file();
+    write(c, f, 'arch');
+    assert.deepEqual(c.waits, [45000]);
+    assert.equal(asked, 2);
+    assert.deepEqual(c.said, [`p4: waiting 45 s for ${WRITE_WHY}`]);
+    assert.deepEqual(paceState(f).writes, [T0 + 45000]);
+    // a short refusal is asked again no sooner than 250 ms, and says nothing
+    asked = 0;
+    answers.splice(0, 2, { go: false, waitMs: 5 }, { go: true });
+    c.t += 2000;
+    write(c, f, 'arch');
+    assert.equal(c.waits.at(-1), 250);
+    assert.equal(c.said.length, 1);
+    setWriteLeaseProbe(() => ({ go: false, waitMs: 31 * 60000 }));
+    c.t += 2000;
+    assert.throws(() => write(c, f, 'arch'), (e) => e instanceof Fail && new RegExp(`${WRITE_WHY.replace(/[()]/g, '\\$&')} would take 31 minutes: run the command again after `).test(e.message));
+  } finally {
+    setWriteLeaseProbe(null);
+  }
+});
+
+test('write lease: the second between writes, GitHub\'s refusal and the primary limit still hold, and are waited for before the lease is asked', () => {
+  try {
+    const at = [];
+    const c = clock();
+    setWriteLeaseProbe(() => { at.push(c.t); return { go: true }; });
+    const f = file();
+    note({ file: f, nowMs: c.nowMs, notBefore: T0 + 120000 });
+    write(c, f, 'coordinator');
+    assert.equal(c.t, T0 + 120000);
+    assert.deepEqual(at, [T0 + 120000], 'no lease is held through the refusal\'s wait');
+    assert.match(c.said[0], /GitHub's refusal \(a secondary rate limit\) on this machine/);
+    note({ file: f, nowMs: c.nowMs, primaryUntil: c.t + 600000 });
+    write(c, f, 'coordinator');
+    assert.deepEqual(at, [T0 + 120000, T0 + 720000]);
+    assert.match(c.said[1], /GitHub's primary limit/);
+  } finally {
+    setWriteLeaseProbe(null);
+  }
+});
+
+test('write lease: with it in use ARCH\'s charge and next-job\'s room take and wait for nothing; once it fails they hold as before', () => {
+  try {
+    setWriteLeaseProbe(() => ({ go: true }));
+    const c = clock();
+    const f = file();
+    // ARCH's hour already full of charges: with the lease, room does not wait and a charge records nothing
+    writeFileSync(f, JSON.stringify({ charges: [[T0 - 40 * 60000, SHARES.arch.hour]] }));
+    take({ kind: 'room', role: 'arch', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    take({ kind: 'charge', role: 'arch', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    assert.deepEqual(c.waits, []);
+    assert.equal(paceState(f).charges.length, 1);
+    // the service fails: the write falls back to ARCH's hour, full of charges, and room and charge hold again
+    setWriteLeaseProbe(() => { throw new Fail('the state service did not answer'); });
+    assert.equal(writeLeaseInUse(), true);
+    const g = file();
+    write(c, g, 'arch');
+    assert.equal(writeLeaseInUse(), false);
+    take({ kind: 'charge', role: 'arch', file: g, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    assert.equal(paceState(g).charges.length, 1);
+    take({ kind: 'room', role: 'arch', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
+    assert.equal(c.t, T0 + 20 * 60000, 'room waits for the hour, as with no service');
+  } finally {
+    setWriteLeaseProbe(null);
+  }
+});
+
+test('write lease: any failure of the probe falls back to the role\'s shares, unchanged, and is not asked again', () => {
+  for (const broken of [() => { throw new Fail('the state service did not answer'); }, () => null, () => ({ go: 'yes' }), () => ({ go: false }), () => 'garbled']) {
+    try {
+      let asked = 0;
+      setWriteLeaseProbe(() => { asked++; return broken(); });
+      const c = clock();
+      const f = file();
+      for (let i = 0; i < 4; i++) write(c, f);
+      // the job's 3 a minute, a second apart: the fourth waits for the window, as with no service at all
+      assert.deepEqual(paceState(f).writes.map((t) => (t - T0) / 1000), [0, 1, 2, 60], String(broken));
+      assert.match(c.said[0], /^p4: waiting 58 s for the job share of content writes, 3 a minute on this machine$/);
+      assert.equal(asked, 1, 'a failed probe is not asked again by this command');
+    } finally {
+      setWriteLeaseProbe(null);
+    }
+  }
+  // a failure after a wait falls back too, and the shares see the writes the lease granted before it
+  try {
+    const answers = [{ go: true }, { go: true }, { go: true }, { go: false, waitMs: 30000 }];
+    let asked = 0;
+    setWriteLeaseProbe(() => { if (asked >= answers.length) throw new Error('gone'); return answers[asked++]; });
+    const c = clock();
+    const f = file();
+    for (let i = 0; i < 4; i++) write(c, f);
+    assert.deepEqual(paceState(f).writes.map((t) => (t - T0) / 1000), [0, 1, 2, 60]);
+    // the fourth waits its second, is refused for 30 s, then the service is gone: the job's minute holds it to T0 + 60 s
+    assert.deepEqual(c.waits, [1000, 1000, 1000, 30000, 27000]);
+  } finally {
+    setWriteLeaseProbe(null);
+  }
+});
+
+test('write lease: with no probe (the PROCESS repository, a product without a store) every write keeps its role\'s shares', () => {
+  setWriteLeaseProbe(null);
+  assert.equal(writeLeaseInUse(), false);
+  const c = clock();
+  const f = file();
+  for (let i = 0; i < 4; i++) write(c, f);
+  assert.deepEqual(paceState(f).writes.map((t) => (t - T0) / 1000), [0, 1, 2, 60]);
+});
+
+test('write lease: gh\'s every non-GET call asks the lease, through makeGh as a p4 command does; a GET asks nothing', () => {
+  try {
+    const asked = [];
+    setWriteLeaseProbe((q) => { asked.push(q); return { go: true }; });
+    const c = clock();
+    const f = file();
+    const gh = makeGh({ exec: () => ({ code: 0, stdout: headed(200, {}, '{}'), stderr: '' }), wait: c.wait, nowMs: c.nowMs, paceFile: f, role: 'job', say: c.say });
+    for (let i = 0; i < 5; i++) gh(['api', '-X', 'PATCH', 'repos/o/a/issues/comments/1', '-f', 'body=x']);
+    gh(['api', 'repos/o/a/pulls/1']);
+    assert.equal(asked.length, 5);
+    assert.deepEqual(paceState(f).writes.length, 5);
+    assert.deepEqual(c.waits, [1000, 1000, 1000, 1000]);
+  } finally {
+    setWriteLeaseProbe(null);
+  }
+});
+
+test('write lease and pool: the clients post the role (and session) to the product\'s routes, the lease with a short timeout', () => {
+  const calls = [];
+  const cfg = { state: { url: 'https://state.example', product: 'proddy' } };
+  const call = (...a) => { calls.push(a); return { go: true }; };
+  assert.deepEqual(serviceWriteLease(cfg, 'arch', { call, session: 'S1' }), { go: true });
+  assert.equal(calls[0][1], '/p/proddy/write-lease');
+  assert.deepEqual(calls[0][2].body, { kind: 'write', role: 'arch', session: 'S1' });
+  assert.equal(calls[0][2].method, 'POST');
+  assert.ok(calls[0][2].timeoutMs <= 3000);
+  serviceWritePool(cfg, { call });
+  assert.deepEqual([calls[1][1], calls[1][2].method], ['/p/proddy/write-pool', 'GET']);
+  serviceSetWriteReserve(cfg, 20, 'arch', { call });
+  assert.deepEqual([calls[2][1], calls[2][2].method, calls[2][2].body], ['/p/proddy/write-pool/reserve', 'POST', { for: 'arch', count: 20, role: 'arch' }]);
 });

@@ -223,6 +223,32 @@ export function servicePushLease(cfg, slug, role, { call = syncCall, session = n
   return call(cfg, `/p/${product}/push-lease`, { method: 'POST', body: { slug, role, ...(session ? { session } : {}) }, timeoutMs: PUSH_LEASE_TIMEOUT });
 }
 
+// Asks the product's state service for one content write to GitHub (POST /p/<product>/write-lease): the service counts every
+// real content write of the product's machines against GitHub's 500 an hour and 80 a minute (95%: 475 and 76), race-free
+// (pace.mjs, P1 of the pacer review of 11 Dec 2026). Answers { go: true, ... } or { go: false, retryAt, waitMs, ... }. Every
+// write waits on it, so the timeout is as short as a push lease's: a slow or absent service throws, and pace.mjs falls back to
+// the role's shares. Never spooled.
+export const WRITE_LEASE_TIMEOUT = PUSH_LEASE_TIMEOUT;
+export function serviceWriteLease(cfg, role, { call = syncCall, session = null } = {}) {
+  const { product } = base(cfg);
+  return call(cfg, `/p/${product}/write-lease`, { method: 'POST', body: { kind: 'write', role, ...(session ? { session } : {}) }, timeoutMs: WRITE_LEASE_TIMEOUT });
+}
+
+// The product's write pool as the service holds it (GET /p/<product>/write-pool): each window's cap, used and left, ARCH's
+// reserve, and the hour's writes by role and by session. A read.
+export function serviceWritePool(cfg, { call = syncCall } = {}) {
+  const { product } = base(cfg);
+  return call(cfg, `/p/${product}/write-pool`, { method: 'GET' });
+}
+
+// Sets ARCH's reserve of the hour (POST /p/<product>/write-pool/reserve): `count` of the hour's writes held back for ARCH's
+// own, so the other roles wait first as the pool nears its limit. Pacing, not a fact: no event, never spooled; a store that
+// does not answer fails the command.
+export function serviceSetWriteReserve(cfg, count, role, { call = syncCall, session = null } = {}) {
+  const { product } = base(cfg);
+  return call(cfg, `/p/${product}/write-pool/reserve`, { method: 'POST', body: { for: 'arch', count, role, ...(session ? { session } : {}) } });
+}
+
 // The whole event log, oldest first, read a page at a time (the service returns events with seq above `after`, at most
 // `limit`). Used by migration to export the log and to replay it; it reads, never writes. A page of large events can be
 // more than the service can answer at once (civicsmith's uses slices, 9 Dec: 1,000 from seq 7,000 failed with the Worker's
