@@ -36,6 +36,7 @@ import path from 'node:path';
 import { ts, loadReader, makeStandardProgram, forEachNode, typeText } from './ts.mjs';
 import { makeLister } from './listing.mjs';
 import { carrierOf } from './carriers.mjs';
+import { itemFiles } from './model.mjs';
 
 const BUILTIN = new Set(builtinModules);
 /** Members the language calls without the caller's text naming them (ToPrimitive, iteration, await, JSON). */
@@ -117,7 +118,7 @@ function shapeOf(node, isNested, keyOf) {
  * the means are made of. One program, one module.
  */
 function makeCode(program, checker, tree, mod) {
-  const own = new Set(mod.src);
+  const own = new Set(itemFiles(mod));
   const rel = (f) => path.relative(tree.root, f).split(path.sep).join('/');
   const pieces = [];
   const byNode = new Map();
@@ -129,7 +130,7 @@ function makeCode(program, checker, tree, mod) {
     byNode.set(node, p);
     return p;
   };
-  const sfs = mod.src.map((f) => program.getSourceFile(f)).filter(Boolean);
+  const sfs = [...own].map((f) => program.getSourceFile(f)).filter(Boolean);
   for (const sf of sfs) {
     for (const st of sf.statements) add(st, !ts.isFunctionDeclaration(st));
     forEachNode(sf, (n) => { if (n !== sf && (isFunctionPiece(n) || isClassPiece(n)) && !byNode.has(n)) add(n); });
@@ -966,7 +967,7 @@ export function moduleMeans(tree, moduleId) {
   loadReader();
   const mod = tree.byId.get(moduleId);
   if (!mod) throw new Error(`no module is named ${moduleId}`);
-  const program = makeStandardProgram(mod.src);
+  const program = makeStandardProgram(itemFiles(mod));
   const checker = program.getTypeChecker();
   const listing = makeLister(program, tree).list(mod);
   const code = makeCode(program, checker, tree, mod);
@@ -993,7 +994,7 @@ export function moduleMeans(tree, moduleId) {
     fills.get(e).add(p);
   }
   // A shorthand member ({ quote }) fills the member with a function declared elsewhere in the module.
-  for (const f of mod.src) {
+  for (const f of itemFiles(mod)) {
     const sf = program.getSourceFile(f);
     if (!sf) continue;
     forEachNode(sf, (n) => {

@@ -6,10 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ts, tagsOf, tagText, lineOf, docsOf, forEachNode } from './ts.mjs';
 import { makeCanon, memberKey } from './canon.mjs';
+import { itemFiles } from './model.mjs';
 
 /** Does the module carry interface comments at all? (Mechanical: any JSDoc tag that states a kind.) */
 export function hasInterfaceComments(mod) {
-  return mod.src.some((f) => /@(param|returns?|type|typedef|property|template|import)\s*[{\s]/.test(fs.readFileSync(f, 'utf8')));
+  return itemFiles(mod).some((f) => /@(param|returns?|type|typedef|property|template|import)\s*[{\s]/.test(fs.readFileSync(f, 'utf8')));
 }
 
 const newCtx = () => ({ kinds: new Map(), stack: [] });
@@ -236,7 +237,7 @@ export function makeLister(program, tree) {
       return best?.entry ?? null;
     };
     const delegations = [];
-    for (const f of mod.src) {
+    for (const f of itemFiles(mod)) {
       const sf = program.getSourceFile(f);
       if (!sf) continue;
       forEachNode(sf, (n) => {
