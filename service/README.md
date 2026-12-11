@@ -21,6 +21,15 @@ minute to one repository and a push answers with no rate-limit header, so the ob
 grants at most six in any 63.2 seconds (5.7 a minute, the 95 percent margin) per repository across all the product's machines (`{go: true}`, or `{go: false, retryAt,
 waitMs}`). The grants are kept in their own table, apart from the event log, and survive a restart.
 
+It counts the product's **content writes** the same way (`POST /p/<product>/write-lease`, `{kind: 'write', role,
+session?}`): GitHub takes 500 content-generating requests an hour and 80 a minute from the account as one total, so the
+object grants at most 447 in any sliding hour and 71 in any sliding minute (95 percent, less PROCESS's own 28 and 5) across all the product's machines,
+recording each grant's role and session (`{go: true}`, or `{go: false, retryAt, waitMs}`). `GET /p/<product>/write-pool`
+shows the pool: each window's cap, used and left, and the hour's grants by role and by session. ARCH may hold back up to
+half the hour for its own writes (`POST /p/<product>/write-pool/reserve`, `{for: 'arch', count, role: 'arch'}`; default
+0): a write of any other role is then refused once the hour reaches 447 less the reserve. Grants and reserve are kept in
+their own tables, apart from the event log, and survive a restart.
+
 Ported faithfully from the proven local prototype at
 `process/research/admin-tool-27nov/prototype/`; the logic is identical, with Cloudflare resource names made
 good-citizen (see below).

@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24100,
+      "bytes": 24025,
       "header": {
         "lines": 112,
         "last": "8. Not settled here"
@@ -1015,7 +1015,7 @@
       "path": "design/06-rules-permissions-and-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 4054,
+      "bytes": 3795,
       "header": {
         "lines": 30,
         "last": "6. A process fault"
@@ -1990,7 +1990,7 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5696,
+      "bytes": 5730,
       "header": null,
       "lines": 73,
       "last_section": null,
@@ -2046,9 +2046,9 @@
           "key": "process/decisions-index.md§archiving a superseded process session process archive md"
         },
         {
-          "subject": "The GitHub write budget: one product-wide allowance —",
+          "subject": "The GitHub write budget: one product-wide pool, run",
           "line": 16,
-          "key": "process/decisions-index.md§the github write budget one product wide allowance"
+          "key": "process/decisions-index.md§the github write budget one product wide pool"
         },
         {
           "subject": "Writing a lane's entry before the lane starts",
@@ -2607,7 +2607,7 @@
       "path": "process/decisions/github-limits.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4486,
+      "bytes": 4510,
       "header": null,
       "lines": 44,
       "last_section": null,
@@ -3401,15 +3401,15 @@
       "path": "process/decisions/write-budget.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2162,
+      "bytes": 3678,
       "header": null,
-      "lines": 23,
+      "lines": 35,
       "last_section": null,
       "homes": [
         {
-          "subject": "The GitHub write budget: one product-wide allowance",
+          "subject": "The GitHub write budget: one product-wide pool",
           "line": 1,
-          "key": "The GitHub write budget: one product-wide allowance"
+          "key": "The GitHub write budget: one product-wide pool"
         }
       ]
     },

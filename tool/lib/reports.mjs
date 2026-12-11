@@ -5,7 +5,8 @@
 // so tests drive it with no network or child. A boolean --y turns on rule Y; --now and --asof pass through to the view
 // (--asof folds the log as it stood at that time), as the service defines them.
 import { loadConfig } from './config.mjs';
-import { base, serviceView } from './stateservice.mjs';
+import { base, serviceSetWriteReserve, serviceView, serviceWritePool } from './stateservice.mjs';
+import { actingSession } from './jobevents.mjs';
 import { renderPanel } from './panel.mjs';
 import { nextPick } from './commands.mjs';
 import { fail } from './util.mjs';
@@ -111,5 +112,36 @@ export function dashboardCmd(ctx, a) {
   // on a provider) and `not_ready` (working, or blocked) — so the panel can show each job and its status without a store change.
   const mq = view(ctx, cfg, 'merge-queue', { y: yes(a.y), now: a.now });
   ctx.log(renderPanel({ dashboard: dash, anomalies: an, mergeQueue: mq, product: base(cfg).product }));
+  return 0;
+}
+
+// pool [--json]: the product's write pool, as the state service counts it (pace.mjs, the write lease): GitHub's 500 content
+// writes an hour and 80 a minute at 95%, less PROCESS's own share (447 and 71), used and left in the sliding hour and minute, what of the hour is left
+// to roles other than ARCH while ARCH holds a reserve, and the hour's writes by role and by session. A pure read.
+export function poolCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  const p = serviceWritePool(cfg, { call: ctx.serviceCall });
+  if (yes(a.json)) return printJSON(ctx, p);
+  const list = (m) => Object.entries(m || {}).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
+  const h = p?.hour || {};
+  const m = p?.minute || {};
+  const r = p?.reserve?.count || 0;
+  ctx.log(`the product's write pool (GitHub's 500 content writes an hour and 80 a minute, 95%: ${h.cap} and ${m.cap}), at ${new Date(p?.at ?? ctx.nowMs()).toISOString().replace(/\.\d+Z$/, 'Z')}`);
+  ctx.log(`the hour: ${h.used} used, ${h.left} left${r ? ` (${h.left_to_others} to roles other than ${p.reserve.for}, whose reserve is ${r})` : ''}`);
+  ctx.log(`the minute: ${m.used} used, ${m.left} left`);
+  ctx.log(`the hour by role: ${list(p?.by_role)}`);
+  ctx.log(`the hour by session: ${list(p?.by_session)}`);
+  return 0;
+}
+
+// pool reserve <count>: ARCH holds back <count> of the hour's writes for its own (merges, opening jobs), so the other roles
+// wait first as the pool nears its limit; 0 lifts it. ARCH only. Pacing, not a fact of development: no event is written.
+export function poolReserveCmd(ctx, a) {
+  const cfg = serviceCfg(ctx);
+  if (ctx.role !== 'arch') fail('only ARCH sets the write pool\'s reserve (p4 --as arch)');
+  const n = Number(a._[0]);
+  if (a._[0] == null || !Number.isInteger(n) || n < 0) fail('say pool reserve <count>, a whole number (0 lifts it)');
+  const got = serviceSetWriteReserve(cfg, n, ctx.role, { call: ctx.serviceCall, session: actingSession() });
+  ctx.log(`the write pool's reserve for ${got?.reserve?.for ?? 'arch'}: ${got?.reserve?.count ?? n} of the hour`);
   return 0;
 }

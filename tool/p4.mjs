@@ -15,8 +15,8 @@ import { loadConfig, trancheConfig, versionWarning } from './lib/config.mjs';
 import { docMapCmd, docCheckCmd, docHomeCmd, docUpdateCmd } from './lib/govdoc.mjs';
 import { sizesCmd } from './lib/sizes.mjs';
 import { docArchiveCmd, docGateCmd } from './lib/docgate.mjs';
-import { roleFor, setLiveProbe, setPushLeaseProbe, setStopProbe, useRole } from './lib/pace.mjs';
-import { servicePushLease, serviceView } from './lib/stateservice.mjs';
+import { roleFor, setLiveProbe, setPushLeaseProbe, setStopProbe, setWriteLeaseProbe, useRole } from './lib/pace.mjs';
+import { servicePushLease, serviceView, serviceWriteLease } from './lib/stateservice.mjs';
 import { recordStore } from './lib/recordstore.mjs';
 import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from './lib/walk.mjs';
 import { releasePrepare, releasePublish } from './lib/release.mjs';
@@ -24,7 +24,8 @@ import { exportState, importState, reconcileState, usesMigrate } from './lib/mig
 import { usesVerify } from './lib/usesverify.mjs';
 import { refuseUnmigrated } from './lib/unmigrated.mjs';
 import { compareCmd } from './lib/compare.mjs';
-import { briefCmd, planCmd as nextWorkCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd, dashboardCmd } from './lib/reports.mjs';
+import { briefCmd, planCmd as nextWorkCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd, dashboardCmd, poolCmd, poolReserveCmd } from './lib/reports.mjs';
+import { actingSession } from './lib/jobevents.mjs';
 import { askCmd } from './lib/interface.mjs';
 import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd, planCmd, planSetCmd, planAdvanceCmd } from './lib/charter.mjs';
 import { parseBlock } from './lib/github.mjs';
@@ -99,6 +100,8 @@ const commands = {
   'merge-queue': (ctx, a) => mergeQueueCmd(ctx, a),
   ledger: (ctx, a) => ledgerCmd(ctx, a),
   statuses: (ctx, a) => statusesCmd(ctx, a),
+  pool: (ctx, a) => poolCmd(ctx, a),
+  'pool reserve': (ctx, a) => poolReserveCmd(ctx, a),
   dashboard: (ctx, a) => dashboardCmd(ctx, a),
   ask: (ctx, a) => askCmd(ctx, a),
   charter: (ctx) => charterCmd(ctx),
@@ -183,6 +186,8 @@ export const HELP = {
   'merge-queue': 'merge-queue [--y] [--now <t>] [--asof <t>]: from the state service, the open jobs ready to merge, each with what (if anything) holds it, and the ones not ready with why. --y applies rule Y (a provider opened after a ready job\'s tests passed does not hold it), which can leave a verdict "unknown". Reads the service only.',
   ledger: 'ledger [--now <t>] [--asof <t>]: the job ledger from the state service — each job\'s stage times (opening to first test, to ready, ready to end, and the total), its test-run and pass/fail counts, and any current block, with medians across the jobs. A pure read; binds nothing. --asof reads the log as it stood at that time. Reads the service only.',
   statuses: 'statuses [--now <t>] [--asof <t>]: the statuses the tool derives from the session facts it holds (C4) — each standing role resolved to its live session with its generation (a conflict flagged where more than one claims a role), and the slot and session counts (slots in use: open jobs not blocked plus live walking sessions). A pure read; binds nothing and takes no act on any session, reading only the store, never a session\'s memory. --asof reads the log as it stood then. Reads the service only.',
+  pool: 'pool [--json]: the product\'s write pool as the state service counts it — GitHub\'s 500 content writes an hour and 80 a minute at 95%, less PROCESS\'s own share (447 and 71), used and left in the sliding hour and minute, ARCH\'s reserve, and the hour\'s writes by role and by session. A pure read. Needs the service backend.',
+  'pool reserve': 'pool reserve <count>: ARCH only — holds back <count> of the hour\'s content writes (at most half) for ARCH\'s own writes (merges, opening jobs), so the other roles wait first as the pool nears its limit; 0 lifts it. Kept beside the leases in the store, not as an event. Needs the service backend.',
   dashboard: 'dashboard [--y] [--now <t>] [--html]: the control panel\'s display half (D1) as one object composed from the store\'s views — running or halted, the tranche and round, the focus (charter), the slots, the job counts and the next work, the roles, the anomaly counts and the owner\'s latest words. The coordinator renders it to the owner\'s page; this prints it as JSON, or with --html the rendered control-panel page (the owner-approved design, live from the views). The next job is next-job\'s own pick, worked out as next-job works it out (the records, the tranche branch and the pull requests), telling the store nothing. A pure read; binds nothing. The tranche/round come from the store\'s current round record.',
   ask: 'ask <next | depends <module> | happened [--since <t>] | ahead | why <module> | moved [--round <n>] | told <pr>> [--max <n>] [--now <t>] [--asof <t>]: the tool interface (the build-plan redesign, decision item 5) — a decision- or change-question answered from the store\'s build state as one bounded block of plain text, already reasoned (cut to fit --max bytes, default 8000). next: what runs next — the next start, the merges in order with what holds each, what is not ready and why, the design questions with ARCH, the open jobs the machine does not track, the slots. depends <module>: its build state and job, its providers and users with theirs, the merge its job waits on and the merges it holds. happened: the merges, closes, blocks, runs and the transitions recorded with an effect, flag or hold, newest first. ahead: the derived plan in module order with its holds (the halt, the merge-frontier, the focus) and what the round owes. From the store\'s bounded versioning window: why <module>: the signal(s) that re-entered it into the plan (or parked it), when and from what. moved: every module\'s build-state moves since the current round began (--round <n>: the previous round, while the window keeps it). told <pr>: the users merge <pr> told, the items and places, and whether each answered. Says "cannot say" where the store lacks what the question needs. A pure read; binds nothing. Reads the service only, but for next\'s next start, which is next-job\'s own pick (the records, the tranche branch and the pull requests, as next-job reads them).',
   charter: 'charter: prints the tranche charter the state service holds (its kind, count and the owner\'s words), or that none is recorded. Reads the service only.',
@@ -254,6 +259,10 @@ export function context(name, overrides = {}) {
       // And hands out GitHub's six pushes a minute to the repository across the product's machines (pace.mjs, the push
       // lease): each push asks the service's one object, race-free. Any failure falls back to the role's static share.
       setPushLeaseProbe(({ slug, role }) => servicePushLease(cfg, slug, role, { call: ctx.serviceCall }));
+      // And counts every content write of the product's machines against GitHub's 500 an hour and 80 a minute (pace.mjs, the
+      // write lease): each write asks the service's one object, in place of the role's minute and hour shares and ARCH's charge
+      // for each job it opens. Any failure falls back to those shares.
+      setWriteLeaseProbe(({ role }) => serviceWriteLease(cfg, role, { call: ctx.serviceCall, session: actingSession() }));
     }
   }
   return ctx;

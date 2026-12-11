@@ -3,7 +3,7 @@
 // never write.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd, dashboardCmd } from '../lib/reports.mjs';
+import { briefCmd, planCmd, owedCmd, anomaliesCmd, mergeQueueCmd, ledgerCmd, statusesCmd, dashboardCmd, poolCmd, poolReserveCmd } from '../lib/reports.mjs';
 import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 import { git } from '../lib/util.mjs';
 
@@ -187,4 +187,43 @@ test('a report fails plainly when no state service is configured, and makes no c
   const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => briefCmd(ctx, { _: [] }), /no state service is configured/);
   assert.equal(svc.seen.length, 0);
+});
+
+// The write pool (P1 of the pacer review, with the owner's central pool): `pool` prints the service's /write-pool view, a pure
+// read; `pool reserve <count>` sets ARCH's reserve of the hour, ARCH only.
+const POOL = {
+  limits: { hour: { cap: 475, windowMs: 3600000 }, minute: { cap: 76, windowMs: 60000 } }, at: Date.parse('2026-12-11T22:20:00Z'),
+  reserve: { for: 'arch', count: 20, at: null, session: null },
+  hour: { cap: 475, used: 312, left: 163, left_to_others: 143 }, minute: { cap: 76, used: 5, left: 71 },
+  by_role: { arch: 200, job: 80, coordinator: 32 }, by_session: { A1: 200, J7: 50, J8: 30, C1: 32 },
+};
+
+test('pool prints the write pool: used and left in the hour and the minute, the reserve, and the hour by role and by session', () => {
+  const svc = fakeService({ 'write-pool': POOL });
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(poolCmd(ctx, { _: [] }), 0);
+  assert.deepEqual(svc.seen, ['GET /p/proddy/write-pool']);
+  assert.deepEqual(out, [
+    "the product's write pool (GitHub's 500 content writes an hour and 80 a minute, 95%: 475 and 76), at 2026-12-11T22:20:00Z",
+    'the hour: 312 used, 163 left (143 to roles other than arch, whose reserve is 20)',
+    'the minute: 5 used, 71 left',
+    'the hour by role: arch 200, job 80, coordinator 32',
+    'the hour by session: A1 200, J7 50, C1 32, J8 30',
+  ]);
+  const j = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(poolCmd(j.ctx, { _: [], json: true }), 0);
+  assert.deepEqual(JSON.parse(j.out.join('\n')), POOL);
+});
+
+test('pool reserve: ARCH sets its reserve of the hour; any other role, or a count that is not a whole number, is refused before any call', () => {
+  const seen = [];
+  const call = (_cfg, path, o = {}) => { seen.push([o.method, path, o.body]); return { reserve: { for: 'arch', count: o.body.count } }; };
+  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: call, role: 'arch' });
+  assert.equal(poolReserveCmd(ctx, { _: ['20'] }), 0);
+  assert.deepEqual(seen.map(([m, p, b]) => [m, p, b.for, b.count, b.role]), [['POST', '/p/proddy/write-pool/reserve', 'arch', 20, 'arch']]);
+  assert.match(out.at(-1), /reserve for arch: 20 of the hour/);
+  for (const bad of [[], ['-1'], ['2.5'], ['many']]) assert.throws(() => poolReserveCmd(ctx, { _: bad }), /pool reserve <count>/);
+  const other = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: call, role: 'coordinator' });
+  assert.throws(() => poolReserveCmd(other.ctx, { _: ['5'] }), /only ARCH/);
+  assert.equal(seen.length, 1);
 });

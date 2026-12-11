@@ -3,9 +3,12 @@
 // share it. Each limit is one GitHub publishes, or its one-second advice; nothing else is added:
 // - REST points, 900 a minute (a GET 1 point, any other method 5): each machine's sliding 60 s, held to its role's
 //   share of points (POINTS);
-// - content creation, 80 a minute and 500 an hour: each machine's sliding 60 s and 60 minutes of content writes (every
-//   gh call but a GET), held to its role's shares (MINUTE, HOUR); ARCH's hour also carries a charge of JOB_CHARGE for
-//   each job it opens, kept here only (nothing is written to GitHub for it);
+// - content creation, 80 a minute and 500 an hour (every gh call but a GET is counted as content): where the product's state
+//   service hands out write leases, a lease from it for each write, the product's writes counted race-free across its
+//   machines against 71 a minute and 447 an hour, 95% less PROCESS's own share (P1 of the pacer review, 11 Dec 2026), and no charge for a job opened (its
+//   writes ask their own leases); else, or where the service fails, each machine's sliding 60 s and 60 minutes of content
+//   writes held to its role's shares (MINUTE, HOUR), ARCH's hour also carrying a charge of JOB_CHARGE for each job it opens,
+//   kept here only (nothing is written to GitHub for it);
 // - at least one second between content writes (GitHub's best practice; G1);
 // - 6 pushes a minute per repository: where the product's state service hands out push leases, a lease from it (the six
 //   shared race-free across the product's machines); else, or where it fails, each role's share of a push a minute to one
@@ -28,7 +31,9 @@ import { Fail } from './util.mjs';
  * of 6 a minute (the minute, the points and the non-job hour flex to the live fleet, below). The hour: ARCH's 350 holds its own writes and a charge of one job's hour (10) for each job it opens,
  * so the jobs' writes are counted there, not again; with the others' 125 that is 475. A job's own 10 an hour leaves room
  * for a job with a failed run and notices (about 13 in its life). Content and points are whole numbers (a share holds
- * whole requests); their rounding is taken up by ARCH's minute and hour, and by the coordinator's minute.
+ * whole requests); their rounding is taken up by ARCH's minute and hour, and by the coordinator's minute. Where the product's
+ * write lease is in use (setWriteLeaseProbe), the minute and hour shares and the charge are not used for a write: the
+ * service's one count of the product's writes stands for them; they hold again wherever it is not.
  */
 export const SHARES = {
   arch: { minute: 32, hour: 350, points: 325, pushes: 0.65 },
@@ -130,6 +135,19 @@ function liveNow() {
   return liveSeen;
 }
 
+/** The probe's answer as { go: true } or { waitMs }; null for anything else (a throw, a garbled answer). */
+function leaseNow(probe, q, nowMs) {
+  let a;
+  try { a = probe(q); } catch { return null; }
+  if (a?.go === true) return { go: true };
+  if (a?.go !== false) return null;
+  // the service's own wait, where it gives one, so a clock apart from the service's does not stretch or cut it
+  const ms = Number.isFinite(a.waitMs) ? a.waitMs : Number.isFinite(a.retryAt) ? a.retryAt - nowMs() : NaN;
+  return Number.isFinite(ms) ? { waitMs: Math.max(ms, LEASE_MIN_WAIT) } : null;
+}
+/** A refused lease is asked again no sooner than this, so a lease near its time does not spin the service. */
+const LEASE_MIN_WAIT = 250;
+
 let pushLeaseProbe = null;
 let leaseBroken = false;
 /**
@@ -140,20 +158,23 @@ let leaseBroken = false;
  * every push keeps its role's static share (pushWindow), as before.
  */
 export const setPushLeaseProbe = (fn) => { pushLeaseProbe = fn; leaseBroken = false; };
-/** A refused lease is asked again no sooner than this, so a lease near its time does not spin the service. */
-const LEASE_MIN_WAIT = 250;
-/** The probe's answer as { go: true } or { waitMs }; null for anything else (a throw, a garbled answer). */
-function leaseNow(slug, role, nowMs) {
-  let a;
-  try { a = pushLeaseProbe({ slug, role }); } catch { return null; }
-  if (a?.go === true) return { go: true };
-  if (a?.go !== false) return null;
-  // the service's own wait, where it gives one, so a clock apart from the service's does not stretch or cut it
-  const ms = Number.isFinite(a.waitMs) ? a.waitMs : Number.isFinite(a.retryAt) ? a.retryAt - nowMs() : NaN;
-  return Number.isFinite(ms) ? { waitMs: Math.max(ms, LEASE_MIN_WAIT) } : null;
-}
 
-/** ARCH's hour carries, for each job it opens with `open --module`, one job's hourly share (K3). */
+let writeLeaseProbe = null;
+let writeLeaseBroken = false;
+/**
+ * Asks the product's state service for one content write ({ role } -> its answer; p4.mjs sets it on the service backend
+ * only). GitHub counts the account's content writes as one total, 80 a minute and 500 an hour, but each machine sees only its
+ * own; the service's one object counts every machine's, race-free, so a busy role writes into the room the quiet ones leave
+ * instead of its static slice of the peak fleet, and ARCH is charged nothing for the jobs it opens, whose real writes take
+ * leases of their own (P1 of the pacer review, process/research/pacer-overcaution-11dec.md). Unset — the PROCESS repository,
+ * a product without a store — or failed or garbled in this command, every write keeps its role's minute and hour shares and
+ * ARCH's charge, exactly as before.
+ */
+export const setWriteLeaseProbe = (fn) => { writeLeaseProbe = fn; writeLeaseBroken = false; };
+/** Whether this command's content writes are counted by the product's write lease (set, and not failed in this command). */
+export const writeLeaseInUse = () => !!writeLeaseProbe && !writeLeaseBroken;
+
+/** ARCH's hour carries, for each job it opens with `open --module`, one job's hourly share (K3), where no write lease is in use. */
 export const JOB_CHARGE = SHARES.job.hour;
 /** The longest wait one command bears; beyond it the command fails, naming when to run it again (as G2). */
 export const LONGEST = 30 * 60000;
@@ -245,8 +266,10 @@ const pushWindow = (share) => (share >= 1 ? { ms: MINUTE, count: Math.floor(shar
  * What a request must wait for, given the file's state: [time, the share's name] for each limit that applies to it.
  * kind: 'read' (a GET), 'write' (any other gh call), 'push' (a git push to the repository `slug`), 'charge' (ARCH's
  * charge for a job it opens: room in its hour for JOB_CHARGE) or 'room' (the same room, waited for, nothing taken).
+ * `leased`: the write has, or is about to ask, the product's write lease, which stands for the role's minute and hour shares;
+ * every other limit of the machine still holds it.
  */
-function limits(s, { kind, role, slug, now, stopped = false, live = null }) {
+function limits(s, { kind, role, slug, now, stopped = false, live = null, leased = false }) {
   const sh = sharesFor(role, stopped);
   const out = [];
   // The backstopped limits (REST points, content writes a minute and an hour) flex to the live fleet where a roster is
@@ -275,8 +298,10 @@ function limits(s, { kind, role, slug, now, stopped = false, live = null }) {
     const minute = eff('minute');
     out.push([s.notBefore, "GitHub's refusal (a secondary rate limit) on this machine"]);
     out.push([s.last ? s.last + GAP : 0, 'one second between writes']);
-    out.push([roomAt(s.writes.filter((t) => t > now - MINUTE).map((t) => [t, 1]), MINUTE, minute.val, 1), `the ${role} share of content writes, ${named(minute, 'a minute on this machine')}`]);
-    out.push([roomAt(hourEvents(), HOUR, hour.val, 1), `the ${role} share of content writes, ${named(hour, 'an hour on this machine')}`]);
+    if (!leased) {
+      out.push([roomAt(s.writes.filter((t) => t > now - MINUTE).map((t) => [t, 1]), MINUTE, minute.val, 1), `the ${role} share of content writes, ${named(minute, 'a minute on this machine')}`]);
+      out.push([roomAt(hourEvents(), HOUR, hour.val, 1), `the ${role} share of content writes, ${named(hour, 'an hour on this machine')}`]);
+    }
   }
   if (kind === 'charge' || kind === 'room') {
     out.push([roomAt(hourEvents(), HOUR, hour.val, JOB_CHARGE), `the ${role} share of content writes, ${named(hour, `an hour (each job opened counts ${JOB_CHARGE})`)}`]);
@@ -307,10 +332,39 @@ function leasedPush({ role, slug, file, first, nowMs, wait, say }) {
   const why = `the product's push lease for ${slug} (GitHub's six pushes a minute to one repository, shared by its sessions)`;
   let said = false;
   for (let i = 0; ; i++) {
-    const a = leaseNow(slug, role, nowMs);
+    const a = leaseNow(pushLeaseProbe, { slug, role }, nowMs);
     if (!a) { leaseBroken = true; return false; }
     if (a.go) {
       withLock(file, () => { const s = load(file); const now = nowMs(); record(s, { kind: 'push', slug, now }); save(file, s, now); });
+      return true;
+    }
+    const until = nowMs() + a.waitMs;
+    if (until - first > LONGEST || i > 10000) throw new Fail(`waiting for ${why} would take ${Math.ceil((until - first) / 60000)} minutes: run the command again after ${utc(until)}`);
+    if (!said && a.waitMs > SAY_AFTER) { say(`p4: waiting ${Math.ceil(a.waitMs / 1000)} s for ${why}`); said = true; }
+    wait(a.waitMs);
+  }
+}
+
+/**
+ * A content write under the service's write lease. This machine's own limits come first (the second between writes, its
+ * points, GitHub's primary limit and a secondary refusal: `hold`, taking nothing), so no lease is held through them; then it
+ * asks, waits for the time a refusal names (saying so past SAY_AFTER, failing past LONGEST, as every wait here does) and asks
+ * again; on a grant it takes its place in the file as every write does (points, the second, the write itself, so the role's
+ * shares still see it should a later write fall back). False, having taken nothing, where the probe fails or answers garbled
+ * at any point: the caller then holds the write to the role's shares, exactly as with no service, and this command asks the
+ * probe no more.
+ */
+function leasedWrite({ role, file, first, nowMs, wait, say }) {
+  const why = "the product's write lease (GitHub's 500 an hour and 80 a minute, 95%, shared by its sessions)";
+  const mine = { kind: 'write', role, file, first, nowMs, wait, say, leased: true };
+  let said = false;
+  for (let i = 0; ; i++) {
+    hold({ ...mine, place: false });
+    const a = leaseNow(writeLeaseProbe, { role }, nowMs);
+    if (!a) { writeLeaseBroken = true; return false; }
+    if (a.go) {
+      // another command of this machine may have written since: the lease is kept, and the place waits for the second
+      hold({ ...mine, place: true });
       return true;
     }
     const until = nowMs() + a.waitMs;
@@ -331,6 +385,19 @@ export function take({ kind, role = currentRole(), slug = null, file = PACE_FILE
   // where the product's state service hands out push leases, a push takes one instead of its static share; on any failure
   // of the service it falls through to the static share below, unchanged
   if (kind === 'push' && slug && pushLeaseProbe && !leaseBroken && leasedPush({ role, slug, file, first, nowMs, wait, say })) return;
+  // where it hands out write leases, a write takes one instead of the role's minute and hour shares, and ARCH's charge for a
+  // job it opens (and next-job's room for one) takes and waits for nothing: the job's own writes take their own leases. On
+  // any failure of the service the write falls through to the role's shares below, unchanged.
+  if ((kind === 'charge' || kind === 'room') && writeLeaseInUse()) return;
+  if (kind === 'write' && writeLeaseInUse() && leasedWrite({ role, file, first, nowMs, wait, say })) return;
+  hold({ kind, role, slug, file, first, nowMs, wait, say, place: kind !== 'room' });
+}
+
+/**
+ * The wait of `take`, against this machine's file: until the request has room under every limit that applies to it (with
+ * `leased`, every limit but the role's minute and hour shares), then, with `place`, its place taken under the lock.
+ */
+function hold({ kind, role, slug, file, first, nowMs, wait, say, leased = false, place = true }) {
   let said = false;
   let stopped = false;
   let live = null;
@@ -341,13 +408,13 @@ export function take({ kind, role = currentRole(), slug = null, file = PACE_FILE
     withLock(file, () => {
       const s = load(file);
       const now = nowMs();
-      const all = limits(s, { kind, role, slug, now, stopped, live });
+      const all = limits(s, { kind, role, slug, now, stopped, live, leased });
       for (const [t, name] of all) if (t > until) { until = t; why = name; }
       // the second between writes, after a write that itself waited, is named by what that write waited for
       const behind = all.find(([t, name]) => name !== 'one second between writes' && t > now && t >= until - GAP);
       if (behind) why = behind[1];
       if (until <= now) {
-        if (kind !== 'room') { record(s, { kind, slug, now }); save(file, s, now); }
+        if (place) { record(s, { kind, slug, now }); save(file, s, now); }
         until = 0;
       }
     });

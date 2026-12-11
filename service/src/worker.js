@@ -63,6 +63,20 @@ async function boundedText(req) {
 // reaches GitHub a little after its grant.
 const PUSH_CAP = 6;
 const PUSH_WINDOW = 63200;
+// The write lease (P1 of the pacer review, 11 Dec 2026: process/research/pacer-overcaution-11dec.md). GitHub takes 500
+// content-generating requests an hour and 80 a minute from one account, counted as one total, but each machine sees only its
+// own writes, so the tool held each role to a fixed slice of the peak fleet and charged ARCH a job's hour for every job it
+// opened, whether written or not. The product's one object counts every real content write of every machine of the product
+// instead: a write asks first, and goes only on a grant. The caps are 95 percent of GitHub's two limits (the owner's "Decision:
+// A", 27 November 2026), 475 and 76, less PROCESS's own 28 and 5, as PROCESS writes on the same account outside any product's
+// store (the owner's decision of 11 December 2026: one pool under ARCH's control); the one place they are set; each window slides.
+const WRITE_CAPS = { hour: { cap: 447, windowMs: 3600000 }, minute: { cap: 71, windowMs: 60000 } };
+const WRITE_KEEP = Math.max(...Object.values(WRITE_CAPS).map((c) => c.windowMs));
+// ARCH may hold back some of the hour's writes for its own (merges, opening jobs): a write of any other role is then refused
+// once the hour's grants reach the cap less the reserve, so others wait first as the pool nears its limit. One role may hold a
+// reserve (ARCH), and at most half the hour, so the others are never shut out.
+const RESERVE_FOR = 'arch';
+const RESERVE_MAX = Math.floor(WRITE_CAPS.hour.cap / 2);
 const SLUG = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const short = (v) => (typeof v === 'string' && v.length <= 100 ? v : null);
 // While the uses tables are rebuilt, the next step starts this long after the last (an alarm), besides one per request.
@@ -133,6 +147,11 @@ export class P4StateProduct extends DurableObject {
     // grant a seventh push in the same minute. Apart from the event log: a lease is pacing, not a fact of development.
     this.sql.exec('CREATE TABLE IF NOT EXISTS push_leases (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, at INTEGER NOT NULL, role TEXT, session TEXT)');
     this.sql.exec('CREATE INDEX IF NOT EXISTS push_leases_slug_at ON push_leases (slug, at)');
+    // The write grants of the last hour, on disk for the same reason: a restart cannot forget them and grant past GitHub's hour;
+    // each with the role and session that asked, where given, for the pool's view. And ARCH's reserve of the hour, one row.
+    this.sql.exec('CREATE TABLE IF NOT EXISTS write_leases (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, role TEXT, session TEXT)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS write_leases_at ON write_leases (at)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS write_reserve (role TEXT PRIMARY KEY, count INTEGER NOT NULL, at INTEGER NOT NULL, session TEXT)');
     // The uses index's rows (Decision C, v15): derived from the uses.slice/uses.set events like the fold, with their own form
     // version (the owner's correction (2), 6 Dec 2026): a reducer version change refolds the fold alone and leaves them as
     // they stand; they are rebuilt only when their form changes (or on /admin/rebuild), and then in bounded steps across
@@ -396,6 +415,69 @@ export class P4StateProduct extends DurableObject {
     return json({ go: true, at: now, granted: recent.length + 1, cap: PUSH_CAP, windowMs: PUSH_WINDOW });
   }
 
+  // One content write to GitHub by any machine of the product: granted (and recorded at the object's now, with the role and
+  // session that asked) where the product's grants in each window of WRITE_CAPS (the last hour, the last minute) are fewer
+  // than its cap, the hour's cap less ARCH's reserve for any other role; else refused with the time the last full window has
+  // room again. As for a push lease, nothing here awaits, so the count and the grant are one step no other request can enter;
+  // only an import key may give `now`, and grants older than the longest window are pruned by the real clock.
+  writeLease(role, input) {
+    const { kind = 'write', role: who = null, session = null, now: given } = input || {};
+    if (kind !== 'write') return json({ error: "a write lease is for kind 'write'" }, 400);
+    if (given !== undefined && role !== 'import') return json({ error: 'only an import key may give a lease its time; the object stamps it' }, 403);
+    if (given !== undefined && !Number.isFinite(given)) return json({ error: 'now is a time in ms' }, 400);
+    const real = Date.now();
+    const now = given ?? real;
+    this.sql.exec('DELETE FROM write_leases WHERE at <= ?', Math.min(now, real) - WRITE_KEEP);
+    const recent = this.sql.exec('SELECT at FROM write_leases WHERE at > ? AND at <= ? ORDER BY at', now - WRITE_KEEP, now).toArray().map((r) => r.at);
+    const reserve = who === RESERVE_FOR ? 0 : this.writeReserve().count;
+    const counts = Object.entries(WRITE_CAPS).map(([name, { cap, windowMs }]) => {
+      const mine = name === 'hour' ? cap - reserve : cap;
+      const inWindow = recent.filter((t) => t > now - windowMs);
+      // a full window has room again when enough of its oldest grants age out to leave mine - 1
+      return { name, cap: mine, n: inWindow.length, retryAt: inWindow.length >= mine ? inWindow[inWindow.length - mine] + windowMs : 0 };
+    });
+    const said = (extra) => Object.fromEntries(counts.map((c) => [c.name, { granted: c.n + extra, cap: c.cap }]));
+    const retryAt = Math.max(...counts.map((c) => c.retryAt));
+    if (retryAt > 0) return json({ go: false, retryAt, waitMs: retryAt - now, ...said(0), ...(reserve ? { reserve: { for: RESERVE_FOR, count: reserve } } : {}) });
+    this.sql.exec('INSERT INTO write_leases (at, role, session) VALUES (?, ?, ?)', now, short(who), short(session));
+    return json({ go: true, at: now, ...said(1) });
+  }
+
+  /** ARCH's reserve of the hour: { for, count, at, session }, count 0 where none is set. */
+  writeReserve() {
+    const r = this.sql.exec('SELECT count, at, session FROM write_reserve WHERE role = ?', RESERVE_FOR).toArray()[0];
+    return { for: RESERVE_FOR, count: r?.count ?? 0, at: r?.at ?? null, session: r?.session ?? null };
+  }
+
+  // Sets ARCH's reserve of the hour ({ for: 'arch', count, session? }): a whole number from 0 to RESERVE_MAX. Pacing, not a fact
+  // of development, so kept beside the leases, not in the event log. Only ARCH sets it (the tool sends its role as `role`).
+  setWriteReserve(input) {
+    const { for: f, count, role: who = null, session = null } = input || {};
+    if (f !== RESERVE_FOR) return json({ error: `a reserve is held for ${RESERVE_FOR} only` }, 400);
+    if (who !== RESERVE_FOR) return json({ error: `only ${RESERVE_FOR} sets its reserve` }, 403);
+    if (!Number.isInteger(count) || count < 0 || count > RESERVE_MAX) return json({ error: `the reserve is a whole number from 0 to ${RESERVE_MAX}` }, 400);
+    this.sql.exec('INSERT INTO write_reserve (role, count, at, session) VALUES (?, ?, ?, ?) ON CONFLICT(role) DO UPDATE SET count = excluded.count, at = excluded.at, session = excluded.session', RESERVE_FOR, count, Date.now(), short(session));
+    return json({ reserve: this.writeReserve() });
+  }
+
+  // The pool as it stands at `now` (ms; the object's clock where none is given): each window's cap, used and left, what of the
+  // hour is left to roles other than ARCH (its reserve held back), and the hour's grants by role and by session. A read.
+  writePool(given) {
+    const now = Number.isFinite(given) ? given : Date.now();
+    const rows = this.sql.exec('SELECT at, role, session FROM write_leases WHERE at > ? AND at <= ?', now - WRITE_KEEP, now).toArray();
+    const reserve = this.writeReserve();
+    const out = { limits: WRITE_CAPS, at: now, reserve };
+    for (const [name, { cap, windowMs }] of Object.entries(WRITE_CAPS)) {
+      const used = rows.filter((r) => r.at > now - windowMs).length;
+      out[name] = { cap, used, left: Math.max(0, cap - used), ...(name === 'hour' ? { left_to_others: Math.max(0, cap - reserve.count - used) } : {}) };
+    }
+    const hour = rows.filter((r) => r.at > now - WRITE_CAPS.hour.windowMs);
+    const tally = (k) => { const m = {}; for (const r of hour) { const v = r[k] ?? '(none)'; m[v] = (m[v] || 0) + 1; } return m; };
+    out.by_role = tally('role');
+    out.by_session = tally('session');
+    return out;
+  }
+
   // Retires the superseded whole-block uses projections of named modules (usestable.mjs retirePlan): each block's body becomes a
   // tombstone, its key and stored hash kept (a replay still collapses), the fold's state unchanged, so the snapshot stands. A
   // writer or import key (a reader key is refused before this); idempotent. Refused (409) where no named module has a complete
@@ -467,6 +549,9 @@ export class P4StateProduct extends DurableObject {
       switch (`${req.method} ${url.pathname}`) {
         case 'POST /events': return this.append(role, await input());
         case 'POST /push-lease': return this.pushLease(role, await input());
+        case 'POST /write-lease': return this.writeLease(role, await input());
+        case 'POST /write-pool/reserve': return this.setWriteReserve(await input());
+        case 'GET /write-pool': return json(this.writePool(q.at !== undefined ? Number(q.at) : undefined));
         case 'POST /uses/retire': return this.retireUses(await input());
         case 'GET /events': return this.eventsPage(Number(q.after || 0), Math.min(Number(q.limit || 500), 5000));
         case 'GET /brief': return json(brief(s, { role: q.role || 'arch', session: q.session || null, now, y, max: Number(q.max || 8000) }));

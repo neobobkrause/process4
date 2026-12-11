@@ -943,6 +943,129 @@ test('push lease: the tool\'s synchronous client asks through its child, as a pu
   assert.ok(no.waitMs > 0 && no.waitMs <= 63200);
 });
 
+// The write lease (P1 of the pacer review, 11 Dec 2026): the product's object counts every content write of the product's
+// machines against GitHub's 500 an hour and 80 a minute at 95%, less PROCESS's own 28 and 5 (447 and 71), race-free, recorded on disk with the role and
+// session that asked; the pool's view; ARCH's reserve of the hour.
+const wlease = (key, product, body) => fetch(`${svc.url}/p/${product}/write-lease`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const wleaseAt = async (product, now, role = 'job', session) => (await wlease(svc.keys.import, product, { kind: 'write', role, now, ...(session ? { session } : {}) })).json();
+const pool = async (product, at) => (await fetch(`${svc.url}/p/${product}/write-pool${at !== undefined ? `?at=${at}` : ''}`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
+const reserve = (key, product, body) => fetch(`${svc.url}/p/${product}/write-pool/reserve`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+test('write lease: keys as the other writes; a writer granted; only an import key gives the time; only kind write; no event', async () => {
+  assert.equal((await fetch(`${svc.url}/p/wl-auth/write-lease`, { method: 'POST', body: '{}' })).status, 401);
+  assert.equal((await wlease(svc.keys.reader, 'wl-auth', { kind: 'write' })).status, 403);
+  const ok = await wlease(svc.keys.writer, 'wl-auth', { kind: 'write', role: 'coordinator', session: 'S1' });
+  assert.equal(ok.status, 200);
+  const a = await ok.json();
+  assert.deepEqual([a.go, a.hour, a.minute], [true, { granted: 1, cap: 447 }, { granted: 1, cap: 71 }]);
+  assert.equal((await wlease(svc.keys.writer, 'wl-auth', { role: 'job' })).status, 200, 'kind defaults to write');
+  assert.equal((await wlease(svc.keys.writer, 'wl-auth', { kind: 'write', now: T })).status, 403);
+  assert.equal((await wlease(svc.keys.writer, 'wl-auth', { kind: 'push' })).status, 400);
+  assert.equal((await wlease(svc.keys.import, 'wl-auth', { kind: 'write', now: 'soon' })).status, 400);
+  assert.equal((await w('wl-auth').stats()).events, 0);
+});
+
+test('write lease: 71 in a minute, then refused until the oldest ages out; 447 in the hour, then refused until the hour slides', async () => {
+  const p = 'wl-cap';
+  for (let i = 0; i < 71; i++) assert.equal((await wleaseAt(p, T + i)).go, true, `minute ${i}`);
+  const no = await wleaseAt(p, T + 100);
+  assert.deepEqual([no.go, no.retryAt, no.waitMs, no.minute], [false, T + 60000, 59900, { granted: 71, cap: 71 }]);
+  assert.equal((await wleaseAt(p, T + 59999)).go, false);
+  assert.equal((await wleaseAt(p, T + 60000)).go, true, 'the oldest grant aged out');
+  // fill the hour in blocks of 71, each over a minute after the last
+  let n = 72;
+  for (let m = 0; n < 447; m++) for (let i = 0; i < 71 && n < 447; i++, n++) assert.equal((await wleaseAt(p, T + 200000 + m * 61000 + i)).go, true, `hour ${n}`);
+  const full = await wleaseAt(p, T + 20 * 60000);
+  assert.deepEqual([full.go, full.hour], [false, { granted: 447, cap: 447 }]);
+  assert.equal(full.retryAt, T + 3600000, 'room again when the oldest grant of the hour ages out');
+  // an hour after the first grants the window has room again
+  assert.equal((await wleaseAt(p, T + 3600000 + 71)).go, true);
+});
+
+test('write lease: concurrent asks from many machines get exactly 71 grants in the minute; each product its own count', async () => {
+  const res = await Promise.all(Array.from({ length: 120 }, (_, i) => wlease(svc.keys.writer, 'wl-conc', { kind: 'write', role: i % 2 ? 'job' : 'arch', session: `S${i % 5}` }).then((r) => r.json())));
+  assert.equal(res.filter((a) => a.go).length, 71);
+  for (const a of res.filter((x) => !x.go)) assert.ok(a.waitMs > 0 && a.waitMs <= 60000 && Number.isFinite(a.retryAt));
+  assert.equal((await wlease(svc.keys.writer, 'wl-conc2', { kind: 'write' }).then((r) => r.json())).go, true);
+  const v = await pool('wl-conc');
+  assert.deepEqual([v.minute.used, v.minute.left, v.hour.used, v.hour.left], [71, 0, 71, 376]);
+  assert.equal(Object.values(v.by_role).reduce((a, b) => a + b, 0), 71);
+  assert.equal(Object.values(v.by_session).reduce((a, b) => a + b, 0), 71);
+});
+
+test('write pool: the view gives each window\'s cap, used and left, and the hour by role and by session; a read key reads it', async () => {
+  const p = 'wl-pool';
+  const v0 = await pool(p, T);
+  assert.deepEqual([v0.hour, v0.minute, v0.reserve.count, v0.by_role, v0.by_session], [{ cap: 447, used: 0, left: 447, left_to_others: 447 }, { cap: 71, used: 0, left: 71 }, 0, {}, {}]);
+  await wleaseAt(p, T - 30 * 60000, 'arch', 'A1');
+  await wleaseAt(p, T - 30 * 60000, 'arch', 'A1');
+  await wleaseAt(p, T - 10000, 'job', 'J7');
+  await wleaseAt(p, T - 5000, 'coordinator');
+  const v = await pool(p, T);
+  assert.deepEqual([v.hour.used, v.hour.left, v.minute.used, v.minute.left], [4, 443, 2, 69]);
+  assert.deepEqual(v.by_role, { arch: 2, job: 1, coordinator: 1 });
+  assert.deepEqual(v.by_session, { A1: 2, J7: 1, '(none)': 1 });
+  assert.deepEqual(v.limits, { hour: { cap: 447, windowMs: 3600000 }, minute: { cap: 71, windowMs: 60000 } });
+  // an hour on, the grants have aged out of the view
+  assert.equal((await pool(p, T + 3600000)).hour.used, 0);
+});
+
+test('write pool reserve: ARCH holds back writes of the hour; the others are refused first as the pool nears its limit; ARCH writes on', async () => {
+  const p = 'wl-res';
+  // only a writer key, only for arch, set by arch, a whole number up to half the hour
+  assert.equal((await reserve(svc.keys.reader, p, { for: 'arch', count: 5, role: 'arch' })).status, 403);
+  assert.equal((await reserve(svc.keys.writer, p, { for: 'job', count: 5, role: 'arch' })).status, 400);
+  assert.equal((await reserve(svc.keys.writer, p, { for: 'arch', count: 5, role: 'coordinator' })).status, 403);
+  for (const count of [-1, 2.5, '5', 224]) assert.equal((await reserve(svc.keys.writer, p, { for: 'arch', count, role: 'arch' })).status, 400, String(count));
+  const set = await reserve(svc.keys.writer, p, { for: 'arch', count: 20, role: 'arch', session: 'A1' });
+  assert.equal(set.status, 200);
+  assert.deepEqual([(await set.json()).reserve.count, (await pool(p)).reserve.count], [20, 20]);
+  // 427 grants by jobs, spread a minute apart in blocks under the minute's cap
+  let n = 0;
+  for (let m = 0; n < 427; m++) for (let i = 0; i < 70 && n < 427; i++, n++) assert.equal((await wleaseAt(p, T + m * 61000 + i, 'job')).go, true, `job ${n}`);
+  const at = T + 10 * 61000;
+  const no = await wleaseAt(p, at, 'coordinator');
+  assert.deepEqual([no.go, no.hour, no.reserve], [false, { granted: 427, cap: 427 }, { for: 'arch', count: 20 }]);
+  assert.equal(no.retryAt, T + 3600000, 'room for the others when the oldest grant ages out');
+  const v = await pool(p, at);
+  assert.deepEqual([v.hour.used, v.hour.left, v.hour.left_to_others], [427, 20, 0]);
+  // ARCH writes into its reserve, up to the full 447
+  for (let i = 0; i < 20; i++) assert.equal((await wleaseAt(p, at + i, 'arch')).go, true, `arch ${i}`);
+  assert.equal((await wleaseAt(p, at + 30, 'arch')).go, false);
+  // lifted (0), the others' hour is the full cap again
+  await reserve(svc.keys.writer, p, { for: 'arch', count: 0, role: 'arch' });
+  assert.deepEqual([(await pool(p, at + 30)).hour.used, (await pool(p, at + 30)).hour.left_to_others], [447, 0]);
+  assert.equal((await wleaseAt(p, at + 40, 'job')).hour.cap, 447);
+});
+
+test('write lease: the grants and the reserve survive a restart of the object', async () => {
+  const dir = mkdtempSync(fileURLToPath(new URL('../.wlease-', import.meta.url)));
+  const persist = join(dir, 'do');
+  try {
+    const one = await startService({ persist });
+    const ask = (s) => fetch(`${s.url}/p/wl-restart/write-lease`, { method: 'POST', headers: { authorization: `Bearer ${s.keys.writer}` }, body: JSON.stringify({ kind: 'write', role: 'job' }) }).then((r) => r.json());
+    for (let i = 0; i < 71; i++) assert.equal((await ask(one)).go, true);
+    await fetch(`${one.url}/p/wl-restart/write-pool/reserve`, { method: 'POST', headers: { authorization: `Bearer ${one.keys.writer}` }, body: JSON.stringify({ for: 'arch', count: 7, role: 'arch' }) });
+    await one.stop();
+    const two = await startService({ persist });
+    assert.equal((await ask(two)).go, false);
+    const v = await fetch(`${two.url}/p/wl-restart/write-pool`, { headers: { authorization: `Bearer ${two.keys.reader}` } }).then((r) => r.json());
+    assert.deepEqual([v.minute.used, v.reserve.count], [71, 7]);
+    await two.stop();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('write lease: the tool\'s synchronous client asks through its child, as a write in p4 does', async () => {
+  const { serviceWriteLease, serviceWritePool, syncCall } = await import('../../tool/lib/stateservice.mjs');
+  const cfg = { state: { url: svc.url, product: 'wl-sync' } };
+  const call = (c, path, o) => syncCall(c, path, { ...o, key: svc.keys.writer });
+  for (let i = 0; i < 3; i++) assert.equal(serviceWriteLease(cfg, 'arch', { call, session: 'A1' }).go, true);
+  const v = serviceWritePool(cfg, { call });
+  assert.deepEqual([v.hour.used, v.by_role, v.by_session], [3, { arch: 3 }, { A1: 3 }]);
+});
+
 test('v18 through the object: the fold reads a block\'s own time from its key, live and on a refold (the key reaches apply)', async () => {
   // A block written at 02:51 reaches the object later; its time is the one its key names, not the object's stamp. Before
   // this, the object passed no key into the fold, so the stamp stood (civicsmith capture, 7 Dec: 04:06 for a 02:51 block).
