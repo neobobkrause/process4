@@ -47,3 +47,21 @@ else flows into the value; a value returned by the module's own function (a cook
 Measured: the same modules told on the reference product. PROCESS first put this to the owner as a choice, then judged it a
 tool fault and said so; his words, in PROCESS #83's session, 10 December 2026, on PROCESS's recommendation: "Decision: I
 agreed with your recommendation".
+
+**A data table's type does not change with its entries (11 December 2026).** Word lists are changed often (setup-words), and a
+word list whose function's type is worked out from its entries (an object type naming every key, a tuple of fixed length, a
+union of the words, `as const`) changes that type with each word added, so every module using it is told. Put to the owner:
+the rule as proposed (a function handing out a data table states a type that does not depend on its entries, such as a list
+of strings or a map from a word to its text, so adding or changing an entry changes no item of the interface and tells no
+one; added to build text 2c and checked by the tool), or no change. His words, in PROCESS #85's session, 11 December 2026:
+"Decision: add to the coding standard that a data table's function states a type that does not change when entries are
+added or changed". Then, put to him: eight entries, the first threshold, was a cautious pick from a range (4 to 8) the proof
+products could not tell apart; a small set of choices (currencies, room kinds) usually wants its users told of a new value,
+a word list does not, and the tool cannot tell them apart by shape. Options: the rule covers every list of fixed values
+whatever its size, a deliberately closed set marked in its comment (recommended); lower the threshold to 4; keep 8. His
+words, in the same session, 11 December 2026, about 15:13 UTC: "Decision: the data-table rule covers every list of fixed
+values, with a mark for a deliberately closed set". As built, R23: an export that is, or hands out, a tuple, a list of
+literals, or an object whose entries all hold one shape of data, of two or more entries, states an open type, unless it is
+marked `@closed`; the tool lists one that does not as a place of its own module, naming no other module, so it tells no
+one and refuses nothing. It works with setup-words offering a reader for each of its files (ARCH's placed work): a module
+that reads words.json by its path still hears of any change to the file until it reads through such a reader.

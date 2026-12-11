@@ -1,5 +1,5 @@
 // Who uses what (design part 2, section 7): every reference of one module's code and tests to another module's items,
-// read under the coding standard (build text 2, section 10: S1 to S13, R1 to R22 (R19 lifted to guidance; R9 unused), and the type
+// read under the coding standard (build text 2, section 10: S1 to S13, R1 to R23 (R19 lifted to guidance; R9 unused), and the type
 // checker's settings), and every place that breaks the standard, with its rule. One program: the module's files, with
 // the strict settings and the host description of ts.mjs's makeStandardProgram; the providers' interface files are what
 // the module reaches. The uses file (usesfile.mjs) is written from what this returns. Nothing here refuses anything.
@@ -22,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ts, loadReader, makeStandardProgram, forEachNode, lineOf, tagsOf, tagText, typeText } from './ts.mjs';
 import { makeLister } from './listing.mjs';
+import { closedTable } from './tables.mjs';
 import { carrierOf } from './carriers.mjs';
 import { errorAssertionSpans, isTestCall } from './check.mjs';
 import { authoredCopies, makeResolver, PROVIDERS, readFacilities, sideOf, UNRESOLVED_WAIT } from '../usesfile.mjs';
@@ -2420,6 +2421,9 @@ export function readReferences(tree, moduleId, opts = {}) {
         }
       }
       if (!t.getCallSignatures().length && (sym.flags & ts.SymbolFlags.Variable) && (t.flags & ts.TypeFlags.Any || t.flags & ts.TypeFlags.Unknown)) place('R4', d, { what: `the export ${name} is of kind ${typeText(checker, t)}`, mayRefer: [], item: name });
+      // R23: a data table's kind does not change with its entries (tables.mjs), unless marked a closed set; it names no other module
+      const table = tagsOf(d, 'closed').length ? null : [...(fn ? t.getCallSignatures().map((s) => checker.getReturnTypeOfSignature(s)) : (sym.flags & ts.SymbolFlags.Variable) && !t.getCallSignatures().length ? [t] : [])].map((r) => closedTable(checker, r, hostDeclared)).find(Boolean);
+      if (table) place('R23', d, { what: `the export ${name} ${fn ? 'hands out' : 'is'} a table whose kind lists its ${table.entries} entries (${table.form}); one more changes the kind`, mayRefer: [], waitsOn: 'this module: an open kind for its table', item: name });
     }
   }
   // R3: a guard written in any of the module's files narrows only to the module's own kind, from a value of no product kind
