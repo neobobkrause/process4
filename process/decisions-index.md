@@ -13,7 +13,7 @@ dated words). The design states each rule as it now stands.
 - A refused act, an act that cannot be done, and naming a role to message it — `refused-act.md`
 - When a role is refreshed, and its wake — `refresh.md`
 - Archiving a superseded PROCESS session — `process-archive.md`
-- The GitHub write budget: one product-wide allowance — `write-budget.md`
+- The GitHub write budget: one product-wide pool, run in the store under ARCH's control — `write-budget.md`
 - Writing a lane's entry before the lane starts — `lane-entry.md`
 - Codex — Claude Code first, Codex later — `codex.md`
 - The reading values and how they are measured — `reading-values.md`
