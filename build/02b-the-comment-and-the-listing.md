@@ -8,7 +8,7 @@ Marks and examples: as build text 2.
 
 ## 5. A structured comment
 
-These are the forms for plain JavaScript under TypeScript's reader. Comments are JSDoc blocks, which running code never sees.
+The forms for plain JavaScript under TypeScript's reader. Comments are JSDoc blocks.
 
 **What a module accepts and hands back.** Each export of the module's interface files (section 6) has a block with `@param` and `@returns`, or `@type`. A kind with a name is a `@typedef`. The kinds of error raised are `@throws {Kind}`. A kind of another module is brought in by `/** @import { Price } from '../pricing/index.mjs' */`.
 
@@ -55,7 +55,7 @@ const price = { pence };
  */
 ```
 
-**The one list, and a call by name through it** (rule 5 of the design, part 2, section 7; S7). The list is a kind in the source of the shared piece that carries the calls, which stands after the providers in the module order and declares them. Here it is one more made-up module, `door`, after `pricing`:
+**The one list, and a call by name through it** (rule 5 of the design, part 2, section 7; S7). The list is a kind in the source of the shared piece that carries the calls, which stands after the providers in the module order and declares them. Here a made-up module, `door`, after `pricing`:
 
 ```js
 /** @import { PriceArgs, Price } from '../pricing/index.mjs' */
@@ -67,11 +67,11 @@ const price = { pence };
  */
 ```
 
-Each operation's line is written from its table's named kinds, since the standard allows no indexed-access type (R20).
+Each operation's line is written from its table's named kinds, as R20 allows no indexed-access type.
 
 The mark `@carriesop <members>`, on the handle's kind or on a function, names what carries a call by name. The tool reads the name from each call's first argument: a text written out, a choice of such texts, or a request line beginning `op=<name>&`. `door.call('priceof', { sku })` in `orders` is a use of `pricing`'s entry `op:priceof`. A name not written out is a place outside the standard (S7). When a second module starts to answer a name, the tool tells that operation's users.
 
-**Three more marks.** A member that may be missing is optional in the listing. A kind sent between two separately running parts is marked `@message stdin` or `@message stdout`. Rows of a shared table are `@storedrows <table>` on the rows' kind, with `@carriestable get list put remove` on the store's handle, and are read as calls by name are.
+**Four more marks.** A member that may be missing is optional in the listing. A set its users handle value by value is `@closed` on its export (R23). A kind sent between separately running parts is marked `@message stdin` or `@message stdout`. Rows of a shared table are `@storedrows <table>` on the rows' kind, with `@carriestable get list put remove` on the store's handle, and are read as calls by name are.
 
 **Unproven:** these forms with no refusal to hold a module to them: that a module imports only another's interface files, and that messages and stored rows carry their marks.
 

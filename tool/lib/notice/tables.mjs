@@ -1,12 +1,12 @@
 // R23 (build text 2c): a data table's kind does not change with its entries. A kind that lists a table's entries changes
 // when one is added, so every module that uses the item is told; an open kind (a list, a map, an index signature) does not.
-// What counts as a table is read from the kind alone, never from intent: a tuple, a list of literals, or an object whose
-// every member holds the same shape of data, with TABLE_MIN entries or more. Fewer, and an ordinary small enum or pair
-// stays as the standard already wants it.
+// What counts as a table is read from the kind alone, never from intent: a tuple, a list of literals, or an object, whose
+// every entry holds the same shape of data, of any size from two entries (one value is no list). A deliberately closed
+// set, whose users should hear of a new value, is marked `@closed` on its export (the owner's decision, 11 Dec 2026).
 import { ts, typeText } from './ts.mjs';
 
-/** The fewest entries a kind lists for it to be read as a table (fewer: a pair, a record, an ordinary small enum). */
-export const TABLE_MIN = 8;
+/** The fewest entries a kind lists for it to be read as a table: one value is no list. */
+export const TABLE_MIN = 2;
 
 // the reader is loaded when a product is read (ts.mjs), so its flags are read then
 const literal = (t) => !!(t.flags & (ts.TypeFlags.StringLiteral | ts.TypeFlags.NumberLiteral | ts.TypeFlags.BigIntLiteral | ts.TypeFlags.BooleanLiteral | ts.TypeFlags.EnumLiteral));
@@ -43,12 +43,14 @@ export function closedTable(checker, t, isHost = () => false) {
   if (isHost(a) && !checker.isTupleType(a) && !checker.isArrayType(a)) return null;
   let found = null;
   if (checker.isTupleType(a)) {
-    const n = (checker.getTypeArguments(a) ?? []).length;
-    found = { form: 'a tuple', entries: n };
+    // a list of values of one shape, not a pair of different things (`[number, string]`)
+    const els = checker.getTypeArguments(a) ?? [];
+    if (new Set(els.map((e) => shapeOf(checker, e))).size === 1) found = { form: 'a tuple', entries: els.length };
   } else if (checker.isArrayType(a)) {
     const e = (checker.getTypeArguments(a) ?? [])[0];
-    const lits = e && e.flags & ts.TypeFlags.Union ? e.types.filter(literal) : [];
-    if (e && e.flags & ts.TypeFlags.Union && lits.length === e.types.length) found = { form: 'a list of its literal entries', entries: lits.length };
+    // the literals written out as the element kind; not `boolean[]`, nor a list of a named kind (`RoomKind[]`), whose set is that kind's own
+    const lits = e && e.flags & ts.TypeFlags.Union && !(e.flags & ts.TypeFlags.Boolean) && !e.aliasSymbol ? e.types.filter(literal) : [];
+    if (lits.length && lits.length === e.types.length) found = { form: 'a list of its literal entries', entries: lits.length };
   } else if (listedObject(checker, a)) {
     const members = checker.getPropertiesOfType(a);
     const shapes = new Set(members.map((p) => checker.getTypeOfSymbol(p)).map((m) => (callable(m) ? null : shapeOf(checker, m))));

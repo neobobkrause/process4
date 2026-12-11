@@ -2421,8 +2421,8 @@ export function readReferences(tree, moduleId, opts = {}) {
         }
       }
       if (!t.getCallSignatures().length && (sym.flags & ts.SymbolFlags.Variable) && (t.flags & ts.TypeFlags.Any || t.flags & ts.TypeFlags.Unknown)) place('R4', d, { what: `the export ${name} is of kind ${typeText(checker, t)}`, mayRefer: [], item: name });
-      // R23: a data table's kind does not change with its entries (tables.mjs); it names no other module
-      const table = [...(fn ? t.getCallSignatures().map((s) => checker.getReturnTypeOfSignature(s)) : (sym.flags & ts.SymbolFlags.Variable) && !t.getCallSignatures().length ? [t] : [])].map((r) => closedTable(checker, r, hostDeclared)).find(Boolean);
+      // R23: a data table's kind does not change with its entries (tables.mjs), unless marked a closed set; it names no other module
+      const table = tagsOf(d, 'closed').length ? null : [...(fn ? t.getCallSignatures().map((s) => checker.getReturnTypeOfSignature(s)) : (sym.flags & ts.SymbolFlags.Variable) && !t.getCallSignatures().length ? [t] : [])].map((r) => closedTable(checker, r, hostDeclared)).find(Boolean);
       if (table) place('R23', d, { what: `the export ${name} ${fn ? 'hands out' : 'is'} a table whose kind lists its ${table.entries} entries (${table.form}); one more changes the kind`, mayRefer: [], waitsOn: 'this module: an open kind for its table', item: name });
     }
   }

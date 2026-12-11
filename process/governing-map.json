@@ -118,7 +118,7 @@
       "path": "build/02b-the-comment-and-the-listing.md",
       "group": "build",
       "kind": "section",
-      "bytes": 11025,
+      "bytes": 11020,
       "header": {
         "lines": 129,
         "last": "6. An interface listing, and an item's means"
@@ -142,7 +142,7 @@
       "path": "build/02c-the-coding-standard.md",
       "group": "build",
       "kind": "section",
-      "bytes": 16980,
+      "bytes": 16963,
       "header": {
         "lines": 93,
         "last": "10. The coding standard and the uses set"
@@ -3114,9 +3114,9 @@
       "path": "process/decisions/standard-reading.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 6379,
+      "bytes": 7051,
       "header": null,
-      "lines": 62,
+      "lines": 67,
       "last_section": null,
       "homes": [
         {

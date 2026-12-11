@@ -49,16 +49,33 @@ test('R23: the same word list with an open kind is no place', () => {
   assert.deepEqual(r23(read(root, 'p')), []);
 });
 
-test('R23: an ordinary small enum, a pair and a record of mixed members are no place', () => {
+test('R23: a set of fixed values of any size is listed, unless its export is marked `@closed`', () => {
   const root = caseProduct({
     'src/p/index.mjs': [
       "export const KINDS = Object.freeze(/** @type {const} */ (['hall', 'studio', 'kitchen']));",
-      "/** @returns {'in' | 'out'} */",
+      '/** The currencies the product handles: a set its users handle case by case. @closed */',
+      "export const CURRENCIES = Object.freeze(/** @type {const} */ (['EUR', 'USD', 'GBP']));",
+      "export const FEW = { one: 'the word one', two: 'the word two' };",
+      '',
+    ].join('\n'),
+  });
+  assert.deepEqual(r23(read(root, 'p')), ['FEW', 'KINDS']);
+});
+
+test('R23: one value, a pair of different things, a record of mixed members, booleans and a list of a named kind are no table', () => {
+  const root = caseProduct({
+    'src/p/index.mjs': [
+      "/** @typedef {'in' | 'out'} Reach */",
+      '/** @returns {Reach} */',
       "export function reach() { return 'in'; }",
+      '/** @returns {Reach[]} */',
+      "export function reaches() { return ['in', 'out']; }",
+      '/** @returns {boolean[]} */',
+      'export function flags() { return [true, false]; }',
       '/** @returns {[number, string]} */',
       "export function pair() { return [1, 'a']; }",
-      '/** @returns {{ a: number, b: string, c: boolean, d: number, e: string, f: boolean, g: number, h: string }} */',
-      "export function row() { return { a: 1, b: 'b', c: true, d: 2, e: 'e', f: false, g: 3, h: 'h' }; }",
+      '/** @returns {{ a: number, b: string, c: boolean }} */',
+      "export function row() { return { a: 1, b: 'b', c: true }; }",
       '',
     ].join('\n'),
   });
