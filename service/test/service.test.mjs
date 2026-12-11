@@ -600,6 +600,10 @@ const manyUses = (n, at = null, item = 'added') => {
   if (at != null) uses.splice(at, 0, gen(9999, item));
   return { ...f, uses };
 };
+// A uses file as the tool sends it since the owner's "stop storing takes-in records" (9 Dec): no takes-in. A set holding them
+// is dropped of them by the object's alarm after a rebuild (usesDropStep), so a test of the rebuild alone that read its
+// answers once the alarm had run would differ from the answers before it only by that drop (a full run's timing).
+const plainUses = (...x) => { const { takesIn, ...rest } = manyUses(...x); return rest; };
 const C3 = 'c'.repeat(40); const C4 = 'd'.repeat(40); const B3 = '3'.repeat(40); const B4 = '4'.repeat(40);
 const reader = (key) => (path) => fetch(`${svc.url}${path}`, { headers: { authorization: `Bearer ${key}` } }).then((x) => x.json());
 const noIds = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'next' ? null : v)));
@@ -612,14 +616,14 @@ async function untilBuilt(c, max = 500) {
 test('uses corrections (1) and (3): a change set is formed by the object, checked and made current by its own uses.current (a writer may not send one); the file reassembles exactly; superseded sets go to stubs, a replay of them still a duplicate; a rebuild gives the same answers; a change that does not match stays pending', async () => {
   const c = w('useschg');
   const get = reader(svc.keys.reader);
-  const a = await setEvents('orders', C1, B1, manyUses(800));
+  const a = await setEvents('orders', C1, B1, plainUses(800));
   await send(c, a.events);
-  const d = await changeEvents('orders', C2, B2, a.set, manyUses(800), manyUses(800, 3));
+  const d = await changeEvents('orders', C2, B2, a.set, plainUses(800), plainUses(800, 3));
   assert.deepEqual(d.events.map((e) => [e.kind, e.body.rows.length ?? e.body.rows, e.body.gone?.length]), [['uses.slice', 1, 0], ['uses.set', a.rows + 1, undefined]]);
   for (const e of d.events) await c.append(e.kind, e.body, { key: e.key });
   const idx = (await c.uses()).modules.orders;
   assert.deepEqual([idx.set, idx.commit, idx.base, idx.chain, idx.rows], [d.set, C2, a.set, [a.set], a.rows + 1]);
-  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, manyUses(800, 3));
+  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, plainUses(800, 3));
   const log = async () => c.events({ limit: 5000 });
   const own = (await log()).at(-1);
   assert.deepEqual([own.kind, own.key, own.actor, own.body], ['uses.current', `uses.current:orders:${d.set}`, 'p4-state', { module: 'orders', set: d.set, base: a.set }]);
@@ -628,7 +632,7 @@ test('uses corrections (1) and (3): a change set is formed by the object, checke
   assert.ok((await log()).filter((e) => e.key.startsWith(`uses.slice:orders:${a.set}:`)).every((e) => Array.isArray(e.body.rows)));
   // a whole set supersedes the chain: its sets' events become stubs (key and stored hash kept), the log shrinks
   const bytes0 = (await c.stats({ bytes: true })).event_bytes;
-  const wh = await setEvents('orders', C3, B3, manyUses(10));
+  const wh = await setEvents('orders', C3, B3, plainUses(10));
   await send(c, wh.events);
   assert.equal((await c.uses()).modules.orders.set, wh.set);
   const stubs = (await log()).filter((e) => e.kind !== 'uses.current' && (e.key.includes(`:${a.set}`) || e.key.includes(`:${d.set}`)));
@@ -637,13 +641,13 @@ test('uses corrections (1) and (3): a change set is formed by the object, checke
   assert.ok((await c.stats({ bytes: true })).event_bytes < bytes0, 'the superseded sets\' rows are gone from the log');
   assert.ok((await send(c, [...a.events, ...d.events])).every((r) => r.duplicate), 'a replay still collapses');
   // a change that does not form what its header says: ready, but pending; the whole set stays current, its rows read
-  const bad = await changeEvents('orders', C4, B4, wh.set, manyUses(10), manyUses(10, 1));
+  const bad = await changeEvents('orders', C4, B4, wh.set, plainUses(10), plainUses(10, 1));
   bad.events[0].body.rows[0].v.item = 'tampered';
   await send(c, bad.events);
   const u = await c.uses();
   assert.equal(u.modules.orders.set, wh.set);
   assert.deepEqual(u.pending.orders.map((p) => [p.set, p.base, p.ready]), [[bad.set, wh.set, true]]);
-  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, manyUses(10));
+  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, plainUses(10));
   // a rebuild (a form change, or /admin/rebuild): the tables in bounded steps; then the same answers and the same state
   const before = { idx: await c.uses(), rows: await c.usesRows({ names: 'dates,calendar,money,^,report' }), mod: await c.usesModule({ modules: 'orders', whole: true }), state: await get('/p/useschg/state') };
   const rb = await (await fetch(`${svc.url}/p/useschg/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.import}` } })).json();

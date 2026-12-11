@@ -977,8 +977,11 @@ export function merge(ctx, n) {
   const since = last ? ctx.nowMs() - Date.parse(last) : Infinity;
   if (since < 60000) { ctx.log(`waiting ${Math.ceil((60000 - since) / 1000)} s since the last merge into ${ctx.slug}`); ctx.wait(60000 - since); }
   // GitHub's "Required status check ... is expected" where the head has no run of it: `ready` starts one (startRequiredRun).
+  // "... is in progress": the newest run on the head, the one GitHub requires, has not ended; a run that passed on the same head
+  // while the pull request was a draft checked nothing (it passes at once), so it is not the verdict.
   const expected = (words) => (/status check .* is expected/i.test(words) && !requiredRuns(ctx, pr.head.sha).length
-    ? `${words}; no ${requiredCheck(ctx.root)} run exists on ${pr.head.sha.slice(0, 10)}: run ready ${n}, which starts it` : words);
+    ? `${words}; no ${requiredCheck(ctx.root)} run exists on ${pr.head.sha.slice(0, 10)}: run ready ${n}, which starts it`
+    : /status check .* is in progress/i.test(words) ? `${words}; the newest ${requiredCheck(ctx.root)} run on ${pr.head.sha.slice(0, 10)} has not ended (a pass while it was a draft checked nothing): run merge ${n} again once results ${n} says passed` : words);
   let r;
   try { r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`); }
   catch (e) { if (e instanceof Fail) fail(expected(e.message)); throw e; }

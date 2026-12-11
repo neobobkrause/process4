@@ -706,6 +706,41 @@ export function f() { return x + make().length; }
   assert.ok(c.refusals.some((x) => /^src\/u1\/index\.mjs:\d+$/.test(x.at) && /uses u x \(\w+\), and u is later in the order/.test(x.text)), JSON.stringify(c.refusals));
 });
 
+test('a host global is the host\'s: a later module that writes a member of process (process.env.TMPDIR = ...) and calls on its streams makes it no item of its own, and an earlier module\'s reads of process.stdout are no order fault (civicsmith setup-words, 10 Dec 2026)', () => {
+  const root = caseProduct({
+    'src/a/index.mjs': `/** @returns {void} */
+export function main() {
+  process.stdout.write('done\\n');
+  process.stderr.write('warn\\n');
+}
+`,
+    'src/u/index.mjs': "export { block } from './stdio.mjs';\nprocess.env.TMPDIR = '/tmp/u';\n",
+    'src/u/stdio.mjs': `/** @returns {void} */
+export function block() { for (const s of [process.stdout, process.stderr]) s._handle?.setBlocking?.(true); }
+process.stdout._handle?.setBlocking?.(true);
+process.exitCode = 0;
+`,
+    'test/a/a.test.mjs': `import { test } from 'node:test';
+import '../../src/u/index.mjs';
+import { main } from '../../src/a/index.mjs';
+test('a > runs', () => { main(); });
+`,
+  }, { order: ['a', 'u'] });
+  const tree = loadTree(root);
+  const r = read(root, 'a');
+  // the test's import of the later module stays an order fault; the code's reads of process are the host's
+  assert.deepEqual(r.orderFaults.map((o) => `${o.provider}:${o.item} ${o.file}:${o.line}`), ['u:* test/a/a.test.mjs:2']);
+  assert.ok(!r.uses.some((u) => u.provider === 'u'));
+  assert.ok(!r.outside.some((o) => /process/.test(o.what) && o.rule !== 'R14'), JSON.stringify(r.outside));
+  writeUses(root, 'a', usesData(tree, 'a', 'c'.repeat(40)), { cfg: tree.cfg });
+  const c = check(loadTree(root), 'a');
+  assert.ok(!c.refusals.some((x) => /^src\/a\//.test(x.at)), JSON.stringify(c.refusals));
+  // the writer keeps its places as before: the members it writes and calls on are host facilities
+  const u = read(root, 'u');
+  assert.ok(!u.uses.length && !u.orderFaults.length);
+  assert.ok(u.outside.some((o) => o.file === 'src/u/index.mjs' && o.line === 2 && /process\.env|NodeProcess\.env/.test(o.what)), JSON.stringify(u.outside));
+});
+
 // ---- copies (S13) ----
 
 test('S13: marked copies are uses, with drift shown; exact copies are listed; a hand-written data copy is kept', () => {
@@ -1025,6 +1060,44 @@ const stated = { authorization: 'x' };
   // the shorthand of a variable whose stated kind matches
   const r = read(caseProduct({ ...files, 'src/u/index.mjs': `${head.replace('const headers = f();', '/** @type {import(\'mf\').Hdrs} */\nconst headers = { authorization: \'x\' };').replace("/** @type {import('mf').Hdrs} */\nconst stated = { authorization: 'x' };\n", '')}c.optional('u', { method, headers });\nc.required({ method, headers });\nc.either({ method, headers });\nexport {};\n` }), 'u');
   assert.deepEqual(places(r), [], r.outside.map((o) => `${o.rule}:${o.line} ${o.what}`).join('; '));
+});
+
+test('conversion sites: a getter or setter member is judged as the property it defines is, whatever the parameter: optional, required or a union', () => {
+  // A getter defines a property of its return type, a setter one of its parameter's type (build text 2c, R6): each is judged as
+  // `name: value` of that type is, by the same expected kind (the checker's), at the getter's or setter's own place.
+  const files = {
+    'node_modules/mf/package.json': { name: 'mf', types: 'index.d.ts' },
+    'node_modules/mf/index.d.ts': `export interface Hdrs { authorization: string; extra?: string }
+export interface Init { method?: string; headers?: Hdrs; }
+export interface Other { other: number; }
+export declare class Client { optional(url: string, init?: Init): void; required(init: Init): void; either(init: Init | Other): void; }
+`,
+    'src/a/index.mjs': '/** @typedef {{ authorization: string }} Auth */\n/** @returns {Auth} */\nexport function f() { return { authorization: \'x\' }; }\n',
+  };
+  const head = `import { Client } from 'mf';
+import { f } from '../a/index.mjs';
+const c = new Client();
+const method = 'POST';
+/** @type {import('mf').Hdrs} */
+const stated = { authorization: 'x' };
+`;
+  const calls = { optional: (lit) => `c.optional('u', ${lit});`, required: (lit) => `c.required(${lit});`, either: (lit) => `c.either(${lit});` };
+  const listed = (body) => {
+    const r = read(caseProduct({ ...files, 'src/u/index.mjs': `${head}${body}\nexport {};\n` }), 'u');
+    return r.outside.filter((o) => o.rule !== 'R14' && o.line === 7).map((o) => `${o.rule} ${o.what.replace(/^(field|method) /, '')} ${JSON.stringify(o.mayRefer)}`).sort();
+  };
+  for (const [param, call] of Object.entries(calls)) {
+    const field = listed(call('{ method, headers: f() }'));
+    assert.deepEqual(field, ['R6 headers: optional member extra that Auth may hold under another kind ["a"]'], `${param}: name: value`);
+    // a getter, its return kind read from the code or stated
+    assert.deepEqual(listed(call('{ method, get headers() { return f(); } }')), field, `${param}: getter`);
+    assert.deepEqual(listed(call('{ method, /** @returns {import(\'../a/index.mjs\').Auth} */ get headers() { return f(); } }')), field, `${param}: getter, stated`);
+    // a setter, its parameter's kind stated
+    assert.deepEqual(listed(call('{ method, set headers(/** @type {import(\'../a/index.mjs\').Auth} */ v) { void v; } }')), field, `${param}: setter`);
+    // a getter whose kind is the one expected: nothing is listed
+    assert.deepEqual(listed(call('{ method, get headers() { return stated; } }')), [], `${param}: getter of the expected kind`);
+    assert.deepEqual(listed(call('{ method, set headers(/** @type {import(\'mf\').Hdrs} */ v) { void v; } }')), [], `${param}: setter of the expected kind`);
+  }
 });
 
 test('conversion sites: a decorator receives the value it decorates', () => {

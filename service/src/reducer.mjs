@@ -149,9 +149,12 @@
 // a log without one folds as before (civicsmith's trimmed log folds unchanged: compat-civicsmith.test.mjs). No version bump:
 // a refold of civicsmith's log (about 900 MB) is not paid for it. So an object keeps the state it folded before this change
 // until its round record is written again with the entry; a later refold reads the round records already in the log this way.
+// (v19, unchanged) A notice's reasons set retired that no job carries leaves the index (noticereasons.mjs reasonsPrune): at the
+// merge or nothing-to-change close of the job that carried it, or its clearing. A log with no notice.reasons folds as before;
+// entries an object retired before this change stay in its kept state until a refold, which drops them; no version bump.
 import { step } from './transition.mjs';
 import { applyIface, ifaceValid } from './iface.mjs';
-import { applyCarried, applyReasons, carriedEnded, carriedValid, clearedValid, reasonsValid } from './noticereasons.mjs';
+import { applyCarried, applyCleared, applyReasons, carriedEnded, carriedValid, clearedValid, reasonsValid } from './noticereasons.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
 export const REDUCER_VERSION = 19;
@@ -1007,6 +1010,7 @@ export function apply(s, ev) {
     // a notice's full reasons: the index of its pieces, their text in the events' bodies; and the job that carries a set
     case 'notice.reasons': applyReasons(s, ev); break;
     case 'notice.carried': applyCarried(s, ev); break;
+    case 'notice.cleared': applyCleared(s, ev); break;
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }

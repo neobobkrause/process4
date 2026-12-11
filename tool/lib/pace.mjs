@@ -43,15 +43,20 @@ export const SHARES = {
 /**
  * While a product's development is stopped no job runs, so the jobs' shares (eight jobs) sit idle. The standing roles of a
  * product (ARCH, the coordinator, ROOT, the watcher and the lanes) then borrow that pool, each in proportion to its own
- * share of each limit, so the total stays where the owner's 95% put it (the owner's "Decision: A and B, fix $HOME, borrow
- * while stopped, fold the texts", 4 Dec 2026). A walking session, a job and PROCESS (another repository) borrow nothing.
+ * share of each limit, so together they take no more than the jobs held and the total stays where the owner's 95% put it
+ * (the owner's "Decision: A and B, fix $HOME, borrow while stopped, fold the texts", 4 Dec 2026). A walking session, a job
+ * and PROCESS (another repository) borrow nothing. The hour lends nothing: the jobs' hour is not a pool beside the others'
+ * 475 but inside ARCH's 350 (JOB_CHARGE for each job it opens), so while no job is opened it is already ARCH's; lending it
+ * again would put the hour above 475 (486 for the standing roles at peak, 550 with the walking sessions and PROCESS).
  */
 const JOBS = 8;
 const STANDING = { arch: 1, coordinator: 1, root: 1, watcher: 1, lane: 4 };
 const METRICS = ['minute', 'hour', 'points', 'pushes'];
+/** The jobs' idle pool of each limit: none of the hour, which is inside ARCH's. */
+const LENT = { minute: JOBS * SHARES.job.minute, hour: 0, points: JOBS * SHARES.job.points, pushes: JOBS * SHARES.job.pushes };
 export const STOPPED_SHARES = Object.fromEntries(Object.keys(STANDING).map((role) => [role, Object.fromEntries(METRICS.map((m) => {
   const base = Object.entries(STANDING).reduce((n, [r, k]) => n + SHARES[r][m] * k, 0);
-  const extra = (JOBS * SHARES.job[m] * SHARES[role][m]) / base;
+  const extra = (LENT[m] * SHARES[role][m]) / base;
   return [m, m === 'pushes' ? Math.floor((SHARES[role][m] + extra) * 1e4) / 1e4 : SHARES[role][m] + Math.floor(extra)];
 }))]));
 /** A role's shares: borrowed while its product's development is stopped, its own otherwise. */
@@ -77,9 +82,9 @@ export const sharesFor = (role, stopped = false) => (stopped && STOPPED_SHARES[r
  * BUDGET.hour is the non-job roles' sum at peak, 475, and W sums the present non-job roles. And the share is a whole number
  * (floor), so the live sessions' hours sum to at most 475: with no walker and no lane ARCH's is floor(350 x 475 / 403) = 412,
  * at peak exactly 350. While development is stopped the hour is the LARGER of the borrowed share (STOPPED_SHARES) and the
- * flexed one, never their sum, so no share is below what either rule alone gives (limits(), `eff`). The borrowed hours
- * were, and are, above the 475 by themselves (the jobs' 80 is lent though it is inside ARCH's 350: 486 for the standing roles
- * at peak); the flex adds nothing to a borrowed share, and off the stop the total is never above 475.
+ * flexed one, never their sum, so no share is below what either rule alone gives (limits(), `eff`). As the hour lends
+ * nothing while stopped (STOPPED_SHARES), the borrowed hour is the static one, so the larger is the flexed hour and the total
+ * is at most 475 in every case: stopped or not, any fleet, or no roster (the static 475).
  */
 const PEAK = { arch: 1, job: 8, coordinator: 1, root: 1, watcher: 1, walker: 4, process: 1, lane: 4 };
 const FLEX_METRICS = ['minute', 'points', 'hour'];

@@ -356,7 +356,8 @@ export function readReferences(tree, moduleId, opts = {}) {
     let out = null;
     const sf = decl.getSourceFile();
     const m = tree.moduleOfFile(sf.fileName);
-    if (m && m !== mod.id && ts.isSourceFile(decl)) {
+    if (hostExpando(decl)) out = null;
+    else if (m && m !== mod.id && ts.isSourceFile(decl)) {
       // the module object itself (import * as W, import()): named by its members where they are read
       out = { module: m, item: '*', kind: 'module', listed: tree.byId.get(m).public.includes(sf.fileName), decl };
     } else if (m && m !== mod.id) {
@@ -375,6 +376,10 @@ export function readReferences(tree, moduleId, opts = {}) {
   // the name as the language finds it: a member set by this.x = is named x, not left unnamed
   const nameOf = (d) => { const n = ts.isSourceFile(d) ? null : ts.getNameOfDeclaration(d); return n && (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isPrivateIdentifier(n)) ? n.text : n?.getText?.() ?? (ts.isSourceFile(d) ? '*' : '(unnamed)'); };
   const isHostFile = (sf) => sf.isDeclarationFile && !tree.moduleOfFile(sf.fileName);
+  /** A host global's name where a product's JavaScript file writes one of its members (process.env.X = ...): the
+   * language records it as a declaration of the global, but the global stays the host's, never the writer's. */
+  const hostExpando = (d) => ts.isIdentifier(d) && !d.getSourceFile().isDeclarationFile
+    && (checker.getSymbolAtLocation(d)?.declarations ?? []).some((x) => isHostFile(x.getSourceFile()));
   const resolve = (sym) => { if (sym && sym.flags & ts.SymbolFlags.Alias) { try { return checker.getAliasedSymbol(sym); } catch { return undefined; } } return sym; };
 
   // ---- places: file, side, line; for code the function it is in, for tests each test case's full name ----
@@ -1720,7 +1725,7 @@ export function readReferences(tree, moduleId, opts = {}) {
       if (!sym && n.parent && ts.isShorthandPropertyAssignment(n.parent)) sym = checker.getShorthandAssignmentValueSymbol(n.parent);
       const target = resolve(sym);
       if (!target) return;
-      const decls = target.declarations ?? [];
+      const decls = (target.declarations ?? []).filter((d) => !hostExpando(d));
       const host = decls.length && decls.every((d) => isHostFile(d.getSourceFile()));
       const kind = refType(n);
       if (host) {
@@ -2137,6 +2142,13 @@ export function readReferences(tree, moduleId, opts = {}) {
         // undefined), of which the checker gives no member by name
         if (ts.isShorthandPropertyAssignment(n)) { const T = memberTarget(n, n.name); const vs = checker.getShorthandAssignmentValueSymbol(n); if (T && vs) relate(checker.getTypeOfSymbol(vs), T, n.name, n, `field ${n.name.text}`, { source: 'store' }); }
         if (ts.isMethodDeclaration(n) && n.name) { const T = memberTarget(n, null); if (T) relate(typeAt(n), T, n, n, `method ${n.name.getText()}`); }
+        // a getter or setter member defines a property, judged as `name: value` is: a getter's of its return kind, a setter's
+        // of its parameter's kind (R6), each at its own place
+        if ((ts.isGetAccessor(n) || ts.isSetAccessor(n)) && n.name) {
+          const T = memberTarget(n, null);
+          const S = (() => { try { return ts.isGetAccessor(n) ? checker.getReturnTypeOfSignature(checker.getSignatureFromDeclaration(n)) : n.parameters[0] && typeAt(n.parameters[0]); } catch { return undefined; } })();
+          if (T && S) relate(S, T, n, n, `field ${n.name.getText()}`, { source: 'store' });
+        }
         if (ts.isSpreadAssignment(n)) relate(typeAt(n.expression), ct, n.expression, n, 'a value spread into an object', { source: 'store' });
       }
     }
