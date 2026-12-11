@@ -361,3 +361,39 @@ test('PR 8: open writes the kind the store\'s build_state gives (as next-job pic
   assert.equal(open(t2.ctx, { _: [], module: 'orders' }), 0);
   assert.equal(svc2.posted.find((e) => e.kind === 'job.kind').body.kind, 'ordinary');
 });
+
+test('round-done under a conversions-only charter: a converted module whose only work the charter does not hand out is carried into the next round (civicsmith, 11 Dec)', () => {
+  // dates and orders converted; dates has a waiting notice, orders an unmet requirement (R2). Under conversions-only next-job
+  // hands out neither ("none the charter (conversions-only) allows"), so the round cannot clear them: round-done carries them.
+  const CONV = { charter: { kind: 'conversions-only', n: null, words: 'convert every module', notices: 'hold', fed: true } };
+  const recs = () => baseRecords({ 'waiting-work': { data: { work: [{ module: 'dates', kind: 'notice', from: 'orders', merged: 7 }] }, words: '' } });
+  const run = (next, states = {}) => {
+    const svc = fakeService({ records: recs(), next, states, plan: { frontier: null, slots: { holders: [] } } });
+    const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call });
+    assert.equal(nextJob(ctx), 0);
+    const pick = out.join('\n');
+    out.length = 0;
+    assert.equal(roundDoneCmd(ctx), 0);
+    return { pick, text: out.join('\n'), first: out[0] };
+  };
+  const conv = run(CONV);
+  assert.match(conv.pick, /none the charter \(conversions-only\) allows/);
+  assert.equal(conv.first, 'done', conv.text);
+  assert.match(conv.text, /dates: has work; its work \(notice from orders \(pull request 7\)\) is not the charter's \(conversions-only\); carried into the next round/);
+  assert.match(conv.text, /orders: has work; its work \(R2\) is not the charter's \(conversions-only\); carried into the next round/);
+  // the same with the store declaring the modules (its needs-work state): the store's path carries them the same way
+  const declared = run(CONV, { dates: st('needs-work', 1), orders: st('needs-work', 2) });
+  assert.equal(declared.first, 'done', declared.text);
+  // the charter allows the work (ordinary; or notices 'work' for dates' told job): nothing changes — the round is not done
+  const ord = run(ORDINARY);
+  assert.equal(ord.first, 'not done');
+  assert.doesNotMatch(ord.text, /is not the charter's/);
+  const told = run({ charter: { ...CONV.charter, notices: 'work' } });
+  assert.equal(told.first, 'not done');
+  assert.match(told.text, /orders: has work; its work \(R2\) is not the charter's/);
+  assert.doesNotMatch(told.text, /dates: has work; its work/);
+  // the store's answer carries no charter (gating unknown): nothing is carried on a guess
+  const unknown = run({});
+  assert.equal(unknown.first, 'not done');
+  assert.doesNotMatch(unknown.text, /is not the charter's/);
+});

@@ -1399,9 +1399,14 @@ export function latestVersion(ctx) {
 }
 
 // 13. round-done
+// On the store's path the current purpose's charter is read as next-job reads it (/next), so work next-job's charter does not
+// hand out this round reads as carried into the next round (round.mjs roundDone); an answer with no charter carries nothing.
+// The GitHub backend passes none, as next-job does.
 export function roundDoneCmd(ctx) {
   const view = roundView(ctx);
-  const r = isRoundDone(view, moduleStates(view));
+  const cfg = loadConfig(ctx.root) || {};
+  const charter = serviceOn(cfg) ? serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, { call: ctx.serviceCall })?.charter || { kind: null } : null;
+  const r = isRoundDone(view, moduleStates(view), charter);
   ctx.log(r.done ? 'done' : 'not done');
   for (const l of r.lines) ctx.log(`  ${l}`);
   return 0;
