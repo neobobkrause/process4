@@ -24,7 +24,7 @@ function fakeService({ state = {}, records = {}, down = false, conflictKey = nul
       return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false };
     }
     if (method === 'GET' && /\/state$/.test(path)) return state;
-    if (method === 'GET' && /\/records$/.test(path)) return records;
+    if (method === 'GET' && /\/records(\?|$)/.test(path)) return records;
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted };
@@ -183,7 +183,7 @@ test('a re-run of an advance the store may have taken sends that same advance, u
   const taken = [];
   const lost = (_cfg, path, { method = 'GET', body } = {}) => {
     if (method === 'POST' && /\/events$/.test(path)) { taken.push(body); const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
-    if (method === 'GET' && /\/records$/.test(path)) return {};
+    if (method === 'GET' && /\/records(\?|$)/.test(path)) return {};
     throw new Error(`no ${method} ${path}`);
   };
   const r1 = ctxFor(root, fakeGitHub(), { serviceCall: lost });

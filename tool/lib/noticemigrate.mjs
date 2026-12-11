@@ -25,9 +25,9 @@ function chosen(a) {
 
 function waitingWork(ctx) {
   const store = recordStore(ctx);
-  const { issue, records } = store.readRecords();
-  const had = records['waiting-work']?.data || {};
-  return { store, issue, records, had, work: Array.isArray(had.work) ? had.work : [] };
+  const first = store.readRecords();
+  const had = first.records['waiting-work']?.data || {};
+  return { store, first, work: Array.isArray(had.work) ? had.work : [] };
 }
 
 function needStore(ctx, cfg, what) {
@@ -46,7 +46,7 @@ export function noticeMigrate(ctx, a = {}) {
   const cfg = loadConfig(ctx.root) || {};
   needStore(ctx, cfg, 'nothing is moved');
   const only = chosen(a);
-  const { store, issue, records, had, work } = waitingWork(ctx);
+  const { store, first, work } = waitingWork(ctx);
   const mine = work.filter((w) => isNotice(w) && w.store !== true && (!only || only.has(w.module)));
   if (!mine.length) { ctx.log(`notice migrate: no waiting notice${only ? ' of the modules named' : ''} has its reasons on GitHub; nothing to move`); return 0; }
   const comments = new Map();
@@ -63,8 +63,9 @@ export function noticeMigrate(ctx, a = {}) {
     });
     ctx.log(`pull request ${n}: ${entries.length} waiting notice(s) in the store (${sent.sent.length} set(s) sent now, ${sent.held.length} held already)`);
   }
-  const next = work.map((w) => (moved.has(w) ? { module: w.module, kind: 'notice', ...moved.get(w) } : w));
-  store.writeRecord(issue, records, 'waiting-work', { ...had, work: next }, undefined, { did: `sent the reasons of ${moved.size} waiting notice(s) to the store` });
+  // each moved entry rewritten in the record as it stands when it is written (recordstore.mjs update): the others stay
+  const to = new Map([...moved].map(([w, p]) => [JSON.stringify(w), { module: w.module, kind: 'notice', ...p }]));
+  store.update('waiting-work', (now) => ({ ...now, work: (now.work || []).map((w) => to.get(JSON.stringify(w)) || w) }), { first, did: `sent the reasons of ${moved.size} waiting notice(s) to the store` });
   ctx.log(`notice migrate: ${moved.size} waiting notice(s) now name their reasons in the store; the notice comments are left as they are. Run notice verify.`);
   return 0;
 }
@@ -122,7 +123,7 @@ export function noticeVerify(ctx, a = {}) {
  */
 export function noticeExport(ctx, n) {
   const cfg = loadConfig(ctx.root) || {};
-  const { store, issue, records, had, work } = waitingWork(ctx);
+  const { store, first, work } = waitingWork(ctx);
   const mine = work.filter((w) => isNotice(w) && w.store === true && Number(w.merged) === n);
   if (!mine.length) { ctx.log(`notice export: no waiting notice of pull request ${n} has its reasons in the store; nothing to write back`); return 0; }
   const sets = new Map();
@@ -143,8 +144,9 @@ export function noticeExport(ctx, n) {
     const { parts } = writeNotice(ctx.gh, ctx.slug, n, from, [...users]);
     ctx.log(`the notice from ${from} is written on pull request ${n} (${parts} comment(s))`);
   }
-  const next = work.map((w) => (mine.includes(w) ? { module: w.module, kind: 'notice', from: w.from, merged: w.merged } : w));
-  store.writeRecord(issue, records, 'waiting-work', { ...had, work: next }, undefined, { did: `wrote the notices of pull request ${n} on GitHub` });
+  // each entry written back rewritten in the record as it stands when it is written (recordstore.mjs update)
+  const back = new Map(mine.map((w) => [JSON.stringify(w), { module: w.module, kind: 'notice', from: w.from, merged: w.merged }]));
+  store.update('waiting-work', (now) => ({ ...now, work: (now.work || []).map((w) => back.get(JSON.stringify(w)) || w) }), { first, did: `wrote the notices of pull request ${n} on GitHub` });
   // the sets written back are the store's to keep no longer: it retires those no job carries (a job's are kept until it ends)
   let at = 0;
   try { at = base(cfg).url ? serviceView(cfg, 'notice/reasons', { pr: n }, { call: ctx.serviceCall })?.at_seq ?? 0 : 0; } catch { at = 0; }

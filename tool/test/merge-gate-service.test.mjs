@@ -14,7 +14,7 @@ function fakeService({ records = { 'standing-notes': { data: { notes: [] }, word
   const posted = [];
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
     if (down) { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; }
-    if (method === 'GET' && /\/records$/.test(path)) return records;
+    if (method === 'GET' && /\/records(\?|$)/.test(path)) return records;
     if (method === 'GET' && /\/merge-queue(\?|$)/.test(path)) return queue;
     if (method === 'POST' && /\/events$/.test(path)) { posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false }; }
     throw new Error(`fake service: no ${method} ${path}`);

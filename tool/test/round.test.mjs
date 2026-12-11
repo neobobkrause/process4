@@ -599,3 +599,20 @@ test('roundDone: a block on a module whose work the store holds frozen is carrie
   // the same blocker with work the round can still hand out: the block can clear, the round is not done
   assert.equal(roundDoneDirect({}, [states[0], { module: 'p', state: 'has work' }]).done, false);
 });
+
+test('ARCH\'s round entry blocked with no `by` holds where the job\'s own block does not: an ended block of its own no longer hides it; an entry with a `by` is not ARCH\'s', () => {
+  const parked = { module: 'pricing', state: 'blocked', pull_request: 10, why: 'waits for a later purpose' };
+  const round = (e) => ({ tranche: 't1', round: 3, modules: [e] });
+  // the job's record still carries a block whose provider (dates) merged after it: ARCH's entry stands, not "ready again"
+  const ended = { 10: { blocked: { by: 'dates', why: 'w', at: '2026-12-01T00:00:00Z' }, at: '2026-12-01T00:00:00Z' } };
+  const v = storeView(null, { jobRecords: ended, round: round(parked) });
+  v.merged = [{ module: 'dates', merged_at: '2026-12-02T00:00:00Z' }];
+  assert.deepEqual(moduleStates(v)[1], parked);
+  // a block of its own that holds wins, with its `by`
+  const holds = storeView(null, { jobRecords: ended, round: round(parked) });
+  assert.deepEqual(moduleStates(holds)[1], { module: 'pricing', state: 'blocked', pull_request: 10, by: 'dates', why: 'w' });
+  // an entry with a `by` (an earlier write's reading of the job's own block, since ended) is not ARCH's: the job is ready again
+  const echo = storeView(null, { jobRecords: ended, round: round({ ...parked, by: 'dates' }) });
+  echo.merged = v.merged;
+  assert.equal(moduleStates(echo)[1].ready_again, true);
+});

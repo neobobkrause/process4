@@ -110,6 +110,7 @@ export function ctxFor(root, gh, over = {}) {
       nowMs: () => t,
       paceFile: join(mkdtempSync(join(tmpdir(), 'p4-pace-')), 'pace.json'),
       kindsFile: join(mkdtempSync(join(tmpdir(), 'p4-kinds-')), 'kinds.json'),
+      readsFile: join(mkdtempSync(join(tmpdir(), 'p4-reads-')), 'reads.json'), // each test's own "machine" (recordstore.mjs READS_FILE)
       ...over,
     },
   };

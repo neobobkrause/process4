@@ -24,7 +24,7 @@ function fakeService({ records = {}, events = [] } = {}) {
   const call = (cfg, path, { method = 'GET' } = {}) => {
     seen.push(`${method} ${path}`);
     if (method !== 'GET') throw new Error(`export must not ${method} the service`);
-    if (path.endsWith('/records')) return { ...records };
+    if (path.split('?')[0].endsWith('/records')) return { ...records };
     const m = path.match(/\/events\?after=(\d+)&limit=(\d+)/);
     if (m) { const after = Number(m[1]); const limit = Number(m[2]); return events.filter((e) => e.seq > after).slice(0, limit); }
     throw new Error(`fake service: no ${method} ${path}`);
@@ -126,7 +126,7 @@ function fakeImportService({ seed = [] } = {}) {
   for (const e of seed) take(e);
   const call = (cfg, path, { method = 'GET', body } = {}) => {
     if (method === 'POST' && path.endsWith('/events')) { posted.push(body); return take(body); }
-    if (method === 'GET' && path.endsWith('/records')) return { ...records };
+    if (method === 'GET' && path.split('?')[0].endsWith('/records')) return { ...records };
     if (method === 'GET' && path.endsWith('/state')) return JSON.parse(JSON.stringify(s));
     throw new Error(`fake service: no ${method} ${path}`);
   };
@@ -155,7 +155,7 @@ function fakeWriterService() {
       if (body.kind === 'record.put') records[body.body.key] = body.body.data;
       return { seq, at: 'svc-now', duplicate: false };
     }
-    if (method === 'GET' && path.endsWith('/records')) return { ...records };
+    if (method === 'GET' && path.split('?')[0].endsWith('/records')) return { ...records };
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted, records };

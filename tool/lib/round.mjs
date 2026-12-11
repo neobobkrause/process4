@@ -239,10 +239,12 @@ function readyAgain(view, module, pr) {
   return !!b && !b.holds && entryOf(view, module)?.restarted !== b.at;
 }
 
-// Recorded blocked in the round by ARCH (e.g. after the third failed run, as a design question), with no record of the job's own.
+// Recorded blocked in the round by ARCH (e.g. after the third failed run, as a design question), where no block of the job's
+// own holds: a block of its own that has ended (a provider merged) no longer hides ARCH's. An entry with a `by` is not
+// ARCH's: it is the job's own block as an earlier write read it, which ends as that block does.
 const archBlocked = (view, module, pr) => {
   const e = entryOf(view, module);
-  return e?.state === 'blocked' && !view.jobRecord(pr.number)?.blocked ? e : null;
+  return e?.state === 'blocked' && (e.by == null || [].concat(e.by).length === 0) && !blockOf(view, pr)?.holds ? e : null;
 };
 
 // Whether a module's open job is blocked, and so holds no one: its own blocked record holds, or ARCH recorded it blocked.
@@ -284,8 +286,8 @@ function factsStateOf(view, module) {
     const b = blockOf(view, pr);
     const arch = archBlocked(view, module, pr);
     if (b?.holds) return { module, state: 'blocked', pull_request: pr.number, by: b.by, why: b.why, ...keep };
-    if (b && readyAgain(view, module, pr)) return { module, state: 'has work', pull_request: pr.number, ready_again: true, ...keep };
     if (arch) return { ...arch };
+    if (b && readyAgain(view, module, pr)) return { module, state: 'has work', pull_request: pr.number, ready_again: true, ...keep };
     return { module, state: 'open', pull_request: pr.number, ...keep };
   }
   const f = finished(view, module);

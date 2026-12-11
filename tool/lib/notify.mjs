@@ -454,7 +454,7 @@ function notifyRun(ctx, n) {
   const worked = mergeNotices(ctx, n, pr);
   // a conversion's merge clears the notices waiting for its module (mergeNotices says why), and tells no one
   if (worked.conversion) {
-    if (worked.conversion.module) clearNotices(ctx, worked.conversion.module, n);
+    if (worked.conversion.module) clearNotices(ctx, worked.conversion.module, n, pr.merged_at);
     times.mark('waiting work');
     return 0;
   }
@@ -493,12 +493,10 @@ function notifyRun(ctx, n) {
   // configured, so next-job, open and round-done see the notice (G1). A write the store does not take fails the command
   // (decision 6); a re-run rewrites the same entries, so the store takes what it lacks.
   const store = recordStore(ctx);
-  const { issue, records } = store.readRecords();
-  const had = records['waiting-work']?.data || {};
-  // A second run for the same merge rewrites its own entries and keeps every other.
+  // A second run for the same merge rewrites its own entries and keeps every other; made to the record as it stands when it
+  // is written (recordstore.mjs update), so entries another writer placed meanwhile stay.
   const same = (w) => w.kind === 'notice' && Number(w.merged) === n && told.some((t) => t.module === w.module && t.from === w.from);
-  const work = [...(had.work || []).filter((w) => !same(w)), ...told];
-  store.writeRecord(issue, records, 'waiting-work', { ...had, work }, undefined, { did: sets ? `sent the reasons of the notices of pull request ${n} to the store` : `wrote the notices of pull request ${n} on GitHub` });
+  store.update('waiting-work', (had) => ({ ...had, work: [...(had.work || []).filter((w) => !same(w)), ...told] }), { did: sets ? `sent the reasons of the notices of pull request ${n} to the store` : `wrote the notices of pull request ${n} on GitHub` });
   ctx.log(`waiting work: ${told.map((t) => `${t.module} (notice from ${t.from})`).join(', ')}; each waits for the module's next job`);
   times.mark('waiting work');
   return done();
@@ -506,16 +504,33 @@ function notifyRun(ctx, n) {
 
 // The notices waiting for a module, cleared from the waiting-work record at its conversion's merge: one rewrite, only
 // where any waits; every other entry stays.
-function clearNotices(ctx, module, n) {
+function clearNotices(ctx, module, n, mergedAt) {
   const store = recordStore(ctx);
   const issue = store.findIssue();
   if (!issue) return;
-  const records = store.readAll(issue);
-  const had = records['waiting-work']?.data;
-  const work = Array.isArray(had?.work) ? had.work : [];
-  const cleared = work.filter((w) => w.module === module && w.kind === 'notice');
+  // The conversion was made on the code of the merges before its own, so only their notices are its to clear: a notice
+  // from a merge after it (a conversion's notify run late; civicsmith screens-daily, 10 Dec) waits on. Where a notice's
+  // merge time cannot be read it is cleared, as before.
+  const at = Date.parse(mergedAt);
+  const mergeTimes = new Map();
+  const after = (w) => {
+    const k = Number(w.merged);
+    if (!Number.isFinite(at) || !Number.isInteger(k) || k === n) return false;
+    if (!mergeTimes.has(k)) mergeTimes.set(k, Date.parse(ctx.gh.getPR(ctx.slug, k)?.merged_at));
+    return mergeTimes.get(k) > at;
+  };
+  // taken out of the record as it stands when it is written (recordstore.mjs update); `cleared` is what that write took out
+  let cleared = [];
+  let kept = [];
+  store.update('waiting-work', (had) => {
+    const work = Array.isArray(had?.work) ? had.work : [];
+    const mine = work.filter((w) => w.module === module && w.kind === 'notice');
+    kept = mine.filter(after);
+    cleared = mine.filter((w) => !kept.includes(w));
+    return cleared.length ? { ...had, work: work.filter((w) => !cleared.includes(w)) } : null;
+  }, { did: `pull request ${n}, ${module}'s conversion, is merged` });
+  if (kept.length) ctx.log(`waiting work: ${kept.length} notice(s) for ${module} from merges after its conversion (pull request ${n}) kept: ${kept.map((w) => workLine(w)).join('; ')}`);
   if (!cleared.length) return;
-  store.writeRecord(issue, records, 'waiting-work', { ...had, work: work.filter((w) => !cleared.includes(w)) }, undefined, { did: `pull request ${n}, ${module}'s conversion, is merged` });
   // the store retires the cleared notices' sets that no job carries (noticestore.mjs)
   sendCleared(ctx, module, cleared, { by: n, did: `cleared the waiting notices of ${module}` });
   ctx.log(`waiting work: ${cleared.length} notice(s) waiting for ${module} cleared, as its conversion (pull request ${n}) merged: ${cleared.map((w) => workLine(w)).join('; ')}`);

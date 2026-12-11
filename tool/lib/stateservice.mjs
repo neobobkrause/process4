@@ -65,7 +65,13 @@ function syncCallOnce(cfg, path, { method = 'GET', body, timeoutMs = 3000, key, 
   let out;
   try { out = JSON.parse(p.stdout); } catch { throw unreachable(`the state service gave no answer: ${String(p.stdout).trim().slice(0, 300)}`); }
   if (out.status >= 500 || out.status === 429) throw unreachable(`the state service answered ${out.status}${out.body?.error ? `: ${out.body.error}` : ''}; try again later`);
-  if (out.status >= 400) fail(`the state service answered ${out.status}${out.body?.error ? `: ${out.body.error}` : ''}`);
+  if (out.status >= 400) {
+    // the refusal keeps its status and answer, so a caller can tell a record write's conflict (409, `conflict`) from any other
+    const e = new Fail(`the state service answered ${out.status}${out.body?.error ? `: ${out.body.error}` : ''}`);
+    e.status = out.status;
+    e.body = out.body;
+    throw e;
+  }
   return out.body;
 }
 
@@ -120,13 +126,23 @@ export function sendPatiently(cfg, event, { call = syncCall, wait = sleep } = {}
 // sites are unchanged. The service persists only the event's `data`, so the whole record (its data and its plain words)
 // is packed into that one value and unpacked here. The service has no issue, so `issue` is null; recordstore.mjs puts its
 // own sentinel in its place.
+const VERSIONS = Symbol('the store told each record\'s version');
+/** Whether the read that gave `records` came with versions: a record it lacks is then known unwritten (version 0). */
+export const versionsTold = (records) => !!records?.[VERSIONS];
 export function serviceReadRecords(cfg, { call = syncCall } = {}) {
   const { product } = base(cfg);
-  const got = call(cfg, `/p/${product}/records`, { method: 'GET' }) || {};
+  // Asked with each record's version (worker.js GET /records?versions=on: { versions: 1, records: { <key>: { data, seq, at,
+  // by } } }), which a write sends back as its base (serviceWriteRecord). A store from before versions ignores the question
+  // and answers the records alone; they then carry no `seq`, and a write made from them names no base, as before.
+  const got = call(cfg, `/p/${product}/records?versions=on`, { method: 'GET' }) || {};
+  const versioned = got.versions === 1 && got.records && typeof got.records === 'object';
   const records = {};
-  for (const [name, stored] of Object.entries(got)) {
+  for (const [name, entry] of Object.entries(versioned ? got.records : got)) {
+    const stored = versioned ? entry?.data : entry;
     records[name] = { id: null, data: stored?.data ?? {}, words: stored?.words ?? '', more: {}, body: null, bodies: {} };
+    if (versioned) Object.assign(records[name], { seq: entry.seq, at: entry.at ?? null, by: entry.by ?? null });
   }
+  if (versioned) Object.defineProperty(records, VERSIONS, { value: true }); // not a record: it rides the read, unlisted
   return { issue: null, records };
 }
 
@@ -139,18 +155,31 @@ export function serviceReadRecords(cfg, { call = syncCall } = {}) {
 // said it wrote (civicsmith's lift, 4 Dec 2026). Without `prev` (making the records, serviceCreate) the key stays the content
 // hash, so a second run collapses to duplicates. A write the store does not take fails the command (decision 6): a re-run
 // reads the store's copy again, so it writes the record where the store lacks it and writes nothing where it holds it.
-export function serviceWriteRecord(cfg, key, data, words = '', { call = syncCall, prev, did = null } = {}) {
+// With `base` (the record's seq as the writer read it; 0 where it read none), the store takes the write only where the record
+// is still at that version; where it has moved on it answers 409 with `conflict` and writes nothing, and this throws a failure
+// carrying that answer as `conflict` ({ record, base, seq, at, by }), for the caller to read the record again and make its
+// change to that copy (recordstore.mjs update; state write). `took` is handed the store's answer ({ seq, at }) of a write made.
+export function serviceWriteRecord(cfg, key, data, words = '', { call = syncCall, prev, did = null, base: from = null, took = null } = {}) {
   const value = { data, words };
   const hash = sha256hex(JSON.stringify(value));
   if (prev && sha256hex(JSON.stringify({ data: prev.data ?? {}, words: prev.words ?? '' })) === hash) return value;
   const id = prev ? `record.put:${key}:${hash}:${randomUUID()}` : `record.put:${key}:${hash}`;
   try {
-    serviceSend(cfg, { key: id, kind: 'record.put', body: { key, data: value } }, { call });
+    const answer = serviceSend(cfg, { key: id, kind: 'record.put', body: { key, data: value }, ...(from != null ? { base: from } : {}) }, { call });
+    if (took) took(answer || {});
   } catch (e) {
+    if (e?.status === 409 && e.body?.conflict) {
+      const err = new Fail(`the ${key} record changed since it was read${changedBy(e.body)}; nothing is written`);
+      err.conflict = e.body;
+      throw err;
+    }
     throw notRecorded(`the ${key} record`, e, did);
   }
   return value;
 }
+
+/** " (by <who> at <time>)" of a record's present version, as far as the store says; '' where it says neither. */
+export const changedBy = (v) => { const w = [v?.by ? `by ${v.by}` : '', v?.at ? `at ${v.at}` : ''].filter(Boolean).join(' '); return w ? ` (${w})` : ''; };
 
 // Makes each record once, empty, idempotently (a second run collapses to duplicates). Returns the records as the service
 // now holds them, in readAll's shape.
@@ -163,9 +192,9 @@ export function serviceCreate(cfg, keys, { call = syncCall } = {}) {
 // leftover spool) may carry the event's own time as `at`, which the service honours only for the import key; the import key
 // is passed as `key` here (the tool's P4_STATE_IMPORT_KEY, else P4_STATE_KEY). Returns the service's answer
 // ({ seq, at, duplicate }); a 4xx (a key reused for a different body, 409) throws, as syncCall does.
-export function serviceAppend(cfg, { key, kind, body = {}, actor = null, at = null }, { call = syncCall, key: bearer } = {}) {
+export function serviceAppend(cfg, { key, kind, body = {}, actor = null, at = null, base: from = null }, { call = syncCall, key: bearer } = {}) {
   const { product } = base(cfg);
-  const ev = { key, kind, body, actor, ...(at ? { at } : {}) };
+  const ev = { key, kind, body, actor, ...(at ? { at } : {}), ...(from != null ? { base: from } : {}) };
   return call(cfg, `/p/${product}/events`, { method: 'POST', body: ev, key: bearer });
 }
 

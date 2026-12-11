@@ -34,7 +34,7 @@ function store({ queue = { ready: [], not_ready: [] } } = {}) {
   const posted = [];
   const keys = new Set();
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
-    if (method === 'GET' && /\/records$/.test(path)) return { 'standing-notes': { data: { notes: [] }, words: '' } };
+    if (method === 'GET' && /\/records(\?|$)/.test(path)) return { 'standing-notes': { data: { notes: [] }, words: '' } };
     if (method === 'GET' && /\/merge-queue(\?|$)/.test(path)) return queue;
     if (method === 'POST' && /\/events$/.test(path)) {
       if (!o.writes) { const e = new Error('the state service answered 500: not recorded'); e.unreachable = true; throw e; }
