@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24546,
+      "bytes": 24640,
       "header": {
         "lines": 112,
         "last": "8. Not settled here"
@@ -3401,7 +3401,7 @@
       "path": "process/decisions/write-budget.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3596,
+      "bytes": 3678,
       "header": null,
       "lines": 35,
       "last_section": null,

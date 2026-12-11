@@ -68,8 +68,9 @@ const PUSH_WINDOW = 63200;
 // own writes, so the tool held each role to a fixed slice of the peak fleet and charged ARCH a job's hour for every job it
 // opened, whether written or not. The product's one object counts every real content write of every machine of the product
 // instead: a write asks first, and goes only on a grant. The caps are 95 percent of GitHub's two limits (the owner's "Decision:
-// A", 27 November 2026), the one place they are set; each window slides.
-const WRITE_CAPS = { hour: { cap: 475, windowMs: 3600000 }, minute: { cap: 76, windowMs: 60000 } };
+// A", 27 November 2026), 475 and 76, less PROCESS's own 28 and 5, as PROCESS writes on the same account outside any product's
+// store (the owner's decision of 11 December 2026: one pool under ARCH's control); the one place they are set; each window slides.
+const WRITE_CAPS = { hour: { cap: 447, windowMs: 3600000 }, minute: { cap: 71, windowMs: 60000 } };
 const WRITE_KEEP = Math.max(...Object.values(WRITE_CAPS).map((c) => c.windowMs));
 // ARCH may hold back some of the hour's writes for its own (merges, opening jobs): a write of any other role is then refused
 // once the hour's grants reach the cap less the reserve, so others wait first as the pool nears its limit. One role may hold a

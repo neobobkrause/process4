@@ -116,7 +116,7 @@ export function dashboardCmd(ctx, a) {
 }
 
 // pool [--json]: the product's write pool, as the state service counts it (pace.mjs, the write lease): GitHub's 500 content
-// writes an hour and 80 a minute at 95% (475 and 76), used and left in the sliding hour and minute, what of the hour is left
+// writes an hour and 80 a minute at 95%, less PROCESS's own share (447 and 71), used and left in the sliding hour and minute, what of the hour is left
 // to roles other than ARCH while ARCH holds a reserve, and the hour's writes by role and by session. A pure read.
 export function poolCmd(ctx, a) {
   const cfg = serviceCfg(ctx);

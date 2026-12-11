@@ -3,7 +3,7 @@
 **The rule as it now stands.** GitHub's change-rate limits are the whole account's, and only one product is in
 development at a time, so the account's budget is that product's. Where the product's store is configured, the budget is
 **one pool**, run by the tool in the store under ARCH's control: GitHub's 500 content writes an hour and 80 a minute, held
-to 95% (475 and 76). Each session draws on the pool at the moment it writes, so no session holds an unused allocation and
+to 95% less PROCESS's own share (447 and 71), as PROCESS writes on the same account outside the store. Each session draws on the pool at the moment it writes, so no session holds an unused allocation and
 nothing has to be handed back or reclaimed. ARCH sees the pool (`p4 pool`: used, by whom, what remains) and may hold back a
 reserve of the hour for its own writes (merges, starting jobs), so other sessions wait first when the pool runs low. There is
 no charge per job opened and no fixed per-role slice of the hour or the minute. The points a minute, the one second between

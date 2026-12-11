@@ -224,7 +224,7 @@ export function servicePushLease(cfg, slug, role, { call = syncCall, session = n
 }
 
 // Asks the product's state service for one content write to GitHub (POST /p/<product>/write-lease): the service counts every
-// real content write of the product's machines against GitHub's 500 an hour and 80 a minute (95%: 475 and 76), race-free
+// real content write of the product's machines against GitHub's 500 an hour and 80 a minute (95%, less PROCESS's own share: 447 and 71), race-free
 // (pace.mjs, P1 of the pacer review of 11 Dec 2026). Answers { go: true, ... } or { go: false, retryAt, waitMs, ... }. Every
 // write waits on it, so the timeout is as short as a push lease's: a slow or absent service throws, and pace.mjs falls back to
 // the role's shares. Never spooled.

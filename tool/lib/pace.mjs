@@ -5,7 +5,7 @@
 //   share of points (POINTS);
 // - content creation, 80 a minute and 500 an hour (every gh call but a GET is counted as content): where the product's state
 //   service hands out write leases, a lease from it for each write, the product's writes counted race-free across its
-//   machines against 76 a minute and 475 an hour (P1 of the pacer review, 11 Dec 2026), and no charge for a job opened (its
+//   machines against 71 a minute and 447 an hour, 95% less PROCESS's own share (P1 of the pacer review, 11 Dec 2026), and no charge for a job opened (its
 //   writes ask their own leases); else, or where the service fails, each machine's sliding 60 s and 60 minutes of content
 //   writes held to its role's shares (MINUTE, HOUR), ARCH's hour also carrying a charge of JOB_CHARGE for each job it opens,
 //   kept here only (nothing is written to GitHub for it);
