@@ -15,7 +15,7 @@
 import { closeSync, openSync, readFileSync, readSync, writeSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { loadTree } from './model.mjs';
-import { notice, USES_READ } from './notice.mjs';
+import { changedItems, notice, USES_READ } from './notice.mjs';
 import { meansSideOf } from './means.mjs';
 import { encodeRecord, interfaceRecord } from './iface.mjs';
 import { whileFilesStay } from './ts.mjs';
@@ -95,8 +95,25 @@ export function readNoticeLines(file) {
   return reports;
 }
 
+/**
+ * What changed in one module, as far as it decides which rows of the other modules' uses the notice can read (usesread.mjs
+ * narrowSides): its changed items that tell, the handle kinds a changed member is of, whether an item changed only inside
+ * kinds told member by member, and its new items. Worked out from the module's own code on both sides, as the notice works
+ * it out (changedItems): no uses file is read.
+ */
+export function changedFacts(treeB, treeA, m, named = [], sameAs = []) {
+  const mine = changedItems(treeB, treeA, m.module, {
+    named: named.filter((n) => n.module === m.module || !n.module), conversion: m.conversion, sameAs: sameAs.filter((x) => x.module === m.module || !x.module),
+  });
+  const telling = mine.changed.filter((c) => c.tells);
+  return {
+    module: m.module, telling: [...new Set(telling.map((c) => c.item))], handles: [...new Set(telling.filter((c) => c.handle).map((c) => c.handle.item))],
+    through: telling.some((c) => !!c.through), fresh: mine.fresh,
+  };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, usesOnly = null, usesHeld = null, out } = JSON.parse(readFileSync(0, 'utf8'));
+  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, usesOnly = null, usesHeld = null, factsOnly = false, out } = JSON.parse(readFileSync(0, 'utf8'));
   // A timed run (times.mjs; notify sets P4_TIMES_OF): this process's times go back on one line of standard error, last, and
   // its running line goes to notify's own standard error (descriptor 3) where notify handed it on.
   if (process.env.P4_TIMES_OF) times.begin({ say: process.env.P4_NOTE_FD === '3' ? (line) => { try { writeSync(3, `${line}\n`); } catch { /* not handed on */ } } : () => {} });
@@ -106,6 +123,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     try {
       // the two folders stay as they are while they are read: the programs of every module share what they read of them
       whileFilesStay(() => {
+        // asked first, for what changed alone (`factsOnly`): notify then reads only the rows of the uses the notice can use
+        if (factsOnly) {
+          for (const m of mods) writeSync(fd, `${JSON.stringify({ facts: times.timed('changed items worked out', () => changedFacts(treeB, treeA, m, named, sameAs)) })}\n`);
+          return;
+        }
         for (const m of mods) {
           const report = notice(treeB, treeA, m.module, {
             named: named.filter((n) => n.module === m.module || !n.module), filesChanged: m.filesChanged, conversion: m.conversion,
@@ -118,7 +140,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
           if (side) writeSync(fd, `${JSON.stringify({ iface: { module: m.module, record: encodeRecord(interfaceRecord(side, m.module)) } })}\n`);
         }
       });
-      writeSync(fd, `${JSON.stringify({ usesRead: [...USES_READ].sort() })}\n`);
+      if (!factsOnly) writeSync(fd, `${JSON.stringify({ usesRead: [...USES_READ].sort() })}\n`);
     } finally {
       closeSync(fd);
     }
