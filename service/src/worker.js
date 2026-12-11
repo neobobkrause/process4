@@ -21,6 +21,12 @@ const MAX_BODY = 256 * 1024; // one event; a Durable Object's SQLite takes at mo
 // kept under the row limit at 3 bytes a character (600 KB of characters, at most 1.8 MB, in the event's row and the record's).
 const MAX_RECORD = 600 * 1024;
 const maxBody = (kind) => (kind === 'record.put' ? MAX_RECORD : MAX_BODY);
+// A notice.arrived names its items and places for the views alone (the full reasons are notice.reasons): an item whose name
+// carries a very long type (civicsmith provenance, pull request 2222, 11 Dec: 282,752 characters in 50 items) is kept to its
+// first NOTICE_STRING characters, so the event fits whatever the tool sends; the same input always gives the same text.
+const NOTICE_STRING = 500;
+const cut = (x) => (typeof x === 'string' && x.length > NOTICE_STRING ? `${x.slice(0, NOTICE_STRING)}…` : x);
+const shortNotice = (b) => ({ ...b, ...(Array.isArray(b.items) ? { items: b.items.map(cut) } : {}), ...(Array.isArray(b.places) ? { places: b.places.map(cut) } : {}) });
 // The most bytes a POST may carry, refused (413) before it is read whole: one event's body is checked after parsing, in
 // characters (maxBody), and a character is at most 3 bytes in UTF-8, so a body the event check takes fits; the margin is the
 // event's key, kind, actor and time, or the other POSTs' small inputs (a retirement's 500 module names). A POST read whole and
@@ -318,7 +324,8 @@ export class P4StateProduct extends DurableObject {
     try { validate(kind, body); } catch (e) { return json({ error: e.message }, 400); }
     if (kind === 'uses.current') return json({ error: 'uses.current is written by the object itself, once it has checked the set' }, 403);
     if (input.at && role !== 'import') return json({ error: 'only an import key may give an event its time; the object stamps it' }, 403);
-    const text = JSON.stringify(body);
+    const kept = kind === 'notice.arrived' ? shortNotice(body) : body;
+    const text = JSON.stringify(kept);
     if (text.length > maxBody(kind)) return json({ error: `the body is ${text.length} bytes; at most ${maxBody(kind)}` }, 413);
     const hash = await sha256(JSON.stringify([kind, text, actor]));
     // From here to the end nothing awaits: the check, the insert, the fold and the snapshot are one synchronous step,
@@ -345,7 +352,7 @@ export class P4StateProduct extends DurableObject {
       this.deferred = false;
       const answer = this.ctx.storage.transactionSync(() => {
         const seq = this.sql.exec('INSERT INTO events (key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq', key, at, received, kind, actor, text, hash).one().seq;
-        this.take({ seq, key, at, kind, actor, body });
+        this.take({ seq, key, at, kind, actor, body: kept });
         if (kind === 'record.put') this.sql.exec('INSERT INTO records (key, data, seq, at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq, at = excluded.at', body.key, JSON.stringify(body.data ?? null), seq, at);
         this.saveSnapshot();
         return json({ seq, at, duplicate: false }, 201);
