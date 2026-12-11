@@ -409,6 +409,47 @@ test('merge refused while the required run is in progress prints GitHub\'s words
   assert.throws(() => merge(ctxFor(makeRepo(), refused).ctx, 1), /is in progress\.; the newest module-tests run on hhhhhhhhhh has not ended \(a pass while it was a draft checked nothing\): run merge 1 again once results 1 says passed/);
 });
 
+// The owner's decision of 11 December 2026: a refusal while the newest required run is in progress waits for it to end (up
+// to ten minutes, saying so) and asks once more; the run must still pass, as GitHub's rule.
+test('merge refused while the required run is in progress waits for the run to end and asks GitHub once more', () => {
+  let asked = 0;
+  const gh = fakeGitHub({ mergePR: (slug, n, sha) => {
+    asked += 1;
+    gh.s.calls.push(['merge', n, sha]);
+    return gh.s.wfruns[0].status === 'completed' && gh.s.wfruns[0].conclusion === 'success' ? { merged: true, sha: 'm'.repeat(40) } : { merged: false, message: `Required status check "module-tests" is ${gh.s.wfruns[0].status === 'completed' ? 'failing' : 'in progress'}.` };
+  } });
+  converted(gh, ['dates', 'orders']);
+  const pr = gh.createPR('o/product', { head: 'work/a', base: 'tranche', draft: false });
+  const run = { id: 5, name: 'module-tests', head_sha: pr.head.sha, status: 'in_progress', conclusion: null, created_at: '1', html_url: 'W5' };
+  gh.s.wfruns.push(run);
+  const { ctx, out } = ctxFor(makeRepo(), gh);
+  const wait = ctx.wait;
+  let waited = 0;
+  ctx.wait = (ms) => { wait(ms); waited += ms; if (waited >= 90000) Object.assign(run, { status: 'completed', conclusion: 'success' }); };
+  assert.equal(merge(ctx, 1), 0);
+  assert.equal(asked, 2);
+  const text = out.join('\n');
+  assert.match(text, /the newest module-tests run on hhhhhhhhhh is in progress: waiting for it to end \(up to ten minutes\), then asking GitHub once more/);
+  assert.match(text, /the newest module-tests run on hhhhhhhhhh has ended \(success\); asking GitHub once more/);
+  assert.match(text, /merged pull request 1 into tranche/);
+  // A run that fails is not merged: GitHub's second refusal is printed.
+  asked = 0; waited = 0;
+  Object.assign(run, { status: 'in_progress', conclusion: null });
+  const pr2 = gh.createPR('o/product', { head: 'work/b', base: 'tranche', draft: false });
+  ctx.wait = (ms) => { wait(ms); waited += ms; if (waited >= 30000) Object.assign(run, { status: 'completed', conclusion: 'failure' }); };
+  assert.throws(() => merge(ctx, pr2.number), /GitHub did not merge pull request 2: Required status check "module-tests" is failing\./);
+  assert.equal(asked, 2);
+  // A run still going after ten minutes: one ask only, and the refusal as before.
+  asked = 0; out.length = 0;
+  Object.assign(run, { status: 'in_progress', conclusion: null });
+  ctx.wait = wait;
+  const pr3 = gh.createPR('o/product', { head: 'work/c', base: 'tranche', draft: false });
+  assert.throws(() => merge(ctx, pr3.number), /is in progress\.; the newest module-tests run on hhhhhhhhhh has not ended/);
+  assert.equal(asked, 1);
+  assert.match(out.join('\n'), /has not ended in ten minutes/);
+  assert.equal(out.filter((l) => /^\(waited 30 s\)$/.test(l)).length, 20);
+});
+
 test('results reads the required run on the head commit', () => {
   const gh = fakeGitHub();
   converted(gh, ['dates', 'orders']);

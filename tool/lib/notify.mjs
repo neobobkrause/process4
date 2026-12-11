@@ -14,7 +14,7 @@ import { check } from './notice/check.mjs';
 import { relatedList } from './notice/related.mjs';
 import { parseBlock } from './github.mjs';
 import { jobBlockBodies, writeJobBlock, writeNotice } from './noticecomments.mjs';
-import { JOB, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, meaningsOf } from './round.mjs';
+import { JOB, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, jobRecordOf, meaningsOf } from './round.mjs';
 import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { recordStore } from './recordstore.mjs';
 import { isUsesPath, usesPath } from './usesfile.mjs';
@@ -169,8 +169,9 @@ function runReader(dirA, input, n, part, name) {
 // an open job pull request into the tranche branch, blocked or not, the notice goes into its job block, edited in
 // place: its work line, its reasons added to `uses`, `notice_seq` one higher (a test record made before it no longer
 // stands), and `notices` naming it by provider and merged pull request. The block's kind stays as it is. Also:
-// - no repeats: a told user whose job pull request of any state, open, merged or closed, already names the notice in
-//   its block's `notices` has it; nothing more is written for it;
+// - no repeats: a told user whose job pull request, open, merged, or closed with its nothing-to-change record, already
+//   names the notice in its block's `notices` has it; nothing more is written for it (a plain close answered nothing, and
+//   `close` put its notices back in the waiting work: the owner's decision of 11 December 2026);
 // - a job block stays under the size of one comment, and the notice always goes in: its reasons lose their before and
 //   after, then the block's earlier ones too, and where they still do not fit they spill into further comments on the
 //   job's pull request (noticecomments.mjs jobBlockBodies), never collapsing to the whole module's tests;
@@ -195,7 +196,8 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs, sets = null) {
     const mine = jobs.filter((p) => p.head.ref.match(JOB)[1] === t.module).sort((a, b) => Number(b.head.ref.match(JOB)[2]) - Number(a.head.ref.match(JOB)[2]));
     // A block that names the notice in `notices`, or in its work lines (a told job opened from waiting work, before
     // `open` wrote `notices`), holds it, whatever the pull request's state.
-    const holder = mine.find((p) => names(blockOf(p), t) || (blockOf(p)?.data.work || []).includes(workLine(t)));
+    const holds = (p) => p.state === 'open' || !!p.merged_at || !!jobRecordOf(commentsOf(p))?.data?.nothing_to_change;
+    const holder = mine.find((p) => holds(p) && (names(blockOf(p), t) || (blockOf(p)?.data.work || []).includes(workLine(t))));
     if (holder) {
       if (sets && holder.state === 'open') {
         const hb = blockOf(holder);

@@ -29,3 +29,17 @@ run on civicsmith's pull request 2085 and no command could; nine pull requests w
 ready pull request whose head has no required run now puts it to draft and back to ready, which starts it, and `test` does the
 same after a pass; neither runs a test (build text 1b, commands 4 and 27). The owner's words, in PROCESS #83's session, 10
 December 2026: "Decision: merge pull request 731".
+
+**The build texts follow the fixes of 10 and 11 December (11 December 2026).** Put to the owner on his page: the build texts
+change only on his word, and the fixes of Process4 pull requests 798, 799 and 801 stayed inside them, so five lines were loose
+and one fault could not be fixed without a sentence: (1) a job closed unmerged by a plain `close` lost its notices, which did
+not go back to waiting work, and `notify`'s no-repeats rule counted the closed job as holding them; (2) the store refuses a
+write made from an out-of-date copy, which the text on a failed write did not say; (3) a merge refused while its required run
+is in progress left the session to try again; (4) while a product is stopped the hourly shares stay inside 95 percent, so the
+hour lends nothing; (5) `ready` refuses a job ARCH holds, beside one held after three failed runs. Built: a plain `close`
+first puts the notices its job block names back in waiting work, in the form `notify` writes them, and `notify`'s no-repeats
+rule counts a job closed unmerged only where its record says nothing to change; `merge`, where GitHub refuses as the head's
+newest required run is in progress, waits for it to end (up to ten minutes, saying so) and asks once more, the run still
+having to pass; and the five sentences (build text 1, section 3; build text 1b, commands 4, 5, 6 and 11; build text 5,
+section 1). The owner's words, in PROCESS #85's session, 11 December 2026, about 16:44Z: "Decision: update the build texts
+for tonight's five fixes".

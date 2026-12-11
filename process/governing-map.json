@@ -6,12 +6,12 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24147,
+      "bytes": 24100,
       "header": {
-        "lines": 113,
+        "lines": 112,
         "last": "8. Not settled here"
       },
-      "lines": 113,
+      "lines": 112,
       "last_section": "8. Not settled here",
       "homes": [
         {
@@ -31,22 +31,22 @@
         },
         {
           "subject": "5. The tests of a pull request, and the required run",
-          "line": 54,
+          "line": 53,
           "key": "01§5"
         },
         {
           "subject": "6. The tool's own tests",
-          "line": 84,
+          "line": 83,
           "key": "01§6"
         },
         {
           "subject": "7. Build order",
-          "line": 92,
+          "line": 91,
           "key": "01§7"
         },
         {
           "subject": "8. Not settled here",
-          "line": 106,
+          "line": 105,
           "key": "01§8"
         }
       ]
@@ -296,7 +296,7 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 12791,
+      "bytes": 12790,
       "header": {
         "lines": 123,
         "last": "8. Unproven, and not settled here"
@@ -2634,9 +2634,9 @@
       "path": "process/decisions/job-commands.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2694,
+      "bytes": 4210,
       "header": null,
-      "lines": 31,
+      "lines": 45,
       "last_section": null,
       "homes": [
         {

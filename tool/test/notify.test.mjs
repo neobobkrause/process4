@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkCmd, listingCmd, notifyCmd } from '../lib/notify.mjs';
-import { stateRead, stateWrite } from '../lib/commands.mjs';
+import { close, stateRead, stateWrite } from '../lib/commands.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { notice, noticeText } from '../lib/notice/notice.mjs';
 import { noticeLines, readLines, readNoticeLines } from '../lib/notice/notices.mjs';
@@ -264,17 +264,18 @@ test('notify adds a notice to a told user\'s open job block, once, and the rest 
 });
 
 // The owner's decision B of 25 Nov 2026, items 2 and 3 (notify 1350 and 1356 on civicsmith).
-test('no repeats: a told user whose job of any state already names the notice is skipped; nothing is written for it', () => {
+test('no repeats: a told user whose job, open, merged or closed with nothing to change, already names the notice is skipped; nothing is written for it', () => {
   const root = makeRepo(productFiles());
   const gh = convertedGitHub();
   create(gh, 'o/product', ['waiting-work'], () => {});
-  // orders' job carried the notice and merged; report's job named it and was closed.
+  // orders' job carried the notice and merged; report's job named it and was closed with nothing to change.
   gh.s.prs.push({ number: 20, state: 'closed', merged_at: '2026-11-20T11:00:00Z', head: { ref: 'job/orders.1', sha: 'h'.repeat(40) }, base: { ref: 'tranche' } });
   gh.s.prs.push({ number: 21, state: 'closed', head: { ref: 'job/report.1', sha: 'h'.repeat(40) }, base: { ref: 'tranche' } });
   const held = { module: 'orders', work: ['notice from dates (pull request 7)'], kind: 'told', notice_seq: 1, notices: [{ from: 'dates', merged: 7 }] };
   gh.addComment('o/product', 20, block(JOB_MARK, held));
   // report's job was opened from waiting work before `open` wrote `notices`: its work line alone names the notice.
   gh.addComment('o/product', 21, block(JOB_MARK, { module: 'report', work: ['notice from dates (pull request 7)'], kind: 'told' }));
+  gh.addComment('o/product', 21, block(RECORD_MARK, { nothing_to_change: 'report shows no bound' }));
   mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
   const { ctx, out } = ctxFor(root, gh);
   assert.equal(notifyCmd(ctx, 7), 0);
@@ -284,6 +285,70 @@ test('no repeats: a told user whose job of any state already names the notice is
   assert.equal(waitingWork(gh).work, undefined);
   assert.deepEqual(noticeComments(gh, 7), []);
   assert.deepEqual(parseBlock(gh.s.comments.find((c) => c.on === 20).body, JOB_MARK).data, held);
+});
+
+// The owner's decision of 11 December 2026: a job closed unmerged without a nothing-to-change record answered none of its
+// notices; `close` puts them back in the waiting work, and notify no longer counts that job as holding them.
+test('a plain close puts the job\'s notices back in the waiting work; notify run again finds them waiting, once', () => {
+  const root = makeRepo(productFiles());
+  const gh = convertedGitHub();
+  create(gh, 'o/product', ['waiting-work'], () => {});
+  gh.s.prs.push({ number: 20, state: 'open', head: { ref: 'job/orders.1', sha: 'h'.repeat(40) }, base: { ref: 'tranche' } });
+  gh.addComment('o/product', 20, block(JOB_MARK, { module: 'orders', work: ['R1'], kind: 'ordinary' }));
+  mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
+  const { ctx, out } = ctxFor(root, gh);
+  assert.equal(notifyCmd(ctx, 7), 0);
+  const carried = jobBlockOf(gh.comments('o/product', 20)).data;
+  assert.deepEqual(carried.notices, [{ from: 'dates', merged: 7 }]);
+  assert.deepEqual(waitingWork(gh).work.map((w) => w.module), ['report']);
+  out.length = 0;
+  assert.equal(close(ctx, 20, { _: [] }), 0);
+  assert.equal(gh.getPR('o/product', 20).state, 'closed');
+  const back = waitingWork(gh).work.find((w) => w.module === 'orders');
+  assert.deepEqual({ ...back, uses: undefined }, { module: 'orders', kind: 'notice', from: 'dates', merged: 7, uses: undefined });
+  assert.deepEqual(back.uses, carried.uses);
+  assert.deepEqual(noticeReasons(gh, 'o/product', back), carried.uses);
+  assert.match(out.join('\n'), /waiting work: orders \(notice from dates, pull request 7\); pull request 20 closes without answering them/);
+  // notify run again: the closed job does not hold the notice; it waits, once for each module.
+  out.length = 0;
+  assert.equal(notifyCmd(ctx, 7), 0);
+  assert.doesNotMatch(out.join('\n'), /holds the notice/);
+  assert.deepEqual(waitingWork(gh).work.map((w) => [w.module, w.from, w.merged]).sort(), [['orders', 'dates', 7], ['report', 'dates', 7]]);
+  assert.deepEqual(Object.keys(noticeComments(gh, 7)[0].users).sort(), ['orders', 'report']);
+});
+
+test('a close with nothing to change answers the notices: none go back, and notify still counts the job as holding them', () => {
+  const root = makeRepo(productFiles());
+  const gh = convertedGitHub();
+  create(gh, 'o/product', ['waiting-work'], () => {});
+  gh.s.prs.push({ number: 20, state: 'open', head: { ref: 'job/orders.1', sha: 'h'.repeat(40) }, base: { ref: 'tranche' } });
+  gh.addComment('o/product', 20, block(JOB_MARK, { module: 'orders', work: ['R1'], kind: 'ordinary' }));
+  mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
+  const { ctx, out } = ctxFor(root, gh);
+  assert.equal(notifyCmd(ctx, 7), 0);
+  assert.equal(close(ctx, 20, { _: [], 'nothing-to-change': 'orders reads no bound' }), 0);
+  assert.equal(gh.getPR('o/product', 20).state, 'closed');
+  assert.deepEqual(waitingWork(gh).work.map((w) => w.module), ['report']);
+  out.length = 0;
+  assert.equal(notifyCmd(ctx, 7), 0);
+  assert.match(out.join('\n'), /the job of orders \(pull request 20, closed\) holds the notice from dates \(pull request 7\) already/);
+  assert.deepEqual(waitingWork(gh).work.map((w) => w.module), ['report']);
+});
+
+test('a plain close puts back a notice whose reasons are in the store as its pointer, and a work line\'s notice by name', () => {
+  const root = makeRepo(productFiles());
+  const gh = convertedGitHub();
+  create(gh, 'o/product', ['waiting-work'], () => {});
+  gh.s.prs.push({ number: 20, state: 'open', head: { ref: 'job/orders.1', sha: 'h'.repeat(40) }, base: { ref: 'tranche' } });
+  const ptr = { from: 'dates', merged: 7, store: true, reasons: 3, digest: 'd'.repeat(64) };
+  gh.addComment('o/product', 20, block(JOB_MARK, { module: 'orders', work: ['notice from dates (pull request 7)', 'notice from report (pull request 5)'], kind: 'told', notice_seq: 1, notices: [ptr], uses: [{ module: 'dates', whole: 'the reasons are in the store' }] }));
+  const { ctx } = ctxFor(root, gh);
+  assert.equal(close(ctx, 20, { _: [] }), 0);
+  assert.deepEqual(waitingWork(gh).work, [{ module: 'orders', kind: 'notice', ...ptr }, { module: 'orders', kind: 'notice', from: 'report', merged: 5 }]);
+  // run again (a first run that failed before GitHub closed it), it rewrites the same entries
+  gh.getPR('o/product', 20).state = 'open';
+  assert.equal(close(ctx, 20, { _: [] }), 0);
+  assert.equal(waitingWork(gh).work.length, 2);
 });
 
 test('a job merged while its block took the notice did not carry it: the block is put back and the notice waits', () => {
