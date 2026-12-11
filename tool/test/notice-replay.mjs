@@ -21,15 +21,16 @@ export const FIXTURE = new URL('./fixtures/notice-proof/', import.meta.url).path
 export const SERIES = ['planned', 'adversarial', 'adversarial-independent', 'round3-independent', 'round4-independent',
   'round5-independent', 'round6-independent', 'round7-independent', 'round8-independent'];
 
-export function readChange(series, id) {
-  const dir = path.join(FIXTURE, 'changes', series, id);
-  return { ...JSON.parse(fs.readFileSync(path.join(dir, 'change.json'), 'utf8')), id, series, dir };
+// (`fixture`: another product with its changes in the same form, the converted proof of process/research/precision-26nov/)
+export function readChange(series, id, fixture = FIXTURE) {
+  const dir = path.join(fixture, 'changes', series, id);
+  return { ...JSON.parse(fs.readFileSync(path.join(dir, 'change.json'), 'utf8')), id, series, dir, fixture };
 }
 
-export const listChanges = (series) => fs.readdirSync(path.join(FIXTURE, 'changes', series), { withFileTypes: true })
+export const listChanges = (series, fixture = FIXTURE) => fs.readdirSync(path.join(fixture, 'changes', series), { withFileTypes: true })
   .filter((e) => e.isDirectory()).map((e) => e.name).sort();
 
-export const allChanges = () => SERIES.flatMap((s) => listChanges(s).map((id) => readChange(s, id)));
+export const allChanges = (fixture = FIXTURE) => SERIES.flatMap((s) => listChanges(s, fixture).map((id) => readChange(s, id, fixture)));
 
 function copyDir(from, to) {
   fs.mkdirSync(to, { recursive: true });
@@ -71,10 +72,11 @@ function writeUses(before, after) {
 /** The product before and after one change, in a fresh folder under `base`. */
 export function buildTrees(change, base = fs.mkdtempSync(path.join(os.tmpdir(), 'p4-proof-'))) {
   const before = path.join(base, 'before'), after = path.join(base, 'after');
-  copyDir(path.join(FIXTURE, 'product'), before);
+  const fixture = change.fixture ?? FIXTURE;
+  copyDir(path.join(fixture, 'product'), before);
   for (const pre of change.before ?? []) {
     const [s, i] = pre.includes('/') ? pre.split('/') : [change.series, pre];
-    applyChange(readChange(s, i), before);
+    applyChange(readChange(s, i, fixture), before);
   }
   copyDir(before, after);
   applyChange(change, after);

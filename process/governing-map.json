@@ -1929,9 +1929,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 2600,
+      "bytes": 3069,
       "header": null,
-      "lines": 28,
+      "lines": 32,
       "last_section": null,
       "homes": [
         {
@@ -1970,8 +1970,13 @@
           "key": "process/areas/research-tool.md§civicsmith s overnight tool faults 10 dec host"
         },
         {
-          "subject": "**ARCH's fixed hour against a quiet fleet (10",
+          "subject": "**notify's time: the two reads of the uses",
           "line": 26,
+          "key": "process/areas/research-tool.md§notify s time the two reads of the"
+        },
+        {
+          "subject": "**ARCH's fixed hour against a quiet fleet (10",
+          "line": 30,
           "key": "process/areas/research-tool.md§arch s fixed hour against a quiet fleet"
         }
       ]

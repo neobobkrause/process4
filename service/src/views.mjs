@@ -310,7 +310,9 @@ export function happened(s, { since = null, limit = 100 } = {}) {
 // past sets (the sets merges replaced, and the sets they made current, until each merge's notify is done), the modules a merge
 // left stale, and `caps.branch_sets`, which says the store takes branch sets (a tool sends them only where it does).
 // `caps.notice_reasons`: the store takes a notice's full reasons (noticereasons.mjs; GET /notice/reasons).
-export const USES_CAPS = { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1 };
+// `caps.narrow_rows`: GET /uses/rows takes `under`, `hands` and `cap` (usestable.mjs usesRowsQuery), so notify asks for the
+// rows of the changed items alone; a tool sends them only where the store says so (a store from before reads them as nothing).
+export const USES_CAPS = { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1 };
 export function usesIndex(s) {
   const pending = {};
   for (const p of Object.values(s.uses_pending || {})) (pending[p.module] ||= []).push({ commit: p.commit, set: p.set, slices: p.slices, got: p.got.length, ...(p.base ? { base: p.base, ready: !!p.ready } : {}), ...(p.branch != null ? { branch: p.branch } : {}) });
