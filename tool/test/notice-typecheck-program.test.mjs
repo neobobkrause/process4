@@ -7,9 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { newTypeErrors, typeCheckProgram } from '../lib/notice/notice.mjs';
+import { changedItems, newTypeErrors, typeCheckProgram } from '../lib/notice/notice.mjs';
+import { meansSideOf } from '../lib/notice/means.mjs';
+import { interfaceRecord } from '../lib/notice/iface.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
-import { whileFilesStay } from '../lib/notice/ts.mjs';
+import { whileFilesStay, withoutFolder } from '../lib/notice/ts.mjs';
 
 function product(root, after) {
   const w = (p, text) => { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), text); };
@@ -78,5 +80,132 @@ test('without the files that reach the global scope, the user\'s findings would 
     }
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+// A product whose user holds a type error the checker words with a file's whole path (two kinds of one name: `import("<the
+// side's folder>/p/a").World`), the same before and after; `breaks`: after the change, a second such error that is new.
+function pathNaming(root, after, breaks = false) {
+  const w = (p, text) => { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), text); };
+  w('process.json', JSON.stringify({ process_folder: 'process/', test_command: 'node --test', language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs', '**/*.d.ts'] } }));
+  const mods = { p: ['p/'], u: ['u/'] };
+  w('process/modules/order.txt', `${Object.keys(mods).join('\n')}\n`);
+  for (const [name, files] of Object.entries(mods)) w(`process/modules/${name}.json`, JSON.stringify({ name, files, tests: [], public: files }));
+  w('p/a.mjs', `export class World { a = 1; }\nexport class Store { s = ${after && breaks ? "''" : '1'}; }\n`);
+  w('p/b.mjs', "export class World { b = ''; }\nexport class Store { s = 1; }\n");
+  w('u/index.mjs', [
+    "import { World as A, Store as SA } from '../p/a.mjs';",
+    "import { World as B, Store as SB } from '../p/b.mjs';",
+    '/** @type {(w: A) => void} */',
+    'export const f = /** @param {B} w */ (w) => { void w; };',
+    '/** @type {(s: SA) => void} */',
+    'export const g = /** @param {SB} s */ (s) => { void s; };',
+    '',
+  ].join('\n'));
+}
+
+test('a type error the checker words with a file\'s whole path is the same error on both sides and in every run: the side\'s folder is left out of its words (civicsmith, uses verify --reads, 12 Dec 2026)', () => {
+  const runs = [];
+  for (const breaks of [false, true]) {
+    for (let i = 0; i < 2; i += 1) {
+      const base = fs.mkdtempSync(path.join(os.tmpdir(), 'p4-typecheck-program-'));
+      try {
+        pathNaming(path.join(base, 'before'), false);
+        pathNaming(path.join(base, 'after'), true, breaks);
+        const found = findings('narrow', path.join(base, 'before'), path.join(base, 'after'));
+        assert.ok(!JSON.stringify(found).includes(base), `no finding names the run's folder: ${JSON.stringify(found)}`);
+        runs.push(found);
+      } finally {
+        fs.rmSync(base, { recursive: true, force: true });
+      }
+    }
+  }
+  const [same1, same2, new1, new2] = runs;
+  // the error that stood before stands after in the same words: it is not new, though the two sides lie in two folders
+  assert.deepEqual(same1, []);
+  assert.deepEqual(same2, []);
+  // control: an error the change brought is found, worded with the file's path from the side's folder on, the same in two runs
+  assert.equal(new1.length, 1, JSON.stringify(new1));
+  assert.equal(new1[0].line, 6);
+  assert.match(new1[0].text, /^TS2322: .*import\("\/p\/a"[^)]*\)\.Store/);
+  assert.deepEqual(new2, new1);
+});
+
+// The provider's side: an item whose own code holds such an error, the same before and after; another item changes (`other`),
+// and with `breaks` the item's code gets a second such error after.
+function providerNaming(root, after, breaks = false) {
+  const w = (p, text) => { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), text); };
+  w('process.json', JSON.stringify({ process_folder: 'process/', test_command: 'node --test', language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs', '**/*.d.ts'] } }));
+  const mods = { k: ['k/'], p: ['p/'] };
+  w('process/modules/order.txt', `${Object.keys(mods).join('\n')}\n`);
+  for (const [name, files] of Object.entries(mods)) w(`process/modules/${name}.json`, JSON.stringify({ name, files, tests: [], public: files }));
+  w('k/a.mjs', 'export class World { a = 1; }\nexport class Store { s = 1; }\n');
+  w('k/b.mjs', "export class World { b = ''; }\nexport class Store { t = 1; }\n");
+  w('p/index.mjs', [
+    "import { World as A, Store as SA } from '../k/a.mjs';",
+    "import { World as B, Store as SB } from '../k/b.mjs';",
+    '/** @param {number} n @returns {number} */',
+    'export function twice(n) {',
+    '  /** @type {(w: A) => void} */',
+    '  const f = /** @param {B} w */ (w) => { void w; };',
+    '  void f;',
+    ...(after && breaks ? ['  /** @type {(s: SA) => void} */', '  const g = /** @param {SB} s */ (s) => { void s; };', '  void g;'] : ['  /** @type {SA | SB | null} */', '  const g = null;', '  void g;']),
+    '  return n * 2;',
+    '}',
+    `export const other = ${after ? 2 : 1};`,
+    '',
+  ].join('\n'));
+}
+
+/** The provider's changed items and its record's tokens of `twice`'s type errors, on a product written into a folder of this run's own (reached through a link with `linked`). */
+function providerRun(breaks, linked = false) {
+  const real = fs.mkdtempSync(path.join(os.tmpdir(), 'p4-typecheck-program-'));
+  const base = linked ? `${real}-link` : real;
+  try {
+    if (linked) fs.symlinkSync(real, base);
+    providerNaming(path.join(base, 'before'), false);
+    providerNaming(path.join(base, 'after'), true, breaks);
+    return whileFilesStay(() => {
+      const B = loadTree(path.join(base, 'before')), A = loadTree(path.join(base, 'after'));
+      const changed = changedItems(B, A, 'p').changed.map((c) => `${c.item}: ${c.changes.join(', ')}`);
+      const errors = meansSideOf(A, 'p').items.twice.typeErrors;
+      assert.ok(errors.length && !JSON.stringify(errors).includes(real), `no error names the run's folder: ${JSON.stringify(errors)}`);
+      return { changed, tokens: interfaceRecord(meansSideOf(A, 'p'), 'p').twice.typeErrors };
+    });
+  } finally {
+    if (linked) fs.rmSync(base, { force: true });
+    fs.rmSync(real, { recursive: true, force: true });
+  }
+}
+
+test('a provider item\'s own type error worded with a file\'s whole path, the same before and after, is no "type error in its code": the item is not changed, and its record\'s token is the same in every run', () => {
+  const one = providerRun(false), two = providerRun(false);
+  // only the item that changed: `twice` holds the error it held before (before the fix it was told to every user, on every merge)
+  assert.deepEqual(one.changed, ['other: hands back differently']);
+  assert.deepEqual(two, one);
+  assert.equal(one.tokens.length, 1);
+  // control: an error the change brought to the item's code is found, and its token too is the same in two runs
+  const broke = providerRun(true), again = providerRun(true);
+  assert.deepEqual(broke.changed, ['other: hands back differently', 'twice: type error in its code']);
+  assert.deepEqual(again, broke);
+  assert.equal(broke.tokens.length, 2);
+  assert.ok(broke.tokens.includes(one.tokens[0]));
+});
+
+test('the folder is left out as the tool named it and by its real path (a temporary folder reached through a link)', (t) => {
+  const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'p4-typecheck-program-')));
+  const link = `${real}-link`;
+  try {
+    try { fs.symlinkSync(real, link); } catch { t.skip('this platform makes no link'); return; }
+    const clean = withoutFolder(link);
+    assert.equal(clean(`Type 'import("${link}/after/p/a").World' and 'import("${real}/after/p/b").World'`), "Type 'import(\"/after/p/a\").World' and 'import(\"/after/p/b\").World'");
+    // a folder that is no longer there is left out by its name alone
+    assert.equal(withoutFolder(path.join(real, 'gone'))(`x ${path.join(real, 'gone')}/a`), 'x /a');
+    // the whole reading through a link: the same answers as through the folder itself
+    assert.deepEqual(providerRun(false, true), providerRun(false));
+    assert.deepEqual(providerRun(true, true), providerRun(true));
+  } finally {
+    fs.rmSync(link, { force: true });
+    fs.rmSync(real, { recursive: true, force: true });
   }
 });

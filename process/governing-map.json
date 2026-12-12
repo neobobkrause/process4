@@ -1964,9 +1964,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 5287,
+      "bytes": 5966,
       "header": null,
-      "lines": 52,
+      "lines": 58,
       "last_section": null,
       "homes": [
         {
@@ -2038,6 +2038,11 @@
           "subject": "**notify failed where the merge commit was a",
           "line": 49,
           "key": "process/areas/research-tool.md§notify failed where the merge commit was a"
+        },
+        {
+          "subject": "**A type error naming a path always counted",
+          "line": 53,
+          "key": "process/areas/research-tool.md§a type error naming a path always counted"
         }
       ]
     },

@@ -33,7 +33,7 @@
 import crypto from 'node:crypto';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
-import { ts, loadReader, makeStandardProgram, forEachNode, typeText } from './ts.mjs';
+import { ts, loadReader, makeStandardProgram, forEachNode, typeText, withoutFolder } from './ts.mjs';
 import { makeLister } from './listing.mjs';
 import { carrierOf } from './carriers.mjs';
 import { itemFiles } from './model.mjs';
@@ -775,7 +775,8 @@ function makeCode(program, checker, tree, mod) {
   // Type errors under the standard's settings, each in the innermost piece holding it.
   for (const sf of sfs) {
     for (const d of [...program.getSyntacticDiagnostics(sf), ...program.getSemanticDiagnostics(sf)]) {
-      const text = ts.flattenDiagnosticMessageText(d.messageText, ' ');
+      // (the side's folder left out, ts.mjs withoutFolder: an item's error is compared with the other side's by its words)
+      const text = withoutFolder(tree.root)(ts.flattenDiagnosticMessageText(d.messageText, ' '));
       if (NOT_THE_CODES.has(d.code) || ((d.code === 2304 || d.code === 2552) && NODE_NAMES.test(text))) continue;
       let n = sf;
       for (;;) { let next = null; ts.forEachChild(n, (c) => { if (c.getStart(sf) <= (d.start ?? 0) && (d.start ?? 0) < c.end) { next = c; return true; } }); if (!next) break; n = next; }
