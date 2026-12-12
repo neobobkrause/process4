@@ -422,3 +422,18 @@ export function readFacilities(tree) {
     };
   } catch { return null; }
 }
+
+/**
+ * Whether a place of a uses file is an `export * from` statement: the provider's own export list, read at that line, in the
+ * first of `trees` (products written out) that holds the file. One reading for the notice (notice.mjs resolvesAnew) and for
+ * the rows notify asks of the store for it (usesread.mjs narrowSides), so both follow the same modules.
+ */
+export function starExportAt(trees, w) {
+  for (const t of trees) {
+    let text;
+    try { text = fs.readFileSync(path.join(t.root, w.file), 'utf8'); } catch { continue; }
+    const line = text.split('\n')[(Number(w.line) || 1) - 1] ?? '';
+    return /^\s*export\s*\*/.test(line);
+  }
+  return false;
+}

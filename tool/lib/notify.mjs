@@ -1,7 +1,8 @@
 // The commands that read code (build text 1b, commands 10, 11 and 18): listing, notify, check. They load the
 // language reader (TypeScript, the tool's one dependency) when they run; no other command loads it.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -133,7 +134,8 @@ function readNotices(dirB, dirA, mods, n, named, sameAs, mayTell = null, usesOnl
 /**
  * What changed in each of `mods`, read from their code alone by the same process as the notices, before any uses data is
  * read (notices.mjs changedFacts): store mode reads only the rows of the uses the notice can use of them (usesread.mjs
- * narrowSides). The notices then work the changed items out again, from the same code.
+ * narrowSides). The notices then work the changed items out again, from the same code. (The way of before 12 Dec 2026, kept
+ * for `P4_ONE_READER=off`: readerOf works both out in one process.)
  */
 function readFacts(dirB, dirA, mods, n, named, sameAs) {
   const facts = [];
@@ -143,16 +145,31 @@ function readFacts(dirB, dirA, mods, n, named, sameAs) {
 
 // The reading process run on `input`, its answer written into the file `name` beside the two folders: the file's path.
 function runReader(dirA, input, n, part, name) {
+  const { child, heap, watched } = readerStart();
+  // The notices come back in a file of JSON lines, beside the two folders, read a line at a time (notices.mjs).
+  const out = join(dirname(dirA), name);
+  const r = spawnSync(process.execPath, [...heap, child], { input: JSON.stringify({ ...input, out }), encoding: 'utf8', maxBuffer: READER_SAYS, ...watched });
+  return readerEnded(r, n, part, out);
+}
+
+const READER_SAYS = 1 << 26; // the most kept of what the reading process says on its standard error
+
+// What every start of the reading process shares: its file, the heap it is given, and, where the run is timed (times.mjs),
+// its environment and descriptors: the reading says its own times on one line of its standard error, taken out before
+// anything else reads what it said, and its running line on this process's standard error (its descriptor 3).
+function readerStart() {
   const child = fileURLToPath(new URL('./notice/notices.mjs', import.meta.url));
   const heap = process.execArgv.filter((a) => /^--(max-old-space-size|stack-size)=/.test(a));
   if (process.env.P4_READ_HEAP_MB) heap.push(`--max-old-space-size=${Number(process.env.P4_READ_HEAP_MB)}`);
-  // The notices come back in a file of JSON lines, beside the two folders, read a line at a time (notices.mjs).
-  const out = join(dirname(dirA), name);
-  // Where the run is timed (times.mjs), the reading says its own times on one line of its standard error, taken out here
-  // before anything else reads what it said, and its running line on this process's standard error (its descriptor 3).
   const fd = times.noteFd();
-  const watched = times.active() ? { env: { ...process.env, P4_TIMES_OF: 'reader', ...(fd === null ? {} : { P4_NOTE_FD: '3' }) }, ...(fd === null ? {} : { stdio: ['pipe', 'pipe', 'pipe', fd] }) } : {};
-  const r = spawnSync(process.execPath, [...heap, child], { input: JSON.stringify({ ...input, out }), encoding: 'utf8', maxBuffer: 1 << 26, ...watched });
+  const env = times.active() ? { ...process.env, P4_TIMES_OF: 'reader', ...(fd === null ? {} : { P4_NOTE_FD: '3' }) } : null;
+  const watched = env ? { env, ...(fd === null ? {} : { stdio: ['pipe', 'pipe', 'pipe', fd] }) } : {};
+  return { child, heap, env, fd: env ? fd : null, watched };
+}
+
+// The reading process has ended (`r`: its status, signal, standard error and, where it could not be run, error): its times
+// put under `part`, and `out` handed back where it ended well; else the failure, as plainly as it can be said.
+function readerEnded(r, n, part, out) {
   const said = times.takeTimes(r.stderr);
   times.mark(part);
   times.under(part, said.times);
@@ -164,6 +181,72 @@ function runReader(dirA, input, n, part, name) {
   const f = /^p4-fail: (.*)$/m.exec(err);
   if (f) fail(f[1]);
   throw new Error(`reading the product failed:\n${err.trim().split('\n').slice(-12).join('\n')}`);
+}
+
+/**
+ * The reading of one merge (process/research/notify-algorithm-12dec.md, change C): `facts()` is what changed in each of `mods`
+ * (readFacts' answer), and `notices(target)` the notices (readNotices' answer). Where the facts are asked for first (store
+ * mode's narrow read), one process works both out: it writes the facts, waits while the uses are read here, and is then
+ * told which modules' uses the folders hold and writes the notices from the changed items it worked out for the facts, so
+ * they are worked out once (notices.mjs --staged, kept by a thread of its own meanwhile: notice/readerhost.mjs). Where the
+ * facts are not asked for, and for a notice read again with every set, a process is run for the notices alone, as before.
+ * `P4_ONE_READER=off` (or `apart`; ctx.oneReader false, uses verify --reads) runs a process for the facts and another for the notices, as before 12 Dec 2026 (the same code works
+ * out the same notices either way: test/notify-reader.test.mjs). `close()` ends a process still waiting.
+ */
+export function readerOf(dirB, dirA, mods, n, named, sameAs, mayTell, { apart = process.env.P4_ONE_READER === 'off' } = {}) {
+  let kept = null; // { worker, port, state, seen, out }: the process that wrote the facts and waits for its line
+  const next = (k) => {
+    for (;;) {
+      const m = receiveMessageOnPort(k.port);
+      if (m) return m.message;
+      Atomics.wait(k.state, 0, k.seen, 1000);
+      k.seen = Atomics.load(k.state, 0);
+    }
+  };
+  const drop = (k) => { try { k.port.close(); } catch { /* closed */ } try { k.worker.terminate(); } catch { /* ended */ } };
+  const facts = () => {
+    if (apart) return readFacts(dirB, dirA, mods, n, named, sameAs);
+    const { child, heap, env, fd } = readerStart();
+    const base = dirname(dirA);
+    const out = join(base, 'notices.jsonl');
+    const factsOut = join(base, 'facts.jsonl');
+    const inputFile = join(base, 'reader-input.json');
+    writeFileSync(inputFile, JSON.stringify({ dirB, dirA, mods, named, sameAs, mayTell, out, factsOut }));
+    const { port1, port2 } = new MessageChannel();
+    const state = new Int32Array(new SharedArrayBuffer(4));
+    const worker = new Worker(new URL('./notice/readerhost.mjs', import.meta.url), {
+      workerData: { args: [...heap, child, '--staged', inputFile], env: env ?? { ...process.env }, noteFd: fd, state, port: port2, most: READER_SAYS }, transferList: [port2],
+    });
+    worker.unref();
+    const k = { worker, port: port1, state, seen: 0, out };
+    const m = next(k);
+    if (m.exit) { drop(k); readerEnded({ ...m.exit, error: m.exit.error ? new Error(m.exit.error) : null, status: m.exit.status === 0 ? 1 : m.exit.status }, n, 'the changed items found', out); }
+    times.mark('the changed items found');
+    try { times.under('the changed items found', readFileSync(`${factsOut}.times`, 'utf8')); } catch { /* not a timed run */ }
+    kept = k;
+    const got = [];
+    readLines(factsOut, (x) => { if (x.facts) got.push(x.facts); });
+    return got;
+  };
+  const notices = (target) => {
+    const usesOnly = target?.only ?? null, usesHeld = target?.held ?? null;
+    if (!kept) return readNotices(dirB, dirA, mods, n, named, sameAs, mayTell, usesOnly, usesHeld);
+    const k = kept;
+    kept = null;
+    k.port.postMessage({ go: JSON.stringify({ usesOnly, usesHeld }) });
+    let m;
+    do { m = next(k); } while (!m.exit);
+    drop(k);
+    return readNoticeLines(readerEnded({ ...m.exit, error: m.exit.error ? new Error(m.exit.error) : null }, n, 'the reader', k.out));
+  };
+  const close = () => {
+    if (!kept) return;
+    const k = kept;
+    kept = null;
+    try { k.port.postMessage({ stop: true }); let m; do { m = next(k); } while (!m.exit); } catch { /* it ends with this process */ }
+    drop(k);
+  };
+  return { facts, notices, close };
 }
 
 // A notice reaches an open job at once (design part 2, section 7; build text 1b, command 11): for each told user with
@@ -498,14 +581,21 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
       const readMods = read.map((m) => ({ module: m, filesChanged: changed.includes(m), conversion: m === conversion }));
       // (store mode, a store that takes the narrow question: which items changed is read from the code first, and only the
       // rows of the uses the notice can use of them are read; usesread.mjs storeSides, narrowSides)
-      let target = read.length && !tipFiles ? fillSides(ctx, sidesOf, { seeds: read, facts: () => readFacts(dirB, dirA, readMods, n, named, sameAs) }) : null;
-      usesRead(target);
-      const readAll = (t) => readNotices(dirB, dirA, readMods, n, named, sameAs, mayTell, t?.only ?? null, t?.held ?? null);
-      let got = read.length ? readAll(target) : [];
-      if (target?.held && got.some((r) => r.usesWhole)) {
-        target = fillSides(ctx, sidesOf, { seeds: read, all: true });
+      // (the changed items are worked out once: the process that works the facts out waits while the uses are read, and
+      // writes the notices from them; readerOf)
+      const reading = readerOf(dirB, dirA, readMods, n, named, sameAs, mayTell, ctx.oneReader === false ? { apart: true } : {});
+      let target, got;
+      try {
+        target = read.length && !tipFiles ? fillSides(ctx, sidesOf, { seeds: read, facts: reading.facts }) : null;
         usesRead(target);
-        got = readAll(target);
+        got = read.length ? reading.notices(target) : [];
+        if (target?.held && got.some((r) => r.usesWhole)) {
+          target = fillSides(ctx, sidesOf, { seeds: read, all: true });
+          usesRead(target);
+          got = reading.notices(target);
+        }
+      } finally {
+        reading.close();
       }
       if (target) ctx.log(`the uses of ${(got.usesRead ?? []).length} of ${target.total} module(s) read${target.store.length ? `, ${target.store.length} from the store` : ''}`);
       records = got.iface ?? [];
