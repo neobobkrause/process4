@@ -81,3 +81,28 @@ export function recordStands(record, headSha, block = null, { usesOnly = () => f
   if (record.result !== 'pass') return { ok: false, why: `the test record for ${String(record.commit).slice(0, 10)} is a fail (${record.failed} failed); fix and run p4 test` };
   return { ok: true, why: `pass recorded for ${String(at ?? headSha).slice(0, 10)}${at ? `, from which the head ${String(headSha).slice(0, 10)} differs only in the module's uses file` : ''}: ${record.passed} passed, scope ${record.scope}` };
 }
+
+/**
+ * The notices a job block names, in the order they reached the job: each work line `notice from <provider> (pull request
+ * <n>)` of a block from before `notices` that `notices` does not name, then `notices`. Each { from, merged, ... }.
+ */
+export function jobNotices(block) {
+  const named = (Array.isArray(block?.notices) ? block.notices : []).filter((x) => x?.from && Number(x.merged));
+  const lines = (block?.work || []).map((l) => /^notice from (\S+) \(pull request (\d+)\)$/.exec(l)).filter(Boolean)
+    .map(([, from, merged]) => ({ from, merged: Number(merged) })).filter((l) => !named.some((x) => x.from === l.from && Number(x.merged) === l.merged));
+  return [...lines, ...named];
+}
+
+/**
+ * The notices of a job its tests did not answer (`record`, `block` and `jobRecord` as noticeAfterTests takes them): each
+ * whose count is above both the test record's `notice_seq` and the count the job's record says needs no change. A notice's
+ * count is its entry's `seq` where `notify` wrote one; else its place from the end of jobNotices, the last at the block's
+ * count (a notice `open` wrote counts 0 or less, so any test answers it). None where noticeAfterTests is false.
+ */
+export function noticesUnanswered(record, block, jobRecord = null) {
+  const answered = Math.max(Number(record?.notice_seq) || 0, noticesNeedingNoChange(block, jobRecord));
+  const seq = noticeSeq(block);
+  if (answered >= seq) return [];
+  const list = jobNotices(block);
+  return list.filter((x, i) => (Number.isInteger(x.seq) ? x.seq : seq - (list.length - 1 - i)) > answered);
+}

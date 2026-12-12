@@ -14,6 +14,7 @@ import { check } from '../lib/notice/check.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
 import { NOTICE_LIMIT, NOTICE_MARK, cutReason, jobBlockBodies, noticeParts, noticeReasons, writeJobBlock, writeNotice } from '../lib/noticecomments.mjs';
 import { JOB_MARK, MEANING_MARK, RECORD_MARK, USES_MARK, jobBlockOf } from '../lib/round.mjs';
+import { TEST_MARK } from '../lib/testrecord.mjs';
 import { create, mark } from '../lib/state.mjs';
 import { Fail, git } from '../lib/util.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, write } from './helpers.mjs';
@@ -273,6 +274,8 @@ test('no repeats: a told user whose job, open, merged or closed with nothing to 
   gh.s.prs.push({ number: 21, state: 'closed', head: { ref: 'job/report.1', sha: 'h'.repeat(40) }, base: { ref: 'tranche' } });
   const held = { module: 'orders', work: ['notice from dates (pull request 7)'], kind: 'told', notice_seq: 1, notices: [{ from: 'dates', merged: 7 }] };
   gh.addComment('o/product', 20, block(JOB_MARK, held));
+  // its tests ran after the notice reached it (a merged job holds a notice only where its tests or its record answered it)
+  gh.addComment('o/product', 20, block(TEST_MARK, testRecord(1)));
   // report's job was opened from waiting work before `open` wrote `notices`: its work line alone names the notice.
   gh.addComment('o/product', 21, block(JOB_MARK, { module: 'report', work: ['notice from dates (pull request 7)'], kind: 'told' }));
   gh.addComment('o/product', 21, block(RECORD_MARK, { nothing_to_change: 'report shows no bound' }));
@@ -285,6 +288,34 @@ test('no repeats: a told user whose job, open, merged or closed with nothing to 
   assert.equal(waitingWork(gh).work, undefined);
   assert.deepEqual(noticeComments(gh, 7), []);
   assert.deepEqual(parseBlock(gh.s.comments.find((c) => c.on === 20).body, JOB_MARK).data, held);
+});
+
+const testRecord = (seq) => ({ commit: 'h'.repeat(40), notice_seq: seq, scope: 'related', why: 'w', modules: ['orders'], files: [], passed: 1, failed: 0, result: 'pass', fails_total: 0, written: '2026-11-20T10:00Z' });
+
+// civicsmith, 12 Dec (contradiction, pull request 2412): notify wrote the notice into the job's block while merge waited after
+// its notice-count check, and GitHub merged it; a run again of notify must not count the merged job as holding the notice.
+test('no repeats: a merged job whose tests ran before the notice reached it does not hold it; notify run again puts it in waiting work', () => {
+  const root = makeRepo(productFiles());
+  const gh = convertedGitHub();
+  create(gh, 'o/product', ['waiting-work'], () => {});
+  gh.s.prs.push({ number: 20, state: 'closed', merged_at: '2026-11-20T11:00:00Z', head: { ref: 'job/orders.1', sha: 'h'.repeat(40) }, base: { ref: 'tranche' } });
+  // the block names the notice (one before it, from open, counts 0); the tests ran at notice 0
+  const held = { module: 'orders', work: ['notice from dates (pull request 3)', 'notice from dates (pull request 7)'], kind: 'told', notice_seq: 1, notices: [{ from: 'dates', merged: 3 }, { from: 'dates', merged: 7 }] };
+  gh.addComment('o/product', 20, block(JOB_MARK, held));
+  gh.addComment('o/product', 20, block(TEST_MARK, testRecord(0)));
+  mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
+  const { ctx, out } = ctxFor(root, gh);
+  assert.equal(notifyCmd(ctx, 7), 0);
+  const text = out.join('\n');
+  assert.match(text, /the job of orders \(pull request 20, merged\) did not answer the notice from dates \(pull request 7\): its tests ran before the notice reached it/);
+  assert.doesNotMatch(text, /orders \(pull request 20, merged\) holds the notice/);
+  assert.deepEqual(waitingWork(gh).work.map((w) => [w.module, w.from, w.merged]).sort(), [['orders', 'dates', 7], ['report', 'dates', 7]]);
+  assert.deepEqual(Object.keys(noticeComments(gh, 7)[0].users).sort(), ['orders', 'report']);
+  // a record that the notice needs no change (push --notice-nothing) answers it as a pass after it does
+  gh.addComment('o/product', 20, block(RECORD_MARK, { notice_needs_no_change: { notice_seq: 1, why: 'orders reads no bound' } }));
+  out.length = 0;
+  assert.equal(notifyCmd(ctx, 7), 0);
+  assert.match(out.join('\n'), /the job of orders \(pull request 20, merged\) holds the notice from dates \(pull request 7\) already/);
 });
 
 // The owner's decision of 11 December 2026: a job closed unmerged without a nothing-to-change record answered none of its

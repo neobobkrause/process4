@@ -19,7 +19,7 @@ import { base, changedBy, serviceView } from './stateservice.mjs';
 import { Fail, ORDER, fail, git, underPath } from './util.mjs';
 import { roleFor, take } from './pace.mjs';
 import { DROP } from './scope.mjs';
-import { noticeAfterTests, noticeSeq, recordNeed, recordStands, testRecordOf } from './testrecord.mjs';
+import { jobNotices, noticeAfterTests, noticeSeq, noticesUnanswered, recordNeed, recordStands, testRecordOf } from './testrecord.mjs';
 import { recordsOf, requiredRuns, scopeForPR, startRequiredRun, usesOnly } from './testrun.mjs';
 
 import {
@@ -939,6 +939,8 @@ export function merge(ctx, n) {
   // gates are passed over: the merge has happened, and the store is to hold it whether or not the owner's stop now stands.
   if (pr.merged_at) {
     ctx.log(`pull request ${n} is merged already${pr.merge_commit_sha ? ` (${pr.merge_commit_sha})` : ''}; nothing merged${serviceOn(loadConfig(ctx.root) || {}) ? '; its merge is recorded in the store' : ''}`);
+    const merged = pr.head?.ref?.match(JOB)?.[1];
+    if (merged) unansweredBack(ctx, n, merged);
     mergeFacts(ctx, pr, pr.merge_commit_sha, `pull request ${n} is merged on GitHub`, records);
     return 0;
   }
@@ -950,11 +952,8 @@ export function merge(ctx, n) {
     // administrative merge — a record of the owner's words (the stop itself among them), the version-move config, the state
     // config — is not development; it lands while stopped so an update can proceed and the stop can be recorded (part 6 §7).
     stopGate(ctx, records);
-    // Its tests must stand after every notice that reached it, on either backend (design part 2, sections 3 and 8): the
-    // GitHub's records are the ground, with the notices the store counts for the job where it counts them (jobView; notify
-    // then tells an open job in the store alone, and a carry the store did not record fails notify, so it stays owed).
-    const { jobBlock, jobRecord, record } = recordsOf(ctx, n);
-    if (noticeAfterTests(record?.data, jobBlock, jobRecord)) fail(`a notice reached ${module}'s job after its tests ran; it must run p4 test again`);
+    // Its tests must stand after every notice that reached it (answeredNow); read again after every wait, before GitHub merges.
+    answeredNow(ctx, n, module);
     const cfg = loadConfig(ctx.root) || {};
     if (base(cfg).url) {
       // The service backend decides the wait from the merge-queue view (y off, matching the design: any open provider job
@@ -996,16 +995,36 @@ export function merge(ctx, n) {
   // run must still pass, as GitHub's rule, which the tool does not repeat (the owner's decision of 11 December 2026).
   let r;
   let refused = null;
+  // A job's notices are read again after every wait (the merge rate's and the run's above, the pacer's and a rate limit's
+  // inside the request), right before GitHub is asked: a notice told the job meanwhile holds it as answeredNow says.
+  const before = module ? () => answeredNow(ctx, n, module) : undefined;
   const ask = () => {
-    try { r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`); refused = r?.merged ? null : { words: r?.message || 'no answer' }; }
+    try { r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`, before); refused = r?.merged ? null : { words: r?.message || 'no answer' }; }
     catch (e) { if (!(e instanceof Fail)) throw e; refused = { words: e.message, thrown: true }; }
   };
   ask();
   if (refused && /status check .* is in progress/i.test(refused.words) && runEnds(ctx, pr.head.sha)) ask();
   if (refused) fail(refused.thrown ? expected(refused.words) : `GitHub did not merge pull request ${n}: ${expected(refused.words)}`);
   ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
+  if (module) unansweredBack(ctx, n, module);
   mergeFacts(ctx, pr, r.sha, `merged pull request ${n} on GitHub`, records);
   return 0;
+}
+
+// A job's tests must stand after every notice that reached it, on either backend (design part 2, sections 3 and 8): GitHub's
+// records are the ground, with the notices the store counts for the job where it counts them (jobView; notify then tells an
+// open job in the store alone, and a carry the store did not record fails notify, so it stays owed).
+function answeredNow(ctx, n, module) {
+  const { jobBlock, jobRecord, record } = recordsOf(ctx, n);
+  if (noticeAfterTests(record?.data, jobBlock, jobRecord)) fail(`a notice reached ${module}'s job after its tests ran; it must run p4 test again`);
+}
+
+// Once merged, the job's notices read once more (before the store holds the job merged, so it still counts them): one told it
+// after merge's last read, which its tests did not answer, goes back to waiting work for the module's next job, as close puts
+// back a plain close's (civicsmith contradiction, pull request 2412, 12 Dec). A run again for a merged pull request does it too.
+function unansweredBack(ctx, n, module) {
+  const { jobBlock, jobRecord, record } = recordsOf(ctx, n);
+  noticesBack(ctx, n, module, jobBlock, noticesUnanswered(record?.data, jobBlock, jobRecord), true);
 }
 
 // Whether the newest required run on the head ends within MERGE_RUN_WAIT, read every MERGE_RUN_POLL; said as it waits.
@@ -1219,17 +1238,17 @@ export function close(ctx, n, a) {
 // the block's own reasons inline, all of them for each notice (a reason does not say which notice brought it: more tests,
 // never fewer), as the notice comments on the merged pull request hold none for a module told while its job was open; with
 // none inline, the entry names the notice alone, and `open` reads the comments.
-function noticesBack(ctx, n, module, data) {
-  const named = (Array.isArray(data?.notices) ? data.notices : []).filter((x) => x?.from && Number(x.merged));
-  const lines = (data?.work || []).map((l) => /^notice from (\S+) \(pull request (\d+)\)$/.exec(l)).filter(Boolean)
-    .map(([, from, merged]) => ({ from, merged: Number(merged) })).filter((l) => !named.some((x) => x.from === l.from && Number(x.merged) === l.merged));
-  if (!named.length && !lines.length) return;
+// A merged job's notices its tests did not answer (testrecord.mjs noticesUnanswered: one that reached it while merge waited)
+// go back the same way (`list`), so `merge` and `close` put them back alike.
+function noticesBack(ctx, n, module, data, list = null, merged = false) {
+  if (!list) { const all = jobNotices(data); list = [...all.filter((x) => data.notices?.includes(x)), ...all.filter((x) => !data.notices?.includes(x))]; }
+  if (!list.length) return;
   const inline = (Array.isArray(data.uses) ? data.uses : []).filter((r) => r?.whole !== STORE_GUARD);
-  const back = [...named, ...lines].map((x) => (x.store === true ? { module, kind: 'notice', ...pointer(x.from, x.merged, x) }
+  const back = list.map((x) => (x.store === true ? { module, kind: 'notice', ...pointer(x.from, x.merged, x) }
     : { module, kind: 'notice', from: x.from, merged: Number(x.merged), ...(inline.length ? { uses: inline } : {}) }));
   const same = (w) => w.kind === 'notice' && w.module === module && back.some((b) => b.from === w.from && b.merged === Number(w.merged));
-  recordStore(ctx).update('waiting-work', (had) => ({ ...had, work: [...(had.work || []).filter((w) => !same(w)), ...back] }), { did: `pull request ${n} is not closed` });
-  ctx.log(`waiting work: ${back.map((w) => `${module} (notice from ${w.from}, pull request ${w.merged})`).join(', ')}; pull request ${n} closes without answering them, so they wait for ${module}'s next job`);
+  recordStore(ctx).update('waiting-work', (had) => ({ ...had, work: [...(had.work || []).filter((w) => !same(w)), ...back] }), { did: merged ? `pull request ${n} is merged` : `pull request ${n} is not closed` });
+  ctx.log(`waiting work: ${back.map((w) => `${module} (notice from ${w.from}, pull request ${w.merged})`).join(', ')}; pull request ${n} ${merged ? 'merged with tests that did not answer them' : 'closes without answering them'}, so they wait for ${module}'s next job`);
 }
 
 /**
