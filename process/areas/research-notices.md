@@ -16,5 +16,5 @@ told module's related tests on the tranche tip, a pass answered in the store, a 
 store only; orphan sets retired; notify's reads cut. **OPEN: building (store PR first); civicsmith after its round.**
 
 **Ready jobs pulled back by notices (12 Dec)** — `ready-job-notices-12dec.md`: 76 notices reached ready jobs on civicsmith,
-69 changed nothing; hit jobs took 28 min to merge against 6. notify could answer a ready job's notice itself, on the job's
-head merged into the tip. **OPEN: with the owner.**
+69 changed nothing; hit jobs took 28 min to merge against 6. Decided 12 Dec (B) and built: notify answers a ready job's
+notice itself, on its head merged into the tip.
