@@ -24,11 +24,7 @@ printed (fixed: reason size and print bounded); the 20-minute answering budget a
 Decided 12 Dec (B) and built: `notify <pr>` records the affected modules as untried; `notify --sweep` tests each once on
 the tip.
 
-**A more efficient notify (12 Dec)** — `notify-algorithm-12dec.md`: the owner asked. A run (2 to 8 minutes) reads every
-module's uses whole each time (about 660 MB; the narrow read falls back), keeps nothing between runs though one set
-changes per merge, works the changed items out twice, and type-checks each told user on both sides. Tool-only, same
-who-is-told: about 491 s to 250 s on the measured run. Net batching is unsound. Built 12 Dec, the safe speedups A to C
-(the narrow read survives a new name; a cache on the machine; one reader process), each proven byte for byte, with
-`uses verify --reads` as ARCH's replay; D (reasons sent several at once) was left. The type-check question waits for the
-owner.
-
+**A more efficient notify (12 Dec)** — `notify-algorithm-12dec.md`: the owner asked. A run read every told module's uses
+whole (about 660 MB), kept nothing between runs, and worked the changed items out twice. Built, who is told unchanged: the
+narrow read survives a new name, a machine cache by set id, one reader; `uses verify --reads` compares both ways. Net
+batching is unsound. **OPEN: measure on civicsmith; the type check with the owner.**
