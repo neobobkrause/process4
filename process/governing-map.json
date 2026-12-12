@@ -1479,9 +1479,9 @@
       "path": "process/areas/research-notices.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1944,
+      "bytes": 2408,
       "header": null,
-      "lines": 25,
+      "lines": 31,
       "last_section": null,
       "homes": [
         {
@@ -1518,6 +1518,11 @@
           "subject": "A notify run's cost (12 Dec)",
           "line": 22,
           "key": "process/areas/research-notices.md§a notify run s cost 12 dec"
+        },
+        {
+          "subject": "A more efficient notify (12 Dec)",
+          "line": 27,
+          "key": "process/areas/research-notices.md§a more efficient notify 12 dec"
         }
       ]
     },
