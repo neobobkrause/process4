@@ -157,6 +157,8 @@ export const convertedBlocks = (ctx, prs, blockOf) => {
 // branch's newest commit, within the tranche's scope, and what waits for it in the waiting-work record. A told job's kind
 // when notices are all. `waits` holds the requirements not yet met that the scope leaves for a later tranche.
 // `view.converted(module)` says whether the module has had its conversion.
+// A notice that waits untried (`untried`, below) is not yet work: `any` leaves it out, so its module is handed no job for it
+// alone; `mine` and `notices` still hold it, so a job that starts for the module's other work carries it (`open`).
 export function workOf(view, module) {
   const holds = scopeOf(view.round);
   const all = notYetMet(view.requirements[module]);
@@ -165,11 +167,23 @@ export function workOf(view, module) {
   const mine = view.waiting.filter((w) => w.module === module);
   const notices = mine.filter((w) => w.kind === 'notice');
   if (!view.converted(module) && conversionInScope(holds, module)) {
-    return { reqs: [], mine: [], notices: [], kind: 'conversion', conversion: true, waits, later: { reqs, mine }, any: true };
+    return { reqs: [], mine: [], notices: [], untried: [], kind: 'conversion', conversion: true, waits, later: { reqs, mine }, any: true };
   }
   const kind = notices.length && notices.length === mine.length && !reqs.length ? 'told' : 'ordinary';
-  return { reqs, mine, notices, kind, waits, any: reqs.length + mine.length > 0 };
+  const held = notices.filter(untried);
+  return { reqs, mine, notices, untried: held, kind, waits, any: reqs.length + mine.length - held.length > 0 };
 }
+
+/**
+ * A waiting notice not yet tried (the owner's decision of 12 Dec 2026, "Decision: as recommnded", option B;
+ * process/research/notify-run-cost-12dec.md): `notify <pr>` wrote it for a told module with no open job and ran no test, and
+ * told the store of no notice arrived. `notify --sweep` tries it: a pass takes the entry out, a failure marks it `failed`
+ * (no longer `untried`) and tells the store, and only then is it the module's work. Until then no command counts its module
+ * finished or its round done.
+ */
+export const untried = (w) => w?.kind === 'notice' && w.untried === true;
+/** What is said of a module's notices that wait untried, and what to run. */
+export const untriedLine = (n) => `${n} notice(s) wait to be tried: run p4 notify --sweep`;
 
 /** The lines of a job's work, as the job block and next-job write them. */
 export const workLines = (w) => (w.conversion ? [CONVERSION] : [...w.reqs, ...w.mine.map(describe)]);
@@ -257,7 +271,9 @@ export function finished(view, module) {
   if (!last) {
     // A module with no job and no work now (the tranche's scope leaves its requirements for later) has nothing to finish.
     const w0 = workOf(view, module);
-    return w0.any ? { finished: false, why: 'no job yet' } : { finished: true, why: `no work in this tranche${w0.waits.length ? ` (${w0.waits.join(', ')} wait for a later tranche)` : ''}` };
+    if (w0.any) return { finished: false, why: 'no job yet' };
+    if (w0.untried.length) return { finished: false, why: untriedLine(w0.untried.length) };
+    return { finished: true, why: `no work in this tranche${w0.waits.length ? ` (${w0.waits.join(', ')} wait for a later tranche)` : ''}` };
   }
   if (last.state === 'open') return { finished: false, why: `its job is open: pull request ${last.number}` };
   let why;
@@ -273,6 +289,7 @@ export function finished(view, module) {
   }
   const w = workOf(view, module);
   if (w.any) return { finished: false, why: `${why}, but it has work again: ${workLines(w).join('; ')}` };
+  if (w.untried.length) return { finished: false, why: `${why}, but ${untriedLine(w.untried.length)}` };
   return { finished: true, why };
 }
 
@@ -362,7 +379,8 @@ function followStore(view, g) {
 // each from the facts and, where a store is read, the store's build_state over them (followStore).
 export function moduleStates(view) {
   const names = new Set((view.round.modules || []).map((e) => e.module));
-  for (const m of view.modules) if (workOf(view, m.name).any || openJob(view, m.name)) names.add(m.name);
+  // (a module whose only waiting work is a notice not yet tried is among them, so round-done names it)
+  for (const m of view.modules) { const w = workOf(view, m.name); if (w.any || w.untried.length || openJob(view, m.name)) names.add(m.name); }
   const order = new Map(view.modules.map((m) => [m.name, m.order]));
   return [...names].sort((a, b) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9))
     .map((module) => (view.store ? followStore(view, factsStateOf(view, module)) : factsStateOf(view, module)));
@@ -568,7 +586,7 @@ export function chooseNext(view, states, s, charter) {
   if (s.active < s.share && s.combined < s.cap) return { pick: ready[0], later: [] };
   const order = new Map(view.modules.map((m) => [m.name, m.order]));
   const latest = states.filter((x) => x.state === 'open').sort((a, b) => (order.get(b.module) ?? 0) - (order.get(a.module) ?? 0))[0];
-  const notice = (m) => view.waiting.find((w) => w.module === m && w.kind === 'notice');
+  const notice = (m) => view.waiting.find((w) => w.module === m && w.kind === 'notice' && !untried(w));
   const told = ready.filter((x) => !x.ready_again && !x.pull_request && notice(x.module));
   const earlier = latest ? told.filter((x) => (order.get(x.module) ?? 1e9) < (order.get(latest.module) ?? 0)) : [];
   const later = told.filter((x) => !earlier.includes(x)).map((x) => x.module);
@@ -589,7 +607,8 @@ export function nextJobName(view, module) {
 // 13. Whether the round's jobs are done (design part 2, section 4). `charter` is the state-service backend's current purpose, as
 // next-job reads it (the GitHub backend passes none). Work next-job's charter does not hand out this round — a converted module's
 // notice, flaw or unmet requirement under a conversions-only or first-n charter — is carried into the next round, whose focus
-// takes it on, never stalled on (tranche-opens decision, point 4: work a purpose surfaces but does not take on is "carried to a
+// takes it on, never stalled on (a notice that waits untried, round.mjs untried, is the one exception: not done, whatever the
+// charter; tranche-opens decision, point 4: work a purpose surfaces but does not take on is "carried to a
 // later round whose focus takes it on, never chased and never stalled on"; design part 2 §3), as frozen work is. Only where the
 // charter is known and refuses that module's work as next-job would (charterAllows, with the same unblockers); a job ready again
 // after a block is not re-gated (as next-job), and an unknown charter carries nothing (fail-safe: the round stays not done).
@@ -607,6 +626,10 @@ export function roundDone(view, states, charter = null) {
   const clearable = (by) => [].concat(by || []).some((one) => states.some((s) => s.module === one
     && (s.state === 'open' || (s.state === 'has work' && !s.frozen && !s.settled && !carried.has(one)))));
   const lines = states.map((s) => {
+    // a notice that waits untried is carried nowhere: the round is not done until the sweep has tried it, whatever else the
+    // module's work is (frozen, superseded, or not the charter's); a module with an open job is not done already
+    const held = s.state === 'finished' || (s.state === 'has work' && !s.ready_again) ? (view.waiting || []).filter((w) => w.module === s.module && untried(w)).length : 0;
+    if (held) return { done: false, line: `${s.module}: ${untriedLine(held)}${s.why && !s.why.includes('wait to be tried') ? ` (${s.why})` : ''}` };
     if (s.state === 'finished') return { done: true, line: `${s.module}: finished (${s.why})` };
     if (s.state === 'blocked') {
       const by = s.by ? ` by ${[].concat(s.by).join(' and ')}` : '';

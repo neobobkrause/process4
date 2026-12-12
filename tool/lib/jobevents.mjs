@@ -432,21 +432,37 @@ export function noticeBody(pr, t) {
   return { module: t.module, provider: t.from ?? null, pr, items: items.slice(0, NOTICE_LIST_CAP), places: places.slice(0, NOTICE_LIST_CAP) };
 }
 
+// One told user's notice.arrived, under the key above: sent again with the same reasons, it collapses.
+function sendArrivedOne(ctx, cfg, pr, t, did) {
+  const body = noticeBody(pr, t);
+  const key = `notice.arrived:${pr}:${body.provider}:${body.module}:${createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 16)}`;
+  try {
+    serviceSend(cfg, { key, kind: 'notice.arrived', body }, { call: ctx.serviceCall });
+  } catch (e) {
+    throw notRecorded(`the notice from ${body.provider} to ${body.module} (pull request ${pr})`, e, did);
+  }
+  return body.module;
+}
+
+/**
+ * The notice.arrived of notices that waited untried (round.mjs untried), sent when one reaches its module: `notify --sweep`
+ * found its related tests failing (the module then has work, and the machine re-enters it), or `open` copied it into a job
+ * that started meanwhile. `told`: [{ module, from, merged, uses? }], each its own merge's; no notify.done (the merge's run
+ * sent it). A no-op with no service; not recorded, it throws.
+ */
+export function sendArrived(ctx, told, { did = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product) return { skipped: true };
+  return { sent: (told || []).map((t) => sendArrivedOne(ctx, cfg, Number(t.merged), t, did)) };
+}
+
 export function sendNotices(ctx, pr, told, { did = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const { url, product } = base(cfg);
   if (!url || !product) return { skipped: true };
   const sent = [];
-  for (const t of told || []) {
-    const body = noticeBody(pr, t);
-    const key = `notice.arrived:${pr}:${body.provider}:${body.module}:${createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 16)}`;
-    try {
-      serviceSend(cfg, { key, kind: 'notice.arrived', body }, { call: ctx.serviceCall });
-    } catch (e) {
-      throw notRecorded(`the notice from ${body.provider} to ${body.module} (pull request ${pr})`, e, did);
-    }
-    sent.push(body.module);
-  }
+  for (const t of told || []) sent.push(sendArrivedOne(ctx, cfg, pr, t, did));
   try {
     serviceSend(cfg, { key: `notify.done:${pr}`, kind: 'notify.done', body: { pr } }, { call: ctx.serviceCall });
   } catch (e) {

@@ -1,19 +1,28 @@
 // A notice answered in the store (process/research/notice-answer-design-12dec.md §1; the owner's decision of 11 Dec 2026:
 // "answer a notice in the store, with a GitHub job only where the module's tests fail"). Where the store counts an open job's
-// notices (noticestore.mjs answersNotices), `notify` runs, for each told module with no open job, the related tests a told
-// job's `p4 test` would pick, on the tranche's newest commit T: base and after both T, so only the reasons' places pick tests
-// (a `whole` reason, the whole module; an empty list passes at once). They run in a detached worktree of T, each node_modules
+// notices (noticestore.mjs answersNotices), a told module with no open job has the related tests a told job's `p4 test` would
+// pick run by the tool on the tranche's newest commit T: base and after both T, so only the reasons' places pick tests (a
+// `whole` reason, the whole module; an empty list passes at once). They run in a detached worktree of T, each node_modules
 // folder of the checkout linked in at the same place (nothing is installed). A pass sends `notice.answered {pr, provider,
-// module, commit, files, passed: true, count}`: no reasons set, no waiting-work entry, no `notice.arrived`. A failure, or
-// tests that cannot run (no list, a missing dependency, the worktree, the time), leaves the module to today's path.
+// module, commit, files, passed: true, count}`.
 //
-// The time for answering is one budget for the whole run (P4_ANSWER_BUDGET_MS, else ANSWER_BUDGET_MS), counted from the first
-// answer: a run still going at its end is stopped and fails, and the modules after it take today's path. No new stop.
-//
-// The sweep: each run also answers the waiting notices in the store form of modules with no open job, oldest merge first,
-// within what is left of the budget, their reasons read from the store; a pass sends `notice.answered` and then takes the
-// entry out of the waiting work as it stands then (an entry `open` took meanwhile is left to its job). An entry the store
-// already holds answered is taken out with nothing run.
+// In two steps (the owner's decision of 12 Dec 2026, "Decision: as recommnded", option B; process/research/notify-run-cost-12dec.md):
+// `notify <pr>` runs no test for such a module. It sends its reasons set and writes its waiting-work entry marked `untried`
+// (round.mjs untried), and tells the store of no `notice.arrived` for it: the module's state does not move, and no command
+// hands it a job for that notice. `notify --sweep` (sweepWaiting, one pass at a time on a machine: takeSweepLock) then tries
+// each module with waiting notices and no open job once, on T, for all its waiting notices together, within one budget for
+// the pass (P4_ANSWER_BUDGET_MS, else ANSWER_BUDGET_MS), counted from its start:
+// - a pass sends `notice.answered` for each and takes the entries out of the waiting work (an entry `open` took meanwhile
+//   is left to its job); an entry the store already holds answered is taken out with nothing run;
+// - a failure, or tests that cannot run (the worktree, a missing dependency, a set the store does not give, a run the pass's
+//   whole time did not end), sends the `notice.arrived` the merge's run left unsent, then marks the entries `failed` with T
+//   and no longer `untried`: the module has work, and next-job hands out its told job. A failed entry is never tried again:
+//   (the record is rewritten once at the pass's end, and at most once in SWEEP_WRITE_MS before it: sweepWaiting says why)
+//   its told job answers it. While one stands for a module, the module's later notices join it with no test run;
+// - a run the time stopped (not the pass's first) and the modules after it are left as they are, for the next pass; so is
+//   every module where T itself cannot be set out (origin not answering, the worktree): the pass stops, and marks nothing.
+// The untried ones come first, oldest merge first; then the entries from before this form, or put back by a plain close
+// (not marked; their modules have work already), each tried once the same way.
 //
 // A ready job (the owner's decision of 12 Dec 2026, "Decision: as recommended", option B; process/research/ready-job-notices-12dec.md):
 // a told module whose open job is ready with a standing pass (readyJob) is not told at once. The same related tests run on the
@@ -23,21 +32,23 @@
 // count and the store's `notice_at` stay, and its pass stands. Anything else (a told job, a merge that conflicts, a failure,
 // tests that cannot run, the time, a head that moved while they ran) leaves the job to be told as before.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { loadConfig } from './config.mjs';
+import { sendArrived } from './jobevents.mjs';
 import { relatedList } from './notice/related.mjs';
+import { PACE_FILE } from './pace.mjs';
 import { runModules } from './scope.mjs';
-import { JOB, describe as workLine, jobBlockOf, jobRecordOf } from './round.mjs';
+import { JOB, describe as workLine, jobBlockOf, jobRecordOf, untried } from './round.mjs';
 import { jobView, noticeHeads, readReasons, storeJob } from './noticestore.mjs';
 import { recordStands, testRecordOf } from './testrecord.mjs';
 import { usesOnly } from './testrun.mjs';
 import { recordStore } from './recordstore.mjs';
 import { notRecorded, sendPatiently } from './stateservice.mjs';
-import { git } from './util.mjs';
+import { fail, git } from './util.mjs';
 
-/** The time `notify` gives to answering notices in one run, where P4_ANSWER_BUDGET_MS does not say. */
+/** The time one `notify <pr>` gives to its ready jobs' answers, and one `notify --sweep` to its pass, where P4_ANSWER_BUDGET_MS does not say. */
 export const ANSWER_BUDGET_MS = 20 * 60 * 1000;
 /** The most test files, and characters of their names, one `notice.answered` names (the store takes 5000 and 256 KB a body). */
 export const ANSWER_FILES = 5000;
@@ -87,7 +98,8 @@ export function checkSaid(check) {
 
 /**
  * The answering of one `notify` run on tranche branch `tranche`: `answer(module, reasons)` runs the module's related tests
- * for those reasons on T and answers { passed: true, commit, files, count } or { passed: false, why, late? }; `close()`
+ * for those reasons on T and answers { passed: true, commit, files, count } or { passed: false, why, late?, stopped?, broken? }
+ * (`late`: the time ran out; `stopped`: while they ran; `broken`: T could not be set out, for any module); `close()`
  * removes the worktree. T is fetched and set out once, at the first answer. `ctx.answerRunner` stands in for runModules.
  */
 export function answerer(ctx, tranche) {
@@ -97,16 +109,26 @@ export function answerer(ctx, tranche) {
   let dir = null;
   let linked = [];
   let broken = null;
-  // T, fetched once for the run
+  // T, asked of origin once for the run, and fetched where the checkout lacks it. FETCH_HEAD is neither read nor written:
+  // another command of this checkout (a notify run, the pass, next-job) fetches at the same time, and each would read the other's.
   const findTip = () => {
     if (tip) return;
-    git(['fetch', '-q', 'origin', `refs/heads/${tranche}`], { cwd: ctx.root });
-    tip = git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
+    const said = git(['ls-remote', 'origin', `refs/heads/${tranche}`], { cwd: ctx.root }).split('\n')[0].split('\t')[0].trim();
+    if (!/^[0-9a-f]{40,64}$/.test(said)) throw new Error(`origin holds no branch ${tranche}`);
+    if (git(['cat-file', '-e', `${said}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) git(['fetch', '-q', '--no-write-fetch-head', 'origin', `refs/heads/${tranche}`], { cwd: ctx.root });
+    tip = said;
   };
   // a detached worktree of `commit`, the checkout's node_modules folders linked in: { at, links }
   const worktree = (commit) => {
     const at = join(mkdtempSync(join(tmpdir(), 'p4-answer-')), 'tree');
-    git(['worktree', 'add', '-q', '--detach', at, commit], { cwd: ctx.root });
+    // made again where git fails: another command of this checkout removing its own worktree at that moment (a notify run
+    // beside the pass) can take the folder git keeps them in from under this one (seen once in 120 made by three at once)
+    for (let i = 0; ; i += 1) {
+      const r = git(['worktree', 'add', '-q', '--detach', at, commit], { cwd: ctx.root, allowFail: true });
+      if (r.code === 0) break;
+      if (i >= 2) throw new Error(`git worktree add failed: ${String(r.stderr || '').trim().split('\n')[0]}`);
+      rmSync(at, { recursive: true, force: true });
+    }
     return { at, links: linkModules(ctx.root, at) };
   };
   const remove = (at, links) => {
@@ -134,7 +156,7 @@ export function answerer(ctx, tranche) {
     if (res?.ok) return { passed: true, files, count: Number(res.passed) || 0 };
     const late = Date.now() >= deadline;
     const said = !res ? 'nothing ran' : res.check?.code !== 0 ? checkSaid(res.check) : `${res.failed ?? '?'} failed (exit ${res.code})`;
-    return { passed: false, late, why: late ? 'the time for answering ran out while they ran' : `its ${files.length} related test file(s) failed on ${on}: ${said}` };
+    return { passed: false, late, ...(late ? { stopped: true } : {}), why: late ? 'the time for answering ran out while they ran' : `its ${files.length} related test file(s) failed on ${on}: ${said}` };
   };
   return {
     get tip() { return tip; },
@@ -142,7 +164,7 @@ export function answerer(ctx, tranche) {
     answer(module, reasons) {
       if (Date.now() >= deadline) return { passed: false, late: true, why: 'the time for answering ran out' };
       setOut();
-      if (broken) return { passed: false, why: `the tranche's newest commit could not be set out (${broken})` };
+      if (broken) return { passed: false, broken: true, why: `the tranche's newest commit could not be set out (${broken})` };
       try {
         const r = runRelated(dir, module, reasons, tip, { branch: tranche, head: tip }, short(tip));
         return r.passed ? { ...r, commit: tip } : r;
@@ -160,7 +182,7 @@ export function answerer(ctx, tranche) {
       let w = null;
       try {
         findTip();
-        if (git(['cat-file', '-e', `${head}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) git(['fetch', '-q', 'origin', `refs/heads/${branch}`], { cwd: ctx.root });
+        if (git(['cat-file', '-e', `${head}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) git(['fetch', '-q', '--no-write-fetch-head', 'origin', `refs/heads/${branch}`], { cwd: ctx.root });
         const m = git(['merge-tree', '--write-tree', tip, head], { cwd: ctx.root, allowFail: true });
         if (m.code !== 0) return { passed: false, why: `its head ${short(head)} does not merge cleanly into ${tranche} at ${short(tip)}` };
         const merged = git(['commit-tree', m.stdout.split('\n')[0].trim(), '-p', tip, '-p', head, '-m', `merged result of ${branch} into ${tranche}`], { cwd: ctx.root });
@@ -222,37 +244,14 @@ function recordAnswer(ctx, module, entries, r) {
     for (const t of entries) sendAnswered(ctx, t.merged, t.from, module, r);
     return true;
   } catch (e) {
-    ctx.log(`${module}: its related tests passed, but ${why(e)}; the notice waits for its next job`);
+    ctx.log(`${module}: its related tests passed, but ${why(e)}; its notice(s) wait on`);
     return false;
   }
 }
 
-const passLine = (module, entries, r) => `${module} answered in the store the ${entries.map((t) => workLine({ kind: 'notice', ...t })).join(', ')}: ${r.files.length ? `its ${r.files.length} related test file(s) passed` : 'its related list is empty'} on ${short(r.commit)}; no job`;
-
-/**
- * The told modules with no open job of merge `n` (`told`: mergeNotices' entries, their reasons in `uses`), each answered where
- * its related tests pass (one run for a module told by several providers). Prints a line for each module answered, one for
- * each that waits, and a count. Returns the entries answered.
- */
-export function answerTold(ctx, n, told, a) {
-  const groups = byModule(told);
-  const answered = [];
-  let late = 0;
-  for (const [module, list] of groups) {
-    const r = a.answer(module, list.flatMap((t) => (Array.isArray(t.uses) ? t.uses : [])));
-    if (!r.passed) {
-      if (r.late) late += 1; else ctx.log(`${module}: ${r.why}; the notice waits for its next job`);
-      continue;
-    }
-    if (!recordAnswer(ctx, module, list.map((t) => ({ from: t.from, merged: n })), r)) continue;
-    answered.push(...list);
-    ctx.log(passLine(module, list.map((t) => ({ from: t.from, merged: n })), r));
-  }
-  if (late) ctx.log(`the time for answering ran out: ${late} told module(s) wait for their next job`);
-  const done = byModule(answered).size;
-  ctx.log(`answered in the store: ${done} of ${groups.size} told module(s) with no open job${done < groups.size ? '; the rest wait for their next job' : ''}`);
-  return answered;
-}
+// The first five of `entries` named, the rest counted: a module's line stays short whatever waits for it.
+const few = (entries) => { const n = entries.map((t) => workLine({ kind: 'notice', ...t })); return n.length > 5 ? `${n.slice(0, 5).join(', ')} and ${n.length - 5} more` : n.join(', '); };
+const passLine = (module, entries, r) => `${module} answered in the store the ${few(entries)}: ${r.files.length ? `its ${r.files.length} related test file(s) passed` : 'its related list is empty'} on ${short(r.commit)}; no job`;
 
 /**
  * Whether `module`'s open job, pull request `job`, is ready with a standing pass, and not a told job's: the store's build
@@ -311,56 +310,162 @@ export function answerReady(ctx, n, told, states, a) {
 
 const sameEntry = (a, b) => b?.kind === 'notice' && b.module === a.module && b.from === a.from && Number(b.merged) === Number(a.merged) && (b.digest ?? null) === (a.digest ?? null);
 
+const storeNotice = (w) => w?.kind === 'notice' && w.store === true && !!w.module && !!w.from && Number.isInteger(Number(w.merged));
+
 /**
- * The sweep: the waiting notices in the store form of modules with no open job (`states`, the store's build states with each
- * module's open job; `skip(w)` leaves an entry out), oldest merge first, each module's in one run, within what is left of
- * `a`'s budget. Prints a line for each module answered and a count. A failure here is a printed line: the notices wait on.
+ * One pass of `notify --sweep`: the waiting notices in the store form of modules with no open job (`states`, the store's build
+ * states with each module's open job), those not marked `failed`; the modules with an untried one first, oldest merge first,
+ * each module's in one run, within `a`'s budget (the head of this file says what a pass, a failure and the time do). Prints
+ * a line for each module answered or failed. Returns { tried, answered, failed, late, left, held }: the modules tried,
+ * answered and failed, whether the time ran out, and the modules that still wait to be tried with no open job (`left`) and
+ * with one (`held`: tried once it ends, unless it takes them).
  */
-export function sweepWaiting(ctx, a, { states = null, skip = () => false } = {}) {
+export function sweepWaiting(ctx, a, { states = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const store = recordStore(ctx);
-  const work = store.readRecords().records['waiting-work']?.data?.work;
-  const waiting = (Array.isArray(work) ? work : []).filter((w) => w?.kind === 'notice' && w.store === true && w.module && w.from && Number.isInteger(Number(w.merged))
-    && !states?.[w.module]?.open_job && !skip(w));
-  if (!waiting.length) return;
-  waiting.sort((x, y) => Number(x.merged) - Number(y.merged));
-  const groups = byModule(waiting);
+  const waitingNow = () => { const w = store.readRecords().records['waiting-work']?.data?.work; return (Array.isArray(w) ? w : []).filter(storeNotice); };
+  const noJob = (w) => !states?.[w.module]?.open_job;
+  const all = waitingNow().filter(noJob);
+  // a module with a failure that stands: its told job answers every notice it has, so none of its is tried
+  const standing = new Set(all.filter((w) => w.failed).map((w) => w.module));
+  const waiting = all.filter((w) => !w.failed).sort((x, y) => Number(x.merged) - Number(y.merged));
+  const groups = [...byModule(waiting)].sort(([, x], [, y]) => Number(y.some(untried)) - Number(x.some(untried)));
   const heads = new Map();
   const headOf = (w) => {
     const k = Number(w.merged);
     if (!heads.has(k)) heads.set(k, noticeHeads(ctx, k, cfg));
     return heads.get(k).sets.get(`${w.from}:${w.module}`);
   };
-  let answered = 0;
-  let tried = 0;
+  const out = { tried: 0, answered: 0, failed: 0, late: false };
+  let runs = 0;
+  // The waiting-work record is written seldom (civicsmith, notify 2370, 12 Dec: a sweep that rewrote it for each module had
+  // ARCH's own `state write waiting-work` refused every few seconds, its copy no longer the record). What the pass settles is
+  // kept here and written in one rewrite at its end, and before that at most once in SWEEP_WRITE_MS: the entries answered
+  // taken out, the entries failed marked. The rewrite is made to the record as it stands when it is written (recordstore.mjs
+  // update: a write the store refuses because the record moved is made again on the record read afresh, up to RECORD_TRIES
+  // times), and names its entries one by one, so an entry another writer placed meanwhile (a notify run, ARCH's flaw) stays,
+  // and one a job took meanwhile is simply not there. The store is told at once (notice.answered, notice.arrived); until the
+  // rewrite an answered entry still reads untried and a failed one is not yet work, which a pass cut short repeats cheaply.
+  const pending = { gone: [], failed: [] };
+  let wrote = Date.now();
+  const every = Number.isFinite(Number(ctx.sweepWriteMs)) ? Number(ctx.sweepWriteMs) : SWEEP_WRITE_MS;
+  const flush = () => {
+    if (!pending.gone.length && !pending.failed.length) return;
+    const at = a.tip ? short(a.tip) : true;
+    let hit = 0;
+    store.update('waiting-work', (had) => {
+      const work = Array.isArray(had?.work) ? had.work : [];
+      const gone = work.filter((x) => pending.gone.some((d) => sameEntry(d, x)));
+      const mark = work.filter((x) => !x.failed && !gone.includes(x) && pending.failed.some((d) => sameEntry(d, x)));
+      hit = gone.length + mark.length;
+      if (!hit) return null;
+      return { ...had, work: work.filter((x) => !gone.includes(x)).map((x) => { if (!mark.includes(x)) return x; const { untried: _u, ...rest } = x; return { ...rest, failed: at }; }) };
+    }, { did: 'tried the waiting notices of modules with no open job' });
+    const all = pending.gone.length + pending.failed.length;
+    if (hit < all) ctx.log(`waiting work: ${all - hit} of the ${all} notice(s) settled were no longer waiting (a job took them meanwhile)`);
+    pending.gone = [];
+    pending.failed = [];
+    wrote = Date.now();
+  };
+  // The failure of `fails` ([{ w, reasons }]): the store told at once that each one that waited untried arrived; their mark
+  // waits for the next rewrite. False where the store did not take it: they wait on, untried.
+  const fail1 = (module, fails, said) => {
+    const names = few(fails.map((x) => x.w));
+    try {
+      sendArrived(ctx, fails.filter((x) => untried(x.w)).map((x) => ({ module, from: x.w.from, merged: x.w.merged, uses: x.reasons })), { did: `tried the waiting notices of ${module}` });
+    } catch (e) {
+      ctx.log(`${module}: ${said}, but ${why(e)}; the ${names} wait(s) on, untried`);
+      return false;
+    }
+    pending.failed.push(...fails.map((x) => x.w));
+    ctx.log(`${module}: ${said}; the ${names} failed: its told job answers them (next-job hands it out), and no later pass tries them`);
+    return true;
+  };
+  try {
   for (const [module, list] of groups) {
-    if (a.out()) { ctx.log(`the time for answering ran out: the waiting notices of ${groups.size - tried} module(s) wait on`); break; }
-    tried += 1;
+    if (a.out()) { out.late = true; break; }
     const done = [];
     const ready = [];
+    const cannot = [];
     for (const w of list) {
       try {
         if (headOf(w)?.answered) { done.push(w); continue; }
         const got = readReasons(ctx, cfg, Number(w.merged), w.from, module);
         if (got.reasons && (!w.digest || got.digest === w.digest)) ready.push({ w, reasons: got.reasons });
+        else cannot.push({ w, reasons: [], why: got.none ? 'the store holds none' : got.retired ? 'they are retired' : got.incomplete ? 'not every piece has come' : 'the store holds another set than the entry names' });
       } catch (e) { ctx.log(`${module}: the ${workLine(w)} could not be read from the store (${why(e)}); it waits on`); }
     }
-    if (ready.length) {
+    let fails = cannot;
+    let said = cannot.length ? `the reasons of the ${few(cannot.map((x) => x.w))} could not be read from the store (${cannot[0].why})` : '';
+    let stopped = false;
+    if (standing.has(module)) {
+      fails = [...ready, ...cannot];
+      said = 'an earlier notice of its failed and stands, so no test is run';
+    } else if (ready.length) {
+      runs += 1;
       const r = a.answer(module, ready.flatMap((x) => x.reasons));
-      if (!r.passed) { if (!r.late) ctx.log(`${module}: ${r.why}; its waiting notice(s) wait on`); } else if (recordAnswer(ctx, module, ready.map((x) => x.w), r)) {
-        done.push(...ready.map((x) => x.w));
-        ctx.log(`waiting work: ${passLine(module, ready.map((x) => x.w), r)}`);
+      if (r.passed) {
+        if (recordAnswer(ctx, module, ready.map((x) => x.w), r)) {
+          done.push(...ready.map((x) => x.w));
+          ctx.log(`waiting work: ${passLine(module, ready.map((x) => x.w), r)}`);
+        }
+      } else if (r.broken) {
+        // no module's tests can run in this pass: nothing is marked, and every notice waits as it is
+        ctx.log(`the pass stopped: ${r.why}; the waiting notices wait on as they are`);
+        out.broken = true;
+        break;
+      } else if (r.late && !(r.stopped && runs === 1)) {
+        stopped = true; // the time ran out: it waits for the next pass as it is
+      } else {
+        fails = [...ready, ...cannot];
+        said = r.late ? "its related tests did not end within the pass's whole time" : r.why;
       }
     }
-    if (!done.length) continue;
-    let took = [];
-    store.update('waiting-work', (had) => {
-      const all = Array.isArray(had?.work) ? had.work : [];
-      took = all.filter((x) => done.some((d) => sameEntry(d, x)));
-      return took.length ? { ...had, work: all.filter((x) => !took.includes(x)) } : null;
-    }, { did: `answered the waiting notices of ${module} in the store` });
-    answered += took.length;
-    if (took.length < done.length) ctx.log(`${module}: ${done.length - took.length} answered notice(s) were no longer waiting (its job took them meanwhile)`);
+    if (stopped) out.late = true; else if (done.length || fails.length) out.tried += 1;
+    const marked = fails.length ? fail1(module, fails, said) : false;
+    if (marked) out.failed += 1; else if (done.length) out.answered += 1;
+    pending.gone.push(...done);
+    if (Date.now() - wrote >= every) flush();
   }
-  ctx.log(`waiting work: ${answered} of ${waiting.length} waiting notice(s) of modules with no open job answered in the store`);
+  } finally {
+    flush();
+  }
+  // what still waits to be tried, as the record stands now
+  const still = waitingNow().filter((w) => !w.failed);
+  const modulesOf = (list) => new Set(list.map((w) => w.module)).size;
+  return { ...out, left: modulesOf(still.filter(noJob)), held: modulesOf(still.filter((w) => !noJob(w) && untried(w))) };
+}
+
+/** The least time between two rewrites of the waiting-work record by one pass, its last aside. */
+export const SWEEP_WRITE_MS = 5 * 60 * 1000;
+/** The slack past twice the pass's budget after which a lock is stale whatever its process. */
+export const SWEEP_LOCK_SLACK_MS = 10 * 60 * 1000;
+/** The lock file of the pass, beside this machine's pacer file (pace.mjs PACE_FILE), one for each product. */
+export const sweepLockFile = (ctx) => ctx.sweepLockFile || join(dirname(ctx.paceFile || PACE_FILE), `p4-sweep-${createHash('sha256').update(String(ctx.slug || ctx.root)).digest('hex').slice(0, 12)}.lock`);
+const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e?.code === 'EPERM'; } };
+
+/**
+ * Takes the lock of `notify --sweep`: one pass at a time on a machine for a product. The file holds the pass's process and
+ * start. A lock held by a process that runs, younger than twice the budget and SWEEP_LOCK_SLACK_MS, refuses the command,
+ * naming the file; one whose process is gone, or older, or unreadable, is stale and taken over, and a line says so.
+ * Answers { file, release() }; `release` removes the file where it is still this process's.
+ */
+export function takeSweepLock(ctx) {
+  const file = sweepLockFile(ctx);
+  const mine = JSON.stringify({ pid: process.pid, at: new Date().toISOString(), root: ctx.root });
+  const read = () => { try { const v = JSON.parse(readFileSync(file, 'utf8')); return v && typeof v === 'object' ? v : null; } catch { return null; } };
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      writeFileSync(file, mine, { flag: 'wx' });
+      return { file, release: () => { try { if (read()?.pid === process.pid) unlinkSync(file); } catch { /* gone */ } } };
+    } catch (e) { if (e?.code !== 'EEXIST') throw e; }
+    const held = read();
+    const age = Date.now() - Date.parse(held?.at);
+    const stale = !held || !Number.isInteger(held.pid) ? 'it cannot be read' : !running(held.pid) ? `its process ${held.pid} no longer runs`
+      : !(age <= 2 * answerBudget(ctx) + SWEEP_LOCK_SLACK_MS) ? `it is ${Math.round(age / 60000)} minute(s) old, past twice the pass's time` : null;
+    if (!stale) fail(`a pass of notify --sweep runs already on this machine (process ${held.pid}, since ${held.at}); its lock is ${file}. Run it again once that pass has ended`);
+    ctx.log(`the lock of an earlier pass (${file}) is stale: ${stale}; taken over`);
+    try { unlinkSync(file); } catch { /* gone */ }
+  }
+  return fail(`the lock ${file} could not be taken`);
 }

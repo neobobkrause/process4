@@ -24,7 +24,7 @@ import { recordsOf, requiredRuns, scopeForPR, startRequiredRun, usesOnly } from 
 
 import {
   JOB, JOB_MARK, RECORD_MARK, REQUIRED, chooseNext, describe, finishedIn, isBlocked, jobBlockOf, jobRecordOf, MEANING_MARK, meaningsOf,
-  convertedBlocks, dropMergedAt, hasConverted, jobBranch, moduleStates, nextJobName, openJob, readView, requirementSignals, roundDone as isRoundDone, scopeOf, slots, waitingSignals,
+  convertedBlocks, dropMergedAt, hasConverted, jobBranch, moduleStates, nextJobName, openJob, readView, requirementSignals, roundDone as isRoundDone, scopeOf, slots, untried, waitingSignals,
   workLines, workOf,
 } from './round.mjs';
 import { earlierUsesAt } from './uses.mjs';
@@ -34,7 +34,7 @@ import { sendMergedUses, usesReading, writeUsesFiles } from './usescmd.mjs';
 import { preflightSafe } from './preflight.mjs';
 import { isCopiesPath, isUsesPath } from './usesfile.mjs';
 import { storeMode, storeUnread, usesDiffer, usesFor, usesReader } from './usesread.mjs';
-import { actingSession, blockInstance, sendClosed, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendRequirementChanges, sendSignals, sendTrancheDropped, sendUsesClosed, sendUsesCopy, sendUsesNone, usesIndexOf } from './jobevents.mjs';
+import { actingSession, blockInstance, sendArrived, sendClosed, sendHead, sendJobEvent, sendJobFacts, sendModuleUses, sendReady, sendRequirementChanges, sendSignals, sendTrancheDropped, sendUsesClosed, sendUsesCopy, sendUsesNone, usesIndexOf } from './jobevents.mjs';
 import { jobOwnFacts } from './migrate.mjs';
 
 export { JOB_MARK, RECORD_MARK, REQUIRED };
@@ -677,6 +677,11 @@ export function open(ctx, a) {
   // fails, decision 6). The shared keyed fact job.opened is canonical ({pr, module}) so it is byte-identical to the
   // import/reconcile send and collapses to one event; the live-only metadata (the job's kind, the acting session that started
   // it) rides its own separate keys, so it never collides with the shared fact ("Decision: B", 4 Dec 2026).
+  // A notice that waited untried (round.mjs untried) reaches its module here, in this job: the store is told it arrived, which
+  // `notify <pr>` left unsent, so the merge's record of who was told names the module. Sent before the opening, as a notice
+  // that waits tried is: the job's row then holds no notice time, and its first pass is not one made before a notice. Its
+  // items are not read here. (A run again, once the pull request is open, does not send it: recordOpened.)
+  sendArrived(ctx, notices.filter(untried).map((w) => ({ module, from: w.from, merged: w.merged })), { did });
   sendOpened(ctx, pr.number, module, job.kind, did, pr.head?.sha);
   sendCarried(ctx, pr.number, module, job.notices, { did }); // which sets this job answers, so the store keeps them until it ends
   if (mine.length) {

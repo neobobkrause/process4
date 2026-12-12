@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import * as cmd from '../../lib/commands.mjs';
 import { sessionsCmd } from '../../lib/charter.mjs';
 import { importState, reconcileState } from '../../lib/migrate.mjs';
-import { notifyCmd } from '../../lib/notify.mjs';
+import { notifyCmd, notifySweepCmd } from '../../lib/notify.mjs';
 import { JOB } from '../../lib/round.mjs';
 import { testCmd } from '../../lib/testrun.mjs';
 import { Fail, git, parseArgs } from '../../lib/util.mjs';
@@ -215,7 +215,13 @@ export function makeWorld({ trace = null, product = {} } = {}) {
       const owe = { id: `merge ${n}`, kind: 'merge', pr: n, run: () => acts.merge(n, { again: true }) };
       const r = as(w.arch, (ctx) => cmd.merge(ctx, n), null, owe);
       if (!r.ok || !prOf(n)?.merged_at || !(again || /merged pull request/.test(r.out || ''))) return { what: `merge ${n}`, note: (r.out || '').match(/not merged: [^(]*/)?.[0], ...r };
-      const nt = as(w.arch, (ctx) => notifyCmd(ctx, n), null, owe);
+      let nt = as(w.arch, (ctx) => notifyCmd(ctx, n), null, owe);
+      // ARCH acts on notify's last line: the pass that tries the told modules that wait untried (notify --sweep), in the
+      // same turn here; not recorded, the turn is owed again, and notify run again says the line again
+      if (nt.ok && /wait to be tried: run p4 notify --sweep/.test(nt.out || '')) {
+        const sw = as(w.arch, (ctx) => notifySweepCmd(ctx), null, owe);
+        nt = { ...sw, out: [nt.out, sw.out].join('\n') };
+      }
       if (!nt.ok) return { what: `merge ${n}`, ...r, merged: n, notify: nt, note: 'merged; notify not recorded', out: [r.out, nt.out].join('\n'), ...(nt.crash ? { crash: nt.crash } : {}) };
       const h = acts.handout();
       const note = ['merged', ...(nt.out || '').split('\n').filter((l) => /^waiting work:|^message the job|Nobody is told|not told|left untold/.test(l)), h.handed ? `refill: ${h.handed}` : ''].filter(Boolean).join('; ');

@@ -47,6 +47,20 @@
    ready job a notice hit took 28 minutes to merge against 6. Options put to him: A no change; B this (recommended); C let a
    ready job merge first and test afterwards (not recommended). Research: `process/research/ready-job-notices-12dec.md`.
 
+9. **Affected modules are checked in one rolling pass** (decided 12 December 2026; built that day, for a store that counts
+   notices). The answering of point 7 is in two steps. `notify <pr>`, after each merge, only records which modules are
+   affected: a told module with no open job has its reasons sent and its notice written in waiting work as untried; no test
+   runs, the module is given no job for it, and `round-done` is not done while it waits. `notify --sweep`, one pass at a
+   time, then tests each waiting module once, on the tranche's newest commit, for all its waiting notices, oldest first,
+   within 20 minutes a pass. A pass answers them in the store, as in point 7; a failure, or tests that cannot run, makes them
+   the module's next job, and they are not tested again. A notice to an open job (point 2) and to a ready job (point 8) is
+   handled in the merge's own run, as before. The cost: a module's check trails its merge by up to about an hour at
+   civicsmith's size. Why: three runs for one merge each spent the whole 20 minutes answering 51 of 92, 45 of 75 and 43 of 66
+   told modules, never reached the 1,455 notices already waiting, tried the same nine failing modules first each time, and
+   76 merges were owed their run, one at a time, with a merge about every 4 minutes. Options put to him: A no change; B
+   this (recommended); C keep one run per merge and cut its testing time limit (not recommended). Research:
+   `process/research/notify-run-cost-12dec.md`.
+
 The cost: a user merged meanwhile may need a small told job afterwards; until then its merged code has not been judged
 against the provider's change, as for any user whose job was not open.
 
@@ -73,3 +87,4 @@ implement the github pool change. This is less disruptive to the currently runni
 updated to the pooled implementation, then begin design work to move notifications to the store. But we may wait until after
 the current round ends before migrating notices to the store."
 On a notice reaching a ready job: "Decision: as recommended" — 12 December 2026, 14:20 UTC (his comment on his Process4 standing page, on option B of three: A no change; B the tool runs the affected tests on the ready job's code merged with the newest code, the job told only if they fail; C merge first and test afterwards). Research: `process/research/ready-job-notices-12dec.md`.
+On checking affected modules in one rolling pass: "Decision: as recommnded" — 12 December 2026, 17:03 UTC (his comment on his Process4 standing page, on option B of three: A no change; B a notice run only records which modules are affected and a separate rolling pass tests each once on the newest code, a job only where those tests fail; C keep one run per merge and cut its testing time limit). Research: `process/research/notify-run-cost-12dec.md`.

@@ -1479,7 +1479,7 @@
       "path": "process/areas/research-notices.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1985,
+      "bytes": 1944,
       "header": null,
       "lines": 25,
       "last_section": null,
@@ -2770,9 +2770,9 @@
       "path": "process/decisions/notice-reaches.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7748,
+      "bytes": 9701,
       "header": null,
-      "lines": 75,
+      "lines": 90,
       "last_section": null,
       "homes": [
         {
