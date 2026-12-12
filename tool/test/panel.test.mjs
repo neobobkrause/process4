@@ -265,3 +265,13 @@ test('renderPanel lists the fed-condition flag (stale-slot) the anomaly tile cou
   assert.doesNotMatch(html, /Charter not fed/);
   assert.doesNotMatch(html, /All clear/);
 });
+
+// civicsmith 12 Dec (coordinator #58): with the owner's stop standing, the merge queue names a held job's holder as one word
+// (`held_by: 'halt'`), not a list; the panel rendered by `dashboard --html` threw on it.
+test('the open-jobs list takes a held job whose holder is one word (the owner\'s stop), as well as a list', () => {
+  const mq = { ready: [{ pr: 51, module: 'orders', verdict: 'held', waited_min: 3, held_by: 'halt' }, { pr: 52, module: 'dates', verdict: 'waits', held_by: ['pricing (50)'] }], not_ready: [] };
+  let h;
+  assert.doesNotThrow(() => { h = renderPanel({ dashboard: fullDashboard, anomalies: fullAnomalies, mergeQueue: mq, product: 'civicsmith' }); });
+  assert.match(h, /held by halt/);
+  assert.match(h, /held by pricing \(50\)/);
+});
