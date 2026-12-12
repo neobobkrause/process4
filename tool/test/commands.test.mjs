@@ -809,6 +809,10 @@ test('a test record stands for a later head that differs from its commit only in
   // the job block's copy is not read: only the job's record, which the job alone writes
   assert.equal(recordNeed(nothing, { notice_seq: 1, notice_needs_no_change: { notice_seq: 1, why: 'x' } }).needed, true);
   assert.equal(noticeAfterTests({ notice_seq: 0 }, { notice_seq: 2 }, { notice_needs_no_change: { notice_seq: 1 } }), true);
+  // a record's count above the block's (the store counts the job's notices; the required run reads the block alone) answers
+  // every notice that block counts
+  assert.equal(recordNeed(nothing, { notice_seq: 2 }, { notice_needs_no_change: { notice_seq: 3, why: 'x' } }).needed, false);
+  assert.equal(noticeAfterTests({ notice_seq: 0 }, { notice_seq: 4 }, { notice_needs_no_change: { notice_seq: 3 } }), true);
   // a told job: its test record, or its record that it found nothing to change
   assert.equal(recordNeed(nothing, { kind: 'told' }).needed, true);
   assert.match(recordNeed(nothing, { kind: 'told' }, { nothing_to_change: 'nothing reaches orders' }).why, /found nothing to change \(nothing reaches orders\)/);

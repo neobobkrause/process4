@@ -9,7 +9,7 @@ import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesDropStep, usesHasDropped, u
   usesMeta, usesMetaSet, usesMetaAt, usesRebuildStart, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
 import { ifaceQuery, ifaceRetire, ifaceSeqs } from './iface.mjs';
-import { reasonsFollow, reasonsQuery, reasonsTouched } from './noticereasons.mjs';
+import { jobNoticesQuery, reasonsFollow, reasonsQuery, reasonsTouched } from './noticereasons.mjs';
 import { StateRows, STATE_FORM } from './staterows.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
@@ -590,6 +590,8 @@ export class P4StateProduct extends DurableObject {
         // A notice's full reasons for one told module (noticereasons.mjs): the standing set's pieces, a bounded page at a time.
         // With all=on, every entry of the index across merges, a page at a time (for the one-off pass over orphan sets).
         case 'GET /notice/reasons': return json(reasonsQuery(this.q, this.state, { pr: q.pr, provider: q.provider, module: q.module, after: q.after, cap: q.cap, head: q.head, all: q.all, limit: q.limit }));
+        // One job's notices as the store counts them (noticereasons.mjs jobNoticesQuery; the tool's jobView).
+        case 'GET /job-notices': return json(jobNoticesQuery(this.state, { pr: q.pr }));
         case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, under: q.under, kinds: q.kinds, hands: q.hands, after: q.after, limit: q.limit, cap: q.cap }));
         case 'GET /uses/module': {
           if (this.rebuilding) rebuilding();

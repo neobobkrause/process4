@@ -688,7 +688,7 @@ test('uses corrections (1) and (3): a change set is formed by the object, checke
 test('uses branch sets through the object: caps, a branch change set formed by the object, the module by branch, merged, by pr and side, identities, notify.done, a rebuild', async () => {
   const { wholeSet, changeSet, usesFile: file } = await import('./usesmem.mjs');
   const c = w('usesbr');
-  assert.deepEqual((await c.uses()).caps, { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 1 });
+  assert.deepEqual((await c.uses()).caps, { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 2 });
   const a = wholeSet('orders', C1, B1, file('orders', 20));
   await send(c, a.events);
   const b = changeSet('orders', C2, null, a.set, file('orders', 20), file('orders', 20, 4), { branch: 'work/x' });

@@ -17,7 +17,7 @@ import { storeMode } from './usesread.mjs';
 import { DROP, decideScope, runModules } from './scope.mjs';
 import { TEST_MARK, noticeSeq, recordNeed, recordStands, testRecordOf } from './testrecord.mjs';
 import { sendBranchUses, sendHead, sendJobEvent, testsBody, testsInstance } from './jobevents.mjs';
-import { withReasons } from './noticestore.mjs';
+import { jobView, withReasons } from './noticestore.mjs';
 import { ORDER, fail, git } from './util.mjs';
 
 const short = (sha) => String(sha).slice(0, 10);
@@ -53,10 +53,14 @@ function versionOnly(root, from, to) {
   return JSON.stringify(ra) === JSON.stringify(rb);
 }
 
-/** A pull request's job block (ARCH's), the job's record (the job's) and its test record, from one read of its comments. */
-export function recordsOf(ctx, n) {
+/**
+ * A pull request's job block (ARCH's), the job's record (the job's) and its test record, from one read of its comments; the
+ * block with the notices the store counts for the job, where it counts them (noticestore.mjs jobView), unless `view` is false.
+ */
+export function recordsOf(ctx, n, { view = true } = {}) {
   const comments = ctx.gh.comments(ctx.slug, n);
-  return { jobBlock: jobBlockOf(comments)?.data || null, jobRecord: jobRecordOf(comments)?.data || null, record: testRecordOf(comments) };
+  const block = jobBlockOf(comments)?.data || null;
+  return { jobBlock: view ? jobView(ctx, n, block) : block, jobRecord: jobRecordOf(comments)?.data || null, record: testRecordOf(comments) };
 }
 
 /**

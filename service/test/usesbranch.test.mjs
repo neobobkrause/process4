@@ -209,13 +209,13 @@ test('a branch set formed from the branch\'s own earlier set (a second push) is 
 
 test('the uses index says caps.branch_sets, and shows the branch, past and stale sets; the identities answer pages each row\'s [k, i, p, id]', () => {
   const x = memStore();
-  assert.deepEqual(usesIndex(initial()).caps, { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 1 });
+  assert.deepEqual(usesIndex(initial()).caps, { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 2 });
   const a = wholeSet('orders', C('1'), C('a'), usesFile('orders', 25));
   x.sendAll(a.events);
   const b = wholeSet('orders', C('2'), null, usesFile('orders', 26), { branch: 'work/v' });
   x.sendAll(b.events);
   const idx = usesIndex(x.st.s);
-  assert.deepEqual([idx.caps, idx.modules.orders.set, idx.branch['work/v'].orders.set, idx.past, idx.stale], [{ branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 1 }, a.set, b.set, {}, {}]);
+  assert.deepEqual([idx.caps, idx.modules.orders.set, idx.branch['work/v'].orders.set, idx.past, idx.stale], [{ branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 2 }, a.set, b.set, {}, {}]);
   // the identities, a page at a time, are the current set's rows' places and identities
   const ids = []; let after = 0;
   for (;;) { const r = usesModuleQuery(x.q, x.st.s, { modules: 'orders', ids: true, limit: 7, after }); ids.push(...(r.ids.orders || [])); if (r.next == null) break; after = r.next; }

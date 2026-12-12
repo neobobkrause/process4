@@ -318,7 +318,9 @@ export function happened(s, { since = null, limit = 100 } = {}) {
 // `caps.notice_reasons`: the store takes a notice's full reasons (noticereasons.mjs; GET /notice/reasons).
 // `caps.narrow_rows`: GET /uses/rows takes `under`, `hands` and `cap` (usestable.mjs usesRowsQuery), so notify asks for the
 // rows of the changed items alone; a tool sends them only where the store says so (a store from before reads them as nothing).
-export const USES_CAPS = { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 1 };
+// `caps.notice_answered`: 2, the store takes `notice.answered` and a counted `notice.carried`, answers GET /build-states?open_job=on
+// and GET /job-notices (process/research/notice-answer-design-12dec.md); a tool answers notices in the store only where it says 2.
+export const USES_CAPS = { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 2 };
 export function usesIndex(s) {
   const pending = {};
   for (const p of Object.values(s.uses_pending || {})) (pending[p.module] ||= []).push({ commit: p.commit, set: p.set, slices: p.slices, got: p.got.length, ...(p.base ? { base: p.base, ready: !!p.ready } : {}), ...(p.branch != null ? { branch: p.branch } : {}) });

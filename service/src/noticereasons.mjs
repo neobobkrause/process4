@@ -339,6 +339,27 @@ function headOf(s, k, ended) {
 }
 
 const bad = (msg) => { const e = new Error(msg); e.status = 400; return e; };
+
+/**
+ * GET /job-notices?pr=: what the store counts of one job's notices (the tool's jobView, process/research/notice-answer-design-12dec.md
+ * §2), as { pr, module, state, merged_at, notice_seq, notices: [{ from, merged, reasons?, digest? }] }, or { none: true } where
+ * the store holds no such job. While the job is open, `notice_seq` and `notices` are its row's (a counted `notice.carried`);
+ * once it ended they stop counting (0 and none). Each notice names its standing set's count and digest where the index holds
+ * the set whole.
+ */
+export function jobNoticesQuery(s, { pr } = {}) {
+  if (!/^[1-9][0-9]{0,15}$/.test(pr ?? '')) throw bad('name pr');
+  const j = s.jobs?.[String(pr)];
+  if (!j) return { none: true };
+  const open = j.state === 'open';
+  const notices = (open ? j.notices || [] : []).map((n) => {
+    const e = s.notice_reasons?.[reasonsKey(n.merged, n.from, j.module)];
+    return { from: n.from, merged: n.merged, ...(e && e.complete && !e.retired ? { reasons: e.count, digest: e.digest } : {}) };
+  });
+  return { pr: Number(pr), module: j.module, state: j.state, merged_at: j.merged_at ?? null, notice_seq: open ? j.notice_seq || 0 : 0, notices };
+}
+
+
 const on = (x) => ['on', '1', 'true', true].includes(x);
 /** The most index entries one page of the listing answers, and by default. */
 export const REASONS_LIST_MAX = 2000;

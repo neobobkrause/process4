@@ -15,6 +15,7 @@
 import { createHash } from 'node:crypto';
 import { loadConfig } from './config.mjs';
 import { base, notRecorded, sendPatiently, serviceView } from './stateservice.mjs';
+import { noticeSeq } from './testrecord.mjs';
 import { Fail, fail } from './util.mjs';
 
 /** The most one piece's text takes once written as JSON (the store takes 256 KB for one event's body; the rest is its fields). */
@@ -90,7 +91,62 @@ export function takesReasons(ctx, cfg = loadConfig(ctx.root) || {}) {
   return !!idx.caps?.notice_reasons;
 }
 
+/**
+ * The form of `caps.notice_answered` from which the store counts an open job's notices itself and answers GET /job-notices and
+ * GET /build-states?open_job=on (process/research/notice-answer-design-12dec.md §2 to §4).
+ */
+export const ANSWERED_FORM = 2;
+
+/**
+ * Whether the product's store counts an open job's notices itself (`caps.notice_answered` at ANSWERED_FORM or above): `notify`
+ * then edits no job block, and every reader takes a job's notices from its block and the store together (jobView). False with
+ * no store configured, or a store from before (today's way, exactly). A store that does not answer throws.
+ */
+export function answersNotices(ctx, cfg = loadConfig(ctx.root) || {}) {
+  const { url, product } = base(cfg);
+  if (!url || !product) return false;
+  const idx = serviceView(cfg, 'uses', {}, calls(ctx));
+  if (!idx || typeof idx !== 'object' || Array.isArray(idx)) fail('the store\'s uses index is not an answer that says what the store takes');
+  return Number(idx.caps?.notice_answered) >= ANSWERED_FORM;
+}
+
+// Whether the store counts a job's notices, for a reader: a store that does not answer fails the command; one that refuses
+// the question, or answers it without an index, is a store from before, read as one that does not count them.
+function countsOf(ctx, cfg) {
+  try { return answersNotices(ctx, cfg); } catch (e) { if (e?.unreachable) throw e; return false; }
+}
+
+/** One job's notices as the store counts them (GET /job-notices): { pr, module, state, merged_at, notice_seq, notices } or { none: true }. */
+export const storeJob = (ctx, cfg, pr) => serviceView(cfg, 'job-notices', { pr }, calls(ctx)) || { none: true };
+
+const named = (x) => `${x.from}:${Number(x.merged)}`;
+
+/**
+ * A job block as every reader takes it where the store counts the job's notices (answersNotices): `notice_seq` the larger of
+ * the block's and the store's, and `notices` the block's, then those the store holds for the job and the block does not name,
+ * each as a pointer to its set; a pointer of the block takes the store's count and digest of the standing set, where the
+ * store names one. `notify` tells an open job in the store alone, so `p4 test`, `push --notice-nothing`, `ready`, `results`,
+ * `merge`, `close`, `related` and `open`'s printout read the job's notices through this. The required run's verdict, which
+ * reads no store, reads the block alone. With no such store, or a block the store holds nothing for, the block as it is.
+ * `job`, where given, is the store's answer read already.
+ */
+export function jobView(ctx, pr, data, { cfg = loadConfig(ctx.root) || {}, job = null } = {}) {
+  if (!data || typeof data !== 'object') return data;
+  if (!job && !countsOf(ctx, cfg)) return data;
+  const j = job ?? storeJob(ctx, cfg, pr);
+  const theirs = Array.isArray(j?.notices) ? j.notices : [];
+  const seq = Math.max(noticeSeq(data), Number(j?.notice_seq) || 0);
+  if (!theirs.length && seq === noticeSeq(data)) return data;
+  const own = Array.isArray(data.notices) ? data.notices : [];
+  const held = new Map(theirs.map((x) => [named(x), x]));
+  const notices = own.map((x) => { const h = x?.store === true ? held.get(named(x)) : null; return h?.digest ? { ...x, reasons: h.reasons, digest: h.digest } : x; });
+  const have = new Set(own.map(named));
+  for (const x of theirs) if (!have.has(named(x))) notices.push({ from: x.from, merged: Number(x.merged), store: true, ...(x.digest ? { reasons: x.reasons, digest: x.digest } : {}) });
+  return { ...data, notice_seq: seq, notices };
+}
+
 /** The heads of a merge's sets as the store holds them, by `<provider>:<module>`, and the log's newest event then. */
+export function noticeHeads(ctx, pr, cfg = loadConfig(ctx.root) || {}) { return headsOf(ctx, cfg, pr); }
 function headsOf(ctx, cfg, pr) {
   const a = serviceView(cfg, 'notice/reasons', { pr }, { ...calls(ctx), timeoutMs: REASONS_READ_TIMEOUT }) || {};
   return { seq: a.at_seq ?? 0, sets: new Map((a.sets || []).map((x) => [`${x.provider}:${x.module}`, x])) };
@@ -105,9 +161,10 @@ function headsOf(ctx, cfg, pr) {
  * sent under a key of this run, so a retired set is held again. The store is then asked again, and every set must stand there whole with its digest. A set not recorded fails
  * the command (decision 6); run again, it sends what is lacking.
  * Answers { skipped: true } where nothing is sent (no store, or one that does not take them), else { sent, held, events, bytes,
- * sets } (sets sent, sets the store held already, events and characters of text sent, each set's count and digest).
+ * sets } (sets sent, sets the store held already, events and characters of text sent, each set's count and digest). `heads`,
+ * where given, is the store's answer read already (noticeHeads), so the first question is not asked again.
  */
-export function sendReasons(ctx, pr, told, { did = null } = {}) {
+export function sendReasons(ctx, pr, told, { did = null, heads: had = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const list = (told || []).filter((t) => t && t.from && t.module);
   if (!list.length) return { skipped: true };
@@ -121,7 +178,7 @@ export function sendReasons(ctx, pr, told, { did = null } = {}) {
   const same = (h, set) => !!h && h.digest === set.digest && h.of === set.of;
   const whole = (h, set) => same(h, set) && h.complete;
   let heads;
-  try { heads = headsOf(ctx, cfg, pr); } catch (e) { throw notRecorded(what, e, did); }
+  try { heads = had ?? headsOf(ctx, cfg, pr); } catch (e) { throw notRecorded(what, e, did); }
   for (const set of sets) {
     const name = `${set.provider}:${set.module}`;
     const h = heads.sets.get(name);
@@ -257,15 +314,18 @@ const short = (x) => sha(JSON.stringify(x)).slice(0, 16);
 /**
  * Tells the store which job answers which sets (`notice.carried`): `notices` are the block's pointers. The store keeps a
  * set until that job merges or closes with nothing to change. Not recorded, the command fails; sent again, it collapses.
+ * `seq`, where given, is the job's notice count with these notices (a store that counts them, answersNotices): kept on the
+ * open job's row, not taken by a job the store holds ended; the key names it.
  */
-export function sendCarried(ctx, job, module, notices, { did = null } = {}) {
+export function sendCarried(ctx, job, module, notices, { did = null, seq = null } = {}) {
   const list = storeNotices({ notices }).map((n) => ({ from: n.from, merged: Number(n.merged) }));
   if (!list.length) return;
   const cfg = loadConfig(ctx.root) || {};
   try {
     for (let i = 0; i < list.length; i += 1000) {
       const part = list.slice(i, i + 1000);
-      sendPatiently(cfg, eventOf('notice.carried', `notice.carried:${job}:${module}:${short(part)}`, { job: Number(job), module, notices: part }), patience(ctx));
+      const counted = seq == null ? {} : { seq: Number(seq) };
+      sendPatiently(cfg, eventOf('notice.carried', `notice.carried:${job}:${module}:${short(part)}${seq == null ? '' : `:s${seq}`}`, { job: Number(job), module, notices: part, ...counted }), patience(ctx));
     }
   } catch (e) {
     throw notRecorded(`that pull request ${job} carries the notices of ${module}`, e, did);

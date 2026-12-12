@@ -13,7 +13,7 @@ import {
 } from '../../../service/src/views.mjs';
 import { moved, told, why } from '../../../service/src/history.mjs';
 import { USES_KINDS, usesFollow, usesModuleQuery, usesRowsQuery, usesTableApply, usesTableReset } from '../../../service/src/usestable.mjs';
-import { reasonsFollow, reasonsQuery, reasonsTouched } from '../../../service/src/noticereasons.mjs';
+import { jobNoticesQuery, reasonsFollow, reasonsQuery, reasonsTouched } from '../../../service/src/noticereasons.mjs';
 import { Fail } from '../../lib/util.mjs';
 
 const sha256 = (t) => createHash('sha256').update(t).digest('hex');
@@ -119,7 +119,8 @@ export function simStore({ clock, product }) {
           if (['on', '1', 'true'].includes(qp.versions)) return { versions: 1, records: Object.fromEntries(q('SELECT r.key, r.data, r.seq, r.at, e.actor FROM records r LEFT JOIN events e ON e.seq = r.seq').map((r) => [r.key, { data: JSON.parse(r.data), seq: r.seq, at: r.at, by: r.actor ?? null }])) };
           return Object.fromEntries(q('SELECT key, data FROM records').map((r) => [r.key, JSON.parse(r.data)]));
         case 'GET /merge-queue': return mergeQueue(s, { now, y });
-        case 'GET /build-states': return buildStates(s);
+        case 'GET /build-states': return buildStates(s, { openJob: ['on', '1', 'true'].includes(qp.open_job) });
+        case 'GET /job-notices': try { return jobNoticesQuery(s, { pr: qp.pr }); } catch (e) { throw answered(e.status || 500, e.message); }
         case 'GET /build-plan': return buildPlan(s);
         case 'GET /next': return next(s, { now });
         case 'GET /owed': return owed(s, { session: qp.session, now, y });

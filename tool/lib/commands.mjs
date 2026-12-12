@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { CONFIG_FILE, fetchLine, loadConfig, loadModules, needConfig, ownerOf, readAt, requiredCheck, requirementsFile } from './config.mjs';
 import { block, parseBlock } from './github.mjs';
 import { NOTICE_LIMIT, jobBlockBodies, noticeReasons, writeJobBlock } from './noticecomments.mjs';
-import { STORE_GUARD, firstReasons, guardReason, pointer, sendCarried, storeNotices } from './noticestore.mjs';
+import { STORE_GUARD, answersNotices, firstReasons, guardReason, jobView, pointer, sendCarried, sendCleared, storeNotices } from './noticestore.mjs';
 import {
   HANDOVER_MAX, PROCESS_RECORDS, PRODUCT_RECORDS, checkKey, laneRefusal, liveNotes,
   noteEnded, parseRecordFile, readRecords,
@@ -384,9 +384,9 @@ function recordNoticeNeedsNoChange(ctx, n, why, named = null, record = null) {
   const comments = ctx.gh.comments(ctx.slug, n);
   const jb = jobBlockOf(comments);
   if (!jb) fail(`pull request ${n} has no job block: only a job records that a notice needs no change`);
-  const seq = noticeSeq(jb.data);
+  const seq = noticeSeq(jobView(ctx, n, jb.data)); // the notices the store counts for the job too
   if (!seq) fail(`no notice has reached the job of pull request ${n}; there is nothing to record`);
-  if (named !== null && named > seq) fail(`the job block of pull request ${n} counts ${seq} notice(s); there is no notice ${named}`);
+  if (named !== null && named > seq) fail(`the job of pull request ${n} counts ${seq} notice(s); there is no notice ${named}`);
   const value = { notice_seq: named ?? seq, why };
   // `record`, where given, is what the record says beside it (close's nothing_to_change); else it keeps what it says
   // A block the record carries keeps its own time through the rewrite (else the rewrite re-arms a block a merge had ended).
@@ -508,9 +508,11 @@ function printJob(ctx, cfg, pr) {
   ctx.log(`pull request ${pr.number}: ${pr.html_url}`);
   const job = jobBlockOf(ctx.gh.comments(ctx.slug, pr.number));
   if (!job) return;
+  // with the notices the store holds for the job and its count (noticestore.mjs jobView)
+  const data = jobView(ctx, pr.number, job.data);
   ctx.log('job block:');
-  ctx.log(JSON.stringify(job.data, null, 2));
-  printStoreNotices(ctx, pr, job.data);
+  ctx.log(JSON.stringify(data, null, 2));
+  printStoreNotices(ctx, pr, data);
   ctx.log('starting instructions:');
   ctx.log(jobText(ctx, cfg, { module: job.data.module, branch: pr.head.ref, url: pr.html_url }));
 }
@@ -949,8 +951,8 @@ export function merge(ctx, n) {
     // config — is not development; it lands while stopped so an update can proceed and the stop can be recorded (part 6 §7).
     stopGate(ctx, records);
     // Its tests must stand after every notice that reached it, on either backend (design part 2, sections 3 and 8): the
-    // GitHub's records are the ground. The store path skipped this, leaning on the store's notice_open alone, which fails
-    // open where the notice's send was lost (the second audit of 7 Dec, finding 3).
+    // GitHub's records are the ground, with the notices the store counts for the job where it counts them (jobView; notify
+    // then tells an open job in the store alone, and a carry the store did not record fails notify, so it stays owed).
     const { jobBlock, jobRecord, record } = recordsOf(ctx, n);
     if (noticeAfterTests(record?.data, jobBlock, jobRecord)) fail(`a notice reached ${module}'s job after its tests ran; it must run p4 test again`);
     const cfg = loadConfig(ctx.root) || {};
@@ -1126,12 +1128,30 @@ export function stateWrite(ctx, key, a) {
   let body;
   let wrote = null;
   try { body = store.writeRecord(issue, records, key, data, words, { base: read ? read.seq : undefined, took: (answer) => { wrote = answer; } }); } catch (e) { if (e?.conflict) stale(e.conflict); throw e; }
+  // the store-form notices the write took out, told to the store, which retires their sets no job carries (as clearNotices)
+  if (key === 'waiting-work') clearedByHand(ctx, records['waiting-work']?.data?.work, data?.work, wrote);
   // what is written is now this session's copy: a second write made from it needs no read between
   if (wrote?.seq != null) store.remember({ [key]: { seq: wrote.seq, at: wrote.at ?? null } });
   else if (holds && store.versioned(records)) store.remember({ [key]: { seq: records[key].seq ?? 0, at: records[key].at ?? null } });
   // The GitHub backend hands back the comment body (a string); the service backend hands back the stored value.
   ctx.log(`wrote ${key}${issue.number ? ` in issue ${issue.number}` : ' to the state service'}: ${Buffer.byteLength(typeof body === 'string' ? body : JSON.stringify(body))} bytes`);
   return 0;
+}
+
+// A hand write of the waiting-work record that takes out notices whose reasons are in the store sends `notice.cleared` for
+// them, module by module, once the write is made (process/research/notice-answer-design-12dec.md §3, orphan (b)); only where
+// the store counts notices (answersNotices). An entry the write keeps (by module, provider and merge) is not cleared.
+function clearedByHand(ctx, had, now, wrote) {
+  const was = (Array.isArray(had) ? had : []).filter((w) => w?.kind === 'notice' && w.store === true && w.module);
+  if (!was.length) return;
+  try { if (!answersNotices(ctx)) return; } catch (e) { if (e?.unreachable) throw e; return; } // a store from before: as before
+  const id = (w) => `${w.module}:${w.from}:${Number(w.merged)}`;
+  const kept = new Set((Array.isArray(now) ? now : []).filter((w) => w?.kind === 'notice').map(id));
+  const gone = was.filter((w) => !kept.has(id(w)));
+  for (const module of [...new Set(gone.map((w) => w.module))]) {
+    sendCleared(ctx, module, gone.filter((w) => w.module === module), { by: `hand${wrote?.seq ?? ''}`, did: 'wrote waiting-work' });
+  }
+  if (gone.length) ctx.log(`told the store that ${gone.length} waiting notice(s) were taken out: ${gone.map((w) => describe(w)).join('; ')}`);
 }
 
 // 5. close <pr> [--nothing-to-change "<why>"]: with the flag, first the job's record. A told job that finds nothing to
@@ -1157,7 +1177,7 @@ export function close(ctx, n, a) {
   if (why !== undefined) {
     const comments = ctx.gh.comments(ctx.slug, n);
     const jb = jobBlockOf(comments);
-    if (jb && noticeSeq(jb.data)) recordNoticeNeedsNoChange(ctx, n, why.trim(), null, { nothing_to_change: why });
+    if (jb && noticeSeq(jobView(ctx, n, jb.data))) recordNoticeNeedsNoChange(ctx, n, why.trim(), null, { nothing_to_change: why });
     else writeJobRecord(ctx, n, { nothing_to_change: why });
     ctx.log(`recorded on pull request ${n}: nothing to change`);
     const module = pr.head?.ref?.match(JOB)?.[1];
@@ -1182,7 +1202,7 @@ export function close(ctx, n, a) {
     const r = sendJobFacts(ctx, jobOwnFacts(now, { jobRecord: jr, testRecord: testRecordOf(comments)?.data || null }));
     if (r.sent) ctx.log(`recorded ${r.sent} fact(s) of pull request ${n} the store lacked (its test run, head, mark or block, as GitHub holds them)`);
   }
-  if (jobModule && !nothing) noticesBack(ctx, n, jobModule, jobBlockOf(comments)?.data);
+  if (jobModule && !nothing) noticesBack(ctx, n, jobModule, jobView(ctx, n, jobBlockOf(comments)?.data)); // the store's notices too
   ctx.gh.closePR(ctx.slug, n);
   ctx.log(`closed pull request ${n} unmerged`);
   // The close of a job in the store where one is configured (a no-op otherwise; not recorded, the command fails: decision 6),
@@ -1529,7 +1549,7 @@ export function roundOpenCmd(ctx, a) {
 // ROOT's wake, and a persistent wall is the code's.
 export function failedRunsCmd(ctx, n) {
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
-  const d = recordsOf(ctx, n).record?.data;
+  const d = recordsOf(ctx, n, { view: false }).record?.data;
   const failed = Number(d?.fails_total) || 0;
   const theirs = d?.cause === 'provider' && d.provider?.module ? `, traced to ${d.provider.module}'s change and not counted` : '';
   ctx.log(`${failed} failed test run(s) on pull request ${n}, from its test record${d ? ` (the last: ${d.result} at ${String(d.commit).slice(0, 10)}, written ${d.written}${theirs})` : ' (none written yet)'}`);
