@@ -1954,9 +1954,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 4950,
+      "bytes": 5287,
       "header": null,
-      "lines": 49,
+      "lines": 52,
       "last_section": null,
       "homes": [
         {
@@ -2023,6 +2023,11 @@
           "subject": "**A restart that conflicts had no hand; a",
           "line": 45,
           "key": "process/areas/research-tool.md§a restart that conflicts had no hand a"
+        },
+        {
+          "subject": "**notify failed where the merge commit was a",
+          "line": 49,
+          "key": "process/areas/research-tool.md§notify failed where the merge commit was a"
         }
       ]
     },
