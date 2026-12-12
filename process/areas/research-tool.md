@@ -46,4 +46,7 @@ Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (
   two jobs ready again after a block refused "merge by hand" and printed no text, though only the job's session may change
   its files and none exists before `open`; and `merge` within a minute of another met GitHub's "Base branch was modified"
   twice. Fixed: `open` prints the job's text with the merge as its first step; `merge` asks once more.
+- **notify failed where the merge commit was a shallow clone's edge (12 Dec)** — civicsmith ARCH #91, `p4 notify 2387`:
+  a fresh role's checkout is a shallow clone; the merge commit was held with no parent, and the tool fetched only an absent
+  merge commit. Fixed: where the parent is missing the merge is fetched one commit deeper.
 

@@ -341,6 +341,19 @@ function putUsesAt(root, dir, commit) {
 }
 
 /**
+ * The first parent of the merge commit `after`, both in the checkout once this returns. A merge commit the checkout lacks is
+ * fetched. One it holds only as the edge of a shallow clone has no parent there (a role's fresh checkout is the harness's
+ * shallow clone: civicsmith ARCH #91, 12 Dec 2026, `rev-parse <merge>^1` failed for each owed merge that was such an edge):
+ * the merge is then fetched one commit deeper, which brings the parent.
+ */
+export function mergeParent(root, after) {
+  const has = (rev) => git(['cat-file', '-e', `${rev}^{commit}`], { cwd: root, allowFail: true }).code === 0;
+  if (!has(after)) git(['fetch', '-q', 'origin', after], { cwd: root });
+  if (!has(`${after}^1`)) git(['fetch', '-q', '--depth=2', 'origin', after], { cwd: root });
+  return git(['rev-parse', `${after}^1`], { cwd: root });
+}
+
+/**
  * The notices of the merge of pull request `n` (`pr`, merged), worked out and nothing written: no job block, notice comment,
  * waiting-work record or store event (notifyCmd writes them; `uses verify` works a merge's notices out from the files and
  * from the store and compares them). Reads GitHub (the pull request's comments, once; the pull requests into the tranche
@@ -356,10 +369,7 @@ function putUsesAt(root, dir, commit) {
  */
 export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
   const after = pr.merge_commit_sha;
-  if (git(['cat-file', '-e', `${after}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) {
-    git(['fetch', '-q', 'origin', after], { cwd: ctx.root });
-  }
-  const before = git(['rev-parse', `${after}^1`], { cwd: ctx.root });
+  const before = mergeParent(ctx.root, after);
   // A conversion's merge tells no one (the owner's decision, 26 Nov 2026; design part 2, section 7): it changes no
   // behaviour, so no user has anything to re-check. Nothing is read and nothing is written.
   // Its conversion settles what waited for the module (the owner's decision A, 27 Nov 2026): the conversion works on the
