@@ -33,3 +33,6 @@ Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (
 - **The pacer over-cautious; notices as GitHub jobs (11 Dec)** — `pacer-overcaution-11dec.md`: ARCH waited 830-917 s on
   its 412 an hour with GitHub refusing nothing; a charge of 10 per job opened and per-role slices, not GitHub limits, held it;
   notices answered by whole GitHub jobs. **OPEN: P1 and N1 with the owner.**
+- **A work branch made after the base moved could not be pushed (12 Dec)** — civicsmith's coordinator #59: its second
+  record branch, made by `branch` after the tranche took two merges, was refused non-fast-forward, the base's merges
+  below the start commit read as someone else's. Fixed: what lies below `Start <branch>` is the base's and comes in.

@@ -14,3 +14,7 @@ member set in two places over-told through the second method's range. Fixed (eve
 **Answering a notice in the store (12 Dec)** — `notice-answer-design-12dec.md`: the owner's decision of 11 Dec; notify runs a
 told module's related tests on the tranche tip, a pass answered in the store, a failure a told job; open jobs told in the
 store only; orphan sets retired; notify's reads cut. **OPEN: building (store PR first); civicsmith after its round.**
+
+**Ready jobs pulled back by notices (12 Dec)** — `ready-job-notices-12dec.md`: 76 notices reached ready jobs on civicsmith,
+69 changed nothing; hit jobs took 28 min to merge against 6. notify could answer a ready job's notice itself, on the job's
+head merged into the tip. **OPEN: with the owner.**

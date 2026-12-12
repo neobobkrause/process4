@@ -1479,9 +1479,9 @@
       "path": "process/areas/research-notices.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1275,
+      "bytes": 1577,
       "header": null,
-      "lines": 16,
+      "lines": 20,
       "last_section": null,
       "homes": [
         {
@@ -1508,6 +1508,11 @@
           "subject": "Answering a notice in the store (12 Dec)",
           "line": 14,
           "key": "process/areas/research-notices.md§answering a notice in the store 12 dec"
+        },
+        {
+          "subject": "Ready jobs pulled back by notices (12 Dec)",
+          "line": 18,
+          "key": "process/areas/research-notices.md§ready jobs pulled back by notices 12 dec"
         }
       ]
     },
@@ -1934,9 +1939,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 3393,
+      "bytes": 3747,
       "header": null,
-      "lines": 35,
+      "lines": 38,
       "last_section": null,
       "homes": [
         {
@@ -1988,6 +1993,11 @@
           "subject": "**The pacer over-cautious; notices as GitHub jobs (11",
           "line": 33,
           "key": "process/areas/research-tool.md§the pacer over cautious notices as github jobs"
+        },
+        {
+          "subject": "**A work branch made after the base moved",
+          "line": 36,
+          "key": "process/areas/research-tool.md§a work branch made after the base moved"
         }
       ]
     },

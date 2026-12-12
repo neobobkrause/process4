@@ -93,6 +93,25 @@ test('push first brings in the tool\'s own commits on the remote branch (a start
   assert.equal(remote(root, 'job/orders/1'), other);
 });
 
+test('push brings in a start commit made from a base that moved on after the checkout was cloned (civicsmith, 12 Dec)', () => {
+  const root = product();
+  const { ctx } = ctxFor(root, fakeGitHub());
+  const main = git(['rev-parse', 'main'], { cwd: root });
+  // the base takes a merge on GitHub that this checkout never fetched; branch then makes the start commit on the new tip
+  const moved = git(['commit-tree', `${main}^{tree}`, '-p', main, '-m', 'Merge pull request #9 from work/other'], { cwd: root });
+  const start = git(['commit-tree', `${moved}^{tree}`, '-p', moved, '-m', 'Start work/record-2'], { cwd: root });
+  git(['push', '-q', 'origin', `${start}:refs/heads/work/record-2`], { cwd: root });
+  git(['checkout', '-q', '-b', 'work/record-2', main], { cwd: root });
+  commit(root, { 'notes.md': 'a record\n' });
+  assert.equal(push(ctx, { _: [] }), 0);
+  assert.equal(git(['merge-base', '--is-ancestor', start, remote(root, 'work/record-2')], { cwd: root, allowFail: true }).code, 0);
+  // someone else's commit above the start commit is still never brought in
+  const other = git(['commit-tree', `${start}^{tree}`, '-p', remote(root, 'work/record-2'), '-m', 'someone else'], { cwd: root });
+  git(['push', '-q', 'origin', `${other}:refs/heads/work/record-2`], { cwd: root });
+  commit(root, { 'notes.md': 'a second record\n' });
+  assert.throws(() => push(ctx, { _: [] }), /git push failed/);
+});
+
 test('a restart merge that lands while the push runs is brought in and the push sent again, once (civicsmith, 10 Dec)', () => {
   const root = product();
   const { ctx } = ctxFor(root, fakeGitHub());
