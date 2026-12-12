@@ -34,11 +34,13 @@ export const noticeSeq = (block) => Number(block?.notice_seq ?? 0) || 0;
  * (`push --notice-nothing` or `close --nothing-to-change`: `notice_needs_no_change` { notice_seq, why }, the count of
  * notices it answers, read from the job block when it recorded), and its recorded pass stands for the notices up to that
  * count, never for a later one. Only the job's session writes the job's record, and only ARCH's the job block (design
- * part 4, sections 4 and 11): the count is read from the job's record, never from the block. The count, 0 if none.
+ * part 4, sections 4 and 11): the count is read from the job's record, never from the block. The count, 0 if none; never
+ * above the block's: where the store counts the job's notices, the record's count may pass the count of a block read alone
+ * (the required run's verdict), and then answers every notice that block counts.
  */
 export const noticesNeedingNoChange = (block, jobRecord = null) => {
   const x = Number(jobRecord?.notice_needs_no_change?.notice_seq) || 0;
-  return x <= noticeSeq(block) ? x : 0;
+  return Math.min(x, noticeSeq(block));
 };
 
 /**

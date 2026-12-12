@@ -6,13 +6,13 @@
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { initial, apply, validate, keptUsesSets, usesTouched } from '../../service/src/reducer.mjs';
-import { USES_CAPS, usesIndex } from '../../service/src/views.mjs';
+import { USES_CAPS, buildStates, usesIndex } from '../../service/src/views.mjs';
 import {
   USES_FORM_VERSION, retirePlan, usesFollow, usesMeta, usesMetaAt, usesMetaSet, usesModuleQuery, usesRebuildStart, usesRebuildStep,
   usesRetireAll, usesRowsQuery, usesTableApply, usesTableReset,
 } from '../../service/src/usestable.mjs';
 import { ifaceQuery, ifaceRetire, ifaceSeqs } from '../../service/src/iface.mjs';
-import { reasonsFollow, reasonsQuery, reasonsTouched } from '../../service/src/noticereasons.mjs';
+import { jobNoticesQuery, reasonsFollow, reasonsQuery, reasonsTouched } from '../../service/src/noticereasons.mjs';
 
 const AT = '2026-12-06T00:00:00Z';
 const hash = (kind, text) => createHash('sha256').update(JSON.stringify([kind, text, null])).digest('hex');
@@ -25,7 +25,9 @@ export function memoryStore({ product = 'proddy' } = {}) {
   usesMetaSet(q, { form: USES_FORM_VERSION, seq: 0, rebuilding: false });
   const st = { s: initial(), rebuilding: false };
   const posted = []; const reads = []; const calls = [];
-  const o = { down: false, noUses: false, refuse: false, noCaps: false, noNarrow: false };
+  // `answered`: the store says caps.notice_answered (it counts an open job's notices; GET /build-states, /job-notices): off by
+  // default, so a test of the store form before it reads the store as civicsmith's runs today
+  const o = { down: false, noUses: false, refuse: false, noCaps: false, noNarrow: false, answered: false };
   const fail = (status, msg) => { const e = new Error(`the state service answered ${status}: ${msg}`); e.status = status; throw e; };
   // as the worker's take/own: the fold, the tables (unless rebuilding), then a uses event's follow-up for each module it touches
   // (a set's part its own; a branch's merge or close, or a notify.done, every module with a set it changes)
@@ -89,6 +91,10 @@ export function memoryStore({ product = 'proddy' } = {}) {
       if (o.noCaps || o.noReasons) fail(404, `no ${method} ${route}`);
       try { return reasonsQuery(q, st.s, p); } catch (e) { fail(e.status || 500, e.message); }
     }
+    // the store's count of a job's notices and the build states with each module's open job, as the worker answers them
+    // (only where `answered`: otherwise the store answers neither, as before)
+    if (method === 'GET' && route === '/job-notices' && o.answered) { reads.push(`${method} ${route}${url.search}`); try { return jobNoticesQuery(st.s, p); } catch (e) { fail(e.status || 500, e.message); } }
+    if (method === 'GET' && route === '/build-states' && o.answered) { reads.push(`${method} ${route}${url.search}`); return buildStates(st.s, { openJob: p.open_job === 'on' }); }
     if (route.startsWith('/uses')) {
       reads.push(`${method} ${route}${url.search}`);
       if (o.noUses) fail(404, `no ${method} ${route}`);
@@ -96,6 +102,7 @@ export function memoryStore({ product = 'proddy' } = {}) {
       if (method === 'GET' && route === '/uses') {
         const idx = st.rebuilding ? { seq: st.s.seq, modules: {}, pending: {}, migrated: st.s.uses_migrated ?? null, caps: { ...USES_CAPS }, rebuilding: { at: usesMeta(q).seq } } : usesIndex(st.s);
         if (o.noCaps) { const { caps, branch, past, stale, ...old } = idx; return old; }
+        if (!o.answered) { const { notice_answered: _a, ...caps } = idx.caps; idx.caps = caps; }
         // `noReasons`: a store from before a notice's reasons (its caps do not say notice_reasons): notify writes them on GitHub
         if (o.noReasons) { const { notice_reasons: _n, ...caps } = idx.caps; return { ...idx, caps }; }
         // `noNarrow`: a store from before the narrow rows question (its caps do not say narrow_rows; it reads no `under`, `hands` or `cap`)

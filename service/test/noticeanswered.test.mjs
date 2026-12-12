@@ -255,14 +255,14 @@ test('the whole index, across merges, in pages ordered by key (GET notice/reason
 test('no version change: reducer 19, state form 1; the answers are a row map; the caps say the store takes answers', () => {
   assert.deepEqual([REDUCER_VERSION, STATE_FORM], [19, 1]);
   assert.ok(MAPS.includes('notice_answered'));
-  assert.equal(USES_CAPS.notice_answered, 1);
-  assert.equal(usesIndex(initial()).caps.notice_answered, 1);
+  assert.equal(USES_CAPS.notice_answered, 2);
+  assert.equal(usesIndex(initial()).caps.notice_answered, 2);
   assert.equal('notice_answered' in initial(), false);
 });
 
 test('on workerd: an answer is taken and read back in the heads, the listing and told; build-states names open jobs where asked; a rebuild folds the same', async () => {
   const c = w('nans');
-  assert.equal((await r('nans').uses()).caps.notice_answered, 1);
+  assert.equal((await r('nans').uses()).caps.notice_answered, 2);
   await c.append('module.declared', { modules: ['dates', 'orders', 'report'].map((name, i) => ({ name, order: i + 1, converted: true, uses: i ? ['dates'] : [] })) });
   await c.append('job.opened', { pr: 7, module: 'dates' });
   await c.append('job.merged', { pr: 7 });
@@ -283,6 +283,12 @@ test('on workerd: an answer is taken and read back in the heads, the listing and
   const bs = await r('nans').buildStates({ open_job: true });
   assert.deepEqual([bs.report.open_job, bs.orders.open_job], [60, null]);
   assert.equal('open_job' in (await r('nans').buildStates()).report, false);
+  // one job's notices as the store counts them: the open job's count and notices, each with its standing set's count and digest
+  const jn = await r('nans').jobNotices({ pr: 60 });
+  assert.deepEqual(jn, { pr: 60, module: 'report', state: 'open', merged_at: null, notice_seq: 1, notices: [{ from: 'dates', merged: 7, reasons: A.length, digest: setOf(A, { module: 'report' })[0].body.digest }] });
+  assert.deepEqual((await r('nans').jobNotices({ pr: 7 })).notices, [], 'an ended job counts none');
+  assert.deepEqual(await r('nans').jobNotices({ pr: 99 }), { none: true });
+  await assert.rejects(r('nans').jobNotices({}), (e) => e.status === 400);
   const state = async () => { const s = await (await fetch(`${svc.url}/p/nans/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json(); return [s.notice_answered, s.notice_reasons, s.notice_carried, s.jobs['60']]; };
   const was = await state();
   assert.equal(was[0]['7:dates:orders'].commit, T);
