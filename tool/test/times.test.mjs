@@ -80,6 +80,12 @@ test('on a store product the block counts the store reads, and the running line 
   const { ctx } = ctxFor(root, gh, { serviceCall: svc.call, timesTo: (l) => said.push(l) });
   assert.equal(notifyCmd(ctx, 7), 0);
   assert.match(said.at(-1), /^times: .*\d+ requests?\)/);
+  // the sets sent are requests of their own part: each event posted is counted, not only the two reads around them
+  const sent = svc.posted.filter((e) => e.kind === 'notice.reasons').length;
+  assert.ok(sent >= 1);
+  const m = /the reasons sent to the store [\d,.]+ s \((\d+) requests?\)/.exec(said.at(-1));
+  assert.ok(m, said.at(-1));
+  assert.ok(Number(m[1]) >= sent + 2, `${m[1]} requests said for ${sent} event(s) sent and the reads around them`);
   // (a store that holds no set of the product's reads every file: no line; one that does says the line first)
   assert.ok(said.slice(0, -1).every((l) => /^reading the uses of \d+ module\(s\) …$/.test(l)));
 });

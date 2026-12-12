@@ -14,8 +14,10 @@
 // read as they were.
 import { createHash } from 'node:crypto';
 import { loadConfig } from './config.mjs';
+import { earlierDigest } from './notice/anychange.mjs';
 import { base, notRecorded, sendPatiently, serviceView } from './stateservice.mjs';
 import { noticeSeq } from './testrecord.mjs';
+import { count } from './times.mjs';
 import { Fail, fail } from './util.mjs';
 
 /** The most one piece's text takes once written as JSON (the store takes 256 KB for one event's body; the rest is its fields). */
@@ -163,6 +165,12 @@ function headsOf(ctx, cfg, pr) {
  * Answers { skipped: true } where nothing is sent (no store, or one that does not take them), else { sent, held, events, bytes,
  * sets } (sets sent, sets the store held already, events and characters of text sent, each set's count and digest). `heads`,
  * where given, is the store's answer read already (noticeHeads), so the first question is not asked again.
+ *
+ * A merge told before 12 Dec 2026 and told again: the store holds its sets in the earlier form of a reason of any change
+ * (notice/anychange.mjs), under another digest than the same reasons give now. Such a set, whole, is the same set: it is not
+ * sent again, and `sets` names it by the count and digest the store holds, so the pointers that name it (a job block, a
+ * waiting-work entry, a job's carry) stand, no job's notice count rises, and the readers read the set as it is held.
+ * Each event sent is counted as a request of a timed run (times.mjs).
  */
 export function sendReasons(ctx, pr, told, { did = null, heads: had = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
@@ -173,6 +181,7 @@ export function sendReasons(ctx, pr, told, { did = null, heads: had = null } = {
   try { takes = takesReasons(ctx, cfg); } catch (e) { throw notRecorded(what, e, did); }
   if (!takes) return { skipped: true };
   const sets = list.map((t) => reasonsSet(pr, t.from, t.module, t.uses));
+  const uses = new Map(list.map((t) => [`${t.from}:${t.module}`, t.uses]));
   // `sets`: each set's count and digest by `<provider>:<module>`, what a pointer to it carries
   const out = { sent: [], held: [], events: 0, bytes: 0, sets: new Map(sets.map((x) => [`${x.provider}:${x.module}`, { reasons: x.count, digest: x.digest }])) };
   const same = (h, set) => !!h && h.digest === set.digest && h.of === set.of;
@@ -183,6 +192,11 @@ export function sendReasons(ctx, pr, told, { did = null, heads: had = null } = {
     const name = `${set.provider}:${set.module}`;
     const h = heads.sets.get(name);
     if (whole(h, set)) { out.held.push(name); continue; }
+    // the same reasons, held whole in the earlier form: a larger text of as many reasons, whose digest is worked out here
+    if (h?.complete && h.digest && h.count === set.count && h.bytes > set.bytes) {
+      const was = earlierDigest(uses.get(name));
+      if (was.digest === h.digest && was.bytes === h.bytes) { out.sets.set(name, { reasons: h.count, digest: h.digest }); out.held.push(name); continue; }
+    }
     // the pieces that have come already, of this very set where it is the one arriving (a retired set holds none: every
     // piece of it is sent again, and the store holds it again)
     const part = same(h, set) ? h : same(h?.arriving, set) ? h.arriving : null;
@@ -190,8 +204,9 @@ export function sendReasons(ctx, pr, told, { did = null, heads: had = null } = {
     try {
       for (const ev of set.events) {
         if (have.has(ev.body.part)) continue;
+        count('requests');
         const r = sendPatiently(cfg, ev, patience(ctx));
-        if (r?.duplicate) sendPatiently(cfg, { ...ev, key: `${ev.key}:r${heads.seq}` }, patience(ctx));
+        if (r?.duplicate) { count('requests'); sendPatiently(cfg, { ...ev, key: `${ev.key}:r${heads.seq}` }, patience(ctx)); }
         out.events += 1;
         out.bytes += ev.body.text.length;
       }

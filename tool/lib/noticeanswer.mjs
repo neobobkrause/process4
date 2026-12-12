@@ -73,6 +73,18 @@ export function linkModules(root, dir) {
   return linked;
 }
 
+/** The most of a check's last line said in a failure's words. */
+export const CHECK_SAID = 240;
+/**
+ * What a module's check that did not exit 0 did, in a failure's words: its exit code (a disagreement exits 1; a check that
+ * could not run, or was stopped, exits otherwise or not at all) and the last line it said, cut at CHECK_SAID characters.
+ */
+export function checkSaid(check) {
+  const last = String(check?.out ?? '').split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
+  const code = check?.code;
+  return `its check ${code === null || code === undefined ? 'did not exit' : `exited ${code}`}${last ? `: ${last.length > CHECK_SAID ? `${last.slice(0, CHECK_SAID)} …` : last}` : ', saying nothing'}`;
+}
+
 /**
  * The answering of one `notify` run on tranche branch `tranche`: `answer(module, reasons)` runs the module's related tests
  * for those reasons on T and answers { passed: true, commit, files, count } or { passed: false, why, late? }; `close()`
@@ -121,7 +133,7 @@ export function answerer(ctx, tranche) {
     const [res] = runner(at, { scope: 'related', modules: [{ name: module, files }] }, { deadline });
     if (res?.ok) return { passed: true, files, count: Number(res.passed) || 0 };
     const late = Date.now() >= deadline;
-    const said = !res ? 'nothing ran' : res.check?.code !== 0 ? 'its check found a disagreement' : `${res.failed ?? '?'} failed (exit ${res.code})`;
+    const said = !res ? 'nothing ran' : res.check?.code !== 0 ? checkSaid(res.check) : `${res.failed ?? '?'} failed (exit ${res.code})`;
     return { passed: false, late, why: late ? 'the time for answering ran out while they ran' : `its ${files.length} related test file(s) failed on ${on}: ${said}` };
   };
   return {
