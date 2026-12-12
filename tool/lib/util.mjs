@@ -121,8 +121,8 @@ const PRIMARY = /API rate limit exceeded/i;
  * for the answer's headers (`-i`), taken off the answer: where x-ratelimit-remaining is 0, every request of this machine
  * waits until x-ratelimit-reset. A refused request waits as rateWait says; a write's refusal by a secondary limit is
  * noted, so that every write of this machine waits as long (K4). A paginated read refused by the primary limit reads
- * GitHub's /rate_limit, which counts against no limit, for the reset. `pace(kind)` and `note(what)` replace the file in
- * tests.
+ * GitHub's /rate_limit, which counts against no limit, for the reset. `opts.before`, where given, runs after each wait,
+ * right before the request is sent; a throw there sends nothing. `pace(kind)` and `note(what)` replace the file in tests.
  */
 export function makeGh({ exec = (args, input) => run('gh', args, { input }), wait = sleep, nowMs = Date.now, pace, note: noted, paceFile, role, say } = {}) {
   const paced = pace || ((kind) => take({ kind, file: paceFile, nowMs, wait, role, say }));
@@ -140,6 +140,8 @@ export function makeGh({ exec = (args, input) => run('gh', args, { input }), wai
     let transient = 0;
     for (;;) {
       paced(write ? 'write' : 'read');
+      // `before`: what the caller checks once every wait is over, right before the request goes (merge's notice count)
+      opts.before?.();
       r = exec(call, opts.input);
       const split = own ? splitHeaders(r.stdout) : { headers: {}, body: r.stdout };
       let headers = split.headers;

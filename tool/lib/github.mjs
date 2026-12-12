@@ -60,7 +60,8 @@ export function makeGitHub(gh = realGh) {
       const owner = slug.split('/')[0];
       return (api(`repos/${slug}/pulls?state=all&head=${owner}:${encodeURIComponent(branch)}&sort=created&direction=desc&per_page=10`) || [])[0] || null;
     },
-    mergePR: (slug, n, sha, title) => send('PUT', `repos/${slug}/pulls/${n}/merge`, { sha, merge_method: 'merge', commit_title: title }),
+    // `before` runs after every wait of the request (the pacer's, a rate limit's), right before it is sent (util.mjs makeGh)
+    mergePR: (slug, n, sha, title, before) => send('PUT', `repos/${slug}/pulls/${n}/merge`, { sha, merge_method: 'merge', commit_title: title }, before ? { before } : undefined),
     comments: (slug, n) => pages(`repos/${slug}/issues/${n}/comments?per_page=100`),
     // A file's text at a ref (the default branch where none is named), or null where there is none: one read, for a command
     // that reads a product's files with no checkout of it (`compare --repository`).
