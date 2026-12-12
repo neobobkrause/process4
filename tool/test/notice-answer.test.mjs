@@ -339,7 +339,7 @@ test('the time for the pass: once it has run out, the modules left wait untried,
   f.ctx.answerBudgetMs = 20;
   f.out.length = 0;
   assert.equal(notifySweepCmd(f.ctx), 0);
-  assert.match(text(f), /report: its related tests did not end within the pass's whole time; the notice from dates \(pull request 7\) failed/);
+  assert.match(text(f), /report: its tests did not end within the pass's whole time; the notice from dates \(pull request 7\) failed/);
   assert.deepEqual([untriedOf(f), failedOf(f)], [['audit'], ['report']]);
   // the budget: the context's, else P4_ANSWER_BUDGET_MS, else twenty minutes
   const was = process.env.P4_ANSWER_BUDGET_MS;
@@ -350,6 +350,55 @@ test('the time for the pass: once it has run out, the modules left wait untried,
     assert.equal(answerBudget({}), 5000);
     assert.equal(answerBudget({ answerBudgetMs: 7 }), 7);
   } finally { if (was === undefined) delete process.env.P4_ANSWER_BUDGET_MS; else process.env.P4_ANSWER_BUDGET_MS = was; }
+});
+
+test('a waiting notice whose reasons the store does not give is tried by the module\'s whole tests, once for all its notices; a pass answers them', () => {
+  // every run passes here; what ran is kept
+  const ran = [];
+  const passing = (root, scope) => scope.modules.map((m) => { ran.push([m.name, m.files.slice().sort()]); return { name: m.name, ok: true, passed: m.files.length, check: { code: 0 } }; });
+  const WHOLE = ['test/orders/index.test.mjs', 'test/orders/other.test.mjs'];
+  // (a) the entry names another set than the store holds: orders' whole tests run, pass, and answer it; no told job
+  const p = withRound(product({ runner: passing }));
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  recordStore(p.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.map((w) => (w.module === 'orders' ? { ...w, digest: 'e'.repeat(64) } : w)) }));
+  p.out.length = 0;
+  assert.equal(notifySweepCmd(p.ctx), 0);
+  assert.deepEqual(ran.find((r) => r[0] === 'orders'), ['orders', WHOLE]);
+  // (d) report and audit, their reasons read: their related tests alone, as before
+  assert.deepEqual(ran.filter((r) => r[0] !== 'orders').map((r) => r[1].length), [1, 1]);
+  assert.match(text(p), /waiting work: orders answered in the store the notice from dates \(pull request 7\): its whole tests, 2 file\(s\), passed on [0-9a-f]{10}: the reasons of the notice from dates \(pull request 7\) could not be read from the store \(the store holds another set than the entry names\); no job/);
+  assert.match(text(p), /waiting work: report answered in the store the notice from dates \(pull request 7\): its 1 related test file\(s\) passed/);
+  assert.deepEqual(posted(p.svc, 'notice.answered').find((b) => b.module === 'orders').files.slice().sort(), WHOLE);
+  assert.deepEqual(waiting(p), []);
+  assert.deepEqual(posted(p.svc, 'notice.arrived'), []);
+  assert.equal(stateOf(p, 'orders').build_state, 'settled');
+  assert.match(text(p), /notify --sweep: 3 module\(s\) tried: 3 answered in the store, 0 failed/);
+  assert.match(said(p, nextJob), /none ready/);
+  // (c) one notice read and one the store holds no set of (an old one): one whole run answers both
+  const m = product({ runner: passing });
+  assert.equal(notifyCmd(m.ctx, 7), 0);
+  send(m.svc, 'job.opened', { pr: 5, module: 'dates' });
+  send(m.svc, 'job.merged', { pr: 5 });
+  recordStore(m.ctx).update('waiting-work', (had) => ({ ...had, work: [...had.work.filter((w) => w.module === 'orders'), { module: 'orders', kind: 'notice', from: 'dates', merged: 5, store: true, reasons: 2, digest: 'f'.repeat(64) }] }));
+  ran.length = 0;
+  m.out.length = 0;
+  assert.equal(notifySweepCmd(m.ctx), 0);
+  assert.deepEqual(ran, [['orders', WHOLE]], 'one run, the whole module');
+  assert.deepEqual(posted(m.svc, 'notice.answered').map((b) => [b.pr, b.module, b.files.length]).sort(), [[5, 'orders', 2], [7, 'orders', 2]]);
+  assert.match(text(m), /orders answered in the store the notice from dates \(pull request 7\), notice from dates \(pull request 5\): its whole tests, 2 file\(s\), passed on [0-9a-f]{10}: the reasons of the notice from dates \(pull request 5\) could not be read from the store \(the store holds none\); no job/);
+  assert.deepEqual(waiting(m), []);
+  assert.deepEqual(posted(m.svc, 'notice.arrived'), []);
+  // (b) the whole tests fail (orders' other test file throws): failed as any failure, the store told, a told job to come
+  const f = withRound(product());
+  assert.equal(notifyCmd(f.ctx, 7), 0);
+  recordStore(f.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.filter((w) => w.module === 'orders').map((w) => ({ ...w, digest: 'e'.repeat(64) })) }));
+  f.out.length = 0;
+  assert.equal(notifySweepCmd(f.ctx), 0);
+  assert.match(text(f), /orders: its 2 related test file\(s\) failed on [0-9a-f]{10}: 1 failed \(exit 1\) \(its whole tests ran: the reasons of the notice from dates \(pull request 7\) could not be read from the store \(the store holds another set than the entry names\)\); the notice from dates \(pull request 7\) failed: its told job answers them/);
+  assert.deepEqual(posted(f.svc, 'notice.answered'), []);
+  assert.deepEqual(posted(f.svc, 'notice.arrived').map((b) => b.module), ['orders']);
+  assert.deepEqual([untriedOf(f), failedOf(f)], [[], ['orders']]);
+  assert.match(said(f, nextJob), /^module: orders$/m);
 });
 
 test('the pass also tries, once, the waiting notices from before this form; one the store holds answered is taken out with nothing run', () => {

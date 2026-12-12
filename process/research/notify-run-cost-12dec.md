@@ -108,6 +108,11 @@ Every `notify <pr>` run ends on the line naming the pass while the waiting work 
 open job, whether or not that run left one. `open` takes out the notices it carries by what they are (module, provider,
 merged pull request, digest), so one the pass marked failed between its read and its write leaves no copy.
 
+The first pass on civicsmith (7a60282, 12 Dec 18:41Z): 44 modules tried in the 20 minutes, 26 answered, 18 failed, 95 still
+to try. 9 of the 18 failed with no test run: old notices whose reasons the store no longer holds, each made a told job.
+Corrected: a waiting notice whose reasons the store does not give is tried as a job would try it, by the module's whole
+tests (its check and every test file), one run for all the module's waiting notices; a pass answers them all.
+
 Known limits:
 
 - The store still holds a module settled while its notice waits untried. Design part 2 section 4 said "no unanswered
