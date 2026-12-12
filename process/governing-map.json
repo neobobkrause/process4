@@ -1802,9 +1802,9 @@
       "path": "process/areas/research-store.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 7827,
+      "bytes": 8556,
       "header": null,
-      "lines": 77,
+      "lines": 85,
       "last_section": null,
       "homes": [
         {
@@ -1891,6 +1891,11 @@
           "subject": "A notice's reasons in the store, not in GitHub comments (10 Dec)",
           "line": 75,
           "key": "process/areas/research-store.md§a notice s reasons in the store not in github comments 10 dec"
+        },
+        {
+          "subject": "A notice recorded long after its merge held jobs never told of it (12 Dec)",
+          "line": 79,
+          "key": "process/areas/research-store.md§a notice recorded long after its merge held jobs never told of it 12 dec"
         }
       ]
     },
