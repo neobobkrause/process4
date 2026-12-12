@@ -119,8 +119,13 @@ function occupancy(s) {
 // `build_state` and its three fields, with the order/converted the module declaration holds. A pure projection of the one truth
 // every view reads since PR 6 (the tool interface, PR 7, answers from it too). Modules never declared
 // (module.declared) carry no build_state and are left out, as the machine does not track them.
-export function buildStates(s) {
+// With `openJob` (GET /build-states?open_job=on; process/research/notice-answer-design-12dec.md §4), each entry also names
+// `open_job`, the pr of the module's open job from the job rows (the newest where more than one is open), null where none:
+// asked for, so the answer to a reader that does not ask is the very one it was.
+export function buildStates(s, { openJob = false } = {}) {
   const out = {};
+  const open = {};
+  if (openJob) for (const j of openJobs(s)) if (open[j.module] == null || j.pr > open[j.module]) open[j.module] = j.pr;
   for (const [name, m] of Object.entries(s.modules)) {
     if (m.build_state == null) continue;
     out[name] = {
@@ -130,6 +135,7 @@ export function buildStates(s) {
       notice_open: !!m.notice_open,
       order: m.order ?? null,
       converted: !!m.converted,
+      ...(openJob ? { open_job: open[name] ?? null } : {}),
     };
   }
   return out;
@@ -312,7 +318,7 @@ export function happened(s, { since = null, limit = 100 } = {}) {
 // `caps.notice_reasons`: the store takes a notice's full reasons (noticereasons.mjs; GET /notice/reasons).
 // `caps.narrow_rows`: GET /uses/rows takes `under`, `hands` and `cap` (usestable.mjs usesRowsQuery), so notify asks for the
 // rows of the changed items alone; a tool sends them only where the store says so (a store from before reads them as nothing).
-export const USES_CAPS = { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1 };
+export const USES_CAPS = { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 1 };
 export function usesIndex(s) {
   const pending = {};
   for (const p of Object.values(s.uses_pending || {})) (pending[p.module] ||= []).push({ commit: p.commit, set: p.set, slices: p.slices, got: p.got.length, ...(p.base ? { base: p.base, ready: !!p.ready } : {}), ...(p.branch != null ? { branch: p.branch } : {}) });

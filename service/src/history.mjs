@@ -117,8 +117,9 @@ export function recordMerge(s, j, at) {
   }
 }
 
-// A told user (reducer notice.arrived naming a merge's pr): who was told what, and its state when told.
-export function recordTold(s, b, at, stateWhenTold) {
+// A told user (reducer notice.arrived naming a merge's pr): who was told what, and its state when told. With `answered` (reducer
+// notice.answered: its related tests passed, no job), the user is recorded told and answered so, where no answer stands yet.
+export function recordTold(s, b, at, stateWhenTold, answered = null) {
   if (b.pr == null) return;
   const h = H(s);
   const k = String(b.pr);
@@ -130,12 +131,13 @@ export function recordTold(s, b, at, stateWhenTold) {
   const m = h.merges[k];
   const it = capped(b.items); const pl = capped(b.places);
   const prev = m.told[b.module];
+  if (prev && answered) { if (!prev.answered) prev.answered = answered; return; }
   if (prev) { // a second notice to the same user from the same merge: one entry, the lists joined
     prev.items = [...new Set([...prev.items, ...it.list])].slice(0, LIST_CAP);
     prev.places = [...new Set([...prev.places, ...pl.list])].slice(0, LIST_CAP);
     return;
   }
-  m.told[b.module] = { at, provider: b.provider ?? null, items: it.list, items_n: it.n, places: pl.list, places_n: pl.n, state: stateWhenTold ?? null, answered: null };
+  m.told[b.module] = { at, provider: b.provider ?? null, items: it.list, items_n: it.n, places: pl.list, places_n: pl.n, state: stateWhenTold ?? null, answered };
 }
 
 export function recordNotifyDone(s, pr, at) {

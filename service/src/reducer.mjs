@@ -152,9 +152,15 @@
 // (v19, unchanged) A notice's reasons set retired that no job carries leaves the index (noticereasons.mjs reasonsPrune): at the
 // merge or nothing-to-change close of the job that carried it, or its clearing. A log with no notice.reasons folds as before;
 // entries an object retired before this change stay in its kept state until a refold, which drops them; no version bump.
+// (v19, unchanged) Answering a notice in the store (process/research/notice-answer-design-12dec.md, PR 1): `notice.answered`
+// {pr, provider, module, commit, files, passed: true, count} indexes the answer (s.notice_answered), marks the told module
+// answered in the history, and steps no machine; `notice.carried` may name the job's notice count (`seq`), and then is kept
+// on the open job's row (notice_seq, notices) and not taken by an ended job; at a job's end its notices stop counting (row
+// `carried`). A log with neither a `notice.answered` nor a counted carry folds as before (compat-civicsmith.test.mjs): the
+// carry without `seq` is folded exactly as it was, so no version bump.
 import { step } from './transition.mjs';
 import { applyIface, ifaceValid } from './iface.mjs';
-import { applyCarried, applyCleared, applyReasons, carriedEnded, carriedValid, clearedValid, reasonsValid } from './noticereasons.mjs';
+import { answeredValid, applyAnswered, applyCarried, applyCleared, applyReasons, carriedEnded, carriedRowEnded, carriedValid, clearedValid, reasonsValid } from './noticereasons.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
 export const REDUCER_VERSION = 19;
@@ -201,6 +207,9 @@ export const KINDS = new Set([
   'notice.reasons', 'notice.carried',
   // The notices of a module cleared from the waiting work unanswered (its conversion merged): their sets go (noticereasons.mjs).
   'notice.cleared',
+  // A notice answered in the store: the told module's related tests passed on the tranche's commit (noticereasons.mjs).
+  // Additive: an earlier log never holds one, so no refold is needed.
+  'notice.answered',
 ]);
 
 export const initial = () => ({
@@ -606,6 +615,7 @@ export function validate(kind, b) {
     case 'notice.reasons': reasonsValid(b); break;
     case 'notice.carried': carriedValid(b); break;
     case 'notice.cleared': clearedValid(b); break;
+    case 'notice.answered': answeredValid(b); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -848,6 +858,7 @@ export function apply(s, ev) {
       // job.merged {pr, by} still folds by its own `by`.
       j.state = 'merged'; j.merged_at = at; j.merged_by = b.by || j.merged_by || ev.actor; j.merge_bound = b.bound || 'exact';
       carriedEnded(s, b.pr); // the notices' sets it carried are answered (noticereasons.mjs)
+      carriedRowEnded(j); // its notices and notice count stop counting
       recordMerge(s, j, at); // v14: what this merge tells whom
       if (j.kind === 'conversion' && s.modules[j.module]) { s.modules[j.module].converted = true; s.modules[j.module].converted_at = at; }
       const unblocked = endBlocks(s, j.module, at);
@@ -888,6 +899,7 @@ export function apply(s, ev) {
         break;
       }
       j.state = 'closed'; j.closed_at = at; j.close_bound = b.bound || 'exact';
+      carriedRowEnded(j); // its notices and notice count stop counting
       if (nothing) answered();
       if (b.nothing_to_change === true) { j.nothing_to_change = true; carriedEnded(s, b.pr); answer(s, j.module, at, 'nothing-to-change', b.pr); } // v14
       // The DONE predicate is fed (v10): a nothing-to-change close settles only where the store can prove DONE with nothing
@@ -1011,6 +1023,14 @@ export function apply(s, ev) {
     case 'notice.reasons': applyReasons(s, ev); break;
     case 'notice.carried': applyCarried(s, ev); break;
     case 'notice.cleared': applyCleared(s, ev); break;
+    // a notice answered in the store (its related tests passed): indexed, and the told module answered in the history; no
+    // machine steps (notice_open and build_state are left as they are), and its set goes unless a job carries it
+    case 'notice.answered': {
+      applyAnswered(s, ev);
+      const from = s.jobs[String(b.pr)];
+      if (!(from && from.kind === 'conversion')) recordTold(s, b, at, s.modules[b.module] ? s.modules[b.module].build_state : null, { at, by: 'notice-answered', commit: b.commit, tests: b.count });
+      break;
+    }
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }

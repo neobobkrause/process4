@@ -10,3 +10,7 @@ waste is needless tells. Decided 7 Dec: tell only where the used part changed.
 
 **The reader and class members set by `this.x =`** — `reader-members-10dec.md`: `(unnamed)` loses no notice; a
 member set in two places over-told through the second method's range. Fixed (every declaration ranged; named).
+
+**Answering a notice in the store (12 Dec)** — `notice-answer-design-12dec.md`: the owner's decision of 11 Dec; notify runs a
+told module's related tests on the tranche tip, a pass answered in the store, a failure a told job; open jobs told in the
+store only; orphan sets retired; notify's reads cut. **OPEN: building (store PR first); civicsmith after its round.**
