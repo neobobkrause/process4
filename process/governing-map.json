@@ -1802,9 +1802,9 @@
       "path": "process/areas/research-store.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 8556,
+      "bytes": 9044,
       "header": null,
-      "lines": 85,
+      "lines": 89,
       "last_section": null,
       "homes": [
         {
@@ -1896,6 +1896,11 @@
           "subject": "A notice recorded long after its merge held jobs never told of it (12 Dec)",
           "line": 79,
           "key": "process/areas/research-store.md§a notice recorded long after its merge held jobs never told of it 12 dec"
+        },
+        {
+          "subject": "The tool's own round entry held a job as a design question (12 Dec)",
+          "line": 86,
+          "key": "process/areas/research-store.md§the tool s own round entry held a job as a design question 12 dec"
         }
       ]
     },

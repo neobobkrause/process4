@@ -536,7 +536,9 @@ function endBlocks(s, module, at) {
 const noBy = (by) => by == null || (Array.isArray(by) && by.length === 0) || by === '';
 function archBlocks(s, ev, entries) {
   const held = new Map();
-  for (const e of entries) if (e && typeof e.module === 'string' && e.state === 'blocked' && noBy(e.by)) held.set(e.module, e);
+  // An entry the tool wrote only to repeat the store's own blocked-provider (`from: 'store'`, round.mjs followStore) is not
+  // ARCH's: the store may have unblocked the job since the tool read it (civicsmith machinery-producers, 12 Dec).
+  for (const e of entries) if (e && typeof e.module === 'string' && e.state === 'blocked' && noBy(e.by) && e.from !== 'store') held.set(e.module, e);
   for (const j of Object.values(s.jobs)) {
     if (j.state !== 'open') continue;
     const e = held.get(j.module);

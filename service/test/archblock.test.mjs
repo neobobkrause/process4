@@ -72,6 +72,20 @@ test('entries that are not ARCH blocks change nothing: a `by`, another pull requ
   assert.equal(y.bs('plane'), 'held-flaw', 'an entry gone does not end a hold it did not make');
 });
 
+test('the tool\'s echo of the store\'s own block, written after the job unblocked, is not ARCH\'s block (civicsmith machinery-producers, 12 Dec)', () => {
+  const x = store();
+  x.put('job.opened', { pr: 7, module: 'report' });
+  x.put('job.blocked', { pr: 7, by: 'dates', why: 'w' });
+  x.put('job.unblocked', { pr: 7 });
+  // the tool read blocked-provider before the unblock and writes the round record after it
+  x.round({ module: 'report', state: 'blocked', pull_request: 7, why: 'the store holds its job blocked on a provider', from: 'store' });
+  assert.equal(x.bs('report'), 'in-progress');
+  assert.ok(!('arch_held' in x.s.jobs['7']));
+  // the same entry without the mark is ARCH's own block, as before
+  x.round({ module: 'report', state: 'blocked', pull_request: 7, why: 'ARCH parks it' });
+  assert.equal(x.bs('report'), 'held-flaw');
+});
+
 test('a round record with no such entry adds no field to any job: a log without one folds as before', () => {
   const x = store();
   x.put('job.opened', { pr: 2204, module: 'plane' });
