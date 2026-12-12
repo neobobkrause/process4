@@ -326,6 +326,12 @@ test('store mode: a module the store flags stale at a merge is read at the merge
   const now = wholeOf(x.svc, 'orders');
   for (const f of ['test/orders/b.test.mjs', 'test/orders/c.test.mjs']) assert.ok(now.uses.some((u) => u.where.some((w) => w.file === f)), f);
   assert.equal(now.cleared, true, 'a converted module keeps its cleared mark when read again at the merge');
+  // uses <m> on the converted module at that code: the same as the store's set (the mark is not a difference; civicsmith, 12 Dec)
+  git(['checkout', '-q', 'tranche'], { cwd: x.root });
+  const u = fresh(x);
+  assert.equal(usesCmd(u.ctx, 'orders'), 0);
+  assert.ok(u.out.some((l) => /^the same as the set the store holds for orders/.test(l)), u.out.join('\n'));
+  git(['checkout', '-q', 'main'], { cwd: x.root });
 });
 
 test('store mode: notify reads the store\'s sets alone — the rows naming the changed module among the current sets, and the before sets of the modules the merge replaced — and tells as the store says, not as git\'s files', () => {

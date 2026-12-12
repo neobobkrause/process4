@@ -36,3 +36,10 @@ Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (
 - **A work branch made after the base moved could not be pushed (12 Dec)** — civicsmith's coordinator #59: its second
   record branch, made by `branch` after the tranche took two merges, was refused non-fast-forward, the base's merges
   below the start commit read as someone else's. Fixed: what lies below `Start <branch>` is the base's and comes in.
+- **`p4 uses` said "differs" for every converted module (12 Dec)** — civicsmith screens-entry #3 (pull request 2513): the
+  store's set carries the conversion's `cleared` mark, a reading never sets it, and `uses` compared without keeping it (push
+  and merge keep it). The told job was misled; its close unmerged was right (no code changed). Fixed. Not a fault, found
+  with it: `check` reads only `providers` and `orderFaults` from a set, so a set stale in its provider-dependent fields
+  causes no disagreement; the nine modules failing check in notify's answer step each merged after a direct provider
+  merged past their last pass, so they are probably real disagreements at the tip (unconfirmed until civicsmith is on 822).
+

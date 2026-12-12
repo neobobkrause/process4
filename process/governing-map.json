@@ -1954,9 +1954,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 3747,
+      "bytes": 4479,
       "header": null,
-      "lines": 38,
+      "lines": 45,
       "last_section": null,
       "homes": [
         {
@@ -2013,6 +2013,11 @@
           "subject": "**A work branch made after the base moved",
           "line": 36,
           "key": "process/areas/research-tool.md§a work branch made after the base moved"
+        },
+        {
+          "subject": "**`p4 uses` said \"differs\" for every converted module",
+          "line": 39,
+          "key": "process/areas/research-tool.md§p4 uses said differs for every converted module"
         }
       ]
     },
