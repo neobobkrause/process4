@@ -22,6 +22,7 @@ import { loadConfig, readAt } from './config.mjs';
 import { sendNotices } from './jobevents.mjs';
 import { checkoutAt, clearUses, fillSide, fillSides, storeMode, usesReader } from './usesread.mjs';
 import { moduleDigests, sendRecord } from './ifacestore.mjs';
+import { answerTold, answerer, sweepWaiting } from './noticeanswer.mjs';
 import { answersNotices, blockReasons, guardReason, jobView, noticeHeads, pointer, sendCarried, sendCleared, sendReasons, storeJob, storeNotices } from './noticestore.mjs';
 import { base as serviceBase, notRecorded, serviceView } from './stateservice.mjs';
 import { fail, git, run } from './util.mjs';
@@ -532,24 +533,47 @@ function sendRecords(ctx, pr, records) {
 // order. Where the product's store takes a notice's reasons they go there, and the open job's block, or with no open job the
 // waiting-work entry, names their set (noticestore.mjs). Otherwise each told user's reasons go into its open job's block, or,
 // with no open job, into the notice comments on the merged pull request (noticecomments.mjs), and the waiting-work record
-// only names the notice, for the module's next job (build text 1b, command 11).
+// only names the notice, for the module's next job (build text 1b, command 11). Where the store counts an open job's notices,
+// a told module with no open job whose related tests pass on the tranche's newest commit is answered in the store, and the
+// waiting notices are swept the same way (noticeanswer.mjs).
 export function notifyCmd(ctx, n) {
   // Where the run's time went is said last, on standard error, whether it ends well or fails (times.mjs): the timer only
   // watches. A run killed by a signal says nothing: the command works without a pause in which a signal could be heard
   // (P4_TIMES=live says each part as it ends).
   times.begin({ say: ctx.timesTo });
+  // the answering of notices in the store (noticeanswer.mjs): one budget and one worktree for the run, the sweep last
+  const run = { answerer: null, tranche: null, states: null, answers: null };
   try {
-    return notifyRun(ctx, n);
+    const code = notifyRun(ctx, n, run);
+    sweep(ctx, n, run);
+    return code;
   } catch (e) {
     times.mark('up to the failure');
     throw e;
   } finally {
+    run.answerer?.close();
     times.print();
     times.end();
   }
 }
 
-function notifyRun(ctx, n) {
+// The sweep (noticeanswer.mjs), where the store counts notices: the waiting notices of modules with no open job, other than
+// this merge's own, answered as the run's budget allows. What goes wrong here is said; the merge's own work is recorded.
+function sweep(ctx, n, run) {
+  try {
+    const cfg = loadConfig(ctx.root) || {};
+    const tranche = run.tranche ?? cfg.tranche_branch;
+    if (!tranche || tranche === 'main' || !(run.answers ?? answersNotices(ctx, cfg))) return;
+    const states = run.states ?? (serviceView(cfg, 'build-states', { open_job: true }, ctx.serviceCall ? { call: ctx.serviceCall } : {}) || {});
+    run.answerer ||= answerer(ctx, tranche);
+    sweepWaiting(ctx, run.answerer, { states, skip: (w) => Number(w.merged) === n });
+  } catch (e) {
+    ctx.log(`the sweep of the waiting notices stopped: ${String(e?.message || e).split('\n')[0].slice(0, 200)}; they wait on`);
+  }
+  if (run.answerer) times.mark('the sweep');
+}
+
+function notifyRun(ctx, n, run = {}) {
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   if (!pr.merged_at || !pr.merge_commit_sha) fail(`pull request ${n} is not merged`);
   const worked = mergeNotices(ctx, n, pr);
@@ -560,6 +584,7 @@ function notifyRun(ctx, n) {
     return 0;
   }
   const { tranche, prs } = worked;
+  Object.assign(run, { tranche, states: worked.states, answers: worked.answers });
   let { told } = worked;
   // The store's side of the fan-out (build-plan redesign PR 4): each told user as a notice.arrived with its items and places,
   // then notify.done for the merge — a no-op where no state service is configured; not recorded, the command fails
@@ -583,10 +608,24 @@ function notifyRun(ctx, n) {
     const ended = (h) => h && (h.carrier === 'merged' || (h.carrier === 'closed' && h.carrier_nothing_to_change));
     for (const t of told.filter((x) => ended(held(x)))) ctx.log(`the job of ${t.module} (pull request ${held(t).carrier_job}, ${held(t).carrier}) holds the notice from ${t.from} (pull request ${n}) already`);
     told = told.filter((t) => !ended(held(t)));
-    const stored = sendReasons(ctx, n, told, { heads });
-    sets = stored.skipped ? new Map() : stored.sets;
+    // a told module with an open job is told in the store (its set sent first); one with none has its related tests run on the
+    // tranche's newest commit, and a pass answers the notice in the store: no set, no waiting work, no notice.arrived
+    // (noticeanswer.mjs). The rest, and a job that ended meanwhile, wait as before, their sets sent.
+    const withJob = (t) => held(t)?.carrier === 'open' || !!worked.states?.[t.module]?.open_job;
+    sets = new Map();
+    const put = (r) => { if (!r.skipped) for (const [k, v] of r.sets) sets.set(k, v); };
+    put(sendReasons(ctx, n, told.filter(withJob), { heads }));
     times.mark('the reasons sent to the store');
-    told = toOpenJobsInStore(ctx, tranche, told, n, sets, held, worked.states);
+    const stillWait = new Set(toOpenJobsInStore(ctx, tranche, told.filter(withJob), n, sets, held, worked.states));
+    told = told.filter((t) => !withJob(t) || stillWait.has(t));
+    if (told.length && tranche && tranche !== 'main') {
+      run.answerer ||= answerer(ctx, tranche);
+      const answered = new Set(answerTold(ctx, n, told, run.answerer));
+      told = told.filter((t) => !answered.has(t));
+      all = all.filter((t) => !answered.has(t));
+      times.mark('the answers');
+    }
+    put(sendReasons(ctx, n, told.filter((t) => !sets.has(`${t.from}:${t.module}`)), { heads }));
   } else {
     // Each told module's whole reasons go to the store first, where it takes them (noticestore.mjs), before anything is written
     // on GitHub: a set not recorded fails the command here, and a run made again sends what is lacking. From there on the

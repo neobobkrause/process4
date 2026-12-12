@@ -94,7 +94,10 @@ function product(form = 'store') {
   }
   if (!store) create(gh, 'o/product', ['waiting-work'], () => {});
   const w = watched(gh, svc);
-  const { ctx, out } = ctxFor(root, gh, store ? { serviceCall: w.call } : {});
+  // where the store counts notices, a told module with no open job has its related tests run (noticeanswer.mjs); here they fail,
+  // so it waits as these tests expect (notice-answer.test.mjs tests the answer)
+  const failing = () => [{ ok: false, check: { code: 0 }, failed: 1, code: 1 }];
+  const { ctx, out } = ctxFor(root, gh, store ? { serviceCall: w.call, answerRunner: failing } : {});
   return { root, gh, svc, w, ctx, out };
 }
 

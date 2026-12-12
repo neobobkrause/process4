@@ -154,3 +154,35 @@ export function noticeExport(ctx, n) {
   ctx.log(`notice export: ${mine.length} waiting notice(s) of pull request ${n} name their notice comments again; an open job's block that names a set in the store is not changed`);
   return 0;
 }
+
+/**
+ * notice orphans [--clear]: the one-off pass of the move to answering notices in the store (process/research/notice-answer-
+ * design-12dec.md §3, §6). Lists each reasons set the store holds whole or in part, not retired, that nothing names: no
+ * waiting-work entry, no open job carrying it, not answered (GET notice/reasons?all=on, page by page). With --clear, sends
+ * `notice.cleared` for each, by module, and the store retires them. Run, as migrate is, while no notify and no open runs.
+ */
+export function noticeOrphans(ctx, a = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  needStore(ctx, cfg, 'nothing is listed');
+  const { work } = waitingWork(ctx);
+  const named = new Set(work.filter((w) => isNotice(w) && w.store === true).map((w) => `${Number(w.merged)}:${w.from}:${w.module}`));
+  const orphans = [];
+  let all = 0;
+  for (let after; ;) {
+    const page = serviceView(cfg, 'notice/reasons', { all: true, after, limit: 2000 }, ctx.serviceCall ? { call: ctx.serviceCall } : {}) || {};
+    for (const x of page.sets || []) {
+      all += 1;
+      if (!x.retired && !x.answered && x.carrier !== 'open' && !named.has(x.key)) orphans.push(x);
+    }
+    if (!page.next) break;
+    after = page.next;
+  }
+  ctx.log(`notice orphans: ${all} set(s) in the store's index; ${orphans.length} named by nothing (no waiting entry, no open job carrying it, not answered)`);
+  for (const x of orphans) ctx.log(`  the reasons from ${x.provider} to ${x.module} (pull request ${x.pr}): ${x.count} reason(s)${x.complete ? '' : ', not every piece come'}${x.carrier !== 'none' ? `, its job ${x.carrier_job} ${x.carrier}` : ''}`);
+  if (!a.clear || !orphans.length) return 0;
+  for (const m of [...new Set(orphans.map((x) => x.module))]) {
+    sendCleared(ctx, m, orphans.filter((x) => x.module === m).map((x) => ({ store: true, from: x.provider, merged: x.pr })), { by: 'orphans', did: 'listed the orphan sets' });
+  }
+  ctx.log(`notice orphans: the store was told the ${orphans.length} set(s) are cleared; it retires them`);
+  return 0;
+}
