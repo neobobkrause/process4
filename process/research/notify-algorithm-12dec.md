@@ -345,6 +345,74 @@ told); net-change batching (not recommended).
 - Proof: the output file is byte for byte the two-process one on every recorded change (notice-proof replays through
   `notice()`; add a test through `runReader` both ways).
 
+## Built (12 Dec 2026, branch work/notify-faster-12dec, uncommitted)
+
+Confirmed first, on civicsmith (tool 7f6e688): notify 2387 and 2379 printed `reading the uses of 121 module(s) …` and
+`… 127 module(s) …` (the fallback, 189 MB + 489 MB); 2382 printed `reading the uses of 1 module(s) whole …` (narrow), yet
+its rows cost 71 s and 86 MB, its reader ran twice (36 s + 30 s of changed items), and its reasons took 51 s. So the
+inferred cause of section 3 holds.
+
+**A. The narrow read survives a new plain name** (`narrowSides`, tool/lib/usesread.mjs; `starExportAt` moved to
+usesfile.mjs so the notice and the read share it). In place of `return null`: the imports of the module object are tried at
+their places as `resolvesAnew` tries them; for each module that hands on by `export *` (hop by hop) it reads every use
+and mock row naming that module (a route's item is the middle module's, so no question by item is complete), and treats
+it as a changed module for places outside the standard, order faults and `*`/`^` places, since the notice then tells of
+it so. An import whose parts cannot be put together counts as handing on. The index is read again after the facts.
+Left as a fallback to whole sets: a set made current while rows are read; a store without `narrow_rows`. A new `op:`
+name still reads every set.
+Proof: test/notify-reads.test.mjs (8 tests; the case that asserted the fallback now asserts the narrow read) runs six new
+cases on two changes of each proof product, each through whole sets, rows alone and the cache, against the folders'
+notice byte for byte: reached through `export *`; not reached; two hops; the handing module replaced by the merge; the
+import cut into parts; two changed modules. `node test/notify-reads-proof.mjs both 30` (60 changes, 1,524 comparisons):
+0 differences. Four mutations of the new code (handing module not treated as changed; its rows not kept; the replaced
+sets' or the cut imports' stars ignored) each produce differences.
+
+**B. A cache on the machine of the places that name no one module** (new tool/lib/usescache.mjs; `anyPlaces` in
+usesread.mjs). One file a module, named by module and set id, beside the pacer's file (`<tmp>/p4-uses-cache/<product>/`),
+holding the store's own rows; written under a temporary name and renamed; read back only where its SHA-256 matches;
+a module's older sets removed on write; 512 MB bound, oldest read first (`P4_USES_CACHE_MB`); `P4_USES_CACHE=off`.
+Which set is current still comes from `GET /uses` on every run. Sets lacking: few (40 modules, 40,000 rows at most) are
+read whole and the places picked with the service's own `rowNames`; many (a first run) use the question across every
+module as before, and a module is kept only if its set stood the same before and after. The merge's own sets, read whole
+anyway, fill it for nothing. Not done: skipping cleared modules' rows (no bytes left to save once cached).
+Proof: test/usescache.test.mjs (5 tests): cold, warm, warm with a set replaced, and six kinds of spoiled entry all give
+the same uses files in both sides and the same notice, byte for byte, as with no cache; a spoiled entry is a miss and is
+written again. On civicsmith, read-only: the question across every module (40 requests, 81.1 MB, 191,819 rows) against
+the places picked from ten modules' whole sets: the same rows in the same order (`built/anycheck.py` in the scratchpad).
+
+**C. One reader process** (`readerOf` in tool/lib/notify.mjs; notices.mjs `--staged`; new notice/readerhost.mjs). The
+process that works out the facts waits on its standard input while notify reads the uses, then writes the notices from
+the changed items it holds (`notice()` takes them as `changed`). A worker thread keeps the process, as the command's own
+thread cannot yield. `P4_ONE_READER=off` is the old way. A notice read again with every set still starts a new process.
+Proof: test/notify-reader.test.mjs (5 tests): the facts and the notices' file byte for byte the same either way on eight
+recorded changes, a two-module merge and a store-mode notify (same lines, same store reads); the times block names
+`changed items worked out` once, under `the changed items found`.
+
+**D. Not built.** Batching needs no store change, but `sendReasons` sends each piece through `sendPatiently` (a
+duplicate answer sends again under another key; an unreachable store is waited on four times; the first failure names
+its set). One child posting many would have to carry all of that, and the injected transport the tests use cannot
+exercise it. Not cheap and clearly safe; left.
+
+**Measured, synthetic** (test/notify-reads-measure.mjs, 203 modules, 99,936 rows, 49 MB; "before" is main 6ab91a3):
+
+| Case | Before | After |
+|---|---|---|
+| A new plain name, a module importing the module object | 39 requests, 88.5 MB, 2.1 s | 10 requests, 4.5 MB, 0.2 s |
+| Rows naming the changed module, cache warm | 4 requests, 4.3 MB | 2 requests, 1.2 MB |
+| The same, one set replaced since | 4 requests, 4.3 MB | 2 requests, 1.2 MB, and 1 set read |
+| Changed items worked out (proof product) | twice | once |
+
+**The replay for ARCH.** `uses verify --merges <n>` as it was does not serve: part (b) compares the files with the store,
+neither side reads whole sets, part (a) differs for every module of a migrated product, and a clean run writes a record.
+Added: `p4 uses verify --reads --merges <n>` (tool/lib/usesverify.mjs `readsVerify`). For each of the last n merges it
+works the notices out from whole sets with no cache and two processes (`noticeSets: 'whole'`), and as notify now reads,
+and compares told modules and every reason. It posts nothing and writes no record. Clean, it ends:
+`no difference: who is told, and every reason, is the same both ways; nothing is written`.
+
+**Still unproven on a real product:** every time saved (no run was made on civicsmith); the reader's peak memory after
+A; how often a much-used module hands on by `export *` there (its every use row is then read); `uses verify --reads`
+itself; the worker thread on ARCH's machine (tested on Linux, node 22.23 only); the cache when a 45 MB set is replaced.
+
 ## Unknown
 
 - Whether `stars` is the cause on civicsmith: one run's output line settles it.

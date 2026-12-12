@@ -27,5 +27,8 @@ the tip.
 **A more efficient notify (12 Dec)** — `notify-algorithm-12dec.md`: the owner asked. A run (2 to 8 minutes) reads every
 module's uses whole each time (about 660 MB; the narrow read falls back), keeps nothing between runs though one set
 changes per merge, works the changed items out twice, and type-checks each told user on both sides. Tool-only, same
-who-is-told: about 491 s to 250 s on the measured run. Net batching is unsound. **OPEN: put to the owner.**
+who-is-told: about 491 s to 250 s on the measured run. Net batching is unsound. Built 12 Dec, the safe speedups A to C
+(the narrow read survives a new name; a cache on the machine; one reader process), each proven byte for byte, with
+`uses verify --reads` as ARCH's replay; D (reasons sent several at once) was left. The type-check question waits for the
+owner.
 
