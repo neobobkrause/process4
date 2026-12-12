@@ -1,0 +1,256 @@
+// A notice answered in the store (noticeanswer.mjs; process/research/notice-answer-design-12dec.md §1, PR 3). Where the store
+// counts an open job's notices (caps.notice_answered), notify runs each told module's related tests, as a told job's p4 test
+// would pick them, on the tranche's newest commit, in a worktree with the checkout's node_modules folders linked in: a pass is
+// `notice.answered`, with no reasons set, no waiting-work entry and no notice.arrived; a failure, tests that cannot run, or the
+// time running out, take today's path. Each run also sweeps the waiting notices of modules with no open job.
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { notifyCmd } from '../lib/notify.mjs';
+import { answerBudget, linkModules } from '../lib/noticeanswer.mjs';
+import { noticeOrphans } from '../lib/noticemigrate.mjs';
+import { recordStore } from '../lib/recordstore.mjs';
+import { runModules } from '../lib/scope.mjs';
+import { git, sleep } from '../lib/util.mjs';
+import { commit, config, converted, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
+import { withUsesFiles } from './usesfiles.mjs';
+import { memoryStore } from './usesservice.mjs';
+
+const DATES = (bound = '1 to 31') => `/**
+ * @typedef {Object} Day
+ * @property {number} n
+ * @bound n: whole number, ${bound}
+ */
+/**
+ * @param {string} text
+ * @returns {Day}
+ */
+export function parseDay(text) { return { n: Number(text) }; }
+/**
+ * @param {Day} d
+ * @returns {string}
+ */
+export function formatDay(d) { return String(d.n); }
+`;
+const user = (name, fn) => `import { ${fn} } from '../dates/index.mjs';\n/**\n * @param {string} t\n * @returns {string}\n */\nexport function ${name}Of(t) { return String(${fn === 'parseDay' ? 'parseDay(t).n' : 'formatDay({ n: Number(t) })'}); }\n`;
+const entry = (name, uses = []) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`], uses });
+const READER = { language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } };
+const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
+const MODULES = ['dates', 'orders', 'report', 'audit'];
+const files = withUsesFiles({
+  '.gitignore': 'node_modules/\n',
+  'process.json': config({ ...READER, ...STATE }),
+  'process/modules/order.txt': `${MODULES.join('\n')}\n`,
+  'process/modules/dates.json': entry('dates'),
+  'process/modules/orders.json': entry('orders', ['dates']),
+  'process/modules/report.json': entry('report', ['dates']),
+  'process/modules/audit.json': entry('audit', ['dates']),
+  'src/dates/index.mjs': DATES(),
+  'src/orders/index.mjs': user('orders', 'parseDay'),
+  'src/report/index.mjs': user('report', 'formatDay'),
+  'src/audit/index.mjs': user('audit', 'parseDay'),
+  // orders' test needs a package of the checkout's node_modules and one of a nested node_modules folder: it passes only linked
+  'test/orders/index.test.mjs': `import { ordersOf } from '../../src/orders/index.mjs';\nimport pad from 'leftpad';\nimport near from 'near';\nif (pad(ordersOf('3')) !== '03' || near !== 1) throw new Error('wrong');\n`,
+  'test/orders/other.test.mjs': `throw new Error('not related: never run');\n`,
+  'test/report/index.test.mjs': `import { reportOf } from '../../src/report/index.mjs';\nreportOf('3');\nthrow new Error('report fails');\n`,
+  // audit's test needs a package the checkout does not hold: it cannot run, and audit takes today's path
+  'test/audit/index.test.mjs': `import { auditOf } from '../../src/audit/index.mjs';\nimport x from 'missing-dep';\nauditOf(x);\n`,
+});
+
+const send = (svc, kind, body) => svc.call(null, '/p/proddy/events', { method: 'POST', body: { key: `${kind}:${JSON.stringify(body)}`, kind, body } });
+
+/** Merges a branch with `change` into main as pull request `n` and pushes main to the tranche branch. */
+function mergePR(root, gh, n, branch, change) {
+  git(['checkout', '-q', '-b', branch], { cwd: root });
+  commit(root, change, `the change of ${n}`);
+  git(['checkout', '-q', 'main'], { cwd: root });
+  git(['merge', '-q', '--no-ff', '-m', `Merge pull request #${n}`, branch], { cwd: root });
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  gh.s.prs.push({ number: n, state: 'closed', merged_at: `2026-11-20T10:0${n % 10}:00Z`, closed_at: `2026-11-20T10:0${n % 10}:00Z`, merge_commit_sha: git(['rev-parse', 'HEAD'], { cwd: root }), head: { ref: branch, sha: 'h'.repeat(40) }, base: { ref: 'tranche' } });
+}
+
+// The check of a module (p4 check) asks nothing of the store here: the tests are what is answered.
+const checked = (root, scope, o) => runModules(root, scope, { ...o, check: () => ({ code: 0, stdout: '', stderr: '' }) });
+
+/**
+ * A product on its tranche branch, its store counting an open job's notices (`answered`, else a store from before), every
+ * module converted and none with an open job; pull request 7, a change of dates' bound, merged, which tells orders, report
+ * and audit. The checkout holds node_modules/leftpad and test/orders/node_modules/near, never committed.
+ */
+function product({ answered = true, runner = checked } = {}) {
+  const root = makeRepo(files);
+  for (const [dir, text] of [['node_modules/leftpad', "export default (s) => String(s).padStart(2, '0');\n"], ['test/orders/node_modules/near', 'export default 1;\n']]) {
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, dir, 'package.json'), JSON.stringify({ name: dir.split('/').pop(), type: 'module', main: 'index.js' }));
+    writeFileSync(join(root, dir, 'index.js'), text);
+  }
+  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
+  const gh = fakeGitHub();
+  converted(gh, MODULES);
+  mergePR(root, gh, 7, 'job/dates.7', { 'src/dates/index.mjs': DATES('1 to 30') });
+  gh.s.next = 30;
+  const svc = memoryStore({ product: 'proddy' });
+  svc.o.answered = answered;
+  send(svc, 'module.declared', { modules: MODULES.map((name, i) => ({ name, order: i + 1, uses: i ? ['dates'] : [], converted: true })) });
+  const call = (cfg, path, o = {}) => {
+    if (/\/build-(states|plan)$/.test(path) || (/\/build-states\?/.test(path) && !svc.o.answered)) { const e = new Error('the state service answered 404: no such view'); e.status = 404; throw e; }
+    return svc.call(cfg, path, o);
+  };
+  const { ctx, out } = ctxFor(root, gh, { serviceCall: call, answerRunner: runner });
+  return { root, gh, svc, ctx, out };
+}
+
+const posted = (svc, kind) => svc.posted.filter((e) => e.kind === kind).map((e) => e.body);
+const waiting = (p) => p.svc.call(null, '/p/proddy/records')['waiting-work']?.data?.work || [];
+const tranche = (p) => git(['ls-remote', 'origin', 'refs/heads/tranche'], { cwd: p.root }).split('\t')[0];
+const worktrees = (p) => git(['worktree', 'list', '--porcelain'], { cwd: p.root }).split('\n').filter((l) => l.startsWith('worktree ')).length;
+const text = (p) => p.out.join('\n');
+
+test('a told module whose related tests pass is answered in the store; one whose tests fail, or cannot run, waits as before', () => {
+  const p = product();
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  const T = tranche(p);
+  // orders: answered, its related test alone run (the other is not related), the node_modules folders linked in
+  assert.deepEqual(posted(p.svc, 'notice.answered'), [{ pr: 7, provider: 'dates', module: 'orders', commit: T, files: ['test/orders/index.test.mjs'], passed: true, count: 1 }]);
+  assert.match(text(p), /2 node_modules folder\(s\) linked in/);
+  assert.match(text(p), /orders answered in the store the notice from dates \(pull request 7\): its 1 related test file\(s\) passed on [0-9a-f]{10}; no job/);
+  // no set, no waiting entry and no notice.arrived for orders
+  assert.ok(!posted(p.svc, 'notice.reasons').some((b) => b.module === 'orders'), 'no reasons set is sent for an answered module');
+  assert.deepEqual(waiting(p).map((w) => [w.module, w.from, w.merged, w.store]).sort(), [['audit', 'dates', 7, true], ['report', 'dates', 7, true]]);
+  assert.deepEqual(posted(p.svc, 'notice.arrived').map((b) => b.module).sort(), ['audit', 'report']);
+  assert.match(text(p), /report: its 1 related test file\(s\) failed on [0-9a-f]{10}: [^\n]*; the notice waits for its next job/);
+  assert.match(text(p), /audit: its 1 related test file\(s\) failed[^\n]*; the notice waits for its next job/);
+  assert.match(text(p), /answered in the store: 1 of 3 told module\(s\) with no open job; the rest wait for their next job/);
+  // the store holds orders answered; the merge's fan-out is closed; the worktree is gone
+  assert.deepEqual(p.svc.s.notice_answered['7:dates:orders'].commit, T);
+  assert.equal(posted(p.svc, 'notify.done').length, 1);
+  assert.equal(worktrees(p), 1);
+  // a run again: orders is answered already, and is not told again; nothing more is answered
+  p.out.length = 0;
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  assert.match(text(p), /orders answered the notice from dates \(pull request 7\) already, in the store/);
+  assert.equal(posted(p.svc, 'notice.answered').length, 1);
+  assert.equal(worktrees(p), 1);
+});
+
+test('a store that does not count an open job\'s notices: notify does exactly as before, and answers nothing', () => {
+  const p = product({ answered: false });
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  assert.deepEqual(posted(p.svc, 'notice.answered'), []);
+  assert.deepEqual(waiting(p).map((w) => w.module).sort(), ['audit', 'orders', 'report']);
+  assert.deepEqual(posted(p.svc, 'notice.arrived').map((b) => b.module).sort(), ['audit', 'orders', 'report']);
+  assert.doesNotMatch(text(p), /answered in the store|related tests of told modules/);
+});
+
+test('tests that cannot run take today\'s path: a run that throws, and a tranche that cannot be set out', () => {
+  const p = product({ runner: () => { throw new Error('no test program'); } });
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  assert.deepEqual(posted(p.svc, 'notice.answered'), []);
+  assert.deepEqual(waiting(p).map((w) => w.module).sort(), ['audit', 'orders', 'report']);
+  assert.match(text(p), /orders: its related tests could not run \(no test program\); the notice waits for its next job/);
+  assert.match(text(p), /answered in the store: 0 of 3 told module\(s\) with no open job/);
+  assert.equal(worktrees(p), 1);
+  const q = product();
+  git(['push', '-q', 'origin', ':refs/heads/tranche'], { cwd: q.root });
+  assert.equal(notifyCmd(q.ctx, 7), 0);
+  assert.deepEqual(posted(q.svc, 'notice.answered'), []);
+  assert.deepEqual(waiting(q).map((w) => w.module).sort(), ['audit', 'orders', 'report']);
+  assert.match(text(q), /orders: the tranche's newest commit could not be set out \([^)]*\); the notice waits for its next job/);
+  assert.equal(worktrees(q), 1);
+});
+
+test('the time for answering: once it has run out, the modules left take today\'s path', () => {
+  const pass = (root, scope) => { sleep(40); return scope.modules.map((m) => ({ name: m.name, ok: true, passed: 1, check: { code: 0 } })); };
+  const p = product({ runner: pass });
+  p.ctx.answerBudgetMs = 20;
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  // the first module began within the time and passed; the two after it wait
+  assert.equal(posted(p.svc, 'notice.answered').length, 1);
+  assert.equal(waiting(p).length, 2);
+  assert.match(text(p), /the time for answering ran out: 2 told module\(s\) wait for their next job/);
+  const q = product({ runner: pass });
+  q.ctx.answerBudgetMs = 0;
+  assert.equal(notifyCmd(q.ctx, 7), 0);
+  assert.deepEqual(posted(q.svc, 'notice.answered'), []);
+  assert.equal(waiting(q).length, 3);
+  // the budget: the context's, else P4_ANSWER_BUDGET_MS, else twenty minutes
+  const was = process.env.P4_ANSWER_BUDGET_MS;
+  try {
+    delete process.env.P4_ANSWER_BUDGET_MS;
+    assert.equal(answerBudget({}), 20 * 60 * 1000);
+    process.env.P4_ANSWER_BUDGET_MS = '5000';
+    assert.equal(answerBudget({}), 5000);
+    assert.equal(answerBudget({ answerBudgetMs: 7 }), 7);
+  } finally { if (was === undefined) delete process.env.P4_ANSWER_BUDGET_MS; else process.env.P4_ANSWER_BUDGET_MS = was; }
+});
+
+test('the sweep: a later notify answers the waiting notices of modules with no open job, oldest first, and takes their entries out', () => {
+  // the first run answers nothing (its tests cannot run), so all three wait in the store form
+  let runner = () => { throw new Error('not now'); };
+  const p = product({ runner: (...a) => runner(...a) });
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  assert.equal(waiting(p).length, 3);
+  // audit's notice is answered in the store meanwhile; report gets an open job (its entry is left)
+  send(p.svc, 'notice.answered', { pr: 7, provider: 'dates', module: 'audit', commit: 'a'.repeat(40), files: [], passed: true, count: 0 });
+  // a merge that changes no module's files: nobody is told, and the sweep runs
+  mergePR(p.root, p.gh, 8, 'work/readme', { 'README.md': 'more\n' });
+  runner = checked;
+  p.out.length = 0;
+  assert.equal(notifyCmd(p.ctx, 8), 0);
+  assert.match(text(p), /The merge changed no module's files/);
+  // orders' tests pass: answered, its entry taken out; audit's taken out with nothing run; report's fails and waits on
+  assert.deepEqual(posted(p.svc, 'notice.answered').at(-1), { pr: 7, provider: 'dates', module: 'orders', commit: tranche(p), files: ['test/orders/index.test.mjs'], passed: true, count: 1 });
+  assert.deepEqual(waiting(p).map((w) => w.module), ['report']);
+  assert.match(text(p), /waiting work: orders answered in the store the notice from dates \(pull request 7\): its 1 related test file\(s\) passed/);
+  assert.match(text(p), /report: its 1 related test file\(s\) failed[^\n]*; its waiting notice\(s\) wait on/);
+  assert.match(text(p), /waiting work: 2 of 3 waiting notice\(s\) of modules with no open job answered in the store/);
+  assert.equal(p.svc.s.notice_reasons['7:dates:orders'], undefined, 'the answered set is retired and leaves the index');
+  assert.equal(worktrees(p), 1);
+});
+
+test('the sweep leaves a module with an open job, and an entry its job took meanwhile', () => {
+  let runner = () => { throw new Error('not now'); };
+  const p = product({ runner: (...a) => runner(...a) });
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  send(p.svc, 'job.opened', { pr: 40, module: 'report' });
+  mergePR(p.root, p.gh, 8, 'work/readme', { 'README.md': 'more\n' });
+  // orders' job is opened while its tests run: open takes its entry out of the waiting work
+  runner = (root, scope, o) => {
+    if (scope.modules[0].name === 'orders') recordStore(p.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.filter((w) => w.module !== 'orders') }));
+    return checked(root, scope, o);
+  };
+  p.out.length = 0;
+  assert.equal(notifyCmd(p.ctx, 8), 0);
+  // audit's tests cannot run, so its notice waits on; report's, its job open, is not swept
+  assert.deepEqual(waiting(p).map((w) => w.module).sort(), ['audit', 'report']);
+  assert.match(text(p), /orders: 1 answered notice\(s\) were no longer waiting \(its job took them meanwhile\)/);
+  assert.match(text(p), /waiting work: 0 of 2 waiting notice\(s\) of modules with no open job answered in the store/);
+  assert.doesNotMatch(text(p), /^report: /m, 'a module with an open job is not swept');
+});
+
+test('linkModules links each node_modules folder of the checkout where the worktree holds its folder, and none it holds itself', () => {
+  const root = makeRepo({ '.gitignore': 'node_modules/\n', 'a/x.txt': 'x\n', 'b/y.txt': 'y\n' });
+  for (const d of ['node_modules/p', 'a/node_modules/q', 'b/node_modules/s', 'gone/node_modules/r']) { mkdirSync(join(root, d), { recursive: true }); writeFileSync(join(root, d, 'index.js'), '1\n'); }
+  const dir = makeRepo({ 'a/x.txt': 'x\n', 'b/y.txt': 'y\n' });
+  mkdirSync(join(dir, 'b/node_modules'), { recursive: true });
+  assert.deepEqual(linkModules(root, dir).sort(), ['a/node_modules', 'node_modules']);
+});
+
+test('notice orphans lists the sets nothing names, and with --clear the store retires them', () => {
+  const p = product({ runner: () => { throw new Error('not now'); } });
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  // a hand write of the waiting work that tells the store nothing: audit's set is named by nothing; orders' is answered
+  recordStore(p.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.filter((w) => w.module === 'report') }));
+  send(p.svc, 'notice.answered', { pr: 7, provider: 'dates', module: 'orders', commit: 'a'.repeat(40), files: [], passed: true, count: 0 });
+  assert.ok(p.svc.s.notice_reasons['7:dates:orders'] === undefined, 'an answered set leaves the index');
+  p.out.length = 0;
+  assert.equal(noticeOrphans(p.ctx, {}), 0);
+  assert.match(text(p), /notice orphans: 2 set\(s\) in the store's index; 1 named by nothing/);
+  assert.match(text(p), /the reasons from dates to audit \(pull request 7\): \d+ reason\(s\)/);
+  assert.deepEqual(posted(p.svc, 'notice.cleared'), [], 'only listed');
+  assert.equal(noticeOrphans(p.ctx, { clear: true }), 0);
+  assert.deepEqual(posted(p.svc, 'notice.cleared'), [{ module: 'audit', notices: [{ from: 'dates', merged: 7 }] }]);
+  assert.equal(p.svc.s.notice_reasons['7:dates:audit'], undefined, 'retired, and gone from the index');
+  assert.ok(p.svc.s.notice_reasons['7:dates:report'], 'a set a waiting entry names stays');
+});

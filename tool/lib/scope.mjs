@@ -120,10 +120,12 @@ function dropCheck(root, mergedBase, mainRef) {
 
 // Runs each module's check and test command over its files, with the token variables removed, for `p4 test` in the
 // session (build text 1, section 5, "What runs"). Before each module's tests, the tool's `check` of that module (build
-// text 1, section 5), run from this same copy of the tool. `onStart`/`onEnd` report each module as it goes.
+// text 1, section 5), run from this same copy of the tool. `onStart`/`onEnd` report each module as it goes. `deadline` (a
+// time in ms), where given, ends each run still going then (notify's answer, noticeanswer.mjs): a run so ended fails.
 // Returns [{ name, files, check: { code, out }, code, out, passed, failed, ok }]; `code` is null where no test file ran.
 const P4 = new URL('../p4.mjs', import.meta.url).pathname;
-const runCheck = (root, name) => run(process.execPath, [P4, 'check', name], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'] });
+const left = (deadline) => (deadline ? { timeout: Math.max(1, deadline - Date.now()) } : {});
+const runCheck = (root, name, { deadline } = {}) => run(process.execPath, [P4, 'check', name], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'], ...left(deadline) });
 const countOf = (text, k) => { const m = text.match(new RegExp(`^(?:ℹ|#) ${k} (\\d+)`, 'm')); return m ? Number(m[1]) : null; };
 // A run's output is kept only as its last OUT_LINES lines a stream (with its trailing blank space): testrun prints no more of
 // it (the last 40 lines of the two together, the very lines it printed of the whole), and a module's tests can write
@@ -140,17 +142,17 @@ export function lastLines(text) {
 // The counts are read from the whole output (its standard output first, as when the two were read together).
 const countIn = (r, k) => countOf(r.stdout, k) ?? countOf(r.stderr, k);
 
-export function runModules(root, scope, { check = runCheck, onStart = () => {}, onEnd = () => {} } = {}) {
+export function runModules(root, scope, { check = runCheck, onStart = () => {}, onEnd = () => {}, deadline = null } = {}) {
   if (scope.scope === 'nothing') return [];
   const cfg = loadConfig(root, 'HEAD');
   const [cmd, ...args] = cfg.test_command.split(/\s+/).filter(Boolean);
   const results = [];
   for (const m of scope.modules) {
     onStart(m, `${cmd} ${[...args, ...m.files].join(' ')}`);
-    const c = check(root, m.name);
+    const c = check(root, m.name, { deadline });
     const res = { name: m.name, files: m.files, check: { code: c.code, out: lastLines(c.stdout) + lastLines(c.stderr) }, code: null, out: '', passed: 0, failed: 0, tests: 0 };
     if (m.files.length) {
-      const r = run(cmd, [...args, ...m.files], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'] });
+      const r = run(cmd, [...args, ...m.files], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'], ...left(deadline) });
       res.code = r.code;
       res.out = lastLines(r.stdout) + lastLines(r.stderr);
       res.tests = countIn(r, 'tests');
