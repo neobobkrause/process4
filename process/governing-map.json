@@ -354,7 +354,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5684,
+      "bytes": 5682,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -1479,9 +1479,9 @@
       "path": "process/areas/research-notices.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 2751,
+      "bytes": 3118,
       "header": null,
-      "lines": 35,
+      "lines": 39,
       "last_section": null,
       "homes": [
         {
@@ -1528,6 +1528,11 @@
           "subject": "Why so many modules are told (12 Dec)",
           "line": 32,
           "key": "process/areas/research-notices.md§why so many modules are told 12 dec"
+        },
+        {
+          "subject": "Does the notice step earn its cost? (12 Dec)",
+          "line": 36,
+          "key": "process/areas/research-notices.md§does the notice step earn its cost 12 dec"
         }
       ]
     },
@@ -3413,9 +3418,9 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 22570,
+      "bytes": 23104,
       "header": null,
-      "lines": 211,
+      "lines": 216,
       "last_section": null,
       "homes": [
         {

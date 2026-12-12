@@ -89,8 +89,8 @@ const checked = (root, scope, o) => runModules(root, scope, { ...o, check: () =>
  * module converted and none with an open job; pull request 7, a change of dates' bound, merged, which tells orders, report
  * and audit. The checkout holds node_modules/leftpad and test/orders/node_modules/near, never committed.
  */
-function product({ answered = true, runner = checked } = {}) {
-  const root = makeRepo(files);
+function product({ answered = true, runner = checked, repo = files } = {}) {
+  const root = makeRepo(repo);
   for (const [dir, text] of [['node_modules/leftpad', "export default (s) => String(s).padStart(2, '0');\n"], ['test/orders/node_modules/near', 'export default 1;\n']]) {
     mkdirSync(join(root, dir), { recursive: true });
     writeFileSync(join(root, dir, 'package.json'), JSON.stringify({ name: dir.split('/').pop(), type: 'module', main: 'index.js' }));
@@ -263,6 +263,23 @@ test('notify --sweep runs a module\'s related tests once for its waiting notices
   assert.deepEqual([untriedOf(p), failedOf(p)], [[], ['audit', 'audit', 'audit', 'report', 'report', 'report']]);
   assert.deepEqual(posted(p.svc, 'notice.arrived').filter((b) => b.pr === 9).map((b) => b.module).sort(), ['audit', 'report']);
   assert.match(text(p), /notify --sweep: 3 module\(s\) tried: 1 answered in the store, 2 failed/);
+});
+
+// The owner's decision B, 12 Dec 2026: which modules are converted is the store's word (its build states), not a mark in
+// the module's uses set.
+test('the store holds a module converted and its uses carry no cleared mark: its place naming no module tells no one; held needs-conversion, it is left untold as before', () => {
+  const loose = { ...files, 'process/modules/audit.uses.json': { module: 'audit', providers: [], uses: [], outside: [{ rule: 'R1', file: 'src/audit/index.mjs', side: 'code', line: 1, mayRefer: ['^'] }], orderFaults: [], copies: [] } };
+  const p = product({ repo: loose });
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  assert.deepEqual(waiting(p).map((w) => w.module).sort(), ['orders', 'report']);
+  assert.match(text(p), /2 module\(s\) told\. 1 converted module\(s\) not told: only place\(s\) naming no module reach it\./);
+  assert.doesNotMatch(text(p), /left untold/);
+  const q = product({ repo: loose });
+  q.svc.s.modules.audit.build_state = 'needs-conversion';
+  assert.equal(notifyCmd(q.ctx, 7), 0);
+  assert.deepEqual(waiting(q).map((w) => w.module).sort(), ['orders', 'report']);
+  assert.match(text(q), /1 module\(s\) left untold, as their conversion has not merged: audit/);
+  assert.doesNotMatch(text(q), /converted module\(s\) not told/);
 });
 
 test('a store that does not count an open job\'s notices: notify does exactly as before, and answers nothing', () => {

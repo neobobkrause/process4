@@ -14,6 +14,8 @@
 // Each change's store holds every module's uses file as its current set, and a merge (pull request 7) that replaced the
 // provider's set (its uses as the tool writes them after the change) and, for every other change, the first module the
 // folders' notice tells (its set after the change the same data, sent again), so the replaced sets' two sides are read too.
+// For two changes of every three the notice is told which modules are converted (`mayTell`): every module but one, so that
+// converted modules with no cleared mark, and one unconverted, are read every way (the owner's decision B, 12 Dec 2026).
 // Prints the counts; exits 1 on any difference.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -55,7 +57,8 @@ export function storeOf(make, files, replaced) {
 }
 
 // A notice's told modules and reasons, and its changed items, as text: what is compared.
-const told = (r) => JSON.stringify(r.told);
+// (with the modules left untold as not converted, and those converted that only a place naming no module would have told)
+const told = (r) => JSON.stringify([r.told, r.untold ?? null, r.placesOnly ?? null]);
 const changed = (r) => JSON.stringify({ changed: r.changed, stillTypeChecks: r.stillTypeChecks ?? null });
 
 // One folder of this machine's cache (usescache.mjs) for every change of a run: a set's id names its content, so an entry
@@ -63,7 +66,7 @@ const changed = (r) => JSON.stringify({ changed: r.changed, stillTypeChecks: r.s
 // entries make new are read again (as on a product, where a merge replaces a set or two).
 export const cacheDir = path.join(cfgRoot, 'uses-cache');
 
-function viaStore({ before, after, provider, named, svc, mode, sides = storeSides }) {
+function viaStore({ before, after, provider, named, svc, mode, sides = storeSides, mayTell = null }) {
   const ctx = { root: cfgRoot, serviceCall: svc.call, ...(mode === 'whole' ? { noticeSets: 'whole' } : {}), ...(mode === 'cached' ? { usesCacheDir: cacheDir } : {}), log: () => {} };
   const side = (dir, s) => ({ dir, tree: loadTree(dir), at: { pr: PR, side: s } });
   const both = [side(before, 'before'), side(after, 'after')];
@@ -71,7 +74,7 @@ function viaStore({ before, after, provider, named, svc, mode, sides = storeSide
   let factsRead = 0;
   const facts = () => { factsRead += 1; return [changedFacts(loadTree(before), loadTree(after), { module: provider, conversion: false }, named)]; };
   let target = sides(ctx, both, [provider], { facts });
-  const run = (t) => notice(loadTree(before), loadTree(after), provider, { named, usesOnly: t.only, usesHeld: t.held });
+  const run = (t) => notice(loadTree(before), loadTree(after), provider, { named, mayTell, usesOnly: t.only, usesHeld: t.held });
   let r = run(target);
   let again = false;
   if (target.held && r.usesWhole) { again = true; target = sides(ctx, both, [provider], { all: true }); r = run(target); }
@@ -157,20 +160,26 @@ export function compare(product, change, injected) {
       }
     };
     write();
-    let want = notice(loadTree(before), loadTree(after), provider, { named });
+    // Which modules are converted (decision B, 12 Dec 2026: a converted module counts as cleared, mark or no mark), for two
+    // changes of every three: every module but one later than the provider, which keeps the phase and is left untold.
+    const laterOf = ids.filter((m) => files[m]).slice(ids.filter((m) => files[m]).indexOf(provider) + 1);
+    const mayTell = c.changes % 3 === 0 ? null : ids.filter((m) => m !== (laterOf[2] ?? laterOf[0]));
+    let want = notice(loadTree(before), loadTree(after), provider, { named, mayTell });
     const first = want.told[0]?.user;
     if (c.changes % 2 === 1 && first && first !== provider && files[first]) {
       replaced[first] = { ...files[first], uses: [...files[first].uses] };
       write();
-      want = notice(loadTree(before), loadTree(after), provider, { named });
+      want = notice(loadTree(before), loadTree(after), provider, { named, mayTell });
     }
     c.changes += 1;
+    c.placesOnly = (c.placesOnly ?? 0) + (want.placesOnly?.length ?? 0);
+    c.untold = (c.untold ?? 0) + (want.untold?.length ?? 0);
     c.told += want.told.length;
     c.reasons += want.told.reduce((n, t) => n + t.reasons.length, 0);
     for (const mode of ['whole', 'narrow', 'cached', 'old-store']) {
       const svc = storeOf(memoryStore, files, replaced);
       if (mode === 'old-store') svc.o.noNarrow = true;
-      const got = viaStore({ before, after, provider, named, svc, mode });
+      const got = viaStore({ before, after, provider, named, svc, mode, mayTell });
       c.compared += 1;
       if (mode === 'narrow') {
         if (got.target.narrow) { c.narrowRows += got.target.narrow.rows.length; c.narrowWhole += got.target.narrow.whole.length; } else if (got.target.only === null) c.everySet += 1; else c.fellBack += 1;
@@ -208,7 +217,7 @@ export function compare(product, change, injected) {
           seen.push(`${p}\n${JSON.stringify(shown)}`);
           return a;
         };
-        const got = viaStore({ before, after, provider, named, svc: { call }, mode: 'old-tool', sides: old.storeSides });
+        const got = viaStore({ before, after, provider, named, svc: { call }, mode: 'old-tool', sides: old.storeSides, mayTell });
         return { got, seen };
       };
       const now = answers(memoryStore);

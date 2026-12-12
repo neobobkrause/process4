@@ -968,7 +968,8 @@ export function resolvesAnew(B, A, provider, fresh, order, only = null, held = n
  * @param o.sameAs the items the pull request records as keeping their domain and range (changedItems)
  * @param o.mayTell where given, the only modules that may be told: those whose conversion may have merged (the owner's
  *   decision A, 27 Nov 2026: a module is not told of any change until its conversion merges). Every other module that
- *   would be told is named in the report's `untold` instead.
+ *   would be told is named in the report's `untold` instead. Each of them counts as cleared (decision B, 12 Dec 2026): one
+ *   that only its places naming no module would have told is named in the report's `placesOnly`.
  * @param o.usesOnly where given, the only modules whose uses files are read (usesOf): the rest name none of the changed
  *   modules. A new name answered by gathered tables (`op:`, resolvesAnew) is looked up by item, not by provider, so a provider
  *   with one reads every uses file.
@@ -1054,7 +1055,12 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
     const faultable = [...byModule.keys()].filter((m) => m !== user);
     if (!before.length && !faultable.length) continue;
     const files = [usesAt(B, user), usesAt(A, user)].filter(Boolean);
-    const cleared = !!files[0]?.cleared;
+    // Cleared: its set carries the conversion's mark, or its conversion has merged, whenever that was (the owner's decision
+    // B, 12 Dec 2026: a module converted before the mark existed could never get it). `mayTell` names the modules whose
+    // conversion may have merged; one of them not converted after all is left untold by notify, as before (`placesOnly`).
+    const marked = !!files[0]?.cleared;
+    const cleared = marked || !!may?.has(user);
+    let unnamed = false; // a place naming no module would have told it, but for its merged conversion
     const reasons = [];
     const listed = new Set();
     const listOf = (m) => { if (itemsOf(m).length && listed.has(m)) return {}; listed.add(m); return { items: itemsOf(m) }; };
@@ -1164,11 +1170,14 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
             // An item that only accepts more is no such change (the owner's decision of 10 Dec 2026; heardOf).
             if (!heardOf(m).length && !CONTENT_RULES.has(o.rule)) continue;
             const may = placeMayRefer(o);
-            // Once its conversion has cleared the module's places (`cleared`), a place naming no module tells no one
+            // Once its conversion has cleared the module's places (`cleared`, above), a place naming no module tells no one
             // (the owner's decision 2-C phased per module, 7 Dec 2026); before, `^` and `*` reach as below.
             const providersPlace = !cleared && may.includes(PROVIDERS);
             const anyEarlier = !cleared && may.includes('*');
-            if (!anyEarlier && !may.includes(m) && !(providersPlace && userReach.has(m))) continue;
+            if (!anyEarlier && !may.includes(m) && !(providersPlace && userReach.has(m))) {
+              if (cleared && !marked && (may.includes('*') || (may.includes(PROVIDERS) && userReach.has(m)))) unnamed = true;
+              continue;
+            }
             reasons.push({ module: m, ...listOf(m), found: 'any change', changes: [], outside: `${o.rule ?? 'outside'} ${o.file}:${o.line ?? ''}`,
               why: `${anyChange(m)}; a place outside the coding standard that may refer to ${anyEarlier ? 'any earlier module' : providersPlace ? `${m}, a module it imports` : may.join(', ')}`,
               places: firstPlaces([{ file: o.file, line: o.line, ...(o.tests?.length ? { test: o.tests.join('; ') } : {}) }]) });
@@ -1188,7 +1197,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
         }
       }
     }
-    if (!reasons.length) continue;
+    if (!reasons.length) { if (unnamed) (report.placesOnly ??= []).push(user); continue; }
     // A module whose conversion has not merged is told of nothing; its conversion works on the newest code.
     if (may && !may.has(user)) { report.untold.push(user); continue; }
     toCheck.push({ user, reasons });
@@ -1247,6 +1256,7 @@ function typeChecks(report, B, A, user, reasons, hitsOf) {
 export function noticeSummary(report) {
   const telling = report.changed.filter((c) => c.tells);
   const untold = (report.untold?.length ? ` ${report.untold.length} module(s) not yet converted left untold.` : '')
+    + (report.placesOnly?.length ? ` ${report.placesOnly.length} converted module(s) not told: only place(s) naming no module reach it.` : '')
     + (report.stillTypeChecks?.length ? ` ${new Set(report.stillTypeChecks.map((x) => x.user)).size} module(s) not told of ${report.stillTypeChecks.length} changed type(s) their uses still type-check against.` : '');
   return (telling.length ? `${telling.length} item${telling.length === 1 ? '' : 's'} changed in a way that tells; ${report.told.length} module(s) told.`
     : `${report.changed.length ? 'No changed item tells anyone (each one the pull request records as keeping its domain and range)' : report.conversion ? `${report.provider}'s conversion: no item's means changed, describing aside` : 'No item\'s means changed'}; ${report.told.length ? `${report.told.length} module(s) that hear of any change told.` : 'nobody is told.'}`) + untold;
