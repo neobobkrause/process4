@@ -42,4 +42,8 @@ Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (
   with it: `check` reads only `providers` and `orderFaults` from a set, so a set stale in its provider-dependent fields
   causes no disagreement; the nine modules failing check in notify's answer step each merged after a direct provider
   merged past their last pass, so they are probably real disagreements at the tip (unconfirmed until civicsmith is on 822).
+- **A restart that conflicts had no hand; a merge beside another was refused (12 Dec)** — civicsmith ARCH #89: `open` on
+  two jobs ready again after a block refused "merge by hand" and printed no text, though only the job's session may change
+  its files and none exists before `open`; and `merge` within a minute of another met GitHub's "Base branch was modified"
+  twice. Fixed: `open` prints the job's text with the merge as its first step; `merge` asks once more.
 

@@ -1954,9 +1954,9 @@
       "path": "process/areas/research-tool.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 4479,
+      "bytes": 4950,
       "header": null,
-      "lines": 45,
+      "lines": 49,
       "last_section": null,
       "homes": [
         {
@@ -2018,6 +2018,11 @@
           "subject": "**`p4 uses` said \"differs\" for every converted module",
           "line": 39,
           "key": "process/areas/research-tool.md§p4 uses said differs for every converted module"
+        },
+        {
+          "subject": "**A restart that conflicts had no hand; a",
+          "line": 45,
+          "key": "process/areas/research-tool.md§a restart that conflicts had no hand a"
         }
       ]
     },

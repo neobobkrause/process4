@@ -553,8 +553,8 @@ function printStoreNotices(ctx, pr, data) {
 // runs `open` to hand a restarted session its text, so advancing here lands the version before that session's fetch line
 // reads it, which `bringBaseIn` at test time cannot (the fetch line has already run). Done without the session's checkout,
 // as `open` moves none: the base is merged into the branch with a plain merge commit (git merge-tree, never a rebase or a
-// force, as bringBaseIn merges a base in) and pushed. Where the two do not merge cleanly nothing is changed and ARCH is
-// told to merge by hand. Already up to date, a pull request into main, or a drop's, is left as it is; a re-run is a no-op.
+// force, as bringBaseIn merges a base in) and pushed. Where the two do not merge cleanly nothing is changed and the job's
+// session is told to merge by hand, as its first step. Already up to date, a pull request into main, or a drop's, is left as it is; a re-run is a no-op.
 // Only a job branch is advanced (a work/ branch's base is left alone).
 function advanceOntoBase(ctx, pr) {
   const branch = pr.head?.ref || '';
@@ -573,7 +573,13 @@ function advanceOntoBase(ctx, pr) {
   const atBase = versionAt(baseTip);
   if (atBase !== null && atBase === versionAt(head)) return;
   const mt =git(['merge-tree', '--write-tree', head, baseTip], { cwd: ctx.root, allowFail: true });
-  if (mt.code !== 0) fail(`${branch} does not merge cleanly with ${baseRef}; merge ${baseRef} into the branch by hand, resolve, push, then open it again (the branch is left as it is)`);
+  // The hand is the job's own session: only a job changes its module's files, ARCH none, and until `open` prints the job's
+  // text there is no session to do it. So the text is still printed, this first step before it (civicsmith ARCH #89, 12 Dec:
+  // two jobs ready again after a block could not be opened, and no text said whose hand).
+  if (mt.code !== 0) {
+    ctx.log(`${branch} does not merge cleanly with ${baseRef} (the branch is left as it is). The job's session does this first, before anything in its text: merge ${baseRef} into ${branch} by hand, resolve the conflicts in its own module's files (one in any other file it reports to ARCH and stops), push, then start again from its fetch line.`);
+    return;
+  }
   const tree = mt.stdout.split('\n')[0].trim();
   const env = { GIT_AUTHOR_NAME: 'Claude', GIT_AUTHOR_EMAIL: 'noreply@anthropic.com', GIT_COMMITTER_NAME: 'Claude', GIT_COMMITTER_EMAIL: 'noreply@anthropic.com' };
   const made = git(['commit-tree', tree, '-p', head, '-p', baseTip, '-m', `Merge ${baseRef} into ${branch} at a restart (bring it onto the current version)`], { cwd: ctx.root, env });
@@ -1018,6 +1024,9 @@ export function merge(ctx, n) {
   };
   ask();
   if (refused && /status check .* is in progress/i.test(refused.words) && runEnds(ctx, pr.head.sha)) ask();
+  // GitHub's "Base branch was modified" where another merge into the base landed in the same moment: nothing of this pull
+  // request changed, so it is asked once more after a short wait (civicsmith, 12 Dec: 2511 and 2523, each merged on a re-run).
+  if (refused && /base branch was modified/i.test(refused.words)) { ctx.log('GitHub says the base branch was modified by another merge: asking once more'); ctx.wait(5000); ask(); }
   if (refused) fail(refused.thrown ? expected(refused.words) : `GitHub did not merge pull request ${n}: ${expected(refused.words)}`);
   ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
   if (module) unansweredBack(ctx, n, module);
