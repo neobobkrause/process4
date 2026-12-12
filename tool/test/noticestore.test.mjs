@@ -728,9 +728,10 @@ test('notify where the store counts an open job\'s notices: the open job is told
   assert.deepEqual(blockReasons(s.ctx, v), blockReasons(c.ctx, blockOn(c, 20)));
   const related = (p) => { p.out.length = 0; assert.equal(relatedCmd(p.ctx, 20), 0); return said(p.out); };
   assert.deepEqual(related(s), related(c));
-  // report waits as before; the same modules told, the same notice.arrived
-  assert.deepEqual(waiting(s), waiting(c));
-  assert.deepEqual(posted(s.svc, 'notice.arrived').map((e) => e.body), posted(c.svc, 'notice.arrived').map((e) => e.body));
+  // report, with no open job, waits in the same entry, marked untried: no test ran for it, and the store is told of no
+  // notice arrived for it until `notify --sweep` has tried it (notice-answer.test.mjs); orders' is the same notice.arrived
+  assert.deepEqual(waiting(s), waiting(c).map((w) => ({ ...w, untried: true })));
+  assert.deepEqual(posted(s.svc, 'notice.arrived').map((e) => e.body), posted(c.svc, 'notice.arrived').map((e) => e.body).filter((b) => b.module !== 'report'));
   // a run again: the store holds orders' notice carried and report's set whole; nothing is sent, nothing written
   const n = s.svc.posted.filter((e) => !['iface.record', 'notice.arrived', 'notify.done'].includes(e.kind)).length;
   s.out.length = 0; got.length = 0;
@@ -857,7 +858,8 @@ test('orphan (a): notify run again after the told job merged sends its retired s
   assert.match(s.out.join('\n'), /the job of orders \(pull request 20, merged\) holds the notice from dates \(pull request 7\) already/);
   assert.match(s.out.join('\n'), /report answered the notice from dates \(pull request 7\) already, in the store/);
   assert.equal(posted(s.svc, 'notice.arrived').length, arrived, 'the arrivals are sent again under their keys; report\'s is not sent');
-  assert.equal(s.svc.log.filter((e) => e.kind === 'notice.arrived' && JSON.parse(e.body).module === 'report').length, 1);
+  // (report had no open job: it waited untried, so no run sent a notice.arrived for it)
+  assert.equal(s.svc.log.filter((e) => e.kind === 'notice.arrived' && JSON.parse(e.body).module === 'report').length, 0);
 });
 
 test('where the store counts notices, an open job carrying another set of the notice than this run\'s: its count rises by one, it is messaged, and readers read the standing set', () => {
@@ -874,5 +876,5 @@ test('where the store counts notices, an open job carrying another set of the no
   const v = recordsOf(s.ctx, 20).jobBlock;
   assert.deepEqual([v.notice_seq, v.notices], [1, blockOn(c, 20).notices]);
   assert.deepEqual(blockReasons(s.ctx, v), blockReasons(c.ctx, blockOn(c, 20)));
-  assert.deepEqual(waiting(s), waiting(c));
+  assert.deepEqual(waiting(s), waiting(c).map((w) => ({ ...w, untried: true })));
 });

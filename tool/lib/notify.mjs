@@ -14,7 +14,7 @@ import { check } from './notice/check.mjs';
 import { relatedList } from './notice/related.mjs';
 import { parseBlock } from './github.mjs';
 import { jobBlockBodies, writeJobBlock, writeNotice } from './noticecomments.mjs';
-import { JOB, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, jobRecordOf, meaningsOf } from './round.mjs';
+import { JOB, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, jobRecordOf, meaningsOf, untried } from './round.mjs';
 import { jobNotices, noticeSeq, noticesUnanswered, testRecordOf } from './testrecord.mjs';
 import { recordStore } from './recordstore.mjs';
 import { isUsesPath, usesPath } from './usesfile.mjs';
@@ -22,7 +22,7 @@ import { loadConfig, readAt } from './config.mjs';
 import { sendNotices } from './jobevents.mjs';
 import { checkoutAt, clearUses, fillSide, fillSides, storeMode, usesReader } from './usesread.mjs';
 import { moduleDigests, sendRecord } from './ifacestore.mjs';
-import { answerReady, answerTold, answerer, sweepWaiting } from './noticeanswer.mjs';
+import { answerBudget, answerReady, answerer, sweepWaiting, takeSweepLock } from './noticeanswer.mjs';
 import { answersNotices, blockReasons, guardReason, jobView, noticeHeads, pointer, sendCarried, sendCleared, sendReasons, storeJob, storeNotices } from './noticestore.mjs';
 import { base as serviceBase, notRecorded, serviceView } from './stateservice.mjs';
 import { fail, git, run } from './util.mjs';
@@ -553,19 +553,19 @@ function sendRecords(ctx, pr, records) {
 // waiting-work entry, names their set (noticestore.mjs). Otherwise each told user's reasons go into its open job's block, or,
 // with no open job, into the notice comments on the merged pull request (noticecomments.mjs), and the waiting-work record
 // only names the notice, for the module's next job (build text 1b, command 11). Where the store counts an open job's notices,
-// a told module with no open job whose related tests pass on the tranche's newest commit is answered in the store, and the
-// waiting notices are swept the same way; one whose open job is ready with a standing pass is answered so too, by those tests
-// on its head merged into that commit, and told only where they do not pass (noticeanswer.mjs).
+// a told module whose open job is ready with a standing pass is answered in the store by its related tests on its head merged
+// into the tranche's newest commit, and told only where they do not pass; one with no open job is tested by no run of this
+// command: its waiting-work entry is marked untried, and `notify --sweep` tries it (noticeanswer.mjs).
 export function notifyCmd(ctx, n) {
   // Where the run's time went is said last, on standard error, whether it ends well or fails (times.mjs): the timer only
   // watches. A run killed by a signal says nothing: the command works without a pause in which a signal could be heard
   // (P4_TIMES=live says each part as it ends).
   times.begin({ say: ctx.timesTo });
-  // the answering of notices in the store (noticeanswer.mjs): one budget and one worktree for the run, the sweep last
-  const run = { answerer: null, tranche: null, states: null, answers: null };
+  // the answering of a ready job's notice in the store (noticeanswer.mjs): one budget for the run
+  const run = { answerer: null, work: null, states: null };
   try {
     const code = notifyRun(ctx, n, run);
-    sweep(ctx, n, run);
+    sweepPrompt(ctx, run);
     return code;
   } catch (e) {
     times.mark('up to the failure');
@@ -577,20 +577,54 @@ export function notifyCmd(ctx, n) {
   }
 }
 
-// The sweep (noticeanswer.mjs), where the store counts notices: the waiting notices of modules with no open job, other than
-// this merge's own, answered as the run's budget allows. What goes wrong here is said; the merge's own work is recorded.
-function sweep(ctx, n, run) {
+// What ARCH does next, as the lines `message the job of …` are, said last by every run: where the waiting work holds a notice
+// that waits untried for a module with no open job, how many such modules, and the pass that tries them. `run.work` is the
+// waiting work as this run wrote it and `run.states` the store's build states it read, where it did; else each is read here.
+// A store that cannot say is no reason to fail a run whose work is recorded: the line is then left out.
+function sweepPrompt(ctx, run) {
   try {
     const cfg = loadConfig(ctx.root) || {};
-    const tranche = run.tranche ?? cfg.tranche_branch;
-    if (!tranche || tranche === 'main' || !(run.answers ?? answersNotices(ctx, cfg))) return;
+    if (!cfg.tranche_branch || cfg.tranche_branch === 'main' || !answersNotices(ctx, cfg)) return;
+    const work = run.work ?? recordStore(ctx).readRecords().records['waiting-work']?.data?.work;
+    const held = (Array.isArray(work) ? work : []).filter(untried);
+    if (!held.length) return;
     const states = run.states ?? (serviceView(cfg, 'build-states', { open_job: true }, ctx.serviceCall ? { call: ctx.serviceCall } : {}) || {});
-    run.answerer ||= answerer(ctx, tranche);
-    sweepWaiting(ctx, run.answerer, { states, skip: (w) => Number(w.merged) === n });
+    const n = new Set(held.filter((w) => !states[w.module]?.open_job).map((w) => w.module)).size;
+    if (n) ctx.log(`${n} told module(s) wait to be tried: run p4 notify --sweep (in the background, unless one is running)`);
+  } catch { /* the line is left out */ }
+}
+
+// 11. notify --sweep: one pass over the told modules that wait to be tried (noticeanswer.mjs sweepWaiting): each module with
+// waiting notices in the store form and no open job has its related tests run once on the tranche's newest commit, for all its
+// waiting notices, within one budget for the pass. One pass at a time on a machine (takeSweepLock); a `notify <pr>` may run
+// beside it. Prints, in a few lines, how many modules it tried, answered and failed, and how many still wait.
+export function notifySweepCmd(ctx) {
+  const cfg = loadConfig(ctx.root) || {};
+  const tranche = cfg.tranche_branch;
+  if (!tranche || tranche === 'main') fail('notify --sweep: process.json names no tranche branch whose newest commit the waiting notices could be tried on');
+  if (!answersNotices(ctx, cfg)) fail("notify --sweep: the product's store does not count notices, so none waits to be tried: a waiting notice is its module's next job");
+  const lock = takeSweepLock(ctx);
+  times.begin({ say: ctx.timesTo });
+  let a = null;
+  try {
+    const states = serviceView(cfg, 'build-states', { open_job: true }, ctx.serviceCall ? { call: ctx.serviceCall } : {}) || {};
+    a = answerer(ctx, tranche);
+    const r = sweepWaiting(ctx, a, { states });
+    times.mark('the pass');
+    ctx.log(`notify --sweep: ${r.tried} module(s) tried: ${r.answered} answered in the store, ${r.failed} failed (each has work now: next-job hands out its told job)`);
+    if (r.late) ctx.log(`the time for the pass ran out (${Math.round(answerBudget(ctx) / 60000)} minute(s), P4_ANSWER_BUDGET_MS)`);
+    const held = r.held ? `; ${r.held} more wait(s) with an open job, tried once it ends` : '';
+    ctx.log(r.left ? `${r.left} told module(s) still wait to be tried: run p4 notify --sweep again${held}` : `no told module with no open job waits to be tried${held}`);
+    return 0;
   } catch (e) {
-    ctx.log(`the sweep of the waiting notices stopped: ${String(e?.message || e).split('\n')[0].slice(0, 200)}; they wait on`);
+    times.mark('up to the failure');
+    throw e;
+  } finally {
+    a?.close();
+    lock.release();
+    times.print();
+    times.end();
   }
-  if (run.answerer) times.mark('the sweep');
 }
 
 function notifyRun(ctx, n, run = {}) {
@@ -604,8 +638,10 @@ function notifyRun(ctx, n, run = {}) {
     return 0;
   }
   const { tranche, prs } = worked;
-  Object.assign(run, { tranche, states: worked.states, answers: worked.answers });
+  run.states = worked.states ?? null;
   let { told } = worked;
+  // the told modules with no open job that wait untried (the store form that counts notices, on a tranche branch)
+  let waits = new Set();
   // The store's side of the fan-out (build-plan redesign PR 4): each told user as a notice.arrived with its items and places,
   // then notify.done for the merge — a no-op where no state service is configured; not recorded, the command fails
   // (jobevents.mjs). Sent last, once the job blocks and the waiting work are written, so the store holds the fan-out owed
@@ -640,9 +676,8 @@ function notifyRun(ctx, n, run = {}) {
     const holding = told.filter(holds);
     for (const t of holding) ctx.log(`the job of ${t.module} (pull request ${held(t).carrier_job}, ${held(t).carrier}) holds the notice from ${t.from} (pull request ${n}) already`);
     told = told.filter((t) => !holding.includes(t));
-    // a told module with an open job is told in the store (its set sent first); one with none has its related tests run on the
-    // tranche's newest commit, and a pass answers the notice in the store: no set, no waiting work, no notice.arrived
-    // (noticeanswer.mjs). The rest, and a job that ended meanwhile, wait as before, their sets sent.
+    // a told module with an open job is told in the store (its set sent first); one with none, and one whose job ended
+    // meanwhile, waits untried, its set sent (below).
     const withJob = (t) => held(t)?.carrier === 'open' || !!worked.states?.[t.module]?.open_job;
     // A told module whose open job is ready with a standing pass (the owner's decision of 12 Dec 2026; noticeanswer.mjs
     // answerReady): the notice's related tests run on its head merged into the tranche's newest commit, and a pass answers the
@@ -662,12 +697,13 @@ function notifyRun(ctx, n, run = {}) {
     times.mark('the reasons sent to the store');
     const stillWait = new Set(toOpenJobsInStore(ctx, tranche, told.filter(withJob), n, sets, held, worked.states));
     told = told.filter((t) => !withJob(t) || stillWait.has(t));
+    // The two-step form (the owner's decision of 12 Dec 2026, option B; noticeanswer.mjs): no test is run here for a told
+    // module with no open job. Its set is sent and its waiting-work entry written, marked untried, and no notice.arrived is
+    // sent for it, so the store's machine does not move and no job is handed out for it: `notify --sweep` tries it, and
+    // sends the notice.arrived where its tests fail. (Off a tranche branch nothing could try it: it waits as before.)
     if (told.length && tranche && tranche !== 'main') {
-      run.answerer ||= answerer(ctx, tranche);
-      const answered = new Set(answerTold(ctx, n, told, run.answerer));
-      told = told.filter((t) => !answered.has(t));
-      all = all.filter((t) => !answered.has(t));
-      times.mark('the answers');
+      waits = new Set(told);
+      all = all.filter((t) => !waits.has(t));
     }
     put(sendReasons(ctx, n, told.filter((t) => !sets.has(`${t.from}:${t.module}`)), { heads }));
     // the sets of the modules that still wait: counted with the first sets sent, not with the job blocks (civicsmith,
@@ -686,7 +722,7 @@ function notifyRun(ctx, n, run = {}) {
   if (!told.length) return done();
   if (sets) {
     for (const from of [...new Set(told.map((t) => t.from))]) ctx.log(`the reasons of the notice from ${from} (pull request ${n}) are in the store, for ${told.filter((t) => t.from === from).length} told module(s) with no open job`);
-    told = told.map(({ uses, ...w }) => ({ ...w, ...pointer(w.from, n, sets.get(`${w.from}:${w.module}`)) }));
+    told = told.map((t) => { const { uses, ...w } = t; return { ...w, ...pointer(w.from, n, sets.get(`${w.from}:${w.module}`)), ...(waits.has(t) ? { untried: true } : {}) }; });
   } else {
     // The reasons first, on the merged pull request, one notice for each changed module; then the record that names them.
     for (const from of [...new Set(told.map((t) => t.from))]) {
@@ -703,9 +739,18 @@ function notifyRun(ctx, n, run = {}) {
   const store = recordStore(ctx);
   // A second run for the same merge rewrites its own entries and keeps every other; made to the record as it stands when it
   // is written (recordstore.mjs update), so entries another writer placed meanwhile stay.
-  const same = (w) => w.kind === 'notice' && Number(w.merged) === n && told.some((t) => t.module === w.module && t.from === w.from);
-  store.update('waiting-work', (had) => ({ ...had, work: [...(had.work || []).filter((w) => !same(w)), ...told] }), { did: sets ? `sent the reasons of the notices of pull request ${n} to the store` : `wrote the notices of pull request ${n} on GitHub` });
-  ctx.log(`waiting work: ${told.map((t) => `${t.module} (notice from ${t.from})`).join(', ')}; each waits for the module's next job`);
+  // An entry of an untried notice that the record holds already for the same set (its digest) stands as it is: one the pass
+  // marked failed is not made untried again by a run again, nor is one from before this form, whose module has work.
+  const mine = (w, t) => w.kind === 'notice' && Number(w.merged) === n && t.module === w.module && t.from === w.from;
+  const stands = (w) => waits.size > 0 && told.some((t) => t.untried && mine(w, t) && w.store === true && (w.digest ?? null) === (t.digest ?? null));
+  const same = (w) => told.some((t) => mine(w, t)) && !stands(w);
+  store.update('waiting-work', (had) => {
+    const kept = (had.work || []).filter((w) => !same(w));
+    const work = [...kept, ...told.filter((t) => !kept.some((w) => mine(w, t)))];
+    run.work = work;
+    return { ...had, work };
+  }, { did: sets ? `sent the reasons of the notices of pull request ${n} to the store` : `wrote the notices of pull request ${n} on GitHub` });
+  ctx.log(`waiting work: ${told.map((t) => `${t.module} (notice from ${t.from})`).join(', ')}; each waits ${waits.size ? 'to be tried' : "for the module's next job"}`);
   times.mark('waiting work');
   return done();
 }

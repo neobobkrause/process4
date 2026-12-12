@@ -177,7 +177,7 @@ function openJobsListHtml(mq) {
   const q = mq || {};
   const rows = [];
   for (const r of q.ready || []) {
-    if (r.verdict === 'merges') rows.push(jobRow(r.module, r.pr, 'ready', r.waited_min != null ? `ready ${r.waited_min} min; nothing holds it` : 'ready to merge'));
+    if (r.verdict === 'merges') rows.push(jobRow(r.module, r.pr, 'ready', r.waited_min != null ? `ready ${r.waited_min} min${r.free_min != null && r.free_min < r.waited_min ? `, free ${r.free_min} min` : ''}; nothing holds it` : 'ready to merge'));
     else rows.push(jobRow(r.module, r.pr, 'waiting', heldBy(r.held_by) ? `held by ${heldBy(r.held_by)}` : r.verdict));
   }
   for (const r of q.not_ready || []) {

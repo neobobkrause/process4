@@ -37,11 +37,11 @@ Part 2's other sections: 5, 9 in `02b-`, 10 in `02e-`.
 
 ## 4. When a module is `settled`, and when a round's jobs are done
 
-The tool decides both, because each has one right answer:
+The tool decides both, as each has one right answer:
 
-- A module is **`settled`** — out of the build plan — when, at the tranche's newest commit, it is converted (still so after any drop), its in-scope requirements met, a standing own-test pass at the tip, no unanswered notice, no open flaw, no open job or pending re-entry. A change-signal making one false takes it back into the plan (section 7; the decision record lists the signals). At the round boundary a frozen module (section 2) settles, or re-enters the plan where a signal was marked for it.
-- A module whose only work was a notice is out of the plan when its job records nothing to change and closes it unmerged. A flaw is finished by a merge, or by the job recording so and closing unmerged, which hands it back to ARCH — re-placed on another module, or given to the UX lane where the walks' document is wrong. A flaw handed back twice is not placed a third time; ARCH decides it as a design question (part 4, section 10).
-- A round's jobs are done when every module that had work is `settled`, frozen, or blocked on a matter no open job can clear; a blocked module's work carries to the next round, named in the account after it.
+- A module is **`settled`** — out of the build plan — when, at the tranche's newest commit, it is converted (still so after any drop), its in-scope requirements met, a standing own-test pass, no tried notice unanswered, no open flaw, no open job or pending re-entry. A change-signal making one false returns it to the plan (section 7; the decision record lists the signals). At the round boundary a frozen module (section 2) settles, or re-enters the plan where one was marked for it.
+- A module whose only work was a notice is out of the plan when its job records nothing to change and closes unmerged. A flaw is finished by a merge, or by the job recording so and closing unmerged, which hands it back to ARCH — re-placed on another module, or given to the UX lane where the walks' document is wrong. A flaw handed back twice is not placed again; ARCH decides it as a design question (part 4, section 10).
+- A round's jobs are done when every module that had work is `settled`, frozen, or blocked on a matter no open job can clear, and no notice waits untried; a blocked module's work carries to the next round, named in the account after it.
 
 ## 6. Module tests
 
