@@ -6,7 +6,7 @@ import { CONVERSION_MARK, JOB_MARK, RECORD_MARK, branch, close, fitReport, lates
 import { block, parseBlock } from '../lib/github.mjs';
 import { NOTICE_LIMIT, cutReason, writeNotice } from '../lib/noticecomments.mjs';
 import { mark } from '../lib/state.mjs';
-import { TEST_MARK, noticeAfterTests, recordNeed, recordStands } from '../lib/testrecord.mjs';
+import { TEST_MARK, jobNotices, noticeAfterTests, noticesUnanswered, recordNeed, recordStands } from '../lib/testrecord.mjs';
 import { usesOnly } from '../lib/testrun.mjs';
 import { MEANING_MARK, USES_MARK, jobBlockOf } from '../lib/round.mjs';
 import { Fail, git, parseArgs } from '../lib/util.mjs';
@@ -579,6 +579,52 @@ test('merge of a job refuses when a notice reached it after its tests ran', () =
   assert.deepEqual(gh.s.calls.filter((c) => c[0] === 'merge'), [['merge', pr.number, pr.head.sha]]);
 });
 
+// civicsmith, 12 Dec (contradiction, pull request 2412): notify wrote a notice into the job's block while merge waited after
+// its notice-count check, and GitHub merged the job. merge reads the job's notices again after every wait, and once merged,
+// puts a notice its tests did not answer back into waiting work, as close does.
+function racedJob() {
+  const root = product();
+  const gh = fakeGitHub();
+  converted(gh, ['dates', 'orders']);
+  const { ctx, out } = ctxFor(root, gh);
+  const f = join(root, 'ww.json');
+  writeFileSync(f, JSON.stringify({ work: [] }));
+  stateWrite(ctx, 'waiting-work', { _: [], create: true, from: f });
+  const pr = gh.createPR('o/product', { head: 'job/orders.1', base: 'tranche', draft: false });
+  const jb = gh.addComment('o/product', pr.number, block(JOB_MARK, { module: 'orders', work: ['R2', 'notice from dates (pull request 4)'], kind: 'ordinary', notice_seq: 1, notices: [{ from: 'dates', merged: 4 }] }));
+  gh.addComment('o/product', pr.number, block(TEST_MARK, { commit: pr.head.sha, notice_seq: 1, result: 'pass' }));
+  // notify's write of the notice of merge 9 into the block, as toOpenJobs makes it
+  const notice = () => gh.editComment('o/product', jb.id, block(JOB_MARK, { module: 'orders', work: ['R2', 'notice from dates (pull request 4)', 'notice from tax (pull request 9)'], kind: 'ordinary', notice_seq: 2, notices: [{ from: 'dates', merged: 4 }, { from: 'tax', merged: 9 }] }));
+  const ww = () => parseBlock(gh.s.comments.find((c) => c.body.includes(mark('waiting-work'))).body, mark('waiting-work')).data.work || [];
+  return { gh, ctx, out, pr, notice, ww };
+}
+
+test('merge reads the job\'s notices again after its waits: a notice that reached the job while it waited for the merge rate holds it', () => {
+  const { gh, ctx, out, pr, notice, ww } = racedJob();
+  gh.s.prs.push({ number: 50, state: 'closed', merged_at: '2026-11-20T09:59:30Z', head: { ref: 'job/dates/1' }, base: { ref: 'tranche' } });
+  const wait = ctx.wait;
+  ctx.wait = (ms) => { wait(ms); notice(); };
+  assert.throws(() => merge(ctx, pr.number), /a notice reached orders's job after its tests ran; it must run p4 test again/);
+  assert.match(out.join('\n'), /waiting 30 s since the last merge/);
+  assert.deepEqual(gh.s.calls.filter((c) => c[0] === 'merge'), [], 'GitHub is not asked');
+  assert.deepEqual(ww(), []);
+});
+
+test('merge puts back a notice that reached the job after its last read, before GitHub merged it: it waits for the module\'s next job', () => {
+  const { gh, ctx, out, pr, notice, ww } = racedJob();
+  // the write lands after merge's last read (the client's waits are over) and before GitHub merges
+  gh.mergePR = (slug, n, sha, title, before) => { before?.(); notice(); gh.s.calls.push(['merge', n, sha]); return { merged: true, sha: 'm'.repeat(40) }; };
+  assert.equal(merge(ctx, pr.number), 0);
+  assert.deepEqual(gh.s.calls.filter((c) => c[0] === 'merge'), [['merge', pr.number, pr.head.sha]]);
+  // the notice the tests answered (merge 4, at count 1) stays answered; merge 9's (count 2) goes back
+  assert.deepEqual(ww().map((w) => [w.module, w.kind, w.from, w.merged]), [['orders', 'notice', 'tax', 9]]);
+  assert.match(out.join('\n'), /merged pull request \d+ into tranche[\s\S]*waiting work: orders \(notice from tax, pull request 9\); pull request \d+ merged with tests that did not answer them, so they wait for orders's next job/);
+  // a run again of merge, the pull request merged, rewrites the same entry
+  Object.assign(pr, { state: 'closed', merged_at: '2026-11-20T10:01:00Z', merge_commit_sha: 'm'.repeat(40) });
+  assert.equal(merge(ctx, pr.number), 0);
+  assert.deepEqual(ww().map((w) => [w.module, w.from, w.merged]), [['orders', 'tax', 9]]);
+});
+
 test('merge prints GitHub\'s refusal', () => {
   const gh = fakeGitHub({ mergePR: () => ({ message: 'Required status check "module-tests" is expected.' }) });
   const { ctx } = ctxFor(product(), gh);
@@ -817,6 +863,22 @@ test('a test record stands for a later head that differs from its commit only in
   assert.equal(recordNeed(nothing, { kind: 'told' }).needed, true);
   assert.match(recordNeed(nothing, { kind: 'told' }, { nothing_to_change: 'nothing reaches orders' }).why, /found nothing to change \(nothing reaches orders\)/);
   assert.equal(recordNeed(nothing, { kind: 'told' }, { nothing_to_change: 'nothing reaches orders' }).needed, false);
+});
+
+test('the notices a job\'s tests did not answer: each counted above the test record and the job\'s record, by its own count or its place', () => {
+  const n = (from, merged, x = {}) => ({ from, merged, ...x });
+  // open wrote a (count 0 or less); b and c reached it after, counts 1 and 2 by their places
+  const jb = { work: ['notice from p (pull request 1)'], notice_seq: 2, notices: [n('a', 2), n('b', 3), n('c', 4)] };
+  const names = (l) => l.map((x) => x.from);
+  assert.deepEqual(names(noticesUnanswered({ notice_seq: 0 }, jb)), ['b', 'c']);
+  assert.deepEqual(names(noticesUnanswered({ notice_seq: 1 }, jb)), ['c']);
+  assert.deepEqual(noticesUnanswered({ notice_seq: 2 }, jb), []);
+  assert.deepEqual(names(noticesUnanswered(null, jb, { notice_needs_no_change: { notice_seq: 1 } })), ['c']);
+  assert.deepEqual(noticesUnanswered(null, jb, { notice_needs_no_change: { notice_seq: 2 } }), []);
+  // a work line of a block from before `notices` is the oldest; an entry that names its count (reasons rewritten) is read by it
+  assert.deepEqual(jobNotices(jb).map((x) => x.from), ['p', 'a', 'b', 'c']);
+  const rewritten = { ...jb, notice_seq: 3, notices: [n('a', 2, { seq: 3 }), n('b', 3), n('c', 4)] };
+  assert.deepEqual(names(noticesUnanswered({ notice_seq: 2 }, rewritten)), ['a', 'c']);
 });
 
 test('close --nothing-to-change: where the tool rewrites the module\'s uses file, it pushes it and marks the pull request ready with no test; otherwise it closes unmerged', () => {

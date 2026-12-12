@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Fail, git, makeGh, methodOf, parseArgs, splitHeaders, writePace } from '../lib/util.mjs';
 import { config, makeRepo, productFiles } from './helpers.mjs';
+import { makeGitHub } from '../lib/github.mjs';
 
 const answers = (...rs) => {
   const calls = [];
@@ -20,6 +21,22 @@ test('a rate-limit answer is waited on and tried again', () => {
   const gh = makeGh({ exec: e.exec, wait: (ms) => waits.push(ms), pace: () => {} });
   assert.deepEqual(gh(['api', 'x']), { ok: 1 });
   assert.deepEqual(waits, [60000]);
+});
+
+// merge's notice count is read again once the pacer's and a rate limit's waits are over, right before the merge is sent
+test('a request\'s `before` runs after each wait, right before it is sent; a throw there sends nothing', () => {
+  const line = [];
+  const e = answers({ code: 1, stderr: 'HTTP 403: API rate limit exceeded' }, { code: 0, stdout: '{"ok":1}' });
+  const gh = makeGh({ exec: (a) => { line.push('sent'); return e.exec(a); }, wait: () => line.push('waited'), pace: () => line.push('paced') });
+  assert.deepEqual(gh(['api', '-X', 'PUT', 'x'], { before: () => line.push('before') }), { ok: 1 });
+  assert.deepEqual(line, ['paced', 'before', 'sent', 'waited', 'paced', 'before', 'sent']);
+  line.length = 0;
+  assert.throws(() => gh(['api', '-X', 'PUT', 'x'], { before: () => { throw new Fail('a notice reached it'); } }), /a notice reached it/);
+  assert.deepEqual(line, ['paced']);
+  // the client's merge hands its `before` to the request
+  let handed = null;
+  makeGitHub((args, opts) => { handed = opts?.before; return { merged: true }; }).mergePR('o/r', 5, 'a'.repeat(40), 't', () => 'x');
+  assert.equal(handed(), 'x');
 });
 
 test('a write is tried up to four times again, then fails with GitHub\'s words', () => {

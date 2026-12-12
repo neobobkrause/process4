@@ -521,7 +521,8 @@ test('notify run again where an open job\'s block names another set than the one
   s.out.length = 0; s.w.line.length = 0;
   assert.equal(notifyCmd(s.ctx, 7), 0);
   const now = blockOn(s, 20);
-  assert.deepEqual(now.notices, good.notices);
+  // the rewritten entry names its count, so merge tells which notice a pass before it did not answer
+  assert.deepEqual(now.notices, [{ ...good.notices[0], seq: good.notice_seq + 1 }]);
   assert.equal(now.notice_seq, good.notice_seq + 1, 'the reasons differ, so a pass recorded before no longer stands');
   assert.deepEqual([now.work, now.uses, now.kind], [good.work, good.uses, good.kind]);
   assert.deepEqual(blockReasons(s.ctx, now), reasons);
@@ -551,7 +552,7 @@ test('notify run again where an open job\'s block names another set than the one
   assert.deepEqual(blockReasons(p.ctx, blockOn(p, n)), cut);
   p.out.length = 0;
   assert.equal(notifyCmd(p.ctx, 7), 0);
-  assert.deepEqual(blockOn(p, n).notices, [POINTER(whole)]);
+  assert.deepEqual(blockOn(p, n).notices, [{ ...POINTER(whole), seq: 1 }]);
   assert.equal(blockOn(p, n).notice_seq, 1);
   assert.deepEqual(blockReasons(p.ctx, blockOn(p, n)), whole);
   assert.match(p.out.join('\n'), new RegExp(`message the job of report \\(pull request ${n}\\): the reasons of the notice from dates \\(pull request 7\\) changed`));
@@ -714,8 +715,9 @@ test('notify where the store counts an open job\'s notices: the open job is told
   assert.equal(notifyCmd(c.ctx, 7), 0);
   assert.equal(notifyCmd(s.ctx, 7), 0);
   assert.deepEqual(s.w.line.filter((x) => x.startsWith('github ')), [], 'no write on GitHub');
-  // the merged pull request (its state and comments, once), and orders' job block once, to seed the count it had before the store counted
-  assert.deepEqual(got, ['getPR 7', 'comments 7', 'comments 20']);
+  // the merged pull request (its state and comments, once), orders' job block once, to seed the count it had before the store
+  // counted, and its state after the carry (a job GitHub merged before the store records it did not carry the notice)
+  assert.deepEqual(got, ['getPR 7', 'comments 7', 'comments 20', 'getPR 20']);
   assert.deepEqual(blockOn(s, 20), { module: 'orders', work: ['notice from dates (pull request 3)'], kind: 'told', uses: [{ module: 'dates', item: 'old' }] }, 'the block is not edited');
   const forOrders = blockOn(c, 20).notices[0];
   assert.deepEqual(posted(s.svc, 'notice.carried').map((e) => e.body), [{ job: 20, module: 'orders', notices: [{ from: 'dates', merged: 7 }], seq: 1 }]);
@@ -757,6 +759,60 @@ test('merge refuses a job whose tests ran before a notice the store counts, its 
   assert.throws(() => merge(s.ctx, 20), (e) => !/after its tests ran/.test(e.message) && /merge-queue/.test(e.message));
 });
 
+// civicsmith, 12 Dec (contradiction, pull request 2412), in the store form: a notice the store counts for the job after merge's
+// last read and before GitHub merged it goes back into waiting work, as close puts a plain close's back; notify run again
+// after a merged carrier that did not answer it tells the module again.
+test('merge in the store form: a notice the store counted for the job after merge\'s last read goes back to waiting work as its pointer', () => {
+  const s = product('answered');
+  assert.equal(notifyCmd(s.ctx, 7), 0);
+  s.gh.addComment('o/product', 20, block(TEST_MARK, testRecord(s, 1)));
+  s.gh.getPR('o/product', 20).draft = false;
+  // the store's merge queue lets it merge (this store does not answer the view)
+  const call = s.ctx.serviceCall;
+  s.ctx.serviceCall = (cfg, path, o) => (/\/merge-queue/.test(path) ? { ready: [{ pr: 20, verdict: 'merges' }], not_ready: [] } : call(cfg, path, o));
+  const second = reasonsSet(8, 'dates', 'orders', [{ module: 'dates', item: 'formatDay' }]);
+  const sha8 = git(['rev-parse', 'origin/tranche'], { cwd: s.root });
+  s.gh.mergePR = (slug, n, sha, title, before) => {
+    before?.();
+    // notify of merge 8 tells the open job in the store, after merge's last read
+    for (const ev of second.events) s.svc.call(null, '/p/proddy/events', { method: 'POST', body: ev });
+    s.svc.call(null, '/p/proddy/events', { method: 'POST', body: { key: 'c8', kind: 'notice.carried', body: { job: 20, module: 'orders', notices: [{ from: 'dates', merged: 8 }], seq: 2 } } });
+    return { merged: true, sha: sha8 };
+  };
+  s.out.length = 0;
+  assert.equal(merge(s.ctx, 20), 0);
+  const back = waiting(s).filter((w) => w.module === 'orders');
+  assert.deepEqual(back, [{ module: 'orders', kind: 'notice', ...pointer('dates', 8, { reasons: second.count, digest: second.digest }) }], 'merge 8\'s notice, as its pointer; merge 7\'s, answered at count 1, is not put back');
+  assert.match(s.out.join('\n'), /waiting work: orders \(notice from dates, pull request 8\); pull request 20 merged with tests that did not answer them, so they wait for orders's next job/);
+});
+
+test('notify in the store form: a job GitHub merged before the store records it does not carry the notice; it waits for the next job', () => {
+  const s = product('answered');
+  Object.assign(s.gh.getPR('o/product', 20), { state: 'closed', merged_at: '2026-11-20T10:30:00Z', closed_at: '2026-11-20T10:30:00Z' });
+  assert.equal(notifyCmd(s.ctx, 7), 0);
+  assert.match(s.out.join('\n'), /the job of orders \(pull request 20\) ended while the notice from dates was told it; it waits for its next job/);
+  assert.deepEqual(waiting(s).map((w) => [w.module, w.from, w.merged]).sort(), [['orders', 'dates', 7], ['report', 'dates', 7]]);
+});
+
+test('notify run again after the told job merged with tests from before the notice: the job does not hold it, and the module is told again', () => {
+  const s = product('answered');
+  assert.equal(notifyCmd(s.ctx, 7), 0);
+  // its tests ran before the store counted the notice (count 0), and it merged so
+  s.gh.addComment('o/product', 20, block(TEST_MARK, testRecord(s, 0)));
+  Object.assign(s.gh.getPR('o/product', 20), { state: 'closed', merged_at: '2026-11-20T10:30:00Z', closed_at: '2026-11-20T10:30:00Z' });
+  s.svc.call(null, '/p/proddy/events', { method: 'POST', body: { key: 'm20', kind: 'job.merged', body: { pr: 20 } } });
+  assert.equal(s.svc.s.notice_reasons['7:dates:orders'], undefined, 'the merge retired orders\' set');
+  s.out.length = 0;
+  assert.equal(notifyCmd(s.ctx, 7), 0);
+  const text = s.out.join('\n');
+  assert.match(text, /the job of orders \(pull request 20, merged\) did not answer the notice from dates \(pull request 7\): its tests ran before the notice reached it/);
+  assert.doesNotMatch(text, /orders \(pull request 20, merged\) holds the notice/);
+  const w = waiting(s).find((x) => x.module === 'orders');
+  assert.deepEqual([w.from, w.merged, w.store], ['dates', 7, true]);
+  assert.ok(s.svc.s.notice_reasons['7:dates:orders']?.complete, 'its set is sent again, whole');
+  // with tests from after it, the merged job holds it (the orphan test above)
+});
+
 test('a plain close puts the store\'s notices back in the waiting work; a hand write of the waiting work that takes a store notice out tells the store, which retires its set', () => {
   const s = product('answered');
   assert.equal(notifyCmd(s.ctx, 7), 0);
@@ -783,10 +839,14 @@ test('a plain close puts the store\'s notices back in the waiting work; a hand w
   assert.deepEqual(posted(t.svc, 'notice.cleared'), []);
 });
 
+const testRecord = (p, seq) => ({ commit: p.gh.getPR('o/product', 20).head.sha, notice_seq: seq, scope: 'related', why: 'w', modules: ['orders'], files: [], passed: 1, failed: 0, result: 'pass', fails_total: 0, written: '2026-11-20T10:00Z' });
+
 test('orphan (a): notify run again after the told job merged sends its retired set no more; a notice answered in the store is not told again', () => {
   const s = product('answered');
   assert.equal(notifyCmd(s.ctx, 7), 0);
   const send = (kind, body) => s.svc.call(null, '/p/proddy/events', { method: 'POST', body: { key: `${kind}:${JSON.stringify(body)}`, kind, body } });
+  // its tests ran after the notice (notice 1 in the store): it answered it
+  s.gh.addComment('o/product', 20, block(TEST_MARK, testRecord(s, 1)));
   send('job.merged', { pr: 20 });
   assert.equal(s.svc.s.notice_reasons['7:dates:orders'], undefined, 'the merge retired orders\' set');
   send('notice.answered', { pr: 7, provider: 'dates', module: 'report', commit: 'a'.repeat(40), files: [], passed: true, count: 0 });

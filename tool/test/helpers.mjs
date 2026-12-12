@@ -65,7 +65,8 @@ export function fakeGitHub(over = {}) {
     },
     markReady: (slug, n) => { gh.getPR(slug, n).draft = false; },
     convertToDraft: (slug, n) => { s.calls.push(['draft', n]); gh.getPR(slug, n).draft = true; },
-    mergePR: (slug, n, sha) => { s.calls.push(['merge', n, sha]); return { merged: true, sha: 'm'.repeat(40) }; },
+    // `before` runs right before the request is sent, as the real client runs it after its waits (github.mjs)
+    mergePR: (slug, n, sha, title, before) => { before?.(); s.calls.push(['merge', n, sha]); return { merged: true, sha: 'm'.repeat(40) }; },
     comments: (slug, n) => [...(s.earlier.find((p) => p.number === n)?.comments ?? []), ...s.comments.filter((c) => c.on === n)],
     addComment: (slug, n, body) => { const c = { id: s.nextComment++, on: n, body, created_at: s.time, updated_at: s.time }; s.comments.push(c); return c; },
     editComment: (slug, id, body) => { const c = s.comments.find((x) => x.id === id); if (!c) return null; c.body = body; c.updated_at = s.time; return c; },

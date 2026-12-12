@@ -99,7 +99,8 @@ export function makeProduct({ clock, home = tmpdir(), convertedModules = MODULES
     markReady: (slug, n) => { const pr = gh.getPR(slug, n); pr.draft = false; checks.set(pr.head.sha, 'success'); },
     runsForHead: (slug, sha) => (checks.has(sha) ? [{ id: sha, name: 'module-tests', head_sha: sha, status: 'completed', conclusion: checks.get(sha), created_at: clock.iso() }] : []),
     rerunRun: (slug, id) => { const pr = gh.s.prs.find((p) => p.head.sha === id && p.state === 'open'); if (pr) checks.set(id, verdictNow(pr)); return !!pr; },
-    mergePR: (slug, n, sha) => {
+    mergePR: (slug, n, sha, title, before) => {
+      before?.();
       gh.s.calls.push(['merge', n, sha]);
       const pr = gh.getPR(slug, n);
       if (!pr || pr.state !== 'open') return { merged: false, message: 'Pull Request is not open' };

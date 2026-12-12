@@ -15,7 +15,7 @@ import { relatedList } from './notice/related.mjs';
 import { parseBlock } from './github.mjs';
 import { jobBlockBodies, writeJobBlock, writeNotice } from './noticecomments.mjs';
 import { JOB, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, jobRecordOf, meaningsOf } from './round.mjs';
-import { noticeSeq, testRecordOf } from './testrecord.mjs';
+import { jobNotices, noticeSeq, noticesUnanswered, testRecordOf } from './testrecord.mjs';
 import { recordStore } from './recordstore.mjs';
 import { isUsesPath, usesPath } from './usesfile.mjs';
 import { loadConfig, readAt } from './config.mjs';
@@ -172,7 +172,8 @@ function runReader(dirA, input, n, part, name) {
 // stands), and `notices` naming it by provider and merged pull request. The block's kind stays as it is. Also:
 // - no repeats: a told user whose job pull request, open, merged, or closed with its nothing-to-change record, already
 //   names the notice in its block's `notices` has it; nothing more is written for it (a plain close answered nothing, and
-//   `close` put its notices back in the waiting work: the owner's decision of 11 December 2026);
+//   `close` put its notices back in the waiting work: the owner's decision of 11 December 2026). A job merged or closed so
+//   has it only where its tests, or its record, answered it (endedAnswers): one that reached it while merge waited did not;
 // - a job block stays under the size of one comment, and the notice always goes in: its reasons lose their before and
 //   after, then the block's earlier ones too, and where they still do not fit they spill into further comments on the
 //   job's pull request (noticecomments.mjs jobBlockBodies), never collapsing to the whole module's tests;
@@ -198,7 +199,9 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs, sets = null) {
     // A block that names the notice in `notices`, or in its work lines (a told job opened from waiting work, before
     // `open` wrote `notices`), holds it, whatever the pull request's state.
     const holds = (p) => p.state === 'open' || !!p.merged_at || !!jobRecordOf(commentsOf(p))?.data?.nothing_to_change;
-    const holder = mine.find((p) => holds(p) && (names(blockOf(p), t) || (blockOf(p)?.data.work || []).includes(workLine(t))));
+    const naming = mine.filter((p) => holds(p) && (names(blockOf(p), t) || (blockOf(p)?.data.work || []).includes(workLine(t))));
+    const holder = naming.find((p) => p.state === 'open' || endedAnswers(commentsOf(p), t, n));
+    if (!holder) for (const p of naming) unanswered(ctx, t, n, p.number, p.merged_at ? 'merged' : 'closed');
     if (holder) {
       if (sets && holder.state === 'open') {
         const hb = blockOf(holder);
@@ -208,7 +211,8 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs, sets = null) {
         // set it named was copied from cut comments): the pointer is rewritten to the standing set, and, as the reasons
         // differ, the notice count rises by one, so a pass recorded for the earlier reasons no longer stands for these.
         if (mine && set && mine.digest !== set.digest) {
-          const entry = pointer(t.from, n, set);
+          // the entry names its count, so merge tells which notice a pass before it did not answer (testrecord.mjs)
+          const entry = { ...pointer(t.from, n, set), seq: noticeSeq(hb.data) + 1 };
           const data = { ...hb.data, notice_seq: noticeSeq(hb.data) + 1, notices: hb.data.notices.map((x) => (x === mine ? entry : x)) };
           const { uses: heldUses, ...rest } = data;
           const undo = writeJobBlock(ctx.gh, ctx.slug, holder.number, jobBlockBodies((uses) => ({ ...rest, uses }), hb.words, heldUses || [], []).bodies, commentsOf(holder));
@@ -256,6 +260,19 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs, sets = null) {
   return rest;
 }
 
+// Whether a job that ended (merged, or closed finding nothing to change), its pull request's `comments`, answered the notice
+// from `t.from` of merge `n`: its block names it and its tests or its record answered it (testrecord.mjs noticesUnanswered);
+// or, one the store alone counted (above the block's count), its tests or its record answered a count above the block's.
+function endedAnswers(comments, t, n) {
+  const block = jobBlockOf(comments)?.data;
+  const record = testRecordOf(comments)?.data;
+  const jr = jobRecordOf(comments)?.data;
+  const it = (x) => x.from === t.from && Number(x.merged) === n;
+  if (jobNotices(block).some(it)) return !noticesUnanswered(record, block, jr).some(it);
+  return Math.max(Number(record?.notice_seq) || 0, Number(jr?.notice_needs_no_change?.notice_seq) || 0) > noticeSeq(block);
+}
+const unanswered = (ctx, t, n, job, how) => ctx.log(`the job of ${t.module} (pull request ${job}, ${how}) did not answer the notice from ${t.from} (pull request ${n}): its tests ran before the notice reached it, so it does not hold it`);
+
 // Where the store counts an open job's notices (noticestore.mjs answersNotices; process/research/notice-answer-design-12dec.md
 // §2, §3): no job block is edited. `held(t)` is the store's head of the told module's set, read once before any set was sent
 // (noticeHeads), and `states` the store's build states with each module's open job (GET /build-states?open_job=on):
@@ -296,7 +313,9 @@ function toOpenJobsInStore(ctx, base, told, n, sets, held, states) {
     const seq = countOf(job) + 1;
     sendCarried(ctx, job, t.module, [pointer(t.from, n, set)], { seq, did: `told pull request ${job} of the notice from ${t.from}` });
     const now = storeJob(ctx, cfg, job);
-    if (now.state !== 'open' || !(now.notices || []).some((x) => x.from === t.from && Number(x.merged) === n)) {
+    // GitHub's state too: a job GitHub merged before the store records it took the carry, and merge may have read before it
+    const gp = ctx.gh.getPR(ctx.slug, job);
+    if (now.state !== 'open' || !(now.notices || []).some((x) => x.from === t.from && Number(x.merged) === n) || gp?.state !== 'open' || gp?.merged_at) {
       ctx.log(`the job of ${t.module} (pull request ${job}) ended while the notice from ${t.from} was told it; it waits for its next job`);
       rest.push(t);
       continue;
@@ -605,9 +624,21 @@ function notifyRun(ctx, n, run = {}) {
     for (const t of answered) ctx.log(`${t.module} answered the notice from ${t.from} (pull request ${n}) already, in the store`);
     told = told.filter((t) => !answered.includes(t));
     all = told;
+    // A carrier that ended holds it only where its tests, or its record, answered it (endedAnswers, read on GitHub).
     const ended = (h) => h && (h.carrier === 'merged' || (h.carrier === 'closed' && h.carrier_nothing_to_change));
-    for (const t of told.filter((x) => ended(held(x)))) ctx.log(`the job of ${t.module} (pull request ${held(t).carrier_job}, ${held(t).carrier}) holds the notice from ${t.from} (pull request ${n}) already`);
-    told = told.filter((t) => !ended(held(t)));
+    const answeredBy = new Map();
+    const holds = (t) => {
+      const h = held(t);
+      if (!ended(h)) return false;
+      const k = h.carrier_job;
+      if (!answeredBy.has(k)) answeredBy.set(k, ctx.gh.comments(ctx.slug, k));
+      if (endedAnswers(answeredBy.get(k), t, n)) return true;
+      unanswered(ctx, t, n, k, h.carrier);
+      return false;
+    };
+    const holding = told.filter(holds);
+    for (const t of holding) ctx.log(`the job of ${t.module} (pull request ${held(t).carrier_job}, ${held(t).carrier}) holds the notice from ${t.from} (pull request ${n}) already`);
+    told = told.filter((t) => !holding.includes(t));
     // a told module with an open job is told in the store (its set sent first); one with none has its related tests run on the
     // tranche's newest commit, and a pass answers the notice in the store: no set, no waiting work, no notice.arrived
     // (noticeanswer.mjs). The rest, and a job that ended meanwhile, wait as before, their sets sent.
