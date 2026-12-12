@@ -66,8 +66,9 @@ test('a notice after the pass, and a block ended, read the mark and the head', (
   const blocked = [decl(), charter(), opened(1, 5, 'orders'), head(1, 5, A), run(2, 5, A), ev(3, 'job.blocked', { pr: 5, by: 'dates', why: 'x' })];
   // the build states name who blocks a module held blocked on a provider, and no one once the block ends (the tool's round
   // entry names it: an entry blocked with no `by` is ARCH's own block; civicsmith machinery-producers, 12 Dec)
-  assert.equal(buildStates(fold(blocked)).orders.blocked_by, 'dates');
-  assert.equal('blocked_by' in buildStates(fold([...blocked, ev(4, 'job.unblocked', { pr: 5 })])).orders, false);
+  assert.equal(buildStates(fold(blocked), { blocker: true }).orders.blocked_by, 'dates');
+  assert.equal('blocked_by' in buildStates(fold(blocked)).orders, false); // not asked for: the answer is the one it was
+  assert.equal('blocked_by' in buildStates(fold([...blocked, ev(4, 'job.unblocked', { pr: 5 })]), { blocker: true }).orders, false);
   assert.equal(bs(fold([...blocked, ev(4, 'job.unblocked', { pr: 5 })]), 'orders'), 'in-progress');
   assert.equal(bs(fold([...blocked, ready(4, 5), ev(5, 'job.unblocked', { pr: 5 })]), 'orders'), 'ready-to-merge');
 });

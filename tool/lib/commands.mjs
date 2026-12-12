@@ -1354,7 +1354,7 @@ const hex = (t) => createHash('sha256').update(t).digest('hex');
 function storeAnswer(ctx, cfg) {
   const read = (name) => serviceView(cfg, name, {}, { call: ctx.serviceCall });
   try {
-    const states = read('build-states');
+    const states = serviceView(cfg, 'build-states', { blocked_by: true }, { call: ctx.serviceCall }); // each blocked module's blocker named (round.mjs followStore)
     const plan = read('build-plan');
     return { states: states && typeof states === 'object' ? states : {}, frontier: plan?.frontier || null, holders: Array.isArray(plan?.slots?.holders) ? plan.slots.holders : null };
   } catch (e) {
