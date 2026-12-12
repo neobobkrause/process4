@@ -23,7 +23,7 @@ import { relatedList } from './notice/related.mjs';
 import { loadReader } from './notice/ts.mjs';
 import { serviceReadRecords, serviceWriteRecord } from './stateservice.mjs';
 import { usesPath, usesText } from './usesfile.mjs';
-import { storeUses, usesReader } from './usesread.mjs';
+import { storeMode, storeUses, usesReader } from './usesread.mjs';
 import { blobId } from './usesstore.mjs';
 import { Fail, fail, git, now } from './util.mjs';
 
@@ -85,9 +85,10 @@ const toldMap = (told) => new Map(told.map((t) => [`${t.from} -> ${t.module}`, t
 const named = (t) => [...new Set(t.uses.flatMap((r) => [r.item, r.mock, r.outside, r.orderFault].filter(Boolean)))].join(', ') || 'no item';
 
 /** (b) One merge's notices, worked out both ways (`both`: from -> mergeNotices' answer, or { error }), compared. */
-function compareNotices(n, both) {
+function compareNotices(n, both, [first, second] = ['reading the files', 'reading the store']) {
   const { files, store } = both;
   if (files.error || store.error) {
+    if (first !== 'reading the files') return [`pull request ${n}: its notices could not be worked out ${files.error && store.error ? 'either way' : files.error ? first : second} (${files.error || store.error})`];
     return files.error === store.error ? [`pull request ${n}: its notices could not be worked out either way (${files.error})`]
       : [`pull request ${n}: its notices ${files.error ? `could not be worked out from the files (${files.error})` : 'were worked out from the files'}, ${store.error ? `not from the store (${store.error})` : 'and from the store'}`];
   }
@@ -95,9 +96,9 @@ function compareNotices(n, both) {
   const out = [];
   for (const k of [...new Set([...f.keys(), ...s.keys()])].sort()) {
     const a = f.get(k), b = s.get(k);
-    if (!b) out.push(`pull request ${n}: ${k.split(' -> ')[1]} is told of ${k.split(' -> ')[0]} reading the files, not reading the store`);
-    else if (!a) out.push(`pull request ${n}: ${k.split(' -> ')[1]} is told of ${k.split(' -> ')[0]} reading the store, not reading the files`);
-    else if (JSON.stringify(a.uses) !== JSON.stringify(b.uses)) out.push(`pull request ${n}: what ${a.module} is told of ${a.from} differs (the files: ${named(a)}; the store: ${named(b)})`);
+    if (!b) out.push(`pull request ${n}: ${k.split(' -> ')[1]} is told of ${k.split(' -> ')[0]} ${first}, not ${second}`);
+    else if (!a) out.push(`pull request ${n}: ${k.split(' -> ')[1]} is told of ${k.split(' -> ')[0]} ${second}, not ${first}`);
+    else if (JSON.stringify(a.uses) !== JSON.stringify(b.uses)) out.push(`pull request ${n}: what ${a.module} is told of ${a.from} differs (${first.replace(/^reading /, '')}: ${named(a)}; ${second.replace(/^reading /, '')}: ${named(b)})`);
   }
   return out;
 }
@@ -112,7 +113,63 @@ function bothWays(work) {
 }
 const same = (both) => JSON.stringify(both.files) === JSON.stringify(both.store);
 
+/**
+ * uses verify --reads [--merges N]: notify's two ways of reading the uses in store mode, compared over the last N merged pull
+ * requests into the tranche branch (default 5), on a product in store mode (process/research/notify-algorithm-12dec.md,
+ * "Built"). Each merge's notices are worked out twice, nothing posted (mergeNotices), both from the store:
+ * - as before 12 Dec 2026: the whole set of every module whose rows name a changed module (`noticeSets: 'whole'`), no cache
+ *   on this machine, a reading process for the facts and another for the notices;
+ * - as notify now reads: the rows the notice can use alone, the places that name no one module through this machine's
+ *   cache, one reading process.
+ * The told modules and each one's reasons are compared, as part (b) compares the files and the store. It reads git, GitHub
+ * and the store and writes nothing: no record (part (a), the related tests and the checks are not run), no event; only this
+ * machine's cache is filled, as a notify fills it. A merge during which the store's sets changed is worked out again, twice at
+ * most, as the two ways would then have read different sets. Each difference is printed and the command exits 1.
+ */
+function readsVerify(ctx, a) {
+  const merges = a.merges === undefined ? MERGES : Number(a.merges);
+  if (!Number.isInteger(merges) || merges < 1) fail('say --merges <a count>');
+  const { cfg: svcCfg, product } = serviceCfg(ctx);
+  if (!storeMode(ctx)) fail('uses verify --reads compares the two ways notify reads the store\'s sets: this product\'s uses data is not held in its store alone');
+  const { branch, tip } = migrationTip(ctx, svcCfg);
+  const gh = readOnly(ctx.gh);
+  const ways = { whole: { noticeSets: 'whole', usesCache: false, oneReader: false }, rows: {} };
+  const way = (name) => ({ ...ctx, gh, log: () => {}, timesTo: () => {}, usesFrom: 'store', ...ways[name] });
+  const prs = gh.allPRs(ctx.slug, branch).filter((p) => p.base?.ref === branch && p.merged_at && p.merge_commit_sha)
+    .sort((x, y) => (x.merged_at < y.merged_at ? 1 : x.merged_at > y.merged_at ? -1 : y.number - x.number)).slice(0, merges);
+  const setsOf = () => JSON.stringify(Object.entries(usesIndexOrFail(ctx, svcCfg, 'nothing is compared').modules || {}).map(([m, e]) => [m, e.set]).sort());
+  const diffs = [];
+  let toldInAll = 0;
+  for (const pr of prs) {
+    let both = null;
+    let held = false;
+    for (let i = 0; i < 3 && !held; i += 1) {
+      const before = setsOf();
+      both = {};
+      for (const name of ['whole', 'rows']) {
+        try { both[name] = mergeNotices(way(name), pr.number, pr, {}); } catch (e) { if (!(e instanceof Fail)) throw e; both[name] = { error: e.message }; }
+      }
+      held = setsOf() === before;
+    }
+    if (!held) { diffs.push(`pull request ${pr.number}: the store's sets changed each time its notices were worked out, so the two ways read different sets: run it again once nothing is sent`); continue; }
+    const found = compareNotices(pr.number, { files: both.whole, store: both.rows }, ['reading the whole sets', 'reading the rows alone']);
+    diffs.push(...found);
+    const told = both.rows.told || [];
+    toldInAll += told.length;
+    ctx.log(`pull request ${pr.number}: ${both.rows.conversion ? 'a conversion\'s merge, which tells no one' : `${told.length} told module(s), ${told.reduce((k, t) => k + (t.uses || []).length, 0)} reason(s)`}: ${found.length ? `${found.length} difference(s)` : 'the same reading the whole sets and reading the rows alone'}`);
+  }
+  ctx.log(`uses verify --reads at ${branch} ${tip.slice(0, 10)} (${product}): ${prs.length} merge(s), ${toldInAll} told module(s) in all, each merge's notices worked out from the whole sets (as before 12 Dec 2026) and from the rows alone (this machine's cache, one reading process)`);
+  if (diffs.length) {
+    for (const d of diffs) ctx.log(`  differs: ${d}`);
+    ctx.log(`${diffs.length} difference(s) between the two ways of reading: tell PROCESS, and run notify with P4_USES_CACHE=off and P4_ONE_READER=off meanwhile`);
+    return 1;
+  }
+  ctx.log('no difference: who is told, and every reason, is the same both ways; nothing is written');
+  return 0;
+}
+
 export function usesVerify(ctx, a) {
+  if (a.reads) return readsVerify(ctx, a);
   // --modules: the named modules alone, part (a) only unless --merges is given; such a check records nothing, so only a check
   // of every module lets uses migrate --mark record the migration (the owner's decision of 9 Dec, with PROCESS's guard)
   const merges = a.merges === undefined ? (a.modules === undefined ? MERGES : 0) : Number(a.merges);

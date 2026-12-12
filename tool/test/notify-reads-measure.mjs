@@ -58,6 +58,10 @@ for (let m = 0; m < MODULES; m++) {
   w(`src/${id}/index.mjs`, `${imports.map((p) => `import * as ${p.replace('-', '_')} from '../${p}/index.mjs';`).join('\n')}\nexport const x = 1;\n`);
   const data = { module: id, providers: [], uses: [], outside: [], orderFaults: [], copies: [], packages: [] };
   if (m) for (let k = Math.max(1, Math.round(sizes[m] * scale)); k > 0; k--) { const [list, x] = entry(m); data[list].push(x); }
+  // every third module imports the changed module's module object (as 159 of civicsmith's 203 modules have theirs imported by
+  // some module), at a line that is no `export *`: with a new plain name of the changed module, the read of before 12 Dec 2026
+  // fell back to whole sets
+  if (m % 3 === 1) data.uses.push({ provider: name(0), item: '*', itemKind: 'module', type: 'import', route: 'direct', standard: true, where: [{ file: `src/${id}/index.mjs`, line: 1 }] });
   data.providers = [...new Set(data.uses.map((u) => u.provider))];
   files[id] = data;
 }
@@ -75,7 +79,8 @@ const loaded = Math.round(performance.now() - t0);
 
 const changed = 'mod-000';
 const items = Array.from({ length: CHANGED }, (_, i) => `item${i * 7}`);
-const facts = () => [{ module: changed, telling: items, handles: [], through: false, fresh: [] }];
+let fresh = [];
+const facts = () => [{ module: changed, telling: items, handles: [], through: false, fresh }];
 function measure(what, sides, ctxMore = {}) {
   const tally = { rows: { asks: 0, bytes: 0, ms: 0 }, module: { asks: 0, bytes: 0, ms: 0 }, other: { asks: 0, bytes: 0, ms: 0 } };
   const call = (cfg, p, o = {}) => {
@@ -98,6 +103,22 @@ function measure(what, sides, ctxMore = {}) {
 console.log(`a synthetic product: ${MODULES} modules, ${rows} rows in their current sets (${(bytes / 1048576).toFixed(0)} MB sent), loaded in ${(loaded / 1000).toFixed(0)} s; ${changed} changed in ${CHANGED} of its 30 items`);
 measure(OLD ? 'before (the tool at its old commit)' : 'before (each side\'s set read whole)', oldSides ?? storeSides, OLD ? {} : { noticeSets: 'whole' });
 measure('after (the rows alone)', storeSides);
+// a new plain name of the changed module beside its changed items (process/research/notify-algorithm-12dec.md, change A)
+fresh = ['brandNewName'];
+if (OLD) measure('a new plain name, before (the tool at its old commit)', oldSides);
+measure('a new plain name, after (the rows alone)', storeSides);
+fresh = [];
+// this machine's cache of the places that name no one module (change B): cold, then warm, then warm with one set replaced
+const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'p4-reads-measure-cache-'));
+measure('with the cache, cold', storeSides, { usesCacheDir: cache });
+measure('with the cache, warm', storeSides, { usesCacheDir: cache });
+{
+  const m = name(MODULES - 1);
+  const data = { ...files[m], outside: [...files[m].outside, { rule: 'R1', file: 'src/new.mjs', line: 2, mayRefer: ['*'] }] };
+  for (const e of branchSet(m, { branch: null, commit: 'c'.repeat(40), data, store: true }).events) svc.call(null, '/p/measure/events', { method: 'POST', body: e });
+}
+measure('with the cache, warm, one module\'s set replaced since', storeSides, { usesCacheDir: cache });
+fs.rmSync(cache, { recursive: true, force: true });
 svc.o.noNarrow = true;
 measure('this tool, a store from before the narrow question', storeSides);
 fs.rmSync(root, { recursive: true, force: true });

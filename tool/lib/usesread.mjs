@@ -17,12 +17,13 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { loadConfig } from './config.mjs';
-import { readUses, sameUses, transitiveReach, usesPath, writeUses } from './usesfile.mjs';
+import { readUses, sameUses, starExportAt, transitiveReach, usesPath, writeUses } from './usesfile.mjs';
 import { readStoreUses, selectUses, storeRowsNaming, targetUses } from './usesstore.mjs';
 import { base, serviceView } from './stateservice.mjs';
 import { Fail, git } from './util.mjs';
 import { mark, note } from './times.mjs';
 import { reassemble, rowNames, usesRows } from '../../service/src/usesrows.mjs';
+import { anyPlace, usesCache } from './usescache.mjs';
 
 const MARK = new WeakMap();
 
@@ -130,14 +131,14 @@ const sideOf = (at) => (at.pr != null && at.side ? { pr: at.pr, side: at.side } 
  * With `each`, nothing is kept here: each module's data (or null) is handed to `each(module, data)` as its question (ASK
  * modules) is answered, each module once, and the caller keeps what it needs of it, so no more than one question's sets are
  * held at a time (a product's every set together ran ARCH's machine out of memory, 9 Dec); the answer is then the modules
- * handed, in that order.
+ * handed, in that order. `each` is also given, third, the set as the store answered it ({ set: its id, rows }), where it has one.
  */
 export function storeUses(ctx, modules, at = {}, { each = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const call = { call: ctx.serviceCall, timeoutMs: WHOLE_TIMEOUT };
   const out = new Map();
   const given = [];
-  const give = each ? (m, d) => { if (!out.has(m)) { out.set(m, true); given.push(m); } each(m, d); } : (m, d) => out.set(m, d);
+  const give = each ? (m, d, raw = null) => { if (!out.has(m)) { out.set(m, true); given.push(m); } each(m, d, raw); } : (m, d) => out.set(m, d);
   const what = (ms) => `${ms.slice(0, 3).join(', ')}${ms.length > 3 ? ' and more' : ''}`;
   // a read, so asked once more where the store did not answer: about 1 in 20 of the largest sets' reads came back as a server
   // error on 9 Dec, the next read of the same set whole
@@ -171,9 +172,9 @@ export function storeUses(ctx, modules, at = {}, { each = null } = {}) {
       // the question's sets put together first, then handed on (a failure of the caller's `each` is its own, not the store's)
       const sets = [];
       for (const [m, e] of Object.entries(got.sets)) {
-        try { sets.push([m, reassemble(e.head, got.rows[m] || [])]); } catch (err) { throw storeUnread(new Error(`its set could not be put together again (${err.message})`), m); }
+        try { sets.push([m, reassemble(e.head, got.rows[m] || []), { set: e.set, rows: got.rows[m] || [] }]); } catch (err) { throw storeUnread(new Error(`its set could not be put together again (${err.message})`), m); }
       }
-      for (const [m, d] of sets) give(m, d);
+      for (const [m, d, raw] of sets) give(m, d, raw);
       for (const m of got.none) give(m, null);
       missing.push(...got.missing);
     }
@@ -319,6 +320,67 @@ export function fillSides(ctx, sides, { seeds, all = false, facts = null }) {
   return targetUses(ctx, sides.map((s) => ({ dir: s.dir, commit: s.at.commit, tree: s.tree })), seeds);
 }
 
+// A module's whole current set is read for its places that name no one module, in place of the question across every
+// module, where the sets this machine lacks hold no more rows than this in all, in no more modules than one question names.
+const CACHE_READ_ROWS = 40000;
+
+/**
+ * The places outside the standard that name no one module (`*`, `^`, or no mayRefer) of every module's current set, as
+ * GET /uses/rows?names=*,^&kinds=outside answers them ([{ module, set, row }]), read through this machine's cache
+ * (usescache.mjs) where one is kept: a module whose current set (`idx`, the store's index, read by this run) has an entry
+ * is answered from it; the rest are read from the store and kept. Few lacking: each one's current set whole (its rows as the
+ * store answers them, the places among them picked by the service's own naming of a row, usesrows.mjs rowNames). Many, as
+ * on a first run: the one question across every module, as before; of its answer each module is kept whose set stood the
+ * same before and after the question and whose every row is of that set. `ask` is that question (() -> rows). Null where a
+ * lacking module's current set is no longer the index's (the caller reads as it does where a set changed). With no cache,
+ * the question as before.
+ */
+function anyPlaces(ctx, cfg, call, idx, ask, { pr = null } = {}) {
+  const cache = usesCache(ctx, cfg);
+  if (!cache) return ask();
+  const current = idx.modules || {};
+  const out = [];
+  const lacking = [];
+  for (const m of Object.keys(current).sort()) {
+    const rows = cache.get(m, current[m].set);
+    if (rows) for (const row of rows) out.push({ module: m, set: current[m].set, row });
+    else lacking.push(m);
+  }
+  const said = () => note(`the places that name no one module: ${Object.keys(current).length - lacking.length} module(s) from this machine's cache, ${lacking.length} read from the store`);
+  if (!lacking.length) { said(); return out; }
+  // (`ctx.usesCacheReadRows`, a test's: another bound, so that a small product meets the question across every module too)
+  if (lacking.length <= ASK && lacking.reduce((n, m) => n + (Number(current[m].rows) || 0), 0) <= (ctx.usesCacheReadRows ?? CACHE_READ_ROWS)) {
+    let changed = false;
+    storeUses(ctx, lacking, {}, {
+      each: (m, data, raw) => {
+        if (!raw || raw.set !== current[m].set) { changed = true; return; }
+        const rows = raw.rows.filter(anyPlace);
+        cache.put(m, raw.set, rows);
+        for (const row of rows) out.push({ module: m, set: raw.set, row });
+      },
+    });
+    if (changed) return null;
+    said();
+    return out;
+  }
+  const rows = ask();
+  // kept only where the set is known to be the one the rows are of: it stood the same before and after the question
+  let now = null;
+  try { now = serviceView(cfg, 'uses', {}, call)?.modules || {}; } catch { now = null; }
+  if (now) {
+    const by = new Map();
+    const mixed = new Set();
+    for (const x of rows) {
+      if (x.set !== current[x.module]?.set) { mixed.add(x.module); continue; }
+      if (!by.has(x.module)) by.set(x.module, []);
+      by.get(x.module).push(x.row);
+    }
+    for (const m of lacking) if (!mixed.has(m) && now[m]?.set === current[m].set) cache.put(m, current[m].set, by.get(m) || []);
+  }
+  said();
+  return rows;
+}
+
 /**
  * notify in store mode (`sides`: the product written out before and after the merge of pull request at.pr, each { dir,
  * tree, at }): every uses file git wrote out is taken away, and the modules whose uses the notice must read are found from
@@ -346,8 +408,13 @@ export function storeSides(ctx, sides, seeds, { all = false, facts = null } = {}
   const [B, A] = sides;
   const pr = A.at.pr;
   for (const s of sides) clearUses(s.dir, s.tree.cfg);
-  let idx;
-  try { idx = serviceView(cfg, 'uses', {}, call) || {}; } catch (e) { throw storeUnread(e, `the notice of pull request ${pr}`); }
+  const index = () => { try { return serviceView(cfg, 'uses', {}, call) || {}; } catch (e) { throw storeUnread(e, `the notice of pull request ${pr}`); } };
+  let idx = index();
+  const asBefore = ctx.noticeSets === 'whole';
+  // what changed is read from the code first (a reader's run of many seconds: notify.mjs readFacts), and the index again
+  // after it, so that the sets the rows are then compared with are those current when the rows are read
+  let what = null;
+  if (!all && !asBefore && idx.caps?.narrow_rows && typeof facts === 'function') { what = facts(); idx = index(); }
   // the modules the merge replaced, and their set on each side (null: none); every other module is its current set both sides
   const replaced = new Map();
   for (const [m, list] of Object.entries(idx.past || {})) {
@@ -358,7 +425,6 @@ export function storeSides(ctx, sides, seeds, { all = false, facts = null } = {}
   const ids = [...new Set(sides.flatMap((s) => s.tree.modules.map((m) => m.id)))];
   const held = { before: ids.filter((m) => hasOn(m, 'before')).sort(), after: ids.filter((m) => hasOn(m, 'after')).sort() };
   const total = new Set([...held.before, ...held.after]).size;
-  const asBefore = ctx.noticeSets === 'whole';
   // each side's sets of the modules written into its folder as they arrive, a question at a time (putFiles), never all held
   const putSide = (s, modules, side) => putFiles(ctx, s.dir, s.tree.cfg, modules, { pr, side }, (m) => hasOn(m, side));
   // the modules' whole sets written into both folders: a module the merge replaced from each side; any other, its current
@@ -387,8 +453,7 @@ export function storeSides(ctx, sides, seeds, { all = false, facts = null } = {}
   // a module with no set on a side is read from its code there, re-exports included (as targetUses follows them)
   const lacking = ids.filter((m) => sides.some((s, i) => s.tree.byId.has(m) && !hasOn(m, i === 0 ? 'before' : 'after')));
   const extra = lacking.some((m) => !hasOn(m, 'before') && !hasOn(m, 'after')) ? lacking : [];
-  if (!asBefore && idx.caps?.narrow_rows && typeof facts === 'function') {
-    const what = facts(); // (a timed run: the reader's own part, notify.mjs readFacts)
+  if (what && idx.caps?.narrow_rows) {
     // a new name the gathered tables answer: the notice reads every module's uses, so every set is read, once
     if (what.some((f) => (f.fresh || []).some((x) => /^[a-z]+:/.test(x)))) return everySet();
     const got = narrowSides(ctx, cfg, call, sides, seeds, what, { idx, replaced, hasOn, held, total, pr, extra, indexOf, reachOf, put });
@@ -405,7 +470,10 @@ export function storeSides(ctx, sides, seeds, { all = false, facts = null } = {}
   const rowsNaming = (names) => {
     const want = new Set(names);
     let rows;
-    try { rows = storeRowsNaming(cfg, call, names, { kinds, ...large }); } catch (e) { throw storeUnread(e, `the notice of pull request ${pr}`); }
+    const asked = () => storeRowsNaming(cfg, call, names, { kinds, ...large });
+    // (the places that name no one module: through this machine's cache where the store pages by bytes; selectUses reads only
+    // the places of that answer, and a set that changed meanwhile leaves the question as it was)
+    try { rows = large.cap && names.length === 2 && names[0] === '*' && names[1] === '^' ? anyPlaces(ctx, cfg, call, idx, () => asked().filter((x) => x.row?.k === 'outside')) ?? asked() : asked(); } catch (e) { throw storeUnread(e, `the notice of pull request ${pr}`); }
     return [...rows, ...local.filter((x) => kinds.includes(x.row.k) && rowNames(x.row).some((n) => want.has(n.name)))];
   };
   const { selected } = selectUses({ seeds, extra, rowsNaming, indexOf, reachOf });
@@ -475,10 +543,13 @@ export function narrowFile(module, rows, cleared = false) {
  * The modules the merge replaced are read whole, each side's set (`put`); every other module with any such row is written
  * into both folders as a uses file of those rows alone (narrowFile). Read whole all the same: a module whose rows cannot say
  * whether its file marks what each use does with a value (`value`), where an item changed only inside kinds told member by
- * member (the notice reads that of the whole file), and one with a part of an entry missing. Null, for every selected
- * module's set to be read whole as before (storeSides), where a changed module has a new plain name and some module imports
- * its module object (`*`): a name may then resolve anew through an `export *`, which the notice works out from every use of
- * that name through the handing module (notice.mjs resolvesAnew); and where a set changed while its rows were read.
+ * member (the notice reads that of the whole file), and one with a part of an entry missing.
+ * - where a changed module has a new plain name (a name may then resolve anew through an `export *`: notice.mjs
+ *   resolvesAnew): each import of its module object (`*`), and, hop by hop, of each module that hands it on by an `export *`
+ *   (read at the import's places in the two folders, as the notice reads them): every use and mock row naming that module, and,
+ *   as it is then told of as a changed module is, its places outside the standard, its order faults and its place among the
+ *   earlier modules of a `*` or `^` place (said in the answer's `narrow.handing`).
+ * Null, for every selected module's set to be read whole as before (storeSides), where a set changed while its rows were read.
  */
 function narrowSides(ctx, cfg, call, sides, seeds, facts, { idx, replaced, hasOn, held, total, pr, extra, indexOf, reachOf, put }) {
   const fail = (e) => { throw e instanceof SetChanged ? e : storeUnread(e, `the notice of pull request ${pr}`); };
@@ -494,19 +565,26 @@ function narrowSides(ctx, cfg, call, sides, seeds, facts, { idx, replaced, hasOn
   try {
     // the modules the merge replaced: each side's set whole, now; of their rows, those that decide what else is asked for
     const signals = [];
+    const ownUses = new Map(); // a replaced module -> its uses of a module object (`*`), either side
     const own = [...replaced.keys()].sort();
     for (const [s, side] of [[sides[0], 'before'], [sides[1], 'after']]) {
       storeUses(ctx, own.filter((m) => hasOn(m, side)), { pr, side }, {
-        each: (m, data) => {
+        each: (m, data, raw) => {
           if (!hasOn(m, side)) return;
           if (!data) { rmSync(join(s.dir, usesPath(s.tree.cfg, m)), { force: true }); return; }
           writeUses(s.dir, m, data, { cfg: s.tree.cfg });
-          if (isObj(data)) for (const row of usesRows(data).rows) if (handsOn(row) || relabelOf(row)) signals.push({ module: m, row });
+          // (read whole here already: where it is the module's current set, its places that name no one module are kept)
+          if (raw && raw.set === idx.modules?.[m]?.set) usesCache(ctx, cfg)?.put(m, raw.set, raw.rows.filter(anyPlace));
+          if (!isObj(data)) return;
+          for (const row of usesRows(data).rows) if (handsOn(row) || relabelOf(row)) signals.push({ module: m, row });
+          ownUses.set(m, [...(ownUses.get(m) || []), ...(Array.isArray(data.uses) ? data.uses : []).filter((u) => isObj(u) && u.item === '*')]);
         },
       });
     }
     // a changed module's changed items, and what is under them; the handle kinds; its module object where it has a new plain name
-    const stars = [];
+    const trees = [sides[1].tree, sides[0].tree]; // as the notice reads an `export *` line: after first (notice.mjs resolvesAnew)
+    const handing = new Set(); // the modules that hand a changed module's names on by `export *`, and those that hand those on
+    const everyUse = new Map(); // a handing module -> every use and mock row naming it (asked once)
     for (const f of facts) {
       if (!seedSet.has(f.module)) continue;
       const plain = (f.fresh || []).filter((x) => !/[.#:]/.test(x));
@@ -516,15 +594,66 @@ function narrowSides(ctx, cfg, call, sides, seeds, facts, { idx, replaced, hasOn
       for (let i = 0; i < under.length; i += UNDER) got.push(...ask([f.module], { kinds: ['use', 'mock', 'copy'], under: under.slice(i, i + UNDER) }));
       for (let i = 0; i < items.length; i += ITEMS) got.push(...ask([f.module], { kinds: ['use', 'mock', 'copy'], items: items.slice(i, i + ITEMS) }));
       for (const x of got) keep(x);
-      if (plain.length) stars.push(...[...got, ...signals].filter((x) => handsOn(x.row) && x.row.v.provider === f.module && x.row.v.item === '*'));
+      if (!plain.length) continue;
+      // A new plain name may resolve anew through a module that hands the changed module's names on by `export *` (notice.mjs
+      // resolvesAnew): the notice follows each import of the module object (`*`) that stands at an `export *` line, hop by
+      // hop, and for each module that hands on so reads every use of the new names through it (as its provider, or by a
+      // route through it), then tells of that module as of a changed one. So, hop by hop: the rows importing the module
+      // object (asked above by the item `*`; of a handing module, among every use row naming it), each tried at its places
+      // as the notice tries it (starExportAt, the same code on the same two folders); and of each module that hands on,
+      // every use and mock row naming it (a route's item is the middle module's, not the name used, so no question by item
+      // holds them all), its places outside the standard and order faults (asked with the changed modules', below), and its
+      // place among the earlier modules of a `*` or `^` place. A module whose importing rows cannot be put together (a part
+      // missing) is taken as handing on: more rows are read, never fewer.
+      const mine = new Set(); // as resolvesAnew's handsOn, for this changed module
+      const todo = [f.module];
+      while (todo.length) {
+        const p = todo.shift();
+        const rows = p === f.module ? got : everyUseOf(p);
+        for (const m of starExporters(rows, p)) {
+          if (m === f.module || mine.has(m)) continue;
+          mine.add(m); handing.add(m); todo.push(m);
+        }
+      }
     }
-    if (stars.length) return null;
-    // the places outside the standard and the order faults that name a changed module
-    const named = ask([...seedSet].sort(), { kinds: ['outside', 'order-fault'] });
+    // (hoisted: declared as functions so the loop above reads top to bottom)
+    function everyUseOf(m) {
+      if (!everyUse.has(m)) {
+        const rows = ask([m], { kinds: ['use', 'mock'] });
+        for (const x of rows) keep(x);
+        everyUse.set(m, rows);
+      }
+      return everyUse.get(m);
+    }
+    // the modules with an import of `p`'s module object at an `export *` line, among `rows` and the sets the merge replaced
+    function starExporters(rows, p) {
+      const isStar = (v) => isObj(v) && v.provider === p && v.item === '*' && v.type === 'import';
+      const at = (where) => (Array.isArray(where) ? where : []).some((w) => isObj(w) && starExportAt(trees, w));
+      const out = new Set();
+      const cut = new Map(); // `${module}|${i}` -> { n, seen, hit } of an entry cut into parts
+      for (const x of rows) {
+        if (replaced.has(x.module) || x.row.k !== 'use' || !isStar(x.row.v)) continue;
+        if (x.row.p == null) { if (at(x.row.v.where)) out.add(x.module); continue; }
+        const k = `${x.module}|${x.row.i}`;
+        if (!cut.has(k)) cut.set(k, { module: x.module, n: x.row.n, seen: new Set(), hit: false });
+        const c = cut.get(k);
+        c.seen.add(x.row.p);
+        if (at(x.row.v.where)) c.hit = true;
+      }
+      for (const c of cut.values()) if (c.hit || c.seen.size !== c.n) out.add(c.module);
+      for (const [m, uses] of ownUses) if (uses.some((u) => isStar(u) && at(u.where))) out.add(m);
+      return out;
+    }
+    const tellers = [...new Set([...seedSet, ...handing])];
+    // the places outside the standard and the order faults that name a changed module (or one that hands its new names on)
+    const named = ask([...tellers].sort(), { kinds: ['outside', 'order-fault'] });
     for (const x of named) keep(x);
     // the places that may refer to any earlier module, or to the module's own providers
-    const earlier = (u) => seeds.filter((m) => m !== u && indexOf(m) >= 0 && indexOf(m) < indexOf(u));
-    for (const x of ask(['*', '^'], { kinds: ['outside'] })) {
+    const earlier = (u) => tellers.filter((m) => m !== u && indexOf(m) >= 0 && indexOf(m) < indexOf(u));
+    // (through this machine's cache where one is kept, usescache.mjs: the same rows, of the sets the index names)
+    const any = anyPlaces(ctx, cfg, call, idx, () => ask(['*', '^'], { kinds: ['outside'] }));
+    if (!any) throw new SetChanged('a set this machine lacked');
+    for (const x of any) {
       const before = earlier(x.module);
       if (!before.length) continue;
       const ns = rowNames(x.row).map((n) => n.name);
@@ -544,7 +673,7 @@ function narrowSides(ctx, cfg, call, sides, seeds, facts, { idx, replaced, hasOn
     }
     // where a module is read from its code: the rows that hand a changed module on, hop by hop
     if (extra.length) {
-      const names = new Set([...seeds, ...extra]);
+      const names = new Set([...tellers, ...extra]);
       const asked = new Set();
       for (;;) {
         const now = [...names].filter((n) => !asked.has(n)).sort();
@@ -590,7 +719,7 @@ function narrowSides(ctx, cfg, call, sides, seeds, facts, { idx, replaced, hasOn
     if (rest.length) note(`reading the uses of ${rest.length} module(s) whole …`);
     const written = new Set([...own.filter((m) => hasOn(m, 'before') || hasOn(m, 'after')), ...files.keys(), ...put(rest)]);
     const only = [...new Set([...own, ...files.keys(), ...rest])].sort();
-    return { only, store: [...written].sort(), files: [], total, held, narrow: { rows: [...files.keys()].sort(), whole: [...new Set([...own, ...rest])].sort() } };
+    return { only, store: [...written].sort(), files: [], total, held, narrow: { rows: [...files.keys()].sort(), whole: [...new Set([...own, ...rest])].sort(), handing: [...handing].sort() } };
   } catch (e) {
     if (!(e instanceof SetChanged)) throw e;
     for (const s of sides) clearUses(s.dir, s.tree.cfg);

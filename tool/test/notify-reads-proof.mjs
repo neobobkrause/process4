@@ -6,6 +6,8 @@
 // - `whole`: the sets of the modules whose rows name a changed module, each side's set read for itself (as the tool read them
 //   before the rows alone were read: `ctx.noticeSets === 'whole'`);
 // - `narrow`: the rows the notice can use alone, asked narrowly (`under`, `items`, `hands`) of a store that says narrow_rows;
+// - `cached`: the narrow way with this machine's cache of the places that name no one module (usescache.mjs), one folder
+//   for the whole run, so most changes find most sets kept and read the rest;
 // - `old-store`: the same tool against a store from before the narrow question (its caps do not say narrow_rows);
 // - `old-tool`, where P4_OLD_TOOL names a checkout of the tool from before (its tool/ and service/ folders): that tool's
 //   storeSides against this store, and every answer this store gave it the same, byte for byte, as its own store's answers.
@@ -56,8 +58,13 @@ export function storeOf(make, files, replaced) {
 const told = (r) => JSON.stringify(r.told);
 const changed = (r) => JSON.stringify({ changed: r.changed, stillTypeChecks: r.stillTypeChecks ?? null });
 
+// One folder of this machine's cache (usescache.mjs) for every change of a run: a set's id names its content, so an entry
+// written for one change answers every later change whose store holds the same set, and only the sets a change's own
+// entries make new are read again (as on a product, where a merge replaces a set or two).
+export const cacheDir = path.join(cfgRoot, 'uses-cache');
+
 function viaStore({ before, after, provider, named, svc, mode, sides = storeSides }) {
-  const ctx = { root: cfgRoot, serviceCall: svc.call, ...(mode === 'whole' ? { noticeSets: 'whole' } : {}), log: () => {} };
+  const ctx = { root: cfgRoot, serviceCall: svc.call, ...(mode === 'whole' ? { noticeSets: 'whole' } : {}), ...(mode === 'cached' ? { usesCacheDir: cacheDir } : {}), log: () => {} };
   const side = (dir, s) => ({ dir, tree: loadTree(dir), at: { pr: PR, side: s } });
   const both = [side(before, 'before'), side(after, 'after')];
   // what changed, read from the code alone in folders with no uses file (as notify's reader reads it, notify.mjs readFacts)
@@ -160,7 +167,7 @@ export function compare(product, change, injected) {
     c.changes += 1;
     c.told += want.told.length;
     c.reasons += want.told.reduce((n, t) => n + t.reasons.length, 0);
-    for (const mode of ['whole', 'narrow', 'old-store']) {
+    for (const mode of ['whole', 'narrow', 'cached', 'old-store']) {
       const svc = storeOf(memoryStore, files, replaced);
       if (mode === 'old-store') svc.o.noNarrow = true;
       const got = viaStore({ before, after, provider, named, svc, mode });
@@ -174,7 +181,15 @@ export function compare(product, change, injected) {
           c.asked[k] = (c.asked[k] ?? 0) + 1;
         }
         // every question for uses rows by item is narrowed (a place outside the standard and an order fault are asked whole)
-        if (got.target.narrow && svc.reads.some((x) => /^GET \/uses\/rows/.test(x) && /kinds=[^&]*use/.test(x) && !/(under|items|hands)=/.test(x))) diffs.push(`${where}: a rows question by item that is not narrow`);
+        // (but of a module that hands a changed module's new names on: every use row naming it)
+        const handing = got.target.narrow?.handing ?? [];
+        if (got.target.narrow && svc.reads.some((x) => /^GET \/uses\/rows/.test(x) && /kinds=[^&]*use/.test(x) && !/(under|items|hands)=/.test(x) && !new URLSearchParams(x.split('?')[1]).get('names').split(',').every((n) => handing.includes(n)))) diffs.push(`${where}: a rows question by item that is not narrow`);
+      }
+      if (mode === 'cached') {
+        // the places that name no one module: asked across every module only where many sets are lacking
+        if (!got.target.narrow && got.target.only !== null) diffs.push(`${where} cached: the rows alone were not read`);
+        c.cachedAsks = (c.cachedAsks ?? 0) + svc.reads.filter((x) => /^GET \/uses\/rows/.test(x) && /^[*^,]+$/.test(new URLSearchParams(x.split('?')[1]).get('names'))).length;
+        c.cachedSetReads = (c.cachedSetReads ?? 0) + svc.reads.filter((x) => /^GET \/uses\/module/.test(x) && !/[?&](pr|limit)=/.test(x)).length;
       }
       if (got.again) c.again += 1;
       if (told(got.r) !== told(want)) diffs.push(`${where} ${mode}: told ${told(got.r).slice(0, 300)} | folders ${told(want).slice(0, 300)}`);
@@ -211,6 +226,115 @@ export function compare(product, change, injected) {
   }
 }
 
+// ---- a new plain name of a changed module (usesread.mjs narrowSides; notice.mjs resolvesAnew) ----
+// The proof products' own changes add no name that a module hands on by `export *`, so each case is made here on a recorded
+// change: the provider gains an exported function after the change; a later module holds an import of its module object at a
+// line that is an `export *` (a file of the folders written for it) or at one that is not; other modules use the new name
+// through that module, as its provider and by a route through it, and hold places outside the standard and an order fault
+// that name it. Each case through the whole sets and through the rows alone, against the folders' notice, byte for byte.
+export const NEW_CASES = ['reached', 'not reached', 'reached, two hops', 'reached, the handing module replaced by the merge', 'reached, the import cut into parts', 'two changed modules'];
+const STAR_FILE = 'p4-proof-export-star.txt'; // line 1 is no export, line 2 is `export *`
+const NEW_NAME = 'brandNewName', NEW_NAME_2 = 'otherNewName';
+const addName = (dir, module, name) => {
+  const f = path.join(dir, module, 'src/index.mjs');
+  if (!fs.existsSync(f)) return false;
+  fs.appendFileSync(f, `\n/**\n * A name the module did not have before.\n * @returns {number}\n */\nexport function ${name}() { return 1; }\n`);
+  return true;
+};
+
+export function compareNew(product, change, kind) {
+  const { base, before, after } = buildTrees(change);
+  const key = `${product} (a new name: ${kind})`;
+  const c = counts[key] ||= { changes: 0, skipped: 0, told: 0, reasons: 0, compared: 0, narrow: 0, fellBack: 0, handing: 0, resolved: 0, telling: 0, asked: {} };
+  const where = `${key} ${change.series}/${change.id}`;
+  try {
+    const named = (change.meaning ?? []).map((x) => ({ found: 'named', ...x }));
+    const tb0 = loadTree(before);
+    const ids = tb0.modules.map((m) => m.id);
+    const files = Object.fromEntries(ids.map((m) => [m, readUses(before, m, { cfg: tb0.cfg })]).filter(([, d]) => d));
+    const order = ids.filter((m) => files[m]);
+    const later = order.slice(order.indexOf(change.provider) + 1);
+    const two = kind === 'two changed modules';
+    if (!files[change.provider] || later.length < (two ? 5 : 4)) { c.skipped += 1; return; }
+    const providers = two ? [change.provider, later[0]] : [change.provider];
+    const names = two ? [NEW_NAME, NEW_NAME_2] : [NEW_NAME];
+    for (const dir of [before, after]) fs.writeFileSync(path.join(dir, STAR_FILE), '// the names a module hands on\nexport * from \'./elsewhere.mjs\';\n');
+    if (!providers.every((p, i) => addName(after, p, names[i]))) { c.skipped += 1; return; }
+    const add = (m, k, x) => { files[m] = { ...files[m], [k]: [...(files[m][k] ?? []), x] }; };
+    const star = (provider, line, more = {}) => ({ provider, item: '*', itemKind: 'module', type: 'import', route: 'direct', standard: true, where: [place(STAR_FILE, line)], ...more });
+    const use = (provider, item, file, more = {}) => ({ provider, item, itemKind: 'function', type: 'call', route: 'direct', standard: true, value: 'whole', where: [place(file, 3)], ...more });
+    const rest = two ? later.slice(1) : later;
+    const [h, u1, u2, u3] = rest;
+    const reached = kind !== 'not reached';
+    // the module that hands the provider on (or only imports its module object), and the uses of the new name through it
+    const cut = kind === 'reached, the import cut into parts';
+    add(h, 'uses', star(change.provider, reached && !cut ? 2 : 1, cut ? { where: [...Array.from({ length: 1500 }, (_, i) => ({ file: `src/big/part-${i % 40}.mjs`, line: i + 1, in: `aFunctionWithAName${i}` })), place(STAR_FILE, 2)] } : {}));
+    add(u1, 'uses', use(h, NEW_NAME, 'src/through.mjs'));
+    add(u2, 'uses', use(order[0] === h ? order[1] : order[0], `${NEW_NAME}.part`, 'src/by-route.mjs', { route: { via: h, item: 'somethingElse' } }));
+    add(u2, 'outside', { rule: 'R1', file: 'src/names-it.mjs', line: 4, mayRefer: [h] });
+    add(u3, 'outside', { rule: 'R6', file: 'src/providers.mjs', line: 5, mayRefer: ['^'] });
+    add(u3, 'outside', { rule: 'R1', file: 'src/any.mjs', line: 6, mayRefer: ['*'] });
+    add(order[0], 'orderFaults', { provider: h, item: 'x', module: h, file: 'src/fault.mjs', line: 7 });
+    if (kind === 'reached, two hops') {
+      add(u1, 'uses', star(h, 2));
+      add(u3, 'uses', use(u1, NEW_NAME, 'src/second-hop.mjs'));
+      add(u3, 'outside', { rule: 'R1', file: 'src/names-second.mjs', line: 8, mayRefer: [u1] });
+    }
+    if (two) {
+      // the second changed module, handed on by another module, its new name used through that one
+      add(u2, 'uses', star(providers[1], 2));
+      add(u3, 'uses', use(u2, NEW_NAME_2, 'src/through-second.mjs'));
+    }
+    const tb = loadTree(before), ta = loadTree(after);
+    const replaced = Object.fromEntries(providers.map((p) => [p, usesData(ta, p, C1)]));
+    if (kind === 'reached, the handing module replaced by the merge') replaced[h] = { ...files[h], uses: [...files[h].uses] };
+    for (const [dir, t] of [[before, tb], [after, ta]]) {
+      for (const m of ids) {
+        const data = dir === after && replaced[m] ? replaced[m] : files[m];
+        const file = path.join(dir, usesPath(t.cfg, m));
+        if (data) fs.writeFileSync(file, usesText(data)); else fs.rmSync(file, { force: true });
+      }
+    }
+    const want = providers.map((p) => notice(loadTree(before), loadTree(after), p, { named }));
+    const resolves = want.flatMap((r) => r.told.flatMap((t) => t.reasons)).filter((r) => r.changes.some((x) => / now reaches it through a re-export$/.test(x))).length;
+    if (!want.every((r, i) => r.fresh.includes(names[i]))) diffs.push(`${where}: the new name was not read as new`);
+    if (reached !== resolves > 0) diffs.push(`${where}: ${resolves} reason(s) of a name resolving anew, where ${reached ? 'some' : 'none'} were meant`);
+    c.changes += 1;
+    c.resolved += resolves;
+    c.told += want.reduce((n, r) => n + r.told.length, 0);
+    c.reasons += want.reduce((n, r) => n + r.told.reduce((k, t) => k + t.reasons.length, 0), 0);
+    for (const mode of ['whole', 'narrow', 'cached']) {
+      const svc = storeOf(memoryStore, files, replaced);
+      const ctx = { root: cfgRoot, serviceCall: svc.call, ...(mode === 'whole' ? { noticeSets: 'whole' } : {}), ...(mode === 'cached' ? { usesCacheDir: cacheDir } : {}), log: () => {} };
+      const side = (dir, s) => ({ dir, tree: loadTree(dir), at: { pr: PR, side: s } });
+      const facts = () => providers.map((p) => changedFacts(loadTree(before), loadTree(after), { module: p, conversion: false }, named));
+      const target = storeSides(ctx, [side(before, 'before'), side(after, 'after')], providers, { facts });
+      const got = providers.map((p) => notice(loadTree(before), loadTree(after), p, { named, usesOnly: target.only, usesHeld: target.held }));
+      c.compared += 1;
+      if (mode === 'cached' && !target.narrow) diffs.push(`${where} cached: the rows alone were not read`);
+      if (mode === 'narrow') {
+        if (target.narrow) { c.narrow += 1; c.handing += target.narrow.handing.length; } else c.fellBack += 1;
+        if (facts().some((f) => f.telling.length)) c.telling += 1;
+        if (!target.narrow) diffs.push(`${where}: the rows alone were not read`);
+        else if (reached !== target.narrow.handing.length > 0) diffs.push(`${where}: ${target.narrow.handing.length} module(s) found handing the new name on`);
+        for (const x of svc.reads.filter((y) => /^GET \/uses\/rows/.test(y))) {
+          const q = new URLSearchParams(x.split('?')[1]);
+          const k = q.has('under') ? 'under' : q.has('items') ? 'items' : q.has('hands') ? 'hands' : /^[*^,]+$/.test(q.get('names')) ? '*,^' : /use/.test(q.get('kinds')) ? 'every use of a handing module' : `kinds ${q.get('kinds')}`;
+          c.asked[k] = (c.asked[k] ?? 0) + 1;
+          // a question for uses rows with no item is asked of a handing module alone
+          if (k === 'every use of a handing module' && !q.get('names').split(',').every((n) => target.narrow?.handing.includes(n))) diffs.push(`${where}: every use row asked of ${q.get('names')}, which hands nothing on`);
+        }
+      }
+      for (const [i, r] of got.entries()) {
+        if (told(r) !== told(want[i])) diffs.push(`${where} ${mode} (${providers[i]}): told ${told(r).slice(0, 300)} | folders ${told(want[i]).slice(0, 300)}`);
+        if (changed(r) !== changed(want[i])) diffs.push(`${where} ${mode} (${providers[i]}): changed items differ`);
+      }
+    }
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const products = which === 'both' ? ['unconverted', 'converted'] : [which];
   const t0 = Date.now();
@@ -223,9 +347,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         const change = readChange(series, id, fixture);
         compare(product, change, false);
         compare(product, change, true);
+        for (const kind of NEW_CASES) compareNew(product, change, kind);
       }
     }
-    for (const k of [product, `${product} (entries put in)`]) console.log(`${k}: ${JSON.stringify(counts[k])}`);
+    for (const k of Object.keys(counts).filter((x) => x.startsWith(product))) console.log(`${k}: ${JSON.stringify(counts[k])}`);
   }
   console.log(`differences: ${diffs.length} (${Math.round((Date.now() - t0) / 1000)} s)`);
   for (const d of diffs.slice(0, 40)) console.log(`  ${d}`);

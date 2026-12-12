@@ -1,8 +1,8 @@
 // notify's reads of the uses in store mode (usesread.mjs storeSides): the rows the notice can use alone, asked narrowly of a
 // store that says narrow_rows, tell what the whole sets tell. A few recorded changes of each proof product compared through
 // every way (notify-reads-proof.mjs, which runs all 300: `node test/notify-reads-proof.mjs`), and where the rows alone are
-// not read: a new name the gathered tables answer, a new plain name with a module importing the module object, a store from
-// before the narrow question, a set changed while its rows were read.
+// not read: a new name the gathered tables answer, a store from before the narrow question, a set changed while its rows were
+// read. A new plain name of a changed module is read narrowly too, whether or not a module hands it on by `export *`.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,7 @@ import { branchSet } from '../lib/usesstore.mjs';
 import { readUses } from '../lib/usesfile.mjs';
 import { usesRows } from '../../service/src/usesrows.mjs';
 import { FIXTURE, buildTrees, listChanges, readChange } from './notice-replay.mjs';
-import { CONVERTED, PR, cfgRoot, compare, counts, diffs, storeOf } from './notify-reads-proof.mjs';
+import { CONVERTED, NEW_CASES, PR, cfgRoot, compare, compareNew, counts, diffs, storeOf } from './notify-reads-proof.mjs';
 import { memoryStore } from './usesservice.mjs';
 
 test('a uses file of some of its rows alone: the entries in their order, an entry cut into parts put together, none where a part is missing', () => {
@@ -40,7 +40,9 @@ test('recorded changes of both proof products: who is told and why, byte for byt
     }
   }
   assert.deepEqual(diffs, []);
-  assert.ok(Object.values(counts).every((c) => c.compared >= 9 && c.narrowRows > 0), JSON.stringify(counts));
+  assert.ok(Object.entries(counts).filter(([k]) => !/a new name/.test(k)).every(([, c]) => c.compared >= 12 && c.narrowRows > 0), JSON.stringify(counts));
+  // with this machine's cache: the question across every module is not asked once the sets are kept
+  assert.ok(Object.entries(counts).filter(([k]) => !/a new name/.test(k)).every(([, c]) => c.cachedAsks === 0 && c.cachedSetReads > 0), JSON.stringify(counts));
   assert.ok(Object.values(counts).some((c) => c.asked.hands), 'the rows handing the module on were asked');
 });
 
@@ -76,15 +78,39 @@ test('a new name the gathered tables answer: every module\'s set is read', () =>
   assert.ok(!got.narrow && written > 0);
 });
 
-test('a new plain name, and a module importing the changed module\'s module object: the sets are read whole, not the rows alone', () => {
+// (before 12 Dec 2026 this case asserted the fallback itself: any import of the module object beside a new plain name read
+// every selected module's set whole. It now asserts the rows alone, with the import's row among them: the notice follows only
+// an import that stands at an `export *` line, and narrowSides reads those lines as the notice does.)
+test('a new plain name, and a module importing the changed module\'s module object: the rows alone are read, the import\'s row among them', () => {
   const change = readChange('planned', listChanges('planned')[0]);
   const tree = loadTree(path.join(FIXTURE, 'product'));
   const later = tree.modules.map((m) => m.id).slice(tree.modules.findIndex((m) => m.id === change.provider) + 1).find((m) => m !== change.provider);
   const star = { provider: change.provider, item: '*', itemKind: 'module', type: 'import', route: 'direct', standard: true, where: [{ file: 'src/x.mjs', line: 1 }] };
-  const { got } = sidesOf((p) => fact(p, { fresh: ['Brand'] }), { change, more: { [later]: [star] } });
-  assert.ok(!got.narrow && Array.isArray(got.only) && got.only.includes(later), JSON.stringify(got.only));
-  // without that import, the rows alone
+  const { got, svc } = sidesOf((p) => fact(p, { fresh: ['Brand'] }), { change, more: { [later]: [star] } });
+  assert.ok(got.narrow && got.narrow.rows.includes(later), JSON.stringify(got.narrow));
+  assert.deepEqual(got.narrow.handing, [], 'the import stands at no export *: no module hands the new name on');
+  assert.ok(svc.reads.some((x) => /^GET \/uses\/rows/.test(x) && /items=%2A|items=\*/.test(x)), 'the module object\'s imports were asked for');
+  // without that import, the rows alone too
   assert.ok(sidesOf((p) => fact(p, { fresh: ['Brand'] }), { change }).got.narrow);
+});
+
+test('a new plain name of a changed module: read narrowly, and tells what the whole sets tell, byte for byte (reached through export * or not, with a changed item, two hops, parts, two changed modules)', () => {
+  const before = diffs.length;
+  for (const [product, fixture] of [['unconverted', FIXTURE], ['converted', CONVERTED]]) {
+    // (the third planned change removes an item, the fourth renames one: a new name beside a changed item)
+    for (const id of listChanges('planned', fixture).slice(2, 4)) {
+      const change = readChange('planned', id, fixture);
+      for (const kind of NEW_CASES) compareNew(product, change, kind);
+    }
+  }
+  assert.deepEqual(diffs.slice(before), []);
+  for (const product of ['unconverted', 'converted']) {
+    for (const kind of NEW_CASES) {
+      const c = counts[`${product} (a new name: ${kind})`];
+      assert.ok(c.changes === 2 && c.narrow === 2 && c.fellBack === 0 && c.telling > 0, `${product} ${kind}: ${JSON.stringify(c)}`);
+      assert.equal(c.resolved > 0 && c.handing > 0, kind !== 'not reached', `${product} ${kind}: ${JSON.stringify(c)}`);
+    }
+  }
 });
 
 test('a store from before the narrow question is asked as before: no under, items, hands or cap', () => {

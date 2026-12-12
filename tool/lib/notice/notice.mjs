@@ -49,7 +49,7 @@ import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
 import { anyPart, FORM_TEXT_MAX, formKey, formSize, render, same, settle, standsIn, textsIn } from './canon.mjs';
 import { fitReason } from '../noticecomments.mjs';
 import { itemsChanged, whyShown } from './anychange.mjs';
-import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, transitiveReach, usesPath } from '../usesfile.mjs';
+import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, starExportAt, transitiveReach, usesPath } from '../usesfile.mjs';
 import { note, timed } from '../times.mjs';
 
 /** The modules whose uses files this process has read (notify reports how many: a targeted read reads fewer). */
@@ -904,17 +904,6 @@ export function changedItems(treeB, treeA, moduleId, { named = [], conversion = 
   return { module: moduleId, changed: out, fresh, conversion };
 }
 
-/** Whether a place of a uses file is an `export * from` statement: the provider's own export list, read at that line. */
-function starExportAt(trees, w) {
-  for (const t of trees) {
-    let text;
-    try { text = fs.readFileSync(path.join(t.root, w.file), 'utf8'); } catch { continue; }
-    const line = text.split('\n')[(Number(w.line) || 1) - 1] ?? '';
-    return /^\s*export\s*\*/.test(line);
-  }
-  return false;
-}
-
 /**
  * A new item that changes what a name already used resolves to (design part 2, section 7, "Not a change"): two items of
  * one name now reach a module through its re-exports, or one name is now answered by two modules. Worked out by lookup
@@ -985,8 +974,11 @@ export function resolvesAnew(B, A, provider, fresh, order, only = null, held = n
  *   only the files of `usesOnly`. Where the notice reads every uses file all the same (a new name the gathered tables
  *   answer), the report says so (`usesWhole`), for notify to fill every module's set in and read the notice again.
  * @param o.typeCheck false to tell each user of a changed stated type without asking the type checker (typeChecks)
+ * @param o.changed where given, the provider's changed items as this process worked them out already for these two products
+ *   and the same `named`, `conversion` and `sameAs` (changedItems' own answer, the very object: notices.mjs, which works them
+ *   out first for notify's read of the uses); they are not worked out again
  */
-export function notice(before, after, provider, { named = [], filesChanged = true, conversion = false, sameAs = [], mayTell = null, usesOnly = null, usesHeld = null, typeCheck = true } = {}) {
+export function notice(before, after, provider, { named = [], filesChanged = true, conversion = false, sameAs = [], mayTell = null, usesOnly = null, usesHeld = null, typeCheck = true, changed = null } = {}) {
   loadReader();
   const treeOf = (x) => (typeof x === 'string' ? loadTree(x) : x);
   const B = treeOf(before), A = treeOf(after);
@@ -994,7 +986,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
   const report = { provider, reader: `TypeScript ${readerVersion()}`, conversion, changed: [], fresh: [], told: [], summary: '' };
   const may = mayTell ? new Set(mayTell) : null;
   if (may) report.untold = [];
-  const mine = timed('changed items worked out', () => changedItems(B, A, provider, { named, conversion, sameAs }));
+  const mine = changed ?? timed('changed items worked out', () => changedItems(B, A, provider, { named, conversion, sameAs }));
   const only = usesOnly && !mine.fresh.some((x) => /^[a-z]+:/.test(x)) ? new Set(usesOnly) : null;
   const held = usesHeld && only ? { before: new Set(usesHeld.before || []), after: new Set(usesHeld.after || []) } : null;
   if (usesHeld && usesOnly && !only) report.usesWhole = true;
