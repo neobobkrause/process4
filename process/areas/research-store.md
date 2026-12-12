@@ -84,7 +84,6 @@ code holding the merge); a told job so placed leaves its module a change-signal.
 when the job was freed (`free_since`, `held_until`). Not fixed: a job told mid-run that re-passes before the run ends.
 
 **The tool's own round entry held a job as a design question (12 Dec)** — civicsmith ARCH #88, machinery-producers 2493:
-`next-job` ran while the store still held the job blocked on a provider and GitHub's record already showed it unblocked, so
-the entry it wrote was `blocked` with no `by`, which the store reads as ARCH's own block: held-flaw once the block ended.
-Fixed: the build states name the blocker (`blocked_by`) and the tool's entry carries it.
-
+`next-job` read the store while it held the job blocked on a provider; the store unblocked it at 15:56:04Z and the round
+record written at 15:56:18Z still said `blocked` with no `by`, which the store reads as ARCH's own block: held-flaw. Fixed:
+the tool marks such an entry as the store's own (`from: 'store'`) and the store does not read a marked entry as ARCH's.

@@ -561,7 +561,7 @@ export class P4StateProduct extends DurableObject {
         // (brief, next, owed, merge-queue, build-plan), an --asof read included, read the one halt — no per-route bypass (PR 5).
         case 'GET /anomalies': return json(anomalies(s, { now, y, grace: Number(q.grace ?? 10) }));
         case 'GET /merge-queue': return json(mergeQueue(s, { now, y }));
-        case 'GET /build-states': return json(buildStates(s, { openJob: ['on', '1', 'true'].includes(q.open_job), blocker: ['on', '1', 'true'].includes(q.blocked_by) })); // v9: the per-module machine's truth, which every view reads (PR 6)
+        case 'GET /build-states': return json(buildStates(s, { openJob: ['on', '1', 'true'].includes(q.open_job) })); // v9: the per-module machine's truth, which every view reads (PR 6)
         case 'GET /build-plan': return json(buildPlan(s)); // v10: the DERIVED plan (modules not settled, by the focus) + orchestration
         case 'GET /ledger': return json(ledger(s, { now }));
         // PR 7: the tool interface's two sources no other view carries (what depends on what; what has happened)

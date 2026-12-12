@@ -332,11 +332,10 @@ function followStore(view, g) {
   if (bs === 'blocked-provider') {
     if (g.state === 'blocked' && g.by) return g;
     const b = pr != null ? blockOf(view, view.prs.find((p) => p.number === pr)) : null;
-    // Where GitHub's record shows no block (the job unblocked a moment ago and the store has not yet taken it), the entry
-    // names the store's blocker: an entry `blocked` with no `by` is ARCH's own block, and the store would hold the job as a
-    // design question once its block ended (civicsmith machinery-producers, 12 Dec). A store that names none (an older one) leaves
-    // the entry as it was.
-    return { module, state: 'blocked', pull_request: pr, ...(b ? { by: b.by, why: b.why } : { ...(st.blocked_by != null ? { by: st.blocked_by } : {}), why: 'the store holds its job blocked on a provider' }), ...keep };
+    // With no block on GitHub's record the entry only repeats what the store said when it was read, and says so (`from`):
+    // the store unblocks a job between that read and this record's write, and an entry `blocked` with no `by` is otherwise
+    // ARCH's own block, holding the job as a design question (civicsmith machinery-producers, 12 Dec: 14 s apart).
+    return { module, state: 'blocked', pull_request: pr, ...(b ? { by: b.by, why: b.why } : { why: 'the store holds its job blocked on a provider', from: 'store' }), ...keep };
   }
   if (bs === 'held-flaw') {
     if (g.state === 'blocked' && !g.by) return g;
