@@ -687,8 +687,11 @@ export function open(ctx, a) {
   if (mine.length) {
     // The entries the job block now carries are taken out of the record as it stands when it is written (recordstore.mjs
     // update): an entry another writer placed since this command read it, for this module or any other, stays.
-    const took = new Set(mine.map((w) => JSON.stringify(w)));
-    store.update('waiting-work', (had) => ({ ...had, work: (had.work || []).filter((w) => !took.has(JSON.stringify(w))) }), { did, first: read });
+    // A notice is named by what it is (module, provider, merged pull request, digest), not by its entry's text: one a pass of
+    // `notify --sweep` marked failed between this command's read and this write is the notice the job now carries, and goes too.
+    const name = (w) => (w?.kind === 'notice' ? JSON.stringify([w.module, w.from, Number(w.merged), w.digest ?? null]) : JSON.stringify(w));
+    const took = new Set(mine.map(name));
+    store.update('waiting-work', (had) => ({ ...had, work: (had.work || []).filter((w) => !took.has(name(w))) }), { did, first: read });
   }
   printJob(ctx, cfg, pr);
   return 0;

@@ -53,7 +53,8 @@ Not measured on civicsmith: by the same arithmetic `plane`'s 325 MB would be nea
 
 - build/05b-pull-request-comments.md, section 5, says a reason of `any change` holds "`items`, the provider's changed
   items, where any". After this change only the first such reason for each changed module in a told module's reasons
-  holds them. The sentence is the owner's to change (a build text).
+  holds them. Corrected on the owner's marked decision of 12 Dec (about 17:55 UTC): the first for a provider holds
+  `items`, and `why` holds their count and words.
 - The answering budget and the queue: 1,213 s answered 51 of 92 and the sweep 0 of 1,455: the 20 minutes do not cover
   one merge's told modules, so the waiting notices are never reached. Decided and built, below.
 
@@ -78,7 +79,8 @@ The owner's decision, 12 Dec 17:03Z, a comment on his Process4 standing page on 
   tried once the same way. One run of the related tests for all of a module's waiting notices, on the tranche tip, within
   `P4_ANSWER_BUDGET_MS` for the pass. A pass: `notice.answered` for each, entries taken out. A failure, or tests that
   cannot run (a throw, a set the store does not give, a run the pass's first that its whole time did not end):
-  `notice.arrived` for each that was untried, then the entries marked `failed: <tip>` and no longer untried, so the module
+  `notice.arrived` for each that was untried (and for one not marked so whose module the store does not hold as having
+  work, so a mark lost to a hand rewrite strands no module), then the entries marked `failed: <tip>` and no longer untried, so the module
   has work and next-job hands out its told job. A run the time stopped (not the first) and the modules after it stay as they
   are. A tip that cannot be set out (origin not answering, the worktree) stops the pass and marks nothing.
 - **The retry rule.** A failed entry is never tried again: its told job answers it. While one stands for a module, the
@@ -93,13 +95,34 @@ The owner's decision, 12 Dec 17:03Z, a comment on his Process4 standing page on 
   with nothing run; a failed module's tests run once more).
 - **The lock.** A file beside the pacer's, one for each product, holding the pass's process and start. A second pass is
   refused, naming it. Stale, and taken over with a line: its process no longer runs, it is older than twice the budget and
-  ten minutes, or it cannot be read.
+  ten minutes, or it cannot be read. A stale lock is removed only by the holder of a takeover file beside it, and only
+  where it is still the lock judged stale; the lock is made with the exclusive create, so of several takers one holds it
+  (read, remove, create gave two holders in 5 of 30 rounds of four takers; so did moving the stale file aside, once in the
+  first round of five).
 - **A pass beside a notify run.** The answerer no longer reads or writes FETCH_HEAD (ls-remote, then a fetch only where
   the commit is lacking); each worktree is in a folder of its own, and `git worktree add` is made again where another
   command's removal fails it (seen once in 120, three at once); the node_modules links are each worktree's own; the pass
   writes nothing on GitHub, so the pacer's file is not touched by it.
 
+Every `notify <pr>` run ends on the line naming the pass while the waiting work holds an untried notice of a module with no
+open job, whether or not that run left one. `open` takes out the notices it carries by what they are (module, provider,
+merged pull request, digest), so one the pass marked failed between its read and its write leaves no copy.
+
+Known limits:
+
+- The store still holds a module settled while its notice waits untried. Design part 2 section 4 said "no unanswered
+  notice"; on the owner's marked decision of 12 Dec (about 17:55 UTC) it now says "no tried notice unanswered", and that a
+  round's jobs are not done while a notice waits untried. That last is held by the tool's `round-done` and `finished`, not
+  by the store's count, plan or dashboard.
+- `round open`, `plan advance` and `release prepare` consult neither. An entry that outlives `round open` keeps the next
+  round's `round-done` not done.
+- A module removed from the module list leaves its untried entry unseen by `round-done`.
+- A hand removal of an untried entry is never tried (the store is told it was cleared, as for any waiting notice).
+- A pass killed between `notice.arrived` and its rewrite leaves the entries untried; the next pass runs the tests again,
+  and a failure collapses on the same event key. Should they pass that time, the store holds the module as having work
+  that the tool no longer names.
+
 Verified on a made product with the service's own reducer (`tool/test/notice-answer.test.mjs`). Unproven: a real product;
 how long a pass takes at civicsmith's size (the hour is arithmetic); two test runs at once on one machine (shared caches
 under node_modules, processor time: a slower run may fail a module that would pass alone, which costs a told job, never a
-lost notice); a takeover of one stale lock by two passes in the same instant.
+lost notice); a takeover file whose holder dies in the few lines it is held (removed after 30 seconds).

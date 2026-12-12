@@ -7,7 +7,8 @@
 // the entries taken out; a failure, or tests that cannot run, is the notice.arrived and the entries marked failed, never
 // tried again; the time running out leaves the rest untried.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -20,7 +21,7 @@ import { JOB_MARK } from '../lib/round.mjs';
 import { TEST_MARK, noticeAfterTests, recordStands } from '../lib/testrecord.mjs';
 import { recordsOf } from '../lib/testrun.mjs';
 import { runModules } from '../lib/scope.mjs';
-import { finishedCmd, nextJob, open, roundDoneCmd } from '../lib/commands.mjs';
+import { finishedCmd, nextJob, open, roundDoneCmd, roundOpenCmd } from '../lib/commands.mjs';
 import { Fail, git, sleep } from '../lib/util.mjs';
 import { buildPlan, buildStates } from '../../service/src/views.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
@@ -159,6 +160,22 @@ test('notify <pr> runs no test for a told module with no open job: it waits untr
   assert.match(done, /^not done/);
   for (const m of ['orders', 'report', 'audit']) assert.match(done, new RegExp(`  ${m}: 1 notice\\(s\\) wait to be tried: run p4 notify --sweep`));
   assert.match(said(p, finishedCmd, 'orders'), /^not finished: .*1 notice\(s\) wait to be tried: run p4 notify --sweep/);
+  // the next round too: an entry that outlives `round open` keeps its round not done
+  assert.match(said(p, roundOpenCmd, {}), /opened t1 round 2/);
+  const next2 = said(p, roundDoneCmd);
+  assert.match(next2, /^not done/);
+  assert.match(next2, /  orders: 1 notice\(s\) wait to be tried: run p4 notify --sweep/);
+  // a later run that tells nobody (a merge that changes no module's files) still ends on the line, counted from the record
+  mergePR(p.root, p.gh, 8, 'work/readme', { 'README.md': 'more\n' });
+  p.out.length = 0;
+  assert.equal(notifyCmd(p.ctx, 8), 0);
+  assert.match(text(p), /The merge changed no module's files/);
+  assert.equal(p.out.at(-1), '3 told module(s) wait to be tried: run p4 notify --sweep (in the background, unless one is running)');
+  // (a module with an open job is not counted: its notice is tried once the job ends)
+  send(p.svc, 'job.opened', { pr: 41, module: 'audit' });
+  assert.equal(notifyCmd(p.ctx, 8), 0);
+  assert.equal(p.out.at(-1), '2 told module(s) wait to be tried: run p4 notify --sweep (in the background, unless one is running)');
+  send(p.svc, 'job.closed', { pr: 41 });
   // a run again writes the same entries, and tells the store nothing more
   assert.equal(notifyCmd(p.ctx, 7), 0);
   assert.deepEqual(untriedOf(p), ['audit', 'orders', 'report']);
@@ -419,6 +436,82 @@ test('the pass rewrites the waiting-work record once, at its end, on the record 
   const had = posted(r.svc, 'record.put').length;
   assert.equal(notifySweepCmd(r.ctx), 0);
   assert.equal(posted(r.svc, 'record.put').length - had, 3);
+});
+
+test('an entry that lost its untried mark and fails: the store is told it arrived where it does not hold the module as having work, once', () => {
+  const p = withRound(product());
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  // a hand rewrite of the waiting work took the marks off: the store still holds each module settled, told of nothing
+  recordStore(p.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.map(({ untried, ...w }) => w) }));
+  assert.deepEqual(posted(p.svc, 'notice.arrived'), []);
+  assert.equal(notifySweepCmd(p.ctx), 0);
+  // report and audit fail: each is told the store, so it has work there too, and next-job hands out its told job
+  assert.deepEqual(posted(p.svc, 'notice.arrived').map((b) => b.module).sort(), ['audit', 'report']);
+  for (const m of ['report', 'audit']) assert.equal(stateOf(p, m).build_state, 'needs-work');
+  assert.deepEqual(failedOf(p), ['audit', 'report']);
+  const next = said(p, nextJob);
+  assert.match(next, /^module: report$/m);
+  assert.doesNotMatch(next, /held: the store holds/);
+  // the same failure again (the marks lost once more): the store holds them as having work, and nothing more is sent;
+  // and where it did not, the same reasons give the same key, which collapses
+  recordStore(p.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.map(({ failed, ...w }) => w) }));
+  assert.equal(notifySweepCmd(p.ctx), 0);
+  assert.equal(posted(p.svc, 'notice.arrived').length, 2);
+  recordStore(p.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.map(({ failed, ...w }) => w) }));
+  for (const m of ['report', 'audit']) p.svc.s.modules[m].build_state = 'settled';
+  const events = p.svc.log.filter((e) => e.kind === 'notice.arrived').length;
+  assert.equal(notifySweepCmd(p.ctx), 0);
+  assert.equal(p.svc.log.filter((e) => e.kind === 'notice.arrived').length, events, 'sent again under the same keys: no new event');
+  assert.deepEqual(failedOf(p), ['audit', 'report']);
+});
+
+test('open takes out the notice it carries though the pass marked it failed between its read and its write: no failed copy stays', () => {
+  const p = withRound(product());
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  send(p.svc, 'walk.flaw', { module: 'orders', flaw: 'a flaw' });
+  recordStore(p.ctx).update('waiting-work', (had) => ({ ...had, work: [...had.work, { module: 'orders', kind: 'flaw', text: 'a flaw' }] }));
+  git(['checkout', '-q', '-b', 'job/orders.2'], { cwd: p.root });
+  git(['push', '-q', 'origin', 'job/orders.2'], { cwd: p.root });
+  // the pass's rewrite lands after open has read the waiting work and before it writes it: orders' entry is failed by then
+  const call = p.ctx.serviceCall;
+  let marked = false;
+  p.ctx.serviceCall = (cfg, path, o = {}) => {
+    if (o.method === 'POST' && o.body?.kind === 'job.opened' && !marked) {
+      marked = true;
+      recordStore({ ...p.ctx, serviceCall: call }).update('waiting-work', (had) => ({ ...had, work: had.work.map((w) => { if (!(w.module === 'orders' && w.kind === 'notice')) return w; const { untried, ...rest } = w; return { ...rest, failed: 'abcdef0123' }; }) }));
+    }
+    return call(cfg, path, o);
+  };
+  assert.equal(open(p.ctx, { _: [], module: 'orders' }), 0);
+  git(['checkout', '-q', 'main'], { cwd: p.root });
+  assert.ok(marked);
+  const job = p.gh.s.prs.find((x) => x.head.ref === 'job/orders.2');
+  assert.deepEqual(recordsOf(p.ctx, job.number).jobBlock.notices.map((x) => [x.from, x.merged]), [['dates', 7]]);
+  assert.deepEqual(waiting(p).filter((w) => w.module === 'orders'), [], 'the carried notice is gone from the waiting work, failed mark and all; the flaw too');
+  assert.deepEqual(waiting(p).map((w) => w.module).sort(), ['audit', 'report']);
+});
+
+test('several passes that find one stale lock at once: one alone takes it', async () => {
+  const p = product();
+  const lib = fileURLToPath(new URL('../lib/noticeanswer.mjs', import.meta.url));
+  // each taker waits for one moment, takes the lock, and holds it long enough for the others to have tried
+  const child = `import { takeSweepLock } from ${JSON.stringify(lib)};
+    const [file, start] = process.argv.slice(1);
+    while (Date.now() < Number(start)) {}
+    try { const l = takeSweepLock({ sweepLockFile: file, root: '/x', log: () => {} }); console.log('GOT'); const end = Date.now() + 600; while (Date.now() < end) {} l.release(); } catch (e) { console.log(/runs already|could not be taken/.test(e.message) ? 'REFUSED' : e.message); }`;
+  for (let round = 0; round < 6; round += 1) {
+    const file = `${sweepLockFile(p.ctx)}.${round}`;
+    writeFileSync(file, JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid, at: new Date().toISOString(), root: '/x' }));
+    const start = Date.now() + 400;
+    const outs = await Promise.all([0, 1, 2, 3, 4].map(() => new Promise((res) => {
+      let o = '';
+      const c = spawn(process.execPath, ['--input-type=module', '-e', child, file, String(start)]);
+      c.stdout.on('data', (d) => { o += d; });
+      c.on('close', () => res(o.trim()));
+    })));
+    assert.deepEqual(outs.slice().sort(), ['GOT', 'REFUSED', 'REFUSED', 'REFUSED', 'REFUSED'], `round ${round}: ${outs.join(',')}`);
+    assert.ok(!existsSync(file), 'released');
+  }
 });
 
 test('two passes at once: the second is refused, naming the lock; a stale lock is taken over', () => {

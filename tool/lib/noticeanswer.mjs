@@ -15,7 +15,8 @@
 // - a pass sends `notice.answered` for each and takes the entries out of the waiting work (an entry `open` took meanwhile
 //   is left to its job); an entry the store already holds answered is taken out with nothing run;
 // - a failure, or tests that cannot run (the worktree, a missing dependency, a set the store does not give, a run the pass's
-//   whole time did not end), sends the `notice.arrived` the merge's run left unsent, then marks the entries `failed` with T
+//   whole time did not end), sends the `notice.arrived` the merge's run left unsent (and one for an entry not marked untried
+//   whose module the store does not hold as having work), then marks the entries `failed` with T
 //   and no longer `untried`: the module has work, and next-job hands out its told job. A failed entry is never tried again:
 //   (the record is rewritten once at the pass's end, and at most once in SWEEP_WRITE_MS before it: sweepWaiting says why)
 //   its told job answers it. While one stands for a module, the module's later notices join it with no test run;
@@ -31,8 +32,8 @@
 // `notice.answered` naming the job's head, and nothing else: no `notice.carried`, no `notice.arrived`, so the job's notice
 // count and the store's `notice_at` stay, and its pass stands. Anything else (a told job, a merge that conflicts, a failure,
 // tests that cannot run, the time, a head that moved while they ran) leaves the job to be told as before.
-import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { loadConfig } from './config.mjs';
@@ -46,7 +47,7 @@ import { recordStands, testRecordOf } from './testrecord.mjs';
 import { usesOnly } from './testrun.mjs';
 import { recordStore } from './recordstore.mjs';
 import { notRecorded, sendPatiently } from './stateservice.mjs';
-import { fail, git } from './util.mjs';
+import { fail, git, sleep } from './util.mjs';
 
 /** The time one `notify <pr>` gives to its ready jobs' answers, and one `notify --sweep` to its pass, where P4_ANSWER_BUDGET_MS does not say. */
 export const ANSWER_BUDGET_MS = 20 * 60 * 1000;
@@ -367,12 +368,18 @@ export function sweepWaiting(ctx, a, { states = null } = {}) {
     pending.failed = [];
     wrote = Date.now();
   };
-  // The failure of `fails` ([{ w, reasons }]): the store told at once that each one that waited untried arrived; their mark
+  // The failure of `fails` ([{ w, reasons }]): the store told at once that each arrived (below); their mark
   // waits for the next rewrite. False where the store did not take it: they wait on, untried.
   const fail1 = (module, fails, said) => {
     const names = few(fails.map((x) => x.w));
     try {
-      sendArrived(ctx, fails.filter((x) => untried(x.w)).map((x) => ({ module, from: x.w.from, merged: x.w.merged, uses: x.reasons })), { did: `tried the waiting notices of ${module}` });
+      // every one that waited untried; and one not marked so (an entry from before this form, one put back by a plain close,
+      // one a hand rewrite took the mark from) where the store does not hold its module as having work: failed with no
+      // notice.arrived, the store would keep the module settled, and no job would ever be handed out for it. Sent again with
+      // the same reasons, the event collapses on its key.
+      const st = states?.[module];
+      const hasWork = st?.build_state === 'needs-work' || !!st?.reentry_pending;
+      sendArrived(ctx, fails.filter((x) => untried(x.w) || !hasWork).map((x) => ({ module, from: x.w.from, merged: x.w.merged, uses: x.reasons })), { did: `tried the waiting notices of ${module}` });
     } catch (e) {
       ctx.log(`${module}: ${said}, but ${why(e)}; the ${names} wait(s) on, untried`);
       return false;
@@ -440,6 +447,8 @@ export function sweepWaiting(ctx, a, { states = null } = {}) {
 export const SWEEP_WRITE_MS = 5 * 60 * 1000;
 /** The slack past twice the pass's budget after which a lock is stale whatever its process. */
 export const SWEEP_LOCK_SLACK_MS = 10 * 60 * 1000;
+/** The age past which a takeover file (takeSweepLock) is one its process died holding. */
+export const TAKEOVER_STALE_MS = 30 * 1000;
 /** The lock file of the pass, beside this machine's pacer file (pace.mjs PACE_FILE), one for each product. */
 export const sweepLockFile = (ctx) => ctx.sweepLockFile || join(dirname(ctx.paceFile || PACE_FILE), `p4-sweep-${createHash('sha256').update(String(ctx.slug || ctx.root)).digest('hex').slice(0, 12)}.lock`);
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e?.code === 'EPERM'; } };
@@ -447,25 +456,48 @@ const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) 
 /**
  * Takes the lock of `notify --sweep`: one pass at a time on a machine for a product. The file holds the pass's process and
  * start. A lock held by a process that runs, younger than twice the budget and SWEEP_LOCK_SLACK_MS, refuses the command,
- * naming the file; one whose process is gone, or older, or unreadable, is stale and taken over, and a line says so.
+ * naming the file; one whose process is gone, or older, or unreadable, is stale and taken over, and a line says so: of
+ * several that find it stale at once, one alone takes it, and the others are refused by its lock.
  * Answers { file, release() }; `release` removes the file where it is still this process's.
  */
 export function takeSweepLock(ctx) {
   const file = sweepLockFile(ctx);
-  const mine = JSON.stringify({ pid: process.pid, at: new Date().toISOString(), root: ctx.root });
-  const read = () => { try { const v = JSON.parse(readFileSync(file, 'utf8')); return v && typeof v === 'object' ? v : null; } catch { return null; } };
-  for (let i = 0; i < 2; i += 1) {
+  const mine = JSON.stringify({ pid: process.pid, at: new Date().toISOString(), root: ctx.root, id: randomUUID() });
+  const text = (f) => { try { return readFileSync(f, 'utf8'); } catch { return null; } };
+  const parsed = (t) => { try { const v = JSON.parse(t); return v && typeof v === 'object' ? v : null; } catch { return null; } };
+  for (let i = 0; i < 50; i += 1) {
     try {
       writeFileSync(file, mine, { flag: 'wx' });
-      return { file, release: () => { try { if (read()?.pid === process.pid) unlinkSync(file); } catch { /* gone */ } } };
+      return { file, release: () => { try { if (text(file) === mine) unlinkSync(file); } catch { /* gone */ } } };
     } catch (e) { if (e?.code !== 'EEXIST') throw e; }
-    const held = read();
+    const was = text(file);
+    if (was === null) continue; // gone since: taken over or released by another; the exclusive create is tried again
+    const held = parsed(was);
     const age = Date.now() - Date.parse(held?.at);
     const stale = !held || !Number.isInteger(held.pid) ? 'it cannot be read' : !running(held.pid) ? `its process ${held.pid} no longer runs`
       : !(age <= 2 * answerBudget(ctx) + SWEEP_LOCK_SLACK_MS) ? `it is ${Math.round(age / 60000)} minute(s) old, past twice the pass's time` : null;
     if (!stale) fail(`a pass of notify --sweep runs already on this machine (process ${held.pid}, since ${held.at}); its lock is ${file}. Run it again once that pass has ended`);
+    // A stale lock is removed only by the one process that holds the takeover file beside it (made with the exclusive
+    // create, held for these few lines), and only where the lock is still the stale one judged above: so no process removes
+    // a lock another has just made (read, remove, create, each by itself, let a second taker remove the first's fresh lock:
+    // two holders in 5 of 30 rounds of four takers, 12 Dec). The lock itself is then made with the exclusive create above,
+    // which one process wins. A takeover file left by a process that died holding it is removed after TAKEOVER_STALE_MS.
+    const over = `${file}.takeover`;
+    try { writeFileSync(over, String(process.pid), { flag: 'wx' }); } catch (e) {
+      if (e?.code !== 'EEXIST') throw e;
+      let age = Infinity;
+      try { age = Date.now() - statSync(over).mtimeMs; } catch { age = 0; /* gone: its holder is done */ }
+      if (age > TAKEOVER_STALE_MS) { try { unlinkSync(over); } catch { /* gone */ } }
+      sleep(20);
+      continue;
+    }
+    try {
+      if (text(file) !== was) continue; // taken over or released since it was read
+      unlinkSync(file);
+    } finally {
+      try { unlinkSync(over); } catch { /* gone */ }
+    }
     ctx.log(`the lock of an earlier pass (${file}) is stale: ${stale}; taken over`);
-    try { unlinkSync(file); } catch { /* gone */ }
   }
-  return fail(`the lock ${file} could not be taken`);
+  return fail(`the lock ${file} could not be taken: other passes keep taking it; run notify --sweep again`);
 }

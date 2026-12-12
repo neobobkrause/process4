@@ -187,6 +187,12 @@ test('renderPanel makes the Open-jobs and Anomalies tiles drill down, listing jo
   assert.ok(h.includes('>orders<') && h.includes('>dates<'), 'each open job is listed by module');
   assert.ok(h.includes('>ready<') && h.includes('>blocked<'), 'each job shows its status');
   assert.ok(h.includes('id="anomModal"'), 'the anomalies drill-down dialog is present');
+  // a ready job nothing holds: how long ready; and, where the store says a hold ended later than its pass, how long free
+  assert.ok(h.includes('ready 3 min; nothing holds it'), 'no free_min from the store: the words as before');
+  const row = (r) => renderPanel({ dashboard: fullDashboard, anomalies: fullAnomalies, mergeQueue: { ready: [{ pr: 41, module: 'orders', verdict: 'merges', held_by: [], ...r }], not_ready: [] }, product: 'civicsmith' });
+  assert.ok(row({ waited_min: 28, free_min: 2, free_since: '2026-12-12T10:26:00Z', held_until: { module: 'dates', pr: 40 } }).includes('ready 28 min, free 2 min; nothing holds it'));
+  assert.ok(row({ waited_min: 28, free_min: 28 }).includes('ready 28 min; nothing holds it'), 'free as long as ready: said once');
+  assert.ok(row({ waited_min: 28, free_min: null }).includes('ready 28 min; nothing holds it'));
 });
 
 test('renderPanel handles a wholly missing argument without throwing', () => {

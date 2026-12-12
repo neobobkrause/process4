@@ -562,9 +562,11 @@ export function notifyCmd(ctx, n) {
   // (P4_TIMES=live says each part as it ends).
   times.begin({ say: ctx.timesTo });
   // the answering of a ready job's notice in the store (noticeanswer.mjs): one budget for the run
-  const run = { answerer: null };
+  const run = { answerer: null, work: null, states: null };
   try {
-    return notifyRun(ctx, n, run);
+    const code = notifyRun(ctx, n, run);
+    sweepPrompt(ctx, run);
+    return code;
   } catch (e) {
     times.mark('up to the failure');
     throw e;
@@ -573,6 +575,23 @@ export function notifyCmd(ctx, n) {
     times.print();
     times.end();
   }
+}
+
+// What ARCH does next, as the lines `message the job of …` are, said last by every run: where the waiting work holds a notice
+// that waits untried for a module with no open job, how many such modules, and the pass that tries them. `run.work` is the
+// waiting work as this run wrote it and `run.states` the store's build states it read, where it did; else each is read here.
+// A store that cannot say is no reason to fail a run whose work is recorded: the line is then left out.
+function sweepPrompt(ctx, run) {
+  try {
+    const cfg = loadConfig(ctx.root) || {};
+    if (!cfg.tranche_branch || cfg.tranche_branch === 'main' || !answersNotices(ctx, cfg)) return;
+    const work = run.work ?? recordStore(ctx).readRecords().records['waiting-work']?.data?.work;
+    const held = (Array.isArray(work) ? work : []).filter(untried);
+    if (!held.length) return;
+    const states = run.states ?? (serviceView(cfg, 'build-states', { open_job: true }, ctx.serviceCall ? { call: ctx.serviceCall } : {}) || {});
+    const n = new Set(held.filter((w) => !states[w.module]?.open_job).map((w) => w.module)).size;
+    if (n) ctx.log(`${n} told module(s) wait to be tried: run p4 notify --sweep (in the background, unless one is running)`);
+  } catch { /* the line is left out */ }
 }
 
 // 11. notify --sweep: one pass over the told modules that wait to be tried (noticeanswer.mjs sweepWaiting): each module with
@@ -619,6 +638,7 @@ function notifyRun(ctx, n, run = {}) {
     return 0;
   }
   const { tranche, prs } = worked;
+  run.states = worked.states ?? null;
   let { told } = worked;
   // the told modules with no open job that wait untried (the store form that counts notices, on a tranche branch)
   let waits = new Set();
@@ -724,19 +744,15 @@ function notifyRun(ctx, n, run = {}) {
   const mine = (w, t) => w.kind === 'notice' && Number(w.merged) === n && t.module === w.module && t.from === w.from;
   const stands = (w) => waits.size > 0 && told.some((t) => t.untried && mine(w, t) && w.store === true && (w.digest ?? null) === (t.digest ?? null));
   const same = (w) => told.some((t) => mine(w, t)) && !stands(w);
-  let untriedNow = 0;
   store.update('waiting-work', (had) => {
     const kept = (had.work || []).filter((w) => !same(w));
     const work = [...kept, ...told.filter((t) => !kept.some((w) => mine(w, t)))];
-    untriedNow = new Set(work.filter(untried).map((w) => w.module)).size;
+    run.work = work;
     return { ...had, work };
   }, { did: sets ? `sent the reasons of the notices of pull request ${n} to the store` : `wrote the notices of pull request ${n} on GitHub` });
   ctx.log(`waiting work: ${told.map((t) => `${t.module} (notice from ${t.from})`).join(', ')}; each waits ${waits.size ? 'to be tried' : "for the module's next job"}`);
   times.mark('waiting work');
-  const code = done();
-  // what ARCH does next, as the lines `message the job of …` are: the pass that tries the modules that wait
-  if (untriedNow) ctx.log(`${untriedNow} told module(s) wait to be tried: run p4 notify --sweep (in the background, unless one is running)`);
-  return code;
+  return done();
 }
 
 // The notices waiting for a module, cleared from the waiting-work record at its conversion's merge: one rewrite, only
