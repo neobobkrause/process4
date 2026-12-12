@@ -126,6 +126,8 @@ export function buildStates(s, { openJob = false } = {}) {
   const out = {};
   const open = {};
   if (openJob) for (const j of openJobs(s)) if (open[j.module] == null || j.pr > open[j.module]) open[j.module] = j.pr;
+  const blockedBy = {};
+  for (const j of openJobs(s)) if (j.blocked && j.blocked.by != null) blockedBy[j.module] = j.blocked.by;
   for (const [name, m] of Object.entries(s.modules)) {
     if (m.build_state == null) continue;
     out[name] = {
@@ -136,6 +138,9 @@ export function buildStates(s, { openJob = false } = {}) {
       order: m.order ?? null,
       converted: !!m.converted,
       ...(openJob ? { open_job: open[name] ?? null } : {}),
+      // who blocks a module held blocked on a provider (its open job's block), so the tool's round entry can name it: an
+      // entry `blocked` with no `by` is read as ARCH's own block (civicsmith machinery-producers, 12 Dec)
+      ...(m.build_state === 'blocked-provider' && blockedBy[name] ? { blocked_by: blockedBy[name] } : {}),
     };
   }
   return out;

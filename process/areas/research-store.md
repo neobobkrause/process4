@@ -83,3 +83,8 @@ Fixed in the reducer: a job opened after the provider's merge and not carrying t
 code holding the merge); a told job so placed leaves its module a change-signal. The anomaly's unheld wait now counts from
 when the job was freed (`free_since`, `held_until`). Not fixed: a job told mid-run that re-passes before the run ends.
 
+**The tool's own round entry held a job as a design question (12 Dec)** — civicsmith ARCH #88, machinery-producers 2493:
+`next-job` ran while the store still held the job blocked on a provider and GitHub's record already showed it unblocked, so
+the entry it wrote was `blocked` with no `by`, which the store reads as ARCH's own block: held-flaw once the block ended.
+Fixed: the build states name the blocker (`blocked_by`) and the tool's entry carries it.
+

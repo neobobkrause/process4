@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fold, validate } from '../src/reducer.mjs';
-import { buildPlan, mergeQueue, next } from '../src/views.mjs';
+import { buildPlan, buildStates, mergeQueue, next } from '../src/views.mjs';
 import { step } from '../src/transition.mjs';
 
 const A = 'a'.repeat(40);
@@ -64,6 +64,10 @@ test('a notice after the pass, and a block ended, read the mark and the head', (
   assert.equal(bs(fold([...[decl(), charter(), opened(1, 5, 'orders'), head(1, 5, A), run(2, 5, A), ready(3, 5), ev(4, 'notice.arrived', { module: 'orders', provider: 'dates' })], run(5, 5, A)]), 'orders'), 'ready-to-merge');
   // a block's end: ready-to-merge only where marked, its pass at its head
   const blocked = [decl(), charter(), opened(1, 5, 'orders'), head(1, 5, A), run(2, 5, A), ev(3, 'job.blocked', { pr: 5, by: 'dates', why: 'x' })];
+  // the build states name who blocks a module held blocked on a provider, and no one once the block ends (the tool's round
+  // entry names it: an entry blocked with no `by` is ARCH's own block; civicsmith machinery-producers, 12 Dec)
+  assert.equal(buildStates(fold(blocked)).orders.blocked_by, 'dates');
+  assert.equal('blocked_by' in buildStates(fold([...blocked, ev(4, 'job.unblocked', { pr: 5 })])).orders, false);
   assert.equal(bs(fold([...blocked, ev(4, 'job.unblocked', { pr: 5 })]), 'orders'), 'in-progress');
   assert.equal(bs(fold([...blocked, ready(4, 5), ev(5, 'job.unblocked', { pr: 5 })]), 'orders'), 'ready-to-merge');
 });

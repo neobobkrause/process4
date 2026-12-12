@@ -468,6 +468,8 @@ test('PR 8: where the store and the facts differ, the store\'s build_state decid
   const view = (states, frontier = null, opts) => storeView({ states, frontier, holders: [] }, opts);
   // the store holds pricing's job blocked on a provider (GitHub has no block record): blocked, not open
   assert.deepEqual(moduleStates(view({ pricing: bs('blocked-provider', 2) }))[1], { module: 'pricing', state: 'blocked', pull_request: 10, why: 'the store holds its job blocked on a provider' });
+  // where the store names the blocker, the entry names it: an entry blocked with no `by` is ARCH's own block (civicsmith, 12 Dec)
+  assert.deepEqual(moduleStates(view({ pricing: bs('blocked-provider', 2, { blocked_by: 'dates' }) }))[1], { module: 'pricing', state: 'blocked', pull_request: 10, by: 'dates', why: 'the store holds its job blocked on a provider' });
   // held-flaw: blocked with no `by` (a design question with ARCH), so round-done carries it
   assert.equal(moduleStates(view({ pricing: bs('held-flaw', 2) }))[1].state, 'blocked');
   assert.equal(moduleStates(view({ pricing: bs('held-flaw', 2) }))[1].by, undefined);
