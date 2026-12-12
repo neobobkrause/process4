@@ -207,8 +207,14 @@ function bringToolCommitsIn(ctx, name) {
   if (git(['fetch', '-q', 'origin', `refs/heads/${name}`], { cwd, allowFail: true }).code !== 0) return;
   const there = git(['rev-parse', 'FETCH_HEAD'], { cwd });
   if (git(['merge-base', '--is-ancestor', there, 'HEAD'], { cwd, allowFail: true }).code === 0) return;
-  const lacked = git(['rev-list', '--first-parent', `HEAD..${there}`], { cwd }).split('\n').filter(Boolean);
-  if (!lacked.every((c) => TOOL_COMMIT.test(git(['log', '-1', '--format=%s', c], { cwd })))) return;
+  // Below `branch`'s start commit the line is the base's, as it stood when the branch was made: where the base took
+  // merges after this checkout was cloned, those are not anyone's work on this branch, and come in with the start commit
+  // (civicsmith's coordinator, 12 Dec 2026: a role's second record branch, made after the tranche had merged, was refused).
+  const subjects = git(['rev-list', '--first-parent', `HEAD..${there}`], { cwd }).split('\n').filter(Boolean)
+    .map((c) => git(['log', '-1', '--format=%s', c], { cwd }));
+  const startAt = subjects.indexOf(`Start ${name}`);
+  const lacked = startAt < 0 ? subjects : subjects.slice(0, startAt + 1);
+  if (!lacked.every((m) => TOOL_COMMIT.test(m))) return;
   const env = { ...process.env, GIT_AUTHOR_NAME: 'Claude', GIT_AUTHOR_EMAIL: 'noreply@anthropic.com', GIT_COMMITTER_NAME: 'Claude', GIT_COMMITTER_EMAIL: 'noreply@anthropic.com' };
   if (git(['merge', '-q', '--no-edit', there], { cwd, env, allowFail: true }).code !== 0) {
     git(['merge', '--abort'], { cwd, allowFail: true });

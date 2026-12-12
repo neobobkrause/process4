@@ -1,0 +1,47 @@
+# Ready jobs pulled back by notices (12 Dec 2026)
+
+The owner's words, through civicsmith's coordinator #58, 05:21Z 12 Dec, unmarked: "Makre certain that the probelm causing
+finished jobs to not be reality merged is saved and taken up again under the new account." Taken up by PROCESS #88.
+
+## Measured (civicsmith's store, 11 Dec 23:46Z to the stop, 12 Dec 05:14Z; events 61140-77031, read only)
+
+- 76 jobs marked ready, 67 merged, 10 ready and unmerged at the stop. Ready to merged, 66 jobs: median 13.1 min.
+- Hit by a notice after it was ready (34 jobs): median 28.2 min to merge. Not hit (32 jobs): median 6.2 min.
+- 76 notices reached a job that was already ready, across 38 jobs. 69 ended "notice needs no change" (median 3.0 min to
+  answer); 5 were followed by a new head and a fresh run; 2 were unanswered when the job merged.
+- Of 88 passes recorded after ready, 74 were "needs no change".
+- 25 notify runs, each for a merge made 100 to 303 minutes earlier, the lag growing; 64 merges' notices still owed.
+- Not the whole delay: three ready jobs no notice had touched (review, conformance, consequences) waited 10 to 24 minutes
+  unmerged. The store records no merge attempt or refusal, so why is not recorded (merge order behind ratification, or
+  ARCH's turn taken by notify, are the candidates; not measured).
+
+## The code (main 1de7c37)
+
+- notify tells every open job of a told module alike: `toOpenJobsInStore` (tool/lib/notify.mjs:286-327) sends
+  `notice.carried` with the job's count plus one, and `notice.arrived` sets `notice_at` (service/src/reducer.mjs:939-943).
+  A ready job with a standing pass is not told apart from one still working.
+- One predicate refuses: `noticeAfterTests` (tool/lib/testrecord.mjs:50), used by merge (commands.mjs:956, 1000-1002,
+  1017-1020), ready and results; the store holds the merge until a pass later than `notice_at`.
+- `push --notice-nothing` already answers every notice up to the count at that moment. The repeats are each later notify
+  adding one after the answer. So "answer all waiting notices at once" is built and does not help.
+- A module with no open job is answered by notify itself: its related tests on the tranche tip, a pass recorded as
+  `notice.answered`, no count moved (tool/lib/noticeanswer.mjs).
+
+## The change that fits
+
+For a told module whose open job is ready with a standing pass, notify runs the notice's related tests itself, on the job's
+head merged into the tranche tip (as `scopeForPR` builds it, testrun.mjs:72-91). A pass is recorded as `notice.answered`
+and the job is not carried: its count and `notice_at` do not move, so merge and the store hold never trip. A failure, or
+tests that cannot run, falls through to today's path unchanged. Tool only: notify.mjs and noticeanswer.mjs; no store change.
+To settle in the build: the commit recorded must be a pushed one (the tip or the job's head); a told job (related-tests
+scope) either keeps today's path or carries the pointer without raising the count.
+
+Texts that would change, on the owner's marked word: design part 2 section 7 ("A module with an open job gets the notice
+at once, in the store's record of the job, and ARCH tells the job."), build text 1b command 12's "A told user with an open
+job".
+
+Not taken: running the tests at merge (re-runs for each arrival, and the design note of 12 Dec says not to re-run answered
+tests at merge); letting a ready job merge first and testing the module afterwards on the tip (the job's code would merge
+unchecked against the provider's change).
+
+Not verified: nothing was run; whether `relatedList` behaves on a local merged commit in store mode.
