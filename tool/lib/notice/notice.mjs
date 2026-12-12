@@ -48,6 +48,7 @@ import { forEachNode, loadReader, makeStandardProgram, readerVersion, ts, typeTe
 import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
 import { anyPart, FORM_TEXT_MAX, formKey, formSize, render, same, settle, standsIn, textsIn } from './canon.mjs';
 import { fitReason } from '../noticecomments.mjs';
+import { itemsChanged, whyShown } from './anychange.mjs';
 import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, transitiveReach, usesPath } from '../usesfile.mjs';
 import { note, timed } from '../times.mjs';
 
@@ -1011,7 +1012,10 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
   for (const c of telling) { if (!byModule.has(c.module)) byModule.set(c.module, []); byModule.get(c.module).push(c); }
   if (filesChanged && !byModule.has(provider)) byModule.set(provider, []);
   const itemsOf = (m) => byModule.get(m).map((c) => c.item);
-  const anyChange = (m) => (itemsOf(m).length ? `${itemsOf(m).join(', ')} changed` : `its files changed, though no item's means did`);
+  // A reason of any change says how many items changed, and carries their list once for each changed module in a told
+  // module's reasons, on the first such reason (anychange.mjs): a list in every reason, and its names in every `why`, grew
+  // a told module's reasons by (its places) x (the changed items) (civicsmith, notify 2367, 12 Dec 2026: 684 MB).
+  const anyChange = (m) => (itemsOf(m).length ? itemsChanged(itemsOf(m).length, m) : `its files changed, though no item's means did`);
   // The changed items a place outside the standard and an order fault hear of (point 3): every one but an item that only
   // accepts more, in place (onlyAcceptsMore). Where a module's every changed item only accepts more, they are told as where no item
   // changed: only a place that reads its files by path or starts its program hears (CONTENT_RULES).
@@ -1058,6 +1062,8 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
     const files = [usesAt(B, user), usesAt(A, user)].filter(Boolean);
     const cleared = !!files[0]?.cleared;
     const reasons = [];
+    const listed = new Set();
+    const listOf = (m) => { if (itemsOf(m).length && listed.has(m)) return {}; listed.add(m); return { items: itemsOf(m) }; };
     if (!files.length) {
       // No uses file yet (before the module's conversion): told of any change to the files of an earlier module it
       // imports, directly or through a module that re-exports it, reads by path or whose program it starts, whether or
@@ -1072,7 +1078,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       const noUsesFile = `${user} has no uses file yet: its whole tests run`;
       for (const m of before.filter((x) => (x === provider ? hearsAny : true) && (how(x).length || cannot.length))) {
         const why = how(m).length ? `${user} has no uses file yet and ${how(m).join(' and ')} ${m}` : `${user} has no uses file yet, and the tool cannot tell which modules it reaches (${cannot[0].why} at ${cannot[0].at})`;
-        reasons.push({ module: m, items: itemsOf(m), found: 'any change', changes: [], why: `${anyChange(m)}; ${why}`, noUsesFile });
+        reasons.push({ module: m, ...listOf(m), found: 'any change', changes: [], why: `${anyChange(m)}; ${why}`, noUsesFile });
       }
       // An order fault read from its imports: a later module it imports, directly or through a module that re-exports
       // it, whose files changed (design part 2, section 7, point 3: each earlier module with an order fault naming it).
@@ -1080,7 +1086,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
         if (!how(m).length) continue;
         const at = trees.flatMap((t) => importedModules(t, t.byId.get(user)).imported.get(m) ?? []);
         const places = [...new Set(at.map((x) => x.at))];
-        reasons.push({ module: m, items: itemsOf(m), found: 'any change', changes: [], orderFault: `imports ${places[0] ?? m}`,
+        reasons.push({ module: m, ...listOf(m), found: 'any change', changes: [], orderFault: `imports ${places[0] ?? m}`,
           why: `${anyChange(m)}; ${user} has no uses file yet and ${how(m).join(' and ')} ${m}, a later module: an order fault names ${m}`,
           places: firstPlaces(at.map((x) => { const [file, line] = x.at.split(':'); return { file, line: Number(line) }; })), noUsesFile });
       }
@@ -1098,7 +1104,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
         const mocks = uses.filter((u) => u.provider === provider && u.type === 'mock'
           && byModule.get(provider).some((c) => matches(c.item, u.item)));
         if (mocks.length) {
-          reasons.push({ module: provider, items: itemsOf(provider), found: 'any change', changes: [], mock: [...new Set(mocks.map((u) => u.item))].join(', '),
+          reasons.push({ module: provider, ...listOf(provider), found: 'any change', changes: [], mock: [...new Set(mocks.map((u) => u.item))].join(', '),
             why: `a member a test of ${user} mocks changed: ${[...new Set(mocks.map((u) => u.item))].join(', ')} of ${provider}`,
             places: firstPlaces(mocks.flatMap((u) => u.where)) });
         }
@@ -1169,7 +1175,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
             const providersPlace = !cleared && may.includes(PROVIDERS);
             const anyEarlier = !cleared && may.includes('*');
             if (!anyEarlier && !may.includes(m) && !(providersPlace && userReach.has(m))) continue;
-            reasons.push({ module: m, items: itemsOf(m), found: 'any change', changes: [], outside: `${o.rule ?? 'outside'} ${o.file}:${o.line ?? ''}`,
+            reasons.push({ module: m, ...listOf(m), found: 'any change', changes: [], outside: `${o.rule ?? 'outside'} ${o.file}:${o.line ?? ''}`,
               why: `${anyChange(m)}; a place outside the coding standard that may refer to ${anyEarlier ? 'any earlier module' : providersPlace ? `${m}, a module it imports` : may.join(', ')}`,
               places: firstPlaces([{ file: o.file, line: o.line, ...(o.tests?.length ? { test: o.tests.join('; ') } : {}) }]) });
           }
@@ -1183,7 +1189,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
         for (const f of faults) {
           const names = typeof f === 'string' ? [f] : [f.provider, f.module, ...(Array.isArray(f.mayRefer) ? f.mayRefer : [])].filter(Boolean);
           if (!names.includes(m)) continue;
-          reasons.push({ module: m, items: itemsOf(m), found: 'any change', changes: [], orderFault: `${f.rule ?? 'order'} ${f.file ?? ''}:${f.line ?? ''}`,
+          reasons.push({ module: m, ...listOf(m), found: 'any change', changes: [], orderFault: `${f.rule ?? 'order'} ${f.file ?? ''}:${f.line ?? ''}`,
             why: `${anyChange(m)}; an order fault names ${m}`, places: f.file ? firstPlaces([{ file: f.file, line: f.line }]) : [] });
         }
       }
@@ -1259,8 +1265,19 @@ export function noticeSummary(report) {
  */
 export const LINE_MAX = 20000;
 export const cutLine = (s) => (s.length <= LINE_MAX ? s : `${s.slice(0, LINE_MAX)} … (cut: ${s.length} characters in all)`);
+/**
+ * The most reasons that name no one item (a place outside the standard, an order fault) printed under one told module; the
+ * rest are counted. A reason that names an item is always printed. Every reason is held whole where the notice is recorded
+ * (the store, or the comments), and `related <pr> --reasons` prints a job's every reason: a printout of one told module's
+ * thousands of places is read by no one (civicsmith, notify 2367, 12 Dec 2026: 410 MB printed).
+ */
+export const REASONS_SHOWN = 20;
 
-/** Writes a notice for people (build text 2b, section 6), as lines, each cut at LINE_MAX characters (notify logs them one by one). */
+/**
+ * Writes a notice for people (build text 2b, section 6), as lines, each cut at LINE_MAX characters (notify logs them one by
+ * one). The changed items are printed once, in the lines of what changed; under a told module no reason prints their list
+ * (whyShown), and of its reasons that name no one item the first REASONS_SHOWN are printed and the rest counted.
+ */
 export function noticeTextLines(r) {
   const L = [`Notice for a change to ${r.provider} (${r.reader})`, r.summary];
   for (const c of r.changed) {
@@ -1272,12 +1289,15 @@ export function noticeTextLines(r) {
   }
   for (const t of r.told) {
     L.push(`  TOLD ${t.user}`);
+    let unnamed = 0;
     for (const x of t.reasons) {
+      if (!x.item && (unnamed += 1) > REASONS_SHOWN) continue;
       const at = (x.places ?? []).join(', ');
       if (x.item) L.push(`      uses ${x.module} ${x.item}${x.copy ? ` through ${x.copy}, a copy of it` : ''} (${x.changes.join(', ')}; found by ${[x.found, ...(x.namedBy ?? [])].map((f) => FOUND[f] ?? f).join(', ')}) at ${at || 'no place named'}`);
-      else L.push(`      ${x.outside ? `outside the standard, ${x.outside}` : x.orderFault ? `order fault, ${x.orderFault}` : x.mock ? `a mock of ${x.mock}` : x.package ? `package ${x.package}` : 'no uses file'}: ${x.why}`);
+      else L.push(`      ${x.outside ? `outside the standard, ${x.outside}` : x.orderFault ? `order fault, ${x.orderFault}` : x.mock ? `a mock of ${x.mock}` : x.package ? `package ${x.package}` : 'no uses file'}: ${whyShown(x)}`);
       if (x.typeError) L.push(`        the type checker now finds: ${x.typeError}`);
     }
+    if (unnamed > REASONS_SHOWN) L.push(`      and ${unnamed - REASONS_SHOWN} more reason(s) that name no one item, held with the notice and not printed`);
   }
   for (const s of r.stillTypeChecks ?? []) L.push(`  NOT TOLD ${s.user} of ${s.module} ${s.item} (${s.changes.join(', ')}): its uses still type-check, at ${(s.places ?? []).join(', ') || 'no place named'}`);
   return L.map(cutLine);

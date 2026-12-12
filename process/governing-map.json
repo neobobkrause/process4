@@ -1479,9 +1479,9 @@
       "path": "process/areas/research-notices.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1570,
+      "bytes": 1985,
       "header": null,
-      "lines": 20,
+      "lines": 25,
       "last_section": null,
       "homes": [
         {
@@ -1513,6 +1513,11 @@
           "subject": "Ready jobs pulled back by notices (12 Dec)",
           "line": 18,
           "key": "process/areas/research-notices.md§ready jobs pulled back by notices 12 dec"
+        },
+        {
+          "subject": "A notify run's cost (12 Dec)",
+          "line": 22,
+          "key": "process/areas/research-notices.md§a notify run s cost 12 dec"
         }
       ]
     },

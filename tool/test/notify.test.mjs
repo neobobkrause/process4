@@ -620,7 +620,7 @@ test('a module with no uses file yet is told of every change of an earlier modul
   const r = notice(before, after, 'dates');
   assert.deepEqual(r.told.map((t) => t.user), ['orders', 'report', 'old']);
   assert.deepEqual(r.told.find((t) => t.user === 'old').reasons, [{ module: 'dates', items: ['Day', 'formatDay', 'parseDay'], found: 'any change', changes: [],
-    why: 'Day, formatDay, parseDay changed; old has no uses file yet and imports dates', noUsesFile: 'old has no uses file yet: its whole tests run' }]);
+    why: '3 items of dates changed; old has no uses file yet and imports dates', noUsesFile: 'old has no uses file yet: its whole tests run' }]);
   // Any change to dates' files tells it, whether or not an item changed.
   write(after, { ...files, 'src/dates/index.mjs': DATES('1 to 31', " + ''") });
   assert.deepEqual(notice(before, after, 'dates').told.map((t) => t.user), ['old']);

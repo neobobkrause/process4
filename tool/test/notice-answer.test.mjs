@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { block } from '../lib/github.mjs';
 import { notifyCmd } from '../lib/notify.mjs';
-import { answerBudget, linkModules } from '../lib/noticeanswer.mjs';
+import { CHECK_SAID, answerBudget, checkSaid, linkModules } from '../lib/noticeanswer.mjs';
 import { noticeOrphans } from '../lib/noticemigrate.mjs';
 import { recordStore } from '../lib/recordstore.mjs';
 import { JOB_MARK } from '../lib/round.mjs';
@@ -330,6 +330,15 @@ test('a ready job whose related tests fail on the merged code, or whose head doe
   const { jobBlock, jobRecord, record } = recordsOf(p.ctx, 20);
   assert.equal(noticeAfterTests(record.data, jobBlock, jobRecord), true, 'its pass no longer stands');
   assert.equal(worktrees(p), 1);
+  // a check that did not exit 0 is said as what it did, with the last line it said: not always a disagreement
+  const stopped = (root, scope, o) => (scope.modules[0].name === 'orders' ? [{ name: 'orders', ok: false, check: { code: 2, out: 'reading\nrefused: no such module: orders\n' }, failed: 0, code: 0 }] : checked(root, scope, o));
+  const c = withJob({ runner: stopped });
+  assert.equal(notifyCmd(c.ctx, 7), 0);
+  assert.match(text(c), /orders \(pull request 20, ready\): its 1 related test file\(s\) failed on its head [0-9a-f]{10} merged with [0-9a-f]{10}: its check exited 2: refused: no such module: orders; the job is told/);
+  assert.equal(checkSaid({ code: 1, out: 'Check of orders: 1 disagreement(s)\n  src/a.mjs:3 kind: text\n\n' }), 'its check exited 1: src/a.mjs:3 kind: text');
+  assert.equal(checkSaid({ code: null, out: '' }), 'its check did not exit, saying nothing');
+  assert.equal(checkSaid({ code: 134 }), 'its check exited 134, saying nothing');
+  assert.equal(checkSaid({ code: 1, out: 'x'.repeat(5000) }), `its check exited 1: ${'x'.repeat(CHECK_SAID)} …`);
   // a head that conflicts with the tip: nothing runs, and the job is told
   const q = withJob({ runner: () => { throw new Error('never run'); } });
   git(['checkout', '-q', 'job/orders.2'], { cwd: q.root });

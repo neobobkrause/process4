@@ -670,6 +670,9 @@ function notifyRun(ctx, n, run = {}) {
       times.mark('the answers');
     }
     put(sendReasons(ctx, n, told.filter((t) => !sets.has(`${t.from}:${t.module}`)), { heads }));
+    // the sets of the modules that still wait: counted with the first sets sent, not with the job blocks (civicsmith,
+    // notify 2367, 12 Dec 2026: 222 s of sets sent were said as the job blocks)
+    times.mark('the reasons sent to the store');
   } else {
     // Each told module's whole reasons go to the store first, where it takes them (noticestore.mjs), before anything is written
     // on GitHub: a set not recorded fails the command here, and a run made again sends what is lacking. From there on the

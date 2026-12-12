@@ -18,3 +18,8 @@ store only; orphan sets retired; notify's reads cut. **OPEN: building (store PR 
 **Ready jobs pulled back by notices (12 Dec)** — `ready-job-notices-12dec.md`: 76 notices reached ready jobs on civicsmith,
 69 changed nothing; hit jobs took 28 min to merge against 6. Decided 12 Dec (B) and built: notify answers a ready job's
 notice itself, on its head merged into the tip.
+
+**A notify run's cost (12 Dec)** — `notify-run-cost-12dec.md`: `notify 2367` took 2,528 s, sent 684 MB of reasons in 2,812
+POSTs and printed 410 MB; each reason of a place outside the standard carried the provider's changed-item list twice; the
+20-minute answering budget answered 51 of 92 and swept 0 of 1,455. Fixed: reason size and print bounded. **OPEN: the
+answering budget and the queue, with the owner.**
