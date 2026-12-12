@@ -428,6 +428,23 @@ test('merge refused while the required run is in progress prints GitHub\'s words
   assert.throws(() => merge(ctxFor(makeRepo(), refused).ctx, 1), /is in progress\.; the newest module-tests run on hhhhhhhhhh has not ended \(a pass while it was a draft checked nothing\): run merge 1 again once results 1 says passed/);
 });
 
+test('merge refused because another merge moved the base in the same moment asks GitHub once more, and once only (civicsmith, 12 Dec)', () => {
+  let asked = 0;
+  const gh = fakeGitHub({ mergePR: () => (++asked === 1 ? { merged: false, message: 'Base branch was modified. Review and try the merge again.' } : { merged: true, sha: 'm'.repeat(40) }) });
+  converted(gh, ['dates', 'orders']);
+  gh.createPR('o/product', { head: 'work/a', base: 'tranche', draft: false });
+  const { ctx, out } = ctxFor(makeRepo(), gh);
+  assert.equal(merge(ctx, 1), 0);
+  assert.equal(asked, 2);
+  assert.ok(out.some((l) => /base branch was modified by another merge: asking once more/.test(l)), out.join('\n'));
+  let again = 0;
+  const still = fakeGitHub({ mergePR: () => { again++; return { merged: false, message: 'Base branch was modified. Review and try the merge again.' }; } });
+  converted(still, ['dates', 'orders']);
+  still.createPR('o/product', { head: 'work/a', base: 'tranche', draft: false });
+  assert.throws(() => merge(ctxFor(makeRepo(), still).ctx, 1), /Base branch was modified/);
+  assert.equal(again, 2);
+});
+
 // The owner's decision of 11 December 2026: a refusal while the newest required run is in progress waits for it to end (up
 // to ten minutes, saying so) and asks once more; the run must still pass, as GitHub's rule.
 test('merge refused while the required run is in progress waits for the run to end and asks GitHub once more', () => {
@@ -1043,11 +1060,11 @@ test('open advances a pre-version-move job branch onto the tranche before printi
   assert.equal(remote(root, 'job/orders/1'), tip);
 });
 
-test('open leaves a pre-move branch untouched and fails cleanly when the advance conflicts', () => {
+test('open leaves a pre-move branch untouched when the advance conflicts, and still prints the job\'s text with the merge by hand as its first step', () => {
   const root = product();
   const gh = fakeGitHub();
   converted(gh, ['dates', 'orders']);
-  const { ctx } = ctxFor(root, gh);
+  const { ctx, out } = ctxFor(root, gh);
   const f = join(root, 'ww.json');
   writeFileSync(f, JSON.stringify({ work: [] }));
   stateWrite(ctx, 'waiting-work', { _: [], create: true, from: f });
@@ -1065,7 +1082,11 @@ test('open leaves a pre-move branch untouched and fails cleanly when the advance
   commit(root, { 'process.json': config({ process: { repository: 'https://github.com/o/process4', version: '4.0.2', commit: 'b'.repeat(40) } }) });
   git(['push', '-q', 'origin', 'HEAD:refs/heads/tranche'], { cwd: root });
   git(['checkout', '-q', 'main'], { cwd: root });
-  assert.throws(() => open(ctx, { _: [], branch: 'job/orders/1' }), /does not merge cleanly with tranche; merge tranche into the branch by hand/);
+  // open still prints the job's text, with the merge by hand as the job's own first step; the branch is left as it is
+  const at = out.length;
+  assert.equal(open(ctx, { _: [], branch: 'job/orders/1' }), 0);
+  assert.ok(out.slice(at).some((l) => /does not merge cleanly with tranche .*The job's session does this first.*merge tranche into job\/orders\/1 by hand/.test(l)), out.slice(at).join('\n'));
+  assert.ok(out.slice(at).length > 1, 'the job\'s text follows');
   assert.equal(remote(root, 'job/orders/1'), jobtip);
 });
 
