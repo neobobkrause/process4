@@ -50,3 +50,9 @@ Archived entries: `research-tool-archive*.md`, moved there by `p4 doc archive` (
   a fresh role's checkout is a shallow clone; the merge commit was held with no parent, and the tool fetched only an absent
   merge commit. Fixed: where the parent is missing the merge is fetched one commit deeper.
 
+- **A type error naming a path always counted as new (12 Dec)** — found by `uses verify --reads` on civicsmith (4
+  differences, same told modules): the checker's message held the run's temporary folder
+  (`import("<folder>/…").World`, where two kinds share a name); an old error never matched between the two sides, so a
+  user was kept told, and a provider's own old error told every user ("type error in its code"). Fixed: the folder, as
+  named and by its real path, is removed from the text (ts.mjs `withoutFolder`); a difference's line of `uses verify`
+  now names each differing field (`reasonsDiffer`). Unproven on the product: how many told reasons this takes away.

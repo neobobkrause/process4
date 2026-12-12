@@ -44,7 +44,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadTree } from './model.mjs';
-import { forEachNode, loadReader, makeStandardProgram, readerVersion, ts, typeText } from './ts.mjs';
+import { forEachNode, loadReader, makeStandardProgram, readerVersion, ts, typeText, withoutFolder } from './ts.mjs';
 import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
 import { anyPart, FORM_TEXT_MAX, formKey, formSize, render, same, settle, standsIn, textsIn } from './canon.mjs';
 import { fitReason } from '../noticecomments.mjs';
@@ -469,7 +469,9 @@ function errorsIn(tree, moduleId) {
       const ds = [...k.program.getSyntacticDiagnostics(sf), ...k.program.getSemanticDiagnostics(sf)].filter((d) => d.category === ts.DiagnosticCategory.Error);
       k.byFile.set(f, ds.map((d) => {
         const line = d.start === undefined ? 0 : sf.getLineAndCharacterOfPosition(d.start).line + 1;
-        const text = `TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`;
+        // the side's folder left out, as of a slot's type (slotsIn; ts.mjs withoutFolder): left in, an error that stood before
+        // never matched the same error after, the two sides lying in two folders
+        const text = withoutFolder(tree.root)(`TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`);
         return { file, line, text, key: `${file}|${text}|${(lines[line - 1] ?? '').trim()}` };
       }));
     }
@@ -533,7 +535,7 @@ function slotsIn(tree, moduleId) {
       const slots = new Map();
       forEachNode(sf, (n) => {
         if (!takesAny(checker, n)) return;
-        const full = typeText(checker, checker.getTypeAtLocation(n), undefined, ts.TypeFormatFlags.NoTruncation).split(tree.root).join('');
+        const full = withoutFolder(tree.root)(typeText(checker, checker.getTypeAtLocation(n), undefined, ts.TypeFormatFlags.NoTruncation));
         slots.set(`${n.getStart(sf)}:${n.end}`, { line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, ...slotType(full) });
       });
       k.slots.set(f, { text: sf.text, slots });

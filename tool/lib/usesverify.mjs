@@ -82,7 +82,46 @@ function compareLine(ctx, svcCfg, idx, line, only = null) {
 
 // A told module's reasons as compared: the same data reads the same reasons, in the same order.
 const toldMap = (told) => new Map(told.map((t) => [`${t.from} -> ${t.module}`, t]));
-const named = (t) => [...new Set(t.uses.flatMap((r) => [r.item, r.mock, r.outside, r.orderFault].filter(Boolean)))].join(', ') || 'no item';
+// What a reason names, as a difference's line shows it; of a told module's reasons, the first NAMES_SHOWN and how many more
+// (the two whole lists of one merge on civicsmith, 12 Dec 2026, were 1.6 MB of one line, and the same both ways).
+const nameOf = (r) => r.item || r.mock || r.outside || r.orderFault || 'no item';
+const NAMES_SHOWN = 20;
+const named = (t) => {
+  const all = [...new Set(t.uses.flatMap((r) => [r.item, r.mock, r.outside, r.orderFault].filter(Boolean)))];
+  return `${all.slice(0, NAMES_SHOWN).join(', ') || 'no item'}${all.length > NAMES_SHOWN ? `, and ${all.length - NAMES_SHOWN} more` : ''} [${t.uses.length} reason(s)]`;
+};
+const REASONS_SHOWN = 3; // differing reasons whose differing fields are shown
+const VALUE_SHOWN = 300; // characters of a differing field's value
+const shown = (v) => { const t = v === undefined ? 'absent' : JSON.stringify(v); return t.length > VALUE_SHOWN ? `${t.slice(0, VALUE_SHOWN)}… (${t.length} characters)` : t; };
+
+/**
+ * Where two lists of one told module's reasons differ, in words: how many reasons differ, and for the first REASONS_SHOWN of
+ * them the name of each field that differs with its value each way, cut to VALUE_SHOWN characters. The names a line lists
+ * (`named`) are only `item`, `mock`, `outside` and `orderFault`; the comparison is of every field of every reason, in order
+ * (found, namedBy, changes, why, items, route, copy, members, places, before, after, cut, typeError, whole, noUsesFile and
+ * the order of the keys themselves), so two lists that print the same names can still differ: this says in what.
+ * @param a,b the reasons each way  @param first,second what each way is called
+ */
+export function reasonsDiffer(a, b, [first, second] = ['the first', 'the second']) {
+  const parts = [];
+  if (a.length !== b.length) parts.push(`${a.length} reason(s) ${first}, ${b.length} ${second}`);
+  const at = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) at.push(i);
+  // the same reasons in another order: said so, as no field of any one reason then differs
+  const sorted = (l) => l.map((r) => JSON.stringify(r)).sort().join('\n');
+  if (at.length && a.length === b.length && sorted(a) === sorted(b)) parts.push('the same reasons in another order');
+  parts.push(`${at.length} reason(s) differ`);
+  for (const i of at.slice(0, REASONS_SHOWN)) {
+    const x = a[i], y = b[i];
+    if (!x || !y) { parts.push(`reason ${i + 1} (${nameOf(x || y)}) only ${x ? first : second}`); continue; }
+    const fields = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => JSON.stringify(x[k]) !== JSON.stringify(y[k]));
+    const words = fields.map((k) => `${k}: ${shown(x[k])} ${first}, ${shown(y[k])} ${second}`);
+    if (!fields.length) words.push(`the same fields in another order of keys: ${Object.keys(x).join(',')} ${first}, ${Object.keys(y).join(',')} ${second}`);
+    parts.push(`reason ${i + 1} (${shown(nameOf(x))}${nameOf(x) === nameOf(y) ? '' : `, ${shown(nameOf(y))} ${second}`}) differs in ${words.join('; ')}`);
+  }
+  if (at.length > REASONS_SHOWN) parts.push(`and ${at.length - REASONS_SHOWN} more differing reason(s) not shown`);
+  return parts.join('; ');
+}
 
 /** (b) One merge's notices, worked out both ways (`both`: from -> mergeNotices' answer, or { error }), compared. */
 function compareNotices(n, both, [first, second] = ['reading the files', 'reading the store']) {
@@ -98,7 +137,7 @@ function compareNotices(n, both, [first, second] = ['reading the files', 'readin
     const a = f.get(k), b = s.get(k);
     if (!b) out.push(`pull request ${n}: ${k.split(' -> ')[1]} is told of ${k.split(' -> ')[0]} ${first}, not ${second}`);
     else if (!a) out.push(`pull request ${n}: ${k.split(' -> ')[1]} is told of ${k.split(' -> ')[0]} ${second}, not ${first}`);
-    else if (JSON.stringify(a.uses) !== JSON.stringify(b.uses)) out.push(`pull request ${n}: what ${a.module} is told of ${a.from} differs (${first.replace(/^reading /, '')}: ${named(a)}; ${second.replace(/^reading /, '')}: ${named(b)})`);
+    else if (JSON.stringify(a.uses) !== JSON.stringify(b.uses)) out.push(`pull request ${n}: what ${a.module} is told of ${a.from} differs (${first.replace(/^reading /, '')}: ${named(a)}; ${second.replace(/^reading /, '')}: ${named(b)}): ${reasonsDiffer(a.uses, b.uses, [first, second])}`);
   }
   return out;
 }
