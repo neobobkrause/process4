@@ -44,6 +44,10 @@ test('recorded changes of both proof products: who is told and why, byte for byt
   // with this machine's cache: the question across every module is not asked once the sets are kept
   assert.ok(Object.entries(counts).filter(([k]) => !/a new name/.test(k)).every(([, c]) => c.cachedAsks === 0 && c.cachedSetReads > 0), JSON.stringify(counts));
   assert.ok(Object.values(counts).some((c) => c.asked.hands), 'the rows handing the module on were asked');
+  // converted modules with no cleared mark that only a place naming no module reaches, and unconverted ones left untold,
+  // were among them (the owner's decision B, 12 Dec 2026): each read the same every way
+  const plain = Object.entries(counts).filter(([k]) => !/a new name/.test(k)).map(([, c]) => c);
+  assert.ok(plain.every((c) => c.placesOnly > 0) && plain.some((c) => c.untold > 0), JSON.stringify(counts));
 });
 
 // One recorded change's store and sides, storeSides asked with the facts given.

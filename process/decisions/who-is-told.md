@@ -6,8 +6,8 @@
    R1 to R22 and the type checker's settings, build text 2c), and recorded in the module's uses file at every push of its
    jobs and in every change ARCH makes to it. Who is told is a lookup of the changed items in the later modules' uses
    files, directly or through a middle module that passes the item on. A place outside the standard is told of a change of a
-   module it names; one naming none, as `^` or `*`, only until its module's conversion has cleared its places, with
-   workers (decision 2-C phased per module, 7 December 2026); a place, and an order fault, hear only of a change to an
+   module it names; one naming none, as `^` or `*`, only until its module's conversion has merged, whenever that was
+   (decision 2-C phased per module, 7 December 2026; B, 12 December); a place, and an order fault, hear only of a change to an
    item of the provider, save a place reading its files by path or starting its program (7 December 2026); a module with no uses file yet, of every change of an earlier module it imports. A module's first job under the standard is its conversion. Whether each facility of Node
    and workerd stays inside the program or reaches outside it is fixed in the tool; ARCH names the product's boundary
    modules and classifies the packages it uses, in its facility list. This replaces the rule that the
@@ -194,6 +194,11 @@ proof with no new miss, and on the unconverted proof 540 → 323 with 15 misses 
 tests; options 0 no change, A on an interface change, B the same for test places only): "Decision: point 3 only on an
 interface change." — 7 December 2026. On option 2's first part (the reader names the modules where it holds the kinds
 involved): "Decision: The cheap part, measured" — 7 December 2026.
+On the 126 converted modules that could never get the mark (options A no change; B a module counts as cleared once
+its conversion has merged, whenever that was; C a second clearing pass for each, marked only then; measured on ten
+notices of 12 December: 55% of tellings to a module using nothing that changed, 75% of decided notices finding
+nothing): "Decision: B" — 12 December 2026, about 23:16 UTC (typed in PROCESS #88's session; just before it,
+unmarked, "Decision B"). Research: `process/research/why-told-12dec.md`.
 
 **A change that only asks less tells no place outside the standard (10 December 2026).** civicsmith's bundler merge (pull
 request 2223) widened what two functions accept; point 3 told 117 modules, 45,216 place lines, an hour of writes. PROCESS put

@@ -31,5 +31,9 @@ batching is unsound. **OPEN: measure on civicsmith; the type check with the owne
 
 **Why so many modules are told (12 Dec)** — `why-told-12dec.md`: the owner asked. Ten notices, 695 tellings: 55% to a
 module using nothing that changed, told because it lacks the `cleared` mark; 126 of 201 converted modules can never get
-it (converted before 7 Dec, or no conversion job). 75% of decided notices found nothing. **OPEN: with the owner.**
+it (converted before 7 Dec, or no conversion job). 75% of decided notices found nothing. Decided B 12 Dec, built.
+
+**Does the notice step earn its cost? (12 Dec)** — `notice-strategy-12dec.md`: the owner asked. Over a round the told
+modules are nearly all of them, so per-merge notices save almost no test and cost 7 to 15 hours; one pass over every module
+at the round's end is about 2 to 2.5 hours (inferred). Options A keep, B open jobs only, C none. **OPEN: with the owner.**
 
