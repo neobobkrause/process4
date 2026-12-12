@@ -171,12 +171,14 @@ function jobRow(module, pr, status, detail) {
 
 // The Open-jobs drill-down list from the merge-queue view: `ready` holds jobs ready-to-merge (verdict 'merges') or waiting on a
 // provider; `not_ready` holds working jobs and blocked ones (its `why` says which). Empty → a calm line.
+// What holds a ready job, as the merge queue says it: a list of holders, or one word (`halt`, the owner's stop holds it).
+const heldBy = (h) => (Array.isArray(h) ? h.join(', ') : typeof h === 'string' ? h : '');
 function openJobsListHtml(mq) {
   const q = mq || {};
   const rows = [];
   for (const r of q.ready || []) {
     if (r.verdict === 'merges') rows.push(jobRow(r.module, r.pr, 'ready', r.waited_min != null ? `ready ${r.waited_min} min; nothing holds it` : 'ready to merge'));
-    else rows.push(jobRow(r.module, r.pr, 'waiting', (r.held_by && r.held_by.length) ? `held by ${r.held_by.join(', ')}` : r.verdict));
+    else rows.push(jobRow(r.module, r.pr, 'waiting', heldBy(r.held_by) ? `held by ${heldBy(r.held_by)}` : r.verdict));
   }
   for (const r of q.not_ready || []) {
     const blocked = typeof r.why === 'string' && /^blocked/i.test(r.why);
