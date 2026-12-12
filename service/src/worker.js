@@ -561,7 +561,7 @@ export class P4StateProduct extends DurableObject {
         // (brief, next, owed, merge-queue, build-plan), an --asof read included, read the one halt — no per-route bypass (PR 5).
         case 'GET /anomalies': return json(anomalies(s, { now, y, grace: Number(q.grace ?? 10) }));
         case 'GET /merge-queue': return json(mergeQueue(s, { now, y }));
-        case 'GET /build-states': return json(buildStates(s)); // v9: the per-module machine's truth, which every view reads (PR 6)
+        case 'GET /build-states': return json(buildStates(s, { openJob: ['on', '1', 'true'].includes(q.open_job) })); // v9: the per-module machine's truth, which every view reads (PR 6)
         case 'GET /build-plan': return json(buildPlan(s)); // v10: the DERIVED plan (modules not settled, by the focus) + orchestration
         case 'GET /ledger': return json(ledger(s, { now }));
         // PR 7: the tool interface's two sources no other view carries (what depends on what; what has happened)
@@ -588,7 +588,8 @@ export class P4StateProduct extends DurableObject {
         // An interface record (iface.mjs): a module's, made from one content (digest) by one means version and reader, or none.
         case 'GET /iface': return json(ifaceQuery(this.q, this.state, { module: q.module, digest: q.digest, means_version: q.means_version, reader: q.reader }));
         // A notice's full reasons for one told module (noticereasons.mjs): the standing set's pieces, a bounded page at a time.
-        case 'GET /notice/reasons': return json(reasonsQuery(this.q, this.state, { pr: q.pr, provider: q.provider, module: q.module, after: q.after, cap: q.cap, head: q.head }));
+        // With all=on, every entry of the index across merges, a page at a time (for the one-off pass over orphan sets).
+        case 'GET /notice/reasons': return json(reasonsQuery(this.q, this.state, { pr: q.pr, provider: q.provider, module: q.module, after: q.after, cap: q.cap, head: q.head, all: q.all, limit: q.limit }));
         case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, under: q.under, kinds: q.kinds, hands: q.hands, after: q.after, limit: q.limit, cap: q.cap }));
         case 'GET /uses/module': {
           if (this.rebuilding) rebuilding();

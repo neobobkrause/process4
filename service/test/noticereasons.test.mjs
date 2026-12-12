@@ -108,7 +108,7 @@ test('the fold keeps a small index without the text; a set is complete once ever
   assert.equal(e.complete, true);
   assert.equal(JSON.stringify(m.s.notice_reasons).includes('parseDay'), false, 'the index holds no text');
   assert.ok(JSON.stringify(e).length < 400 + 8 * ev.length, 'the index entry is small');
-  assert.deepEqual(reasonsQuery(m.q, m.s, { pr: '7', provider: 'dates', module: 'report' }), { none: true, job: null });
+  assert.deepEqual(reasonsQuery(m.q, m.s, { pr: '7', provider: 'dates', module: 'report' }), { none: true, job: null, answered: false, carrier: 'none', carrier_job: null });
   assert.throws(() => reasonsQuery(m.q, m.s, { pr: '7', provider: 'dates' }), (x) => x.status === 400);
   assert.throws(() => reasonsQuery(m.q, m.s, { provider: 'dates', module: 'orders' }), (x) => x.status === 400);
   // the merge's sets alone, no piece: what a sender asks once
@@ -227,7 +227,7 @@ test('notice.carried is indexed by the set it names, the newest standing; a log 
   assert.deepEqual(['notice_reasons' in m.s, 'notice_carried' in m.s], [false, false]);
   m.put('notice.carried', { job: 12, module: 'orders', notices: [{ from: 'dates', merged: 7 }, { from: 'report', merged: 8 }] });
   assert.deepEqual(plain(m.s.notice_carried), { '7:dates:orders': { job: 12, seq: 2 }, '8:report:orders': { job: 12, seq: 2 } });
-  assert.deepEqual(reasonsQuery(m.q, m.s, { pr: '7', provider: 'dates', module: 'orders' }), { none: true, job: 12 }, 'a carried may come before its set');
+  assert.deepEqual(reasonsQuery(m.q, m.s, { pr: '7', provider: 'dates', module: 'orders' }), { none: true, job: 12, answered: false, carrier: 'open', carrier_job: 12 }, 'a carried may come before its set');
   m.send(setOf(A));
   assert.equal(reasonsQuery(m.q, m.s, { pr: '7', provider: 'dates', module: 'orders', head: 'on' }).job, 12);
   m.put('notice.carried', { job: 15, module: 'orders', notices: [{ from: 'dates', merged: 7 }] });
@@ -263,7 +263,7 @@ test('the object retires a set when its job merges or closes with nothing to cha
   assert.deepEqual(state('orders'), [true, false, 0], 'another job\'s end does not retire it');
   m.put('job.closed', { pr: 13, nothing_to_change: true });
   assert.deepEqual([state('orders'), texts(), m.s.notice_carried], ['gone', 0, {}]);
-  assert.deepEqual(reasonsQuery(m.q, m.s, { pr: '7', provider: 'dates', module: 'orders' }), { none: true, job: null });
+  assert.deepEqual(reasonsQuery(m.q, m.s, { pr: '7', provider: 'dates', module: 'orders' }), { none: true, job: null, answered: false, carrier: 'none', carrier_job: null });
   // carried by a job that merges: retired at the merge, and gone; a set never carried is kept until cleared
   m.send(setOf(A, { module: 'report' }));
   m.send(setOf(A, { module: 'late' }));
@@ -321,7 +321,7 @@ test('on workerd: pieces are taken, read back in pages and collapse when sent ag
   }
   assert.equal(sha(text), ev[0].body.digest);
   assert.deepEqual(JSON.parse(text), big);
-  assert.deepEqual(await r('nrs').noticeReasons({ pr: 9, provider: 'dates', module: 'orders' }), { none: true, job: null });
+  assert.deepEqual(await r('nrs').noticeReasons({ pr: 9, provider: 'dates', module: 'orders' }), { none: true, job: null, answered: false, carrier: 'none', carrier_job: null });
   await assert.rejects(r('nrs').noticeReasons({ pr: 9, provider: 'dates' }), (e) => e.status === 400);
   assert.deepEqual((await r('nrs').noticeReasons({ pr: 7 })).sets.map((x) => [x.module, x.complete, x.job]), [['orders', true, 12]]);
   await assert.rejects(c.append('notice.reasons', { ...ev[0].body, text: 'y'.repeat(262000), bytes: 262000 * 4 }, { key: 'too-large-a-piece' }), (e) => e.status === 413);
@@ -340,7 +340,7 @@ test('on workerd: pieces are taken, read back in pages and collapse when sent ag
   await c.append('job.opened', { pr: 12, module: 'orders' });
   await c.append('job.merged', { pr: 12 });
   const gone = await r('nrs').noticeReasons({ pr: 7, provider: 'dates', module: 'orders' });
-  assert.deepEqual(gone, { none: true, job: null }, 'retired, and its entry gone from the index');
+  assert.deepEqual(gone, { none: true, job: null, answered: false, carrier: 'none', carrier_job: null }, 'retired, and its entry gone from the index');
   assert.ok(full - await bytes() > 600000, 'the text is out of the log');
   const then = await state();
   assert.deepEqual([then[0], then[1]], [{}, {}]);

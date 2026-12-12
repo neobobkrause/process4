@@ -31,7 +31,7 @@ export const STATE_FORM = 1;
 export const MAPS = ['jobs', 'modules', 'sessions', 'uses_index', 'uses_projected', 'uses_pending', 'notices_owed', 'archive_owed',
   'slot_holders', 'meta_queue', 'pre_opened', 'records', 'history.why', 'history.merges',
   // made by the fold when first needed (s.x ||= {}): a branch's uses sets, the sets a merge replaced, the modules flagged stale
-  'uses_branch', 'uses_past', 'uses_stale', 'iface', 'notice_reasons', 'notice_carried'];
+  'uses_branch', 'uses_past', 'uses_stale', 'iface', 'notice_reasons', 'notice_carried', 'notice_answered'];
 const LIST = 'effects_log';
 
 const getPath = (s, path) => path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), s);

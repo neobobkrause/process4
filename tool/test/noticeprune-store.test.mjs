@@ -73,7 +73,7 @@ test('the tool at 807a7ff takes a pruned set (none) as it took a retired one: on
     const was = await scenario({ ns, scriptDir: join(dir, 'service/src') });
     const now = await scenario({ ns });
     assert.equal(was.ended.retired, true, 'the store before: retired');
-    assert.deepEqual(now.ended, { none: true, job: null }, 'this store: gone from the index');
+    assert.deepEqual(now.ended, { none: true, job: null, answered: false, carrier: 'none', carrier_job: null }, 'this store: gone from the index');
     // the same reasons, save the words of why
     const words = (x) => JSON.stringify(x).replace(/\(the store holds none\)|\(they are retired\)/g, '(why)');
     assert.equal(was.reasons.length, 1);
