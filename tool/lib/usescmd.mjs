@@ -298,6 +298,9 @@ export function usesCmd(ctx, moduleId) {
     const { data, reading } = usesReading(tree, moduleId, head.code === 0 ? head.stdout.trim() : null, { read: usesReader(ctx, { current: true }) });
     ctx.log(printedUses(reading));
     const was = usesFor(ctx, [moduleId], checkoutAtOf(ctx.root)).get(moduleId);
+    // a converted module's held set carries the conversion's `cleared` mark, which a reading never sets: it is kept, as push
+    // and merge keep it, or every converted module would read as differing (civicsmith screens-entry, 12 Dec)
+    if (was?.cleared) data.cleared = true;
     ctx.log(`${was ? (sameUses(storeForm(was), storeForm(data)) ? 'the same as' : 'differs from') : 'none is'} the set the store holds for ${moduleId}, from the code in the checkout; nothing written (the store holds the uses data: push sends it)`);
     return 0;
   }
