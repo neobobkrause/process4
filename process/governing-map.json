@@ -1479,9 +1479,9 @@
       "path": "process/areas/research-notices.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 2394,
+      "bytes": 2751,
       "header": null,
-      "lines": 30,
+      "lines": 35,
       "last_section": null,
       "homes": [
         {
@@ -1523,6 +1523,11 @@
           "subject": "A more efficient notify (12 Dec)",
           "line": 27,
           "key": "process/areas/research-notices.md§a more efficient notify 12 dec"
+        },
+        {
+          "subject": "Why so many modules are told (12 Dec)",
+          "line": 32,
+          "key": "process/areas/research-notices.md§why so many modules are told 12 dec"
         }
       ]
     },

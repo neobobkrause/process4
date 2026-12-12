@@ -28,3 +28,8 @@ the tip.
 whole (about 660 MB), kept nothing between runs, and worked the changed items out twice. Built, who is told unchanged: the
 narrow read survives a new name, a machine cache by set id, one reader; `uses verify --reads` compares both ways. Net
 batching is unsound. **OPEN: measure on civicsmith; the type check with the owner.**
+
+**Why so many modules are told (12 Dec)** — `why-told-12dec.md`: the owner asked. Ten notices, 695 tellings: 55% to a
+module using nothing that changed, told because it lacks the `cleared` mark; 126 of 201 converted modules can never get
+it (converted before 7 Dec, or no conversion job). 75% of decided notices found nothing. **OPEN: with the owner.**
+
