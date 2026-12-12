@@ -22,7 +22,7 @@ import { loadConfig, readAt } from './config.mjs';
 import { sendNotices } from './jobevents.mjs';
 import { checkoutAt, clearUses, fillSide, fillSides, storeMode, usesReader } from './usesread.mjs';
 import { moduleDigests, sendRecord } from './ifacestore.mjs';
-import { answerTold, answerer, sweepWaiting } from './noticeanswer.mjs';
+import { answerReady, answerTold, answerer, sweepWaiting } from './noticeanswer.mjs';
 import { answersNotices, blockReasons, guardReason, jobView, noticeHeads, pointer, sendCarried, sendCleared, sendReasons, storeJob, storeNotices } from './noticestore.mjs';
 import { base as serviceBase, notRecorded, serviceView } from './stateservice.mjs';
 import { fail, git, run } from './util.mjs';
@@ -554,7 +554,8 @@ function sendRecords(ctx, pr, records) {
 // with no open job, into the notice comments on the merged pull request (noticecomments.mjs), and the waiting-work record
 // only names the notice, for the module's next job (build text 1b, command 11). Where the store counts an open job's notices,
 // a told module with no open job whose related tests pass on the tranche's newest commit is answered in the store, and the
-// waiting notices are swept the same way (noticeanswer.mjs).
+// waiting notices are swept the same way; one whose open job is ready with a standing pass is answered so too, by those tests
+// on its head merged into that commit, and told only where they do not pass (noticeanswer.mjs).
 export function notifyCmd(ctx, n) {
   // Where the run's time went is said last, on standard error, whether it ends well or fails (times.mjs): the timer only
   // watches. A run killed by a signal says nothing: the command works without a pause in which a signal could be heard
@@ -643,6 +644,18 @@ function notifyRun(ctx, n, run = {}) {
     // tranche's newest commit, and a pass answers the notice in the store: no set, no waiting work, no notice.arrived
     // (noticeanswer.mjs). The rest, and a job that ended meanwhile, wait as before, their sets sent.
     const withJob = (t) => held(t)?.carrier === 'open' || !!worked.states?.[t.module]?.open_job;
+    // A told module whose open job is ready with a standing pass (the owner's decision of 12 Dec 2026; noticeanswer.mjs
+    // answerReady): the notice's related tests run on its head merged into the tranche's newest commit, and a pass answers the
+    // notice in the store: no set, no carry and no notice.arrived, so the job's notice count stays and its pass stands.
+    // Every other, a failure among them, is told as before, below.
+    const mayBeReady = tranche && tranche !== 'main' ? told.filter((t) => held(t)?.carrier !== 'open' && worked.states?.[t.module]?.open_job && worked.states[t.module].build_state === 'ready-to-merge') : [];
+    if (mayBeReady.length) {
+      run.answerer ||= answerer(ctx, tranche);
+      const spared = new Set(answerReady(ctx, n, mayBeReady, worked.states, run.answerer));
+      told = told.filter((t) => !spared.has(t));
+      all = all.filter((t) => !spared.has(t));
+      times.mark('the ready jobs answered');
+    }
     sets = new Map();
     const put = (r) => { if (!r.skipped) for (const [k, v] of r.sets) sets.set(k, v); };
     put(sendReasons(ctx, n, told.filter(withJob), { heads }));

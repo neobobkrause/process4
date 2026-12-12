@@ -14,6 +14,14 @@
 // within what is left of the budget, their reasons read from the store; a pass sends `notice.answered` and then takes the
 // entry out of the waiting work as it stands then (an entry `open` took meanwhile is left to its job). An entry the store
 // already holds answered is taken out with nothing run.
+//
+// A ready job (the owner's decision of 12 Dec 2026, "Decision: as recommended", option B; process/research/ready-job-notices-12dec.md):
+// a told module whose open job is ready with a standing pass (readyJob) is not told at once. The same related tests run on the
+// job's head merged into T (git merge-tree and commit-tree, as scopeForPR builds it; base T, so the tests that reach the job's
+// own changed lines run too, as a told job's `p4 test` picks them), in a worktree of that commit removed after. A pass sends
+// `notice.answered` naming the job's head, and nothing else: no `notice.carried`, no `notice.arrived`, so the job's notice
+// count and the store's `notice_at` stay, and its pass stands. Anything else (a told job, a merge that conflicts, a failure,
+// tests that cannot run, the time, a head that moved while they ran) leaves the job to be told as before.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,8 +29,10 @@ import { dirname, join } from 'node:path';
 import { loadConfig } from './config.mjs';
 import { relatedList } from './notice/related.mjs';
 import { runModules } from './scope.mjs';
-import { describe as workLine } from './round.mjs';
-import { noticeHeads, readReasons } from './noticestore.mjs';
+import { JOB, describe as workLine, jobBlockOf, jobRecordOf } from './round.mjs';
+import { jobView, noticeHeads, readReasons, storeJob } from './noticestore.mjs';
+import { recordStands, testRecordOf } from './testrecord.mjs';
+import { usesOnly } from './testrun.mjs';
 import { recordStore } from './recordstore.mjs';
 import { notRecorded, sendPatiently } from './stateservice.mjs';
 import { git } from './util.mjs';
@@ -75,17 +85,44 @@ export function answerer(ctx, tranche) {
   let dir = null;
   let linked = [];
   let broken = null;
+  // T, fetched once for the run
+  const findTip = () => {
+    if (tip) return;
+    git(['fetch', '-q', 'origin', `refs/heads/${tranche}`], { cwd: ctx.root });
+    tip = git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
+  };
+  // a detached worktree of `commit`, the checkout's node_modules folders linked in: { at, links }
+  const worktree = (commit) => {
+    const at = join(mkdtempSync(join(tmpdir(), 'p4-answer-')), 'tree');
+    git(['worktree', 'add', '-q', '--detach', at, commit], { cwd: ctx.root });
+    return { at, links: linkModules(ctx.root, at) };
+  };
+  const remove = (at, links) => {
+    for (const rel of links) { try { unlinkSync(join(at, rel)); } catch { /* gone */ } }
+    git(['worktree', 'remove', '--force', at], { cwd: ctx.root, allowFail: true });
+    rmSync(join(at, '..'), { recursive: true, force: true });
+    git(['worktree', 'prune'], { cwd: ctx.root, allowFail: true });
+  };
   const setOut = () => {
     if (dir || broken) return;
     try {
-      git(['fetch', '-q', 'origin', `refs/heads/${tranche}`], { cwd: ctx.root });
-      tip = git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
-      const at = join(mkdtempSync(join(tmpdir(), 'p4-answer-')), 'tree');
-      git(['worktree', 'add', '-q', '--detach', at, tip], { cwd: ctx.root });
-      dir = at;
-      linked = linkModules(ctx.root, dir);
+      findTip();
+      const w = worktree(tip);
+      dir = w.at;
+      linked = w.links;
       ctx.log(`the related tests of told modules with no open job run on ${tranche} at ${short(tip)}${linked.length ? `, ${linked.length} node_modules folder(s) linked in` : ''}`);
     } catch (e) { broken = why(e); }
+  };
+  // the module's related tests for `reasons` run in `at`, a worktree of `after`; `on` names the code in a failure's words
+  const runRelated = (at, module, reasons, after, usesAt, on) => {
+    const r = relatedList({ dir: at, gitRoot: ctx.root, base: tip, after, module, uses: reasons, ctx, usesAt });
+    const files = r.files.map((f) => f.file);
+    if (!files.length) return { passed: true, files, count: 0 };
+    const [res] = runner(at, { scope: 'related', modules: [{ name: module, files }] }, { deadline });
+    if (res?.ok) return { passed: true, files, count: Number(res.passed) || 0 };
+    const late = Date.now() >= deadline;
+    const said = !res ? 'nothing ran' : res.check?.code !== 0 ? 'its check found a disagreement' : `${res.failed ?? '?'} failed (exit ${res.code})`;
+    return { passed: false, late, why: late ? 'the time for answering ran out while they ran' : `its ${files.length} related test file(s) failed on ${on}: ${said}` };
   };
   return {
     get tip() { return tip; },
@@ -95,24 +132,38 @@ export function answerer(ctx, tranche) {
       setOut();
       if (broken) return { passed: false, why: `the tranche's newest commit could not be set out (${broken})` };
       try {
-        const r = relatedList({ dir, gitRoot: ctx.root, base: tip, after: tip, module, uses: reasons, ctx, usesAt: { branch: tranche, head: tip } });
-        const files = r.files.map((f) => f.file);
-        if (!files.length) return { passed: true, commit: tip, files, count: 0 };
-        const [res] = runner(dir, { scope: 'related', modules: [{ name: module, files }] }, { deadline });
-        if (res?.ok) return { passed: true, commit: tip, files, count: Number(res.passed) || 0 };
-        const late = Date.now() >= deadline;
-        const said = !res ? 'nothing ran' : res.check?.code !== 0 ? 'its check found a disagreement' : `${res.failed ?? '?'} failed (exit ${res.code})`;
-        return { passed: false, late, why: late ? 'the time for answering ran out while they ran' : `its ${files.length} related test file(s) failed on ${short(tip)}: ${said}` };
+        const r = runRelated(dir, module, reasons, tip, { branch: tranche, head: tip }, short(tip));
+        return r.passed ? { ...r, commit: tip } : r;
       } catch (e) {
         return { passed: false, why: `its related tests could not run (${why(e)})` };
       }
     },
+    /**
+     * A ready job's answer: the module's related tests for `reasons` on `head` (the job's head, on `branch`) merged into T,
+     * in a worktree of that merged commit, removed after. { passed: true, commit: head, tip, files, count } or
+     * { passed: false, why, late? }; a head that does not merge cleanly into T is not a pass.
+     */
+    answerOn(module, reasons, { head, branch }) {
+      if (Date.now() >= deadline) return { passed: false, late: true, why: 'the time for answering ran out' };
+      let w = null;
+      try {
+        findTip();
+        if (git(['cat-file', '-e', `${head}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) git(['fetch', '-q', 'origin', `refs/heads/${branch}`], { cwd: ctx.root });
+        const m = git(['merge-tree', '--write-tree', tip, head], { cwd: ctx.root, allowFail: true });
+        if (m.code !== 0) return { passed: false, why: `its head ${short(head)} does not merge cleanly into ${tranche} at ${short(tip)}` };
+        const merged = git(['commit-tree', m.stdout.split('\n')[0].trim(), '-p', tip, '-p', head, '-m', `merged result of ${branch} into ${tranche}`], { cwd: ctx.root });
+        w = worktree(merged);
+        const r = runRelated(w.at, module, reasons, merged, { branch, head }, `its head ${short(head)} merged with ${short(tip)}`);
+        return r.passed ? { ...r, commit: head, tip } : r;
+      } catch (e) {
+        return { passed: false, why: `its related tests could not run (${why(e)})` };
+      } finally {
+        if (w) remove(w.at, w.links);
+      }
+    },
     close() {
       if (!dir) return;
-      for (const rel of linked) { try { unlinkSync(join(dir, rel)); } catch { /* gone */ } }
-      git(['worktree', 'remove', '--force', dir], { cwd: ctx.root, allowFail: true });
-      rmSync(join(dir, '..'), { recursive: true, force: true });
-      git(['worktree', 'prune'], { cwd: ctx.root, allowFail: true });
+      remove(dir, linked);
       dir = null;
     },
   };
@@ -188,6 +239,61 @@ export function answerTold(ctx, n, told, a) {
   if (late) ctx.log(`the time for answering ran out: ${late} told module(s) wait for their next job`);
   const done = byModule(answered).size;
   ctx.log(`answered in the store: ${done} of ${groups.size} told module(s) with no open job${done < groups.size ? '; the rest wait for their next job' : ''}`);
+  return answered;
+}
+
+/**
+ * Whether `module`'s open job, pull request `job`, is ready with a standing pass, and not a told job's: the store's build
+ * state says ready to merge (`states`, read already; no read for a job that is not), and GitHub agrees: the pull request is
+ * open, a job's of that module and not a draft, its block's kind is not `told`, and its test record stands for its head and
+ * for every notice the block and the store count (recordStands, the predicate of ready and merge). Answers { head, branch },
+ * or null.
+ */
+export function readyJob(ctx, cfg, module, job, states) {
+  if (states?.[module]?.build_state !== 'ready-to-merge' || !job) return null;
+  const pr = ctx.gh.getPR(ctx.slug, job);
+  const head = pr?.head?.sha;
+  if (!pr || pr.state !== 'open' || pr.merged_at || pr.draft !== false || pr.head?.ref?.match(JOB)?.[1] !== module || !/^[0-9a-f]{40}$/.test(head || '')) return null;
+  const comments = ctx.gh.comments(ctx.slug, job);
+  const block = jobBlockOf(comments)?.data;
+  if (!block || block.kind === 'told') return null;
+  const view = jobView(ctx, job, block, { cfg, job: storeJob(ctx, cfg, job) });
+  const stands = recordStands(testRecordOf(comments)?.data ?? null, head, view, { usesOnly: usesOnly(ctx.root, pr.head.ref), jobRecord: jobRecordOf(comments)?.data ?? null });
+  return stands.ok ? { head, branch: pr.head.ref } : null;
+}
+
+/**
+ * The told modules of merge `n` whose open job may be ready (`told`: mergeNotices' entries; `states`, the store's build states
+ * with each module's open job): each whose job is ready with a standing pass (readyJob) has the notice's related tests run on
+ * its head merged into the tranche's newest commit (one run for a module told by several providers). A pass, the job still
+ * open and ready at that head after the run, is recorded as `notice.answered` at the job's head. Prints a line for each ready
+ * job. Returns the entries answered: the caller carries none of them; every other is told as before.
+ */
+export function answerReady(ctx, n, told, states, a) {
+  const cfg = loadConfig(ctx.root) || {};
+  const answered = [];
+  for (const [module, list] of byModule(told)) {
+    const job = states?.[module]?.open_job;
+    let at = null;
+    try { at = readyJob(ctx, cfg, module, job, states); } catch (e) { ctx.log(`${module} (pull request ${job}): whether its job is ready could not be read (${why(e)}); the job is told`); }
+    if (!at) continue;
+    const r = a.answerOn(module, list.flatMap((t) => (Array.isArray(t.uses) ? t.uses : [])), at);
+    const entries = list.map((t) => ({ from: t.from, merged: n }));
+    const names = entries.map((t) => workLine({ kind: 'notice', ...t })).join(', ');
+    if (!r.passed) { ctx.log(`${module} (pull request ${job}, ready): ${r.why}; the job is told of the ${names}`); continue; }
+    // the job as it is now: one that merged, closed, went back to draft or took a new head while the tests ran is told
+    const now = ctx.gh.getPR(ctx.slug, job);
+    if (!now || now.state !== 'open' || now.merged_at || now.draft !== false || now.head?.sha !== at.head) {
+      ctx.log(`${module} (pull request ${job}): its job did not stay ready at ${short(at.head)} while its related tests ran; the job is told of the ${names}`);
+      continue;
+    }
+    try { for (const t of entries) sendAnswered(ctx, t.merged, t.from, module, r); } catch (e) {
+      ctx.log(`${module} (pull request ${job}, ready): its related tests passed, but ${why(e)}; the job is told of the ${names}`);
+      continue;
+    }
+    answered.push(...list);
+    ctx.log(`${module} (pull request ${job}, ready): the ${names} answered in the store by ${r.files.length ? `its ${r.files.length} related test file(s), which passed` : 'its related list, which is empty,'} on its head ${short(r.commit)} merged with ${short(r.tip)}; the job is not told and stays ready`);
+  }
   return answered;
 }
 

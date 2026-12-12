@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29155,
+      "bytes": 29151,
       "header": {
         "lines": 70,
         "last": "4. The commands"
@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24568,
+      "bytes": 24566,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -1479,7 +1479,7 @@
       "path": "process/areas/research-notices.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1577,
+      "bytes": 1570,
       "header": null,
       "lines": 20,
       "last_section": null,
@@ -2750,9 +2750,9 @@
       "path": "process/decisions/notice-reaches.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 6242,
+      "bytes": 7748,
       "header": null,
-      "lines": 64,
+      "lines": 75,
       "last_section": null,
       "homes": [
         {

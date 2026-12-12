@@ -37,6 +37,16 @@
    or close) even where its tests passed and nothing changed; about 30 were started in one hour. Options put to him: answer in
    the store (recommended); no change. Research: `process/research/pacer-overcaution-11dec.md`.
 
+8. **A notice to a ready job is first tried by the tool** (decided 12 December 2026; built that day, for a store that counts
+   notices). Where a told module's open job is ready, its test record standing for its head and for every notice it has, and
+   is not a told job, `notify` runs the notice's related tests on the job's head merged into the tranche's newest commit. A
+   pass answers the notice in the store, at that head: the job is not told, its notice count does not move, and it stays ready
+   and merges. A failure, a head that does not merge cleanly, tests that cannot run, the answering time spent, or a head that
+   moved meanwhile leaves the job told as in point 2, as is every job not ready, and every told job. The same tests run;
+   only the stop is saved. Why: on civicsmith, in one night, 76 notices reached jobs already ready and 69 needed no change; a
+   ready job a notice hit took 28 minutes to merge against 6. Options put to him: A no change; B this (recommended); C let a
+   ready job merge first and test afterwards (not recommended). Research: `process/research/ready-job-notices-12dec.md`.
+
 The cost: a user merged meanwhile may need a small told job afterwards; until then its merged code has not been judged
 against the provider's change, as for any user whose job was not open.
 
@@ -62,3 +72,4 @@ notice in the store, with a GitHub job only where the module's tests fail". Befo
 implement the github pool change. This is less disruptive to the currently running civicsmith development. Once civicsmith is
 updated to the pooled implementation, then begin design work to move notifications to the store. But we may wait until after
 the current round ends before migrating notices to the store."
+On a notice reaching a ready job: "Decision: as recommended" — 12 December 2026, 14:20 UTC (his comment on his Process4 standing page, on option B of three: A no change; B the tool runs the affected tests on the ready job's code merged with the newest code, the job told only if they fail; C merge first and test afterwards). Research: `process/research/ready-job-notices-12dec.md`.
