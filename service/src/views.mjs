@@ -350,6 +350,22 @@ function yEffect(h, since) {
   return 'unknown';
 }
 
+// When a ready job last stopped waiting, and for which job: the newest end, after its pass stood, of a hold a job of a module
+// it uses had on it — that job merged or closed, or, still open, was blocked. Null where no such job held it since. Read
+// with the uses mergeQueue reads for the holders, so "nothing holds it" is said from the same fact as "waits": a job is free
+// since its last holder went, not since its tests passed (civicsmith's escalation, 12 Dec: ready 15:13Z, held by filings' job
+// until that merged at 15:27:50Z, then listed a minute later as unheld and unmerged for 15 minutes).
+function lastHold(s, j, uses, since) {
+  let last = null;
+  for (const h of Object.values(s.jobs)) {
+    if (h === j || !uses.has(h.module)) continue;
+    const end = h.state === 'merged' ? h.merged_at : h.state === 'closed' ? h.closed_at : h.blocked ? h.blocked.at : null;
+    if (!end || !(ms(end) > ms(since)) || !(ms(h.opened.at) < ms(end))) continue;
+    if (!last || ms(end) > ms(last.until)) last = { module: h.module, pr: h.pr, until: end, how: h.state === 'open' ? 'blocked' : h.state };
+  }
+  return last;
+}
+
 export function mergeQueue(s, { now, y = false } = {}) {
   const halt = haltOf(s);
   const ready = [];
@@ -380,7 +396,12 @@ export function mergeQueue(s, { now, y = false } = {}) {
     // The owner's halt (finding (d)) holds the merge recommendation: a job nothing else holds is 'held', not 'merges', while the
     // stop stands. ('waits'/'unknown' already hold; they keep their own reason.)
     const verdict = halt && free === 'merges' ? 'held' : free;
-    ready.push({ pr: j.pr, module: j.module, ready_since: since, waited_min: now ? mins(since, now) : null, verdict, uses_known: usesKnown, holders, ...(verdict === 'held' ? { held_by: 'halt' } : {}), ...mark });
+    // A job nothing holds now: since when, and which job's hold ended last (lastHold); its free time runs from there.
+    const was = free === 'merges' ? lastHold(s, j, uses, since) : null;
+    const freeSince = was ? was.until : since;
+    ready.push({ pr: j.pr, module: j.module, ready_since: since, waited_min: now ? mins(since, now) : null, verdict, uses_known: usesKnown, holders,
+      ...(free === 'merges' ? { free_since: freeSince, free_min: now ? mins(freeSince, now) : null, ...(was ? { held_until: was } : {}) } : {}),
+      ...(verdict === 'held' ? { held_by: 'halt' } : {}), ...mark });
   }
   return { rule_y: y, halt, ready: ready.sort((a, b) => ms(a.ready_since) - ms(b.ready_since)), not_ready: notReady };
 }
@@ -418,7 +439,9 @@ export function anomalies(s, { now, y = false, grace = 10 } = {}) {
     if (r.verdict !== 'merges') out.ready_waiting.push({ pr: r.pr, module: r.module, ready_since: r.ready_since, waited_min: r.waited_min, verdict: r.verdict, held_by: r.holders.map((h) => `${h.module}${h.pr != null && !String(h.pr).includes('@') ? ` (${h.pr})` : ''}${y ? ` [${h.under_y}]` : ''}`) });
     // A ready job that nothing holds is not an anomaly while the owner's stop stands: the stop gates its merge, so the wait
     // is expected, not a stuck job. (The stop reaches this view through the state the dashboard threads in; R4.1.)
-    else if (!haltOf(s) && r.waited_min >= grace) out.ready_waiting.push({ pr: r.pr, module: r.module, ready_since: r.ready_since, waited_min: r.waited_min, verdict: 'nothing holds it; not merged', held_by: [] });
+    // Its wait unheld is counted from when its last holder went (mergeQueue's free_since), not from its pass: until then the
+    // queue said it waits, and merge refused it.
+    else if (!haltOf(s) && r.free_min >= grace) out.ready_waiting.push({ pr: r.pr, module: r.module, ready_since: r.ready_since, waited_min: r.waited_min, verdict: 'nothing holds it; not merged', held_by: [], free_since: r.free_since, free_min: r.free_min, ...(r.held_until ? { held_until: r.held_until } : {}) });
   }
   const occ = occupancy(s).filter((h) => !h.freed);
   if (s.slots) {
@@ -861,7 +884,7 @@ export function brief(s, { role = 'arch', session = null, now, y = false, max = 
     L.push(halt ? `STOP: "${halt.words}" (${halt.at})` : 'stop: none');
     if (role === 'arch' || role === 'coordinator') {
       L.push(`next conversion: ${n.next ? `${n.next.module} (${n.next.kind})` : n.why}`);
-      L.push(`merge queue (rule Y ${y ? 'on' : 'off'}): ${q.ready.length} ready${q.halt ? '; every merge held by the owner\'s stop' : ''}`, ...cut(q.ready, (r) => `  ${r.module} (${r.pr}): ${r.verdict}, ready ${r.waited_min} min${r.holders.length ? `; held by ${r.holders.map((h) => h.module).join(', ')}` : ''}`));
+      L.push(`merge queue (rule Y ${y ? 'on' : 'off'}): ${q.ready.length} ready${q.halt ? '; every merge held by the owner\'s stop' : ''}`, ...cut(q.ready, (r) => `  ${r.module} (${r.pr}): ${r.verdict}, ready ${r.waited_min} min${r.holders.length ? `; held by ${r.holders.map((h) => h.module).join(', ')}` : ''}${r.held_until ? `; held by ${r.held_until.module} (${r.held_until.pr}) until it ${r.held_until.how === 'blocked' ? 'was blocked' : r.held_until.how} at ${r.held_until.until}, free ${r.free_min} min` : ''}`));
       L.push(`anomalies: ${Object.entries(a).map(([key, v]) => `${key} ${Array.isArray(v) ? v.length : v ? 1 : 0}`).join(', ')}`);
       for (const key of ['ready_waiting', 'merged_not_archived', 'open_no_session', 'outside_charter', 'scope_vs_charter']) if (a[key].length) L.push(`  ${key}:`, ...cut(a[key], (x) => `    ${JSON.stringify(x)}`));
       if (a.over_slots) L.push(`  over_slots: ${a.over_slots.in_use} of ${a.over_slots.number}`);

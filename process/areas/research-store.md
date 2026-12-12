@@ -75,3 +75,11 @@ identical; 28.8 M to 0.94 M and 106.9 M to 1.01 M rows a whole read; live, 1.6 b
 **A notice's reasons in the store, not in GitHub comments (10 Dec)** — `notice-reasons-store-10dec.md`: the map of every
 writer and reader, the store form, the migration, the texts it changes, stages. The write phase's hour is ARCH's 350
 comments an hour. Decided 10 Dec; built in store form, reviewed. **OPEN: deploy, measure, civicsmith's migration.**
+
+**A notice recorded long after its merge held jobs never told of it (12 Dec)** — civicsmith ARCH #88: pull request 2367
+merged 00:40Z, its notices were recorded 15:39Z, and `notice.arrived` stamped every open job of a told module, also six
+opened after that merge (about 240 such cases in the kept history); merge refused them, nothing showed them the notice.
+Fixed in the reducer: a job opened after the provider's merge and not carrying the notice is not reached (its runs were on
+code holding the merge); a told job so placed leaves its module a change-signal. The anomaly's unheld wait now counts from
+when the job was freed (`free_since`, `held_until`). Not fixed: a job told mid-run that re-passes before the run ends.
+

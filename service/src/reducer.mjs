@@ -158,9 +158,14 @@
 // on the open job's row (notice_seq, notices) and not taken by an ended job; at a job's end its notices stop counting (row
 // `carried`). A log with neither a `notice.answered` nor a counted carry folds as before (compat-civicsmith.test.mjs): the
 // carry without `seq` is folded exactly as it was, so no version bump.
+// (v19, unchanged) A notice recorded after its merge (12 Dec; civicsmith's scheduler and tasks, pull requests 2485 and 2492):
+// `notice.arrived` reaches an open job only where the job was open at the notice's merge, or carries the notice
+// (openedAfterMerge below). A job opened after the merge and not told of it keeps its pass and its state; where it is a told
+// job the notice is its module's change-signal. No version bump: an object keeps what it folded (a job held so is released by
+// its next pass, as before), and a later refold reads the notices already in the log this way.
 import { step } from './transition.mjs';
 import { applyIface, ifaceValid } from './iface.mjs';
-import { answeredValid, applyAnswered, applyCarried, applyCleared, applyReasons, carriedEnded, carriedRowEnded, carriedValid, clearedValid, reasonsValid } from './noticereasons.mjs';
+import { answeredValid, applyAnswered, applyCarried, applyCleared, applyReasons, carriedEnded, carriedRowEnded, carriedValid, clearedValid, reasonsKey, reasonsValid } from './noticereasons.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
 export const REDUCER_VERSION = 19;
@@ -280,6 +285,22 @@ const markCond = (s, j) => (marksOn(s, j) ? { marks: true, pass_stands: passStan
 // no-test answers `<sha>:none` and `<sha>:answered:<n>` too).
 const RUN_COMMIT = /^import:job\.tests:[^:]+:([0-9a-f]{40,64})(?::|$)/;
 const runCommit = (ev) => (typeof ev.body.commit === 'string' && ev.body.commit) || (RUN_COMMIT.exec(ev.key || '') || [])[1] || null;
+
+// Was this open job opened after the merge a notice tells of, without being told of it? Read off recorded facts alone: the
+// merged pull request's merge time in the store (recorded once GitHub has merged it, so never before the merge) and the
+// job's opening (where only bounded, its lower bound). Such a job's branch was made, and each of its runs begun, after the
+// merge was in the tranche: `p4 test` runs on the job's head merged with the tranche's newest commit. A job that carries the
+// notice (a `notice.carried` naming it: `open` copied it from the waiting work, or notify told the job) is told, and is
+// reached as before, its count and the store's hold agreeing. A notice naming no provider, or a merge the store does not
+// hold merged, proves nothing: the job is reached (fail-safe).
+const OPEN_JOB_STATES = new Set(['in-progress', 'ready-to-merge', 'blocked-provider', 'held-flaw']);
+function openedAfterMerge(s, j, b, from) {
+  if (!from || from.state !== 'merged' || !from.merged_at || typeof b.provider !== 'string') return false;
+  const opened = j.opened.bound === 'exact' ? j.opened.at : j.opened.after;
+  if (!opened || !(ms(opened) > ms(from.merged_at))) return false;
+  const c = s.notice_carried ? s.notice_carried[reasonsKey(b.pr, b.provider, b.module)] : null;
+  return !(c && String(c.job) === String(j.pr));
+}
 
 // Does the module have an open job OTHER than this pr? (the job.closed guard: close with other work left → needs-work.)
 const hasOtherOpenWork = (s, module, pr) => Object.values(s.jobs).some((o) => o.module === module && String(o.pr) !== String(pr) && o.state === 'open');
@@ -936,11 +957,25 @@ export function apply(s, ev) {
       }
       // A notice reaching an open job makes it run its tests again (standing()/owed "test again"). A notice for a module with no
       // open job is carried by the waiting-work RECORD the tool reads at next-job (round.mjs), and re-enters the machine below.
-      for (const j of Object.values(s.jobs).filter((j) => j.state === 'open' && j.module === b.module)) j.notice_at = at;
-      recordTold(s, b, at, s.modules[b.module] ? s.modules[b.module].build_state : null); // v14: the merge's fan-out, per told user
+      // A job opened after the notice's merge that was never told of it is not reached (openedAfterMerge): the fan-out is
+      // recorded when notify ends, which can be long after the merge (civicsmith, 12 Dec: pull request 2367 merged 00:40Z, its
+      // notices recorded 15:39Z, holding jobs opened 15:06Z and 15:27Z that no carry had told).
+      const open = Object.values(s.jobs).filter((j) => j.state === 'open' && j.module === b.module);
+      const late = open.filter((j) => openedAfterMerge(s, j, b, from));
+      for (const j of open) if (!late.includes(j)) j.notice_at = at;
+      const mm = s.modules[b.module];
+      // Such a job's runs are its whole module's tests on its head merged with a tip that holds the merge, so a pass of its
+      // own answers the notice; a told job's are only the related tests of the notices it carries, so this one stays its
+      // module's (the waiting-work entry notify wrote, for the module's next job) and is remembered as a change-signal.
+      const covers = late.find((j) => j.kind !== 'told' && j.tests.length && j.tests[j.tests.length - 1].passed);
+      recordTold(s, b, at, mm ? mm.build_state : null, covers ? { at: covers.tests[covers.tests.length - 1].at, by: 'pass', pr: covers.pr } : null); // v14: the merge's fan-out, per told user
+      if (mm && late.length && late.length === open.length && OPEN_JOB_STATES.has(mm.build_state)) {
+        if (late.some((j) => j.kind === 'told')) mm.signal_at = at;
+        break; // the machine is not stepped: no notice_open, and a ready job stays ready
+      }
       // The machine: a notice invalidates an open job's pass (notice_open), or re-enters a settled module — into the current
       // plan, or, where the module is at/before the merge-frontier (frozen), as reentry_pending for the next round.
-      if (s.modules[b.module]) routeStep(s, b.module, 'notice.arrived', b, { before_frontier: beforeFrontier(s, b.module) }, ev, null);
+      if (mm) routeStep(s, b.module, 'notice.arrived', b, { before_frontier: beforeFrontier(s, b.module) }, ev, null);
       break;
     }
     case 'notify.done': delete s.notices_owed[String(b.pr)]; recordNotifyDone(s, b.pr, at); usesNotified(s, b.pr); break; // v12: the owed fan-out is s.notices_owed alone

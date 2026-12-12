@@ -1155,7 +1155,9 @@ test('owed reads the orchestration records: archive_owed (merge or close), notic
     ev('20:01', 'job.opened', { pr: 1, module: 'm1', session: 'J1', started_by: 'ARCH1' }), ev('20:02', 'job.tests', { pr: 1, passed: true }),
     ev('20:03', 'job.merged', { pr: 1, by: 'ARCH1' }),
     ev('20:01', 'job.opened', { pr: 2, module: 'm2', session: 'J2', started_by: 'ARCH1' }), ev('20:04', 'job.closed', { pr: 2 }),
-    ev('20:05', 'job.opened', { pr: 3, module: 'm3', session: 'J3' }), ev('20:06', 'job.tests', { pr: 3, passed: true }),
+    // m3's job was open when pull request 1 merged (20:03): its notice reaches the job (one opened after the merge and not
+    // told of it is not reached: latenotice.test.mjs)
+    ev('20:02', 'job.opened', { pr: 3, module: 'm3', session: 'J3' }), ev('20:06', 'job.tests', { pr: 3, passed: true }),
     ev('20:07', 'notice.arrived', { module: 'm3', provider: 'm1', pr: 1 }),
   ];
   let s = fold(base);
