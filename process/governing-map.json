@@ -1479,9 +1479,9 @@
       "path": "process/areas/research-notices.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 906,
+      "bytes": 1275,
       "header": null,
-      "lines": 12,
+      "lines": 16,
       "last_section": null,
       "homes": [
         {
@@ -1503,6 +1503,11 @@
           "subject": "The reader and class members set by `this.x =`",
           "line": 11,
           "key": "process/areas/research-notices.md§the reader and class members set by this x"
+        },
+        {
+          "subject": "Answering a notice in the store (12 Dec)",
+          "line": 14,
+          "key": "process/areas/research-notices.md§answering a notice in the store 12 dec"
         }
       ]
     },
