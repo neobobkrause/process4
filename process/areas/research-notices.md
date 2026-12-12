@@ -23,3 +23,9 @@ notice itself, on its head merged into the tip.
 printed (fixed: reason size and print bounded); the 20-minute answering budget answered 51 of 92 and swept 0 of 1,455.
 Decided 12 Dec (B) and built: `notify <pr>` records the affected modules as untried; `notify --sweep` tests each once on
 the tip.
+
+**A more efficient notify (12 Dec)** — `notify-algorithm-12dec.md`: the owner asked. A run (2 to 8 minutes) reads every
+module's uses whole each time (about 660 MB; the narrow read falls back), keeps nothing between runs though one set
+changes per merge, works the changed items out twice, and type-checks each told user on both sides. Tool-only, same
+who-is-told: about 491 s to 250 s on the measured run. Net batching is unsound. **OPEN: put to the owner.**
+
