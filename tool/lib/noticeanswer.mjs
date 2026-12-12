@@ -14,7 +14,9 @@
 // the pass (P4_ANSWER_BUDGET_MS, else ANSWER_BUDGET_MS), counted from its start:
 // - a pass sends `notice.answered` for each and takes the entries out of the waiting work (an entry `open` took meanwhile
 //   is left to its job); an entry the store already holds answered is taken out with nothing run;
-// - a failure, or tests that cannot run (the worktree, a missing dependency, a set the store does not give, a run the pass's
+// - a notice whose set the store does not give is tried by the module's whole tests, as a job would try it: one run then
+//   answers all the module's waiting notices;
+// - a failure, or tests that cannot run (the worktree, a missing dependency, a run the pass's
 //   whole time did not end), sends the `notice.arrived` the merge's run left unsent (and one for an entry not marked untried
 //   whose module the store does not hold as having work), then marks the entries `failed` with T
 //   and no longer `untried`: the module has work, and next-job hands out its told job. A failed entry is never tried again:
@@ -402,19 +404,27 @@ export function sweepWaiting(ctx, a, { states = null } = {}) {
         else cannot.push({ w, reasons: [], why: got.none ? 'the store holds none' : got.retired ? 'they are retired' : got.incomplete ? 'not every piece has come' : 'the store holds another set than the entry names' });
       } catch (e) { ctx.log(`${module}: the ${workLine(w)} could not be read from the store (${why(e)}); it waits on`); }
     }
-    let fails = cannot;
-    let said = cannot.length ? `the reasons of the ${few(cannot.map((x) => x.w))} could not be read from the store (${cannot[0].why})` : '';
+    // A notice whose reasons the store does not give (none, retired, not every piece, another set than the entry names) is
+    // tried as a job would try it (noticestore.mjs blockReasons): one reason in its place that runs the module's whole tests,
+    // its check and every test file. One run then answers all the module's waiting notices, read or not. (civicsmith's first
+    // pass, 12 Dec: nine old notices with no set in the store each became a told job with no test run.)
+    const unread = cannot.length ? `the reasons of the ${few(cannot.map((x) => x.w))} could not be read from the store (${cannot[0].why})` : '';
+    const tried = [...ready, ...cannot];
+    let fails = [];
+    let said = '';
     let stopped = false;
     if (standing.has(module)) {
-      fails = [...ready, ...cannot];
+      fails = tried;
       said = 'an earlier notice of its failed and stands, so no test is run';
-    } else if (ready.length) {
+    } else if (tried.length) {
       runs += 1;
-      const r = a.answer(module, ready.flatMap((x) => x.reasons));
+      const r = a.answer(module, [...ready.flatMap((x) => x.reasons), ...cannot.map((x) => ({ module: x.w.from, whole: `the reasons from ${x.w.from} (pull request ${x.w.merged}) could not be read from the store (${x.why}); the whole module's tests run` }))]);
       if (r.passed) {
-        if (recordAnswer(ctx, module, ready.map((x) => x.w), r)) {
-          done.push(...ready.map((x) => x.w));
-          ctx.log(`waiting work: ${passLine(module, ready.map((x) => x.w), r)}`);
+        if (recordAnswer(ctx, module, tried.map((x) => x.w), r)) {
+          done.push(...tried.map((x) => x.w));
+          ctx.log(`waiting work: ${unread
+            ? `${module} answered in the store the ${few(tried.map((x) => x.w))}: its whole tests, ${r.files.length} file(s), passed on ${short(r.commit)}: ${unread}; no job`
+            : passLine(module, tried.map((x) => x.w), r)}`);
         }
       } else if (r.broken) {
         // no module's tests can run in this pass: nothing is marked, and every notice waits as it is
@@ -424,8 +434,8 @@ export function sweepWaiting(ctx, a, { states = null } = {}) {
       } else if (r.late && !(r.stopped && runs === 1)) {
         stopped = true; // the time ran out: it waits for the next pass as it is
       } else {
-        fails = [...ready, ...cannot];
-        said = r.late ? "its related tests did not end within the pass's whole time" : r.why;
+        fails = tried;
+        said = `${r.late ? "its tests did not end within the pass's whole time" : r.why}${unread ? ` (its whole tests ran: ${unread})` : ''}`;
       }
     }
     if (stopped) out.late = true; else if (done.length || fails.length) out.tried += 1;
