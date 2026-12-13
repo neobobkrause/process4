@@ -1,0 +1,103 @@
+{
+ "limits": {
+  "compound5": true,
+  "compound6": "ERROR: too many terms in compound SELECT: SQLITE_ERROR",
+  "bound100": "ok",
+  "bound101": "ERROR: too many SQL variables at offset 326: SQLITE_ERROR",
+  "page_count": "ERROR: not authorized: SQLITE_AUTH",
+  "dbstat": "ERROR: no such table: dbstat: SQLITE_ERROR",
+  "vacuum": "ERROR: cannot VACUUM from within a transaction: SQLITE_ERROR",
+  "analyze": [],
+  "stat1": [
+   {
+    "n": 2
+   }
+  ]
+ },
+ "seeded": {
+  "events": 4000,
+  "names": 600000,
+  "db": 481759232
+ },
+ "stub": {
+  "steps": 22,
+  "first": {
+   "ms": 46.2,
+   "read": 612,
+   "written": 169,
+   "stubbed": 168,
+   "bytes": 16813944,
+   "db": 465244160
+  },
+  "last": {
+   "ms": 15.2,
+   "read": 154,
+   "written": 73,
+   "stubbed": 72,
+   "bytes": 7205976,
+   "db": 127864832
+  },
+  "ms": 960.0000000000002,
+  "written": 3622,
+  "read": 12862,
+  "worstMs": 56.1
+ },
+ "afterStub": 127864832,
+ "reuse": {
+  "before": 127864832,
+  "afterWriting100MB": 218435584
+ },
+ "deleteRows": {
+  "steps": 3,
+  "first": {
+   "ms": 19.1,
+   "read": 4222,
+   "written": 2000,
+   "deleted": 2000,
+   "db": 213860352
+  },
+  "last": {
+   "ms": 18.5,
+   "read": 1500,
+   "written": 500,
+   "deleted": 500,
+   "db": 119644160
+  },
+  "ms": 71.2,
+  "worstMs": 33.6
+ },
+ "names": {
+  "steps": 12,
+  "first": {
+   "ms": 455.5,
+   "read": 150001,
+   "written": 50000,
+   "deleted": 50000,
+   "db": 114946048
+  },
+  "last": {
+   "ms": 176.4,
+   "read": 150001,
+   "written": 50000,
+   "deleted": 50000,
+   "db": 270336
+  },
+  "ms": 5114.7,
+  "worstMs": 600.8,
+  "written": 600000
+ },
+ "dropEmpty": {
+  "ms": 3.4,
+  "read": 39,
+  "written": 0,
+  "db": 253952
+ },
+ "dropFull": {
+  "rows": 600000,
+  "dbBefore": 119644160,
+  "ms": 54.1,
+  "read": 36,
+  "written": 0,
+  "db": 253952
+ }
+}
