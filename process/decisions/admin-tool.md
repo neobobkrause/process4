@@ -7,7 +7,7 @@ owner's exact words and its kind and binds the work the tool hands out to that i
 job is not kept waiting by newer work; and the owed-notice ledger), plus the bookkeeping group (roles, names and generations;
 session-replacement counts; walks; the round's and tranche's phase; the mechanical edit and the dropped tranche; version
 moves and account switches) and the coordinator-kept dashboard the owner asked for. Its persistent, shared store is
-**Cloudflare**: a Worker with one SQLite Durable Object per product for the live event log and folded views (kept lean), and
+**Cloudflare**: a Worker with one SQLite Durable Object per product used as a database, its tables the record (`store-use.md`, 13 Dec), and
 an **R2 bucket for transient, cleanable state** (events past a retention window once folded into a durable snapshot, exports,
 large blobs) aged out by lifecycle rules so the store stays minimal — R2 deletes freely where GitHub does not (the owner's
 direction, 30 Nov). It removes the GitHub-side limits that pressed on the fuller tool (the 64 KB comment ceiling, the silent
