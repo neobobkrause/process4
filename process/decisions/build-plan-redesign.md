@@ -73,7 +73,7 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
      GitHub-versus-store directly; they ask the tool the decision questions (what runs next, what depends on what, what has
      happened, what happens next) and receive bounded, token-cheap, already-reasoned answers. Nothing mutates the build state
      out of band. This feeds the reading-model and velocity principles by shrinking what every role must read.
-   - **Derived state lives in the store, generated once when a module's code merges and kept** — the uses data included, so
+   - **Derived state lives in the store, generated once when a module's code merges and kept while a tool function reads it (`store-use.md`)** — the uses data included, so
      `notify`/`related` read one runtime truth. The hand-authored `copies` is given an **authored home** so the uses
      derivation stays a clean function of code. The uses data is held as a **targeted reference index**, not one block per
      module: each reference (user, provider, item, kind, place) is its own small row, looked up by provider and item and by
@@ -88,7 +88,7 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
 
 6. **Making it load-bearing (option B).** The store holds the eight guarantees of
    `process/research/load-bearing-07dec.md` (nothing stranded; the notice gate; each fact once; slots by his rules; his
-   stop; one derivation shown and governing; rounds end as part 2 §4 says; the log rebuilds), proven first: a simulator in
+   stop; one derivation shown and governing; rounds end as part 2 §4 says; the log of facts rebuilds from its last saved state, `store-use.md`), proven first: a simulator in
    the tool's own tests (no product gate), driving the real tool and reducer through generated sequences, its failures the
    work list; then the store decides on a store product (counts, not arrival times; a key names the act; `reconcile` a
    read-only check plus explicit corrections), and a read-only store-against-GitHub comparison PROCESS reads. A trimmed copy
