@@ -14,4 +14,21 @@ Research by PROCESS #89 and its workers for bringing the operational store to th
 - `13-store-target-and-migration.md`: the target tables, measured operations, the migration steps C0 to C5, twelve pull
   requests in order. `experiments/` holds its scripts and outputs (the bench databases are not kept).
 
-The review of 12 and 13, and the plan as it stands after it, are added when written.
+- `14-review-of-store-plan.md`: the adversarial review of 12 and 13. As written the plan would not leave a working
+  system: replay paths must be disabled before any strip, the stale-branch check and the replaced "before" rows kept,
+  ended jobs kept as small permanent rows, a sequence counter, reasons moved to a table as they are, a protocol header at
+  cut-over, a stronger proof, no way back after the lift. A corrected order of 18 steps.
+- `15-admin-tool-coverage-audit.md`: the plan against the admin tool's decided functions and all 61 commands. Report 12's
+  recommendations would remove functions the owner decided (ledger, words, `ask happened/told/moved`, reconcile/import/
+  compare, reasons kept whole); six contradictions between 12 and 13; fourteen additions. Finding W: the walk commands
+  read and write the GitHub issue, not the store (tool/lib/walk.mjs).
+- `16-whole-process-sweep.md`: the register, all design parts, the decision subjects, build and starting texts and the
+  owner's Doc against the corrected plan: 17 places it breaks or omits a requirement, 13 conflicts between two of the
+  owner's own requirements that only he can settle, 16 rules about making the change, 26 gaps. Its stated limit: 43
+  decision files and 12 build texts were read by keyword only; a further worker reads those in full.
+
+The owner's direction on the plan (13 Dec, unmarked): "I need a plan that meets requirements - not some of the
+requirements. So this research and the resulting plan needs to be aware of all requirements across process4's totality.
+Don't come back with a plan that doesn't meet all requirements." And: "the data store is a database. It must be managed
+correctly. But of properly managed it won't need to be rebuild. So follow the distinctions made in the build management
+design between github and the database. This work needs to be load-bearing." The plan is not yet written.
