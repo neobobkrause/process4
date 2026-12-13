@@ -181,3 +181,16 @@ test('a class whose method takes a kind constrained by the class itself is writt
   assert.deepEqual(one.g.accepts, other.g.accepts);
   assert.deepEqual(one.Chain, { ...other.Chain, where: one.Chain.where });
 });
+
+test('a form shared along many paths against no form is not the same, and is not written out (civicsmith, notify 2442)', () => {
+  // 3^60 paths: its text is longer than any string
+  let c = { k: 'prim', n: 'string' };
+  for (let i = 0; i < 60; i++) c = { k: 'obj', members: { a: c, b: c, c: c } };
+  settle(c);
+  assert.equal(same(c, null), false);
+  assert.equal(same(null, c), false);
+  assert.equal(same(c, 'x'), false);
+  assert.equal(same(null, null), true);
+  assert.equal(same('x', 'x'), true);
+  assert.equal(same(undefined, null), false);
+});
