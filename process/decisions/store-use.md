@@ -1,0 +1,31 @@
+# How a store is used: a database, not a log of everything
+
+**The rule as it stands.** The operational store is a database (design part 6, section 5). Its tables are the record: a
+change replaces rows in place. Nothing is kept twice, and nothing is kept once no tool function reads it. Its log holds only
+facts of acts and is cut at each saved state. Data the tool works out from the code (uses and interface records) is worked
+out again from the code if it is lost; the store keeps no spare copy of it. History that matters lives in GitHub. The store
+stays under half of its size limit (10 GB for one product's store on Cloudflare). PROCESS changes how a store keeps data only
+on his marked decision (its starting text, rule 10, points here; the rule itself has this one home in the design).
+
+**Why.** The store was built by PROCESS as an append-only log of every event, bulk data included, with tables worked out
+from it (a worker's prototype of 27 Nov, `process/research/admin-tool-27nov/i-prototype.md`, which noted its departure from
+the design's records "each rewritten in place"; then PROCESS's own "never pruned" and "the log rebuilds"). No design text and
+no decision of his asked for it, and "tables as the record" was never put to him as a choice. On 13 Dec civicsmith's store
+was 9.27 GB of 10 GB: 820 uses sets held for 203 modules (513 read by nothing), 2.61 GB of notice reasons in log bodies
+only, every version of every record. His reference Doc "Process4 build management: design against requirements" (9 Dec)
+already says "A store record is kept only while a tool function reads it", "never stored as a second fact" and gives the
+store a log of facts of acts only, "cut only at a saved state". Research: `process/research/notice-redesign-13dec/README.md`.
+
+**Options put to him** (13 Dec): the rule alone in the design; or the rule in the design plus a pointer in PROCESS's
+starting text that states no rule (recommended); and, on his standing page, A tables only with a thin log of facts
+(recommended), B no log at all, C no change. The rule he was shown, in the wording after his three questions, is the rule
+above; "under half" was PROCESS's suggestion, the Doc giving no figure.
+
+**What this replaces.** In `admin-tool.md`, "the live event log and folded views". In `build-plan-redesign.md`, derived state
+"kept" (item 5) and "the log rebuilds" (item 6), each now read as this rule says. The store as built does not yet meet the
+rule; the plan to bring it there is a separate change.
+
+**The owner's words**, exactly as typed in PROCESS #89's session on 13 December 2026: "Decision: Rule plus a pointer".
+Before it, the same day, unmarked: "As you've discovered, PROCESS went off on its own without my permission and started
+treating the store as it would github. We need to add (fold) a rule into the process that requires how a store is used (and
+not used)."

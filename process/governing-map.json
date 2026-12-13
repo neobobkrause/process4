@@ -1068,7 +1068,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5518,
+      "bytes": 5495,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -2055,9 +2055,9 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5730,
+      "bytes": 5832,
       "header": null,
-      "lines": 73,
+      "lines": 74,
       "last_section": null,
       "homes": [
         {
@@ -2399,6 +2399,11 @@
           "subject": "What the store keeps of the uses data",
           "line": 73,
           "key": "process/decisions-index.md§what the store keeps of the uses data"
+        },
+        {
+          "subject": "How a store is used: a database, its",
+          "line": 74,
+          "key": "process/decisions-index.md§how a store is used a database its"
         }
       ]
     },
@@ -2432,7 +2437,7 @@
       "path": "process/decisions/admin-tool.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 8939,
+      "bytes": 8954,
       "header": null,
       "lines": 81,
       "last_section": null,
@@ -2464,7 +2469,7 @@
       "path": "process/decisions/build-plan-redesign.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 15572,
+      "bytes": 15671,
       "header": null,
       "lines": 163,
       "last_section": null,
@@ -3229,6 +3234,16 @@
       ]
     },
     {
+      "path": "process/decisions/store-use.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2883,
+      "header": null,
+      "lines": 31,
+      "last_section": null,
+      "homes": []
+    },
+    {
       "path": "process/decisions/terms.md",
       "group": "record",
       "kind": "subject",
@@ -3633,7 +3648,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6850,
+      "bytes": 6845,
       "header": {
         "lines": 33,
         "last": "Rules"
