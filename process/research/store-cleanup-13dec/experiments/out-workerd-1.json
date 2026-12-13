@@ -1,0 +1,380 @@
+{
+ "scale": 1,
+ "probe": {
+  "ms": 21,
+  "databaseSize": 86016,
+  "page_count": "ERROR: not authorized: SQLITE_AUTH",
+  "freelist": "ERROR: not authorized: SQLITE_AUTH",
+  "page_size": "ERROR: not authorized: SQLITE_AUTH",
+  "dbstat": "ERROR: no such table: dbstat: SQLITE_ERROR",
+  "table_list": [
+   {
+    "schema": "main",
+    "name": "state_rows",
+    "type": "table",
+    "ncol": 4,
+    "wr": 0,
+    "strict": 0
+   },
+   {
+    "schema": "main",
+    "name": "work",
+    "type": "table",
+    "ncol": 4,
+    "wr": 1,
+    "strict": 0
+   },
+   {
+    "schema": "main",
+    "name": "records",
+    "type": "table",
+    "ncol": 5,
+    "wr": 1,
+    "strict": 0
+   },
+   {
+    "schema": "main",
+    "name": "sqlite_schema",
+    "type": "table",
+    "ncol": 5,
+    "wr": 0,
+    "strict": 0
+   },
+   {
+    "schema": "main",
+    "name": "fact_keys",
+    "type": "table",
+    "ncol": 4,
+    "wr": 1,
+    "strict": 0
+   },
+   {
+    "schema": "main",
+    "name": "meta",
+    "type": "table",
+    "ncol": 2,
+    "wr": 1,
+    "strict": 0
+   },
+   {
+    "schema": "main",
+    "name": "module",
+    "type": "table",
+    "ncol": 5,
+    "wr": 0,
+    "strict": 0
+   },
+   {
+    "schema": "main",
+    "name": "notices",
+    "type": "table",
+    "ncol": 8,
+    "wr": 1,
+    "strict": 0
+   }
+  ],
+  "vacuum": "ERROR: cannot VACUUM from within a transaction: SQLITE_ERROR",
+  "compound6": "ERROR: too many terms in compound SELECT: SQLITE_ERROR",
+  "compound5": [
+   {
+    "1": 1
+   },
+   {
+    "1": 2
+   },
+   {
+    "1": 3
+   },
+   {
+    "1": 4
+   },
+   {
+    "1": 5
+   }
+  ],
+  "bound101": "ERROR: too many SQL variables at offset 326: SQLITE_ERROR",
+  "bound100": [
+   {
+    "s": 1
+   }
+  ],
+  "auto_vacuum": "ERROR: not authorized: SQLITE_AUTH",
+  "incremental": "ERROR: not authorized: SQLITE_AUTH",
+  "optimize": [],
+  "analyze": [],
+  "stat1": [
+   {
+    "n": 2
+   }
+  ],
+  "databaseSizeAfter": 90112
+ },
+ "seed": {
+  "ms": 6876,
+  "modules": 203,
+  "useRows": 211559,
+  "rowsWritten": 432391
+ },
+ "db": 115560448,
+ "ops": {
+  "median": {
+   "module": 173,
+   "rows": 556,
+   "files": 6,
+   "idsRead": {
+    "ms": 6,
+    "read": 564,
+    "written": 0,
+    "statements": 2,
+    "rows": 556,
+    "files": 6
+   },
+   "firstPush5pct": {
+    "upserts": 15,
+    "deletes": 12,
+    "filesSent": 6,
+    "ms": 7.5,
+    "read": 1721,
+    "written": 614,
+    "statements": 31,
+    "n": 554,
+    "s": 1186837057216,
+    "fn": 6,
+    "fs": 13555286815
+   },
+   "nextPush5pct": {
+    "upserts": 18,
+    "deletes": 12,
+    "filesSent": 6,
+    "ms": 6,
+    "read": 597,
+    "written": 49,
+    "statements": 29,
+    "n": 552,
+    "s": 1184499103702,
+    "fn": 6,
+    "fs": 14300391582
+   },
+   "mergeSwapDiff": {
+    "ms": 5.7,
+    "read": 1814,
+    "written": 662,
+    "statements": 44,
+    "removed": 24,
+    "changed": 33,
+    "branchDeleted": 552,
+    "filesReplaced": 6,
+    "filesSame": 0
+   },
+   "wholeReplace": {
+    "ms": 10.7,
+    "read": 1120,
+    "written": 569,
+    "statements": 18,
+    "n": 556,
+    "s": 1188626530698,
+    "fn": 6,
+    "fs": 12387348811
+   },
+   "mergeSwapRekey": {
+    "ms": 6.3,
+    "read": 3356,
+    "written": 1684,
+    "statements": 17,
+    "currentDeleted": 552,
+    "rekeyed": 556,
+    "filesDeleted": 6,
+    "filesRekeyed": 6
+   },
+   "readPlaces": {
+    "ms": 2.1,
+    "read": 7,
+    "written": 0,
+    "statements": 1,
+    "files": 6,
+    "bytes": 56966
+   }
+  },
+  "largest": {
+   "module": 145,
+   "rows": 6978,
+   "files": 7,
+   "idsRead": {
+    "ms": 8.2,
+    "read": 6987,
+    "written": 0,
+    "statements": 2,
+    "rows": 6978,
+    "files": 7
+   },
+   "firstPush5pct": {
+    "upserts": 213,
+    "deletes": 125,
+    "filesSent": 7,
+    "ms": 39,
+    "read": 21303,
+    "written": 7352,
+    "statements": 146,
+    "n": 6977,
+    "s": 15102001550841,
+    "fn": 7,
+    "fs": 10748104513
+   },
+   "nextPush5pct": {
+    "upserts": 246,
+    "deletes": 111,
+    "filesSent": 7,
+    "ms": 39.3,
+    "read": 7358,
+    "written": 379,
+    "statements": 130,
+    "n": 6984,
+    "s": 15105131886971,
+    "fn": 7,
+    "fs": 20022285497
+   },
+   "mergeSwapDiff": {
+    "ms": 28.5,
+    "read": 22568,
+    "written": 8143,
+    "statements": 256,
+    "removed": 234,
+    "changed": 451,
+    "branchDeleted": 6984,
+    "filesReplaced": 7,
+    "filesSame": 0
+   },
+   "wholeReplace": {
+    "ms": 72.5,
+    "read": 13965,
+    "written": 6993,
+    "statements": 36,
+    "n": 6978,
+    "s": 15105581870493,
+    "fn": 7,
+    "fs": 21225884689
+   },
+   "mergeSwapRekey": {
+    "ms": 83.6,
+    "read": 41922,
+    "written": 20963,
+    "statements": 19,
+    "currentDeleted": 6984,
+    "rekeyed": 6978,
+    "filesDeleted": 7,
+    "filesRekeyed": 7
+   },
+   "readPlaces": {
+    "ms": 3.2,
+    "read": 8,
+    "written": 0,
+    "statements": 1,
+    "files": 7,
+    "bytes": 413292
+   }
+  },
+  "usersOf": {
+   "provider": 3,
+   "users": 53,
+   "rootsOfProvider": 53,
+   "ten": {
+    "ms": 2.8,
+    "read": 477,
+    "written": 0,
+    "statements": 1,
+    "candidates": 457,
+    "modules": 47
+   },
+   "twoHundred": {
+    "ms": 4.1,
+    "read": 2724,
+    "written": 0,
+    "statements": 1,
+    "candidates": 2471,
+    "modules": 53
+   },
+   "tenWithFullRows": {
+    "ms": 4.7,
+    "read": 1391,
+    "written": 0,
+    "statements": 48,
+    "candidates": 457,
+    "modules": 47,
+    "fullRows": 457
+   },
+   "twoHundredWithFullRows": {
+    "ms": 11,
+    "read": 7666,
+    "written": 0,
+    "statements": 54,
+    "candidates": 2471,
+    "modules": 53,
+    "fullRows": 2471
+   },
+   "twoHundredUnpinned": {
+    "ms": 4.2,
+    "read": 2724,
+    "written": 0,
+    "statements": 1,
+    "result": 2471
+   }
+  },
+  "appendFact": {
+   "ms": 2.5,
+   "read": 2,
+   "written": 5,
+   "statements": 5,
+   "seq": 100001,
+   "duplicate": false
+  },
+  "duplicateFact": {
+   "ms": 2.1,
+   "read": 1,
+   "written": 0,
+   "statements": 1,
+   "seq": 100001,
+   "duplicate": true,
+   "conflict": false
+  },
+  "appendFact1000InOneRequest": {
+   "ms": 45,
+   "read": 2000,
+   "written": 5000,
+   "perFactMs": 0.045
+  },
+  "loadState": {
+   "ms": 21.5,
+   "read": 4604,
+   "written": 0,
+   "statements": 1,
+   "rows": 4604,
+   "bytes": 6322828,
+   "parts": 6
+  },
+  "backupToR2": {
+   "ms": 178.4,
+   "rows": 35808,
+   "bytes": 19052202,
+   "gzip": 395856,
+   "objMs": 175
+  },
+  "coldStart": {
+   "firstRequestMs": 30,
+   "rows": 4604,
+   "bytes": 6322828,
+   "parts": 6,
+   "ms": 23,
+   "read": 4604
+  },
+  "cutLog": {
+   "steps": 2,
+   "ms": 201,
+   "read": 156669,
+   "written": 63334,
+   "facts": 30000,
+   "keys": 33332,
+   "worstStepMs": 142.5
+  }
+ },
+ "dbAfter": 102080512
+}

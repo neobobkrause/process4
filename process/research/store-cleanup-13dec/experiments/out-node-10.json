@@ -1,0 +1,190 @@
+{
+ "scale": 10,
+ "seed": {
+  "ms": 51250,
+  "modules": 2030,
+  "edges": 45952,
+  "useRows": 2377678,
+  "places": 24364231,
+  "files": 44826,
+  "placeBlobBytes": 357403432,
+  "placesAsTodayJsonBytes": 4526403050,
+  "distinctUserProviderItem": 905519
+ },
+ "sizes": {
+  "use_places": 391282688,
+  "uses": 381767680,
+  "iface": 124956672,
+  "uses_item": 124100608,
+  "facts": 111620096,
+  "state_rows": 87855104,
+  "fact_keys": 84840448,
+  "fact_keys_seq": 72986624,
+  "notices": 7946240,
+  "work": 2891776,
+  "notices_pr": 2838528,
+  "use_places_key": 2506752,
+  "sqlite_autoindex_state_rows_1": 991232,
+  "state_rows_part_ord": 835584,
+  "uses_head": 172032,
+  "records": 147456,
+  "module": 49152,
+  "sqlite_autoindex_module_1": 40960,
+  "sqlite_schema": 4096,
+  "notices_job": 4096,
+  "meta": 4096
+ },
+ "dbBytes": 1397846016,
+ "counts": {
+  "uses": 2377678,
+  "use_places": 44826,
+  "facts": 300000,
+  "fact_keys": 1000000,
+  "notices": 109997,
+  "iface": 2030,
+  "state_rows": 35231,
+  "work": 4000
+ },
+ "ops": {
+  "median": {
+   "module": 1611,
+   "rows": 712,
+   "files": 9,
+   "idsRead": {
+    "ms": 0.592195,
+    "rows": 712
+   },
+   "firstPush5pct": {
+    "ms": 2.059423,
+    "upserts": 17,
+    "deletes": 16,
+    "files": 9
+   },
+   "nextPush5pct": {
+    "ms": 0.799674,
+    "upserts": 28,
+    "deletes": 15,
+    "files": 9
+   },
+   "mergeSwapDiff": {
+    "ms": 2.744882,
+    "removed": 31,
+    "changed": 45,
+    "branchDeleted": 703,
+    "filesReplaced": 9,
+    "filesSame": 0
+   },
+   "wholeReplace": {
+    "ms": 2.953748,
+    "rows": 712,
+    "files": 9
+   },
+   "mergeSwapRekey": {
+    "ms": 4.779395,
+    "currentDeleted": 703,
+    "rekeyed": 712,
+    "filesDeleted": 9,
+    "filesRekeyed": 9
+   },
+   "readPlaces": {
+    "ms": 0.198537,
+    "files": 9,
+    "bytes": 90520,
+    "decodeMs": 1.487197,
+    "places": 7217
+   }
+  },
+  "largest": {
+   "module": 1603,
+   "rows": 11828,
+   "files": 7,
+   "idsRead": {
+    "ms": 5.854703,
+    "rows": 11828
+   },
+   "firstPush5pct": {
+    "ms": 34.313349,
+    "upserts": 369,
+    "deletes": 210,
+    "files": 7
+   },
+   "nextPush5pct": {
+    "ms": 7.402579,
+    "upserts": 429,
+    "deletes": 186,
+    "files": 7
+   },
+   "mergeSwapDiff": {
+    "ms": 54.438732,
+    "removed": 393,
+    "changed": 786,
+    "branchDeleted": 11840,
+    "filesReplaced": 7,
+    "filesSame": 0
+   },
+   "wholeReplace": {
+    "ms": 55.564951,
+    "rows": 11828,
+    "files": 7
+   },
+   "mergeSwapRekey": {
+    "ms": 133.815556,
+    "currentDeleted": 11840,
+    "rekeyed": 11828,
+    "filesDeleted": 7,
+    "filesRekeyed": 7
+   },
+   "readPlaces": {
+    "ms": 0.562005,
+    "files": 7,
+    "bytes": 696077,
+    "decodeMs": 11.526357,
+    "places": 122721
+   }
+  },
+  "usersOf": {
+   "10": {
+    "provider": 14,
+    "rootsAsked": 10,
+    "ms": 0.332666,
+    "candidates": 391,
+    "modules": 41,
+    "fullRowsMs": 2.121398,
+    "fullRows": 391
+   },
+   "200": {
+    "provider": 14,
+    "rootsAsked": 71,
+    "ms": 1.00105,
+    "candidates": 2603,
+    "modules": 44,
+    "fullRowsMs": 9.556639,
+    "fullRows": 2603
+   }
+  },
+  "plan": [
+   "SCAN j VIRTUAL TABLE INDEX 1:",
+   "SEARCH u USING COVERING INDEX uses_item (provider=? AND root=?)"
+  ],
+  "appendFact": {
+   "msEach": 0.057258441
+  },
+  "duplicateFact": {
+   "ms": 0.090164,
+   "seq": 1000006,
+   "duplicate": true,
+   "conflict": false
+  },
+  "loadState": {
+   "ms": 159.594252,
+   "rows": 35231,
+   "bytes": 56350990,
+   "parts": 6
+  },
+  "cutLog": {
+   "ms": 1403.805931,
+   "facts": 301000,
+   "keys": 320000
+  }
+ }
+}
