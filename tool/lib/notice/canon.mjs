@@ -423,7 +423,10 @@ export function makeCanon(checker, tree) {
 
 // ---- comparing two canonical forms ----
 
-export const same = (a, b) => a === b || (isObj(a) && isObj(b) ? fingerprint(a) === fingerprint(b) : JSON.stringify(a) === JSON.stringify(b));
+// A form against no form (a part one side has and the other lacks) is never the same, and the form is not written out:
+// one whose parts are shared along many paths has no text of a length a string can hold (civicsmith, notify 2442, 13 Dec
+// 2026: the reader ended in JSON.stringify).
+export const same = (a, b) => a === b || (isObj(a) && isObj(b) ? fingerprint(a) === fingerprint(b) : !isObj(a) && !isObj(b) && JSON.stringify(a) === JSON.stringify(b));
 
 /**
  * The language's own kinds whose arguments may widen where the kind is accepted: the type checker takes `Promise<'a'>`
