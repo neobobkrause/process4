@@ -26,6 +26,13 @@ Research by PROCESS #89 and its workers for bringing the operational store to th
   owner's Doc against the corrected plan: 17 places it breaks or omits a requirement, 13 conflicts between two of the
   owner's own requirements that only he can settle, 16 rules about making the change, 26 gaps. Its stated limit: 43
   decision files and 12 build texts were read by keyword only; a further worker reads those in full.
+- `17-sweep-completed.md`: the 54 decision files and 12 build texts that 16 had read by keyword, now read in full, with
+  four research notes: 46 further items, 3 further conflicts between the owner's own statements (walk areas need handled
+  notices; "rebuilt from the code" against sets read "as their version meant them"; a deploy that changes a product's
+  stored data against acts made only from that product's sessions), 10 corrections to 16 (ROOT is on the new tool after a
+  version move, only the watcher stays on the old; 13 would lose a notice a merged job did not answer). Its section 5
+  says what "totality" still does not cover: his earlier words kept in process3 under `process4/owner_words/`, most of
+  the research folder, the tool and service code line by line, civicsmith's own approvals and records.
 
 The owner's direction on the plan (13 Dec, unmarked): "I need a plan that meets requirements - not some of the
 requirements. So this research and the resulting plan needs to be aware of all requirements across process4's totality.
