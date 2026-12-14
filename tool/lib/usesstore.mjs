@@ -7,7 +7,7 @@
 // here runs.
 import { base, notRecorded, serviceView, syncCall, USES_SEND_TIMEOUT, SEND_WAITS } from './stateservice.mjs';
 import { sleep } from './util.mjs';
-import { digest, entryRows, rowNames } from '../../service/src/usesrows.mjs';
+import { cutText, digest, entryRows, rowNames } from '../../service/src/usesrows.mjs';
 
 const ASK = 40; // names or modules to a question (the service's bound)
 
@@ -109,8 +109,8 @@ export function sendRows(ctx, cfg, { line, sets }, { did = null } = {}) {
         const text = JSON.stringify(r.v);
         if (text.length > PIECE) {
           if (part.length) flush();
-          const of = Math.ceil(text.length / PIECE);
-          for (let i = 0; i < of; i += 1) { part = [{ key: r.key, k: r.k, piece: i, of, text: text.slice(i * PIECE, (i + 1) * PIECE) }]; flush(); }
+          const pieces = cutText(text, PIECE);
+          pieces.forEach((t, i) => { part = [{ key: r.key, k: r.k, piece: i, of: pieces.length, text: t }]; flush(); });
           continue;
         }
         const n = text.length + r.key.length + 20;

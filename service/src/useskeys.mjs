@@ -10,7 +10,7 @@
 // whose text is longer than a row holds (ROW_TEXT) is kept in numbered part rows under its key (`part` 0, 1, ...); one sent in
 // pieces (a request holds at most ~1.8 MB) waits under its line's staging line until its last piece comes.
 // Written against one query function `q(sql, ...params)`, so the object's SQL and node:sqlite (the tool's tests) run it alike.
-import { digest, entryKey, rowNames } from './usesrows.mjs';
+import { cutText, digest, entryKey, rowNames } from './usesrows.mjs';
 import { DROPPED_KIND, unnamed } from './usestable.mjs';
 
 export const USE_TABLES = [
@@ -34,6 +34,8 @@ const ROWS_MOST = 5000;
 const PAGE_BYTES = 400 * 1024;
 const PAGE_MOST = 8 * 1024 * 1024;
 const ASK = 40;
+// the characters of rows' texts read at once for their digests (`keys`), which the answer does not carry
+const KEYS_READ = 4 * 1024 * 1024;
 const capOf = (cap) => Math.min(Number(cap) || PAGE_BYTES, PAGE_MOST);
 const providerOf = (v) => (v && typeof v === 'object' && typeof v.provider === 'string' ? v.provider : null);
 
@@ -54,7 +56,7 @@ function readData(q, module, line, key) {
 // An entry written on a line, its text in parts of ROW_TEXT where it is longer.
 function writeData(q, module, line, key, kind, provider, data) {
   q('DELETE FROM use_rows WHERE module = ? AND line = ? AND key = ?', module, line, key);
-  const parts = data == null ? [null] : Array.from({ length: Math.max(1, Math.ceil(data.length / ROW_TEXT)) }, (_, i) => data.slice(i * ROW_TEXT, (i + 1) * ROW_TEXT));
+  const parts = data == null ? [null] : cutText(data, ROW_TEXT);
   parts.forEach((d, i) => q('INSERT INTO use_rows (module, line, key, part, kind, provider, data) VALUES (?, ?, ?, ?, ?, ?, ?)', module, line, key, i, kind, provider, d));
 }
 
@@ -115,9 +117,13 @@ export function usesPut(q, { module, line, put = [], del = [] } = {}) {
     let data = JSON.stringify(r.v ?? null);
     if (r.of != null) {
       if (!Number.isInteger(r.piece) || !Number.isInteger(r.of) || r.piece < 0 || r.piece >= r.of || typeof r.text !== 'string') refuse('a piece is { key, k, piece, of, text }');
+      // an entry's first piece clears whatever an earlier send left of it, so a send begun again starts clean
+      if (r.piece === 0) dropData(q, module, staging(l), r.key);
       if (r.piece < r.of - 1) { q('INSERT OR REPLACE INTO use_rows (module, line, key, part, kind, provider, data) VALUES (?, ?, ?, ?, ?, NULL, ?)', module, staging(l), r.key, r.piece, r.k, r.text); continue; }
       const had = q('SELECT data FROM use_rows WHERE module = ? AND line = ? AND key = ? ORDER BY part', module, staging(l), r.key);
-      if (had.length !== r.of - 1) refuse(`${r.key}: ${had.length} of its ${r.of - 1} earlier pieces are held; send them again`);
+      // a last piece sent again once the store took the entry (its answer lost): nothing is held of it, and it is done
+      if (!had.length) continue;
+      if (had.length !== r.of - 1) refuse(`${r.key}: ${had.length} of its ${r.of - 1} earlier pieces are held; send the entry again from its first piece`);
       data = had.map((x) => x.data).join('') + r.text;
       dropData(q, module, staging(l), r.key);
       JSON.parse(data);
@@ -171,18 +177,25 @@ export function usesHeld(q) {
 }
 
 // One module's rows as `line` sees them (its current rows with the line's own over them), in key order after `after`: at most
-// `n` read, those with no data (a use the line ended) left out; `last` the last key read.
-function viewOf(q, module, line, after, n, data = true) {
-  const col = data ? 'data' : 'data IS NULL AS gone';
+// `n` read, those with no data (a use the line ended) left out; `last` the last key read. With `data`, each row's whole text,
+// read a row at a time until they reach `budget` characters (one row at least), the rest left to the next read.
+function viewOf(q, module, line, after, n, data = true, budget = Infinity) {
   const rows = line
-    ? q(`SELECT key, ? AS src, kind, provider, ${col} FROM use_rows WHERE module = ? AND line = ? AND key > ? AND part = 0
-        UNION ALL SELECT c.key, '' AS src, c.kind, c.provider, ${data ? 'c.data' : '0 AS gone'} FROM use_rows c WHERE c.module = ? AND c.line = '' AND c.key > ? AND c.part = 0
+    ? q(`SELECT key, ? AS src, kind, provider, data IS NULL AS gone FROM use_rows WHERE module = ? AND line = ? AND key > ? AND part = 0
+        UNION ALL SELECT c.key, '' AS src, c.kind, c.provider, 0 AS gone FROM use_rows c WHERE c.module = ? AND c.line = '' AND c.key > ? AND c.part = 0
           AND NOT EXISTS (SELECT 1 FROM use_rows l WHERE l.module = c.module AND l.line = ? AND l.key = c.key)
         ORDER BY 1 LIMIT ?`, line, module, line, after, module, after, line, n)
-    : q(`SELECT key, '' AS src, kind, provider, ${col} FROM use_rows WHERE module = ? AND line = '' AND key > ? AND part = 0 ORDER BY key LIMIT ?`, module, after, n);
-  // an entry kept in parts: its whole text
-  if (data) for (const r of rows) if (r.data != null && r.data.length >= ROW_TEXT) r.data = readData(q, module, r.src, r.key).data;
-  return { rows: rows.filter((r) => (data ? r.data != null : !r.gone)), last: rows.length ? rows[rows.length - 1].key : null, more: rows.length === n };
+    : q(`SELECT key, '' AS src, kind, provider, data IS NULL AS gone FROM use_rows WHERE module = ? AND line = '' AND key > ? AND part = 0 ORDER BY key LIMIT ?`, module, after, n);
+  if (!data) return { rows: rows.filter((r) => !r.gone), last: rows.length ? rows[rows.length - 1].key : null, more: rows.length === n };
+  const out = []; let used = 0; let last = null;
+  for (const r of rows) {
+    if (out.length && used >= budget) return { rows: out, last, more: true };
+    last = r.key;
+    if (r.gone) continue;
+    const d = readData(q, module, r.src, r.key).data;
+    out.push({ ...r, data: d }); used += d.length;
+  }
+  return { rows: out, last, more: rows.length === n };
 }
 
 const heldOn = (q, module, line) => q('SELECT line FROM use_held WHERE module = ? AND line IN (?, ?)', module, '', line).length > 0;
@@ -205,16 +218,16 @@ export function usesOf(q, { modules, line, after, cap, keys = false } = {}) {
   for (; i < ms.length; i += 1, from = '') {
     if (none.includes(ms[i])) continue;
     for (;;) {
-      const v = viewOf(q, ms[i], l, from, 256);
+      // a page ends once it holds its bytes or rows (one row at least): each read takes the rows' texts up to what is left
+      if (count && (used >= bytes || count >= most)) return { ...(keys ? { keys: out } : { rows }), none, next: `${i}\t${from}` };
+      const v = viewOf(q, ms[i], l, from, 256, true, keys ? KEYS_READ : bytes - used);
       for (const r of v.rows) {
-        // a page ends once it holds its bytes or rows, after the row that reached them (one row at least)
-        if (count && (used >= bytes || count >= most)) return { ...(keys ? { keys: out } : { rows }), none, next: `${i}\t${from}` };
         if (keys) (out[ms[i]] ||= []).push([r.key, digest([r.data])]);
         else rows.push({ module: ms[i], key: r.key, k: r.kind, v: JSON.parse(r.data) });
-        used += keys ? r.key.length + 20 : r.data.length; count += 1; from = r.key;
+        used += keys ? r.key.length + 20 : r.data.length; count += 1;
       }
+      if (v.last != null) from = v.last;
       if (!v.more) break;
-      from = v.last;
     }
   }
   return { ...(keys ? { keys: out } : { rows }), none, next: null };
@@ -252,7 +265,7 @@ export function usesUsers(q, { names, items, under, kinds, hands = false, after,
   const byItem = is.length || us.length
     ? ` AND (n.item = ''${is.length ? ` OR n.item IN (${is.map(() => '?').join(', ')})` : ''}${us.map(() => ' OR n.item = ? OR (n.item >= ? AND n.item < ?) OR (n.item >= ? AND n.item < ?)').join('')})` : '';
   const args = [...is, ...us.flatMap((u) => [u, `${u}.`, `${u}/`, `${u}#`, `${u}$`])];
-  const sql = `SELECT n.item AS item, n.module AS module, n.key AS key, r.kind AS kind, r.data AS data FROM use_names n
+  const sql = `SELECT n.item AS item, n.module AS module, n.key AS key, r.kind AS kind FROM use_names n
     CROSS JOIN use_rows r ON r.module = n.module AND r.line = '' AND r.key = n.key AND r.part = 0
     WHERE n.name = ? AND (n.item, n.module, n.key) > (?, ?, ?)${byItem}${ks.length ? ` AND r.kind IN (${ks.map(() => '?').join(', ')})` : ''}
     ORDER BY n.item, n.module, n.key LIMIT ?`;
@@ -264,15 +277,15 @@ export function usesUsers(q, { names, items, under, kinds, hands = false, after,
     for (;;) {
       const page = q(sql, ns[i], ...from, ...args, ...ks, 256);
       for (const r of page) {
-        if (r.data.length >= ROW_TEXT) r.data = readData(q, r.module, '', r.key).data;
-        read += r.data.length;
-        if (onlyHands && !handsOn(r.kind, r.data)) continue;
-        rows.push({ module: r.module, key: r.key, k: r.kind, v: JSON.parse(r.data) });
-        used += r.data.length;
+        // a page ends once it holds its bytes or rows, or has read its scan (one row read at least): each row's text read alone
+        if ((rows.length && (used >= bytes || rows.length >= ROWS_MOST)) || (onlyHands && read >= SCAN_BYTES)) return { rows, next: `${i}\t${from.join('\t')}` };
+        const data = readData(q, r.module, '', r.key).data;
+        read += data.length; from = [r.item, r.module, r.key];
+        if (onlyHands && !handsOn(r.kind, data)) continue;
+        rows.push({ module: r.module, key: r.key, k: r.kind, v: JSON.parse(data) });
+        used += data.length;
       }
-      if (page.length) { const x = page[page.length - 1]; from = [x.item, x.module, x.key]; }
       if (page.length < 256) break;
-      if (used >= bytes || rows.length >= ROWS_MOST || (onlyHands && read >= SCAN_BYTES)) return { rows, next: `${i}\t${from.join('\t')}` };
     }
   }
   return { rows, next: null };
@@ -281,8 +294,8 @@ export function usesUsers(q, { names, items, under, kinds, hands = false, after,
 // ---- an older tool's read of a module's uses (GET /uses/module), answered from the rows ----
 // An older tool reads a module's uses as a set: a header ({ keys, values: { module, providers }, lists: each list's count }) and
 // its entries as rows { k, i (the entry's place in its list), v }, which it puts together again. Here each list's entries are
-// in key order, the providers those its uses name. Whole modules to a page (`next` 'm<index>', four digits, so the older
-// tool's check that a cursor moves on holds), one at least.
+// in key order, the providers those its uses name. A page ends once it holds its bytes (one row at least), inside a module
+// where it must (`next` 'm<module's index>.<row's index>', padded, so the older tool's check that a cursor moves on holds).
 const LIST_OF = { use: 'uses', mock: 'uses', outside: 'outside', 'order-fault': 'orderFaults', copy: 'copies', package: 'packages' };
 const OLD_KEYS = ['module', 'providers', 'uses', 'outside', 'orderFaults', 'copies', 'packages'];
 
@@ -303,22 +316,20 @@ export function usesModuleOld(q, { modules, after, cap, ids, branch } = {}) {
     sets[m] = { set: 'rows', complete: true, rows: meta.length, head: { keys: OLD_KEYS, values: { module: m, providers }, lists }, ...(l ? { of: q('SELECT 1 AS x FROM use_held WHERE module = ? AND line = ?', m, l).length ? 'branch' : 'current' } : {}) };
   }
   const have = ms.filter((m) => sets[m]);
-  const start = /^m(\d+)$/.exec(String(after ?? ''))?.[1];
+  const start = /^m(\d+)\.(\d+)$/.exec(String(after ?? ''));
   const bytes = capOf(cap); let used = 0;
   const rows = []; let next = null;
-  for (let x = start ? Number(start) : 0; x < have.length; x += 1) {
-    if (rows.length && used >= bytes) { next = `m${String(x).padStart(4, '0')}`; break; }
-    const m = have[x]; const at = {};
-    for (let from = ''; ;) {
-      const v = viewOf(q, m, l, from, 512);
-      for (const r of v.rows) {
-        const list = LIST_OF[r.kind];
-        at[list] = (at[list] ?? -1) + 1;
-        rows.push({ module: m, set: 'rows', row: { k: r.kind, i: at[list], v: JSON.parse(r.data) } });
-        used += r.data.length;
-      }
-      if (!v.more) break;
-      from = v.last;
+  let j = start ? Number(start[2]) : 0;
+  outer: for (let x = start ? Number(start[1]) : 0; x < have.length; x += 1, j = 0) {
+    const m = have[x]; const meta = metas[m]; const at = {};
+    for (let y = 0; y < j && y < meta.length; y += 1) { const list = LIST_OF[meta[y].kind]; at[list] = (at[list] ?? -1) + 1; }
+    for (; j < meta.length; j += 1) {
+      if (rows.length && used >= bytes) { next = `m${String(x).padStart(4, '0')}.${String(j).padStart(8, '0')}`; break outer; }
+      const r = meta[j]; const list = LIST_OF[r.kind];
+      at[list] = (at[list] ?? -1) + 1;
+      const d = readData(q, m, r.src, r.key).data;
+      rows.push({ module: m, set: 'rows', row: { k: r.kind, i: at[list], v: JSON.parse(d) } });
+      used += d.length;
     }
   }
   return { sets, rows, next, missing, ...(l ? { none } : {}) };

@@ -399,6 +399,11 @@ test('uses rows: an entry of about 3 MB goes in pieces, one to a request, and is
   const read = async (q) => fileOf('orders', (await go('GET', `/uses/of?modules=orders&cap=8388608${q}`)).rows);
   assert.deepEqual(await read(''), fileOf('orders', rows));
   assert.deepEqual((await go('GET', `/uses/users?names=dates&items=${encodeURIComponent(name)}`)).rows.map((x) => x.v.where.length), [42000]);
+  // a page holds about its bytes: the large entry alone, the rest named by `next`, as it is read in pages by every reader
+  for (const path of ['/uses/users?names=dates&cap=1000', '/uses/of?modules=orders&cap=1000', '/uses/module?modules=orders&cap=1000']) {
+    const page = await go('GET', path);
+    assert.ok(page.rows.length === 1 && page.next != null, `${path}: ${page.rows.length} row(s), next ${page.next}`);
+  }
   // on a job's line: one more place, the whole entry kept as the line's, and merged
   const more = { ...big, where: [...big.where, { file: 'src/orders/new.mjs', side: 'code', line: 1, in: 'g' }] };
   const r2 = entryRows({ module: 'orders', uses: [more] })[0];

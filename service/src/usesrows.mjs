@@ -183,3 +183,14 @@ export function fileOf(module, rows) {
   data.providers = [...new Set(data.uses.map((u) => u?.provider).filter((p) => typeof p === 'string'))].sort();
   return data;
 }
+
+/** A text cut into pieces of at most `size` characters, never between the two halves of a surrogate pair. */
+export function cutText(text, size) {
+  const out = [];
+  for (let at = 0; at < text.length;) {
+    let end = Math.min(at + size, text.length);
+    if (end < text.length && end - at > 1) { const c = text.charCodeAt(end - 1); if (c >= 0xd800 && c <= 0xdbff) end -= 1; }
+    out.push(text.slice(at, end)); at = end;
+  }
+  return out.length ? out : [''];
+}

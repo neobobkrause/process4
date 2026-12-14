@@ -604,3 +604,27 @@ test('a uses entry of about 3 MB is sent in pieces, one to a request, each well 
   assert.ok(sizes.length > 6 && sizes.every((n) => n < 1024 * 1024), JSON.stringify(sizes));
   assert.deepEqual(wholeOf(svc, 'orders', 'job/orders.1'), fileOf('orders', entryRows(data)));
 });
+
+test('a large entry with a character outside the basic plane on the cut of a piece and of a row reads back whole; a send begun again after a broken one is taken', () => {
+  const svc = memoryStore({ product: 'proddy' });
+  const root = makeRepo(product(STATE));
+  const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  const head = JSON.stringify({ provider: 'dates', item: 'Long', where: [''] }).indexOf('""') + 1; // where the text in `where` begins
+  // the astral character's halves straddle the tool's piece cut (400 K) and the store's row cut (600 K)
+  const at = (n) => 'a'.repeat(n - head - 1);
+  const text = `${at(400 * 1024)}\u{1F600}${'b'.repeat(200 * 1024 - 2)}\u{1F600}${'c'.repeat(300 * 1024)}`;
+  const data = { module: 'orders', uses: [{ provider: 'dates', item: 'Long', where: [text] }] };
+  const [row] = entryRows(data);
+  assert.equal(JSON.stringify(row.v).codePointAt(400 * 1024 - 1), 0x1f600, 'on the piece cut');
+  assert.equal(JSON.stringify(row.v).codePointAt(600 * 1024 - 1), 0x1f600, 'on the row cut');
+  // a broken send left two of five pieces under the staging line: the send begun again starts clean
+  for (const piece of [0, 1]) svc.call(null, P('uses/put'), { method: 'POST', body: { module: 'orders', line: 'job/orders.2', put: [{ key: row.key, k: 'use', piece, of: 5, text: 'x' }] } });
+  sendRows(ctx, loadConfig(root), { line: 'job/orders.2', sets: new Map([['orders', data]]) });
+  assert.equal(wholeOf(svc, 'orders', 'job/orders.2').uses[0].where[0], text);
+  // its last piece sent again (its answer lost): done, nothing written
+  const last = usesPosts(svc.posted).at(-1).body;
+  assert.equal(svc.call(null, P('uses/put'), { method: 'POST', body: last }).written, 0);
+  svc.call(null, P('uses/merge'), { method: 'POST', body: { line: 'job/orders.2' } });
+  assert.equal(wholeOf(svc, 'orders').uses[0].where[0], text);
+  assert.deepEqual(svc.q("SELECT line FROM use_rows WHERE line <> ''"), [], 'nothing staged or on the line left');
+});
