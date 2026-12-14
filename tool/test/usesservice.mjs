@@ -2,11 +2,11 @@
 // already is a duplicate: reducer.mjs repeated), and the targeted uses index kept by the service's own table code
 // (service/src/usestable.mjs) over node:sqlite, so the follow-up the object makes to a uses message (a change set checked and
 // made current by its own `uses.current`, the sets no longer live gone from the tables) runs the very code the worker runs.
-// /records, /uses, /uses/rows, /uses/module, /iface and /notice/reasons are answered as the worker answers them, so the tool is
-// tested against the real store semantics. `log` is the messages taken, kept for the tests' eyes (the object keeps none).
+// /records, /next, /uses, /uses/rows, /uses/module, /iface and /notice/reasons are answered as the worker answers them, so the
+// tool is tested against the real store semantics. `log` is the messages taken, kept for the tests' eyes (the object keeps none).
 import { DatabaseSync } from 'node:sqlite';
 import { initial, apply, repeated, validate, usesTouched } from '../../service/src/reducer.mjs';
-import { USES_CAPS, buildStates, usesIndex } from '../../service/src/views.mjs';
+import { USES_CAPS, buildStates, next, usesIndex } from '../../service/src/views.mjs';
 import { USES_FORM_VERSION, usesFollow, usesMetaSet, usesModuleQuery, usesRowsQuery, usesTableApply, usesTableInit } from '../../service/src/usestable.mjs';
 import { IFACE_RECORDS, ifaceQuery, ifaceTake } from '../../service/src/iface.mjs';
 import { NOTICE_TEXT, jobNoticesQuery, reasonsFollow, reasonsQuery, reasonsTake, reasonsTouched } from '../../service/src/noticereasons.mjs';
@@ -87,6 +87,8 @@ export function memoryStore({ product = 'proddy' } = {}) {
     // (only where `answered`: otherwise the store answers neither, as before)
     if (method === 'GET' && route === '/job-notices' && o.answered) { reads.push(`${method} ${route}${url.search}`); try { return jobNoticesQuery(st.s, p); } catch (e) { fail(e.status || 500, e.message); } }
     if (method === 'GET' && route === '/build-states' && o.answered) { reads.push(`${method} ${route}${url.search}`); return buildStates(st.s, { openJob: p.open_job === 'on' }); }
+    // the next job and the charter it is gated by, as the worker answers them (notify reads the charter's notices)
+    if (method === 'GET' && route === '/next') return next(st.s, { now: p.now });
     if (route.startsWith('/uses')) {
       reads.push(`${method} ${route}${url.search}`);
       if (o.noUses) fail(404, `no ${method} ${route}`);

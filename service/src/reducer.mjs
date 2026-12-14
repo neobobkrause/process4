@@ -782,9 +782,10 @@ const openedOf = (b, at) => ({ at, bound: b.bound === 'no-later-than' ? 'no-late
 
 // Derive the gating charter from a purpose and log it. The build plan drives the charter — gating (next, the merge gate) reads
 // the charter unchanged — so a purpose's name is the charter's words and its kind/n the charter's. The default purpose (plan
-// exhausted) is an ordinary purpose named "default".
+// exhausted) is an ordinary purpose named "default". A purpose set to send no notices (`notices: "none"`) makes the charter's
+// notices 'none', which notify reads: its merges tell no module.
 const charterFromPurpose = (s, p, { at, by, notices = 'hold', source = null }) => {
-  s.charter = { words: p.name, kind: p.kind, n: p.n ?? null, notices, by, at, source };
+  s.charter = { words: p.name, kind: p.kind, n: p.n ?? null, notices: p.notices === 'none' ? 'none' : notices, by, at, source };
   s.charter_log.push({ at, kind: p.kind, words: p.name, by });
 };
 

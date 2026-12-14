@@ -228,6 +228,45 @@ test('on a store product notify writes the waiting work to the store\'s record, 
   assert.match(out.join('\n'), /1 notice\(s\) waiting for report cleared, as its conversion \(pull request 8\) merged/);
 });
 
+test('under a purpose set to send no notices notify tells no one: no notice, set, block, waiting work or test; the merge is settled and its interface records sent as for any merge', () => {
+  const run = (none) => {
+    const root = makeRepo(productFiles());
+    write(root, { 'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] }, state: { url: 'https://svc.example', product: 'proddy' } }) });
+    git(['commit', '-q', '-am', 'the store'], { cwd: root });
+    const gh = convertedGitHub();
+    const svc = memoryStore({ product: 'proddy' });
+    svc.o.answered = true; // the store counts notices: a told module with no open job would wait untried, to be tested
+    const post = (kind, body) => svc.call(null, '/p/proddy/events', { method: 'POST', body: { key: `${kind}:${JSON.stringify(body)}`, kind, body } });
+    post('module.declared', { modules: ['dates', 'orders', 'report'].map((name, order) => ({ name, order, uses: [], converted: true })) });
+    post('plan.set', { purposes: [{ name: 'Refactor', kind: 'ordinary', ...(none ? { notices: 'none' } : {}) }] });
+    post('job.opened', { pr: 7, module: 'dates' });
+    post('job.merged', { pr: 7 });
+    assert.deepEqual(Object.keys(svc.s.notices_owed), ['7']);
+    mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
+    const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
+    const comments = gh.s.comments.length;
+    assert.equal(notifyCmd(ctx, 7), 0);
+    return { svc, gh, out, comments };
+  };
+  const told = run(false);
+  const { svc, gh, out, comments } = run(true);
+  assert.equal(svc.s.charter.notices, 'none');
+  assert.match(out.join('\n'), /the current purpose sends no notices: pull request 7 tells no one/);
+  assert.deepEqual(svc.sent.filter((e) => /^notice\./.test(e.kind)), []);
+  assert.equal(svc.call(null, '/p/proddy/records')['waiting-work'], undefined);
+  assert.equal(gh.s.comments.length, comments, 'nothing is written on GitHub');
+  // the merge is settled as for any merge: notify.done recorded, nothing owed; the same interface records sent
+  assert.ok(svc.sent.some((e) => e.kind === 'notify.done' && e.body.pr === 7));
+  assert.deepEqual(svc.s.notices_owed, {});
+  const ifaces = (s) => s.sent.filter((e) => e.kind === 'iface.record').map((e) => e.body.module);
+  assert.ok(ifaces(told.svc).length);
+  assert.deepEqual(ifaces(svc), ifaces(told.svc));
+  // without such a purpose, the same merge tells as before
+  assert.equal(told.svc.s.charter.notices, 'hold');
+  assert.deepEqual(told.svc.call(null, '/p/proddy/records')['waiting-work'].data.work.map((w) => [w.module, w.untried]), [['orders', true], ['report', true]]);
+  assert.doesNotMatch(told.out.join('\n'), /sends no notices/);
+});
+
 test('notify adds a notice to a told user\'s open job block, once, and the rest to waiting work', () => {
   // The owner's decision of 24 Nov 2026, item 2: a notice reaches a running job at once.
   const root = makeRepo(productFiles());

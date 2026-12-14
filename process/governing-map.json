@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29151,
+      "bytes": 29145,
       "header": {
         "lines": 70,
         "last": "4. The commands"
@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24565,
+      "bytes": 24562,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -3603,7 +3603,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7584,
+      "bytes": 7570,
       "header": {
         "lines": 27,
         "last": "Rules"

@@ -751,6 +751,15 @@ function notifyRun(ctx, n, run = {}) {
   // until all of it is recorded; a re-run sends every told user again under the same keys.
   let all = told;
   const done = () => { sendNotices(ctx, n, all); sendRecords(ctx, pr, worked.records); times.mark("the store's events"); return 0; };
+  // Under a purpose set to send no notices (the charter's notices 'none'; design part 2, section 3) the merge is dealt with
+  // as any other (its interface records sent, notify.done recorded) and no one is told: no test, no block, no waiting work.
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = serviceBase(cfg);
+  if (url && product && serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, ctx.serviceCall ? { call: ctx.serviceCall } : {})?.charter?.notices === 'none') {
+    ctx.log(`the current purpose sends no notices: pull request ${n} tells no one`);
+    all = [];
+    return done();
+  }
   if (!told.length) return done();
   let sets;
   if (worked.answers) {
