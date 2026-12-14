@@ -89,7 +89,7 @@ sections are.
 ## Build text 5b
 
 `05b-pull-request-comments.md`: section 5 of build text 5.
-- 5. The comments on pull requests: the job block, the job's record (the notices that need no change among it), the conversion's report, the declaration (meaning, and items recorded as the same), the test record and the heads it stands for, the notice comments.
+- 5. The comments on pull requests: the job block, the job's record (the notices that need no change among it), the conversion's report, the declaration (meaning, and items recorded as the same), the test record and the heads it stands for.
 
 ## Build text 5c
 

@@ -41,9 +41,9 @@ Marks: **Decided here:** a choice of this text, with what it gives and costs; th
 | `open`, `ready`, `close` | Opening a draft pull request; marking it ready; closing it unmerged. `open`, `ready`, `close` and `push` may also write a comment on it; `open --module` and `walk open` also rewrite a shared-state comment |
 | `test` | Running a pull request's module tests in the session's own checkout, writing the test record on the pull request, and asking GitHub to run the required run again; where the base has moved, first merging it in and pushing to the session's own branch |
 | `drop` | Making a branch, putting back the main branch's module files on it, pushing it and opening its pull request into the tranche branch |
-| `merge` | Merging a pull request into the tranche branch (or the tranche's into main) after the required run passed, with no person's review |
+| `merge` | Merging a pull request into the tranche branch (or the tranche's into main) after the required run passed, with no person's review; then writing the notice to the store |
 | `release prepare`; `release publish` | Making an unpublished release, or with `--development` a pre-release with its tag; publishing a release, with the owner's approval typed in that session |
-| `notify`, `state write`, `next-job`, `walk write` | Rewriting a comment on an issue; `notify` also rewrites an open job's block |
+| `state write`, `next-job`, `walk write` | Rewriting a comment on an issue |
 | `walk open`, `walk close` | Opening an issue in the product's repository; closing it |
 | `listing`, `uses`, `finished`, `round-done`, `results`, `failed-runs`, `state read`, `check`, `related`, `latest-version`, `walk areas`, `walk text`, `walk read` | Reading only |
 
@@ -70,7 +70,7 @@ A pull request's module tests run once, in the session that owns it, and GitHub'
 2. A draft: **nothing** for the required run, which passes it at once; `p4 test` decides as for a ready one.
 3. No changed file is under any module's code or test folders, by the module list of the merged result, or none changes running code: **nothing**, passes at once, the summary saying in how many files only comments or layout changed. A code file's running code is its tokens as the language reader parses them, every comment (structured comments among them) and all layout left out (`tool/lib/notice/running.mjs`); a file added or removed, or one the reader does not read, changes running code. So a uses set, or types stated only in comments, run nothing (part 2, section 6).
 4. The head branch is a dropped tranche's, `drop/<tranche>` (build text 1b, command 26), and every file it changes is byte for byte the main branch's (`origin/main`), or absent from both: **nothing**, passes at once, as step 1 (design part 3, section 5). If one file is not the main branch's, or the main branch cannot be read, the steps below apply and the summary says which file.
-5. The head branch is a job's, `job/<module>.<n>` (build text 1b, command 1), and its job block says `told`: **related**: the related tests of the design (part 2, section 7), chosen by whole file as build text 5, section 7 says, up to the whole module where the tool cannot follow the code, the module has no uses set, or a reason is of a mock or a package (build text 5, section 7). An empty list is a pass with no files.
+5. The head branch is a job's, `job/<module>.<n>` (build text 1b, command 1), and its job block says `told`: **related**: the related tests of the design (part 2, section 7), chosen by whole file as build text 5, section 7 says, up to the whole module where the tool cannot follow the code, the module has no uses rows, or a use is of a package (build text 5, section 7). An empty list is a pass with no files.
 6. The head branch is a job's otherwise: **whole module**, that module only.
 7. Any other branch that changes module code (the mechanical edit): whole module for each module touched, tested by ARCH's session.
 
@@ -96,7 +96,7 @@ The order is build text 4's (`04-the-trial.md`, section 3), which rules. What ea
 1. The fetch line; `branch`, `push`, `open`, `ready`, `results`, `merge`, `test`; `state read`, and `state write` with `--create`; the workflow and `run verdict`, with scope steps 1, 2, 3 and 6.
 2. No command: the standing roles' texts, and the trials of the shared state.
 3. `next-job`, `finished`, `round-done`, `failed-runs`, `close`.
-4. `listing`, `uses`, the uses set at `push`, `notify`, `check`; then scope step 5 and `related`.
+4. `listing`, `uses` and its rows at `push`, the notice, `check`; then scope step 5, `related`.
 5. The walk commands.
 6. Scope step 7; `drop` and scope step 4; `release prepare`, `release publish`.
 
