@@ -34,7 +34,9 @@ Research by PROCESS #89 and its workers for bringing the operational store to th
   says what "totality" still does not cover: his earlier words kept in process3 under `process4/owner_words/`, most of
   the research folder, the tool and service code line by line, civicsmith's own approvals and records.
 
-- `18-the-plan.md`: **the plan** (PROCESS #90, 14 Dec). Three stages: A room and guard, B the database proper, C uses by
+- `20-the-plan-to-the-rule.md`: **the plan**, written to his rule with nothing added (no log, rows deleted when nothing
+  refers to them, no added simulator, measures or checks). It replaces 18, which he refused on 14 Dec.
+- `18-the-plan.md`: refused by the owner, kept as the record (PROCESS #90, 14 Dec). Three stages: A room and guard, B the database proper, C uses by
   key; the end state table by table; each clause of the rule with its mechanism and test; every requirement of 15, 16 and
   17 answered by row; eighteen conflicts between the owner's own requirements with the side the plan takes.
 - `19-checks-of-the-plan.md`: three workers' checks of the first draft (against 16; against 17 and 15; against the code)
