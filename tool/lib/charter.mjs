@@ -87,8 +87,7 @@ export function planSetCmd(ctx, a) {
   const current = Number.isInteger(raw?.current) ? raw.current : 0;
   const body = { purposes, current };
   send(ctx, cfg, { key: `plan.set:${sha256hex(JSON.stringify(body))}`, kind: 'plan.set', body }, 'the build plan');
-  const none = purposes.filter((p) => p.notices === 'none').map((p) => p.name);
-  ctx.log(`recorded the build plan (${purposes.length} purposes)${none.length ? `; sending no notices: ${none.join(', ')}` : ''}`);
+  ctx.log(`recorded the build plan (${purposes.length} purposes)`);
   return 0;
 }
 

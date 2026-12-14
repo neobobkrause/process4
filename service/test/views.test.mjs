@@ -652,6 +652,9 @@ test('a purpose set to send no notices makes the charter\'s notices none, which 
   assert.equal(next(s, { now: '2026-11-26T21:00:00.000Z' }).charter.notices, 'none');
   assert.equal(fold([mods(3, 0), ev('20:01', 'plan.set', { purposes }), ev('20:02', 'plan.advance', {})]).charter.notices, 'hold');
   assert.equal(fold([mods(3, 0), ev('20:01', 'plan.set', { purposes: [purposes[1], purposes[0]] }), ev('20:02', 'plan.advance', {})]).charter.notices, 'none');
+  // a charter set while that purpose is current keeps its notices none; under another purpose it is as before
+  assert.equal(fold([mods(3, 0), ev('20:01', 'plan.set', { purposes }), ev('20:02', 'charter.set', { words: 'w', kind: 'ordinary' })]).charter.notices, 'none');
+  assert.equal(fold([mods(3, 0), ev('20:01', 'plan.set', { purposes, current: 1 }), ev('20:02', 'charter.set', { words: 'w', kind: 'ordinary' })]).charter.notices, 'hold');
 });
 
 test('plan.set honours current and carries first-n n into the charter; validate guards the purposes', () => {

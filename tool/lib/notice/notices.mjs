@@ -155,7 +155,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   timer();
   let stopped = false;
   try {
-    const [treeB, treeA] = times.timed('module lists read', () => [loadTree(dirB), loadTree(dirA)]);
+    const [treeB, treeA] = times.timed('module lists read', () => [recordsOnly ? null : loadTree(dirB), loadTree(dirA)]);
     // each module's changed items as worked out for the facts, for its notice (the two steps in one process)
     const worked = new Map();
     if (staged) {

@@ -111,16 +111,6 @@ test('plan set records a plan.set event with the purposes and a content-hash key
   assert.ok(out.some((l) => l.includes('recorded the build plan (2 purposes)')));
 });
 
-test('plan set takes a purpose set to send no notices as it is, and names it', () => {
-  clearSpool('proddy');
-  const svc = fakeService();
-  const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
-  const purposes = [{ kind: 'ordinary', name: 'Refactor', notices: 'none' }, { kind: 'ordinary', name: 'Build' }];
-  assert.equal(planSetCmd(ctx, { from: listingFile(purposes), _: [] }), 0);
-  assert.deepEqual(svc.posted[0].body.purposes, purposes);
-  assert.deepEqual(out, ['recorded the build plan (2 purposes); sending no notices: Refactor']);
-});
-
 test('plan set accepts a bare array of purposes and defaults current to 0', () => {
   clearSpool('proddy');
   const svc = fakeService();

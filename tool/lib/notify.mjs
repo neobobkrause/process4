@@ -144,7 +144,7 @@ function readFacts(dirB, dirA, mods, n, named, sameAs) {
 }
 
 /** The interface records of `mods` after the merge alone, read by the same process (notices.mjs `recordsOnly`). */
-const readRecords = (dirB, dirA, mods, n) => readNoticeLines(runReader(dirA, { dirB, dirA, mods, recordsOnly: true }, n, 'the interface records', 'records.jsonl')).iface ?? [];
+const readRecords = (dirA, mods, n) => readNoticeLines(runReader(dirA, { dirA, mods, recordsOnly: true }, n, 'the interface records', 'records.jsonl')).iface ?? [];
 
 // The reading process run on `input`, its answer written into the file `name` beside the two folders: the file's path.
 function runReader(dirA, input, n, part, name) {
@@ -577,7 +577,7 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null, purpose = false } =
     } else {
       readerNote(ctx, treeA);
       const read = mods.filter((m) => treeB.byId.has(m));
-      if (none) return { told: [], tranche, prs: null, conversion: null, records: readRecords(dirB, dirA, read.map((m) => ({ module: m })), n), none };
+      if (none) return { told: [], tranche, prs: null, conversion: null, records: readRecords(dirA, read.map((m) => ({ module: m })), n), none };
       // On the service backend the notices read the uses of only the modules whose rows name a changed module (the store's
       // targeted index, Decision C; usesread.mjs fillSides), put together from the store's rows where it holds the uses file
       // each side's commit holds, else from the files: every other module names none of them, so the notices are the same.

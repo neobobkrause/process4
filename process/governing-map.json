@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29145,
+      "bytes": 29150,
       "header": {
         "lines": 70,
         "last": "4. The commands"
@@ -759,7 +759,7 @@
       "path": "design/02e-notice-internals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7500,
+      "bytes": 7489,
       "header": {
         "lines": 31,
         "last": "10. The notice: how the tool finds the change"
