@@ -93,3 +93,14 @@ could satisfy, the second auditor answered: no.** Each such case has a reading o
 both, with the owner choosing: 8 and 10 against 9's "starts at once"; 19 against his decision on no-notice purposes;
 2 against 24; 35 against 11 and 23. The conflicts the design lists are between a requirement and the document's own
 model text.
+
+## Fifth draft (commit cbd68b9): the two auditors' findings all closed; a fresh auditor found seven more
+
+Both auditors confirmed every finding of theirs closed. A third worker, given no earlier draft, walked one ordinary
+day and the hard cases. Seven faults that would do harm, each correctable in about a line: a told module that also
+had a requirement or a flaw had its tests run twice (check session, then job); a check session could pass a module
+on a checkout older than the change it was told of; `merge` applied its refusals before recording a merge the store
+had not seen, so a job could merge on a pass older than a notice; a version move left open jobs' branch rows in the
+old form; a check session that ended normally kept its row and so its slot; the tranche's merge into main, with a
+main merge not taken in, was recorded twice over; a told working job was made to test twice. It found no conflict
+between two requirements beyond those already listed, and no earlier finding returned but the rows in two forms.
