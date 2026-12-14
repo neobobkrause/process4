@@ -7,12 +7,12 @@
 // usesservice.mjs's memoryStore (an events table keyed by key and hash; 409 on the same key with a different body).
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { initial, apply, validate, keptUsesSets } from '../../../service/src/reducer.mjs';
+import { initial, apply, validate } from '../../../service/src/reducer.mjs';
 import {
   anomalies, brief, buildPlan, buildStates, dashboard, depends, happened, ledger, mergeQueue, next, owed, rolesFromRecord, statuses, usesIndex,
 } from '../../../service/src/views.mjs';
 import { moved, told, why } from '../../../service/src/history.mjs';
-import { USES_KINDS, usesFollow, usesModuleQuery, usesRowsQuery, usesTableApply, usesTableReset } from '../../../service/src/usestable.mjs';
+import { USES_KINDS, usesFollow, usesModuleQuery, usesRowsQuery, usesTableApply, usesTableInit } from '../../../service/src/usestable.mjs';
 import { jobNoticesQuery } from '../../../service/src/noticereasons.mjs';
 import { Fail } from '../../lib/util.mjs';
 
@@ -42,22 +42,21 @@ export function simStore({ clock, product }) {
   const q = (text, ...params) => db.prepare(text).all(...params);
   q('CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, at TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT, body TEXT NOT NULL, hash TEXT NOT NULL)');
   q('CREATE TABLE records (key TEXT PRIMARY KEY, data TEXT, seq INTEGER, at TEXT)');
-  usesTableReset(q);
+  usesTableInit(q);
   const st = { s: initial() };
   const o = { outage: null, calls: 0, refused: [] };
 
   // The Worker's take/own (worker.js): the fold, the uses tables, then a uses event's follow-up.
   const take = (ev, plan = null) => {
     const m = USES_KINDS.has(ev.kind) ? ev.body.module : null;
-    const before = m ? keptUsesSets(st.s, m) : [];
     apply(st.s, ev);
     usesTableApply(q, st.s, ev, plan);
-    if (m && ev.kind !== 'uses.current') usesFollow(q, st.s, m, before, { rebuilding: false, append: own });
+    if (m && ev.kind !== 'uses.current') usesFollow(q, st.s, m, { rebuilding: false, append: own });
   };
   function own(e, plan) {
     if (q('SELECT 1 AS x FROM events WHERE key = ?', e.key).length) return;
     const at = clock.iso();
-    const seq = q('INSERT INTO events (key, at, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq', e.key, at, e.kind, e.actor ?? null, JSON.stringify(e.body), e.hash)[0].seq;
+    const seq = q('INSERT INTO events (key, at, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq', e.key, at, e.kind, e.actor ?? null, JSON.stringify(e.body), e.hash ?? '')[0].seq;
     take({ seq, key: e.key, at, kind: e.kind, actor: e.actor ?? null, body: e.body }, plan);
   }
 

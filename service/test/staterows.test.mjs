@@ -99,10 +99,10 @@ test('a map replaced wholesale, a key deleted and set again, an entry changed in
   assert.ok(c.deleted >= 2, 'the aged round and its moves are deleted');
   assert.equal(q("SELECT COUNT(*) AS n FROM state_rows WHERE part LIKE 'list:moves.%'")[0].n, 2);
   st.uses_branch = { 'job/a.1': { a: { set: 'x' } } }; // a map the fold makes when first needed: kept as rows from then on
-  (st.uses_past ||= {}).a = [{ set: 'y', pr: 3 }];
+  (st.uses_stale ||= {}).a = { set: 'y', pr: 3 };
   rows.flush({ v: 1, seq: 5 });
   same(st, new StateRows(q).read(), 'maps made later');
-  assert.equal(q("SELECT COUNT(*) AS n FROM state_rows WHERE part IN ('map:uses_branch', 'map:uses_past')")[0].n, 2);
+  assert.equal(q("SELECT COUNT(*) AS n FROM state_rows WHERE part IN ('map:uses_branch', 'map:uses_stale')")[0].n, 2);
   assert.ok(!q("SELECT v FROM state_rows WHERE part = 'core'")[0].v.includes('job/a.1'), 'not in the core');
   st.uses_branch['job/a.1'].b = { none: true };   // recorded through the new proxy
   const c2 = rows.flush({ v: 1, seq: 6 });
@@ -112,6 +112,11 @@ test('a map replaced wholesale, a key deleted and set again, an entry changed in
   rows.flush({ v: 1, seq: 5 });
   same(st, new StateRows(q).read(), 'a null map');
   assert.ok(MAPS.includes('uses_pending'));
+  // a part an older Worker kept as rows and named no longer (its owed notice runs): read as empty, its rows left unread
+  q("INSERT INTO state_rows (part, key, ord, v) VALUES ('map:notices_owed', '7', 1, '{\"pr\":7}')");
+  const core = JSON.parse(q("SELECT v FROM state_rows WHERE part = 'core'")[0].v);
+  q("UPDATE state_rows SET v = ? WHERE part = 'core'", JSON.stringify({ ...core, order: [...core.order, 'notices_owed'], rows: [...core.rows, 'notices_owed'] }));
+  assert.deepEqual(new StateRows(q).read().notices_owed, {});
 });
 
 test('a view reads unrecorded: rendering every view between events writes nothing', () => {

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { step, BUILD_STATES, initialFields, TRANSITION_KINDS } from '../src/transition.mjs';
-import { fold, REDUCER_VERSION } from '../src/reducer.mjs';
+import { endedJob, fold, REDUCER_VERSION } from '../src/reducer.mjs';
 import { buildStates, buildPlan } from '../src/views.mjs';
 
 // step(buildState, fields, {kind, body}, conditions) -> { build_state, fields, effects, flags, holds, changed }
@@ -432,10 +432,10 @@ test('ordering — job.opened on an already-live pr flags reopen-live-pr and doe
 
 test('ordering — contradictory terminal: the first terminal stands, the second flags', () => {
   const merged = fold([decl('m', false), ev('job.opened', { pr: 1, module: 'm' }), ev('job.merged', { pr: 1 }), ev('job.closed', { pr: 1 })]);
-  assert.equal(merged.jobs['1'].state, 'merged'); // merge stands; the later close flags
+  assert.equal((merged.jobs['1'] || endedJob(merged, 1)).state, 'merged'); // merge stands; the later close flags
   assert.equal(flagsFor(merged, 'contradictory-terminal').length, 1);
   const closed = fold([decl('m', false), ev('job.opened', { pr: 1, module: 'm' }), ev('job.closed', { pr: 1 }), ev('job.merged', { pr: 1 })]);
-  assert.equal(closed.jobs['1'].state, 'closed'); // close stands; the later merge flags
+  assert.equal((closed.jobs['1'] || endedJob(closed, 1)).state, 'closed'); // close stands; the later merge flags
   assert.equal(flagsFor(closed, 'contradictory-terminal').length, 1);
 });
 
@@ -638,7 +638,7 @@ test('notice→users — a merge owes no separate notice run; a conversion merge
     tev(4, 'job.merged', { pr: 1 }),                                                     // a's CONVERSION merges
     tev(5, 'notice.arrived', { module: 'b', provider: 'a', pr: 1, items: ['x'], places: [] }), // a stray notice from it
   ]);
-  assert.deepEqual(s.notices_owed, {});                                     // a conversion merge owes no fan-out
+  assert.equal('notices_owed' in s, false);                               // no merge owes a fan-out
   assert.equal(s.effects_log.filter((e) => e.flags.includes('notice-from-conversion')).length, 1);
   assert.equal(s.jobs['2'].notice_at, null);                                // the refused notice touches no job row
   assert.deepEqual([s.modules.b.build_state, s.modules.b.notice_open], ['ready-to-merge', false]); // nor the machine
@@ -656,7 +656,7 @@ test('notice→users — a merge owes no separate notice run; a conversion merge
     tev(5, 'job.merged', { pr: 5 }),                 // a merges: owes notice→users
   ];
   let t = fold(run);
-  assert.deepEqual(t.notices_owed, {});
+  assert.equal('notices_owed' in t, false);
   t = fold([...run, tev(6, 'notice.arrived', { module: 'b', provider: 'a', pr: 5, items: ['parse'], places: ['src/b.ts:1'] })]);
   assert.deepEqual([t.modules.b.build_state, t.modules.b.notice_open], ['in-progress', true]); // the pass no longer stands
   assert.ok(t.jobs['6'].notice_at);                                                         // the field-bag reads it too

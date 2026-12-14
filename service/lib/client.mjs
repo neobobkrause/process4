@@ -34,8 +34,7 @@ function api(call, product) {
     jobNotices: (o = {}) => call('GET', `/p/${product}/job-notices${qs(o)}`),
     statuses: (o = {}) => call('GET', `/p/${product}/statuses${qs(o)}`),
     dashboard: (o = {}) => call('GET', `/p/${product}/dashboard${qs(o)}`),
-    stats: ({ bytes = false } = {}) => call('GET', `/p/${product}/stats${bytes ? '?bytes=on' : ''}`),
-    events: (o = {}) => call('GET', `/p/${product}/events${qs(o)}`),
+    stats: () => call('GET', `/p/${product}/stats`),
   };
   return views;
 }
@@ -58,7 +57,6 @@ export function connect(opts) {
   const append = (kind, body, o = {}) => call('POST', `/p/${product}/events`, { key: o.key || `${product}:${randomUUID()}`, kind, body, actor: o.actor ?? null, ...(o.at ? { at: o.at } : {}), ...(o.base != null ? { base: o.base } : {}) });
   return {
     ...views, append,
-    retireUses: (modules) => call('POST', `/p/${product}/uses/retire`, { modules }),
     readRecordVersions: async () => (await call('GET', `/p/${product}/records?versions=on`)).records,
     readRecords: async () => ({ records: Object.fromEntries(Object.entries(await call('GET', `/p/${product}/records`)).map(([k, data]) => [k, { data }])) }),
     // o.base: the record's seq as read (readRecordVersions); the write is refused (409, e.body.conflict) where it has moved on
@@ -78,7 +76,6 @@ export function connectSync(opts) {
   const append = (kind, body, o = {}) => call('POST', `/p/${product}/events`, { key: o.key || `${product}:${randomUUID()}`, kind, body, actor: o.actor ?? null, ...(o.at ? { at: o.at } : {}), ...(o.base != null ? { base: o.base } : {}) });
   return {
     ...views, append,
-    retireUses: (modules) => call('POST', `/p/${product}/uses/retire`, { modules }),
     readRecordVersions: () => call('GET', `/p/${product}/records?versions=on`).records,
     readRecords: () => ({ records: Object.fromEntries(Object.entries(call('GET', `/p/${product}/records`)).map(([k, data]) => [k, { data }])) }),
     // o.base: the record's seq as read (readRecordVersions); the write is refused (409, e.body.conflict) where it has moved on

@@ -13,7 +13,7 @@ import { loadConfig, readAt } from './config.mjs';
 import { checkKey, create, readRecords, writeRecord } from './state.mjs';
 import { JOB, jobBlockOf, jobRecordOf, readView, workOf } from './round.mjs';
 import { testRecordOf } from './testrecord.mjs';
-import { base, notRecorded, sendPatiently, serviceAppend, serviceEvents, serviceReadRecords, serviceSend, serviceView, syncCall } from './stateservice.mjs';
+import { base, notRecorded, sendPatiently, serviceAppend, serviceReadRecords, serviceSend, serviceView, syncCall } from './stateservice.mjs';
 import { authoredCopies, copiesPath, handCopies, readUses, usesPath, usesText } from './usesfile.mjs';
 import { blobId, readerPin, usesSet } from './usesstore.mjs';
 import { storeUses } from './usesread.mjs';
@@ -44,12 +44,12 @@ export function serviceCfg(ctx) {
   return { cfg, product: b.product };
 }
 
-// state export [--to-issue] [--out <file>]
+// state export --to-issue | --uses
 // Reads the current product's state service (named by process.json's state.url / state.product, or the environment). With
 // --to-issue it writes each of the service's records into this repository's GitHub shared-state issue (making the issue and
 // the records where they are missing, as `state write --create` does), rewritten in place, so a product can move its config
-// back to the GitHub backend and resume with no loss. Without it, it writes a backup of the records and the whole event log
-// as JSON to --out <file>, or prints it. It reads the service; it never writes to the service.
+// back to the GitHub backend and resume with no loss. (The store keeps no log and is not backed up: there is no other form.)
+// It reads the service; it never writes to the service.
 export function exportState(ctx, a) {
   if (a.uses) return exportUses(ctx, a);
   const { cfg, product } = serviceCfg(ctx);
@@ -64,18 +64,23 @@ export function exportState(ctx, a) {
     ctx.log(`wrote ${keys.length} record(s) from the ${product} state service into issue ${issue.number} of ${ctx.slug}`);
     return 0;
   }
-  const events = serviceEvents(cfg, opt);
-  const dump = JSON.stringify({
-    product,
-    records: Object.fromEntries(keys.map((k) => [k, { data: records[k].data, words: records[k].words }])),
-    events,
-  }, null, 2);
-  if (typeof a.out === 'string') {
-    writeFileSync(a.out, `${dump}\n`);
-    ctx.log(`wrote ${events.length} event(s) and ${keys.length} record(s) of ${product} to ${a.out}`);
-  } else {
-    ctx.log(dump);
-  }
+  return fail('say state export --to-issue (the records into the shared-state issue) or --uses (the uses sets as files)');
+}
+
+// state empty-log
+// ARCH's one step on its product's store once the store's code keeps no log (process/decisions/store-use.md): POST
+// /log/empty starts it (re-run, it changes nothing), and the store carries it to its end by itself, in bounded steps — what
+// nothing needs released, then the log deleted and dropped, nothing copied out of it (service/src/worker.js emptyStep). Prints
+// where the log stands. A store with no log says so.
+export function emptyLog(ctx) {
+  const { cfg, product } = serviceCfg(ctx);
+  let st;
+  try { st = (ctx.serviceCall || syncCall)(cfg, `/p/${product}/log/empty`, { method: 'POST', body: {} }) || {}; } catch (e) { return fail(`the ${product} store did not start emptying its log (${String(e.message).slice(0, 200)})`); }
+  if (st.log === 'none') ctx.log(`the ${product} store keeps no log: its tables are the record`);
+  else if (st.log === 'emptying') {
+    ctx.log(`the ${product} store is emptying its old log (since ${st.since}): at most ${st.messages} message(s) left (seq ${st.from} to ${st.to})${st.waiting ? `; waiting ${st.waiting}` : ''}`);
+    ctx.log('it goes on by itself; run state empty-log again to see where it stands');
+  } else ctx.log(`the ${product} store answered: ${JSON.stringify(st).slice(0, 300)}`);
   return 0;
 }
 
@@ -237,7 +242,7 @@ function doImportState(ctx, a) {
   // are the only approximate part; current-state views, counts and converted-state are unaffected. An env with an import
   // key keeps the stamped path. reconcile already omits `at` for the same reason.
   let stampable = true;
-  const stopped = (e, err, n) => fail(`import stopped at ${e.kind} (${e.key}): ${err.message}. ${n} event(s) were sent; if a GitHub fact changed since an earlier import, run reconcile, else re-run import`);
+  const stopped = (e, err, n) => fail(`import stopped at ${e.kind} (${e.key}): ${err.message}. ${n} event(s) were sent; re-run import`);
   for (const e of events) {
     let r;
     try {
@@ -256,79 +261,6 @@ function doImportState(ctx, a) {
   }
   ctx.log(`imported ${view.prs.length} job pull request(s) and ${Object.keys(records).length} record(s) into the ${product} state service: ${created} new event(s), ${dup} already present`);
   return 0;
-}
-
-// reconcile
-// GitHub wins on PR facts (design part 3 §3); disaster recovery, not the normal path (PR 8). After an outage, the store may be
-// missing job events that happened while it was unreachable. reconcile is a read-only check plus explicit corrections (the
-// build-plan redesign, item 6): it reads every job pull request's facts as import does (jobFactEvents) and the store's folded
-// state once (GET /state), and sends only a fact the store's job does not show; one it shows is matched and not sent again,
-// whatever form its event was sent in. (Before the v8 split job.opened carried the job's kind and session and job.merged its
-// merger, now facts of their own, and a test run had no cause: re-sent under the same key, each such fact — some 680 on
-// civicsmith — was refused as a different event, so every run failed and a real difference was lost among them: X6 of the
-// 9 Dec review.) A correction goes under the same natural key import uses, so a fact already in the store is a duplicate. It
-// sends no time, so the service stamps each with its own clock and the "older than the newest" constraint never bites — a
-// correction after an outage can never be forced into the past; the precise historical time of a late-written fact is not
-// guaranteed, which the fail-safe views already tolerate (an uncertain time reads as unknown, never a wrong forced merge). It
-// also re-sends the module list (each module's real direct providers, order and converted state) under the shared
-// content-hash key, repairing a module's providers the store lacks (the live path is each push's uses refresh, jobevents.mjs
-// sendModuleUses) — unchanged, it collapses to a duplicate. It touches no shared-state record (those are not PR facts).
-// A fact the store does not show and holds another event under its key for (409) is a conflict: never overwritten, told once,
-// plainly, with GitHub's fact and what the store shows; the run goes on, and exits 1 where there was one. Where the store
-// cannot be reached nothing more can be recorded, and it fails (decision 6); it is run again once the store answers.
-export function reconcileState(ctx) {
-  // A bulk operation, like import: its reads yield write-headroom so a role's own writes never starve behind it (pace.mjs).
-  setBulk(true);
-  try { return doReconcileState(ctx); } finally { setBulk(false); }
-}
-
-// What the store's folded job (service/src/reducer.mjs) shows of a fact, by its kind: where it shows it, the fact is held. A
-// kind not here (a block, its end, the module list) is sent, and the store answers duplicate or takes it.
-const SHOWS = {
-  'job.opened': (j, b) => j.module === b.module,
-  'job.merged': (j) => j.state === 'merged',
-  'job.closed': (j) => j.state === 'closed',
-  'job.kind': (j, b) => j.kind === b.kind,
-  'job.head': (j, b) => j.head === b.head,
-  'job.ready': (j) => !!j.ready_at,
-  // a run by its id, else by its written minute, else (an older record) by its result and count
-  'job.tests': (j, b) => (j.tests || []).some((t) => t.passed === b.passed
-    && (b.run ? t.run === b.run : b.ran_at ? t.ran_at === b.ran_at : (t.count ?? null) === (b.count ?? null))),
-};
-const jobOf = (s, e) => (e.body?.pr != null ? s?.jobs?.[String(e.body.pr)] : null) || null;
-export const storeShows = (s, e) => { const j = jobOf(s, e); return !!(j && SHOWS[e.kind]?.(j, e.body)); };
-const storeSays = (s, e) => {
-  const j = jobOf(s, e);
-  return j ? `the job of ${j.module}, ${j.state}${j.kind ? `, ${j.kind}` : ''}${j.head ? `, at ${String(j.head).slice(0, 10)}` : ''}${j.tests?.length ? `, ${j.tests.length} run(s)` : ''}` : 'no such job';
-};
-
-function doReconcileState(ctx) {
-  const { cfg, product } = serviceCfg(ctx);
-  const opt = { call: ctx.serviceCall }; // the writer key; no `at`, so the import key is not needed
-  const view = readView(ctx);
-  const events = jobFactEvents(ctx, view);
-  const modules = moduleList(ctx, view);
-  events.push({ key: `import:modules:${sha256hex(JSON.stringify(modules))}`, kind: 'module.declared', body: { modules } });
-  // The check: the store's folded state, read once (an outage fails here, before anything is sent).
-  const s = serviceView(cfg, 'state', {}, { call: ctx.serviceCall }) || {};
-  let sent = 0;
-  let matched = 0;
-  let conflicts = 0;
-  for (const e of events) {
-    if (storeShows(s, e)) { matched += 1; continue; }
-    let r;
-    try {
-      r = serviceAppend(cfg, { key: e.key, kind: e.kind, body: e.body }, opt); // no `at`: the service stamps it now
-    } catch (err) {
-      if (err?.unreachable) throw notRecorded(`${e.kind} (${e.key})`, err, `reconcile sent ${sent} correction(s)`);
-      conflicts += 1;
-      ctx.log(`conflict: ${e.kind} of pull request ${e.body?.pr ?? '-'}: GitHub gives ${JSON.stringify(e.body)}; the store shows ${storeSays(s, e)} and keeps its own (${err.message})`);
-      continue;
-    }
-    if (r?.duplicate) matched += 1; else sent += 1;
-  }
-  ctx.log(`reconciled ${view.prs.length} job pull request(s) against the ${product} state service: ${sent} correction(s) sent, ${matched} already matched${conflicts ? `, ${conflicts} conflict(s) (a fact the store holds differently; each told above)` : ''}`);
-  return conflicts ? 1 : 0;
 }
 
 /**
@@ -358,10 +290,7 @@ export function usesDropUnnamed(ctx) {
 // key. A module the store already holds as a complete set of the very same uses-file object (blob) and reader is not sent
 // again — what its readers match on is the blob — so a re-run collapses to duplicates, and a module whose uses file changed is
 // sent as new. Once the service cannot be reached, the run stops there and fails, to be run again once it answers (build-plan
-// redesign decision 6: a fact not recorded fails the command; no spool). Then (unless it stopped) it retires the superseded
-// whole-block projections (PR 9's
-// uses.projected) of every module the store now holds as rows: a tombstone in place of each block's body, its key kept, so
-// a re-run retires nothing more (the service's POST /uses/retire; usestable.mjs retirePlan).
+// redesign decision 6: a fact not recorded fails the command; no spool).
 // (2) with --write-copies, writes `<module>.copies.json` (the authored home of its `copies`, PR 9) into this checkout for
 // each module whose uses file holds hand-written copies and that has no copies file yet, from those copies exactly as the uses
 // file holds them; so each uses file, rewritten from the code and that home, is byte for byte the one it is now (asserted:
@@ -616,23 +545,6 @@ function doUsesMigrate(ctx, a) {
     }
   }
 
-  // (3) the superseded whole-block projections of the modules now held as rows, retired (tombstones; keys kept)
-  const retired = { blocks: 0, bytes: 0, done: false, sets: 0, setBytes: 0 };
-  if (!dry && !outage && modules.length) {
-    try {
-      const now = serviceView(svcCfg, 'uses', {}, call)?.modules || {};
-      const complete = modules.filter((m) => now[m]?.complete);
-      for (let i = 0; i < complete.length; i += 500) {
-        const r = (ctx.serviceCall || syncCall)(svcCfg, `/p/${product}/uses/retire`, { method: 'POST', body: { modules: complete.slice(i, i + 500) } }) || {};
-        retired.blocks += r.retired || 0; retired.bytes += r.bytes || 0;
-        retired.sets += r.sets?.retired || 0; retired.setBytes += r.sets?.bytes || 0;
-      }
-      retired.done = complete.length > 0;
-    } catch (e) {
-      note(`the superseded uses blocks could not be retired (${e.message}); re-run to retire them`);
-    }
-  }
-
   for (const n of notes) ctx.log(n);
   const failed = proj.failed + copies.failed.length + line.failed + proj.unconfirmed.length + line.unconfirmed.length;
   if (failed > NOTES) ctx.log(`(${failed - notes.length} more failure(s) not listed)`);
@@ -652,8 +564,6 @@ function doUsesMigrate(ctx, a) {
   for (const [what, l] of [['', proj.unconfirmed], [' on main', line.unconfirmed]]) if (l.length) ctx.log(`sent, but not confirmed whole in the store within a minute${what} (run again): ${l.join(', ')}`);
   if (line.main) ctx.log(`main's sets (main ${line.main.slice(0, 10)}): ${line.sent} sent, ${line.none} none, ${line.duplicate} duplicate, ${line.unsent} not sent, ${line.failed} failed${line.unread ? `, ${line.unread} not read` : ''}`);
   if (proj.changes) ctx.log(`${proj.changes} of them sent as changes against the store's sets (${proj.bytes} bytes; whole, ${proj.whole})`);
-  if (retired.done) ctx.log(`${retired.blocks} superseded block(s) retired (${retired.bytes} bytes freed)`);
-  if (retired.sets) ctx.log(`${retired.sets} part(s) of superseded uses sets retired (${retired.setBytes} bytes freed)`);
   if (copies.written.length) ctx.log(`commit the copies files by the ordinary flow (push rewrites no uses file: each is unchanged), and merge them into ${branch}`);
   if (outage) throw notRecorded(`${proj.unsent} uses set(s)${line.unsent ? ` and ${line.unsent} of main's` : ''}`, outage, copies.written.length ? `wrote ${copies.written.length} copies file(s)` : null);
   return failed ? 1 : 0;

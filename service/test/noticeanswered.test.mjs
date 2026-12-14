@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { startService } from '../lib/local.mjs';
 import { connect } from '../lib/client.mjs';
 import { answeredValid, carriedValid } from '../src/noticereasons.mjs';
-import { apply, initial, validate, KINDS } from '../src/reducer.mjs';
+import { apply, endedJob, initial, validate, KINDS } from '../src/reducer.mjs';
 import { told } from '../src/history.mjs';
 import { buildStates, usesIndex, USES_CAPS } from '../src/views.mjs';
 
@@ -22,20 +22,17 @@ after(() => svc.stop());
 const T = 'a'.repeat(40);
 const answer = (o = {}) => ({ pr: 7, provider: 'dates', module: 'orders', commit: T, files: ['test/orders/day.test.mjs'], passed: true, count: 3, ...o });
 
-/** A store in memory: the fold of the events put, and a refold of them all. */
+/** A store in memory: the state each message is applied to (worker.js take). */
 function mem() {
-  const log = [];
   const st = { s: initial(), n: 0 };
   const put = (kind, body, key = `k:${Math.random()}`) => {
     validate(kind, body);
     const at = new Date(Date.parse('2026-12-12T00:00:00Z') + 60000 * ++st.n).toISOString();
-    const ev = { seq: log.length + 1, key, at, kind, body };
-    log.push(ev);
-    apply(st.s, ev);
-    return { seq: ev.seq, at };
+    const seq = st.s.seq + 1;
+    apply(st.s, { seq, key, at, kind, body });
+    return { seq, at };
   };
-  const refold = () => { const s = initial(); for (const e of log) apply(s, e); return s; };
-  return { put, refold, get s() { return st.s; } };
+  return { put, get s() { return st.s; } };
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const declare = (m) => m.put('module.declared', { modules: ['dates', 'orders', 'report', 'late'].map((name, i) => ({ name, order: i + 1, converted: true, uses: i ? ['dates'] : [] })) });
@@ -79,7 +76,7 @@ test('notice.answered is recorded answered in the told history, and moves no mac
   m.put('notice.answered', answer({ commit: 'c'.repeat(40) }));
   assert.equal(told(m.s, { pr: 7 }).told.find((u) => u.module === 'orders').answered.commit, T);
   // no merge owes a notice run: the merge writes its notice itself; a notify.done of before folds to nothing
-  assert.deepEqual(m.s.notices_owed, {});
+  assert.equal('notices_owed' in m.s, false);
   const was = plain(m.s);
   m.put('notify.done', { pr: 7 });
   const { seq: _a, last_at: _b, ...now } = plain(m.s);
@@ -90,7 +87,6 @@ test('notice.answered is recorded answered in the told history, and moves no mac
   m.put('job.merged', { pr: 8 });
   m.put('notice.answered', answer({ pr: 8, provider: 'late' }));
   assert.deepEqual(told(m.s, { pr: 8 }).told, []);
-  assert.deepEqual(plain(m.refold()), plain(m.s), 'a refold gives the same state');
 });
 
 test('notice.carried with a count: kept on the open job\'s row with its items and line, not taken by an ended job; at the job\'s end its notices go', () => {
@@ -105,8 +101,8 @@ test('notice.carried with a count: kept on the open job\'s row with its items an
   m.put('notice.carried', { job: 20, module: 'orders', notices: [{ from: 'late', merged: 9 }], seq: 3 });
   assert.deepEqual([j.notice_seq, j.notices.length], [3, 3]);
   m.put('job.merged', { pr: 20 });
-  j = m.s.jobs['20'];
-  assert.deepEqual(['notices' in j, 'notice_seq' in j, 'carried' in j], [false, false, false], 'ended: its notices are dealt with, and go');
+  j = endedJob(m.s, 20);
+  assert.deepEqual([m.s.jobs['20'], 'notices' in j, 'notice_seq' in j], [undefined, false, false], 'ended, owed nothing: its row went, and its notices with it');
   assert.deepEqual(Object.keys(m.s.notice_carried), [], 'its merge took the index entries away (carriedEnded)');
   // a counted carry to an ended job is not taken: neither the index nor the row
   const was = plain(m.s);
@@ -125,11 +121,10 @@ test('notice.carried with a count: kept on the open job\'s row with its items an
   m.put('notice.carried', { job: 22, module: 'late', notices: [{ from: 'dates', merged: 11 }] });
   assert.deepEqual([m.s.notice_carried['11:dates:report'].job, 'notices' in m.s.jobs['22'], 'notice_seq' in m.s.jobs['22']], [21, false, false]);
   m.put('job.merged', { pr: 22 });
-  assert.equal('carried' in m.s.jobs['22'], false);
+  assert.equal('carried' in endedJob(m.s, 22), false);
   // a counted carry naming a job the store does not hold: indexed, as before
   m.put('notice.carried', { job: 99, module: 'late', notices: [{ from: 'dates', merged: 12 }], seq: 1 });
   assert.equal(m.s.notice_carried['12:dates:late'].job, 99);
-  assert.deepEqual(plain(m.refold()), plain(m.s));
 });
 
 test('build-states names each module\'s open job where asked (open_job), and is the very answer it was where not', () => {
@@ -159,7 +154,7 @@ test('the caps say the store answers notices and takes no reasons sets; a reason
   assert.deepEqual(now, then);
 });
 
-test('on workerd: an answer is taken and read back in told; build-states names open jobs where asked; a job\'s notices are read back; a rebuild folds the same', async () => {
+test('on workerd: an answer is taken and read back in told; build-states names open jobs where asked; a job\'s notices are read back', async () => {
   const c = w('nans');
   assert.equal((await r('nans').uses()).caps.notice_answered, 2);
   await c.append('module.declared', { modules: ['dates', 'orders', 'report'].map((name, i) => ({ name, order: i + 1, converted: true, uses: i ? ['dates'] : [] })) });
@@ -180,13 +175,10 @@ test('on workerd: an answer is taken and read back in told; build-states names o
   // one job's notices as the store counts them: the open job's count and notices, each with its items and line
   const jn = await r('nans').jobNotices({ pr: 60 });
   assert.deepEqual(jn, { pr: 60, module: 'report', state: 'open', merged_at: null, notice_seq: 1, notices: [told60] });
-  assert.deepEqual((await r('nans').jobNotices({ pr: 7 })).notices, [], 'an ended job counts none');
+  assert.deepEqual(await r('nans').jobNotices({ pr: 7 }), { none: true }, 'an ended job, its row gone, counts none');
   assert.deepEqual(await r('nans').jobNotices({ pr: 99 }), { none: true });
   await assert.rejects(r('nans').jobNotices({}), (e) => e.status === 400);
   const state = async () => { const s = await (await fetch(`${svc.url}/p/nans/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json(); return [s.notice_carried, s.jobs['60']]; };
   const was = await state();
   assert.equal(was[1].notice_seq, 1);
-  const rb = await (await fetch(`${svc.url}/p/nans/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.import}` } })).json();
-  assert.equal(rb.rebuilt, true);
-  assert.deepEqual(await state(), was);
 });

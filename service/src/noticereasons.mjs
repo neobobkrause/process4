@@ -12,6 +12,8 @@
 //
 // `notice.reasons` and `notice.cleared`, the reasons sets of before 14 Dec 2026, fold to nothing.
 
+import { endedJob, releasedJob } from './reducer.mjs';
+
 const MODULE = /^[a-z0-9-]{1,100}$/;
 const whole = (n, least = 0) => Number.isInteger(n) && n >= least;
 
@@ -48,6 +50,8 @@ export function answeredValid(b) {
   if (!ok) throw new Error('notice.answered: {pr, provider, module, commit, files: [test files], passed: true, count}');
 }
 
+// A job the store holds ended: its row says so, or it went at its end (reducer.mjs endJobRow).
+const ended = (s, j, pr) => (j ? j.state !== 'open' : !!(endedJob(s, pr) || releasedJob(s, pr)));
 const noticeKey = (n) => `${n.merged}:${n.from}`;
 const entry = (n) => ({ from: n.from, merged: n.merged, ...(n.items ? { items: n.items } : {}), ...(n.line !== undefined ? { line: n.line } : {}) });
 
@@ -59,7 +63,7 @@ export function applyCarried(s, ev) {
   const b = ev.body;
   const counted = b.seq !== undefined;
   const j = counted ? s.jobs?.[String(b.job)] : null;
-  if (j && j.state !== 'open') return; // a carry to an ended job: it answers nothing now (the tool takes the module as having none)
+  if (counted && ended(s, j, b.job)) return; // a carry to an ended job: it answers nothing now (the tool takes the module as having none)
   const idx = (s.notice_carried ||= {});
   for (const n of b.notices) idx[reasonsKey(n.merged, n.from, b.module)] = { job: b.job, seq: ev.seq };
   if (!j) return;
@@ -82,6 +86,17 @@ export function carriedEnded(s, job) {
   const idx = s.notice_carried;
   if (!idx) return;
   for (const k of Object.keys(idx)) if (idx[k].job === job) delete idx[k];
+}
+
+/** A carry the index (and the open job's row, for a counted one) holds already (reducer.mjs repeated). */
+export function carriedHeld(s, b) {
+  const counted = b.seq !== undefined;
+  const j = counted ? s.jobs?.[String(b.job)] : null;
+  if (counted && ended(s, j, b.job)) return true;
+  if (!b.notices.every((n) => s.notice_carried?.[reasonsKey(n.merged, n.from, b.module)]?.job === b.job)) return false;
+  if (!j) return true;
+  const have = new Set((j.notices || []).map(noticeKey));
+  return (j.notice_seq || 0) >= b.seq && b.notices.every((n) => have.has(noticeKey(n)));
 }
 
 const bad = (msg) => { const e = new Error(msg); e.status = 400; return e; };

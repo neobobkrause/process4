@@ -1,7 +1,7 @@
 // The views as pure functions over a folded log: no service needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, validate } from '../src/reducer.mjs';
+import { endedJob, fold, validate } from '../src/reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView, planProgress, rolesFromRecord, withStop, buildPlan, depends, happened } from '../src/views.mjs';
 
 let seq = 0;
@@ -223,6 +223,10 @@ test('v8: the canonical shared facts plus the separate metadata events set kind/
     ev('20:00', 'job.opened', { pr: 1, module: 'm1' }),
     ev('20:00', 'job.kind', { pr: 1, kind: 'conversion' }),
     ev('20:00', 'job.starter', { pr: 1, started_by: 'ARCH1' }),
+    // (each with a session not archived: a merged job owed its session's archive keeps its row)
+    ev('20:00', 'job.session', { pr: 1, session: 'S1' }),
+    ev('20:01', 'job.session', { pr: 2, session: 'S2' }),
+    ev('20:00', 'session.created', { session: 'S1' }), ev('20:00', 'session.created', { session: 'S2' }),
     ev('20:05', 'job.merged', { pr: 1 }),
     ev('20:05', 'job.mergedby', { pr: 1, by: 'ARCH1' }),
     // the reverse order for a second job: metadata arrives before the shared fact it decorates
@@ -255,15 +259,15 @@ test('v8 backward compat: an old-shape job.opened (kind/session/started_by) and 
 test('v8 owed routing: an imported job (canonical opened, no starter) has started_by null and its archive routes to ARCH', () => {
   // Import/reconcile send only the canonical job.opened {pr, module} and job.merged {pr} — no job.starter/job.mergedby, since
   // GitHub carries no session info. So started_by and merged_by stay null, and ARCH (the fallback) owes the archive and notify.
-  const s = fold([
+  const opened = [
     mods(2, 2),
     ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }),
     ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), // imported: no session, no starter
     ev('20:01', 'job.kind', { pr: 1, kind: 'ordinary' }),
-    ev('20:02', 'job.merged', { pr: 1 }),
-  ]);
-  assert.equal(s.jobs['1'].started_by, null);
-  assert.equal(s.jobs['1'].merged_by, null);
+  ];
+  assert.equal(fold(opened).jobs['1'].started_by, null);
+  const s = fold([...opened, ev('20:02', 'job.merged', { pr: 1 })]);
+  assert.equal(s.jobs['1'], undefined, 'owed nothing: its row went at its merge');
   const a = owed(s, { session: 'ARCH1', now: '2026-11-26T20:30:00.000Z' });
   assert.ok(!a.owed.some((x) => x.act === 'notify'), 'no merge owes a notify: the merge writes its notice itself');
   // PR 6: the archive owed is the terminal transition's record (s.archive_owed): an imported job names no session, so it is
@@ -493,18 +497,31 @@ test('dashboard R4.4: "this round" counts are scoped to the round boundary when 
     ev('21:05', 'job.merged', { pr: 3 }),
     ev('21:06', 'job.opened', { pr: 4, module: 'm4', kind: 'ordinary', session: 'J4' }),
   ]);
+  // the same with the round the store holds begun at 20:30 (a merged or closed job's row goes once nothing is owed on it:
+  // the round's own counts count it, reducer.mjs endJobRow)
+  const r = fold([
+    mods(4, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion' }),
+    ev('20:05', 'job.merged', { pr: 1 }),
+    ev('20:06', 'job.opened', { pr: 2, module: 'm2', kind: 'ordinary' }),
+    ev('20:07', 'job.closed', { pr: 2 }),
+    ev('20:30', 'record.put', { key: 'round', data: { data: { round: 2, since: '2026-11-26T20:30:00.000Z' }, words: '' } }),
+    ev('21:00', 'job.opened', { pr: 3, module: 'm3', kind: 'conversion' }),
+    ev('21:05', 'job.merged', { pr: 3 }),
+    ev('21:06', 'job.opened', { pr: 4, module: 'm4', kind: 'ordinary', session: 'J4' }),
+  ]);
   // no round boundary: counts are to date (window 'overall') — every merged/closed job counts
   const overall = dashboard(s, { now: '2026-11-26T22:00:00.000Z', round: { round: 2 } });
   assert.equal(overall.jobs.window, 'overall');
   assert.equal(overall.jobs.since, null);
   assert.deepEqual([overall.jobs.merged, overall.jobs.closed], [2, 1]);
   // a round that started at 20:30: only jobs that ended at/after it count (pr3 merged; nothing closed); open is live either way
-  const scoped = dashboard(s, { now: '2026-11-26T22:00:00.000Z', round: { round: 2, since: '2026-11-26T20:30:00.000Z' } });
+  const scoped = dashboard(r, { now: '2026-11-26T22:00:00.000Z', round: { round: 2, since: '2026-11-26T20:30:00.000Z' } });
   assert.equal(scoped.jobs.window, 'round');
   assert.equal(scoped.jobs.since, '2026-11-26T20:30:00.000Z');
   assert.deepEqual([scoped.jobs.merged, scoped.jobs.closed, scoped.jobs.open], [1, 0, 1]);
   // the boundary may also sit in round.scope.since
-  const viaScope = dashboard(s, { now: '2026-11-26T22:00:00.000Z', round: { round: 2, scope: { since: '2026-11-26T20:30:00.000Z' } } });
+  const viaScope = dashboard(r, { now: '2026-11-26T22:00:00.000Z', round: { round: 2, scope: { since: '2026-11-26T20:30:00.000Z' } } });
   assert.deepEqual([viaScope.jobs.window, viaScope.jobs.merged], ['round', 1]);
 });
 
@@ -1172,9 +1189,9 @@ test('owed reads the orchestration records: archive_owed (merge or close) and no
   assert.deepEqual(owed(s, { session: 'J3', now: NOW }).owed, []);
   const late = fold([mods(1, 1), ordinaryCharter, ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }),
     ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.merged', { pr: 1 })]);
-  assert.deepEqual(late.notices_owed, {});
+  assert.equal('notices_owed' in late, false);
   // the job row no longer carries notify_done (the field-bag write nothing reads)
-  assert.equal('notify_done' in late.jobs['1'], false);
+  assert.equal('notify_done' in endedJob(late, 1), false);
 });
 
 test('next and plan progress read build_state: needs-conversion is the waiting conversion; a drop leaves an in-flight conversion in hand', () => {
@@ -1236,8 +1253,9 @@ test('depends: a module\'s providers and users with their build states and open 
 });
 
 test('happened: lifecycle and recorded transitions newest first, one entry each, with effects/flags; since and limit bound it', () => {
-  const s = fold([mods(2, 2), ordinaryCharter,
-    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.tests', { pr: 1, passed: false }),
+  // (the job's session is owed its archive, so its row stays: reducer.mjs release)
+  const s = fold([mods(2, 2), ordinaryCharter, ev('20:00', 'session.created', { session: 'S1' }),
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:01', 'job.session', { pr: 1, session: 'S1' }), ev('20:02', 'job.tests', { pr: 1, passed: false }),
     ev('20:03', 'job.tests', { pr: 1, passed: true }), ev('20:04', 'job.merged', { pr: 1 }),
     ev('20:05', 'job.closed', { pr: 1 })]); // a close after the merge: flagged, the merge stands
   const h = happened(s, {});

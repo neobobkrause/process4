@@ -14,6 +14,8 @@
 //   - told: the merges of the current tranche, at most MERGES_CAP (the oldest age out).
 // The authoritative event log is NEVER pruned: the window is derived, so a REDUCER_VERSION refold (and an --asof fold) rebuilds
 // the same projection from the log. It binds nothing and is a gate nowhere (rule 2): a bounded read.
+import { endedJob } from './reducer.mjs';
+
 const ms = (t) => Date.parse(t);
 
 export const HISTORY_ROUNDS = 2;
@@ -124,7 +126,7 @@ export function recordTold(s, b, at, stateWhenTold, answered = null) {
   const h = H(s);
   const k = String(b.pr);
   if (!h.merges[k]) {
-    const j = s.jobs[k];
+    const j = s.jobs[k] || endedJob(s, k); // (a job whose row went at its end, as its module keeps it: reducer.mjs endJobRow)
     if (!j || j.state !== 'merged') return; // a notice naming no merge the store knows is not a fan-out
     recordMerge(s, j, j.merged_at || at);
   }
