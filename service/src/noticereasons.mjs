@@ -111,5 +111,5 @@ export function jobNoticesQuery(s, { pr } = {}) {
   const j = s.jobs?.[String(pr)];
   if (!j) return { none: true };
   const open = j.state === 'open';
-  return { pr: Number(pr), module: j.module, state: j.state, merged_at: j.merged_at ?? null, notice_seq: open ? j.notice_seq || 0 : 0, notices: open ? (j.notices || []).map(entry) : [] };
+  return { pr: Number(pr), module: j.module, state: j.state, merged_at: j.merged_at ?? null, notice_seq: open ? j.notice_seq || 0 : 0, notices: open ? (j.notices || []).map(entry) : [], ...(j.notice === 'unwritten' ? { notice_unwritten: true } : {}) };
 }

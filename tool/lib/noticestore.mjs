@@ -18,6 +18,14 @@ const patience = (ctx) => ({ ...calls(ctx), ...(ctx.wait ? { wait: ctx.wait } : 
 /** The most characters of a notice's line of what changed. */
 export const LINE_CHARS = 300;
 
+/**
+ * The most characters of an item's name a notice keeps, as the store keeps them for `notice.arrived` (service worker.js
+ * NOTICE_STRING): a name that carries a long type is cut to its start and `…`, the same input always the same text. The test
+ * picker matches a cut name to a use by its start (notice/related.mjs noticePlaces).
+ */
+export const ITEM_CHARS = 500;
+export const cutItem = (x) => (x.length > ITEM_CHARS ? `${x.slice(0, ITEM_CHARS)}…` : x);
+
 /** A notice as it is written: { from, merged, items?, line? } of any entry, block notice or told module; nothing else of it. */
 export const noticeEntry = (x) => ({ from: x.from, merged: Number(x.merged), ...(Array.isArray(x.items) ? { items: x.items } : {}), ...(typeof x.line === 'string' ? { line: x.line } : {}) });
 

@@ -176,7 +176,7 @@ export const KINDS = new Set([
   // The store decides, part 2: a job's ready mark and its pull request's head, sent by the tool where they happen.
   'job.ready', 'job.head',
   'tranche.dropped',
-  'notice.arrived', 'notify.done',
+  'notice.arrived', 'notify.done', 'notice.written',
   // Change-signal and structural facts the per-module machine reacts to (build-plan redesign, v9). They carry the module they
   // target; nothing emits them yet (the tool side and the orchestration that fans them land in later PRs), so adding them is
   // additive — the refold of an existing log never encounters one.
@@ -579,6 +579,7 @@ export function validate(kind, b) {
     case 'job.kind': req(b.pr != null && typeof b.kind === 'string', 'job.kind: {pr, kind}'); break;
     case 'job.starter': req(b.pr != null, 'job.starter: {pr, started_by}'); break;
     case 'job.mergedby': req(b.pr != null, 'job.mergedby: {pr, by}'); break;
+    case 'notice.written': req(b.pr != null, 'notice.written: {pr}'); break;
     case 'job.ready': req(b.pr != null, 'job.ready: {pr}'); break;
     case 'job.head': req(b.pr != null && typeof b.head === 'string' && HEX.test(b.head), 'job.head: {pr, head: <commit>}'); break;
     case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); req(b.cause == null || ['own-instability', 'provider', 'held-flaw', 'unknown'].includes(b.cause), 'job.tests cause: own-instability|provider|held-flaw|unknown'); req(b.run == null || (typeof b.run === 'string' && /^[0-9a-z-]{4,64}$/i.test(b.run)), 'job.tests run: an id of 4 to 64 letters, digits or hyphens'); break;
@@ -665,7 +666,7 @@ export function repeated(s, ev, held = {}) {
       case 'job.opened': return true;
       case 'job.kind': return j.kind === b.kind;
       case 'job.starter': return (j.started_by ?? null) === (b.started_by || null);
-      case 'job.mergedby': return (j.merged_by ?? null) === (b.by || null);
+      case 'job.mergedby': return (j.merged_by ?? null) === (b.by || null) && (j.notice != null || j.kind === 'conversion');
       case 'job.session': return j.session === b.session;
       case 'job.tests':
         if (b.run) return j.tests.some((t) => t.run === b.run);
@@ -741,6 +742,7 @@ export function repeated(s, ev, held = {}) {
     case 'iface.record': return (s.iface?.[b.module] || []).some((e) => e.digest === b.digest && e.means_version === b.means_version && e.reader === b.reader && e.commit === b.commit);
     // the end of a separate notice run, and a reasons set and its clearing, of before 14 Dec 2026: they fold to nothing
     case 'notify.done': case 'notice.reasons': case 'notice.cleared': return true;
+    case 'notice.written': return s.jobs[String(b.pr)]?.notice !== 'unwritten';
     case 'notice.carried': return carriedHeld(s, b);
     // the merge's told row holds the module answered at this commit (history.mjs recordTold)
     case 'notice.answered': return s.history?.merges?.[String(b.pr)]?.told?.[b.module]?.answered?.commit === b.commit;
@@ -896,10 +898,16 @@ export function apply(s, ev) {
     case 'job.kind': {
       const j = job(s, b.pr);
       if (j) j.kind = b.kind; else (s.meta_queue[String(b.pr)] ||= {}).kind = b.kind;
+      if (j && b.kind === 'conversion' && j.notice === 'unwritten') delete j.notice; // a conversion's merge writes no notice
       break;
     }
     case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; else (s.meta_queue[String(b.pr)] ||= {}).started_by = b.started_by || null; break; }
-    case 'job.mergedby': { const j = job(s, b.pr); if (j) j.merged_by = b.by || null; else (s.meta_queue[String(b.pr)] ||= {}).merged_by = b.by || null; break; }
+    // the merge command's own fact (state import and reconcile send none): its notice is not yet written (notice.written)
+    case 'job.mergedby': {
+      const j = job(s, b.pr);
+      if (j) { j.merged_by = b.by || null; if (j.kind !== 'conversion' && j.notice == null) j.notice = 'unwritten'; } else (s.meta_queue[String(b.pr)] ||= {}).merged_by = b.by || null;
+      break;
+    }
     case 'job.session': {
       const j = job(s, b.pr);
       if (j) j.session = b.session; else (s.meta_queue[String(b.pr)] ||= {}).session = b.session;
@@ -1108,8 +1116,8 @@ export function apply(s, ev) {
       if (mm) routeStep(s, b.module, 'notice.arrived', b, { before_frontier: beforeFrontier(s, b.module) }, ev, null);
       break;
     }
-    // the end of a separate notice run (before 14 Dec 2026, when the merge came to write its notice itself): nothing now
-    case 'notify.done': break;
+    // the merge command's last write of a merge's notice; and, of before 14 Dec 2026, the end of a separate notice run
+    case 'notice.written': case 'notify.done': { const j = s.jobs[String(b.pr)]; if (j?.notice === 'unwritten') j.notice = 'written'; break; }
     // Change-signal and structural facts (v9): routed through the machine for the module they name, with the merge-frontier fed
     // (v10). provider_job_open is PR 5's condition feed (safe default here). module.split supersedes; test.moved targets `to`.
     case 'requirement.changed':
@@ -1207,11 +1215,12 @@ export function apply(s, ev) {
 
 // ---- rows deleted when their need ends ----
 // The messages after which an ended job, or an archived session, may be owed nothing any more.
-const RELEASING = new Set(['job.merged', 'job.closed', 'job.session', 'session.archived', 'session.liveness', 'hook.post_tool_use', 'notice.carried']);
-// What an ended job is still owed: its session's archive, a notice it carries (a closed job's, until another carries it).
+const RELEASING = new Set(['job.merged', 'job.closed', 'job.session', 'session.archived', 'session.liveness', 'hook.post_tool_use', 'notice.carried', 'notice.written']);
+// What an ended job is still owed: its session's archive, a notice it carries (a closed job's, until another carries it), its
+// merge's notice not yet written.
 function jobOwed(s, pr) {
   const k = String(pr);
-  return !!(s.archive_owed[k] || Object.values(s.notice_carried || {}).some((c) => String(c.job) === k));
+  return !!(s.archive_owed[k] || s.jobs[k]?.notice === 'unwritten' || Object.values(s.notice_carried || {}).some((c) => String(c.job) === k));
 }
 /**
  * Every ended job owed nothing has its row deleted, and every archived session no job and no archive names (the report's

@@ -234,7 +234,8 @@ export function noticePlaces(f, notices) {
   const list = (x) => (Array.isArray(x) ? x.filter((y) => y && typeof y === 'object') : []);
   const at = [];
   const none = [];
-  const named = (c, used) => used === c || used.startsWith(`${c}.`) || used.startsWith(`${c}#`);
+  // a name the notice cut (noticestore.mjs cutItem) names each item it is the start of
+  const named = (c, used) => (c.endsWith('…') ? used.startsWith(c.slice(0, -1)) : used === c || used.startsWith(`${c}.`) || used.startsWith(`${c}#`));
   for (const n of notices || []) {
     if (!n || typeof n.from !== 'string') continue;
     const items = Array.isArray(n.items) ? n.items.map((x) => { const i = String(x).indexOf(' '); return i < 0 ? { module: n.from, item: String(x) } : { module: String(x).slice(0, i), item: String(x).slice(i + 1) }; }) : null;

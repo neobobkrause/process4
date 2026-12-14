@@ -359,15 +359,17 @@ export function buildMember(member, options) { return member.abs + String(!!opti
 `;
   const was = B(TARGET, '{ limits?: { subrequests?: unknown } | null } | null | undefined', 'BundledMember');
   const merge = (a, b) => { const [x, y] = sides({ ...f, ...dates(DATES(), OF + a) }, { ...f, ...dates(DATES(), OF + b) }); return notice(x, y, 'dates'); };
+  // buildMember's kind asks for fewer members: a member it took is dropped, so a caller's object written with it is refused,
+  // and it tells its users (point 1), but no place outside the standard (it only asks less of what it took)
   const bundler = merge(was, B(TARGET, 'unknown', 'BuildTarget'));
-  assert.deepEqual(words(bundler), []);
+  assert.deepEqual(words(bundler), ['buildMember: no longer takes a member']);
   assert.deepEqual(how(bundler), { reader: ['outside S5'] });
   // each alone, too
   assert.deepEqual(how(merge(was, B(TARGET, 'unknown', 'BundledMember'))), { reader: ['outside S5'] });
   assert.deepEqual(how(merge(was, B(TARGET, '{ limits?: { subrequests?: unknown } | null } | null | undefined', 'BuildTarget'))), { reader: ['outside S5'] });
   // with one optional member added to the kind accepted after: an addition too
   const plus = merge(was, B(TARGET.replace('readonly wholeWordTable?', 'readonly fresh?: boolean, readonly wholeWordTable?'), 'unknown', 'BuildTarget'));
-  assert.deepEqual(words(plus), []);
+  assert.deepEqual(words(plus), ['buildMember: no longer takes a member']);
   assert.deepEqual(how(plus), { reader: ['outside S5'] });
   // an item removed beside it
   const gone = run(dates(wider.slice(0, wider.indexOf('/** @param {number} n')), ''));
