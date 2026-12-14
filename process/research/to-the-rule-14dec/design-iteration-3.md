@@ -234,7 +234,8 @@ in the decision record).
 module's rows stays, for a version move that changes the reading; its reads of the old store and of GitHub are used
 once, then deleted from the tool); the count of merges; the shared commit the rows describe; the module's count of
 failed runs; the requirement rows; "sends no notices" on a purpose; the whole-module notice; on a notice row, the check session that holds it
-and "check failed"; a flaw's state; hand-out when nothing is running; ARCH messaging a told ready job. No test, gate,
+and "check failed"; a flaw's state; hand-out when nothing is running; ARCH messaging a told ready job; the tool, in the drop's pull
+request it already makes, marking unmet the requirements the tranche had marked met. No test, gate,
 review, stop, measurement, log, history or backup, and nothing for a failure.
 
 **Removed** from what runs today: the log's remains; every stored state the document says is calculated, and the
@@ -339,6 +340,8 @@ session's start costs; how long the fill's reading of all modules takes; whether
 - Whether recording, at each merge, the earlier merges of the shared code not yet recorded is within requirement 35
   ("nothing routinely compares the data store with GitHub"). Here it is read as recording facts in order, not
   comparing.
+- Whether the tool may write those "unmet" marks into the requirements files in a drop's pull request (the document
+  has requirements written by hand by ARCH); otherwise ARCH writes them there himself.
 - Whether the module rows and the uses and interface rows, which live as long as the module is in the list, count as
   caches "cleared when the phase … finishes".
 
