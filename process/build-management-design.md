@@ -105,7 +105,7 @@ Every term below is used in this document with this meaning and no other.
 33. One act gives exactly one fact, named by the act and ordered by counts, not times. A message received twice is recognised by the store from the row it would change and applied once.
 35. Nothing routinely compares the data store with GitHub, and nothing repairs one from the other: a wrong fact is corrected by an explicit act through the tool, recorded like any other.
 36. Uses records live in the store, kept current at each push (only the records that differ are rewritten) and read a piece at a time; GitHub holds none.
-37. At bring-up the data store is filled before anyone reads it. If it is lost, it is refilled from GitHub and from the code: what the tool works out from the code is worked out again. No backup, no restore.
+37. At bring-up the data store is filled before anyone reads it. The data store is not backed up, and nothing is built or kept against its loss: it is as safe as the repository.
 
 ### Speed and cost
 
