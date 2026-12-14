@@ -303,7 +303,7 @@ export function compareItem(b, a, { conversion = false } = {}) {
   const isSame = askerOf(b, a);
   if (pb && pa && (ba?.k === 'overloads' || a.accepts?.k === 'overloads') && pb.length < pa.length && pb.every((x, i) => pa[i] === x)) differ('accepts more', render(ba), render(a.accepts));
   else {
-    if (!same(ba ?? null, a.accepts ?? null) && !isSame?.('accepts')) differ(standsIn(ba ?? null, a.accepts ?? null) ? 'accepts more' : 'cannot stand in', ba, a.accepts, (u) => (u ? render(u) : 'nothing'));
+    if (!same(ba ?? null, a.accepts ?? null) && !isSame?.('accepts')) differ(!standsIn(ba ?? null, a.accepts ?? null) ? 'cannot stand in' : dropsMember(ba, a.accepts) ? 'no longer takes a member' : 'accepts more', ba, a.accepts, (u) => (u ? render(u) : 'nothing'));
     if (!same(bh ?? null, a.handsBack ?? null) && !isSame?.('handsBack')) differ('hands back differently', bh, a.handsBack, (u) => (u ? render(u) : 'nothing'));
   }
   // A message's channel (`@message stdin`) is part of what it hands back (build text 2b).
@@ -352,8 +352,23 @@ function addsOnly(b, a, optional = false) {
   return false;
 }
 
+/**
+ * Whether what is accepted, `nu`, no longer has a member an object of `old` had, at any depth of its parameters, lists,
+ * unions and objects: a caller's object written in place with that member is then refused. Accepting more otherwise (a
+ * member made optional, a union widened, an optional parameter or member added) drops none.
+ */
+function dropsMember(old, nu) {
+  if (!old || !nu || typeof old !== 'object' || typeof nu !== 'object' || old.k !== nu.k || same(old, nu)) return false;
+  if (old.k === 'obj') return !!old.props && !!nu.props && Object.entries(old.props).some(([x, p]) => (nu.props[x] ? dropsMember(p.t, nu.props[x].t) : !nu.index));
+  if (old.k === 'params' || old.k === 'tuple') return Array.isArray(old.items) && Array.isArray(nu.items) && old.items.some((x, i) => nu.items[i] && dropsMember(x.t, nu.items[i].t));
+  if (old.k === 'union' || old.k === 'overloads') return Array.isArray(old.of) && Array.isArray(nu.of) && old.of.length === nu.of.length && old.of.some((x, i) => dropsMember(x, nu.of[i]));
+  if (old.k === 'arr' || old.k === 'promise') return dropsMember(old.of, nu.of);
+  if (old.k === 'fn') return dropsMember({ k: 'params', items: old.params }, { k: 'params', items: nu.params });
+  return false;
+}
+
 /** A class's method that now accepts more and hands back what it did, or more: an addition, as its own item is (isAddition). */
-const takesMore = (b, a) => b?.k === 'fn' && a?.k === 'fn' && sameOr(b.tparams, a.tparams) && standsIn({ k: 'params', items: b.params }, { k: 'params', items: a.params }) && addsOnly(b.ret, a.ret);
+const takesMore = (b, a) => b?.k === 'fn' && a?.k === 'fn' && sameOr(b.tparams, a.tparams) && standsIn({ k: 'params', items: b.params }, { k: 'params', items: a.params }) && !dropsMember(b, a) && addsOnly(b.ret, a.ret);
 
 /** Whether a used item is reached by a changed one: the same item, or a member or field of it (Amount.cents, Rooms.find of Rooms). */
 export const matches = (changed, used) => used === changed || used.startsWith(`${changed}.`) || used.startsWith(`${changed}#`);
@@ -693,7 +708,8 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
   // A reason of any change says how many items changed, never their names.
   const anyChange = (m) => (itemsOf(m).length ? `${itemsOf(m).length} item${itemsOf(m).length === 1 ? '' : 's'} of ${m} changed` : `its files changed, though no item's means did`);
   // The changed items a place outside the standard and an order fault hear of (point 3): every one.
-  const heardOf = (m) => itemsOf(m);
+  // A change that only asks less of what it took (a member dropped) tells no place outside the standard (design part 2 §7).
+  const heardOf = (m) => byModule.get(m).filter((c) => !c.changes.every((w) => w === 'no longer takes a member')).map((c) => c.item);
   const hitsOf = new Map();
   // A conversion's merge tells no place outside the standard and no module with no uses file of any change to the
   // provider's files (point 3) while no item of the provider changed: its statement that it changes no behaviour stands

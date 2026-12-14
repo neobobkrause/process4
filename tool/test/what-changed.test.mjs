@@ -124,6 +124,12 @@ test('an addition to what is accepted tells no one; a change that a use taken be
     [`/**\n * @typedef {Object} H\n * @property {(s: string) => number} m\n */\n${fn(['{string} x'], 'H', 'return { m: () => 1 };')}`, `/**\n * @typedef {Object} H\n * @property {(s: string | number) => number} m\n */\n${fn(['{string} x'], 'H', 'return { m: () => 1 };')}`, []],
   ];
   for (const [b, a, want] of cases) assert.deepEqual(changes(b, a), want, a);
+  // a member of an accepted object dropped: a change to what is already offered (a caller's object written with it is
+  // refused), so it tells; the same in a kind used only as input, and in a class's method
+  assert.deepEqual(changes(fn(['{{a: string, b: number}} x'], 'number'), fn(['{{a: string}} x'], 'number')), ['f: no longer takes a member']);
+  const KIND = (m) => `/** @typedef {{ a: string${m} }} In */\n${fn(['{In} x'], 'number')}`;
+  assert.ok(changes(KIND(', b: number'), KIND('')).includes('In: no longer takes a member'), changes(KIND(', b: number'), KIND('')).join('; '));
+  assert.deepEqual(changes(`export class C {\n  /** @param {{a: string, b: number}} o @returns {number} */\n  m(o) { return 1; }\n}\n`, `export class C {\n  /** @param {{a: string}} o @returns {number} */\n  m(o) { return 1; }\n}\n`), ['C: hands back differently', 'C#m: no longer takes a member']);
 });
 
 test('only a stated type or a bound tells: errors, channels, arguments written into and a constant\'s value tell no one', () => {
