@@ -16,4 +16,7 @@ to do something." The gate lane's design quotes the words that shaped it. What i
 points the lane settled without him, were put to him on his standing page before his word.
 
 **The owner's words.** 14 December 2026, in PROCESS #92's session: "Decision: build the gate as designed in the gate
-session".
+session". On the wording of the additions to his two files (four sentences in `CLAUDE.md`, one entry in
+`.claude/settings.json`, naming the file of approved changes `process/approved-changes.md`; the texts are in
+`process/research/gate-build-14dec.md`), in PROCESS #93's session: "Decision: place the two texts as drafted" — 14
+December 2026. Placed unchanged in pull requests 864 and 865, which only he merges.
