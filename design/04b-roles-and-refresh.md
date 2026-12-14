@@ -11,11 +11,11 @@ Part 4's other sections: 4, 8, 10 and 11 in `04-`; 6 in `04c-`.
 - **The coordinator** is the owner's front door for the product. It passes on his marked decisions and instructions exactly as typed and dated, and keeps the product's record of them. It answers his questions in words, never by building anything. It tells him what ARCH decided, one plain line each, puts to him the questions that are his, and gives him the account after each round. On his word it holds or approves one merge, puts a module first, changes the slot number, stops work, or moves the product to the latest or a named Process4 version (part 6, section 7). It decides nothing about the product.
 - **ARCH** is the architecture session, one for each product. It decides every technical matter of the product, writes each decision in the product's decision record, and settles a design before anything is built on it. It writes requirement text, keeps the module list and the facility list of boundary modules and packages (part 2, section 7), opens each tranche and decides its scope, names each walk's areas, turns each flaw into work for a named module, names in the work it places each interface change it decided (part 2, sections 7 and 8), makes the development deployment, prepares a release, starts the product's lanes, writes the tranche report, and carries out a move to a new Process4 version on the owner's approval (part 6, section 7). It never edits the owner's approvals, changes the process, or publishes a release without him.
 - **A lane** is a standing design responsibility for one area of a product (section 3).
-- **PROCESS** is where the process is changed, and the only place (part 6).
-- **A job** is a session started to do one module's work (part 2).
-- **A walking session** is started by ARCH for a walk (part 3).
+- **PROCESS** is the only place where the process is changed (part 6).
+- **A job** is started for one module's work (part 2).
+- **A walking session** is started by ARCH for a walk (part 3); a **check session**, for told modules' tests (part 2).
 
-What the tool does and what ARCH keeps: whatever has one right answer is done by the tool: who takes a free slot, when a notice is sent and to whom, whether a round's jobs are done. ARCH's session keeps what needs judgment. The share of ARCH's work that is passing things on is measured on the first tranche. The tool chooses the next job and writes its starting instructions; ARCH's session makes the start.
+Whatever has one right answer is done by the tool: who takes a free slot, when a notice is sent and to whom, whether a round's jobs are done. ARCH's session keeps what needs judgment. The share of ARCH's work that is passing things on is measured on the first tranche. The tool chooses the next job and writes its starting instructions; ARCH's session makes the start.
 
 ## 2. Who starts whom
 
@@ -24,11 +24,11 @@ What the tool does and what ARCH keeps: whatever has one right answer is done by
 | The owner | ROOT, PROCESS |
 | ROOT | The watcher, ARCH, the coordinator |
 | The watcher | Each later ROOT; its own successor |
-| ARCH | Jobs, walking sessions, the product's lanes |
+| ARCH | Jobs, walking and check sessions, lanes |
 | PROCESS | Its own lanes, each joining product's onboarding lane among them (part 6, section 8) |
 | A long-lived role or a job | Its own workers |
 
-- Under a ROOT the owner started, sessions sit at most three levels deep: ROOT; then ARCH, the coordinator and the watcher; then jobs, walking sessions and lanes. PROCESS is started by the owner in the process's repository (part 6), not under ROOT.
+- Under a ROOT the owner started, sessions sit at most three levels deep: ROOT; then ARCH, the coordinator and the watcher; then jobs, walking and check sessions, and lanes. PROCESS is started by the owner in the process's repository, not under ROOT.
 - No session but the watcher starts its own replacement, which adds a level (section 6).
 - A session is started with one repository only; from the newest commit of the tranche branch, or for PROCESS of the process repository's main branch; and in the harness's unattended mode.
 - ROOT's first act is to fetch the newest copy of its branch, and to stop if it cannot.

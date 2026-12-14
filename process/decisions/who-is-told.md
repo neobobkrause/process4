@@ -27,21 +27,26 @@
    within the module, the errors that can leave it, plain data or a class instance, `this`, the arguments it writes into,
    the channels and settings it reads or writes, and whether it answers at once or later. Only a change of its stated
    types or bounds tells: what it accepts and hands back, expanded, with its members, plain data or a class instance and
-   `this`; a started program's start arguments and output streams (its interface); a changed marked bound line; and a new
-   type error. The errors that can leave it, a value within its stated type, its other channels and settings, the
+   `this`; a started program's start arguments and output streams (its interface); and a changed marked bound line;
+   a type error inside its code does not (point 3). The errors that can leave it, a value within its stated type, its other channels and settings, the
    arguments it writes into and what its tests need are listed but tell no one, nor does one taken in from a provider.
    So does an item whose meaning ARCH names in the work it places, or the job declares in its pull request: ARCH, the
    lanes behind its requirements, and the job are how a change no type or bound shows reaches its users. Whether an item
    still gives the same answers is not asked; an accidental change of meaning is a bug in the provider, caught first by
    its own tests.
-3. **Describing is not changing; a changed type tells the users it breaks.** An item's first means, at its conversion,
-   tells no one; nor does a new item. This carries decision 2 of 25 November (an unknown kind becoming known tells no one)
-   and its union case (decision 1B). A change to an item's stated types, accepting more or less included, tells a user
-   only where the user's own uses no longer type-check against the new types, as the type checker finds at the places its
-   uses file names (decision 1 of 7 December 2026); a changed bound line, a removal, and a named or declared change tell
-   every user of the item.
-   Where the job knows that an item the tool found changed has the same domain and range, it records that in its pull
-   request, with one line why, and that item tells no one; every other changed item, named or declared item, and module
+3. **Describing is not changing; only a change to what is already offered tells.** An item's first means, at its
+   conversion, tells no one; nor does a new item. This carries decision 2 of 25 November (an unknown kind becoming known
+   tells no one) and its union case (decision 1B). Only a change to the interface of something a provider already offers
+   tells: a part removed or narrowed, a required member added, a changed bound line, a removal, and a meaning ARCH names
+   or a job declares; it tells the users whose use reaches the changed part. An addition (an optional parameter or member,
+   what an item accepts widened) tells no one, and a type error inside an item's code tells no one. No told module is
+   type-checked to spare it: what changed is read from the code of both sides at the merge (the owner's decision of 14
+   December 2026, `store-notice-design.md`, with requirement 24 of his reference document). This replaces decision 1 of
+   7 December 2026 (a changed type told only the users whose uses no longer type-check), the rule of 25 November that
+   accepting more tells (the words below), and the narrowing of 10 December below where it made an added parameter or
+   member tell.
+   Where the job knows that an item the tool found changed has the same domain and range, it records that with the tool,
+   with one line why, and that item tells no one; every other changed item, named or declared item, and module
    told of any change is told as before. A told job that finds nothing to change closes and runs no test.
 4. **An item's name.** An item is named by its name within its module. Where two of a module's interface files export one
    name for two different things, each is an item of its own named `<file>:<name>`, the file as the module list writes it;
@@ -49,8 +54,8 @@
 5. **The reason printed.** A notice names each changed item the module uses, how it was found (its means, ARCH's work, the
    job's declaration), the one-line why, and the places from the module's uses file: file, line, and for tests the test
    case's name.
-6. **A conversion's merge tells no one.** It changes no behaviour, so no user has anything to re-check; `notify` reads
-   nothing for it. An accidental change of behaviour is caught by the provider's own tests at its interface and by the
+6. **A conversion's merge tells no one.** It changes no behaviour, so no user has anything to re-check; its merge writes
+   no notice. An accidental change of behaviour is caught by the provider's own tests at its interface and by the
    walks (the owner's decision of 26 November 2026, replacing 2-B1 and its narrowing). **Before its conversion merges, a
    module is told of nothing,** by any point; its conversion works on the tranche's newest code, and its merge clears the
    notices already waiting for it (decision A of 27 November 2026).
@@ -87,12 +92,12 @@ the retest rule, 87 tells were needless (54 computed facts over-read, 33 a whole
 touched). Options: 0 no change; A measure on civicsmith first; B tell only the part used. Researched in
 `process/research/uses-and-notices-07dec.md` and `precision-26nov/`.
 Item 3, 7 Dec 2026: on civicsmith 16 of 77 told jobs that closed with nothing to change were told of a wider accept
-or a narrower limit the user already met (pull request 717). Options: 0 no change; A stop telling on "accepts more"
-save users that hand the function on or build its kind; B a narrowing tells only users the tool cannot show unaffected.
-The owner chose B where it can legitimately be expected correct, otherwise A. PROCESS's reading, shown to him: for a
-stated type it can, since the verdict is the type checker's on the user's own code, a premise the design already rests
-on, and code that escapes the checker is a place outside the standard; for a bound line, which no checker reads, it
-cannot, and every user stays told. Unproven until built and measured on the proof with no new miss.
+or a narrower limit the user already met (pull request 717); the owner then chose a type check of each user's own uses
+(options 0, A, B; his words below). Replaced 14 Dec 2026: two audits found the notification code built that day not to
+his rules, and the third iteration of the store and notice design follows his reference document's requirement 24 and
+his comment of that day on its page (an addition, and a type error inside an item, tell no one; no told module is
+type-checked); nothing was asked of him on the rule. Researched in
+`process/research/to-the-rule-14dec/design-iteration-3.md`, section 1, point 10.
 Items 6 and 7: the trial on process3-probes (26 Nov) found the facility list's first writing read as a change of the
 host's version, telling all six modules (a tool fault against the design), and that converting a product sends O(n²)
 notices by point 3 (1,596 in civicsmith's first pass of 8, about 20,700 over 204 modules). Options: for the first, 0 no
