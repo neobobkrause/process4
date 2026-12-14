@@ -10,8 +10,8 @@ Part 0's other sections: 1-5 in `00-index.md`.
 - **Harness:** the system that runs AI sessions. Two are covered: Claude Code and Codex.
 - **Session:** one running AI conversation on a harness.
 - **Role:** a standing responsibility that one session holds at a time: ROOT, the watcher, the coordinator, ARCH, a lane, PROCESS. A role lasts; its sessions are replaced.
-- **ROOT, the watcher, the coordinator, ARCH, PROCESS:** the standing roles (part 4). A lane is a role a product has while its design needs one. A job, a walking session, a **check session** (part 2, section 7) and a worker hold no role.
-- **Long-lived role:** a role whose session runs long enough to need refreshing. Every standing role, and a lane that is kept running, is long-lived. **Handover:** what its successor needs, written before a refresh.
+- **ROOT, the watcher, the coordinator, ARCH, PROCESS:** the standing roles (part 4). A lane is a role a product has while its design needs one. A job, a walking session, a **check session** and a worker hold no role.
+- **Long-lived role:** a role whose session runs long enough to need refreshing. Every standing role, and a lane that is kept running, is long-lived; a job and a walking session are not. **Handover:** what its successor needs, written before a refresh.
 - **Worker:** a helper that a long-lived role or a job starts inside itself for one bounded piece of work.
 - **The account:** the owner's account on a harness, under which every session runs. The development account, the hosting account and the GitHub account are always named in full. **The account after each round** is a report, not an account here.
 - **Starting instructions:** the text a session is started with, naming every act it may take. A role's starting text is the same thing for a standing role, and a role's principles are the rules in that text.

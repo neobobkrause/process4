@@ -6,8 +6,8 @@ Part 3's other sections: 2 and 3 in `03-`.
 
 ## 1. Opening a tranche
 
-- A tranche opens because the product has work to do: requirements, lane issues, flaws, notices. Without the owner, ARCH opens it, sets its scope (part 2, section 3), and runs its rounds then the staged walks (section 3).
-- The tranche is built on the one lasting tranche branch. The main branch never moves while a tranche runs. After a tranche merges into the main branch, the next goes on from the same branch; its opening is recorded as a merge, telling what main holds that the store's rows do not.
+- A tranche opens because the product has work to do: requirements, lane issues, flaws, notices. Without the owner, ARCH opens it, sets its scope (part 2, section 3), and runs its rounds then the staged walks (section 3) to deploy a working workflow.
+- The tranche is built on the one lasting tranche branch. The main branch never moves while a tranche runs. After a tranche merges into main, the next goes on from the same branch; its opening is recorded as a merge, telling what main holds that the rows do not.
 - A product moves to a changed process version only on the owner's approval (part 6, section 7). A version move loses no work — where no job is open it is made at once; where jobs are open it is made at the next round boundary, or, on the owner's word to move now, open jobs stop and restart from their branches on the new version (as after an approvals edit, part 4, section 7). A move does not change the development running or stopped state (part 6, section 7).
 - While a tranche runs, ARCH prepares what the next round or tranche needs.
 
