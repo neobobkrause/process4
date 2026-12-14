@@ -1402,9 +1402,9 @@
       "path": "process/areas/research-gates.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 3382,
+      "bytes": 3609,
       "header": null,
-      "lines": 30,
+      "lines": 33,
       "last_section": null,
       "homes": [
         {
@@ -1426,6 +1426,11 @@
           "subject": "General test-selection",
           "line": 29,
           "key": "process/areas/research-gates.md§general test selection"
+        },
+        {
+          "subject": "The gate for changes to Process4 (build)",
+          "line": 32,
+          "key": "process/areas/research-gates.md§the gate for changes to process4 build"
         }
       ]
     },
