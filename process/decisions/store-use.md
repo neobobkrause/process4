@@ -1,8 +1,8 @@
 # How a store is used: a database, not a log of everything
 
 **The rule as it stands.** The operational store is a database (design part 6, section 5). Its tables are the record: a
-change replaces rows in place. Nothing is kept twice, and nothing is kept once no tool function reads it. Its log holds only
-facts of acts and is cut at each saved state. Data the tool works out from the code (uses and interface records) is worked
+change replaces rows in place. Nothing is kept twice, and nothing is kept once no tool function reads it. It keeps no
+log. Data the tool works out from the code (uses and interface records) is worked
 out again from the code if it is lost; the store keeps no spare copy of it. History that matters lives in GitHub. The store
 stays under half of its size limit (10 GB for one product's store on Cloudflare). PROCESS changes how a store keeps data only
 on his marked decision (its starting text, rule 10, points here; the rule itself has this one home in the design).
@@ -29,3 +29,8 @@ rule; the plan to bring it there is a separate change.
 Before it, the same day, unmarked: "As you've discovered, PROCESS went off on its own without my permission and started
 treating the store as it would github. We need to add (fold) a rule into the process that requires how a store is used (and
 not used)."
+On the log, 14 December 2026, typed in PROCESS #90's session, after PROCESS #90 found no reader that justifies one (the
+only reader, the check for a message sent twice, is replaced by making each message safe to repeat at the row it changes):
+"Decision: remove the log from part 6". Before it, 13 December, unmarked: "keeping the log just so that you can build the
+tables is unnecesssary, as is keeping it as a log." The sentence removed, "its log holds only facts of acts and is cut at
+each saved state", was PROCESS #89's wording.
