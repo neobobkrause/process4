@@ -409,7 +409,9 @@ unrecorded merges at each merge.
 is really is still met 8. Explain 9. agreed"
 
 So the design stands on 1 to 7 and 9 (on 7: a reworded requirement stays met while it really is still met; it is
-work only when ARCH marks it unmet). Point 8 was explained to him and is not yet answered. The module rows as a
+work only when ARCH marks it unmet). Point 8 was explained to him (the drop keeps the
+tranche's requirements files, so the "met" marks of work the drop removed would be untrue; the tool writes them back
+to unmet in the pull request it already makes), and he answered, unmarked, exactly: "8. agreed". The module rows as a
 cache was not on his page's list.
 
 ## 13. The eight rules of the gate lane, walked
