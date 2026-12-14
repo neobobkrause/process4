@@ -87,3 +87,8 @@ when the job was freed (`free_since`, `held_until`). Not fixed: a job told mid-r
 `next-job` read the store while it held the job blocked on a provider; the store unblocked it at 15:56:04Z and the round
 record written at 15:56:18Z still said `blocked` with no `by`, which the store reads as ARCH's own block: held-flaw. Fixed:
 the tool marks such an entry as the store's own (`from: 'store'`) and the store does not read a marked entry as ARCH's.
+
+**The store cleanup: from a log to a database (13–14 Dec)** — `store-cleanup-13dec/` (its README lists reports 07 to 19):
+the owner's rule of 13 Dec; the inventory, target, review and two requirement sweeps; **report 18 is the plan** (A room and
+guard, B the database proper, C uses by key), checked by three workers (report 19). **OPEN: with the owner** — eighteen
+conflicts between his own requirements, on his page; nothing is built until his marked decision.
