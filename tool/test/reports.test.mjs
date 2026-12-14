@@ -42,13 +42,13 @@ test('brief with no flags sends a bare path: the view fills its own defaults', (
   assert.equal(svc.seen[0], 'GET /p/proddy/brief');
 });
 
-test('brief passes --now and --asof through to the view, url-encoded', () => {
+test('brief passes --now through to the view, url-encoded, and no --asof (the store keeps no past)', () => {
   const svc = fakeService({ brief: { text: 'x' } });
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   briefCmd(ctx, { now: '2026-12-01T00:00:00Z', asof: '2026-11-30T00:00:00Z', _: [] });
   const p = svc.seen[0];
   assert.ok(p.includes('now=2026-12-01T00%3A00%3A00Z'), p);
-  assert.ok(p.includes('asof=2026-11-30T00%3A00%3A00Z'), p);
+  assert.ok(!p.includes('asof'), p);
 });
 
 test('plan reads /next and prints it as JSON', () => {
@@ -94,24 +94,24 @@ test('merge-queue reads /merge-queue; --y turns rule Y on; every call is a GET',
   assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
 });
 
-test('ledger reads /ledger as JSON and passes --now and --asof through', () => {
+test('ledger reads /ledger as JSON and passes --now through, and no --asof', () => {
   const svc = fakeService({ ledger: { now: '2026-12-01T00:00:00Z', totals: { jobs: 2 }, jobs: [{ pr: 1, module: 'orders' }] } });
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.equal(ledgerCmd(ctx, { now: '2026-12-01T00:00:00Z', asof: '2026-11-30T00:00:00Z', _: [] }), 0);
   const p = svc.seen[0];
   assert.ok(p.startsWith('GET /p/proddy/ledger?'), p);
-  assert.ok(p.includes('now=2026-12-01T00%3A00%3A00Z') && p.includes('asof=2026-11-30T00%3A00%3A00Z'), p);
+  assert.ok(p.includes('now=2026-12-01T00%3A00%3A00Z') && !p.includes('asof'), p);
   assert.ok(out.join('\n').includes('"module": "orders"'));
   assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
 });
 
-test('statuses reads /statuses as JSON and passes --now and --asof through; every call is a GET', () => {
+test('statuses reads /statuses as JSON and passes --now through, and no --asof; every call is a GET', () => {
   const svc = fakeService({ statuses: { roles: { arch: { session: 'A2', generation: 2 } }, slots: { number: 8, in_use: 3, free: 5 } } });
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.equal(statusesCmd(ctx, { now: '2026-12-01T00:00:00Z', asof: '2026-11-30T00:00:00Z', _: [] }), 0);
   const p = svc.seen[0];
   assert.ok(p.startsWith('GET /p/proddy/statuses?'), p);
-  assert.ok(p.includes('now=2026-12-01T00%3A00%3A00Z') && p.includes('asof=2026-11-30T00%3A00%3A00Z'), p);
+  assert.ok(p.includes('now=2026-12-01T00%3A00%3A00Z') && !p.includes('asof'), p);
   assert.ok(out.join('\n').includes('"session": "A2"'));
   assert.ok(svc.seen.every((s) => s.startsWith('GET ')));
 });

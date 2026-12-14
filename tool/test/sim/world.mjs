@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as cmd from '../../lib/commands.mjs';
 import { sessionsCmd } from '../../lib/charter.mjs';
-import { importState, reconcileState } from '../../lib/migrate.mjs';
+import { importState } from '../../lib/migrate.mjs';
 import { notifyCmd, notifySweepCmd } from '../../lib/notify.mjs';
 import { JOB } from '../../lib/round.mjs';
 import { testCmd } from '../../lib/testrun.mjs';
@@ -234,7 +234,8 @@ export function makeWorld({ trace = null, product = {} } = {}) {
       const o = as(w.arch, (ctx) => cmd.roundOpenCmd(ctx, {}), null, { id: 'round', kind: 'round', run: () => acts.round() });
       return { what: 'round open', opened: o.ok && /opened /.test(o.out), done: r.out, ...o, out: `${r.out}\n${o.out}` };
     },
-    reconcile() { return as(w.arch, (ctx) => reconcileState(ctx)); },
+    // the repair from GitHub is removed (the store keeps no log; a lost store is filled again by import): the act does nothing
+    reconcile() { return { what: 'reconcile (removed)', ok: true, out: '' }; },
     sessions() { return listing(); },
     // A job's session is archived mid-job (its container gone); ARCH's next listing says so. A command it owed passes to the
     // session ARCH restarts the job with.

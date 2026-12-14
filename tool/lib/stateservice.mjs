@@ -45,7 +45,7 @@ export function syncCall(cfg, path, opts = {}) {
   }
 }
 
-// The most of an answer a call reads (`maxBuffer` to change it). A page of events or the whole state passes 1 MB, spawnSync's
+// The most of an answer a call reads (`maxBuffer` to change it). The whole state passes 1 MB, spawnSync's
 // default, on a product of civicsmith's size (ENOBUFS, 7 Dec). An answer larger still is a plain failure naming the size: the
 // store did answer, so it is not unreachable, and asking again would read the same answer.
 export const ANSWER_MAX = 1 << 28;
@@ -247,36 +247,4 @@ export function serviceWritePool(cfg, { call = syncCall } = {}) {
 export function serviceSetWriteReserve(cfg, count, role, { call = syncCall, session = null } = {}) {
   const { product } = base(cfg);
   return call(cfg, `/p/${product}/write-pool/reserve`, { method: 'POST', body: { for: 'arch', count, role, ...(session ? { session } : {}) } });
-}
-
-// The whole event log, oldest first, read a page at a time (the service returns events with seq above `after`, at most
-// `limit`). Used by migration to export the log and to replay it; it reads, never writes. A page of large events can be
-// more than the service can answer at once (civicsmith's uses slices, 9 Dec: 1,000 from seq 7,000 failed with the Worker's
-// error 1101; 250 came back, 9 MB), so a page the service fails on, or does not answer, is asked again at half the size,
-// down to one event, and the size doubles back after three pages in a row answer; each page is given PAGE_TIMEOUT. The
-// service also cuts a page short by its bytes (worker.js eventsPage), so a page shorter than asked is not the log's end: the
-// log is read on until a page comes back empty.
-export const PAGE_TIMEOUT = 60000;
-export function serviceEvents(cfg, { call = syncCall, limit = 1000 } = {}) {
-  const { product } = base(cfg);
-  const out = [];
-  let after = 0;
-  let size = limit;
-  let run = 0;
-  for (;;) {
-    let page;
-    try {
-      page = call(cfg, `/p/${product}/events?after=${after}&limit=${size}&bytes=on`, { method: 'GET', timeoutMs: PAGE_TIMEOUT }) || [];
-    } catch (e) {
-      if (!e?.unreachable || size === 1) throw e;
-      size = Math.max(1, Math.floor(size / 2));
-      run = 0;
-      continue;
-    }
-    if (!page.length) break;
-    out.push(...page);
-    after = page[page.length - 1].seq;
-    if ((run += 1) >= 3) { size = Math.min(limit, size * 2); run = 0; }
-  }
-  return out;
 }

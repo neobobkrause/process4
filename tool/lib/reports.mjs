@@ -40,7 +40,7 @@ const printJSON = (ctx, v) => { ctx.log(JSON.stringify(v, null, 2)); return 0; }
 // text, already rendered by the view (its lists cut to fit --max bytes). Prints the text alone.
 export function briefCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
-  const v = view(ctx, cfg, 'brief', { role: a.role, session: a.session, y: yes(a.y), max: a.max, now: a.now, asof: a.asof });
+  const v = view(ctx, cfg, 'brief', { role: a.role, session: a.session, y: yes(a.y), max: a.max, now: a.now });
   ctx.log(v.text);
   return 0;
 }
@@ -49,7 +49,7 @@ export function briefCmd(ctx, a) {
 // the waiting work and the slots (the service's /next view); "cannot say" where the order or a conversion is not recorded.
 export function planCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
-  return printJSON(ctx, view(ctx, cfg, 'next', { now: a.now, asof: a.asof }));
+  return printJSON(ctx, view(ctx, cfg, 'next', { now: a.now }));
 }
 
 // owed --session <s> [--y] [--now <t>] [--asof <t>]: what a session still owes (archives of sessions it started whose jobs
@@ -57,14 +57,14 @@ export function planCmd(ctx, a) {
 export function owedCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   if (typeof a.session !== 'string' || !a.session) fail('say --session <session>');
-  return printJSON(ctx, view(ctx, cfg, 'owed', { session: a.session, y: yes(a.y), now: a.now, asof: a.asof }));
+  return printJSON(ctx, view(ctx, cfg, 'owed', { session: a.session, y: yes(a.y), now: a.now }));
 }
 
 // anomalies [--y] [--grace <n>] [--now <t>] [--asof <t>]: what the records show is off — merged-not-archived, ready-but-
 // waiting, open-with-no-session, over-slots, work outside the charter — each only after `grace` minutes (default 10).
 export function anomaliesCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
-  return printJSON(ctx, view(ctx, cfg, 'anomalies', { y: yes(a.y), grace: a.grace, now: a.now, asof: a.asof }));
+  return printJSON(ctx, view(ctx, cfg, 'anomalies', { y: yes(a.y), grace: a.grace, now: a.now }));
 }
 
 // merge-queue [--y] [--now <t>] [--asof <t>]: the open jobs ready to merge, each with what (if anything) holds it, and the
@@ -72,7 +72,7 @@ export function anomaliesCmd(ctx, a) {
 // hold it), which can leave a verdict "unknown".
 export function mergeQueueCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
-  return printJSON(ctx, view(ctx, cfg, 'merge-queue', { y: yes(a.y), now: a.now, asof: a.asof }));
+  return printJSON(ctx, view(ctx, cfg, 'merge-queue', { y: yes(a.y), now: a.now }));
 }
 
 // ledger [--now <t>] [--asof <t>]: the job ledger from the state service — each job's stage times (opening to first test,
@@ -80,7 +80,7 @@ export function mergeQueueCmd(ctx, a) {
 // the jobs. A pure read/report; binds nothing. --asof reads the log as it stood at that time. Reads the service only.
 export function ledgerCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
-  return printJSON(ctx, view(ctx, cfg, 'ledger', { now: a.now, asof: a.asof }));
+  return printJSON(ctx, view(ctx, cfg, 'ledger', { now: a.now }));
 }
 
 // statuses [--now <t>] [--asof <t>]: the statuses the tool derives from the session facts it holds (C4) — each standing role
@@ -89,7 +89,7 @@ export function ledgerCmd(ctx, a) {
 // on any session, and reads only the store — never a session's memory. --asof reads the log as it stood then. Service only.
 export function statusesCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
-  return printJSON(ctx, view(ctx, cfg, 'statuses', { now: a.now, asof: a.asof }));
+  return printJSON(ctx, view(ctx, cfg, 'statuses', { now: a.now }));
 }
 
 // dashboard [--y] [--now <t>] [--html]: the control panel's display half (D1), one object composed from the store's views —
