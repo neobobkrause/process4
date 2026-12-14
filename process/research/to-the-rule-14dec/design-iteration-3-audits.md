@@ -65,3 +65,18 @@ The second auditor: its thirteen findings closed. New sequences that broke the d
 Held under attack: a job opened, or a check session's request or result, landing between the tool's read and its
 write; a row replaced while a test holds it; the same merge recorded twice; the freeze and check sessions; the drop;
 the fill with seven open jobs.
+
+## Third draft (commit 0d97f15): two faults by the first auditor, seven by the second; all correctable
+
+The first auditor: everything earlier closed; nothing stored without a reader or deleter; all eight of the gate
+lane's rules met once two faults are corrected: `p4 test`'s take-in-again stalled behind a merge not yet recorded,
+and two sentences about a version move were left false.
+
+The second auditor: a push could still land between the tool's read of users and its write; a new purposes list, or
+the fill, could begin sending notices with no full round; a merge recorded after the purpose advanced was recorded
+under the wrong purpose; the drop as designed did not match the tool's drop (a pull request into the tranche branch
+that keeps its module list and requirements, commands.mjs:407-414) and would have re-recorded the dropped tranche; a
+tranche merged into main would have been recorded by the next tranche's first merge as one merge changing every
+module; the fill set no commit for the rows; `p4 test` could loop. Held: a repeated advance; whole-module notices on
+open jobs; frozen modules across a round; a merge found already merged while the stop stands; main taken into the
+tranche; one merge commit for each pull request (github.mjs:64).
