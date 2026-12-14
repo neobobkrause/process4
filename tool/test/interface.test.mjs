@@ -152,6 +152,29 @@ test('ask depends: an undeclared module is "cannot say", and a held-flaw module 
   assert.match(h, /job 3 \(ordinary, held-flaw\): held-flaw: a design question is with ARCH/);
 });
 
+test('ask happened and ask why <module>: worked out from the round\'s job rows, the notices not dealt with and the module\'s state', () => {
+  const LEDGER = { jobs: [
+    { pr: 6, module: 'm9', kind: 'ordinary', opened: '2026-12-06T08:00:00Z', runs: 1, last_run: { at: '2026-12-06T08:30:00Z', passed: true }, ready_since: '2026-12-06T08:30:00Z', ended: '2026-12-06T08:40:00Z', end_state: 'merged', blocked: null },
+    { pr: 7, module: 'm0', kind: 'ordinary', opened: '2026-12-06T09:05:00Z', runs: 2, last_run: { at: '2026-12-06T09:20:00Z', passed: true }, ready_since: '2026-12-06T09:20:00Z', ended: '2026-12-06T09:30:00Z', end_state: 'merged', blocked: null },
+    { pr: 1, module: 'm1', kind: 'ordinary', opened: '2026-12-06T09:40:00Z', runs: 1, last_run: { at: '2026-12-06T09:50:00Z', passed: false }, ready_since: null, ended: null, end_state: 'open', blocked: null },
+  ] };
+  const NOTICES = [{ module: 'm1', provider: 'm0', pr: 7, items: ['parseDay'], line: 'parseDay: its bound narrowed', job: 1 }, { module: 'm8', provider: 'm9', pr: 5, items: [], line: '', job: null }];
+  const D3 = { module: 'm3', declared: true, build_state: 'held-flaw', design_question_at: '2026-12-06T10:04:00Z' };
+  const h = ask({ 'build-plan': PLAN, ledger: LEDGER, notices: { notices: NOTICES }, depends: D3 }, { _: ['happened'] }).text;
+  assert.match(h, /^# ask happened: what happened in t1 round 2, since 2026-12-06T09:00:00Z, newest first \(9 event\(s\)\)/);
+  assert.equal(h.includes('m9 (6)'), false, 'a job of an earlier round is not this round\'s');
+  assert.match(h, /\n {2}2026-12-06T10:04:00Z m3 held: a design question is with ARCH\n {2}2026-12-06T09:50:00Z m1 \(1\) failed \(its run 1\)\n {2}2026-12-06T09:40:00Z m1 \(1\) opened \(ordinary\)\n {2}2026-12-06T09:30:00Z m0 \(7\) merged\n {2}2026-12-06T09:30:00Z m1 told of m0's merge #7 \(items parseDay\): parseDay: its bound narrowed; on its job 1\n/);
+  assert.match(h, /\(an earlier round\) m8 told of m9's merge #5; waiting to be tried$/);
+  const D1 = { module: 'm1', declared: true, build_state: 'in-progress', converted: true, notice_open: true, own_fail_count: 1, design_question_at: null, signal_at: '2026-12-06T09:45:00Z', reentry_pending: false,
+    job: { pr: 1, kind: 'ordinary', tracked: true, build_state: 'in-progress', ready: false, why: 'its newest run failed (2026-12-06T09:50:00Z)' } };
+  const w = ask({ 'build-plan': PLAN, notices: (path) => ({ notices: path.includes('module=m1') ? [NOTICES[0]] : [] }), depends: D1 }, { _: ['why', 'm1'] }).text;
+  assert.equal(w, ['# ask why m1: why it is in the build plan', 'm1: in-progress, in the build plan',
+    "  a notice not dealt with: m0's merge #7 (items parseDay): parseDay: its bound narrowed; on its job 1",
+    '  a notice reached its open job after its tests: its pass no longer counts until it runs them again', '  1 failed run(s) of its own',
+    '  its job 1 (ordinary, in-progress): its newest run failed (2026-12-06T09:50:00Z)',
+    "  a change signalled at 2026-12-06T09:45:00Z that no job took up (a requirement or its tests changed, a walk found a flaw, or a provider's reference moved)"].join('\n'));
+});
+
 test('ask ahead: the derived plan in order with its holds, the frontier, the purpose, what the round owes', () => {
   const { text, seen } = ask({ 'build-plan': PLAN }, { _: ['ahead'] });
   assert.equal(seen.length, 1);
@@ -195,8 +218,9 @@ test('cannot say where the service does not answer the view (an older p4-state, 
 test('ask refuses a bad question, a depends with no module, a bad --max, and a product with no service', () => {
   const svc = fakeService({});
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
-  assert.throws(() => askCmd(ctx, { _: ['whence'] }), /ask next \| depends <module> \| ahead/);
-  assert.throws(() => askCmd(ctx, { _: ['happened'] }), /ask next \| depends <module> \| ahead/);
+  assert.throws(() => askCmd(ctx, { _: ['whence'] }), /ask next \| depends <module> \| happened \| ahead \| why <module>/);
+  assert.throws(() => askCmd(ctx, { _: ['moved'] }), /ask next \| depends <module> \| happened/);
+  assert.throws(() => askCmd(ctx, { _: ['why'] }), /ask why <module>/);
   assert.throws(() => askCmd(ctx, { _: ['depends'] }), /ask depends <module>/);
   assert.throws(() => askCmd(ctx, { _: ['next'], max: 'lots' }), /--max/);
   assert.equal(svc.seen.length, 0);
@@ -207,6 +231,6 @@ test('ask refuses a bad question, a depends with no module, a bad --max, and a p
 test('ask is one command in the table, with its help', () => {
   const out = [];
   assert.equal(main(['ask', '--help'], { log: (l) => out.push(l) }), 0);
-  assert.match(out[0], /^ask <next \| depends <module> \| ahead>/);
+  assert.match(out[0], /^ask <next \| depends <module> \| happened \| ahead \| why <module>>/);
 });
 

@@ -249,6 +249,8 @@ export function depends(s, { module = null, now = null } = {}) {
     notice_open: m ? !!m.notice_open : null,
     own_fail_count: m ? (m.own_fail_count || 0) : null,
     design_question_at: m && m.build_state === 'held-flaw' ? (m.held_at || 'unrecorded') : null,
+    // a change-signal (a requirement or its tests changed, a walk flaw, a provider's reference) no job took up (`ask why`)
+    signal_at: m && m.signal_at && !Object.values(s.jobs).some((j) => j.module === module && ms(j.opened.at) >= ms(m.signal_at)) ? m.signal_at : null,
     halt: haltOf(s),
     job: OPEN_FACE(s, own),
     merge: row ? { verdict: row.verdict, holders: row.holders.map((h) => h.module), uses_known: row.uses_known, ...(row.held_by ? { held_by: row.held_by } : {}) } : null,
@@ -504,6 +506,8 @@ export function ledger(s, { now = null } = {}) {
       pr: j.pr, module: j.module, kind: j.kind, state: j.state, session: j.session || null,
       opened, runs: j.tests.length, passes, fails: j.tests.length - passes,
       to_first_test_min: firstTest ? mins(opened, firstTest) : null,
+      // its newest run (what `ask happened` names)
+      last_run: j.tests.length ? { at: j.tests[j.tests.length - 1].at, passed: j.tests[j.tests.length - 1].passed } : null,
       ready_since: ready, to_ready_min: ready ? mins(opened, ready) : null,
       ended, end_state: j.merged_at ? 'merged' : j.closed_at ? 'closed' : j.state,
       ready_to_end_min: ready && ended ? mins(ready, ended) : null,

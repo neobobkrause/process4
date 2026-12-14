@@ -1,15 +1,20 @@
 // The tool interface (build-plan redesign PR 7; the owner's decision, process/decisions/build-plan-redesign.md item 5): one
 // source of truth, the store's build_state per module, and the tool the only reader as it is the only writer. A role does not
 // read GitHub-versus-store, or the views' raw JSON: it asks the tool one of four bounded decision-questions and gets a short,
-// already-reasoned plain-text answer, cut to fit --max bytes (default 8000, as the brief's):
+// already-reasoned plain-text answer, cut to fit --max bytes (default 8000, as the brief's; requirement 45):
 //   next              what runs next — the next start, the merges in order with what holds each, what is not ready and why,
 //                     the design questions with ARCH, the open jobs the machine does not track, the slots;
 //   depends <module>  what depends on what — its build state and job, the providers it uses and the users that use it, each
 //                     with its build state and open job, the merge its job waits on and the merges it holds;
+//   happened          what happened this round, newest first — its jobs opened, tested, ready, blocked, merged and closed,
+//                     the notices not yet dealt with, the design questions held with ARCH;
 //   ahead             what happens next — the derived plan in module order with its holds (the halt, the
-//                     merge-frontier, the focus), and what the round owes.
-// The store keeps no history (process/decisions/store-use.md): what has happened is GitHub's (its pull requests).
-// Each answer reads the service's views (next, merge-queue, build-plan, depends), binds nothing and is a new gate
+//                     merge-frontier, the focus), and what the round owes;
+//   why <module>      why a module is in the build plan now — not converted, a notice not dealt with, a design question, a
+//                     failed run, a change signalled that no job took up, a block.
+// The store keeps no history (process/decisions/store-use.md): `happened` and `why` are worked out when read from the rows it
+// holds (a job's row is kept until its round ends; a notice until it is dealt with), and kept nowhere.
+// Each answer reads the service's views (next, merge-queue, build-plan, depends, ledger, notices), binds nothing and is a new gate
 // nowhere (rule 2): it reshapes reads. `next` names next-job's own pick as the next start (reports.mjs shownPick: the records,
 // the tranche branch and GitHub's pull requests, as next-job reads them), so what is shown is what governs (G6c). Where the store lacks what a question needs, the answer says "cannot say" and why, never a
 // guess (the fail-safe-unknown bias): an undeclared module, no modules, or a service too old to answer a view (404).
@@ -18,8 +23,8 @@ import { serviceCfg, shownPick } from './reports.mjs';
 import { Fail, fail } from './util.mjs';
 
 export const ASK_MAX = 8000;
-export const QUESTIONS = ['next', 'depends', 'ahead'];
-const USAGE = 'ask next | depends <module> | ahead';
+export const QUESTIONS = ['next', 'depends', 'happened', 'ahead', 'why'];
+const USAGE = 'ask next | depends <module> | happened | ahead | why <module>';
 
 // A "cannot say" the answer prints in place of the part it could not read.
 class CannotSay extends Error {}
@@ -126,6 +131,67 @@ function askDepends(read, module) {
   };
 }
 
+// A notice not dealt with, in words: whose change, its items, and where it stands.
+const noticeWords = (n) => `${n.provider}'s merge #${n.pr}${n.items?.length ? ` (items ${n.items.slice(0, 8).join(', ')}${n.items.length > 8 ? `, +${n.items.length - 8} more` : ''})` : ''}${n.line ? `: ${n.line}` : ''}; ${n.job != null ? `on its job ${n.job}` : n.failed ? `its try failed (${n.failed}): its next job takes it` : 'waiting to be tried'}`;
+
+// happened: what happened this round, newest first: the round's job rows, the notices not yet dealt with, the design questions.
+function askHappened(read) {
+  const p = read('build-plan');
+  const l = read('ledger');
+  const { notices = [] } = read('notices');
+  const since = p.round?.since || null;
+  const inRound = (t) => !!t && (!since || Date.parse(t) >= Date.parse(since));
+  const ev = [];
+  for (const j of l.jobs || []) {
+    const who = `${j.module} (${j.pr})`;
+    if (inRound(j.opened)) ev.push({ at: j.opened, who, what: `opened (${j.kind || 'ordinary'})` });
+    if (j.last_run && inRound(j.last_run.at)) ev.push({ at: j.last_run.at, who, what: `${j.last_run.passed ? 'passed' : 'failed'} (its run ${j.runs})` });
+    if (j.ready_since && inRound(j.ready_since)) ev.push({ at: j.ready_since, who, what: 'ready: its pass stands' });
+    if (j.blocked && inRound(j.blocked.since)) ev.push({ at: j.blocked.since, who, what: `blocked by ${[].concat(j.blocked.by).join(', ')}${j.blocked.why ? `: ${j.blocked.why}` : ''}` });
+    if (j.ended && inRound(j.ended)) ev.push({ at: j.ended, who, what: j.end_state });
+  }
+  const mergedAt = new Map((l.jobs || []).filter((j) => j.end_state === 'merged').map((j) => [String(j.pr), j.ended]));
+  for (const n of notices) ev.push({ at: mergedAt.get(String(n.pr)) || null, who: n.module, what: `told of ${noticeWords(n)}` });
+  for (const h of p.held || []) {
+    const d = read('depends', { module: h.module });
+    ev.push({ at: d.design_question_at && d.design_question_at !== 'unrecorded' ? d.design_question_at : null, who: h.module, what: 'held: a design question is with ARCH' });
+  }
+  // newest first; a notice whose merge was in an earlier round (its job's row gone) last
+  ev.sort((a, b) => (b.at ? Date.parse(b.at) : -Infinity) - (a.at ? Date.parse(a.at) : -Infinity));
+  return (k) => {
+    const L = [`# ask happened: what happened ${p.round ? `in ${p.round.tranche} round ${p.round.round}, since ${since}` : 'since the store began (no round recorded)'}, newest first (${ev.length} event(s))`];
+    if (!ev.length) L.push('nothing recorded');
+    L.push(...cut(k, ev, (e) => `  ${e.at || '(an earlier round)'} ${e.who} ${e.what}`));
+    return L.join('\n');
+  };
+}
+
+// why <module>: why it is in the build plan now.
+function askWhy(read, module) {
+  const d = read('depends', { module });
+  if (!d.declared) throw new CannotSay(`${module} is not declared in the store (state import declares the modules)`);
+  const p = read('build-plan');
+  const { notices = [] } = read('notices', { module });
+  const planned = (p.plan || []).find((x) => x.module === module);
+  const where = planned ? `in the build plan${planned.frozen ? ', frozen (at/before the merge-frontier) until the round ends' : ''}`
+    : (p.outside_focus || []).includes(module) ? 'outside the focus (a later purpose)' : `not in the build plan (${d.build_state})`;
+  const why = [];
+  if (!d.converted) why.push('not converted: its conversion is its work');
+  for (const n of notices) why.push(`a notice not dealt with: ${noticeWords(n)}`);
+  if (d.notice_open) why.push('a notice reached its open job after its tests: its pass no longer counts until it runs them again');
+  if (d.design_question_at) why.push(`a design question is with ARCH since ${d.design_question_at}`);
+  if (d.own_fail_count) why.push(`${d.own_fail_count} failed run(s) of its own`);
+  if (d.job && !d.job.ready && d.job.why) why.push(`its ${jobWords(d.job)}`);
+  if (d.signal_at) why.push(`a change signalled at ${d.signal_at} that no job took up (a requirement or its tests changed, a walk found a flaw, or a provider's reference moved)`);
+  if (d.reentry_pending) why.push('a change reached it while frozen: it re-enters at the next round');
+  return (k) => {
+    const L = [`# ask why ${module}: why it is in the build plan`, `${module}: ${d.build_state}, ${where}`];
+    if (!why.length) L.push(planned ? 'no reason recorded beyond its state: the round boundary has not proved it settled' : 'nothing gives it work');
+    L.push(...cut(k, why, (x) => `  ${x}`));
+    return L.join('\n');
+  };
+}
+
 // ahead: what happens next.
 function askAhead(read) {
   const p = read('build-plan');
@@ -158,7 +224,8 @@ export function answer(read, question, { module = null, max = ASK_MAX, pick = nu
   const title = `# ask ${question}${module ? ` ${module}` : ''}`;
   let render;
   try {
-    render = question === 'next' ? askNext(read, pick) : question === 'depends' ? askDepends(read, module) : askAhead(read);
+    render = question === 'next' ? askNext(read, pick) : question === 'depends' ? askDepends(read, module)
+      : question === 'happened' ? askHappened(read) : question === 'why' ? askWhy(read, module) : askAhead(read);
   } catch (e) {
     if (e instanceof CannotSay) return fit(() => `${title}\ncannot say: ${e.message}`, max);
     throw e;
@@ -166,13 +233,15 @@ export function answer(read, question, { module = null, max = ASK_MAX, pick = nu
   return fit(render, max);
 }
 
-// ask <next | depends <module> | ahead> [--max <n>] [--now <t>]: the question's answer, as one bounded block of plain text.
+// ask <next | depends <module> | happened | ahead | why <module>> [--max <n>] [--now <t>]: the question's answer, as one
+// bounded block of plain text.
 // Service backend only.
 export function askCmd(ctx, a) {
   const question = a._[0];
   if (!QUESTIONS.includes(question)) fail(USAGE);
-  const module = question === 'depends' ? a._[1] : null;
-  if (question === 'depends' && !/^[A-Za-z0-9._-]+$/.test(module || '')) fail(`say ask ${question} <module>`);
+  const named = question === 'depends' || question === 'why';
+  const module = named ? a._[1] : null;
+  if (named && !/^[A-Za-z0-9._-]+$/.test(module || '')) fail(`say ask ${question} <module>`);
   const max = a.max === undefined ? ASK_MAX : Number(a.max);
   if (!Number.isInteger(max) || max < 200) fail('say --max <n>, a whole number of bytes of at least 200');
   const cfg = serviceCfg(ctx);
