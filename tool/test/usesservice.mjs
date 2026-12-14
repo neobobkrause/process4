@@ -51,7 +51,7 @@ export function memoryStore({ product = 'proddy' } = {}) {
     if (method === 'POST' && route === '/iface/put') { posted.push({ route, body }); return ifacePut(q, body); }
     if (method === 'POST' && route === '/events') {
       if (o.refuse || o.refuseKinds?.includes(body.kind)) fail(400, `unknown kind ${body.kind}`);
-      if (['notice.arrived', 'notice.carried', 'notice.answered', 'notice.written', 'notify.done'].includes(body.kind)) fail(410, 'this store keeps the notices as rows now');
+      if (['notice.arrived', 'notice.carried', 'notice.answered', 'notify.done'].includes(body.kind)) fail(410, 'this store keeps the notices as rows now');
       validate(body.kind, body.body);
       sent.push(body);
       const rec = body.kind === 'record.put' ? q('SELECT data, seq FROM records WHERE key = ?', body.body.key)[0] : null;

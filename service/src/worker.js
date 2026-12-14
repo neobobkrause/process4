@@ -89,13 +89,13 @@ const USES_DEFER_ROWS = 20000;
 const WRITE_ROWS_MAX = 40_000_000;
 const WRITE_ROWS_LOG = 2_000_000;
 const costliest = (m) => [...m.by].sort((x, y) => y[1].read - x[1].read).slice(0, 5).map(([sql, e]) => ({ sql: sql.replace(/\s+/g, ' ').slice(0, 160), calls: e.n, read: e.read }));
-const REMOVED = new Set(['GET /events', 'POST /admin/rebuild', 'POST /uses/retire', 'POST /log/empty', 'POST /uses/move']);
+const REMOVED = new Set(['GET /events', 'POST /admin/rebuild', 'POST /uses/retire', 'POST /log/empty']);
 // The notice messages of an older tool (before the notice rows of 14 Dec 2026): refused, so that tool stops, naming the move.
-const OLD_NOTICE = new Set(['notice.arrived', 'notice.carried', 'notice.answered', 'notice.written', 'notify.done', 'notice.reasons', 'notice.cleared']);
+const OLD_NOTICE = new Set(['notice.arrived', 'notice.carried', 'notice.answered', 'notify.done', 'notice.reasons', 'notice.cleared']);
 const AS_NOTICES = 'this store keeps the notices as rows now, which this tool version does not write: take the version move';
 // An older tool's uses writes, and its reads by name, once the sets are moved to plain rows; a newer tool's, before.
 const AS_ROWS = 'this store keeps the uses as plain rows now (ARCH\'s `p4 state convert`), which this tool version does not write: take the version move';
-const AS_SETS = 'this store still keeps the uses in an older form: ARCH runs `p4 state convert` first, with no job open';
+const AS_SETS = 'this store still keeps the uses as sets: ARCH runs `p4 state convert` first, with no job open';
 const MOVING = 'this store is moving its uses to plain rows (ARCH\'s `p4 state convert`), a few minutes: ask again then';
 
 export default {
@@ -157,10 +157,9 @@ export class P4StateProduct extends DurableObject {
       }
       return rows;
     };
-    // The uses: plain rows (useskeys.mjs), in a new object or once ARCH's step has moved an older one's; until then an older
-    // object's sets (usestable.mjs), or its rows one an entry with their lookup table (`keyed`, before 15 Dec 2026), whose
-    // tables are not made here.
-    this.form = this.hasTable('uses_move') ? 'moving' : this.hasTable('uses_heads') ? 'sets' : this.hasTable('use_names') ? 'keyed' : 'rows';
+    // The uses: plain rows (useskeys.mjs), in a new object or once ARCH's step has moved an older one's sets; until then an older
+    // object's sets (usestable.mjs), whose tables are not made here.
+    this.form = !this.hasTable('uses_heads') ? 'rows' : this.hasTable('uses_move') ? 'moving' : 'sets';
     if (this.form === 'rows') useTablesInit(this.q);
     // The state, as many small rows, each written only when a message changes it (staterows.mjs); a new object starts empty.
     this.rows = new StateRows(this.q);
@@ -253,7 +252,7 @@ export class P4StateProduct extends DurableObject {
   convertStep() {
     if (!this.converting) return null;
     if (this.log) { if (!this.emptying) this.emptyStart(); return this.emptyStep(); }
-    if (this.form === 'sets' || this.form === 'keyed') { this.moveStart(); return { uses: 'moving' }; }
+    if (this.form === 'sets') { this.moveStart(); return { uses: 'moving' }; }
     if (this.form === 'moving') return this.moveStep();
     this.ctx.storage.transactionSync(() => {
       this.oldNotices();
@@ -302,8 +301,7 @@ export class P4StateProduct extends DurableObject {
   // once none is left the set tables are dropped, and with them the sets' index in the state. From the start an older tool's
   // uses writes are refused (no job is open), and its reads of a module's uses answered from the rows once moved.
   moveStart() {
-    if (this.form === 'sets' || this.form === 'keyed') {
-      if (this.form === 'keyed') this.sql.exec('ALTER TABLE use_rows RENAME TO use_keyed');
+    if (this.form === 'sets') {
       this.sql.exec('CREATE TABLE IF NOT EXISTS uses_move (id INTEGER PRIMARY KEY CHECK (id = 1), at TEXT NOT NULL, modules INTEGER NOT NULL, rows INTEGER NOT NULL)');
       this.sql.exec('INSERT OR IGNORE INTO uses_move (id, at, modules, rows) VALUES (1, ?, 0, 0)', this.stamp());
       this.form = 'moving';
@@ -332,9 +330,9 @@ export class P4StateProduct extends DurableObject {
   // Where the move stands: the modules and rows moved so far, and the modules whose sets are still to move.
   moveStatus() {
     if (this.form === 'rows') return { form: 'rows', done: true, ...(this.moved ? { modules: this.moved.modules, rows: this.moved.rows } : {}) };
-    if (this.form === 'sets' || this.form === 'keyed') return { form: this.form, done: false };
+    if (this.form === 'sets') return { form: 'sets', done: false };
     const m = this.sql.exec('SELECT modules, rows FROM uses_move WHERE id = 1').one();
-    const left = this.hasTable('uses_current') ? this.sql.exec('SELECT COUNT(*) AS n FROM uses_current').one().n : null;
+    const left = this.sql.exec('SELECT COUNT(*) AS n FROM uses_current').one().n;
     return { form: 'moving', done: false, modules: m.modules, rows: m.rows, left };
   }
 
@@ -358,9 +356,8 @@ export class P4StateProduct extends DurableObject {
   // row, the interface records, the history window, the effects log, the owed notice runs, replaced sets and notice reasons and
   // answers.
   leftovers() {
-    for (const t of ['snapshot', 'notice_text', 'state_meta', 'iface_records', 'use_held']) this.sql.exec(`DROP TABLE IF EXISTS ${t}`);
-    const parts = [...LEFT_PARTS, 'map:notices_owed', 'map:uses_past', 'map:notice_reasons', 'map:notice_answered'];
-    this.sql.exec(`DELETE FROM state_rows WHERE part IN (${parts.map(() => '?').join(', ')}) OR part LIKE ?`, ...parts, `${LEFT_PART_PREFIX}%`);
+    for (const t of ['snapshot', 'notice_text', 'state_meta', 'iface_records']) this.sql.exec(`DROP TABLE IF EXISTS ${t}`);
+    this.sql.exec(`DELETE FROM state_rows WHERE part IN (${LEFT_PARTS.map(() => '?').join(', ')}) OR part LIKE ?`, ...LEFT_PARTS, `${LEFT_PART_PREFIX}%`);
     this.rows.core = null; // written again, without the keys not read back
     this.saveSnapshot();
   }
@@ -664,7 +661,6 @@ export class P4StateProduct extends DurableObject {
         case 'GET /uses/rows': if (this.form !== 'sets') return json({ error: AS_ROWS }, 410); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, under: q.under, kinds: q.kinds, hands: q.hands, after: q.after, limit: q.limit, cap: q.cap }));
         case 'GET /uses/module': {
           if (this.form === 'moving') return json({ error: MOVING }, 503);
-          if (this.form === 'keyed') return json({ error: AS_SETS }, 409);
           if (this.form === 'rows') return json(usesModuleOld(this.q, { modules: q.modules, after: q.after, cap: q.cap, ids: q.ids, branch: q.branch || null }));
           const on = (x) => ['on', '1', 'true'].includes(x);
           // a set over the bound (USES_PAGE_BYTES) is never put together whole here, whoever asks: it is named in `deferred` and

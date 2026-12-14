@@ -15,8 +15,6 @@
 // Written against one query function `q(sql, ...params)`, so the object's SQL and node:sqlite (the tool's tests) run it alike.
 import { cutText, digest, entryKey, rowNames } from './usesrows.mjs';
 
-// (an object of before 15 Dec 2026 keeps its rows one an entry with a `use_names` table beside them: ARCH's step moves them,
-// usesMoveStep, its old table renamed `use_keyed` first)
 export const USE_TABLES = [
   'CREATE TABLE IF NOT EXISTS use_rows (module TEXT NOT NULL, line TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL, part INTEGER NOT NULL, provider TEXT NOT NULL, item TEXT NOT NULL, kind TEXT NOT NULL, data TEXT, PRIMARY KEY (module, line, key, n, part)) WITHOUT ROWID',
   'CREATE INDEX IF NOT EXISTS use_rows_provider ON use_rows (provider, item)',
@@ -348,11 +346,9 @@ export function usesModuleOld(q, { modules, after, cap, ids, branch } = {}) {
   return { sets, rows, next, missing, ...(l ? { none } : {}) };
 }
 
-// ---- ARCH's step: each module's current set (or its rows one an entry) turned into plain rows, and the old tables dropped ----
+// ---- ARCH's step: each module's current set turned into plain rows, and the set tables dropped ----
 
-// (`use_keyed`: an object's rows of before 15 Dec 2026, one an entry, renamed so by the worker's moveStart; `use_names` their lookup)
-const SET_TABLES = ['uses_rows', 'uses_names', 'uses_heads', 'uses_current', 'uses_gone', 'use_keyed', 'use_names'];
-const tablesHeld = (q) => new Set(q(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${SET_TABLES.map(() => '?').join(', ')})`, ...SET_TABLES).map((r) => r.name));
+const SET_TABLES = ['uses_rows', 'uses_names', 'uses_heads', 'uses_current', 'uses_gone'];
 // the rows a set held that the move does not keep: the takes-in rows (the owner's "Decision: stop storing takes-in records",
 // 9 Dec 2026), and places outside the standard that name no module (the owner's ruling, 14 Dec 2026: such a place tells no one)
 const DROPPED_KIND = 'takes-in';
@@ -360,28 +356,13 @@ const unnamed = (row) => row?.k === 'outside' && !!row.v && typeof row.v === 'ob
   && (!Array.isArray(row.v.mayRefer) || (row.v.mayRefer.length > 0 && row.v.mayRefer.every((m) => m === '*' || m === '^')));
 export const MOVE_BUDGET = 20000;
 
-// The first module (by name) still holding anything in the old tables, each asked by its own index's first column.
-function nextSetModule(q, held) {
-  const firsts = ['uses_heads', 'uses_rows', 'uses_current', 'uses_gone', 'use_keyed'].filter((t) => held.has(t))
-    .flatMap((t) => q(`SELECT module FROM ${t} ORDER BY module LIMIT 1`)).map((r) => r.module).sort();
+// The first module (by name) still holding anything in the set tables, each asked by its own index's first column.
+function nextSetModule(q) {
+  const firsts = [
+    ...q('SELECT module FROM uses_heads ORDER BY module LIMIT 1'), ...q('SELECT module FROM uses_rows ORDER BY module LIMIT 1'),
+    ...q('SELECT module FROM uses_current ORDER BY module LIMIT 1'), ...q('SELECT module FROM uses_gone ORDER BY module LIMIT 1'),
+  ].map((r) => r.module).sort();
   return firsts[0] ?? null;
-}
-
-// A module's rows one an entry (an object of before 15 Dec 2026) written again as plain rows, each line's as it was (a piece
-// still staged is not kept). Answers the rows read.
-function keyedMove(q, module) {
-  const rows = q('SELECT line, key, part, kind, data FROM use_keyed WHERE module = ? ORDER BY line, key, part', module);
-  const lines = new Set();
-  for (let i = 0; i < rows.length;) {
-    const { line, key, kind } = rows[i];
-    const data = [];
-    for (; i < rows.length && rows[i].line === line && rows[i].key === key; i += 1) data.push(rows[i].data);
-    if (line.endsWith('\u0001')) continue;
-    lines.add(line);
-    if (key) writeData(q, module, line, key, kind, data[0] == null ? null : data.join(''));
-  }
-  for (const line of lines) mark(q, module, line);
-  return rows.length;
 }
 
 /**
@@ -393,17 +374,15 @@ function keyedMove(q, module) {
  */
 export function usesMoveStep(q, budget = MOVE_BUDGET) {
   useTablesInit(q);
-  const held = tablesHeld(q);
   let modules = 0; let rows = 0; let read = 0;
   for (;;) {
-    const module = nextSetModule(q, held);
+    const module = nextSetModule(q);
     if (module == null) {
       for (const t of SET_TABLES) q(`DROP TABLE IF EXISTS ${t}`);
       return { done: true, modules, rows };
     }
     if (modules && read >= budget) return { done: false, modules, rows };
-    if (held.has('use_keyed')) { const n = keyedMove(q, module); read += n; rows += n; }
-    const sid = held.has('uses_current') ? q('SELECT sid FROM uses_current WHERE module = ?', module)[0]?.sid : null;
+    const sid = q('SELECT sid FROM uses_current WHERE module = ?', module)[0]?.sid;
     if (sid) {
       const seen = new Map(); const parts = new Map();
       const add = (k, v) => {
@@ -434,7 +413,7 @@ export function usesMoveStep(q, budget = MOVE_BUDGET) {
       }
       mark(q, module, '');
     }
-    for (const t of SET_TABLES) if (held.has(t)) q(`DELETE FROM ${t} WHERE module = ?`, module);
+    for (const t of SET_TABLES) q(`DELETE FROM ${t} WHERE module = ?`, module);
     modules += 1;
   }
 }
