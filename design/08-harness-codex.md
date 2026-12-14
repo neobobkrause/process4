@@ -25,7 +25,7 @@ Everything in this part is specific to Codex. Where the Codex side is not known 
 | Planned replacement | A fresh child with a record of its role. Replacing a top-level chat is not known | Measured for a child |
 | Archiving | Not available to a hosted session | Measured as absent |
 | A notification to the owner | Not known | |
-| The shared state | A file on the host, not on GitHub | Documented |
+| The shared state | The product's store; for Process4, GitHub | |
 | The owner speaking to a role | Through the chat he opened only | Measured |
 | Depth of sessions | Four: the owner's chat, ROOT, ARCH and the coordinator, jobs | Measured, second-hand |
 | Model and effort passed on | Not known | |

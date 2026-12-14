@@ -7,7 +7,7 @@
    branch at each push, and for the module's code at each merge that changes it. Who is told is a lookup of the changed
    items in the later modules' uses sets and the open jobs' branch uses, directly or through a middle module that passes
    the item on. A place outside the standard is told of a change of a module it names; one naming none, as `^` or `*`,
-   is not recorded and tells no one (requirement 23 of his reference document, under his decision of 14 December 2026;
+   is not recorded and tells no one (requirement 23 of his reference document, which the design of 14 December follows;
    before it, such a place was told until its module's conversion had merged: decision 2-C phased per module, 7 December
    2026; B, 12 December); a place, and an order fault, hear only of a change to an item of the provider, save a place
    reading its files by path or starting its program (7 December 2026). A module's first job under the standard is its conversion. Whether each facility of Node
@@ -224,5 +224,6 @@ a required parameter made optional, tells as before. A place reading files by pa
 as before. Measured: the reference product and the notice-proof product tell exactly as before (missed 16 and 15, unchanged);
 bundler's two functions, in their own before and after forms, are exempt; on civicsmith its notice still told 54 modules by
 the places that read files or start a program (671 lines, from 117 modules and 45,216). Design part 2 section 7, point 3. A notice is deleted
-only by a pass that covered it or a job's record, naming it, that nothing need change (`store-notice-design.md`).
+by a pass that covered it, a job's record, naming it, that nothing need change, or the store's own step (a drop, its
+module leaving the list, a whole-module notice replacing it) (`store-notice-design.md`).
 

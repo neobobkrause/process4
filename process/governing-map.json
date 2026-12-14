@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24375,
+      "bytes": 24334,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -1015,7 +1015,7 @@
       "path": "design/06-rules-permissions-and-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3792,
+      "bytes": 3759,
       "header": {
         "lines": 30,
         "last": "6. A process fault"
@@ -1178,7 +1178,7 @@
       "path": "design/08-harness-codex.md",
       "group": "design",
       "kind": "section",
-      "bytes": 4469,
+      "bytes": 4466,
       "header": {
         "lines": 52,
         "last": "3. What the owner fills"
@@ -3501,9 +3501,9 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 24325,
+      "bytes": 24418,
       "header": null,
-      "lines": 228,
+      "lines": 229,
       "last_section": null,
       "homes": [
         {
