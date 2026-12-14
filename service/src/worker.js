@@ -9,7 +9,7 @@ import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesDropStep, usesHasDropped, u
   usesMeta, usesMetaSet, usesMetaAt, usesRebuildStart, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
 import { ifaceQuery, ifaceRetire, ifaceSeqs } from './iface.mjs';
-import { jobNoticesQuery, reasonsFollow, reasonsQuery, reasonsTouched } from './noticereasons.mjs';
+import { jobNoticesQuery } from './noticereasons.mjs';
 import { StateRows, STATE_FORM } from './staterows.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
@@ -21,7 +21,7 @@ const MAX_BODY = 256 * 1024; // one event; a Durable Object's SQLite takes at mo
 // kept under the row limit at 3 bytes a character (600 KB of characters, at most 1.8 MB, in the event's row and the record's).
 const MAX_RECORD = 600 * 1024;
 const maxBody = (kind) => (kind === 'record.put' ? MAX_RECORD : MAX_BODY);
-// A notice.arrived names its items and places for the views alone (the full reasons are notice.reasons): an item whose name
+// A notice.arrived names its items and places for the views alone: an item whose name
 // carries a very long type (civicsmith provenance, pull request 2222, 11 Dec: 282,752 characters in 50 items) is kept to its
 // first NOTICE_STRING characters, so the event fits whatever the tool sends; the same input always gives the same text.
 const NOTICE_STRING = 500;
@@ -239,11 +239,8 @@ export class P4StateProduct extends DurableObject {
     const before = Object.fromEntries(touched.map((m) => [m, keptUsesSets(this.state, m)]));
     // an interface record the index then keeps no longer has its body retired to a stub (iface.mjs)
     const records = ev.kind === 'iface.record' ? ifaceSeqs(this.state, ev.body.module) : null;
-    // the sets of a notice's reasons this event makes needless have their bodies retired to stubs (noticereasons.mjs)
-    const reasons = reasonsTouched(this.state, ev);
     apply(this.state, ev);
     if (records) ifaceRetire(this.q, this.state, ev.body.module, records);
-    if (reasons) reasonsFollow(this.q, this.state, reasons);
     if (!this.rebuilding) { usesTableApply(this.q, this.state, ev, plan, touched); usesMetaAt(this.q, ev.seq); }
     if (ev.kind === 'uses.current') return;
     for (const m of touched) {
@@ -608,9 +605,6 @@ export class P4StateProduct extends DurableObject {
         }
         // An interface record (iface.mjs): a module's, made from one content (digest) by one means version and reader, or none.
         case 'GET /iface': return json(ifaceQuery(this.q, this.state, { module: q.module, digest: q.digest, means_version: q.means_version, reader: q.reader }));
-        // A notice's full reasons for one told module (noticereasons.mjs): the standing set's pieces, a bounded page at a time.
-        // With all=on, every entry of the index across merges, a page at a time (for the one-off pass over orphan sets).
-        case 'GET /notice/reasons': return json(reasonsQuery(this.q, this.state, { pr: q.pr, provider: q.provider, module: q.module, after: q.after, cap: q.cap, head: q.head, all: q.all, limit: q.limit }));
         // One job's notices as the store counts them (noticereasons.mjs jobNoticesQuery; the tool's jobView).
         case 'GET /job-notices': return json(jobNoticesQuery(this.state, { pr: q.pr }));
         case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, under: q.under, kinds: q.kinds, hands: q.hands, after: q.after, limit: q.limit, cap: q.cap }));

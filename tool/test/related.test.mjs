@@ -75,11 +75,10 @@ function merged(files, branch = 'job/orders/2') {
   git(['merge', '-q', '--no-ff', '--no-edit', branch], { cwd: root });
   return { root, base };
 }
-const list = (root, base, uses) => relatedList({ dir: root, gitRoot: root, base, after: 'HEAD', module: 'orders', uses });
+const list = (root, base, notices) => relatedList({ dir: root, gitRoot: root, base, after: 'HEAD', module: 'orders', notices });
 const files = (r) => Object.fromEntries(r.files.map((f) => [f.file, f.reasons]));
-// A notice's reason: the changed item and the first places the notice named.
-const place = (...at) => [{ module: 'dates', item: 'parseDay', found: 'means', changes: ['bound changed'], why: null,
-  route: 'direct', places: at }];
+// A notice of a change to dates' parseDay (the places are the told module's own uses rows').
+const place = () => [{ from: 'dates', merged: 4, items: ['parseDay'], line: 'dates parseDay: bound changed' }];
 const HOLDS = 'holds a place its uses file names for a changed item';
 const REACHES = 'reaches a piece that holds a place its uses file names for a changed item';
 
@@ -94,7 +93,7 @@ test('a test file that reaches a place its uses file names for a changed item is
   assert.deepEqual(r.leftOut, ['test/orders/apply.test.mjs', 'test/orders/bill.test.mjs']);
 });
 
-test('the uses file of the merged result gives the places as they stand now; where it no longer names the item, the notice\'s places are followed from the base', () => {
+test('the uses file of the merged result gives the places as they stand now; where it no longer names the item, the whole module runs', () => {
   // The job put two lines above dayOf, and its push rewrote its uses file: the place is now line 7, still in dayOf.
   const moved = usesFile();
   moved.uses[0].where[0].line = 7;
@@ -104,10 +103,10 @@ test('the uses file of the merged result gives the places as they stand now; whe
   // file reaches a changed line.)
   assert.deepEqual(files(r)['test/orders/day.test.mjs'], [REACHES]);
   assert.equal(files(r)['test/orders/plain.test.mjs'], undefined);
-  // Its uses file names parseDay nowhere now: the notice's place, line 5 in the base, is line 7 in the merged result.
+  // Its uses file names parseDay nowhere now: nothing says which tests touch the change, so the whole module runs
   const gone = { ...usesFile(), uses: [] };
   const b = merged({ 'src/orders/index.mjs': `// one\n// two\n${INDEX}`, 'process/modules/orders.uses.json': gone });
-  assert.deepEqual(files(list(b.root, b.base, place('src/orders/index.mjs:5')))['test/orders/day.test.mjs'], [REACHES]);
+  assert.equal(list(b.root, b.base, place()).whole, true);
   // two lines of code above it: top-level code of index.mjs, which runs on import, so every test file importing it
   // reaches a changed line
   const c = merged({ 'src/orders/index.mjs': `const one = 1;\nconst two = one;\n${INDEX}`, 'process/modules/orders.uses.json': moved });
@@ -159,20 +158,19 @@ test('step 2: a test file with an import the reader cannot resolve is related', 
   });
 });
 
-test('the whole module: a reason that says so, or a module with no uses file yet; walk folders are never in the list', () => {
+test('the whole module: uses rows that name nothing the notice names, or a module with no uses file yet; walk folders are never in the list', () => {
   const { root, base } = merged({ 'README.md': 'x\n' });
   const all = ['test/orders/apply.test.mjs', 'test/orders/bill.test.mjs', 'test/orders/day.test.mjs', 'test/orders/plain.test.mjs'];
-  const r = list(root, base, [{ module: 'dates', items: ['parseDay'], found: 'any change', changes: [], why: 'w', noUsesFile: 'orders has no uses file yet: its whole tests run' }]);
+  const r = list(root, base, [{ from: 'dates', merged: 4, items: ['formatDay'] }]);
   assert.equal(r.whole, true);
   assert.deepEqual(r.files.map((f) => f.file), all);
-  assert.deepEqual(r.files[0].reasons, ['the whole module: orders has no uses file yet: its whole tests run']);
+  assert.deepEqual(r.files[0].reasons, ['the whole module: its uses rows name nothing the notice from dates names']);
   assert.equal(r.files.some((f) => /walk/.test(f.file)), false);
-  // a package's reason runs the whole module: it names no item to look up (removed by G2 separately)
-  const pkg = list(root, base, [{ module: 'package node', package: 'node', found: 'any change', changes: [], why: "node's version changed", places: [] }]);
-  assert.equal(pkg.whole, true);
-  assert.match(pkg.files[0].reasons[0], /^the whole module: a reason from package node that names no item/);
-  // a mock's reason no longer runs the whole module: its recorded places pick the tests that mock the member (Rule 2)
-  const mock = list(root, base, [{ module: 'dates', items: [], found: 'any change', changes: [], mock: 'parseDay', why: 'a test of orders mocks parseDay', places: ['test/orders/apply.test.mjs:3 orders > applies a price'] }]);
+  // a notice written before 14 Dec 2026 names no items: every use of its provider picks the tests
+  assert.deepEqual(files(list(root, base, [{ from: 'dates', merged: 4 }]))['test/orders/day.test.mjs'], [REACHES]);
+  // a mock is a use: its places pick the tests that mock the member, not the whole module
+  const mocked = merged({ 'process/modules/orders.uses.json': { ...usesFile(), uses: [{ provider: 'dates', item: 'parseDay', itemKind: 'function', type: 'mock', route: 'direct', standard: true, where: [{ file: 'test/orders/apply.test.mjs', side: 'test', line: 3, test: 'orders > applies a price' }] }] } });
+  const mock = list(mocked.root, mocked.base, place());
   assert.equal(mock.whole, false);
   assert.deepEqual(mock.files.map((f) => f.file), ['test/orders/apply.test.mjs']);
   assert.match(mock.files[0].reasons[0], /holds a place/);
@@ -182,7 +180,7 @@ test('the whole module: a reason that says so, or a module with no uses file yet
   assert.match(n.files[0].reasons[0], /^the whole module: orders has no uses file yet/);
 });
 
-const told = (uses) => ({ module: 'orders', work: ['notice from dates (pull request 4)'], kind: 'told', uses });
+const told = (notices) => ({ module: 'orders', work: ['notice from dates (pull request 4)'], kind: 'told', notices });
 const scopeOf = (root, base, jobBlock) => decideScope(root, { base, baseRef: 'tranche', branch: 'job/orders/2', draft: false, jobBlock });
 
 test('decideScope: a told job runs its related list; an ordinary one, or one with no job block, its whole module', () => {
@@ -199,9 +197,9 @@ test('decideScope: a told job runs its related list; an ordinary one, or one wit
 });
 
 test('decideScope: an empty related list passes at once and says so', () => {
-  // The told job stopped using parseDay; the notice's place is in lonely, which no test reaches.
-  const { root, base } = merged({ 'src/orders/index.mjs': INDEX.replace('return 2;', 'return 3;'), 'process/modules/orders.uses.json': { ...usesFile(), uses: [] } });
-  const s = scopeOf(root, base, told(place('src/orders/index.mjs:15')));
+  // The told job changed a line of lonely, which no test reaches, and its notices name nothing it holds.
+  const { root, base } = merged({ 'src/orders/index.mjs': INDEX.replace('return 2;', 'return 3;') });
+  const s = scopeOf(root, base, told([]));
   assert.equal(s.scope, 'nothing');
   assert.match(s.why, /told job of orders, and its related list is empty: it passes at once/);
   assert.equal(s.left_out.length, 4);

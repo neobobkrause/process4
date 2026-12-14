@@ -2,7 +2,7 @@
 // part 2 §10, rule 6): so a job learns, before it is ready, whom its change would tell. It compares the job's module's
 // interface record at the head with the tranche tip's, and says which items change and which later modules' uses name them.
 // It prints only: nothing is recorded but the tip's record where the store held none, and nothing is refused (the owner's
-// rule 2: no new gate); notify decides who is told, at the merge, from the code on both sides.
+// rule 2: no new gate); the merge decides who is told from the code on both sides.
 //
 // The head's record is the one the push's uses reading worked out (usescmd.mjs writeUsesFiles, `keep`). The tip's is the
 // store's, where the same means version and reader made it from the same content of the module's files; else both sides are
@@ -11,10 +11,8 @@
 // tranche changed since the branch began is not taken for the job's change.
 //
 // What it says is the most the change can tell, never less, where the uses data is whole: a part whose written form differs
-// counts (notify asks the type checker, which may find two forms the same); a change to stated types alone counts for every
-// user of the item (notify tells only a user whose uses no longer type-check); a type error the head's code has and the tip's
-// record has not may come from a provider's change since that record was made (the owner's ruling (2), 9 Dec 2026). Places
-// outside the standard that name no module, and who a change of meaning alone or a new item tells, are left to notify and said so.
+// counts (the merge asks the type checker, which may find two forms the same). Places
+// outside the standard that name no module, and who a change of meaning alone or a new item tells, are left to the merge and said so.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +21,7 @@ import { loadConfig, loadModules } from './config.mjs';
 import { loadTree } from './notice/model.mjs';
 import { meansSideOf, moduleMeans } from './notice/means.mjs';
 import { decodeRecord, encodeRecord, interfaceRecord } from './notice/iface.mjs';
-import { compareItem, matches, memberChanges, onlyAcceptsMore, reaches } from './notice/notice.mjs';
+import { compareItem, matches, memberChanges, reaches } from './notice/notice.mjs';
 import { moduleDigests, readRecord, sendRecord } from './ifacestore.mjs';
 import { storeMode } from './usesread.mjs';
 import { storeRowsNaming } from './usesstore.mjs';
@@ -54,7 +52,7 @@ function recordFromCode(root, commit, module) {
 
 /**
  * The items that differ between two records: [{ item, words, why?, kind?, members?, handle? }] (a removed item's words are
- * `removed`), and the items new on the head. The comparison is notify's own (notice.mjs compareItem, memberChanges).
+ * `removed`), and the items new on the head. The comparison is the merge's own (notice.mjs compareItem, memberChanges).
  */
 export function compareRecords(before, after) {
   const changed = [];
@@ -67,31 +65,28 @@ export function compareRecords(before, after) {
     if (!c) continue;
     const members = memberChanges(b, a);
     const h = /^([^.#]+)\.(.+)$/.exec(item);
-    changed.push({ item, words: c.parts, why: c.why, ...(c.inPlace ? { inPlace: true } : {}), kind: a.kind, ...(members ? { members } : {}), ...(h && after[h[1]]?.kind === 'handle kind' ? { handle: h[1] } : {}) });
+    changed.push({ item, words: c.parts, why: c.why, kind: a.kind, ...(members ? { members } : {}), ...(h && after[h[1]]?.kind === 'handle kind' ? { handle: h[1] } : {}) });
   }
   return { changed, added };
 }
 
 /**
  * Who the changed items would tell, at most, from the later modules' uses rows that name `module` ([{ module, row }], as the
- * store keeps them): { byItem: user -> [items], any: user -> [why] (told of any change to the module's files) }. Where every
- * changed item only accepts more, in place (`acceptsMoreOnly` says so), no place outside the standard, save one that reads
- * the module's files by path or starts its program, and no order fault is among them, as notify tells none (notice.mjs
- * onlyAcceptsMore; the owner's decision of 10 Dec 2026).
+ * store keeps them): { byItem: user -> [items], any: user -> [why] (told of a change to the module) }. Where no item changes,
+ * only a place outside the standard that reads the module's files by path or starts its program hears, as at the merge.
  */
 export function wouldTell(module, changed, rows) {
   const byItem = new Map(), any = new Map();
   const add = (m, u, x) => { if (!m.has(u)) m.set(u, new Set()); m.get(u).add(x); };
-  const acceptsMoreOnly = changed.length > 0 && changed.every((c) => onlyAcceptsMore(c));
   for (const { module: u, row } of rows) {
     const v = row?.v;
     if (u === module || !v) continue;
     if (row.k === 'outside') {
-      if (acceptsMoreOnly && !['S5', 'S6'].includes(v.rule)) continue;
+      if (!changed.length && !['S5', 'S6'].includes(v.rule)) continue;
       if (Array.isArray(v.mayRefer) && v.mayRefer.includes(module)) add(any, u, `a place outside the standard (${v.rule})`);
       continue;
     }
-    if (row.k === 'order-fault') { if (!acceptsMoreOnly) add(any, u, 'an order fault'); continue; }
+    if (row.k === 'order-fault') { if (changed.length) add(any, u, 'an order fault'); continue; }
     if (row.k === 'mock' && v.provider === module) add(any, u, `a test that replaces ${v.item}`);
     if (!['use', 'mock', 'copy'].includes(row.k) || typeof v.item !== 'string') continue;
     for (const c of changed) {
@@ -103,7 +98,7 @@ export function wouldTell(module, changed, rows) {
     }
   }
   const list = (m) => new Map([...m].map(([u, s]) => [u, [...s].sort()]));
-  return { byItem: list(byItem), any: list(any), acceptsMoreOnly };
+  return { byItem: list(byItem), any: list(any) };
 }
 
 /** The later modules' uses rows that name `module`: from the store (store mode), else from the uses files at `tip`. */
@@ -175,26 +170,20 @@ export function preflight(ctx, module, kept, { conversion = false, declared = []
   try { rows = rowsNaming(ctx, cfg, module, tip); } catch (e) { unread = String(e?.message || e).slice(0, 200); }
   const tell = wouldTell(module, changed, rows);
   const ms = performance.now() - t0;
-  const L = [`pre-flight of ${module} against ${tranche} at ${tip.slice(0, 10)} (${(ms / 1000).toFixed(2)} s; the tip's side from ${source}): what its merge would tell, at most; notify decides at the merge, and nothing is refused`];
+  const L = [`pre-flight of ${module} against ${tranche} at ${tip.slice(0, 10)} (${(ms / 1000).toFixed(2)} s; the tip's side from ${source}): what its merge would tell, at most; the merge decides, and nothing is refused`];
   if (base && own(base) !== atTip) L.push(`  note: ${tranche} has changed ${module}'s code since this branch began; what follows may show that change too (p4 test merges it in)`);
   if (unread) L.push(`  note: the later modules' uses could not be read (${unread}); who would be told is not said`);
   if (!changed.length) L.push(`  no item of ${module} changes`);
   for (const c of changed.slice(0, SHOWN)) {
-    const label = c.words.includes('type error in its code') ? ' (a type error may come from a provider\'s change, not this branch\'s)' : '';
-    L.push(`  ${c.item}: ${c.words.join(', ')}${c.members ? ` (members ${cut(['added', 'removed', 'changed', 'optional'].flatMap((k) => (c.members[k] ?? []).map((x) => `${x} ${k}`)), 6)})` : ''}${label}`);
+    L.push(`  ${c.item}: ${c.words.join(', ')}${c.members ? ` (members ${cut(['added', 'removed', 'changed', 'optional'].flatMap((k) => (c.members[k] ?? []).map((x) => `${x} ${k}`)), 6)})` : ''}`);
   }
   if (changed.length > SHOWN) L.push(`  and ${changed.length - SHOWN} more changed item(s)`);
-  if (added.length) L.push(`  new: ${cut(added)} (a new item tells no one, unless notify finds it changes what a used name resolves to)`);
+  if (added.length) L.push(`  new: ${cut(added)} (a new item tells no one, unless the merge finds it changes what a used name resolves to)`);
   const users = [...tell.byItem.keys()];
-  if (users.length) {
-    L.push(`  would tell, by the items they use (${users.length}): ${cut(users.map((u) => `${u} (${cut(tell.byItem.get(u), 3)})`))}`);
-    if (changed.some((c) => c.words.every((w) => ['accepts more', 'cannot stand in', 'hands back differently', 'may now be missing'].includes(w)))) {
-      L.push('  a change to stated types alone tells only a user whose uses no longer type-check against them (notify asks the type checker)');
-    }
-  } else if (changed.length) L.push('  no later module\'s uses name a changed item');
+  if (users.length) L.push(`  would tell, by the items they use (${users.length}): ${cut(users.map((u) => `${u} (${cut(tell.byItem.get(u), 3)})`))}`);
+  else if (changed.length) L.push('  no later module\'s uses name a changed item');
   const anyUsers = [...tell.any.keys()];
   if (anyUsers.length) L.push(`  told of any change to ${module}'s files (${anyUsers.length}): ${cut(anyUsers.map((u) => `${u} (${cut(tell.any.get(u), 3)})`))}`);
-  if (tell.acceptsMoreOnly) L.push('  a change that only widens the kinds of what is already accepted tells no place outside the standard and no order fault (one reading its files by path or starting its program still hears); a change of meaning the pull request declares tells them still');
   for (const l of L) ctx.log(l);
   return { changed, added, tell, source, ms };
 }

@@ -14,17 +14,17 @@ import { LINE_MAX, cutLine, describe, noticeSummary, noticeTextLines } from './n
 import { check } from './notice/check.mjs';
 import { relatedList } from './notice/related.mjs';
 import { parseBlock } from './github.mjs';
-import { jobBlockBodies, writeJobBlock, writeNotice } from './noticecomments.mjs';
-import { JOB, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, jobRecordOf, meaningsOf, untried } from './round.mjs';
-import { jobNotices, noticeSeq, noticesUnanswered, testRecordOf } from './testrecord.mjs';
+import { jobBlockBody, writeJobBlock } from './noticecomments.mjs';
+import { JOB, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, meaningsOf, untried } from './round.mjs';
+import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { recordStore } from './recordstore.mjs';
 import { isUsesPath, usesPath } from './usesfile.mjs';
 import { loadConfig, readAt } from './config.mjs';
-import { sendNotices } from './jobevents.mjs';
+import { sendArrived } from './jobevents.mjs';
 import { checkoutAt, clearUses, fillSide, fillSides, storeMode, usesReader } from './usesread.mjs';
 import { moduleDigests, sendRecord } from './ifacestore.mjs';
 import { answerBudget, answerReady, answerer, sweepWaiting, takeSweepLock } from './noticeanswer.mjs';
-import { answersNotices, blockReasons, guardReason, jobView, noticeHeads, pointer, sendCarried, sendCleared, sendReasons, storeJob, storeNotices } from './noticestore.mjs';
+import { LINE_CHARS, answersNotices, jobView, noticeEntry, sendCarried, storeJob } from './noticestore.mjs';
 import { base as serviceBase, notRecorded, serviceView } from './stateservice.mjs';
 import { fail, git, run } from './util.mjs';
 import * as times from './times.mjs';
@@ -249,82 +249,25 @@ export function readerOf(dirB, dirA, mods, n, named, sameAs, mayTell, { apart = 
   return { facts, notices, close };
 }
 
-// A notice reaches an open job at once (design part 2, section 7; build text 1b, command 11): for each told user with
-// an open job pull request into the tranche branch, blocked or not, the notice goes into its job block, edited in
-// place: its work line, its reasons added to `uses`, `notice_seq` one higher (a test record made before it no longer
-// stands), and `notices` naming it by provider and merged pull request. The block's kind stays as it is. Also:
-// - no repeats: a told user whose job pull request, open, merged, or closed with its nothing-to-change record, already
-//   names the notice in its block's `notices` has it; nothing more is written for it (a plain close answered nothing, and
-//   `close` put its notices back in the waiting work: the owner's decision of 11 December 2026). A job merged or closed so
-//   has it only where its tests, or its record, answered it (endedAnswers): one that reached it while merge waited did not;
-// - a job block stays under the size of one comment, and the notice always goes in: its reasons lose their before and
-//   after, then the block's earlier ones too, and where they still do not fit they spill into further comments on the
-//   job's pull request (noticecomments.mjs jobBlockBodies), never collapsing to the whole module's tests;
-// - a job merged or closed while its block was written did not carry the notice: the block is put back as it was, and
-//   the user counts as having no open job.
-// Returns the told users with no open job, whose notices wait for their next job. `prs` are the pull requests into the
-// tranche branch, read once by notify.
-function toOpenJobs(ctx, base, told, n, mergedAt, prs, sets = null) {
+// A told module with an open job pull request into the tranche branch, where the store does not count notices (build text 1b,
+// command 6): the notice goes into its job block, edited in place: its work line, the notice's entry in `notices`, and
+// `notice_seq` one higher (a test record made before it no longer stands). A block that names the notice already holds it.
+// A job merged or closed while its block was written did not carry the notice: the block is put back as it was, and the
+// module counts as having no open job. Returns the told modules with no open job, whose notices wait for their next job.
+// `prs` are the pull requests into the tranche branch, where read already.
+function toOpenJobs(ctx, base, told, n, prs) {
   if (!base || base === 'main') return told;
-  // Every job pull request into the tranche branch that was still open when the merge was made.
-  const jobs = (prs ?? ctx.gh.allPRs(ctx.slug, base)).filter((p) => p.base?.ref === base && JOB.test(p.head?.ref || '')
-    && (p.state === 'open' || !mergedAt || !p.closed_at || p.closed_at >= mergedAt));
-  const comments = new Map();
-  const commentsOf = (pr) => {
-    if (!comments.has(pr.number)) comments.set(pr.number, ctx.gh.comments(ctx.slug, pr.number));
-    return comments.get(pr.number);
-  };
-  const blockOf = (pr) => jobBlockOf(commentsOf(pr));
-  const names = (b, t) => (Array.isArray(b?.data.notices) ? b.data.notices : []).some((x) => x.from === t.from && Number(x.merged) === n);
+  const jobs = (prs ?? ctx.gh.allPRs(ctx.slug, base)).filter((p) => p.base?.ref === base && p.state === 'open' && JOB.test(p.head?.ref || ''));
   const rest = [];
   for (const t of told) {
-    const mine = jobs.filter((p) => p.head.ref.match(JOB)[1] === t.module).sort((a, b) => Number(b.head.ref.match(JOB)[2]) - Number(a.head.ref.match(JOB)[2]));
-    // A block that names the notice in `notices`, or in its work lines (a told job opened from waiting work, before
-    // `open` wrote `notices`), holds it, whatever the pull request's state.
-    const holds = (p) => p.state === 'open' || !!p.merged_at || !!jobRecordOf(commentsOf(p))?.data?.nothing_to_change;
-    const naming = mine.filter((p) => holds(p) && (names(blockOf(p), t) || (blockOf(p)?.data.work || []).includes(workLine(t))));
-    const holder = naming.find((p) => p.state === 'open' || endedAnswers(commentsOf(p), t, n));
-    if (!holder) for (const p of naming) unanswered(ctx, t, n, p.number, p.merged_at ? 'merged' : 'closed');
-    if (holder) {
-      if (sets && holder.state === 'open') {
-        const hb = blockOf(holder);
-        const mine = storeNotices(hb?.data).find((x) => x.from === t.from && Number(x.merged) === n);
-        const set = sets.get(`${t.from}:${t.module}`);
-        // The open job's block names another set than the one now standing (this run told the merge differently, or the
-        // set it named was copied from cut comments): the pointer is rewritten to the standing set, and, as the reasons
-        // differ, the notice count rises by one, so a pass recorded for the earlier reasons no longer stands for these.
-        if (mine && set && mine.digest !== set.digest) {
-          // the entry names its count, so merge tells which notice a pass before it did not answer (testrecord.mjs)
-          const entry = { ...pointer(t.from, n, set), seq: noticeSeq(hb.data) + 1 };
-          const data = { ...hb.data, notice_seq: noticeSeq(hb.data) + 1, notices: hb.data.notices.map((x) => (x === mine ? entry : x)) };
-          const { uses: heldUses, ...rest } = data;
-          const undo = writeJobBlock(ctx.gh, ctx.slug, holder.number, jobBlockBodies((uses) => ({ ...rest, uses }), hb.words, heldUses || [], []).bodies, commentsOf(holder));
-          comments.delete(holder.number);
-          const now = ctx.gh.getPR(ctx.slug, holder.number);
-          if (!now || now.state !== 'open' || now.merged_at) { undo(); continue; }
-          sendCarried(ctx, holder.number, t.module, [entry], { did: `named the standing reasons from ${t.from} in the job block of pull request ${holder.number}` });
-          ctx.log(`message the job of ${t.module} (pull request ${holder.number}): the reasons of the notice from ${t.from} (pull request ${n}) changed (${mine.reasons} before, ${set.reasons} now); it runs p4 test again`);
-          continue;
-        }
-        // a run made again tells the store once more which job carries the set (the first run may not have recorded it)
-        if (mine) sendCarried(ctx, holder.number, t.module, [mine]);
-      }
-      ctx.log(`the job of ${t.module} (pull request ${holder.number}${holder.state === 'open' ? '' : `, ${holder.merged_at ? 'merged' : 'closed'}`}) holds the notice from ${t.from} (pull request ${n}) already`);
-      continue;
-    }
-    const pr = mine.find((p) => p.state === 'open');
+    const pr = jobs.filter((p) => p.head.ref.match(JOB)[1] === t.module).sort((a, b) => Number(b.head.ref.match(JOB)[2]) - Number(a.head.ref.match(JOB)[2]))[0];
     if (!pr) { rest.push(t); continue; }
-    const b = blockOf(pr);
+    const comments = ctx.gh.comments(ctx.slug, pr.number);
+    const b = jobBlockOf(comments);
     if (!b) { ctx.log(`pull request ${pr.number} of ${t.module} has no job block; the notice from ${t.from} waits for its next job`); rest.push(t); continue; }
-    const { data, words } = b;
-    // Store form: the block names the notice's set by a pointer and holds one guard reason for it, none of its reasons.
-    const set = sets?.get(`${t.from}:${t.module}`);
-    const entry = set ? pointer(t.from, n, set) : { from: t.from, merged: n };
-    const dataWith = (uses) => ({ ...data, work: [...(data.work || []), workLine(t)], uses, notice_seq: noticeSeq(data) + 1, notices: [...(data.notices || []), entry] });
-    const { bodies, cut, spilled } = jobBlockBodies(dataWith, words, data.uses || [], set ? [guardReason(t.from)] : t.uses || []);
-    const undo = writeJobBlock(ctx.gh, ctx.slug, pr.number, bodies, commentsOf(pr));
-    comments.delete(pr.number);
-    // A job merged or closed meanwhile ran its tests without the notice: its block is put back, and the notice waits.
+    if ((b.data.notices || []).some((x) => x.from === t.from && Number(x.merged) === n)) { ctx.log(`the job of ${t.module} (pull request ${pr.number}) holds the notice from ${t.from} (pull request ${n}) already`); continue; }
+    const data = { ...b.data, work: [...(b.data.work || []), workLine(t)], notice_seq: noticeSeq(b.data) + 1, notices: [...(b.data.notices || []), noticeEntry(t)] };
+    const undo = writeJobBlock(ctx.gh, ctx.slug, pr.number, jobBlockBody(data, b.words), comments);
     const now = ctx.gh.getPR(ctx.slug, pr.number);
     if (!now || now.state !== 'open' || now.merged_at) {
       undo();
@@ -332,42 +275,17 @@ function toOpenJobs(ctx, base, told, n, mergedAt, prs, sets = null) {
       rest.push(t);
       continue;
     }
-    if (set) sendCarried(ctx, pr.number, t.module, [entry], { did: `wrote the notice from ${t.from} into the job block of pull request ${pr.number}` });
-    // `cut` and `spilled` are the whole block's: in the store form the notice's own reasons are in the store, and what was
-    // shortened or spilled is the block's earlier reasons, held inline (civicsmith doorbell, pull request 2240)
-    const fitted = set
-      ? (cut || spilled ? `; its reasons are in the store, and the block's earlier reasons, held in it, were ${[cut ? 'shortened to fit it' : '', spilled ? `spilled into ${spilled} further comment(s) on its pull request` : ''].filter(Boolean).join(' and ')}` : '')
-      : `${cut ? ' (its reasons shortened to fit the job block)' : ''}${spilled ? `; its reasons go on in ${spilled} further comment(s) on its pull request` : ''}`;
-    ctx.log(`message the job of ${t.module} (pull request ${pr.number}): a notice from ${t.from} reached it${fitted}`);
+    ctx.log(`message the job of ${t.module} (pull request ${pr.number}): a notice from ${t.from} reached it: ${t.line}`);
   }
   return rest;
 }
 
-// Whether a job that ended (merged, or closed finding nothing to change), its pull request's `comments`, answered the notice
-// from `t.from` of merge `n`: its block names it and its tests or its record answered it (testrecord.mjs noticesUnanswered);
-// or, one the store alone counted (above the block's count), its tests or its record answered a count above the block's.
-function endedAnswers(comments, t, n) {
-  const block = jobBlockOf(comments)?.data;
-  const record = testRecordOf(comments)?.data;
-  const jr = jobRecordOf(comments)?.data;
-  const it = (x) => x.from === t.from && Number(x.merged) === n;
-  if (jobNotices(block).some(it)) return !noticesUnanswered(record, block, jr).some(it);
-  return Math.max(Number(record?.notice_seq) || 0, Number(jr?.notice_needs_no_change?.notice_seq) || 0) > noticeSeq(block);
-}
-const unanswered = (ctx, t, n, job, how) => ctx.log(`the job of ${t.module} (pull request ${job}, ${how}) did not answer the notice from ${t.from} (pull request ${n}): its tests ran before the notice reached it, so it does not hold it`);
-
-// Where the store counts an open job's notices (noticestore.mjs answersNotices; process/research/notice-answer-design-12dec.md
-// §2, §3): no job block is edited. `held(t)` is the store's head of the told module's set, read once before any set was sent
-// (noticeHeads), and `states` the store's build states with each module's open job (GET /build-states?open_job=on):
-// - a told module whose open job carries the notice already (`open` copied it from waiting work, or a run before told it) is
-//   not told again; where this run's set differs from the one the store held, the job's count rises by one and it is messaged,
-//   as its recorded pass no longer stands for these reasons;
-// - a told module with an open job: `notice.carried {job, module, notices: [pointer], seq}`, `seq` one above the job's count
-//   (the store's, or, where the store counts none yet, its block's: a job opened before the store counted); a carry the store
-//   does not take (the job ended meanwhile) leaves the module with no open job. On GitHub it reads at most that block.
-// Returns the told users with no open job, whose notices wait for their next job.
-function toOpenJobsInStore(ctx, base, told, n, sets, held, states) {
-  if (!base || base === 'main' || !states) return told;
+// Where the store counts an open job's notices (noticestore.mjs answersNotices): no job block is edited. `states` are the
+// store's build states with each module's open job (GET /build-states?open_job=on). Each told module with an open job:
+// `notice.carried {job, module, notices: [the entry], seq}`, `seq` one above the job's count (the store's, or, where the store
+// counts none yet, its block's). A carry the store does not take (the job ended meanwhile) leaves the module with no open job.
+// Returns the told modules with no open job.
+function toOpenJobsInStore(ctx, told, n, states) {
   const cfg = loadConfig(ctx.root) || {};
   const counts = new Map();
   const countOf = (job) => {
@@ -379,24 +297,12 @@ function toOpenJobsInStore(ctx, base, told, n, sets, held, states) {
   };
   const rest = [];
   for (const t of told) {
-    const h = held(t);
-    const set = sets.get(`${t.from}:${t.module}`);
-    if (h?.carrier === 'open') {
-      const job = h.carrier_job;
-      if (set && h.digest && !h.retired && h.digest !== set.digest) {
-        const seq = countOf(job) + 1;
-        sendCarried(ctx, job, t.module, [pointer(t.from, n, set)], { seq, did: `named the standing reasons from ${t.from} for pull request ${job}` });
-        counts.set(job, seq);
-        ctx.log(`message the job of ${t.module} (pull request ${job}): the reasons of the notice from ${t.from} (pull request ${n}) changed (${h.count} before, ${set.reasons} now); it runs p4 test again`);
-      } else ctx.log(`the job of ${t.module} (pull request ${job}) holds the notice from ${t.from} (pull request ${n}) already`);
-      continue;
-    }
-    const job = states[t.module]?.open_job;
-    if (!job || !set) { rest.push(t); continue; }
+    const job = states?.[t.module]?.open_job;
+    if (!job) { rest.push(t); continue; }
     const seq = countOf(job) + 1;
-    sendCarried(ctx, job, t.module, [pointer(t.from, n, set)], { seq, did: `told pull request ${job} of the notice from ${t.from}` });
+    sendCarried(ctx, job, t.module, [t], { seq, did: `told pull request ${job} of the notice from ${t.from}` });
     const now = storeJob(ctx, cfg, job);
-    // GitHub's state too: a job GitHub merged before the store records it took the carry, and merge may have read before it
+    // GitHub's state too: a job GitHub merged before the store records it took the carry
     const gp = ctx.gh.getPR(ctx.slug, job);
     if (now.state !== 'open' || !(now.notices || []).some((x) => x.from === t.from && Number(x.merged) === n) || gp?.state !== 'open' || gp?.merged_at) {
       ctx.log(`the job of ${t.module} (pull request ${job}) ended while the notice from ${t.from} was told it; it waits for its next job`);
@@ -404,7 +310,7 @@ function toOpenJobsInStore(ctx, base, told, n, sets, held, states) {
       continue;
     }
     counts.set(job, seq);
-    ctx.log(`message the job of ${t.module} (pull request ${job}): a notice from ${t.from} reached it; its reasons are in the store (notice ${seq})`);
+    ctx.log(`message the job of ${t.module} (pull request ${job}): a notice from ${t.from} reached it (notice ${seq}): ${t.line}`);
   }
   return rest;
 }
@@ -436,21 +342,40 @@ export function mergeParent(root, after) {
   return git(['rev-parse', `${after}^1`], { cwd: root });
 }
 
+/** A reason of a notice in a few words: the item and what changed, or the kind of place that heard of it. */
+const briefOf = (r) => (r.item ? `${r.module} ${r.item}: ${r.changes.join(', ')}`
+  : `${r.module}: ${r.outside ? `a place outside the standard, ${r.outside}` : r.orderFault ? `an order fault, ${r.orderFault}` : r.mock ? `a mock of ${r.mock}` : 'no uses file'}`);
+
 /**
- * The notices of the merge of pull request `n` (`pr`, merged), worked out and nothing written: no job block, notice comment,
- * waiting-work record or store event (notifyCmd writes them; `uses verify` works a merge's notices out from the files and
- * from the store and compares them). Reads GitHub (the pull request's comments, once; the pull requests into the tranche
- * branch, save where the store counts notices and says which modules converted) and git, and the uses data as usesread.mjs
- * says. `answers` and `states` (the store's build states, each module's open job named) where the store counts notices. Returns { told: [{ module, kind, from, merged, uses }], tranche, prs,
- * conversion, records }: `conversion` ({ module }) where the merge is a conversion's, which tells no one; `records` each read
- * module's interface record after the merge ({ module, record }, notice/iface.mjs), for notifyCmd to send.
+ * The notice rows of one changed module's report (notice.mjs notice): for each told module, the items of the provider it uses
+ * that changed (an item of another module, as a name that now resolves through it, written `<module> <item>`), and one line of
+ * what changed.
+ */
+function rowsOf(from, n, report) {
+  return report.told.map((t) => {
+    const items = [...new Set(t.reasons.filter((r) => r.item).map((r) => (r.module === from ? r.item : `${r.module} ${r.item}`)))];
+    const line = [...new Set(t.reasons.map(briefOf))].join('; ');
+    return { module: t.user, kind: 'notice', from, merged: n, items, line: line.length > LINE_CHARS ? `${line.slice(0, LINE_CHARS - 1)}…` : line };
+  });
+}
+
+/**
+ * The notices of the merge of pull request `n` (`pr`, merged), worked out and nothing written: no job block, waiting-work
+ * record or store event (writeNotices writes them; `uses verify` works a merge's notices out from the files and from the store
+ * and compares them). Reads GitHub (the pull request's comments, once; the pull requests into the tranche branch, save where
+ * the store counts notices and says which modules converted) and git, and the uses data as usesread.mjs says. `answers` and
+ * `states` (the store's build states, each module's open job named) where the store counts notices. Returns { told: [{ module,
+ * kind, from, merged, items, line }], tranche, prs, conversion, records }: `conversion` ({ module }) where the merge is a
+ * conversion's, which tells no one; `records` each read module's interface record after the merge ({ module, record },
+ * notice/iface.mjs), for the store. `sides` ({ dirB, dirA }), where given, are the product written out at the merge's first
+ * parent and at the merge commit already (merge writes them once for the store's uses and the notice); they are left.
  * `usesAtTip` (a commit; `uses verify` alone, for a merge whose notify is done, so the store keeps no set it replaced): the
  * users' uses are read on both sides as they stand at that commit, while the changed modules' items are still read from the
  * code at the merge's two commits. Read from the files, both folders hold git's uses files at that commit, every one read; read
  * from the store (store mode), the sides already hold the current sets, which are the tip's, as the merge replaced none the
  * store still keeps. So the two ways differ only in where the uses data is read from.
  */
-export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
+export function mergeNotices(ctx, n, pr, { usesAtTip = null, sides = null } = {}) {
   const after = pr.merge_commit_sha;
   const before = mergeParent(ctx.root, after);
   // A conversion's merge tells no one (the owner's decision, 26 Nov 2026; design part 2, section 7): it changes no
@@ -470,12 +395,8 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
     if (untoldOf.length) ctx.log(`pull request ${n} declares a change of meaning of ${untoldOf.map((x) => `${x.item} (${x.line || '-'})`).join(', ')}: no one was told of ${untoldOf.length === 1 ? 'it' : 'them'}, as a conversion's merge tells no one. ARCH places ${untoldOf.length === 1 ? 'it' : 'them'}.`);
     return { told: [], tranche: null, prs: null, conversion: { module } };
   }
-  // Where the store counts an open job's notices, it also says which modules have had their conversion and which have an open
-  // job (GET /build-states?open_job=on, read once): GitHub's pull requests and the merged jobs' comments are not read.
-  // (a store that cannot be asked fails the command as the reasons' send would, before anything is read or written)
-  let answers;
-  try { answers = answersNotices(ctx); } catch (e) { throw notRecorded(`the reasons of the notices of pull request ${n}`, e); }
-  const base = tempBase();
+  let answers = false;
+  const base = sides ? null : tempBase();
   let told = [];
   let tranche = null;
   let prs = null;
@@ -489,44 +410,13 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
     // changed file names alone; only when one changed, or an item's meaning was named or declared, is the code read: the
     // changed module's items' means before and after, and only where one changed, the later modules' uses files (build
     // text 1b, command 11).
-    const dirB = writeOut(ctx.root, before, base);
-    const dirA = writeOut(ctx.root, after, base);
+    const dirB = sides?.dirB ?? writeOut(ctx.root, before, base);
+    const dirA = sides?.dirA ?? writeOut(ctx.root, after, base);
     const tipFiles = usesAtTip && !storeMode(ctx);
     if (tipFiles) for (const dir of [dirB, dirA]) putUsesAt(ctx.root, dir, usesAtTip);
     const treeB = loadTree(dirB), treeA = loadTree(dirA);
     times.mark('both sides written out');
     tranche = treeA.cfg.tranche_branch;
-    // A module whose conversion has not merged into the tranche branch is told of nothing (the owner's decision A, 27 Nov
-    // 2026). The pull requests into the tranche branch are read once: only a module with a merged job may have had its
-    // conversion; those that are told are then looked at one by one (hasConverted).
-    if (tranche && tranche !== 'main' && answers) {
-      states = serviceView(loadConfig(ctx.root) || {}, 'build-states', { open_job: true }, ctx.serviceCall ? { call: ctx.serviceCall } : {}) || {};
-      // a module the store declares is converted unless it holds it needs-conversion (as round.mjs reads it); one it does not
-      // declare is looked at on GitHub, only where it is told
-      let gh = null;
-      const onGitHub = (m) => {
-        if (!gh) {
-          const all = ctx.gh.allPRs(ctx.slug, tranche);
-          const jobPRs = all.filter((p) => p.base?.ref === tranche);
-          gh = { jobPRs, dropAt: dropMergedAt(all), blockOf: (k) => jobBlockOf(ctx.gh.comments(ctx.slug, k))?.data ?? null };
-        }
-        return hasConverted(gh.jobPRs, gh.blockOf, m, gh.dropAt);
-      };
-      const held = (m) => states[m]?.build_state;
-      mayTell = treeA.modules.map((m) => m.id).filter((m) => !held(m) || held(m) !== 'needs-conversion');
-      const yes = new Map();
-      isConverted = (m) => { if (!yes.has(m)) yes.set(m, held(m) ? held(m) !== 'needs-conversion' : onGitHub(m)); return yes.get(m); };
-    } else if (tranche && tranche !== 'main') {
-      prs = ctx.gh.allPRs(ctx.slug, tranche);
-      const jobPRs = prs.filter((p) => p.base?.ref === tranche);
-      const dropAt = dropMergedAt(prs);
-      mayTell = [...new Set(jobPRs.filter((p) => p.merged_at).map((p) => p.head?.ref?.match(JOB)?.[1]).filter(Boolean))];
-      const blocks = new Map();
-      const blockOf = (k) => { if (!blocks.has(k)) blocks.set(k, jobBlockOf(ctx.gh.comments(ctx.slug, k))?.data ?? null); return blocks.get(k); };
-      const yes = new Map();
-      isConverted = (m) => { if (!yes.has(m)) yes.set(m, hasConverted(jobPRs, blockOf, m, dropAt)); return yes.get(m); };
-    }
-    times.mark("the tranche's pull requests");
     // The told modules that may have had their conversion are looked at one by one; one with no merged conversion is
     // left untold too.
     const settle = (r, toldOf) => {
@@ -567,6 +457,41 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
       if (!told.length) ctx.log('No item changed. Nobody is told.');
     } else {
       readerNote(ctx, treeA);
+      // Where the store counts an open job's notices, it also says which modules have had their conversion and which have an open
+      // job (GET /build-states?open_job=on, read once): GitHub's pull requests and the merged jobs' comments are not read.
+      // (a store that cannot be asked fails the command, before anything is written)
+      try { answers = answersNotices(ctx); } catch (e) { throw notRecorded(`the notices of pull request ${n}`, e); }
+      // A module whose conversion has not merged into the tranche branch is told of nothing (the owner's decision A, 27 Nov
+      // 2026). The pull requests into the tranche branch are read once: only a module with a merged job may have had its
+      // conversion; those that are told are then looked at one by one (hasConverted).
+      if (tranche && tranche !== 'main' && answers) {
+        states = serviceView(loadConfig(ctx.root) || {}, 'build-states', { open_job: true }, ctx.serviceCall ? { call: ctx.serviceCall } : {}) || {};
+        // a module the store declares is converted unless it holds it needs-conversion (as round.mjs reads it); one it does not
+        // declare is looked at on GitHub, only where it is told
+        let gh = null;
+        const onGitHub = (m) => {
+          if (!gh) {
+            const all = ctx.gh.allPRs(ctx.slug, tranche);
+            const jobPRs = all.filter((p) => p.base?.ref === tranche);
+            gh = { jobPRs, dropAt: dropMergedAt(all), blockOf: (k) => jobBlockOf(ctx.gh.comments(ctx.slug, k))?.data ?? null };
+          }
+          return hasConverted(gh.jobPRs, gh.blockOf, m, gh.dropAt);
+        };
+        const held = (m) => states[m]?.build_state;
+        mayTell = treeA.modules.map((m) => m.id).filter((m) => !held(m) || held(m) !== 'needs-conversion');
+        const yes = new Map();
+        isConverted = (m) => { if (!yes.has(m)) yes.set(m, held(m) ? held(m) !== 'needs-conversion' : onGitHub(m)); return yes.get(m); };
+      } else if (tranche && tranche !== 'main') {
+        prs = ctx.gh.allPRs(ctx.slug, tranche);
+        const jobPRs = prs.filter((p) => p.base?.ref === tranche);
+        const dropAt = dropMergedAt(prs);
+        mayTell = [...new Set(jobPRs.filter((p) => p.merged_at).map((p) => p.head?.ref?.match(JOB)?.[1]).filter(Boolean))];
+        const blocks = new Map();
+        const blockOf = (k) => { if (!blocks.has(k)) blocks.set(k, jobBlockOf(ctx.gh.comments(ctx.slug, k))?.data ?? null); return blocks.get(k); };
+        const yes = new Map();
+        isConverted = (m) => { if (!yes.has(m)) yes.set(m, hasConverted(jobPRs, blockOf, m, dropAt)); return yes.get(m); };
+      }
+      times.mark("the tranche's pull requests");
       const read = mods.filter((m) => treeB.byId.has(m));
       // On the service backend the notices read the uses of only the modules whose rows name a changed module (the store's
       // targeted index, Decision C; usesread.mjs fillSides), put together from the store's rows where it holds the uses file
@@ -605,7 +530,7 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
         const r = reports.get(m);
         if (settle(r, (t) => t.user)) r.summary = noticeSummary(r);
         for (const line of noticeTextLines(r)) ctx.log(line); // line by line, each cut (notice.mjs cutLine)
-        for (const t of r.told) told.push({ module: t.user, kind: 'notice', from: m, merged: n, uses: t.reasons });
+        told.push(...rowsOf(m, n, r));
       }
     }
     // The whole-tests exception (design part 2, section 7): a merge does not tell a module whose code or tests it changed
@@ -632,8 +557,8 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
       ctx.log(`${names.length} module(s) left untold, as their conversion has not merged: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ` and ${names.length - 10} more` : ''}`);
     }
   } finally {
-    rmSync(base, { recursive: true, force: true });
-    times.mark('who is told settled, the folders removed');
+    if (base) rmSync(base, { recursive: true, force: true });
+    times.mark('who is told settled');
   }
   return { told, tranche, prs, conversion: null, records, answers, states };
 }
@@ -648,25 +573,21 @@ function sendRecords(ctx, pr, records) {
   for (const r of records) sendRecord(ctx, cfg, { module: r.module, digest: digests.get(r.module), commit: pr.merge_commit_sha, record: r.record });
 }
 
-// 11. notify <pr>: for a merged pull request, the notice for each module whose files the merge changed, in module
-// order. Where the product's store takes a notice's reasons they go there, and the open job's block, or with no open job the
-// waiting-work entry, names their set (noticestore.mjs). Otherwise each told user's reasons go into its open job's block, or,
-// with no open job, into the notice comments on the merged pull request (noticecomments.mjs), and the waiting-work record
-// only names the notice, for the module's next job (build text 1b, command 11). Where the store counts an open job's notices,
-// a told module whose open job is ready with a standing pass is answered in the store by its related tests on its head merged
-// into the tranche's newest commit, and told only where they do not pass; one with no open job is tested by no run of this
-// command: its waiting-work entry is marked untried, and `notify --sweep` tries it (noticeanswer.mjs).
-export function notifyCmd(ctx, n) {
-  // Where the run's time went is said last, on standard error, whether it ends well or fails (times.mjs): the timer only
-  // watches. A run killed by a signal says nothing: the command works without a pause in which a signal could be heard
-  // (P4_TIMES=live says each part as it ends).
+/**
+ * The notice of the merge of pull request `n` (`pr`, merged), worked out and written (build text 1b, command 6): `merge` runs
+ * it before it returns, and `notify <pr>` runs it again where ARCH re-sends a provider's notice. Where the run's time went is
+ * said last, on standard error, whether it ends well or fails (times.mjs). `sides` as mergeNotices takes them.
+ */
+export function noticeOfMerge(ctx, n, pr, { sides = null } = {}) {
   times.begin({ say: ctx.timesTo });
   // the answering of a ready job's notice in the store (noticeanswer.mjs): one budget for the run
   const run = { answerer: null, work: null, states: null };
   try {
-    const code = notifyRun(ctx, n, run);
+    const worked = mergeNotices(ctx, n, pr, { sides });
+    run.states = worked.states ?? null;
+    writeNotices(ctx, n, pr, worked, run);
     sweepPrompt(ctx, run);
-    return code;
+    return 0;
   } catch (e) {
     times.mark('up to the failure');
     throw e;
@@ -677,10 +598,17 @@ export function notifyCmd(ctx, n) {
   }
 }
 
-// What ARCH does next, as the lines `message the job of …` are, said last by every run: where the waiting work holds a notice
-// that waits untried for a module with no open job, how many such modules, and the pass that tries them. `run.work` is the
-// waiting work as this run wrote it and `run.states` the store's build states it read, where it did; else each is read here.
-// A store that cannot say is no reason to fail a run whose work is recorded: the line is then left out.
+// 11. notify <pr>: that merge's notice written again, as merge writes it (command 6).
+export function notifyCmd(ctx, n) {
+  const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
+  if (!pr.merged_at || !pr.merge_commit_sha) fail(`pull request ${n} is not merged`);
+  return noticeOfMerge(ctx, n, pr);
+}
+
+// What ARCH does next, as the lines `message the job of …` are, said last: where the waiting work holds a notice that waits
+// untried for a module with no open job, how many such modules, and the pass that tries them. `run.work` is the waiting work as
+// this run wrote it and `run.states` the store's build states it read, where it did; else each is read here. A store that
+// cannot say is no reason to fail a run whose work is recorded: the line is then left out.
 function sweepPrompt(ctx, run) {
   try {
     const cfg = loadConfig(ctx.root) || {};
@@ -689,15 +617,15 @@ function sweepPrompt(ctx, run) {
     const held = (Array.isArray(work) ? work : []).filter(untried);
     if (!held.length) return;
     const states = run.states ?? (serviceView(cfg, 'build-states', { open_job: true }, ctx.serviceCall ? { call: ctx.serviceCall } : {}) || {});
-    const n = new Set(held.filter((w) => !states[w.module]?.open_job).map((w) => w.module)).size;
-    if (n) ctx.log(`${n} told module(s) wait to be tried: run p4 notify --sweep (in the background, unless one is running)`);
+    const k = new Set(held.filter((w) => !states[w.module]?.open_job).map((w) => w.module)).size;
+    if (k) ctx.log(`${k} told module(s) wait to be tried: run p4 notify --sweep (in the background, unless one is running)`);
   } catch { /* the line is left out */ }
 }
 
 // 11. notify --sweep: one pass over the told modules that wait to be tried (noticeanswer.mjs sweepWaiting): each module with
-// waiting notices in the store form and no open job has its related tests run once on the tranche's newest commit, for all its
-// waiting notices, within one budget for the pass. One pass at a time on a machine (takeSweepLock); a `notify <pr>` may run
-// beside it. Prints, in a few lines, how many modules it tried, answered and failed, and how many still wait.
+// waiting notices and no open job has its related tests run once on the tranche's newest commit, for all its waiting notices,
+// within one budget for the pass. One pass at a time on a machine (takeSweepLock); a merge may run beside it. Prints, in a few
+// lines, how many modules it tried, answered and failed, and how many still wait.
 export function notifySweepCmd(ctx) {
   const cfg = loadConfig(ctx.root) || {};
   const tranche = cfg.tranche_branch;
@@ -727,173 +655,85 @@ export function notifySweepCmd(ctx) {
   }
 }
 
-function notifyRun(ctx, n, run = {}) {
-  const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
-  if (!pr.merged_at || !pr.merge_commit_sha) fail(`pull request ${n} is not merged`);
-  const worked = mergeNotices(ctx, n, pr);
-  // a conversion's merge clears the notices waiting for its module (mergeNotices says why), and tells no one
+/**
+ * The notice of merge `n` written (`worked`: mergeNotices' answer). A conversion's merge clears the notices waiting for its
+ * module. Otherwise, each told module:
+ * - where the store counts notices: one with an open job that holds the notice already is not told again; one whose open job
+ *   is ready with a standing pass has the notice's related tests run on its head merged into the tranche's newest commit, and
+ *   a pass answers it in the store (noticeanswer.mjs answerReady); any other open job carries it (toOpenJobsInStore); one with
+ *   no open job gets a waiting-work entry marked untried, which `notify --sweep` tries;
+ * - with no such store: its open job's block names it (toOpenJobs); else a waiting-work entry, its next job's work.
+ * The store hears `notice.arrived` for each told module but one answered, one whose job held it already, and one that waits
+ * untried; then each changed module's interface record after the merge.
+ */
+function writeNotices(ctx, n, pr, worked, run) {
   if (worked.conversion) {
-    if (worked.conversion.module) clearNotices(ctx, worked.conversion.module, n, pr.merged_at);
+    if (worked.conversion.module) clearNotices(ctx, worked.conversion.module, n);
     times.mark('waiting work');
-    return 0;
+    return;
   }
-  const { tranche, prs } = worked;
-  run.states = worked.states ?? null;
-  let { told } = worked;
-  // the told modules with no open job that wait untried (the store form that counts notices, on a tranche branch)
+  const { tranche, states } = worked;
+  const onTranche = !!tranche && tranche !== 'main';
+  let told = worked.told;
+  let arrived = told;
   let waits = new Set();
-  // The store's side of the fan-out (build-plan redesign PR 4): each told user as a notice.arrived with its items and places,
-  // then notify.done for the merge — a no-op where no state service is configured; not recorded, the command fails
-  // (jobevents.mjs). Sent last, once the job blocks and the waiting work are written, so the store holds the fan-out owed
-  // until all of it is recorded; a re-run sends every told user again under the same keys.
-  let all = told;
-  const done = () => { sendNotices(ctx, n, all); sendRecords(ctx, pr, worked.records); times.mark("the store's events"); return 0; };
-  if (!told.length) return done();
-  let sets;
-  if (worked.answers) {
-    // Where the store counts an open job's notices: who needs a set is settled from one read of what the store holds of the
-    // merge, before any is sent (process/research/notice-answer-design-12dec.md §3): a notice answered in the store is not told
-    // again (no notice.arrived); one carried by a job that merged, or closed finding nothing to change, has its answer, and its
-    // set, retired, is not sent again.
-    const heads = noticeHeads(ctx, n);
-    const held = (t) => heads.sets.get(`${t.from}:${t.module}`);
-    const answered = told.filter((t) => held(t)?.answered);
-    for (const t of answered) ctx.log(`${t.module} answered the notice from ${t.from} (pull request ${n}) already, in the store`);
-    told = told.filter((t) => !answered.includes(t));
-    all = told;
-    // A carrier that ended holds it only where its tests, or its record, answered it (endedAnswers, read on GitHub).
-    const ended = (h) => h && (h.carrier === 'merged' || (h.carrier === 'closed' && h.carrier_nothing_to_change));
-    const answeredBy = new Map();
+  if (told.length && worked.answers) {
+    const cfg = loadConfig(ctx.root) || {};
+    const jobs = new Map();
     const holds = (t) => {
-      const h = held(t);
-      if (!ended(h)) return false;
-      const k = h.carrier_job;
-      if (!answeredBy.has(k)) answeredBy.set(k, ctx.gh.comments(ctx.slug, k));
-      if (endedAnswers(answeredBy.get(k), t, n)) return true;
-      unanswered(ctx, t, n, k, h.carrier);
-      return false;
+      const job = states?.[t.module]?.open_job;
+      if (!job) return false;
+      if (!jobs.has(job)) jobs.set(job, storeJob(ctx, cfg, job));
+      return (jobs.get(job).notices || []).some((x) => x.from === t.from && Number(x.merged) === n);
     };
-    const holding = told.filter(holds);
-    for (const t of holding) ctx.log(`the job of ${t.module} (pull request ${held(t).carrier_job}, ${held(t).carrier}) holds the notice from ${t.from} (pull request ${n}) already`);
-    told = told.filter((t) => !holding.includes(t));
-    // a told module with an open job is told in the store (its set sent first); one with none, and one whose job ended
-    // meanwhile, waits untried, its set sent (below).
-    const withJob = (t) => held(t)?.carrier === 'open' || !!worked.states?.[t.module]?.open_job;
-    // A told module whose open job is ready with a standing pass (the owner's decision of 12 Dec 2026; noticeanswer.mjs
-    // answerReady): the notice's related tests run on its head merged into the tranche's newest commit, and a pass answers the
-    // notice in the store: no set, no carry and no notice.arrived, so the job's notice count stays and its pass stands.
-    // Every other, a failure among them, is told as before, below.
-    const mayBeReady = tranche && tranche !== 'main' ? told.filter((t) => held(t)?.carrier !== 'open' && worked.states?.[t.module]?.open_job && worked.states[t.module].build_state === 'ready-to-merge') : [];
-    if (mayBeReady.length) {
+    const held = told.filter(holds);
+    for (const t of held) ctx.log(`the job of ${t.module} (pull request ${states[t.module].open_job}) holds the notice from ${t.from} (pull request ${n}) already`);
+    told = told.filter((t) => !held.includes(t));
+    arrived = told;
+    const ready = onTranche ? told.filter((t) => states?.[t.module]?.open_job && states[t.module].build_state === 'ready-to-merge') : [];
+    if (ready.length) {
       run.answerer ||= answerer(ctx, tranche);
-      const spared = new Set(answerReady(ctx, n, mayBeReady, worked.states, run.answerer));
+      const spared = new Set(answerReady(ctx, n, ready, states, run.answerer));
       told = told.filter((t) => !spared.has(t));
-      all = all.filter((t) => !spared.has(t));
+      arrived = arrived.filter((t) => !spared.has(t));
       times.mark('the ready jobs answered');
     }
-    sets = new Map();
-    const put = (r) => { if (!r.skipped) for (const [k, v] of r.sets) sets.set(k, v); };
-    put(sendReasons(ctx, n, told.filter(withJob), { heads }));
-    times.mark('the reasons sent to the store');
-    const stillWait = new Set(toOpenJobsInStore(ctx, tranche, told.filter(withJob), n, sets, held, worked.states));
-    told = told.filter((t) => !withJob(t) || stillWait.has(t));
-    // The two-step form (the owner's decision of 12 Dec 2026, option B; noticeanswer.mjs): no test is run here for a told
-    // module with no open job. Its set is sent and its waiting-work entry written, marked untried, and no notice.arrived is
-    // sent for it, so the store's machine does not move and no job is handed out for it: `notify --sweep` tries it, and
-    // sends the notice.arrived where its tests fail. (Off a tranche branch nothing could try it: it waits as before.)
-    if (told.length && tranche && tranche !== 'main') {
-      waits = new Set(told);
-      all = all.filter((t) => !waits.has(t));
-    }
-    put(sendReasons(ctx, n, told.filter((t) => !sets.has(`${t.from}:${t.module}`)), { heads }));
-    // the sets of the modules that still wait: counted with the first sets sent, not with the job blocks (civicsmith,
-    // notify 2367, 12 Dec 2026: 222 s of sets sent were said as the job blocks)
-    times.mark('the reasons sent to the store');
-  } else {
-    // Each told module's whole reasons go to the store first, where it takes them (noticestore.mjs), before anything is written
-    // on GitHub: a set not recorded fails the command here, and a run made again sends what is lacking. From there on the
-    // store form: a job block and a waiting-work entry name the set by a pointer, and no notice comment is written.
-    const stored = sendReasons(ctx, n, all);
-    sets = stored.skipped ? null : stored.sets;
-    times.mark('the reasons sent to the store');
-    told = toOpenJobs(ctx, tranche, told, n, pr.merged_at, prs, sets);
+    told = toOpenJobsInStore(ctx, told, n, states);
+    // a told module with no open job is tried by `notify --sweep`, not told: no notice.arrived until its tests fail
+    if (onTranche) { waits = new Set(told); arrived = arrived.filter((t) => !waits.has(t)); }
+  } else if (told.length) told = toOpenJobs(ctx, tranche, told, n, worked.prs);
+  times.mark('the open jobs told');
+  if (told.length) {
+    // The waiting work goes where every other command reads it (recordstore.mjs): the GitHub issue, or the store where one is
+    // configured. A second run for the same merge rewrites its own entries and keeps every other, made to the record as it
+    // stands when it is written, so entries another writer placed meanwhile stay.
+    const entries = told.map((t) => ({ module: t.module, kind: 'notice', ...noticeEntry(t), ...(waits.has(t) ? { untried: true } : {}) }));
+    const mine = (w) => w.kind === 'notice' && Number(w.merged) === n && entries.some((t) => t.module === w.module && t.from === w.from);
+    recordStore(ctx).update('waiting-work', (had) => {
+      const work = [...(had.work || []).filter((w) => !mine(w)), ...entries];
+      run.work = work;
+      return { ...had, work };
+    }, { did: `wrote the notices of pull request ${n}` });
+    ctx.log(`waiting work: ${told.map((t) => `${t.module} (notice from ${t.from})`).join(', ')}; each waits ${waits.size ? 'to be tried' : "for the module's next job"}`);
+    times.mark('waiting work');
   }
-  times.mark('the job blocks');
-  if (!told.length) return done();
-  if (sets) {
-    for (const from of [...new Set(told.map((t) => t.from))]) ctx.log(`the reasons of the notice from ${from} (pull request ${n}) are in the store, for ${told.filter((t) => t.from === from).length} told module(s) with no open job`);
-    told = told.map((t) => { const { uses, ...w } = t; return { ...w, ...pointer(w.from, n, sets.get(`${w.from}:${w.module}`)), ...(waits.has(t) ? { untried: true } : {}) }; });
-  } else {
-    // The reasons first, on the merged pull request, one notice for each changed module; then the record that names them.
-    for (const from of [...new Set(told.map((t) => t.from))]) {
-      const { parts, written } = writeNotice(ctx.gh, ctx.slug, n, from, told.filter((t) => t.from === from).map((t) => [t.module, t.uses]));
-      // a run that found comments of the notice there already, as they should be, says how many it wrote now
-      ctx.log(`the notice from ${from} is written on pull request ${n} (${parts} comment(s)${written < parts ? `; ${written} written now, the rest there already, unchanged` : ''})`);
-    }
-    told = told.map(({ uses, ...w }) => w);
-  }
-  times.mark('the notice comments');
-  // The waiting work goes where every other command reads it (recordstore.mjs): the GitHub issue, or the store where one is
-  // configured, so next-job, open and round-done see the notice (G1). A write the store does not take fails the command
-  // (decision 6); a re-run rewrites the same entries, so the store takes what it lacks.
-  const store = recordStore(ctx);
-  // A second run for the same merge rewrites its own entries and keeps every other; made to the record as it stands when it
-  // is written (recordstore.mjs update), so entries another writer placed meanwhile stay.
-  // An entry of an untried notice that the record holds already for the same set (its digest) stands as it is: one the pass
-  // marked failed is not made untried again by a run again, nor is one from before this form, whose module has work.
-  const mine = (w, t) => w.kind === 'notice' && Number(w.merged) === n && t.module === w.module && t.from === w.from;
-  const stands = (w) => waits.size > 0 && told.some((t) => t.untried && mine(w, t) && w.store === true && (w.digest ?? null) === (t.digest ?? null));
-  const same = (w) => told.some((t) => mine(w, t)) && !stands(w);
-  store.update('waiting-work', (had) => {
-    const kept = (had.work || []).filter((w) => !same(w));
-    const work = [...kept, ...told.filter((t) => !kept.some((w) => mine(w, t)))];
-    run.work = work;
-    return { ...had, work };
-  }, { did: sets ? `sent the reasons of the notices of pull request ${n} to the store` : `wrote the notices of pull request ${n} on GitHub` });
-  ctx.log(`waiting work: ${told.map((t) => `${t.module} (notice from ${t.from})`).join(', ')}; each waits ${waits.size ? 'to be tried' : "for the module's next job"}`);
-  times.mark('waiting work');
-  return done();
+  sendArrived(ctx, arrived, { did: `told the modules of the notice of pull request ${n}` });
+  sendRecords(ctx, pr, worked.records);
+  times.mark("the store's events");
 }
 
-// The notices waiting for a module, cleared from the waiting-work record at its conversion's merge: one rewrite, only
-// where any waits; every other entry stays.
-function clearNotices(ctx, module, n, mergedAt) {
+// The notices waiting for a module, cleared from the waiting-work record at its conversion's merge (the conversion works on
+// the tranche's newest code): one rewrite, only where any waits; every other entry stays.
+function clearNotices(ctx, module, n) {
   const store = recordStore(ctx);
-  const issue = store.findIssue();
-  if (!issue) return;
-  // The conversion was made on the code of the merges before its own, so only their notices are its to clear: a notice
-  // from a merge after it (a conversion's notify run late; civicsmith screens-daily, 10 Dec) waits on. Where a notice's
-  // merge time cannot be read it is cleared, as before.
-  const at = Date.parse(mergedAt);
-  const mergeTimes = new Map();
-  // a merge's time from the store's job row where the store counts notices and holds the job, else from GitHub
-  const cfg = loadConfig(ctx.root) || {};
-  const fromStore = answersNotices(ctx, cfg);
-  const timeOf = (k) => {
-    const j = fromStore ? storeJob(ctx, cfg, k) : null;
-    return Date.parse(j?.merged_at || ctx.gh.getPR(ctx.slug, k)?.merged_at);
-  };
-  const after = (w) => {
-    const k = Number(w.merged);
-    if (!Number.isFinite(at) || !Number.isInteger(k) || k === n) return false;
-    if (!mergeTimes.has(k)) mergeTimes.set(k, timeOf(k));
-    return mergeTimes.get(k) > at;
-  };
-  // taken out of the record as it stands when it is written (recordstore.mjs update); `cleared` is what that write took out
+  if (!store.findIssue()) return;
   let cleared = [];
-  let kept = [];
   store.update('waiting-work', (had) => {
     const work = Array.isArray(had?.work) ? had.work : [];
-    const mine = work.filter((w) => w.module === module && w.kind === 'notice');
-    kept = mine.filter(after);
-    cleared = mine.filter((w) => !kept.includes(w));
+    cleared = work.filter((w) => w.module === module && w.kind === 'notice');
     return cleared.length ? { ...had, work: work.filter((w) => !cleared.includes(w)) } : null;
   }, { did: `pull request ${n}, ${module}'s conversion, is merged` });
-  if (kept.length) ctx.log(`waiting work: ${kept.length} notice(s) for ${module} from merges after its conversion (pull request ${n}) kept: ${kept.map((w) => workLine(w)).join('; ')}`);
-  if (!cleared.length) return;
-  // the store retires the cleared notices' sets that no job carries (noticestore.mjs)
-  sendCleared(ctx, module, cleared, { by: n, did: `cleared the waiting notices of ${module}` });
-  ctx.log(`waiting work: ${cleared.length} notice(s) waiting for ${module} cleared, as its conversion (pull request ${n}) merged: ${cleared.map((w) => workLine(w)).join('; ')}`);
+  if (cleared.length) ctx.log(`waiting work: ${cleared.length} notice(s) waiting for ${module} cleared, as its conversion (pull request ${n}) merged: ${cleared.map((w) => workLine(w)).join('; ')}`);
 }
 
 // 18. check <module> [--files <list>]: inside module tests. Exit 1 if any part disagrees.
@@ -915,18 +755,11 @@ export function checkCmd(ctx, moduleId, a) {
 // 24. related <pr>: a told job's related tests, as `p4 test` picks them (build text 1, section 5, step 5), made from
 // the merged result of the pull request's head into its base (git merge-tree, written out to a folder outside the
 // working tree). It only lists; it runs nothing and writes nothing to GitHub.
-export function relatedCmd(ctx, n, a = {}) {
+export function relatedCmd(ctx, n) {
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   const module = pr.head.ref.match(JOB)?.[1] || fail(`pull request ${n} is not a job's (its branch is ${pr.head.ref})`);
   // the block with the notices the store holds for the job (noticestore.mjs jobView)
   const block = jobView(ctx, n, jobBlockOf(ctx.gh.comments(ctx.slug, n))?.data) || fail(`pull request ${n} has no job block`);
-  // --reasons: the job's reasons whole, one a line, the words of what changed with them (open prints the first without)
-  if (a.reasons) {
-    const all = blockReasons(ctx, block);
-    ctx.log(`the ${all.length} reason(s) of pull request ${n} (${module}), each on one line:`);
-    for (const r of all) ctx.log(JSON.stringify(r));
-    return 0;
-  }
   if (block.kind !== 'told') { ctx.log(`pull request ${n} is an ${block.kind || 'ordinary'} job of ${module}: the required run runs its whole module; there is no related list`); return 0; }
   const tip = (ref) => { git(['fetch', '-q', 'origin', ref], { cwd: ctx.root }); return git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root }); };
   const baseSha = tip(`refs/heads/${pr.base.ref}`);
@@ -940,7 +773,7 @@ export function relatedCmd(ctx, n, a = {}) {
     const dir = writeOut(ctx.root, merged, base);
     // the told module's uses from the store's rows where it holds the file the merged result holds (the same content), else the file
     fillSide(ctx, dir, [module], { branch: pr.head.ref, head: headSha, commit: merged });
-    r = relatedList({ dir, gitRoot: ctx.root, base: baseSha, after: merged, module, uses: blockReasons(ctx, block), ctx, usesAt: { branch: pr.head.ref, head: headSha } });
+    r = relatedList({ dir, gitRoot: ctx.root, base: baseSha, after: merged, module, notices: block.notices || [], ctx, usesAt: { branch: pr.head.ref, head: headSha } });
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

@@ -95,10 +95,9 @@ test('push: the preflight says which items of the job\'s module change and whom 
   const a = fresh(x);
   assert.equal(push(a.ctx, { _: [] }), 0);
   const first = flight(a.out);
-  assert.match(first, new RegExp(`^pre-flight of dates against tranche at ${tip.slice(0, 10)} \\([\\d.]+ s; the tip's side from the code\\): what its merge would tell, at most; notify decides at the merge, and nothing is refused$`, 'm'));
+  assert.match(first, new RegExp(`^pre-flight of dates against tranche at ${tip.slice(0, 10)} \\([\\d.]+ s; the tip's side from the code\\): what its merge would tell, at most; the merge decides, and nothing is refused$`, 'm'));
   assert.match(first, /^ {2}formatDay: cannot stand in$/m);
   assert.match(first, /^ {2}would tell, by the items they use \(1\): report \(formatDay\)$/m, 'report uses formatDay; orders, which uses parseDay alone, is not named');
-  assert.match(first, /a change to stated types alone tells only a user whose uses no longer type-check/);
   // the tip's record, worked out from the code, is sent for the job's later pushes
   const sent = records(x.svc, n);
   assert.equal(sent.length, 1);
@@ -274,7 +273,7 @@ test('a record is the means by reference, each part once, and reads back the sam
   assert.deepEqual(added, ['newOne']);
 });
 
-test('the preflight says as notify does of a change that only accepts more: no place outside the standard, save one reading files by path or starting a program, and no order fault', () => {
+test('the preflight says as the merge does: an addition is no changed item; with no changed item only a place reading files by path or starting a program hears', () => {
   const rows = [
     { module: 'loose', row: { k: 'outside', v: { rule: 'R2', mayRefer: ['dates'] } } },
     { module: 'reader', row: { k: 'outside', v: { rule: 'S5', mayRefer: ['dates'] } } },
@@ -282,30 +281,18 @@ test('the preflight says as notify does of a change that only accepts more: no p
     { module: 'early', row: { k: 'order-fault', v: { provider: 'dates', item: 'formatDay' } } },
     { module: 'orders', row: { k: 'use', v: { provider: 'dates', item: 'parseDay', type: 'call' } } },
   ];
-  const said = (changed) => { const t = wouldTell('dates', changed, rows); return { byItem: [...t.byItem.keys()], any: [...t.any.keys()], only: t.acceptsMoreOnly }; };
-  const more = { item: 'parseDay', words: ['accepts more'], inPlace: true };
-  // every changed item only accepts more: its users by their uses (notify asks the type checker), and the places that
-  // read its files
-  assert.deepEqual(said([more]), { byItem: ['orders'], any: ['reader', 'starter'], only: true });
-  assert.deepEqual(said([more, { item: 'formatDay', words: ['accepts more'], inPlace: true }]), { byItem: ['orders'], any: ['reader', 'starter'], only: true });
-  // any other word, on that item or on another: as before
-  const before = { byItem: ['orders'], any: ['loose', 'reader', 'starter', 'early'], only: false };
-  // accepting more that is not shown to be in place (a parameter added; a record that does not say): as before
-  assert.deepEqual(said([{ item: 'parseDay', words: ['accepts more'] }]), before);
-  assert.deepEqual(said([more, { item: 'formatDay', words: ['accepts more'] }]), before);
-  assert.deepEqual(said([{ item: 'parseDay', words: ['accepts more', 'hands back differently'] }]), before);
+  const said = (changed) => { const t = wouldTell('dates', changed, rows); return { byItem: [...t.byItem.keys()], any: [...t.any.keys()] }; };
+  const before = { byItem: ['orders'], any: ['loose', 'reader', 'starter', 'early'] };
   assert.deepEqual(said([{ item: 'parseDay', words: ['cannot stand in'] }]), before);
   assert.deepEqual(said([{ item: 'parseDay', words: ['bound changed'] }]), before);
-  assert.deepEqual(said([more, { item: 'formatDay', words: ['removed'] }]), before);
-  // the comparison of two records carries it: a parameter's kind widened is in place, a parameter added is not
+  assert.deepEqual(said([]), { byItem: [], any: ['reader', 'starter'] });
+  // the comparison of two records: a parameter's kind widened, or a parameter added, optional, is an addition and no change
   const rec = (items) => ({ f: { kind: 'function', accepts: { k: 'params', items }, handsBack: { k: 'prim', n: 'number' }, bounds: [] } });
   const text = { k: 'prim', n: 'string' }, num = { k: 'prim', n: 'number' };
-  const cmp = (b, a) => compareRecords(rec(b), rec(a)).changed.map((c) => [c.words, c.inPlace ?? false]);
-  assert.deepEqual(cmp([{ t: text }], [{ t: { k: 'union', of: [num, text] } }]), [[['accepts more'], true]]);
-  assert.deepEqual(cmp([{ t: text }], [{ t: text }, { t: num, opt: true }]), [[['accepts more'], false]]);
-  assert.deepEqual(cmp([{ t: text }], [{ t: text, opt: true }]), [[['accepts more'], false]]);
-  // no changed item: as before
-  assert.deepEqual(said([]), { ...before, byItem: [] });
+  const cmp = (b, a) => compareRecords(rec(b), rec(a)).changed.map((c) => c.words);
+  assert.deepEqual(cmp([{ t: text }], [{ t: { k: 'union', of: [num, text] } }]), []);
+  assert.deepEqual(cmp([{ t: text }], [{ t: text }, { t: num, opt: true }]), []);
+  assert.deepEqual(cmp([{ t: { k: 'union', of: [num, text] } }], [{ t: text }]), [['cannot stand in']]);
 });
 
 test('the means version is a digest of the means-making code: MEANS_FILES is the import closure of means.mjs in its folder, and the two descriptions', () => {

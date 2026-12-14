@@ -209,7 +209,6 @@ export function buildPlan(s) {
       freed: holders.filter((h) => h.freed).map((h) => ({ module: h.module, pr: h.pr, session: h.liveness })),
     },
     archive_owed: Object.values(s.archive_owed || {}),
-    notices_owed: Object.values(s.notices_owed || {}),
   };
 }
 
@@ -312,19 +311,17 @@ export function happened(s, { since = null, limit = 100 } = {}) {
 // The uses index (the owner's Decision C, v15): what the store holds of each module's uses — its current complete set's commit,
 // reader version, blob, set id and slice and row counts — small enough to read whole; and the sets still arriving, by module
 // (their slices so far). The rows are asked for by provider or by module (usestable.mjs, GET /uses/rows and /uses/module).
-// Uses data out of GitHub, part 2: each branch's sets by module (a module with none on a branch: { none: true }), each module's
-// past sets (the sets merges replaced, and the sets they made current, until each merge's notify is done), the modules a merge
-// left stale, and `caps.branch_sets`, which says the store takes branch sets (a tool sends them only where it does).
-// `caps.notice_reasons`: the store takes a notice's full reasons (noticereasons.mjs; GET /notice/reasons).
+// Uses data out of GitHub, part 2: each branch's sets by module (a module with none on a branch: { none: true }), the modules
+// a merge left stale, and `caps.branch_sets`, which says the store takes branch sets (a tool sends them only where it does).
 // `caps.narrow_rows`: GET /uses/rows takes `under`, `hands` and `cap` (usestable.mjs usesRowsQuery), so notify asks for the
 // rows of the changed items alone; a tool sends them only where the store says so (a store from before reads them as nothing).
 // `caps.notice_answered`: 2, the store takes `notice.answered` and a counted `notice.carried`, answers GET /build-states?open_job=on
 // and GET /job-notices (process/research/notice-answer-design-12dec.md); a tool answers notices in the store only where it says 2.
-export const USES_CAPS = { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 2 };
+export const USES_CAPS = { branch_sets: 1, copy: 1, store_only: 1, narrow_rows: 1, notice_answered: 2 };
 export function usesIndex(s) {
   const pending = {};
   for (const p of Object.values(s.uses_pending || {})) (pending[p.module] ||= []).push({ commit: p.commit, set: p.set, slices: p.slices, got: p.got.length, ...(p.base ? { base: p.base, ready: !!p.ready } : {}), ...(p.branch != null ? { branch: p.branch } : {}) });
-  return { seq: s.seq, modules: { ...(s.uses_index || {}) }, pending, branch: { ...(s.uses_branch || {}) }, past: { ...(s.uses_past || {}) }, stale: { ...(s.uses_stale || {}) }, migrated: s.uses_migrated ?? null, caps: { ...USES_CAPS } };
+  return { seq: s.seq, modules: { ...(s.uses_index || {}) }, pending, branch: { ...(s.uses_branch || {}) }, stale: { ...(s.uses_stale || {}) }, migrated: s.uses_migrated ?? null, caps: { ...USES_CAPS } };
 }
 
 // The modules a module uses, directly or through others.
@@ -512,12 +509,12 @@ export function next(s, { now } = {}) {
   return res({ next: first, why: `${!s.charter ? 'no charter recorded: ' : ''}the earliest conversion${s.charter ? ` the charter (${c.kind}) allows` : ''}, earliest first` });
 }
 
-// What a session still owes: archives of the sessions it started whose jobs ended, notify after its merges, merges no longer
-// waiting (ARCH), a test run after a notice (a job). PR 6: each is the orchestration's own record, not a field-combination —
-// the archive the terminal transition (merge or close) owes (s.archive_owed; none for a job naming no session, the 4 Dec
-// decision; `held` where its session is unknown to the store), the notice fan-out a non-conversion merge owes
-// (s.notices_owed, closed by notify.done), the merge queue's ready jobs, and an open job's unanswered notice (its module's
-// notice_open). Who owes it is the job's history: its starter (the archive) or merger (the notice), else ARCH.
+// What a session still owes: archives of the sessions it started whose jobs ended, merges no longer waiting (ARCH), a test run
+// after a notice (a job). PR 6: each is the orchestration's own record, not a field-combination — the archive the terminal
+// transition (merge or close) owes (s.archive_owed; none for a job naming no session, the 4 Dec decision; `held` where its
+// session is unknown to the store), the merge queue's ready jobs, and an open job's unanswered notice (its module's
+// notice_open). Who owes it is the job's history: its starter (the archive), else ARCH. A merge's notice is written by the
+// merge itself, so none is owed.
 export function owed(s, { session, now, y = false } = {}) {
   const role = s.sessions[session]?.role || null;
   const isArch = role === 'arch';
@@ -526,10 +523,6 @@ export function owed(s, { session, now, y = false } = {}) {
   for (const a of Object.values(s.archive_owed || {})) {
     const j = s.jobs[String(a.pr)];
     if (mine(j ? (j.started_by || null) : null)) out.push({ act: 'archive', pr: a.pr, session: a.session, since: a.at, on: a.on, ...(a.held ? { held: true } : {}) });
-  }
-  for (const n of Object.values(s.notices_owed || {})) {
-    const j = s.jobs[String(n.pr)];
-    if (mine(j ? (j.merged_by || null) : null)) out.push({ act: 'notify', pr: n.pr, since: n.at });
   }
   for (const j of openJobs(s).filter((x) => x.session === session)) {
     const m = s.modules[j.module];

@@ -65,8 +65,9 @@ export function fakeGitHub(over = {}) {
     },
     markReady: (slug, n) => { gh.getPR(slug, n).draft = false; },
     convertToDraft: (slug, n) => { s.calls.push(['draft', n]); gh.getPR(slug, n).draft = true; },
-    // `before` runs right before the request is sent, as the real client runs it after its waits (github.mjs)
-    mergePR: (slug, n, sha, title, before) => { before?.(); s.calls.push(['merge', n, sha]); return { merged: true, sha: 'm'.repeat(40) }; },
+    // `before` runs right before the request is sent, as the real client runs it after its waits (github.mjs). The merge
+    // commit is made in the test's repository where ctxFor named it (`gh.root`), as GitHub makes one (mergeCommit); else 'm…m'.
+    mergePR: (slug, n, sha, title, before) => { before?.(); s.calls.push(['merge', n, sha]); return { merged: true, sha: gh.root ? mergeCommit(gh.root, gh.getPR(slug, n), sha) : 'm'.repeat(40) }; },
     comments: (slug, n) => [...(s.earlier.find((p) => p.number === n)?.comments ?? []), ...s.comments.filter((c) => c.on === n)],
     addComment: (slug, n, body) => { const c = { id: s.nextComment++, on: n, body, created_at: s.time, updated_at: s.time }; s.comments.push(c); return c; },
     editComment: (slug, id, body) => { const c = s.comments.find((x) => x.id === id); if (!c) return null; c.body = body; c.updated_at = s.time; return c; },
@@ -94,6 +95,22 @@ export function fakeGitHub(over = {}) {
   return gh;
 }
 
+/**
+ * A merge commit of `pr` in the repository at `root`, as GitHub's merge makes one, so that the merge's notice can read both
+ * sides: its first parent the base branch's tip (origin's, else the local branch, else HEAD), its second the head `sha` where
+ * the repository holds it (the two trees merged), else none (the base's tree: a head the test names only by a made-up id
+ * changes no file).
+ */
+export function mergeCommit(root, pr, sha) {
+  const at = (ref) => git(['rev-parse', '-q', '--verify', `${ref}^{commit}`], { cwd: root, allowFail: true });
+  const base = [`refs/remotes/origin/${pr?.base?.ref}`, `refs/heads/${pr?.base?.ref}`, 'HEAD'].map(at).find((r) => r.code === 0)?.stdout.trim();
+  const head = at(sha).code === 0 ? sha : null;
+  const m = head ? git(['merge-tree', '--write-tree', base, head], { cwd: root, allowFail: true }) : null;
+  const tree = m?.code === 0 ? m.stdout.split('\n')[0].trim() : git(['rev-parse', `${base}^{tree}`], { cwd: root });
+  const env = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  return git(['commit-tree', tree, '-p', base, ...(head ? ['-p', head] : []), '-m', `Merge pull request #${pr?.number}`], { cwd: root, env });
+}
+
 // A pace file and a merged-kinds file of the test's own, so that no test reads or writes the machine's (pace.mjs, K5).
 export const isolated = () => ({
   paceFile: join(mkdtempSync(join(tmpdir(), 'p4-pace-')), 'pace.json'),
@@ -102,6 +119,7 @@ export const isolated = () => ({
 
 export function ctxFor(root, gh, over = {}) {
   const out = [];
+  if (gh && typeof gh === 'object' && !gh.root) gh.root = root;
   let t = Date.parse('2026-11-20T10:00:00Z');
   return {
     out,

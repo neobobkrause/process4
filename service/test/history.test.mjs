@@ -92,7 +92,7 @@ test('moved: the current round\'s build_state moves per module, newest first; a 
 
 test('told: a merge\'s fan-out — each user, its items and places, its state when told, and whether it answered', () => {
   const t = told(fold(story()), { pr: 1 });
-  assert.deepEqual([t.found, t.module, t.kind, t.at, t.tranche, t.round, t.owed, t.done_at, t.answered], [true, 'm1', 'ordinary', at('09:13'), 't1', 1, false, at('09:15'), 1]);
+  assert.deepEqual([t.found, t.module, t.kind, t.at, t.tranche, t.round, t.answered], [true, 'm1', 'ordinary', at('09:13'), 't1', 1, 1]);
   const u = Object.fromEntries(t.told.map((x) => [x.module, x]));
   assert.deepEqual([u.m2.items, u.m2.places, u.m2.state, u.m2.answered], [['parseDay'], ['src/m2/a.ts:4'], 'settled', { at: at('09:21'), by: 'pass', pr: 2 }]);
   assert.deepEqual([u.m3.items, u.m3.answered], [['parseDay', 'MAX'], null]);
@@ -107,7 +107,7 @@ test('told: a merge\'s fan-out — each user, its items and places, its state wh
   assert.equal(told(c, {}).found, false);
 });
 
-test('retention: rounds older than the previous age out; a new tranche ages out the old merges (not one still owed); caps hold', () => {
+test('retention: rounds older than the previous age out; a new tranche ages out the old merges; caps hold', () => {
   const s = fold([...story(), ev('09:40', 'job.opened', { pr: 7, module: 'm3' }), ev('09:41', 'job.tests', { pr: 7, passed: true }), ev('09:42', 'job.merged', { pr: 7 }),
     roundRec('10:00', 't1', 2), roundRec('11:00', 't1', 3)]);
   assert.deepEqual(s.history.rounds.map((w) => w.round), [2, 3]);
@@ -119,7 +119,7 @@ test('retention: rounds older than the previous age out; a new tranche ages out 
   const old = told(t2, { pr: 1 });
   assert.deepEqual([old.found, old.job.state], [false, 'merged']);
   assert.match(old.why, /not in the window/);
-  assert.deepEqual([told(t2, { pr: 7 }).found, told(t2, { pr: 7 }).owed], [true, true], 'a merge whose fan-out is still owed stays');
+  assert.equal(told(t2, { pr: 7 }).found, false, 'a merge of the old tranche goes: no merge owes a notice run');
   // why keeps each module's latest re-entry and its newest causes only
   const many = fold([declare, charter, ev('09:00', 'job.opened', { pr: 1, module: 'm1' }), ev('09:01', 'job.merged', { pr: 1 }),
     ...Array.from({ length: WHY_CAUSES_CAP + 3 }, (_, i) => ev('09:02', 'walk.flaw', { module: 'm1', flaw: `f${i}` }))]);

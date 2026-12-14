@@ -1,7 +1,7 @@
 // The related list (design part 2, section 7, "Which tests relate"; build text 5, section 7): the test files of a told
 // module that relate to its job, chosen by whole file, made with the reader on the merged result of the job's pull
-// request. The places are those the told module's uses file (read through usesread.mjs) names for the changed items its
-// notices name (and the places the notices carry, where the uses file no longer names them). Reads files; runs nothing.
+// request. The places are those the told module's own uses rows (read through usesread.mjs) give for what its notices
+// name. Reads files; runs nothing.
 //
 // A piece is a function, a method, or the top-level code of one file, among the files under the module's `files`
 // and `tests`; a place belongs to the innermost piece that holds its line. Piece A calls piece B when A's code holds
@@ -31,7 +31,7 @@ export const RULES = {
 
 /**
  * Hunks of `git diff -U0` per file (new-side paths): [{ os, oc, ns, nc, runs }]. `runs` is false for a hunk whose change
- * is comments or layout only (running.mjs): such a line is not a changed line. Every hunk is kept, for mapLine.
+ * is comments or layout only (running.mjs): such a line is not a changed line. Every hunk is kept.
  */
 function hunks(gitRoot, base, after) {
   const out = new Map();
@@ -52,17 +52,6 @@ function hunks(gitRoot, base, after) {
 /** The lines of the merged result a hunk changed, comments and layout aside; a deletion counts as the line where it was. */
 const changedLines = (hs) => hs.filter((h) => h.runs).flatMap((h) => (h.nc ? Array.from({ length: h.nc }, (_, i) => h.ns + i) : [Math.max(h.ns, 1)]));
 
-/** A line of the base, where it stands in the merged result (a changed line: where its hunk now starts). */
-function mapLine(hs, line) {
-  let shift = 0;
-  for (const h of hs) {
-    const oEnd = h.oc ? h.os + h.oc - 1 : h.os;
-    if (h.oc && line >= h.os && line <= oEnd) return Math.max(h.ns, 1);
-    if (line > oEnd) shift += h.nc - h.oc;
-  }
-  return line + shift;
-}
-
 const isPiece = (n) => (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n)
   || ts.isConstructorDeclaration(n) || ts.isGetAccessor(n) || ts.isSetAccessor(n)) && !!n.body;
 
@@ -72,14 +61,14 @@ const isPiece = (n) => (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)
  * @param o.base the base of the pull request (the merge's first parent)
  * @param o.after the merged result's commit
  * @param o.module the told module
- * @param o.uses the job block's `uses`
+ * @param o.notices the notices the module was told: each { from, items? } (a job block's `notices`, a waiting-work entry)
  * @param o.ctx the command's context, for the told module's uses (usesread.mjs; in store mode from the store); without
  *   one, the uses file in o.dir
  * @param o.usesAt the set the told module's uses are read from (usesread.mjs `at`: the branch at its head), here read
  *   from the merged result's folder
  * @returns {{ whole: boolean, files: { file: string, reasons: string[] }[], leftOut: string[] }}
  */
-export function relatedList({ dir, gitRoot, base, after, module, uses = [], ctx = null, usesAt = null }) {
+export function relatedList({ dir, gitRoot, base, after, module, notices = [], ctx = null, usesAt = null }) {
   loadReader();
   const tree = loadTree(dir);
   const mod = tree.byId.get(module);
@@ -93,22 +82,12 @@ export function relatedList({ dir, gitRoot, base, after, module, uses = [], ctx 
     return { whole: files.length === tests.length && tests.length > 0, files, leftOut: tests.filter((t) => !reasons.get(t).size) };
   };
 
-  // The whole module: where the module has no uses file yet, or a reason says its whole tests run (a module told with
-  // no uses file, a reason the tool cannot read), or a reason names no item the tool can look up.
+  // The whole module where the module has no uses rows, or they cannot be read.
   const usesFile = ctx ? usesFor(ctx, [module], { ...(usesAt ?? { branch: null, head: after }), dir: tree.root, cfg: tree.cfg }).get(module) : folderReader(tree.root, tree.cfg)(module);
-  // The whole module where the uses file is missing or unreadable (dead for a told job, which has a merged conversion, but
-  // kept defensive: without it the reach cannot be trusted), or where a reason says so (`whole`: a reason too large for a
-  // comment even without its before and after, or a spilled part of the job block not found — an oversized notice itself
-  // spills, round.mjs jobBlockOf, and keeps its related tests; a user with no uses file: `noUsesFile`), or names no item
-  // the tool can look up and is not a mock (a package notice). A mock's recorded places pick the tests that mock the
-  // member (below), not the whole module (the owner's Group 1-6 fold, Rule 2).
-  const whole = !usesFile || typeof usesFile !== 'object' ? [`${module} has no uses file yet`]
-    : uses.filter((u) => u.whole || u.noUsesFile || (!(u.item || u.outside || u.orderFault) && !u.mock))
-      .map((u) => (u.whole ? String(u.whole) : u.noUsesFile ? String(u.noUsesFile) : `a reason from ${u.module ?? 'a provider'} that names no item`));
-  if (whole.length) {
-    for (const t of tests) for (const w of whole) give(t, `${RULES.step3}: ${w}`);
-    return result();
-  }
+  const wholeOf = (w) => { for (const t of tests) give(t, `${RULES.step3}: ${w}`); return result(); };
+  if (!usesFile || typeof usesFile !== 'object') return wholeOf(`${module} has no uses file yet`);
+  const places = noticePlaces(usesFile, notices);
+  if (places.none.length) return wholeOf(`its uses rows name nothing the notice from ${places.none.join(', ')} names`);
 
   const diff = hunks(gitRoot, base, after);
   const own = new Set(mod.files.map(rel));
@@ -201,22 +180,10 @@ export function relatedList({ dir, gitRoot, base, after, module, uses = [], ctx 
     forEachNode(sf, (n) => { visit(n); });
   }
 
-  // Targets: pieces holding a place the uses file names for a changed item (as written for the merged result); where it
-  // names none for a reason, the places the reason carries (read in the base, carried to the merged result); and pieces
-  // holding a line this pull request changed.
+  // Targets: pieces holding a place the told module's uses rows give for what a notice names, and pieces holding a line
+  // this pull request changed.
   const placeTargets = new Set(), changedTargets = new Set();
-  const named = (c, used) => used === c || used.startsWith(`${c}.`) || used.startsWith(`${c}#`);
-  const target = (file, line) => { if (!own.has(file)) return; const p = pieceAt(file, line); if (p) placeTargets.add(p); };
-  for (const u of uses) {
-    const items = u.item ? [u.item] : [];
-    const now = items.length ? ((usesFile && Array.isArray(usesFile.uses)) ? usesFile.uses : []).filter((x) => x && x.provider === u.module && typeof x.item === 'string' && items.some((c) => named(c, x.item))).flatMap((x) => (Array.isArray(x.where) ? x.where : [])) : [];
-    if (now.length) { for (const w of now) target(w.file, Number(w.line) || 1); continue; }
-    // a place of a reason, `<file>:<line> <function or test>`
-    for (const at of u.places ?? []) {
-      const m = /^(\S+?):(\d+)(?:\s|$)/.exec(String(at));
-      if (m) target(m[1], mapLine(diff.get(m[1]) ?? [], Number(m[2])));
-    }
-  }
+  for (const w of places.at) { if (!own.has(w.file)) continue; const p = pieceAt(w.file, Number(w.line) || 1); if (p) placeTargets.add(p); }
   // A changed test file is in the list for itself; its own changed lines are not counted again.
   for (const [f, hs] of diff) if (own.has(f) && !tests.includes(f)) for (const line of changedLines(hs)) { const p = pieceAt(f, line); if (p) changedTargets.add(p); }
 
@@ -254,6 +221,34 @@ export function relatedList({ dir, gitRoot, base, after, module, uses = [], ctx 
   // Step 2: a test file with an import the reader cannot resolve.
   for (const t of tests) if (unresolved.has(t)) give(t, `${RULES.step2}: ${unresolved.get(t).join(', ')}`);
   return result();
+}
+
+/**
+ * The places a module's uses rows (`f`, its uses file's lists) give for its notices (`notices`, each { from, items? }): each
+ * use of a changed item of the provider (an item of another module written `<module> <item>`), by any route, a mock among
+ * them; each marked copy of one; each place outside the standard and each order fault that names the provider. A notice with
+ * no `items` (one written before 14 Dec 2026) names every use of its provider. Answers { at: [{ file, line }], none: the
+ * providers of notices that give no place }.
+ */
+export function noticePlaces(f, notices) {
+  const list = (x) => (Array.isArray(x) ? x.filter((y) => y && typeof y === 'object') : []);
+  const at = [];
+  const none = [];
+  const named = (c, used) => used === c || used.startsWith(`${c}.`) || used.startsWith(`${c}#`);
+  for (const n of notices || []) {
+    if (!n || typeof n.from !== 'string') continue;
+    const items = Array.isArray(n.items) ? n.items.map((x) => { const i = String(x).indexOf(' '); return i < 0 ? { module: n.from, item: String(x) } : { module: String(x).slice(0, i), item: String(x).slice(i + 1) }; }) : null;
+    const hits = (provider, item) => (items ? items.some((c) => c.module === provider && typeof item === 'string' && named(c.item, item)) : provider === n.from);
+    const found = [
+      ...list(f.uses).filter((u) => hits(u.provider, u.item) || (u.route && u.route !== 'direct' && hits(u.route.via, u.route.item))).flatMap((u) => list(u.where)),
+      ...list(f.copies).filter((x) => hits(x.provider, x.item)),
+      ...list(f.outside).filter((o) => Array.isArray(o.mayRefer) && o.mayRefer.includes(n.from)),
+      ...list(f.orderFaults).filter((o) => o.provider === n.from || o.module === n.from || (Array.isArray(o.mayRefer) && o.mayRefer.includes(n.from))),
+    ].filter((w) => typeof w.file === 'string');
+    if (!found.length) none.push(n.from);
+    at.push(...found);
+  }
+  return { at, none };
 }
 
 function isNamedPiece(n) {

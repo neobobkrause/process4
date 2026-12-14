@@ -12,7 +12,7 @@ import { servicePushLease, serviceSetWriteReserve, serviceWriteLease, serviceWri
 import { mergedKinds } from '../lib/round.mjs';
 import { mark, readRecords, writeRecord } from '../lib/state.mjs';
 import { Fail, git, makeGh, methodOf } from '../lib/util.mjs';
-import { config, converted, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
+import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 
 const T0 = Date.parse('2026-11-27T10:00:00Z');
 const clock = () => {
@@ -266,7 +266,7 @@ test('K3: ARCH\'s open --module charges its hour, locally; next-job waits for ro
 });
 
 test('merges keep to GitHub\'s one a minute per repository, whatever the branch', () => {
-  const root = makeRepo({ 'process.json': config() });
+  const root = makeRepo(productFiles());
   const gh = fakeGitHub();
   const t = ctxFor(root, gh);
   const other = gh.createPR('o/product', { head: 'work/a', base: 'main', draft: false });

@@ -17,7 +17,7 @@ import { storeMode } from './usesread.mjs';
 import { DROP, decideScope, runModules } from './scope.mjs';
 import { TEST_MARK, noticeSeq, recordNeed, recordStands, testRecordOf } from './testrecord.mjs';
 import { sendBranchUses, sendHead, sendJobEvent, testsBody, testsInstance } from './jobevents.mjs';
-import { jobView, withReasons } from './noticestore.mjs';
+import { jobView } from './noticestore.mjs';
 import { ORDER, fail, git } from './util.mjs';
 
 const short = (sha) => String(sha).slice(0, 10);
@@ -239,8 +239,7 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   const at = { ...pr, head: { ...pr.head, sha: head } };
   const { jobBlock } = recordsOf(ctx, n);
   const seq = noticeSeq(jobBlock);
-  // a told job's reasons the block names in the store are put in (noticestore.mjs), so the related tests are chosen from them
-  const scope = scopeForPR(ctx, at, { jobBlock: jobBlock?.kind === 'told' ? withReasons(ctx, jobBlock) : jobBlock });
+  const scope = scopeForPR(ctx, at, { jobBlock });
   ctx.log(`pull request ${n}: ${pr.head.ref} at ${short(head)}${scope.base ? `, merged into ${pr.base.ref} at ${short(scope.base)}` : ` into ${pr.base.ref}`}`);
   ctx.log(`scope: ${scope.scope}, because ${scope.why}`);
   sendTestedUses(ctx, pr, head, scope.base);

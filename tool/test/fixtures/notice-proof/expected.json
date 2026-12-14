@@ -49,6 +49,9 @@
         "billing": [
           "bookings BookingHandlers.bookstatus: hands back differently",
           "bookings op:bookstatus: hands back differently"
+        ],
+        "front": [
+          "bookings BookingHandlers.bookstatus: hands back differently"
         ]
       },
       "refuses": [
@@ -103,11 +106,7 @@
       ]
     },
     "P07-accept-optional": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -146,7 +145,24 @@
       ]
     },
     "P09-newly-refused": {
-      "told": {},
+      "told": {
+        "rooms": [
+          "store Store.put: cannot stand in"
+        ],
+        "bookings": [
+          "store Store.put: cannot stand in"
+        ],
+        "billing": [
+          "store Store.put: cannot stand in"
+        ],
+        "front": [
+          "store Store.put: cannot stand in",
+          "store seededStore: cannot stand in"
+        ],
+        "reports": [
+          "store Store.put: cannot stand in"
+        ]
+      },
       "refuses": [],
       "needs": []
     },
@@ -161,13 +177,36 @@
     },
     "P11-list-gains-name": {
       "told": {
+        "bookings": [
+          "rooms Rooms.add: accepts more, hands back differently",
+          "rooms Rooms.find: hands back differently",
+          "rooms Rooms.list: accepts more, hands back differently"
+        ],
         "door": [
           "rooms op:roomlist: accepts more, hands back differently",
           "rooms: a place outside the standard"
         ],
+        "billing": [
+          "rooms RoomHandlers.roomlist: accepts more, hands back differently",
+          "rooms Rooms.add: accepts more, hands back differently",
+          "rooms Rooms.find: hands back differently",
+          "rooms Rooms.list: accepts more, hands back differently"
+        ],
         "front": [
+          "rooms ROOM_KINDS: hands back differently",
+          "rooms RoomHandlers.roomlist: accepts more, hands back differently",
+          "rooms RoomKind: accepts more, hands back differently",
+          "rooms Rooms.add: accepts more, hands back differently",
+          "rooms Rooms.find: hands back differently",
+          "rooms Rooms.list: accepts more, hands back differently",
           "rooms op:roomlist: accepts more, hands back differently",
           "rooms table:rooms: accepts more, hands back differently"
+        ],
+        "reports": [
+          "rooms ROOM_KINDS: hands back differently",
+          "rooms Rooms.add: accepts more, hands back differently",
+          "rooms Rooms.find: hands back differently",
+          "rooms Rooms.list: accepts more, hands back differently"
         ]
       },
       "refuses": [],
@@ -256,11 +295,7 @@
       ]
     },
     "P16-code-changed-comment-forgotten-visible": {
-      "told": {
-        "front": [
-          "text-rules isEmail: type error in its code"
-        ]
-      },
+      "told": {},
       "refuses": [
         "text-rules"
       ],
@@ -297,6 +332,7 @@
           "bookings: a place outside the standard"
         ],
         "billing": [
+          "bookings BookingHandlers: hands back differently",
           "bookings BookingHandlers.bookcancel: removed"
         ],
         "front": [
@@ -321,6 +357,9 @@
         "billing": [
           "bookings BookingHandlers.bookquote: cannot stand in",
           "bookings op:bookquote: cannot stand in"
+        ],
+        "front": [
+          "bookings BookingHandlers.bookquote: cannot stand in"
         ]
       },
       "refuses": [
@@ -345,7 +384,23 @@
       ]
     },
     "P21-unfollowable-users-provider": {
-      "told": {},
+      "told": {
+        "rooms": [
+          "store Store: hands back differently"
+        ],
+        "bookings": [
+          "store Store: hands back differently"
+        ],
+        "billing": [
+          "store Store: hands back differently"
+        ],
+        "front": [
+          "store Store: hands back differently"
+        ],
+        "reports": [
+          "store Store: hands back differently"
+        ]
+      },
       "refuses": [],
       "needs": []
     },
@@ -356,7 +411,7 @@
         ],
         "reports": [
           "calendar parseDay: bound changed",
-          "calendar weekday: hands back differently, type error in its code"
+          "calendar weekday: hands back differently"
         ]
       },
       "refuses": [],
@@ -396,9 +451,11 @@
           "rooms op:roomlist: hands back differently",
           "rooms: a place outside the standard"
         ],
+        "billing": [
+          "rooms RoomHandlers.roomlist: hands back differently"
+        ],
         "front": [
           "rooms RoomHandlers.roomlist: hands back differently",
-          "rooms Rooms.add: accepts more",
           "rooms op:roomlist: hands back differently"
         ]
       },
@@ -467,12 +524,15 @@
           "store Store.get: removed"
         ],
         "billing": [
+          "store Store: hands back differently",
           "store Store.get: removed"
         ],
         "front": [
+          "store Store: hands back differently",
           "store Store.get: removed"
         ],
         "reports": [
+          "store Store: hands back differently",
           "store Store.get: removed"
         ]
       },
@@ -571,11 +631,7 @@
       "needs": []
     },
     "A12-caught-error-makes-user-unfollowed": {
-      "told": {
-        "door": [
-          "bookings: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -591,12 +647,15 @@
           "store Store.get: removed"
         ],
         "billing": [
+          "store Store: hands back differently",
           "store Store.get: removed"
         ],
         "front": [
+          "store Store: hands back differently",
           "store Store.get: removed"
         ],
         "reports": [
+          "store Store: hands back differently",
           "store Store.get: removed"
         ]
       },
@@ -643,11 +702,7 @@
       ]
     },
     "X01-optional-param-callback": {
-      "told": {
-        "billing": [
-          "money formatAmount: accepts more"
-        ]
-      },
+      "told": {},
       "refuses": [
         "billing"
       ],
@@ -675,45 +730,12 @@
       ]
     },
     "X04-includes-on-literal-list": {
-      "told": {
-        "bookings": [
-          "rooms Rooms.add: type error in its code"
-        ],
-        "door": [
-          "rooms: a place outside the standard"
-        ],
-        "billing": [
-          "rooms Rooms.add: type error in its code"
-        ],
-        "front": [
-          "rooms Rooms.add: type error in its code"
-        ],
-        "reports": [
-          "rooms Rooms.add: type error in its code"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "X05-stale-write": {
-      "told": {
-        "rooms": [
-          "store Store.put: accepts more, type error in its code"
-        ],
-        "bookings": [
-          "store Store.put: accepts more, type error in its code"
-        ],
-        "billing": [
-          "store Store.put: accepts more, type error in its code"
-        ],
-        "front": [
-          "store Store.put: accepts more, type error in its code",
-          "store seededStore: type error in its code"
-        ],
-        "reports": [
-          "store Store.put: accepts more, type error in its code"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -745,15 +767,35 @@
       "told": {
         "bookings": [
           "rooms Room: hands back differently",
-          "rooms Rooms.find: hands back differently"
+          "rooms Rooms.add: accepts more, hands back differently",
+          "rooms Rooms.find: hands back differently",
+          "rooms Rooms.list: accepts more, hands back differently"
         ],
         "door": [
           "rooms op:roomlist: accepts more, hands back differently",
           "rooms: a place outside the standard"
         ],
+        "billing": [
+          "rooms RoomHandlers.roomlist: accepts more, hands back differently",
+          "rooms Rooms.add: accepts more, hands back differently",
+          "rooms Rooms.find: hands back differently",
+          "rooms Rooms.list: accepts more, hands back differently"
+        ],
         "front": [
+          "rooms ROOM_KINDS: hands back differently",
+          "rooms RoomHandlers.roomlist: accepts more, hands back differently",
+          "rooms RoomKind: accepts more, hands back differently",
+          "rooms Rooms.add: accepts more, hands back differently",
+          "rooms Rooms.find: hands back differently",
+          "rooms Rooms.list: accepts more, hands back differently",
           "rooms op:roomlist: accepts more, hands back differently",
           "rooms table:rooms: accepts more, hands back differently"
+        ],
+        "reports": [
+          "rooms ROOM_KINDS: hands back differently",
+          "rooms Rooms.add: accepts more, hands back differently",
+          "rooms Rooms.find: hands back differently",
+          "rooms Rooms.list: accepts more, hands back differently"
         ]
       },
       "refuses": [
@@ -845,11 +887,10 @@
     "Y03-handle-member-optional": {
       "told": {
         "billing": [
-          "door Door.get: may now be missing, type error in its code",
-          "door createDoor: accepts more"
+          "door Door.get: may now be missing"
         ],
         "front": [
-          "door Door.get: may now be missing, type error in its code"
+          "door Door.get: may now be missing"
         ]
       },
       "refuses": [
@@ -946,6 +987,12 @@
       "told": {
         "door": [
           "bookings: a place outside the standard"
+        ],
+        "billing": [
+          "bookings Bookings: hands back differently"
+        ],
+        "front": [
+          "bookings Bookings: hands back differently"
         ]
       },
       "refuses": [],
@@ -1074,14 +1121,7 @@
       ]
     },
     "Z07-handle-method-handed-on": {
-      "told": {
-        "door": [
-          "rooms: a place outside the standard"
-        ],
-        "front": [
-          "rooms Rooms.find: accepts more"
-        ]
-      },
+      "told": {},
       "refuses": [
         "front"
       ],
@@ -1129,21 +1169,10 @@
     "Z11-request-lines-change-nothing": {
       "told": {
         "billing": [
-          "door Handlers.bookcancel: type error in its code",
-          "door Handlers.bookopen: type error in its code",
-          "door Handlers.bookquote: type error in its code",
-          "door Handlers.bookstatus: type error in its code",
-          "door Handlers.roomlist: type error in its code",
-          "door createDoor: type error in its code"
+          "door Door.get: cannot stand in"
         ],
         "front": [
-          "door Door.get: cannot stand in",
-          "door Handlers.bookcancel: type error in its code",
-          "door Handlers.bookopen: type error in its code",
-          "door Handlers.bookquote: type error in its code",
-          "door Handlers.bookstatus: type error in its code",
-          "door Handlers.roomlist: type error in its code",
-          "door createDoor: type error in its code"
+          "door Door.get: cannot stand in"
         ]
       },
       "refuses": [
@@ -1180,11 +1209,10 @@
     "Z14-member-may-be-undefined": {
       "told": {
         "billing": [
-          "door Door.get: may now be missing, type error in its code",
-          "door createDoor: accepts more"
+          "door Door.get: may now be missing"
         ],
         "front": [
-          "door Door.get: may now be missing, type error in its code"
+          "door Door.get: may now be missing"
         ]
       },
       "refuses": [
@@ -1195,11 +1223,7 @@
       ]
     },
     "Z15-uncommented-module-changed": {
-      "told": {
-        "reports": [
-          "calendar weekday: type error in its code"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": [
         "reports"
@@ -1212,8 +1236,20 @@
     },
     "Z17-filter-boolean": {
       "told": {
+        "bookings": [
+          "rooms Rooms: hands back differently"
+        ],
         "door": [
           "rooms: a place outside the standard"
+        ],
+        "billing": [
+          "rooms Rooms: hands back differently"
+        ],
+        "front": [
+          "rooms Rooms: hands back differently"
+        ],
+        "reports": [
+          "rooms Rooms: hands back differently"
         ]
       },
       "refuses": [],
@@ -1221,8 +1257,20 @@
     },
     "Z18-object-groupby": {
       "told": {
+        "bookings": [
+          "rooms Rooms: hands back differently"
+        ],
         "door": [
           "rooms: a place outside the standard"
+        ],
+        "billing": [
+          "rooms Rooms: hands back differently"
+        ],
+        "front": [
+          "rooms Rooms: hands back differently"
+        ],
+        "reports": [
+          "rooms Rooms: hands back differently"
         ]
       },
       "refuses": [],
@@ -1250,7 +1298,6 @@
     "V01-accepts-more-hides-static": {
       "told": {
         "billing": [
-          "money Tally: accepts more",
           "money Tally.sum: hands back differently"
         ]
       },
@@ -1351,6 +1398,12 @@
       "told": {
         "door": [
           "bookings: a place outside the standard"
+        ],
+        "billing": [
+          "bookings Bookings: hands back differently"
+        ],
+        "front": [
+          "bookings Bookings: hands back differently"
         ]
       },
       "refuses": [],
@@ -1468,8 +1521,20 @@
     },
     "W08-cast-after-has": {
       "told": {
+        "bookings": [
+          "rooms Rooms: hands back differently"
+        ],
         "door": [
           "rooms: a place outside the standard"
+        ],
+        "billing": [
+          "rooms Rooms: hands back differently"
+        ],
+        "front": [
+          "rooms Rooms: hands back differently"
+        ],
+        "reports": [
+          "rooms Rooms: hands back differently"
         ]
       },
       "refuses": [],
@@ -1491,11 +1556,7 @@
       "needs": []
     },
     "W12-error-code": {
-      "told": {
-        "billing": [
-          "money add: type error in its code"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -1515,7 +1576,23 @@
       "needs": []
     },
     "W16-store-gains-id": {
-      "told": {},
+      "told": {
+        "rooms": [
+          "store Store: hands back differently"
+        ],
+        "bookings": [
+          "store Store: hands back differently"
+        ],
+        "billing": [
+          "store Store: hands back differently"
+        ],
+        "front": [
+          "store Store: hands back differently"
+        ],
+        "reports": [
+          "store Store: hands back differently"
+        ]
+      },
       "refuses": [],
       "needs": []
     },
@@ -1659,7 +1736,9 @@
           "rooms Rooms: removed",
           "rooms Rooms.add: removed",
           "rooms Rooms.find: removed",
-          "rooms Rooms.list: removed"
+          "rooms Rooms.list: removed",
+          "rooms createRooms: hands back differently",
+          "rooms roomHandlers: cannot stand in"
         ],
         "front": [
           "rooms Rooms: removed",
@@ -1673,7 +1752,8 @@
           "rooms Rooms: removed",
           "rooms Rooms.add: removed",
           "rooms Rooms.find: removed",
-          "rooms Rooms.list: removed"
+          "rooms Rooms.list: removed",
+          "rooms createRooms: hands back differently"
         ]
       },
       "refuses": [
@@ -1867,6 +1947,14 @@
         "door": [
           "bookings BookingOps: hands back differently",
           "bookings: a place outside the standard"
+        ],
+        "billing": [
+          "bookings BookingHandlers: hands back differently",
+          "bookings Bookings: hands back differently"
+        ],
+        "front": [
+          "bookings BookingHandlers: hands back differently",
+          "bookings Bookings: hands back differently"
         ]
       },
       "refuses": [],
@@ -1922,9 +2010,9 @@
   },
   "totals": {
     "needed": 112,
-    "told": 212,
-    "toldWithoutNeed": 115,
-    "neededAndMissed": 15
+    "told": 235,
+    "toldWithoutNeed": 142,
+    "neededAndMissed": 19
   },
   "changed_on_purpose": [
     {
@@ -1938,6 +2026,10 @@
     {
       "date": "2026-12-14",
       "why": "A place outside the standard that names no module (`^`, `*` or no mayRefer) tells no one, and the uses file no longer keeps it (the owner's ruling of 14 Dec 2026: such rows cannot be justified; a break through such a place is caught by tests). On this unconverted proof, 78 changes answer otherwise, each only by reasons \"a place outside the standard\" dropped (355 of them; no reason added, no check's refusal changed): told 417 -> 212, told without need 320 -> 115, needed and missed 15 -> 15."
+    },
+    {
+      "date": "2026-12-14",
+      "why": "The owner's notification design of 14 Dec 2026. (1) Only a change to the interface of an item already offered tells: an addition (what is accepted takes more, an optional member or parameter added, members added to what is handed back, at any depth) tells no one, so P07, A12, X01, Z07, V01, P10, P25 lose the reasons of such items, and places outside the standard no longer hear where no other item changed; (2) a new type error in an item's code is its implementation and tells no one: P16, P22a, X04, X05, Y03, Z11, Z14, Z15, W12; (3) the type check on each told module is removed: a module that uses the changed part is told and its tests decide, so the users it had spared are told again (P05, P09, P10, P11, P18, P19, P25, P28, A13, X07, Z11, U10). A method added to a handle kind, or a required member added to a kind, still tells (a user's own value of the kind no longer stands in): X08, Y10, Z17, Z18, V09, W08, W16, P21, T10 tell the whole value's users now that the type check no longer spares them. No check's refusal changed. 32 changes answer otherwise: told 212 -> 235, told without need 115 -> 142, needed and missed 15 -> 19 (P16 front and Z15 reports by (2); X01 billing and Z07 front by (1))."
     }
   ]
 }

@@ -15,7 +15,7 @@ import { readSpool } from '../lib/spool.mjs';
 import { TEST_MARK } from '../lib/testrecord.mjs';
 import { jobKey, testsInstance } from '../lib/jobevents.mjs';
 import { git } from '../lib/util.mjs';
-import { commit, config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { commit, config, ctxFor, fakeGitHub, makeRepo, productFiles, mergeCommit } from './helpers.mjs';
 import { makeClock } from './sim/product.mjs';
 import { simStore } from './sim/store.mjs';
 import { memoryStore } from './usesservice.mjs';
@@ -187,7 +187,7 @@ test('merge: GitHub merged, the store did not record the branch\'s uses.merged: 
   const gh = fakeGitHub();
   const pr = gh.createPR('o/product', { head: 'job/orders.1', base: 'tranche', draft: false });
   pr.head.sha = 'a'.repeat(40);
-  const merged = git(['rev-parse', 'HEAD'], { cwd: root });
+  const merged = mergeCommit(root, pr, pr.head.sha);
   gh.mergePR = (slug, n, head) => { gh.s.calls.push(['merge', n, head]); return { merged: true, sha: merged }; };
   const svc = memoryStore({ product: 'proddy' });
   let down = false;

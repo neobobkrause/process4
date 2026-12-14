@@ -685,10 +685,10 @@ test('uses corrections (1) and (3): a change set is formed by the object, checke
 // Uses data out of GitHub, part 2 (usesbranch.test.mjs has the behaviour, on the same code in memory): the object's routes
 // carry it — the index's caps, a branch's change set formed by the object's own uses.current, the module question by branch,
 // by pr and side and for identities, the merge and its notify, and a rebuild to the same answers.
-test('uses branch sets through the object: caps, a branch change set formed by the object, the module by branch, merged, by pr and side, identities, notify.done, a rebuild', async () => {
+test('uses branch sets through the object: caps, a branch change set formed by the object, the module by branch, merged, identities, a rebuild', async () => {
   const { wholeSet, changeSet, usesFile: file } = await import('./usesmem.mjs');
   const c = w('usesbr');
-  assert.deepEqual((await c.uses()).caps, { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 2 });
+  assert.deepEqual((await c.uses()).caps, { branch_sets: 1, copy: 1, store_only: 1, narrow_rows: 1, notice_answered: 2 });
   const a = wholeSet('orders', C1, B1, file('orders', 20));
   await send(c, a.events);
   const b = changeSet('orders', C2, null, a.set, file('orders', 20), file('orders', 20, 4), { branch: 'work/x' });
@@ -700,14 +700,11 @@ test('uses branch sets through the object: caps, a branch change set formed by t
   assert.deepEqual((await c.usesModule({ modules: 'orders', branch: 'work/x', whole: true })).files.orders, file('orders', 20, 4));
   assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, file('orders', 20));
   await c.append('uses.merged', { branch: 'work/x', pr: 7, commit: C3, head: C2 }, { key: 'uses.merged:work/x:7' });
-  assert.deepEqual((await c.usesModule({ modules: 'orders', pr: 7, side: 'before', whole: true })).files.orders, file('orders', 20));
-  assert.deepEqual((await c.usesModule({ modules: 'orders', pr: 7, side: 'after', whole: true })).files.orders, file('orders', 20, 4));
+  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, file('orders', 20, 4));
   assert.equal((await c.usesModule({ modules: 'orders', ids: true })).ids.orders.length, b.rows);
   assert.ok((await c.usesRows({ names: 'dates' })).rows.every((r) => r.set === b.set));
   await assert.rejects(c.usesModule({ modules: 'orders', pr: 7 }), (e) => e.status === 400);
-  await c.append('notify.done', { pr: 7 }, { key: 'notify.done:7' });
-  assert.deepEqual((await c.uses()).past, {});
-  assert.deepEqual((await c.usesModule({ modules: 'orders', pr: 7, side: 'before' })).missing, ['orders']);
+  assert.equal('past' in (await c.uses()), false, 'no set a merge replaced is kept');
   // a branch's later change that removes rows (its base the branch's own earlier set: moved, its removed rows and their names
   // deleted by that set, on workerd's SQL; process/research/store-stalls-09dec.md, "The names scan")
   const y1 = changeSet('orders', C1, null, b.set, file('orders', 20, 4), file('orders', 20, 2), { branch: 'work/y' });

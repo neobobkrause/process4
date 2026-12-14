@@ -1,21 +1,19 @@
 // A notice answered in the store (process/research/notice-answer-design-12dec.md §1; the owner's decision of 11 Dec 2026:
 // "answer a notice in the store, with a GitHub job only where the module's tests fail"). Where the store counts an open job's
 // notices (noticestore.mjs answersNotices), a told module with no open job has the related tests a told job's `p4 test` would
-// pick run by the tool on the tranche's newest commit T: base and after both T, so only the reasons' places pick tests (a
-// `whole` reason, the whole module; an empty list passes at once). They run in a detached worktree of T, each node_modules
+// pick run by the tool on the tranche's newest commit T: base and after both T, so only the places the module's own uses rows
+// give for its notices pick tests (notice/related.mjs; an empty list passes at once). They run in a detached worktree of T, each node_modules
 // folder of the checkout linked in at the same place (nothing is installed). A pass sends `notice.answered {pr, provider,
 // module, commit, files, passed: true, count}`.
 //
 // In two steps (the owner's decision of 12 Dec 2026, "Decision: as recommnded", option B; process/research/notify-run-cost-12dec.md):
-// `notify <pr>` runs no test for such a module. It sends its reasons set and writes its waiting-work entry marked `untried`
+// the merge runs no test for such a module. It writes its waiting-work entry marked `untried`
 // (round.mjs untried), and tells the store of no `notice.arrived` for it: the module's state does not move, and no command
 // hands it a job for that notice. `notify --sweep` (sweepWaiting, one pass at a time on a machine: takeSweepLock) then tries
 // each module with waiting notices and no open job once, on T, for all its waiting notices together, within one budget for
 // the pass (P4_ANSWER_BUDGET_MS, else ANSWER_BUDGET_MS), counted from its start:
 // - a pass sends `notice.answered` for each and takes the entries out of the waiting work (an entry `open` took meanwhile
-//   is left to its job); an entry the store already holds answered is taken out with nothing run;
-// - a notice whose set the store does not give is tried by the module's whole tests, as a job would try it: one run then
-//   answers all the module's waiting notices;
+//   is left to its job);
 // - a failure, or tests that cannot run (the worktree, a missing dependency, a run the pass's
 //   whole time did not end), sends the `notice.arrived` the merge's run left unsent (and one for an entry not marked untried
 //   whose module the store does not hold as having work), then marks the entries `failed` with T
@@ -44,7 +42,7 @@ import { relatedList } from './notice/related.mjs';
 import { PACE_FILE } from './pace.mjs';
 import { runModules } from './scope.mjs';
 import { JOB, describe as workLine, jobBlockOf, jobRecordOf, untried } from './round.mjs';
-import { jobView, noticeHeads, readReasons, storeJob } from './noticestore.mjs';
+import { jobView, noticeEntry, storeJob } from './noticestore.mjs';
 import { recordStands, testRecordOf } from './testrecord.mjs';
 import { usesOnly } from './testrun.mjs';
 import { recordStore } from './recordstore.mjs';
@@ -100,8 +98,8 @@ export function checkSaid(check) {
 }
 
 /**
- * The answering of one `notify` run on tranche branch `tranche`: `answer(module, reasons)` runs the module's related tests
- * for those reasons on T and answers { passed: true, commit, files, count } or { passed: false, why, late?, stopped?, broken? }
+ * The answering of one merge's notice, or one pass, on tranche branch `tranche`: `answer(module, notices)` runs the module's
+ * related tests for those notices on T and answers { passed: true, commit, files, count } or { passed: false, why, late?, stopped?, broken? }
  * (`late`: the time ran out; `stopped`: while they ran; `broken`: T could not be set out, for any module); `close()`
  * removes the worktree. T is fetched and set out once, at the first answer. `ctx.answerRunner` stands in for runModules.
  */
@@ -150,9 +148,9 @@ export function answerer(ctx, tranche) {
       ctx.log(`the related tests of told modules with no open job run on ${tranche} at ${short(tip)}${linked.length ? `, ${linked.length} node_modules folder(s) linked in` : ''}`);
     } catch (e) { broken = why(e); }
   };
-  // the module's related tests for `reasons` run in `at`, a worktree of `after`; `on` names the code in a failure's words
-  const runRelated = (at, module, reasons, after, usesAt, on) => {
-    const r = relatedList({ dir: at, gitRoot: ctx.root, base: tip, after, module, uses: reasons, ctx, usesAt });
+  // the module's related tests for `notices` run in `at`, a worktree of `after`; `on` names the code in a failure's words
+  const runRelated = (at, module, notices, after, usesAt, on) => {
+    const r = relatedList({ dir: at, gitRoot: ctx.root, base: tip, after, module, notices, ctx, usesAt });
     const files = r.files.map((f) => f.file);
     if (!files.length) return { passed: true, files, count: 0 };
     const [res] = runner(at, { scope: 'related', modules: [{ name: module, files }] }, { deadline });
@@ -164,23 +162,23 @@ export function answerer(ctx, tranche) {
   return {
     get tip() { return tip; },
     out: () => Date.now() >= deadline,
-    answer(module, reasons) {
+    answer(module, notices) {
       if (Date.now() >= deadline) return { passed: false, late: true, why: 'the time for answering ran out' };
       setOut();
       if (broken) return { passed: false, broken: true, why: `the tranche's newest commit could not be set out (${broken})` };
       try {
-        const r = runRelated(dir, module, reasons, tip, { branch: tranche, head: tip }, short(tip));
+        const r = runRelated(dir, module, notices, tip, { branch: tranche, head: tip }, short(tip));
         return r.passed ? { ...r, commit: tip } : r;
       } catch (e) {
         return { passed: false, why: `its related tests could not run (${why(e)})` };
       }
     },
     /**
-     * A ready job's answer: the module's related tests for `reasons` on `head` (the job's head, on `branch`) merged into T,
+     * A ready job's answer: the module's related tests for `notices` on `head` (the job's head, on `branch`) merged into T,
      * in a worktree of that merged commit, removed after. { passed: true, commit: head, tip, files, count } or
      * { passed: false, why, late? }; a head that does not merge cleanly into T is not a pass.
      */
-    answerOn(module, reasons, { head, branch }) {
+    answerOn(module, notices, { head, branch }) {
       if (Date.now() >= deadline) return { passed: false, late: true, why: 'the time for answering ran out' };
       let w = null;
       try {
@@ -190,7 +188,7 @@ export function answerer(ctx, tranche) {
         if (m.code !== 0) return { passed: false, why: `its head ${short(head)} does not merge cleanly into ${tranche} at ${short(tip)}` };
         const merged = git(['commit-tree', m.stdout.split('\n')[0].trim(), '-p', tip, '-p', head, '-m', `merged result of ${branch} into ${tranche}`], { cwd: ctx.root });
         w = worktree(merged);
-        const r = runRelated(w.at, module, reasons, merged, { branch, head }, `its head ${short(head)} merged with ${short(tip)}`);
+        const r = runRelated(w.at, module, notices, merged, { branch, head }, `its head ${short(head)} merged with ${short(tip)}`);
         return r.passed ? { ...r, commit: head, tip } : r;
       } catch (e) {
         return { passed: false, why: `its related tests could not run (${why(e)})` };
@@ -291,7 +289,7 @@ export function answerReady(ctx, n, told, states, a) {
     let at = null;
     try { at = readyJob(ctx, cfg, module, job, states); } catch (e) { ctx.log(`${module} (pull request ${job}): whether its job is ready could not be read (${why(e)}); the job is told`); }
     if (!at) continue;
-    const r = a.answerOn(module, list.flatMap((t) => (Array.isArray(t.uses) ? t.uses : [])), at);
+    const r = a.answerOn(module, list, at);
     const entries = list.map((t) => ({ from: t.from, merged: n }));
     const names = entries.map((t) => workLine({ kind: 'notice', ...t })).join(', ');
     if (!r.passed) { ctx.log(`${module} (pull request ${job}, ready): ${r.why}; the job is told of the ${names}`); continue; }
@@ -311,12 +309,12 @@ export function answerReady(ctx, n, told, states, a) {
   return answered;
 }
 
-const sameEntry = (a, b) => b?.kind === 'notice' && b.module === a.module && b.from === a.from && Number(b.merged) === Number(a.merged) && (b.digest ?? null) === (a.digest ?? null);
+const sameEntry = (a, b) => b?.kind === 'notice' && b.module === a.module && b.from === a.from && Number(b.merged) === Number(a.merged);
 
-const storeNotice = (w) => w?.kind === 'notice' && w.store === true && !!w.module && !!w.from && Number.isInteger(Number(w.merged));
+const isNotice = (w) => w?.kind === 'notice' && !!w.module && !!w.from && Number.isInteger(Number(w.merged));
 
 /**
- * One pass of `notify --sweep`: the waiting notices in the store form of modules with no open job (`states`, the store's build
+ * One pass of `notify --sweep`: the waiting notices of modules with no open job (`states`, the store's build
  * states with each module's open job), those not marked `failed`; the modules with an untried one first, oldest merge first,
  * each module's in one run, within `a`'s budget (the head of this file says what a pass, a failure and the time do). Prints
  * a line for each module answered or failed. Returns { tried, answered, failed, late, left, held }: the modules tried,
@@ -324,21 +322,14 @@ const storeNotice = (w) => w?.kind === 'notice' && w.store === true && !!w.modul
  * with one (`held`: tried once it ends, unless it takes them).
  */
 export function sweepWaiting(ctx, a, { states = null } = {}) {
-  const cfg = loadConfig(ctx.root) || {};
   const store = recordStore(ctx);
-  const waitingNow = () => { const w = store.readRecords().records['waiting-work']?.data?.work; return (Array.isArray(w) ? w : []).filter(storeNotice); };
+  const waitingNow = () => { const w = store.readRecords().records['waiting-work']?.data?.work; return (Array.isArray(w) ? w : []).filter(isNotice); };
   const noJob = (w) => !states?.[w.module]?.open_job;
   const all = waitingNow().filter(noJob);
   // a module with a failure that stands: its told job answers every notice it has, so none of its is tried
   const standing = new Set(all.filter((w) => w.failed).map((w) => w.module));
   const waiting = all.filter((w) => !w.failed).sort((x, y) => Number(x.merged) - Number(y.merged));
   const groups = [...byModule(waiting)].sort(([, x], [, y]) => Number(y.some(untried)) - Number(x.some(untried)));
-  const heads = new Map();
-  const headOf = (w) => {
-    const k = Number(w.merged);
-    if (!heads.has(k)) heads.set(k, noticeHeads(ctx, k, cfg));
-    return heads.get(k).sets.get(`${w.from}:${w.module}`);
-  };
   const out = { tried: 0, answered: 0, failed: 0, late: false };
   let runs = 0;
   // The waiting-work record is written seldom (civicsmith, notify 2370, 12 Dec: a sweep that rewrote it for each module had
@@ -370,23 +361,23 @@ export function sweepWaiting(ctx, a, { states = null } = {}) {
     pending.failed = [];
     wrote = Date.now();
   };
-  // The failure of `fails` ([{ w, reasons }]): the store told at once that each arrived (below); their mark
+  // The failure of `fails` (waiting-work entries): the store told at once that each arrived (below); their mark
   // waits for the next rewrite. False where the store did not take it: they wait on, untried.
   const fail1 = (module, fails, said) => {
-    const names = few(fails.map((x) => x.w));
+    const names = few(fails);
     try {
       // every one that waited untried; and one not marked so (an entry from before this form, one put back by a plain close,
       // one a hand rewrite took the mark from) where the store does not hold its module as having work: failed with no
-      // notice.arrived, the store would keep the module settled, and no job would ever be handed out for it. Sent again with
-      // the same reasons, the event collapses on its key.
+      // notice.arrived, the store would keep the module settled, and no job would ever be handed out for it. Sent again, the
+      // event collapses on its key.
       const st = states?.[module];
       const hasWork = st?.build_state === 'needs-work' || !!st?.reentry_pending;
-      sendArrived(ctx, fails.filter((x) => untried(x.w) || !hasWork).map((x) => ({ module, from: x.w.from, merged: x.w.merged, uses: x.reasons })), { did: `tried the waiting notices of ${module}` });
+      sendArrived(ctx, fails.filter((w) => untried(w) || !hasWork), { did: `tried the waiting notices of ${module}` });
     } catch (e) {
       ctx.log(`${module}: ${said}, but ${why(e)}; the ${names} wait(s) on, untried`);
       return false;
     }
-    pending.failed.push(...fails.map((x) => x.w));
+    pending.failed.push(...fails);
     ctx.log(`${module}: ${said}; the ${names} failed: its told job answers them (next-job hands it out), and no later pass tries them`);
     return true;
   };
@@ -394,37 +385,19 @@ export function sweepWaiting(ctx, a, { states = null } = {}) {
   for (const [module, list] of groups) {
     if (a.out()) { out.late = true; break; }
     const done = [];
-    const ready = [];
-    const cannot = [];
-    for (const w of list) {
-      try {
-        if (headOf(w)?.answered) { done.push(w); continue; }
-        const got = readReasons(ctx, cfg, Number(w.merged), w.from, module);
-        if (got.reasons && (!w.digest || got.digest === w.digest)) ready.push({ w, reasons: got.reasons });
-        else cannot.push({ w, reasons: [], why: got.none ? 'the store holds none' : got.retired ? 'they are retired' : got.incomplete ? 'not every piece has come' : 'the store holds another set than the entry names' });
-      } catch (e) { ctx.log(`${module}: the ${workLine(w)} could not be read from the store (${why(e)}); it waits on`); }
-    }
-    // A notice whose reasons the store does not give (none, retired, not every piece, another set than the entry names) is
-    // tried as a job would try it (noticestore.mjs blockReasons): one reason in its place that runs the module's whole tests,
-    // its check and every test file. One run then answers all the module's waiting notices, read or not. (civicsmith's first
-    // pass, 12 Dec: nine old notices with no set in the store each became a told job with no test run.)
-    const unread = cannot.length ? `the reasons of the ${few(cannot.map((x) => x.w))} could not be read from the store (${cannot[0].why})` : '';
-    const tried = [...ready, ...cannot];
     let fails = [];
     let said = '';
     let stopped = false;
     if (standing.has(module)) {
-      fails = tried;
+      fails = list;
       said = 'an earlier notice of its failed and stands, so no test is run';
-    } else if (tried.length) {
+    } else {
       runs += 1;
-      const r = a.answer(module, [...ready.flatMap((x) => x.reasons), ...cannot.map((x) => ({ module: x.w.from, whole: `the reasons from ${x.w.from} (pull request ${x.w.merged}) could not be read from the store (${x.why}); the whole module's tests run` }))]);
+      const r = a.answer(module, list.map(noticeEntry));
       if (r.passed) {
-        if (recordAnswer(ctx, module, tried.map((x) => x.w), r)) {
-          done.push(...tried.map((x) => x.w));
-          ctx.log(`waiting work: ${unread
-            ? `${module} answered in the store the ${few(tried.map((x) => x.w))}: its whole tests, ${r.files.length} file(s), passed on ${short(r.commit)}: ${unread}; no job`
-            : passLine(module, tried.map((x) => x.w), r)}`);
+        if (recordAnswer(ctx, module, list, r)) {
+          done.push(...list);
+          ctx.log(`waiting work: ${passLine(module, list, r)}`);
         }
       } else if (r.broken) {
         // no module's tests can run in this pass: nothing is marked, and every notice waits as it is
@@ -434,8 +407,8 @@ export function sweepWaiting(ctx, a, { states = null } = {}) {
       } else if (r.late && !(r.stopped && runs === 1)) {
         stopped = true; // the time ran out: it waits for the next pass as it is
       } else {
-        fails = tried;
-        said = `${r.late ? "its tests did not end within the pass's whole time" : r.why}${unread ? ` (its whole tests ran: ${unread})` : ''}`;
+        fails = list;
+        said = r.late ? "its tests did not end within the pass's whole time" : r.why;
       }
     }
     if (stopped) out.late = true; else if (done.length || fails.length) out.tried += 1;

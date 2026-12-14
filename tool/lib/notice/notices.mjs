@@ -16,8 +16,7 @@
 //
 // The notices are written into that file one JSON line at a time (noticeLines), never as one text: a notice of an early
 // provider can tell a hundred modules, each reason carrying the changed item's parts before and after, and one text of
-// them all passes the language's longest string (civicsmith, 26 Nov 2026: "RangeError: Invalid string length"). Each
-// changed item's before and after are written once, on its own line; a reason that carries them names that line.
+// them all passes the language's longest string (civicsmith, 26 Nov 2026: "RangeError: Invalid string length").
 import { closeSync, openSync, readFileSync, readSync, writeFileSync, writeSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { loadTree } from './model.mjs';
@@ -26,33 +25,13 @@ import { meansSideOf } from './means.mjs';
 import { encodeRecord, interfaceRecord } from './iface.mjs';
 import { whileFilesStay } from './ts.mjs';
 import { Fail, sleep } from '../util.mjs';
-import { fitReason } from '../noticecomments.mjs';
 import * as times from '../times.mjs';
 
-/**
- * One notice as JSON lines: { notice } (the report, its changed items and told modules written as null), then { changed } for
- * each changed item, then { told } for each told module, whose reasons carry `ba: <index of the changed item>` where
- * their before and after are that item's own (written there as null).
- */
+/** One notice as JSON lines: { notice } (the report, its changed items and told modules written as null), then { changed } for each changed item, then { told } for each told module. */
 export function* noticeLines(report) {
-  // a before and after that no comment holds are left out before they are written (fitReason): a reason that shares them
-  // with its changed item loses them as the item does
-  const changed = report.changed.map(fitReason);
-  const told = report.told.map((t) => ({ ...t, reasons: t.reasons.map(fitReason) }));
   yield JSON.stringify({ notice: { ...report, changed: null, told: null } });
-  const index = new Map();
-  for (const [i, c] of changed.entries()) {
-    if (c.before !== undefined && !index.has(c.before)) index.set(c.before, i);
-    yield JSON.stringify({ changed: c });
-  }
-  for (const t of told) {
-    const reasons = t.reasons.map((r) => {
-      const i = r.before === undefined ? undefined : index.get(r.before);
-      // in their places, so that the reason read back is written as it was
-      return i === undefined || changed[i].after !== r.after ? r : { ...r, before: null, after: null, ba: i };
-    });
-    yield JSON.stringify({ told: { ...t, reasons } });
-  }
+  for (const c of report.changed) yield JSON.stringify({ changed: c });
+  for (const t of report.told) yield JSON.stringify({ told: t });
 }
 
 /** Reads a file of JSON lines a part at a time, so that no text of the whole file is made; calls `each` with each line's value. */
@@ -77,10 +56,7 @@ export function readLines(file, each, size = 1 << 24) {
   }
 }
 
-/**
- * The notices written by noticeLines, read back: each report as notice() returned it, its reasons' before and after
- * the changed item's own (one object each, not a copy for each told module).
- */
+/** The notices written by noticeLines, read back: each report as notice() returned it. */
 export function readNoticeLines(file) {
   const reports = [];
   let r = null;
@@ -89,14 +65,7 @@ export function readNoticeLines(file) {
     if (x.iface) { (reports.iface ||= []).push(x.iface); return; }
     if (x.notice) { r = Object.assign(x.notice, { changed: [], told: [] }); reports.push(r); return; }
     if (x.changed) { r.changed.push(x.changed); return; }
-    const reasons = x.told.reasons.map((y) => {
-      if (y.ba === undefined) return y;
-      const { ba, ...rest } = y;
-      rest.before = r.changed[ba].before;
-      rest.after = r.changed[ba].after;
-      return rest;
-    });
-    r.told.push({ ...x.told, reasons });
+    r.told.push(x.told);
   });
   return reports;
 }

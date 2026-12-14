@@ -645,7 +645,7 @@ test('part 3: a merge sends uses.merged in place of the re-send; the branch\'s s
   assert.equal(merge({ ...ctx, serviceCall: mergeCall }, pa.number), 0);
   const sent = svc.posted.slice(n).filter((e) => e.kind.startsWith('uses.'));
   assert.deepEqual(sent.map((e) => [e.kind, e.body]), [['uses.merged', { branch: 'job/orders.60', pr: pa.number, commit: ma, head: ha }]], 'no set re-sent: the branch\'s set is the merged file');
-  assert.deepEqual([svc.s.uses_index.orders.set, svc.s.uses_index.orders.merged, svc.s.uses_past.orders.map((p) => [p.set, p.after, p.pr])], [a, ma, [[x0, a, pa.number]]]);
+  assert.deepEqual([svc.s.uses_index.orders.set, svc.s.uses_index.orders.merged, svc.s.uses_past], [a, ma, undefined]);
   assert.equal(svc.s.uses_branch['job/orders.60'], undefined);
   // the merged set has no blob: readers read the uses file (the rows do not put it together again)
   const out = mkdtempSync(join(tmpdir(), 'p4-side-'));
@@ -677,7 +677,6 @@ test('part 3: a merge sends uses.merged in place of the re-send; the branch\'s s
   assert.deepEqual([reread.body.module, reread.body.commit, reread.body.blob, reread.body.branch], ['orders', mc, git(['rev-parse', `${mc}:process/modules/orders.uses.json`], { cwd: root }), undefined]);
   assert.deepEqual(svc.s.uses_stale, {});
   assert.equal(svc.s.uses_index.orders.commit, mc);
-  assert.deepEqual(svc.s.uses_past.orders.filter((p) => p.pr === 62).map((p) => [p.set, p.after]), [[b, svc.s.uses_index.orders.set]]);
   // a merge with no branch set for a module whose file it changed (no test ran): read at the merge commit
   git(['checkout', '-q', 'tranche'], { cwd: root });
   const md = commit(root, { 'process/modules/report.uses.json': usesText({ ...readUses(root, 'report'), providers: [] }) }, 'Merge job/report.7');

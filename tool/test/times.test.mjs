@@ -61,11 +61,9 @@ test('notify prints where its time went, each phase named, after everything else
   const block = said.at(-1);
   assert.match(block, /^times: /);
   for (const phase of ['the pull request and its comments', 'both sides written out', 'the changed modules found', 'the uses read', 'the reader', 'changed items worked out',
-    'uses sets parsed', 'type check, after side', 'type check, before side', 'who is told settled, the folders removed',
-    'the reasons sent to the store', 'the job blocks', 'the notice comments', 'waiting work', "the store's events", 'in all']) {
+    'uses sets parsed', 'who is told settled', 'the open jobs told', 'waiting work', "the store's events", 'in all']) {
     assert.match(block, new RegExp(`${phase} [\\d,.]+ s`), phase);
   }
-  assert.match(block, /type check, after side [\d.]+ s \(1 file of 1 module\)/);
   assert.match(block, /\[.*peak memory [\d,.]+ (MB|GB)\]/, "the reader's peak memory");
   assert.match(block, /\];\n.*peak memory [\d,.]+ (MB|GB); in all/, "notify's own peak memory");
   assert.ok(block.split('\n').length <= 3, 'a few lines');
@@ -80,12 +78,7 @@ test('on a store product the block counts the store reads, and the running line 
   const { ctx } = ctxFor(root, gh, { serviceCall: svc.call, timesTo: (l) => said.push(l) });
   assert.equal(notifyCmd(ctx, 7), 0);
   assert.match(said.at(-1), /^times: .*\d+ requests?\)/);
-  // the sets sent are requests of their own part: each event posted is counted, not only the two reads around them
-  const sent = svc.posted.filter((e) => e.kind === 'notice.reasons').length;
-  assert.ok(sent >= 1);
-  const m = /the reasons sent to the store [\d,.]+ s \((\d+) requests?\)/.exec(said.at(-1));
-  assert.ok(m, said.at(-1));
-  assert.ok(Number(m[1]) >= sent + 2, `${m[1]} requests said for ${sent} event(s) sent and the reads around them`);
+  assert.deepEqual(svc.posted.filter((e) => e.kind === 'notice.reasons'), [], 'no reasons are sent');
   // (a store that holds no set of the product's reads every file: no line; one that does says the line first)
   assert.ok(said.slice(0, -1).every((l) => /^reading the uses of \d+ module\(s\) …$/.test(l)));
 });

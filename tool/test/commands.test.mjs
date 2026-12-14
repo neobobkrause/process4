@@ -4,13 +4,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { CONVERSION_MARK, JOB_MARK, RECORD_MARK, branch, close, fitReport, latestVersion, merge, open, push, ready, results, stateWrite } from '../lib/commands.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
-import { NOTICE_LIMIT, cutReason, writeNotice } from '../lib/noticecomments.mjs';
+import { NOTICE_LIMIT } from '../lib/noticecomments.mjs';
 import { mark } from '../lib/state.mjs';
 import { TEST_MARK, jobNotices, noticeAfterTests, noticesUnanswered, recordNeed, recordStands } from '../lib/testrecord.mjs';
 import { usesOnly } from '../lib/testrun.mjs';
-import { MEANING_MARK, USES_MARK, jobBlockOf } from '../lib/round.mjs';
+import { MEANING_MARK, jobBlockOf } from '../lib/round.mjs';
 import { Fail, git, parseArgs } from '../lib/util.mjs';
-import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, productFiles, write } from './helpers.mjs';
+import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, productFiles, write, mergeCommit } from './helpers.mjs';
 
 function product() {
   const root = makeRepo(productFiles());
@@ -227,68 +227,44 @@ test('open --module copies the module\'s meaning entries from waiting work into 
   assert.deepEqual(ww.work.map((w) => w.module), ['dates']);
 });
 
-test('a job whose only work is notices is told; with other work it is ordinary and keeps the uses', () => {
+test('a job whose only work is notices is told, and carries them', () => {
   const root = makeRepo({ ...productFiles(), 'process/modules/orders.md': '- **R1** [met] one\n' });
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
   const gh = fakeGitHub();
   converted(gh, ['dates', 'orders']);
   const { ctx } = ctxFor(root, gh);
   const f = join(root, 'ww.json');
-  writeFileSync(f, JSON.stringify({ work: [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7, uses: [{ module: 'dates', entry: 'd' }] }] }));
+  writeFileSync(f, JSON.stringify({ work: [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7, items: ['d'], line: 'dates d: removed' }] }));
   stateWrite(ctx, 'waiting-work', { _: [], create: true, from: f });
   branch(ctx, 'job/orders/1');
   open(ctx, { _: [], module: 'orders' });
   const job = gh.s.comments.map((c) => parseBlock(c.body, JOB_MARK)).find(Boolean).data;
   assert.equal(job.kind, 'told');
-  assert.deepEqual(job.uses, [{ module: 'dates', entry: 'd' }]);
+  assert.deepEqual(job.notices, [{ from: 'dates', merged: 7, items: ['d'], line: 'dates d: removed' }]);
 });
 
-test('open --module copies each waiting notice\'s reasons for its module from the notice comments on the merged pull request', () => {
-  // The owner's decision B of 25 Nov 2026: the waiting-work entry names the notice; its reasons are on the merged pull request.
+test('open --module copies each waiting notice of its module into its job block: provider, merge, items and line; an entry of before as it names its notice', () => {
   const root = makeRepo({ ...productFiles(), 'process/modules/orders.md': '- **R1** [met] one\n' });
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
   const gh = fakeGitHub();
   converted(gh, ['dates', 'orders']);
   const { ctx } = ctxFor(root, gh);
-  const day = { module: 'dates', entry: 'Day', changes: ['bound changed'], lines: ['src/orders/index.mjs:6'], through: null };
-  const big = Array.from({ length: 30 }, (_, i) => ({ ...day, entry: `e${i}`, before: { handsBack: 'x'.repeat(3000) }, after: { handsBack: 'y'.repeat(3000) } }));
-  writeNotice(gh, 'o/product', 7, 'dates', [['report', [day]], ['orders', big]]);
-  writeNotice(gh, 'o/product', 9, 'dates', [['orders', [day]]]);
-  assert.ok(gh.s.comments.filter((c) => c.on === 7).length > 1);
   const f = join(root, 'ww.json');
   writeFileSync(f, JSON.stringify({ work: [
-    { module: 'orders', kind: 'notice', from: 'dates', merged: 7 },
-    { module: 'orders', kind: 'notice', from: 'dates', merged: 8, uses: [{ module: 'dates', entry: 'old' }] },
-    { module: 'orders', kind: 'notice', from: 'dates', merged: 9 },
-    { module: 'report', kind: 'notice', from: 'dates', merged: 7 },
+    { module: 'orders', kind: 'notice', from: 'dates', merged: 7, items: ['Day'], line: 'dates Day: bound changed' },
+    { module: 'orders', kind: 'notice', from: 'dates', merged: 8, store: true, reasons: 2, digest: 'e'.repeat(64) },
+    { module: 'report', kind: 'notice', from: 'dates', merged: 7, items: ['Day'], line: 'dates Day: bound changed' },
   ] }));
   stateWrite(ctx, 'waiting-work', { _: [], create: true, from: f });
   branch(ctx, 'job/orders/1');
   open(ctx, { _: [], module: 'orders' });
   const job = gh.s.comments.map((c) => parseBlock(c.body, JOB_MARK)).find(Boolean).data;
   assert.equal(job.kind, 'told');
-  assert.deepEqual(job.work, ['notice from dates (pull request 7)', 'notice from dates (pull request 8)', 'notice from dates (pull request 9)']);
-  // Every part's reasons of this module, in order; an older entry that carries its reasons, as is; not another module's.
-  // Too large whole for one comment, the reasons go in without their before and after (choice 6).
-  assert.deepEqual(job.uses, [...big.map(cutReason), { module: 'dates', entry: 'old' }, day]);
-  // The notices it carries, so a re-run of notify skips it whatever its state (no repeats).
-  assert.deepEqual(job.notices, [{ from: 'dates', merged: 7 }, { from: 'dates', merged: 8 }, { from: 'dates', merged: 9 }]);
+  assert.deepEqual(job.work, ['notice from dates (pull request 7)', 'notice from dates (pull request 8)']);
+  assert.equal('uses' in job, false, 'no reasons are copied');
+  assert.deepEqual(job.notices, [{ from: 'dates', merged: 7, items: ['Day'], line: 'dates Day: bound changed' }, { from: 'dates', merged: 8 }]);
   const waiting = parseBlock(gh.s.comments.find((c) => c.body.includes(mark('waiting-work'))).body, mark('waiting-work')).data.work;
   assert.deepEqual(waiting.map((w) => w.module), ['report']);
-});
-
-test('open --module of a waiting notice with no reasons on its pull request fails plainly and opens nothing', () => {
-  const root = makeRepo({ ...productFiles(), 'process/modules/orders.md': '- **R1** [met] one\n' });
-  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
-  const gh = fakeGitHub();
-  converted(gh, ['dates', 'orders']);
-  const { ctx } = ctxFor(root, gh);
-  const f = join(root, 'ww.json');
-  writeFileSync(f, JSON.stringify({ work: [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7 }] }));
-  stateWrite(ctx, 'waiting-work', { _: [], create: true, from: f });
-  branch(ctx, 'job/orders/1');
-  assert.throws(() => open(ctx, { _: [], module: 'orders' }), /the notice from dates \(pull request 7\) has no reasons for orders on its pull request; run notify 7 again, then open/);
-  assert.equal(gh.s.prs.length, 0);
 });
 
 test('open --title opens a draft into the tranche, or into main with --into-main', () => {
@@ -621,7 +597,7 @@ test('merge reads the job\'s notices again after its waits: a notice that reache
 test('merge puts back a notice that reached the job after its last read, before GitHub merged it: it waits for the module\'s next job', () => {
   const { gh, ctx, out, pr, notice, ww } = racedJob();
   // the write lands after merge's last read (the client's waits are over) and before GitHub merges
-  gh.mergePR = (slug, n, sha, title, before) => { before?.(); notice(); gh.s.calls.push(['merge', n, sha]); return { merged: true, sha: 'm'.repeat(40) }; };
+  gh.mergePR = (slug, n, sha, title, before) => { before?.(); notice(); gh.s.calls.push(['merge', n, sha]); return { merged: true, sha: mergeCommit(ctx.root, pr, sha) }; };
   assert.equal(merge(ctx, pr.number), 0);
   assert.deepEqual(gh.s.calls.filter((c) => c[0] === 'merge'), [['merge', pr.number, pr.head.sha]]);
   // the notice the tests answered (merge 4, at count 1) stays answered; merge 9's (count 2) goes back
@@ -927,45 +903,12 @@ const limited = () => fakeGitHub({
   },
 });
 
-test('open --module keeps a starting job\'s block to one comment: before and after first, then the reasons spill into further comments (rule 4)', () => {
-  const root = makeRepo({ ...productFiles(), 'process/modules/orders.md': '- **R1** [met] one\n' });
-  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
-  const gh = limited();
-  converted(gh, ['dates', 'orders']);
-  const { ctx } = ctxFor(root, gh);
-  const r = (i, size) => ({ module: 'dates', entry: `e${i}`, changes: ['bound changed'], lines: [`src/orders/index.mjs:${i}`, 'z'.repeat(size)], through: null, before: { handsBack: 'x'.repeat(2000) }, after: { handsBack: 'y'.repeat(2000) } });
-  // Notice 7: small reasons that fit once cut; notice 8: reasons too large even cut (their lines alone pass the limit).
-  writeNotice(gh, 'o/product', 7, 'dates', [['orders', Array.from({ length: 30 }, (_, i) => r(i, 10))]]);
-  writeNotice(gh, 'o/product', 8, 'dates', [['orders', Array.from({ length: 20 }, (_, i) => r(i, 3000))]]);
-  const f = join(root, 'ww.json');
-  writeFileSync(f, JSON.stringify({ work: [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7 }, { module: 'orders', kind: 'notice', from: 'dates', merged: 8 }] }));
-  stateWrite(ctx, 'waiting-work', { _: [], create: true, from: f });
-  branch(ctx, 'job/orders/1');
-  assert.equal(open(ctx, { _: [], module: 'orders' }), 0);
-  const c = gh.s.comments.find((x) => parseBlock(x.body, JOB_MARK));
-  // every comment on the job's pull request stays under one comment's size; the block names its further parts
-  const mine = gh.s.comments.filter((x) => x.on === c.on);
-  assert.ok(mine.every((x) => x.body.length < 60000));
-  const head = parseBlock(c.body, JOB_MARK).data;
-  const parts = mine.filter((x) => parseBlock(x.body, USES_MARK));
-  assert.ok(head.uses_parts >= 1);
-  assert.equal(parts.length, head.uses_parts);
-  // read back as one: all 50 reasons, cut, in order — none collapsed to the whole module's tests (the 29 Nov fold, rule 4)
-  const job = jobBlockOf(mine).data;
-  assert.equal(job.uses.length, 50);
-  assert.ok(job.uses.every((u) => u.before === undefined && /left out/.test(u.cut) && !u.whole));
-  assert.deepEqual(job.uses.map((u) => u.lines[0]), [...Array.from({ length: 30 }, (_, i) => `src/orders/index.mjs:${i}`), ...Array.from({ length: 20 }, (_, i) => `src/orders/index.mjs:${i}`)]);
-  assert.equal(job.uses_parts, undefined);
-  assert.deepEqual(job.notices, [{ from: 'dates', merged: 7 }, { from: 'dates', merged: 8 }]);
-});
-
 test('open --module gives a job\'s pull request that has no block its block, and opens no second pull request', () => {
   const root = makeRepo({ ...productFiles(), 'process/modules/orders.md': '- **R1** [met] one\n' });
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
   const gh = fakeGitHub();
   converted(gh, ['dates', 'orders']);
   const { ctx } = ctxFor(root, gh);
-  writeNotice(gh, 'o/product', 7, 'dates', [['orders', [{ module: 'dates', entry: 'Day', changes: ['bound changed'], lines: ['src/orders/index.mjs:6'], through: null }]]]);
   const f = join(root, 'ww.json');
   writeFileSync(f, JSON.stringify({ work: [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7 }] }));
   stateWrite(ctx, 'waiting-work', { _: [], create: true, from: f });
