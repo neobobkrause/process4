@@ -502,6 +502,9 @@ export function takeSweepLock(ctx) {
     const was = text(file);
     if (was === null) continue; // gone since: taken over or released by another; the exclusive create is tried again
     const held = parsed(was);
+    // a lock that does not read yet is one being written (the exclusive create makes the file before its text is in it):
+    // read again, never taken for stale while it is that young
+    if (!held) { let young = false; try { young = Date.now() - statSync(file).mtimeMs < TAKEOVER_STALE_MS; } catch { /* gone */ } if (young) { sleep(20); continue; } }
     const age = Date.now() - Date.parse(held?.at);
     const stale = !held || !Number.isInteger(held.pid) ? 'it cannot be read' : !running(held.pid) ? `its process ${held.pid} no longer runs`
       : !(age <= 2 * answerBudget(ctx) + SWEEP_LOCK_SLACK_MS) ? `it is ${Math.round(age / 60000)} minute(s) old, past twice the pass's time` : null;
