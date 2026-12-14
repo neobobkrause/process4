@@ -1,0 +1,26 @@
+### Subject: The store and the notice: the design of 14 December (third iteration)
+
+**The rule as it now stands.** The design of the store and of telling users of a change is the third iteration,
+`process/research/to-the-rule-14dec/design-iteration-3.md`, with its ten stated departures from the reference
+document and the nine points the owner ruled on. In short: what a merge changed is read from the merged code at the
+merge; the store's rows describe one commit of the shared code and move forward one merge at a time, in order; the
+store keeps a row for each unmet requirement in scope; a told module's tests run in a session (its job's, or a check
+session's); special-purpose rounds send no notices and a full round follows; a product moves to the new store by a
+fill, not a conversion. The design files and the reference document are brought to it. No code is built by this
+decision; construction goes through the gate (`process-gate.md`). Who is told is as the reference document's
+requirement 24 and his words of 14 December say: only a change to the interface of something already offered tells;
+an addition tells no one; a type error inside an item's code tells no one; no told module is type-checked to be
+spared. This replaces, in `who-is-told.md`, the type check of 7 December and "accepting more tells".
+
+**Why.** Two audits found the notification code built on 14 December not to his rules, and he directed: "The audit
+conclusions need to be folded into a new iteration of the design. The updated design must credibly address the
+audit's findings together with all other requirements before the implementation of the system is updated." The
+second iteration failed its audit. The third was audited ten times by four independent workers and corrected after
+each pass (`design-iteration-3-audits.md`); none found a conflict between two of his requirements that no design
+could satisfy. It was told to him that no pass on paper can show it free of faults, and that the copy of the uses
+rows in the fill, restored at his word, was read by no auditor.
+
+**The owner's words.** 14 December 2026, in PROCESS #92's session. On the nine points put to him, unmarked: "1.
+agreed 2. agreed 3. agreed 4. agreed 5. agreed 6. agreed 7. even a reworded requirement can remain met - as long is
+really is still met 8. Explain 9. agreed", then "8. agreed" (the points are listed, in his order, in the design's
+section 12). Then, marked: "Decision: the store and notice design, third iteration".
