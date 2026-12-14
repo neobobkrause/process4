@@ -214,8 +214,8 @@ its start, as the bring-up step already assigns:
    store are written to copies files (`uses migrate --write-copies`).
 2. civicsmith moves to the new version, and its settings name a new, empty store.
 3. The fill, before anything reads the store: module rows from the module list and requirement files; converted from
-   GitHub's merged conversions, read once; every module's uses rows worked out from the code at the tip
-   (`readAllUses`, usescmd.mjs:90, in batches) and its interface rows; a pass stands, from GitHub's last test records,
+   GitHub's merged conversions, read once; every module's uses rows copied from the old store (his point of 14
+   December; lines that name no module left behind) and its interface rows read from the code at the tip; a pass stands, from GitHub's last test records,
    read once; the records; the round, purposes, slots and stop, entered again by ARCH and, for the stop, as it stood;
    one "check the whole module" notice for each module still told.
 4. The old store is deleted whole by the fill's last step, once the fill has read its own rows back.
@@ -246,7 +246,8 @@ Gone with this: `state convert`, `state import`, `state export`, `uses migrate`,
 ## 9. Not known
 
 - What a session's start costs in minutes and tokens. It decides whether one check session for a merge's told modules
-  is cheap (one start, then about 5 minutes of tests at the median) and rules out a session per told module.
+  is cheap (one start, then about 5 minutes of tests at the median) and rules out a session per told module. A check
+  session reads one short starting text and nothing of the design, and fixes nothing.
 - How long the fill's reading of all 203 modules takes. No timing is on record.
 - How many modules a merge tells on civicsmith under the narrow rule itself; the figure above is the nearest measure.
 - Whether the store's delete-everything call removes a 9 GB SQLite store in one call.
