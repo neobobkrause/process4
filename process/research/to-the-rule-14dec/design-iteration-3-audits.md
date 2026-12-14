@@ -124,13 +124,14 @@ without having said so. No conflict of class (ii) found.
 
 A frozen module whose check failed counted as "an earlier module waiting for a job" and so stopped every later
 check; the fill's conversion merge rows, if given the present round, would have frozen every module. Both corrected
-in a line each (the eighth draft). That draft has not been audited again.
+in a line each (the eighth draft). The same auditor then confirmed both closed and nothing else broken, with the
+verdict "a working design, ready to show the owner with sections 1 and 12 for his eye".
 
 ## What the passes show
 
-Nine passes by four auditors. The count of faults that would do harm fell with each pass of the same auditor, and
+Ten passes by four auditors. The count of faults that would do harm fell with each pass of the same auditor, and
 each auditor who had seen no earlier draft still found some (seven, then two). Every one was correctable in a line
 or two without adding a test, gate or stored row beyond those admitted. No auditor found a conflict between two of
-the owner's requirements that no design could satisfy. No pass came back with nothing: the last one found two
-faults in the corrections of the one before, and the text as it stands has had those two corrected and no audit
-since.
+the owner's requirements that no design could satisfy. Each of the four auditors' last word on the text it last read was that
+it works once its last findings were corrected, and each of those was. The first three auditors did not read the
+corrections made after their last pass; only the fourth read the final text.
