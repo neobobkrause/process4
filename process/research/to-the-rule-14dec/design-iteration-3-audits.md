@@ -80,3 +80,16 @@ tranche merged into main would have been recorded by the next tranche's first me
 module; the fill set no commit for the rows; `p4 test` could loop. Held: a repeated advance; whole-module notices on
 open jobs; frozen modules across a round; a merge found already merged while the stop stands; main taken into the
 tranche; one merge commit for each pull request (github.mjs:64).
+
+## Fourth draft (commit 057b257): two faults and one sentence, by the second auditor; corrected
+
+After a drop a requirement the tranche had marked met stayed marked met in the kept requirements file though its
+code was gone; a tranche merged into main, compared with main, missed an urgent fix on main that the tranche had
+never taken in; the push's rows and the commit it took in had to be one request. Everything else from all four
+passes closed.
+
+**Asked whether in four passes it found any real conflict between two of the owner's requirements that no design
+could satisfy, the second auditor answered: no.** Each such case has a reading or a stated departure that satisfies
+both, with the owner choosing: 8 and 10 against 9's "starts at once"; 19 against his decision on no-notice purposes;
+2 against 24; 35 against 11 and 23. The conflicts the design lists are between a requirement and the document's own
+model text.

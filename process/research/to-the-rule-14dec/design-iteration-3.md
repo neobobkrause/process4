@@ -95,8 +95,9 @@ interface rows, and replaces that job's branch rows where they differ. They are 
 may name a change that is only a different way of writing the same thing), and telling this job when a provider it
 uses changes. `p4 check` refuses a use of a later module (1), as today.
 
-**Test.** `p4 test` reads the module's notice rows, then takes in the newest shared code and pushes; the push names
-the shared commit it took in. Where the store's rows describe a newer commit, the command takes in again, so every
+**Test.** `p4 test` reads the module's notice rows, then takes in the newest shared code and pushes; the push sends
+its rows and the shared commit it took in as one request, and the store compares that commit with the one its rows
+describe in the same step. Where the store's rows describe a newer commit, the command takes in again, so every
 merge after its push sees this branch's rows. Where the shared code holds a merge the store has not recorded, the
 command stops and says which, for ARCH to record with `merge` (32). It then runs the
 tests once in the job's own session: the whole module, or the related tests found from the job's branch uses rows and
@@ -111,8 +112,8 @@ commit (14). A push that changes only the process version carries the pass to th
   GitHub's required check passes only where the pass is on the head (14).
 - *Merged (now, or found already merged, by anyone).* The tool fetches the shared code and records, oldest first,
   every merge on the shared branch after the commit the store's rows describe, this one last. For each: the modules
-  it changed are those whose files differ between that merge commit and the one before it, and those whose entry in
-  the module list changed. The tool compares those modules' code before and after, as it does today, to get the
+  it changed are those whose files differ between that merge commit and the commit the store's rows describe (the
+  merge recorded before it), and those whose entry in the module list changed. The tool compares those modules' code before and after, as it does today, to get the
   changed parts (24: a part removed, narrowed or with a required member added is a change; an addition, a widening,
   or the same thing written differently is not; a meaning the job declared or ARCH names is a change of that item; an
   item the job declared the same is not); works out their uses rows and interface rows at that merge commit; reads,
@@ -164,11 +165,15 @@ sessions try them all; only modules whose check fails or that have unmet require
 Merges in it tell as above. The purposes before it (conversion, fixes, refactoring) send no notices.
 
 **Round end.** ARCH judges it (4). Nothing is deleted. **Tranche end, merged.** After the report, the tranche's
-merge into main is recorded as a merge that tells no one: the commit the rows describe becomes main's merge commit,
-from which the next tranche starts; the merge rows and the flaw rows fixed or set aside are deleted. **A drop**
+merge into main is recorded like any merge, compared with the commit the rows describe, which is the tranche's tip:
+where main held nothing the tranche had not taken in, nothing differs and no one is told; where it did (an urgent
+fix not taken in), those changes are read and told. The commit the rows describe becomes main's merge commit, from
+which the next tranche starts; the merge rows and the flaw rows fixed or set aside are deleted. **A drop**
 (22), after the report, is the merge of the drop's pull request into the tranche branch, as today; it is recorded
 like any merge, from its own commit, so the rows of every module it changes are worked out again and the
-requirement rows and module rows read again there. It writes no notice and runs no test. Its step also marks
+requirement rows and module rows read again there. The drop's pull request, as the tool makes it, takes main's
+"met" marks for the requirements the tranche had marked met, so the files stay true of the code and the rows follow
+them. It writes no notice and runs no test. Its step also marks
 unconverted each module a merge row of the tranche converted, marks open again each flaw the tranche fixed, closes
 the tranche's jobs, and deletes its notices and merge rows.
 
@@ -268,8 +273,12 @@ another's change; the code of both sides is compared, as today, so the same thin
 
 *Of its third draft:* the told modules are found inside the store's step; a full round begins however the purpose
 changes; merges are recorded before the purpose changes; a drop and a tranche's merge into main are recorded as
-merges from their own commits and tell no one; the fill sets the commit the rows describe; `p4 test` stops, saying
+merges from their own commits; the fill sets the commit the rows describe; `p4 test` stops, saying
 so, where a merge is not yet recorded.
+
+*Of its fourth draft:* the drop's pull request takes main's "met" marks; every merge, the tranche's merge into main
+among them, is compared with the commit the rows describe, so a change on main the tranche never took in is read and
+told; a push's rows and the commit it took in are one request.
 
 ## 9. Why each departure of section 1 is needed
 
