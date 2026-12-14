@@ -126,50 +126,6 @@ test('uses migrate sends every module\'s uses set at the tranche tip, once, unde
 
 // The cleanup of the superseded whole-block projections (PR 9's uses.projected, the owner's request of 6 Dec 2026): retired by
 // a tombstone once the module is held as rows, key and stored hash kept.
-test('uses migrate retires the superseded whole-block projections: a tombstone per block, idempotent, refused without a complete set; a replay of the old event is still a duplicate; a refold gives the same state', () => {
-  const root = product();
-  const tip = tipOf(root);
-  const svc = store();
-  // the earlier migration's blocks (PR 11): one per module, at the tip, as they were sent
-  const old = {};
-  for (const m of ['p', 'u', 'w']) {
-    old[m] = { key: `uses.projected:${m}:${tip}:${readerPin()}`, kind: 'uses.projected', body: { module: m, commit: tip, reader_version: readerPin(), blob: git(['rev-parse', `${tip}:process/modules/${m}.uses.json`], { cwd: root }), uses: readUses(root, m) } };
-    svc.call(null, '/p/migry/events', { method: 'POST', body: old[m] });
-  }
-  const bytesOf = () => svc.log.reduce((t, e) => t + e.body.length, 0);
-  // no module is held as rows yet: the service refuses to retire any block
-  assert.throws(() => svc.call(null, '/p/migry/uses/retire', { method: 'POST', body: { modules: ['p', 'u', 'w'] } }), /409/);
-  const stateBefore = JSON.parse(JSON.stringify(svc.s.uses_projected));
-  const before = bytesOf();
-  const r = run(root, svc);
-  assert.equal(r.code, 0, r.out.join('\n'));
-  const line = r.out.find((l) => /superseded block\(s\) retired/.test(l));
-  const freed = Number(/^3 superseded block\(s\) retired \((\d+) bytes freed\)$/.exec(line ?? '')?.[1]);
-  assert.ok(freed > 0, r.out.join('\n'));
-  // each block's body is now a tombstone naming the set's commit; the bytes freed are the log's
-  for (const m of ['p', 'u', 'w']) {
-    const e = svc.log.find((x) => x.key === old[m].key);
-    assert.deepEqual(JSON.parse(e.body), { module: m, commit: tip, reader_version: readerPin(), blob: old[m].body.blob, superseded_by: tip, had_uses: true });
-  }
-  const sliced = svc.log.filter((e) => e.kind !== 'uses.projected').reduce((t, e) => t + e.body.length, 0);
-  assert.equal(before + sliced - bytesOf(), freed);
-  // a replay of the old event (the spool, an import) still collapses on its key: the stored hash is the old body's
-  assert.equal(svc.call(null, '/p/migry/events', { method: 'POST', body: old.u }).duplicate, true);
-  // the fold reads the tombstones as the blocks: a refold gives the same state, the uses rows' tables included
-  const s1 = JSON.parse(JSON.stringify(svc.s)); const t1 = svc.tables();
-  svc.refold();
-  assert.deepEqual(JSON.parse(JSON.stringify(svc.s)), s1);
-  assert.deepEqual(svc.tables(), t1);
-  assert.deepEqual(svc.s.uses_projected, stateBefore);
-  // a re-run retires nothing more
-  const again = run(root, svc);
-  assert.ok(again.out.includes('0 superseded block(s) retired (0 bytes freed)'), again.out.join('\n'));
-  // a module with no complete set is refused by name; the others are retired
-  const part = svc.call(null, '/p/migry/uses/retire', { method: 'POST', body: { modules: ['u', 'nobody'] } });
-  assert.deepEqual(part.refused, ['nobody']);
-  assert.equal(part.retired, 0);
-});
-
 test('uses migrate --write-copies writes a copies file only where one is needed, and every uses file stays byte for byte the same', () => {
   const root = product();
   const svc = store();

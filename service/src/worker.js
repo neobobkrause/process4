@@ -1,21 +1,22 @@
 // The state service: a Worker that checks a bearer key and hands each request to the product's own Durable Object
-// (SQLite-backed). The object keeps an append-only event log, stamps each event with its own clock, and answers the
-// derived views from the folded state. Local prototype only: run with Miniflare or `wrangler dev --local`.
+// (SQLite-backed). The object is a database: its tables are the record (the folded state's rows, the uses tables, the shared
+// records, a notice's reasons text and the interface records), each message changes the rows it names and nothing keeps the
+// messages (process/decisions/store-use.md). It stamps each message with its own clock and answers the derived views from
+// the state. Local prototype only: run with Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
-import { REDUCER_VERSION, initial, apply, repeated, validate } from './reducer.mjs';
+import { REDUCER_VERSION, initial, apply, repeated, validate, usesTouched } from './reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex, USES_CAPS } from './views.mjs';
-import { keptUsesSets, usesTouched } from './reducer.mjs';
-import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesDropStep, usesHasDropped, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, retireCandidates, usesFollow, USES_PAGE_BYTES, usesRetireAll,
-  usesMeta, usesMetaSet, usesMetaAt, usesRebuildStart, usesRebuildStep } from './usestable.mjs';
+import { USES_FORM_VERSION, USES_REBUILD_BUDGET, USES_REPLAY_KINDS, usesDropStep, usesHasDropped, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, usesFollow, USES_PAGE_BYTES,
+  usesMeta, usesMetaSet, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
-import { ifaceQuery, ifaceRetire, ifaceSeqs } from './iface.mjs';
-import { jobNoticesQuery, reasonsFollow, reasonsQuery, reasonsTouched } from './noticereasons.mjs';
-import { StateRows, STATE_FORM } from './staterows.mjs';
+import { IFACE_RECORDS, ifaceQuery, ifaceTake } from './iface.mjs';
+import { NOTICE_TEXT, jobNoticesQuery, reasonsFollow, reasonsQuery, reasonsTake, reasonsTouched } from './noticereasons.mjs';
+import { StateRows } from './staterows.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async (text) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
-const MAX_BODY = 256 * 1024; // one event; a Durable Object's SQLite takes at most 2 MB in a row
+const MAX_BODY = 256 * 1024; // one message; a Durable Object's SQLite takes at most 2 MB in a row
 // A shared-state record (record.put) is written whole, as one event, each time it changes: civicsmith's waiting-work record
 // passed MAX_BODY on 10 Dec (269,024 characters) and every notice run that adds to it was refused. A record may be larger,
 // kept under the row limit at 3 bytes a character (600 KB of characters, at most 1.8 MB, in the event's row and the record's).
@@ -79,10 +80,13 @@ const RESERVE_FOR = 'arch';
 const RESERVE_MAX = Math.floor(WRITE_CAPS.hour.cap / 2);
 const SLUG = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const short = (v) => (typeof v === 'string' && v.length <= 100 ? v : null);
-// While the uses tables are rebuilt, the next step starts this long after the last (an alarm), besides one per request.
+// While a step's work goes on (a uses rebuild an older Worker began, the takes-in rows dropped, an old log emptied), the next
+// step starts this long after the last (an alarm), besides one per request.
 const USES_REBUILD_PAUSE = 50;
-// The bytes of event bodies one page of the log (GET /events) carries, one event at least.
-const EVENTS_PAGE_BYTES = 8 * 1024 * 1024;
+// An old log emptied (emptyStep): at most this many characters of text taken into the tables a step, then this many messages
+// of the log deleted a step.
+const EMPTY_BYTES = 8 * 1024 * 1024;
+const EMPTY_EVENTS = 200;
 // A write is metered: the SQL rows its statements read (the cursor's rowsRead), by statement. One that reads more than
 // WRITE_ROWS_MAX is stopped and rolled back, naming its costliest statements in the log, so a scan repeated a row at a time
 // fails that one request in seconds instead of running the object past its 30 s of CPU, which killed every request queued
@@ -92,13 +96,7 @@ const USES_DEFER_ROWS = 20000;
 const WRITE_ROWS_MAX = 40_000_000;
 const WRITE_ROWS_LOG = 2_000_000;
 const costliest = (m) => [...m.by].sort((x, y) => y[1].read - x[1].read).slice(0, 5).map(([sql, e]) => ({ sql: sql.replace(/\s+/g, ' ').slice(0, 160), calls: e.n, read: e.read }));
-// The fold alone (a refold on a reducer version change, an --asof read) reads no uses row, removed identity, header or block:
-// SQLite drops them before the body reaches the fold (the fold reads the rest exactly as it stands; a block read as `had_uses`).
-const FOLD_BODY = `CASE kind WHEN 'uses.slice' THEN json_remove(body, '$.rows', '$.gone') WHEN 'uses.set' THEN json_remove(body, '$.head')
-  WHEN 'uses.projected' THEN (CASE WHEN json_type(body, '$.uses') = 'object' THEN json_set(json_remove(body, '$.uses'), '$.had_uses', json('true')) ELSE body END)
-  WHEN 'iface.record' THEN json_remove(body, '$.record')
-  WHEN 'notice.reasons' THEN json_remove(body, '$.text')
-  ELSE body END`;
+const REMOVED = new Set(['GET /events', 'POST /admin/rebuild', 'POST /uses/retire']);
 
 export default {
   async fetch(req, env) {
@@ -120,16 +118,6 @@ export default {
   },
 };
 
-// A job's opening sent again under its key in today's body ({pr, module}) where the log holds it in an older tool's wider one
-// ({pr, module, kind, session, started_by}: before 4 Dec 2026) is the same opening, held already: a duplicate, not a conflict
-// (civicsmith capture, pull request 1964: `open` on the job's restart was refused 409 and printed no job block).
-function sameOpening(had, kind, body) {
-  if (kind !== 'job.opened' || had.kind !== 'job.opened') return false;
-  let was;
-  try { was = JSON.parse(had.body); } catch { return false; }
-  return was && was.pr === body.pr && was.module === body.module && Object.keys(body).every((k) => JSON.stringify(was[k]) === JSON.stringify(body[k]));
-}
-
 export class P4StateProduct extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -137,14 +125,14 @@ export class P4StateProduct extends DurableObject {
     ctx.blockConcurrencyWhile(async () => { this.load(); await this.pace(); });
   }
 
+  hasTable(name) { return this.sql.exec("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?", name).toArray().length > 0; }
+
   load() {
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE,
-      at TEXT NOT NULL, received TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT, body TEXT NOT NULL, hash TEXT NOT NULL)`);
-    // The one-row snapshot of the whole folded state, read only to move an older object's state into its rows (staterows.mjs).
-    this.sql.exec('CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), v INTEGER, seq INTEGER, state TEXT)');
-    this.sql.exec('CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, data TEXT, seq INTEGER, at TEXT)');
+    // A shared-state record, its latest value, with the version (seq, at) and writer (by) of the message that wrote it.
+    this.sql.exec('CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, data TEXT, seq INTEGER, at TEXT, by TEXT)');
+    if (!this.sql.exec('PRAGMA table_info(records)').toArray().some((c) => c.name === 'by')) this.sql.exec('ALTER TABLE records ADD COLUMN by TEXT');
     // The push grants of the last minute, kept on disk (not in memory) so a restart of the object cannot forget them and
-    // grant a seventh push in the same minute. Apart from the event log: a lease is pacing, not a fact of development.
+    // grant a seventh push in the same minute. A lease is pacing, not a fact of development.
     this.sql.exec('CREATE TABLE IF NOT EXISTS push_leases (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, at INTEGER NOT NULL, role TEXT, session TEXT)');
     this.sql.exec('CREATE INDEX IF NOT EXISTS push_leases_slug_at ON push_leases (slug, at)');
     // The write grants of the last hour, on disk for the same reason: a restart cannot forget them and grant past GitHub's hour;
@@ -152,10 +140,6 @@ export class P4StateProduct extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS write_leases (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, role TEXT, session TEXT)');
     this.sql.exec('CREATE INDEX IF NOT EXISTS write_leases_at ON write_leases (at)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS write_reserve (role TEXT PRIMARY KEY, count INTEGER NOT NULL, at INTEGER NOT NULL, session TEXT)');
-    // The uses index's rows (Decision C, v15): derived from the uses.slice/uses.set events like the fold, with their own form
-    // version (the owner's correction (2), 6 Dec 2026): a reducer version change refolds the fold alone and leaves them as
-    // they stand; they are rebuilt only when their form changes (or on /admin/rebuild), and then in bounded steps across
-    // requests and alarms (usesRebuildStep), never in one start-up, readers told to read the files meanwhile.
     this.meter = null;
     this.q = (text, ...params) => {
       const c = this.sql.exec(text, ...params);
@@ -174,85 +158,48 @@ export class P4StateProduct extends DurableObject {
       }
       return rows;
     };
+    // The uses index's rows (Decision C), a notice's reasons text and the interface records: each its own table.
     usesTableInit(this.q);
-    // The folded state is kept as many small rows, each written only when an event changes it (staterows.mjs). An object
-    // that still holds the one-row snapshot of the whole state moves it into rows on this start, once.
+    this.q(NOTICE_TEXT);
+    this.q(IFACE_RECORDS);
+    // The state, as many small rows, each written only when a message changes it (staterows.mjs); a new object starts empty.
     this.rows = new StateRows(this.q);
-    const kept = this.rows.meta();
-    const legacy = kept ? null : this.sql.exec('SELECT v, seq, state FROM snapshot WHERE id = 1').toArray()[0];
-    const snap = kept ? { v: kept.form === STATE_FORM ? kept.v : null, seq: kept.seq } : legacy ? { v: legacy.v, seq: legacy.seq } : null;
-    const top = this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS m FROM events').one().m;
+    this.state = this.rows.read();
+    this.loaded = { state: this.state ? 'rows' : 'new' };
+    if (!this.state) { this.state = initial(); this.rows.writeAll(this.state, { v: REDUCER_VERSION, seq: 0 }); }
     let meta = usesMeta(this.q);
-    if (!meta) {
-      // no form written: the v15 object's tables (form 1), kept with each event in the step that wrote the snapshot, stand
-      // where it does; a fresh object's are empty; anything else is rebuilt
-      meta = top === 0 ? { form: USES_FORM_VERSION, seq: 0 } : snap?.v === 15 ? { form: 1, seq: snap.seq } : { form: 0, seq: 0 };
-      usesMetaSet(this.q, { ...meta, rebuilding: false });
-      meta = usesMeta(this.q);
-    }
+    if (!meta) { usesMetaSet(this.q, { form: USES_FORM_VERSION, seq: 0, rebuilding: false }); meta = usesMeta(this.q); }
+    // A rebuild of the uses tables an older Worker began goes on to its end, from the log it began from (rebuildStep): readers
+    // are told meanwhile to read the files. No rebuild is begun here.
     this.rebuilding = !!meta.rebuilding;
-    const read = snap && snap.v === REDUCER_VERSION ? (kept ? this.rows.read() : JSON.parse(legacy.state)) : null;
-    if (read) {
-      this.state = read;
-      const together = !this.rebuilding && meta.form === USES_FORM_VERSION && meta.seq === snap.seq;
-      if (snap.seq < top) this.foldFrom(snap.seq, together);
-      this.loaded = { how: snap.seq < top ? 'snapshot+tail' : 'snapshot'};
-      if (!kept) { this.rows.writeAll(this.state, { v: REDUCER_VERSION, seq: this.state.seq }); this.loaded.state = 'moved from the one-row snapshot into rows'; }
-    } else {
-      const t0 = Date.now();
-      this.state = initial();
-      this.foldFrom(0, false);
-      this.rows.writeAll(this.state, { v: REDUCER_VERSION, seq: this.state.seq });
-      this.loaded = { how: snap ? `refold (reducer ${snap.v ?? `state form ${kept?.form}`} -> ${REDUCER_VERSION})` : 'refold', ms: Date.now() - t0 };
-    }
-    this.sql.exec('DELETE FROM snapshot');
-    meta = usesMeta(this.q);
-    if (!meta.rebuilding && (meta.form !== USES_FORM_VERSION || meta.seq !== top)) {
-      usesRebuildStart(this.q, top);
-      this.rebuilding = true;
-      this.loaded.uses = `rebuild (form ${meta.form} at ${meta.seq} -> form ${USES_FORM_VERSION} at ${top})`;
-    }
+    // An older object's log: never read, but by the rebuild above and by ARCH's step that empties it (emptyStep).
+    this.log = this.hasTable('events');
+    this.emptying = this.log && this.hasTable('log_empty');
     // The takes-in rows a set held from before the owner's decision of 9 Dec are dropped in bounded steps by the alarm.
     this.dropping = !this.rebuilding && usesHasDropped(this.q);
-    this.saveSnapshot();
   }
 
-  // The events after `seq` into the fold, and into the uses tables too where `tables` (the tables stand where the fold does);
-  // else the fold alone, reading no uses row (FOLD_BODY).
-  foldFrom(seq, tables = true) {
-    // The key goes in with the event: the fold reads a block's own time from it (reducer v18 keyTime).
-    for (const r of this.sql.exec(`SELECT seq, key, at, kind, actor, ${tables ? 'body' : `${FOLD_BODY} AS body`} FROM events WHERE seq > ? ORDER BY seq`, seq)) {
-      const ev = { seq: r.seq, key: r.key, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) };
-      const touched = tables ? usesTouched(this.state, ev) : null;
-      apply(this.state, ev);
-      if (tables) { usesTableApply(this.q, this.state, ev, null, touched); usesMetaAt(this.q, ev.seq); }
-    }
-  }
-
-  // One event the object has inserted, into the fold and (unless they are rebuilding) the uses tables; a uses event is then
+  // One message the object has taken, into the state and (unless they are rebuilding) the uses tables; a uses message is then
   // followed up (usestable.mjs usesFollow) for each module it touches (reducer.mjs usesTouched: a set's module, or every
   // module of a merged or closed branch, or of a merge whose notify is done): a ready change set that matches its header
-  // made current (or a branch's) by the object's own `uses.current`, and the sets the module keeps no longer retired to stubs
-  // (the owner's corrections (1) and (3)).
+  // made current (or a branch's) by the object's own `uses.current`, and the module's sets no longer live gone from the tables.
+  // A notice's reasons text and an interface record go into their tables; those the state no longer names go from them.
   take(ev, plan = null) {
     const touched = usesTouched(this.state, ev);
-    const before = Object.fromEntries(touched.map((m) => [m, keptUsesSets(this.state, m)]));
-    // an interface record the index then keeps no longer has its body retired to a stub (iface.mjs)
-    const records = ev.kind === 'iface.record' ? ifaceSeqs(this.state, ev.body.module) : null;
-    // the sets of a notice's reasons this event makes needless have their bodies retired to stubs (noticereasons.mjs)
     const reasons = reasonsTouched(this.state, ev);
     apply(this.state, ev);
-    if (records) ifaceRetire(this.q, this.state, ev.body.module, records);
+    if (ev.kind === 'iface.record') ifaceTake(this.q, this.state, ev.body);
+    if (ev.kind === 'notice.reasons') reasonsTake(this.q, this.state, ev.body);
     if (reasons) reasonsFollow(this.q, this.state, reasons);
-    if (!this.rebuilding) { usesTableApply(this.q, this.state, ev, plan, touched); usesMetaAt(this.q, ev.seq); }
+    if (!this.rebuilding) usesTableApply(this.q, this.state, ev, plan, touched);
     if (ev.kind === 'uses.current') return;
     for (const m of touched) {
       // A large change set made ready is formed by the alarm right after this request, not inside it: its writer is answered at
       // once (civicsmith, 9 Dec: filings' 83 k-row set took 2.5-7 s to form, and a tool that waits 3 s gave up on a push the
-      // store had recorded). Readers read the module's previous set meanwhile, a few seconds; every event of the module
-      // until then is deferred with it, so the follow-up runs once, in order, as the rebuild's end runs it.
+      // store had recorded). Readers read the module's previous set meanwhile, a few seconds; every message of the module
+      // until then is deferred with it, so the follow-up runs once, in order.
       if (!this.rebuilding && this.bigReady(m)) { this.deferred = true; continue; }
-      usesFollow(this.q, this.state, m, before[m], { rebuilding: this.rebuilding, append: (e, p) => this.own(e, p) });
+      usesFollow(this.q, this.state, m, { rebuilding: this.rebuilding, append: (e, p) => this.own(e, p) });
     }
   }
 
@@ -262,28 +209,38 @@ export class P4StateProduct extends DurableObject {
     return Object.values(this.state.uses_pending || {}).some((p) => p.module === m && p.base && p.ready && (p.rows ?? 0) >= most);
   }
 
-  // The deferred follow-ups: each module with a ready change set, formed and its old sets retired, as at a rebuild's end.
+  // Each module with a ready change set, formed and made current where it matches (the deferred follow-ups, and a rebuild's end).
+  followReady() {
+    for (const m of new Set(Object.values(this.state.uses_pending || {}).filter((p) => p.ready).map((p) => p.module))) {
+      usesFollow(this.q, this.state, m, { append: (e, p) => this.own(e, p) });
+    }
+  }
+
+  // The deferred follow-ups, alone in their transaction.
   followDeferred() {
     if (this.rebuilding) return;
-    this.ctx.storage.transactionSync(() => {
-      for (const m of new Set(Object.values(this.state.uses_pending || {}).filter((p) => p.ready).map((p) => p.module))) {
-        usesFollow(this.q, this.state, m, keptUsesSets(this.state, m), { append: (e, p) => this.own(e, p) });
-      }
-      this.saveSnapshot();
-    });
+    this.ctx.storage.transactionSync(() => { this.followReady(); this.saveSnapshot(); });
   }
 
-  // An event the object writes itself (a checked set's `uses.current`): stamped, stored and taken like any other; its key is
-  // one no writer may send (append refuses the kind).
+  // A message's next number, and its taking: while a rebuild an older Worker began reads the old log, the uses kinds it reads
+  // go into that log too, so the rebuild ends with them.
+  next(ev, plan = null) {
+    const seq = this.state.seq + 1;
+    if (this.rebuilding && this.log && USES_REPLAY_KINDS.has(ev.kind)) {
+      this.sql.exec('INSERT OR IGNORE INTO events (seq, key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', seq, `${ev.key}#${seq}`, ev.at, ev.at, ev.kind, ev.actor, JSON.stringify(ev.body), '');
+    }
+    this.take({ ...ev, seq }, plan);
+    return seq;
+  }
+
+  // A message the object writes itself (a checked set's `uses.current`): stamped and taken like any other; a writer may not
+  // send the kind (append refuses it).
   own(e, plan) {
-    if (this.sql.exec('SELECT 1 AS x FROM events WHERE key = ?', e.key).toArray().length) return;
-    const at = this.stamp();
-    const seq = this.sql.exec('INSERT INTO events (key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq', e.key, at, at, e.kind, e.actor, JSON.stringify(e.body), e.hash).one().seq;
-    this.take({ seq, key: e.key, at, kind: e.kind, actor: e.actor, body: e.body }, plan);
+    this.next({ key: e.key, at: this.stamp(), kind: e.kind, actor: e.actor, body: e.body }, plan);
   }
 
-  // One bounded step of the uses tables' rebuild, alone in its transaction. Once done, each module's ready change set is
-  // checked (none was while the tables were rebuilt).
+  // One bounded step of a uses tables' rebuild an older Worker began, alone in its transaction. Once done, each module's ready
+  // change set is checked (none was while the tables were rebuilt).
   rebuildStep(budget = USES_REBUILD_BUDGET) {
     if (!this.rebuilding) return null;
     return this.ctx.storage.transactionSync(() => {
@@ -291,17 +248,15 @@ export class P4StateProduct extends DurableObject {
       if (r.done) {
         this.rebuilding = false;
         this.dropping = usesHasDropped(this.q);
-        for (const m of new Set(Object.values(this.state.uses_pending || {}).filter((p) => p.ready).map((p) => p.module))) {
-          usesFollow(this.q, this.state, m, keptUsesSets(this.state, m), { append: (e, p) => this.own(e, p) });
-        }
+        this.followReady();
         this.saveSnapshot();
       }
       return r;
     });
   }
 
-  // While the tables are rebuilt, an alarm takes the next step after a pause, so the rebuild goes on without requests too.
-  async pace() { if (this.rebuilding || this.dropping) await this.ctx.storage.setAlarm(Date.now() + USES_REBUILD_PAUSE); }
+  // While a step's work goes on, an alarm takes the next step after a pause, so it goes on without requests too.
+  async pace() { if (this.rebuilding || this.dropping || this.emptying) await this.ctx.storage.setAlarm(Date.now() + USES_REBUILD_PAUSE); }
 
   // One step of dropping the takes-in rows, alone in its transaction (usestable.mjs usesDropStep).
   dropStep() {
@@ -315,26 +270,92 @@ export class P4StateProduct extends DurableObject {
     this.rebuildStep();
     try { this.followDeferred(); } catch (e) { this.load(); console.log(JSON.stringify({ deferred: 'not formed', error: e.message })); }
     this.dropStep();
+    this.emptyStep();
     await this.pace();
   }
 
-  foldUntil(t) {
-    const st = initial();
-    for (const r of this.sql.exec(`SELECT seq, key, at, kind, actor, ${FOLD_BODY} AS body FROM events WHERE at <= ? ORDER BY seq`, t)) apply(st, { seq: r.seq, key: r.key, at: r.at, kind: r.kind, actor: r.actor, body: JSON.parse(r.body) });
-    return st;
+  // ---- an older object's log, emptied by ARCH's step (`p4 state empty-log`: POST /log/empty) ----
+  // The log is read by nothing here but this. In bounded steps, each alone in its transaction (an alarm takes one after
+  // another): (1) once no uses rebuild an older Worker began is still reading it, the text tables take in what the state still
+  // names and only the log holds — a notice's reasons pieces and the interface records — in the order of the messages that
+  // brought them, at most EMPTY_BYTES a step; the records take their writer from the message that wrote them; (2) the log's
+  // messages are deleted, EMPTY_EVENTS a step; (3) the emptied log (and the one-row snapshot an older Worker kept) is dropped.
+  // Nothing in the log is deleted before the tables have taken it in. Answers where it stands.
+  emptyStart() {
+    if (this.log && !this.emptying) {
+      this.sql.exec('CREATE TABLE IF NOT EXISTS log_empty (id INTEGER PRIMARY KEY CHECK (id = 1), at TEXT NOT NULL, cursor INTEGER NOT NULL)');
+      this.sql.exec('INSERT OR IGNORE INTO log_empty (id, at, cursor) VALUES (1, ?, 0)', this.stamp());
+      this.emptying = true;
+    }
+    return this.logStatus();
   }
 
-  // What the events since the last save changed, written as rows (staterows.mjs), with the state's version and sequence.
+  // The pieces and records the state names, by the message that brought each: [{ seq, take(q) -> characters taken }].
+  bulkNamed() {
+    const out = [];
+    for (const [k, e] of Object.entries(this.state.notice_reasons || {})) {
+      for (const set of [e, e.next]) {
+        if (!set || set.retired) continue;
+        set.seqs.forEach((seq, i) => {
+          if (seq) out.push({ seq, take: (q) => q("INSERT OR IGNORE INTO notice_text (k, digest, part, text) SELECT ?, ?, ?, json_extract(body, '$.text') FROM events WHERE seq = ? AND kind = 'notice.reasons' AND json_type(body, '$.text') = 'text' RETURNING length(text) AS n", k, set.digest, i + 1, seq) });
+        });
+      }
+    }
+    for (const [module, list] of Object.entries(this.state.iface || {})) {
+      for (const e of list) out.push({ seq: e.seq, take: (q) => q("INSERT OR IGNORE INTO iface_records (module, digest, means_version, reader, record) SELECT ?, ?, ?, ?, json_extract(body, '$.record') FROM events WHERE seq = ? AND kind = 'iface.record' AND json_type(body, '$.record') = 'object' RETURNING length(record) AS n", module, e.digest, e.means_version, e.reader, e.seq) });
+    }
+    return out.sort((x, y) => x.seq - y.seq);
+  }
+
+  emptyStep() {
+    if (!this.emptying || this.rebuilding) return null;
+    return this.ctx.storage.transactionSync(() => {
+      const { cursor } = this.sql.exec('SELECT cursor FROM log_empty WHERE id = 1').one();
+      const named = this.bulkNamed().filter((x) => x.seq > cursor);
+      if (named.length) {
+        let bytes = 0; let last = cursor; let n = 0;
+        for (const x of named) {
+          if (n && bytes >= EMPTY_BYTES) break;
+          bytes += x.take(this.q)[0]?.n ?? 0;
+          last = x.seq; n += 1;
+        }
+        this.sql.exec('UPDATE log_empty SET cursor = ? WHERE id = 1', last);
+        return { taken: n, left: named.length - n };
+      }
+      this.sql.exec('UPDATE records SET by = (SELECT actor FROM events WHERE events.seq = records.seq) WHERE by IS NULL');
+      const deleted = this.sql.exec('DELETE FROM events WHERE seq IN (SELECT seq FROM events ORDER BY seq LIMIT ?) RETURNING 1 AS x', EMPTY_EVENTS).toArray().length;
+      if (deleted) return { deleted };
+      this.sql.exec('DROP TABLE events');
+      this.sql.exec('DROP TABLE IF EXISTS snapshot');
+      this.sql.exec('DROP TABLE log_empty');
+      this.log = false; this.emptying = false;
+      console.log(JSON.stringify({ log: 'dropped' }));
+      return { done: true };
+    });
+  }
+
+  // Where the old log stands: none (dropped, or never kept), kept (not yet emptied), or emptying (and how far).
+  logStatus() {
+    if (!this.log) return { log: 'none' };
+    const r = this.sql.exec('SELECT COUNT(*) AS n, MIN(seq) AS lo, MAX(seq) AS hi FROM (SELECT seq FROM events ORDER BY seq LIMIT 1000000)').one();
+    const out = { log: this.emptying ? 'emptying' : 'kept', messages: r.n, from: r.lo, to: r.hi };
+    if (!this.emptying) return out;
+    const { at, cursor } = this.sql.exec('SELECT at, cursor FROM log_empty WHERE id = 1').one();
+    const left = this.bulkNamed().filter((x) => x.seq > cursor).length;
+    return { ...out, since: at, to_take_in: left, ...(this.rebuilding ? { waiting: 'for the uses rebuild an older Worker began' } : {}) };
+  }
+
+  // What the messages since the last save changed, written as rows (staterows.mjs), with the state's version and number.
   saveSnapshot() { return this.rows.flush({ v: REDUCER_VERSION, seq: this.state.seq }); }
 
   // The object's own time. Inside a Worker the clock does not move while code runs (it moves only across I/O), so two
-  // events in one turn can carry the same time: the order is the sequence number, the time only a stamp.
+  // messages in one turn can carry the same time: the order is the sequence number, the time only a stamp.
   stamp() { return new Date().toISOString(); }
 
-  // A record's version: the seq and time of its last write and that event's actor (0 and nulls where it was never written).
+  // A record's version: the seq and time of its last write and that write's actor (0 and nulls where it was never written).
   recordVersion(key) {
-    const r = this.sql.exec('SELECT r.seq, r.at, e.actor FROM records r LEFT JOIN events e ON e.seq = r.seq WHERE r.key = ?', key).toArray()[0];
-    return { seq: r?.seq ?? 0, at: r?.at ?? null, by: r?.actor ?? null };
+    const r = this.sql.exec('SELECT seq, at, by FROM records WHERE key = ?', key).toArray()[0];
+    return { seq: r?.seq ?? 0, at: r?.at ?? null, by: r?.by ?? null };
   }
 
   async append(role, input) {
@@ -346,40 +367,36 @@ export class P4StateProduct extends DurableObject {
     const kept = kind === 'notice.arrived' ? shortNotice(body) : body;
     const text = JSON.stringify(kept);
     if (text.length > maxBody(kind)) return json({ error: `the body is ${text.length} bytes; at most ${maxBody(kind)}` }, 413);
-    const hash = await sha256(JSON.stringify([kind, text, actor]));
-    // A notice.arrived recorded before its names were kept short holds the hash of the text as sent: a re-send of the same
-    // event is a duplicate under either form (civicsmith notify 2222's re-run, 11 Dec).
-    const sentHash = kept === body ? hash : await sha256(JSON.stringify([kind, JSON.stringify(body), actor]));
-    // From here to the end nothing awaits: the check, the insert, the fold and the snapshot are one synchronous step,
-    // which the object runs alone, so concurrent writers cannot interleave inside it.
-    const had = this.sql.exec('SELECT seq, at, hash, kind, body FROM events WHERE key = ?', key).toArray()[0];
-    if (had && had.hash !== hash && sameOpening(had, kind, body)) return json({ seq: had.seq, at: had.at, duplicate: true });
-    if (had) return had.hash === hash || had.hash === sentHash ? json({ seq: had.seq, at: had.at, duplicate: true }) : json({ error: `key ${key} was used for a different event (seq ${had.seq})` }, 409);
-    // A message the rows hold already (reducer.mjs repeated) is a duplicate, whatever key it came under: nothing is written. A
-    // record's write is known by its own row, and answered with that row's version.
+    // From here to the end nothing awaits: the check, the change and the save are one synchronous step, which the object runs
+    // alone, so concurrent writers cannot interleave inside it.
+    // A message the rows hold already (reducer.mjs repeated) is a duplicate, whatever key it came under: nothing is written (a
+    // reasons piece or an interface record held in the state but not in its table, an older log's, is kept in it). A record's
+    // write is known by its own row, and answered with that row's version.
     const rec = kind === 'record.put' ? this.sql.exec('SELECT data, seq, at FROM records WHERE key = ?', body.key).toArray()[0] : null;
-    if (repeated(this.state, { key, kind, actor, body: kept }, { record: rec?.data })) return json({ seq: rec ? rec.seq : this.state.seq, at: rec ? rec.at : this.state.last_at, duplicate: true });
+    if (repeated(this.state, { key, kind, actor, body: kept }, { record: rec?.data })) {
+      if (kind === 'notice.reasons') reasonsTake(this.q, this.state, kept);
+      if (kind === 'iface.record') ifaceTake(this.q, this.state, kept);
+      return json({ seq: rec ? rec.seq : this.state.seq, at: rec ? rec.at : this.state.last_at, duplicate: true });
+    }
     // A record write may name the version of the record it was made from (`base`: the seq of the record's last write, 0 for a
     // record never written). Where the record has moved on since, the write is refused and nothing is written: the writer read
     // an older copy, and writing it whole would drop what was written between (civicsmith, 10 Dec: 54 notice entries lost to a
-    // hand write made from a copy read before them). A write with no base is taken as before. Checked here, in the one
-    // synchronous step, after the duplicate answer above: a write already taken, sent again, is still that write.
+    // hand write made from a copy read before them). A write with no base is taken as before. Checked after the duplicate
+    // answer above: a write already taken, sent again, is still that write.
     if (kind === 'record.put' && input.base != null) {
       if (!Number.isInteger(input.base) || input.base < 0) return json({ error: 'a record write\'s base is the seq of the record as it was read (0 where it was not written)' }, 400);
       const cur = this.recordVersion(body.key);
       if (cur.seq !== input.base) return json({ error: `the ${body.key} record changed since it was read (seq ${input.base}): it is at seq ${cur.seq}${cur.at ? `, written at ${cur.at}${cur.by ? ` by ${cur.by}` : ''}` : ''}; nothing is written`, conflict: true, record: body.key, base: input.base, seq: cur.seq, at: cur.at, by: cur.by }, 409);
     }
-    const received = this.stamp();
-    const at = input.at || received;
-    // The views fold in sequence order; an imported event older than the newest would put the log out of time order.
+    const at = input.at || this.stamp();
+    // The views read the state in sequence order; an imported message older than the newest would put it out of time order.
     if (input.at && this.state.last_at && at < this.state.last_at) return json({ error: `an event at ${at} is older than the newest (${this.state.last_at}); import in time order` }, 409);
     try {
       this.meter = { what: `${kind} ${key}`, read: 0, by: new Map() };
       this.deferred = false;
       const answer = this.ctx.storage.transactionSync(() => {
-        const seq = this.sql.exec('INSERT INTO events (key, at, received, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq', key, at, received, kind, actor, text, hash).one().seq;
-        this.take({ seq, key, at, kind, actor, body: kept });
-        if (kind === 'record.put') this.sql.exec('INSERT INTO records (key, data, seq, at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq, at = excluded.at', body.key, JSON.stringify(body.data ?? null), seq, at);
+        const seq = this.next({ key, at, kind, actor, body: kept });
+        if (kind === 'record.put') this.sql.exec('INSERT INTO records (key, data, seq, at, by) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq, at = excluded.at, by = excluded.by', body.key, JSON.stringify(body.data ?? null), seq, at, actor);
         this.saveSnapshot();
         return json({ seq, at, duplicate: false }, 201);
       });
@@ -482,55 +499,17 @@ export class P4StateProduct extends DurableObject {
     return out;
   }
 
-  // Retires the superseded whole-block uses projections of named modules (usestable.mjs retirePlan): each block's body becomes a
-  // tombstone, its key and stored hash kept (a replay still collapses), the fold's state unchanged, so the snapshot stands. A
-  // writer or import key (a reader key is refused before this); idempotent. Refused (409) where no named module has a complete
-  // set of rows; otherwise the answer names those refused, how many blocks were retired and the bytes freed. An `--asof` read
-  // of a time before the retirement folds the tombstones as the blocks (the same state); it loses only their bodies, which
-  // nothing reads any more. Each named module's uses sets the log holds whole and keeps no longer (an older log's superseded
-  // sets; since v16 the object retires them itself as they go) are retired to stubs too (`sets`).
-  retireUses(input) {
-    const modules = [...new Set((Array.isArray(input?.modules) ? input.modules : []).filter((m) => typeof m === 'string' && /^[a-z0-9-]{1,100}$/.test(m)))];
-    if (!modules.length || modules.length > 500) return json({ error: 'name 1 to 500 modules' }, 400);
-    const plan = retirePlan(this.state, retireCandidates(this.q, modules), modules);
-    if (plan.refused.length === modules.length) return json({ error: `no complete set of uses rows is held for ${plan.refused.join(', ')}; nothing retired`, ...plan, updates: undefined }, 409);
-    const sets = { retired: 0, bytes: 0 };
-    this.ctx.storage.transactionSync(() => {
-      for (const u of plan.updates) this.sql.exec('UPDATE events SET body = ? WHERE seq = ?', u.body, u.seq);
-      for (const m of modules) { const r = usesRetireAll(this.q, this.state, m); sets.retired += r.retired; sets.bytes += r.bytes; }
-    });
-    const { updates, ...answer } = plan;
-    return json({ ...answer, sets });
-  }
-
-  // A page of the log (GET /events): the events after `after`, at most `limit`, and about EVENTS_PAGE_BYTES of their bodies
-  // (one event at least): a page of 1,000 large events, built as one answer, ran the object out of memory (process/research/
-  // store-stalls-09dec.md). A page cut short by its bytes is shorter than asked; the reader reads on until a page is empty
-  // (tool/lib/stateservice.mjs serviceEvents). The rows are read from the cursor one at a time, never the whole page first.
-  // Every page is cut (a reader's `bytes=on` is still taken, and changes nothing): a page of 5,000 events uncut came to ~1.28
-  // GB, past the longest string V8 makes ("Invalid string length"). Each stored body is JSON the object wrote itself, so it
-  // goes into the answer as it is stored, not parsed and written again: the answer is the same JSON, one copy of it.
-  eventsPage(after, limit) {
-    const out = [];
-    let bytes = 0;
-    for (const r of this.sql.exec('SELECT seq, key, at, received, kind, actor, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?', after, limit)) {
-      if (out.length && bytes >= EVENTS_PAGE_BYTES) break;
-      // the event's own fields, then its body spliced in last (where the parsed body stood)
-      const head = JSON.stringify({ seq: r.seq, key: r.key, at: r.at, received: r.received, kind: r.kind, actor: r.actor, body: 0 });
-      out.push(`${head.slice(0, -2)}${r.body}}`);
-      bytes += r.body.length;
-    }
-    return new Response(`[${out.join(',')}]`, { headers: { 'content-type': 'application/json' } });
-  }
-
   async fetch(req) {
     const url = new URL(req.url);
     const role = req.headers.get('x-p4-role');
     const q = Object.fromEntries(url.searchParams);
     const now = q.now || this.stamp();
     const y = ['on', '1', 'true'].includes(q.y);
-    // ?asof=<time>: the views as they stood then, from the log's events up to that time (folded afresh, not stored)
-    const s = q.asof ? this.foldUntil(q.asof) : this.state;
+    // The store keeps no past state (no log): an older tool's `--asof`, its log pages, its rebuild from the log and its
+    // retirement of log bodies are answered so.
+    if (q.asof) return json({ error: 'the store keeps no past state: --asof is removed' }, 410);
+    if (REMOVED.has(`${req.method} ${url.pathname}`)) return json({ error: `${req.method} ${url.pathname} is removed: the store keeps no log` }, 410);
+    const s = this.state;
     // while the uses tables are rebuilt, each request takes one bounded step of it; the uses routes answer that they are
     // rebuilding, and their readers read the uses files (fail-safe)
     if (this.rebuilding) this.rebuildStep();
@@ -556,13 +535,11 @@ export class P4StateProduct extends DurableObject {
         case 'POST /write-lease': return this.writeLease(role, await input());
         case 'POST /write-pool/reserve': return this.setWriteReserve(await input());
         case 'GET /write-pool': return json(this.writePool(q.at !== undefined ? Number(q.at) : undefined));
-        case 'POST /uses/retire': return this.retireUses(await input());
-        case 'GET /events': return this.eventsPage(Number(q.after || 0), Math.min(Number(q.limit || 500), 5000));
         case 'GET /brief': return json(brief(s, { role: q.role || 'arch', session: q.session || null, now, y, max: Number(q.max || 8000) }));
         case 'GET /next': return json(next(s, { now }));
         case 'GET /owed': return json(owed(s, { session: q.session, now, y }));
         // The owner's stop is folded from the stop record into the state (v11), so this route, the dashboard and every other view
-        // (brief, next, owed, merge-queue, build-plan), an --asof read included, read the one halt — no per-route bypass (PR 5).
+        // (brief, next, owed, merge-queue, build-plan) read the one halt — no per-route bypass (PR 5).
         case 'GET /anomalies': return json(anomalies(s, { now, y, grace: Number(q.grace ?? 10) }));
         case 'GET /merge-queue': return json(mergeQueue(s, { now, y }));
         case 'GET /build-states': return json(buildStates(s, { openJob: ['on', '1', 'true'].includes(q.open_job) })); // v9: the per-module machine's truth, which every view reads (PR 6)
@@ -576,7 +553,7 @@ export class P4StateProduct extends DurableObject {
         case 'GET /why': return json(why(s, { module: q.module || null }));
         case 'GET /moved': return json(moved(s, { round: q.round != null && q.round !== '' ? Number(q.round) : null, tranche: q.tranche || null, limit: Number(q.limit || 200) }));
         case 'GET /told': return json(told(s, { pr: q.pr || null }));
-        // Decision C (v15): the targeted uses index notify/related read, always as it stands now (an --asof read does not apply):
+        // Decision C (v15): the targeted uses index notify/related read:
         // what is held (the small index); the rows naming providers (?names=a,b[&items=x,y][&kinds=use,mock][&after=n]), across
         // every module's current set; a module's own rows (?modules=a,b[&after=n][&cap=bytes]) or its uses file put together again (&whole=on; a set too large for one answer is named in `paged`, read in pages),
         // or only its rows' places and identities (&ids=on); its set on a branch (&branch=b) or a merge's before or after set
@@ -628,32 +605,24 @@ export class P4StateProduct extends DurableObject {
         case 'GET /records': {
           if (q.key) { const r = this.sql.exec('SELECT key, data, seq, at FROM records WHERE key = ?', q.key).toArray()[0]; return r ? json({ ...r, data: JSON.parse(r.data) }) : json({ error: `no record ${q.key}` }, 404); }
           // ?versions=on: each record with its version (seq, at, by), for a writer that sends it back as its write's base
-          if (['on', '1', 'true'].includes(q.versions)) return json({ versions: 1, records: Object.fromEntries(this.sql.exec('SELECT r.key, r.data, r.seq, r.at, e.actor FROM records r LEFT JOIN events e ON e.seq = r.seq').toArray().map((r) => [r.key, { data: JSON.parse(r.data), seq: r.seq, at: r.at, by: r.actor ?? null }])) });
+          if (['on', '1', 'true'].includes(q.versions)) return json({ versions: 1, records: Object.fromEntries(this.sql.exec('SELECT key, data, seq, at, by FROM records').toArray().map((r) => [r.key, { data: JSON.parse(r.data), seq: r.seq, at: r.at, by: r.by ?? null }])) });
           return json(Object.fromEntries(this.sql.exec('SELECT key, data FROM records').toArray().map((r) => [r.key, JSON.parse(r.data)])));
         }
         case 'GET /state': return json(s);
         case 'GET /stats': {
-          // the log's bytes only where asked (`bytes=on`): totalling them reads every event's body, ~900 MB on civicsmith, and held
-          // the object 7-9 s (9 Dec); db_bytes, the database's size, answers the size at once
-          const st = ['on', '1', 'true'].includes(q.bytes)
-            ? this.sql.exec('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(body)), 0) AS bytes FROM events').one()
-            : { n: this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS n FROM events').one().n, bytes: null };
           const m = usesMeta(this.q);
-          // `state`: the folded state's rows, what is kept and what was written since the object loaded (the built-in metrics)
-          return json({ events: st.n, event_bytes: st.bytes, snapshot_bytes: JSON.stringify(s).length, reducer: REDUCER_VERSION, loaded: this.loaded, db_bytes: this.ctx.storage.sql.databaseSize,
+          // `seq`: the messages taken; `state`: the state's rows, what is kept and what was written since the object loaded (the
+          // built-in metrics); db_bytes, the database's size; `log`: an older object's log, until ARCH's step has emptied it
+          return json({ seq: this.state.seq, reducer: REDUCER_VERSION, loaded: this.loaded, db_bytes: this.ctx.storage.sql.databaseSize,
             state: this.rows.stats(),
-            uses: { form: m.form, at: m.seq, rebuilding: !!m.rebuilding, of: m.of, steps: m.steps } });
+            uses: { form: m.form, rebuilding: !!m.rebuilding, ...(m.rebuilding ? { at: m.seq, of: m.of, steps: m.steps } : {}) },
+            log: this.logStatus() });
         }
-        case 'POST /admin/rebuild': {
-          if (role !== 'import') return json({ error: 'an import key rebuilds' }, 403);
-          // the fold afresh, at once; the uses tables in bounded steps from here (each request and alarm takes one)
-          this.ctx.storage.transactionSync(() => {
-            this.rows.clear();
-            usesRebuildStart(this.q, this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS m FROM events').one().m);
-            this.load();
-          });
+        // ARCH's step (`p4 state empty-log`): an older object's log emptied in bounded steps and dropped; answers where it stands
+        case 'POST /log/empty': {
+          const out = this.emptyStart();
           await this.pace();
-          return json({ rebuilt: true, seq: this.state.seq, loaded: this.loaded, uses: { rebuilding: this.rebuilding } });
+          return json(out);
         }
         default: return json({ error: `no ${req.method} ${url.pathname}` }, 404);
       }

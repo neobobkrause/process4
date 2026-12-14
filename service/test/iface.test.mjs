@@ -1,11 +1,11 @@
 // Interface records in the store (iface.mjs; design part 2 §10, rule 6): `iface.record` folds into a small index of each
-// module's newest IFACE_KEEP records, GET /iface answers one only for the digest, means version and reader asked, a record the
-// index keeps no longer has its body retired to a stub that folds the same, and a log without the kind folds as before.
+// module's newest IFACE_KEEP records, GET /iface answers one only for the digest, means version and reader asked, and a record
+// the index keeps no longer has its row deleted.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startService } from '../lib/local.mjs';
 import { connect } from '../lib/client.mjs';
-import { IFACE_KEEP, applyIface, ifaceValid } from '../src/iface.mjs';
+import { IFACE_KEEP, ifaceValid } from '../src/iface.mjs';
 import { apply, initial, validate } from '../src/reducer.mjs';
 
 let svc; let w;
@@ -37,12 +37,9 @@ test('the fold keeps the newest records of a module, one for each digest and ver
   assert.deepEqual(s.iface.dates.map((e) => [e.digest[0], e.commit[0], e.seq]), [['2', 'b', 2], ['1', 'c', 3]], 'the same digest made again takes its place');
   put(body('3', 'd'));
   assert.equal(s.iface.dates.length, IFACE_KEEP);
-  const t = initial();
-  applyIface(t, { seq: 1, at: 'x', body: { ...body('1', 'a'), record: undefined, retired: true } });
-  assert.equal(t.iface.dates[0].bytes, 21, 'a stub folds as its record did');
 });
 
-test('on workerd: GET /iface answers the record asked for, none for another digest or version; the record no longer kept is retired to a stub; a rebuild folds the same', async () => {
+test('on workerd: GET /iface answers the record asked for, none for another digest or version; the record no longer kept goes', async () => {
   const c = w('ifc');
   await c.append('iface.record', body('1', 'a', 1));
   const one = await get('ifc', { module: 'dates', digest: D('1'), means_version: 'a'.repeat(32), reader: 'typescript 5.6.3' });
@@ -52,17 +49,10 @@ test('on workerd: GET /iface answers the record asked for, none for another dige
   assert.equal((await fetch(`${svc.url}/p/ifc/iface?module=dates`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).status, 400);
   await c.append('iface.record', body('2', 'b', 2));
   await c.append('iface.record', body('3', 'c', 3));
-  const events = await (await fetch(`${svc.url}/p/ifc/events`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
-  const first = events.find((e) => e.kind === 'iface.record' && e.body.commit === 'a'.repeat(40));
-  assert.equal(first.body.retired, true);
-  assert.equal('record' in first.body, false);
   assert.equal((await get('ifc', { module: 'dates', digest: D('1'), means_version: 'a'.repeat(32), reader: 'typescript 5.6.3' })).none, true);
   const state = async () => (await (await fetch(`${svc.url}/p/ifc/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json()).iface;
   const was = await state();
   assert.deepEqual(was.dates.map((e) => e.commit[0]), ['b', 'c']);
-  const rb = await (await fetch(`${svc.url}/p/ifc/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.import}` } })).json();
-  assert.equal(rb.rebuilt, true);
-  assert.deepEqual(await state(), was);
   // the same record sent again under another key: the index holds it already, so it is a duplicate, and the index keeps the same two
   const again = await c.append('iface.record', body('3', 'c', 3), { key: 'iface.record:dates:again-key' });
   assert.equal(again.duplicate, true);

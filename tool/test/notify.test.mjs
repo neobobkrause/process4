@@ -209,7 +209,7 @@ test('on a store product notify writes the waiting work to the store\'s record, 
   assert.equal(waitingWork(gh), undefined);
   assert.match(out.join('\n'), /waiting work: orders \(notice from dates\), report \(notice from dates\)/);
   assert.deepEqual(svc.log.filter((e) => e.kind === 'notice.arrived').map((e) => JSON.parse(e.body).module), ['orders', 'report']);
-  assert.ok(svc.log.some((e) => e.kind === 'notify.done'));
+  assert.ok(svc.sent.some((e) => e.kind === 'notify.done'));
   // a third run writes nothing new: the record is as the store holds it
   const puts = () => svc.log.filter((e) => e.kind === 'record.put').length;
   const before = puts();

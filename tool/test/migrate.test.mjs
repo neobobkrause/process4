@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { exportState, importState, jobFactEvents, reconcileState } from '../lib/migrate.mjs';
+import { exportState, importState, jobFactEvents } from '../lib/migrate.mjs';
 import { PRODUCT_RECORDS, create, readRecords, writeRecord } from '../lib/state.mjs';
 import { block } from '../lib/github.mjs';
 import { jobKey } from '../lib/jobevents.mjs';
@@ -64,21 +64,10 @@ test('state export --to-issue is re-runnable: a second run rewrites in place and
   assert.equal(gh.s.issues.length, 1);
 });
 
-test('state export (no --to-issue) dumps the records and the whole event log as JSON to --out', () => {
-  const events = Array.from({ length: 1500 }, (_, i) => ({ seq: i + 1, key: `k${i}`, kind: 'work.waiting', body: { ref: `r${i}` } }));
-  const svc = fakeService({ records: { round: { data: { tranche: 't3' }, words: '' } }, events });
-  const root = serviceRepo();
-  const gh = fakeGitHub();
-  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
-  const file = join(mkdtempSync(join(tmpdir(), 'p4-export-')), 'dump.json');
-  assert.equal(exportState(ctx, { out: file }), 0);
-  const dump = JSON.parse(readFileSync(file, 'utf8'));
-  assert.equal(dump.product, 'proddy');
-  assert.deepEqual(dump.records.round.data, { tranche: 't3' });
-  assert.equal(dump.events.length, 1500); // paged past the 1000 limit
-  assert.equal(dump.events[1499].seq, 1500);
-  assert.equal(gh.s.issues.length, 0); // a backup touches no GitHub
-  assert.ok(out.some((l) => l.includes('1500 event(s)')));
+test('state export with neither --to-issue nor --uses is refused: the store keeps no log and is not backed up', () => {
+  const svc = fakeService({ records: { round: { data: { tranche: 't3' }, words: '' } }, events: [] });
+  const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
+  assert.throws(() => exportState(ctx, { out: 'x.json' }), /--to-issue/);
 });
 
 test('state export fails plainly when no state service is configured', () => {
@@ -322,83 +311,11 @@ test('state import fails plainly when no state service is configured', () => {
   assert.throws(() => importState(ctx, {}), /state/i);
 });
 
-test('reconcile sends every job fact with no time, and fills a fact that appeared after an outage', () => {
-  const svc = fakeImportService();
-  const { root, gh } = importRepo();
-  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
-  assert.equal(reconcileState(ctx), 0);
-  assert.ok(svc.posted.length > 0);
-  assert.ok(svc.posted.every((e) => e.at == null)); // GitHub wins without forcing a past time
-  assert.ok(svc.posted.every((e) => e.kind.startsWith('job.') || e.kind === 'module.declared')); // PR facts, plus the module-list refresh; no record.put
-  assert.equal(svc.posted.filter((e) => e.kind === 'module.declared').length, 1); // one module-list refresh (uses/order/converted)
-  assert.ok(out.some((l) => /correction\(s\) sent/.test(l)));
-  // a merge happens on the open orders job while the store was out of touch
-  const o2 = gh.s.prs.find((p) => p.head.ref === 'job/orders.2');
-  Object.assign(o2, { state: 'closed', merged_at: '2026-11-15T00:00:00Z' });
-  out.length = 0;
-  assert.equal(reconcileState(ctx), 0);
-  // exactly the new merge is written; everything else already matched
-  assert.ok(out.some((l) => /1 correction\(s\) sent, \d+ already matched/.test(l)));
-});
-
-test('reconcile is idempotent: with nothing changed, every fact already matches, and none is sent again', () => {
-  const svc = fakeImportService();
-  const { root, gh } = importRepo();
-  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
-  reconcileState(ctx);
-  out.length = 0;
-  const before = svc.posted.length;
-  assert.equal(reconcileState(ctx), 0);
-  assert.ok(out.some((l) => /0 correction\(s\) sent, \d+ already matched/.test(l)));
-  // the read-only check: only the facts the store's jobs cannot show (the module list, a block) are sent again, each a duplicate
-  assert.ok(svc.posted.slice(before).every((e) => !['job.opened', 'job.merged', 'job.closed', 'job.kind', 'job.head', 'job.ready', 'job.tests'].includes(e.kind)), JSON.stringify(svc.posted.slice(before).map((e) => e.kind)));
-});
-
-test('X6 (9 Dec): reconcile matches the facts the store holds in their older form, tells a real conflict once and goes on', () => {
-  // civicsmith's log holds 634 job.opened events with the job's kind and session in the body, and 47 job.merged with its
-  // merger: the form before the v8 split. Re-sent under the same keys in today's form, each was refused (409), so every run
-  // ended in some 680 "conflicts" and a real one was lost among them. Here the store holds every job's opening and merge in
-  // that older form, and one job's opening under another module (a real difference).
-  const { root, gh } = importRepo();
-  const jobs = [...gh.s.earlier, ...gh.s.prs].filter((p) => /^job\//.test(p.head.ref));
-  const moduleOf = (p) => p.head.ref.match(/^job\/([a-z0-9-]+)[./]/)[1];
-  const wrong = jobs[0];
-  const seed = [];
-  for (const p of jobs) {
-    seed.push({ key: jobKey('opened', p.number), kind: 'job.opened', body: { pr: p.number, module: p === wrong ? 'elsewhere' : moduleOf(p), kind: 'ordinary', session: 'S1' } });
-    if (p.merged_at) seed.push({ key: jobKey('merged', p.number), kind: 'job.merged', body: { pr: p.number, by: 'ARCH1' } });
-  }
-  const svc = fakeImportService({ seed });
-  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
-  assert.equal(reconcileState(ctx), 1, out.join('\n'));
-  const lines = out.filter((l) => /^conflict:/.test(l));
-  assert.equal(lines.length, 1, out.join('\n'));
-  assert.match(lines[0], new RegExp(`^conflict: job\\.opened of pull request ${wrong.number}: GitHub gives \\{"pr":${wrong.number},"module":"${moduleOf(wrong)}"\\}; the store shows the job of elsewhere`));
-  // no older-form fact was sent again; the run went on past the conflict and sent what the store lacked
-  assert.ok(!svc.posted.some((e) => (e.kind === 'job.opened' && e.body.pr !== wrong.number) || e.kind === 'job.merged'), JSON.stringify(svc.posted.map((e) => e.key)));
-  assert.ok(out.some((l) => /\d+ correction\(s\) sent, \d+ already matched, 1 conflict\(s\)/.test(l)), out.join('\n'));
-  // without the real difference, the same store reconciles clean
-  const svc2 = fakeImportService({ seed: seed.map((e) => (e.body.module === 'elsewhere' ? { ...e, body: { ...e.body, module: moduleOf(wrong) } } : e)) });
-  const c2 = ctxFor(root, gh, { serviceCall: svc2.call });
-  assert.equal(reconcileState(c2.ctx), 0, c2.out.join('\n'));
-  assert.ok(!c2.out.some((l) => /conflict/.test(l)));
-});
-
-test('import then reconcile agree: reconcile matches every fact import wrote (shared keys)', () => {
-  const svc = fakeImportService();
-  const { root, gh } = importRepo();
-  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
-  importState(ctx, {}); // writes job facts (with times), the module list and the records
-  out.length = 0;
-  reconcileState(ctx); // re-sends the job facts without times; all collapse to duplicates
-  assert.ok(out.some((l) => /0 correction\(s\) sent, \d+ already matched/.test(l)));
-});
-
-test('PR 8: import and reconcile are the rebuild path — converted from GitHub\'s facts (hasConverted, a drop reverting), no store answer read', () => {
+test('PR 8: import is the rebuild path — converted from GitHub\'s facts (hasConverted, a drop reverting), no store answer read', () => {
   // The normal path reads the store's build_state (next-job, round-done, finished, round open, open); a rebuild re-derives the
   // store's inputs from GitHub, the ground truth: a drop merged after both conversions reverts them, so the module list declares
   // both unconverted — whatever the store holds. Neither command reads /build-states or /build-plan (the fake refuses them).
-  for (const run of [(ctx) => importState(ctx, {}), (ctx) => reconcileState(ctx)]) {
+  for (const run of [(ctx) => importState(ctx, {})]) {
     const svc = fakeImportService();
     const { root, gh } = importRepo();
     const drop = gh.createPR('o/product', { head: 'drop/t3', base: 'tranche', title: 'drop t3', draft: false });
@@ -450,7 +367,7 @@ function passRepo() {
   return { root, gh, a2: a2.number, d3: d3.number, e2: e2.number, e3: e3.number };
 }
 
-test('G6 b: import and reconcile send the standing pass of each converted module with no work, its newest merged job\'s record, read once', () => {
+test('G6 b: import sends the standing pass of each converted module with no work, its newest merged job\'s record, read once', () => {
   const svc = fakeImportService();
   const { root, gh, a2, d3, e2, e3 } = passRepo();
   const reads = [];
@@ -474,16 +391,6 @@ test('G6 b: import and reconcile send the standing pass of each converted module
   const open = gh.s.prs.find((p) => p.head.ref === 'job/gamma.3').number;
   const issue = gh.s.issues[0].number;
   assert.deepEqual(reads.filter((x) => x !== issue).sort((x, y) => x - y), [a2, open, d3, e2, e3].sort((x, y) => x - y));
-  // reconcile derives the same facts and finds the store shows each run (by its id), so it sends none again (X6: a read-only
-  // check plus explicit corrections)
-  const n = svc.posted.length;
-  assert.equal(reconcileState(ctx), 0);
-  assert.deepEqual(svc.posted.slice(n).filter((e) => e.kind === 'job.tests'), []);
-  // a store that lacks them: reconcile sends the same facts import sent, with no time
-  const bare = fakeImportService();
-  assert.equal(reconcileState(ctxFor(root, gh, { serviceCall: bare.call }).ctx), 0);
-  const sent = bare.posted.filter((e) => e.kind === 'job.tests');
-  assert.deepEqual(sent.map((e) => [e.key, e.at ?? null]).sort(), tests.map((e) => [e.key, null]).sort());
 });
 
 test('G6 b: folded by the store, the imported passes settle alpha and epsilon at a round boundary; the others stay in the plan', async () => {

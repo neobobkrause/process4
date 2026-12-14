@@ -1,14 +1,12 @@
 // A changed set formed in bounded memory (usestable.mjs usesPlan, usesPlanDigest, usesSwitch; civicsmith store-assembly,
 // 10 Dec: a 49 MB base left pending). The formation now plans on each row's small tuple and streams the digest, so these check
 // (1) that it gives exactly what the formation before it gave — rows, places, kept, removed, work and digest — across varied
-// changes (the code before kept here as the oracle, and, where git holds it, run whole beside this code's on the same events:
-// the very tables, row ids and names' rowids included); (2) that a change of a ~50 MB base forms in a heap far smaller than the
+// changes (the code before kept here as the oracle); (2) that a change of a ~50 MB base forms in a heap far smaller than the
 // base's text (a node child held to 40 MB: the code before needed over 192 MB) and, in the real object on workerd, without the
-// process's memory growing with the text; (3) the copy from a live base and the move both; (4) that a rebuild after a large
-// formation gives the same tables.
+// process's memory growing with the text; (3) the copy from a live base and the move both.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -128,95 +126,12 @@ test('the formation on tuples gives exactly the formation before it — rows, pl
   assert.ok(formed > 200 && refused > 5 && moved > 1000, `${formed} formed, ${refused} refused, ${moved} rows moved`);
 });
 
-// ---- (1, 3) the whole formation beside the code before it, on the same events ----
-
-const OLD = 'bc6bcfd';
-const repo = fileURLToPath(new URL('../../', import.meta.url));
-async function oldCode() {
-  let names;
-  try { names = execFileSync('git', ['-C', repo, 'ls-tree', '--name-only', `${OLD}:service/src`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean); } catch { return null; }
-  const dir = mkdtempSync(join(tmpdir(), 'p4-uses-old-'));
-  for (const f of names) writeFileSync(join(dir, f), execFileSync('git', ['-C', repo, 'show', `${OLD}:service/src/${f}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
-  const imp = (f) => import(pathToFileURL(join(dir, f)).href);
-  return { dir, R: await imp('reducer.mjs'), T: await imp('usestable.mjs') };
-}
-// The names with their own rowids, which the copy keeps in the order it inserted them.
-const namesOf = (x) => x.q('SELECT rowid AS r, row, module, sid, name, item FROM uses_names ORDER BY rowid');
-
-test('the same events through the code before and this code give the very tables — row ids and the names\' rowids included — main-line moves, branch copies and second pushes, merges; a rebuild the same', async (t) => {
-  const old = await oldCode();
-  if (!old) { t.skip(`the checkout does not hold ${OLD} (a shallow clone)`); return; }
-  const tally = { copies: 0, moves: 0, pending: 0 };
-  try {
-    for (let seed = 1; seed <= 12; seed++) {
-      const r = rng(seed * 104729);
-      const was = memStore({ R: old.R, T: old.T });
-      const now = memStore();
-      const send = (evs) => { for (const e of evs) { const a = was.send(e.kind, structuredClone(e.body), e.key); assert.deepEqual(now.send(e.kind, structuredClone(e.body), e.key), a); } };
-      let cur = file(r, 'orders', 20 + Math.floor(r() * 40));
-      const w = wholeSet('orders', C('1'), C('a'), cur);
-      send(w.events);
-      let curSet = w.set;
-      const on = {}; // branch -> { set, file }
-      let pr = 100;
-      for (let step = 0; step < 8; step++) {
-        const op = pick(r, ['main', 'branch', 'branch', 'merge']);
-        const commit = C(String((step + seed) % 10));
-        const before = now.q('SELECT COALESCE(MAX(id), 0) AS m FROM uses_rows')[0].m;
-        // (a change of duplicated entries may not form what it was made from — usesDelta and applyDelta may pair the twins
-        // differently — and then stays pending, its base kept: on both alike, which is what is checked)
-        if (op === 'main') {
-          const next = edit(r, cur);
-          const c = changeSet('orders', commit, C('b'), curSet, cur, next);
-          send(c.events);
-          if (now.st.s.uses_index.orders.set === c.set) { cur = next; curSet = c.set; tally.moves += 1; } else tally.pending += 1;
-        } else if (op === 'branch') {
-          const b = pick(r, ['work/a', 'work/b']);
-          const from = on[b] || { set: curSet, file: cur };
-          const next = edit(r, from.file);
-          const c = changeSet('orders', commit, null, from.set, from.file, next, { branch: b });
-          send(c.events);
-          if (now.st.s.uses_branch?.[b]?.orders?.set !== c.set) { tally.pending += 1; continue; }
-          if (!on[b]) {
-            // the first push copies from the live current set: the current set keeps its rows, the copies are new rows
-            tally.copies += 1;
-            assert.ok(now.q('SELECT COUNT(*) AS n FROM uses_rows WHERE sid = ?', curSet)[0].n > 0);
-            assert.ok(now.q('SELECT MIN(id) AS m FROM uses_rows WHERE sid = ?', c.set)[0].m > before);
-          } else tally.moves += 1;
-          on[b] = { set: c.set, file: next };
-        } else {
-          const b = Object.keys(on)[0];
-          if (!b) continue;
-          send([{ key: `k:merged:${pr}`, kind: 'uses.merged', body: { branch: b, pr, commit, head: commit } }]);
-          send([{ key: `k:notify:${pr}`, kind: 'notify.done', body: { pr } }]);
-          pr += 1;
-          if (now.st.s.uses_index.orders.set === on[b].set) { cur = on[b].file; curSet = on[b].set; }
-          delete on[b];
-        }
-        assert.deepEqual(now.st.s, was.st.s, `seed ${seed} step ${step}: the state`);
-        assert.deepEqual(now.tables(), was.tables(), `seed ${seed} step ${step} (${op}): the tables`);
-        assert.deepEqual(namesOf(now), namesOf(was), `seed ${seed} step ${step}: the names' rowids`);
-        assert.deepEqual(now.events(), was.events());
-      }
-      const live = now.content();
-      was.rebuild(); now.rebuild();
-      assert.deepEqual(now.tables(), was.tables(), `seed ${seed}: rebuilt`);
-      assert.deepEqual(now.content(), live, `seed ${seed}: the rebuild gives the live tables' content`);
-    }
-    t.diagnostic(JSON.stringify(tally));
-    assert.ok(tally.copies >= 5 && tally.moves >= 10, JSON.stringify(tally));
-  } finally {
-    rmSync(old.dir, { recursive: true, force: true });
-  }
-});
-
-// ---- (2, 3, 4) a ~50 MB base in a small heap: the move, the copy, and a rebuild ----
+// ---- (2, 3) a ~50 MB base in a small heap: the move and the copy ----
 
 // Run in a node child held to a 40 MB heap: a base of 26 k rows (~52 MB of row text, as civicsmith's store-assembly) made
 // current whole, a main-line change against it (nearly every row moved: an entry inserted near the start, ten removed) and a
 // branch's first change against that (its rows copied from the live current set, moved again), each formed and checked by
-// its digest as the object does; then the tables rebuilt from the log, in bounded steps, to the same content (hashed in SQL
-// order, so the check holds no more than the formation). Answers what it measured, as JSON.
+// its digest as the object does. Answers what it measured, as JSON.
 const CHILD = `
 import { createHash } from 'node:crypto';
 const { memStore, bigSets } = await import(process.argv[2]);
@@ -242,35 +157,10 @@ const to2 = [...to.slice(0, 3), N + 2, ...to.slice(3, 200), ...to.slice(205)];
 const c = bigSets('big', { branch: 'work/x' }).change(b.set, to, to2);
 form(c, 'copy', () => st.st.s.uses_branch?.['work/x']?.big?.set);
 out.after = { current: st.q('SELECT COUNT(*) AS n FROM uses_rows WHERE sid = ?', b.set)[0].n, branch: st.q('SELECT COUNT(*) AS n FROM uses_rows WHERE sid = ?', c.set)[0].n };
-// the tables' content without row ids, as a hash of each row's and each name's own hash (a name with its row's text), sorted:
-// read 512 at a time, so the check holds no more than the formation
-const sha = (x) => createHash('sha256').update(JSON.stringify(x)).digest('base64').slice(0, 16);
-const hash = () => {
-  const each = [];
-  for (let at = 0; ;) {
-    const rs = st.q('SELECT id, module, sid, slice, data FROM uses_rows WHERE id > ? ORDER BY id LIMIT 512', at);
-    for (const r of rs) each.push('r' + sha([r.module, r.sid, r.slice, r.data]));
-    if (rs.length < 512) break;
-    at = rs[rs.length - 1].id;
-  }
-  for (let at = 0; ;) {
-    const ns = st.q('SELECT n.rowid AS k, n.module, n.sid, n.name, n.item, r.data FROM uses_names n JOIN uses_rows r ON r.id = n.row WHERE n.rowid > ? ORDER BY n.rowid LIMIT 512', at);
-    for (const n of ns) each.push('n' + sha([n.module, n.sid, n.name, n.item, n.data]));
-    if (ns.length < 512) break;
-    at = ns[ns.length - 1].k;
-  }
-  for (const t of ['uses_heads', 'uses_current', 'uses_gone']) each.push(t + sha(st.q('SELECT * FROM ' + t + ' ORDER BY 1, 2')));
-  return sha(each.sort());
-};
-const live = hash();
-const t0 = cpu();
-out.rebuild = { steps: st.rebuild(8 * 1024 * 1024), cpu_ms: 0 };
-out.rebuild.cpu_ms = Math.round(cpu() - t0);
-out.rebuild.same = hash() === live;
 process.stdout.write(JSON.stringify(out));
 `;
 
-test('a change of a ~50 MB base (26 k rows) forms in a 40 MB heap — the move and the copy, each checked by its digest — and a rebuild after it gives the same tables', (t) => {
+test('a change of a ~50 MB base (26 k rows) forms in a 40 MB heap — the move and the copy, each checked by its digest', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'p4-uses-form-'));
   try {
     writeFileSync(join(dir, 'child.mjs'), CHILD);
@@ -281,7 +171,6 @@ test('a change of a ~50 MB base (26 k rows) forms in a 40 MB heap — the move a
     assert.ok(out.text_mb > 45, `${out.text_mb} MB of row text`);
     assert.deepEqual([out.move.formed, out.copy.formed], [true, true], JSON.stringify(out));
     assert.deepEqual(out.after, { current: 25991, branch: 25987 });
-    assert.equal(out.rebuild.same, true);
     // well within the object's 30 s of CPU (each about 2.5 s here)
     for (const x of [out.move, out.copy]) assert.ok(x.cpu_ms < 15000, JSON.stringify(out));
   } finally {

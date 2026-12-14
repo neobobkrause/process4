@@ -1,7 +1,7 @@
-// The state a product's object derives from its event log. Pure: (state, event) -> state, no clock, no I/O.
-// The object keeps the folded state in memory and as small rows, each written when an event changes it (staterows.mjs); a
-// change to this file's meaning bumps
-// REDUCER_VERSION, and the object then refolds the whole log on its next start (the schema migration).
+// The state a product's object keeps, and how each message changes it. Pure: (state, message) -> state, no clock, no I/O.
+// The object keeps the state in memory and as small rows, each written when a message changes it (staterows.mjs). It keeps
+// no log of the messages (process/decisions/store-use.md): a change to the meaning of what the state holds is a migration of
+// its rows, with REDUCER_VERSION, not a refold. (The versions below were each a refold of the log, before there was none.)
 // v6: the dead work-selection event parallel is removed (the owner's "reuse the proven picker over the store records", 3 Dec;
 // R10.1). The next job is picked by the tool's records-reading selector (tool/lib/round.mjs chooseNext/workOf over the stored
 // records, with repo access), so the store no longer folds a second, unfed work list: the never-produced kinds work.waiting/
@@ -705,6 +705,8 @@ export function repeated(s, ev, held = {}) {
     case 'tranche.dropped': return s.last_drop === b.tranche;
     case 'notice.arrived': {
       // the merge's told row holds this user told with these items and places (history.mjs recordTold)
+      // or the told module's row names it its last signal (a merge the store does not hold merged has no told row)
+      if (s.modules[b.module]?.signal_key === ev.key) return true;
       const t = b.pr != null ? s.history?.merges?.[String(b.pr)]?.told?.[b.module] : null;
       return !!t && (t.provider ?? null) === (b.provider ?? null) && (b.items || []).every((x) => t.items.includes(x) || t.items_n > t.items.length) && (b.places || []).every((x) => t.places.includes(x) || t.places_n > t.places.length);
     }
@@ -1091,6 +1093,7 @@ export function apply(s, ev) {
       const late = open.filter((j) => openedAfterMerge(s, j, b, from));
       for (const j of open) if (!late.includes(j)) j.notice_at = at;
       const mm = s.modules[b.module];
+      if (mm) mm.signal_key = ev.key; // the same notice sent again is known (repeated)
       // Such a job's runs are its whole module's tests on its head merged with a tip that holds the merge, so a pass of its
       // own answers the notice; a told job's are only the related tests of the notices it carries, so this one stays its
       // module's (the waiting-work entry notify wrote, for the module's next job) and is remembered as a change-signal.
@@ -1171,7 +1174,6 @@ export function apply(s, ev) {
     }
     // v13: the latest uses projection of a module, as an index; the content is this event's body (GET /uses reads it by seq).
     case 'uses.projected':
-      // a retired block's tombstone (usestable.mjs retirePlan) reads as the block it stands for: `had_uses`
       (s.uses_projected ||= {})[b.module] = { commit: b.commit, reader_version: b.reader_version, blob: b.blob ?? null, seq: ev.seq, at, has: b.uses != null || b.had_uses === true };
       break;
     // v15: a uses set's header or one of its slices; the set becomes the module's current one once all have arrived.
@@ -1250,7 +1252,6 @@ export function usesTouched(s, ev) {
 // a part sent again under another key. Which set is current follows arrival (the latest to complete), as the v13 index did:
 // readers use a set only where its blob is the object their commit holds, so an older set completing late is merely not used.
 // v16: a set sent as a change (`base`) is only `ready` once all its parts have arrived; it becomes current on `uses.current`.
-// A retired part's stub (usestable.mjs usesRetire) carries what this reads (no row), so it folds as the part did.
 // A set naming a branch completes as the branch's set of the module, not its current one (usesBranchPut); its blob may be
 // left out (null), and a whole set may carry its rows' digest, which its entry keeps.
 function usesSetPart(s, ev) {
@@ -1409,15 +1410,6 @@ export function liveUsesSets(s, module) {
     ...Object.values(s.uses_branch || {}).map((on) => on[module]?.set),
     ...(s.uses_past?.[module] || []).flatMap((x) => [x.set, x.after]),
   ].filter(Boolean))];
-}
-
-/** The uses sets whose events the log keeps whole (v16): the live ones and the sets each of them was formed from. */
-export function keptUsesSets(s, module) {
-  return [...new Set([
-    ...liveUsesSets(s, module), ...(s.uses_index?.[module]?.chain || []),
-    ...Object.values(s.uses_branch || {}).flatMap((on) => on[module]?.chain || []),
-    ...(s.uses_past?.[module] || []).flatMap((x) => x.chain || []),
-  ])];
 }
 
 // A PostToolUse hook's report, read for the harness's own answer. The answer's exact shape for these MCP tools is not in

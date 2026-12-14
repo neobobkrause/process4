@@ -55,10 +55,10 @@ test('compare: a product the real commands ran reports no difference, reads with
   assert.equal(r.compared.open, 3);
   assert.equal(r.compared.modules, 6);
   assert.ok(r.compared.facts >= 3 * 6 + 6 * 2, `facts compared: ${r.compared.facts}`);
-  assert.equal(r.reads.store, 2);
+  assert.equal(r.reads.store, 1);
   // the list (one page), the three open jobs' comments, the module list, and the earlier conversions' kinds (five)
   assert.ok(r.reads.github <= 1 + 3 + 1 + 6, `GitHub reads: ${r.reads.github}`);
-  assert.ok(r.marks_from && r.store_from);
+  assert.ok(r.marks_from);
   assert.deepEqual(writes(), was, 'nothing written to the store or GitHub');
   assert.match(reportLines(r).join('\n'), /^no difference$/m);
 });

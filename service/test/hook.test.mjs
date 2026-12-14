@@ -36,9 +36,9 @@ test('records create and archive from the harness answers; a repeat records once
   const c = await run(archived, env);
   assert.deepEqual([a.code, b.code, c.code], [0, 0, 0]);
   const cl = connect({ url: svc.url, key: svc.keys.reader, product: 'hooked' });
-  assert.equal((await cl.stats()).events, 2);
-  const evs = await cl.events();
-  assert.deepEqual(evs.map((e) => e.body.tool_name), [created.tool_name, archived.tool_name]);
+  assert.equal((await cl.stats()).seq, 2);
+  const s = await (await fetch(`${svc.url}/p/hooked/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
+  assert.ok(s.sessions.session_JOBbbbbbbbbbbbbbbbbbbbbb.archived);
 });
 
 test('unreachable service: exits 0', { timeout: 10000 }, async () => {

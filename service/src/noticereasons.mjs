@@ -5,22 +5,20 @@
 // sha-256 of that whole JSON, `count` its reasons and `bytes` its length in characters. A piece is cut so that its event's
 // body stays under the object's bound for one event.
 //
-// As with the interface records (iface.mjs) the text stays in its event's body and the fold keeps a small index without it,
-// `s.notice_reasons["<pr>:<provider>:<module>"]`:
-//   { digest, of, count, bytes, seqs, have, complete, retired, seq, at, old, next? }
-// `seqs[part - 1]` is the event holding that piece (0 where it has not come). A set is known by its digest and `of`. The newest
-// complete set wins: while a complete set stands, another one arriving is collected in `next` and takes its place only once
-// every piece of it has come; where none is complete yet, a different set arriving replaces the one arriving. `old` names the
-// events of sets replaced (and pieces sent twice) whose bodies still hold their text. The fold never reads `text` (the object
-// drops it before a refold, worker.js FOLD_BODY). A retired set keeps its digest and counts and names no piece (`retired`,
-// not `complete`); a refold reads that from its stubs, so it gives the same index; and pieces of it sent again (under keys of
-// that run) make it held again.
+// The text is kept in its own table, `notice_text (k, digest, part, text)`, a row a piece, with the set's row in the fold, a
+// small index without it, `s.notice_reasons["<pr>:<provider>:<module>"]`:
+//   { digest, of, count, bytes, seqs, have, complete, retired, seq, at, next? }
+// `seqs[part - 1]` is the message that brought that piece (0 where it has not come). A set is known by its digest and `of`. The
+// newest complete set wins: while a complete set stands, another one arriving is collected in `next` and takes its place only
+// once every piece of it has come; where none is complete yet, a different set arriving replaces the one arriving. The fold
+// never reads `text`. A retired set keeps its digest and counts and names no piece (`retired`, not `complete`), and its text
+// rows are deleted; pieces of it sent again make it held again.
 //
 // `notice.carried {job, module, notices: [{from, merged}]}` says which job answers which sets (the store cannot see a job
 // block): indexed in `s.notice_carried["<merged>:<from>:<module>"] = { job, seq }`, the newest standing, until that job merges
-// or closes with nothing to change. A set is retired to stubs (reasonsFollow) when its job so ends, when a `notice.cleared
-// {module, notices}` names it and no job carries it (a job closed unmerged carries nothing: liveCarrier), and when a newer
-// whole set replaces it. A retired set no job carries then leaves the index (reasonsPrune), its stubs kept in the log.
+// or closes with nothing to change. A set is retired, its text deleted (reasonsFollow), when its job so ends, when a
+// `notice.cleared {module, notices}` names it and no job carries it (a job closed unmerged carries nothing: liveCarrier), and
+// when a newer whole set replaces it. A retired set no job carries then leaves the index (reasonsPrune).
 //
 // `notice.carried` may name the job's notice count, `seq` (the tool's from 12 Dec; process/research/notice-answer-design-12dec.md
 // §2): a carry with one is taken only by a job the store does not hold ended, and the job's row then keeps `notice_seq` (the
@@ -77,9 +75,7 @@ export function answeredValid(b) {
 }
 
 const fresh = (b) => ({ digest: b.digest, of: b.of, count: b.count, bytes: b.bytes, seqs: new Array(b.of).fill(0), have: 0, complete: false, retired: false });
-const held = (x) => (x.retired ? [] : x.seqs.filter(Boolean));
-// A retired set in the index: its digest and counts, and no piece. The same whether the object retired it (reasonsRetire) or
-// a refold met its stubs, so the two give one state; a piece of it sent again starts it afresh.
+// A retired set in the index: its digest and counts, and no piece; a piece of it sent again starts it afresh.
 function retiredForm(x) {
   x.retired = true;
   x.seqs = new Array(x.of).fill(0);
@@ -89,34 +85,28 @@ function retiredForm(x) {
   delete x.at;
 }
 
-/** The fold of a `notice.reasons` piece (a retired stub folds as its piece did: the fold reads no text). */
+/** The fold of a `notice.reasons` piece (the fold reads no text: the object keeps it, reasonsTake). */
 export function applyReasons(s, ev) {
   const b = ev.body;
   const idx = (s.notice_reasons ||= {});
   const k = reasonsKey(b.pr, b.provider, b.module);
-  const e = idx[k] || (idx[k] = { ...fresh(b), old: [] });
+  const e = idx[k] || (idx[k] = fresh(b));
   const is = (x) => !!x && x.digest === b.digest && x.of === b.of;
   let set;
   if (is(e)) set = e;
   else if (!e.complete) {
     // no set is complete yet: a different one arriving replaces the one arriving
-    e.old.push(...held(e));
     Object.assign(e, fresh(b));
     set = e;
   } else {
     // a complete set stands until another is complete
-    if (!is(e.next)) { if (e.next) e.old.push(...held(e.next)); e.next = fresh(b); }
+    if (!is(e.next)) e.next = fresh(b);
     set = e.next;
-  }
-  if (b.retired) {
-    // a stub: its set was retired, unless it is a piece sent twice, whose first stands
-    if (!set.retired && !set.seqs[b.part - 1]) retiredForm(set);
-    return;
   }
   // a piece of a retired set, sent again: the set is held again, from this piece on
   if (set.retired) set.retired = false;
-  // a piece the set holds already, sent again under another key: the first stands
-  if (set.seqs[b.part - 1]) { e.old.push(ev.seq); return; }
+  // a piece the set holds already: the first stands
+  if (set.seqs[b.part - 1]) return;
   set.seqs[b.part - 1] = ev.seq;
   set.have += 1;
   set.seq = ev.seq;
@@ -124,10 +114,23 @@ export function applyReasons(s, ev) {
   if (set.have < set.of) return;
   set.complete = true;
   if (set === e) return;
-  e.old.push(...held(e));
   delete e.next;
   Object.assign(e, set);
 }
+
+/**
+ * After a `notice.reasons` is folded (or found held already), inside its transaction: its piece's text kept in its row, where
+ * the index holds that piece of that set (a piece of a set no longer arriving is not kept).
+ */
+export function reasonsTake(q, s, b) {
+  const k = reasonsKey(b.pr, b.provider, b.module);
+  const e = s.notice_reasons?.[k];
+  const set = [e, e?.next].find((x) => x && x.digest === b.digest && x.of === b.of && !x.retired);
+  if (set?.seqs[b.part - 1]) q('INSERT INTO notice_text (k, digest, part, text) VALUES (?, ?, ?, ?) ON CONFLICT(k, digest, part) DO UPDATE SET text = excluded.text', k, b.digest, b.part, b.text);
+}
+
+/** The table the pieces' text is kept in. */
+export const NOTICE_TEXT = 'CREATE TABLE IF NOT EXISTS notice_text (k TEXT NOT NULL, digest TEXT NOT NULL, part INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (k, digest, part))';
 
 /** A piece the index holds already, of a set not retired: sent again, it changes nothing (reducer.mjs repeated). */
 export function reasonsHeld(s, b) {
@@ -200,14 +203,14 @@ export function applyAnswered(s, ev) {
 
 /**
  * A job merged, or closed with nothing to change: the sets it carried are answered, and the index names it for them no
- * longer (the object then retires their bodies, reasonsFollow). A log with no `notice.carried` is left as it is.
+ * longer (the object then deletes their text, reasonsFollow). A state with no `notice.carried` is left as it is.
  */
 export function carriedEnded(s, job) {
   const idx = s.notice_carried;
   if (!idx) return;
   const ended = [];
   for (const k of Object.keys(idx)) if (idx[k].job === job) { delete idx[k]; ended.push(k); }
-  reasonsPrune(s, ended); // where the set is retired already (a refold reads its stubs), its entry goes now
+  reasonsPrune(s, ended); // where the set is retired already, its entry goes now
 }
 
 /** The fold of a `notice.cleared`: the sets it names that are retired already, and carried by no job, go (reasonsPrune). */
@@ -235,20 +238,23 @@ export function liveCarrier(s, k) {
 }
 
 /**
- * The index entries of sets no reader needs any more go (fault 3, 10 Dec): a set retired (its text out of the log already)
- * that no job carries and no newer set is arriving beside; with it, the carrying a closed job left. Called by the fold at the
- * events that end a set (a carrying job's merge or nothing-to-change close, a clearing) and by the object right after it
- * retires a set at such an event, so the kept state and a refold (where the stubs fold retired) drop the same entries. A read
+ * The index entries of sets no reader needs any more go (fault 3, 10 Dec): a set retired (its text deleted already) that no
+ * job carries and no newer set is arriving beside; with it, the carrying a closed job left. Called by the fold at the events
+ * that end a set (a carrying job's merge or nothing-to-change close, a clearing) and by the object right after it retires a
+ * set at such an event; answers the keys that went. A read
  * of a dropped set answers { none: true } where it answered { retired: true }; a reader takes both as no whole set (the whole
  * module's tests run; notify sends the set again).
  */
 export function reasonsPrune(s, keys) {
+  const gone = [];
   for (const k of keys || []) {
     const e = s.notice_reasons?.[k];
     if (!e || !e.retired || e.next || liveCarrier(s, k)) continue;
     delete s.notice_reasons[k];
     if (s.notice_carried) delete s.notice_carried[k];
+    gone.push(k);
   }
+  return gone;
 }
 
 /**
@@ -275,49 +281,29 @@ export function reasonsTouched(s, ev) {
 }
 
 /**
- * After the event is folded, inside its transaction: the bodies of the sets it made needless are retired to stubs. A set a
- * newer whole one replaced; a set whose job the fold no longer names for it (the job merged, or closed with nothing to
- * change: a job closed otherwise keeps its sets); a set cleared from the waiting work, or answered by its related tests
- * (`notice.answered`), that no job carries. A set the one
- * job the newest `notice.carried` names for it still carries is not among them. The tool sends `notice.cleared` for entries
- * it has taken out of the waiting work; should anything still name a set retired here, its readers run the whole module's
- * tests, and `notify` run again for that merge sends the set again. Answers { events, bytes }.
+ * After the event is folded, inside its transaction: the text of the sets it made needless is deleted. A set a newer whole one
+ * replaced; a set whose job the fold no longer names for it (the job merged, or closed with nothing to change: a job closed
+ * otherwise keeps its sets); a set cleared from the waiting work, or answered by its related tests (`notice.answered`), that
+ * no job carries. A set the one job the newest `notice.carried` names for it still carries is not among them. The tool sends
+ * `notice.cleared` for entries it has taken out of the waiting work; should anything still name a set retired here, its
+ * readers run the whole module's tests, and `notify` run again for that merge sends the set again.
  */
 export function reasonsFollow(q, s, touched) {
-  const out = { events: 0, bytes: 0 };
-  const add = (r) => { out.events += r.events; out.bytes += r.bytes; };
-  for (const k of touched?.replaced || []) if (s.notice_reasons?.[k]?.old.length) add(reasonsRetire(q, s, k, { replaced: true }));
-  for (const k of touched?.carried || []) if (!s.notice_carried?.[k] && s.notice_reasons?.[k] && !s.notice_reasons[k].retired) add(reasonsRetire(q, s, k));
-  for (const k of [...(touched?.cleared || []), ...(touched?.answered || [])]) if (s.notice_reasons?.[k] && !s.notice_reasons[k].retired) add(reasonsRetire(q, s, k));
-  reasonsPrune(s, [...(touched?.carried || []), ...(touched?.cleared || []), ...(touched?.answered || [])]);
-  return out;
+  for (const k of touched?.replaced || []) {
+    const e = s.notice_reasons?.[k];
+    if (e) q('DELETE FROM notice_text WHERE k = ? AND digest NOT IN (?, ?)', k, e.retired ? '' : e.digest, e.next?.digest ?? '');
+  }
+  for (const k of touched?.carried || []) if (!s.notice_carried?.[k] && s.notice_reasons?.[k] && !s.notice_reasons[k].retired) reasonsRetire(q, s, k);
+  for (const k of [...(touched?.cleared || []), ...(touched?.answered || [])]) if (s.notice_reasons?.[k] && !s.notice_reasons[k].retired) reasonsRetire(q, s, k);
+  for (const k of reasonsPrune(s, [...(touched?.carried || []), ...(touched?.cleared || []), ...(touched?.answered || [])])) q('DELETE FROM notice_text WHERE k = ?', k);
 }
 
-/**
- * Retires the bodies of a set's events to stubs (their fields but the text, `retired: true`), so the log keeps the counts and
- * the digest and no longer the reasons: the events of the sets it replaced (`old`), and, unless `replaced` alone is asked,
- * the standing set's own, which the index then says is `retired`. A set still arriving beside it (`next`) is left. To be
- * called inside the transaction of the event that makes the set needless (reasonsFollow). Answers { events, bytes } (stubs
- * made, bytes freed).
- */
-export function reasonsRetire(q, s, key, { replaced = false } = {}) {
+/** The standing set retired: its text deleted, and the index says it is `retired`. A set still arriving beside it (`next`) is left. */
+export function reasonsRetire(q, s, key) {
   const e = s.notice_reasons?.[key];
-  const out = { events: 0, bytes: 0 };
-  if (!e) return out;
-  const seqs = [...e.old, ...(replaced ? [] : held(e))];
-  for (const seq of seqs) {
-    const r = q("SELECT body FROM events WHERE seq = ? AND kind = 'notice.reasons'", seq)[0];
-    if (!r) continue;
-    const { text, ...rest } = JSON.parse(r.body);
-    if (text === undefined) continue;
-    const stub = JSON.stringify({ ...rest, retired: true });
-    q('UPDATE events SET body = ? WHERE seq = ?', stub, seq);
-    out.events += 1;
-    out.bytes += r.body.length - stub.length;
-  }
-  e.old = [];
-  if (!replaced) retiredForm(e);
-  return out;
+  if (!e) return;
+  q('DELETE FROM notice_text WHERE k = ? AND digest = ?', key, e.digest);
+  retiredForm(e);
 }
 
 const haveOf = (x) => x.seqs.flatMap((seq, i) => (seq ? [i + 1] : []));
@@ -457,8 +443,10 @@ export function reasonsQuery(q, s, { pr, provider, module, after, cap, head, all
   let size = 0;
   for (let part = from + 1; part <= e.of; part += 1) {
     if (out.parts.length && size >= most) { out.next = part - 1; break; }
-    const r = q("SELECT json_extract(body, '$.text') AS text FROM events WHERE seq = ?", e.seqs[part - 1])[0];
-    if (typeof r?.text !== 'string') { const err = new Error(`part ${part} of the set is not held`); err.status = 500; throw err; }
+    const r = q('SELECT text FROM notice_text WHERE k = ? AND digest = ? AND part = ?', k, e.digest, part)[0];
+    // a piece whose text the store does not hold (a set taken before the store kept its text in a table, not yet moved there:
+    // worker.js emptyLog) answers as a retired set does: no whole set, so the whole module's tests run, and notify sends it again
+    if (typeof r?.text !== 'string') return { ...out, complete: false, retired: true, have: [], parts: [], next: null };
     if (out.parts.length && size + r.text.length > most) { out.next = part - 1; break; }
     out.parts.push({ part, text: r.text });
     size += r.text.length;
