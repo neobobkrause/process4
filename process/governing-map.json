@@ -2060,9 +2060,9 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5923,
+      "bytes": 6081,
       "header": null,
-      "lines": 75,
+      "lines": 77,
       "last_section": null,
       "homes": [
         {
@@ -2414,6 +2414,16 @@
           "subject": "Special-purpose rounds send no notices; one full round",
           "line": 75,
           "key": "process/decisions-index.md§special purpose rounds send no notices one full"
+        },
+        {
+          "subject": "The store and the notice: the design of",
+          "line": 76,
+          "key": "process/decisions-index.md§the store and the notice the design of"
+        },
+        {
+          "subject": "The gate for changes to Process4 — `process-gate.md`",
+          "line": 77,
+          "key": "process/decisions-index.md§the gate for changes to process4 process gate"
         }
       ]
     },
@@ -2972,6 +2982,22 @@
       ]
     },
     {
+      "path": "process/decisions/process-gate.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 1559,
+      "header": null,
+      "lines": 19,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The gate for changes to Process4",
+          "line": 1,
+          "key": "The gate for changes to Process4"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/process-reads.md",
       "group": "record",
       "kind": "subject",
@@ -3256,6 +3282,22 @@
           "subject": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)",
           "line": 1,
           "key": "The records store — the build go-ahead (account, trial, gate enactment, the owner's acts)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/store-notice-design.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2491,
+      "header": null,
+      "lines": 26,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The store and the notice: the design of 14 December (third iteration)",
+          "line": 1,
+          "key": "The store and the notice: the design of 14 December (third iteration)"
         }
       ]
     },
