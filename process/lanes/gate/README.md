@@ -87,3 +87,9 @@ one recorded at its commit.
 - When he is satisfied, the lane writes the design and plan here, merges that pull request, and messages PROCESS
   (resolve it from the `handover-process` record: `node tool/p4.mjs --as lane state read`). PROCESS brings it to him for
   his marked word and builds it.
+
+## Files (one line each)
+
+- `design.md`: the design of the gate as discussed with the owner on 14 December 2026: the eight rules, his line in the
+  file of approved changes, the check, the audit, what is held and what is not, and what the lane measured.
+- `plan.md`: the plan for PROCESS to build it: his marked word, the proof of the dialog, his three files, the build.
