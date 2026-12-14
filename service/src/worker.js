@@ -30,7 +30,7 @@ const cut = (x) => (typeof x === 'string' && x.length > NOTICE_STRING ? `${x.sli
 const shortNotice = (b) => ({ ...b, ...(Array.isArray(b.items) ? { items: b.items.map(cut) } : {}), ...(Array.isArray(b.places) ? { places: b.places.map(cut) } : {}) });
 // The most bytes a POST may carry, refused (413) before it is read whole: one event's body is checked after parsing, in
 // characters (maxBody), and a character is at most 3 bytes in UTF-8, so a body the event check takes fits; the margin is the
-// event's key, kind, actor and time, or the other POSTs' small inputs (a retirement's 500 module names). A POST read whole and
+// event's key, kind, actor and time, or the other POSTs' small inputs. A POST read whole and
 // parsed before any check let one oversized request take the isolate's memory.
 const MAX_REQUEST = 3 * MAX_RECORD + 64 * 1024;
 const OVER = `the request is over ${MAX_REQUEST} bytes; an event's body is at most ${MAX_BODY} (a record's, ${MAX_RECORD})`;
