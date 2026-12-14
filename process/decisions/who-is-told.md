@@ -16,10 +16,9 @@
    tool infers uses from plain code and that no list is kept by hand (design part 2, section 7, rule 1), and retires
    decision 3B (below): no module is told only because the tool cannot follow it.
    A uses set is worked out again only when its module's own code or tests change, or when the module list moves items
-   into or out of it, never because the facility list changed; a version move that changes how the tool reads code reads
-   every set again, the open jobs' branches' too, so no two forms are kept (his decision of 14 December 2026,
-   `store-notice-design.md`, replacing the part of the 26 November decision below that kept sets through a change of
-   the Process4 version, each version reading earlier versions' sets as they meant them). The tool's notes on Node
+   into or out of it, never because the Process4 version or the facility list changed (26 November 2026). The
+   design of 14 December follows this; a later change to the process that made the stored sets unusable is dealt with
+   then (his words of 14 December 2026, below). The tool's notes on Node
    features it does not know are not kept in the set (the owner's decision of 26
    November 2026), nor is a place of any rule that stands only on such a gap; and such a gap never makes the check refuse
    a module's code: it is "cannot tell" (decision H of 27 November 2026). A place outside the standard under R14, which concerns only facilities of Node, workerd, the language and
@@ -173,6 +172,10 @@ tool's notes on Node features it does not know are not kept in the file." — 26
 Then, on stored notes in older files still telling every earlier module (a tool fault: an R14 place was written as
 possibly referring to every earlier module), option A, such a place refers to no product module in any file: "Decision:
 A" — 26 November 2026, typed in PROCESS #19's session.
+On the same, in PROCESS #93's session, unmarked, when the fold of the 14 December design carried a re-reading of every set at a
+version move that changes how the tool reads code: "I want you to do what the design says. If the process is changed in
+the future in a way that renders the uses records in the store at that time unusable, then we'll deal with that at that
+time." — 14 December 2026.
 On a conversion's notices (in PROCESS #19's session, after PROCESS #19 explained that a conversion run in module order
 can only tell modules not yet converted, and that the tool had read conversions as changing items): "Decision: a
 conversion's merge tells no one." — 26 November 2026.

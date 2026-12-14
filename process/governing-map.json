@@ -759,7 +759,7 @@
       "path": "design/02e-notice-internals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7013,
+      "bytes": 6975,
       "header": {
         "lines": 30,
         "last": "10. The notice: how the tool finds the change"
@@ -3501,9 +3501,9 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 24418,
+      "bytes": 24653,
       "header": null,
-      "lines": 229,
+      "lines": 232,
       "last_section": null,
       "homes": [
         {
