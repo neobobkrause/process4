@@ -17,7 +17,7 @@ import { sendBranchUses, sendUsesClosed, sendUsesMerged, sendUsesProjections } f
 import { testCmd } from '../lib/testrun.mjs';
 import { TEST_MARK } from '../lib/testrecord.mjs';
 import { notifyCmd, relatedCmd } from '../lib/notify.mjs';
-import { blobId, readStoreUses, readerPin, sentForm, usesSet } from '../lib/usesstore.mjs';
+import { blobId, branchSet, readStoreUses, readerPin, sentForm, usesSet } from '../lib/usesstore.mjs';
 import { readUses, usesText } from '../lib/usesfile.mjs';
 import { reassemble, rowNames, usesRows, usesSlices } from '../../service/src/usesrows.mjs';
 import { block, parseBlock } from '../lib/github.mjs';
@@ -656,4 +656,21 @@ test('part 3: close sends uses.closed where the store holds the branch\'s sets, 
   assert.deepEqual(sendUsesClosed(ctx, 'job/misc.1', 99), { skipped: true });
   svc.o.noCaps = true;
   assert.deepEqual(sendUsesClosed(ctx, branch, pr.number), { skipped: true });
+});
+
+// The owner's ruling, 14 Dec 2026: ARCH's `uses drop-unnamed` has the store drop the rows an earlier tool sent for places that
+// name no module (indexed under `^` and `*`), asking until it is done.
+test('uses drop-unnamed: the store drops the rows of places that name no module, and the command says how many', async () => {
+  const { usesDropUnnamed } = await import('../lib/migrate.mjs');
+  const root = makeRepo(product(STATE));
+  const svc = store();
+  const data = { ...readUses(root, 'orders'), outside: [{ rule: 'R1', file: 'src/orders/index.mjs', side: 'code', line: 1, mayRefer: ['^'], waitsOn: 'this module', tests: [] },
+    { rule: 'S5', file: 'src/orders/index.mjs', side: 'code', line: 2, mayRefer: ['dates'], waitsOn: 'this module', tests: [] }] };
+  sendSet(svc, branchSet('orders', { branch: null, commit: 'c'.repeat(40), data, store: true }));
+  // the index an earlier tool made: the place naming no module under `^`
+  for (const r of svc.q("SELECT id, module, sid, data FROM uses_rows WHERE kind = 'outside' AND data LIKE '%\"^\"%'")) svc.q('INSERT INTO uses_names (row, module, sid, name, item) VALUES (?, ?, ?, ?, NULL)', r.id, r.module, r.sid, '^');
+  const { ctx, out } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  assert.equal(usesDropUnnamed(ctx), 0);
+  assert.deepEqual(out, ['uses drop-unnamed (proddy): 1 row(s) of places that name no module dropped from 1 set(s)']);
+  assert.deepEqual(svc.q("SELECT data FROM uses_rows WHERE kind = 'outside'").map((r) => JSON.parse(r.data).v.rule), ['S5']);
 });

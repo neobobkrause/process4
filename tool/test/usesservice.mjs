@@ -2,12 +2,12 @@
 // already is a duplicate: reducer.mjs repeated), and the targeted uses index kept by the service's own table code
 // (service/src/usestable.mjs) over node:sqlite, so the follow-up the object makes to a uses message (a change set checked and
 // made current by its own `uses.current`, the sets no longer live gone from the tables) runs the very code the worker runs.
-// /records, /uses, /uses/rows, /uses/module, /iface and /notice/reasons are answered as the worker answers them, so the tool is
+// /records, /uses, /uses/rows, /uses/module, /uses/drop-unnamed, /iface and /notice/reasons are answered as the worker answers them, so the tool is
 // tested against the real store semantics. `log` is the messages taken, kept for the tests' eyes (the object keeps none).
 import { DatabaseSync } from 'node:sqlite';
 import { initial, apply, repeated, validate, usesTouched } from '../../service/src/reducer.mjs';
 import { USES_CAPS, buildStates, usesIndex } from '../../service/src/views.mjs';
-import { USES_FORM_VERSION, usesFollow, usesMetaSet, usesModuleQuery, usesRowsQuery, usesTableApply, usesTableInit } from '../../service/src/usestable.mjs';
+import { USES_FORM_VERSION, usesFollow, usesMetaSet, usesModuleQuery, usesRowsQuery, usesTableApply, usesTableInit, usesUnnamedStep } from '../../service/src/usestable.mjs';
 import { IFACE_RECORDS, ifaceQuery, ifaceTake } from '../../service/src/iface.mjs';
 import { NOTICE_TEXT, jobNoticesQuery, reasonsFollow, reasonsQuery, reasonsTake, reasonsTouched } from '../../service/src/noticereasons.mjs';
 
@@ -109,6 +109,8 @@ export function memoryStore({ product = 'proddy' } = {}) {
       }
       if (method === 'GET' && route === '/uses/module') return usesModuleQuery(q, st.s, { ...p, whole: p.whole === 'on', ids: p.ids === 'on' });
       if (method === 'POST' && route === '/uses/retire') fail(410, 'POST /uses/retire is removed: the store keeps no log');
+      // (the worker takes a step a request and the rest by its alarm; here, a step a request)
+      if (method === 'POST' && route === '/uses/drop-unnamed') { const r = usesUnnamedStep(q, st.s); return { dropping: !r.done, ...r }; }
     }
     throw new Error(`fake service: no ${method} ${path}`);
   };

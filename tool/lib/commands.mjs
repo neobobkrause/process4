@@ -270,7 +270,7 @@ export function push(ctx, a) {
   const early = store ? sendOut() : null;
   let changedUses;
   try {
-    changedUses = writeUsesFiles(ctx, name, { job, conversion, keep: job ? kept : null });
+    changedUses = writeUsesFiles(ctx, name, { job, keep: job ? kept : null });
   } catch (e) {
     if (early && !String(e.message).includes(`pushed ${early.slice(0, 10)}`)) e.message = `pushed ${early.slice(0, 10)} to ${name}, but ${e.message}`;
     throw e;

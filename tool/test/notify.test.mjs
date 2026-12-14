@@ -543,8 +543,9 @@ test('a module named through a middle module is told; a place outside the standa
   const files = withUsesFiles({ ...productFiles(), 'process/modules/order.txt': 'dates\norders\nreport\nfar\nloose\nlate\n',
     'process/modules/far.json': entry('far', ['orders']), 'process/modules/loose.json': entry('loose'), 'process/modules/late.json': entry('late'),
     'src/far/index.mjs': 'export const f = 1;\n', 'src/loose/index.mjs': 'export const l = 1;\n', 'src/late/index.mjs': 'export const z = 1;\n' });
-  // far reads Day through orders (its uses file records the route); loose has a place outside the standard that may
-  // refer to any earlier module; late's file records an order fault naming dates.
+  // far reads Day through orders (its uses file records the route); loose has a place outside the standard an earlier tool
+  // wrote for code that names no module, which tells no one (the owner's ruling, 14 Dec 2026); late's file records an order
+  // fault naming dates.
   files['process/modules/far.uses.json'] = { module: 'far', providers: ['dates', 'orders'], uses: [
     { provider: 'orders', item: 'orderDay', itemKind: 'function', type: 'call', route: 'direct', standard: true, where: [{ file: 'src/far/index.mjs', side: 'code', line: 3 }] },
     { provider: 'dates', item: 'Day', itemKind: 'kind', type: 'read', route: { via: 'orders', item: 'orderDay' }, standard: true, where: [{ file: 'test/far/index.test.mjs', side: 'test', line: 9, test: 'far > reads a day' }] }],
@@ -555,12 +556,10 @@ test('a module named through a middle module is told; a place outside the standa
   write(before, files);
   write(after, { ...files, 'src/dates/index.mjs': DATES('1 to 30') });
   const r = notice(before, after, 'dates');
-  assert.deepEqual(r.told.map((t) => t.user), ['orders', 'report', 'far', 'loose', 'late']);
+  assert.deepEqual(r.told.map((t) => t.user), ['orders', 'report', 'far', 'late']);
   const far = r.told.find((t) => t.user === 'far').reasons;
   assert.deepEqual(far.map((x) => [x.item, x.places, x.route]), [['Day', ['test/far/index.test.mjs:9 far > reads a day'], { via: 'orders', item: 'orderDay' }]]);
   assert.match(noticeText(r), /TOLD far\n {6}uses dates Day \(bound changed; found by its means\) at test\/far\/index\.test\.mjs:9 far > reads a day/);
-  const loose = r.told.find((t) => t.user === 'loose').reasons;
-  assert.deepEqual(loose.map((x) => [x.module, x.items, x.found, x.outside]), [['dates', ['Day', 'formatDay', 'parseDay'], 'any change', 'R1 src/loose/index.mjs:1']]);
   assert.deepEqual(r.told.find((t) => t.user === 'late').reasons.map((x) => [x.found, x.orderFault]), [['any change', 'order src/late/index.mjs:1']]);
   // A change to dates' files that changes no item's means (a new item) tells no place and no order fault (point 3 only on
   // an interface change, the owner's decision of 7 Dec 2026), save a place that reads dates' files by path (S5).
@@ -577,17 +576,14 @@ test('a module named through a middle module is told; a place outside the standa
   // A change that only names an item's meaning, with no file changed, tells no place outside the standard of it.
   const m = notice(before, before, 'dates', { filesChanged: false, named: [{ item: 'parseDay', line: 'a; b', found: 'named' }] });
   assert.deepEqual(m.told.map((t) => t.user), ['orders']);
-  // Once a conversion has cleared loose's places (`cleared`), a place naming no module tells no one; one naming dates
-  // still does (the owner's decision 2-C phased per module, 7 Dec 2026).
-  const cleared = { ...files['process/modules/loose.uses.json'], cleared: true };
-  const c1 = { ...files, 'process/modules/loose.uses.json': cleared };
-  write(before, c1);
-  write(after, { ...c1, 'src/dates/index.mjs': DATES('1 to 30') });
-  assert.deepEqual(notice(before, after, 'dates').told.map((t) => t.user), ['orders', 'report', 'far', 'late']);
-  const c2 = { ...files, 'process/modules/loose.uses.json': { ...cleared, outside: [{ ...cleared.outside[0], mayRefer: ['dates'] }] } };
+  // loose's place naming dates tells it of every change of dates' items.
+  const loose = files['process/modules/loose.uses.json'];
+  const c2 = { ...files, 'process/modules/loose.uses.json': { ...loose, outside: [{ ...loose.outside[0], mayRefer: ['dates'] }] } };
   write(before, c2);
   write(after, { ...c2, 'src/dates/index.mjs': DATES('1 to 30') });
-  assert.deepEqual(notice(before, after, 'dates').told.map((t) => t.user), ['orders', 'report', 'far', 'loose', 'late']);
+  const c = notice(before, after, 'dates');
+  assert.deepEqual(c.told.map((t) => t.user), ['orders', 'report', 'far', 'loose', 'late']);
+  assert.deepEqual(c.told.find((t) => t.user === 'loose').reasons.map((x) => [x.module, x.items, x.found, x.outside]), [['dates', ['Day', 'formatDay', 'parseDay'], 'any change', 'R1 src/loose/index.mjs:1']]);
 });
 
 test('an order fault is a use of a later module: the earlier module that holds it hears of an interface change of that module, not of its insides', () => {
@@ -1649,9 +1645,8 @@ test('a module with no uses file yet whose conversion has not merged is not told
   }
 });
 
-// The owner's decision B, 12 Dec 2026: a module counts as cleared once its conversion has merged, whenever that was, whether
-// or not its uses set carries the conversion's mark (126 of civicsmith's converted modules could never get it).
-test('a converted module with no cleared mark is not told by a place naming no module; one naming the module still tells; an unconverted one is left untold as before', () => {
+// The owner's ruling, 14 Dec 2026: a place that names no module tells no one, on any product, converted or not.
+test('a place naming no module tells no one, with or without a word on who is converted; one naming the module tells, and an unconverted module is left untold', () => {
   const files = withUsesFiles({ ...productFiles(), 'process/modules/order.txt': 'dates\norders\nreport\nloose\n',
     'process/modules/loose.json': entry('loose'), 'src/loose/index.mjs': 'export const l = 1;\n' });
   const place = (mayRefer) => ({ module: 'loose', providers: [], uses: [], outside: [{ rule: 'R1', file: 'src/loose/index.mjs', side: 'code', line: 1, mayRefer }], orderFaults: [], copies: [] });
@@ -1663,51 +1658,15 @@ test('a converted module with no cleared mark is not told by a place naming no m
     return notice(before, after, 'dates', mayTell ? { mayTell } : {});
   };
   const all = ['dates', 'orders', 'report', 'loose'];
-  // no word on who is converted (a product with no tranche branch): the mark alone decides, as before
-  assert.deepEqual(read(['*']).told.map((t) => t.user), ['orders', 'report', 'loose']);
-  // converted: `*` and a place with no mayRefer written tell no one, and the summary counts the module
-  for (const may of [['*'], undefined]) {
-    const r = read(may, all);
-    assert.deepEqual([r.told.map((t) => t.user), r.untold, r.placesOnly], [['orders', 'report'], [], ['loose']]);
-    assert.match(r.summary, /2 module\(s\) told\. 1 converted module\(s\) not told: only place\(s\) naming no module reach it\.$/);
+  for (const may of [['*'], ['^'], undefined]) {
+    for (const mayTell of [null, all, ['dates', 'orders', 'report']]) {
+      const r = read(may, mayTell);
+      assert.deepEqual([r.told.map((t) => t.user), r.untold ?? []], [['orders', 'report'], []], `${JSON.stringify(may)} ${JSON.stringify(mayTell)}`);
+    }
   }
-  // a place naming the changed module tells, converted or not
-  const named = read(['dates'], all);
-  assert.deepEqual([named.told.map((t) => t.user), named.placesOnly], [['orders', 'report', 'loose'], undefined]);
-  // not converted: the phase as it was (it would be told, so it is left untold)
-  const not = read(['*'], ['dates', 'orders', 'report']);
-  assert.deepEqual([not.told.map((t) => t.user), not.untold, not.placesOnly], [['orders', 'report'], ['loose'], undefined]);
-  // notify: converted on GitHub, no mark; then with a merged ordinary job and no conversion (read as cleared, then found
-  // unconverted: untold, as before); then converted before a tranche drop and not since
-  const run = (setUp) => {
-    const root = makeRepo({ ...files, 'process/modules/loose.uses.json': place(['*']) });
-    const gh = fakeGitHub();
-    setUp(gh);
-    create(gh, 'o/product', ['waiting-work'], () => {});
-    mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
-    const { ctx, out } = ctxFor(root, gh);
-    assert.equal(notifyCmd(ctx, 7), 0);
-    return { text: out.join('\n'), told: (waitingWork(gh).work ?? []).map((w) => w.module) };
-  };
-  const yes = run((gh) => converted(gh, all));
-  assert.deepEqual(yes.told, ['orders', 'report']);
-  assert.match(yes.text, /2 module\(s\) told\. 1 converted module\(s\) not told: only place\(s\) naming no module reach it\./);
-  assert.doesNotMatch(yes.text, /left untold/);
-  const job = (gh, n, module, kind, at) => gh.s.earlier.push({ number: n, state: 'closed', merged_at: at, closed_at: at, head: { ref: `job/${module}.1`, sha: 'c'.repeat(40) }, base: { ref: 'tranche' },
-    comments: [{ id: 9000 + n, on: n, body: block(JOB_MARK, { module, work: ['x'], kind }) }] });
-  const ordinary = run((gh) => { converted(gh, ['dates', 'orders', 'report']); job(gh, 950, 'loose', 'ordinary', '2026-11-02T00:00:00Z'); });
-  assert.deepEqual(ordinary.told, ['orders', 'report']);
-  assert.match(ordinary.text, /2 module\(s\) told\. 1 module\(s\) not yet converted left untold\./);
-  assert.match(ordinary.text, /1 module\(s\) left untold, as their conversion has not merged: loose/);
-  assert.doesNotMatch(ordinary.text, /converted module\(s\) not told/);
-  const dropped = run((gh) => {
-    converted(gh, all);
-    gh.s.earlier.push({ number: 940, state: 'closed', merged_at: '2026-11-03T00:00:00Z', closed_at: '2026-11-03T00:00:00Z', head: { ref: 'drop/one', sha: 'd'.repeat(40) }, base: { ref: 'tranche' }, comments: [] });
-    for (const [i, m] of ['dates', 'orders', 'report'].entries()) job(gh, 951 + i, m, 'conversion', '2026-11-05T00:00:00Z');
-  });
-  assert.deepEqual(dropped.told, ['orders', 'report']);
-  assert.match(dropped.text, /1 module\(s\) left untold, as their conversion has not merged: loose/);
-  assert.doesNotMatch(dropped.text, /converted module\(s\) not told/);
+  assert.deepEqual(read(['dates'], all).told.map((t) => t.user), ['orders', 'report', 'loose']);
+  const not = read(['dates'], ['dates', 'orders', 'report']);
+  assert.deepEqual([not.told.map((t) => t.user), not.untold], [['orders', 'report'], ['loose']]);
 });
 
 test('a conversion\'s merge keeps a notice from a merge after its own: its notify run late does not clear it (civicsmith screens-daily, 10 Dec)', () => {

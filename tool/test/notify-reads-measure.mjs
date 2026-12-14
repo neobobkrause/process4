@@ -108,17 +108,6 @@ fresh = ['brandNewName'];
 if (OLD) measure('a new plain name, before (the tool at its old commit)', oldSides);
 measure('a new plain name, after (the rows alone)', storeSides);
 fresh = [];
-// this machine's cache of the places that name no one module (change B): cold, then warm, then warm with one set replaced
-const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'p4-reads-measure-cache-'));
-measure('with the cache, cold', storeSides, { usesCacheDir: cache });
-measure('with the cache, warm', storeSides, { usesCacheDir: cache });
-{
-  const m = name(MODULES - 1);
-  const data = { ...files[m], outside: [...files[m].outside, { rule: 'R1', file: 'src/new.mjs', line: 2, mayRefer: ['*'] }] };
-  for (const e of branchSet(m, { branch: null, commit: 'c'.repeat(40), data, store: true }).events) svc.call(null, '/p/measure/events', { method: 'POST', body: e });
-}
-measure('with the cache, warm, one module\'s set replaced since', storeSides, { usesCacheDir: cache });
-fs.rmSync(cache, { recursive: true, force: true });
 svc.o.noNarrow = true;
 measure('this tool, a store from before the narrow question', storeSides);
 fs.rmSync(root, { recursive: true, force: true });

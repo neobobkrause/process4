@@ -1,7 +1,6 @@
 // notify's targeted read (the owner's Decision C; usesstore.mjs selectUses, notice.mjs usesOnly), proved against the notice's
 // own proof: for each of the 150 recorded changes, the notice read from the uses of only the modules whose rows name the
-// changed provider (followed hop by hop through re-exports and relabelled kinds, and the places outside the standard that may
-// refer to it) is the notice read from every uses file, exactly; and again where some modules have no uses file yet (read
+// changed provider (followed hop by hop through re-exports and relabelled kinds) is the notice read from every uses file, exactly; and again where some modules have no uses file yet (read
 // from their imports and re-exports). It also counts how few modules the targeted read reads.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +9,7 @@ import { test } from 'node:test';
 import { allChanges, buildTrees } from './notice-replay.mjs';
 import { notice } from '../lib/notice/notice.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
-import { readUses, transitiveReach, usesPath } from '../lib/usesfile.mjs';
+import { readUses, usesPath } from '../lib/usesfile.mjs';
 import { selectUses } from '../lib/usesstore.mjs';
 import { rowNames, usesRows } from '../../service/src/usesrows.mjs';
 
@@ -33,13 +32,10 @@ function both(change, drop = []) {
         for (const row of usesRows(d).rows) if (KINDS.includes(row.k)) rows.push({ module: m.id, row });
       }
     }
-    const caches = new Map([[A, new Map()], [B, new Map()]]);
     const { selected } = selectUses({
       seeds: [change.provider],
       extra: [...lacking].some((m) => !withFile.has(m)) ? [...lacking] : [],
       rowsNaming: (names) => rows.filter((x) => rowNames(x.row).some((n) => names.includes(n.name))),
-      indexOf: (id) => A.byId.get(id)?.index ?? B.byId.get(id)?.index ?? -1,
-      reachOf: (u) => new Set([A, B].filter((t) => t.byId.has(u)).flatMap((t) => [...transitiveReach(t, t.byId.get(u), caches.get(t)).reach])),
     });
     const targeted = notice(B, A, change.provider, { named, usesOnly: [...selected] });
     return { whole: JSON.parse(JSON.stringify(whole)), targeted: JSON.parse(JSON.stringify(targeted)), read: selected.size, of: withFile.size };

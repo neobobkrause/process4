@@ -4,15 +4,6 @@
       "told": {
         "door": [
           "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
         ]
       },
       "refuses": [],
@@ -25,21 +16,8 @@
     },
     "P03-remove-function": {
       "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
         "front": [
-          "text-rules titleCase: removed",
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
+          "text-rules titleCase: removed"
         ]
       },
       "refuses": [
@@ -51,24 +29,8 @@
     },
     "P04-rename-function": {
       "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
         "billing": [
-          "money splitEvenly: removed",
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money splitEvenly: removed"
         ]
       },
       "refuses": [
@@ -86,14 +48,7 @@
         ],
         "billing": [
           "bookings BookingHandlers.bookstatus: hands back differently",
-          "bookings op:bookstatus: hands back differently",
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
+          "bookings op:bookstatus: hands back differently"
         ]
       },
       "refuses": [
@@ -109,8 +64,7 @@
           "rooms Room: hands back differently, bound changed",
           "rooms Rooms.add: hands back differently, bound changed",
           "rooms Rooms.find: hands back differently, bound changed",
-          "rooms Rooms.list: hands back differently, bound changed",
-          "rooms: a place outside the standard"
+          "rooms Rooms.list: hands back differently, bound changed"
         ],
         "door": [
           "rooms op:roomlist: hands back differently, bound changed",
@@ -121,8 +75,7 @@
           "rooms RoomHandlers.roomlist: hands back differently, bound changed",
           "rooms Rooms.add: hands back differently, bound changed",
           "rooms Rooms.find: hands back differently, bound changed",
-          "rooms Rooms.list: hands back differently, bound changed",
-          "rooms: a place outside the standard"
+          "rooms Rooms.list: hands back differently, bound changed"
         ],
         "front": [
           "rooms Room: hands back differently, bound changed",
@@ -131,15 +84,13 @@
           "rooms Rooms.find: hands back differently, bound changed",
           "rooms Rooms.list: hands back differently, bound changed",
           "rooms op:roomlist: hands back differently, bound changed",
-          "rooms table:rooms: cannot stand in, hands back differently, bound changed",
-          "rooms: a place outside the standard"
+          "rooms table:rooms: cannot stand in, hands back differently, bound changed"
         ],
         "reports": [
           "rooms Room: hands back differently, bound changed",
           "rooms Rooms.add: hands back differently, bound changed",
           "rooms Rooms.find: hands back differently, bound changed",
-          "rooms Rooms.list: hands back differently, bound changed",
-          "rooms: a place outside the standard"
+          "rooms Rooms.list: hands back differently, bound changed"
         ]
       },
       "refuses": [
@@ -154,15 +105,6 @@
     "P07-accept-optional": {
       "told": {
         "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
           "bookings: a place outside the standard"
         ]
       },
@@ -179,20 +121,17 @@
         "billing": [
           "bookings BookingHandlers.bookopen: cannot stand in, bound changed",
           "bookings BookingRequest: cannot stand in, bound changed",
-          "bookings Bookings.open: cannot stand in, bound changed",
-          "bookings: a place outside the standard"
+          "bookings Bookings.open: cannot stand in, bound changed"
         ],
         "front": [
           "bookings BookingHandlers.bookopen: cannot stand in, bound changed",
           "bookings BookingRequest: cannot stand in, bound changed",
           "bookings Bookings.open: cannot stand in, bound changed",
-          "bookings op:bookopen: cannot stand in, bound changed",
-          "bookings: a place outside the standard"
+          "bookings op:bookopen: cannot stand in, bound changed"
         ],
         "reports": [
           "bookings BookingRequest: cannot stand in, bound changed",
-          "bookings Bookings.open: cannot stand in, bound changed",
-          "bookings: a place outside the standard"
+          "bookings Bookings.open: cannot stand in, bound changed"
         ]
       },
       "refuses": [
@@ -207,38 +146,13 @@
       ]
     },
     "P09-newly-refused": {
-      "told": {
-        "bookings": [
-          "store: a place outside the standard"
-        ],
-        "door": [
-          "store: a place outside the standard"
-        ],
-        "billing": [
-          "store: a place outside the standard"
-        ],
-        "front": [
-          "store: a place outside the standard"
-        ],
-        "reports": [
-          "store: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "P10-answer-gains-field": {
       "told": {
         "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
           "bookings: a place outside the standard"
         ]
       },
@@ -247,23 +161,13 @@
     },
     "P11-list-gains-name": {
       "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
         "door": [
           "rooms op:roomlist: accepts more, hands back differently",
           "rooms: a place outside the standard"
         ],
-        "billing": [
-          "rooms: a place outside the standard"
-        ],
         "front": [
           "rooms op:roomlist: accepts more, hands back differently",
-          "rooms table:rooms: accepts more, hands back differently",
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
-          "rooms: a place outside the standard"
+          "rooms table:rooms: accepts more, hands back differently"
         ]
       },
       "refuses": [],
@@ -273,31 +177,21 @@
       "told": {
         "bookings": [
           "money Amount: bound changed, meaning changed (means, named)",
-          "money amount: bound changed",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money amount: bound changed"
         ],
         "meter": [
           "money Amount: bound changed, meaning changed (means, named)",
-          "money amount: bound changed",
-          "money: a place outside the standard"
+          "money amount: bound changed"
         ],
         "billing": [
           "money Amount: bound changed, meaning changed (means, named)",
           "money add: bound changed",
           "money amount: bound changed",
           "money formatAmount: bound changed",
-          "money splitEvenly: bound changed",
-          "money: a place outside the standard"
+          "money splitEvenly: bound changed"
         ],
         "front": [
-          "money Amount: bound changed, meaning changed (means, named)",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: bound changed, meaning changed (means, named)"
         ]
       },
       "refuses": [],
@@ -308,26 +202,16 @@
     "P13-kind-renamed": {
       "told": {
         "bookings": [
-          "money Amount: removed",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money Amount: removed"
         ],
         "meter": [
-          "money Amount: removed",
-          "money: a place outside the standard"
+          "money Amount: removed"
         ],
         "billing": [
-          "money Amount: removed",
-          "money: a place outside the standard"
+          "money Amount: removed"
         ],
         "front": [
-          "money Amount: removed",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: removed"
         ]
       },
       "refuses": [
@@ -348,14 +232,7 @@
           "bookings: a place outside the standard"
         ],
         "billing": [
-          "bookings op:bookquote: bound changed, meaning changed (means, named)",
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
+          "bookings op:bookquote: bound changed, meaning changed (means, named)"
         ]
       },
       "refuses": [],
@@ -370,14 +247,7 @@
           "bookings: a place outside the standard"
         ],
         "billing": [
-          "bookings op:bookquote: meaning changed (named)",
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
+          "bookings op:bookquote: meaning changed (named)"
         ]
       },
       "refuses": [],
@@ -387,21 +257,8 @@
     },
     "P16-code-changed-comment-forgotten-visible": {
       "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
         "front": [
-          "text-rules isEmail: type error in its code",
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
+          "text-rules isEmail: type error in its code"
         ]
       },
       "refuses": [
@@ -418,16 +275,13 @@
           "bookings: a place outside the standard"
         ],
         "billing": [
-          "bookings Bookings.open: meaning changed (named)",
-          "bookings: a place outside the standard"
+          "bookings Bookings.open: meaning changed (named)"
         ],
         "front": [
-          "bookings op:bookopen: meaning changed (named)",
-          "bookings: a place outside the standard"
+          "bookings op:bookopen: meaning changed (named)"
         ],
         "reports": [
-          "bookings Bookings.open: meaning changed (named)",
-          "bookings: a place outside the standard"
+          "bookings Bookings.open: meaning changed (named)"
         ]
       },
       "refuses": [],
@@ -443,17 +297,12 @@
           "bookings: a place outside the standard"
         ],
         "billing": [
-          "bookings BookingHandlers.bookcancel: removed",
-          "bookings: a place outside the standard"
+          "bookings BookingHandlers.bookcancel: removed"
         ],
         "front": [
           "bookings BookingHandlers: hands back differently",
           "bookings BookingHandlers.bookcancel: removed",
-          "bookings op:bookcancel: removed",
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
+          "bookings op:bookcancel: removed"
         ]
       },
       "refuses": [
@@ -471,14 +320,7 @@
         ],
         "billing": [
           "bookings BookingHandlers.bookquote: cannot stand in",
-          "bookings op:bookquote: cannot stand in",
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
+          "bookings op:bookquote: cannot stand in"
         ]
       },
       "refuses": [
@@ -503,45 +345,18 @@
       ]
     },
     "P21-unfollowable-users-provider": {
-      "told": {
-        "bookings": [
-          "store: a place outside the standard"
-        ],
-        "door": [
-          "store: a place outside the standard"
-        ],
-        "billing": [
-          "store: a place outside the standard"
-        ],
-        "front": [
-          "store: a place outside the standard"
-        ],
-        "reports": [
-          "store: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "P22a-first-job-comments-step": {
       "told": {
         "bookings": [
-          "calendar parseDay: bound changed",
-          "calendar: a place outside the standard"
-        ],
-        "door": [
-          "calendar: a place outside the standard"
-        ],
-        "billing": [
-          "calendar: a place outside the standard"
-        ],
-        "front": [
-          "calendar: a place outside the standard"
+          "calendar parseDay: bound changed"
         ],
         "reports": [
           "calendar parseDay: bound changed",
-          "calendar weekday: hands back differently, type error in its code",
-          "calendar: a place outside the standard"
+          "calendar weekday: hands back differently, type error in its code"
         ]
       },
       "refuses": [],
@@ -551,18 +366,6 @@
       "told": {
         "bookings": [
           "calendar addDays: bound changed"
-        ],
-        "door": [
-          "calendar: a place outside the standard"
-        ],
-        "billing": [
-          "calendar: a place outside the standard"
-        ],
-        "front": [
-          "calendar: a place outside the standard"
-        ],
-        "reports": [
-          "calendar: a place outside the standard"
         ]
       },
       "refuses": [],
@@ -570,23 +373,8 @@
     },
     "P23-user-already-disagrees": {
       "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
         "billing": [
           "money splitEvenly: hands back differently",
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
           "money: a place outside the standard"
         ]
       },
@@ -604,24 +392,14 @@
     },
     "P25-two-changes-one-commit": {
       "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
         "door": [
           "rooms op:roomlist: hands back differently",
-          "rooms: a place outside the standard"
-        ],
-        "billing": [
           "rooms: a place outside the standard"
         ],
         "front": [
           "rooms RoomHandlers.roomlist: hands back differently",
           "rooms Rooms.add: accepts more",
-          "rooms op:roomlist: hands back differently",
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
-          "rooms: a place outside the standard"
+          "rooms op:roomlist: hands back differently"
         ]
       },
       "refuses": [
@@ -635,31 +413,21 @@
       "told": {
         "bookings": [
           "money Amount: cannot stand in, hands back differently, bound changed",
-          "money amount: hands back differently, bound changed",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money amount: hands back differently, bound changed"
         ],
         "meter": [
           "money Amount: cannot stand in, hands back differently, bound changed",
-          "money amount: hands back differently, bound changed",
-          "money: a place outside the standard"
+          "money amount: hands back differently, bound changed"
         ],
         "billing": [
           "money Amount: cannot stand in, hands back differently, bound changed",
           "money add: cannot stand in, hands back differently, bound changed",
           "money amount: hands back differently, bound changed",
           "money formatAmount: cannot stand in, bound changed",
-          "money splitEvenly: cannot stand in, hands back differently, bound changed",
-          "money: a place outside the standard"
+          "money splitEvenly: cannot stand in, hands back differently, bound changed"
         ],
         "front": [
-          "money Amount: cannot stand in, hands back differently, bound changed",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: cannot stand in, hands back differently, bound changed"
         ]
       },
       "refuses": [
@@ -677,21 +445,8 @@
     },
     "P27-test-helper-changed": {
       "told": {
-        "bookings": [
-          "store: a place outside the standard"
-        ],
-        "door": [
-          "store: a place outside the standard"
-        ],
-        "billing": [
-          "store: a place outside the standard"
-        ],
         "front": [
-          "store seededStore: cannot stand in",
-          "store: a place outside the standard"
-        ],
-        "reports": [
-          "store: a place outside the standard"
+          "store seededStore: cannot stand in"
         ]
       },
       "refuses": [
@@ -709,23 +464,16 @@
         ],
         "bookings": [
           "store Store: hands back differently",
-          "store Store.get: removed",
-          "store: a place outside the standard"
-        ],
-        "door": [
-          "store: a place outside the standard"
+          "store Store.get: removed"
         ],
         "billing": [
-          "store Store.get: removed",
-          "store: a place outside the standard"
+          "store Store.get: removed"
         ],
         "front": [
-          "store Store.get: removed",
-          "store: a place outside the standard"
+          "store Store.get: removed"
         ],
         "reports": [
-          "store Store.get: removed",
-          "store: a place outside the standard"
+          "store Store.get: removed"
         ]
       },
       "refuses": [
@@ -749,21 +497,8 @@
         "rooms": [
           "text-rules slugify: bound changed, meaning changed (means, named)"
         ],
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
         "front": [
-          "text-rules slugify: bound changed, meaning changed (means, named)",
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
+          "text-rules slugify: bound changed, meaning changed (means, named)"
         ]
       },
       "refuses": [],
@@ -797,16 +532,13 @@
           "bookings: a place outside the standard"
         ],
         "billing": [
-          "bookings Bookings.open: meaning changed (named)",
-          "bookings: a place outside the standard"
+          "bookings Bookings.open: meaning changed (named)"
         ],
         "front": [
-          "bookings op:bookopen: meaning changed (named)",
-          "bookings: a place outside the standard"
+          "bookings op:bookopen: meaning changed (named)"
         ],
         "reports": [
-          "bookings Bookings.open: meaning changed (named)",
-          "bookings: a place outside the standard"
+          "bookings Bookings.open: meaning changed (named)"
         ]
       },
       "refuses": [],
@@ -842,15 +574,6 @@
       "told": {
         "door": [
           "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
         ]
       },
       "refuses": [],
@@ -865,23 +588,16 @@
         ],
         "bookings": [
           "store Store: hands back differently",
-          "store Store.get: removed",
-          "store: a place outside the standard"
-        ],
-        "door": [
-          "store: a place outside the standard"
+          "store Store.get: removed"
         ],
         "billing": [
-          "store Store.get: removed",
-          "store: a place outside the standard"
+          "store Store.get: removed"
         ],
         "front": [
-          "store Store.get: removed",
-          "store: a place outside the standard"
+          "store Store.get: removed"
         ],
         "reports": [
-          "store Store.get: removed",
-          "store: a place outside the standard"
+          "store Store.get: removed"
         ]
       },
       "refuses": [
@@ -899,28 +615,19 @@
           "money amount: hands back differently, bound changed",
           "money: a place outside the standard"
         ],
-        "door": [
-          "money: a place outside the standard"
-        ],
         "meter": [
           "money Amount: cannot stand in, hands back differently, bound changed",
-          "money amount: hands back differently, bound changed",
-          "money: a place outside the standard"
+          "money amount: hands back differently, bound changed"
         ],
         "billing": [
           "money Amount: cannot stand in, hands back differently, bound changed",
           "money add: cannot stand in, hands back differently, bound changed",
           "money amount: hands back differently, bound changed",
           "money formatAmount: cannot stand in, bound changed",
-          "money splitEvenly: cannot stand in, hands back differently, bound changed",
-          "money: a place outside the standard"
+          "money splitEvenly: cannot stand in, hands back differently, bound changed"
         ],
         "front": [
-          "money Amount: cannot stand in, hands back differently, bound changed",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: cannot stand in, hands back differently, bound changed"
         ]
       },
       "refuses": [
@@ -937,24 +644,8 @@
     },
     "X01-optional-param-callback": {
       "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
         "billing": [
-          "money formatAmount: accepts more",
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money formatAmount: accepts more"
         ]
       },
       "refuses": [
@@ -974,15 +665,8 @@
         "door": [
           "bookings: a place outside the standard"
         ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
         "front": [
-          "bookings Clock.now: bound changed",
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
+          "bookings Clock.now: bound changed"
         ]
       },
       "refuses": [],
@@ -993,23 +677,19 @@
     "X04-includes-on-literal-list": {
       "told": {
         "bookings": [
-          "rooms Rooms.add: type error in its code",
-          "rooms: a place outside the standard"
+          "rooms Rooms.add: type error in its code"
         ],
         "door": [
           "rooms: a place outside the standard"
         ],
         "billing": [
-          "rooms Rooms.add: type error in its code",
-          "rooms: a place outside the standard"
+          "rooms Rooms.add: type error in its code"
         ],
         "front": [
-          "rooms Rooms.add: type error in its code",
-          "rooms: a place outside the standard"
+          "rooms Rooms.add: type error in its code"
         ],
         "reports": [
-          "rooms Rooms.add: type error in its code",
-          "rooms: a place outside the standard"
+          "rooms Rooms.add: type error in its code"
         ]
       },
       "refuses": [],
@@ -1021,24 +701,17 @@
           "store Store.put: accepts more, type error in its code"
         ],
         "bookings": [
-          "store Store.put: accepts more, type error in its code",
-          "store: a place outside the standard"
-        ],
-        "door": [
-          "store: a place outside the standard"
+          "store Store.put: accepts more, type error in its code"
         ],
         "billing": [
-          "store Store.put: accepts more, type error in its code",
-          "store: a place outside the standard"
+          "store Store.put: accepts more, type error in its code"
         ],
         "front": [
           "store Store.put: accepts more, type error in its code",
-          "store seededStore: type error in its code",
-          "store: a place outside the standard"
+          "store seededStore: type error in its code"
         ],
         "reports": [
-          "store Store.put: accepts more, type error in its code",
-          "store: a place outside the standard"
+          "store Store.put: accepts more, type error in its code"
         ]
       },
       "refuses": [],
@@ -1048,31 +721,21 @@
       "told": {
         "bookings": [
           "money Amount: bound changed",
-          "money amount: bound changed",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money amount: bound changed"
         ],
         "meter": [
           "money Amount: bound changed",
-          "money amount: bound changed",
-          "money: a place outside the standard"
+          "money amount: bound changed"
         ],
         "billing": [
           "money Amount: bound changed",
           "money add: bound changed",
           "money amount: bound changed",
           "money formatAmount: bound changed",
-          "money splitEvenly: bound changed",
-          "money: a place outside the standard"
+          "money splitEvenly: bound changed"
         ],
         "front": [
-          "money Amount: bound changed",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: bound changed"
         ]
       },
       "refuses": [],
@@ -1082,23 +745,15 @@
       "told": {
         "bookings": [
           "rooms Room: hands back differently",
-          "rooms Rooms.find: hands back differently",
-          "rooms: a place outside the standard"
+          "rooms Rooms.find: hands back differently"
         ],
         "door": [
           "rooms op:roomlist: accepts more, hands back differently",
           "rooms: a place outside the standard"
         ],
-        "billing": [
-          "rooms: a place outside the standard"
-        ],
         "front": [
           "rooms op:roomlist: accepts more, hands back differently",
-          "rooms table:rooms: accepts more, hands back differently",
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
-          "rooms: a place outside the standard"
+          "rooms table:rooms: accepts more, hands back differently"
         ]
       },
       "refuses": [
@@ -1110,9 +765,6 @@
     },
     "X08-new-op-name-clash": {
       "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
         "door": [
           "rooms RoomOps: hands back differently",
           "rooms: a place outside the standard",
@@ -1121,18 +773,10 @@
         ],
         "billing": [
           "rooms RoomHandlers: hands back differently",
-          "rooms: a place outside the standard",
-          "bookings op:bookstatus: rooms now answers the same name",
-          "bookings: a place outside the standard"
+          "bookings op:bookstatus: rooms now answers the same name"
         ],
         "front": [
-          "rooms RoomHandlers: hands back differently",
-          "rooms: a place outside the standard",
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "rooms: a place outside the standard",
-          "bookings: a place outside the standard"
+          "rooms RoomHandlers: hands back differently"
         ]
       },
       "refuses": [
@@ -1174,30 +818,20 @@
       "told": {
         "bookings": [
           "money Amount: plain data or instance changed",
-          "money amount: plain data or instance changed",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money amount: plain data or instance changed"
         ],
         "meter": [
           "money Amount: plain data or instance changed",
-          "money amount: plain data or instance changed",
-          "money: a place outside the standard"
+          "money amount: plain data or instance changed"
         ],
         "billing": [
           "money Amount: plain data or instance changed",
           "money add: plain data or instance changed",
           "money amount: plain data or instance changed",
-          "money splitEvenly: plain data or instance changed",
-          "money: a place outside the standard"
+          "money splitEvenly: plain data or instance changed"
         ],
         "front": [
-          "money Amount: plain data or instance changed",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: plain data or instance changed"
         ]
       },
       "refuses": [],
@@ -1212,12 +846,10 @@
       "told": {
         "billing": [
           "door Door.get: may now be missing, type error in its code",
-          "door createDoor: accepts more",
-          "door: a place outside the standard"
+          "door createDoor: accepts more"
         ],
         "front": [
-          "door Door.get: may now be missing, type error in its code",
-          "door: a place outside the standard"
+          "door Door.get: may now be missing, type error in its code"
         ]
       },
       "refuses": [
@@ -1229,21 +861,11 @@
     },
     "Y04-row-kind-written-through-helper": {
       "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
         "door": [
           "rooms: a place outside the standard"
         ],
-        "billing": [
-          "rooms: a place outside the standard"
-        ],
         "front": [
-          "rooms table:rooms: cannot stand in, hands back differently, bound changed",
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
-          "rooms: a place outside the standard"
+          "rooms table:rooms: cannot stand in, hands back differently, bound changed"
         ]
       },
       "refuses": [],
@@ -1272,26 +894,16 @@
     "Y07-limit-outside-bound-test": {
       "told": {
         "bookings": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "meter": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "billing": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "front": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ]
       },
       "refuses": [],
@@ -1303,31 +915,21 @@
       "told": {
         "bookings": [
           "money Amount: bound changed, meaning changed (means, named)",
-          "money amount: bound changed",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money amount: bound changed"
         ],
         "meter": [
           "money Amount: bound changed, meaning changed (means, named)",
-          "money amount: bound changed",
-          "money: a place outside the standard"
+          "money amount: bound changed"
         ],
         "billing": [
           "money Amount: bound changed, meaning changed (means, named)",
           "money add: bound changed",
           "money amount: bound changed",
           "money formatAmount: bound changed",
-          "money splitEvenly: bound changed",
-          "money: a place outside the standard"
+          "money splitEvenly: bound changed"
         ],
         "front": [
-          "money Amount: bound changed, meaning changed (means, named)",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: bound changed, meaning changed (means, named)"
         ]
       },
       "refuses": [],
@@ -1343,15 +945,6 @@
     "Y10-map-has-get-provider-kind": {
       "told": {
         "door": [
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
           "bookings: a place outside the standard"
         ]
       },
@@ -1370,24 +963,8 @@
     },
     "Y13-constructor-accepts-differently": {
       "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
         "billing": [
-          "money Tally: cannot stand in",
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Tally: cannot stand in"
         ]
       },
       "refuses": [
@@ -1404,16 +981,13 @@
           "bookings: a place outside the standard"
         ],
         "billing": [
-          "bookings Bookings.open: meaning changed (named)",
-          "bookings: a place outside the standard"
+          "bookings Bookings.open: meaning changed (named)"
         ],
         "front": [
-          "bookings op:bookopen: meaning changed (named)",
-          "bookings: a place outside the standard"
+          "bookings op:bookopen: meaning changed (named)"
         ],
         "reports": [
-          "bookings Bookings.open: meaning changed (named)",
-          "bookings: a place outside the standard"
+          "bookings Bookings.open: meaning changed (named)"
         ]
       },
       "refuses": [],
@@ -1424,26 +998,16 @@
     "Z02-limit-read-from-module": {
       "told": {
         "bookings": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "meter": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "billing": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "front": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ]
       },
       "refuses": [],
@@ -1477,31 +1041,21 @@
       "told": {
         "bookings": [
           "money Amount: plain data or instance changed",
-          "money amount: plain data or instance changed",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money amount: plain data or instance changed"
         ],
         "meter": [
           "money Amount: plain data or instance changed",
-          "money amount: plain data or instance changed",
-          "money: a place outside the standard"
+          "money amount: plain data or instance changed"
         ],
         "billing": [
           "money Amount: plain data or instance changed",
           "money add: plain data or instance changed",
           "money amount: plain data or instance changed",
           "money formatAmount: plain data or instance changed",
-          "money splitEvenly: plain data or instance changed",
-          "money: a place outside the standard"
+          "money splitEvenly: plain data or instance changed"
         ],
         "front": [
-          "money Amount: plain data or instance changed",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: plain data or instance changed"
         ]
       },
       "refuses": [],
@@ -1521,21 +1075,11 @@
     },
     "Z07-handle-method-handed-on": {
       "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
         "door": [
           "rooms: a place outside the standard"
         ],
-        "billing": [
-          "rooms: a place outside the standard"
-        ],
         "front": [
-          "rooms Rooms.find: accepts more",
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
-          "rooms: a place outside the standard"
+          "rooms Rooms.find: accepts more"
         ]
       },
       "refuses": [
@@ -1547,24 +1091,8 @@
     },
     "Z08-second-overload-hands-back": {
       "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
         "billing": [
-          "money formatAmount: hands back differently",
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money formatAmount: hands back differently"
         ]
       },
       "refuses": [],
@@ -1574,24 +1102,8 @@
     },
     "Z09-list-parameter-becomes-rest": {
       "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
         "billing": [
-          "money sum: cannot stand in",
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money sum: cannot stand in"
         ]
       },
       "refuses": [
@@ -1603,21 +1115,8 @@
     },
     "Z10-readonly-list-now-sorted": {
       "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
         "front": [
-          "text-rules listWords: cannot stand in",
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
+          "text-rules listWords: cannot stand in"
         ]
       },
       "refuses": [
@@ -1635,8 +1134,7 @@
           "door Handlers.bookquote: type error in its code",
           "door Handlers.bookstatus: type error in its code",
           "door Handlers.roomlist: type error in its code",
-          "door createDoor: type error in its code",
-          "door: a place outside the standard"
+          "door createDoor: type error in its code"
         ],
         "front": [
           "door Door.get: cannot stand in",
@@ -1645,8 +1143,7 @@
           "door Handlers.bookquote: type error in its code",
           "door Handlers.bookstatus: type error in its code",
           "door Handlers.roomlist: type error in its code",
-          "door createDoor: type error in its code",
-          "door: a place outside the standard"
+          "door createDoor: type error in its code"
         ]
       },
       "refuses": [
@@ -1660,21 +1157,6 @@
       "told": {
         "rooms": [
           "text-rules slugify: bound changed, meaning changed (means, named)"
-        ],
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
-        "front": [
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
         ]
       },
       "refuses": [],
@@ -1684,24 +1166,8 @@
     },
     "Z13-static-method-hands-back": {
       "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
         "billing": [
-          "money Tally.sum: hands back differently",
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Tally.sum: hands back differently"
         ]
       },
       "refuses": [
@@ -1715,12 +1181,10 @@
       "told": {
         "billing": [
           "door Door.get: may now be missing, type error in its code",
-          "door createDoor: accepts more",
-          "door: a place outside the standard"
+          "door createDoor: accepts more"
         ],
         "front": [
-          "door Door.get: may now be missing, type error in its code",
-          "door: a place outside the standard"
+          "door Door.get: may now be missing, type error in its code"
         ]
       },
       "refuses": [
@@ -1732,21 +1196,8 @@
     },
     "Z15-uncommented-module-changed": {
       "told": {
-        "bookings": [
-          "calendar: a place outside the standard"
-        ],
-        "door": [
-          "calendar: a place outside the standard"
-        ],
-        "billing": [
-          "calendar: a place outside the standard"
-        ],
-        "front": [
-          "calendar: a place outside the standard"
-        ],
         "reports": [
-          "calendar weekday: type error in its code",
-          "calendar: a place outside the standard"
+          "calendar weekday: type error in its code"
         ]
       },
       "refuses": [],
@@ -1761,19 +1212,7 @@
     },
     "Z17-filter-boolean": {
       "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
         "door": [
-          "rooms: a place outside the standard"
-        ],
-        "billing": [
-          "rooms: a place outside the standard"
-        ],
-        "front": [
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
           "rooms: a place outside the standard"
         ]
       },
@@ -1782,19 +1221,7 @@
     },
     "Z18-object-groupby": {
       "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
         "door": [
-          "rooms: a place outside the standard"
-        ],
-        "billing": [
-          "rooms: a place outside the standard"
-        ],
-        "front": [
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
           "rooms: a place outside the standard"
         ]
       },
@@ -1803,21 +1230,8 @@
     },
     "Z19-at-sign-in-bound-line": {
       "told": {
-        "bookings": [
-          "text-rules: a place outside the standard"
-        ],
-        "door": [
-          "text-rules: a place outside the standard"
-        ],
-        "billing": [
-          "text-rules: a place outside the standard"
-        ],
         "front": [
-          "text-rules isEmail: bound changed",
-          "text-rules: a place outside the standard"
-        ],
-        "reports": [
-          "text-rules: a place outside the standard"
+          "text-rules isEmail: bound changed"
         ]
       },
       "refuses": [],
@@ -1835,25 +1249,9 @@
     },
     "V01-accepts-more-hides-static": {
       "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
         "billing": [
           "money Tally: accepts more",
-          "money Tally.sum: hands back differently",
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Tally.sum: hands back differently"
         ]
       },
       "refuses": [
@@ -1890,31 +1288,21 @@
       "told": {
         "bookings": [
           "money Amount: plain data or instance changed",
-          "money amount: plain data or instance changed",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money amount: plain data or instance changed"
         ],
         "meter": [
           "money Amount: plain data or instance changed",
-          "money amount: plain data or instance changed",
-          "money: a place outside the standard"
+          "money amount: plain data or instance changed"
         ],
         "billing": [
           "money Amount: plain data or instance changed",
           "money add: plain data or instance changed",
           "money amount: plain data or instance changed",
           "money formatAmount: plain data or instance changed",
-          "money splitEvenly: plain data or instance changed",
-          "money: a place outside the standard"
+          "money splitEvenly: plain data or instance changed"
         ],
         "front": [
-          "money Amount: plain data or instance changed",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: plain data or instance changed"
         ]
       },
       "refuses": [],
@@ -1963,15 +1351,6 @@
       "told": {
         "door": [
           "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
         ]
       },
       "refuses": [],
@@ -1998,26 +1377,7 @@
       "needs": []
     },
     "V14-overload-added": {
-      "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
-        "billing": [
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
@@ -2062,17 +1422,14 @@
           "bookings: a place outside the standard"
         ],
         "billing": [
-          "bookings Bookings.open: bound changed, meaning changed (means, named)",
-          "bookings: a place outside the standard"
+          "bookings Bookings.open: bound changed, meaning changed (means, named)"
         ],
         "front": [
           "bookings Bookings.open: bound changed, meaning changed (means, named)",
-          "bookings op:bookopen: bound changed, meaning changed (means, named)",
-          "bookings: a place outside the standard"
+          "bookings op:bookopen: bound changed, meaning changed (means, named)"
         ],
         "reports": [
-          "bookings Bookings.open: bound changed, meaning changed (means, named)",
-          "bookings: a place outside the standard"
+          "bookings Bookings.open: bound changed, meaning changed (means, named)"
         ]
       },
       "refuses": [],
@@ -2095,24 +1452,8 @@
     },
     "W06-old-overload-kept-behind": {
       "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
         "billing": [
-          "money formatAmount: cannot stand in, hands back differently",
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money formatAmount: cannot stand in, hands back differently"
         ]
       },
       "refuses": [],
@@ -2127,19 +1468,7 @@
     },
     "W08-cast-after-has": {
       "told": {
-        "bookings": [
-          "rooms: a place outside the standard"
-        ],
         "door": [
-          "rooms: a place outside the standard"
-        ],
-        "billing": [
-          "rooms: a place outside the standard"
-        ],
-        "front": [
-          "rooms: a place outside the standard"
-        ],
-        "reports": [
           "rooms: a place outside the standard"
         ]
       },
@@ -2163,24 +1492,8 @@
     },
     "W12-error-code": {
       "told": {
-        "bookings": [
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
-        ],
-        "meter": [
-          "money: a place outside the standard"
-        ],
         "billing": [
-          "money add: type error in its code",
-          "money: a place outside the standard"
-        ],
-        "front": [
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money add: type error in its code"
         ]
       },
       "refuses": [],
@@ -2202,49 +1515,23 @@
       "needs": []
     },
     "W16-store-gains-id": {
-      "told": {
-        "bookings": [
-          "store: a place outside the standard"
-        ],
-        "door": [
-          "store: a place outside the standard"
-        ],
-        "billing": [
-          "store: a place outside the standard"
-        ],
-        "front": [
-          "store: a place outside the standard"
-        ],
-        "reports": [
-          "store: a place outside the standard"
-        ]
-      },
+      "told": {},
       "refuses": [],
       "needs": []
     },
     "W17-limit-read-through-namespace": {
       "told": {
         "bookings": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "meter": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "billing": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "front": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ]
       },
       "refuses": [],
@@ -2298,26 +1585,16 @@
     "U06-limit-lowered-in-json": {
       "told": {
         "bookings": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "meter": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "billing": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "front": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ]
       },
       "refuses": [],
@@ -2328,23 +1605,19 @@
     "U07-method-now-needs-its-handle": {
       "told": {
         "bookings": [
-          "rooms Rooms.add: now needs its object as this",
-          "rooms: a place outside the standard"
+          "rooms Rooms.add: now needs its object as this"
         ],
         "door": [
           "rooms: a place outside the standard"
         ],
         "billing": [
-          "rooms Rooms.add: now needs its object as this",
-          "rooms: a place outside the standard"
+          "rooms Rooms.add: now needs its object as this"
         ],
         "front": [
-          "rooms Rooms.add: now needs its object as this",
-          "rooms: a place outside the standard"
+          "rooms Rooms.add: now needs its object as this"
         ],
         "reports": [
-          "rooms Rooms.add: now needs its object as this",
-          "rooms: a place outside the standard"
+          "rooms Rooms.add: now needs its object as this"
         ]
       },
       "refuses": [],
@@ -2377,8 +1650,7 @@
           "rooms Rooms.add: removed",
           "rooms Rooms.find: removed",
           "rooms Rooms.list: removed",
-          "rooms createRooms: hands back differently",
-          "rooms: a place outside the standard"
+          "rooms createRooms: hands back differently"
         ],
         "door": [
           "rooms: a place outside the standard"
@@ -2387,8 +1659,7 @@
           "rooms Rooms: removed",
           "rooms Rooms.add: removed",
           "rooms Rooms.find: removed",
-          "rooms Rooms.list: removed",
-          "rooms: a place outside the standard"
+          "rooms Rooms.list: removed"
         ],
         "front": [
           "rooms Rooms: removed",
@@ -2396,15 +1667,13 @@
           "rooms Rooms.find: removed",
           "rooms Rooms.list: removed",
           "rooms createRooms: hands back differently",
-          "rooms roomHandlers: cannot stand in",
-          "rooms: a place outside the standard"
+          "rooms roomHandlers: cannot stand in"
         ],
         "reports": [
           "rooms Rooms: removed",
           "rooms Rooms.add: removed",
           "rooms Rooms.find: removed",
-          "rooms Rooms.list: removed",
-          "rooms: a place outside the standard"
+          "rooms Rooms.list: removed"
         ]
       },
       "refuses": [
@@ -2434,30 +1703,20 @@
       "told": {
         "bookings": [
           "money Amount: plain data or instance changed",
-          "money amount: plain data or instance changed",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money amount: plain data or instance changed"
         ],
         "meter": [
           "money Amount: plain data or instance changed",
-          "money amount: plain data or instance changed",
-          "money: a place outside the standard"
+          "money amount: plain data or instance changed"
         ],
         "billing": [
           "money Amount: plain data or instance changed",
           "money add: plain data or instance changed",
           "money amount: plain data or instance changed",
-          "money splitEvenly: plain data or instance changed",
-          "money: a place outside the standard"
+          "money splitEvenly: plain data or instance changed"
         ],
         "front": [
-          "money Amount: plain data or instance changed",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: plain data or instance changed"
         ]
       },
       "refuses": [],
@@ -2484,8 +1743,7 @@
           "rooms Rooms.add: now needs its object as this",
           "rooms Rooms.find: now needs its object as this",
           "rooms Rooms.list: now needs its object as this",
-          "rooms createRooms: plain data or instance changed",
-          "rooms: a place outside the standard"
+          "rooms createRooms: plain data or instance changed"
         ],
         "door": [
           "rooms: a place outside the standard"
@@ -2494,22 +1752,19 @@
           "rooms Rooms.add: now needs its object as this",
           "rooms Rooms.find: now needs its object as this",
           "rooms Rooms.list: now needs its object as this",
-          "rooms createRooms: plain data or instance changed",
-          "rooms: a place outside the standard"
+          "rooms createRooms: plain data or instance changed"
         ],
         "front": [
           "rooms Rooms.add: now needs its object as this",
           "rooms Rooms.find: now needs its object as this",
           "rooms Rooms.list: now needs its object as this",
-          "rooms createRooms: plain data or instance changed",
-          "rooms: a place outside the standard"
+          "rooms createRooms: plain data or instance changed"
         ],
         "reports": [
           "rooms Rooms.add: now needs its object as this",
           "rooms Rooms.find: now needs its object as this",
           "rooms Rooms.list: now needs its object as this",
-          "rooms createRooms: plain data or instance changed",
-          "rooms: a place outside the standard"
+          "rooms createRooms: plain data or instance changed"
         ]
       },
       "refuses": [],
@@ -2526,15 +1781,10 @@
         ],
         "billing": [
           "bookings Bookings.quote: bound changed, meaning changed (means, named)",
-          "bookings op:bookquote: meaning changed (named)",
-          "bookings: a place outside the standard"
+          "bookings op:bookquote: meaning changed (named)"
         ],
         "front": [
-          "bookings Bookings.quote: bound changed, meaning changed (means, named)",
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
-          "bookings: a place outside the standard"
+          "bookings Bookings.quote: bound changed, meaning changed (means, named)"
         ]
       },
       "refuses": [],
@@ -2584,26 +1834,16 @@
     "T08-limit-lowered-in-test-helper": {
       "told": {
         "bookings": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
-        ],
-        "door": [
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "meter": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "billing": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ],
         "front": [
-          "money Amount: meaning changed (named)",
-          "money: a place outside the standard"
-        ],
-        "reports": [
-          "money: a place outside the standard"
+          "money Amount: meaning changed (named)"
         ]
       },
       "refuses": [],
@@ -2626,15 +1866,6 @@
       "told": {
         "door": [
           "bookings BookingOps: hands back differently",
-          "bookings: a place outside the standard"
-        ],
-        "billing": [
-          "bookings: a place outside the standard"
-        ],
-        "front": [
-          "bookings: a place outside the standard"
-        ],
-        "reports": [
           "bookings: a place outside the standard"
         ]
       },
@@ -2691,8 +1922,8 @@
   },
   "totals": {
     "needed": 112,
-    "told": 417,
-    "toldWithoutNeed": 320,
+    "told": 212,
+    "toldWithoutNeed": 115,
     "neededAndMissed": 15
   },
   "changed_on_purpose": [
@@ -2703,6 +1934,10 @@
     {
       "date": "2026-12-07",
       "why": "A changed stated type tells a user only where the user's own uses no longer type-check (the owner's decision 1 of 7 Dec 2026: \"Decision: B if we can legitimately expect that the new reasoning will be correct, otherwise A\"); unsure, the user is told. Here: three users not needed are no longer told (P09 rooms, P21 rooms, W16 rooms); in 23 changes type-only reasons drop from users still told; needed and missed unchanged."
+    },
+    {
+      "date": "2026-12-14",
+      "why": "A place outside the standard that names no module (`^`, `*` or no mayRefer) tells no one, and the uses file no longer keeps it (the owner's ruling of 14 Dec 2026: such rows cannot be justified; a break through such a place is caught by tests). On this unconverted proof, 78 changes answer otherwise, each only by reasons \"a place outside the standard\" dropped (355 of them; no reason added, no check's refusal changed): told 417 -> 212, told without need 320 -> 115, needed and missed 15 -> 15."
     }
   ]
 }

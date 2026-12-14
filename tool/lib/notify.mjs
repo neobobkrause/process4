@@ -533,13 +533,10 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
       for (const u of r.untold ?? []) untold.add(u);
       if (!isConverted) return false;
       const not = r.told.filter((t) => !isConverted(toldOf(t)));
-      // (one read as cleared that is not converted after all: untold, as it was when its places naming no module told it)
-      const only = (r.placesOnly ?? []).filter((u) => !isConverted(u));
-      if (!not.length && !only.length) return false;
-      for (const u of [...not.map(toldOf), ...only]) untold.add(u);
+      if (!not.length) return false;
+      for (const u of not.map(toldOf)) untold.add(u);
       r.told = r.told.filter((t) => !not.includes(t));
-      r.untold = [...(r.untold ?? []), ...not.map(toldOf), ...only];
-      if (only.length) r.placesOnly = r.placesOnly.filter((u) => !only.includes(u));
+      r.untold = [...(r.untold ?? []), ...not.map(toldOf)];
       return true;
     };
     ctx.log(`pull request ${n}: before ${before.slice(0, 10)} (first parent), after ${after.slice(0, 10)} (the merge commit)`);

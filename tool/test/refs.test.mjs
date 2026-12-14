@@ -387,7 +387,7 @@ test('every reference: A4 names the module that may own the setting: the earlier
 
 // ---- the modules a place may refer to, where the reader knows the kinds (the owner's decision, 7 Dec 2026) ----
 
-test('a place whose kinds the reader knows names the modules that declare them, not the module\'s providers (^)', () => {
+test('a place whose kinds the reader knows names the modules that declare them, not a module it cannot name (*)', () => {
   const at = (id) => {
     const c = CASES.find((x) => x.id.startsWith(id));
     const o = read(product(c.u), 'u').outside.find((x) => x.rule === c.rule && x.line === c.line);
@@ -401,12 +401,12 @@ test('a place whose kinds the reader knows names the modules that declare them, 
   assert.deepEqual(at('h2'), [], 'R15: the host\'s fs given an own kind');
   assert.deepEqual(at('A1 a cast'), [], 'R2: decoded data cast to an own kind');
   assert.deepEqual(at('D1'), [], 'R2: a value of kind unknown cast to an own kind');
-  // where a kind cannot be resolved: ^ stays
-  assert.deepEqual(at('A2 narrowing'), ['^'], 'R2: a member read off a value of kind unknown names no kind');
-  assert.deepEqual(at('B11'), ['^'], 'R6: from {}, which may hold any object');
+  // where a kind cannot be resolved: a module the tool cannot name
+  assert.deepEqual(at('A2 narrowing'), ['*'], 'R2: a member read off a value of kind unknown names no kind');
+  assert.deepEqual(at('B11'), ['*'], 'R6: from {}, which may hold any object');
 });
 
-test('a place keeps ^ where a kind cannot be resolved: unknown, an unconstrained generic, a structural kind a caller hands in', () => {
+test('a place names a module it cannot name (*) where a kind cannot be resolved: unknown, an unconstrained generic, a structural kind a caller hands in', () => {
   const root = product(`import { make } from '../p/index.mjs';
 /** @import { Row } from '../p/index.mjs' */
 /** @import { Dog } from '../d/index.mjs' */
@@ -447,11 +447,11 @@ export function member(r, k) { return /** @type {{ [k: string]: unknown }} */ (r
 `);
   const r = read(root, 'u');
   const may = (rule, line) => r.outside.filter((o) => o.rule === rule && o.line === line).map((o) => [...o.mayRefer].sort());
-  assert.deepEqual(may('R16', 11), [['^']], 'a value of a type parameter with no constraint');
-  assert.deepEqual(may('R16', 16), [['^']], 'a parameter of a structural kind written in place: a caller may hand in any module\'s value');
+  assert.deepEqual(may('R16', 11), [['*']], 'a value of a type parameter with no constraint');
+  assert.deepEqual(may('R16', 16), [['*']], 'a parameter of a structural kind written in place: a caller may hand in any module\'s value');
   assert.deepEqual(may('R16', 21), [[]], 'own kinds only: refers to no other module');
   assert.deepEqual(may('R16', 26), [['a', 'd', 'p']], 'p\'s Row cast down to a kind that holds d\'s Dog, which extends a\'s Animal');
-  assert.deepEqual(may('R17', 37), [['^']], 'p\'s Row given a kind whose members are of kind unknown');
+  assert.deepEqual(may('R17', 37), [['*']], 'p\'s Row given a kind whose members are of kind unknown');
 });
 
 test('S3 and R2 by a guard: a computed member of a product kind names its module; a guard\'s kind names its module', () => {
@@ -570,7 +570,7 @@ export function f(name, given) {
   assert.deepEqual(s5(14).mayRefer, ['p']);
   assert.match(s5(14).what, /into p's folder/);
   assert.equal(s5(15), undefined, 'a run-time name only through basename, under its own folder');
-  assert.deepEqual(s5(16).mayRefer, ['^']); // a cwd-relative path the tool cannot name the module for: its own transitive providers (Rule 1)
+  assert.deepEqual(s5(16).mayRefer, ['*']); // a cwd-relative path the tool cannot name the module for
   assert.equal(s5(17), undefined, 'the result of the owner\'s reader');
   assert.deepEqual(r.outside.filter((o) => o.rule === 'S6').map((o) => [o.line, o.mayRefer]), [[18, ['q']]]);
   assert.ok(usesOf(r).includes('p:dataPath call'));

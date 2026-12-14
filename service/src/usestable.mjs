@@ -498,7 +498,7 @@ function pageKept(q, ids, limit, cap, scan, keep) {
 }
 
 /**
- * The rows naming any of `names` (a provider, a middle module, a module a place may refer to, `^` or `*`), across every
+ * The rows naming any of `names` (a provider, a middle module, a module a place may refer to), across every
  * module, each of its current set only; with `items`, a name that comes with a provider's item counts only for those items;
  * with `under` (USES_UNDER_MAX at most), also for each item under one of those: the item itself, a member or a field of it
  * (`Amount`, `Amount.cents`, `Rooms#find`: the tool's notice.mjs `matches`); with `kinds`, only those kinds of row; with
@@ -667,4 +667,54 @@ export function usesDropStep(q, budget = USES_DROP_BUDGET) {
     q('UPDATE uses_heads SET head = ? WHERE module = ? AND sid = ?', JSON.stringify(head), h.module, h.sid);
     sets += 1; rows += ids.length;
   }
+}
+
+// ---- the rows of places that name no module dropped (the owner's ruling, 14 Dec 2026: such a place tells no one) ----
+
+/** Whether a row is a place outside the standard that names no module: its mayRefer none written, or only `^` and `*`. */
+const unnamed = (row) => row?.k === 'outside' && !!row.v && typeof row.v === 'object' && !row.v.relabels
+  && (!Array.isArray(row.v.mayRefer) || (row.v.mayRefer.length > 0 && row.v.mayRefer.every((m) => m === '*' || m === '^')));
+
+/**
+ * One bounded step of dropping, set by set, the rows an earlier tool sent for places that name no module, as usesDropStep
+ * drops the takes-in rows: the sets still indexed under `^` or `*` (as that tool's rows were), each whole in its step, but
+ * one still arriving or the base of one (`s`, the fold: its uses_pending), which is left for a later run. Its places that name
+ * none and their names go; its other places keep their order, renumbered, and its header's count, so the set reads back as
+ * the tool now sends it; the `^` and `*` names of a place that also names a module go too. The fold is left: a
+ * module's next set replaces them. Answers { done, sets, rows, waiting (the sets left for a later run) }.
+ */
+export function usesUnnamedStep(q, s, budget = USES_DROP_BUDGET) {
+  const busy = new Set(Object.values(s.uses_pending || {}).flatMap((p) => [`${p.module}|${p.set}`, `${p.module}|${p.base}`]));
+  const all = q("SELECT module, sid FROM uses_names WHERE name IN ('*', '^') GROUP BY module, sid");
+  const todo = all.filter((x) => !busy.has(`${x.module}|${x.sid}`));
+  let sets = 0; let rows = 0;
+  for (const { module, sid } of todo) {
+    if (sets && rows >= budget) return { done: false, sets, rows, waiting: all.length - todo.length };
+    const entries = new Map(); // place in the list -> { parts: [{ id, row }], drop }
+    for (const r of q("SELECT id, data FROM uses_rows WHERE module = ? AND sid = ? AND kind = 'outside'", module, sid)) {
+      const row = JSON.parse(r.data);
+      const e = entries.get(row.i) ?? { parts: [], drop: true };
+      e.parts.push({ id: r.id, row }); e.drop &&= unnamed(row);
+      entries.set(row.i, e);
+    }
+    const gone = [];
+    let at = 0;
+    for (const i of [...entries.keys()].sort((x, y) => x - y)) {
+      const e = entries.get(i);
+      if (e.drop) { gone.push(...e.parts.map((p) => p.id)); continue; }
+      if (i !== at) for (const p of e.parts) q('UPDATE uses_rows SET data = ? WHERE id = ?', JSON.stringify({ ...p.row, i: at }), p.id);
+      at += 1;
+    }
+    if (gone.length) {
+      const ids = new Set(gone);
+      const names = q('SELECT rowid AS r, row FROM uses_names WHERE module = ? AND sid = ?', module, sid).filter((n) => ids.has(n.row)).map((n) => n.r);
+      q('DELETE FROM uses_rows WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(gone));
+      if (names.length) q('DELETE FROM uses_names WHERE rowid IN (SELECT value FROM json_each(?))', JSON.stringify(names));
+      const h = q('SELECT head FROM uses_heads WHERE module = ? AND sid = ?', module, sid)[0];
+      if (h) { const head = JSON.parse(h.head); head.lists = { ...head.lists, outside: at }; q('UPDATE uses_heads SET head = ? WHERE module = ? AND sid = ?', JSON.stringify(head), module, sid); }
+    }
+    q("DELETE FROM uses_names WHERE module = ? AND sid = ? AND name IN ('*', '^')", module, sid);
+    sets += 1; rows += gone.length;
+  }
+  return { done: true, sets, rows, waiting: all.length - todo.length };
 }

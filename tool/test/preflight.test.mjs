@@ -273,20 +273,19 @@ test('a record is the means by reference, each part once, and reads back the sam
 test('the preflight says as notify does of a change that only accepts more: no place outside the standard, save one reading files by path or starting a program, and no order fault', () => {
   const rows = [
     { module: 'loose', row: { k: 'outside', v: { rule: 'R2', mayRefer: ['dates'] } } },
-    { module: 'wild', row: { k: 'outside', v: { rule: 'R1', mayRefer: ['^'] } } },
     { module: 'reader', row: { k: 'outside', v: { rule: 'S5', mayRefer: ['dates'] } } },
     { module: 'starter', row: { k: 'outside', v: { rule: 'S6', mayRefer: ['dates'] } } },
     { module: 'early', row: { k: 'order-fault', v: { provider: 'dates', item: 'formatDay' } } },
     { module: 'orders', row: { k: 'use', v: { provider: 'dates', item: 'parseDay', type: 'call' } } },
   ];
-  const said = (changed) => { const t = wouldTell('dates', changed, rows); return { byItem: [...t.byItem.keys()], any: [...t.any.keys()], wild: t.wild, only: t.acceptsMoreOnly }; };
+  const said = (changed) => { const t = wouldTell('dates', changed, rows); return { byItem: [...t.byItem.keys()], any: [...t.any.keys()], only: t.acceptsMoreOnly }; };
   const more = { item: 'parseDay', words: ['accepts more'], inPlace: true };
   // every changed item only accepts more: its users by their uses (notify asks the type checker), and the places that
   // read its files
-  assert.deepEqual(said([more]), { byItem: ['orders'], any: ['reader', 'starter'], wild: [], only: true });
-  assert.deepEqual(said([more, { item: 'formatDay', words: ['accepts more'], inPlace: true }]), { byItem: ['orders'], any: ['reader', 'starter'], wild: [], only: true });
+  assert.deepEqual(said([more]), { byItem: ['orders'], any: ['reader', 'starter'], only: true });
+  assert.deepEqual(said([more, { item: 'formatDay', words: ['accepts more'], inPlace: true }]), { byItem: ['orders'], any: ['reader', 'starter'], only: true });
   // any other word, on that item or on another: as before
-  const before = { byItem: ['orders'], any: ['loose', 'reader', 'starter', 'early'], wild: ['wild'], only: false };
+  const before = { byItem: ['orders'], any: ['loose', 'reader', 'starter', 'early'], only: false };
   // accepting more that is not shown to be in place (a parameter added; a record that does not say): as before
   assert.deepEqual(said([{ item: 'parseDay', words: ['accepts more'] }]), before);
   assert.deepEqual(said([more, { item: 'formatDay', words: ['accepts more'] }]), before);

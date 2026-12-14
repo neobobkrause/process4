@@ -263,6 +263,24 @@ function doImportState(ctx, a) {
   return 0;
 }
 
+/**
+ * uses drop-unnamed: ARCH runs this once on a store that holds the rows an earlier tool sent for places outside the standard
+ * that name no module, which tell no one (the owner's ruling, 14 Dec 2026). The store drops them set by set, a bounded step a
+ * request and the rest in its alarm (POST /uses/drop-unnamed; usestable.mjs usesUnnamedStep); this asks again until it is
+ * done, then says what went. A set still arriving, or the base of one, is left: run it again later. Re-runnable.
+ */
+export function usesDropUnnamed(ctx) {
+  const { cfg, product } = serviceCfg(ctx);
+  const call = ctx.serviceCall || syncCall;
+  let r = {};
+  for (let first = true; first || !r.done; first = false) {
+    if (!first) (ctx.wait || sleep)(5000);
+    r = call(cfg, `/p/${product}/uses/drop-unnamed`, { method: 'POST', body: {} }) || {};
+  }
+  ctx.log(`uses drop-unnamed (${product}): ${r.rows ?? 0} row(s) of places that name no module dropped from ${r.sets ?? 0} set(s)${r.waiting ? `; ${r.waiting} set(s) still arriving, or the base of one, left: run this again once they are made` : ''}`);
+  return 0;
+}
+
 // uses migrate [--write-copies] [--dry-run]
 // The one-shot, re-runnable bulk move of a product's already-converted modules' uses data into the store (build-plan
 // redesign PR 11; the owner's 6 Dec directive: one worker, not a Process4 job per module). ROOT or ARCH runs it once on the
