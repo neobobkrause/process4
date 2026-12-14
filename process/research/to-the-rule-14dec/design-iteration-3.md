@@ -31,9 +31,11 @@ gives the reason, and says which are conflicts inside the document.
 8. **A ready job that is told is tested in its own session, on ARCH's message,** not by the tool first.
 9. **A check's pass is not kept as a row.** The document counts a test run as a fact of an act; here the pass is the
    deletion of the notice rows it covered, in the same step.
-10. **Who is told follows the document** (requirement 24 and his comment of 14 December on the design page,
-    unmarked), **not two decisions recorded earlier:** the type check that spared a told module whose own uses still
-    compile (7 December), and "accepting more tells" (`process/decisions/who-is-told.md`). Section 12 puts it to him.
+10. **Two decisions recorded earlier are replaced by his later words.** Who is told follows requirement 24 and his
+    comment of 14 December on the design page: only a change to the interface of something already offered tells; an
+    addition tells no one; a type error inside an item's code tells no one; and the tool no longer type-checks a told
+    module to spare it. The record still holds the type check (7 December) and "accepting more tells"
+    (`process/decisions/who-is-told.md`). Nothing is asked of him on the rule; the record is to be brought to it.
 
 ## 2. What the store keeps
 
@@ -123,7 +125,7 @@ commit (14). A push that changes only the process version carries the pass to th
   it changed are those whose files differ between that merge commit and the commit the store's rows describe (the
   merge recorded before it), and those whose entry in the module list changed. The tool compares those modules' code before and after, as it does today, to get the
   changed parts (24: a part removed, narrowed or with a required member added is a change; an addition, a widening,
-  or the same thing written differently is not; a meaning the job declared or ARCH names is a change of that item; an
+  the same thing written differently, or a type error inside an item's code is not; a meaning the job declared or ARCH names is a change of that item; an
   item the job declared the same is not); works out their uses rows and interface rows at that merge commit; reads,
   at that commit, the requirements file of each
   module whose file changed, and the module list if changed. It sends this in one request for each merge.
@@ -228,22 +230,25 @@ Process4's own repository has no store; its three records stay on its GitHub iss
 Once. Before the stop: ARCH writes, as a requirement in the module's file, each change he has placed on a module as a
 "meaning" entry. Then, with the stop standing and no session of civicsmith working, in one session of ARCH:
 
-1. *With the present tool:* the records, and the flaws in the waiting-work record, are read out of the old store.
+1. *With the present tool:* the records, the flaws in the waiting-work record, and every module's uses data are read
+   out of the old store.
 2. *civicsmith moves to the new version*, its settings naming a new, empty store.
 3. *The fill*, before anything reads the new store: the module rows from the module list; converted, with a merge
    row for each conversion the open tranche merged (a drop reads them), each carrying the round it merged in, so
    none counts toward the present round's freeze or account, and the open job pull requests with their
-   kind, the work handed out and their last run, read from GitHub this once (37); every module's uses and interface
-   rows worked out from the code at the tip, and each open job's branch rows from its head; requirement rows from the
+   kind, the work handed out and their last run, read from GitHub this once (37); every module's uses rows loaded
+   from step 1's files and its interface rows worked out from the code at the tip, and each open job's branch rows
+   from its head; requirement rows from the
    files at the tip; flaw rows and the other records from step 1; the round, purposes, slots and stop entered by
    ARCH; the commit the rows describe set to the tip read. No notice is carried: the full round's whole-module notices
    cover every module (his decision), and the fill begins one if the purpose it enters sends notices.
 4. *The old store is deleted whole* as the fill's last step.
 
-The uses rows are read from the code, not copied from the old store (he asked for the copy, for efficiency): rows
-the old tool read would stay in its form until each module next merged, the interface rows have to be read from the
-code in any case, and reading both is one pass over the same code; a copy would need a loader of the old form used
-once. If the reading proves slow at civicsmith's size, the copy is the fallback.
+The uses rows are copied from the old store, as he said (14 December: "wouldn't it be more efficient to copy
+uses/interfaces data from the store than it would be to re-parse it from source files?"): the old tool writes them
+out in step 1, and the fill loads them, leaving out the lines that name no module. The interface rows are read from
+the code, because the old store does not hold them part by part. The loader of the old form is used this once and
+deleted from the tool afterwards.
 
 Lost: the old store's history of ended jobs and sessions, its notices, each module's count of failed runs, which
 flaws the open tranche has fixed, and its list of the owner's words (those are in the decision record).
@@ -347,7 +352,7 @@ told; a push's rows and the commit it took in are one request.
 
 9. Keeping the pass as a row would be a row with no reader: nothing asks whether a module with no notice was once
    checked.
-10. The document and the decision record disagree; the document is the later.
+10. The document and the decision record disagree; his words of 14 December are the later.
 
 ## 10. Requirements this design leaves as they are today
 
@@ -378,7 +383,6 @@ session's start costs; how long the fill's reading of all modules takes; whether
   its branch first, as the document says (section 9, point 8).
 - Whether a requirement reworded while still marked met is work. Here it is not, until ARCH marks it unmet; the
   document's step says a module "has work when a merge record names a change to its requirements".
-- The fill reads every module's uses rows from the code; he asked for a copy from the old store (section 6).
 - Whether recording, at each merge, the earlier merges of the shared code not yet recorded is within requirement 35
   ("nothing routinely compares the data store with GitHub"). Here it is read as recording facts in order, not
   comparing.
@@ -389,9 +393,10 @@ session's start costs; how long the fill's reading of all modules takes; whether
 - Whether check sessions count within the slots; requirement 8 names jobs and walks (here: yes).
 - Whether a frozen module may be checked (here: yes, since a check changes no code; without it most of a full round's
   checks would wait for later rounds, because one late merge freezes every module before it).
-- Who is told (section 1, point 10): the document's rule, which tells every module whose use reaches a changed part
-  and lets its tests decide, or the recorded decision of 7 December, which first spared a module whose own uses
-  still compile; and whether accepting more tells no one (the document) or tells (the recorded decision).
+
+Of these, two ask him to accept something other than his document's own text: the ready job tested in its own
+session, and the requirement reworded while marked met. If he does not wish to revisit either, the document stands
+and the design follows it.
 
 ## 13. The eight rules of the gate lane, walked
 
