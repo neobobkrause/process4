@@ -118,12 +118,12 @@
       "path": "build/02b-the-comment-and-the-listing.md",
       "group": "build",
       "kind": "section",
-      "bytes": 10884,
+      "bytes": 10699,
       "header": {
-        "lines": 129,
+        "lines": 128,
         "last": "6. An interface listing, and an item's means"
       },
-      "lines": 129,
+      "lines": 128,
       "last_section": "6. An interface listing, and an item's means",
       "homes": [
         {
@@ -354,7 +354,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5144,
+      "bytes": 5174,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24458,
+      "bytes": 24425,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -3438,7 +3438,7 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 25374,
+      "bytes": 25548,
       "header": null,
       "lines": 235,
       "last_section": null,

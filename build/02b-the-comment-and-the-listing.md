@@ -1,4 +1,4 @@
-Length: 129 lines. Last section: "6. An interface listing, and an item's means".
+Length: 128 lines. Last section: "6. An interface listing, and an item's means".
 
 # Process4 build text 2b: the structured comment and the interface listing
 
