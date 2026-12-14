@@ -2,14 +2,14 @@
 // targeted uses index kept by the service's own table code (service/src/usestable.mjs) over node:sqlite, so the follow-up the
 // object makes to a uses event (a change set checked and made current by its own `uses.current`, the sets no longer kept
 // retired to stubs) and the bounded rebuild of the tables run the very code the worker runs. /records, /uses, /uses/rows, /uses/module,
-// /uses/retire, /iface and /notice/reasons are answered as the worker answers them, so the tool is tested against the real store semantics.
+// /uses/retire, /uses/drop-unnamed, /iface and /notice/reasons are answered as the worker answers them, so the tool is tested against the real store semantics.
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { initial, apply, validate, keptUsesSets, usesTouched } from '../../service/src/reducer.mjs';
 import { USES_CAPS, buildStates, usesIndex } from '../../service/src/views.mjs';
 import {
   USES_FORM_VERSION, retirePlan, usesFollow, usesMeta, usesMetaAt, usesMetaSet, usesModuleQuery, usesRebuildStart, usesRebuildStep,
-  usesRetireAll, usesRowsQuery, usesTableApply, usesTableReset,
+  usesRetireAll, usesRowsQuery, usesTableApply, usesTableReset, usesUnnamedStep,
 } from '../../service/src/usestable.mjs';
 import { ifaceQuery, ifaceRetire, ifaceSeqs } from '../../service/src/iface.mjs';
 import { jobNoticesQuery, reasonsFollow, reasonsQuery, reasonsTouched } from '../../service/src/noticereasons.mjs';
@@ -124,6 +124,8 @@ export function memoryStore({ product = 'proddy' } = {}) {
         const { updates, ...answer } = plan;
         return { ...answer, sets };
       }
+      // (the worker takes a step a request and the rest by its alarm; here, a step a request)
+      if (method === 'POST' && route === '/uses/drop-unnamed') { const r = usesUnnamedStep(q, st.s); return { dropping: !r.done, ...r }; }
     }
     throw new Error(`fake service: no ${method} ${path}`);
   };

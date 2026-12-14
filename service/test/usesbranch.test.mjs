@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { initial, validate, USES_PAST_CAP } from '../src/reducer.mjs';
 import { usesIndex } from '../src/views.mjs';
+import * as T from '../src/usestable.mjs';
 import { usesModuleQuery, usesRowsQuery } from '../src/usestable.mjs';
 import { reassemble, rowId, usesRows } from '../src/usesrows.mjs';
 import { C, changeSet, memStore, usesFile, wholeSet } from './usesmem.mjs';
@@ -316,3 +317,27 @@ test('uses.unmigrated: the way back takes the mark away (shown as migrated: null
   sameAgain(x);
 });
 
+
+// The owner's ruling, 14 Dec 2026: a place outside the standard that names no module tells no one, and its rows go. An earlier
+// tool sent them, indexed under `^` and `*` (none written: `*`); ARCH's `uses drop-unnamed` drops them set by set.
+test('the rows of places that name no module are dropped set by set: the set reads back without them, its other places in order, a set still arriving left', () => {
+  const x = memStore();
+  const place = (line, more) => ({ rule: 'R1', file: 'src/orders/index.mjs', side: 'code', line, waitsOn: 'this module', tests: [], ...more });
+  const data = { ...usesFile('orders', 3), outside: [place(1, { mayRefer: ['^'] }), place(2, { rule: 'S5', mayRefer: ['dates'] }), place(3, { mayRefer: ['*'] }),
+    place(4, { mayRefer: ['^', 'calendar'] }), place(5, {}), place(6, { rule: 'R14', mayRefer: [] }), place(7, { rule: 'S4', item: 'Mine', relabels: { provider: 'money', item: 'Amount' }, mayRefer: ['^'] })] };
+  const a = wholeSet('orders', C('1'), C('a'), data);
+  x.sendAll(a.events);
+  const b = wholeSet('dates', C('1'), C('b'), usesFile('dates', 1));
+  x.sendAll(b.events.slice(0, -1)); // still arriving
+  // the index an earlier tool's rowNames made: each place under `^` and `*` as written, none written under `*`
+  for (const r of x.q("SELECT id, module, sid, data FROM uses_rows WHERE kind = 'outside'")) {
+    const v = JSON.parse(r.data).v;
+    for (const n of Array.isArray(v.mayRefer) ? v.mayRefer : ['*']) if (n === '*' || n === '^') x.q('INSERT INTO uses_names (row, module, sid, name, item) VALUES (?, ?, ?, ?, NULL)', r.id, r.module, r.sid, n);
+  }
+  const r = T.usesUnnamedStep(x.q, x.st.s);
+  assert.deepEqual(r, { done: true, sets: 1, rows: 3, waiting: 1 });
+  assert.deepEqual(fileOf(x), { ...data, outside: [data.outside[1], data.outside[3], data.outside[5], data.outside[6]] });
+  assert.deepEqual(usesRowsQuery(x.q, x.st.s, { names: 'calendar', kinds: 'outside' }).rows.map((y) => y.row.v.line), [4]);
+  assert.deepEqual(x.q("SELECT module FROM uses_names WHERE name IN ('*', '^') GROUP BY module").map((y) => y.module), ['dates']);
+  assert.deepEqual(T.usesUnnamedStep(x.q, x.st.s), { done: true, sets: 0, rows: 0, waiting: 1 });
+});

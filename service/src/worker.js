@@ -5,7 +5,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex, USES_CAPS } from './views.mjs';
 import { keptUsesSets, usesTouched } from './reducer.mjs';
-import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesDropStep, usesHasDropped, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, retireCandidates, usesFollow, USES_PAGE_BYTES, usesRetireAll,
+import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesDropStep, usesHasDropped, usesUnnamedStep, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, retireCandidates, usesFollow, USES_PAGE_BYTES, usesRetireAll,
   usesMeta, usesMetaSet, usesMetaAt, usesRebuildStart, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
 import { ifaceQuery, ifaceRetire, ifaceSeqs } from './iface.mjs';
@@ -301,7 +301,7 @@ export class P4StateProduct extends DurableObject {
   }
 
   // While the tables are rebuilt, an alarm takes the next step after a pause, so the rebuild goes on without requests too.
-  async pace() { if (this.rebuilding || this.dropping) await this.ctx.storage.setAlarm(Date.now() + USES_REBUILD_PAUSE); }
+  async pace() { if (this.rebuilding || this.dropping || this.unnamed) await this.ctx.storage.setAlarm(Date.now() + USES_REBUILD_PAUSE); }
 
   // One step of dropping the takes-in rows, alone in its transaction (usestable.mjs usesDropStep).
   dropStep() {
@@ -311,10 +311,21 @@ export class P4StateProduct extends DurableObject {
     return r;
   }
 
+  // One step of dropping the rows of places that name no module, alone in its transaction (usestable.mjs usesUnnamedStep):
+  // started by ARCH's `uses drop-unnamed` (POST /uses/drop-unnamed), never by a load, and carried on by the alarm until done.
+  unnamedStep() {
+    if (this.rebuilding || !this.unnamed) return null;
+    const r = this.ctx.storage.transactionSync(() => usesUnnamedStep(this.q, this.state));
+    if (r.done) this.unnamed = false;
+    this.unnamedDone = { sets: (this.unnamedDone?.sets ?? 0) + r.sets, rows: (this.unnamedDone?.rows ?? 0) + r.rows, waiting: r.waiting, done: r.done };
+    return r;
+  }
+
   async alarm() {
     this.rebuildStep();
     try { this.followDeferred(); } catch (e) { this.load(); console.log(JSON.stringify({ deferred: 'not formed', error: e.message })); }
     this.dropStep();
+    this.unnamedStep();
     await this.pace();
   }
 
@@ -553,6 +564,16 @@ export class P4StateProduct extends DurableObject {
         case 'POST /write-pool/reserve': return this.setWriteReserve(await input());
         case 'GET /write-pool': return json(this.writePool(q.at !== undefined ? Number(q.at) : undefined));
         case 'POST /uses/retire': return this.retireUses(await input());
+        // ARCH's `uses drop-unnamed`: starts (or goes on with) the drop of the rows of places that name no module, a step now
+        // and the rest by the alarm; answers what this object has dropped since it loaded, and whether it is done
+        case 'POST /uses/drop-unnamed': {
+          if (this.rebuilding) rebuilding();
+          if (!this.unnamed && this.unnamedDone?.done) this.unnamedDone = null;
+          this.unnamed = true;
+          this.unnamedStep();
+          await this.pace();
+          return json({ dropping: this.unnamed, ...this.unnamedDone });
+        }
         case 'GET /events': return this.eventsPage(Number(q.after || 0), Math.min(Number(q.limit || 500), 5000));
         case 'GET /brief': return json(brief(s, { role: q.role || 'arch', session: q.session || null, now, y, max: Number(q.max || 8000) }));
         case 'GET /next': return json(next(s, { now }));
