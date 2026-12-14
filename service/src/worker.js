@@ -83,9 +83,7 @@ const short = (v) => (typeof v === 'string' && v.length <= 100 ? v : null);
 // While a step's work goes on (a uses rebuild an older Worker began, the takes-in rows dropped, an old log emptied), the next
 // step starts this long after the last (an alarm), besides one per request.
 const USES_REBUILD_PAUSE = 50;
-// An old log emptied (emptyStep): at most this many characters of text taken into the tables a step, then this many messages
-// of the log deleted a step.
-const EMPTY_BYTES = 8 * 1024 * 1024;
+// An old log emptied (emptyStep): this many seqs of it deleted a step.
 const EMPTY_EVENTS = 200;
 // A write is metered: the SQL rows its statements read (the cursor's rowsRead), by statement. One that reads more than
 // WRITE_ROWS_MAX is stopped and rolled back, naming its costliest statements in the log, so a scan repeated a row at a time
@@ -270,61 +268,33 @@ export class P4StateProduct extends DurableObject {
     this.rebuildStep();
     try { this.followDeferred(); } catch (e) { this.load(); console.log(JSON.stringify({ deferred: 'not formed', error: e.message })); }
     this.dropStep();
-    this.emptyStep();
+    // a step that fails is rolled back and the state read again; the emptying goes on at the next alarm
+    try { this.emptyStep(); } catch (e) { this.load(); console.log(JSON.stringify({ log: 'step failed', error: e.message })); }
     await this.pace();
   }
 
   // ---- an older object's log, emptied by ARCH's step (`p4 state empty-log`: POST /log/empty) ----
-  // The log is read by nothing here but this. In bounded steps, each alone in its transaction (an alarm takes one after
-  // another): (1) once no uses rebuild an older Worker began is still reading it, the text tables take in what the state still
-  // names and only the log holds — a notice's reasons pieces and the interface records — in the order of the messages that
-  // brought them, at most EMPTY_BYTES a step; (2) what the older Worker kept that nothing needs any more goes: the ended jobs and
-  // archived sessions owed nothing, and the sets merges replaced that no notice is owed for (reducer.mjs release,
-  // releasePast), then each module's rows of sets no longer live, one module a step (an older Worker left a conversion's
-  // replaced sets, and sets orphaned, in the tables); (3) the records take their writer from the message that wrote them, and
-  // the log's messages are deleted, EMPTY_EVENTS a step; (4) the emptied log (and the one-row snapshot an older Worker kept) is
-  // dropped. Nothing in the log is deleted before the tables have taken it in. Answers where it stands.
+  // Nothing is copied out of the log: the reasons and interface records only it holds read as gone (the tool runs the whole
+  // module's tests where a set is missing, and works a record out again), and a record written before reads no writer (`by`
+  // only names who wrote it in a refusal's words). In bounded steps, each alone in its transaction (an alarm takes one after
+  // another), once no uses rebuild an older Worker began is still reading the log: (1) what the older Worker kept that nothing
+  // needs goes: the ended jobs and archived sessions owed nothing, the sets merges replaced that no notice is owed for
+  // (reducer.mjs release, releasePast), then each module's rows of sets no longer live, one module a step; (2) the log's
+  // messages are deleted in seq order, EMPTY_EVENTS a step; (3) the emptied log (and the one-row snapshot an older Worker kept)
+  // is dropped. Nothing is written anywhere while the log is deleted, so the database never grows. Answers where it stands.
   emptyStart() {
     if (this.log && !this.emptying) {
-      this.sql.exec('CREATE TABLE IF NOT EXISTS log_empty (id INTEGER PRIMARY KEY CHECK (id = 1), at TEXT NOT NULL, cursor INTEGER NOT NULL, released INTEGER NOT NULL, module TEXT)');
-      this.sql.exec('INSERT OR IGNORE INTO log_empty (id, at, cursor, released, module) VALUES (1, ?, 0, 0, NULL)', this.stamp());
+      this.sql.exec('CREATE TABLE IF NOT EXISTS log_empty (id INTEGER PRIMARY KEY CHECK (id = 1), at TEXT NOT NULL, released INTEGER NOT NULL, module TEXT)');
+      this.sql.exec('INSERT OR IGNORE INTO log_empty (id, at, released, module) VALUES (1, ?, 0, NULL)', this.stamp());
       this.emptying = true;
     }
     return this.logStatus();
   }
 
-  // The pieces and records the state names, by the message that brought each: [{ seq, take(q) -> characters taken }].
-  bulkNamed() {
-    const out = [];
-    for (const [k, e] of Object.entries(this.state.notice_reasons || {})) {
-      for (const set of [e, e.next]) {
-        if (!set || set.retired) continue;
-        set.seqs.forEach((seq, i) => {
-          if (seq) out.push({ seq, take: (q) => q("INSERT OR IGNORE INTO notice_text (k, digest, part, text) SELECT ?, ?, ?, json_extract(body, '$.text') FROM events WHERE seq = ? AND kind = 'notice.reasons' AND json_type(body, '$.text') = 'text' RETURNING length(text) AS n", k, set.digest, i + 1, seq) });
-        });
-      }
-    }
-    for (const [module, list] of Object.entries(this.state.iface || {})) {
-      for (const e of list) out.push({ seq: e.seq, take: (q) => q("INSERT OR IGNORE INTO iface_records (module, digest, means_version, reader, record) SELECT ?, ?, ?, ?, json_extract(body, '$.record') FROM events WHERE seq = ? AND kind = 'iface.record' AND json_type(body, '$.record') = 'object' RETURNING length(record) AS n", module, e.digest, e.means_version, e.reader, e.seq) });
-    }
-    return out.sort((x, y) => x.seq - y.seq);
-  }
-
   emptyStep() {
     if (!this.emptying || this.rebuilding) return null;
     return this.ctx.storage.transactionSync(() => {
-      const { cursor, released, module } = this.sql.exec('SELECT cursor, released, module FROM log_empty WHERE id = 1').one();
-      const named = this.bulkNamed().filter((x) => x.seq > cursor);
-      if (named.length) {
-        let bytes = 0; let last = cursor; let n = 0;
-        for (const x of named) {
-          if (n && bytes >= EMPTY_BYTES) break;
-          bytes += x.take(this.q)[0]?.n ?? 0;
-          last = x.seq; n += 1;
-        }
-        this.sql.exec('UPDATE log_empty SET cursor = ? WHERE id = 1', last);
-        return { taken: n, left: named.length - n };
-      }
+      const { released, module } = this.sql.exec('SELECT released, module FROM log_empty WHERE id = 1').one();
       if (!released) {
         releasePast(this.state);
         release(this.state);
@@ -339,9 +309,11 @@ export class P4StateProduct extends DurableObject {
         this.sql.exec('UPDATE log_empty SET module = ? WHERE id = 1', next);
         if (next != null) return { swept: next };
       }
-      this.sql.exec('UPDATE records SET by = (SELECT actor FROM events WHERE events.seq = records.seq) WHERE by IS NULL');
-      const deleted = this.sql.exec('DELETE FROM events WHERE seq IN (SELECT seq FROM events ORDER BY seq LIMIT ?) RETURNING 1 AS x', EMPTY_EVENTS).toArray().length;
-      if (deleted) return { deleted };
+      const lo = this.sql.exec('SELECT MIN(seq) AS lo FROM events').one().lo;
+      if (lo != null) {
+        this.sql.exec('DELETE FROM events WHERE seq < ?', lo + EMPTY_EVENTS);
+        return { deleted_below: lo + EMPTY_EVENTS };
+      }
       this.sql.exec('DROP TABLE events');
       this.sql.exec('DROP TABLE IF EXISTS snapshot');
       this.sql.exec('DROP TABLE log_empty');
@@ -351,15 +323,15 @@ export class P4StateProduct extends DurableObject {
     });
   }
 
-  // Where the old log stands: none (dropped, or never kept), kept (not yet emptied), or emptying (and how far).
+  // Where the old log stands: none (dropped, or never kept), kept (not yet emptied), or emptying (the seqs it still spans:
+  // MIN and MAX read the key's ends, no walk of the table).
   logStatus() {
     if (!this.log) return { log: 'none' };
-    const r = this.sql.exec('SELECT COUNT(*) AS n, MIN(seq) AS lo, MAX(seq) AS hi FROM (SELECT seq FROM events ORDER BY seq LIMIT 1000000)').one();
-    const out = { log: this.emptying ? 'emptying' : 'kept', messages: r.n, from: r.lo, to: r.hi };
+    const r = this.sql.exec('SELECT MIN(seq) AS lo, MAX(seq) AS hi FROM events').one();
+    const out = { log: this.emptying ? 'emptying' : 'kept', from: r.lo, to: r.hi, messages: r.lo == null ? 0 : r.hi - r.lo + 1 };
     if (!this.emptying) return out;
-    const { at, cursor } = this.sql.exec('SELECT at, cursor FROM log_empty WHERE id = 1').one();
-    const left = this.bulkNamed().filter((x) => x.seq > cursor).length;
-    return { ...out, since: at, to_take_in: left, ...(this.rebuilding ? { waiting: 'for the uses rebuild an older Worker began' } : {}) };
+    const { at } = this.sql.exec('SELECT at FROM log_empty WHERE id = 1').one();
+    return { ...out, since: at, ...(this.rebuilding ? { waiting: 'for the uses rebuild an older Worker began' } : {}) };
   }
 
   // What the messages since the last save changed, written as rows (staterows.mjs), with the state's version and number.

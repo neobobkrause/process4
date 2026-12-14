@@ -445,8 +445,8 @@ export function reasonsQuery(q, s, { pr, provider, module, after, cap, head, all
   for (let part = from + 1; part <= e.of; part += 1) {
     if (out.parts.length && size >= most) { out.next = part - 1; break; }
     const r = q('SELECT text FROM notice_text WHERE k = ? AND digest = ? AND part = ?', k, e.digest, part)[0];
-    // a piece whose text the store does not hold (a set taken before the store kept its text in a table, not yet moved there:
-    // worker.js emptyLog) answers as a retired set does: no whole set, so the whole module's tests run, and notify sends it again
+    // a piece whose text the store does not hold (a set taken before the store kept its text in a table: only the old log
+    // held it, and nothing copies it out) answers as a retired set does: no whole set, so the whole module's tests run, and notify sends it again
     if (typeof r?.text !== 'string') return { ...out, complete: false, retired: true, have: [], parts: [], next: null };
     if (out.parts.length && size + r.text.length > most) { out.next = part - 1; break; }
     out.parts.push({ part, text: r.text });

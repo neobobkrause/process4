@@ -1,7 +1,7 @@
 // An object an older Worker wrote, its event log and all, loaded by this Worker: it answers from its tables, reading nothing
-// from the log, and ARCH's step (POST /log/empty) takes into the tables what only the log held — a notice's reasons text, the
-// interface records, each record's writer — then empties the log in bounded steps and drops it; the views and the uses reads
-// answer as before. Also an object left in the middle of a uses rebuild by the older Worker: the rebuild ends, then the step.
+// from the log, and ARCH's step (POST /log/empty) releases what nothing needs, then deletes the log in bounded steps and drops
+// it, copying nothing out of it: what only the log held (a notice's reasons text, the interface records, each record's
+// writer) reads as gone; the views and the uses reads answer as before. Also an object left in the middle of a uses rebuild by the older Worker: the rebuild ends, then the step.
 // The older Worker is the main this change was made on (OLD), loaded from git; skipped where the checkout does not hold it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -121,8 +121,7 @@ test('an old object\'s log: the new Worker reads nothing from it; ARCH\'s step t
     const mid = await reads(two.url, two.keys.reader);
     for (const k of ['dashboard', 'queue', 'plan', 'next', 'owed', 'told', 'module', 'rows']) assert.deepEqual(mid[k], before[k], k);
     assert.deepEqual(without(mid.uses), without(before.uses));
-    // what only the log holds reads as not held until the step: the reasons as no whole set, the records as none, each
-    // record's writer unknown
+    // what only the log holds reads as gone: the reasons as no whole set, the records as none, each record's writer unknown
     assert.deepEqual([mid.reasons, mid.iface.map((x) => x.none)], ['', [true, true]]);
     assert.deepEqual(Object.values(mid.records.records).map((r) => r.by), [null, null]);
     assert.equal((await fetch(`${two.url}/p/old/events`, { headers: { authorization: `Bearer ${two.keys.reader}` } })).status, 410);
@@ -133,7 +132,10 @@ test('an old object\'s log: the new Worker reads nothing from it; ARCH\'s step t
     assert.equal(go.log, 'emptying');
     await until(async () => (await rd('/stats')).log.log === 'none', 'the log dropped');
     const after = await reads(two.url, two.keys.reader);
-    for (const k of ['dashboard', 'queue', 'plan', 'next', 'owed', 'told', 'module', 'rows', 'reasons', 'iface', 'records']) assert.deepEqual(after[k], before[k], k);
+    for (const k of ['dashboard', 'queue', 'plan', 'next', 'owed', 'told', 'module', 'rows']) assert.deepEqual(after[k], before[k], k);
+    assert.deepEqual([after.reasons, after.iface.map((x) => x.none)], ['', [true, true]], 'nothing was copied out of the log');
+    const noBy = (r) => Object.fromEntries(Object.entries(r.records).map(([k, v]) => [k, { ...v, by: null }]));
+    assert.deepEqual(noBy(after.records), noBy(before.records));
     assert.deepEqual(without(after.uses), without(before.uses));
     // what nothing needs went: the conversion's replaced set, rows and all, and its ended job; the counts the same
     const st2 = await rd('/state');
@@ -150,7 +152,7 @@ test('an old object\'s log: the new Worker reads nothing from it; ARCH\'s step t
     await two.stop();
     const three = await start({ persist: o.persist });
     const again = await reads(three.url, three.keys.reader);
-    assert.deepEqual([again.reasons, again.iface, without(again.module)], [before.reasons, before.iface, without(before.module)]);
+    assert.deepEqual(without(again.module), without(before.module));
   } finally {
     for (const x of started) await x.stop().catch(() => {});
     rmSync(o.dir, { recursive: true, force: true });

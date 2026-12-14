@@ -181,7 +181,7 @@ test('the retire function deletes the standing set\'s text, its counts and diges
   reasonsRetire(m.q, m.s, '9:dates:orders');
 });
 
-// A set the state names whose text no table holds (an older object's, before ARCH's step took it in): read as not held.
+// A set the state names whose text no table holds (an older object's: only its old log held it): read as not held.
 test('a set whose text is not held is read as retired; a piece sent again is kept', () => {
   const m = mem();
   const b = setOf(B);

@@ -70,7 +70,7 @@ export function exportState(ctx, a) {
 // state empty-log
 // ARCH's one step on its product's store once the store's code keeps no log (process/decisions/store-use.md): POST
 // /log/empty starts it (re-run, it changes nothing), and the store carries it to its end by itself, in bounded steps — what
-// only the old log held taken into the tables, then the log emptied and dropped (service/src/worker.js emptyStep). Prints
+// nothing needs released, then the log deleted and dropped, nothing copied out of it (service/src/worker.js emptyStep). Prints
 // where the log stands. A store with no log says so.
 export function emptyLog(ctx) {
   const { cfg, product } = serviceCfg(ctx);
@@ -78,7 +78,7 @@ export function emptyLog(ctx) {
   try { st = (ctx.serviceCall || syncCall)(cfg, `/p/${product}/log/empty`, { method: 'POST', body: {} }) || {}; } catch (e) { return fail(`the ${product} store did not start emptying its log (${String(e.message).slice(0, 200)})`); }
   if (st.log === 'none') ctx.log(`the ${product} store keeps no log: its tables are the record`);
   else if (st.log === 'emptying') {
-    ctx.log(`the ${product} store is emptying its old log (since ${st.since}): ${st.messages} message(s) left${st.to_take_in ? `, ${st.to_take_in} piece(s) of text still to take into its tables first` : ''}${st.waiting ? `; waiting ${st.waiting}` : ''}`);
+    ctx.log(`the ${product} store is emptying its old log (since ${st.since}): at most ${st.messages} message(s) left (seq ${st.from} to ${st.to})${st.waiting ? `; waiting ${st.waiting}` : ''}`);
     ctx.log('it goes on by itself; run state empty-log again to see where it stands');
   } else ctx.log(`the ${product} store answered: ${JSON.stringify(st).slice(0, 300)}`);
   return 0;
