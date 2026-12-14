@@ -5,12 +5,12 @@
 // stops listing it. Unproven stays in the plan: a signal after the job, or a notice after the run, keeps it needs-work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { endedJob, fold as foldRaw } from '../src/reducer.mjs';
+import { fold as foldRaw } from '../src/reducer.mjs';
 import { withNotices } from './told.mjs';
 
 const fold = (events) => foldRaw(withNotices(events));
-// a job's row, or, where it went at its end, what its module keeps of it (reducer.mjs endJobRow)
-const jobOf = (s, pr) => s.jobs[String(pr)] || endedJob(s, pr);
+// a job's row (kept until its round ends: reducer.mjs roundEnded)
+const jobOf = (s, pr) => s.jobs[String(pr)];
 import { buildPlan } from '../src/views.mjs';
 
 const A = 'a'.repeat(40);
@@ -49,9 +49,9 @@ test('at the round boundary a module whose merged job passed settles and leaves 
   const plan = buildPlan(s);
   assert.deepEqual(plan.plan.map((e) => e.module), ['orders']);
   assert.equal(plan.settled, 1);
-  // read by reconcile after the first boundary: settled at the next one
-  const later = fold([...bringUp(), round(5), pass(6, 900, '2026-12-07T09:50Z'), round(7, 2)]);
-  assert.equal(later.modules.dates.build_state, 'settled');
+  // its job's row went at the round's end; its passing run is kept on the module, and proves it at the next boundary
+  const later = fold([...bringUp(), pass(2, 900, '2026-12-07T09:50Z'), round(5), ev(6, 'walk.flaw', { module: 'dates' }), ev(6, 'job.opened', { pr: 902, module: 'dates' }), ev(7, 'job.closed', { pr: 902, nothing_to_change: true }, 'k-ntc'), round(8, 2)]);
+  assert.deepEqual([later.jobs['900'], later.modules.dates.passed, later.modules.dates.build_state], [undefined, '2026-12-07T09:50Z', 'settled']);
 });
 
 test('unproven stays needs-work: a failed run, a signal after the job opened, a notice after the run', () => {
@@ -61,9 +61,10 @@ test('unproven stays needs-work: a failed run, a signal after the job opened, a 
   const signal = fold([...bringUp(), pass(2, 900, '2026-12-07T09:50Z'), ev(3, 'requirement.changed', { module: 'dates' }), round(5)]);
   assert.equal(signal.modules.dates.build_state, 'needs-work');
   // a notice that reached the job while it was open, after the run the record holds
-  const noticed = fold([decl(), charter(), ev(1, 'job.opened', { pr: 900, module: 'dates' }), ev(3, 'notice.arrived', { module: 'dates', provider: 'clock', pr: 7 }),
-    ev(4, 'job.merged', { pr: 900 }), pass(5, 900, '2026-12-07T10:02Z'), round(6)]);
-  assert.equal(jobOf(noticed, 900).tests[0].at, '2026-12-07T10:02Z');
+  const before = [decl(), charter(), ev(1, 'job.opened', { pr: 900, module: 'dates' }), ev(3, 'notice.arrived', { module: 'dates', provider: 'clock', pr: 7 }),
+    ev(4, 'job.merged', { pr: 900 }), pass(5, 900, '2026-12-07T10:02Z')];
+  assert.equal(jobOf(fold(before), 900).tests[0].at, '2026-12-07T10:02Z');
+  const noticed = fold([...before, round(6)]);
   assert.equal(noticed.modules.dates.build_state, 'needs-work');
   // the round record's `has work` verdict refutes it as before
   const work = fold([...bringUp(), pass(2, 900, '2026-12-07T09:50Z'), round(5, 1, [{ module: 'dates', state: 'has work' }])]);
@@ -82,8 +83,7 @@ test('a late pass of an older merged job does not move the module\'s open job (n
 test('a closed job\'s late run is history too: kept, in time order, with no step', () => {
   const s = fold([decl(), charter(), ev(1, 'job.opened', { pr: 903, module: 'orders' }), ev(2, 'job.tests', { pr: 903, passed: false, count: 1 }),
     ev(4, 'job.closed', { pr: 903 }), pass(5, 903, '2026-12-07T10:01Z')]);
-  // (its row went at the close: its module keeps its newest run by time, the fail)
-  assert.deepEqual(jobOf(s, 903).tests.map((x) => x.passed), [false]);
+  assert.deepEqual(jobOf(s, 903).tests.map((x) => x.passed), [true, false]); // by the run's own time
   assert.equal(s.modules.orders.build_state, 'needs-work');
 });
 

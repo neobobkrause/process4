@@ -38,7 +38,7 @@ test('records create and archive from the harness answers; a repeat records once
   const cl = connect({ url: svc.url, key: svc.keys.reader, product: 'hooked' });
   assert.equal((await cl.stats()).seq, 2);
   const s = await (await fetch(`${svc.url}/p/hooked/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
-  assert.equal(s.sessions.session_JOBbbbbbbbbbbbbbbbbbbbbb, undefined, 'archived, and owed nothing: its row went');
+  assert.equal(typeof s.sessions.session_JOBbbbbbbbbbbbbbbbbbbbbb.archived, 'string', 'archived: its row goes at the round\'s end');
 });
 
 test('unreachable service: exits 0', { timeout: 10000 }, async () => {

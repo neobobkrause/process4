@@ -6,7 +6,7 @@
 // stamps each message with its own clock and answers the derived views from the state. Local prototype only: run with
 // Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
-import { REDUCER_VERSION, initial, apply, release, repeated, validate, usesTouched } from './reducer.mjs';
+import { REDUCER_VERSION, initial, apply, repeated, validate, usesTouched } from './reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, rolesFromRecord, usesIndex, USES_CAPS } from './views.mjs';
 import { USES_REPLAY_KINDS, usesKeepLive, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, usesFollow, USES_PAGE_BYTES } from './usestable.mjs';
 import { useTablesInit, usesClose, usesHeld, usesMerge, usesModuleOld, usesMoveStep, usesOf, usesPut, usesUsers } from './useskeys.mjs';
@@ -338,8 +338,7 @@ export class P4StateProduct extends DurableObject {
 
   // ---- part of ARCH's conversion (convertStep): an older object's log, emptied ----
   // Nothing is copied out of the log. In bounded steps, each alone in its transaction (an alarm takes one after another): (1) what the older Worker kept
-  // that nothing needs goes: the ended jobs and archived sessions owed nothing (reducer.mjs release), then each module's rows of
-  // sets no longer live, one module a step; (2) the log's messages are deleted in seq order, EMPTY_EVENTS a step; (3) the
+  // that nothing needs goes: each module's rows of sets no longer live, one module a step; (2) the log's messages are deleted in seq order, EMPTY_EVENTS a step; (3) the
   // emptied log is dropped, and what an older Worker kept that nothing reads (leftovers). Nothing is written anywhere while the
   // log is deleted, so the database never grows. An object with no log has only its leftovers deleted, in one step. Answers
   // where it stands.
@@ -355,12 +354,11 @@ export class P4StateProduct extends DurableObject {
   // What an older Worker kept that nothing reads (bounded: a few tables and the row parts staterows.mjs names; its state keys
   // are not read back, so the core is written without them): its one-row snapshot, a notice's reasons text, its state's meta
   // row, the interface records, the history window, the effects log, the owed notice runs, replaced sets and notice reasons and
-  // answers. The ended jobs and archived sessions owed nothing are released (reducer.mjs release) here too.
+  // answers.
   leftovers() {
     for (const t of ['snapshot', 'notice_text', 'state_meta', 'iface_records', 'use_held']) this.sql.exec(`DROP TABLE IF EXISTS ${t}`);
     const parts = [...LEFT_PARTS, 'map:notices_owed', 'map:uses_past', 'map:notice_reasons', 'map:notice_answered'];
     this.sql.exec(`DELETE FROM state_rows WHERE part IN (${parts.map(() => '?').join(', ')}) OR part LIKE ?`, ...parts, `${LEFT_PART_PREFIX}%`);
-    release(this.state);
     this.rows.core = null; // written again, without the keys not read back
     this.saveSnapshot();
   }
@@ -370,8 +368,6 @@ export class P4StateProduct extends DurableObject {
     return this.ctx.storage.transactionSync(() => {
       const { released, module } = this.sql.exec('SELECT released, module FROM log_empty WHERE id = 1').one();
       if (!released) {
-        release(this.state);
-        this.saveSnapshot();
         this.sql.exec("UPDATE log_empty SET released = 1, module = '' WHERE id = 1");
         return { released: true };
       }

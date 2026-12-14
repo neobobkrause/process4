@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { step, BUILD_STATES, initialFields, TRANSITION_KINDS } from '../src/transition.mjs';
-import { endedJob, fold as foldRaw, REDUCER_VERSION } from '../src/reducer.mjs';
+import { fold as foldRaw, REDUCER_VERSION } from '../src/reducer.mjs';
 import { withNotices } from './told.mjs';
 
 const fold = (events) => foldRaw(withNotices(events));
@@ -418,9 +418,9 @@ test('ordering — job.opened on an already-live pr does NOT wipe the row', () =
 
 test('ordering — contradictory terminal: the first terminal stands', () => {
   const merged = fold([decl('m', false), ev('job.opened', { pr: 1, module: 'm' }), ev('job.merged', { pr: 1 }), ev('job.closed', { pr: 1 })]);
-  assert.equal((merged.jobs['1'] || endedJob(merged, 1)).state, 'merged'); // merge stands; the later close flags
+  assert.equal(merged.jobs['1'].state, 'merged'); // merge stands; the later close flags
   const closed = fold([decl('m', false), ev('job.opened', { pr: 1, module: 'm' }), ev('job.closed', { pr: 1 }), ev('job.merged', { pr: 1 })]);
-  assert.equal((closed.jobs['1'] || endedJob(closed, 1)).state, 'closed'); // close stands; the later merge flags
+  assert.equal(closed.jobs['1'].state, 'closed'); // close stands; the later merge flags
 });
 
 test('end-to-end — a conversion drains to merged-frozen; the derived-unblock takes a dependent back to in-progress', () => {

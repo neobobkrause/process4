@@ -347,7 +347,7 @@ test('G6 b: import sends the standing pass of each converted module with no work
 });
 
 test('G6 b: folded by the store, the imported passes settle alpha and epsilon at a round boundary; the others stay in the plan', async () => {
-  const { fold, apply, endedJob } = await import('../../service/src/reducer.mjs');
+  const { fold, apply } = await import('../../service/src/reducer.mjs');
   const { buildPlan } = await import('../../service/src/views.mjs');
   const svc = fakeImportService();
   const { root, gh } = passRepo();
@@ -360,7 +360,7 @@ test('G6 b: folded by the store, the imported passes settle alpha and epsilon at
   const mods = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'];
   assert.deepEqual(mods.map((m) => s.modules[m].build_state), Array(5).fill('merged-frozen'));
   const e3 = gh.s.prs.find((p) => p.head.ref === 'job/epsilon.3').number;
-  assert.equal((s.jobs[String(e3)] || endedJob(s, e3)).nothing_to_change, true); // (its row went at its close: its module keeps it)
+  assert.equal(s.jobs[String(e3)].nothing_to_change, true);
   // ARCH's round opens (their round records): the boundaries
   const open = (n) => apply(s, { seq: events.length + n, at: `2026-12-0${n}T00:00:00Z`, kind: 'record.put', key: `round-${n}`, actor: null, body: { key: 'round', data: { data: { tranche: 't1', round: n, since: `2026-12-0${n}T00:00:00Z`, modules: [] }, words: '' } } });
   // the first: alpha's second job opened, in the import's one span with no boundary, on the module its conversion froze, which

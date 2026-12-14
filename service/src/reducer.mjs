@@ -6,8 +6,9 @@
 // fields own_fail_count / reentry_pending / notice_open, and the facts its transitions are fed from (converted, signal_at,
 // held_at). Each job row carries its own facts (opening, kind, session, runs, block, ready mark and head, end). The notices
 // not yet dealt with are rows of their own (notices.mjs), written by the merge (`merge.recorded`) and deleted as each is dealt
-// with. An ended job's row goes once nothing is owed on it; its module's row keeps the few ended jobs the DONE predicate, a
-// late block's end and the merge queue read (`ended`), and the highest pull request of the module that ended (`done_pr`).
+// with. A merged or closed job's row is kept until the round it ended in ends, and goes then where nothing is owed on it
+// (roundEnded); its module's row keeps, across rounds, the time of its last passing run at its current code (`passed`: the
+// DONE predicate's proof) and the highest pull request of the module that ended (`done_pr`).
 import { step } from './transition.mjs';
 import { answerValid, backToWaiting, drop, noticeKey, noticesValid, onJob, putOnJob, waitingFor } from './notices.mjs';
 
@@ -121,9 +122,9 @@ const SLOT_STATES = new Set(['in-progress', 'ready-to-merge']);
 // iface.changed-by-job is the module's OWN change, not a reason it needs work, so it is not one.
 const SIGNALS = new Set(['notice.arrived', 'requirement.changed', 'test.evolved', 'walk.flaw', 'test.moved', 'providerref.changed']);
 
-// A module's jobs, newest first (by opening time, then pr number).
-// (with the ended jobs whose rows went that the module's row keeps: endJobRow)
-const jobsOfModule = (s, module) => [...Object.values(s.jobs).filter((j) => j.module === module), ...(s.modules[module]?.ended || [])]
+// A module's jobs, newest first (by opening time, then pr number). (An object written before 14 Dec keeps a few ended jobs on
+// the module's row, `ended`, until its next round ends: read with them.)
+const jobsOfModule = (s, module) => [...Object.values(s.jobs).filter((j) => j.module === module), ...(Array.isArray(s.modules[module]?.ended) ? s.modules[module].ended : [])]
   .sort((a, b) => (ms(b.opened.at) - ms(a.opened.at)) || (Number(b.pr) - Number(a.pr)));
 
 // The merge-frontier invariant: once a module merges, it and every earlier module are frozen for the CURRENT plan. A module
@@ -158,9 +159,15 @@ function doneOf(s, module, evidence = null, evidenceAt = null) {
   if (evidence === false) return false;
   if (evidence === true) return true;
   const proof = jobs.find((j) => !(j.state === 'closed' && j.nothing_to_change));
-  if (!proof || proof.state !== 'merged') return false;
-  const last = proof.tests[proof.tests.length - 1];
-  return !!(last && last.passed && !(proof.notice_at && ms(proof.notice_at) >= ms(last.at)));
+  // no job since an earlier round's end but closes that changed nothing: the module's last passing run, kept across rounds
+  if (!proof) return !!m.passed;
+  return passOf(proof) != null;
+}
+// The time of a merged job's last run where it passed after every notice that reached it (the module's passing run at its
+// current code), else null.
+function passOf(j) {
+  const last = j.tests[j.tests.length - 1];
+  return j.state === 'merged' && last && last.passed && !(j.notice_at && ms(j.notice_at) >= ms(last.at)) ? last.at : null;
 }
 
 // The round record's per-module verdicts (round open writes `modules: moduleStates(view)`): finished ⇒ true; has work / open /
@@ -229,9 +236,31 @@ function roundBoundary(s, ev, id) {
     const res = routeStep(s, name, 'round.advanced', { tranche, round }, { done: doneOf(s, name, name in evidence ? evidence[name] : null, ev.at) }, ev, null);
     if (res && res.changed) (res.build_state === 'settled' ? resolved.settled : resolved.needs_work).push(name);
   }
+  roundEnded(s);
   s.round = { tranche, round, since: id.since || ev.at, at: ev.at, resolved };
   s.frontier = null; // a new plan: nothing is frozen until its first merge
   return true;
+}
+
+// A round's records when the round ends: every merged or closed job owed nothing has its row deleted, its module keeping its
+// last passing run at its current code (`passed`, which doneOf reads), the highest pull request that ended (`done_pr`, which
+// `repeated` reads) and a change-signal only where no job took it up; then every archived session no job and no archive
+// names. (A job of a module not declared, or one still owed its session's archive, is kept until a later round's end.)
+function roundEnded(s) {
+  const owed = (pr) => !!s.archive_owed[String(pr)];
+  for (const [name, m] of Object.entries(s.modules)) {
+    const jobs = jobsOfModule(s, name);
+    const gone = jobs.filter((j) => j.state !== 'open' && !owed(j.pr));
+    if (!gone.length && !Array.isArray(m.ended)) continue;
+    const proof = jobs.find((j) => !(j.state === 'closed' && j.nothing_to_change));
+    if (proof) { const at = passOf(proof); if (at) m.passed = at; else delete m.passed; }
+    if (m.signal_at && jobs[0] && ms(m.signal_at) <= ms(jobs[0].opened.at)) delete m.signal_at;
+    for (const j of gone) { m.done_pr = Math.max(m.done_pr ?? 0, Number(j.pr) || 0); delete s.jobs[String(j.pr)]; }
+    delete m.ended;
+  }
+  for (const [id, v] of Object.entries(s.sessions)) {
+    if (v.archived && !Object.values(s.jobs).some((j) => j.session === id) && !Object.values(s.archive_owed).some((a) => a.session === id)) delete s.sessions[id];
+  }
 }
 
 // Route one event through the per-module machine for a DECLARED module, write back build_state + the three fields, and record
@@ -480,25 +509,23 @@ const job = (s, pr) => s.jobs[String(pr)];
 // the plan's last advance (`plan.advance`: `plan advance` sends an owed advance again, which would skip a purpose), the block
 // instances a job took (`block_ats`, deleted with the job's row: push re-run after a failure sends its block again, which
 // would block again a job whose block has ended), and the last tranche dropped (`last_drop`: a re-run of a drop's `merge`
-// sends the drop again, which would revert conversions merged since). A job's facts once its row went are known by its
-// module's highest ended pull request (`done_pr`): pull requests are numbered in the order they are opened, and a module has
-// one job open at a time.
+// sends the drop again, which would revert conversions merged since). A job's facts once its row went (at its round's end)
+// are known by its module's highest ended pull request (`done_pr`): pull requests are numbered in the order they are opened,
+// and a module has one job open at a time.
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 export function repeated(s, ev, held = {}) {
   const { kind, body: b = {} } = ev;
   const by = b.by || ev.actor || null;
   if (kind.startsWith('job.')) {
-    // (a job whose row went at its end is read as its module's row keeps it: endJobRow)
-    const j = job(s, b.pr) || endedJob(s, b.pr);
+    const j = job(s, b.pr);
     if (!j) {
-      // a job whose row went at its end: its opening sent again (the only job fact that names its module)
+      // a job whose row went at its round's end: its opening sent again (the only job fact that names its module)
       if (kind === 'job.opened') return Number(b.pr) <= (s.modules[b.module]?.done_pr ?? 0);
       // a fact of a job the store does not hold (ended and gone, or never opened: none comes before its opening in ordinary
       // operation) changes nothing
       return true;
     }
-    // of a job whose row went only a late run, and a close found to have changed nothing, are taken
-    if ((j.ended && kind !== 'job.tests' && kind !== 'job.closed') || kind === 'job.mergedby') return true;
+    if (kind === 'job.mergedby') return true;
     switch (kind) {
       case 'job.opened': return true;
       case 'job.kind': return j.kind === b.kind;
@@ -536,8 +563,8 @@ export function repeated(s, ev, held = {}) {
     case 'plan.set': return !!s.plan && same(s.plan.purposes, b.purposes) && s.plan.current === (Number.isInteger(b.current) ? b.current : 0) && (s.plan.by ?? null) === by;
     case 'plan.advance': return !!s.plan && s.plan.advance === ev.key;
     case 'tranche.dropped': return s.last_drop === b.tranche;
-    // the merge is recorded: its job's row says merged, or went at its end (its module's highest ended pull request)
-    case 'merge.recorded': { const j = job(s, b.pr) || endedJob(s, b.pr); return j ? j.state !== 'open' : Number(b.pr) <= (s.modules[b.module]?.done_pr ?? 0); }
+    // the merge is recorded: its job's row says merged, or went at its round's end (its module's highest ended pull request)
+    case 'merge.recorded': { const j = job(s, b.pr); return j ? j.state !== 'open' : Number(b.pr) <= (s.modules[b.module]?.done_pr ?? 0); }
     // the row is gone (dealt with), or the failed try is on it already
     case 'notice.dealt': return !s.notices?.[noticeKey(b.module, b.provider, b.pr)];
     case 'notice.failed': { const n = s.notices?.[noticeKey(b.module, b.provider, b.pr)]; return !n || n.job != null || !!n.failed; }
@@ -575,8 +602,6 @@ export function repeated(s, ev, held = {}) {
     default: return false;
   }
 }
-/** A job whose row went at its end, as its module's row keeps it (endJobRow), or null. */
-export const endedJob = (s, pr) => { for (const m of Object.values(s.modules)) for (const x of m.ended || []) if (String(x.pr) === String(pr)) return x; return null; };
 // A job's opening time as known: exact, or only an upper bound ("no later than") with an optional lower bound.
 const openedOf = (b, at) => ({ at, bound: b.bound === 'no-later-than' ? 'no-later-than' : 'exact', after: b.opened_after || null });
 
@@ -592,10 +617,6 @@ export function apply(s, ev) {
   const { kind, at, body: b } = ev;
   s.seq = ev.seq;
   s.last_at = at;
-  // A fact of a job whose row went at its end (its module keeps it: endJobRow) is taken by that row, put back for it: a late
-  // run (an import's standing pass), a close found to have changed nothing; released again below where nothing is owed.
-  const back = kind.startsWith('job.') && !s.jobs[String(b.pr)] ? endedJob(s, b.pr) : null;
-  if (back) { s.jobs[String(b.pr)] = back; const m = s.modules[back.module]; m.ended = m.ended.filter((x) => x !== back); }
   switch (kind) {
     case 'module.declared':
       // Merge, not replace: a full declaration (import/reconcile) carries order, uses and converted; a partial one — a push's
@@ -629,7 +650,7 @@ export function apply(s, ev) {
           next.own_fail_count = prev.own_fail_count || 0;
           next.reentry_pending = !!prev.reentry_pending;
           next.notice_open = !!prev.notice_open;
-          for (const k of ['signal_at', 'held_at', 'ended', 'done_pr']) if (prev[k] != null) next[k] = prev[k];
+          for (const k of ['signal_at', 'held_at', 'ended', 'passed', 'done_pr']) if (prev[k] != null) next[k] = prev[k];
         } else {
           next.build_state = converted ? 'needs-work' : 'needs-conversion';
           next.own_fail_count = 0; next.reentry_pending = false; next.notice_open = false;
@@ -937,58 +958,7 @@ export function apply(s, ev) {
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }
-  if (back && s.jobs[String(b.pr)] === back) endJobRow(s, back, { counted: true });
-  // the rows this message concerns, where nothing is owed on them any more (release() is ARCH's step, for all at once)
-  if (kind.startsWith('job.') || kind === 'merge.recorded') { const j = job(s, b.pr); if (j && j.state !== 'open' && s.modules[j.module] && !jobOwed(s, j.pr)) endJobRow(s, j, { counted: !!j.ended }); }
-  if (kind === 'job.session' || kind === 'session.archived' || kind === 'session.liveness' || kind === 'hook.post_tool_use') {
-    const id = b.session ?? b.tool_input?.session_id;
-    for (const j of Object.values(s.jobs)) if (id && j.session === id && j.state !== 'open' && s.modules[j.module] && !jobOwed(s, j.pr)) endJobRow(s, j, { counted: !!j.ended });
-    releaseSessions(s);
-  }
   return s;
-}
-
-// ---- rows deleted when their need ends ----
-// What an ended job is still owed: its session's archive.
-const jobOwed = (s, pr) => !!s.archive_owed[String(pr)];
-/**
- * Every ended job owed nothing has its row deleted, and every archived session no job and no archive names (the report's
- * table, process/research/store-cleanup-13dec/20-the-plan-to-the-rule.md). Of a deleted job its module's row keeps the
- * newest ended job, the newest that proves its tests (not a close that found nothing to change) and the newest merged (the
- * proof once a later close is found to have changed nothing), each with its last run only: what doneOf, a late block's end and a message sent again (repeated) read of a job whose row went. The control panel's
- * counts of merges and closes go on counting it (s.gone, and the round's own).
- */
-export function release(s) {
-  // (a job of a module not declared is kept: there is no module row to keep what is read of it once it went)
-  for (const j of Object.values(s.jobs)) if (j.state !== 'open' && s.modules[j.module] && !jobOwed(s, j.pr)) endJobRow(s, j, { counted: !!j.ended });
-  releaseSessions(s);
-}
-// Every archived session no job and no archive names.
-function releaseSessions(s) {
-  for (const [id, v] of Object.entries(s.sessions)) {
-    if (!v.archived) continue;
-    if (Object.values(s.jobs).some((j) => j.session === id) || Object.values(s.archive_owed).some((a) => a.session === id)) continue;
-    delete s.sessions[id];
-  }
-}
-function endJobRow(s, j, { counted = false } = {}) {
-  const m = s.modules[j.module];
-  if (jobOwed(s, j.pr)) return; // put back for a fact that made it owed again (its session linked): a row again
-  {
-    const kept = { ended: true, pr: j.pr, module: j.module, state: j.state, kind: j.kind, opened: { at: j.opened.at }, tests: j.tests.slice(-1), notice_at: j.notice_at ?? null,
-      merged_at: j.merged_at ?? null, closed_at: j.closed_at ?? null, ...(j.nothing_to_change ? { nothing_to_change: true } : {}) };
-    const all = [...(m.ended || []).filter((x) => String(x.pr) !== String(j.pr)), kept].sort((a, b) => (ms(b.opened.at) - ms(a.opened.at)) || (Number(b.pr) - Number(a.pr)));
-    m.ended = [...new Set([all[0], all.find((x) => !(x.state === 'closed' && x.nothing_to_change)), all.find((x) => x.state === 'merged')].filter(Boolean))];
-    // the highest pull request of the module that ended: a fact of a job whose row went is known by it (repeated)
-    m.done_pr = Math.max(m.done_pr ?? 0, Number(j.pr) || 0);
-  }
-  delete s.jobs[String(j.pr)];
-  if (counted) return;
-  const st = j.state === 'merged' ? 'merged' : 'closed';
-  const end = j.merged_at || j.closed_at;
-  s.gone = { merged: 0, closed: 0, ...(s.gone || {}) };
-  s.gone[st] += 1;
-  if (s.round && s.round.since && end && ms(end) >= ms(s.round.since)) { s.round.gone = { merged: 0, closed: 0, ...(s.round.gone || {}) }; s.round.gone[st] += 1; }
 }
 
 // The sets of one module still arriving are kept at most this many (the oldest dropped: a set re-sent whole completes anew).

@@ -1,5 +1,5 @@
 // An object an older Worker wrote, its event log and all, loaded by this Worker: it answers from its tables, reading nothing
-// from the log, and ARCH's conversion (POST /convert) releases what nothing needs, then deletes the log in bounded steps and drops
+// from the log, and ARCH's conversion (POST /convert) deletes the log in bounded steps and drops
 // it, copying nothing out of it: what only the log held (the interface records, each record's writer) reads as gone; a
 // notice's reasons text and the notice runs a merge owed, kept by the older Worker, are read by nothing; the views and the
 // uses reads answer as before.
@@ -131,9 +131,9 @@ test('an old object\'s log: the new Worker reads nothing from it; ARCH\'s step t
     const noBy = (r) => Object.fromEntries(Object.entries(r.records).map(([k, { by: _b, ...v }]) => [k, v]));
     assert.deepEqual(noBy(after.records), noBy(before.records));
     assert.equal(after.uses.form, 'rows');
-    // what nothing needs went: the conversion's replaced set and its ended job; the counts the same
+    // what nothing needs went: the conversion's replaced set; the ended jobs are kept until their round ends
     const st2 = await rd('/state');
-    assert.deepEqual([st2.uses_past, st2.jobs['3'], st2.jobs['1'] != null], [undefined, undefined, true], 'job 1 is still owed its session\'s archive');
+    assert.deepEqual([st2.uses_past, st2.jobs['3']?.state, st2.jobs['1'] != null], [undefined, 'merged', true]);
     assert.deepEqual(await convert(), { converted: true, log: 'none', uses: 'rows' });
     // it goes on: a message taken, the same message sent again a duplicate, and a restart reads the tables alone
     const c2 = connect({ url: two.url, key: two.keys.writer, product: 'old' });

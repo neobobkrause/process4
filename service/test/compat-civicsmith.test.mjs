@@ -119,22 +119,22 @@ if (process.env.P4_COMPAT_PRINT) {
   rmSync(old.dir, { recursive: true, force: true });
 }
 
-// A merged or closed job's row goes once nothing is owed on it (reducer.mjs release), so the whole state, the ledger's list of
-// jobs (it lists the jobs held) and its medians are no longer the old fold's; every view the tool decides by is.
+// A merged or closed job's row goes at its round's end where nothing is owed on it (reducer.mjs roundEnded), so the whole
+// state, the ledger's list of jobs (it lists the jobs held) and its medians are no longer the old fold's; every view the tool
+// decides by is.
 const DECIDING = ['next', 'merge_queue', 'merge_queue_y', 'statuses', 'build_states', 'build_plan', 'dashboard', 'anomalies', 'owed', 'brief'];
 test('civicsmith\'s log folds with part 2\'s reducer to the views the reducer before it gave', () => {
   const a = answers(reducer, views);
   assert.equal(a.s.marks, undefined, 'civicsmith\'s log holds no job.ready or job.head: the rule is off');
   for (const k of DECIDING) assert.equal(a.views[k], OLD.views[k], k);
-  assert.deepEqual([a.v.ledger.totals.jobs, a.v.ledger.totals.merged, a.v.ledger.totals.closed], [649, 395, 247], 'the ledger still counts every job');
+  assert.deepEqual([a.v.ledger.totals.jobs, a.v.ledger.totals.merged, a.v.ledger.totals.closed], [78, 60, 11], 'the ledger counts the jobs held: open, and ended since the last round\'s end');
 });
 
 test('civicsmith\'s log, spelled out: module and job states, the slot holders and the slot counts as civicsmith\'s store held them', () => {
   const { s, v } = answers(reducer, views);
   const count = (xs) => xs.reduce((n, x) => ({ ...n, [x]: (n[x] || 0) + 1 }), {});
-  // the ended jobs still owed something (a session's archive), or of a module not declared, are held; the rest are counted
-  assert.deepEqual(count(Object.values(s.jobs).map((j) => j.state)), { merged: 31, closed: 7, open: 7 });
-  assert.deepEqual(s.gone, { merged: 395 - 31, closed: 247 - 7 });
+  // the jobs ended since the last round's end, those still owed something (a session's archive) or of a module not declared
+  assert.deepEqual(count(Object.values(s.jobs).map((j) => j.state)), { merged: 60, closed: 11, open: 7 });
   assert.deepEqual(Object.keys(s.slot_holders).sort(), ['calculations', 'inquiry-grammar', 'retrieval', 'retrieval-browse', 'workbooks']);
   assert.deepEqual({ in_use: v.build_plan.slots.in_use, finished: v.build_plan.slots.finished }, SLOTS);
   assert.deepEqual(count(Object.values(s.modules).map((m) => m.build_state)), BUILD_STATES);

@@ -33,7 +33,7 @@ export const MAPS = ['jobs', 'modules', 'sessions', 'uses_index', 'uses_pending'
  * conversion (`p4 state convert`, worker.js leftovers) deletes.
  */
 export const LEFT_KEYS = new Set(['meta_queue', 'pre_opened', 'charter_log', 'scope_log', 'hooks', 'records', 'uses_projected', 'effects_log', 'history', 'iface', 'notice_carried',
-  'uses_past', 'notices_owed', 'notice_reasons', 'notice_answered']);
+  'uses_past', 'notices_owed', 'notice_reasons', 'notice_answered', 'gone']);
 export const LEFT_PARTS = ['map:meta_queue', 'map:pre_opened', 'map:records', 'map:uses_projected', 'map:history.why', 'map:history.merges', 'map:iface', 'map:notice_carried', 'list:effects_log', 'rounds',
   'map:notices_owed', 'map:uses_past', 'map:notice_reasons', 'map:notice_answered'];
 export const LEFT_PART_PREFIX = 'list:moves.';

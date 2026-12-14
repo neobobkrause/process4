@@ -1,7 +1,7 @@
 // The views as pure functions over a folded log: no service needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { endedJob, fold as foldRaw, validate } from '../src/reducer.mjs';
+import { fold as foldRaw, validate } from '../src/reducer.mjs';
 import { withNotices } from './told.mjs';
 
 const fold = (events) => foldRaw(withNotices(events));
@@ -267,7 +267,7 @@ test('v8 owed routing: an imported job (canonical opened, no starter) has starte
   ];
   assert.equal(fold(opened).jobs['1'].started_by, null);
   const s = fold([...opened, ev('20:02', 'job.merged', { pr: 1 })]);
-  assert.equal(s.jobs['1'], undefined, 'owed nothing: its row went at its merge');
+  assert.equal(s.jobs['1'].state, 'merged', 'its row is kept until its round ends');
   const a = owed(s, { session: 'ARCH1', now: '2026-11-26T20:30:00.000Z' });
   assert.ok(!a.owed.some((x) => x.act === 'notify'), 'no merge owes a notify: the merge writes its notice itself');
   // PR 6: the archive owed is the terminal transition's record (s.archive_owed): an imported job names no session, so it is
@@ -497,8 +497,8 @@ test('dashboard R4.4: "this round" counts are scoped to the round boundary when 
     ev('21:05', 'job.merged', { pr: 3 }),
     ev('21:06', 'job.opened', { pr: 4, module: 'm4', kind: 'ordinary', session: 'J4' }),
   ]);
-  // the same with the round the store holds begun at 20:30 (a merged or closed job's row goes once nothing is owed on it:
-  // the round's own counts count it, reducer.mjs endJobRow)
+  // the same with the round the store holds begun at 20:30 (the rows of the jobs ended before it went at its start:
+  // reducer.mjs roundEnded)
   const r = fold([
     mods(4, 0),
     ev('20:00', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion' }),
@@ -1178,7 +1178,7 @@ test('owed reads the orchestration records: archive_owed (merge or close) and no
     ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.merged', { pr: 1 })]);
   assert.equal('notices_owed' in late, false);
   // the job row no longer carries notify_done (the field-bag write nothing reads)
-  assert.equal('notify_done' in endedJob(late, 1), false);
+  assert.equal('notify_done' in late.jobs['1'], false);
 });
 
 test('next and plan progress read build_state: needs-conversion is the waiting conversion; a drop leaves an in-flight conversion in hand', () => {
