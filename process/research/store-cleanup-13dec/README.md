@@ -34,6 +34,12 @@ Research by PROCESS #89 and its workers for bringing the operational store to th
   says what "totality" still does not cover: his earlier words kept in process3 under `process4/owner_words/`, most of
   the research folder, the tool and service code line by line, civicsmith's own approvals and records.
 
+- `18-the-plan.md`: **the plan** (PROCESS #90, 14 Dec). Three stages: A room and guard, B the database proper, C uses by
+  key; the end state table by table; each clause of the rule with its mechanism and test; every requirement of 15, 16 and
+  17 answered by row; eighteen conflicts between the owner's own requirements with the side the plan takes.
+- `19-checks-of-the-plan.md`: three workers' checks of the first draft (against 16; against 17 and 15; against the code)
+  and what became of each finding.
+
 The owner's direction on the plan (13 Dec, unmarked): "I need a plan that meets requirements - not some of the
 requirements. So this research and the resulting plan needs to be aware of all requirements across process4's totality.
 Don't come back with a plan that doesn't meet all requirements." And: "the data store is a database. It must be managed

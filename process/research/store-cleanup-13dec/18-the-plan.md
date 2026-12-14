@@ -1,6 +1,7 @@
 # The store cleanup plan (PROCESS #90, 14 Dec 2026)
 
-**Status: proposed. Nothing here is built, deployed or in force.** Written from reports 12 to 17 of this folder, each read
+**Status: proposed. Nothing here is built, deployed or in force.** Checked by three workers against reports 15, 16, 17
+and the store's code; their findings and what became of each are report 19. Written from reports 12 to 17 of this folder, each read
 in full, with report 09 (the owner's words of 13 Dec) and the code where a claim decided the order. Marks: **[M]** measured,
 **[R]** read in code or text, **[I]** inferred, **[U]** unknown. A report is cited as `16:120` (report 16, line 120).
 
@@ -67,7 +68,7 @@ One row per kind. "Deleted when" is the fact whose transaction deletes it. A kin
 | Uses rows | (module, line, row): lines are current, main, each open job's branch, and a merge's replaced rows | replaced by key at a push or merge; a branch line at merge or close; replaced rows when that merge's notify is done (a conversion's: at the merge, since it tells no one) | `notify`, `check`, `related`, `push`, `test`, `uses`, `drop` |
 | Interface record | (module, line), the same lines | as uses rows | push preflight, `notify` |
 | Shared-state records, rewritten in place, with sequence, time and writer | key | never (the fixed set of design part 4 §4) | every role |
-| Round: tranche, round, scope, walks, since, and the modules told since the last clean walk | one row, with the per-module part served from the module rows | replaced in place | `next-job`, `round-done`, dashboard, `walk areas` |
+| Round: tranche, round, scope, walks, since, the modules told since the last clean walk; and each module's entry, kept word for word as the tool and ARCH wrote it (the store reads these as evidence from outside, so they are not a copy of its own state) | one row, and one row a module | replaced in place | `next-job`, `round-done`, dashboard, `walk areas` |
 | Waiting work: ARCH's flaws and changes of meaning | (module, entry) | when ARCH's write removes it | ARCH, `next-job`, `open` |
 | Plan, charter, stop, frontier, marks, scope log since the charter | name | replaced in place | views |
 | The owner's words (14 entries) | sequence | unchanged until he says (conflict 13) | the coordinator's brief, the panel |
@@ -75,7 +76,7 @@ One row per kind. "Deleted when" is the fact whose transaction deletes it. A kin
 | The bounded window: latest re-entry per module; moves of this round and the last; who each of the last 200 merges of the tranche told, with items, without place text | fixed bounds | by the bound | `ask why`, `ask moved`, `ask told`, the round's account |
 | The last 1,000 transitions with an effect | fixed bound | by the bound | `ask happened`, `ask depends` |
 | Leases and ARCH's reserve | id | when the window passes | pacing |
-| Fact lines: sequence, key, kind, time, actor; no body (who did what, when) | sequence | at the saved state taken at a round's opening, keeping the current round's | the duplicate check |
+| Fact lines: sequence, key, kind, time, actor; no body (who did what, when) | sequence | at the saved state taken at a round's opening, keeping the current round's | the duplicate check. The lines of the uses kinds are kept until stage C, because today's uses events are not safe to repeat [R service/src/reducer.mjs:1094-1255] |
 | One counter; the form number; migration cursors | — | never | ordering (a sequence never restarts); migrations |
 
 **Gone outright**, each because nothing reads it [R 12:156-164]: the `snapshot` table; `uses_projected` and its 64 events;
@@ -101,10 +102,10 @@ code path that every write takes, and a test in the gated suite fails when it is
 | The rule says | Mechanism | Test (gated suite unless said) |
 |---|---|---|
 | "Its tables are the record: a change replaces rows in place" | No code path builds a table from the log: the refold on a version change, the uses rebuild, `?asof` and `/admin/rebuild` are removed, not switched off. A change to a table's form is a numbered migration in the form number, run in bounded steps with its cursor, each proven before deploy on a copy of civicsmith's tables (conflict 1) | A test that fails if any loader or route other than restore and the duplicate check reads the facts table. The migration harness: civicsmith's trimmed tables in, the migration run and killed at each step, every view equal before and after |
-| "Nothing is kept twice" | Bulk never enters a log body (stubbed at insert in A; after B a fact is a line with no body). The round record no longer repeats module states; the modules are served into it on read (17 item 26). One home per figure (conflict 17) | The simulator asserts after each step that no fact line carries a body and that the served round equals the module rows |
+| "Nothing is kept twice" | Bulk never enters a log body (stubbed at insert in A; after B a fact is a line with no body). The round record's module entries become rows, one a module, written once (17 item 26; conflict 17) | The simulator asserts after each step that no fact line carries a body and that the round read back equals the round written |
 | "…and nothing is kept once no tool function reads it" | Section 2: each delete is in the transaction of the fact that ends the need. `GET /stats` reports, per table, rows, bytes and the count of rows past their end, which must be zero | The simulator (about ten thousand generated steps, every mix of faults, as the 7 Dec definition of done [R 17:86]) asserts zero rows past their end after each step. The two leaks found (conversion merges' replaced sets [R 12:11]; the orphan sets at worker.js:254-274) each get a test that fails on today's code |
 | "Its log holds only facts of acts and is cut at each saved state" | Stage B: a fact is one line with no body; the lines are cut in steps once the round-opening saved state's manifest is written. Row-level idempotency (B3) makes a re-send older than the cut harmless. Sequence numbers come from a counter, so a cut never restarts them (14:172-175). Because the saved state is whole and frequent, nothing is replayed: requirement 34's replay is nil | Cut and restore: saved state loaded into an empty object equals the tables; sequence continues; the simulator re-sends every kind after a cut, and runs a second import, and the tables do not change |
-| "Data the tool works out from the code… is worked out again from the code if it is lost; the store keeps no spare copy" | The saved state holds facts and records only. `p4 state restore` refills uses and interface rows from the code and has `notify` work out the reasons of unhandled notices again from git. This path runs only after a loss; nothing in normal operation calls it. While it runs the store answers every route with its existing unavailable status, which every tool version treats as a store that cannot be read (stopped) [R 17:17]; tested with the pinned older tool | Restore on a test product: told sets, related tests and `check` equal before the loss and after |
+| "Data the tool works out from the code… is worked out again from the code if it is lost; the store keeps no spare copy" | The saved state holds facts and records only. `p4 state restore` refills uses and interface rows from the code and has `notify` work out the reasons of unhandled notices again from git. This path runs only after a loss; nothing in normal operation calls it. Until every module has its rows again the store answers the uses read routes alone with its existing unavailable status, so no command reads a missing set as "uses nothing" [R tool/lib/usesread.mjs:187]; the restore's own refill, reconcile and notify are served. Tested with the pinned older tool | Restore on a test product: told sets, related tests and `check` equal before the loss and after |
 | "History that matters lives in GitHub" | The store keeps only the bounded window the `ask` questions read (conflict 5). Past records, job histories and words live in pull requests and the decision records | The window's bounds asserted by the simulator |
 | "It stays under half its size limit" | The size, per table, on `/stats` and the dashboard; at 4 GB the store reports a process fault to PROCESS through the coordinator, once (conflict 11). The store's existing size refusals stay as they are (17 correction 2); none is added. The fault is expected once in stage A, before the strip, and his page says so | A test that the fault is raised once at the mark and that no write is refused by it |
 | "PROCESS changes how a store keeps data only on his marked decision" | PROCESS's starting text, rule 10 (merged, PR 836). Each migration that changes a product's stored data is listed on his page before its deploy, and starts only on a civicsmith role's command (conflict 16) | — |
@@ -132,7 +133,7 @@ What he would notice, each put to him before it is built:
 4. **`reconcile`, `state import` and `compare` look at open pull requests and at the ended-job rows**, not at every past
    pull request's every fact (conflict 3). ROOT's bring-up step is unchanged in name and place.
 5. **A tool command reads `round` and `waiting-work` as the documents it always did**; the store composes them from rows.
-   A role's `state read` of them prints a bounded form: the round's tranche, number, scope, walks and a count of modules
+   A role's `state read` of them, from the new tool, prints a bounded form: the round's tranche, number, scope, walks and a count of modules
    by state; the waiting work as below. ARCH's
    start read gets its flaws and meanings whole, and the notices as a count by module with the list on demand, which brings
    that read under the single-text maximum as design part 4 §4 already requires (16:113; 17 item 1). Build text 5 §2
@@ -161,16 +162,18 @@ For each: what is built, who acts, what the product does meanwhile, the proof be
 2. The folded state is the record from here: the refold, the automatic uses rebuild, `?asof` and `/admin/rebuild` are
    removed. Where the uses tables stand behind the log's top, a catch-up applies the missing events; it never empties a
    table (14:32-37).
-3. New bulk never enters a log body: `uses.slice` rows, and `record.put` bodies other than `round` and `stop`, are stubbed
-   at insert (14:84-86).
+3. New bulk never enters a log body: `uses.slice` rows and every `record.put` body are stubbed at insert (14:84-86), but
+   only from the moment M1 is started, and only for an event the tables applied in the same transaction. With the refold
+   and `?asof` gone nothing reads a record's body from the log; the fold reads the event in hand
+   [R service/src/worker.js:377].
 4. Every change to data a product's store already holds is a numbered migration, armed by the deploy and started by a
    civicsmith role (conflict 16); that includes the catch-up of item 2, the orphan sets of item 5, the place text of
    item 7 and the dropped `snapshot` table. The four large ones:
    - M1 strips the rows from applied `uses.slice` bodies, with exactly the expression the fold already reads, only up to
      the tables' cursor and never during a rebuild (14:28-30, 49-52);
-   - M2 strips superseded `record.put` bodies;
+   - M2 strips every `record.put` body (the round's versions alone were about 0.5 GB, 14:81);
    - M3 releases the replaced sets of the 66 conversion merges (165,503 rows [M 12:11]); the fold then releases a
-     conversion's replaced set at its merge;
+     conversion's replaced set at its merge, or when its kind arrives after the merge, in bounded steps;
    - M4 replaces the one-transaction reasons retire with bounded SQL steps, so ending a job that carries a gigabyte of
      reasons cannot fail for CPU (14:88-92).
 5. The orphan-set leak closed [R service/src/worker.js:254-274].
@@ -188,8 +191,10 @@ them in place of words of equal length (section 8).
 (the same move brings the reader crash fix; ARCH then re-runs notify 2442). ARCH runs `p4 store migrate`. ARCH runs
 `notify` for each of the 104 merges owed since 2 to 4 Dec: under his decisions of 27 Nov and 12 Dec a module is told of
 nothing from before its conversion merged, so most tell no one; one that `notify` cannot work out it names as owed, and
-ARCH clears it, as the record already provides (17 item 21). ARCH replaces or ends jobs 2204 and 2213, whose sessions are
-archived and which hold 1.3 GB of reasons, by its own rules.
+ARCH clears it, as the record already provides (17 item 21). Jobs 2204 and 2213, whose sessions are archived, hold 1.3 GB
+of reasons. Closing or replacing them frees nothing: the sets stay or are carried again
+[R service/src/noticereasons.mjs:250-263]. Only their merge, a nothing-to-change close, the sweep answering their
+notices, or ARCH clearing them does; which, is ARCH's by its own rules, and the 3 to 4 GB figure depends on it.
 
 **The product meanwhile.** civicsmith is paused on the owner now and A needs no stop of its own. Each step is under 300 ms
 and leases are answered between steps. The pinned tool keeps working against the new Worker before and after the move
@@ -203,6 +208,9 @@ owed notifies join its ordinary notify queue. Nothing in A needs civicsmith held
 
 **Proof before the deploy.** Section 10, items 1 to 6.
 
+**Before the deploy** the store must show no rebuild in progress and its uses tables at the log's top. The stage leaves the
+three form and version numbers of today's code untouched, so the previous Worker can still start.
+
 **Way back.** Before M1 starts: redeploy the previous Worker. After: none is needed and none exists; what is lost is the
 replay of the log and the whole-log export, which the rule gives up. The platform's recovery point is taken before M1 if
 item 5 of section 10 shows it works.
@@ -215,14 +223,19 @@ All inside the store, behind unchanged routes, except where a command is named.
    with its notice in steps. A writer column on `records`. The fold reads `round` and `stop` from the records table.
 2. **B2. Notices as rows, and the two large records as served documents.** The notices table of section 2, filled from the
    waiting-work entries and the open jobs' carried sets; its state column holds the sweep's untried and failed-at-commit
-   (15:84). The round record keeps the names of modules told since the last clean walk (conflict 14). The store splits a
-   write of `round` or `waiting-work` into rows inside the record's own version check, so a tool on any version reads and
-   writes the documents it always did.
+   (15:84). The round record keeps the names of modules told since the last clean walk (conflict 14). The store keeps
+   each entry of `round` and `waiting-work` as a row, byte for byte and in order, and still serves and accepts the whole
+   document, so a tool on any version reads and writes what it always did. Three conditions make that safe: the
+   document's version rises on every change the store makes to a notice, so a stale whole write is refused; the store
+   moves a notice only on the facts that say so (`notice.carried`, `notice.cleared`, `notice.answered`), never on what a
+   whole write leaves out; and the bounded form of section 4 is given only to a request that asks for it. A tool of the
+   new version reads and writes by entry and asks only for the records it needs, so no single record it handles grows
+   without bound; the whole-document path stays for older tools until no product runs one.
 3. **B3. Idempotency by the row, not by a remembered key** (12:285-300; 14:177-181): an opening for an ended pull request
    is ignored; a late job fact for an ended job is ignored; `plan.set` equal to the stored plan changes nothing;
    `session.created` never overwrites a row; a block is counted by its own time; equal `owner.words`, `charter.set`,
    `scope.widen` are not appended twice; `notice.arrived` for a merge whose notify is done is ignored unless it is the
-   re-send of item 5; a uses put is an upsert. `sessions --from` still retires a session by its id alone (16:102).
+   re-send of item 5; a uses put is an upsert once stage C's tables serve it; `session.archived` keeps its first time. `sessions --from` still retires a session by its id alone (16:102).
 4. **B4. The facts log, the saved state, the cut.**
    - Fact lines with the counter; no body. Today's size limits on what a tool may send stay as they are; none is added or
      lowered.
@@ -233,16 +246,23 @@ All inside the store, behind unchanged routes, except where a command is named.
      most 96 bucket writes a day of under 1 MB each, inside the bucket's free allowance [I, public prices; checked
      before B4].
    - The cut deletes fact lines older than the current round, in steps. Then the event table is dropped.
+   - `p4 uses refill [--modules a,b | --all] [--dry-run]` is built here, on today's uses tables, from the path a merge
+     already uses to read modules from code at a commit [R 13:212]; it sets a module's cleared mark from its converted
+     state, and reads the hand-written copies file. It is timed on civicsmith by its dry run before B4 is deployed.
    - `p4 state restore` (ROOT, on the owner's instruction to the coordinator): loads the newest saved state into the
-     object; refills uses and interface rows for the tip and main from the code; open jobs' branch lines return at each
-     job's next push; `notify` works out again the reasons of unhandled notices; `reconcile` re-sends the facts GitHub holds
-     for pull requests open or ended since the saved state. Before it starts it prints the GitHub writes it will cost
+     object, with the uses, interface and reasons maps emptied (the migrated mark kept) and the counter moved well past
+     its saved value, so no record version recurs; refills uses and interface rows for the tip and main from the code; open jobs' branch lines return at each
+     job's next push; `reconcile` re-sends the facts GitHub holds for pull requests open or ended since the saved state; then `notify`
+     works out again the reasons of unhandled notices (in that order, so a pass that predates a notice cannot answer
+     it). It lists each ready job, whose branch line will not return by a push, for ARCH to have re-read. Before it starts it prints the GitHub writes it will cost
      (one push for each open job, the notify runs for unhandled merges) against the hour's pool. It ends by printing,
      for the coordinator to put to him, the stop record, the charter, the plan, the roles, lanes, wakes and each
      handover's generation as restored, and what window of facts was lost. Until a branch line returns, and for a new
      module with no set yet, each reader takes the decided fallback for missing uses data (whole-module tests, wait on
      the earlier modules it imports, tell), as on a product with files (17 item 7); a test says so. It never
-     writes the stop record, and no `next-job` is answered until ROOT confirms the roles and ARCH the plan (16 G7, G8; 17
+     writes the stop record; a saved state is taken at every write of the stop record, so a stop is never restored as
+     lifted. Until ROOT confirms the roles and ARCH the plan, the store refuses a write of the round record and a job's
+     opening, which is how no job is handed out. The pool starts empty for one hour (16 G7, G8; 17
      items 14, 15). `state import` refuses a store that holds a saved state or awaits a restore (16:124).
 5. **B5. The required re-send.** ARCH's `notify` of a merge again (design part 4 §10; his "Decision: A" of 7 Dec,
    17 item 5) works both sides out from git at the merge commit and its parent when the replaced rows are gone, so it can
@@ -260,7 +280,12 @@ and, in C, the switch of mode with an old tool's request in each mode (15:64-65;
 `compare` tests updated; every open job's pointer to its reasons set resolves before and after B1 (16 G22). A restore of the trial object on real Cloudflare. A second `state import` after a cut changes
 nothing (16:91). The definition of done matches the 7 Dec one in strength: the simulator holds every guarantee; and two
 round boundaries on civicsmith pass with `compare` showing no unexplained difference, across at least twenty merges and a
-block, with no manual correction.
+block, with no manual correction. `compare` excuses a pull request older than the store's first fact, so that time is
+kept as a stored value and does not move at a cut [R tool/lib/compare.mjs:76-114].
+
+**Routes an older tool still calls**, each answered so that tool is not misled: a request with `asof` is refused with
+the reason; `POST /uses/retire` answers that nothing is left to retire; `GET /events` answers with no events and says the
+log is cut; a re-sent opening is compared with the job's row, not with a stored body.
 
 **Way back.** Each migration has its recovery point. After the event table is dropped there is no return to the log; that
 is the rule.
@@ -270,7 +295,9 @@ is the rule.
 1. **Tables** (13 §A2, corrected by 14 §3): one row per use under (module, line, row), the row's identity being today's text
    row id, not a short hash; places as one JSON value per file with a form number; lines for current, main, each open
    job's branch, and a merge's replaced rows kept until its notify is done; the head of a branch line records the current
-   head it was copied from, and a merge whose base has moved is refused the swap and re-reads, as today (14:125-128); a
+   head it was copied from, and a merge whose base has moved is refused the swap and re-reads, as today (14:125-128); the branch line is deleted by
+   the swap, not by the merge fact, and `p4 merge` run again on a merged pull request completes the store's side
+   (14:230-231); a file's places over the row limit are stored in numbered parts; a
    missing head reads as "missing", never as "uses nothing", and the reader takes the decided fallback of B4. The schema is neutral on wildcard rows and on the third class
    of outside rows that name no module (17 item 11): the tool sends what the rules in force say, and they are stored.
    Takes-in records are not stored (his decision of 9 Dec); a test says so. No new size cap: a part of a put, not a
@@ -373,7 +400,7 @@ to him before the lift (C). R8.4: conflict 2.
 | Part 3b §7 urgent fix from main | The main line |
 | Part 4c §6 ROOT and the watcher not refreshed | The watcher's routes never change (17 correction 1) |
 | Part 6e §8 import on a fresh ROOT's start | Import refuses a store awaiting a restore |
-| Part 6 §3 the pool | Steps stay under the two-second lease wait; after a restore the last hour's grants are lost and the pool starts full, said in the restore's print |
+| Part 6 §3 the pool | Steps stay under the two-second lease wait; after a restore the last hour's grants are lost, so the pool starts empty for one hour, said in the restore's print |
 
 **Decisions and texts (16 §1D; 17 §1).** By item of report 17:
 
@@ -443,7 +470,7 @@ recommended", takes every recommended side; any number can be excepted.
 | 14 (17 A) | Walk areas need modules "a notice was sent to, whether or not they then changed" against a notice deleted when handled | The round record keeps the names told since the last clean walk | The rule becomes "modules changed, and notices still waiting" |
 | 15 (17 B) | A set "rewritten only when its module's own code or tests change" (26 Nov) against "worked out again from the code if it is lost" (13 Dec) | The main line is kept, so only a loss refills; after a loss the sets are as the current tool reads them, and he is told | A copy of the uses rows in the saved state (a spare copy) |
 | 16 (17 C) | PROCESS may deploy the Worker, against acts on a product's services "only from a session started in that product's repository" | A migration that changes a product's data is armed by the deploy and started by that product's ARCH with one command; the delete-only lever, for a store at its limit, is also ARCH's command. PROCESS reads a product's store only by `compare`, `/stats` and the export a migration is proven on, and runs trials on an object of the Worker that belongs to no product | He confirms a listed migration is within the deploy approval; or a line in the approvals |
-| 17 (17 items 26, 27) | "Nothing is kept twice" against the round record repeating module states, and the failed-run count held on GitHub and in the store | The round record is served from the module rows; the failed-run count stays in both, because the required run reads GitHub's and the build state reads the store's, and neither may call the other | — |
+| 17 (17 items 26, 27) | "Nothing is kept twice" against the round record's module states, and the failed-run count held on GitHub and in the store | Both stay. The round's module entries are what the tool and ARCH saw (a restart, ARCH's block), which the store weighs against its own state, so they are a second source, not a second copy [R service/src/reducer.mjs:357-363, 1030-1040]; they become one row a module. The failed-run count stays in both, because the required run reads GitHub's and the build state the store's, and neither may call the other | The round's entries are dropped and the store trusts its own state alone; ARCH's hand-written block needs another home first |
 | 18 (12 conflict 1) | The Doc deletes "a round's records when the round ends", against settled, the ledger, the "to date" counts and `reconcile`, which read ended jobs | One small row per ended job and per session, kept | Rows deleted at a tranche's end with counts and medians kept; the ledger then covers the current tranche in detail |
 
 His unmarked positions of 13 Dec that are not store matters stay out until he marks them: the standard enforced on new
@@ -467,7 +494,8 @@ taken from them: the real times are those `store migrate` prints on civicsmith, 
 7. On civicsmith, read-only, by ARCH's `p4 store size` after stage A's deploy: bytes by kind and by table. This replaces
    the three estimates the first stage rests on: uses bodies "about 4 GB" (41 of 88 sampled events), record versions, the
    uses tables "inferred as the remainder" (14:79-82).
-8. Before B4: a saved state and a restore of a store the size of civicsmith's fact tables, on the trial object.
+8. Before B4: a saved state and a restore of a store the size of civicsmith's fact tables, on the trial object. The refill's and the
+   notify re-runs' real times come from ARCH's dry run on civicsmith.
 9. Before C: the length of civicsmith's real item names and the told lookup's time with them (14:146-148); the refill's
    time per module with today's readers (the 15 to 20 s figure predates the speed fix of 26 Nov, 17:89).
 
