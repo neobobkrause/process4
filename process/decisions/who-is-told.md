@@ -30,8 +30,8 @@
    item the provider already offers tells, never a change to its implementation nor an addition to its interface, as an
    optional parameter or member added (14 December 2026; this replaces, for additions, the 25 November decision that any
    change to what a provider accepts tells). Of the interface, only a change of its stated types or bounds tells: what it accepts and hands back, expanded, with its members, plain data or a class instance and
-   `this`; a started program's start arguments and output streams (its interface); a changed marked bound line; and a new
-   type error. The errors that can leave it, a value within its stated type, its other channels and settings, the
+   `this`; a started program's start arguments and output streams (its interface); and a changed marked bound line. A new type error in an item's code is a change to its implementation and tells
+   no one (PROCESS #91's reading of his 14 December words; it replaces that part of the 26 November "Decision: A"). The errors that can leave it, a value within its stated type, its other channels and settings, the
    arguments it writes into and what its tests need are listed but tell no one, nor does one taken in from a provider.
    So does an item whose meaning ARCH names in the work it places, or the job declares in its pull request: ARCH, the
    lanes behind its requirements, and the job are how a change no type or bound shows reaches its users. Whether an item
