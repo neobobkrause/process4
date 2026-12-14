@@ -143,6 +143,9 @@ function readFacts(dirB, dirA, mods, n, named, sameAs) {
   return facts;
 }
 
+/** The interface records of `mods` after the merge alone, read by the same process (notices.mjs `recordsOnly`). */
+const readRecords = (dirA, mods, n) => readNoticeLines(runReader(dirA, { dirA, mods, recordsOnly: true }, n, 'the interface records', 'records.jsonl')).iface ?? [];
+
 // The reading process run on `input`, its answer written into the file `name` beside the two folders: the file's path.
 function runReader(dirA, input, n, part, name) {
   const { child, heap, watched } = readerStart();
@@ -450,7 +453,7 @@ export function mergeParent(root, after) {
  * from the store (store mode), the sides already hold the current sets, which are the tip's, as the merge replaced none the
  * store still keeps. So the two ways differ only in where the uses data is read from.
  */
-export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
+export function mergeNotices(ctx, n, pr, { usesAtTip = null, purpose = false } = {}) {
   const after = pr.merge_commit_sha;
   const before = mergeParent(ctx.root, after);
   // A conversion's merge tells no one (the owner's decision, 26 Nov 2026; design part 2, section 7): it changes no
@@ -470,11 +473,14 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
     if (untoldOf.length) ctx.log(`pull request ${n} declares a change of meaning of ${untoldOf.map((x) => `${x.item} (${x.line || '-'})`).join(', ')}: no one was told of ${untoldOf.length === 1 ? 'it' : 'them'}, as a conversion's merge tells no one. ARCH places ${untoldOf.length === 1 ? 'it' : 'them'}.`);
     return { told: [], tranche: null, prs: null, conversion: { module } };
   }
+  // Under a purpose set to send no notices (`purpose`: notifyCmd asks the charter; design part 2, section 7) only the interface
+  // records are worked out: who is told, and what would spare one, is not.
+  const none = purpose && sendsNone(ctx);
   // Where the store counts an open job's notices, it also says which modules have had their conversion and which have an open
   // job (GET /build-states?open_job=on, read once): GitHub's pull requests and the merged jobs' comments are not read.
   // (a store that cannot be asked fails the command as the reasons' send would, before anything is read or written)
   let answers;
-  try { answers = answersNotices(ctx); } catch (e) { throw notRecorded(`the reasons of the notices of pull request ${n}`, e); }
+  if (!none) try { answers = answersNotices(ctx); } catch (e) { throw notRecorded(`the reasons of the notices of pull request ${n}`, e); }
   const base = tempBase();
   let told = [];
   let tranche = null;
@@ -499,7 +505,7 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
     // A module whose conversion has not merged into the tranche branch is told of nothing (the owner's decision A, 27 Nov
     // 2026). The pull requests into the tranche branch are read once: only a module with a merged job may have had its
     // conversion; those that are told are then looked at one by one (hasConverted).
-    if (tranche && tranche !== 'main' && answers) {
+    if (none) { /* no one is told */ } else if (tranche && tranche !== 'main' && answers) {
       states = serviceView(loadConfig(ctx.root) || {}, 'build-states', { open_job: true }, ctx.serviceCall ? { call: ctx.serviceCall } : {}) || {};
       // a module the store declares is converted unless it holds it needs-conversion (as round.mjs reads it); one it does not
       // declare is looked at on GitHub, only where it is told
@@ -571,6 +577,7 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
     } else {
       readerNote(ctx, treeA);
       const read = mods.filter((m) => treeB.byId.has(m));
+      if (none) return { told: [], tranche, prs: null, conversion: null, records: readRecords(dirA, read.map((m) => ({ module: m })), n), none };
       // On the service backend the notices read the uses of only the modules whose rows name a changed module (the store's
       // targeted index, Decision C; usesread.mjs fillSides), put together from the store's rows where it holds the uses file
       // each side's commit holds, else from the files: every other module names none of them, so the notices are the same.
@@ -638,7 +645,14 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null } = {}) {
     rmSync(base, { recursive: true, force: true });
     times.mark('who is told settled, the folders removed');
   }
-  return { told, tranche, prs, conversion: null, records, answers, states };
+  return { told, tranche, prs, conversion: null, records, answers, states, none };
+}
+
+// Whether the charter of the current purpose sends no notices (its notices 'none'), read from the store where one is configured.
+function sendsNone(ctx) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = serviceBase(cfg);
+  return !!(url && product) && serviceView(cfg, 'next', { now: new Date(ctx.nowMs()).toISOString() }, ctx.serviceCall ? { call: ctx.serviceCall } : {})?.charter?.notices === 'none';
 }
 
 // Each read module's interface record after the merge, sent to the store (design part 2 §10, rule 6; ifacestore.mjs): the
@@ -733,7 +747,7 @@ export function notifySweepCmd(ctx) {
 function notifyRun(ctx, n, run = {}) {
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   if (!pr.merged_at || !pr.merge_commit_sha) fail(`pull request ${n} is not merged`);
-  const worked = mergeNotices(ctx, n, pr);
+  const worked = mergeNotices(ctx, n, pr, { purpose: true });
   // a conversion's merge clears the notices waiting for its module (mergeNotices says why), and tells no one
   if (worked.conversion) {
     if (worked.conversion.module) clearNotices(ctx, worked.conversion.module, n, pr.merged_at);
@@ -751,6 +765,13 @@ function notifyRun(ctx, n, run = {}) {
   // until all of it is recorded; a re-run sends every told user again under the same keys.
   let all = told;
   const done = () => { sendNotices(ctx, n, all); sendRecords(ctx, pr, worked.records); times.mark("the store's events"); return 0; };
+  // Under a purpose set to send no notices (mergeNotices worked out the interface records alone) the merge is settled as any
+  // other (its interface records sent, notify.done recorded) and no one is told: no test, no block, no waiting work.
+  if (worked.none) {
+    ctx.log(`the current purpose sends no notices: pull request ${n} tells no one`);
+    all = [];
+    return done();
+  }
   if (!told.length) return done();
   let sets;
   if (worked.answers) {

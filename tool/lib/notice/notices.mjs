@@ -22,7 +22,7 @@ import { closeSync, openSync, readFileSync, readSync, writeFileSync, writeSync }
 import { pathToFileURL } from 'node:url';
 import { loadTree } from './model.mjs';
 import { changedItems, notice, USES_READ } from './notice.mjs';
-import { meansSideOf } from './means.mjs';
+import { meansSideOf, moduleMeans } from './means.mjs';
 import { encodeRecord, interfaceRecord } from './iface.mjs';
 import { whileFilesStay } from './ts.mjs';
 import { Fail, sleep } from '../util.mjs';
@@ -147,7 +147,7 @@ function lineOfInput() {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const staged = process.argv[2] === '--staged';
   const input = JSON.parse(readFileSync(staged ? process.argv[3] : 0, 'utf8'));
-  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, factsOnly = false, out } = input;
+  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, factsOnly = false, recordsOnly = false, out } = input;
   let { usesOnly = null, usesHeld = null } = input;
   // A timed run (times.mjs; notify sets P4_TIMES_OF): this process's times go back on one line of standard error, last, and
   // its running line goes to notify's own standard error (descriptor 3) where notify handed it on.
@@ -155,7 +155,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   timer();
   let stopped = false;
   try {
-    const [treeB, treeA] = times.timed('module lists read', () => [loadTree(dirB), loadTree(dirA)]);
+    const [treeB, treeA] = times.timed('module lists read', () => [recordsOnly ? null : loadTree(dirB), loadTree(dirA)]);
     // each module's changed items as worked out for the facts, for its notice (the two steps in one process)
     const worked = new Map();
     if (staged) {
@@ -189,6 +189,16 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
             for (const m of mods) writeSync(fd, `${JSON.stringify({ facts: times.timed('changed items worked out', () => changedFacts(treeB, treeA, m, named, sameAs)) })}\n`);
             return;
           }
+          // the interface records alone (`recordsOnly`: a merge under a purpose that sends no notices): each module's means
+          // after the merge, and no changed item, user or notice worked out
+          if (recordsOnly) {
+            for (const m of mods) {
+              if (treeA.byId.has(m.module)) times.timed('means worked out', () => moduleMeans(treeA, m.module));
+              const side = meansSideOf(treeA, m.module);
+              if (side) writeSync(fd, `${JSON.stringify({ iface: { module: m.module, record: encodeRecord(interfaceRecord(side, m.module)) } })}\n`);
+            }
+            return;
+          }
           for (const m of mods) {
             const report = notice(treeB, treeA, m.module, {
               named: named.filter((n) => n.module === m.module || !n.module), filesChanged: m.filesChanged, conversion: m.conversion,
@@ -201,7 +211,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
             if (side) writeSync(fd, `${JSON.stringify({ iface: { module: m.module, record: encodeRecord(interfaceRecord(side, m.module)) } })}\n`);
           }
         });
-        if (!factsOnly) writeSync(fd, `${JSON.stringify({ usesRead: [...USES_READ].sort() })}\n`);
+        if (!factsOnly && !recordsOnly) writeSync(fd, `${JSON.stringify({ usesRead: [...USES_READ].sort() })}\n`);
       } finally {
         closeSync(fd);
       }

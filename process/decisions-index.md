@@ -72,3 +72,4 @@ dated words). The design states each rule as it now stands.
 - The build-plan redesign (build state, the three loops, Done) — `build-plan-redesign.md`
 - What the store keeps of the uses data (takes-in not stored) — `uses-records.md`
 - How a store is used: a database, its tables the record, never a log of bulk data — `store-use.md`
+- Special-purpose rounds send no notices; one full round follows — `no-notice-rounds.md`

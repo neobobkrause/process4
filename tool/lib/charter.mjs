@@ -73,8 +73,9 @@ export function planCmd(ctx) {
 
 // plan set --from <file>: records the build plan of purposes (A2; design part 2 §3, option B). The file is a JSON array of
 // purposes, or { purposes: [...], current? }; each purpose needs a name and a gating kind (first-n|conversions-only|ordinary),
-// with an optional focus, condition and n. The current purpose drives the charter. The content-hash key makes an identical
-// re-send collapse; a write not recorded fails the command (decision 6).
+// with an optional focus, condition and n, and `notices: "none"` for a purpose whose merges tell no module. The current purpose
+// drives the charter. The content-hash key makes an identical re-send collapse; a write not recorded fails the command
+// (decision 6).
 export function planSetCmd(ctx, a) {
   const cfg = serviceCfg(ctx);
   if (typeof a.from !== 'string' || !existsSync(a.from)) fail('say --from <file> (a JSON build plan: an array of purposes, or { "purposes": [...], "current"? })');

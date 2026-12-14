@@ -700,7 +700,7 @@ export function repeated(s, ev, held = {}) {
   switch (kind) {
     case 'module.declared':
       return b.modules.every((m) => { const p = s.modules[m.name]; return !!p && (!('order' in m) || (p.order ?? null) === (m.order ?? null)) && (!('uses' in m) || same(p.uses, m.uses || [])) && (!('converted' in m) || !!p.converted === !!m.converted); });
-    case 'charter.set': { const c = s.charter; return !!c && c.words === b.words && c.kind === b.kind && (c.n ?? null) === (b.n ?? null) && c.notices === (b.notices || 'hold') && (c.by ?? null) === by && (c.source ?? null) === (b.source || null); }
+    case 'charter.set': { const c = s.charter; return !!c && c.words === b.words && c.kind === b.kind && (c.n ?? null) === (b.n ?? null) && c.notices === charterNotices(s, b) && (c.by ?? null) === by && (c.source ?? null) === (b.source || null); }
     case 'stop.set': return !!s.stop && s.stop.words === (b.words || '') && (s.stop.by ?? null) === by;
     case 'stop.lift': return !s.stop;
     case 'scope.widen': return s.scope_log.some((e) => (e.by ?? null) === by && e.words === (b.words || '') && same(e.modules, b.modules || null) && e.what === (b.what || ''));
@@ -782,9 +782,12 @@ const openedOf = (b, at) => ({ at, bound: b.bound === 'no-later-than' ? 'no-late
 
 // Derive the gating charter from a purpose and log it. The build plan drives the charter — gating (next, the merge gate) reads
 // the charter unchanged — so a purpose's name is the charter's words and its kind/n the charter's. The default purpose (plan
-// exhausted) is an ordinary purpose named "default".
+// exhausted) is an ordinary purpose named "default". A purpose set to send no notices (`notices: "none"`) makes the charter's
+// notices 'none', which notify reads: its merges tell no module.
+// A charter set while the current purpose sends no notices keeps them none.
+const charterNotices = (s, b) => (s.plan?.purposes?.[s.plan.current]?.notices === 'none' ? 'none' : b.notices || 'hold');
 const charterFromPurpose = (s, p, { at, by, notices = 'hold', source = null }) => {
-  s.charter = { words: p.name, kind: p.kind, n: p.n ?? null, notices, by, at, source };
+  s.charter = { words: p.name, kind: p.kind, n: p.n ?? null, notices: p.notices === 'none' ? 'none' : notices, by, at, source };
   s.charter_log.push({ at, kind: p.kind, words: p.name, by });
 };
 
@@ -844,7 +847,7 @@ export function apply(s, ev) {
       }
       break;
     case 'charter.set':
-      s.charter = { words: b.words, kind: b.kind, n: b.n ?? null, notices: b.notices || 'hold', by: b.by || ev.actor, at, source: b.source || null };
+      s.charter = { words: b.words, kind: b.kind, n: b.n ?? null, notices: charterNotices(s, b), by: b.by || ev.actor, at, source: b.source || null };
       s.charter_log.push({ at, kind: b.kind, words: b.words, by: s.charter.by });
       break;
     case 'stop.set': s.stop = { words: b.words || '', at, by: b.by || ev.actor }; break;

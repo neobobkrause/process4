@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29151,
+      "bytes": 29144,
       "header": {
         "lines": 70,
         "last": "4. The commands"
@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24565,
+      "bytes": 24560,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -759,7 +759,7 @@
       "path": "design/02e-notice-internals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7500,
+      "bytes": 7489,
       "header": {
         "lines": 31,
         "last": "10. The notice: how the tool finds the change"
@@ -2060,9 +2060,9 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5832,
+      "bytes": 5923,
       "header": null,
-      "lines": 74,
+      "lines": 75,
       "last_section": null,
       "homes": [
         {
@@ -2409,6 +2409,11 @@
           "subject": "How a store is used: a database, its",
           "line": 74,
           "key": "process/decisions-index.md§how a store is used a database its"
+        },
+        {
+          "subject": "Special-purpose rounds send no notices; one full round",
+          "line": 75,
+          "key": "process/decisions-index.md§special purpose rounds send no notices one full"
         }
       ]
     },
@@ -2803,6 +2808,22 @@
           "subject": "The design document carries no history",
           "line": 1,
           "key": "The design document carries no history"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/no-notice-rounds.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2498,
+      "header": null,
+      "lines": 26,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Special-purpose rounds send no notices; one full round follows",
+          "line": 1,
+          "key": "Special-purpose rounds send no notices; one full round follows"
         }
       ]
     },
@@ -3582,7 +3603,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7584,
+      "bytes": 7570,
       "header": {
         "lines": 27,
         "last": "Rules"
