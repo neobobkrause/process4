@@ -33,7 +33,7 @@ dated words). The design states each rule as it now stands.
 - When the tool's own tests run — `tool-tests-run.md`
 - What the check refuses — `check-refuses.md`
 - Who a change tells — `who-is-told.md`
-- How `notify` reads the product — `notify-reads.md`
+- What the notice reads — `notify-reads.md`
 - How a notice reaches a user — `notice-reaches.md`
 - The walks' five matters — `walks.md`
 - Cleaning up Process4 before further improvements — `cleanup.md`

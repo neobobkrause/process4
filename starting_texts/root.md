@@ -22,7 +22,7 @@ In your copy (`/root/process4/current`), the files whose names begin: `design/` 
 - Name yourself `<product> ROOT #<generation>`: one more than your handover record's generation (one if none), recorded there. The watcher, ARCH and the coordinator name themselves.
 - Record the live PROCESS in the roles record's `process` field from the message it sends on its start; on your own start, message your address to the PROCESS `process` names or, where it no longer answers, to the highest-numbered `PROCESS #<n>` in your account's session listing, recording it once it answers.
 - `p4 state read`; `p4 state write --create`, once; `p4 state write` for the roles, wakes and your handover records.
-- Set up the product's state service where `process.json` (or your environment) names one: `p4 state import` to populate it from GitHub where it is empty, and `p4 reconcile` where the store and GitHub diverge.
+- Set up the product's state service where `process.json` (or your environment) names one: `p4 state import` to populate it from GitHub where it is empty.
 - Start workers inside yourself.
 
 ## Rules

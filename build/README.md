@@ -47,7 +47,7 @@ sections are.
 ## Build text 2c
 
 `02c-the-coding-standard.md`: section 10 of build text 2.
-- 10. The coding standard (a reference; S1 to S13; R1 to R23, R9 not used; the checker's settings), the facility list, how each rule is read, the conversion and its table, the uses set's form (its `mock` uses, `packages` and `takesIn`).
+- 10. The coding standard (a reference; S1 to S13; R1 to R23, R9 not used; the checker's settings), the facility list, how each rule is read, the conversion and its table, the uses rows' form (its `mock` uses, `packages` and `takesIn`).
 
 ## Build text 3
 
@@ -89,12 +89,12 @@ sections are.
 ## Build text 5b
 
 `05b-pull-request-comments.md`: section 5 of build text 5.
-- 5. The comments on pull requests: the job block, the job's record (the notices that need no change among it), the conversion's report, the declaration (meaning, and items recorded as the same), the test record and the heads it stands for, the notice comments.
+- 5. The comments on pull requests: the job block, the job's record (the notices that need no change among it), the conversion's report, the declaration (meaning, and items recorded as the same), the test record and the heads it stands for.
 
 ## Build text 5c
 
 `05c-the-means.md`: sections 6 and 7 of build text 5.
-- 6. How the tool works out the means (the closure's order, the implicit members, a module that keeps no state) and who is told, from the uses sets' fields.
+- 6. How the tool works out the means (the closure's order, the implicit members, a module that keeps no state) and who is told, from the uses rows' fields.
 - 7. How the tool makes a told job's related tests.
 
 ## Build text 6

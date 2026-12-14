@@ -1,9 +1,12 @@
 # How a store is used: a database, not a log of everything
 
 **The rule as it stands.** The operational store is a database (design part 6, section 5). Its tables are the record: a
-change replaces rows in place. Nothing is kept twice, and nothing is kept once no tool function reads it. It keeps no
-log. Data the tool works out from the code (uses and interface records) is worked
-out again from the code if it is lost; the store keeps no spare copy of it. History that matters lives in GitHub. The store
+change replaces rows in place, and a row is deleted when nothing refers to it. Nothing is kept twice. It keeps no log and
+is not backed up: a lost store is refilled from GitHub and from the code (14 December 2026). Data the tool works out from
+the code (the uses rows) is worked out again from the code if it is lost; the store keeps no spare copy of it, nor any
+interface record of an earlier version. History that matters lives in GitHub. ARCH owns its product's store and starts
+each step that changes its stored data with a tool command, ROOT's first import at set-up aside; PROCESS only deploys the
+store's code (14 December 2026; design part 6, section 8). The store
 stays under half of its size limit (10 GB for one product's store on Cloudflare). PROCESS changes how a store keeps data only
 on his marked decision (its starting text, rule 10, points here; the rule itself has this one home in the design).
 
@@ -34,3 +37,9 @@ only reader, the check for a message sent twice, is replaced by making each mess
 "Decision: remove the log from part 6". Before it, 13 December, unmarked: "keeping the log just so that you can build the
 tables is unnecesssary, as is keeping it as a log." The sentence removed, "its log holds only facts of acts and is cut at
 each saved state", was PROCESS #89's wording.
+On the backup and on who does the store's steps, 14 December 2026, his comments on the page "The notification component:
+design and plan": "What does the build management design say? It says that the store is not backed up, right?" and
+"ARCH owns the civicsmith store. It should do the steps, right?" The command that repaired the store from GitHub
+(`reconcile`) goes with the log; filling an empty store at a product's set-up stays
+(`process/research/store-cleanup-13dec/20-the-plan-to-the-rule.md`). The marked words that approve folding this into the
+design are recorded once, under "How a notice reaches a user" (`notice-reaches.md`).

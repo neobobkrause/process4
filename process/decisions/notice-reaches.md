@@ -1,76 +1,47 @@
 ### Subject: How a notice reaches a user
 
-**The rule as it now stands.**
+**The rule as it now stands** (the notification component, settled by the owner on 14 December 2026 on his page "The
+notification component: design and plan"; design part 2, sections 3 and 7; part 2 §10; build text 1b, command 6). The
+component exists for one thing: when a change to one module is merged, the modules that rely on the changed part are
+re-tested, and no others. It keeps two tables in the store, uses rows and notice rows, and nothing else: no log, no old
+versions, no copies, no stored text listing code places per notice.
 
-1. **Merging goes on.** After a merge, ARCH refills the slot in the same turn and starts `notify` for that merge as its own
-   background command of up to two hours, and goes on merging other ready jobs meanwhile (design part 2, section 3; ARCH's
-   starting text, rule 2).
-2. **A user whose job is open when `notify` ends** gets the notice at once: it goes into the job's block (its work and uses;
-   the block's notice count rises), ARCH messages the job, and a pass recorded before it no longer counts; the job deals
-   with the notice, runs `p4 test` again, and is ready again (design part 2, section 7). The notice keeps the block under
-   60,000 characters: its reasons lose their before and after where needed, and where that is not enough they become one
-   reason that runs the whole module's tests. Where the job's pull request merged or closed while its block was written, the
-   block is put back and the user is treated as having no open job.
-3. **A user with no open job**, one that merged before the notice was worked out among them, gets a told job, its next job.
-   The reasons are written once on the merged provider's pull request, in `<!-- process4-notice -->` comments each under
-   60,000 characters, as many as needed; the waiting-work entry names only the module, the provider and the merged pull
-   request; `open --module` copies the reasons into the job block and writes the block's `notices` (build text 5, sections
-   2 and 5; build text 1b, commands 3 and 11). A reason keeps its first six places and a count, so a notice is never lost for
-   its size; the places come from the told module's uses file.
-4. **No repeats.** A told user whose job pull request, open, merged or closed, already names the notice in its block, in its
-   `notices` or its work line, is skipped.
-5. **A refused write** to GitHub ends with GitHub's own words, its message and errors included (`tool/lib/notify.mjs`,
-   `noticecomments.mjs`, `util.mjs`).
+1. **A push updates the module's uses rows.** The tool reads that one module's code and updates only the rows that
+   changed; until the job merges they are kept as the job's own, beside the current ones; a close deletes them.
+2. **The notice is written inside the merge.** The merge command itself, at once and before it returns: the job's uses
+   rows become the module's current rows; the tool compares what the module offered before with what it offers now and
+   gets the changed items; it looks up in the uses rows which modules use the changed part of each; and it writes one
+   notice row for each such module, with one line saying what changed. Until the last row is written the store holds the
+   notice unwritten: its users' ready jobs wait, `owed` names it, and the merge run again writes it. The merge runs no
+   test. A conversion's merge skips this and tells no one.
+3. **Each told module is re-tested** on just the tests that touch the change, found from its own uses rows. A module with
+   an open job: that job is told (the store records the notice on it, its notice count rises, ARCH messages it, a pass
+   recorded before no longer counts) and re-tests. A ready job whose test record stands and that is not a told job waits
+   to be tried and does not merge meanwhile: ARCH's pass, `notify --sweep`, runs the tests on its head merged into the
+   tranche's newest commit; a pass answers the notice and the job stays ready (12 December). A module with no open job:
+   the same pass runs them on the newest code; a pass ends it; only a failure creates a job, its next (11 December).
+4. **The notice row is deleted** the moment the module has dealt with it.
+5. **No repeats.** A told module whose job pull request, open, merged or closed, already holds the notice is skipped.
+6. **A refused write** to GitHub ends with GitHub's own words, its message and errors included.
 
-6. **The reasons are kept in the store, not in GitHub comments** (decided 10 December 2026; being built, and brought in
-   when proven; until then points 2 and 3 stand as written). `notify` sends each told module's reasons to the store, whole;
-   a job's block and a waiting-work entry keep a pointer and a count; what waits on GitHub is migrated, checked both ways,
-   and the comments stay as the way back. Why: 45,216 reasons took hundreds of comments against ARCH's 350 an hour, an
-   hour of writing; and passing data does not belong in git. Options put to him: build it and bring it in when proven
-   (recommended); build it and hold round 3; no change. Research: `process/research/notice-reasons-store-10dec.md`.
+**What this replaces.** The rule of 25 November ("merging goes on": ARCH ran `notify` as its own background command after
+each merge and went on merging): the notice is inside the merge. The rules that wrote a notice's reasons in
+`process4-notice` comments, then kept them whole in the store (10 December): only the notice row's one line is kept; the places
+are the told module's own uses rows. The rolling pass of 12 December (a `notify` run that only recorded affected modules, and a
+separate rolling pass, `notify --sweep`, that tested them): the merge writes the notice, and the pass re-tests (point 3). The decisions of 11 December (answer a notice in the store) and of 12 December on a ready job stand, as point 3 says. The notices are no
+longer append-only: a row is deleted when dealt with.
 
-7. **A notice is answered in the store** (decided 11 December 2026; to be designed once the product runs on the write pool,
-   and brought to civicsmith after its current round). A told module's related tests are run on the current code; where they
-   pass, the notice is answered and cleared in the store and its reasons retired, and nothing is written on GitHub; only a
-   module whose tests fail gets a job. Notice records no longer needed are cleaned up. Why: on 11 December one merge told about
-   140 modules, and each became a whole GitHub job (a branch, a pull request, its comments, a test record, GitHub's runs, a merge
-   or close) even where its tests passed and nothing changed; about 30 were started in one hour. Options put to him: answer in
-   the store (recommended); no change. Research: `process/research/pacer-overcaution-11dec.md`.
+Why: the notice as built kept 2.61 GB of reasons in a store with a 10 GB limit, ran apart from the merge, and needed a
+queue and a sweep to keep up. Research: `process/research/notice-redesign-13dec/` and
+`process/research/store-cleanup-13dec/20-the-plan-to-the-rule.md`.
 
-8. **A notice to a ready job is first tried by the tool** (decided 12 December 2026; built that day, for a store that counts
-   notices). Where a told module's open job is ready, its test record standing for its head and for every notice it has, and
-   is not a told job, `notify` runs the notice's related tests on the job's head merged into the tranche's newest commit. A
-   pass answers the notice in the store, at that head: the job is not told, its notice count does not move, and it stays ready
-   and merges. A failure, a head that does not merge cleanly, tests that cannot run, the answering time spent, or a head that
-   moved meanwhile leaves the job told as in point 2, as is every job not ready, and every told job. The same tests run;
-   only the stop is saved. Why: on civicsmith, in one night, 76 notices reached jobs already ready and 69 needed no change; a
-   ready job a notice hit took 28 minutes to merge against 6. Options put to him: A no change; B this (recommended); C let a
-   ready job merge first and test afterwards (not recommended). Research: `process/research/ready-job-notices-12dec.md`.
-
-9. **Affected modules are checked in one rolling pass** (decided 12 December 2026; built that day, for a store that counts
-   notices). The answering of point 7 is in two steps. `notify <pr>`, after each merge, only records which modules are
-   affected: a told module with no open job has its reasons sent and its notice written in waiting work as untried; no test
-   runs, the module is given no job for it, and `round-done` is not done while it waits. `notify --sweep`, one pass at a
-   time, then tests each waiting module once, on the tranche's newest commit, for all its waiting notices, oldest first,
-   within 20 minutes a pass. A pass answers them in the store, as in point 7; a failure, or tests that cannot run, makes them
-   the module's next job, and they are not tested again. A notice to an open job (point 2) and to a ready job (point 8) is
-   handled in the merge's own run, as before. The cost: a module's check trails its merge by up to about an hour at
-   civicsmith's size. Why: three runs for one merge each spent the whole 20 minutes answering 51 of 92, 45 of 75 and 43 of 66
-   told modules, never reached the 1,455 notices already waiting, tried the same nine failing modules first each time, and
-   76 merges were owed their run, one at a time, with a merge about every 4 minutes. Options put to him: A no change; B
-   this (recommended); C keep one run per merge and cut its testing time limit (not recommended). Research:
-   `process/research/notify-run-cost-12dec.md`.
-
-The cost: a user merged meanwhile may need a small told job afterwards; until then its merged code has not been judged
-against the provider's change, as for any user whose job was not open.
-
-Why: ARCH held nine ready jobs while `notify` ran most of an hour, because the design promised an open job its notice
-before it merged (option B of three: A no change; B merging goes on; C only make `notify` faster); a waiting-work write was
-refused for its size, losing notices; a notice reached a job merged the same moment; and re-runs repeated notices and opened
-duplicate told jobs. The waiting-work record and a starting job's block outgrowing one comment is choice 6, which waits
-(the subject "Cleaning up Process4 before further improvements"). Researched in
-`process/research/merges-held-for-notify-25nov.md`, `process/research/waiting-work-too-large-25nov.md`,
-`process/research/notify-1356-anything-to-stated-25nov.md` and `process/research/notify-rerun-repeats-25nov.md`.
+Why of the earlier rules: ARCH held nine ready jobs while `notify` ran most of an hour (25 November; options A no change,
+B merging goes on, C only make `notify` faster); 45,216 reasons took hundreds of comments against ARCH's 350 writes an hour
+(10 December); one merge told about 140 modules, each a whole GitHub job (11 December); 76 notices reached ready jobs and
+69 needed no change (12 December); three runs for one merge spent their 20 minutes and never reached 1,455 waiting notices
+(12 December). Researched in `process/research/merges-held-for-notify-25nov.md`, `waiting-work-too-large-25nov.md`,
+`notify-1356-anything-to-stated-25nov.md`, `notify-rerun-repeats-25nov.md`, `notice-reasons-store-10dec.md`,
+`pacer-overcaution-11dec.md`, `ready-job-notices-12dec.md` and `notify-run-cost-12dec.md`.
 
 **The owner's words.** On merging while a notice is worked out: "You say that that holding is ARCH's own choice, but process4 must have instructed it to do so.
 This is just wasted time. We need to figure out what the process is telling ARCH that's making it wait and fix that." —
@@ -89,3 +60,10 @@ the current round ends before migrating notices to the store."
 On a notice reaching a ready job: "Decision: as recommended" — 12 December 2026, 14:20 UTC (his comment on his Process4 standing page, on option B of three: A no change; B the tool runs the affected tests on the ready job's code merged with the newest code, the job told only if they fail; C merge first and test afterwards). Research: `process/research/ready-job-notices-12dec.md`.
 On checking affected modules in one rolling pass: "Decision: as recommnded" — 12 December 2026, 17:03 UTC (his comment on his Process4 standing page, on option B of three: A no change; B a notice run only records which modules are affected and a separate rolling pass tests each once on the newest code, a job only where those tests fail; C keep one run per merge and cut its testing time limit). Research: `process/research/notify-run-cost-12dec.md`.
 On correcting the two sentences the fixes of 12 December left behind (what each `any change` reason holds; `settled` and a notice waiting to be tried): "Decision: as recommended" — 12 December 2026, about 17:55 UTC (typed in PROCESS #88's session, on the option to correct both, of three: both; one; neither).
+On the notification component, 14 December 2026, his comments on the page "The notification component: design and plan":
+"This entire row is far to broad. The Rule of this row should be "Which provider changes could cause users to be
+notified". The changes that the notification system needs to know about are limited to interface changes (not
+implementation changes), but not interface additions"; "The wildcards can't be justified."; "ARCH owns the civicsmith
+store. It should do the steps, right?"; and, on the backup: "What does the build management design say? It says that the
+store is not backed up, right?" The marked words that approve this change, folding it into the design, the build texts
+and the starting texts: [OWNER'S MARKED WORDS, DATE — to be filled by PROCESS]

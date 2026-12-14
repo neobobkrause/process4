@@ -12,10 +12,13 @@ Status: **MET** / **GAP** / **PARTIAL**, with severity **H/M/L** for what is not
 test where one exists.
 
 ## Area 1 — Store/service durability & reducer
-- R1.1 A redeploy preserves the Durable Object's SQLite data; a `REDUCER_VERSION` bump refolds the whole log. **MET** (worker.js).
-- R1.2 Replays are idempotent (natural/content keys; dedup by kind+body+actor, not time). **MET** (jobevents, migrate, worker).
-- R1.3 A refold can reconstruct all state from the event log. **GAP(L)** — record bodies are table-only (live `record.put`); a
-  refold rebuilds the record pointers but not the bodies if the table were lost. Register as "records durability is table-only".
+- R1.1 A redeploy preserves the Durable Object's SQLite data. **MET** (worker.js).
+- R1.2 Each message is safe to receive twice, judged at the row it changes (the store keeps no log; design part 6 §5).
+  **GAP(M)** — as built, the check for a repeated message reads the log (dedup by kind+body+actor); the store plan
+  (`process/research/store-cleanup-13dec/20-the-plan-to-the-rule.md`, step 2) moves it to the row.
+- R1.3 The store's tables are the record; a row is deleted when nothing refers to it; the store keeps no log and is not
+  backed up: a lost store is refilled from GitHub and from the code (design part 6 §5, 14 Dec). **GAP(M)** — as built the
+  store keeps an event log, past versions of records and rows nothing refers to; the store plan, steps 1 to 4, removes them.
 
 ## Area 2 — Import / bring-up
 - R2.1 A documented bring-up leaves dashboard/next/statuses/anomalies/brief correct, or enumerates the companion feeds required.
@@ -24,7 +27,8 @@ test where one exists.
   after a bring-up by ARCH (`plan set`/`charter set`/`sessions --from`, ARCH rule 5) — the documented re-set path (see the
   bring-up checklist below). **Test:** views.test "R2.1/R6.3/R9.1 bring-up round-trip" (a bare import is honest-but-degraded;
   the re-set makes plan/charter/roles correct and quiets the anomalies) (#49).
-- R2.2 Import is re-runnable/idempotent; a changed fact 409s with "run reconcile". **MET** (migrate). Test: migrate tests.
+- R2.2 Import is re-runnable/idempotent. **MET** (migrate). Test: migrate tests. Its 409 message names `reconcile`, which
+  goes with the store's log (store plan).
 - R2.3 Import preserves time order; resilient to a writer key (no import key). **MET** — the writer-key 403 fallback (resend
   without `at`) is on main (PR 566).
 - R2.4 After import, anomalies must not report pre-import history the import can't resolve. **GAP(M)** — no import boundary;
@@ -113,8 +117,8 @@ to create). Design part 4 §10 / part 7; starting_texts/coordinator.md (keep the
 - R6.2 The build-plan/charter commands are reachable by a running role. **MET** — ARCH's starting text names `charter set`,
   `plan set`, `plan advance`, `scope widen` and `sessions`, and rule 5 instructs it to set and advance the plan (PR 569). This
   closes the orphaned-command gap that left the owner's purpose plan unsettable.
-- R6.3 Plan/charter survives import/cut-over. **MET by the re-set path** — store-only, not carried by import (R2.1); a
-  `/admin/rebuild` refold preserves them (they are in the event log); after a fresh bring-up ARCH re-sets them (rule 5). **Test:**
+- R6.3 Plan/charter survives import/cut-over. **MET by the re-set path** — store-only, not carried by import (R2.1);
+  after a fresh bring-up ARCH re-sets them (rule 5). **Test:**
   views.test "R2.1/R6.3/R9.1 bring-up round-trip" (the plan/charter re-set path) (#49).
 
 ## Area 7 — Conversion/completion confirmation
@@ -146,8 +150,8 @@ to create). Design part 4 §10 / part 7; starting_texts/coordinator.md (keep the
 - R10.1 Every view branch has a producer. **MET** — the owner's "Decision: Reuse the proven picker over the store records"
   (3 Dec): the never-produced work-selection kinds (`work.waiting`/`work.offered`/`work.taken`/`merge.refused`) and the state
   they fed (`waiting`/`offered`/`refusals`) are removed, and the service `next()` view no longer reads them (it names only the
-  conversions the store can see; the tool picks converted-module work). `notice.arrived`/`notify.done` are KEPT — they feed a
-  job's `notice_at`/`notify_done`, which the owed and merge-queue views read (used in tracking, so not dead by the owner's own
+  conversions the store can see; the tool picks converted-module work). `notice.arrived` is KEPT — it feeds a
+  job's `notice_at`, which the owed and merge-queue views read (not `notify.done`) (used in tracking, so not dead by the owner's own
   R10.1 condition). REDUCER_VERSION 5→6 (refold; the removed kinds were never produced, so the refold's meaning is unchanged).
   **Test:** nextjob-service.test (the real picker, conversion + refactor + charter-hold), views.test "next". (#50)
 - R10.2 The two scope systems are reconciled. **MET** — the round-record scope stays the one scope axis (scopeOf → workOf); the
