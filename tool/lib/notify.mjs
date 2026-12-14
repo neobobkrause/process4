@@ -411,6 +411,7 @@ export function mergeNotices(ctx, n, pr, { sides = null, stored = null } = {}) {
   const untold = new Set();
   let mayTell = null;
   let isConverted = null;
+  let left = [];
   try {
     // Both products are written out first. Which modules the merge changed is read from the module lists and the
     // changed file names alone; only when one changed, or an item's meaning was named or declared, is the code read: the
@@ -422,6 +423,8 @@ export function mergeNotices(ctx, n, pr, { sides = null, stored = null } = {}) {
     const dirA = sides?.dirA ?? out(after);
     const treeB = loadTree(dirB), treeA = loadTree(dirA);
     times.mark('both sides written out');
+    // the modules the merge took out of the module list (the merge record names them: the store deletes what it holds of them)
+    left = treeB.modules.map((m) => m.id).filter((id) => !treeA.modules.some((m) => m.id === id));
     tranche = treeA.cfg.tranche_branch;
     // The told modules that may have had their conversion are looked at one by one; one with no merged conversion is
     // left untold too.
@@ -566,7 +569,7 @@ export function mergeNotices(ctx, n, pr, { sides = null, stored = null } = {}) {
     if (base) rmSync(base, { recursive: true, force: true });
     times.mark('who is told settled');
   }
-  return { told, tranche, prs, conversion: null, answers, states };
+  return { told, tranche, prs, conversion: null, answers, states, left };
 }
 
 /**

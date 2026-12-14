@@ -147,6 +147,24 @@ test('a merge with its notices is one request: recorded whole, sent again a dupl
   assert.deepEqual((await get('/notices')).notices, []);
   assert.equal((await go('/events', { key: 'old-notice', kind: 'notice.arrived', body: { module: 'orders', provider: 'dates', pr: 7 } })).status, 410);
 });
+test('a merge that takes a module out of the module list deletes, in its one request, its uses rows, interface records, notices to it and its row', async () => {
+  const P = 'merge-left';
+  const c = w(P);
+  const go = (path, body) => fetch(`${svc.url}/p/${P}${path}`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.writer}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json());
+  const get = (path) => fetch(`${svc.url}/p/${P}${path}`, { headers: { authorization: `Bearer ${svc.keys.reader}` } }).then((x) => x.json());
+  await c.append('module.declared', { modules: [{ name: 'dates', order: 1, converted: true }, { name: 'old', order: 2, converted: true, uses: ['dates'] }] });
+  await go('/uses/put', { module: 'old', line: '', put: [{ key: 'k1', k: 'use', v: { provider: 'dates', item: 'parseDay', where: [] } }] });
+  await go('/iface/put', { module: 'old', line: '', record: { show: { kind: 'function' } } });
+  await c.append('job.opened', { pr: 7, module: 'dates' });
+  await go('/merge', { key: 'merge:7:dates:a', pr: 7, module: 'dates', line: 'job/dates.7', notices: [{ module: 'old', provider: 'dates', items: ['parseDay'], line: 'parseDay' }] });
+  assert.deepEqual([(await get('/notices')).notices.length, (await get('/uses/users?names=dates')).rows.length, (await get('/iface?module=old')).none], [1, 1, undefined]);
+  await c.append('job.opened', { pr: 9, module: 'dates' });
+  const m = await go('/merge', { key: 'merge:9:dates', pr: 9, module: 'dates', line: 'job/dates.9', notices: [], left: ['old'] });
+  assert.equal(m.duplicate, false);
+  const s = await get('/state');
+  assert.deepEqual([Object.keys(s.modules), (await get('/notices')).notices, (await get('/iface?module=old')).none, (await get('/uses/users?names=dates')).rows], [['dates'], [], true, []]);
+});
+
 test('clock: the object stamps time; a writer may not give one; an import key may (a replay)', async () => {
   const before = Date.now();
   const a = await w('clock').append('slots.set', { number: 2 });

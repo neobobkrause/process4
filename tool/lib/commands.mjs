@@ -1035,7 +1035,7 @@ function mergeWithNotices(ctx, cfg, pr, worked, did) {
   const { product } = base(cfg);
   let r;
   try {
-    r = (ctx.serviceCall || syncCall)(cfg, `/p/${product}/merge`, { method: 'POST', body: { key: `merge.recorded:${n}:${module}`, pr: n, module, line: pr.head.ref, notices } });
+    r = (ctx.serviceCall || syncCall)(cfg, `/p/${product}/merge`, { method: 'POST', body: { key: `merge.recorded:${n}:${module}`, pr: n, module, line: pr.head.ref, notices, left: worked.left || [] } });
   } catch (e) { throw notRecorded(`the merge of pull request ${n} and its notice`, e, did); }
   for (const p of r?.notices || []) {
     const t = worked.told.find((x) => x.module === p.module);

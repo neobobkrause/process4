@@ -6,9 +6,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { initial, apply, repeated, validate } from '../../service/src/reducer.mjs';
 import { USES_CAPS, buildStates } from '../../service/src/views.mjs';
-import { useTablesInit, usesClose, usesHeld, usesMerge, usesOf, usesPut, usesUsers } from '../../service/src/useskeys.mjs';
+import { useTablesInit, usesClose, usesGone, usesHeld, usesMerge, usesOf, usesPut, usesUsers } from '../../service/src/useskeys.mjs';
 import { jobNoticesQuery, noticesQuery } from '../../service/src/notices.mjs';
-import { ifaceClose, ifaceMerge, ifacePut, ifaceQuery } from '../../service/src/iface.mjs';
+import { ifaceClose, ifaceGone, ifaceMerge, ifacePut, ifaceQuery } from '../../service/src/iface.mjs';
 
 const AT = '2026-12-06T00:00:00Z';
 
@@ -38,11 +38,12 @@ export function memoryStore({ product = 'proddy' } = {}) {
     // the merge and its notices, one request, as the worker answers it (worker.js mergeRecord)
     if (method === 'POST' && route === '/merge') {
       posted.push({ route, body });
-      const ev = { key: body.key, kind: 'merge.recorded', actor: null, body: { pr: body.pr, module: body.module, notices: body.notices || [] } };
+      const ev = { key: body.key, kind: 'merge.recorded', actor: null, body: { pr: body.pr, module: body.module, notices: body.notices || [], ...(body.left?.length ? { left: body.left } : {}) } };
       validate(ev.kind, ev.body);
       if (repeated(st.s, ev)) return { seq: st.s.seq, duplicate: true, notices: [] };
       take({ ...ev, seq: st.s.seq + 1, at: AT });
       if (body.line) { usesMerge(q, { line: body.line }); ifaceMerge(q, body.module, body.line); }
+      for (const m of ev.body.left || []) { usesGone(q, m); ifaceGone(q, m); }
       return { seq: st.s.seq, duplicate: false, notices: (body.notices || []).map((n) => ({ module: n.module, job: st.s.notices[`${n.module}|${n.provider}|${body.pr}`]?.job ?? null })) };
     }
     if (method === 'GET' && route === '/notices') { reads.push(`${method} ${route}${url.search}`); return noticesQuery(st.s, { module: p.module || null, job: p.job || null, waiting: p.waiting === 'on' }); }
@@ -96,8 +97,7 @@ export function memoryStore({ product = 'proddy' } = {}) {
     throw new Error(`fake service: no ${method} ${path}`);
   };
   const tables = () => ({
-    rows: q("SELECT module, line, key, kind, data FROM use_rows WHERE key <> '' ORDER BY module, line, key").map((r) => ({ ...r, data: r.data == null ? null : JSON.parse(r.data) })),
-    names: q('SELECT name, item, module, key FROM use_names ORDER BY name, item, module, key'),
+    rows: q("SELECT module, line, key, kind, data FROM use_rows WHERE key <> '' AND n = 0 ORDER BY module, line, key").map((r) => ({ ...r, data: r.data == null ? null : JSON.parse(r.data) })),
     held: Object.entries(usesHeld(q).lines).flatMap(([line, ms]) => Object.keys(ms).map((module) => ({ line, module }))),
   });
   return { call, posted, sent, reads, calls, o, q, tables, get log() { return taken; }, get s() { return st.s; } };

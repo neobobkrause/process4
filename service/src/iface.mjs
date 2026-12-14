@@ -38,6 +38,11 @@ export function ifaceMerge(q, module, line) {
   q("UPDATE iface SET line = '', changed = NULL WHERE module = ? AND line = ?", module, line);
 }
 
+/** A module that left the module list (POST /merge): its records go. */
+export function ifaceGone(q, module) {
+  if (has(q)) q('DELETE FROM iface WHERE module = ?', module);
+}
+
 /** At a close of `line` unmerged: its rows go. */
 export function ifaceClose(q, line) {
   if (has(q) && line) q('DELETE FROM iface WHERE line = ?', line);

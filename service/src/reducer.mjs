@@ -446,7 +446,8 @@ export function validate(kind, b) {
     case 'job.kind': req(b.pr != null && typeof b.kind === 'string', 'job.kind: {pr, kind}'); break;
     case 'job.starter': req(b.pr != null, 'job.starter: {pr, started_by}'); break;
     case 'job.mergedby': req(b.pr != null, 'job.mergedby: {pr, by}'); break;
-    case 'merge.recorded': req(b.pr != null && typeof b.module === 'string', 'merge.recorded: {pr, module, notices: [...]}'); noticesValid(b.notices ?? []); break;
+    case 'merge.recorded': req(b.pr != null && typeof b.module === 'string', 'merge.recorded: {pr, module, notices: [...], left?: [modules]}'); noticesValid(b.notices ?? []);
+      req(b.left == null || (Array.isArray(b.left) && b.left.length <= 5000 && b.left.every((m) => typeof m === 'string' && /^[a-z0-9-]{1,100}$/.test(m))), 'merge.recorded left: the modules that left the module list'); break;
     case 'notice.dealt': case 'notice.failed': answerValid(kind, b); break;
     case 'job.ready': req(b.pr != null, 'job.ready: {pr}'); break;
     case 'job.head': req(b.pr != null && typeof b.head === 'string' && HEX.test(b.head), 'job.head: {pr, head: <commit>}'); break;
@@ -829,6 +830,9 @@ export function apply(s, ev) {
       const j = job(s, b.pr);
       if (!j) break;
       merged(s, ev, j, b.notices || []);
+      // the modules the merge took out of the module list: their notices and their row go (their uses and interface records
+      // go in the same request: worker.js mergeRecord)
+      for (const m of b.left || []) { drop(s, Object.values(s.notices).filter((n) => n.module === m)); delete s.modules[m]; }
       break;
     }
     case 'job.closed': {
