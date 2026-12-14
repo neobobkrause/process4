@@ -3502,9 +3502,9 @@
       "path": "process/research/README.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 1724,
+      "bytes": 1933,
       "header": null,
-      "lines": 23,
+      "lines": 25,
       "last_section": null,
       "homes": [
         {
@@ -3548,8 +3548,13 @@
           "key": "process/research/README.md§the process s own gates and tests research"
         },
         {
-          "subject": "**Before 30 November** — `research-early-archive.md`: the dated batches",
+          "subject": "**The notification build against his rules (14 Dec)**",
           "line": 23,
+          "key": "process/research/README.md§the notification build against his rules 14 dec"
+        },
+        {
+          "subject": "**Before 30 November** — `research-early-archive.md`: the dated batches",
+          "line": 25,
           "key": "process/research/README.md§before 30 november research early archive md the"
         }
       ]
