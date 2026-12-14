@@ -663,6 +663,9 @@ export function repeated(s, ev, held = {}) {
     // (a job whose row went at its end is read as its module's row keeps it: endJobRow)
     const j = job(s, b.pr) || endedJob(s, b.pr);
     if (!j) {
+      // a job released at its end that its module no longer keeps whole: its pull request and end are kept (releasedJob), and
+      // no fact of it changes anything now (its row is gone, and it is neither the module's newest job nor its proof)
+      if (releasedJob(s, b.pr)) return true;
       if ((s.pre_opened[String(b.pr)] || []).some((e) => e.key === ev.key)) return true;
       return META.has(kind) && metaHeld(s.meta_queue[String(b.pr)], kind, b);
     }
@@ -678,7 +681,7 @@ export function repeated(s, ev, held = {}) {
         if (b.run) return j.tests.some((t) => t.run === b.run);
         return !!b.ran_at && j.tests.some((t) => t.ran_at === b.ran_at && t.passed === b.passed);
       case 'job.ready': return !!s.marks && (j.state !== 'open' || !!j.ready_at);
-      case 'job.head': return !!s.marks && (j.state !== 'open' || j.head === b.head);
+      case 'job.head': return !!s.marks && (j.state !== 'open' || j.head === b.head || (j.heads || []).includes(b.head));
       case 'job.blocked': {
         const at = keyTime(ev);
         if (j.blocked) return same(j.blocked.by, b.by) && j.blocked.why === (b.why || j.blocked.why) && (!at || j.blocked.at === at);
@@ -761,6 +764,8 @@ export function repeated(s, ev, held = {}) {
   }
 }
 // A job whose row went at its end, as its module keeps it (endJobRow): its pull request alone is known of it.
+/** A job released at its end: its module's row keeps its pull request and end state (`released`); null where none. */
+export const releasedJob = (s, pr) => { for (const m of Object.values(s.modules)) if (m.released?.[String(pr)]) return m.released[String(pr)]; return null; };
 export const endedJob = (s, pr) => { for (const m of Object.values(s.modules)) for (const x of m.ended || []) if (String(x.pr) === String(pr)) return x; return null; };
 const META = new Set(['job.kind', 'job.starter', 'job.mergedby', 'job.session']);
 // metadata queued for a job not yet opened
@@ -789,6 +794,7 @@ export function apply(s, ev) {
   s.last_at = at;
   // A fact of a job whose row went at its end (its module keeps it: endJobRow) is taken by that row, put back for it: a late
   // run (an import's standing pass), a close found to have changed nothing; released again below where nothing is owed.
+  if (kind.startsWith('job.') && !s.jobs[String(b.pr)] && !endedJob(s, b.pr) && releasedJob(s, b.pr)) return s; // (repeated)
   const back = kind.startsWith('job.') && !s.jobs[String(b.pr)] ? endedJob(s, b.pr) : null;
   if (back) { s.jobs[String(b.pr)] = back; const m = s.modules[back.module]; m.ended = m.ended.filter((x) => x !== back); }
   switch (kind) {
@@ -828,6 +834,7 @@ export function apply(s, ev) {
           if (prev.signal_at) next.signal_at = prev.signal_at;
           if (prev.signal_key) next.signal_key = prev.signal_key;
           if (prev.ended) next.ended = prev.ended;
+          if (prev.released) next.released = prev.released;
         } else {
           next.build_state = converted ? 'needs-work' : 'needs-conversion';
           next.own_fail_count = 0; next.reentry_pending = false; next.notice_open = false;
@@ -964,7 +971,8 @@ export function apply(s, ev) {
       if (!j) { queuePre(s, ev); break; }
       if (j.state !== 'open') break; // an ended job's mark or head changes nothing
       if (kind === 'job.ready') { if (j.ready_at) break; j.ready_at = at; }
-      else { if (j.head === b.head) break; j.head = b.head; j.head_at = at; }
+      // a head the job had already (a late fact for an older commit) does not take it back: the heads it took are kept
+      else { if (j.head === b.head || (j.heads || []).includes(b.head)) break; if (j.head) j.heads = [...(j.heads || []), j.head]; j.head = b.head; j.head_at = at; }
       if (marksOn(s, j) && s.modules[j.module]) routeStep(s, j.module, kind, b, markCond(s, j), ev, b.pr);
       break;
     }
@@ -1251,6 +1259,9 @@ function endJobRow(s, j, { counted = false } = {}) {
       merged_at: j.merged_at ?? null, closed_at: j.closed_at ?? null, ...(j.nothing_to_change ? { nothing_to_change: true } : {}), ...(j.carried ? { carried: j.carried } : {}) };
     const all = [...(m.ended || []).filter((x) => String(x.pr) !== String(j.pr)), kept].sort((a, b) => (ms(b.opened.at) - ms(a.opened.at)) || (Number(b.pr) - Number(a.pr)));
     m.ended = [...new Set([all[0], all.find((x) => !(x.state === 'closed' && x.nothing_to_change))].filter(Boolean))];
+    // a job no longer kept whole: its pull request and end, so a fact of it sent again (an older tool's reconcile, an import
+    // into a store not empty) is known (repeated)
+    for (const x of all) if (!m.ended.includes(x)) m.released = { ...(m.released || {}), [String(x.pr)]: x.state };
   }
   delete s.jobs[String(j.pr)];
   if (counted) return;

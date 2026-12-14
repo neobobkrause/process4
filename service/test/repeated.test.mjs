@@ -49,3 +49,40 @@ test('on workerd: a job opening sent again for a merged pull request, under anot
   const w2 = await c.writeRecord('round', { round: 1 });
   assert.deepEqual([w2.duplicate, w2.seq], [true, w1.seq]);
 });
+
+test('a job released at its end that its module keeps no more: its opening and merge sent again (an older tool\'s reconcile) are duplicates; nothing reopens', () => {
+  let n = 0;
+  const ev = (kind, body) => ({ seq: ++n, at: new Date(Date.UTC(2026, 11, 14, 10, n)).toISOString(), key: `k${n}`, kind, body, actor: null });
+  const s = R.initial();
+  const take = (kind, body) => { const e = ev(kind, body); if (!R.repeated(s, e)) R.apply(s, e); };
+  take('module.declared', { modules: [{ name: 'orders', order: 1, converted: true }] });
+  for (const pr of [1, 2, 3, 4]) { take('job.opened', { pr, module: 'orders' }); take('job.merged', { pr }); take('notify.done', { pr }); }
+  assert.deepEqual(s.jobs, {});
+  assert.deepEqual(s.modules.orders.ended.map((x) => x.pr), [4]);
+  assert.deepEqual(s.modules.orders.released, { 1: 'merged', 2: 'merged', 3: 'merged' });
+  const seq = s.seq;
+  for (const [kind, body] of [['job.opened', { pr: 1, module: 'orders' }], ['job.merged', { pr: 1 }], ['job.tests', { pr: 2, passed: true, run: 'late-0001' }], ['job.closed', { pr: 3, nothing_to_change: true }]]) {
+    assert.equal(R.repeated(s, ev(kind, body)), true, kind);
+  }
+  R.apply(s, ev('job.opened', { pr: 1, module: 'orders' })); // applied anyway, it changes nothing
+  assert.deepEqual([s.jobs['1'], s.notices_owed['1'], s.modules.orders.build_state], [undefined, undefined, s.modules.orders.build_state]);
+  assert.ok(s.seq > seq);
+});
+
+test('a late head for a commit the job had before is a duplicate: the head, and the pass at it, stand', () => {
+  let n = 0;
+  const ev = (kind, body) => ({ seq: ++n, at: new Date(Date.UTC(2026, 11, 14, 10, n)).toISOString(), key: `k${n}`, kind, body, actor: null });
+  const s = R.initial();
+  const take = (kind, body) => { const e = ev(kind, body); if (!R.repeated(s, e)) R.apply(s, e); };
+  const A = 'a'.repeat(40); const B = 'b'.repeat(40);
+  take('module.declared', { modules: [{ name: 'orders', order: 1, converted: true }] });
+  take('job.opened', { pr: 9, module: 'orders' });
+  take('job.head', { pr: 9, head: A });
+  take('job.head', { pr: 9, head: B });
+  take('job.ready', { pr: 9 });
+  take('job.tests', { pr: 9, passed: true, run: 'run-at-b' });
+  const state = s.modules.orders.build_state;
+  assert.equal(R.repeated(s, ev('job.head', { pr: 9, head: A })), true);
+  R.apply(s, ev('job.head', { pr: 9, head: A }));
+  assert.deepEqual([s.jobs['9'].head, s.modules.orders.build_state], [B, state]);
+});
