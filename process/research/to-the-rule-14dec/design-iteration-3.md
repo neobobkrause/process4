@@ -162,7 +162,7 @@ A pull request closed outside the tool is recorded by `close`, which finds it cl
   short starting text; ARCH starts one at a hand-out where such a module waits and a slot is free. It asks the tool
   for a module to check. The store, in one step and not while the stop stands, gives it the earliest told module
   whose only work is notices, that has no open job and is held by no check session, and writes the session on that
-  module's notice rows; where an earlier module waits for a job it answers "none", so the session ends and its slot
+  module's notice rows; where an earlier module waits for a job it can be given now (not frozen, the stop not standing) it answers "none", so the session ends and its slot
   goes to that module (9). A frozen module is checked too: a check changes no code, so it cannot reopen a round; the
   job a failed check makes waits, as the freeze requires (3). The session then takes in the newest shared code, as `p4 test` does (again
   where the store's rows describe a newer commit; where a merge is not yet recorded it says which, for ARCH to
@@ -231,7 +231,8 @@ Once. Before the stop: ARCH writes, as a requirement in the module's file, each 
 1. *With the present tool:* the records, and the flaws in the waiting-work record, are read out of the old store.
 2. *civicsmith moves to the new version*, its settings naming a new, empty store.
 3. *The fill*, before anything reads the new store: the module rows from the module list; converted, with a merge
-   row for each conversion the open tranche merged (a drop reads them), and the open job pull requests with their
+   row for each conversion the open tranche merged (a drop reads them), each carrying the round it merged in, so
+   none counts toward the present round's freeze or account, and the open job pull requests with their
    kind, the work handed out and their last run, read from GitHub this once (37); every module's uses and interface
    rows worked out from the code at the tip, and each open job's branch rows from its head; requirement rows from the
    files at the tip; flaw rows and the other records from step 1; the round, purposes, slots and stop entered by
@@ -309,6 +310,9 @@ module that waits for a job, and the slot it leaves is handed out; frozen module
 a full round names the open jobs it told; the fill reads the open jobs' kind, work and last run; a dead job's
 replacement is written on its row; the drop deletes its own merge row; the two recorded decisions the document
 departs from are named.
+
+*Of its seventh draft:* a check session yields only to an earlier module that can be given a job now; the fill's
+conversion merge rows carry their own rounds.
 
 *Of its fourth draft:* the drop's pull request marks unmet what the tranche had marked met and main does not; every merge, the tranche's merge into main
 among them, is compared with the commit the rows describe, so a change on main the tranche never took in is read and
