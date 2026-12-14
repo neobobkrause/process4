@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29150,
+      "bytes": 29144,
       "header": {
         "lines": 70,
         "last": "4. The commands"
@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24562,
+      "bytes": 24560,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
