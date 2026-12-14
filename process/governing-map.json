@@ -2060,9 +2060,9 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5832,
+      "bytes": 5923,
       "header": null,
-      "lines": 74,
+      "lines": 75,
       "last_section": null,
       "homes": [
         {
@@ -2409,6 +2409,11 @@
           "subject": "How a store is used: a database, its",
           "line": 74,
           "key": "process/decisions-index.md§how a store is used a database its"
+        },
+        {
+          "subject": "Special-purpose rounds send no notices; one full round",
+          "line": 75,
+          "key": "process/decisions-index.md§special purpose rounds send no notices one full"
         }
       ]
     },
@@ -2803,6 +2808,22 @@
           "subject": "The design document carries no history",
           "line": 1,
           "key": "The design document carries no history"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/no-notice-rounds.md",
+      "group": "record",
+      "kind": "subject",
+      "bytes": 2498,
+      "header": null,
+      "lines": 26,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Special-purpose rounds send no notices; one full round follows",
+          "line": 1,
+          "key": "Special-purpose rounds send no notices; one full round follows"
         }
       ]
     },
