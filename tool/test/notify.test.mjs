@@ -245,13 +245,21 @@ test('under a purpose set to send no notices notify tells no one: no notice, set
     mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
     const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
     const comments = gh.s.comments.length;
+    const calls = svc.calls.length;
     assert.equal(notifyCmd(ctx, 7), 0);
-    return { svc, gh, out, comments };
+    return { svc, gh, out, comments, gets: svc.calls.slice(calls).filter((c) => c.startsWith('GET')).map((c) => c.replace(/\?.*/, '')) };
   };
   const told = run(false);
-  const { svc, gh, out, comments } = run(true);
+  const { svc, gh, out, comments, gets } = run(true);
   assert.equal(svc.s.charter.notices, 'none');
   assert.match(out.join('\n'), /the current purpose sends no notices: pull request 7 tells no one/);
+  // who is told is not worked out: the store is asked for the charter, and no uses rows, build states or reasons; the last
+  // two reads are the closing line's on notices of earlier merges waiting to be tried, as on every run. No changed item,
+  // user or notice is said. The told run asks the same /next once, then the rest as before.
+  assert.deepEqual(gets, ['GET /p/proddy/next', 'GET /p/proddy/uses', 'GET /p/proddy/records']);
+  assert.doesNotMatch(out.join('\n'), /uses of|changed item|told|the reader/);
+  assert.equal(told.gets.filter((c) => c === 'GET /p/proddy/next').length, 1);
+  assert.ok(told.gets.some((c) => c.startsWith('GET /p/proddy/uses')));
   assert.deepEqual(svc.sent.filter((e) => /^notice\./.test(e.kind)), []);
   assert.equal(svc.call(null, '/p/proddy/records')['waiting-work'], undefined);
   assert.equal(gh.s.comments.length, comments, 'nothing is written on GitHub');
