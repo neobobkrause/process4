@@ -171,9 +171,9 @@ fix not taken in), those changes are read and told. The commit the rows describe
 which the next tranche starts; the merge rows and the flaw rows fixed or set aside are deleted. **A drop**
 (22), after the report, is the merge of the drop's pull request into the tranche branch, as today; it is recorded
 like any merge, from its own commit, so the rows of every module it changes are worked out again and the
-requirement rows and module rows read again there. The drop's pull request, as the tool makes it, takes main's
-"met" marks for the requirements the tranche had marked met, so the files stay true of the code and the rows follow
-them. It writes no notice and runs no test. Its step also marks
+requirement rows and module rows read again there. The drop's pull request, as the tool makes it, marks unmet every
+requirement the tranche had marked met that main does not hold as met (one the tranche itself added among them), so
+the files stay true of the code and the rows follow them. It writes no notice and runs no test. Its step also marks
 unconverted each module a merge row of the tranche converted, marks open again each flaw the tranche fixed, closes
 the tranche's jobs, and deletes its notices and merge rows.
 
@@ -276,7 +276,7 @@ changes; merges are recorded before the purpose changes; a drop and a tranche's 
 merges from their own commits; the fill sets the commit the rows describe; `p4 test` stops, saying
 so, where a merge is not yet recorded.
 
-*Of its fourth draft:* the drop's pull request takes main's "met" marks; every merge, the tranche's merge into main
+*Of its fourth draft:* the drop's pull request marks unmet what the tranche had marked met and main does not; every merge, the tranche's merge into main
 among them, is compared with the commit the rows describe, so a change on main the tranche never took in is read and
 told; a push's rows and the commit it took in are one request.
 
