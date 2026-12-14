@@ -604,7 +604,7 @@
       "path": "design/00b-words-used.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7280,
+      "bytes": 7279,
       "header": {
         "lines": 52,
         "last": "6. Words used"
@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24560,
+      "bytes": 24334,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -735,7 +735,7 @@
       "path": "design/02b-slots-and-other-changes.md",
       "group": "design",
       "kind": "section",
-      "bytes": 2606,
+      "bytes": 2563,
       "header": {
         "lines": 20,
         "last": "9. Changes that are not a job's"
@@ -759,12 +759,12 @@
       "path": "design/02e-notice-internals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7489,
+      "bytes": 6975,
       "header": {
-        "lines": 31,
+        "lines": 30,
         "last": "10. The notice: how the tool finds the change"
       },
-      "lines": 31,
+      "lines": 30,
       "last_section": "10. The notice: how the tool finds the change",
       "homes": [
         {
@@ -778,7 +778,7 @@
       "path": "design/03-tranche-rounds-walks-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 4236,
+      "bytes": 4223,
       "header": {
         "lines": 34,
         "last": "3. The walks"
@@ -802,7 +802,7 @@
       "path": "design/03b-the-tranche-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6706,
+      "bytes": 6692,
       "header": {
         "lines": 46,
         "last": "8. Support beyond the process"
@@ -846,7 +846,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 13042,
+      "bytes": 12807,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -861,17 +861,17 @@
         },
         {
           "subject": "8. Messages",
-          "line": 34,
+          "line": 33,
           "key": "04§8"
         },
         {
           "subject": "10. When something goes wrong",
-          "line": 40,
+          "line": 39,
           "key": "04§10"
         },
         {
           "subject": "11. Smaller rules a session needs",
-          "line": 50,
+          "line": 49,
           "key": "04§11"
         }
       ]
@@ -880,7 +880,7 @@
       "path": "design/04b-roles-and-refresh.md",
       "group": "design",
       "kind": "section",
-      "bytes": 10370,
+      "bytes": 10366,
       "header": {
         "lines": 79,
         "last": "9. What the owner can see"
@@ -1015,7 +1015,7 @@
       "path": "design/06-rules-permissions-and-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3795,
+      "bytes": 3759,
       "header": {
         "lines": 30,
         "last": "6. A process fault"
@@ -1068,7 +1068,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5447,
+      "bytes": 5440,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1106,7 +1106,7 @@
       "path": "design/06e-process4-develops-itself.md",
       "group": "design",
       "kind": "section",
-      "bytes": 4738,
+      "bytes": 3788,
       "header": {
         "lines": 17,
         "last": "8. Process4 develops itself"
@@ -1125,7 +1125,7 @@
       "path": "design/07-harness-claude-code.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6003,
+      "bytes": 5992,
       "header": {
         "lines": 50,
         "last": "2. Reading, as measured"
@@ -1178,7 +1178,7 @@
       "path": "design/08-harness-codex.md",
       "group": "design",
       "kind": "section",
-      "bytes": 4469,
+      "bytes": 4466,
       "header": {
         "lines": 52,
         "last": "3. What the owner fills"
@@ -1207,7 +1207,7 @@
       "path": "design/09-hosting-cloudflare.md",
       "group": "design",
       "kind": "section",
-      "bytes": 2075,
+      "bytes": 2067,
       "header": {
         "lines": 28,
         "last": "3. Not known"
@@ -1236,7 +1236,7 @@
       "path": "design/10-open-and-unproven.md",
       "group": "design",
       "kind": "section",
-      "bytes": 11142,
+      "bytes": 11125,
       "header": {
         "lines": 103,
         "last": "6. Risks with no trial"
@@ -3506,9 +3506,9 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 23104,
+      "bytes": 24653,
       "header": null,
-      "lines": 216,
+      "lines": 232,
       "last_section": null,
       "homes": [
         {

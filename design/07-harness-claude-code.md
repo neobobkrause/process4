@@ -35,7 +35,7 @@ Everything in this part is specific to Claude Code.
 | Model and effort passed on | The starter names both when it starts a session. Not measured |
 | Planned replacement | The parent starts a fresh session and archives the old one |
 | The limit on depth | Eight. A session at depth eight cannot start a session or make a scheduled wake. A session reads its own depth with `get_session` (field `lineage`). A session made by a scheduled task has no parent, but starts with no repository and without the tools to start or message sessions, so it cannot hold a role |
-| The shared state | Not carried by the harness. It is on GitHub, or in the product's state service where its config names one (part 4, section 4) |
+| The shared state | Not carried by the harness: the product's state service; for Process4's own repository, GitHub (part 4, section 4) |
 | Connecting the harness to GitHub | The owner connects his GitHub to Claude and installs Claude's GitHub App on the repository |
 | A session's browser | A browser on the session's own machine. |
 | A session's copy of the process | A plain clone of the process's public repository into a folder outside the session's working files. Sessions run with full rights, so the file system does not stop a write to it; that no session edits it is held by text |

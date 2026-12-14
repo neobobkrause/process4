@@ -3,54 +3,62 @@
 **The rule as it now stands.** The notice's rules are in design part 2, section 7; these are the owner's decisions on them.
 
 1. **Who uses what** is worked out by the tool from each module's code and tests, kept to the coding standard (S1 to S13,
-   R1 to R22 and the type checker's settings, build text 2c), and recorded in the module's uses file at every push of its
-   jobs and in every change ARCH makes to it. Who is told is a lookup of the changed items in the later modules' uses
-   files, directly or through a middle module that passes the item on. A place outside the standard is told of a change of a
-   module it names; one naming none, as `^` or `*`, only until its module's conversion has merged, whenever that was
-   (decision 2-C phased per module, 7 December 2026; B, 12 December); a place, and an order fault, hear only of a change to an
-   item of the provider, save a place reading its files by path or starting its program (7 December 2026); a module with no uses file yet, of every change of an earlier module it imports. A module's first job under the standard is its conversion. Whether each facility of Node
+   R1 to R22 and the type checker's settings, build text 2c), and recorded in the store as the module's uses set: for a job's
+   branch at each push, and for the module's code at each merge that changes it. Who is told is a lookup of the changed
+   items in the later modules' uses sets and the open jobs' branch uses, directly or through a middle module that passes
+   the item on. A place outside the standard is told of a change of a module it names; one naming none, as `^` or `*`,
+   is not recorded and tells no one (requirement 23 of his reference document, which the design of 14 December follows;
+   before it, such a place was told until its module's conversion had merged: decision 2-C phased per module, 7 December
+   2026; B, 12 December); a place, and an order fault, hear only of a change to an item of the provider, save a place
+   reading its files by path or starting its program (7 December 2026). A module's first job under the standard is its conversion. Whether each facility of Node
    and workerd stays inside the program or reaches outside it is fixed in the tool; ARCH names the product's boundary
    modules and classifies the packages it uses, in its facility list. This replaces the rule that the
    tool infers uses from plain code and that no list is kept by hand (design part 2, section 7, rule 1), and retires
    decision 3B (below): no module is told only because the tool cannot follow it.
-   A uses file names the tool version that wrote it, as information only. It is rewritten only when its module's own
-   code or tests change, or when the module list moves items into or out of it; never because the Process4 version or
-   the facility list changed. Every version of the tool reads uses files written by earlier versions as their version
-   meant them. The tool's notes on Node features it does not know are not kept in the file (the owner's decision of 26
+   A uses set is worked out again only when its module's own code or tests change, or when the module list moves items
+   into or out of it, never because the Process4 version or the facility list changed (26 November 2026). The
+   design of 14 December follows this; a later change to the process that made the stored sets unusable is dealt with
+   then (his words of 14 December 2026, below). The tool's notes on Node
+   features it does not know are not kept in the set (the owner's decision of 26
    November 2026), nor is a place of any rule that stands only on such a gap; and such a gap never makes the check refuse
    a module's code: it is "cannot tell" (decision H of 27 November 2026). A place outside the standard under R14, which concerns only facilities of Node, workerd, the language and
-   packages, refers to no product module and tells no one, in any file, older ones included; except a use of a bare name
-   the tool cannot resolve, which may be the product's own package, and, in an older file, a place waiting on ARCH's
-   facility list, which are read as written (the owner's decision A of 26 November 2026).
+   packages, refers to no product module and tells no one, in any set; except a use of a bare name the tool cannot resolve,
+   which may be the product's own package, and a place waiting on ARCH's facility list, which are read as written (the owner's decision A of 26 November 2026).
 2. **What changed** is each item's means, worked out before and after the merge: its stated types, expanded through every
    type they name; its named types and read-only arguments; and, from its code over a closure that follows calls and data
    within the module, the errors that can leave it, plain data or a class instance, `this`, the arguments it writes into,
    the channels and settings it reads or writes, and whether it answers at once or later. Only a change of its stated
    types or bounds tells: what it accepts and hands back, expanded, with its members, plain data or a class instance and
-   `this`; a started program's start arguments and output streams (its interface); a changed marked bound line; and a new
-   type error. The errors that can leave it, a value within its stated type, its other channels and settings, the
+   `this`; a started program's start arguments and output streams (its interface); and a changed marked bound line;
+   a type error inside its code does not (point 3). The errors that can leave it, a value within its stated type, its other channels and settings, the
    arguments it writes into and what its tests need are listed but tell no one, nor does one taken in from a provider.
-   So does an item whose meaning ARCH names in the work it places, or the job declares in its pull request: ARCH, the
+   So does an item whose meaning ARCH names in the work it places, or the job declares with the tool: ARCH, the
    lanes behind its requirements, and the job are how a change no type or bound shows reaches its users. Whether an item
    still gives the same answers is not asked; an accidental change of meaning is a bug in the provider, caught first by
    its own tests.
-3. **Describing is not changing; a changed type tells the users it breaks.** An item's first means, at its conversion,
-   tells no one; nor does a new item. This carries decision 2 of 25 November (an unknown kind becoming known tells no one)
-   and its union case (decision 1B). A change to an item's stated types, accepting more or less included, tells a user
-   only where the user's own uses no longer type-check against the new types, as the type checker finds at the places its
-   uses file names (decision 1 of 7 December 2026); a changed bound line, a removal, and a named or declared change tell
-   every user of the item.
-   Where the job knows that an item the tool found changed has the same domain and range, it records that in its pull
-   request, with one line why, and that item tells no one; every other changed item, named or declared item, and module
-   told of any change is told as before. A told job that finds nothing to change closes and runs no test.
+3. **Describing is not changing; only a change to what is already offered tells.** An item's first means, at its
+   conversion, tells no one; nor does a new item. This carries decision 2 of 25 November (an unknown kind becoming known
+   tells no one) and its union case (decision 1B). Only a change to the interface of something a provider already offers
+   tells: a part removed or narrowed, a required member added, a changed bound line, a removal, and a meaning ARCH names
+   or a job declares; it tells the users whose use reaches the changed part. An addition (an optional parameter or member,
+   what an item accepts widened) tells no one, and a type error inside an item's code tells no one. No told module is
+   type-checked to spare it: what changed is read from the code of both sides at the merge (the owner's decision of 14
+   December 2026, `store-notice-design.md`, with requirement 24 of his reference document). This replaces decision 1 of
+   7 December 2026 (a changed type told only the users whose uses no longer type-check), the rule of 25 November that
+   accepting more tells (the words below), and the narrowing of 10 December below where it made an added parameter or
+   member tell.
+   Where the job knows that an item the tool found changed has the same domain and range, it records that with the tool,
+   with one line why, and that item tells no one; every other changed item, named or declared item, and module
+   told of any change is told as before. A job that finds nothing to change records that, naming the notices, which
+   are deleted with no test; not a whole-module notice, nor one whose check failed.
 4. **An item's name.** An item is named by its name within its module. Where two of a module's interface files export one
    name for two different things, each is an item of its own named `<file>:<name>`, the file as the module list writes it;
    the same thing exported again from a second file stays one item (decision 4B; build text 2b, section 6).
 5. **The reason printed.** A notice names each changed item the module uses, how it was found (its means, ARCH's work, the
-   job's declaration), the one-line why, and the places from the module's uses file: file, line, and for tests the test
+   job's declaration), the one-line why, and the places from the module's uses set: file, line, and for tests the test
    case's name.
-6. **A conversion's merge tells no one.** It changes no behaviour, so no user has anything to re-check; `notify` reads
-   nothing for it. An accidental change of behaviour is caught by the provider's own tests at its interface and by the
+6. **A conversion's merge tells no one.** It changes no behaviour, so no user has anything to re-check; its merge writes
+   no notice. An accidental change of behaviour is caught by the provider's own tests at its interface and by the
    walks (the owner's decision of 26 November 2026, replacing 2-B1 and its narrowing). **Before its conversion merges, a
    module is told of nothing,** by any point; its conversion works on the tranche's newest code, and its merge clears the
    notices already waiting for it (decision A of 27 November 2026).
@@ -60,12 +68,12 @@
    install and update.
 
 8. **Told only where the part used changed** (7 December 2026, replacing the retest rule of 14 November that design
-   part 2 §7 opened with). A user is told only when the part of a provider item it uses changed, as its uses file records
-   it; where the file records the whole value as used, any change to it is such a change. A missed use is fixed by making
+   part 2 §7 opened with). A user is told only when the part of a provider item it uses changed, as its uses set records
+   it; where the set records the whole value as used, any change to it is such a change. A missed use is fixed by making
    the uses data load-bearingly accurate (the coding standard, rigorous upkeep), never by telling extra modules; each way
    the reader cannot follow a use is studied and mitigated; a missed use that slips through is caught by tests or other
    means already run, adding no test, gate, review or stop. Open, with PROCESS, each brought to the owner as a change: the
-   part a use touches in the uses file, and the catching route (point 3: item 1, decision 2-C).
+   part a use touches in the uses set, and the catching route (point 3: item 1, decision 2-C).
 
 Retired: decision 3B of 25 November (a user the tool cannot follow fully told only where its files name the entry), and
 the rule it narrowed, that such a user is told of every change that tells any user; both rested on inferring uses.
@@ -92,7 +100,10 @@ save users that hand the function on or build its kind; B a narrowing tells only
 The owner chose B where it can legitimately be expected correct, otherwise A. PROCESS's reading, shown to him: for a
 stated type it can, since the verdict is the type checker's on the user's own code, a premise the design already rests
 on, and code that escapes the checker is a place outside the standard; for a bound line, which no checker reads, it
-cannot, and every user stays told. Unproven until built and measured on the proof with no new miss.
+cannot, and every user stays told. Replaced 14 Dec 2026 by his decision of that day (`store-notice-design.md`): his
+reference document's requirement 24 and his comment on the design page make an addition, and a type error inside an
+item, tell no one, and no told module is type-checked (`process/research/to-the-rule-14dec/design-iteration-3.md`,
+section 1, point 10).
 Items 6 and 7: the trial on process3-probes (26 Nov) found the facility list's first writing read as a change of the
 host's version, telling all six modules (a tool fault against the design), and that converting a product sends O(n²)
 notices by point 3 (1,596 in civicsmith's first pass of 8, about 20,700 over 204 modules). Options: for the first, 0 no
@@ -161,6 +172,10 @@ tool's notes on Node features it does not know are not kept in the file." — 26
 Then, on stored notes in older files still telling every earlier module (a tool fault: an R14 place was written as
 possibly referring to every earlier module), option A, such a place refers to no product module in any file: "Decision:
 A" — 26 November 2026, typed in PROCESS #19's session.
+On the same, in PROCESS #93's session, unmarked, when the fold of the 14 December design carried a re-reading of every set at a
+version move that changes how the tool reads code: "I want you to do what the design says. If the process is changed in
+the future in a way that renders the uses records in the store at that time unusable, then we'll deal with that at that
+time." — 14 December 2026.
 On a conversion's notices (in PROCESS #19's session, after PROCESS #19 explained that a conversion run in module order
 can only tell modules not yet converted, and that the tool had read conversions as changing items): "Decision: a
 conversion's merge tells no one." — 26 November 2026.
@@ -211,6 +226,7 @@ widened, a member dropped, made optional or read-only, a kind widened to `unknow
 a required parameter made optional, tells as before. A place reading files by path or starting a program hears of any change,
 as before. Measured: the reference product and the notice-proof product tell exactly as before (missed 16 and 15, unchanged);
 bundler's two functions, in their own before and after forms, are exempt; on civicsmith its notice still told 54 modules by
-the places that read files or start a program (671 lines, from 117 modules and 45,216). Design part 2 section 7, point 3. Notices already
-written for a merge are not withdrawn by the tool (the store's notices are append-only); ARCH clears them by hand.
+the places that read files or start a program (671 lines, from 117 modules and 45,216). Design part 2 section 7, point 3. A notice is deleted
+by a pass that covered it, a job's record, naming it, that nothing need change, or the store's own step (a drop, its
+module leaving the list, a whole-module notice replacing it) (`store-notice-design.md`).
 

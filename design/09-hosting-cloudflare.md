@@ -22,7 +22,7 @@ Everything in this part is specific to Cloudflare, the first hosting provider. S
 
 ## 3. Not known
 
-- How many external walkers the account bears.
-- Whether a deployment can be made from a session within the time a session can run one thing.
-- Whether the installer can place a release into an empty account. A development deployment does not use the installer.
-- What carries the owner's act of connecting an AI account to the development deployment (part 1, section 3), and how that stands with a deployment that holds no secrets.
+- How many external walkers the account bears; whether one call deletes a large store.
+- Whether a session can make a deployment within the time it can run one thing.
+- Whether the installer can place a release in an empty account. A development deployment does not use it.
+- What carries the owner's act of connecting an AI account to the development deployment, and how that stands with a deployment that holds no secrets.

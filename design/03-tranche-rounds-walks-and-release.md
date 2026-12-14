@@ -6,9 +6,9 @@ Part 3's other sections: 1, 4, 5, 6, 7 and 8 in `03b-`.
 
 ## 2. A round
 
-ARCH opens each round with the tool (no owner approval), which stamps the round's start and number; the end of a round is then a boundary the tool can act on, and the owner may schedule his stop to it (part 4, section 10).
+ARCH opens each round with the tool, without the owner. The tool stamps its start and number, so its end is a boundary for the owner's scheduled stop (part 4, section 10).
 
-A round drains the **build plan** — the modules not `settled`, in module order (part 2, section 4) — behind the merge-frontier invariant: every module that has work gets its job (part 2), and once a module merges it and all earlier ones are frozen for the current plan. The round's jobs are done when the plan is drained. The walks are the tranche's, run once its rounds drain (section 3), not a step within each round. A flaw a walk finds becomes work for a named module in a later round, "not the next tranche" — unless the current purpose does not take on flaws, when the flaw waits for the purpose that does (part 2, section 3).
+A round drains the **build plan** (part 2, section 4): every module that has work gets its job or its check (part 2), and once a module merges it and all earlier ones are frozen until the round ends. A flaw a walk finds becomes work for a named module in a later round, "not the next tranche" — unless the current purpose does not take on flaws, when the flaw waits for the purpose that does (part 2, section 3). A **full round** begins whenever the current purpose becomes one that sends notices after one that sent none: that step, having recorded any merge not yet recorded, tells each converted module of its whole module, naming the open jobs told, for ARCH to message.
 
 ## 3. The walks
 

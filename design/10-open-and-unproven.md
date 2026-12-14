@@ -51,10 +51,10 @@ Process4 has never run; its tool is built and passes its own tests. Nothing belo
 - **A stop on the owner's word** that the hourly wake does not undo; a held merge; a module put first; a new slot number.
 - **An account switch that loses no work.**
 - **Two products sharing the slots.**
-- **The purposes** (part 2, section 3): decided (option B, 1 December 2026), but their hold and advance are built with the operational store (the records store's first facet), not yet. Two sub-details are still open with the owner and do not block: whether each purpose takes its own tranche or a purpose spans one long-lived tranche (written here on the least-disruptive reading, that a purpose spans one or more tranches with the merge to main unchanged); and whether a conversions-only purpose also takes on the narrow fix a conversion blocked by an earlier module's unfixed flaw needs to proceed.
+- **The purposes** (part 2, section 3): decided, but their hold and advance are built with the operational store, not yet. Two sub-details are still open with the owner and do not block: whether each purpose takes its own tranche or a purpose spans one long-lived tranche (written here on the least-disruptive reading, that a purpose spans one or more tranches with the merge to main unchanged); and whether a conversions-only purpose also takes on the narrow fix a conversion blocked by an earlier module's unfixed flaw needs to proceed.
 - **An edit to the approvals with a restart** that carries a round on.
-- **The notice as part of a running process:** the reading under the coding standard, the means and the uses sets, designed from the language's own definitions on two premises (part 2, section 7), built and not run on a real product. Picking a told job's related tests is not proven at all. What bringing a product's code into the standard costs is measured by the first pass of eight real modules.
-- **Cross-repository acts.** Cross-repository messaging between roles works. A cross-repository session-lifecycle act is refused even with the permissions-management settings in place (ROOT archiving the process-repository PROCESS session), so PROCESS is started and refreshed by the owner, not ROOT (part 6, section 7).
+- **The notice as part of a running process:** the reading under the coding standard, the means and the uses sets, designed from the language's own definitions on two premises (part 2, section 7), built and not run on a real product; nor are check sessions. Picking a told job's related tests is not proven at all. Not known: what a check session's start costs, or a fill's reading of every module. What bringing a product's code into the standard costs is measured by the first pass of eight real modules.
+- **Cross-repository acts.** Cross-repository messaging between roles works. A cross-repository session-lifecycle act is refused even with the permissions-management settings in place, so PROCESS is started and refreshed by the owner, not ROOT (part 6, section 7).
 - **The owner's approvals placed by a session:** whether the permission checker lets a session place his approved text in his approvals file, and the route in a repository whose approvals forbid it (part 6, section 2).
 - **The owner's acts to start a product** (part 7, section 4), an onboarding lane carried through to a product's ROOT starting (part 6, section 8), and that nothing physical stops a product's session from changing the process (part 6, section 7).
 - **Everything listed as not proven on Claude Code** in part 7. A session fetching its copy of the process works.
@@ -97,7 +97,7 @@ What the trial rehearses, each once unless a number is given:
 
 ## 6. Risks with no trial
 
-- A job's tests judge its own work. Most requirements are looked at only by the job's own tests.
-- Sessions write and count the walks' steps. A step that was loosened cannot be seen. A walk starts from a fresh copy and cannot see an update breaking a user's existing data; only the confirmed update before a release looks at that.
-- A module's tests run only on its own job. A failure caused by another module's merge can sit unseen until a walk meets it.
+- A job's tests judge its own work. Most requirements are checked only by the job's own tests.
+- Sessions write and count the walks' steps. A loosened step cannot be seen. A walk starts from a fresh copy and cannot see an update breaking a user's existing data; only the confirmed update before a release sees that.
+- A module's tests run only for its own job or a notice. A failure from a merge not told to it can sit unseen until a walk meets it.
 - Most rules in this design are held by text alone. Nothing physical stops a session building a product from changing the process's files, or from moving to a changed process.
