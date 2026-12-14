@@ -294,13 +294,13 @@ test('store mode: a merge makes the branch\'s sets current, and reads at the mer
   assert.equal(x.svc.posted.length, m);
 });
 
-test('store mode: a module the store flags stale at a merge is read at the merge commit and sent whole, which clears the flag, keeping a conversion\'s cleared mark', () => {
+test('store mode: a module the store flags stale at a merge is read at the merge commit and sent whole, which clears the flag', () => {
   const x = migrated();
   const { ctx } = fresh(x);
   const work = (b, file) => {
     git(['checkout', '-q', '-b', b, 'tranche'], { cwd: x.root });
     commit(x.root, { [file]: MORE });
-    writeUsesFiles(ctx, b, { job: 'orders', conversion: true });
+    writeUsesFiles(ctx, b, { job: 'orders' });
     return git(['rev-parse', 'HEAD'], { cwd: x.root });
   };
   // b and c both change orders from the current set; b merges first, so c's set (formed from the set b replaced) is stale
@@ -325,8 +325,7 @@ test('store mode: a module the store flags stale at a merge is read at the merge
   // the current set is what the code at c's merge says: both tests
   const now = wholeOf(x.svc, 'orders');
   for (const f of ['test/orders/b.test.mjs', 'test/orders/c.test.mjs']) assert.ok(now.uses.some((u) => u.where.some((w) => w.file === f)), f);
-  assert.equal(now.cleared, true, 'a converted module keeps its cleared mark when read again at the merge');
-  // uses <m> on the converted module at that code: the same as the store's set (the mark is not a difference; civicsmith, 12 Dec)
+  // uses <m> at that code: the same as the store's set
   git(['checkout', '-q', 'tranche'], { cwd: x.root });
   const u = fresh(x);
   assert.equal(usesCmd(u.ctx, 'orders'), 0);

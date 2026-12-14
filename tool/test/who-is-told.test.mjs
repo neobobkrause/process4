@@ -290,16 +290,16 @@ test('a conversion\'s merge tells no module by point 3; an ordinary job\'s merge
   assert.deepEqual(conv.told, []);
   assert.match(conv.summary, /nobody is told/);
   // a conversion that changes a constant's stated type: it does not change nothing, so it tells as any merge: its users
-  // by point 1, and the place outside and the module with no uses file by point 3
+  // by point 1, and the module with no uses file by point 3 (loose's places name no module: they tell no one)
   const [b2, a2] = sides(f, { ...f, 'src/dates/index.mjs': `${DATES()}/** @type {number | null} */\nexport const LIMIT = 6;\n` });
   const conv2 = notice(b2, a2, 'dates', { conversion: true });
-  assert.deepEqual(conv2.told.map((t) => t.user).sort(), ['loose', 'orders', 'plain']);
+  assert.deepEqual(conv2.told.map((t) => t.user).sort(), ['orders', 'plain']);
   assert.deepEqual(conv2.told.find((t) => t.user === 'orders').reasons.map((x) => x.item ?? x.found), ['LIMIT']);
 });
 
 test('a change that only widens the kinds of what is already accepted tells no place outside the standard and no order fault; accepting more otherwise, any other change, a declared meaning and a file read by path still tell them (the owner\'s decision of 10 Dec 2026)', () => {
-  // early, before dates in the order, calls dates: an order fault. loose calls it untyped: places that may refer to its
-  // providers (`^`), and one written here as naming dates. reader reads a file of dates by a path (S5).
+  // early, before dates in the order, calls dates: an order fault. loose calls it untyped: places that name no module (not
+  // kept), and one written here as naming dates. reader reads a file of dates by a path (S5).
   const OF = '/** @param {{ day: number }} o @returns {number} */\nexport function dayOf(o) { return Number(o.day); }\n';
   const made = withUsesFiles(files({
     'process/modules/order.txt': 'early\ndates\norders\nreport\nloose\nreader\n',
@@ -313,7 +313,6 @@ test('a change that only widens the kinds of what is already accepted tells no p
   const loose = made['process/modules/loose.uses.json'];
   const f = { ...made, 'process/modules/loose.uses.json': { ...loose, outside: [...loose.outside, { rule: 'R2', file: 'src/loose/index.mjs', side: 'code', line: 2, mayRefer: ['dates'], waitsOn: 'this module', tests: [] }] } };
   assert.ok(f['process/modules/early.uses.json'].orderFaults.some((x) => x.provider === 'dates'));
-  assert.ok(loose.outside.some((o) => o.mayRefer.includes('^')));
   assert.deepEqual(f['process/modules/reader.uses.json'].outside.filter((o) => o.rule === 'S5').map((o) => o.mayRefer), [['dates']]);
   const run = (after, o) => { const [b, a] = sides(f, { ...f, ...after }); return notice(b, a, 'dates', o); };
   // who is told by point 3, and by which of: a place outside the standard, an order fault (a listed use, point 1, is left out)
@@ -321,7 +320,7 @@ test('a change that only widens the kinds of what is already accepted tells no p
   const words = (r) => r.changed.map((c) => `${c.item}: ${c.changes}`);
   const wider = DATES().replace('@param {string} text', '@param {string | number} text');
   const dates = (text, of = OF) => ({ 'src/dates/index.mjs': text + of });
-  const all = { early: ['order fault'], loose: ['outside R1', 'outside R2', 'outside S4'], reader: ['outside S5'] };
+  const all = { early: ['order fault'], loose: ['outside R2'], reader: ['outside S5'] };
   // only `accepts more`: the places and the order fault have nothing to hear; the place reading a file by path hears of
   // any change to the provider's files, as before
   const more = run(dates(wider));
@@ -577,13 +576,13 @@ test('a uses file in the oldest form the tool wrote is read by check and notify 
   assert.ok(!now['process/modules/u.uses.json'].outside.some((o) => o.line === 2), 'the note on node:dgram is not kept');
   const byNow = told(now);
   assert.ok(!byNow.some((r) => r.item === 'Row'), JSON.stringify(byNow));
-  // the older file's places are read as written: each that may refer to any earlier module hears of any change to it
-  assert.deepEqual(byOld.filter((r) => r.outside).map((r) => r.outside), ['R14 src/u/index.mjs:2', 'R1 src/u/index.mjs:8']);
+  // the older file's places that name no module (`*`) tell no one (the owner's ruling, 14 Dec 2026)
+  assert.deepEqual(byOld.filter((r) => r.outside).map((r) => r.outside), []);
   // today's file keeps neither the note on node:dgram nor the value of kind any only that gap makes (R1; decision H)
   assert.deepEqual(byNow.filter((r) => r.outside).map((r) => r.outside), []);
 });
 
-test('an R14 place refers to no product module, in a file of any tool\'s writing; a name the tool could not resolve may be the product\'s, and still tells', () => {
+test('an R14 place refers to no product module, in a file of any tool\'s writing; a name the tool could not resolve names none, is not kept, and tells no one', () => {
   const P1 = '/** @returns {number} */\nexport function one() { return 1; }\n';
   const f = withUsesFiles({
     'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } }),
@@ -596,18 +595,18 @@ test('an R14 place refers to no product module, in a file of any tool\'s writing
     'src/u/index.mjs': "import * as shared from 'shared-lib';\nexport { shared };\n/** @param {string} s @returns {void} */\nexport function say(s) { console.log(s); }\n",
   });
   const now = f['process/modules/u.uses.json'];
-  assert.deepEqual(now.outside.map((o) => `${o.rule} ${o.line} ${JSON.stringify(o.mayRefer)}`), ['R14 1 ["*"]', 'R14 4 []']);
+  assert.deepEqual(now.outside.map((o) => `${o.rule} ${o.line} ${JSON.stringify(o.mayRefer)}`), ['R14 4 []']);
   // p's interface changes (one hands back text): only a place that may refer to p hears of it (a place hears only of
   // an interface change: the owner's decision of 7 Dec 2026)
   const heard = (files) => {
     const [b, a] = sides(files, { ...files, 'src/p/index.mjs': '/** @returns {string} */\nexport function one() { return "1"; }\n' });
     return (notice(b, a, 'p').told.find((t) => t.user === 'u')?.reasons ?? []).filter((r) => r.outside).map((r) => r.outside);
   };
-  assert.deepEqual(heard(f), ['R14 src/u/index.mjs:1']);
-  // u's file as the tool wrote it before: every R14 place may refer to any earlier module, and a note on a host
-  // facility the classification left out waits on the module itself. Read now, only the unresolved name hears of p.
-  const older = { ...now, outside: [...now.outside.map((o) => ({ ...o, mayRefer: ['*'] })), { rule: 'R14', file: 'src/u/index.mjs', side: 'code', line: 2, mayRefer: ['*'], waitsOn: 'this module', tests: [] }] };
-  assert.deepEqual(heard({ ...f, 'process/modules/u.uses.json': older }), ['R14 src/u/index.mjs:1']);
+  assert.deepEqual(heard(f), []);
+  // u's file as the tool wrote it before: every R14 place may refer to any earlier module (`*`), the unresolved name kept,
+  // and a note on a host facility the classification left out waits on the module itself. Read now, none hears of p.
+  const older = { ...now, outside: [{ rule: 'R14', file: 'src/u/index.mjs', side: 'code', line: 1, mayRefer: ['*'], waitsOn: 'ARCH: the facility list', tests: [] }, ...now.outside.map((o) => ({ ...o, mayRefer: ['*'] })), { rule: 'R14', file: 'src/u/index.mjs', side: 'code', line: 2, mayRefer: ['*'], waitsOn: 'this module', tests: [] }] };
+  assert.deepEqual(heard({ ...f, 'process/modules/u.uses.json': older }), []);
 });
 
 // ---- a changed stated type tells only where the user's uses no longer type-check (the owner's decision 1 of 7 Dec 2026) ----

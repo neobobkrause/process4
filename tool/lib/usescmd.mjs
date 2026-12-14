@@ -60,7 +60,9 @@ export function usesReading(tree, moduleId, commit, { read = null } = {}) {
     written: { commit, tool: toolVersion() },
     providers: r.providers,
     uses: r.uses,
-    outside: r.outside.filter((o) => !o.unknownHost).map(({ rule, file, side, line, mayRefer, waitsOn, tests, item, relabels }) => ({ rule, file, side, line, ...(relabels ? { item, relabels } : {}), mayRefer, waitsOn, tests })),
+    // a place the tool cannot name the module of (ANY) is kept only for the modules it does name: one that names none tells
+    // no one, and is not kept (the owner's ruling, 14 Dec 2026)
+    outside: r.outside.filter((o) => !o.unknownHost && !(o.mayRefer.includes(ANY) && o.mayRefer.length === 1)).map(({ rule, file, side, line, mayRefer, waitsOn, tests, item, relabels }) => ({ rule, file, side, line, ...(relabels ? { item, relabels } : {}), mayRefer: mayRefer.filter((m) => m !== ANY), waitsOn, tests })),
     orderFaults: r.orderFaults,
     copies: r.copies,
     packages: r.packages,
@@ -161,7 +163,7 @@ function modulesToWrite(root, baseTree, headTree, base, head, job, { own, users 
  * and, where the job's module was read in this process, its interface record at the head (notice/iface.mjs), so the preflight
  * reads no code again for that side.
  */
-export function writeUsesFiles(ctx, branch, { job = null, base = null, readers = null, conversion = false, keep = null } = {}) {
+export function writeUsesFiles(ctx, branch, { job = null, base = null, readers = null, keep = null } = {}) {
   const root = ctx.root;
   const store = storeMode(ctx);
   const cfg = loadConfig(root, 'HEAD');
@@ -213,9 +215,6 @@ export function writeUsesFiles(ctx, branch, { job = null, base = null, readers =
       for (const id of part) {
         const data = read.get(id);
         const old = was.get(id);
-        // `cleared`: a conversion job has written this module's file, clearing what places it could (the owner's decision
-        // 2-C phased per module, 7 Dec 2026); from then its places that name no module tell no one. Kept once set.
-        if (old?.cleared || (conversion && id === job)) data.cleared = true;
         if (store ? sameUses(old && storeForm(old), storeForm(data)) : sameUses(old, data)) continue;
         written.push({ module: id, file: store ? null : writeUses(root, id, data, { cfg: headTree.cfg }), says: counts(data) });
         if (store) sets.set(id, data);
@@ -243,7 +242,7 @@ const counts = (d) => `${d.providers.length} provider(s), ${d.uses.length} use(s
 
 const placeText = (w) => `${w.file}:${w.line}${w.test ? ` test "${w.test}"` : w.in ? ` in ${w.in}` : ''}`;
 const routeText = (r) => (r === 'direct' ? 'direct' : `via ${r.via} ${r.item}`);
-const mayText = (m) => (m.includes(ANY) ? 'every earlier module' : m.length ? m.join(', ') : 'no other module');
+const mayText = (m) => [...m.filter((x) => x !== ANY), ...(m.includes(ANY) ? ['a module the tool cannot name'] : [])].join(', ') || 'no other module';
 
 /** What a conversion's first step lists (build text 2c, "The conversion", step 1), from a module's reading. */
 export function printedUses(r) {
@@ -298,9 +297,6 @@ export function usesCmd(ctx, moduleId) {
     const { data, reading } = usesReading(tree, moduleId, head.code === 0 ? head.stdout.trim() : null, { read: usesReader(ctx, { current: true }) });
     ctx.log(printedUses(reading));
     const was = usesFor(ctx, [moduleId], checkoutAtOf(ctx.root)).get(moduleId);
-    // a converted module's held set carries the conversion's `cleared` mark, which a reading never sets: it is kept, as push
-    // and merge keep it, or every converted module would read as differing (civicsmith screens-entry, 12 Dec)
-    if (was?.cleared) data.cleared = true;
     ctx.log(`${was ? (sameUses(storeForm(was), storeForm(data)) ? 'the same as' : 'differs from') : 'none is'} the set the store holds for ${moduleId}, from the code in the checkout; nothing written (the store holds the uses data: push sends it)`);
     return 0;
   }
@@ -364,13 +360,10 @@ export function sendMergedUses(ctx, { branch, pr, commit, head }, { did = null, 
     fillFolder(ctx, headTree.root, headTree.cfg, ids, { current: true }, { all: true });
     const read = readAllUses(headTree, ids, commit, join(tmp, 'uses-read'), readers);
     for (const m of ids) {
-      // the set the store holds for the module now is read for a stale module too, only for its `cleared` mark (a converted
-      // module keeps it, as writeUsesFiles keeps it at a push); a stale module's set is still sent whole
-      let prior;
-      try { prior = storeSet(cfg, call, m); } catch (e) { throw notRecorded(`the uses set of ${m} at ${commit.slice(0, 10)} (its set in the store could not be read)`, e, did); }
-      const held = stale.has(m) ? null : prior;
+      // a stale module's set is sent whole
+      let held = null;
+      try { if (!stale.has(m)) held = storeSet(cfg, call, m); } catch (e) { throw notRecorded(`the uses set of ${m} at ${commit.slice(0, 10)} (its set in the store could not be read)`, e, did); }
       const data = read.get(m);
-      if (prior?.head?.values?.cleared === true) data.cleared = true;
       const set = branchSet(m, { branch: null, commit, data, held, pending: after.pending?.[m], store: true });
       if (set.unchanged) continue;
       sendSet(ctx, cfg, set, `the uses set of ${m} at ${commit.slice(0, 10)}`, did);

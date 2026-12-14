@@ -156,13 +156,11 @@ const same = (both) => JSON.stringify(both.files) === JSON.stringify(both.store)
  * uses verify --reads [--merges N]: notify's two ways of reading the uses in store mode, compared over the last N merged pull
  * requests into the tranche branch (default 5), on a product in store mode (process/research/notify-algorithm-12dec.md,
  * "Built"). Each merge's notices are worked out twice, nothing posted (mergeNotices), both from the store:
- * - as before 12 Dec 2026: the whole set of every module whose rows name a changed module (`noticeSets: 'whole'`), no cache
- *   on this machine, a reading process for the facts and another for the notices;
- * - as notify now reads: the rows the notice can use alone, the places that name no one module through this machine's
- *   cache, one reading process.
+ * - as before 12 Dec 2026: the whole set of every module whose rows name a changed module (`noticeSets: 'whole'`), a reading
+ *   process for the facts and another for the notices;
+ * - as notify now reads: the rows the notice can use alone, one reading process.
  * The told modules and each one's reasons are compared, as part (b) compares the files and the store. It reads git, GitHub
- * and the store and writes nothing: no record (part (a), the related tests and the checks are not run), no event; only this
- * machine's cache is filled, as a notify fills it. A merge during which the store's sets changed is worked out again, twice at
+ * and the store and writes nothing: no record (part (a), the related tests and the checks are not run), no event. A merge during which the store's sets changed is worked out again, twice at
  * most, as the two ways would then have read different sets. Each difference is printed and the command exits 1.
  */
 function readsVerify(ctx, a) {
@@ -172,7 +170,7 @@ function readsVerify(ctx, a) {
   if (!storeMode(ctx)) fail('uses verify --reads compares the two ways notify reads the store\'s sets: this product\'s uses data is not held in its store alone');
   const { branch, tip } = migrationTip(ctx, svcCfg);
   const gh = readOnly(ctx.gh);
-  const ways = { whole: { noticeSets: 'whole', usesCache: false, oneReader: false }, rows: {} };
+  const ways = { whole: { noticeSets: 'whole', oneReader: false }, rows: {} };
   const way = (name) => ({ ...ctx, gh, log: () => {}, timesTo: () => {}, usesFrom: 'store', ...ways[name] });
   const prs = gh.allPRs(ctx.slug, branch).filter((p) => p.base?.ref === branch && p.merged_at && p.merge_commit_sha)
     .sort((x, y) => (x.merged_at < y.merged_at ? 1 : x.merged_at > y.merged_at ? -1 : y.number - x.number)).slice(0, merges);
@@ -197,10 +195,10 @@ function readsVerify(ctx, a) {
     toldInAll += told.length;
     ctx.log(`pull request ${pr.number}: ${both.rows.conversion ? 'a conversion\'s merge, which tells no one' : `${told.length} told module(s), ${told.reduce((k, t) => k + (t.uses || []).length, 0)} reason(s)`}: ${found.length ? `${found.length} difference(s)` : 'the same reading the whole sets and reading the rows alone'}`);
   }
-  ctx.log(`uses verify --reads at ${branch} ${tip.slice(0, 10)} (${product}): ${prs.length} merge(s), ${toldInAll} told module(s) in all, each merge's notices worked out from the whole sets (as before 12 Dec 2026) and from the rows alone (this machine's cache, one reading process)`);
+  ctx.log(`uses verify --reads at ${branch} ${tip.slice(0, 10)} (${product}): ${prs.length} merge(s), ${toldInAll} told module(s) in all, each merge's notices worked out from the whole sets (as before 12 Dec 2026) and from the rows alone (one reading process)`);
   if (diffs.length) {
     for (const d of diffs) ctx.log(`  differs: ${d}`);
-    ctx.log(`${diffs.length} difference(s) between the two ways of reading: tell PROCESS, and run notify with P4_USES_CACHE=off and P4_ONE_READER=off meanwhile`);
+    ctx.log(`${diffs.length} difference(s) between the two ways of reading: tell PROCESS, and run notify with P4_ONE_READER=off meanwhile`);
     return 1;
   }
   ctx.log('no difference: who is told, and every reason, is the same both ways; nothing is written');

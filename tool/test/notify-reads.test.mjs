@@ -19,13 +19,13 @@ import { memoryStore } from './usesservice.mjs';
 test('a uses file of some of its rows alone: the entries in their order, an entry cut into parts put together, none where a part is missing', () => {
   const where = Array.from({ length: 1500 }, (_, i) => ({ file: `src/f${i % 9}.mjs`, line: i + 1, in: `aFunctionWithAName${i}` }));
   const data = {
-    module: 'orders', cleared: true, providers: ['dates'],
+    module: 'orders', providers: ['dates'],
     uses: [{ provider: 'dates', item: 'a', type: 'call', where: [] }, { provider: 'dates', item: 'b', type: 'mock', where }, { provider: 'dates', item: 'c', type: 'call', where: [] }],
     outside: [{ rule: 'R1', file: 'x', line: 1, mayRefer: ['*'] }], orderFaults: [], copies: [{ provider: 'dates', item: 'a', file: 'x.json', pointer: '/a' }],
   };
   const rows = usesRows(data).rows.filter((r) => ['use', 'mock', 'outside', 'copy'].includes(r.k));
   assert.ok(rows.some((r) => r.p != null), 'an entry cut into parts');
-  assert.deepEqual(narrowFile('orders', rows.slice().reverse(), true), { module: 'orders', cleared: true, uses: data.uses, outside: data.outside, orderFaults: [], copies: data.copies });
+  assert.deepEqual(narrowFile('orders', rows.slice().reverse()), { module: 'orders', uses: data.uses, outside: data.outside, orderFaults: [], copies: data.copies });
   const some = rows.filter((r) => !(r.k === 'use' && r.i === 1) && r.v.item !== 'c');
   assert.deepEqual(narrowFile('orders', some).uses, [data.uses[0], data.uses[1]]);
   assert.equal(narrowFile('orders', rows.filter((r) => r.p !== 1)), null, 'a part missing');
@@ -40,14 +40,8 @@ test('recorded changes of both proof products: who is told and why, byte for byt
     }
   }
   assert.deepEqual(diffs, []);
-  assert.ok(Object.entries(counts).filter(([k]) => !/a new name/.test(k)).every(([, c]) => c.compared >= 12 && c.narrowRows > 0), JSON.stringify(counts));
-  // with this machine's cache: the question across every module is not asked once the sets are kept
-  assert.ok(Object.entries(counts).filter(([k]) => !/a new name/.test(k)).every(([, c]) => c.cachedAsks === 0 && c.cachedSetReads > 0), JSON.stringify(counts));
+  assert.ok(Object.entries(counts).filter(([k]) => !/a new name/.test(k)).every(([, c]) => c.compared >= 9 && c.narrowRows > 0), JSON.stringify(counts));
   assert.ok(Object.values(counts).some((c) => c.asked.hands), 'the rows handing the module on were asked');
-  // converted modules with no cleared mark that only a place naming no module reaches, and unconverted ones left untold,
-  // were among them (the owner's decision B, 12 Dec 2026): each read the same every way
-  const plain = Object.entries(counts).filter(([k]) => !/a new name/.test(k)).map(([, c]) => c);
-  assert.ok(plain.every((c) => c.placesOnly > 0) && plain.some((c) => c.untold > 0), JSON.stringify(counts));
 });
 
 // One recorded change's store and sides, storeSides asked with the facts given.
@@ -130,8 +124,10 @@ test('a set made current while the rows alone were read: the folders are left to
     if (!once && /\/uses\/rows\?/.test(p) && a.rows?.length) {
       once = true;
       const m = a.rows[0].module;
-      const data = readUses(path.join(FIXTURE, 'product'), m) ?? { module: m, providers: [], uses: [] };
+      const data = svc.call(cfg, `/p/proof/uses/module?modules=${m}&whole=on`).files[m];
       for (const e of branchSet(m, { branch: null, commit: 'c'.repeat(40), data: { ...data, providers: [...(data.providers ?? []), 'x'] }, store: true }).events) svc.call(null, '/p/proof/events', { method: 'POST', body: e });
+      // the question answered after the change: its rows are of the set made current since the index was read
+      return svc.call(cfg, p, o);
     }
     return a;
   };

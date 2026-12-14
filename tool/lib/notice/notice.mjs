@@ -49,7 +49,7 @@ import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
 import { anyPart, FORM_TEXT_MAX, formKey, formSize, render, same, settle, standsIn, textsIn } from './canon.mjs';
 import { fitReason } from '../noticecomments.mjs';
 import { itemsChanged, whyShown } from './anychange.mjs';
-import { importedModules, placeMayRefer, PROVIDERS, reachedModules, reExportsReached, readUses, starExportAt, transitiveReach, usesPath } from '../usesfile.mjs';
+import { importedModules, placeMayRefer, reachedModules, reExportsReached, readUses, starExportAt, usesPath } from '../usesfile.mjs';
 import { note, timed } from '../times.mjs';
 
 /** The modules whose uses files this process has read (notify reports how many: a targeted read reads fewer). */
@@ -82,7 +82,6 @@ function usesRead(tree, module) {
     uses: list(d.uses).filter((u) => typeof u.provider === 'string' && typeof u.item === 'string').map((u) => ({ ...u, where: list(u.where) })),
     outside: list(d.outside), orderFaults: list(d.orderFaults), copies: list(d.copies),
     packages: list(d.packages).filter((x) => typeof x.package === 'string'),
-    ...(d.cleared === true ? { cleared: true } : {}),
   };
 }
 
@@ -968,8 +967,7 @@ export function resolvesAnew(B, A, provider, fresh, order, only = null, held = n
  * @param o.sameAs the items the pull request records as keeping their domain and range (changedItems)
  * @param o.mayTell where given, the only modules that may be told: those whose conversion may have merged (the owner's
  *   decision A, 27 Nov 2026: a module is not told of any change until its conversion merges). Every other module that
- *   would be told is named in the report's `untold` instead. Each of them counts as cleared (decision B, 12 Dec 2026): one
- *   that only its places naming no module would have told is named in the report's `placesOnly`.
+ *   would be told is named in the report's `untold` instead.
  * @param o.usesOnly where given, the only modules whose uses files are read (usesOf): the rest name none of the changed
  *   modules. A new name answered by gathered tables (`op:`, resolvesAnew) is looked up by item, not by provider, so a provider
  *   with one reads every uses file.
@@ -1035,18 +1033,6 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       }
     }
   }
-  // The transitive import reach of each module, memoized per tree, for resolving a `^` (PROVIDERS) place to the user's
-  // own transitive providers (Rule 1). A reach the tool could not fully read no longer widens a `^` place to every
-  // earlier module (the owner's Group 1 fold); only an unresolved computed import (a `*` place) does.
-  const reachCaches = new Map();
-  const reachOfUser = (u) => {
-    const reach = new Set();
-    for (const t of [A, B].filter((x) => x.byId.has(u))) {
-      if (!reachCaches.has(t)) reachCaches.set(t, new Map());
-      for (const m of transitiveReach(t, t.byId.get(u), reachCaches.get(t)).reach) reach.add(m);
-    }
-    return { reach };
-  };
   // each told module's reasons first, then, a module at a time in the same order, those the type checker judges (typeChecks)
   const toCheck = [];
   for (const user of order) {
@@ -1055,12 +1041,6 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
     const faultable = [...byModule.keys()].filter((m) => m !== user);
     if (!before.length && !faultable.length) continue;
     const files = [usesAt(B, user), usesAt(A, user)].filter(Boolean);
-    // Cleared: its set carries the conversion's mark, or its conversion has merged, whenever that was (the owner's decision
-    // B, 12 Dec 2026: a module converted before the mark existed could never get it). `mayTell` names the modules whose
-    // conversion may have merged; one of them not converted after all is left untold by notify, as before (`placesOnly`).
-    const marked = !!files[0]?.cleared;
-    const cleared = marked || !!may?.has(user);
-    let unnamed = false; // a place naming no module would have told it, but for its merged conversion
     const reasons = [];
     const listed = new Set();
     const listOf = (m) => { if (itemsOf(m).length && listed.has(m)) return {}; listed.add(m); return { items: itemsOf(m) }; };
@@ -1111,9 +1091,6 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       }
       // A file written with what each use does with a value (build text 2c, `value`); an older one reads as whole.
       const marks = uses.some((u) => typeof u.value === 'string');
-      // A `^` (PROVIDERS) place reaches only the user's own transitive providers (Rule 1); where its reach could not be
-      // fully read, it is told of any earlier module, as `*`.
-      const { reach: userReach } = reachOfUser(user);
       for (const m of before) {
         for (const c of byModule.get(m)) {
           // An item whose means differ only inside kinds that changed member by member is told through those kinds where
@@ -1153,15 +1130,9 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
           hitsOf.set(reason, { hits, marked: marked.length, user, c });
           reasons.push(reason);
         }
-        // A place outside the standard hears of any change to the files of a module it may refer to, until a job
-        // converts it. Where it cannot name the module: `^` (PROVIDERS) reaches only the user's transitive providers
-        // (Rule 1), never every earlier module — the owner's Group 1 fold: "an outside-standard place reaches only its
-        // module's transitive providers, not every earlier module; `mayRefer: '*'` only for an unresolved computed
-        // import". So only `*` (an unresolved computed import), or no `mayRefer`, reaches every earlier module (design
-        // part 2, section 7, rule 2 for the tool); a `^` place that cannot read its full reach (e.g. a test spawns the
-        // module's own program or imports a built output/data file/itself) still reaches only the providers it could
-        // read, not every earlier module (civicsmith court-citations, 2 Dec 2026). One whose `mayRefer` is empty refers
-        // to no other module, nor does an R14 place (placeMayRefer), in a file of any tool's writing.
+        // A place outside the standard hears of any change to the files of a module it names, until a job converts it.
+        // One that names none tells no one (the owner's ruling, 14 Dec 2026; placeMayRefer): a break through it is caught
+        // by tests.
         if (m === provider ? hearsAny : true) {
           for (const o of outside) {
             // Only where an item of the provider changed (the owner's "Decision: point 3 only on an interface change", 7 Dec
@@ -1170,16 +1141,9 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
             // An item that only accepts more is no such change (the owner's decision of 10 Dec 2026; heardOf).
             if (!heardOf(m).length && !CONTENT_RULES.has(o.rule)) continue;
             const may = placeMayRefer(o);
-            // Once its conversion has cleared the module's places (`cleared`, above), a place naming no module tells no one
-            // (the owner's decision 2-C phased per module, 7 Dec 2026); before, `^` and `*` reach as below.
-            const providersPlace = !cleared && may.includes(PROVIDERS);
-            const anyEarlier = !cleared && may.includes('*');
-            if (!anyEarlier && !may.includes(m) && !(providersPlace && userReach.has(m))) {
-              if (cleared && !marked && (may.includes('*') || (may.includes(PROVIDERS) && userReach.has(m)))) unnamed = true;
-              continue;
-            }
+            if (!may.includes(m)) continue;
             reasons.push({ module: m, ...listOf(m), found: 'any change', changes: [], outside: `${o.rule ?? 'outside'} ${o.file}:${o.line ?? ''}`,
-              why: `${anyChange(m)}; a place outside the coding standard that may refer to ${anyEarlier ? 'any earlier module' : providersPlace ? `${m}, a module it imports` : may.join(', ')}`,
+              why: `${anyChange(m)}; a place outside the coding standard that may refer to ${may.join(', ')}`,
               places: firstPlaces([{ file: o.file, line: o.line, ...(o.tests?.length ? { test: o.tests.join('; ') } : {}) }]) });
           }
         }
@@ -1197,7 +1161,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
         }
       }
     }
-    if (!reasons.length) { if (unnamed) (report.placesOnly ??= []).push(user); continue; }
+    if (!reasons.length) continue;
     // A module whose conversion has not merged is told of nothing; its conversion works on the newest code.
     if (may && !may.has(user)) { report.untold.push(user); continue; }
     toCheck.push({ user, reasons });
@@ -1256,7 +1220,6 @@ function typeChecks(report, B, A, user, reasons, hitsOf) {
 export function noticeSummary(report) {
   const telling = report.changed.filter((c) => c.tells);
   const untold = (report.untold?.length ? ` ${report.untold.length} module(s) not yet converted left untold.` : '')
-    + (report.placesOnly?.length ? ` ${report.placesOnly.length} converted module(s) not told: only place(s) naming no module reach it.` : '')
     + (report.stillTypeChecks?.length ? ` ${new Set(report.stillTypeChecks.map((x) => x.user)).size} module(s) not told of ${report.stillTypeChecks.length} changed type(s) their uses still type-check against.` : '');
   return (telling.length ? `${telling.length} item${telling.length === 1 ? '' : 's'} changed in a way that tells; ${report.told.length} module(s) told.`
     : `${report.changed.length ? 'No changed item tells anyone (each one the pull request records as keeping its domain and range)' : report.conversion ? `${report.provider}'s conversion: no item's means changed, describing aside` : 'No item\'s means changed'}; ${report.told.length ? `${report.told.length} module(s) that hear of any change told.` : 'nobody is told.'}`) + untold;

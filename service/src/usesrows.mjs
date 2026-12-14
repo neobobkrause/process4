@@ -92,8 +92,9 @@ export function reassemble(head, rows) {
 /**
  * The modules a row names, each with the provider's item where it names one: what the index is looked up by. A use or mock:
  * its provider (and item), and the middle module it came through; a copy: its provider; a taken-in part: its provider; an
- * order fault: its provider, its module and its mayRefer; a place outside the standard: its mayRefer as written (`^` and
- * `*` as they stand; none written reads as `*`, as every reader reads it) and the provider of the kind it relabels.
+ * order fault: its provider, its module and its mayRefer; a place outside the standard: the modules its mayRefer names (not
+ * the `^` and `*` an earlier tool wrote for a place that names none: such a place is looked up by no name, the owner's ruling
+ * of 14 Dec 2026) and the provider of the kind it relabels.
  */
 export function rowNames(row) {
   const v = row?.v;
@@ -113,7 +114,7 @@ export function rowNames(row) {
       for (const m of Array.isArray(v.mayRefer) ? v.mayRefer : []) add(String(m));
       break;
     case 'outside':
-      for (const m of Array.isArray(v.mayRefer) ? v.mayRefer : ['*']) add(String(m));
+      for (const m of Array.isArray(v.mayRefer) ? v.mayRefer : []) if (m !== '*' && m !== '^') add(String(m));
       if (isObj(v.relabels)) add(v.relabels.provider, v.relabels.item);
       break;
     default:

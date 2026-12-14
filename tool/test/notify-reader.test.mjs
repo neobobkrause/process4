@@ -68,7 +68,7 @@ test('one process or two: the same facts and the same file of notices, byte for 
       } finally { fs.rmSync(base, { recursive: true, force: true }); }
     }
   }
-  assert.ok(told > 5, `${told} told module(s) compared`);
+  assert.ok(told > 4, `${told} told module(s) compared`);
 });
 
 test('one process or two, a merge of two modules: each module\'s notice and record the same, byte for byte', () => {
@@ -197,7 +197,7 @@ test('uses verify --reads: each of the last merges\' notices worked out from the
   assert.equal(ok.code, 0, ok.out.join('\n'));
   assert.deepEqual(ok.out.slice(-3), [
     'pull request 7: 2 told module(s), 4 reason(s): the same reading the whole sets and reading the rows alone',
-    `uses verify --reads at tranche ${x.pr.merge_commit_sha.slice(0, 10)} (proddy): 1 merge(s), 2 told module(s) in all, each merge's notices worked out from the whole sets (as before 12 Dec 2026) and from the rows alone (this machine's cache, one reading process)`,
+    `uses verify --reads at tranche ${x.pr.merge_commit_sha.slice(0, 10)} (proddy): 1 merge(s), 2 told module(s) in all, each merge's notices worked out from the whole sets (as before 12 Dec 2026) and from the rows alone (one reading process)`,
     'no difference: who is told, and every reason, is the same both ways; nothing is written',
   ]);
   assert.equal(x.svc.posted.length, posted, 'no event sent');

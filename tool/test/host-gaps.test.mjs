@@ -124,7 +124,7 @@ export const h = () => g(3);
   assert.ok(c.cannotTell.some((x) => x.at === 'src/u/index.mjs:2' && x.code === 2554 && /the tool's description of it/.test(x.why)), JSON.stringify(c.cannotTell));
 });
 
-test('H: a value of kind any that only a gap in the host\'s description makes is a note on the host, not kept; any other is kept', () => {
+test('H: a value of kind any that only a gap in the host\'s description makes is a note on the host, not kept; any other is printed, and not kept as it names no module', () => {
   const root = caseProduct({ 'src/u/index.mjs': `import dgram from 'node:dgram';
 /** @returns {Promise<unknown>} */
 export async function gaps() {
@@ -140,7 +140,7 @@ export function listen() { process.on('x', (v) => { console.log(v.a); }); }
   assert.deepEqual(at(r, 'R1'), ['R1 4 host', 'R1 6 host', 'R1 7 host', 'R1 10']);
   assert.ok(at(r, 'S4').every((x) => x.endsWith(' host')), at(r, 'S4').join(', '));
   const { data } = usesReading(loadTree(root), 'u', 'a'.repeat(40));
-  assert.deepEqual(data.outside.filter((o) => o.rule === 'R1' || o.rule === 'S4').map((o) => `${o.rule} ${o.line}`), ['R1 10']);
+  assert.deepEqual(data.outside.filter((o) => o.rule === 'R1' || o.rule === 'S4').map((o) => `${o.rule} ${o.line}`), []);
 });
 
 test('H: a loop\'s label is never read as a value, beside a const of the same name', () => {

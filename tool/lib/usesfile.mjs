@@ -5,7 +5,7 @@
 //     "uses": [ { provider, item, itemKind, type, route: "direct" | { via, item }, standard,
 //                 value: "member" | "whole" | "handed back" | "none", member,
 //                 where: [ { file, side: "code", line, in } | { file, side: "test", line, test } ] } ],
-//     "outside": [ { rule, file, side, line, item, relabels: { provider, item }, mayRefer: [modules] | ["^"] | ["*"], waitsOn, tests: [names] } ],
+//     "outside": [ { rule, file, side, line, item, relabels: { provider, item }, mayRefer: [modules], waitsOn, tests: [names] } ],
 //     "orderFaults": [ { provider, item, itemKind, type, file, side, line, in | test } ],
 //     "copies": [ { provider, item, file, pointer } ],
 //     "packages": [ { package, facility } ],
@@ -22,11 +22,9 @@
 // A use without `value` (a file written before it) reads as "whole": every reader reads a file an earlier tool wrote as
 // that tool meant it, and `written.tool` is information only. A place where the module relabels another
 // module's kind as a kind of its own (S4) gives the copy (`item`) and the kind it copies (`relabels`).
-// In mayRefer, "^" stands for the module's own transitive providers (the modules it imports, directly or through them),
-// worked out when who-is-told is read so it never goes stale: the bound of a place the tool cannot name the module for
-// (the owner's Group 1-6 fold, Rule 1). "*" stands for every module earlier than this one (the order can change) and is
-// kept only for an unresolved computed import, whose target could be any of them; it is also what a place with no
-// `mayRefer` reads as, so a file an earlier tool wrote still tells of every earlier module, as that tool meant. A place
+// `mayRefer` lists the modules a place names ([] where it refers to none, as an R14 place). A place whose module the tool
+// cannot name is not kept and tells no one (the owner's ruling, 14 Dec 2026); the "^" and "*" an earlier tool wrote for
+// one name none (placeMayRefer). A place
 // in a test that no test case reaches gives `in` in place of `test`. Its `copies` (a copy in a JSON file) are hand-written
 // in their authored home, the module's copies file beside it (process/modules/<module>.copies.json, a list of
 // { provider, item, file, pointer }), and copied in, so the file is a function of the code and that home; a module with no
@@ -87,19 +85,16 @@ export function writeUses(root, module, data, { cfg } = {}) {
 
 /** The text an R14 place waits on where it may be an import, by a bare name, of a module the tool cannot resolve. */
 export const UNRESOLVED_WAIT = 'ARCH: the facility list';
-/** A place outside the standard the tool cannot name the module for, but which can only reach the module's own
- *  (transitive) providers (the owner's Group 1-6 fold, Rule 1): resolved against the module's import reach at
- *  who-is-told, so it never goes stale. `*` (ANY) is kept only for an unresolved computed import. */
-export const PROVIDERS = '^';
 /**
- * The modules a place outside the standard may refer to, as every reader reads it, in a file of any tool's writing:
- * its `mayRefer` (none written: every earlier module, `*`); but an R14 place refers to no product module (R14 is only
+ * The modules a place outside the standard names, as every reader reads it, in a file of any tool's writing: its
+ * `mayRefer` but `^` and `*`, which an earlier tool wrote where it could not name the module (none written: none). A place
+ * that names none tells no one (the owner's ruling, 14 Dec 2026). An R14 place refers to no product module (R14 is only
  * about facilities of Node, workerd, the language or a package), so it reads as none, except one that waits on
- * UNRESOLVED_WAIT, read as written: there a name the tool could not resolve may be a module of the product's own
- * (a workspace package, an alias), and in a file written before 26 Nov 2026 that kind cannot be told from the others
- * that wait on it.
+ * UNRESOLVED_WAIT, read as written: there a name the tool could not resolve may be a module of the product's own (a
+ * workspace package, an alias), and in a file written before 26 Nov 2026 that kind cannot be told from the others that
+ * wait on it.
  */
-export const placeMayRefer = (o) => (o?.rule === 'R14' && o.waitsOn !== UNRESOLVED_WAIT ? [] : Array.isArray(o?.mayRefer) ? o.mayRefer.map(String) : ['*']);
+export const placeMayRefer = (o) => (o?.rule === 'R14' && o.waitsOn !== UNRESOLVED_WAIT ? [] : Array.isArray(o?.mayRefer) ? o.mayRefer.map(String).filter((m) => m !== '*' && m !== '^') : []);
 
 /** Do two uses files say the same, apart from when and by what they were written? */
 export const sameUses = (a, b) => !!a && !!b && usesText({ ...a, written: null }) === usesText({ ...b, written: null });
@@ -329,31 +324,6 @@ export function reachedModules(tree, mod) {
     }
   }
   return { reached, cannot: out };
-}
-
-/**
- * The modules a module reaches through its imports and paths, transitively: the closure of reachedModules over the import
- * graph (the module's own (transitive) providers). This is the bound of a `^` (PROVIDERS) place outside the standard,
- * resolved when who-is-told is worked out so it never goes stale in the file (the owner's Group 1-6 fold, Rule 1). The
- * second value is true where any module on the way could not have its imports read (the tool cannot tell its full reach),
- * so the place must still be told of any earlier module, as `*`. `cache` memoizes each module's direct reach across calls.
- */
-export function transitiveReach(tree, mod, cache = new Map()) {
-  const seen = new Set();
-  let cannot = false;
-  const stack = [mod.id];
-  while (stack.length) {
-    const id = stack.pop();
-    let direct = cache.get(id);
-    if (!direct) {
-      const m = tree.byId.get(id);
-      if (!m) { cache.set(id, { keys: [], cannot: false }); direct = cache.get(id); }
-      else { const r = reachedModules(tree, m); direct = { keys: [...r.reached.keys()], cannot: r.cannot.length > 0 }; cache.set(id, direct); }
-    }
-    if (direct.cannot) cannot = true;
-    for (const k of direct.keys) if (!seen.has(k)) { seen.add(k); stack.push(k); }
-  }
-  return { reach: seen, cannot };
 }
 
 /**

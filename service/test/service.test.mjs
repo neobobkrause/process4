@@ -462,7 +462,7 @@ test('uses index: a module\'s rows in slices; read once complete, by provider (a
   assert.ok(dates.every((x) => x.module === 'orders' && x.set === orders.set && rowNames(x.row).some((n) => n.name === 'dates')));
   assert.deepEqual((await c.usesRows({ names: 'calendar' })).rows.map((x) => x.row.k).sort(), ['mock', 'use']);
   assert.deepEqual((await c.usesRows({ names: 'money' })).rows.map((x) => x.row.v.rule), ['S4']);
-  assert.deepEqual((await c.usesRows({ names: '^' })).rows.map((x) => x.row.v.rule), ['R1']);
+  assert.deepEqual((await c.usesRows({ names: '^' })).rows, [], 'a place that names no module is found by no name');
   assert.deepEqual((await c.usesRows({ names: 'report' })).rows.map((x) => x.row.k), ['order-fault']);
   assert.deepEqual((await c.usesRows({ names: 'dates', items: 'MAX' })).rows.map((x) => x.row.k), ['copy']);
   assert.deepEqual((await c.usesRows({ names: 'dates', kinds: ['use', 'mock'] })).rows.length, 2);

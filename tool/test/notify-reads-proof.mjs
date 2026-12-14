@@ -6,8 +6,6 @@
 // - `whole`: the sets of the modules whose rows name a changed module, each side's set read for itself (as the tool read them
 //   before the rows alone were read: `ctx.noticeSets === 'whole'`);
 // - `narrow`: the rows the notice can use alone, asked narrowly (`under`, `items`, `hands`) of a store that says narrow_rows;
-// - `cached`: the narrow way with this machine's cache of the places that name no one module (usescache.mjs), one folder
-//   for the whole run, so most changes find most sets kept and read the rest;
 // - `old-store`: the same tool against a store from before the narrow question (its caps do not say narrow_rows);
 // - `old-tool`, where P4_OLD_TOOL names a checkout of the tool from before (its tool/ and service/ folders): that tool's
 //   storeSides against this store, and every answer this store gave it the same, byte for byte, as its own store's answers.
@@ -15,7 +13,7 @@
 // provider's set (its uses as the tool writes them after the change) and, for every other change, the first module the
 // folders' notice tells (its set after the change the same data, sent again), so the replaced sets' two sides are read too.
 // For two changes of every three the notice is told which modules are converted (`mayTell`): every module but one, so that
-// converted modules with no cleared mark, and one unconverted, are read every way (the owner's decision B, 12 Dec 2026).
+// one unconverted module is read every way.
 // Prints the counts; exits 1 on any difference.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -57,17 +55,12 @@ export function storeOf(make, files, replaced) {
 }
 
 // A notice's told modules and reasons, and its changed items, as text: what is compared.
-// (with the modules left untold as not converted, and those converted that only a place naming no module would have told)
-const told = (r) => JSON.stringify([r.told, r.untold ?? null, r.placesOnly ?? null]);
+// (with the modules left untold as not converted)
+const told = (r) => JSON.stringify([r.told, r.untold ?? null]);
 const changed = (r) => JSON.stringify({ changed: r.changed, stillTypeChecks: r.stillTypeChecks ?? null });
 
-// One folder of this machine's cache (usescache.mjs) for every change of a run: a set's id names its content, so an entry
-// written for one change answers every later change whose store holds the same set, and only the sets a change's own
-// entries make new are read again (as on a product, where a merge replaces a set or two).
-export const cacheDir = path.join(cfgRoot, 'uses-cache');
-
 function viaStore({ before, after, provider, named, svc, mode, sides = storeSides, mayTell = null }) {
-  const ctx = { root: cfgRoot, serviceCall: svc.call, ...(mode === 'whole' ? { noticeSets: 'whole' } : {}), ...(mode === 'cached' ? { usesCacheDir: cacheDir } : {}), log: () => {} };
+  const ctx = { root: cfgRoot, serviceCall: svc.call, ...(mode === 'whole' ? { noticeSets: 'whole' } : {}), log: () => {} };
   const side = (dir, s) => ({ dir, tree: loadTree(dir), at: { pr: PR, side: s } });
   const both = [side(before, 'before'), side(after, 'after')];
   // what changed, read from the code alone in folders with no uses file (as notify's reader reads it, notify.mjs readFacts)
@@ -87,7 +80,7 @@ const place = (file, line) => ({ file, line });
 
 /**
  * The uses data with entries put in that the proof products' own files do not hold (none has a place relabelling a kind, a
- * re-export, an order fault, a copy, a mock, a `*` place, a cleared mark or an entry cut into parts), each naming the
+ * re-export, an order fault, a copy, a mock, an earlier tool's `*` place or an entry cut into parts), each naming the
  * changed module: every way of the reads then meets each of them, the folders' notice the same data. `v` picks the variant;
  * where it drops a module's set (one imported by none of its readers but through a module now re-exporting the provider),
  * that module has no uses file anywhere. Returns the module dropped, or null.
@@ -102,7 +95,7 @@ function inject(files, tree, provider, items, v) {
   // a kind relabelled from the changed item (S4), read in a later module
   add(l1, 'outside', { rule: 'S4', file: 'src/relabel.mjs', line: 2, item: 'OwnKind', relabels: { provider, item: T }, mayRefer: [] });
   add(l2 ?? l1, 'uses', { provider: l1, item: 'OwnKind.part', itemKind: 'kind', type: 'read', route: 'direct', standard: true, value: 'member', member: 'part', where: [place('src/reads-own.mjs', 4)] });
-  // places that may refer to any earlier module: one with `*`, one with no mayRefer written
+  // places an earlier tool wrote for code that names no module, one with `*`, one with no mayRefer: they tell no one
   add(l1, 'outside', { rule: 'R1', file: 'src/any.mjs', line: 5, mayRefer: ['*'] });
   add(l3 ?? l1, 'outside', { rule: 'R6', file: 'src/none.mjs', line: 6 });
   // an order fault naming the changed module, in an earlier module where there is one
@@ -113,7 +106,6 @@ function inject(files, tree, provider, items, v) {
   // a use of a member of the changed item, so large it is cut into parts
   add(l2 ?? l1, 'uses', { provider, item: `${T}.deep`, itemKind: 'function', type: 'call', route: 'direct', standard: true, value: 'whole',
     where: Array.from({ length: 1500 }, (_, i) => ({ file: `src/big/part-${i % 40}.mjs`, line: i + 1, in: `aFunctionWithAName${i}` })) });
-  if (v % 2 === 1 && l1) files[l1] = { ...files[l1], cleared: true };
   // a module's file written before the marks of what each use does with a value (the notice reads it as whole)
   if (v % 4 === 3 && l2) files[l2] = { ...files[l2], uses: files[l2].uses.map(({ value, member, ...u }) => u) };
   // the changed module's module object imported (a new name of it then makes the rows alone not enough)
@@ -160,8 +152,8 @@ export function compare(product, change, injected) {
       }
     };
     write();
-    // Which modules are converted (decision B, 12 Dec 2026: a converted module counts as cleared, mark or no mark), for two
-    // changes of every three: every module but one later than the provider, which keeps the phase and is left untold.
+    // Which modules are converted, for two changes of every three: every module but one later than the provider, which is
+    // left untold.
     const laterOf = ids.filter((m) => files[m]).slice(ids.filter((m) => files[m]).indexOf(provider) + 1);
     const mayTell = c.changes % 3 === 0 ? null : ids.filter((m) => m !== (laterOf[2] ?? laterOf[0]));
     let want = notice(loadTree(before), loadTree(after), provider, { named, mayTell });
@@ -172,11 +164,10 @@ export function compare(product, change, injected) {
       want = notice(loadTree(before), loadTree(after), provider, { named, mayTell });
     }
     c.changes += 1;
-    c.placesOnly = (c.placesOnly ?? 0) + (want.placesOnly?.length ?? 0);
     c.untold = (c.untold ?? 0) + (want.untold?.length ?? 0);
     c.told += want.told.length;
     c.reasons += want.told.reduce((n, t) => n + t.reasons.length, 0);
-    for (const mode of ['whole', 'narrow', 'cached', 'old-store']) {
+    for (const mode of ['whole', 'narrow', 'old-store']) {
       const svc = storeOf(memoryStore, files, replaced);
       if (mode === 'old-store') svc.o.noNarrow = true;
       const got = viaStore({ before, after, provider, named, svc, mode, mayTell });
@@ -186,19 +177,13 @@ export function compare(product, change, injected) {
         if (!got.factsRead && got.target.only !== null) diffs.push(`${where}: the narrow read was not asked`);
         for (const x of svc.reads.filter((y) => /^GET \/uses\/rows/.test(y))) {
           const q = new URLSearchParams(x.split('?')[1]);
-          const k = q.has('under') ? 'under' : q.has('items') ? 'items' : q.has('hands') ? 'hands' : /^[*^,]+$/.test(q.get('names')) ? '*,^' : `kinds ${q.get('kinds')}`;
+          const k = q.has('under') ? 'under' : q.has('items') ? 'items' : q.has('hands') ? 'hands' : `kinds ${q.get('kinds')}`;
           c.asked[k] = (c.asked[k] ?? 0) + 1;
         }
         // every question for uses rows by item is narrowed (a place outside the standard and an order fault are asked whole)
         // (but of a module that hands a changed module's new names on: every use row naming it)
         const handing = got.target.narrow?.handing ?? [];
         if (got.target.narrow && svc.reads.some((x) => /^GET \/uses\/rows/.test(x) && /kinds=[^&]*use/.test(x) && !/(under|items|hands)=/.test(x) && !new URLSearchParams(x.split('?')[1]).get('names').split(',').every((n) => handing.includes(n)))) diffs.push(`${where}: a rows question by item that is not narrow`);
-      }
-      if (mode === 'cached') {
-        // the places that name no one module: asked across every module only where many sets are lacking
-        if (!got.target.narrow && got.target.only !== null) diffs.push(`${where} cached: the rows alone were not read`);
-        c.cachedAsks = (c.cachedAsks ?? 0) + svc.reads.filter((x) => /^GET \/uses\/rows/.test(x) && /^[*^,]+$/.test(new URLSearchParams(x.split('?')[1]).get('names'))).length;
-        c.cachedSetReads = (c.cachedSetReads ?? 0) + svc.reads.filter((x) => /^GET \/uses\/module/.test(x) && !/[?&](pr|limit)=/.test(x)).length;
       }
       if (got.again) c.again += 1;
       if (told(got.r) !== told(want)) diffs.push(`${where} ${mode}: told ${told(got.r).slice(0, 300)} | folders ${told(want).slice(0, 300)}`);
@@ -312,15 +297,14 @@ export function compareNew(product, change, kind) {
     c.resolved += resolves;
     c.told += want.reduce((n, r) => n + r.told.length, 0);
     c.reasons += want.reduce((n, r) => n + r.told.reduce((k, t) => k + t.reasons.length, 0), 0);
-    for (const mode of ['whole', 'narrow', 'cached']) {
+    for (const mode of ['whole', 'narrow']) {
       const svc = storeOf(memoryStore, files, replaced);
-      const ctx = { root: cfgRoot, serviceCall: svc.call, ...(mode === 'whole' ? { noticeSets: 'whole' } : {}), ...(mode === 'cached' ? { usesCacheDir: cacheDir } : {}), log: () => {} };
+      const ctx = { root: cfgRoot, serviceCall: svc.call, ...(mode === 'whole' ? { noticeSets: 'whole' } : {}), log: () => {} };
       const side = (dir, s) => ({ dir, tree: loadTree(dir), at: { pr: PR, side: s } });
       const facts = () => providers.map((p) => changedFacts(loadTree(before), loadTree(after), { module: p, conversion: false }, named));
       const target = storeSides(ctx, [side(before, 'before'), side(after, 'after')], providers, { facts });
       const got = providers.map((p) => notice(loadTree(before), loadTree(after), p, { named, usesOnly: target.only, usesHeld: target.held }));
       c.compared += 1;
-      if (mode === 'cached' && !target.narrow) diffs.push(`${where} cached: the rows alone were not read`);
       if (mode === 'narrow') {
         if (target.narrow) { c.narrow += 1; c.handing += target.narrow.handing.length; } else c.fellBack += 1;
         if (facts().some((f) => f.telling.length)) c.telling += 1;
@@ -328,7 +312,7 @@ export function compareNew(product, change, kind) {
         else if (reached !== target.narrow.handing.length > 0) diffs.push(`${where}: ${target.narrow.handing.length} module(s) found handing the new name on`);
         for (const x of svc.reads.filter((y) => /^GET \/uses\/rows/.test(y))) {
           const q = new URLSearchParams(x.split('?')[1]);
-          const k = q.has('under') ? 'under' : q.has('items') ? 'items' : q.has('hands') ? 'hands' : /^[*^,]+$/.test(q.get('names')) ? '*,^' : /use/.test(q.get('kinds')) ? 'every use of a handing module' : `kinds ${q.get('kinds')}`;
+          const k = q.has('under') ? 'under' : q.has('items') ? 'items' : q.has('hands') ? 'hands' : /use/.test(q.get('kinds')) ? 'every use of a handing module' : `kinds ${q.get('kinds')}`;
           c.asked[k] = (c.asked[k] ?? 0) + 1;
           // a question for uses rows with no item is asked of a handing module alone
           if (k === 'every use of a handing module' && !q.get('names').split(',').every((n) => target.narrow?.handing.includes(n))) diffs.push(`${where}: every use row asked of ${q.get('names')}, which hands nothing on`);

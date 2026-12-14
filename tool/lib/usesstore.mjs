@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, readAt } from './config.mjs';
 import { base, serviceView } from './stateservice.mjs';
-import { readUses, transitiveReach, usesPath, usesText } from './usesfile.mjs';
+import { readUses, usesPath, usesText } from './usesfile.mjs';
 import { git } from './util.mjs';
 import { mark, note } from './times.mjs';
 import { applyDelta, deltaSlices, reassemble, rowId, rowNames, setDigest, usesDelta, usesRows, usesSlices } from '../../service/src/usesrows.mjs';
@@ -310,13 +310,11 @@ export function storeModuleRows(cfg, call, modules) {
  * providers) — a use or mock of it, a use through it, a copy of it, an order fault or a place outside the standard that names
  * it, a kind relabelled from it — followed hop by hop: a module that hands a named module on (a re-export, or `export *` of
  * its module object) or relabels its kind is itself named next, as the notice follows such routes (notice.mjs resolvesAnew,
- * `through`; usesfile.mjs reExportsReached). Then each place outside the standard that may refer to any earlier module (`*`,
- * or no mayRefer) where a named module is earlier, or to the module's own providers (`^`) where a named module is earlier and
- * in its reach. Every other module's rows name none of them, so its uses tell nothing of this change. `extra` names more
- * modules to follow (those with no uses file, whose re-exports are read from their code).
+ * `through`; usesfile.mjs reExportsReached). Every other module's rows name none of them, so its uses tell nothing of this
+ * change. `extra` names more modules to follow (those with no uses file, whose re-exports are read from their code).
  * @param rowsNaming (names) -> [{ module, row }]
  */
-export function selectUses({ seeds, extra = [], rowsNaming, indexOf, reachOf }) {
+export function selectUses({ seeds, extra = [], rowsNaming }) {
   const named = new Set([...seeds, ...extra]);
   const asked = new Set();
   const selected = new Set();
@@ -332,14 +330,6 @@ export function selectUses({ seeds, extra = [], rowsNaming, indexOf, reachOf }) 
       const relabels = row.k === 'outside' && v.rule === 'S4' && v.relabels && named.has(v.relabels.provider);
       if (handsOn || relabels) named.add(module);
     }
-  }
-  const earlier = (u) => [...named].filter((m) => m !== u && indexOf(m) >= 0 && indexOf(m) < indexOf(u));
-  for (const { module, row } of rowsNaming(['*', '^'])) {
-    if (row.k !== 'outside' || selected.has(module)) continue;
-    const ns = rowNames(row).map((x) => x.name);
-    const before = earlier(module);
-    if (!before.length) continue;
-    if (ns.includes('*') || (ns.includes('^') && (() => { const r = reachOf(module); return before.some((m) => r.has(m)); })())) selected.add(module);
   }
   return { selected, named };
 }
@@ -411,14 +401,11 @@ export function targetUses(ctx, sides, seeds) {
       ];
     };
     const trees = sides.map((s) => s.tree);
-    const indexOf = (id) => trees.map((t) => t.byId.get(id)?.index).find((i) => i !== undefined) ?? -1;
-    const caches = new Map(trees.map((t) => [t, new Map()]));
-    const reachOf = (u) => new Set(trees.filter((t) => t.byId.has(u)).flatMap((t) => [...transitiveReach(t, t.byId.get(u), caches.get(t)).reach]));
     // a module with no uses file on a side is read from its code there, re-exports included: where one has none on either
     // side (the notice reads its imports), every module lacking one is followed, as a module may hand a provider on through it
     const lacking = [...new Set(trees.flatMap((t) => t.modules.map((m) => m.id)))].filter((m) => sides.some((s, i) => s.tree.byId.has(m) && !blobs[i].has(m)));
     const extra = lacking.some((m) => !withFile.has(m)) ? lacking : [];
-    const { selected } = selectUses({ seeds, extra, rowsNaming, indexOf, reachOf });
+    const { selected } = selectUses({ seeds, extra, rowsNaming });
     mark('the rows naming the changed modules');
     note(`reading the uses of ${[...selected].filter((m) => held.has(m)).length} module(s) …`);
     const fromStore = materialise(cfg, call, sides, [...selected].filter((m) => held.has(m)).sort(), blobs);

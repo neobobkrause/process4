@@ -265,21 +265,19 @@ test('notify --sweep runs a module\'s related tests once for its waiting notices
   assert.match(text(p), /notify --sweep: 3 module\(s\) tried: 1 answered in the store, 2 failed/);
 });
 
-// The owner's decision B, 12 Dec 2026: which modules are converted is the store's word (its build states), not a mark in
-// the module's uses set.
-test('the store holds a module converted and its uses carry no cleared mark: its place naming no module tells no one; held needs-conversion, it is left untold as before', () => {
+// The owner's ruling, 14 Dec 2026: a place that names no module tells no one, its module converted or not.
+test('a place naming no module tells no one, whether the store holds its module converted or needing conversion', () => {
   const loose = { ...files, 'process/modules/audit.uses.json': { module: 'audit', providers: [], uses: [], outside: [{ rule: 'R1', file: 'src/audit/index.mjs', side: 'code', line: 1, mayRefer: ['^'] }], orderFaults: [], copies: [] } };
   const p = product({ repo: loose });
   assert.equal(notifyCmd(p.ctx, 7), 0);
   assert.deepEqual(waiting(p).map((w) => w.module).sort(), ['orders', 'report']);
-  assert.match(text(p), /2 module\(s\) told\. 1 converted module\(s\) not told: only place\(s\) naming no module reach it\./);
+  assert.match(text(p), /2 module\(s\) told\./);
   assert.doesNotMatch(text(p), /left untold/);
   const q = product({ repo: loose });
   q.svc.s.modules.audit.build_state = 'needs-conversion';
   assert.equal(notifyCmd(q.ctx, 7), 0);
   assert.deepEqual(waiting(q).map((w) => w.module).sort(), ['orders', 'report']);
-  assert.match(text(q), /1 module\(s\) left untold, as their conversion has not merged: audit/);
-  assert.doesNotMatch(text(q), /converted module\(s\) not told/);
+  assert.doesNotMatch(text(q), /left untold/);
 });
 
 test('a store that does not count an open job\'s notices: notify does exactly as before, and answers nothing', () => {
