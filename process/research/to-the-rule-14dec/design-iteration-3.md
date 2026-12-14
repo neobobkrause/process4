@@ -149,14 +149,15 @@ A pull request closed outside the tool is recorded by `close`, which finds it cl
   job ready; a fail gives it the change to make. A job with nothing to change records that, naming the rows; they are
   deleted with no test. A whole-module notice, and a notice whose check failed, cannot be answered that way.
 - *The module has no open job.* Its notice rows put it in the plan at its place in the order; a told module earlier
-  than the latest running job starts at once, unless frozen (9), as today. Where it has other work too (a requirement
-  row or an open flaw), it gets a job, which is handed the notice rows with the rest and tests once. Where notices
+  than the latest running job starts at once, unless frozen (9), as today. Where it has other work too (it is unconverted, or
+  has a requirement row or an open flaw that the current purpose allows), it gets a job, which is handed the notice rows with the rest and tests once. Where notices
   are its only work, it is given to a check session: a light session, with the product installed, that reads one
   short starting text; ARCH starts one at a hand-out where such a module waits and a slot is free. It asks the tool
   for a module to check. The store, in one step and not while the stop stands, gives it the earliest told module
   whose only work is notices, that has no open job, is not frozen and is held by no check session, and writes the
   session on that module's notice rows. The session then takes in the newest shared code, as `p4 test` does (again
-  where the store's rows describe a newer commit; stopping where a merge is not yet recorded), and runs the related
+  where the store's rows describe a newer commit; where a merge is not yet recorded it says which, for ARCH to
+  record, and then takes in again), and runs the related
   tests once (the whole module's for a whole-module notice). A pass deletes the rows it covered, at their counts;
   nothing is recorded and nothing is written in GitHub. A fail marks those rows "check failed"; the module then
   needs a job, which is handed those rows as its work. The session asks again; when the store answers that none
@@ -175,8 +176,8 @@ merge into main is recorded alone, as one merge, compared with the commit the ro
 tip; whatever main held that the tranche had not taken in (an urgent fix) is read through it and told; where main
 held nothing more, nothing differs and no one is told. The commit the rows describe becomes main's merge commit; the
 merge rows and the flaw rows fixed or set aside are deleted. **A tranche opens** from main: its starting commit is
-recorded the same way against the commit the rows describe; after a merged tranche nothing differs; after a drop
-what differs is read again and no one is told. **A drop**
+recorded the same way against the commit the rows describe; after a merged tranche nothing differs unless main has moved; whatever differs is read and told as for any merge
+(after a drop the rows already describe main's code as it was, so only main's later changes differ). **A drop**
 (22), after the report, is the merge of the drop's pull request into the tranche branch, as today; it is recorded
 like any merge, from its own commit, so the rows of every module it changes are worked out again and the
 requirement rows and module rows read again there. The drop's pull request, as the tool makes it, marks unmet every
