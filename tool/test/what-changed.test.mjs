@@ -117,8 +117,9 @@ test('an addition to what is accepted tells no one; a change that a use taken be
     [fn(["{Set<'a'>} x"], 'number'), fn(["{Set<'a' | 'b'>} x"], 'number'), []],
     [fn(["{{n: number, cb: () => 'a'}} x"], 'number'), fn(["{{n: number, cb: () => 'a' | 'b'}} x"], 'number'), []],
     [fn(['{string[]} x'], 'number'), fn(['{[string, string]} x'], 'number'), ['f: cannot stand in']],
-    // a class member, a class's constructor, a handle's member
-    [`export class C {\n  /** @param {string} x @returns {number} */\n  m(x) { return 1; }\n}\n`, `export class C {\n  /** @param {string} x @param {number} [y] @returns {number} */\n  m(x, y = 0) { return y; }\n}\n`, ['C: hands back differently']],
+    // a class member (the class as its member: an addition), a class's constructor, a handle's member
+    [`export class C {\n  /** @param {string} x @returns {number} */\n  m(x) { return 1; }\n}\n`, `export class C {\n  /** @param {string} x @param {number} [y] @returns {number} */\n  m(x, y = 0) { return y; }\n}\n`, []],
+    [`export class C {\n  /** @param {string} x @returns {number} */\n  m(x) { return 1; }\n}\n`, `export class C {\n  /** @param {'a'} x @returns {number} */\n  m(x) { return 1; }\n}\n`, ['C: hands back differently', 'C#m: cannot stand in']],
     [`export class C {\n  /** @param {string} x */\n  constructor(x) { this.x = x; }\n}\n`, `export class C {\n  /** @param {string} [x] */\n  constructor(x = 'a') { this.x = x; }\n}\n`, []],
     [`/**\n * @typedef {Object} H\n * @property {(s: string) => number} m\n */\n${fn(['{string} x'], 'H', 'return { m: () => 1 };')}`, `/**\n * @typedef {Object} H\n * @property {(s: string | number) => number} m\n */\n${fn(['{string} x'], 'H', 'return { m: () => 1 };')}`, []],
   ];

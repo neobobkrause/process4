@@ -352,6 +352,9 @@ function addsOnly(b, a, optional = false) {
   return false;
 }
 
+/** A class's method that now accepts more and hands back what it did, or more: an addition, as its own item is (isAddition). */
+const takesMore = (b, a) => b?.k === 'fn' && a?.k === 'fn' && sameOr(b.tparams, a.tparams) && standsIn({ k: 'params', items: b.params }, { k: 'params', items: a.params }) && addsOnly(b.ret, a.ret);
+
 /** Whether a used item is reached by a changed one: the same item, or a member or field of it (Amount.cents, Rooms.find of Rooms). */
 export const matches = (changed, used) => used === changed || used.startsWith(`${changed}.`) || used.startsWith(`${changed}#`);
 
@@ -407,7 +410,7 @@ function memberLevel(b, a, conversion) {
     const pb = sb.props[name], pa = sa.props[name];
     if (!pb) (pa.opt ? out.free : out.added).push(name);
     else if (!pa) out.removed.push(name);
-    else if (!same(pb, pa)) (pa.opt && !pb.opt ? out.optional : !!pa.opt === !!pb.opt && !!pa.ro === !!pb.ro && addsOnly(pb.t, pa.t, true) ? out.free : out.changed).push(name);
+    else if (!same(pb, pa)) (pa.opt && !pb.opt ? out.optional : !!pa.opt === !!pb.opt && !!pa.ro === !!pb.ro && (addsOnly(pb.t, pa.t, true) || (a.kind === 'class' && takesMore(pb.t, pa.t))) ? out.free : out.changed).push(name);
   }
   // a difference no member shows is the kind's as a whole
   return out.added.length || out.removed.length || out.changed.length || out.optional.length || out.free.length ? out : null;
