@@ -13,7 +13,7 @@ import { answerValid, backToWaiting, drop, noticeKey, noticesValid, onJob, putOn
 
 export const REDUCER_VERSION = 19;
 
-// The owner's words kept (the newest; the rest counted), and the scope widenings since the charter kept (the newest).
+// The owner's words kept (the newest), and the scope widenings since the charter kept (the newest).
 export const WORDS_CAP = 50;
 export const SCOPE_CAP = 50;
 
@@ -45,9 +45,6 @@ export const KINDS = new Set([
   // The uses data in the store only (build step (ii), 9 Dec): one line's sets pointed at from another (current to `main` at a
   // tranche's merge into main; `main`'s to a drop branch), and the mark that the product's uses data has moved into the store.
   'uses.copy', 'uses.migrated',
-  // The way back (U3): the mark taken away once every set has been written back as files (`state export --uses`) and those
-  // committed, so the tool reads the files again. Additive: an earlier log never holds one, so no refold is needed.
-  'uses.unmigrated',
   // An interface record, of before 14 Dec 2026: it folds to nothing.
   'iface.record',
 ]);
@@ -58,8 +55,6 @@ export const initial = () => ({
   charter: null, scope: [], stop: null, slots: null, words: [],
   plan: null,
   // v9 (build-plan redesign): the per-module machine's by-products, kept alongside the field-bag.
-  meta_queue: {},     // job.kind/starter/session that arrived before their job.opened, by pr; applied on open
-  pre_opened: {},     // lifecycle facts (tests/blocked/unblocked/merged/closed) that arrived before their job.opened, by pr
   // v10 (build-plan redesign PR 4): the orchestration layer's own state, fed by the merge transition's effects.
   round: null,        // the round the store knows: { tranche, round, since, at, resolved } (from the round record / round.advanced)
   frontier: null,     // the current plan's merge-frontier: { module, order, pr, at } — it and every earlier module are frozen
@@ -278,27 +273,6 @@ function seedFromOpenJob(s, name, ev) {
   else if (standsFor(s, j)) routeStep(s, name, 'job.tests', { pr: j.pr, passed: true }, markCond(s, j), ev, j.pr);
 }
 
-// A lifecycle fact (tests/blocked/unblocked/merged/closed) that reached the store before its job.opened: queued by pr (not
-// folded blind). job.opened replays the queue once the job exists.
-// Bounded: at most PRE_FACTS facts a pull request and PRE_PRS pull requests (the oldest go): a fact of a job whose row went
-// (its row named nothing to say so: repeated) waits here until it falls off.
-export const PRE_FACTS = 20;
-export const PRE_PRS = 50;
-const bounded = (map) => { const ks = Object.keys(map); for (const k of ks.slice(0, Math.max(0, ks.length - PRE_PRS))) delete map[k]; };
-function queuePre(s, ev) {
-  const pr = String(ev.body.pr);
-  const q = (s.pre_opened[pr] ||= []);
-  q.push(ev);
-  if (q.length > PRE_FACTS) q.splice(0, q.length - PRE_FACTS);
-  bounded(s.pre_opened);
-}
-// The metadata of a job not yet opened (job.kind/starter/session), applied on open; bounded as queuePre is.
-function queueMeta(s, pr) {
-  const q = (s.meta_queue[String(pr)] ||= {});
-  bounded(s.meta_queue);
-  return q;
-}
-
 // A notice reaching a module, through its machine: an open job's pass no longer counts (notice_open), or a settled module
 // re-enters the plan (or, frozen, is parked for the next round).
 function noticeSignal(s, ev, module, b) {
@@ -491,7 +465,6 @@ export function validate(kind, b) {
       'uses.copy: {from (a branch, or null: the current sets), to: a branch, commit (the merge into main, or the drop\'s), modules: [...]}'); break;
     case 'uses.migrated': req(typeof b.tip === 'string' && HEX.test(b.tip) && (b.main == null || (typeof b.main === 'string' && HEX.test(b.main))) && Number.isInteger(b.modules) && b.modules >= 0,
       'uses.migrated: {tip: a commit, main: a commit or null, modules: a count}'); break;
-    case 'uses.unmigrated': req(typeof b.tip === 'string' && HEX.test(b.tip), 'uses.unmigrated: {tip: a commit}'); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -519,10 +492,10 @@ export function repeated(s, ev, held = {}) {
     const j = job(s, b.pr) || endedJob(s, b.pr);
     if (!j) {
       // a job whose row went at its end: its opening sent again (the only job fact that names its module)
-      if (kind === 'job.opened' && Number(b.pr) <= (s.modules[b.module]?.done_pr ?? 0)) return true;
-      if ((s.pre_opened[String(b.pr)] || []).some((e) => e.key === ev.key)) return true;
-      if (kind === 'job.mergedby') return true; // of before 14 Dec 2026 (who merged): nothing reads it, it folds to nothing
-      return META.has(kind) && metaHeld(s.meta_queue[String(b.pr)], kind, b);
+      if (kind === 'job.opened') return Number(b.pr) <= (s.modules[b.module]?.done_pr ?? 0);
+      // a fact of a job the store does not hold (ended and gone, or never opened: none comes before its opening in ordinary
+      // operation) changes nothing
+      return true;
     }
     // of a job whose row went only a late run, and a close found to have changed nothing, are taken
     if ((j.ended && kind !== 'job.tests' && kind !== 'job.closed') || kind === 'job.mergedby') return true;
@@ -597,7 +570,6 @@ export function repeated(s, ev, held = {}) {
         return !!dst && (!src || src.none ? !!dst.none : dst.set === src.set && dst.copied === (b.from ?? 'current'));
       });
     case 'uses.migrated': { const u = s.uses_migrated; return !!u && u.tip === b.tip && (u.main ?? null) === (b.main ?? null) && u.modules === b.modules; }
-    case 'uses.unmigrated': return !s.uses_migrated;
     // of before 14 Dec 2026: they fold to nothing
     case 'uses.projected': case 'iface.record': return true;
     default: return false;
@@ -605,15 +577,6 @@ export function repeated(s, ev, held = {}) {
 }
 /** A job whose row went at its end, as its module's row keeps it (endJobRow), or null. */
 export const endedJob = (s, pr) => { for (const m of Object.values(s.modules)) for (const x of m.ended || []) if (String(x.pr) === String(pr)) return x; return null; };
-const META = new Set(['job.kind', 'job.starter', 'job.session']);
-// metadata queued for a job not yet opened
-function metaHeld(q, kind, b) {
-  if (!q) return false;
-  if (kind === 'job.kind') return q.kind === b.kind;
-  if (kind === 'job.starter') return 'started_by' in q && q.started_by === (b.started_by || null);
-  return q.session === b.session;
-}
-
 // A job's opening time as known: exact, or only an upper bound ("no later than") with an optional lower bound.
 const openedOf = (b, at) => ({ at, bound: b.bound === 'no-later-than' ? 'no-later-than' : 'exact', after: b.opened_after || null });
 
@@ -684,8 +647,8 @@ export function apply(s, ev) {
     // the widenings since the charter (a charter clears them), the newest SCOPE_CAP: the anomalies view reads them
     case 'scope.widen': s.scope = [...(s.scope || []), { at, by: b.by || ev.actor, words: b.words || '', modules: b.modules || null, what: b.what || '' }].slice(-SCOPE_CAP); break;
     case 'slots.set': s.slots = { number: Number(b.number), words: b.words || '', at }; break;
-    // the owner's newest WORDS_CAP words (the brief and the dashboard read them) and how many were recorded
-    case 'owner.words': s.words_n = (s.words_n ?? s.words.length) + 1; s.words = [...s.words, { at, text: b.text, marked: /^(Decision|Instruction):/.test(b.text), where: b.where || '' }].slice(-WORDS_CAP); break;
+    // the owner's newest WORDS_CAP words (the brief and the dashboard read them)
+    case 'owner.words': s.words = [...s.words, { at, text: b.text, marked: /^(Decision|Instruction):/.test(b.text), where: b.where || '' }].slice(-WORDS_CAP); break;
     case 'plan.set': {
       s.plan = { purposes: b.purposes, current: Number.isInteger(b.current) ? b.current : 0, at, by: b.by || ev.actor };
       const p = s.plan.purposes[s.plan.current];
@@ -717,28 +680,21 @@ export function apply(s, ev) {
         delete existing.arch_held; // ARCH restarted the work it held (held-flaw -> in-progress)
         break;
       }
-      // Apply any metadata (kind/starter/session/mergedby) that arrived before this open, then clear the queue.
-      const meta = s.meta_queue[pr] || {};
       // The kind: the body's or the queued job.kind; else — where the v8 split means it rides its own job.kind not yet seen —
       // inferred from the module's state: the first job on a needs-conversion module IS its conversion; otherwise ordinary.
       // v12: the row records the same kind the machine is fed (a later job.kind still overrides it), so the merge transition,
       // the conversion's converted flag and the owed notice read one kind, not the row's 'ordinary' default against the machine's.
-      const resolvedKind = b.kind || meta.kind || (s.modules[b.module] && s.modules[b.module].build_state === 'needs-conversion' ? 'conversion' : 'ordinary');
+      const resolvedKind = b.kind || (s.modules[b.module] && s.modules[b.module].build_state === 'needs-conversion' ? 'conversion' : 'ordinary');
       s.jobs[pr] = {
-        pr: b.pr, module: b.module, kind: resolvedKind, state: 'open', session: b.session || meta.session || null,
-        started_by: b.started_by || meta.started_by || null, opened: openedOf(b, at), tests: [], notice_at: null, blocked: null,
+        pr: b.pr, module: b.module, kind: resolvedKind, state: 'open', session: b.session || null,
+        started_by: b.started_by || null, opened: openedOf(b, at), tests: [], notice_at: null, blocked: null,
         merged_at: null, closed_at: null, label: b.label || null,
       };
-      delete s.meta_queue[pr];
       // The notices waiting for the module are this job's from now on (its tests, or its record that they need no change, deal
       // with them).
       for (const n of waitingFor(s, b.module)) putOnJob(s, n, s.jobs[pr], at);
       // The build_state transition (declared modules only), fed the resolved kind above.
       if (s.modules[b.module]) routeStep(s, b.module, 'job.opened', b, { kind: resolvedKind }, ev, b.pr);
-      // Replay any lifecycle facts that reached the store before this open (queued + flagged earlier). Restore seq/last_at after,
-      // so a replay of older events does not regress the fold's position.
-      const pre = s.pre_opened[pr];
-      if (pre) { delete s.pre_opened[pr]; const sq = s.seq; const la = s.last_at; for (const e of pre) apply(s, e); s.seq = sq; s.last_at = la; }
       break;
     }
     // The live-only metadata that rides its own keys (v8): kind, the starting session and the merging session. Where one reaches
@@ -746,20 +702,20 @@ export function apply(s, ev) {
     // job row as before. None of these is a build_state transition (the machine reads the resolved kind at open and at merge).
     case 'job.kind': {
       const j = job(s, b.pr);
-      if (j) j.kind = b.kind; else queueMeta(s, b.pr).kind = b.kind;
+      if (j) j.kind = b.kind;
       break;
     }
-    case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; else queueMeta(s, b.pr).started_by = b.started_by || null; break; }
+    case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; break; }
     case 'job.session': {
       const j = job(s, b.pr);
-      if (j) j.session = b.session; else queueMeta(s, b.pr).session = b.session;
+      if (j) j.session = b.session;
       // a job that already ended before its session was linked: the archive its (first) terminal transition owes is now keyed
       if (j && s.modules[j.module] && (j.state === 'merged' || j.state === 'closed')) oweArchive(s, j, j.state === 'merged' ? 'merge' : 'close', (s.archive_owed[String(b.pr)] || {}).at || (j.state === 'merged' ? j.merged_at : j.closed_at));
       break;
     }
     case 'job.tests': {
       const j = job(s, b.pr);
-      if (!j) { queuePre(s, ev); break; }
+      if (!j) break;
       // v18: a run the store already holds is not a second run. A test fact now names its run (ran_at, the record's written
       // minute) and is keyed by it; the same run sent before under the older commit-only key (no ran_at) is matched by its
       // result and count within a quarter hour of ran_at, so the first reconcile after the change adds no run, and no failure.
@@ -804,7 +760,7 @@ export function apply(s, ev) {
         for (const o of Object.values(s.jobs)) if (o.state === 'open' && o.tests.length) o.legacy = true;
       }
       const j = job(s, b.pr);
-      if (!j) { queuePre(s, ev); break; }
+      if (!j) break;
       if (j.state !== 'open') break; // an ended job's mark or head changes nothing
       if (kind === 'job.ready') { if (j.ready_at) break; j.ready_at = at; }
       else { if (j.head === b.head) break; j.head = b.head; j.head_at = at; }
@@ -813,7 +769,7 @@ export function apply(s, ev) {
     }
     case 'job.blocked': {
       const j = job(s, b.pr);
-      if (!j) { queuePre(s, ev); break; }
+      if (!j) break;
       const by = [].concat(b.by);
       // v18: the block's time is its own, the instance its key carries (tool jobevents.mjs blockInstance), not the time the
       // store took the fact: a block spooled or sent by reconcile after its provider merged was stamped later than the merge,
@@ -838,7 +794,7 @@ export function apply(s, ev) {
     }
     case 'job.unblocked': {
       const j = job(s, b.pr);
-      if (!j) { queuePre(s, ev); break; }
+      if (!j) break;
       if (b.from_record && !j.blocked) break; // v18: reconcile's repair of a lost unblock; nothing to end here
       if (j.arch_held && !j.blocked) { archReleased(s, j, ev); break; } // the job goes on from ARCH's round-record hold
       endBlock(j);
@@ -846,17 +802,17 @@ export function apply(s, ev) {
       if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: doneOf(s, j.module), pass_stands: passStands(j), ...markCond(s, j) }, ev, b.pr);
       break;
     }
-    case 'job.merged': { const j = job(s, b.pr); if (!j) queuePre(s, ev); else merged(s, ev, j, null); break; }
+    case 'job.merged': { const j = job(s, b.pr); if (j) merged(s, ev, j, null); break; }
     // The merge command's one record of a merge (worker.js POST /merge): the job merged, by whom, and the notices it writes.
     case 'merge.recorded': {
       const j = job(s, b.pr);
-      if (!j) { queuePre(s, { ...ev, kind: 'job.merged' }); break; }
+      if (!j) break;
       merged(s, ev, j, b.notices || []);
       break;
     }
     case 'job.closed': {
       const j = job(s, b.pr);
-      if (!j) { queuePre(s, ev); break; }
+      if (!j) break;
       if (j.state === 'merged') break; // the first terminal stands
       const nothing = b.nothing_to_change === true;
       // A close that found nothing to change (the tool's `close --nothing-to-change`, sent under a key of its own: tool
@@ -978,8 +934,6 @@ export function apply(s, ev) {
     case 'uses.merged': case 'uses.closed': case 'uses.none': case 'uses.copy': applyUses(s, ev); break;
     // the product's uses data has moved into the store (written once its two-way check has passed): from here on its one home
     case 'uses.migrated': s.uses_migrated = { tip: b.tip, main: b.main ?? null, modules: b.modules, seq: ev.seq, at: ev.at }; break;
-    // the way back: the uses files are the data again (written back from the store and committed at `tip`), so no mark stands
-    case 'uses.unmigrated': s.uses_migrated = null; break;
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { SERIES, answer, listChanges, readChange } from './notice-replay.mjs';
+import { SERIES, answer, answerStored, listChanges, readChange } from './notice-replay.mjs';
 
 const recorded = JSON.parse(readFileSync(new URL('./fixtures/notice-proof/expected.json', import.meta.url), 'utf8'));
 const expected = recorded.changes;
@@ -58,4 +58,20 @@ test('the interface records\' comparison misses no changed item, and finds more 
   assert.deepEqual(extra, {
     'planned/P13-kind-renamed': 3,
   });
+});
+
+// A store product's merge reads no code: it tells from the changed items its job's push stored, the module lists and the uses
+// rows alone (notify.mjs pushChanges and mergeNotices with `stored`). On every recorded change it tells exactly as recorded.
+test('the merge from the changed items the push stored tells exactly as recorded, with no code at hand', (t) => {
+  const wrong = [];
+  let ms = 0; let n = 0;
+  for (const series of SERIES) {
+    for (const id of listChanges(series)) {
+      const a = answerStored(readChange(series, id));
+      ms += a.ms; n += 1;
+      try { assert.deepEqual(a.told, expected[id].told); } catch { wrong.push(`${series}/${id}: got ${JSON.stringify(a.told)}, recorded ${JSON.stringify(expected[id].told)}`); }
+    }
+  }
+  t.diagnostic(`the notice of a merge from stored changed items: ${(ms / n).toFixed(1)} ms on average over ${n} changes`);
+  assert.deepEqual(wrong, []);
 });

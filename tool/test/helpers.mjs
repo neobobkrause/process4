@@ -160,6 +160,7 @@ export function noticeRoutes(method, path, body, posted = []) {
     return { seq: posted.length, duplicate: dup, notices: (body.notices || []).map((n) => ({ module: n.module, job: null })) };
   }
   if (method === 'POST' && /\/iface\/put$/.test(path)) return { written: 1 };
-  if (method === 'GET' && /\/iface\?/.test(path)) return { none: true };
+  // a job's branch row: its last push stored that its merge changes no module's items; a module's current record: none
+  if (method === 'GET' && /\/iface\?/.test(path)) return /[?&]line=/.test(path) ? { record: {}, changed: { tip: 'x', conversion: false, digests: {}, modules: [] } } : { none: true };
   return undefined;
 }

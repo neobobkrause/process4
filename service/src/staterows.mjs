@@ -24,7 +24,7 @@
 
 // The growing maps, by path in the folded state. Everything else in the state is the core.
 // (A part an older Worker kept as rows that is not named here is not read; ARCH's step deletes its rows: LEFT_PARTS.)
-export const MAPS = ['jobs', 'modules', 'sessions', 'uses_index', 'uses_pending', 'archive_owed', 'slot_holders', 'meta_queue', 'pre_opened',
+export const MAPS = ['jobs', 'modules', 'sessions', 'uses_index', 'uses_pending', 'archive_owed', 'slot_holders',
   // made by the fold when first needed (s.x ||= {}): a branch's uses sets, the modules flagged stale
   'uses_branch', 'uses_stale', 'notices'];
 
@@ -32,9 +32,9 @@ export const MAPS = ['jobs', 'modules', 'sessions', 'uses_index', 'uses_pending'
  * What an older Worker kept that nothing reads any more: the state's keys (not read back) and the row parts and tables ARCH's
  * conversion (`p4 state convert`, worker.js leftovers) deletes.
  */
-export const LEFT_KEYS = new Set(['charter_log', 'scope_log', 'hooks', 'records', 'uses_projected', 'effects_log', 'history', 'iface', 'notice_carried',
+export const LEFT_KEYS = new Set(['meta_queue', 'pre_opened', 'charter_log', 'scope_log', 'hooks', 'records', 'uses_projected', 'effects_log', 'history', 'iface', 'notice_carried',
   'uses_past', 'notices_owed', 'notice_reasons', 'notice_answered']);
-export const LEFT_PARTS = ['map:records', 'map:uses_projected', 'map:history.why', 'map:history.merges', 'map:iface', 'map:notice_carried', 'list:effects_log', 'rounds',
+export const LEFT_PARTS = ['map:meta_queue', 'map:pre_opened', 'map:records', 'map:uses_projected', 'map:history.why', 'map:history.merges', 'map:iface', 'map:notice_carried', 'list:effects_log', 'rounds',
   'map:notices_owed', 'map:uses_past', 'map:notice_reasons', 'map:notice_answered'];
 export const LEFT_PART_PREFIX = 'list:moves.';
 

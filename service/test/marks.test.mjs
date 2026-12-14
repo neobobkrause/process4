@@ -93,11 +93,7 @@ test('the jobs open with a run recorded when the rule switches on keep the old r
   assert.equal(bs(fold([decl(), charter(), opened(3, 6, 'dates'), head(4, 6, A), run(5, 6, A)]), 'dates'), 'in-progress');
 });
 
-test('a mark or head before the job opens is queued and replayed; on an ended job it changes nothing; a refold gives the same state', () => {
-  const evs = [decl(), charter(), ready(1, 5), head(1, 5, A), opened(2, 5, 'orders'), run(3, 5, A)];
-  const s = fold(evs);
-  assert.equal(bs(s, 'orders'), 'ready-to-merge');
-  assert.equal(JSON.stringify(s), JSON.stringify(fold(evs)));
+test('a mark or head on an ended job changes nothing', () => {
   const merged = [decl(), charter(), opened(1, 5, 'orders'), head(1, 5, A), run(2, 5, A), ready(3, 5), ev(4, 'job.merged', { pr: 5 })];
   const m = fold([...merged, head(5, 5, B)]);
   assert.equal(bs(m, 'orders'), 'merged-frozen');

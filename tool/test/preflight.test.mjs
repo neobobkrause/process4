@@ -182,13 +182,14 @@ test('the merge makes the branch\'s record the module\'s current one, which a la
   git(['checkout', '-q', 'main'], { cwd: x.root });
 });
 
-test('the preflight prints only: a store that cannot be asked, or does not take the record, is a note and the push stands', () => {
+test('the preflight prints only: a store that cannot be asked is a note; the branch\'s record not taken fails the push', () => {
   const x = migrated();
   git(['checkout', '-q', '-b', 'job/dates.2', 'tranche'], { cwd: x.root });
   commit(x.root, { 'src/dates/index.mjs': DATES({ sep: true }) });
   const call = (cfg, path, o = {}) => { if (/\/iface/.test(path)) { const e = new Error('the state service answered 404: no such route'); e.status = 404; throw e; } return x.svc.call(cfg, path, o); };
   const a = ctxFor(x.root, fakeGitHub(), { serviceCall: call });
-  assert.equal(push(a.ctx, { _: [] }), 0);
+  // the preflight's failures are notes; the store's refusal of the branch's record fails the push (pushed again, it is sent)
+  assert.throws(() => push(a.ctx, { _: [] }), /the store refused the interface record of dates on job\/dates\.2/);
   const said = flight(a.out);
   assert.match(said, /^note: the store could not be asked for dates's interface record \(.*\); worked out from the code$/m);
   assert.match(said, /^note: the pre-flight of dates could not be made \(.*\); the push stands$/m);

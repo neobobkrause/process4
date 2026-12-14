@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { notice } from '../lib/notice/notice.mjs';
+import { changedItems, notice } from '../lib/notice/notice.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { check } from '../lib/notice/check.mjs';
 import { makeProgram } from '../lib/notice/ts.mjs';
@@ -114,6 +114,36 @@ export function answer(change, { named = true } = {}) {
       notice: n,
       records: rb && ra ? compareRecords(rb, ra).changed.map((c) => c.item) : null,
     };
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Who one change tells as a store product's merge works it out (notify.mjs pushChanges, then mergeNotices with `stored`): the
+ * provider's changed items worked out at the push, from the code, kept as the store keeps them (as JSON); then the notice from
+ * them and the module lists and uses files alone, no code at hand. Answers { told, ms } (ms: the notice's own time).
+ */
+export function answerStored(change) {
+  const { base, before, after } = buildTrees(change);
+  try {
+    const named = (change.meaning ?? []).map((x) => ({ found: 'named', ...x }));
+    const changed = JSON.parse(JSON.stringify(changedItems(loadTree(before), loadTree(after), change.provider, { named })));
+    const lists = (dir) => {
+      const out = `${dir}-lists`;
+      const cfg = loadTree(dir).cfg;
+      fs.mkdirSync(out, { recursive: true });
+      fs.copyFileSync(path.join(dir, 'process.json'), path.join(out, 'process.json'));
+      fs.cpSync(path.join(dir, cfg.process_folder), path.join(out, cfg.process_folder), { recursive: true });
+      return loadTree(out);
+    };
+    const B = lists(before), A = lists(after);
+    const t0 = performance.now();
+    const n = notice(B, A, change.provider, { changed });
+    const ms = performance.now() - t0;
+    const told = {};
+    for (const t of n.told) told[t.user] = [...new Set(t.reasons.map(brief))];
+    return { told, ms };
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

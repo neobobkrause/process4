@@ -406,20 +406,6 @@ test('ordering — a metadata fact (job.kind) before job.opened is queued and ap
   assert.equal(s.modules.m.build_state, 'in-progress'); // and the machine opened the conversion
 });
 
-test('ordering — a lifecycle fact before job.opened is queued, then replayed on open', () => {
-  const evs = [
-    decl('m', false),
-    ev('job.tests', { pr: 1, passed: true }),   // arrives BEFORE the open: flagged + queued, not folded blind
-    ev('job.opened', { pr: 1, module: 'm' }),    // replays the queued test
-  ];
-  const s = fold(evs);
-  assert.equal(s.jobs['1'].tests.length, 1);                 // the test folded on replay, not lost
-  // open (conversion) → in-progress, then the replayed pass (no open notice) → ready-to-merge
-  assert.equal(s.modules.m.build_state, 'ready-to-merge');
-  // the replay of the older queued event restored the fold position: s.seq is the job.opened's seq, not regressed lower
-  assert.equal(s.seq, evs[evs.length - 1].seq);
-});
-
 test('ordering — job.opened on an already-live pr does NOT wipe the row', () => {
   const s = fold([
     decl('m', false),

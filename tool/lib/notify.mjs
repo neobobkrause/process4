@@ -7,10 +7,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadTree } from './notice/model.mjs';
-import { readLines, readNoticeLines } from './notice/notices.mjs';
+import { changedFactsOf, readLines, readNoticeLines } from './notice/notices.mjs';
 import { loadReader, readerVersion } from './notice/ts.mjs';
-import { moduleMeans } from './notice/means.mjs';
-import { LINE_MAX, cutLine, describe, noticeSummary, noticeTextLines } from './notice/notice.mjs';
+import { meansSideOf, moduleMeans } from './notice/means.mjs';
+import { interfaceRecord } from './notice/iface.mjs';
+import { moduleDigests } from './ifacestore.mjs';
+import { LINE_MAX, USES_READ, changedItems, cutLine, describe, notice, noticeSummary, noticeTextLines } from './notice/notice.mjs';
 import { check } from './notice/check.mjs';
 import { relatedList } from './notice/related.mjs';
 import { parseBlock } from './github.mjs';
@@ -294,6 +296,83 @@ function rowsOf(from, n, report) {
   });
 }
 
+/** The product's module lists alone (process.json and the process folder) at a commit, written out under `base`: no code. */
+function writeLists(root, sha, base) {
+  const dir = join(base, sha);
+  mkdirSync(dir, { recursive: true });
+  const cfg = loadConfig(root, sha) || {};
+  const tar = join(base, `${sha}.tar`);
+  git(['archive', '--format=tar', '-o', tar, sha, 'process.json', cfg.process_folder || 'process'], { cwd: root });
+  const r = run('tar', ['-xf', tar, '-C', dir]);
+  if (r.code !== 0) fail(`could not write out the module lists at ${sha.slice(0, 10)}: ${r.stderr.trim()}`);
+  rmSync(tar, { force: true });
+  return dir;
+}
+
+// The reading of a merge from the changed items its job's push stored (pushChanges): the facts are theirs, and each
+// notice is worked out here from them and the uses rows alone (notice.mjs notice, given `changed`).
+function storedReading(treeB, treeA, readMods, stored, mayTell) {
+  const of = (m) => stored.modules.find((x) => x.module === m);
+  return {
+    facts: () => readMods.map((m) => changedFactsOf(of(m.module).changed)),
+    notices: (target) => {
+      USES_READ.clear();
+      const got = readMods.map((m) => notice(treeB, treeA, m.module, { filesChanged: m.filesChanged, mayTell, usesOnly: target?.only ?? null, usesHeld: target?.held ?? null, changed: of(m.module).changed }));
+      got.usesRead = [...USES_READ].sort();
+      return got;
+    },
+    close: () => {},
+  };
+}
+
+/**
+ * What a job's merge would change, worked out at its push (the owner's design of 14 Dec 2026: the change is "worked out at
+ * push and sent now"): the job's head merged with the tranche's newest commit, against that commit, as the merge will be;
+ * for each module whose files that changes (and the job's module where a meaning is named or declared), its changed items
+ * (notice.mjs changedItems, with the pull request's named and declared meanings and its `same` records), and each such
+ * module's digest at the tranche's commit (moduleDigests), by which the merge knows they are still what was compared.
+ * Stored with the job's interface record on its branch (POST /iface/put). A conversion stores that it tells no one. Where the
+ * head does not merge cleanly, nothing is stored: the merge then asks for a push. Store products only.
+ */
+export function pushChanges(ctx, branch, job, at = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const tranche = cfg.tranche_branch;
+  if (!serviceBase(cfg).url || !tranche || tranche === 'main') return null;
+  const pr = ctx.gh.prForBranch(ctx.slug, branch);
+  const comments = pr ? ctx.gh.comments(ctx.slug, pr.number) : [];
+  const block = jobBlockOf(comments)?.data ?? null;
+  const declared = comments.map((c) => parseBlock(c.body, MEANING_MARK)?.data).find(Boolean);
+  // (`at.tip`, `at.head`: the commits to compare where a caller names them; else the tranche's newest and this checkout's)
+  if (!at.tip) git(['fetch', '-q', 'origin', `refs/heads/${tranche}`], { cwd: ctx.root });
+  const tip = at.tip ?? git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
+  const head = at.head ?? git(['rev-parse', 'HEAD'], { cwd: ctx.root });
+  const m = git(['merge-tree', '--write-tree', tip, head], { cwd: ctx.root, allowFail: true });
+  if (m.code !== 0) { ctx.log(`note: ${branch} does not merge cleanly into ${tranche}: what its merge changes is not worked out; take in ${tranche}'s newest code and push again`); return null; }
+  const merged = git(['commit-tree', m.stdout.split('\n')[0].trim(), '-p', tip, '-p', head, '-m', `the merged result of ${branch}`], { cwd: ctx.root });
+  const base = tempBase();
+  try {
+    loadReader();
+    const treeB = loadTree(writeOut(ctx.root, tip, base)), treeA = loadTree(writeOut(ctx.root, merged, base));
+    const named = [
+      ...meaningsOf(block?.meaning).map((x) => ({ ...x, module: job, found: 'named' })),
+      ...meaningsOf(declared?.meaning).map((x) => ({ ...x, module: job, found: 'declared' })),
+    ];
+    const sameAs = (Array.isArray(declared?.same) ? declared.same : []).filter((x) => x && typeof x.item === 'string').map((x) => ({ item: x.item, why: String(x.why ?? ''), module: job }));
+    const conversion = block?.kind === 'conversion';
+    const changed = changedModules(ctx.root, tip, merged, { tree: treeB }, { tree: treeA });
+    const mods = treeA.modules.map((x) => x.id).filter((id) => changed.includes(id) || named.some((x) => x.module === id));
+    const digests = Object.fromEntries(moduleDigests(ctx.root, tip, mods));
+    const modules = conversion ? [] : mods.map((id) => (treeB.byId.has(id)
+      ? { module: id, filesChanged: changed.includes(id), changed: changedItems(treeB, treeA, id, { named: named.filter((x) => x.module === id), sameAs: sameAs.filter((x) => x.module === id) }) }
+      : { module: id, fresh: true }));
+    if (treeA.byId.has(job)) moduleMeans(treeA, job);
+    const side = treeA.byId.has(job) ? meansSideOf(treeA, job) : null;
+    return { items: side ? interfaceRecord(side, job) : {}, changed: { tip, conversion, digests, modules } };
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
 /**
  * The notices of the merge of pull request `n` (`pr`, merged), worked out and nothing written: no job block, waiting-work
  * record or store event (writeNotices writes them). Reads GitHub (the pull request's comments, once; the pull requests into the tranche branch, save where
@@ -303,7 +382,7 @@ function rowsOf(from, n, report) {
  * conversion's, which tells no one. `sides` ({ dirB, dirA }), where given, are the product written out at the merge's first
  * parent and at the merge commit already (merge writes them once for the store's uses and the notice); they are left.
  */
-export function mergeNotices(ctx, n, pr, { sides = null } = {}) {
+export function mergeNotices(ctx, n, pr, { sides = null, stored = null } = {}) {
   const after = pr.merge_commit_sha;
   const before = mergeParent(ctx.root, after);
   // A conversion's merge tells no one (the owner's decision, 26 Nov 2026; design part 2, section 7): it changes no
@@ -337,8 +416,10 @@ export function mergeNotices(ctx, n, pr, { sides = null } = {}) {
     // changed file names alone; only when one changed, or an item's meaning was named or declared, is the code read: the
     // changed module's items' means before and after, and only where one changed, the later modules' uses files (build
     // text 1b, command 11).
-    const dirB = sides?.dirB ?? writeOut(ctx.root, before, base);
-    const dirA = sides?.dirA ?? writeOut(ctx.root, after, base);
+    // (with the changed items the push stored, `stored`, only the module lists are written out: no code is read)
+    const out = (sha) => (stored ? writeLists(ctx.root, sha, base) : writeOut(ctx.root, sha, base));
+    const dirB = sides?.dirB ?? out(before);
+    const dirA = sides?.dirA ?? out(after);
     const treeB = loadTree(dirB), treeA = loadTree(dirA);
     times.mark('both sides written out');
     tranche = treeA.cfg.tranche_branch;
@@ -375,8 +456,9 @@ export function mergeNotices(ctx, n, pr, { sides = null } = {}) {
     // A package's or the host's version bump tells no one (the owner's Group 1-6 fold, G2): test prerequisites do not
     // tell (design part 2, section 7). A silent package break is caught at the using module's next job, the walks, and
     // the release-time install and update.
-    const changed = changedModules(ctx.root, before, after, { tree: treeB }, { tree: treeA });
-    const mods = treeA.modules.map((m) => m.id).filter((id) => changed.includes(id) || named.some((x) => x.module === id));
+    const changed = stored ? stored.modules.filter((x) => x.filesChanged).map((x) => x.module) : changedModules(ctx.root, before, after, { tree: treeB }, { tree: treeA });
+    const mods = stored ? treeA.modules.map((m) => m.id).filter((id) => stored.modules.some((x) => x.module === id))
+      : treeA.modules.map((m) => m.id).filter((id) => changed.includes(id) || named.some((x) => x.module === id));
     if (!mods.length) {
       ctx.log('The merge changed no module\'s files.');
       if (!told.length) ctx.log('No item changed. Nobody is told.');
@@ -433,7 +515,7 @@ export function mergeNotices(ctx, n, pr, { sides = null } = {}) {
       // rows of the uses the notice can use of them are read; usesread.mjs storeSides, narrowSides)
       // (the changed items are worked out once: the process that works the facts out waits while the uses are read, and
       // writes the notices from them; readerOf)
-      const reading = readerOf(dirB, dirA, readMods, n, named, sameAs, mayTell);
+      const reading = stored ? storedReading(treeB, treeA, readMods, stored, mayTell) : readerOf(dirB, dirA, readMods, n, named, sameAs, mayTell);
       let target, got;
       try {
         target = read.length ? fillSides(ctx, sidesOf, { seeds: read, facts: reading.facts }) : null;
@@ -494,10 +576,10 @@ export function mergeNotices(ctx, n, pr, { sides = null } = {}) {
  * nothing is written here. Where the run's time went is said last, on standard error (times.mjs). `sides` as mergeNotices
  * takes them. Answers mergeNotices' answer.
  */
-export function noticeOfMerge(ctx, n, pr, { sides = null, store = false } = {}) {
+export function noticeOfMerge(ctx, n, pr, { sides = null, store = false, stored = null } = {}) {
   times.begin({ say: ctx.timesTo });
   try {
-    const worked = mergeNotices(ctx, n, pr, { sides });
+    const worked = mergeNotices(ctx, n, pr, { sides, stored });
     if (!store) writeNotices(ctx, n, worked);
     return worked;
   } catch (e) {

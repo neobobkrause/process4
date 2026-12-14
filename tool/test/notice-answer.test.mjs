@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from '
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { block } from '../lib/github.mjs';
-import { notifySweepCmd } from '../lib/notify.mjs';
+import { notifySweepCmd, pushChanges } from '../lib/notify.mjs';
 import { CHECK_SAID, checkSaid, linkModules, sweepLockFile } from '../lib/noticeanswer.mjs';
 import { recordStore } from '../lib/recordstore.mjs';
 import { JOB_MARK } from '../lib/round.mjs';
@@ -112,8 +112,12 @@ function product({ runner = checked, repo = files } = {}) {
     if (/\/next(\?|$)/.test(path)) return { charter: { kind: 'ordinary', fed: false } };
     return svc.call(cfg, path, o);
   };
+  // job 7's last push: what its merge changes, as the push stores it (notify.mjs pushChanges)
+  const merge7 = gh.s.prs.find((x) => x.number === 7).merge_commit_sha;
+  const atPush = (ctx2) => { const pc = pushChanges(ctx2, 'job/dates.7', 'dates', { tip: git(['rev-parse', `${merge7}^1`], { cwd: root }), head: git(['rev-parse', `${merge7}^2`], { cwd: root }) }); svc.call(null, '/p/proddy/iface/put', { method: 'POST', body: { module: 'dates', line: 'job/dates.7', record: {}, changed: pc.changed } }); };
   const started = [];
   const { ctx, out } = ctxFor(root, gh, { serviceCall: call, answerRunner: runner, startRunner: (c) => { started.push(1); notifySweepCmd(c); } });
+  atPush(ctx);
   recordStore(ctx).update('round', () => ({ tranche: 't1', round: 1, modules: [] }));
   recordStore(ctx).update('standing-notes', () => ({ notes: [] }));
   return { root, gh, svc, ctx, out, started };

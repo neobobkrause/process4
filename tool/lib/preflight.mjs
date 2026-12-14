@@ -163,11 +163,9 @@ export function preflight(ctx, module, kept, { conversion = false, declared = []
     if (serviceBase(cfg).url) putRecord(ctx, cfg, { module, items });
     before = asRecord(items);
   }
-  // the head's side: the push's own reading, else (rule 6) worked out from the code here too; put in the store as the branch's
-  // (kept.branch), which becomes the module's current record at its merge
-  const items = kept.record ?? recordFromCode(root, head, module) ?? {};
-  if (kept.branch && serviceBase(cfg).url) putRecord(ctx, cfg, { module, line: kept.branch, items });
-  const after = asRecord(items);
+  // the head's side: the push's own reading, else (rule 6) worked out from the code here too (the push puts the branch's record
+  // in the store, with what its merge changes: notify.mjs pushChanges)
+  const after = asRecord(kept.record ?? recordFromCode(root, head, module) ?? {});
   const { changed, added } = compareRecords(before, after);
   let rows = [];
   let unread = null;

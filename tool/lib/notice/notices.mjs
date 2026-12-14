@@ -74,7 +74,7 @@ export function readNoticeLines(file) {
  * it out (changedItems): no uses file is read.
  */
 export function changedFacts(treeB, treeA, m, named = [], sameAs = []) {
-  return factsOf(changedOf(treeB, treeA, m, named, sameAs));
+  return changedFactsOf(changedOf(treeB, treeA, m, named, sameAs));
 }
 
 /** One module's changed items, with what of the merge the notice works them out with (changedItems, as notice() calls it). */
@@ -82,8 +82,8 @@ const changedOf = (treeB, treeA, m, named, sameAs) => changedItems(treeB, treeA,
   named: named.filter((n) => n.module === m.module || !n.module), conversion: m.conversion, sameAs: sameAs.filter((x) => x.module === m.module || !x.module),
 });
 
-/** The facts of a module's changed items (changedFacts). */
-function factsOf(mine) {
+/** The facts of a module's changed items (changedFacts), from changedItems' answer. */
+export function changedFactsOf(mine) {
   const telling = mine.changed.filter((c) => c.tells);
   return {
     module: mine.module, telling: [...new Set(telling.map((c) => c.item))], handles: [...new Set(telling.filter((c) => c.handle).map((c) => c.handle.item))],
@@ -131,7 +131,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         for (const m of mods) {
           const mine = times.timed('changed items worked out', () => changedOf(treeB, treeA, m, named, sameAs));
           worked.set(m.module, mine);
-          lines.push(`${JSON.stringify({ facts: factsOf(mine) })}\n`);
+          lines.push(`${JSON.stringify({ facts: changedFactsOf(mine) })}\n`);
         }
         writeFileSync(input.factsOut, lines.join(''));
       });

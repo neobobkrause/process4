@@ -29,7 +29,8 @@ import {
 } from './round.mjs';
 import { earlierUsesAt } from './uses.mjs';
 import { loadTree } from './notice/model.mjs';
-import { mergeParent, noticeOfMerge, startRunner, writeOut } from './notify.mjs';
+import { mergeParent, noticeOfMerge, pushChanges, startRunner, writeOut } from './notify.mjs';
+import { moduleDigests, putRecord } from './ifacestore.mjs';
 import { sendMergedUses, usesReading, writeUsesFiles } from './usescmd.mjs';
 import { preflightSafe } from './preflight.mjs';
 import { isCopiesPath, isUsesPath } from './usesfile.mjs';
@@ -344,6 +345,12 @@ export function push(ctx, a) {
     const pr = prOf2('record on');
     const value = recordNoticeNeedsNoChange(ctx, pr.number, nothing.trim(), noticeNamed(a.notice));
     if (JOB.test(name)) answerToStore(ctx, pr, value);
+  }
+  // What the job's merge will change (its changed items, against the tranche's newest code), worked out here, from the code at
+  // hand, and kept in the store with its interface record: the merge tells from it and reads no code (notify.mjs pushChanges).
+  if (job && JOB.test(name) && serviceOn(cfg || {})) {
+    const pc = pushChanges(ctx, name, job);
+    if (pc) putRecord(ctx, cfg, { module: job, line: name, items: pc.items, changed: pc.changed });
   }
   return 0;
 }
@@ -993,16 +1000,26 @@ export function merge(ctx, n) {
 // made the module's current ones, and the notice rows written, all or none (service/src/worker.js mergeRecord); then the runner
 // is started for the notices no open job carries (notify.mjs startRunner).
 function factsAndNotice(ctx, pr, sha, did, records) {
-  const out = mkdtempSync(join(tmpdir(), 'p4-merge-'));
   const cfg = loadConfig(ctx.root) || {};
-  const store = serviceOn(cfg) && !!pr.head?.ref?.match(JOB);
+  if (serviceOn(cfg) && pr.head?.ref?.match(JOB)) {
+    // With a store, the merge reads no code: it tells from what the job's last push stored, where the modules compared are
+    // still as they were at that push (their digests at the merge's first parent); else the job pushes again.
+    const job = pr.head.ref.match(JOB)[1];
+    const r = (ctx.serviceCall || syncCall)(cfg, `/p/${base(cfg).product}/iface?module=${encodeURIComponent(job)}&line=${encodeURIComponent(pr.head.ref)}`, {});
+    const stored = r?.changed;
+    const parent = mergeParent(ctx.root, sha);
+    const moved = stored && Object.entries(Object.fromEntries(moduleDigests(ctx.root, parent, Object.keys(stored.digests || {})))).filter(([m, d]) => d !== stored.digests[m]).map(([m]) => m);
+    if (!stored || moved.length) fail(`${did}, but ${!stored ? 'its last push stored no account of what it changes' : `${moved.join(', ')} changed in ${pr.base.ref} since its last push`}: push ${pr.head.ref} again (it takes in the newest code), then run merge ${pr.number} again`);
+    sendRequirementChanges(ctx, sha, records?.round?.data, { did });
+    const worked = noticeOfMerge(ctx, pr.number, { ...pr, merge_commit_sha: sha }, { store: true, stored });
+    return mergeWithNotices(ctx, cfg, pr, worked, did);
+  }
+  const out = mkdtempSync(join(tmpdir(), 'p4-merge-'));
   try {
     const sides = { dirB: writeOut(ctx.root, mergeParent(ctx.root, sha), out), dirA: writeOut(ctx.root, sha, out) };
-    if (!store) { mergeFacts(ctx, pr, sha, did, records, sides); noticeOfMerge(ctx, pr.number, { ...pr, merge_commit_sha: sha }, { sides }); return 0; }
-    sendRequirementChanges(ctx, sha, records?.round?.data, { did });
-    sendMergedUses(ctx, { branch: pr.head?.ref, pr: pr.number, commit: sha, head: pr.head?.sha }, { did, sides, merge: false });
-    const worked = noticeOfMerge(ctx, pr.number, { ...pr, merge_commit_sha: sha }, { sides, store: true });
-    return mergeWithNotices(ctx, cfg, pr, worked, did);
+    mergeFacts(ctx, pr, sha, did, records, sides);
+    noticeOfMerge(ctx, pr.number, { ...pr, merge_commit_sha: sha }, { sides });
+    return 0;
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

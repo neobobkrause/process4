@@ -811,7 +811,7 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
     roles,
     roles_source: fromRecord ? 'record' : 'sessions',
     anomaly_counts: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, Array.isArray(v) ? v.length : v ? 1 : 0])),
-    words_recorded: s.words_n ?? s.words.length,
+    words_recorded: s.words.length,
     latest_words: s.words.slice(-3).reverse().map((w) => ({ at: w.at, marked: w.marked, text: w.text })),
   };
 }
@@ -834,7 +834,7 @@ export function brief(s, { role = 'arch', session = null, now, y = false, max = 
       L.push(`anomalies: ${Object.entries(a).map(([key, v]) => `${key} ${Array.isArray(v) ? v.length : v ? 1 : 0}`).join(', ')}`);
       for (const key of ['ready_waiting', 'merged_not_archived', 'open_no_session', 'outside_charter', 'scope_vs_charter']) if (a[key].length) L.push(`  ${key}:`, ...cut(a[key], (x) => `    ${JSON.stringify(x)}`));
       if (a.over_slots) L.push(`  over_slots: ${a.over_slots.in_use} of ${a.over_slots.number}`);
-      if (role === 'coordinator') L.push(`owner's words recorded: ${s.words_n ?? s.words.length}`, ...cut(s.words.slice().reverse(), (w) => `  ${w.at} ${w.marked ? '[marked]' : '[conversation]'} "${w.text}"`));
+      if (role === 'coordinator') L.push(`owner's words kept: ${s.words.length}`, ...cut(s.words.slice().reverse(), (w) => `  ${w.at} ${w.marked ? '[marked]' : '[conversation]'} "${w.text}"`));
     }
     if (role === 'job') {
       const mine = Object.values(s.jobs).filter((j) => j.session === session);

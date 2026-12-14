@@ -44,29 +44,6 @@ export function serviceCfg(ctx) {
   return { cfg, product: b.product };
 }
 
-// state export --to-issue | --uses
-// Reads the current product's state service (named by process.json's state.url / state.product, or the environment). With
-// --to-issue it writes each of the service's records into this repository's GitHub shared-state issue (making the issue and
-// the records where they are missing, as `state write --create` does), rewritten in place, so a product can move its config
-// back to the GitHub backend and resume with no loss. (The store keeps no log and is not backed up: there is no other form.)
-// It reads the service; it never writes to the service.
-export function exportState(ctx, a) {
-  if (a.uses) return exportUses(ctx, a);
-  const { cfg, product } = serviceCfg(ctx);
-  const opt = { call: ctx.serviceCall };
-  const { records } = serviceReadRecords(cfg, opt);
-  const keys = Object.keys(records);
-  if (a['to-issue']) {
-    if (!keys.length) fail('the state service holds no records to write to the issue');
-    keys.forEach(checkKey);
-    const { issue, records: have } = create(ctx.gh, ctx.slug, keys, ctx.log);
-    for (const [key, rec] of Object.entries(records)) writeRecord(ctx.gh, ctx.slug, issue, have, key, rec.data, rec.words);
-    ctx.log(`wrote ${keys.length} record(s) from the ${product} state service into issue ${issue.number} of ${ctx.slug}`);
-    return 0;
-  }
-  return fail('say state export --to-issue (the records into the shared-state issue) or --uses (the uses rows as files)');
-}
-
 // state convert
 // ARCH's one command on its product's store after the version move: POST /convert starts the conversion (re-run, it changes
 // nothing), and the store carries it to its end by itself, in bounded steps, in order (service/src/worker.js convertStep): its
@@ -276,9 +253,7 @@ function doImportState(ctx, a) {
 // The checkout's files must be the tip's (a p4 branch work branch); the role commits and pushes the files by the ordinary flow.
 // --dry-run sends and writes nothing and says what a run would do. Prints a bounded summary; exit 1 on any failure.
 export function usesMigrate(ctx, a) {
-  if (a.mark && a.unmark) fail('say --mark or --unmark, not both');
   if (a.mark) return markMigrated(ctx);
-  if (a.unmark) return unmarkMigrated(ctx);
   setBulk(true);
   try { return doUsesMigrate(ctx, a); } finally { setBulk(false); }
 }
@@ -320,30 +295,6 @@ export function usesIndexOrFail(ctx, cfg, what) {
   try { return serviceView(cfg, 'uses', {}, { call: ctx.serviceCall }) || {}; } catch (e) { return fail(`the store's uses index could not be read (${String(e.message).slice(0, 200)}); ${what}`); }
 }
 
-// state export --uses [--out <dir>]
-// The way back from store mode (the uses data in the store only, U3; G8): every module's current rows written as its uses
-// file (usesrows.mjs fileOf: each list's entries in key order), into the checkout's modules folder, or into <dir>. It reads the
-// store and writes files; it sends nothing. The files are then committed by the ordinary flow, and `uses migrate --unmark`
-// takes the store's mark away, so the tool reads them again.
-export function exportUses(ctx, a) {
-  const { cfg: svcCfg, product } = serviceCfg(ctx);
-  if (a.out !== undefined && (typeof a.out !== 'string' || !a.out)) fail('say --out <dir>');
-  const idx = usesIndexOrFail(ctx, svcCfg, 'nothing is written');
-  const cfg = loadConfig(ctx.root) || svcCfg;
-  let n = 0;
-  // each module's file written as its question's modules arrive, none held after (storeUses `each`)
-  storeUses(ctx, Object.keys(idx.modules || {}).sort(), { current: true }, {
-    each: (m, data) => {
-      if (!data) return;
-      const file = a.out ? join(a.out, `${m}.uses.json`) : join(ctx.root, usesPath(cfg, m));
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, usesText(data));
-      n += 1;
-    },
-  });
-  ctx.log(`wrote ${n} uses file(s) of ${product}'s current uses into ${a.out ?? dirname(usesPath(cfg, 'x'))}`);
-  return 0;
-}
 
 /**
  * `--modules a,b`: the modules a run is limited to (the owner's decision of 9 Dec: the migration's copy step can run on chosen
@@ -433,20 +384,3 @@ function markMigrated(ctx) {
   return 0;
 }
 
-// uses migrate --unmark
-// The way back's last step: once `state export --uses` has written every module's uses back as files and those are committed,
-// the store's mark is taken away (`uses.unmigrated {tip}`, `tip` HEAD), so the tool reads the uses files again. Keyed by the
-// mark it takes away, so a re-run collapses and a later mark can be taken away in its turn.
-function unmarkMigrated(ctx) {
-  const { cfg: svcCfg } = serviceCfg(ctx);
-  const idx = usesIndexOrFail(ctx, svcCfg, 'nothing is sent');
-  if (!idx.migrated) { ctx.log('the store records no migration: there is no mark to take away'); return 0; }
-  const head = git(['rev-parse', 'HEAD'], { cwd: ctx.root });
-  try {
-    serviceSend(svcCfg, { key: `uses.unmigrated:${idx.migrated.seq ?? idx.migrated.tip}`, kind: 'uses.unmigrated', body: { tip: head } }, { call: ctx.serviceCall });
-  } catch (e) {
-    throw notRecorded('that the uses data is held in the uses files again (uses.unmigrated)', e);
-  }
-  ctx.log(`the store no longer records the migration: the tool reads the uses files committed at ${head.slice(0, 10)}`);
-  return 0;
-}

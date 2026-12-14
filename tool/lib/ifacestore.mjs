@@ -92,14 +92,14 @@ export function readRecord(ctx, cfg, module, line = '') {
 
 /**
  * Puts the interface record of `module` (items, as interfaceRecord made them) on `line` in the store (POST /iface/put): a job's
- * branch at its push (it becomes the module's current one at its merge), or the current one where the store held none. Not
- * recorded, the command fails.
+ * branch at its push, with what its merge changes (`changed`: notify.mjs pushChanges; it becomes the module's current record
+ * at its merge), or the current one where the store held none. Not recorded, the command fails.
  */
-export function putRecord(ctx, cfg, { module, line = '', items }) {
+export function putRecord(ctx, cfg, { module, line = '', items, changed = null }) {
   const { url, product } = base(cfg);
   if (!url) return null;
   try {
-    return (ctx.serviceCall || syncCall)(cfg, `/p/${product}/iface/put`, { method: 'POST', body: { module, line, record: encodeRecord(items) } });
+    return (ctx.serviceCall || syncCall)(cfg, `/p/${product}/iface/put`, { method: 'POST', body: { module, line, record: encodeRecord(items), ...(changed ? { changed } : {}) } });
   } catch (e) {
     throw notRecorded(`the interface record of ${module}${line ? ` on ${line}` : ''}`, e);
   }
