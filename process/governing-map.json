@@ -3502,9 +3502,9 @@
       "path": "process/research/README.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 1933,
+      "bytes": 2027,
       "header": null,
-      "lines": 25,
+      "lines": 26,
       "last_section": null,
       "homes": [
         {
@@ -3554,7 +3554,7 @@
         },
         {
           "subject": "**Before 30 November** — `research-early-archive.md`: the dated batches",
-          "line": 25,
+          "line": 26,
           "key": "process/research/README.md§before 30 november research early archive md the"
         }
       ]
