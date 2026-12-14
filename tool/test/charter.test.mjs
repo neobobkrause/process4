@@ -7,10 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { charterCmd, charterSetCmd, wordsCmd, scopeWidenCmd, sessionsCmd, planCmd, planSetCmd, planAdvanceCmd } from '../lib/charter.mjs';
-import { clearSpool, readSpool } from '../lib/spool.mjs';
-import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { config, ctxFor, fakeGitHub, makeRepo, productFiles, noticeRoutes } from './helpers.mjs';
 
-process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-charter-spool-'));
 
 // A fake service: accepts POST /events (returns a fresh seq, or a duplicate), answers GET /state, and records what it got.
 // Set `down` to make POST throw an unreachable error (as syncCall's own unreachable does).
@@ -25,6 +23,7 @@ function fakeService({ state = {}, records = {}, down = false, conflictKey = nul
     }
     if (method === 'GET' && /\/state$/.test(path)) return state;
     if (method === 'GET' && /\/records(\?|$)/.test(path)) return records;
+    { const a = noticeRoutes(method, path, body, typeof posted === 'undefined' ? [] : posted); if (a !== undefined) return a; }
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted };
@@ -41,7 +40,6 @@ const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
 const serviceRepo = () => makeRepo({ ...productFiles(), 'process.json': config(STATE) });
 
 test('charter set sends a charter.set event with the words exactly and a content-hash key', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.equal(charterSetCmd(ctx, { kind: 'conversions-only', words: 'Decision: convert everything', _: [] }), 0);
@@ -54,7 +52,6 @@ test('charter set sends a charter.set event with the words exactly and a content
 });
 
 test('charter set first-n needs --n and carries it in the body', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => charterSetCmd(ctx, { kind: 'first-n', words: 'first eight', _: [] }), /first-n needs --n/);
@@ -64,7 +61,6 @@ test('charter set first-n needs --n and carries it in the body', () => {
 });
 
 test('charter set refuses an unknown kind and sends nothing', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => charterSetCmd(ctx, { kind: 'whatever', words: 'x', _: [] }), /--kind/);
@@ -73,7 +69,6 @@ test('charter set refuses an unknown kind and sends nothing', () => {
 });
 
 test('the same charter re-sent uses the same key (an identical re-send collapses)', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   const a = { kind: 'ordinary', words: 'the default', _: [] };
@@ -83,7 +78,6 @@ test('the same charter re-sent uses the same key (an identical re-send collapses
 });
 
 test('charter prints the stored charter, or that none is recorded', () => {
-  clearSpool('proddy');
   const withCharter = fakeService({ state: { charter: { kind: 'first-n', n: 8, words: 'first eight', at: 't' } } });
   const r1 = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: withCharter.call });
   assert.equal(charterCmd(r1.ctx), 0);
@@ -95,7 +89,6 @@ test('charter prints the stored charter, or that none is recorded', () => {
 });
 
 test('plan set records a plan.set event with the purposes and a content-hash key', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   const f = listingFile({ purposes: [
@@ -112,7 +105,6 @@ test('plan set records a plan.set event with the purposes and a content-hash key
 });
 
 test('plan set accepts a bare array of purposes and defaults current to 0', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   const f = listingFile([{ kind: 'ordinary', name: 'Default' }]);
@@ -121,7 +113,6 @@ test('plan set accepts a bare array of purposes and defaults current to 0', () =
 });
 
 test('plan set refuses a purpose with no name or a bad kind, and no --from, sending nothing', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => planSetCmd(ctx, { from: listingFile([{ kind: 'nope', name: 'x' }]), _: [] }), /each purpose needs a name and a kind/);
@@ -131,7 +122,6 @@ test('plan set refuses a purpose with no name or a bad kind, and no --from, send
 });
 
 test('plan prints the stored build plan, or that none is recorded', () => {
-  clearSpool('proddy');
   const withPlan = fakeService({ state: { plan: { purposes: [{ kind: 'ordinary', name: 'Default' }], current: 0 } } });
   const r1 = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: withPlan.call });
   assert.equal(planCmd(r1.ctx), 0);
@@ -143,7 +133,6 @@ test('plan prints the stored build plan, or that none is recorded', () => {
 });
 
 test('plan advance sends a plan.advance event with a fresh per-call key; two successive advances each take (neither deduped); --to carries the index', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.equal(planAdvanceCmd(ctx, { _: [] }), 0);
@@ -164,11 +153,9 @@ test('plan advance sends a plan.advance event with a fresh per-call key; two suc
 });
 
 test('an advance the store does not record fails the command, nothing spooled; a re-run sends it (decision 6)', () => {
-  clearSpool('proddy');
   const down = fakeService({ down: true });
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: down.call });
   assert.throws(() => planAdvanceCmd(ctx, { _: [] }), (e) => e.notRecorded && /did not record the advance of the build plan .*run the same command again once the store answers/.test(e.message));
-  assert.deepEqual(readSpool('proddy'), []);
   const up = fakeService();
   const { ctx: ctx2 } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: up.call });
   assert.equal(planAdvanceCmd(ctx2, { _: [] }), 0);
@@ -177,7 +164,6 @@ test('an advance the store does not record fails the command, nothing spooled; a
 });
 
 test('a re-run of an advance the store may have taken sends that same advance, under its key, and makes no second one (part 3)', () => {
-  clearSpool('proddy');
   const root = serviceRepo();
   // the store takes the advance but its answer is lost: the command cannot tell, so it fails as not recorded
   const taken = [];
@@ -210,7 +196,6 @@ test('a re-run of an advance the store may have taken sends that same advance, u
 });
 
 test('plan advance arms the owner\'s stop-after-purpose instead of advancing, and drops the note', () => {
-  clearSpool('proddy');
   const records = {
     round: { data: { tranche: 't3', round: 1, modules: [] }, words: '' },
     'standing-notes': { data: { notes: [{ kind: 'stop-after-purpose', purpose: 'Convert everything', words: 'stop at the end of the convert purpose', written: '2026-12-03T09:00Z' }] }, words: '' },
@@ -231,7 +216,6 @@ test('plan advance arms the owner\'s stop-after-purpose instead of advancing, an
 });
 
 test('plan advance proceeds normally when no stop-after-purpose stands', () => {
-  clearSpool('proddy');
   const svc = fakeService({ records: { 'standing-notes': { data: { notes: [] }, words: '' } } });
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.equal(planAdvanceCmd(ctx, { _: [] }), 0);
@@ -239,7 +223,6 @@ test('plan advance proceeds normally when no stop-after-purpose stands', () => {
 });
 
 test('plan set and plan advance fail plainly with no state service', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(makeRepo(productFiles()), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => planSetCmd(ctx, { from: listingFile([{ kind: 'ordinary', name: 'x' }]), _: [] }), /no state service is configured/);
@@ -247,7 +230,6 @@ test('plan set and plan advance fail plainly with no state service', () => {
 });
 
 test('words records the owner\'s words, marked or conversation', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.equal(wordsCmd(ctx, { where: 'process-session', _: ['Decision: A5, yes; C3, yes'] }), 0);
@@ -259,7 +241,6 @@ test('words records the owner\'s words, marked or conversation', () => {
 });
 
 test('words with no text fails and sends nothing', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => wordsCmd(ctx, { _: [] }), /say the words/);
@@ -267,15 +248,12 @@ test('words with no text fails and sends nothing', () => {
 });
 
 test('a charter the store does not record fails the command, naming it; nothing is spooled (decision 6)', () => {
-  clearSpool('proddy');
   const svc = fakeService({ down: true });
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => charterSetCmd(ctx, { kind: 'ordinary', words: 'held through an outage', _: [] }), /did not record the charter/);
-  assert.deepEqual(readSpool('proddy'), []);
 });
 
 test('a report/write fails plainly when no state service is configured', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(makeRepo(productFiles()), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => charterSetCmd(ctx, { kind: 'ordinary', words: 'x', _: [] }), /no state service is configured/);
@@ -283,7 +261,6 @@ test('a report/write fails plainly when no state service is configured', () => {
 });
 
 test('scope widen sends a scope.widen event with what and modules, content-hash key', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.equal(scopeWidenCmd(ctx, { what: 'add the pdf-pixels fix', modules: 'pdf,pixels', _: [] }), 0);
@@ -295,7 +272,6 @@ test('scope widen sends a scope.widen event with what and modules, content-hash 
 });
 
 test('scope widen requires --what and sends nothing without it', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => scopeWidenCmd(ctx, { modules: 'a', _: [] }), /--what/);
@@ -303,7 +279,6 @@ test('scope widen requires --what and sends nothing without it', () => {
 });
 
 test('sessions --from sends created for each and archived for archived ones, natural keys', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   const f = listingFile([
@@ -324,7 +299,6 @@ test('sessions --from sends created for each and archived for archived ones, nat
 });
 
 test('sessions --from accepts {sessions:[...]} and maps field names (session_id, status archived, parent)', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   const f = listingFile({ sessions: [
@@ -341,7 +315,6 @@ test('sessions --from accepts {sessions:[...]} and maps field names (session_id,
 });
 
 test('sessions --from links a live job session to its open pull request (job.session) by name, and not a role, walk or archived one', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const gh = fakeGitHub();
   const pr = gh.createPR('o/product', { head: 'job/orders.3', base: 'tranche', draft: true });
@@ -361,7 +334,6 @@ test('sessions --from links a live job session to its open pull request (job.ses
 });
 
 test('sessions --from counts a 409 as refused, not fatal', () => {
-  clearSpool('proddy');
   const svc = fakeService({ conflictKey: 'session.created:session_eeeeeeeeeeeeeeee' });
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   const f = listingFile([
@@ -373,7 +345,6 @@ test('sessions --from counts a 409 as refused, not fatal', () => {
 });
 
 test('sessions --from retires an archived session by id even when its created fact conflicts (409)', () => {
-  clearSpool('proddy');
   const svc = fakeService({ conflictKey: 'session.created:session_eeeeeeeeeeeeeeee' });
   const { ctx, out } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   const f = listingFile([{ session: 'session_eeeeeeeeeeeeeeee', archived: true }]);
@@ -385,7 +356,6 @@ test('sessions --from retires an archived session by id even when its created fa
 });
 
 test('sessions --from sends session.liveness ended for an entry the listing shows ended (not archived), so its slot frees', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const gh = fakeGitHub();
   gh.createPR('o/product', { head: 'job/orders.3', base: 'tranche', draft: true });
@@ -405,14 +375,12 @@ test('sessions --from sends session.liveness ended for an entry the listing show
 });
 
 test('sessions --from fails without a readable file', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => sessionsCmd(ctx, { _: [] }), /--from/);
 });
 
 test('scope widen and sessions fail plainly with no state service', () => {
-  clearSpool('proddy');
   const svc = fakeService();
   const { ctx } = ctxFor(makeRepo(productFiles()), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => scopeWidenCmd(ctx, { what: 'x', _: [] }), /no state service is configured/);
@@ -421,9 +389,7 @@ test('scope widen and sessions fail plainly with no state service', () => {
 });
 
 test('a scope widening the store does not record fails the command; nothing is spooled (decision 6)', () => {
-  clearSpool('proddy');
   const svc = fakeService({ down: true });
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => scopeWidenCmd(ctx, { what: 'held through an outage', _: [] }), /did not record the scope widening/);
-  assert.deepEqual(readSpool('proddy'), []);
 });

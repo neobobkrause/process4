@@ -5,7 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { step, BUILD_STATES, initialFields, TRANSITION_KINDS } from '../src/transition.mjs';
-import { endedJob, fold, REDUCER_VERSION } from '../src/reducer.mjs';
+import { endedJob, fold as foldRaw, REDUCER_VERSION } from '../src/reducer.mjs';
+import { withNotices } from './told.mjs';
+
+const fold = (events) => foldRaw(withNotices(events));
 import { buildStates, buildPlan } from '../src/views.mjs';
 
 // step(buildState, fields, {kind, body}, conditions) -> { build_state, fields, effects, flags, holds, changed }
@@ -392,7 +395,6 @@ test('shape — step returns full normalized fields and the transition kind set 
 let seq = 0;
 const ev = (kind, body, at = `2026-12-06T00:${String(seq % 60).padStart(2, '0')}:00.000Z`) => ({ seq: ++seq, at, kind, body, actor: 'test' });
 const decl = (name, converted = false, order = 1) => ev('module.declared', { modules: [{ name, order, uses: [], converted }] });
-const flagsFor = (s, flag) => s.effects_log.filter((e) => e.flags.includes(flag));
 
 test('ordering — a metadata fact (job.kind) before job.opened is queued and applied on open', () => {
   const s = fold([
@@ -404,7 +406,7 @@ test('ordering — a metadata fact (job.kind) before job.opened is queued and ap
   assert.equal(s.modules.m.build_state, 'in-progress'); // and the machine opened the conversion
 });
 
-test('ordering — a lifecycle fact before job.opened is flagged + queued, then replayed on open', () => {
+test('ordering — a lifecycle fact before job.opened is queued, then replayed on open', () => {
   const evs = [
     decl('m', false),
     ev('job.tests', { pr: 1, passed: true }),   // arrives BEFORE the open: flagged + queued, not folded blind
@@ -412,14 +414,13 @@ test('ordering — a lifecycle fact before job.opened is flagged + queued, then 
   ];
   const s = fold(evs);
   assert.equal(s.jobs['1'].tests.length, 1);                 // the test folded on replay, not lost
-  assert.equal(flagsFor(s, 'lifecycle-before-opened').length, 1);
   // open (conversion) → in-progress, then the replayed pass (no open notice) → ready-to-merge
   assert.equal(s.modules.m.build_state, 'ready-to-merge');
   // the replay of the older queued event restored the fold position: s.seq is the job.opened's seq, not regressed lower
   assert.equal(s.seq, evs[evs.length - 1].seq);
 });
 
-test('ordering — job.opened on an already-live pr flags reopen-live-pr and does NOT wipe the row', () => {
+test('ordering — job.opened on an already-live pr does NOT wipe the row', () => {
   const s = fold([
     decl('m', false),
     ev('job.opened', { pr: 1, module: 'm' }),
@@ -427,16 +428,13 @@ test('ordering — job.opened on an already-live pr flags reopen-live-pr and doe
     ev('job.opened', { pr: 1, module: 'm' }), // reopen the live pr
   ]);
   assert.equal(s.jobs['1'].tests.length, 1);              // the row was not wiped
-  assert.equal(flagsFor(s, 'reopen-live-pr').length, 1);
 });
 
-test('ordering — contradictory terminal: the first terminal stands, the second flags', () => {
+test('ordering — contradictory terminal: the first terminal stands', () => {
   const merged = fold([decl('m', false), ev('job.opened', { pr: 1, module: 'm' }), ev('job.merged', { pr: 1 }), ev('job.closed', { pr: 1 })]);
   assert.equal((merged.jobs['1'] || endedJob(merged, 1)).state, 'merged'); // merge stands; the later close flags
-  assert.equal(flagsFor(merged, 'contradictory-terminal').length, 1);
   const closed = fold([decl('m', false), ev('job.opened', { pr: 1, module: 'm' }), ev('job.closed', { pr: 1 }), ev('job.merged', { pr: 1 })]);
   assert.equal((closed.jobs['1'] || endedJob(closed, 1)).state, 'closed'); // close stands; the later merge flags
-  assert.equal(flagsFor(closed, 'contradictory-terminal').length, 1);
 });
 
 test('end-to-end — a conversion drains to merged-frozen; the derived-unblock takes a dependent back to in-progress', () => {
@@ -455,9 +453,6 @@ test('end-to-end — a conversion drains to merged-frozen; the derived-unblock t
   assert.equal(s.modules.a.converted, true);
   assert.equal(s.modules.b.build_state, 'in-progress');       // b's block ended (derived-unblock)
   assert.equal(s.jobs['2'].blocked, null);
-  // the merge recorded its orchestration effects for a PR-4 layer
-  const merge = s.effects_log.find((e) => e.pr === 1 && e.kind === 'job.merged');
-  assert.ok(merge && merge.effects.some((x) => x.type === 'freeze-frontier') && merge.effects.some((x) => x.type === 'archive-session'));
 
   // the build-states view projects the machine's truth
   const bs = buildStates(s);
@@ -477,7 +472,6 @@ test('end-to-end — three own-instability fails take a module to held-flaw with
   ]);
   assert.equal(s.modules.m.build_state, 'held-flaw');
   assert.equal(s.modules.m.own_fail_count, 3);
-  assert.ok(s.effects_log.some((e) => e.effects.some((x) => x.type === 'design-question->ARCH')));
 });
 
 test('end-to-end — an undeclared module carries no build_state (the uses-known field-bag check is untouched)', () => {
@@ -628,22 +622,19 @@ test('round boundary — a finished verdict the store took AFTER a signal settle
   assert.equal(s.modules.b.build_state, 'in-progress');
 });
 
-test('notice→users — a merge owes no separate notice run; a conversion merge sends none (a notice naming it is refused)', () => {
+test('notice→users — a merge owes no separate notice run; a conversion merge writes none', () => {
   seq = 500;
   const s = fold([
     ABC(false),
     tev(1, 'job.opened', { pr: 1, module: 'a' }), tev(1, 'job.kind', { pr: 1, kind: 'conversion' }),
     tev(2, 'job.opened', { pr: 2, module: 'b' }), tev(2, 'job.kind', { pr: 2, kind: 'conversion' }),
     tev(3, 'job.tests', { pr: 2, passed: true }),
-    tev(4, 'job.merged', { pr: 1 }),                                                     // a's CONVERSION merges
-    tev(5, 'notice.arrived', { module: 'b', provider: 'a', pr: 1, items: ['x'], places: [] }), // a stray notice from it
+    // a's CONVERSION merges, with a notice the tool would never send: it writes none
+    tev(4, 'merge.recorded', { pr: 1, module: 'a', notices: [{ module: 'b', provider: 'a', items: ['x'], line: 'x' }] }),
   ]);
   assert.equal('notices_owed' in s, false);                               // no merge owes a fan-out
-  assert.equal(s.effects_log.filter((e) => e.flags.includes('notice-from-conversion')).length, 1);
-  assert.equal(s.jobs['2'].notice_at, null);                                // the refused notice touches no job row
+  assert.deepEqual([s.jobs['2'].notice_at, s.notices], [null, {}]);         // no notice row, and no job row touched
   assert.deepEqual([s.modules.b.build_state, s.modules.b.notice_open], ['ready-to-merge', false]); // nor the machine
-  const merge = s.effects_log.find((e) => e.pr === 1 && e.kind === 'job.merged');
-  assert.ok(!merge.effects.some((x) => x.type === 'notice->users'));
 
   // an ORDINARY merge: each told user's notice reaches it; no run is owed (the merge writes its notice itself)
   seq = 520;
@@ -765,7 +756,6 @@ test('PR 6 (v12) — a tranche drop reverts only a merged conversion; an in-flig
     ev('job.opened', { pr: 1, module: 'b' }), ev('tranche.dropped', { tranche: 't' }),
   ]);
   assert.deepEqual([s.modules.a.build_state, s.modules.b.build_state, s.jobs['1'].kind], ['needs-conversion', 'in-progress', 'conversion']);
-  assert.equal(flagsFor(s, 'open-job-on-dropped-module').length, 0);
 });
 
 test('softened, end-to-end — a provider notice reaching a blocked dependent raises no impossible flag', () => {
@@ -777,5 +767,4 @@ test('softened, end-to-end — a provider notice reaching a blocked dependent ra
     ev('job.tests', { pr: 1, passed: true }),
   ]);
   assert.equal(s.modules.d.build_state, 'blocked-provider');
-  assert.equal(flagsFor(s, 'impossible').length, 0);
 });

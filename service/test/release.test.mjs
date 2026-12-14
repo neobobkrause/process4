@@ -3,7 +3,10 @@
 // job and no archive names.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { endedJob, fold, repeated } from '../src/reducer.mjs';
+import { endedJob, fold as foldRaw, repeated } from '../src/reducer.mjs';
+import { withNotices } from './told.mjs';
+
+const fold = (events) => foldRaw(withNotices(events));
 import { dashboard, ledger } from '../src/views.mjs';
 
 let seq = 0;

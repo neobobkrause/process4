@@ -1,6 +1,6 @@
 // An object whose uses an older Worker kept as sets (the base this change was made on, OLD, loaded from git), loaded by this
 // Worker: no stored data changes at load, and the older tool's reads and writes answer as before; ARCH's step (POST
-// /uses/move, `p4 uses rows`) then turns each module's current set into plain rows and drops the set tables, carried to its
+// /convert, `p4 state convert`) then turns each module's current set into plain rows and drops the set tables, carried to its
 // end by the alarm; every uses read then answers the same rows as before, the older tool's read of a module's uses among
 // them; an older tool's write is refused naming the version move; a push changing a few rows writes those alone, and the
 // merge makes them current. Skipped where the checkout does not hold OLD.
@@ -103,7 +103,7 @@ test('an older object\'s uses sets: read as before after the new Worker loads; A
     const wr = (path, body = {}) => fetch(`${two.url}/p/old${path}`, { method: 'POST', headers: { authorization: `Bearer ${two.keys.writer}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (x) => ({ status: x.status, ...(await x.json()) }));
     const mid = await reads(two.url, two.keys.reader);
     assert.deepEqual(mid.files, before.files);
-    assert.deepEqual([mid.index.form, mid.index.modules, mid.index.caps], ['sets', before.index.modules, before.index.caps]);
+    assert.deepEqual([mid.index.form, mid.index.modules, { ...mid.index.caps, notice_answered: 0 }], ['sets', before.index.modules, { ...before.index.caps, notice_answered: 0 }]);
     assert.deepEqual([mid.stats.seq, mid.stats.state.rows], [before.stats.seq, before.stats.state.rows], 'no stored data changed at load');
     assert.deepEqual((await rd('/uses/rows?names=dates')).rows, lookup);
     assert.equal((await rd('/uses/of?modules=orders')).status, 409);
@@ -114,10 +114,10 @@ test('an older object\'s uses sets: read as before after the new Worker loads; A
     assert.deepEqual(kept((await reads(two.url, two.keys.reader)).files.report), kept(report2));
 
     // ARCH's step: started by one request, carried on by the alarm to its end
-    const go = await wr('/uses/move');
-    assert.ok(['moving', 'rows'].includes(go.form), JSON.stringify(go));
-    const done = await until(async () => { const r = await wr('/uses/move'); return r.form === 'rows' && r; }, 'the sets moved');
-    assert.deepEqual([done.done, done.modules], [true, 3]);
+    const go = await wr('/convert');
+    assert.equal(go.converted, false, JSON.stringify(go));
+    const done = await until(async () => { const r = await wr('/convert'); return r.converted && r; }, 'the sets moved');
+    assert.deepEqual(done.uses, 'rows');
     // every read answers the same rows: the new reads, and the older tool's read of a module's uses
     const now = {};
     for (const m of ['dates', 'orders', 'report']) {
@@ -144,7 +144,7 @@ test('an older object\'s uses sets: read as before after the new Worker loads; A
     const del = [...had.keys()].filter((k) => !rows.some((r) => r.key === k));
     assert.deepEqual([put.length, del.length], [1, 1]);
     assert.equal((await wr('/uses/put', { module: 'orders', line: 'job/orders.5', put, del })).written, 2);
-    assert.deepEqual((await rd('/uses')).lines, { 'job/orders.5': { orders: 2 } });
+    assert.deepEqual((await rd('/uses')).lines, { 'job/orders.5': { orders: 1 } });
     assert.deepEqual(fileOf('orders', (await rd('/uses/of?modules=orders&line=job%2Forders.5')).rows), kept(job));
     assert.deepEqual(fileOf('orders', (await rd('/uses/of?modules=orders')).rows), kept(orders), 'the current rows as they were until the merge');
     assert.equal((await wr('/uses/merge', { line: 'job/orders.5' })).written, 2);

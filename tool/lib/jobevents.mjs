@@ -42,7 +42,9 @@ export const testsInstance = (rec) => (runId(rec) ? `${rec.commit}:run-${rec.run
 // with the provider and why.
 export const testsBody = (pr, rec) => ({ pr, passed: rec.result === 'pass', count: rec.passed ?? null, cause: rec.cause || 'unknown',
   ...(rec.cause === 'provider' && rec.provider?.module ? { provider: rec.provider.module, why: rec.provider.why || '' } : {}),
-  ...(rec.written ? { ran_at: rec.written } : {}), ...(runId(rec) ? { run: rec.run } : {}) });
+  ...(rec.written ? { ran_at: rec.written } : {}), ...(runId(rec) ? { run: rec.run } : {}),
+  // the job's notices the run came after (its record's count): a pass deals with those, in the store
+  ...(Number.isInteger(rec.notice_seq) ? { notice_seq: rec.notice_seq } : {}) });
 
 // The session acting now, from the harness (null where it is not set), recorded as the event's actor so the store knows who
 // opened or merged a job (feeds the owed-act and anomaly views).
@@ -222,56 +224,7 @@ export function usesIndexOf(ctx, cfg = loadConfig(ctx.root) || {}) {
 export function sendUsesClosed(ctx, branch, pr, { did = null } = {}) {
   if (!branch || !storeMode(ctx)) return { skipped: true };
   const cfg = loadConfig(ctx.root) || {};
-  const idx = usesIndexOf(ctx, cfg);
-  if (!Object.keys(idx?.lines?.[branch] || {}).length) return { skipped: true };
-  sendClose(ctx, cfg, branch, { did });
+  sendClose(ctx, cfg, branch, { did }); // its uses rows and interface record, where the store holds any
   return { closed: true };
 }
 
-// The notice→users mirror: the merge is where a NON-conversion merge's notice reaches its users (it alone knows which items
-// changed and who names them), so it tells the state service too: one notice.arrived {module, provider, pr, items[]} for
-// each told module. The per-module machine takes it (in-progress: notice_open; settled: re-entry, or reentry_pending where the
-// module is frozen). A conversion's merge tells no one, and sends nothing (the reducer also refuses one). Keyed by the merge,
-// the provider, the told module and a content hash, so a re-send for the same merge collapses. A no-op with no service; a
-// notice not recorded fails the command (decision 6), and a re-run sends it again.
-const NOTICE_LIST_CAP = 50;
-export function noticeBody(pr, t) {
-  const items = (Array.isArray(t.items) ? t.items : []).filter((x) => typeof x === 'string');
-  return { module: t.module, provider: t.from ?? null, pr, items: items.slice(0, NOTICE_LIST_CAP) };
-}
-
-// One told user's notice.arrived, under the key above: sent again with the same reasons, it collapses.
-function sendArrivedOne(ctx, cfg, pr, t, did) {
-  const body = noticeBody(pr, t);
-  const key = `notice.arrived:${pr}:${body.provider}:${body.module}:${createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 16)}`;
-  try {
-    serviceSend(cfg, { key, kind: 'notice.arrived', body }, { call: ctx.serviceCall });
-  } catch (e) {
-    throw notRecorded(`the notice from ${body.provider} to ${body.module} (pull request ${pr})`, e, did);
-  }
-  return body.module;
-}
-
-/**
- * That the merge of job pull request `pr` has its notice written (`notice.written`): the store then no longer holds the merge
- * unfinished for its users' jobs. A no-op with no service; not recorded, it throws, and a re-run of `merge` writes it again.
- */
-export function sendNoticeWritten(ctx, pr, { did = null } = {}) {
-  const cfg = loadConfig(ctx.root) || {};
-  const { url, product } = base(cfg);
-  if (!url || !product) return { skipped: true };
-  try { serviceSend(cfg, { key: `notice.written:${pr}`, kind: 'notice.written', body: { pr } }, { call: ctx.serviceCall }); } catch (e) { throw notRecorded(`that the notice of pull request ${pr} is written`, e, did); }
-  return { sent: true };
-}
-
-/**
- * The notice.arrived of told modules (`told`: [{ module, from, merged, items? }], each its own merge's): sent by the merge for
- * each module it tells, by `notify --sweep` where a waiting notice's related tests fail, and by `open` where it copies an
- * untried notice into a job. A no-op with no service; not recorded, it throws.
- */
-export function sendArrived(ctx, told, { did = null } = {}) {
-  const cfg = loadConfig(ctx.root) || {};
-  const { url, product } = base(cfg);
-  if (!url || !product) return { skipped: true };
-  return { sent: (told || []).map((t) => sendArrivedOne(ctx, cfg, Number(t.merged), t, did)) };
-}

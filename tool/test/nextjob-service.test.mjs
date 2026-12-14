@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { branch, finishedCmd, nextJob, open, roundDoneCmd, roundOpenCmd } from '../lib/commands.mjs';
 import { Fail, git } from '../lib/util.mjs';
-import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles, noticeRoutes } from './helpers.mjs';
 
 const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
 const serviceFiles = () => ({ ...productFiles(), 'process.json': config(STATE) });
@@ -24,7 +24,7 @@ function repo() {
 // from the facts as before), POST /events -> captured. `fold` folds a change-signal into `states` as the reducer would (a
 // settled module re-enters needs-work, or keeps settled with reentry_pending at/before the frontier). `old` answers 404 for the
 // build_state views, as a service before them does. `down` throws an unreachable error, as a real outage does.
-function fakeService({ records = {}, next = null, states = {}, plan = {}, fold = false, old = false, down = false } = {}) {
+function fakeService({ records = {}, next = null, states = {}, plan = {}, fold = false, old = false, down = false, notices = [] } = {}) {
   const posted = [];
   const reads = [];
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
@@ -32,6 +32,7 @@ function fakeService({ records = {}, next = null, states = {}, plan = {}, fold =
     if (method === 'GET') reads.push(path);
     if (method === 'GET' && /\/records(\?|$)/.test(path)) return records;
     if (method === 'GET' && /\/next(\?|$)/.test(path)) return next;
+    if (method === 'GET' && /\/notices\?/.test(path)) return { notices };
     if (method === 'GET' && /\/build-(states|plan)$/.test(path)) {
       if (old) throw new Fail('the state service answered 404: no such route');
       return path.endsWith('states') ? states : plan;
@@ -45,6 +46,7 @@ function fakeService({ records = {}, next = null, states = {}, plan = {}, fold =
       }
       return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false };
     }
+    { const a = noticeRoutes(method, path, body, typeof posted === 'undefined' ? [] : posted); if (a !== undefined) return a; }
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted, reads };
@@ -366,9 +368,9 @@ test('round-done under a conversions-only charter: a converted module whose only
   // dates and orders converted; dates has a waiting notice, orders an unmet requirement (R2). Under conversions-only next-job
   // hands out neither ("none the charter (conversions-only) allows"), so the round cannot clear them: round-done carries them.
   const CONV = { charter: { kind: 'conversions-only', n: null, words: 'convert every module', notices: 'hold', fed: true } };
-  const recs = () => baseRecords({ 'waiting-work': { data: { work: [{ module: 'dates', kind: 'notice', from: 'orders', merged: 7 }] }, words: '' } });
+  const recs = () => baseRecords();
   const run = (next, states = {}) => {
-    const svc = fakeService({ records: recs(), next, states, plan: { frontier: null, slots: { holders: [] } } });
+    const svc = fakeService({ records: recs(), next, states, plan: { frontier: null, slots: { holders: [] } }, notices: [{ module: 'dates', provider: 'orders', pr: 7, items: [], line: 'x', job: null, failed: 'its tests failed' }] });
     const { ctx, out } = ctxFor(repo(), refactorRepo(), { serviceCall: svc.call });
     assert.equal(nextJob(ctx), 0);
     const pick = out.join('\n');

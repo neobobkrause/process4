@@ -13,7 +13,7 @@ import { jobKey } from '../lib/jobevents.mjs';
 import { JOB_MARK, RECORD_MARK } from '../lib/round.mjs';
 import { TEST_MARK } from '../lib/testrecord.mjs';
 import { git } from '../lib/util.mjs';
-import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles, write } from './helpers.mjs';
+import { config, converted, ctxFor, fakeGitHub, makeRepo, productFiles, write, noticeRoutes } from './helpers.mjs';
 import { apply, initial } from '../../service/src/reducer.mjs';
 
 // A state service held in memory, seeded with records and an event log; it answers GET /records and GET /events the way
@@ -21,12 +21,13 @@ import { apply, initial } from '../../service/src/reducer.mjs';
 // test also proves export never writes to the service.
 function fakeService({ records = {}, events = [] } = {}) {
   const seen = [];
-  const call = (cfg, path, { method = 'GET' } = {}) => {
+  const call = (cfg, path, { method = 'GET', body } = {}) => {
     seen.push(`${method} ${path}`);
     if (method !== 'GET') throw new Error(`export must not ${method} the service`);
     if (path.split('?')[0].endsWith('/records')) return { ...records };
     const m = path.match(/\/events\?after=(\d+)&limit=(\d+)/);
     if (m) { const after = Number(m[1]); const limit = Number(m[2]); return events.filter((e) => e.seq > after).slice(0, limit); }
+    { const a = noticeRoutes(method, path, body, typeof posted === 'undefined' ? [] : posted); if (a !== undefined) return a; }
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, seen };
@@ -117,6 +118,7 @@ function fakeImportService({ seed = [] } = {}) {
     if (method === 'POST' && path.endsWith('/events')) { posted.push(body); return take(body); }
     if (method === 'GET' && path.split('?')[0].endsWith('/records')) return { ...records };
     if (method === 'GET' && path.endsWith('/state')) return JSON.parse(JSON.stringify(s));
+    { const a = noticeRoutes(method, path, body, typeof posted === 'undefined' ? [] : posted); if (a !== undefined) return a; }
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted, records };
@@ -145,6 +147,7 @@ function fakeWriterService() {
       return { seq, at: 'svc-now', duplicate: false };
     }
     if (method === 'GET' && path.split('?')[0].endsWith('/records')) return { ...records };
+    { const a = noticeRoutes(method, path, body, typeof posted === 'undefined' ? [] : posted); if (a !== undefined) return a; }
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted, records };

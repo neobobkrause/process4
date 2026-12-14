@@ -22,7 +22,7 @@ import { loadTree } from './notice/model.mjs';
 import { meansSideOf, moduleMeans } from './notice/means.mjs';
 import { decodeRecord, encodeRecord, interfaceRecord } from './notice/iface.mjs';
 import { compareItem, matches, memberChanges, reaches } from './notice/notice.mjs';
-import { moduleDigests, readRecord, sendRecord } from './ifacestore.mjs';
+import { moduleDigests, putRecord, readRecord } from './ifacestore.mjs';
 import { storeMode } from './usesread.mjs';
 import { storeRowsNaming } from './usesstore.mjs';
 import { readUses } from './usesfile.mjs';
@@ -151,19 +151,23 @@ export function preflight(ctx, module, kept, { conversion = false, declared = []
   const own = (c) => digest(c, false);
   const atTip = own(tip);
   if (!atTip) { ctx.log(`pre-flight of ${module}: ${module} is new to ${tranche}: its items are new, and its merge tells no one of them`); return { changed: [], added: [], tell: null, source: 'new', ms: performance.now() - t0 }; }
-  // the tip's side: the store's record where the same version made it from the same files, else worked out from the code
+  // the tip's side: the module's current record in the store (its last merge's), else worked out from the code at the tip and
+  // put as its current one
   let source = 'the store';
-  let before = readRecord(ctx, cfg, module, atTip);
+  let before = readRecord(ctx, cfg, module);
   if (before?.error) { ctx.log(`note: the store could not be asked for ${module}'s interface record (${before.error}); worked out from the code`); before = null; }
   if (!before) {
     source = 'the code';
     const items = recordFromCode(root, tip, module);
     if (!items) { ctx.log(`pre-flight of ${module}: ${module} is new to ${tranche}: its merge tells no one of its items`); return null; }
-    if (serviceBase(cfg).url) sendRecord(ctx, cfg, { module, digest: atTip, commit: tip, items });
+    if (serviceBase(cfg).url) putRecord(ctx, cfg, { module, items });
     before = asRecord(items);
   }
-  // the head's side: the push's own reading, else (rule 6) worked out from the code here too
-  const after = asRecord(kept.record ?? recordFromCode(root, head, module) ?? {});
+  // the head's side: the push's own reading, else (rule 6) worked out from the code here too; put in the store as the branch's
+  // (kept.branch), which becomes the module's current record at its merge
+  const items = kept.record ?? recordFromCode(root, head, module) ?? {};
+  if (kept.branch && serviceBase(cfg).url) putRecord(ctx, cfg, { module, line: kept.branch, items });
+  const after = asRecord(items);
   const { changed, added } = compareRecords(before, after);
   let rows = [];
   let unread = null;

@@ -12,9 +12,8 @@ import { block, parseBlock } from '../lib/github.mjs';
 import { jobKey, testsBody, testsInstance } from '../lib/jobevents.mjs';
 import { TEST_MARK, testRecordOf } from '../lib/testrecord.mjs';
 import { git } from '../lib/util.mjs';
-import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, productFiles, noticeRoutes } from './helpers.mjs';
 
-process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-jobevents-cmd-spool-'));
 
 const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
 const serviceFiles = () => ({ ...productFiles(), 'process.json': config(STATE) });
@@ -31,6 +30,7 @@ function fakeService(states = {}) {
       return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate };
     }
     if (method === 'GET' && /\/build-states$/.test(path)) return states;
+    { const a = noticeRoutes(method, path, body, typeof posted === 'undefined' ? [] : posted); if (a !== undefined) return a; }
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted };
@@ -126,7 +126,7 @@ test('test sends job.tests with passed and the run (its commit and the id the co
   assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}:run-${rec.run}`);
   assert.equal(ev.key, jobKey('tests', pr.number, testsInstance(rec)), 'state import and reconcile read the same key from the record');
   // the cause rides the mirror body, defaulting to unknown where the caller supplied none (PR 1 plumbing); ran_at and run name the run
-  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'unknown', ran_at: '2026-11-20T10:00Z', run: rec.run });
+  assert.deepEqual(ev.body, { pr: pr.number, passed: true, count: 1, cause: 'unknown', ran_at: '2026-11-20T10:00Z', run: rec.run, notice_seq: 0 });
   // a second passing run at the same head in the same minute is a second fact, under a key of its own
   assert.equal(testCmd(ctx, pr.number, { runner }), 0);
   const both = [...new Set(svc.posted.filter((e) => e.kind === 'job.tests').map((e) => e.key))];
@@ -153,7 +153,7 @@ test('test --provider sends a fail as cause provider, with the provider and why,
   const ev = svc.posted.find((e) => e.kind === 'job.tests');
   const rec = testRecordOf(gh.comments('o/product', pr.number)).data;
   assert.equal(ev.key, `import:job.tests:${pr.number}:${sha}:run-${rec.run}`);
-  assert.deepEqual(ev.body, { pr: pr.number, passed: false, count: 1, cause: 'provider', provider: 'dates', why: 'its day changed', ran_at: '2026-11-20T10:00Z', run: rec.run });
+  assert.deepEqual(ev.body, { pr: pr.number, passed: false, count: 1, cause: 'provider', provider: 'dates', why: 'its day changed', ran_at: '2026-11-20T10:00Z', run: rec.run, notice_seq: 0 });
   // state import and reconcile read the same body from the record, so a repair collapses onto the live send
   assert.deepEqual(testsBody(pr.number, rec), ev.body);
 });
@@ -170,15 +170,14 @@ test('open sends a canonical job.opened plus separate job.kind and job.starter',
     const gh = fakeGitHub();
     converted(gh, ['dates', 'orders']); // orders is converted, so its next job is not a conversion
     const posted = [];
-    // a notice waiting for orders makes the job's kind 'told'; the record is served from the fake service
-    const records = {
-      'waiting-work': { data: { work: [{ module: 'orders', kind: 'notice', from: 'dates', merged: 7, uses: [{ module: 'dates', entry: 'd' }] }] }, words: '' },
-      round: { data: {}, words: '' },
-    };
+    // a notice waiting for orders (a notice row in the store) makes the job's kind 'told'
+    const records = { round: { data: {}, words: '' } };
     const call = (_cfg, path, { method = 'GET', body } = {}) => {
       if (method === 'GET' && /\/records(\?|$)/.test(path)) return records;
+      if (method === 'GET' && /\/notices\?/.test(path)) return { notices: [{ module: 'orders', provider: 'dates', pr: 7, items: [], line: 'x', job: null, failed: 'its tests failed' }] };
       if (method === 'GET' && /\/build-(states|plan)$/.test(path)) return {}; // PR 8: open reads the store's build_state (none declared)
       if (method === 'POST' && /\/events$/.test(path)) { posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false }; }
+      { const a = noticeRoutes(method, path, body, typeof posted === 'undefined' ? [] : posted); if (a !== undefined) return a; }
       throw new Error(`fake service: no ${method} ${path}`);
     };
     const { ctx } = ctxFor(root, gh, { serviceCall: call });
@@ -219,6 +218,7 @@ test('open on a pull request whose opening the store holds in an older, wider bo
       if (body.kind === 'job.opened') throw new Error(`the state service answered 409: key ${body.key} was used for a different event (seq 1869)`);
       posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false };
     }
+    { const a = noticeRoutes(method, path, body, typeof posted === 'undefined' ? [] : posted); if (a !== undefined) return a; }
     throw new Error(`fake service: no ${method} ${path}`);
   };
   const { ctx } = ctxFor(root, gh, { serviceCall: call });

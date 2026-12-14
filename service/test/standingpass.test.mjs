@@ -5,7 +5,10 @@
 // stops listing it. Unproven stays in the plan: a signal after the job, or a notice after the run, keeps it needs-work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { endedJob, fold } from '../src/reducer.mjs';
+import { endedJob, fold as foldRaw } from '../src/reducer.mjs';
+import { withNotices } from './told.mjs';
+
+const fold = (events) => foldRaw(withNotices(events));
 // a job's row, or, where it went at its end, what its module keeps of it (reducer.mjs endJobRow)
 const jobOf = (s, pr) => s.jobs[String(pr)] || endedJob(s, pr);
 import { buildPlan } from '../src/views.mjs';
@@ -34,7 +37,6 @@ test('a pass of the merged job, sent after its merge, is kept on the job at its 
   const s = fold([...bringUp(), pass(2, 900, '2026-12-07T09:50Z')]);
   assert.deepEqual(jobOf(s, 900).tests, [{ at: '2026-12-07T09:50Z', passed: true, count: 3, cause: 'unknown', ran_at: '2026-12-07T09:50Z', run: 'conv-900' }]);
   assert.equal(s.modules.dates.build_state, 'merged-frozen'); // as before the pass: no step, no flag
-  assert.ok(!s.effects_log.some((e) => e.kind === 'job.tests'));
   // the same run again (a re-import, a reconcile) is one run
   const again = fold([...bringUp(), pass(2, 900, '2026-12-07T09:50Z'), pass(3, 900, '2026-12-07T09:50Z')]);
   assert.equal(jobOf(again, 900).tests.length, 1);

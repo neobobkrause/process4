@@ -67,20 +67,19 @@ export function exportState(ctx, a) {
   return fail('say state export --to-issue (the records into the shared-state issue) or --uses (the uses rows as files)');
 }
 
-// state empty-log
-// ARCH's one step on its product's store once the store's code keeps no log (process/decisions/store-use.md): POST
-// /log/empty starts it (re-run, it changes nothing), and the store carries it to its end by itself, in bounded steps — what
-// nothing needs released, then the log deleted and dropped, nothing copied out of it (service/src/worker.js emptyStep). Prints
-// where the log stands. A store with no log says so.
-export function emptyLog(ctx) {
+// state convert
+// ARCH's one command on its product's store after the version move: POST /convert starts the conversion (re-run, it changes
+// nothing), and the store carries it to its end by itself, in bounded steps, in order (service/src/worker.js convertStep): its
+// old log emptied and dropped, its uses sets turned into plain rows, the notices of the older form made notice rows, what an
+// older store kept that nothing reads deleted. Prints where it stands, and one line once it is done.
+export function convertStore(ctx) {
   const { cfg, product } = serviceCfg(ctx);
   let st;
-  try { st = (ctx.serviceCall || syncCall)(cfg, `/p/${product}/log/empty`, { method: 'POST', body: {} }) || {}; } catch (e) { return fail(`the ${product} store did not start emptying its log (${String(e.message).slice(0, 200)})`); }
-  if (st.log === 'none') ctx.log(`the ${product} store keeps no log: its tables are the record`);
-  else if (st.log === 'emptying') {
-    ctx.log(`the ${product} store is emptying its old log (since ${st.since}): at most ${st.messages} message(s) left (seq ${st.from} to ${st.to})${st.waiting ? `; waiting ${st.waiting}` : ''}`);
-    ctx.log('it goes on by itself; run state empty-log again to see where it stands');
-  } else ctx.log(`the ${product} store answered: ${JSON.stringify(st).slice(0, 300)}`);
+  try { st = (ctx.serviceCall || syncCall)(cfg, `/p/${product}/convert`, { method: 'POST', body: {}, timeoutMs: 60000 }) || {}; } catch (e) { return fail(`the ${product} store did not start its conversion (${String(e.message).slice(0, 200)})`); }
+  if (st.converted) { ctx.log(`the ${product} store is converted: no log, the uses as plain rows, the notices as notice rows`); return 0; }
+  const log = st.log?.log === 'emptying' ? `its old log being emptied (at most ${st.log.messages} message(s) left)` : st.log?.log === 'kept' ? 'its old log kept' : 'no log';
+  const uses = st.uses?.form === 'moving' ? `its uses being moved to rows (${st.uses.modules} module(s) moved, ${st.uses.left} left)` : `its uses as ${st.uses?.form === 'rows' ? 'plain rows' : 'sets'}`;
+  ctx.log(`the ${product} store is converting: ${log}; ${uses}. It goes on by itself; run state convert again to see where it stands`);
   return 0;
 }
 
@@ -260,27 +259,6 @@ function doImportState(ctx, a) {
     if (r?.duplicate) dup++; else created++;
   }
   ctx.log(`imported ${view.prs.length} job pull request(s) and ${Object.keys(records).length} record(s) into the ${product} state service: ${created} new event(s), ${dup} already present`);
-  return 0;
-}
-
-/**
- * uses rows: ARCH runs this once on its product's store after the store's code moved to the uses as plain rows (piece 4),
- * between rounds with no job open: the store turns each module's current uses set into plain rows and deletes the set forms,
- * module by module in bounded steps, each in its own transaction, the rest by its alarm (POST /uses/move; service/src/
- * useskeys.mjs usesMoveStep); it never holds two copies of a module's uses. This asks again until the store is done, printing
- * where it stands each time. Re-runnable: run again, it prints that the uses are plain rows.
- */
-export function usesRowsMove(ctx) {
-  const { cfg, product } = serviceCfg(ctx);
-  const call = ctx.serviceCall || syncCall;
-  let r = {};
-  for (let first = true; first || r.form === 'moving'; first = false) {
-    if (!first) (ctx.wait || sleep)(5000);
-    r = call(cfg, `/p/${product}/uses/move`, { method: 'POST', body: {}, timeoutMs: 60000 }) || {};
-    if (r.form === 'moving') ctx.log(`uses rows (${product}): ${r.modules} module(s) moved to plain rows, ${r.rows} row(s) written; ${r.left} module(s) still held as sets${r.waiting ? ` (waiting ${r.waiting})` : ''}`);
-  }
-  if (r.form !== 'rows') fail(`the store answered that its uses are ${r.form ?? 'in no form it names'}: the store's code is older than this tool's`);
-  ctx.log(`uses rows (${product}): the uses are plain rows${r.modules != null ? ` (${r.modules} module(s), ${r.rows} row(s))` : ''}; the set tables are dropped`);
   return 0;
 }
 

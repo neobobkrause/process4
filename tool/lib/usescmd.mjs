@@ -327,13 +327,14 @@ function checkoutLine(root) {
  * cannot have, or a store that cannot be read, stops the command: nothing else holds the uses data. Not recorded, the command
  * fails (decision 6); a re-run sends what still differs. Elsewhere nothing: the uses files are the data. Returns { merged, sent }.
  */
-export function sendMergedUses(ctx, { branch, pr, commit }, { did = null, readers = null, sides = null } = {}) {
+export function sendMergedUses(ctx, { branch, pr, commit }, { did = null, readers = null, sides = null, merge = true } = {}) {
   if (!storeMode(ctx) || !/^[0-9a-f]{40,64}$/.test(commit || '')) return { skipped: true };
   const root = ctx.root;
   const cfg = loadConfig(root) || {};
   const idx = usesIndexOf(ctx, cfg) || fail(storeUnread(new Error('its index did not answer'), `the merge of pull request ${pr}`).message);
   const onBranch = new Set(Object.keys((branch && idx.lines?.[branch]) || {}));
-  if (onBranch.size) sendMerge(ctx, cfg, branch, { did });
+  // (where the merge command records the merge, its one request makes the branch's rows current: merge false)
+  if (onBranch.size && merge) sendMerge(ctx, cfg, branch, { did });
   const have = () => git(['cat-file', '-e', `${commit}^{commit}`], { cwd: root, allowFail: true }).code === 0;
   if (!have()) git(['fetch', '-q', 'origin', commit], { cwd: root, allowFail: true });
   if (!have()) fail(`${did ? `${did}, but ` : ''}the merge commit ${commit.slice(0, 10)} could not be fetched, so the uses of the modules it changed could not be read for the store; run the same command again once it can be`);

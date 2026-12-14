@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { close, drop, merge, push } from '../lib/commands.mjs';
-import { checkCmd, notifyCmd, relatedCmd } from '../lib/notify.mjs';
+import { checkCmd, noticeOfMerge, notifyCmd, relatedCmd } from '../lib/notify.mjs';
 import { sendMergedUses, usesCmd, writeUsesFiles } from '../lib/usescmd.mjs';
 import { testCmd } from '../lib/testrun.mjs';
 import { allDirectUsesAt } from '../lib/uses.mjs';
@@ -29,7 +29,6 @@ import { commit, config, converted, ctxFor, fakeGitHub, makeRepo, write } from '
 import { withUsesFiles } from './usesfiles.mjs';
 import { memoryStore } from './usesservice.mjs';
 
-process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-storeonly-spool-'));
 
 const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
 const READER = { language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } };
@@ -110,7 +109,7 @@ const byKey = (before, after) => {
 };
 const fresh = (x, gh = x.gh) => ctxFor(x.root, gh, { serviceCall: x.svc.call });
 // the uses writes the store took (its routes and bodies), and a module's uses on a line as the store's rows put them together
-const usesPosts = (posted) => posted.filter((e) => e.route);
+const usesPosts = (posted) => posted.filter((e) => e.route && e.route.startsWith('/uses'));
 const wholeOf = (svc, module, line = '') => {
   const r = svc.call(null, `${P('uses/of')}?modules=${module}&line=${encodeURIComponent(line)}&cap=8388608`);
   return r.none.includes(module) ? null : fileOf(module, r.rows);
@@ -320,7 +319,8 @@ test('store mode: notify reads the store\'s rows alone — the rows naming the c
     gh.s.prs.push({ number: 7, state: 'closed', merged_at: '2026-11-20T10:00:00Z', merge_commit_sha: sha, head: { ref: 'job/dates.7', sha: head }, base: { ref: 'tranche' } });
     const { ctx: c, out } = ctxFor(x.root, gh, svcCall ? { serviceCall: svcCall } : {});
     if (!svcCall) create(gh, 'o/product', ['waiting-work'], () => {});
-    assert.equal(notifyCmd(c, 7), 0);
+    // (with a store, the merge command sends what this works out with the merge itself)
+    if (svcCall) noticeOfMerge(c, 7, gh.getPR('o/product', 7), { store: true }); else assert.equal(notifyCmd(c, 7), 0);
     return { out, told: out.filter((l) => /TOLD/.test(l)) };
   };
   const reads = x.svc.reads.length;
@@ -342,7 +342,7 @@ test('store mode: notify reads the store\'s rows alone — the rows naming the c
   assert.doesNotMatch(again.out.join('\n'), /TOLD report/);
 });
 
-test('store mode: notify with a store that cannot be read stops, telling no one, and reads no file', () => {
+test('store mode: the notice with a store that cannot be read stops, telling no one, and reads no file', () => {
   const x = migrated({ keep: true });
   git(['checkout', '-q', '-b', 'job/dates.8', 'tranche'], { cwd: x.root });
   commit(x.root, { 'src/dates/index.mjs': DATES('1 to 30') });
@@ -356,8 +356,7 @@ test('store mode: notify with a store that cannot be read stops, telling no one,
   const call = (cfg, path, o = {}) => { if (down && /\/uses\/(users|of)/.test(path)) { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; } return x.svc.call(cfg, path, o); };
   const { ctx } = ctxFor(x.root, gh, { serviceCall: call });
   down = true;
-  assert.throws(() => notifyCmd(ctx, 8), /the store's uses could not be read .*nothing is read in its place/);
-  assert.ok(!x.svc.posted.some((e) => e.kind === 'notify.done'), 'no fan-out recorded');
+  assert.throws(() => noticeOfMerge(ctx, 8, gh.getPR('o/product', 8), { store: true }), /the store's uses could not be read .*nothing is read in its place/);
 });
 
 test('store mode: related and check read the told module\'s rows from the store, as the branch holds them', () => {

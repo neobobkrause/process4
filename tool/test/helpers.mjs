@@ -145,3 +145,21 @@ export function converted(gh, modules, base = 'tranche') {
     gh.s.earlier.push(pr);
   }
 }
+
+/**
+ * The store's notice routes as a fake service with none held answers them (service/src/notices.mjs): GET /notices none, GET
+ * /job-notices none, POST /merge recorded (its body put in `posted` as a `merge.recorded`, with no notice on any job). Answers
+ * undefined for any other route.
+ */
+export function noticeRoutes(method, path, body, posted = []) {
+  if (method === 'GET' && /\/notices(\?|$)/.test(path)) return { notices: [] };
+  if (method === 'GET' && /\/job-notices\?/.test(path)) return { none: true };
+  if (method === 'POST' && /\/merge$/.test(path)) {
+    const dup = posted.some((e) => e.key === body.key);
+    posted.push({ key: body.key, kind: 'merge.recorded', body: { pr: body.pr, module: body.module, notices: body.notices }, line: body.line });
+    return { seq: posted.length, duplicate: dup, notices: (body.notices || []).map((n) => ({ module: n.module, job: null })) };
+  }
+  if (method === 'POST' && /\/iface\/put$/.test(path)) return { written: 1 };
+  if (method === 'GET' && /\/iface\?/.test(path)) return { none: true };
+  return undefined;
+}

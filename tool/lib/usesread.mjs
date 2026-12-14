@@ -283,8 +283,6 @@ export function fillSides(ctx, sides, { seeds, all = false, facts = null }) {
  *   where);
  * - with `all`, or where `facts` says a changed module has a new name the gathered tables answer (the notice then reads
  *   every module's uses: notice.mjs resolvesAnew), every module's set.
- * `ctx.noticeSets === 'whole'` (tests) reads as before the rows alone were read: the second way, so
- * that the two can be compared.
  */
 export function storeSides(ctx, sides, seeds, { all = false, facts = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
@@ -293,9 +291,8 @@ export function storeSides(ctx, sides, seeds, { all = false, facts = null } = {}
   for (const s of sides) clearUses(s.dir, s.tree.cfg);
   const index = () => { try { return serviceView(cfg, 'uses', {}, call) || {}; } catch (e) { throw storeUnread(e, `the notice of pull request ${pr}`); } };
   const idx = index();
-  const asBefore = ctx.noticeSets === 'whole';
-  // what changed is read from the code first (a reader's run of many seconds: notify.mjs readFacts)
-  const what = !all && !asBefore && typeof facts === 'function' ? facts() : null;
+  // what changed is read from the code first (a reader's run of many seconds: notify.mjs readerOf)
+  const what = !all && typeof facts === 'function' ? facts() : null;
   const hasOn = (m) => !!idx.modules?.[m];
   const ids = [...new Set(sides.flatMap((s) => s.tree.modules.map((m) => m.id)))];
   const withSet = ids.filter(hasOn).sort();
@@ -325,7 +322,7 @@ export function storeSides(ctx, sides, seeds, { all = false, facts = null } = {}
     return narrowSides(ctx, cfg, call, sides, seeds, what, { total, held, pr, extra, put });
   }
   const kinds = ['use', 'mock', 'outside', 'order-fault', 'copy'];
-  const large = asBefore ? {} : { cap: USES_PAGE, timeoutMs: WHOLE_TIMEOUT };
+  const large = { cap: USES_PAGE, timeoutMs: WHOLE_TIMEOUT };
   const rowsNaming = (names) => { try { return storeRowsNaming(cfg, call, names, { kinds, ...large }); } catch (e) { throw storeUnread(e, `the notice of pull request ${pr}`); } };
   const { selected } = selectUses({ seeds, extra, rowsNaming });
   const chosen = [...selected].sort();

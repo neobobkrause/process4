@@ -1,173 +1,21 @@
 // The state a product's object keeps, and how each message changes it. Pure: (state, message) -> state, no clock, no I/O.
-// The object keeps the state in memory and as small rows, each written when a message changes it (staterows.mjs). It keeps
-// no log of the messages (process/decisions/store-use.md): a change to the meaning of what the state holds is a migration of
-// its rows, with REDUCER_VERSION, not a refold. (The versions below were each a refold of the log, before there was none.)
-// v6: the dead work-selection event parallel is removed (the owner's "reuse the proven picker over the store records", 3 Dec;
-// R10.1). The next job is picked by the tool's records-reading selector (tool/lib/round.mjs chooseNext/workOf over the stored
-// records, with repo access), so the store no longer folds a second, unfed work list: the never-produced kinds work.waiting/
-// work.offered/work.taken/merge.refused and the state they fed (waiting/offered/refusals) are gone. notice.arrived and
-// notify.done stay — they feed a job's notice_at and notify_done, which the owed and merge-queue views read (tracking). A bump
-// refolds the whole log on the object's next start; the removed kinds were never produced, so the refold's meaning is unchanged.
-// v7: a job's block ends when a job of each module it names merges after the block was recorded — the rule the GitHub path
-// keeps (tool/lib/round.mjs blockOf; build text 5 §5). Before v7 a block ended only on job.unblocked, so a job whose blocker
-// had merged stayed blocked in the store and its merge was refused (civicsmith, 4 Dec: 12 conversions frozen). The refold
-// applies the rule to the whole log, so blocks whose blockers have already merged end at once.
-// v8: the shared job lifecycle facts (job.opened, job.merged, job.closed) carry only their canonical body — job.opened {pr,
-// module}, job.merged/closed {pr} — so the live mirror and import/reconcile send a byte-identical body under the shared key
-// and the fact collapses to one event instead of 409ing on a divergent body ("Decision: B", 4 Dec 2026; civicsmith had 105
-// such conflicts). The divergent, live-only metadata now rides its own separate kinds: job.kind {pr, kind}, job.starter {pr,
-// started_by}, job.mergedby {pr, by}. The existing cases keep their defensive reads of the old fields so events already in the
-// log still fold to the same state; the refold is clean and deterministic.
-// v9: the build-plan redesign (PROCESS #64-65) — each DECLARED module carries one authoritative `build_state` (the 9 states)
-// plus the fields own_fail_count/reentry_pending/notice_open, moved only by the TOTAL transition function in transition.mjs
-// (the full state x event table). The lifecycle / change-signal / structural facts are now routed through `step`, which
-// replaces the old field-bag fold's silent discards: an impossible (state,event) flags instead of a silent `default:`; a
-// lifecycle fact before job.opened is flagged + queued (not folded blind); a metadata fact before job.opened is queued and
-// applied on open; a job.opened on a live pr flags (no wipe, unlike the old reducer:135); and a merge-after-close /
-// close-after-merge flags (contradictory-terminal) with the FIRST terminal standing (finding (b)). The existing field-bag
-// (jobs[], merged_at, state, blocked, tests, ...) is DUAL-WRITTEN unchanged, so every current view/test still reads it until
-// PR 6 switches the readers over. The merge transition's orchestration effects (freeze-frontier/free-slot/archive-session/
-// notice-to-users/derived-unblock) are RECORDED in s.effects_log for a PR-4 layer to consume; PR 3 does not yet fan them
-// across the plan or resolve the round boundary. The refold re-derives every build_state from the whole log on next start.
-// v10: the orchestration layer (build-plan redesign PR 4). The merge transition's effects are CONSUMED across modules, not only
-// recorded: `freeze-frontier` advances the current plan's merge-frontier (s.frontier: this module and every earlier one are
-// frozen — a change-signal for a settled module at/before it parks as reentry_pending for the next round instead of re-entering
-// the current plan); `free-slot` releases the module's slot (s.slot_holders, derived from the slot-holding states);
-// `archive-session` records the archive owed, keyed on the terminal transition that actually happened — merge or close, the
-// first terminal standing — never on merged_at||closed_at (s.archive_owed, cleared by the session's archive; finding (b)); a
-// notice naming a CONVERSION merge is refused (flag) — a conversion merge tells no module. `derived-unblock` keeps the v7
-// endBlocks rule. The round boundary is folded: `round.advanced` is a kind, and is DERIVED from the round record ARCH's
-// `round open` writes (record.put 'round' with a new tranche/round): every module is routed through it, a merged-frozen one
-// resolving to settled (DONE) or needs-work (reentry_pending, or DONE unproven), a needs-work one settling where DONE holds
-// (PR 3's seed is fail-safe needs-work; the boundary proves settled), and the frontier resets for the new plan. The DONE
-// predicate (doneOf) and before_frontier are now FED to step. A pass recorded after a notice clears notice_open (the
-// standing() edge, A.6), so a notice no longer strands an open job in in-progress. The field-bag is still dual-written.
-// v11: the FED conditions (build-plan redesign PR 5, findings (d)/(e)). (d) The owner's halt has ONE source the fold reads: the
-// `stop` RECORD (record.put 'stop', written by `state write stop` / the resume control / a scheduled stop) now folds into
-// s.stop, so every view reads the halt from the state — owed, next, brief, the merge queue and the dashboard alike, an --asof
-// read included — instead of only the dashboard/anomalies threading the record in (withStop). Absent a stop record the process
-// runs (the tool's own stopGate reads it the same way). (e) Session liveness is a fed condition: a new session.liveness
-// {session, live} fact (the reconciliation input; live:false = the session ended) joins the created/archived facts, so the
-// liveness fed to the transitions is live | ended | archived | none (the job names no session) | absent; an absent one HOLDs the
-// archive (flag stale-slot), and the views count slot occupancy from reconciled-live sessions only. The benign `impossible`
-// cells are softened in transition.mjs (PR 3 ruling (1)), and s.effects_log keeps a bounded tail (PR 3 ruling (6)).
-// v12: the views read the one build_state (build-plan redesign PR 6), so the fold makes the machine agree with the job facts
-// wherever a reader switch would otherwise turn a machine gap into a stuck job. (1) A block's end (job.unblocked, or the
-// derived-unblock of a provider merge) is fed `pass_stands` — the job's recorded pass stands (its newest run passed after every
-// notice) — and lands at ready-to-merge, not in-progress: a re-run at the same head folds as a duplicate (commit-keyed), so the
-// pass the AS-IS standing() read across a block must carry. (2) A tranche drop reverts only a conversion that had merged: a
-// module never converted (its conversion job still open) has nothing to revert, so its in-flight conversion is not knocked back
-// to needs-conversion. (3) A module first declared AFTER its job opened (a push's partial uses refresh naming a module new to
-// the store) seeds its machine from that open job (opened, blocked, or its standing pass), instead of an idle state that leaves
-// the job untracked. (4) One kind: the job row records the kind the machine is fed at job.opened (the inferred conversion
-// on a needs-conversion module, PR 3 ruling (3)) instead of its 'ordinary' default, so the merge sets converted and owes no
-// notice for it; and a job.kind naming the job a conversion after its merge withdraws the fan-out the merge owed. (5) The
-// field-bag write nothing reads any more is dropped: a job's notify_done (owed reads s.notices_owed, the merge transition's own
-// record, closed by notify.done). The rest of the job row stays — it is each job's
-// history (pr, module, kind, session, starter/merger, opening, runs, block, notice and end times), which the ledger, the times
-// the views print, rule Y, the owed routing and the reducer's own DONE predicate and endBlocks read — not a state derivation.
-// v13: the rich uses projection (build-plan redesign PR 9). `uses.projected {module, commit, reader_version, blob, uses}` is a
-// module's uses-file content as it stood at a commit where its code merged (the tool's merge sends it), keyed by module + commit
-// + reader version (natural idempotency). The fold keeps only a small per-module index of the LATEST projection (commit,
-// reader version, blob, seq); the content stays in the event's own body in the log, read back by seq (GET /uses), so the
-// snapshot does not grow with the uses data and a refold rebuilds the index from the log. Additive: no existing kind changes.
-// v14: the bounded versioning window (build-plan redesign PR 10; history.mjs). The fold keeps s.history, a derived projection
-// answering exactly three change-questions — why a module re-entered the plan (its latest re-entry and the signals behind it),
-// what moved since the last round (the current and previous round's build_state moves), what a merge told whom (the current
-// tranche's merges: each told user, its items/places and whether it answered) — retention pruned to those questions. No existing
-// state, transition or view changes; the event log is never pruned, so the refold rebuilds the same window.
-// v15: the uses data as a targeted reference index (the owner's Decision C, 6 Dec 2026; usesrows.mjs). A module's uses file at a
-// commit is sent as `uses.slice {module, commit, reader_version, set, slice, of, rows}` events (bounded, several to a module, no
-// size limit on the module) and one `uses.set {module, commit, reader_version, blob, set, slices, rows, head}` header, each under
-// a natural key naming the set (a content hash), so a re-send collapses. The fold keeps, per module, the latest COMPLETE set's
-// index (s.uses_index: commit, reader version, blob, set, slice and row counts) and, while a set's slices are still arriving,
-// a small pending entry (s.uses_pending); a set becomes the module's current one when its header and every slice have arrived,
-// so an incomplete set is never read. The rows themselves are kept by the worker in SQL tables beside the log (usestable.mjs),
-// built from these same events, so a refold rebuilds them exactly; the snapshot holds no row. `uses.projected` (v13) is still
-// folded into its own index, so an old log refolds as before; no reader reads it any more.
-// v16: the owner's three corrections to the uses index (6 Dec 2026; process/research/uses-store-targeted-06dec.md, last
-// section). A set may be sent as a change against the module's current set (`base`): its slices carry the rows added and the
-// identities of those removed (`gone`), its header the new set's row count and digest. Once all its parts have arrived it is
-// `ready` but stays pending; the object, which holds the rows, checks the set it forms against the digest and, where it
-// matches, appends `uses.current {module, set, base}` (a kind only the object writes), on which the fold makes it current, its
-// `chain` the sets it was formed from back to a whole one. A whole set completes as before. A set no longer kept (superseded,
-// or dropped while arriving) has its events retired to small stubs by the object; the fold reads a stub as the part it stands
-// for (it reads no row), so a refold gives the same state. An old log folds exactly as under v15.
-// v17: a job blocked again (blocked, unblocked, blocked) is a second block, keyed by its own instance (tool jobevents.mjs
-// blockInstance), so it now reaches the log instead of 409ing. "Blocked twice" is the design's: a new block naming a module an
-// ENDED block of the same job named (design part 4 §10), not any second job.blocked; a job.blocked while the job is still
-// blocked re-asserts that block (no second block, no step; v18 takes the new `by`, as the tool does, not a union). An old log folds as before save that
-// a re-assertion no longer counts as blocked twice. And a full declaration saying a module is not converted no longer resets
-// one whose job is open (in progress, blocked, ready to merge) or whose design question is with ARCH to needs-conversion; and
-// a job closed unmerged on a module not yet converted lands it in needs-conversion, not needs-work (its conversion is still
-// to do, so the next conversion job is taken, not refused as a second conversion).
-// v18: a test fact names its run (ran_at) and the store keeps one entry per run (the same run re-sent is not a second);
-// blocks keep their own time on the two paths (see job.blocked and job.unblocked). An old log folds as under v17.
-// v19: no change of meaning; a refold, because the object now passes each event's key into the fold (worker.js), so the
-// v18 block times read from keys hold for the events already folded without them.
-// (v19, unchanged) The store decides, part 2 (7 Dec): two job facts the tool sends where they happen — `job.ready {pr}` (ready
-// marked the pull request ready) and `job.head {pr, head}` (a push, a test's merge of its base, an opening or a mark gives
-// the pull request a head). The first of either a product's log holds switches their rule on for that product (s.marks); a
-// log without them folds to the very state it folded to before (no version bump: nothing already folded changes meaning).
-// Under the rule a job is ready-to-merge only while it is marked ready and its newest run at its current head passed after
-// every notice (transition.mjs `marks`), so it holds its running slot until then, and a new head takes a ready job back to
-// running; a held-flaw job its own unblock ends goes on instead of landing in needs-work with its pull request open. The
-// jobs open when the rule switched on, with a run recorded, keep the old rule until they end (`legacy`): the old tool may
-// have marked them ready, which the store was never told.
-// (v19, unchanged) The store decides, part 3 (7 Dec): a test fact may name its run by the id `p4 test` makes and writes in its
-// test record (`run`); a run with an id is the same run only where the id is the same (two passing runs at one head in one
-// minute are two). A fact without one is matched by ran_at as before, so a log without ids folds as it did (no version bump).
-// (v19, unchanged) Uses data out of GitHub, part 2 (PROCESS #74): a branch's uses sets and the before sets a merge replaces.
-// A uses set (its parts) may name a `branch`: once complete it is that branch's set of the module (s.uses_branch[branch][module],
-// at most one), not the module's current set; a set sent as a change on a branch may be based on the current set or on the
-// branch's own set of the module, and the object forms it and records it with its own `uses.current` naming the branch.
-// `uses.none {module, branch}` says the module has no set on the branch (a drop). `uses.merged {branch, pr, commit, head}`
-// makes each module's branch set current where it was formed from the current set, or is whole (or is none), and keeps the
-// set it replaced as a past entry until that merge's `notify.done {pr}` (no longer, 14 Dec 2026); where the branch set was formed from a set no longer current, the current set is kept and the module
-// flagged stale (s.uses_stale) until a set read at the merge arrives. `uses.closed {branch}` drops the branch's sets. These
-// three maps are made only when such an event comes, so a log without them folds to the very state it folded to before (no
-// version bump; the uses tables' form is unchanged too).
-// (v19, unchanged) A change-signal answered by a later verdict (9 Dec; the tool now tells each change of work as it happens):
-// at a round boundary, a `finished` verdict in a round record the store took after a module's newest signal no longer lets that
-// signal refute DONE (doneOf). Without it a signal sent while a new tranche's round held every requirement, its scope then
-// narrowed, kept the module needs-work in the store for ever while the tool said finished. It reads only a log holding a signal
-// followed by such a verdict; civicsmith's holds none that it changes (compat-civicsmith.test.mjs), so no version bump.
-// (v19, unchanged) A module's standing pass (simulator G6 (b), 9 Dec): a test fact for a job already merged or closed is
-// kept on the job's row at its run's own time and steps no machine (job.tests below); `state import`/`reconcile` send one
-// for the newest merged job of each converted module with no work, so doneOf can prove Done clause 3 for a module converted
-// before the store held its runs. A log with no run sent after its job ended folds as before (no version bump). And a close
-// that found nothing to change (job.closed {pr, nothing_to_change: true}, which the tool sends from 9 Dec under a key of its
-// own) answers the notice its job took (notice_open), and marks a job a plain close already ended; a log with none folds as
-// before.
-// (v19, unchanged) ARCH's block in the round record (10 Dec; civicsmith's plane, pull request 2204): an entry `blocked` with no
-// `by` for a module's running job takes the job to held-flaw, freeing its slot, as the tool reads the entry (archBlocks below);
-// the entry gone, the job goes on. A round record with no such entry for a running job changes no job row and moves nothing, so
-// a log without one folds as before (civicsmith's trimmed log folds unchanged: compat-civicsmith.test.mjs). No version bump:
-// a refold of civicsmith's log (about 900 MB) is not paid for it. So an object keeps the state it folded before this change
-// until its round record is written again with the entry; a later refold reads the round records already in the log this way.
-// (v19, unchanged) A notice's reasons set retired that no job carries leaves the index (noticereasons.mjs reasonsPrune): at the
-// merge or nothing-to-change close of the job that carried it, or its clearing. A log with no notice.reasons folds as before;
-// entries an object retired before this change stay in its kept state until a refold, which drops them; no version bump.
-// (v19, unchanged) Answering a notice in the store (process/research/notice-answer-design-12dec.md, PR 1): `notice.answered`
-// {pr, provider, module, commit, files, passed: true, count} marks the told module answered in the history, and steps no machine; `notice.carried` may name the job's notice count (`seq`), and then is kept
-// on the open job's row (notice_seq, notices) and not taken by an ended job; at a job's end its notices stop counting (row
-// `carried`). A log with neither a `notice.answered` nor a counted carry folds as before (compat-civicsmith.test.mjs): the
-// carry without `seq` is folded exactly as it was, so no version bump.
-// (v19, unchanged) A notice recorded after its merge (12 Dec; civicsmith's scheduler and tasks, pull requests 2485 and 2492):
-// `notice.arrived` reaches an open job only where the job was open at the notice's merge, or carries the notice
-// (openedAfterMerge below). A job opened after the merge and not told of it keeps its pass and its state; where it is a told
-// job the notice is its module's change-signal. No version bump: an object keeps what it folded (a job held so is released by
-// its next pass, as before), and a later refold reads the notices already in the log this way.
+// The object keeps the state as small rows, each written when a message changes it (staterows.mjs). It keeps no log of the
+// messages (process/decisions/store-use.md): a message sent again is known by the rows it would change (`repeated`), and a
+// change to the meaning of what the state holds is a migration of its rows (REDUCER_VERSION), never a refold.
+// Each declared module carries one `build_state`, moved only by the total transition function (transition.mjs), with the
+// fields own_fail_count / reentry_pending / notice_open, and the facts its transitions are fed from (converted, signal_at,
+// held_at). Each job row carries its own facts (opening, kind, session, runs, block, ready mark and head, end). The notices
+// not yet dealt with are rows of their own (notices.mjs), written by the merge (`merge.recorded`) and deleted as each is dealt
+// with. An ended job's row goes once nothing is owed on it; its module's row keeps the few ended jobs the DONE predicate, a
+// late block's end and the merge queue read (`ended`), and the highest pull request of the module that ended (`done_pr`).
 import { step } from './transition.mjs';
-import { applyIface, ifaceValid } from './iface.mjs';
-import { answeredValid, applyCarried, carriedEnded, carriedHeld, carriedRowEnded, carriedValid, reasonsKey } from './noticereasons.mjs';
-import { initialHistory, openRound, recordMove, recordMerge, recordTold, answer } from './history.mjs';
+import { answerValid, backToWaiting, drop, noticeKey, noticesValid, onJob, putOnJob, waitingFor } from './notices.mjs';
 
 export const REDUCER_VERSION = 19;
 
-// The bounded tail of s.effects_log kept in the folded state (PR 3 ruling (6)): the log is a diagnostic readout, never read back
-// by the fold, so an old entry falling off it changes no state.
-export const EFFECTS_LOG_CAP = 1000;
+// The owner's words kept (the newest; the rest counted), and the scope widenings since the charter kept (the newest).
+export const WORDS_CAP = 50;
+export const SCOPE_CAP = 50;
 
 export const KINDS = new Set([
   'module.declared', 'charter.set', 'stop.set', 'stop.lift', 'scope.widen', 'slots.set', 'owner.words',
@@ -176,7 +24,8 @@ export const KINDS = new Set([
   // The store decides, part 2: a job's ready mark and its pull request's head, sent by the tool where they happen.
   'job.ready', 'job.head',
   'tranche.dropped',
-  'notice.arrived', 'notify.done', 'notice.written',
+  // the merge, recorded with the notices it writes (notices.mjs); a notice the tool's runner dealt with, or whose try failed
+  'merge.recorded', 'notice.dealt', 'notice.failed',
   // Change-signal and structural facts the per-module machine reacts to (build-plan redesign, v9). They carry the module they
   // target; nothing emits them yet (the tool side and the orchestration that fans them land in later PRs), so adding them is
   // additive — the refold of an existing log never encounters one.
@@ -186,7 +35,7 @@ export const KINDS = new Set([
   'session.created', 'session.archived', 'record.put', 'hook.post_tool_use',
   // The session-liveness condition input (v11): {session, live} — the reconciliation of a session against its real liveness.
   'session.liveness',
-  // The rich uses projection (v13): a module's uses-file content at a commit where its code merged (no reader reads it since v15).
+  // The rich uses projection (v13), of before 6 Dec 2026: it folds to nothing.
   'uses.projected',
   // The targeted uses index (v15): a module's uses file at a commit as a header and bounded slices of rows; (v16) a set formed
   // from a change made current, written by the object itself once it has checked the set (never accepted from a writer).
@@ -199,43 +48,29 @@ export const KINDS = new Set([
   // The way back (U3): the mark taken away once every set has been written back as files (`state export --uses`) and those
   // committed, so the tool reads the files again. Additive: an earlier log never holds one, so no refold is needed.
   'uses.unmigrated',
-  // An interface record (design part 2 §10 rule 6; iface.mjs): a cache of one module's means, kept as a small index while live.
-  // Additive: an earlier log never holds one, so no refold is needed.
+  // An interface record, of before 14 Dec 2026: it folds to nothing.
   'iface.record',
-  // A notice's full reasons (noticereasons.mjs): one told module's set for one merge and provider, as pieces of text, kept as
-  // a small index; and which job carries which set. Additive: an earlier log never holds one, so no refold is needed.
-  'notice.reasons', 'notice.carried',
-  // The notices of a module cleared from the waiting work unanswered (its conversion merged): their sets go (noticereasons.mjs).
-  'notice.cleared',
-  // A notice answered in the store: the told module's related tests passed on the tranche's commit (noticereasons.mjs).
-  // Additive: an earlier log never holds one, so no refold is needed.
-  'notice.answered',
 ]);
 
 export const initial = () => ({
   v: REDUCER_VERSION, seq: 0, last_at: null,
   modules: {}, jobs: {}, sessions: {},
-  charter: null, charter_log: [], scope_log: [], stop: null, slots: null, words: [], records: {},
+  charter: null, scope: [], stop: null, slots: null, words: [],
   plan: null,
-  hooks: { seen: 0, unknown: 0 },
   // v9 (build-plan redesign): the per-module machine's by-products, kept alongside the field-bag.
-  effects_log: [],   // every transition that emitted an effect / flag / hold — a PR-4 layer consumes the orchestration effects
-  meta_queue: {},     // job.kind/starter/session/mergedby that arrived before their job.opened, by pr; applied on open
+  meta_queue: {},     // job.kind/starter/session that arrived before their job.opened, by pr; applied on open
   pre_opened: {},     // lifecycle facts (tests/blocked/unblocked/merged/closed) that arrived before their job.opened, by pr
   // v10 (build-plan redesign PR 4): the orchestration layer's own state, fed by the merge transition's effects.
   round: null,        // the round the store knows: { tranche, round, since, at, resolved } (from the round record / round.advanced)
   frontier: null,     // the current plan's merge-frontier: { module, order, pr, at } — it and every earlier module are frozen
   slot_holders: {},   // module -> { pr, at }: the modules whose state holds a slot (in-progress / ready-to-merge)
   archive_owed: {},   // pr -> { pr, module, session, on: merge|close, at, held }: the archive the terminal transition owes
-  // v13 (build-plan redesign PR 9): module -> { commit, reader_version, blob, seq, at, has }: the latest uses projection's index;
-  // its content is the body of event `seq` (has: false where the projection carried none).
-  uses_projected: {},
   // v15 (Decision C): module -> { commit, reader_version, blob, set, slices, rows, seq, at, complete: true }: the module's
   // current complete uses set (its rows are in the worker's SQL tables); and `${module}|${set}` -> the sets still arriving.
   uses_index: {},
   uses_pending: {},
-  // v14 (build-plan redesign PR 10): the bounded versioning window — { why, rounds, merges } (history.mjs)
-  history: initialHistory(),
+  // the notices not yet dealt with (notices.mjs), by module|provider|pr
+  notices: {},
 });
 
 const fx = (type, extra) => (extra ? { type, ...extra } : { type });
@@ -280,21 +115,7 @@ const markCond = (s, j) => (marksOn(s, j) ? { marks: true, pass_stands: passStan
 const RUN_COMMIT = /^import:job\.tests:[^:]+:([0-9a-f]{40,64})(?::|$)/;
 const runCommit = (ev) => (typeof ev.body.commit === 'string' && ev.body.commit) || (RUN_COMMIT.exec(ev.key || '') || [])[1] || null;
 
-// Was this open job opened after the merge a notice tells of, without being told of it? Read off recorded facts alone: the
-// merged pull request's merge time in the store (recorded once GitHub has merged it, so never before the merge) and the
-// job's opening (where only bounded, its lower bound). Such a job's branch was made, and each of its runs begun, after the
-// merge was in the tranche: `p4 test` runs on the job's head merged with the tranche's newest commit. A job that carries the
-// notice (a `notice.carried` naming it: `open` copied it from the waiting work, or notify told the job) is told, and is
-// reached as before, its count and the store's hold agreeing. A notice naming no provider, or a merge the store does not
-// hold merged, proves nothing: the job is reached (fail-safe).
 const OPEN_JOB_STATES = new Set(['in-progress', 'ready-to-merge', 'blocked-provider', 'held-flaw']);
-function openedAfterMerge(s, j, b, from) {
-  if (!from || from.state !== 'merged' || !from.merged_at || typeof b.provider !== 'string') return false;
-  const opened = j.opened.bound === 'exact' ? j.opened.at : j.opened.after;
-  if (!opened || !(ms(opened) > ms(from.merged_at))) return false;
-  const c = s.notice_carried ? s.notice_carried[reasonsKey(b.pr, b.provider, b.module)] : null;
-  return !(c && String(c.job) === String(j.pr));
-}
 
 // Does the module have an open job OTHER than this pr? (the job.closed guard: close with other work left → needs-work.)
 const hasOtherOpenWork = (s, module, pr) => Object.values(s.jobs).some((o) => o.module === module && String(o.pr) !== String(pr) && o.state === 'open');
@@ -405,7 +226,6 @@ function roundBoundary(s, ev, id) {
   let round = Number.isInteger(id.round) ? id.round : null;
   if (round != null && cur && cur.round != null && tranche === cur.tranche && round <= cur.round) return false;
   if (round == null) round = cur && cur.round != null && tranche === cur.tranche ? cur.round + 1 : 1;
-  openRound(s, { tranche, round, since: id.since || ev.at, at: ev.at }); // v14: the boundary's own moves land in the new round
   const evidence = roundEvidence(id.modules);
   const resolved = { settled: [], needs_work: [] };
   for (const name of Object.keys(s.modules)) {
@@ -419,24 +239,12 @@ function roundBoundary(s, ev, id) {
   return true;
 }
 
-// Record a transition's effects/flags/holds (only when it emitted something), keeping a bounded tail (v11).
-function logEffect(s, entry) {
-  s.effects_log.push(entry);
-  if (s.effects_log.length > EFFECTS_LOG_CAP) s.effects_log.splice(0, s.effects_log.length - EFFECTS_LOG_CAP);
-}
-function recordEffects(s, ev, module, pr, kind, res) {
-  if ((res.effects && res.effects.length) || (res.flags && res.flags.length) || (res.holds && res.holds.length)) {
-    logEffect(s, { seq: ev.seq, at: ev.at, module: module || null, pr: pr ?? null, kind, effects: res.effects || [], flags: res.flags || [], holds: res.holds || [] });
-  }
-}
-
 // Route one event through the per-module machine for a DECLARED module, write back build_state + the three fields, and record
 // the effects. A module that was never declared (module.declared) carries no build_state — the field-bag still folds for it,
 // but the machine does not track it (and s.modules stays the declared-modules map the views' uses-known check reads).
 function routeStep(s, module, kind, body, cond, ev, pr = null) {
   const m = s.modules[module];
   if (!m) return null;
-  const from = m.build_state; const pendingBefore = !!m.reentry_pending;
   const res = step(m.build_state, fieldsOf(m), { kind, body }, cond);
   m.build_state = res.build_state;
   m.own_fail_count = res.fields.own_fail_count;
@@ -446,9 +254,9 @@ function routeStep(s, module, kind, body, cond, ev, pr = null) {
   // job is the job's to answer (notice_open), not standing work.
   if (SIGNALS.has(kind) && !res.flags.includes('impossible') && !(kind === 'requirement.changed' && body && body.met === true)
     && !(kind === 'notice.arrived' && Object.values(s.jobs).some((j) => j.state === 'open' && j.module === module))) m.signal_at = ev.at;
-  recordEffects(s, ev, module, pr, kind, res);
+  // since when the module's design question is with ARCH (held-flaw), for the depends view
+  if (m.build_state === 'held-flaw') m.held_at ||= ev.at; else delete m.held_at;
   consume(s, ev, module, pr, kind, res);
-  recordMove(s, ev, module, kind, body, pr, from, m.build_state, pendingBefore, !!m.reentry_pending, res.holds || []); // v14
   return res;
 }
 
@@ -470,12 +278,68 @@ function seedFromOpenJob(s, name, ev) {
   else if (standsFor(s, j)) routeStep(s, name, 'job.tests', { pr: j.pr, passed: true }, markCond(s, j), ev, j.pr);
 }
 
-// A lifecycle fact (tests/blocked/unblocked/merged/closed) that reached the store before its job.opened: flag it and queue it
-// by pr (do NOT fold blind). job.opened replays the queue once the job exists.
+// A lifecycle fact (tests/blocked/unblocked/merged/closed) that reached the store before its job.opened: queued by pr (not
+// folded blind). job.opened replays the queue once the job exists.
+// Bounded: at most PRE_FACTS facts a pull request and PRE_PRS pull requests (the oldest go): a fact of a job whose row went
+// (its row named nothing to say so: repeated) waits here until it falls off.
+export const PRE_FACTS = 20;
+export const PRE_PRS = 50;
+const bounded = (map) => { const ks = Object.keys(map); for (const k of ks.slice(0, Math.max(0, ks.length - PRE_PRS))) delete map[k]; };
 function queuePre(s, ev) {
   const pr = String(ev.body.pr);
-  (s.pre_opened[pr] ||= []).push(ev);
-  logEffect(s, { seq: ev.seq, at: ev.at, module: null, pr: ev.body.pr, kind: ev.kind, effects: [], flags: ['lifecycle-before-opened'], holds: [] });
+  const q = (s.pre_opened[pr] ||= []);
+  q.push(ev);
+  if (q.length > PRE_FACTS) q.splice(0, q.length - PRE_FACTS);
+  bounded(s.pre_opened);
+}
+// The metadata of a job not yet opened (job.kind/starter/session), applied on open; bounded as queuePre is.
+function queueMeta(s, pr) {
+  const q = (s.meta_queue[String(pr)] ||= {});
+  bounded(s.meta_queue);
+  return q;
+}
+
+// A notice reaching a module, through its machine: an open job's pass no longer counts (notice_open), or a settled module
+// re-enters the plan (or, frozen, is parked for the next round).
+function noticeSignal(s, ev, module, b) {
+  if (s.modules[module]) routeStep(s, module, 'notice.arrived', { module, provider: b.provider, pr: b.pr }, { before_frontier: beforeFrontier(s, module) }, ev, null);
+}
+
+// A job's merge (job.merged, or the merge command's merge.recorded with the notices it writes).
+function merged(s, ev, j, notices) {
+  const { at, body: b } = ev;
+  // Contradictory terminal (finding (b)): the FIRST terminal stands. A merge after a close changes nothing.
+  if (j.state === 'closed') return;
+  if (j.state === 'merged') return; // an already-merged pr: no re-transition
+  j.state = 'merged'; j.merged_at = at; j.merge_bound = b.bound || 'exact';
+  // the notices it carried and did not deal with (none, where the merge gate held it until it had) wait again
+  backToWaiting(s, j.pr, `its job ${j.pr} merged before it dealt with it`);
+  if (j.kind === 'conversion' && s.modules[j.module]) {
+    s.modules[j.module].converted = true; s.modules[j.module].converted_at = at;
+    // the conversion works on the newest code: what waited for the module is dealt with
+    drop(s, waitingFor(s, j.module));
+  }
+  const unblocked = endBlocks(s, j.module, at);
+  // This module's own merge → merged-frozen (+ freeze-frontier/free-slot/archive-session via the machine).
+  if (s.modules[j.module]) routeStep(s, j.module, 'job.merged', b, { kind: j.kind, of_this_module: true, session_liveness: livenessOf(s, j.session) }, ev, j.pr);
+  // Each dependent whose block just ended (derived-unblock) takes its own slot back: blocked-provider → in-progress.
+  for (const upr of unblocked) {
+    const d = s.jobs[upr];
+    if (d && s.modules[d.module] && s.modules[d.module].build_state === 'blocked-provider') {
+      routeStep(s, d.module, 'job.merged', { pr: d.pr }, { kind: d.kind, of_this_module: false, unblocks: true, pass_stands: passStands(d), ...markCond(s, d) }, ev, upr);
+    }
+  }
+  // The notices the merge writes (a conversion's merge tells no one): a told module's open job carries its notice at once,
+  // unless it is ready (its notice waits to be tried on its head, and holds its merge: views.mjs mergeQueue); one with no
+  // open job waits to be tried by the tool's runner, its module's state not moved until a try fails.
+  if (!notices || j.kind === 'conversion') return;
+  for (const n of notices) {
+    const k = noticeKey(n.module, n.provider, j.pr);
+    if (s.notices[k]) continue; // nothing is told twice
+    const row = s.notices[k] = { module: n.module, provider: n.provider, pr: Number(j.pr), items: n.items, line: n.line, job: null };
+    const open = Object.values(s.jobs).find((x) => x.state === 'open' && x.module === n.module);
+    if (open && s.modules[n.module]?.build_state !== 'ready-to-merge') { putOnJob(s, row, open, at); noticeSignal(s, ev, n.module, { provider: n.provider, pr: j.pr }); }
+  }
 }
 
 // The states in which a module's job is open, or its design question is with ARCH: a declaration does not reset them (v17).
@@ -579,7 +443,8 @@ export function validate(kind, b) {
     case 'job.kind': req(b.pr != null && typeof b.kind === 'string', 'job.kind: {pr, kind}'); break;
     case 'job.starter': req(b.pr != null, 'job.starter: {pr, started_by}'); break;
     case 'job.mergedby': req(b.pr != null, 'job.mergedby: {pr, by}'); break;
-    case 'notice.written': req(b.pr != null, 'notice.written: {pr}'); break;
+    case 'merge.recorded': req(b.pr != null && typeof b.module === 'string', 'merge.recorded: {pr, module, notices: [...]}'); noticesValid(b.notices ?? []); break;
+    case 'notice.dealt': case 'notice.failed': answerValid(kind, b); break;
     case 'job.ready': req(b.pr != null, 'job.ready: {pr}'); break;
     case 'job.head': req(b.pr != null && typeof b.head === 'string' && HEX.test(b.head), 'job.head: {pr, head: <commit>}'); break;
     case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); req(b.cause == null || ['own-instability', 'provider', 'held-flaw', 'unknown'].includes(b.cause), 'job.tests cause: own-instability|provider|held-flaw|unknown'); req(b.run == null || (typeof b.run === 'string' && /^[0-9a-z-]{4,64}$/i.test(b.run)), 'job.tests run: an id of 4 to 64 letters, digits or hyphens'); break;
@@ -592,7 +457,6 @@ export function validate(kind, b) {
     case 'test.moved': req(typeof b.from === 'string' && typeof b.to === 'string', 'test.moved: {from, to}'); break;
     case 'iface.changed-by-job': req(typeof b.module === 'string', 'iface.changed-by-job: {module, items?}'); break;
     case 'providerref.changed': req(typeof b.module === 'string', 'providerref.changed: {module, uses?}'); break;
-    case 'notice.arrived': req(typeof b.module === 'string', 'notice.arrived: {module, provider?, pr?, items?, places?}'); req((b.items == null || Array.isArray(b.items)) && (b.places == null || Array.isArray(b.places)), 'notice.arrived: items and places are lists'); break;
     case 'session.liveness': req(typeof b.session === 'string' && b.session && typeof b.live === 'boolean', 'session.liveness: {session, live: true|false}'); break;
     case 'uses.projected':
       req(typeof b.module === 'string' && /^[a-z0-9-]{1,100}$/.test(b.module) && typeof b.commit === 'string' && HEX.test(b.commit)
@@ -628,9 +492,6 @@ export function validate(kind, b) {
     case 'uses.migrated': req(typeof b.tip === 'string' && HEX.test(b.tip) && (b.main == null || (typeof b.main === 'string' && HEX.test(b.main))) && Number.isInteger(b.modules) && b.modules >= 0,
       'uses.migrated: {tip: a commit, main: a commit or null, modules: a count}'); break;
     case 'uses.unmigrated': req(typeof b.tip === 'string' && HEX.test(b.tip), 'uses.unmigrated: {tip: a commit}'); break;
-    case 'iface.record': ifaceValid(b); break;
-    case 'notice.carried': carriedValid(b); break;
-    case 'notice.answered': answeredValid(b); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
   }
@@ -639,14 +500,17 @@ export function validate(kind, b) {
 const job = (s, pr) => s.jobs[String(pr)];
 
 // ---- a message received twice ----
-// The store keeps no log of the messages it took, so a message sent again (a command re-run after a timeout, an older tool's
-// re-send under the same natural key) is known by the rows it would change: `repeated(s, ev)` is true where the state already
-// holds what the message says, and the object then answers it as a duplicate and applies nothing. A fact a row must keep for
-// this is kept on that row: the plan's last advance (`plan.advance`, a fresh key each act: tool charter.mjs planAdvanceCmd
-// sends an owed one again), the block instances a job took (`block_ats`: tool commands.mjs push reads `duplicate` to tell a
-// block recorded before from a new one), a module's last change-signal (`signal_key`), and the last tranche dropped.
+// The store keeps no log of the messages it took, so a message sent again (a command re-run after a timeout) is known by the
+// rows it would change: `repeated(s, ev)` is true where the state already holds what the message says, and the object then
+// answers it as a duplicate and applies nothing. Mostly the row itself says so. Three facts are kept for it alone, each on the
+// row it concerns, each because a message re-sent in ordinary operation would otherwise be applied twice with a wrong result:
+// the plan's last advance (`plan.advance`: `plan advance` sends an owed advance again, which would skip a purpose), the block
+// instances a job took (`block_ats`, deleted with the job's row: push re-run after a failure sends its block again, which
+// would block again a job whose block has ended), and the last tranche dropped (`last_drop`: a re-run of a drop's `merge`
+// sends the drop again, which would revert conversions merged since). A job's facts once its row went are known by its
+// module's highest ended pull request (`done_pr`): pull requests are numbered in the order they are opened, and a module has
+// one job open at a time.
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-const SIGNAL_ROUTED = new Set(['requirement.changed', 'test.evolved', 'walk.flaw', 'iface.changed-by-job', 'providerref.changed', 'module.split']);
 export function repeated(s, ev, held = {}) {
   const { kind, body: b = {} } = ev;
   const by = b.by || ev.actor || null;
@@ -654,25 +518,24 @@ export function repeated(s, ev, held = {}) {
     // (a job whose row went at its end is read as its module's row keeps it: endJobRow)
     const j = job(s, b.pr) || endedJob(s, b.pr);
     if (!j) {
-      // a job released at its end that its module no longer keeps whole: its pull request and end are kept (releasedJob), and
-      // no fact of it changes anything now (its row is gone, and it is neither the module's newest job nor its proof)
-      if (releasedJob(s, b.pr)) return true;
+      // a job whose row went at its end: its opening sent again (the only job fact that names its module)
+      if (kind === 'job.opened' && Number(b.pr) <= (s.modules[b.module]?.done_pr ?? 0)) return true;
       if ((s.pre_opened[String(b.pr)] || []).some((e) => e.key === ev.key)) return true;
+      if (kind === 'job.mergedby') return true; // of before 14 Dec 2026 (who merged): nothing reads it, it folds to nothing
       return META.has(kind) && metaHeld(s.meta_queue[String(b.pr)], kind, b);
     }
     // of a job whose row went only a late run, and a close found to have changed nothing, are taken
-    if (j.ended && kind !== 'job.tests' && kind !== 'job.closed') return true;
+    if ((j.ended && kind !== 'job.tests' && kind !== 'job.closed') || kind === 'job.mergedby') return true;
     switch (kind) {
       case 'job.opened': return true;
       case 'job.kind': return j.kind === b.kind;
       case 'job.starter': return (j.started_by ?? null) === (b.started_by || null);
-      case 'job.mergedby': return (j.merged_by ?? null) === (b.by || null) && (j.notice != null || j.kind === 'conversion');
       case 'job.session': return j.session === b.session;
       case 'job.tests':
         if (b.run) return j.tests.some((t) => t.run === b.run);
         return !!b.ran_at && j.tests.some((t) => t.ran_at === b.ran_at && t.passed === b.passed);
       case 'job.ready': return !!s.marks && (j.state !== 'open' || !!j.ready_at);
-      case 'job.head': return !!s.marks && (j.state !== 'open' || j.head === b.head || (j.heads || []).includes(b.head));
+      case 'job.head': return !!s.marks && (j.state !== 'open' || j.head === b.head);
       case 'job.blocked': {
         const at = keyTime(ev);
         if (j.blocked) return same(j.blocked.by, b.by) && j.blocked.why === (b.why || j.blocked.why) && (!at || j.blocked.at === at);
@@ -683,7 +546,7 @@ export function repeated(s, ev, held = {}) {
         const st = s.modules[j.module]?.build_state;
         return b.from_record || j.state !== 'open' || !['held-flaw', 'blocked-provider'].includes(st);
       }
-      case 'job.merged': return j.state === 'merged' && (b.by == null || b.by === j.merged_by);
+      case 'job.merged': return j.state === 'merged';
       case 'job.closed': return j.state === 'closed' && (b.nothing_to_change !== true || !!j.nothing_to_change);
       default: return false;
     }
@@ -694,20 +557,17 @@ export function repeated(s, ev, held = {}) {
     case 'charter.set': { const c = s.charter; return !!c && c.words === b.words && c.kind === b.kind && (c.n ?? null) === (b.n ?? null) && c.notices === (b.notices || 'hold') && (c.by ?? null) === by && (c.source ?? null) === (b.source || null); }
     case 'stop.set': return !!s.stop && s.stop.words === (b.words || '') && (s.stop.by ?? null) === by;
     case 'stop.lift': return !s.stop;
-    case 'scope.widen': return s.scope_log.some((e) => (e.by ?? null) === by && e.words === (b.words || '') && same(e.modules, b.modules || null) && e.what === (b.what || ''));
+    case 'scope.widen': return (s.scope || []).some((e) => (e.by ?? null) === by && e.words === (b.words || '') && same(e.modules, b.modules || null) && e.what === (b.what || ''));
     case 'slots.set': return !!s.slots && s.slots.number === Number(b.number) && s.slots.words === (b.words || '');
     case 'owner.words': return s.words.some((w) => w.text === b.text && w.where === (b.where || ''));
     case 'plan.set': return !!s.plan && same(s.plan.purposes, b.purposes) && s.plan.current === (Number.isInteger(b.current) ? b.current : 0) && (s.plan.by ?? null) === by;
     case 'plan.advance': return !!s.plan && s.plan.advance === ev.key;
     case 'tranche.dropped': return s.last_drop === b.tranche;
-    case 'notice.arrived': {
-      // the merge's told row holds this user told with these items and places (history.mjs recordTold)
-      // or the told module's row names it its last signal (a merge the store does not hold merged has no told row)
-      if (s.modules[b.module]?.signal_key === ev.key) return true;
-      const t = b.pr != null ? s.history?.merges?.[String(b.pr)]?.told?.[b.module] : null;
-      return !!t && (t.provider ?? null) === (b.provider ?? null) && (b.items || []).every((x) => t.items.includes(x) || t.items_n > t.items.length) && (b.places || []).every((x) => t.places.includes(x) || t.places_n > t.places.length);
-    }
-    case 'test.moved': return !!s.modules[b.to] && s.modules[b.to].signal_key === ev.key;
+    // the merge is recorded: its job's row says merged, or went at its end (its module's highest ended pull request)
+    case 'merge.recorded': { const j = job(s, b.pr) || endedJob(s, b.pr); return j ? j.state !== 'open' : Number(b.pr) <= (s.modules[b.module]?.done_pr ?? 0); }
+    // the row is gone (dealt with), or the failed try is on it already
+    case 'notice.dealt': return !s.notices?.[noticeKey(b.module, b.provider, b.pr)];
+    case 'notice.failed': { const n = s.notices?.[noticeKey(b.module, b.provider, b.pr)]; return !n || n.job != null || !!n.failed; }
     case 'round.advanced': { const c = s.round; return Number.isInteger(b.round) && !!c && c.round != null && (b.tranche ?? c.tranche) === c.tranche && b.round <= c.round; }
     case 'session.created': return !!s.sessions[b.session]?.created;
     case 'session.archived': return !!s.sessions[b.session]?.archived;
@@ -721,7 +581,6 @@ export function repeated(s, ev, held = {}) {
       if (name.endsWith('__archive_session')) { const id = b.tool_input?.session_id; return !id || !!s.sessions[id]?.archived; }
       return true; // nothing the store keeps
     }
-    case 'uses.projected': { const p = s.uses_projected?.[b.module]; return !!p && p.commit === b.commit && p.reader_version === b.reader_version && (p.blob ?? null) === (b.blob ?? null); }
     case 'uses.set': case 'uses.slice': {
       if (s.uses_index?.[b.module]?.set === b.set) return true;
       if (b.branch != null && s.uses_branch?.[b.branch]?.[b.module]?.set === b.set) return true;
@@ -739,41 +598,31 @@ export function repeated(s, ev, held = {}) {
       });
     case 'uses.migrated': { const u = s.uses_migrated; return !!u && u.tip === b.tip && (u.main ?? null) === (b.main ?? null) && u.modules === b.modules; }
     case 'uses.unmigrated': return !s.uses_migrated;
-    case 'iface.record': return (s.iface?.[b.module] || []).some((e) => e.digest === b.digest && e.means_version === b.means_version && e.reader === b.reader && e.commit === b.commit);
-    // the end of a separate notice run, and a reasons set and its clearing, of before 14 Dec 2026: they fold to nothing
-    case 'notify.done': case 'notice.reasons': case 'notice.cleared': return true;
-    case 'notice.written': return s.jobs[String(b.pr)]?.notice !== 'unwritten';
-    case 'notice.carried': return carriedHeld(s, b);
-    // the merge's told row holds the module answered at this commit (history.mjs recordTold)
-    case 'notice.answered': return s.history?.merges?.[String(b.pr)]?.told?.[b.module]?.answered?.commit === b.commit;
-    default:
-      if (SIGNAL_ROUTED.has(kind)) return !!s.modules[b.module] && s.modules[b.module].signal_key === ev.key;
-      return false;
+    // of before 14 Dec 2026: they fold to nothing
+    case 'uses.projected': case 'iface.record': return true;
+    default: return false;
   }
 }
-// A job whose row went at its end, as its module keeps it (endJobRow): its pull request alone is known of it.
-/** A job released at its end: its module's row keeps its pull request and end state (`released`); null where none. */
-export const releasedJob = (s, pr) => { for (const m of Object.values(s.modules)) if (m.released?.[String(pr)]) return m.released[String(pr)]; return null; };
+/** A job whose row went at its end, as its module's row keeps it (endJobRow), or null. */
 export const endedJob = (s, pr) => { for (const m of Object.values(s.modules)) for (const x of m.ended || []) if (String(x.pr) === String(pr)) return x; return null; };
-const META = new Set(['job.kind', 'job.starter', 'job.mergedby', 'job.session']);
+const META = new Set(['job.kind', 'job.starter', 'job.session']);
 // metadata queued for a job not yet opened
 function metaHeld(q, kind, b) {
   if (!q) return false;
   if (kind === 'job.kind') return q.kind === b.kind;
   if (kind === 'job.starter') return 'started_by' in q && q.started_by === (b.started_by || null);
-  if (kind === 'job.mergedby') return 'merged_by' in q && q.merged_by === (b.by || null);
   return q.session === b.session;
 }
 
 // A job's opening time as known: exact, or only an upper bound ("no later than") with an optional lower bound.
 const openedOf = (b, at) => ({ at, bound: b.bound === 'no-later-than' ? 'no-later-than' : 'exact', after: b.opened_after || null });
 
-// Derive the gating charter from a purpose and log it. The build plan drives the charter — gating (next, the merge gate) reads
+// Derive the gating charter from a purpose. The build plan drives the charter — gating (next, the merge gate) reads
 // the charter unchanged — so a purpose's name is the charter's words and its kind/n the charter's. The default purpose (plan
 // exhausted) is an ordinary purpose named "default".
 const charterFromPurpose = (s, p, { at, by, notices = 'hold', source = null }) => {
   s.charter = { words: p.name, kind: p.kind, n: p.n ?? null, notices, by, at, source };
-  s.charter_log.push({ at, kind: p.kind, words: p.name, by });
+  s.scope = [];
 };
 
 export function apply(s, ev) {
@@ -782,7 +631,6 @@ export function apply(s, ev) {
   s.last_at = at;
   // A fact of a job whose row went at its end (its module keeps it: endJobRow) is taken by that row, put back for it: a late
   // run (an import's standing pass), a close found to have changed nothing; released again below where nothing is owed.
-  if (kind.startsWith('job.') && !s.jobs[String(b.pr)] && !endedJob(s, b.pr) && releasedJob(s, b.pr)) return s; // (repeated)
   const back = kind.startsWith('job.') && !s.jobs[String(b.pr)] ? endedJob(s, b.pr) : null;
   if (back) { s.jobs[String(b.pr)] = back; const m = s.modules[back.module]; m.ended = m.ended.filter((x) => x !== back); }
   switch (kind) {
@@ -815,14 +663,10 @@ export function apply(s, ev) {
             else if (!converted && bs !== 'needs-conversion' && !JOB_HELD.has(bs)) bs = 'needs-conversion';
           }
           next.build_state = bs;
-          if (bs !== prev.build_state) recordMove(s, ev, m.name, 'module.declared', {}, null, prev.build_state, bs, !!prev.reentry_pending, !!prev.reentry_pending); // v14
           next.own_fail_count = prev.own_fail_count || 0;
           next.reentry_pending = !!prev.reentry_pending;
           next.notice_open = !!prev.notice_open;
-          if (prev.signal_at) next.signal_at = prev.signal_at;
-          if (prev.signal_key) next.signal_key = prev.signal_key;
-          if (prev.ended) next.ended = prev.ended;
-          if (prev.released) next.released = prev.released;
+          for (const k of ['signal_at', 'held_at', 'ended', 'done_pr']) if (prev[k] != null) next[k] = prev[k];
         } else {
           next.build_state = converted ? 'needs-work' : 'needs-conversion';
           next.own_fail_count = 0; next.reentry_pending = false; next.notice_open = false;
@@ -833,13 +677,15 @@ export function apply(s, ev) {
       break;
     case 'charter.set':
       s.charter = { words: b.words, kind: b.kind, n: b.n ?? null, notices: b.notices || 'hold', by: b.by || ev.actor, at, source: b.source || null };
-      s.charter_log.push({ at, kind: b.kind, words: b.words, by: s.charter.by });
+      s.scope = [];
       break;
     case 'stop.set': s.stop = { words: b.words || '', at, by: b.by || ev.actor }; break;
     case 'stop.lift': s.stop = null; break;
-    case 'scope.widen': s.scope_log.push({ at, by: b.by || ev.actor, words: b.words || '', modules: b.modules || null, what: b.what || '' }); break;
+    // the widenings since the charter (a charter clears them), the newest SCOPE_CAP: the anomalies view reads them
+    case 'scope.widen': s.scope = [...(s.scope || []), { at, by: b.by || ev.actor, words: b.words || '', modules: b.modules || null, what: b.what || '' }].slice(-SCOPE_CAP); break;
     case 'slots.set': s.slots = { number: Number(b.number), words: b.words || '', at }; break;
-    case 'owner.words': s.words.push({ at, text: b.text, marked: /^(Decision|Instruction):/.test(b.text), where: b.where || '' }); break;
+    // the owner's newest WORDS_CAP words (the brief and the dashboard read them) and how many were recorded
+    case 'owner.words': s.words_n = (s.words_n ?? s.words.length) + 1; s.words = [...s.words, { at, text: b.text, marked: /^(Decision|Instruction):/.test(b.text), where: b.where || '' }].slice(-WORDS_CAP); break;
     case 'plan.set': {
       s.plan = { purposes: b.purposes, current: Number.isInteger(b.current) ? b.current : 0, at, by: b.by || ev.actor };
       const p = s.plan.purposes[s.plan.current];
@@ -881,9 +727,12 @@ export function apply(s, ev) {
       s.jobs[pr] = {
         pr: b.pr, module: b.module, kind: resolvedKind, state: 'open', session: b.session || meta.session || null,
         started_by: b.started_by || meta.started_by || null, opened: openedOf(b, at), tests: [], notice_at: null, blocked: null,
-        merged_at: null, closed_at: null, merged_by: meta.merged_by || null, label: b.label || null,
+        merged_at: null, closed_at: null, label: b.label || null,
       };
       delete s.meta_queue[pr];
+      // The notices waiting for the module are this job's from now on (its tests, or its record that they need no change, deal
+      // with them).
+      for (const n of waitingFor(s, b.module)) putOnJob(s, n, s.jobs[pr], at);
       // The build_state transition (declared modules only), fed the resolved kind above.
       if (s.modules[b.module]) routeStep(s, b.module, 'job.opened', b, { kind: resolvedKind }, ev, b.pr);
       // Replay any lifecycle facts that reached the store before this open (queued + flagged earlier). Restore seq/last_at after,
@@ -897,20 +746,13 @@ export function apply(s, ev) {
     // job row as before. None of these is a build_state transition (the machine reads the resolved kind at open and at merge).
     case 'job.kind': {
       const j = job(s, b.pr);
-      if (j) j.kind = b.kind; else (s.meta_queue[String(b.pr)] ||= {}).kind = b.kind;
-      if (j && b.kind === 'conversion' && j.notice === 'unwritten') delete j.notice; // a conversion's merge writes no notice
+      if (j) j.kind = b.kind; else queueMeta(s, b.pr).kind = b.kind;
       break;
     }
-    case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; else (s.meta_queue[String(b.pr)] ||= {}).started_by = b.started_by || null; break; }
-    // the merge command's own fact (state import and reconcile send none): its notice is not yet written (notice.written)
-    case 'job.mergedby': {
-      const j = job(s, b.pr);
-      if (j) { j.merged_by = b.by || null; if (j.kind !== 'conversion' && j.notice == null) j.notice = 'unwritten'; } else (s.meta_queue[String(b.pr)] ||= {}).merged_by = b.by || null;
-      break;
-    }
+    case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; else queueMeta(s, b.pr).started_by = b.started_by || null; break; }
     case 'job.session': {
       const j = job(s, b.pr);
-      if (j) j.session = b.session; else (s.meta_queue[String(b.pr)] ||= {}).session = b.session;
+      if (j) j.session = b.session; else queueMeta(s, b.pr).session = b.session;
       // a job that already ended before its session was linked: the archive its (first) terminal transition owes is now keyed
       if (j && s.modules[j.module] && (j.state === 'merged' || j.state === 'closed')) oweArchive(s, j, j.state === 'merged' ? 'merge' : 'close', (s.archive_owed[String(b.pr)] || {}).at || (j.state === 'merged' ? j.merged_at : j.closed_at));
       break;
@@ -942,8 +784,10 @@ export function apply(s, ev) {
         break;
       }
       const commit = marksOn(s, j) ? runCommit(ev) : null; // part 2: the run's commit, read against the job's head
+      // A pass deals with the notices the job carried when its run began (`notice_seq`, the job's count in its test record);
+      // a fact without one (an import's) with every notice the job carries now.
+      if (b.passed === true) drop(s, onJob(s, b.pr).filter((n) => b.notice_seq == null || n.seq <= b.notice_seq));
       j.tests.push({ at, passed: b.passed, count: b.count || null, cause: b.cause || 'unknown', ...(b.ran_at ? { ran_at: b.ran_at } : {}), ...(b.run ? { run: b.run } : {}), ...(commit ? { commit } : {}) });
-      if (b.passed === true) answer(s, j.module, at, 'pass', b.pr); // v14: a pass after a notice answers it
       // The standing() edge (A.6): a pass recorded AFTER the notice that reached the job answers it — notice_open clears, so the
       // pass stands (ready-to-merge). A pass not after it (the notice at/after the run) still HOLDs (notice-unanswered).
       const mm = s.modules[j.module];
@@ -963,8 +807,7 @@ export function apply(s, ev) {
       if (!j) { queuePre(s, ev); break; }
       if (j.state !== 'open') break; // an ended job's mark or head changes nothing
       if (kind === 'job.ready') { if (j.ready_at) break; j.ready_at = at; }
-      // a head the job had already (a late fact for an older commit) does not take it back: the heads it took are kept
-      else { if (j.head === b.head || (j.heads || []).includes(b.head)) break; if (j.head) j.heads = [...(j.heads || []), j.head]; j.head = b.head; j.head_at = at; }
+      else { if (j.head === b.head) break; j.head = b.head; j.head_at = at; }
       if (marksOn(s, j) && s.modules[j.module]) routeStep(s, j.module, kind, b, markCond(s, j), ev, b.pr);
       break;
     }
@@ -1003,40 +846,18 @@ export function apply(s, ev) {
       if (s.modules[j.module]) routeStep(s, j.module, 'job.unblocked', b, { done: doneOf(s, j.module), pass_stands: passStands(j), ...markCond(s, j) }, ev, b.pr);
       break;
     }
-    case 'job.merged': {
+    case 'job.merged': { const j = job(s, b.pr); if (!j) queuePre(s, ev); else merged(s, ev, j, null); break; }
+    // The merge command's one record of a merge (worker.js POST /merge): the job merged, by whom, and the notices it writes.
+    case 'merge.recorded': {
       const j = job(s, b.pr);
-      if (!j) { queuePre(s, ev); break; }
-      // Contradictory terminal (finding (b)): the FIRST terminal stands. A merge after a close flags and does not overwrite.
-      if (j.state === 'closed') { if (s.modules[j.module]) recordEffects(s, ev, j.module, b.pr, 'job.merged', { flags: ['contradictory-terminal'] }); break; }
-      // An already-merged pr: idempotent — keep order-independent merged_by up to date, no re-transition.
-      if (j.state === 'merged') { j.merged_by = b.by || j.merged_by || ev.actor; break; }
-      // merged_by is order-independent (v8): a new job.merged {pr} carries no `by`, so it falls back to a merged_by a
-      // job.mergedby already set, else the event's actor — and it never overwrites an already-set value with null. An old
-      // job.merged {pr, by} still folds by its own `by`.
-      j.state = 'merged'; j.merged_at = at; j.merged_by = b.by || j.merged_by || ev.actor; j.merge_bound = b.bound || 'exact';
-      carriedEnded(s, b.pr); // the notices' sets it carried are answered (noticereasons.mjs)
-      carriedRowEnded(j); // its notices and notice count stop counting
-      recordMerge(s, j, at); // v14: what this merge tells whom
-      if (j.kind === 'conversion' && s.modules[j.module]) { s.modules[j.module].converted = true; s.modules[j.module].converted_at = at; }
-      const unblocked = endBlocks(s, j.module, at);
-      // This module's own merge → merged-frozen (+ freeze-frontier/free-slot/archive-session/notice→users via the machine).
-      if (s.modules[j.module]) routeStep(s, j.module, 'job.merged', b, { kind: j.kind, of_this_module: true, session_liveness: livenessOf(s, j.session) }, ev, b.pr);
-      // Each dependent whose block just ended (derived-unblock) takes its own slot back: blocked-provider → in-progress. (The
-      // merge's other effects — the frontier freeze, the slot, the archive owed, the owed notice fan-out — are consumed by the
-      // orchestration layer in routeStep.)
-      // Guard on blocked-provider so a provider merge never looks like the dependent's OWN merge (the one-job-per-module norm).
-      for (const upr of unblocked) {
-        const d = s.jobs[upr];
-        if (d && s.modules[d.module] && s.modules[d.module].build_state === 'blocked-provider') {
-          routeStep(s, d.module, 'job.merged', { pr: d.pr }, { kind: d.kind, of_this_module: false, unblocks: true, pass_stands: passStands(d), ...markCond(s, d) }, ev, upr);
-        }
-      }
+      if (!j) { queuePre(s, { ...ev, kind: 'job.merged' }); break; }
+      merged(s, ev, j, b.notices || []);
       break;
     }
     case 'job.closed': {
       const j = job(s, b.pr);
       if (!j) { queuePre(s, ev); break; }
-      if (j.state === 'merged') { if (s.modules[j.module]) recordEffects(s, ev, j.module, b.pr, 'job.closed', { flags: ['contradictory-terminal'] }); break; }
+      if (j.state === 'merged') break; // the first terminal stands
       const nothing = b.nothing_to_change === true;
       // A close that found nothing to change (the tool's `close --nothing-to-change`, sent under a key of its own: tool
       // jobevents.mjs closedFact) answers the notices its job took: its record says they need no change, so the notice the
@@ -1049,16 +870,13 @@ export function apply(s, ev) {
       if (j.state === 'closed') { // idempotent
         if (nothing && !j.nothing_to_change) {
           j.nothing_to_change = true;
-          carriedEnded(s, b.pr);
-          answer(s, j.module, at, 'nothing-to-change', b.pr);
           if (jobsOfModule(s, j.module)[0] === j) answered();
         }
         break;
       }
       j.state = 'closed'; j.closed_at = at; j.close_bound = b.bound || 'exact';
-      carriedRowEnded(j); // its notices and notice count stop counting
-      if (nothing) answered();
-      if (b.nothing_to_change === true) { j.nothing_to_change = true; carriedEnded(s, b.pr); answer(s, j.module, at, 'nothing-to-change', b.pr); } // v14
+      // the notices it carried: dealt with by a close that found nothing to change; else they wait for the module's next job
+      if (nothing) { drop(s, onJob(s, b.pr)); answered(); j.nothing_to_change = true; } else backToWaiting(s, b.pr, `its job ${b.pr} closed unmerged`);
       // The DONE predicate is fed (v10): a nothing-to-change close settles only where the store can prove DONE with nothing
       // else open; otherwise it lands in needs-work and a later round boundary proves it (fail-safe).
       if (s.modules[j.module]) routeStep(s, j.module, 'job.closed', b, { done: doneOf(s, j.module), has_other_open_work: hasOtherOpenWork(s, j.module, b.pr), session_liveness: livenessOf(s, j.session), converted: !!s.modules[j.module].converted }, ev, b.pr);
@@ -1083,41 +901,18 @@ export function apply(s, ev) {
       }
       break;
     }
-    case 'notice.arrived': {
-      // v10: the notice→users fan-out of a merge arrives as one notice.arrived per told user, {module, provider, pr, items[],
-      // places[]} (the tool's notify mirror). A conversion merge tells no module: a notice naming one is refused (flagged), and
-      // neither the job row nor the machine takes it.
-      const from = b.pr != null ? s.jobs[String(b.pr)] || endedJob(s, b.pr) : null;
-      if (from && from.kind === 'conversion') {
-        logEffect(s, { seq: ev.seq, at, module: b.module, pr: b.pr, kind, effects: [], flags: ['notice-from-conversion'], holds: [] });
-        break;
-      }
-      // A notice reaching an open job makes it run its tests again (standing()/owed "test again"). A notice for a module with no
-      // open job is carried by the waiting-work RECORD the tool reads at next-job (round.mjs), and re-enters the machine below.
-      // A job opened after the notice's merge that was never told of it is not reached (openedAfterMerge): the fan-out is
-      // recorded when notify ends, which can be long after the merge (civicsmith, 12 Dec: pull request 2367 merged 00:40Z, its
-      // notices recorded 15:39Z, holding jobs opened 15:06Z and 15:27Z that no carry had told).
-      const open = Object.values(s.jobs).filter((j) => j.state === 'open' && j.module === b.module);
-      const late = open.filter((j) => openedAfterMerge(s, j, b, from));
-      for (const j of open) if (!late.includes(j)) j.notice_at = at;
-      const mm = s.modules[b.module];
-      if (mm) mm.signal_key = ev.key; // the same notice sent again is known (repeated)
-      // Such a job's runs are its whole module's tests on its head merged with a tip that holds the merge, so a pass of its
-      // own answers the notice; a told job's are only the related tests of the notices it carries, so this one stays its
-      // module's (the waiting-work entry notify wrote, for the module's next job) and is remembered as a change-signal.
-      const covers = late.find((j) => j.kind !== 'told' && j.tests.length && j.tests[j.tests.length - 1].passed);
-      recordTold(s, b, at, mm ? mm.build_state : null, covers ? { at: covers.tests[covers.tests.length - 1].at, by: 'pass', pr: covers.pr } : null); // v14: the merge's fan-out, per told user
-      if (mm && late.length && late.length === open.length && OPEN_JOB_STATES.has(mm.build_state)) {
-        if (late.some((j) => j.kind === 'told')) mm.signal_at = at;
-        break; // the machine is not stepped: no notice_open, and a ready job stays ready
-      }
-      // The machine: a notice invalidates an open job's pass (notice_open), or re-enters a settled module — into the current
-      // plan, or, where the module is at/before the merge-frontier (frozen), as reentry_pending for the next round.
-      if (mm) routeStep(s, b.module, 'notice.arrived', b, { before_frontier: beforeFrontier(s, b.module) }, ev, null);
+    // A notice the tool's runner dealt with: its module's related tests passed on the newest code.
+    case 'notice.dealt': drop(s, [s.notices[noticeKey(b.module, b.provider, b.pr)]].filter(Boolean)); break;
+    // A notice whose try failed (or could not run): its module has work. Its open job carries it (the job's pass no longer
+    // counts); with none, it waits for the module's next job, a told job.
+    case 'notice.failed': {
+      const n = s.notices[noticeKey(b.module, b.provider, b.pr)];
+      if (!n || n.job != null || n.failed) break;
+      const open = Object.values(s.jobs).find((x) => x.state === 'open' && x.module === b.module);
+      if (open) putOnJob(s, n, open, at); else n.failed = b.why;
+      noticeSignal(s, ev, b.module, b);
       break;
     }
-    // the merge command's last write of a merge's notice; and, of before 14 Dec 2026, the end of a separate notice run
-    case 'notice.written': case 'notify.done': { const j = s.jobs[String(b.pr)]; if (j?.notice === 'unwritten') j.notice = 'written'; break; }
     // Change-signal and structural facts (v9): routed through the machine for the module they name, with the merge-frontier fed
     // (v10). provider_job_open is PR 5's condition feed (safe default here). module.split supersedes; test.moved targets `to`.
     case 'requirement.changed':
@@ -1125,15 +920,12 @@ export function apply(s, ev) {
     case 'walk.flaw':
     case 'iface.changed-by-job':
     case 'providerref.changed':
-      if (s.modules[b.module]) s.modules[b.module].signal_key = ev.key; // the same signal sent again is known (repeated)
       if (s.modules[b.module]) routeStep(s, b.module, kind, b, { before_frontier: beforeFrontier(s, b.module), provider_job_open: false }, ev, null);
       break;
     case 'module.split':
-      if (s.modules[b.module]) s.modules[b.module].signal_key = ev.key;
       if (s.modules[b.module]) routeStep(s, b.module, 'module.split', b, {}, ev, null);
       break;
     case 'test.moved':
-      if (s.modules[b.to]) s.modules[b.to].signal_key = ev.key;
       if (s.modules[b.to]) routeStep(s, b.to, 'test.moved', b, { before_frontier: beforeFrontier(s, b.to) }, ev, null);
       break;
     // The round boundary (v10): an explicit round.advanced, or — the live source — the round record ARCH's `round open` writes.
@@ -1154,7 +946,6 @@ export function apply(s, ev) {
       break;
     }
     case 'record.put': {
-      s.records[b.key] = { seq: ev.seq, at }; // the data itself lives in its own table
       // v11 (finding (d)): the owner's stop RECORD is the halt's one source. It folds into s.stop, so every view reads the halt
       // from the state (not only the dashboard, via withStop). A record saying stopped sets it; any other (lifted, empty) clears.
       if (b.key === 'stop') {
@@ -1181,10 +972,6 @@ export function apply(s, ev) {
       }
       break;
     }
-    // v13: the latest uses projection of a module, as an index; the content is this event's body (GET /uses reads it by seq).
-    case 'uses.projected':
-      (s.uses_projected ||= {})[b.module] = { commit: b.commit, reader_version: b.reader_version, blob: b.blob ?? null, seq: ev.seq, at, has: b.uses != null || b.had_uses === true };
-      break;
     // v15: a uses set's header or one of its slices; the set becomes the module's current one once all have arrived.
     case 'uses.set': case 'uses.slice': case 'uses.current': applyUses(s, ev); break;
     // a branch's uses sets made current at its merge, dropped at its close; a module with none on a branch
@@ -1193,35 +980,23 @@ export function apply(s, ev) {
     case 'uses.migrated': s.uses_migrated = { tip: b.tip, main: b.main ?? null, modules: b.modules, seq: ev.seq, at: ev.at }; break;
     // the way back: the uses files are the data again (written back from the store and committed at `tip`), so no mark stands
     case 'uses.unmigrated': s.uses_migrated = null; break;
-    // an interface record: the newest of the module's kept as an index, its record in this event's body (iface.mjs)
-    case 'iface.record': applyIface(s, ev); break;
-    // the job that carries a notice; a reasons set of before 14 Dec 2026, and its clearing, fold to nothing
-    case 'notice.carried': applyCarried(s, ev); break;
-    case 'notice.reasons': case 'notice.cleared': break;
-    // a notice answered in the store (its related tests passed): indexed, and the told module answered in the history; no
-    // machine steps (notice_open and build_state are left as they are), and its set goes unless a job carries it
-    case 'notice.answered': {
-      const from = s.jobs[String(b.pr)] || endedJob(s, b.pr);
-      if (!(from && from.kind === 'conversion')) recordTold(s, b, at, s.modules[b.module] ? s.modules[b.module].build_state : null, { at, by: 'notice-answered', commit: b.commit, tests: b.count });
-      break;
-    }
     case 'hook.post_tool_use': fromHook(s, ev); break;
     default:
   }
   if (back && s.jobs[String(b.pr)] === back) endJobRow(s, back, { counted: true });
-  if (RELEASING.has(kind)) release(s);
+  // the rows this message concerns, where nothing is owed on them any more (release() is ARCH's step, for all at once)
+  if (kind.startsWith('job.') || kind === 'merge.recorded') { const j = job(s, b.pr); if (j && j.state !== 'open' && s.modules[j.module] && !jobOwed(s, j.pr)) endJobRow(s, j, { counted: !!j.ended }); }
+  if (kind === 'job.session' || kind === 'session.archived' || kind === 'session.liveness' || kind === 'hook.post_tool_use') {
+    const id = b.session ?? b.tool_input?.session_id;
+    for (const j of Object.values(s.jobs)) if (id && j.session === id && j.state !== 'open' && s.modules[j.module] && !jobOwed(s, j.pr)) endJobRow(s, j, { counted: !!j.ended });
+    releaseSessions(s);
+  }
   return s;
 }
 
 // ---- rows deleted when their need ends ----
-// The messages after which an ended job, or an archived session, may be owed nothing any more.
-const RELEASING = new Set(['job.merged', 'job.closed', 'job.session', 'session.archived', 'session.liveness', 'hook.post_tool_use', 'notice.carried', 'notice.written']);
-// What an ended job is still owed: its session's archive, a notice it carries (a closed job's, until another carries it), its
-// merge's notice not yet written.
-function jobOwed(s, pr) {
-  const k = String(pr);
-  return !!(s.archive_owed[k] || s.jobs[k]?.notice === 'unwritten' || Object.values(s.notice_carried || {}).some((c) => String(c.job) === k));
-}
+// What an ended job is still owed: its session's archive.
+const jobOwed = (s, pr) => !!s.archive_owed[String(pr)];
 /**
  * Every ended job owed nothing has its row deleted, and every archived session no job and no archive names (the report's
  * table, process/research/store-cleanup-13dec/20-the-plan-to-the-rule.md). Of a deleted job its module's row keeps the
@@ -1232,6 +1007,10 @@ function jobOwed(s, pr) {
 export function release(s) {
   // (a job of a module not declared is kept: there is no module row to keep what is read of it once it went)
   for (const j of Object.values(s.jobs)) if (j.state !== 'open' && s.modules[j.module] && !jobOwed(s, j.pr)) endJobRow(s, j, { counted: !!j.ended });
+  releaseSessions(s);
+}
+// Every archived session no job and no archive names.
+function releaseSessions(s) {
   for (const [id, v] of Object.entries(s.sessions)) {
     if (!v.archived) continue;
     if (Object.values(s.jobs).some((j) => j.session === id) || Object.values(s.archive_owed).some((a) => a.session === id)) continue;
@@ -1246,9 +1025,8 @@ function endJobRow(s, j, { counted = false } = {}) {
       merged_at: j.merged_at ?? null, closed_at: j.closed_at ?? null, ...(j.nothing_to_change ? { nothing_to_change: true } : {}) };
     const all = [...(m.ended || []).filter((x) => String(x.pr) !== String(j.pr)), kept].sort((a, b) => (ms(b.opened.at) - ms(a.opened.at)) || (Number(b.pr) - Number(a.pr)));
     m.ended = [...new Set([all[0], all.find((x) => !(x.state === 'closed' && x.nothing_to_change)), all.find((x) => x.state === 'merged')].filter(Boolean))];
-    // a job no longer kept whole: its pull request and end, so a fact of it sent again (an older tool's reconcile, an import
-    // into a store not empty) is known (repeated)
-    for (const x of all) if (!m.ended.includes(x)) m.released = { ...(m.released || {}), [String(x.pr)]: x.state };
+    // the highest pull request of the module that ended: a fact of a job whose row went is known by it (repeated)
+    m.done_pr = Math.max(m.done_pr ?? 0, Number(j.pr) || 0);
   }
   delete s.jobs[String(j.pr)];
   if (counted) return;
@@ -1437,7 +1215,6 @@ export function liveUsesSets(s, module) {
 const SESSION = /session_[A-Za-z0-9]{16,40}/;
 function fromHook(s, ev) {
   const b = ev.body;
-  s.hooks.seen++;
   const name = String(b.tool_name || '');
   const answer = typeof b.tool_response === 'string' ? b.tool_response : JSON.stringify(b.tool_response ?? '');
   const failed = /"is_error"\s*:\s*true|\berror\b/i.test(answer) && !SESSION.test(answer);
@@ -1447,7 +1224,7 @@ function fromHook(s, ev) {
   } else if (name.endsWith('__archive_session')) {
     const id = b.tool_input?.session_id;
     if (id && !/\b(error|refused|not found)\b/i.test(answer)) { (s.sessions[id] ||= { role: null, created: null, by: b.session_id || null, archived: null }).archived = ev.at; archived(s, id); }
-  } else if (!name.endsWith('__send_message')) s.hooks.unknown++;
+  }
 }
 
 export function fold(events) {

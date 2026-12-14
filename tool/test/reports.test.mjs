@@ -16,6 +16,7 @@ function fakeService(answers = {}) {
     if (method !== 'GET') throw new Error(`a report must not ${method} the service`);
     const view = path.match(/\/p\/[^/]+\/([a-z-]+)(\?.*)?$/)?.[1];
     if (view && view in answers) return answers[view];
+    if (view === 'notices') return { notices: [] }; // none waits
     throw new Error(`fake service: no canned answer for ${path}`);
   };
   return { call, seen };

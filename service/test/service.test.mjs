@@ -68,17 +68,18 @@ test('an opening held in an older, wider body: the same opening sent again in to
   assert.equal((await c.stats()).seq, 1);
 });
 
-test('concurrent writers: 200 parallel events, none lost or doubled; 200 parallel with 100 keys sent twice record 100', async () => {
+test('concurrent writers: 200 parallel events, none lost or doubled; 60 parallel with 30 keys sent twice record 30', async () => {
   const c = w('conc');
   const res = await Promise.all(Array.from({ length: 200 }, (_, i) => c.append('owner.words', { text: `f${i}` }, { key: `conc-key-${i}` })));
   const seqs = res.map((x) => x.seq).sort((a, b) => a - b);
   assert.deepEqual(seqs, Array.from({ length: 200 }, (_, i) => i + 1));
   const st = await (await fetch(`${svc.url}/p/conc/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
-  assert.equal(st.words.length, 200);
+  assert.deepEqual([st.words_n, st.words.length], [200, 50]); // counted; the newest kept
   const c2 = w('conc2');
-  const res2 = await Promise.all(Array.from({ length: 200 }, (_, i) => c2.append('owner.words', { text: `g${i % 100}` }, { key: `dup-key-${i % 100}` })));
-  assert.equal(res2.filter((x) => x.duplicate).length, 100);
-  assert.equal((await c2.stats()).seq, 100);
+  // (a word is known sent again among the newest the store keeps: a retry comes at once)
+  const res2 = await Promise.all(Array.from({ length: 60 }, (_, i) => c2.append('owner.words', { text: `g${i % 30}` }, { key: `dup-key-${i % 30}` })));
+  assert.equal(res2.filter((x) => x.duplicate).length, 30);
+  assert.equal((await c2.stats()).seq, 30);
 });
 
 test('POST bodies over the bound are refused (413) before they are read whole, at the front Worker and at the object; an event at the body cap still goes', async () => {
@@ -123,20 +124,29 @@ test('a record may pass an event\'s body cap, up to the record cap (civicsmith\'
   await assert.rejects(c.append('owner.words', { text: 'x'.repeat(300 * 1024) }, { key: 'wide-words-1' }), (e) => e.status === 413);
 });
 
-test('a notice.arrived whose item names carry very long types is kept to short names and fits (civicsmith provenance 2222, 11 Dec)', async () => {
-  const c = w('bignotice');
-  const items = Array.from({ length: 50 }, (_, i) => `item${i}: ${'{ a: string; '.repeat(450)}}`);
-  const body = { module: 'case-disclosures', provider: 'provenance', pr: 2222, items, places: ['src/x.mjs:1'] };
-  assert.ok(JSON.stringify(body).length > 262144);
-  await c.append('job.opened', { pr: 2222, module: 'provenance' });
-  await c.append('job.merged', { pr: 2222 });
-  const a = await c.append('notice.arrived', body, { key: 'notice.arrived:2222:provenance:case-disclosures:aa' });
-  assert.equal(a.duplicate, false);
-  // the same event sent again is a duplicate, not a conflict
-  assert.equal((await c.append('notice.arrived', body, { key: 'notice.arrived:2222:provenance:case-disclosures:aa' })).duplicate, true);
-  assert.equal((await c.stats()).seq, 3);
+test('a merge with its notices is one request: recorded whole, sent again a duplicate; a notice waits, goes on an open job, is dealt with; an older tool\'s notice refused', async () => {
+  const P = 'merge1';
+  const c = w(P);
+  const go = (path, body) => fetch(`${svc.url}/p/${P}${path}`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.writer}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (x) => ({ status: x.status, ...(await x.json()) }));
+  const get = (path) => fetch(`${svc.url}/p/${P}${path}`, { headers: { authorization: `Bearer ${svc.keys.reader}` } }).then((x) => x.json());
+  await c.append('module.declared', { modules: [{ name: 'dates', order: 1, converted: true }, { name: 'orders', order: 2, converted: true, uses: ['dates'] }, { name: 'report', order: 3, converted: true, uses: ['dates'] }] });
+  await c.append('job.opened', { pr: 7, module: 'dates' });
+  await c.append('job.opened', { pr: 8, module: 'orders' });
+  await go('/iface/put', { module: 'dates', line: 'job/dates.7', record: { parseDay: { kind: 'function' } } });
+  const notices = [{ module: 'orders', provider: 'dates', items: ['parseDay'], line: 'parseDay: accepts' }, { module: 'report', provider: 'dates', items: ['parseDay'], line: 'parseDay: accepts' }];
+  const m = await go('/merge', { key: 'merge:7:dates', pr: 7, module: 'dates', line: 'job/dates.7', notices });
+  assert.deepEqual([m.status, m.duplicate, m.notices], [201, false, [{ module: 'orders', job: 8 }, { module: 'report', job: null }]]);
+  assert.equal((await go('/merge', { key: 'merge:7:again', pr: 7, module: 'dates', line: 'job/dates.7', notices })).duplicate, true);
+  // the job's interface record is the module's current one now
+  assert.deepEqual([(await get('/iface?module=dates')).record, (await get('/iface?module=dates&line=job%2Fdates.7')).none], [{ parseDay: { kind: 'function' } }, true]);
+  assert.deepEqual((await get('/notices')).notices.map((n) => [n.module, n.job]), [['orders', 8], ['report', null]]);
+  assert.deepEqual((await get('/job-notices?pr=8')).notices, [{ from: 'dates', merged: 7, items: ['parseDay'], line: 'parseDay: accepts' }]);
+  // the told job's passing run that covers it deals with it; the runner's pass deals with the waiting one
+  await c.append('job.tests', { pr: 8, passed: true, run: 'run-0008', notice_seq: 1 });
+  await c.append('notice.dealt', { module: 'report', provider: 'dates', pr: 7 });
+  assert.deepEqual((await get('/notices')).notices, []);
+  assert.equal((await go('/events', { key: 'old-notice', kind: 'notice.arrived', body: { module: 'orders', provider: 'dates', pr: 7 } })).status, 410);
 });
-
 test('clock: the object stamps time; a writer may not give one; an import key may (a replay)', async () => {
   const before = Date.now();
   const a = await w('clock').append('slots.set', { number: 2 });
@@ -274,35 +284,13 @@ test('build-plan route (v10): the round record ARCH writes is the round boundary
   assert.equal((await c.buildStates()).a.build_state, 'settled');
 });
 
-test('depends and happened routes (PR 7): the tool interface\'s two sources, read-only', async () => {
+test('the depends route (PR 7): the tool interface\'s source, read-only', async () => {
   const c = w('ask');
   await c.append('module.declared', { modules: [{ name: 'a', order: 1, converted: true }, { name: 'b', order: 2, converted: true, uses: ['a'] }] });
   await c.append('job.opened', { pr: 1, module: 'a' });
   const d = await r('ask').depends('b');
   assert.deepEqual([d.declared, d.providers.map((p) => [p.module, p.job.pr])], [true, [['a', 1]]]);
   assert.equal((await r('ask').depends('zz')).declared, false);
-  const h = await r('ask').happened({ limit: 5 });
-  assert.deepEqual(h.events.map((e) => [e.what, e.pr]), [['opened', 1]]);
-});
-
-test('why, moved and told routes (PR 10, v14): the versioning window\'s three answers, read-only', async () => {
-  const c = w('win');
-  await c.append('module.declared', { modules: [{ name: 'a', order: 1, converted: true }, { name: 'b', order: 2, converted: true, uses: ['a'] }] });
-  await c.append('record.put', { key: 'round', data: { data: { tranche: 't', round: 1, since: '2026-12-06T00:00:00.000Z', modules: [{ module: 'a', state: 'finished' }, { module: 'b', state: 'finished' }] }, words: '' } });
-  await c.append('requirement.changed', { module: 'a', req: 'R1' });
-  await c.append('job.opened', { pr: 1, module: 'a' });
-  await c.append('job.tests', { pr: 1, passed: true });
-  await c.append('job.merged', { pr: 1 });
-  await c.append('notice.arrived', { module: 'b', provider: 'a', pr: 1, items: ['x'], places: [] });
-  const wa = await r('win').why('a');
-  assert.deepEqual([wa.reentry.status, wa.reentry.causes[0].kind, wa.reentry.causes[0].req], ['entered', 'requirement.changed', 'R1']);
-  const wb = await r('win').why('b');
-  assert.deepEqual([wb.reentry.causes[0].provider, wb.reentry.causes[0].pr], ['a', 1]);
-  const m = await r('win').moved({ limit: 50 });
-  assert.deepEqual([m.found, m.round, m.modules.map((x) => x.module).sort()], [true, 1, ['a', 'b']]);
-  assert.equal((await r('win').moved({ round: 7 })).found, false);
-  const t = await r('win').told(1);
-  assert.deepEqual([t.found, t.told.map((x) => [x.module, x.items, x.answered])], [true, [['b', ['x'], null]]]);
 });
 
 test('restart: the state is kept in its rows and read back on start, nothing refolded', async () => {
@@ -334,7 +322,7 @@ test('uses rows: a push writes the rows that differ, kept as the line\'s; the me
   const rows = entryRows(data);
   assert.equal((await go('POST', '/uses/put', { module: 'orders', line: '', put: rows, del: [] })).written, 4);
   const index = await go('GET', '/uses');
-  assert.deepEqual([index.form, index.modules.orders.rows, index.lines, index.caps.store_only], ['rows', 4, {}, 1]);
+  assert.deepEqual([index.form, index.modules.orders.rows, index.lines, index.caps.store_only], ['rows', 1, {}, 1]);
   // a job's push: parseDay gains a place, formatDay goes, a use of Week comes: three rows on its line, nothing else
   const job = { ...data, uses: [use('parseDay', 2), data.uses[2], use('Week')] };
   const had = Object.fromEntries(rows.map((r) => [r.key, JSON.stringify(r.v)]));
@@ -345,13 +333,13 @@ test('uses rows: a push writes the rows that differ, kept as the line\'s; the me
   const view = async (line) => { const r = await go('GET', `/uses/of?modules=orders&line=${encodeURIComponent(line)}`); return fileOf('orders', r.rows); };
   assert.deepEqual(await view('job/orders.3'), fileOf('orders', now), 'the line sees its rows over the current ones');
   assert.deepEqual(await view(''), fileOf('orders', rows), 'the current rows as they were');
-  assert.deepEqual((await go('GET', '/uses')).lines, { 'job/orders.3': { orders: 3 } });
+  assert.deepEqual((await go('GET', '/uses')).lines, { 'job/orders.3': { orders: 1 } });
   // the keys answer a push compares with
   const keys = await go('GET', '/uses/of?modules=orders&line=job%2Forders.3&keys=on');
   assert.deepEqual(keys.keys.orders.map(([k]) => k).sort(), now.map((r) => r.key).sort());
   // sent again, a row equal to the current one is not kept as the line's
   await go('POST', '/uses/put', { module: 'orders', line: 'job/orders.3', put: [rows[0]], del: [] });
-  assert.deepEqual((await go('GET', '/uses')).lines, { 'job/orders.3': { orders: 2 } });
+  assert.deepEqual((await go('GET', '/uses')).lines, { 'job/orders.3': { orders: 1 } });
   await go('POST', '/uses/put', { module: 'orders', line: 'job/orders.3', put: put.filter((r) => r.v.item === 'parseDay'), del: [] });
   // the lookup by provider and item reads the current rows alone
   const users = async (q) => (await go('GET', `/uses/users?${q}`)).rows.map((x) => `${x.module} ${x.v.item ?? x.v.rule}`).sort();
@@ -364,7 +352,7 @@ test('uses rows: a push writes the rows that differ, kept as the line\'s; the me
   assert.deepEqual(await view(''), fileOf('orders', now));
   assert.deepEqual(await users('names=dates'), ['orders Day', 'orders Week', 'orders parseDay']);
   const after = await go('GET', '/uses');
-  assert.deepEqual([after.modules.orders.rows, after.lines], [4, {}]);
+  assert.deepEqual([after.modules.orders.rows, after.lines], [1, {}]);
   // a close drops a line's rows, the current ones as they are
   await go('POST', '/uses/put', { module: 'orders', line: 'job/orders.4', put: [], del: now.map((r) => r.key) });
   assert.deepEqual(await view('job/orders.4'), fileOf('orders', []));
@@ -411,7 +399,7 @@ test('uses rows: an entry of about 3 MB goes in pieces, one to a request, and is
   assert.equal((await read('&line=job%2Forders.9')).uses.find((u) => u.item === name).where.length, 42001);
   assert.equal((await go('POST', '/uses/merge', { line: 'job/orders.9' })).written, 1);
   assert.equal((await read('')).uses.find((u) => u.item === name).where.length, 42001);
-  assert.deepEqual((await go('GET', '/uses')).modules.orders.rows, 2);
+  assert.deepEqual((await go('GET', '/uses')).modules.orders.rows, 1);
 });
 
 test('sync client: the same calls from synchronous code, as the tool makes them', async () => {
@@ -659,15 +647,15 @@ test('records: a write naming the version it was read at is taken where the reco
   const c = w('cas');
   const a = await c.writeRecord('waiting-work', { work: [1] }); // no base: as before
   let v = await c.readRecordVersions();
-  assert.deepEqual(v['waiting-work'], { data: { work: [1] }, seq: a.seq, at: a.at, by: null });
+  assert.deepEqual(v['waiting-work'], { data: { work: [1] }, seq: a.seq, at: a.at });
   const b = await c.writeRecord('waiting-work', { work: [1, 2] }, '', { base: a.seq, actor: 'session_A' });
   assert.equal(b.duplicate, false);
   const events = (await c.stats()).seq;
   // a second writer that read at a.seq: refused, nothing written, the answer names where the record is
   await assert.rejects(c.writeRecord('waiting-work', { work: [1, 3] }, '', { base: a.seq }), (e) => {
     assert.equal(e.status, 409);
-    assert.deepEqual({ ...e.body, error: null }, { error: null, conflict: true, record: 'waiting-work', base: a.seq, seq: b.seq, at: b.at, by: 'session_A' });
-    assert.match(e.body.error, /the waiting-work record changed since it was read \(seq \d+\): it is at seq \d+, written at .* by session_A; nothing is written/);
+    assert.deepEqual({ ...e.body, error: null }, { error: null, conflict: true, record: 'waiting-work', base: a.seq, seq: b.seq, at: b.at });
+    assert.match(e.body.error, /the waiting-work record changed since it was read \(seq \d+\): it is at seq \d+, written at [^;]*; nothing is written/);
     return true;
   });
   assert.equal((await c.stats()).seq, events, 'the refused write is no event');
@@ -709,7 +697,8 @@ test('records: an object written by the Worker before conditional writes keeps i
   await one.stop();
   const two = await startService({ persist });
   const c2 = connect({ url: two.url, key: two.keys.writer, product: 'old' });
-  assert.deepEqual(await state(two), s1, 'the state as the old Worker left it');
+  const { LEFT_KEYS } = await import('../src/staterows.mjs');
+  assert.deepEqual(await state(two), Object.fromEntries(Object.entries(s1).filter(([k]) => !LEFT_KEYS.has(k))), 'the state as the old Worker left it, but what nothing reads');
   assert.equal((await c2.stats()).loaded.state, 'rows', 'no refold');
   // the old records carry their versions, so a write made from them is checked
   const v = await c2.readRecordVersions();

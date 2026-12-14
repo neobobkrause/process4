@@ -50,7 +50,7 @@ function store({ scope = null } = {}) {
 const told = (svc, kind) => svc.posted.filter((e) => e.kind === kind);
 const fileOf = (data) => { const f = join(mkdtempSync(join(tmpdir(), 'p4-sig-')), 'r.json'); writeFileSync(f, JSON.stringify(data)); return f; };
 
-test('a merge into the tranche branch that gives a module a requirement not yet met tells the store requirement.changed; the settled module re-enters; a re-run collapses', () => {
+test('a merge into the tranche branch that gives a module a requirement not yet met tells the store requirement.changed; the settled module re-enters; a re-run moves nothing more', () => {
   const root = product();
   const gh = fakeGitHub();
   const svc = store();
@@ -63,10 +63,11 @@ test('a merge into the tranche branch that gives a module a requirement not yet 
   assert.match(ev[0].key, new RegExp(`^requirement\\.changed:dates:${sha}:[0-9a-f]{16}$`));
   assert.ok(out.includes('told the store: requirement.changed for dates (R2)'), out.join('\n'));
   assert.equal(svc.s.modules.dates.build_state, 'needs-work', 'the machine re-enters it, as the storeSignals path did');
-  // merge run again on the merged pull request records its facts again: the same key, a duplicate
-  const n = svc.log.length;
+  // merge run again on the merged pull request sends its facts again, under the same key: taken again, they move nothing
+  const keys = told(svc, 'requirement.changed').map((e) => e.key);
   assert.equal(merge(ctx, pr.number), 0);
-  assert.equal(svc.log.length, n);
+  assert.deepEqual([...new Set(told(svc, 'requirement.changed').map((e) => e.key))], [...new Set(keys)]);
+  assert.equal(svc.s.modules.dates.build_state, 'needs-work');
   // a merge that only marks a requirement met (a job's own change) tells nothing: the work shrinks
   const met = mergeIn(root, gh, 'work/dates-met', { 'process/modules/dates.md': REQS('met', 'met') });
   svc.posted.length = 0;

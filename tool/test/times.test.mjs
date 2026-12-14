@@ -1,7 +1,7 @@
 // Where notify's time went (lib/times.mjs): the block it prints last, and that the timer only watches.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mergeNotices, notifyCmd } from '../lib/notify.mjs';
+import { mergeNotices, noticeOfMerge, notifyCmd } from '../lib/notify.mjs';
 import * as times from '../lib/times.mjs';
 import { create } from '../lib/state.mjs';
 import { git } from '../lib/util.mjs';
@@ -61,7 +61,7 @@ test('notify prints where its time went, each phase named, after everything else
   const block = said.at(-1);
   assert.match(block, /^times: /);
   for (const phase of ['the pull request and its comments', 'both sides written out', 'the changed modules found', 'the uses read', 'the reader', 'changed items worked out',
-    'uses sets parsed', 'who is told settled', 'the open jobs told', 'waiting work', "the store's events", 'in all']) {
+    'uses sets parsed', 'who is told settled', 'the open jobs told', 'waiting work', 'in all']) {
     assert.match(block, new RegExp(`${phase} [\\d,.]+ s`), phase);
   }
   assert.match(block, /\[.*peak memory [\d,.]+ (MB|GB)\]/, "the reader's peak memory");
@@ -76,9 +76,10 @@ test('on a store product the block counts the store reads, and the running line 
   const svc = memoryStore({ product: 'proddy' });
   const said = [];
   const { ctx } = ctxFor(root, gh, { serviceCall: svc.call, timesTo: (l) => said.push(l) });
-  assert.equal(notifyCmd(ctx, 7), 0);
+  // (with a store the merge command sends what this works out with the merge itself)
+  noticeOfMerge(ctx, 7, gh.getPR('o/product', 7), { store: true });
   assert.match(said.at(-1), /^times: .*\d+ requests?\)/);
-  assert.deepEqual(svc.posted.filter((e) => e.kind === 'notice.reasons'), [], 'no reasons are sent');
+  assert.deepEqual(svc.posted, [], 'nothing is sent');
   // (a store that holds no set of the product's reads every file: no line; one that does says the line first)
   assert.ok(said.slice(0, -1).every((l) => /^reading the uses of \d+ module\(s\) …$/.test(l)));
 });

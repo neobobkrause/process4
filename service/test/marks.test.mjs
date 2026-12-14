@@ -5,7 +5,10 @@
 // neither fact folds as before (compat-civicsmith.test.mjs proves it on civicsmith's log).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, validate } from '../src/reducer.mjs';
+import { fold as foldRaw, validate } from '../src/reducer.mjs';
+import { withNotices } from './told.mjs';
+
+const fold = (events) => foldRaw(withNotices(events));
 import { buildPlan, mergeQueue, next } from '../src/views.mjs';
 import { step } from '../src/transition.mjs';
 

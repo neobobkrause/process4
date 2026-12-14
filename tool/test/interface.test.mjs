@@ -16,6 +16,7 @@ function fakeService(answers = {}) {
     if (method !== 'GET') throw new Error(`the interface must not ${method} the service`);
     const view = path.match(/\/p\/[^/]+\/([a-z-]+)(\?.*)?$/)?.[1];
     if (view && view in answers) return typeof answers[view] === 'function' ? answers[view](path) : answers[view];
+    if (view === 'notices') return { notices: [] }; // none waits
     throw new Fail(`the state service answered 404: no GET /${view}`);
   };
   return { call, seen };
@@ -91,9 +92,9 @@ test('ask next: the next start, the merges with what holds each, what is not rea
   assert.deepEqual(seen.map((s) => s.match(/proddy\/([a-z-]+)/)[1]).slice(-3), ['next', 'merge-queue', 'build-plan']);
 });
 
-test('ask next names a told module next-job would hand out (a notice waiting in the store\'s waiting-work record)', () => {
-  const met = { ...RECORDS, 'waiting-work': { data: { work: [{ module: 'dates', kind: 'notice', from: 'orders', merged: 7 }] }, words: '' } };
-  const { text } = askPicked({ next: NEXT, 'merge-queue': QUEUE, 'build-plan': PLAN }, { _: ['next'] }, met);
+test('ask next names a told module next-job would hand out (a notice row waiting in the store, its try failed)', () => {
+  const notices = { notices: [{ module: 'dates', provider: 'orders', pr: 7, items: [], line: 'x', job: null, failed: 'its tests failed' }] };
+  const { text } = askPicked({ next: NEXT, 'merge-queue': QUEUE, 'build-plan': PLAN, notices }, { _: ['next'] });
   assert.match(text, /start next: dates \(told\) — next-job's pick: notice from orders/);
 });
 
@@ -151,24 +152,6 @@ test('ask depends: an undeclared module is "cannot say", and a held-flaw module 
   assert.match(h, /job 3 \(ordinary, held-flaw\): held-flaw: a design question is with ARCH/);
 });
 
-test('ask happened: newest first with effects, flags and holds; --since passes through; nothing is said plainly', () => {
-  const h = { seq: 41, since: '2026-12-06T09:00:00Z', total: 4, more: 0, events: [
-    { at: '2026-12-06T10:05:00Z', what: 'job.closed', pr: 1, module: 'm1', flags: ['contradictory-terminal'] },
-    { at: '2026-12-06T10:04:00Z', what: 'merged', pr: 1, module: 'm1', effects: ['freeze-frontier', 'free-slot'] },
-    { at: '2026-12-06T10:02:00Z', what: 'failed', pr: 1, module: 'm1', cause: 'provider' },
-    { at: '2026-12-06T10:00:00Z', what: 'round', tranche: 't1', round: 2, settled: 3, needs_work: 1 },
-  ] };
-  const { text, seen } = ask({ happened: h }, { _: ['happened'], since: '2026-12-06T09:00:00Z' });
-  assert.ok(seen[0].includes('since=2026-12-06T09%3A00%3A00Z') && seen[0].includes('limit=200'), seen[0]);
-  const lines = text.split('\n');
-  assert.match(lines[0], /^# ask happened since 2026-12-06T09:00:00Z: .*4 event\(s\), to store event 41/);
-  assert.match(lines[1], /m1 \(1\) on job\.closed — FLAG contradictory-terminal/);
-  assert.match(lines[2], /m1 \(1\) merged — effects freeze-frontier, free-slot/);
-  assert.match(lines[3], /failed \(cause provider\)/);
-  assert.match(lines[4], /round boundary: t1 round 2 \(3 settled, 1 re-entered\)/);
-  assert.match(ask({ happened: { seq: 0, since: null, total: 0, more: 0, events: [] } }, { _: ['happened'] }).text, /nothing recorded/);
-});
-
 test('ask ahead: the derived plan in order with its holds, the frontier, the purpose, what the round owes', () => {
   const { text, seen } = ask({ 'build-plan': PLAN }, { _: ['ahead'] });
   assert.equal(seen.length, 1);
@@ -209,16 +192,13 @@ test('cannot say where the service does not answer the view (an older p4-state, 
   assert.throws(() => answer(read, 'ahead'), /boom/);
 });
 
-test('ask refuses a bad question, a depends with no module, a bad --max or --since, and a product with no service', () => {
+test('ask refuses a bad question, a depends with no module, a bad --max, and a product with no service', () => {
   const svc = fakeService({});
   const { ctx } = ctxFor(serviceRepo(), fakeGitHub(), { serviceCall: svc.call });
-  assert.throws(() => askCmd(ctx, { _: ['whence'] }), /ask next \| depends <module> .*\| why <module> \| moved \[--round <n>\] \| told <pr>/);
-  assert.throws(() => askCmd(ctx, { _: ['why'] }), /say ask why <module>/);
-  assert.throws(() => askCmd(ctx, { _: ['told', 'x'] }), /say ask told <pr>/);
-  assert.throws(() => askCmd(ctx, { _: ['moved'], round: 'last' }), /--round/);
+  assert.throws(() => askCmd(ctx, { _: ['whence'] }), /ask next \| depends <module> \| ahead/);
+  assert.throws(() => askCmd(ctx, { _: ['happened'] }), /ask next \| depends <module> \| ahead/);
   assert.throws(() => askCmd(ctx, { _: ['depends'] }), /ask depends <module>/);
   assert.throws(() => askCmd(ctx, { _: ['next'], max: 'lots' }), /--max/);
-  assert.throws(() => askCmd(ctx, { _: ['happened'], since: 'yesterday-ish' }), /--since/);
   assert.equal(svc.seen.length, 0);
   const { ctx: noSvc } = ctxFor(makeRepo({ ...productFiles(), 'process.json': config() }), fakeGitHub(), { serviceCall: svc.call });
   assert.throws(() => askCmd(noSvc, { _: ['next'] }), /no state service is configured/);
@@ -227,75 +207,6 @@ test('ask refuses a bad question, a depends with no module, a bad --max or --sin
 test('ask is one command in the table, with its help', () => {
   const out = [];
   assert.equal(main(['ask', '--help'], { log: (l) => out.push(l) }), 0);
-  assert.match(out[0], /^ask <next \| depends <module> \| happened \[--since <t>\] \| ahead \| why <module> \| moved \[--round <n>\] \| told <pr>>/);
+  assert.match(out[0], /^ask <next \| depends <module> \| ahead>/);
 });
 
-// PR 10: the change-questions of the bounded versioning window.
-const WHY_ENTERED = { module: 'm2', declared: true, build_state: 'needs-work', reentry_pending: false, round: { tranche: 't1', round: 2 },
-  reentry: { status: 'entered', from: 'settled', to: 'needs-work', by: 'notice.arrived', entered_at: '2026-12-06T09:14:00Z', parked_at: null, round: { tranche: 't1', round: 2 }, more: 1,
-    causes: [{ at: '2026-12-06T09:14:00Z', seq: 9, kind: 'notice.arrived', provider: 'm1', pr: 1, items: ['parseDay'] }] } };
-const WHY_PARKED = { module: 'm1', declared: true, build_state: 'merged-frozen', reentry_pending: true, round: { tranche: 't1', round: 2 },
-  reentry: { status: 'pending', from: 'merged-frozen', to: null, by: null, entered_at: null, parked_at: '2026-12-06T09:16:00Z', round: { tranche: 't1', round: 2 }, more: 0,
-    causes: [{ at: '2026-12-06T09:17:00Z', seq: 12, kind: 'requirement.changed', req: 'R7 dates are ISO' }, { at: '2026-12-06T09:16:00Z', seq: 11, kind: 'walk.flaw', flaw: 'off by one', link: 'issue 9' }] } };
-
-test('ask why <module>: the signal that re-entered it, when and from what; a parked re-entry with its signals; cannot say', () => {
-  const { text, seen } = ask({ why: WHY_ENTERED }, { _: ['why', 'm2'] });
-  assert.ok(seen[0].includes('/why?module=m2'), seen[0]);
-  assert.match(text, /^# ask why m2: why it re-entered the plan\nm2: needs-work/);
-  assert.match(text, /re-entered the plan at 2026-12-06T09:14:00Z \(t1 round 2\): settled -> needs-work, on notice\.arrived, for:\n {2}2026-12-06T09:14:00Z a notice from m1's merge #1 \(items parseDay\)/);
-  assert.match(text, /\(\+1 older cause\(s\) aged out of the window\)/);
-  const p = ask({ why: WHY_PARKED }, { _: ['why', 'm1'] }).text;
-  assert.match(p, /m1: merged-frozen, reentry pending/);
-  assert.match(p, /parked since 2026-12-06T09:16:00Z \(from merged-frozen, at\/before the merge-frontier\): it re-enters at the next round boundary, for:\n {2}.*a requirement change: R7 dates are ISO\n {2}.*a walk flaw: off by one \(issue 9\)/);
-  assert.match(ask({ why: { ...WHY_ENTERED, reentry: null } }, { _: ['why', 'm2'] }).text, /no re-entry recorded/);
-  assert.match(ask({ why: { module: 'zz', declared: false } }, { _: ['why', 'zz'] }).text, /cannot say: zz is not declared/);
-});
-
-const MOVED = { found: true, seq: 30, tranche: 't1', round: 2, since: '2026-12-06T10:00:00Z', current: true, total: 3, aged: 4, more: 0,
-  kept: [{ tranche: 't1', round: 1 }, { tranche: 't1', round: 2 }],
-  modules: [{ module: 'm1', from: 'merged-frozen', to: 'needs-work', moves: 1, kinds: ['round.advanced'], last_at: '2026-12-06T10:00:00Z', parked: false },
-    { module: 'm3', from: 'needs-work', to: 'merged-frozen', moves: 2, kinds: ['job.opened', 'job.merged'], last_at: '2026-12-06T10:20:00Z', parked: true }],
-  moves: [{ at: '2026-12-06T10:30:00Z', seq: 29, module: 'm3', from: 'merged-frozen', to: 'merged-frozen', kind: 'walk.flaw', parked: true },
-    { at: '2026-12-06T10:20:00Z', seq: 28, module: 'm3', from: 'in-progress', to: 'merged-frozen', kind: 'job.merged', pr: 7 },
-    { at: '2026-12-06T10:00:00Z', seq: 20, module: 'm1', from: 'merged-frozen', to: 'needs-work', kind: 'round.advanced' }] };
-
-test('ask moved [--round <n>]: per module first -> last and the moves newest first; a round out of the window is cannot say', () => {
-  const { text, seen } = ask({ moved: MOVED }, { _: ['moved'] });
-  assert.ok(seen[0].includes('/moved?limit=200'), seen[0]);
-  assert.match(text, /^# ask moved: what moved since t1 round 2 began \(2026-12-06T10:00:00Z\) — 3 move\(s\), to store event 30/);
-  assert.match(text, /by module: 2\n {2}m1: merged-frozen -> needs-work \(1 move\(s\): round\.advanced\)\n {2}m3: needs-work -> merged-frozen \(2 move\(s\): job\.opened, job\.merged\); a re-entry parked/);
-  assert.match(text, /moves, newest first:\n {2}2026-12-06T10:30:00Z m3: merged-frozen, re-entry parked on walk\.flaw\n {2}2026-12-06T10:20:00Z m3 \(7\): in-progress -> merged-frozen on job\.merged/);
-  assert.match(text, /\(\+4 older aged out of the window\)/);
-  const r1 = ask({ moved: { ...MOVED, round: 1, current: false } }, { _: ['moved'], round: '1' });
-  assert.ok(r1.seen[0].includes('round=1'), r1.seen[0]);
-  assert.match(r1.text, /since t1 round 1 began .*, to the next round/);
-  const gone = ask({ moved: { found: false, round: 0, why: 'round 0 is not in the window (it keeps the current and the previous round)', kept: MOVED.kept } }, { _: ['moved'], round: '0' }).text;
-  assert.match(gone, /^# ask moved\ncannot say: round 0 is not in the window .*; the window keeps t1 round 1, t1 round 2/);
-});
-
-const TOLD = { pr: 1, found: true, module: 'm1', kind: 'ordinary', at: '2026-12-06T09:13:00Z', tranche: 't1', round: 1, owed: false, done_at: '2026-12-06T09:15:00Z', answered: 1,
-  told: [{ module: 'm2', at: '2026-12-06T09:14:00Z', provider: 'm1', items: ['parseDay'], items_n: 1, places: ['src/m2/a.ts:4'], places_n: 1, state: 'settled', answered: { at: '2026-12-06T09:21:00Z', by: 'pass', pr: 2 } },
-    { module: 'm3', at: '2026-12-06T09:14:00Z', provider: 'm1', items: ['parseDay', 'MAX'], items_n: 3, places: [], places_n: 0, state: 'in-progress', answered: null }] };
-
-test('ask told <pr>: the users the merge told, their items, whether each answered; not in the window is cannot say', () => {
-  const { text, seen } = ask({ told: TOLD }, { _: ['told', '1'] });
-  assert.ok(seen[0].includes('/told?pr=1'), seen[0]);
-  assert.match(text, /^# ask told 1: what merge #1 told whom\nmerge #1 of m1 \(ordinary\) at 2026-12-06T09:13:00Z, t1 round 1\ntold: /);
-  assert.match(text, /told: 2 user\(s\), 1 answered\n {2}m2 \(settled when told, 2026-12-06T09:14:00Z\): items parseDay; answered by a pass \(pr 2\) at 2026-12-06T09:21:00Z/);
-  assert.match(text, /m3 \(in-progress when told, .*\): items parseDay, MAX, \+1 more; NOT answered/);
-  assert.match(ask({ told: { ...TOLD, kind: 'conversion', told: [], answered: 0, done_at: null, owed: false } }, { _: ['told', '1'] }).text, /a conversion merge tells no module/);
-  const gone = ask({ told: { pr: 1, found: false, why: 'its merge is not in the window (it keeps the merges of the current tranche, and those still owed)' } }, { _: ['told', '1'] }).text;
-  assert.match(gone, /^# ask told 1\ncannot say: its merge is not in the window/);
-});
-
-test('the change-questions are bounded, and cannot say on an older service (404)', () => {
-  const many = { ...MOVED, total: 900, modules: Array.from({ length: 300 }, (_, i) => ({ module: `module-${i}`, from: 'settled', to: 'needs-work', moves: 1, kinds: ['requirement.changed'], last_at: '2026-12-06T10:00:00Z' })),
-    moves: Array.from({ length: 200 }, (_, i) => ({ at: '2026-12-06T10:00:00Z', module: `module-${i}`, from: 'settled', to: 'needs-work', kind: 'requirement.changed' })), more: 700 };
-  const big = ask({ moved: many }, { _: ['moved'] }).text;
-  assert.ok(Buffer.byteLength(big) <= ASK_MAX, Buffer.byteLength(big));
-  assert.match(big, /\(\+\d+ more\)/);
-  assert.ok(Buffer.byteLength(ask({ told: TOLD }, { _: ['told', '1'], max: '300' }).text) <= 300);
-  for (const [q, args] of [['why', ['why', 'm1']], ['moved', ['moved']], ['told', ['told', '3']]]) {
-    assert.match(ask({}, { _: args }).text, new RegExp(`cannot say: the state service does not answer /${q} \\(deploy p4-state`));
-  }
-});

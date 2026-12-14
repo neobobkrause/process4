@@ -168,48 +168,6 @@ test('notify tells the users of a changed item, found in their uses files: a not
 
 // G1 of simulator-findings-07dec: on a store product the waiting work is the store's record, which next-job, open and
 // round-done read (recordstore.mjs); notify wrote it to the GitHub issue, so a told module with no open job was never offered.
-test('on a store product notify writes the waiting work to the store\'s record, not the GitHub issue; not recorded, it fails, and a re-run writes it', () => {
-  const root = makeRepo(productFiles());
-  write(root, { 'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] }, state: { url: 'https://svc.example', product: 'proddy' } }) });
-  git(['commit', '-q', '-am', 'the store'], { cwd: root });
-  const gh = convertedGitHub();
-  const svc = memoryStore({ product: 'proddy' });
-  mergedPR(root, gh, { 'src/dates/index.mjs': DATES('1 to 30') });
-  const { ctx, out } = ctxFor(root, gh, { serviceCall: svc.call });
-  const stored = () => svc.call(null, '/p/proddy/records')['waiting-work']?.data;
-  // the store takes the notices but not the waiting-work record: the command fails, saying what it did and to run it again
-  const call = svc.call;
-  ctx.serviceCall = (cfg, path, o = {}) => { if (o.body?.kind === 'record.put') { const e = new Error('the state service did not answer'); e.unreachable = true; throw e; } return call(cfg, path, o); };
-  assert.throws(() => notifyCmd(ctx, 7), (e) => e instanceof Fail && e.notRecorded
-    && /wrote the notices of pull request 7, but the store did not record the waiting-work record .*run the same command again once the store answers/.test(e.message));
-  assert.equal(stored(), undefined);
-  ctx.serviceCall = call;
-  out.length = 0;
-  assert.equal(notifyCmd(ctx, 7), 0);
-  assert.deepEqual(stored().work.map((w) => [w.module, w.kind, w.from, w.merged, w.items]), [['orders', 'notice', 'dates', 7, ['Day', 'parseDay']], ['report', 'notice', 'dates', 7, ['Day', 'formatDay']]]);
-  assert.equal(gh.s.issues.length, 0, 'no GitHub shared-state issue is made or written');
-  assert.equal(waitingWork(gh), undefined);
-  assert.match(out.join('\n'), /waiting work: orders \(notice from dates\), report \(notice from dates\)/);
-  assert.deepEqual(svc.log.filter((e) => e.kind === 'notice.arrived').map((e) => JSON.parse(e.body).module), ['orders', 'report']);
-  assert.ok(!svc.log.some((e) => e.kind === 'notify.done' || e.kind === 'notice.reasons'));
-  // a third run writes nothing new: the record is as the store holds it
-  const puts = () => svc.log.filter((e) => e.kind === 'record.put').length;
-  const before = puts();
-  assert.equal(notifyCmd(ctx, 7), 0);
-  assert.equal(puts(), before);
-  // report's conversion merges: its notices are cleared from the store's record, orders' stays
-  git(['checkout', '-q', '-b', 'job/report/8'], { cwd: root });
-  commit(root, { 'src/report/index.mjs': `${baseFiles()['src/report/index.mjs']}// converted\n` }, 'the conversion');
-  git(['checkout', '-q', 'main'], { cwd: root });
-  git(['merge', '-q', '--no-ff', '-m', 'Merge pull request #8', 'job/report/8'], { cwd: root });
-  gh.s.prs.push({ number: 8, state: 'closed', merged_at: '2026-11-20T11:00:00Z', merge_commit_sha: git(['rev-parse', 'HEAD'], { cwd: root }), head: { ref: 'job/report.8', sha: 'h'.repeat(40) }, base: { ref: 'main' } });
-  gh.addComment('o/product', 8, block(JOB_MARK, { module: 'report', work: ['conversion'], kind: 'conversion' }));
-  out.length = 0;
-  assert.equal(notifyCmd(ctx, 8), 0);
-  assert.deepEqual(stored().work.map((w) => w.module), ['orders']);
-  assert.match(out.join('\n'), /1 notice\(s\) waiting for report cleared, as its conversion \(pull request 8\) merged/);
-});
-
 test('notify adds a notice to a told user\'s open job block, once, and the rest to waiting work', () => {
   // The owner's decision of 24 Nov 2026, item 2: a notice reaches a running job at once.
   const root = makeRepo(productFiles());
@@ -1295,47 +1253,6 @@ function storeProduct() {
   const names = () => stored().work.map((w) => `${w.module} ${w.kind}`).sort();
   return { root, gh, svc, stored, arch, read, place, writeCopy, names, FLAW };
 }
-
-test('a hand write of waiting work made from a copy read before notify wrote is refused and writes nothing; read again and written, both stand', () => {
-  const p = storeProduct();
-  stateWrite(p.arch.ctx, 'waiting-work', { _: [], create: true, from: (() => { const f = join(mkdtempSync(join(tmpdir(), 'p4-hand-')), 'ww.json'); writeFileSync(f, '{"work":[]}'); return f; })() });
-  const copy = p.read(); // ARCH reads; then the notify lands
-  assert.equal(notifyCmd(ctxFor(p.root, p.gh, { serviceCall: p.svc.call }).ctx, 7), 0);
-  assert.deepEqual(p.names(), ['orders notice', 'report notice']);
-  const puts = () => p.svc.log.filter((e) => e.kind === 'record.put').length;
-  const before = puts();
-  assert.throws(() => p.place(copy), (e) => e instanceof Fail
-    && /^waiting-work is not written: the record changed since you read it \(at [^)]+\)\. Read it again \(p4 state read waiting-work\), make your change to that copy, and write it\.$/.test(e.message));
-  assert.equal(puts(), before, 'nothing is written');
-  assert.deepEqual(p.names(), ['orders notice', 'report notice'], 'the notices stand');
-  // read again, the same change made to that copy: taken, and a second write from the copy it wrote needs no read between
-  const fresh = p.read();
-  assert.equal(p.place(fresh), 0);
-  assert.deepEqual(p.names(), ['dates job-flaw', 'orders notice', 'report notice']);
-  assert.equal(p.writeCopy({ ...p.stored(), work: [...p.stored().work, { module: 'report', kind: 'job-flaw', from: 'orders', words: 'x' }] }), 0);
-  assert.equal(p.stored().work.length, 4);
-});
-
-test('notify and a hand write at once: the hand write lands between notify\'s read and its write; notify makes its change again to the record as it stands, and both stand', () => {
-  const p = storeProduct();
-  const { ctx } = ctxFor(p.root, p.gh, { serviceCall: p.svc.call });
-  let between = 0;
-  ctx.serviceCall = (cfg, path, o = {}) => {
-    // as notify sends its record: ARCH, which read the record as it stood, places its flaw first
-    if (o.body?.kind === 'record.put' && o.body.body.key === 'waiting-work' && !between) { between += 1; assert.equal(p.place(p.read()), 0); }
-    return p.svc.call(cfg, path, o);
-  };
-  assert.equal(notifyCmd(ctx, 7), 0);
-  assert.equal(between, 1);
-  assert.deepEqual(p.names(), ['dates job-flaw', 'orders notice', 'report notice']);
-  // on a machine that never read the record, a hand write names no base and is taken as it always was
-  const other = ctxFor(p.root, p.gh, { serviceCall: p.svc.call });
-  const f = join(mkdtempSync(join(tmpdir(), 'p4-hand-')), 'ww.json');
-  writeFileSync(f, JSON.stringify({ work: [p.FLAW] }));
-  assert.equal(stateWrite(other.ctx, 'waiting-work', { _: [], from: f }), 0);
-  assert.equal(p.svc.posted.at(-1).base, undefined);
-  assert.deepEqual(p.names(), ['dates job-flaw']);
-});
 
 test('merge writes the notice of a merge into the tranche branch before it returns: one row for each told module, with its items and one line', () => {
   const root = makeRepo(productFiles());

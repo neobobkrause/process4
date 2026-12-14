@@ -1,8 +1,8 @@
 // An object an older Worker wrote, its event log and all, loaded by this Worker: it answers from its tables, reading nothing
-// from the log, and ARCH's step (POST /log/empty) releases what nothing needs, then deletes the log in bounded steps and drops
+// from the log, and ARCH's conversion (POST /convert) releases what nothing needs, then deletes the log in bounded steps and drops
 // it, copying nothing out of it: what only the log held (the interface records, each record's writer) reads as gone; a
 // notice's reasons text and the notice runs a merge owed, kept by the older Worker, are read by nothing; the views and the
-// uses reads answer as before. Also an object left in the middle of a uses rebuild by the older Worker: the rebuild ends, then the step.
+// uses reads answer as before.
 // The older Worker is the main this change was made on (OLD), loaded from git; skipped where the checkout does not hold it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,14 +56,13 @@ async function reads(url, key) {
   const get = (path) => fetch(`${url}/p/old${path}`, { headers: { authorization: `Bearer ${key}` } }).then((x) => x.json());
   return {
     dashboard: await get(`/dashboard?now=${NOW}`), queue: await get(`/merge-queue?now=${NOW}`), plan: await get('/build-plan'), next: await get(`/next?now=${NOW}`),
-    owed: await get(`/owed?session=S1&now=${NOW}`), told: await get('/told?pr=1'), records: await get('/records?versions=on'),
+    owed: await get(`/owed?session=S1&now=${NOW}`), records: await get('/records?versions=on'),
     uses: await get('/uses'), module: await get('/uses/module?modules=orders&whole=on'), rows: await get('/uses/rows?names=dates'),
-    iface: [await get(`/iface?module=dates&digest=${'2'.repeat(64)}&means_version=${'a'.repeat(32)}&reader=typescript%205.6.3`), await get(`/iface?module=dates&digest=${'3'.repeat(64)}&means_version=${'a'.repeat(32)}&reader=typescript%205.6.3`)],
   };
 }
 // The older Worker's reads but what this one keeps no longer: the notice runs a merge owed, and the notice reasons it took.
-const unowed = (r) => ({ ...r, uses: { ...r.uses, caps: (({ notice_reasons: _r, ...c }) => c)(r.uses.caps) }, plan: (({ notices_owed: _n, ...p }) => p)(r.plan), owed: { ...r.owed, owed: r.owed.owed.filter((x) => x.act !== 'notify') }, told: (({ owed: _o, done_at: _d, ...t }) => t)(r.told) });
-const without = (x) => { const { seq: _s, past: _p, form: _f, ...rest } = x; return rest; };
+const unowed = (r) => ({ ...r, uses: { ...r.uses, caps: (({ notice_reasons: _r, notice_answered: _a, ...c }) => c)(r.uses.caps) }, plan: (({ notices_owed: _n, ...p }) => p)(r.plan), owed: { ...r.owed, owed: r.owed.owed.filter((x) => x.act !== 'notify') } });
+const without = (x) => { const { seq: _s, past: _p, form: _f, ...rest } = x; return { ...rest, ...(rest.caps ? { caps: (({ notice_answered: _a, ...c }) => c)(rest.caps) } : {}) }; };
 const until = async (fn, what) => { for (let i = 0; i < 400; i++) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } throw new Error(`${what}: not reached`); };
 
 async function oldStore(t, edits) {
@@ -106,7 +105,6 @@ test('an old object\'s log: the new Worker reads nothing from it; ARCH\'s step t
     const oldState = await (await fetch(`${one.url}/p/old/state`, { headers: { authorization: `Bearer ${one.keys.reader}` } })).json();
     assert.deepEqual([oldState.uses_past.report.length, oldState.jobs['3'].state], [1, 'merged'], 'the older Worker keeps them');
     const before = unowed(await reads(one.url, one.keys.reader));
-    assert.deepEqual(before.iface.map((x) => x.record.d), ['2', '3']);
     const seq = (await (await fetch(`${one.url}/p/old/stats`, { headers: { authorization: `Bearer ${one.keys.reader}` } })).json()).events;
     await one.stop();
 
@@ -116,76 +114,37 @@ test('an old object\'s log: the new Worker reads nothing from it; ARCH\'s step t
     const st = await rd('/stats');
     assert.deepEqual([st.loaded.state, st.seq, st.log.log, st.log.messages], ['rows', seq, 'kept', seq]);
     const mid = await reads(two.url, two.keys.reader);
-    for (const k of ['dashboard', 'queue', 'plan', 'next', 'owed', 'told', 'module', 'rows']) assert.deepEqual(mid[k], before[k], k);
+    for (const k of ['dashboard', 'queue', 'plan', 'next', 'owed', 'module', 'rows']) assert.deepEqual(mid[k], before[k], k);
     assert.deepEqual(without(mid.uses), without(before.uses));
-    // what only the log holds reads as gone: the records as none, each record's writer unknown
-    assert.deepEqual(mid.iface.map((x) => x.none), [true, true]);
-    assert.deepEqual(Object.values(mid.records.records).map((r) => r.by), [null, null]);
     assert.equal((await fetch(`${two.url}/p/old/events`, { headers: { authorization: `Bearer ${two.keys.reader}` } })).status, 410);
     assert.equal((await fetch(`${two.url}/p/old/next?asof=${NOW}`, { headers: { authorization: `Bearer ${two.keys.reader}` } })).status, 410);
 
-    // ARCH's step: started by one request, carried on by the alarm to the end
-    const go = await (await fetch(`${two.url}/p/old/log/empty`, { method: 'POST', headers: { authorization: `Bearer ${two.keys.writer}` } })).json();
-    assert.equal(go.log, 'emptying');
-    await until(async () => (await rd('/stats')).log.log === 'none', 'the log dropped');
+    // ARCH's one conversion: started by one request, carried on by the alarm to the end (the log, then the uses sets, then the
+    // notices of the older form and the leftovers)
+    const convert = () => fetch(`${two.url}/p/old/convert`, { method: 'POST', headers: { authorization: `Bearer ${two.keys.writer}` } }).then((x) => x.json());
+    const go = await convert();
+    assert.equal(go.converted, false);
+    await until(async () => (await convert()).converted === true, 'the conversion done');
+    assert.equal((await rd('/stats')).log.log, 'none');
     const after = await reads(two.url, two.keys.reader);
-    for (const k of ['dashboard', 'queue', 'plan', 'next', 'owed', 'told', 'module', 'rows']) assert.deepEqual(after[k], before[k], k);
-    assert.deepEqual(after.iface.map((x) => x.none), [true, true], 'nothing was copied out of the log');
-    const noBy = (r) => Object.fromEntries(Object.entries(r.records).map(([k, v]) => [k, { ...v, by: null }]));
+    for (const k of ['dashboard', 'queue', 'plan', 'next', 'owed']) assert.deepEqual(after[k], before[k], k);
+    const noBy = (r) => Object.fromEntries(Object.entries(r.records).map(([k, { by: _b, ...v }]) => [k, v]));
     assert.deepEqual(noBy(after.records), noBy(before.records));
-    assert.deepEqual(without(after.uses), without(before.uses));
-    // what nothing needs went: the conversion's replaced set, rows and all, and its ended job; the counts the same; the older
-    // Worker's notice reasons text with the log
+    assert.equal(after.uses.form, 'rows');
+    // what nothing needs went: the conversion's replaced set and its ended job; the counts the same
     const st2 = await rd('/state');
-    assert.deepEqual([st2.uses_past, st2.jobs['3'], st2.jobs['1'] != null], [{}, undefined, true], 'job 1 is still owed its session\'s archive');
-    const sid = was.at(-1).body.set;
-    assert.ok(!(await rd('/uses/rows?names=dates')).rows.some((r) => r.set === sid));
-    assert.deepEqual((await (await fetch(`${two.url}/p/old/log/empty`, { method: 'POST', headers: { authorization: `Bearer ${two.keys.writer}` } })).json()), { log: 'none' });
+    assert.deepEqual([st2.uses_past, st2.jobs['3'], st2.jobs['1'] != null], [undefined, undefined, true], 'job 1 is still owed its session\'s archive');
+    assert.deepEqual(await convert(), { converted: true, log: 'none', uses: 'rows' });
     // it goes on: a message taken, the same message sent again a duplicate, and a restart reads the tables alone
     const c2 = connect({ url: two.url, key: two.keys.writer, product: 'old' });
     const a = await c2.append('job.tests', { pr: 2, passed: true, run: 'run-0001' });
     assert.deepEqual([a.duplicate, a.seq], [false, seq + 1]);
     assert.equal((await c2.append('job.tests', { pr: 2, passed: true, run: 'run-0001' })).duplicate, true);
+    const kept = await reads(two.url, two.keys.reader);
     await two.stop();
     const three = await start({ persist: o.persist });
     const again = await reads(three.url, three.keys.reader);
-    assert.deepEqual(without(again.module), without(before.module));
-  } finally {
-    for (const x of started) await x.stop().catch(() => {});
-    rmSync(o.dir, { recursive: true, force: true });
-  }
-});
-
-test('an old object left in the middle of a uses rebuild: the new Worker ends the rebuild from the log (a uses message taken meanwhile included), then ARCH\'s step', async (t) => {
-  // the older Worker's rebuild held to small steps and long pauses, so it is still going when that Worker stops
-  const o = await oldStore(t, [['usestable.mjs', /USES_REBUILD_BUDGET = [^;]+;/, 'USES_REBUILD_BUDGET = 512;'], ['worker.js', /USES_REBUILD_PAUSE = \d+;/, 'USES_REBUILD_PAUSE = 3600000;']]);
-  if (!o) return;
-  const started = [];
-  const start = async (x) => { const s = await startService(x); started.push(s); return s; };
-  try {
-    const one = await start({ persist: o.persist, scriptDir: o.src });
-    const c = connect({ url: one.url, key: one.keys.writer, product: 'old' });
-    await c.append('module.declared', { modules: [{ name: 'orders', order: 1, converted: true }] });
-    for (const e of setEvents('c'.repeat(40), usesFile(40))) await c.append(e.kind, e.body, { key: e.key });
-    const whole = await (await fetch(`${one.url}/p/old/uses/module?modules=orders&whole=on`, { headers: { authorization: `Bearer ${one.keys.reader}` } })).json();
-    await fetch(`${one.url}/p/old/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${one.keys.import}` } });
-    assert.equal((await (await fetch(`${one.url}/p/old/stats`, { headers: { authorization: `Bearer ${one.keys.reader}` } })).json()).uses.rebuilding, true);
-    await one.stop();
-
-    const two = await start({ persist: o.persist });
-    const rd = (path) => fetch(`${two.url}/p/old${path}`, { headers: { authorization: `Bearer ${two.keys.reader}` } }).then((x) => x.json());
-    // a newer set sent while the rebuild goes on reaches the tables through it
-    const c2 = connect({ url: two.url, key: two.keys.writer, product: 'old' });
-    const later = setEvents('d'.repeat(40), usesFile(41));
-    for (const e of later) await c2.append(e.kind, e.body, { key: e.key });
-    await fetch(`${two.url}/p/old/log/empty`, { method: 'POST', headers: { authorization: `Bearer ${two.keys.writer}` } });
-    await until(async () => (await rd('/stats')).log.log === 'none', 'the rebuild ended and the log dropped');
-    const st = await rd('/stats');
-    assert.equal(st.uses.rebuilding, false);
-    const now = await rd('/uses/module?modules=orders&whole=on');
-    assert.deepEqual(now.files.orders, usesFile(41));
-    assert.notDeepEqual(now.files.orders, whole.files.orders);
-    assert.equal((await rd('/uses')).modules.orders.set, later.at(-1).body.set);
+    assert.deepEqual([again.owed, again.queue], [kept.owed, kept.queue]);
   } finally {
     for (const x of started) await x.stop().catch(() => {});
     rmSync(o.dir, { recursive: true, force: true });

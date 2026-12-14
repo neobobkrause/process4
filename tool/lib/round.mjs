@@ -168,6 +168,17 @@ export const untriedLine = (n) => `${n} notice(s) wait to be tried: run p4 notif
 /** The lines of a job's work, as the job block and next-job write them. */
 export const workLines = (w) => (w.conversion ? [CONVERSION] : [...w.reqs, ...w.mine.map(describe)]);
 
+/**
+ * The waiting work: the waiting-work record's entries; where the product has a store, its notices are not there but the
+ * store's notice rows no job carries (`store.notices`, GET /notices?waiting=on), each as an entry { module, kind: 'notice',
+ * from, merged, items, line } marked `untried` until a try of it failed.
+ */
+export function waitingOf(recs, store) {
+  const work = recs?.['waiting-work']?.data?.work || [];
+  if (!store) return work;
+  return [...work.filter((w) => w?.kind !== 'notice'), ...(store.notices || []).map((n) => ({ module: n.module, kind: 'notice', from: n.provider, merged: n.pr, items: n.items, line: n.line, ...(n.failed ? { failed: n.failed } : { untried: true }) }))];
+}
+
 // Everything the round's commands read, in one place. `ctx` is the commands' context. `store` is the state service's answer
 // the commands read on that backend (storeAnswer in commands.mjs): { states: the /build-states map, frontier, holders }.
 export function readView(ctx, { records, store = null } = {}) {
@@ -195,7 +206,7 @@ export function readView(ctx, { records, store = null } = {}) {
     // a module the store declares is converted unless it holds it needs-conversion (the machine refuses an ordinary job before
     // the conversion, and a second conversion); otherwise GitHub's merged conversion pull requests decide (hasConverted)
     converted: (module) => { const st = storeStateOf(view, module); return st ? st.build_state !== 'needs-conversion' : hasConverted(prs, kinds, module, dropAt); },
-    waiting: recs['waiting-work']?.data?.work || [],
+    waiting: waitingOf(recs, store),
     notes: liveNotes(notesData, ends),
     jobBlock,
     jobRecord: (n) => {

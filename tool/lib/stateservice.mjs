@@ -7,7 +7,6 @@ import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Fail, fail, sleep } from './util.mjs';
-import { flushSpool } from './spool.mjs';
 import { count } from './times.mjs';
 
 const sha256hex = (text) => createHash('sha256').update(text).digest('hex');
@@ -33,7 +32,7 @@ export function base(cfg) {
 // non-2xx answer is a plain failure with what it said.
 // A read (GET) that finds the store not answering is asked again after short waits before it fails: one heavy request can
 // hold the product's store busy, or reset it, for tens of seconds (civicsmith, 9 Dec 18:44Z: one call ran 35 s, then 16
-// failed), and a read changes nothing, so asking again is safe. A write keeps its own handling (sendPatiently, the spool).
+// failed), and a read changes nothing, so asking again is safe. A write keeps its own handling (sendPatiently).
 export const READ_WAITS = [2000, 5000, 10000, 20000];
 export function syncCall(cfg, path, opts = {}) {
   if ((opts.method || 'GET') !== 'GET') return syncCallOnce(cfg, path, opts);
@@ -97,12 +96,8 @@ export function notRecorded(what, e, did = null) {
   return err;
 }
 
-// Sends one event on the live write path. First a best-effort flush of any events an older tool version spooled on this
-// machine (spool.mjs flushSpool: oldest first, a refused one set aside), so no fact already spooled is lost; then this one.
-// Nothing new is spooled (decision 6): an outage or a refusal throws, for the caller to name the fact (notRecorded).
+// Sends one event on the live write path: an outage or a refusal throws, for the caller to name the fact (notRecorded).
 export function serviceSend(cfg, event, { call = syncCall, key } = {}) {
-  const { product } = base(cfg);
-  flushSpool(product, (ev) => serviceAppend(cfg, ev, { call, key }));
   return serviceAppend(cfg, event, { call, key });
 }
 
@@ -140,7 +135,7 @@ export function serviceReadRecords(cfg, { call = syncCall } = {}) {
   for (const [name, entry] of Object.entries(versioned ? got.records : got)) {
     const stored = versioned ? entry?.data : entry;
     records[name] = { id: null, data: stored?.data ?? {}, words: stored?.words ?? '', more: {}, body: null, bodies: {} };
-    if (versioned) Object.assign(records[name], { seq: entry.seq, at: entry.at ?? null, by: entry.by ?? null });
+    if (versioned) Object.assign(records[name], { seq: entry.seq, at: entry.at ?? null });
   }
   if (versioned) Object.defineProperty(records, VERSIONS, { value: true }); // not a record: it rides the read, unlisted
   return { issue: null, records };
@@ -179,7 +174,7 @@ export function serviceWriteRecord(cfg, key, data, words = '', { call = syncCall
 }
 
 /** " (by <who> at <time>)" of a record's present version, as far as the store says; '' where it says neither. */
-export const changedBy = (v) => { const w = [v?.by ? `by ${v.by}` : '', v?.at ? `at ${v.at}` : ''].filter(Boolean).join(' '); return w ? ` (${w})` : ''; };
+export const changedBy = (v) => { const w = v?.at ? `at ${v.at}` : ''; return w ? ` (${w})` : ''; };
 
 // Makes each record once, empty, idempotently (a second run collapses to duplicates). Returns the records as the service
 // now holds them, in readAll's shape.

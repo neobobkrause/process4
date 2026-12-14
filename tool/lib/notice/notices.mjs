@@ -6,7 +6,7 @@
 // (`mayTell`: those whose conversion may have merged), and the only modules whose uses files are read (`usesOnly`: notify's
 // targeted read, usesread.mjs storeSides), with, in store mode, the modules with a set on each side (`usesHeld`: { before,
 // after }; usesread.mjs storeSides); and the file to write the notices into. Its last line names the modules whose uses
-// files it read; after each module's notice comes its interface record after the change ({ iface: { module, record } }).
+// files it read.
 //
 // In two steps in one process (`--staged <file of the input>`, notify.mjs readerOf; process/research/notify-algorithm-12dec.md,
 // change C): what changed in each module is worked out first and written as facts ({ facts } lines into `factsOut`, then
@@ -21,8 +21,6 @@ import { closeSync, openSync, readFileSync, readSync, writeFileSync, writeSync }
 import { pathToFileURL } from 'node:url';
 import { loadTree } from './model.mjs';
 import { changedItems, notice, USES_READ } from './notice.mjs';
-import { meansSideOf } from './means.mjs';
-import { encodeRecord, interfaceRecord } from './iface.mjs';
 import { whileFilesStay } from './ts.mjs';
 import { Fail, sleep } from '../util.mjs';
 import * as times from '../times.mjs';
@@ -62,7 +60,6 @@ export function readNoticeLines(file) {
   let r = null;
   readLines(file, (x) => {
     if (x.usesRead) { reports.usesRead = x.usesRead; return; }
-    if (x.iface) { (reports.iface ||= []).push(x.iface); return; }
     if (x.notice) { r = Object.assign(x.notice, { changed: [], told: [] }); reports.push(r); return; }
     if (x.changed) { r.changed.push(x.changed); return; }
     r.told.push(x.told);
@@ -116,7 +113,7 @@ function lineOfInput() {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const staged = process.argv[2] === '--staged';
   const input = JSON.parse(readFileSync(staged ? process.argv[3] : 0, 'utf8'));
-  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, factsOnly = false, out } = input;
+  const { dirB, dirA, mods, named = [], sameAs = [], mayTell = null, out } = input;
   let { usesOnly = null, usesHeld = null } = input;
   // A timed run (times.mjs; notify sets P4_TIMES_OF): this process's times go back on one line of standard error, last, and
   // its running line goes to notify's own standard error (descriptor 3) where notify handed it on.
@@ -153,24 +150,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       try {
         // the two folders stay as they are while they are read: the programs of every module share what they read of them
         whileFilesStay(() => {
-          // asked first, for what changed alone (`factsOnly`): notify then reads only the rows of the uses the notice can use
-          if (factsOnly) {
-            for (const m of mods) writeSync(fd, `${JSON.stringify({ facts: times.timed('changed items worked out', () => changedFacts(treeB, treeA, m, named, sameAs)) })}\n`);
-            return;
-          }
           for (const m of mods) {
             const report = notice(treeB, treeA, m.module, {
               named: named.filter((n) => n.module === m.module || !n.module), filesChanged: m.filesChanged, conversion: m.conversion,
               sameAs: sameAs.filter((x) => x.module === m.module || !x.module), mayTell, usesOnly, usesHeld, changed: worked.get(m.module) ?? null,
             });
             for (const line of noticeLines(report)) writeSync(fd, `${line}\n`);
-            // the module's interface record after the merge, from the means worked out for the notice (design part 2 §10, rule 6;
-            // iface.mjs): notify sends it to the store, for a later push's preflight to compare with
-            const side = meansSideOf(treeA, m.module);
-            if (side) writeSync(fd, `${JSON.stringify({ iface: { module: m.module, record: encodeRecord(interfaceRecord(side, m.module)) } })}\n`);
           }
         });
-        if (!factsOnly) writeSync(fd, `${JSON.stringify({ usesRead: [...USES_READ].sort() })}\n`);
+        writeSync(fd, `${JSON.stringify({ usesRead: [...USES_READ].sort() })}\n`);
       } finally {
         closeSync(fd);
       }

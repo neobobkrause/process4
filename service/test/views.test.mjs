@@ -1,8 +1,11 @@
 // The views as pure functions over a folded log: no service needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { endedJob, fold, validate } from '../src/reducer.mjs';
-import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView, planProgress, rolesFromRecord, withStop, buildPlan, depends, happened } from '../src/views.mjs';
+import { endedJob, fold as foldRaw, validate } from '../src/reducer.mjs';
+import { withNotices } from './told.mjs';
+
+const fold = (events) => foldRaw(withNotices(events));
+import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView, planProgress, rolesFromRecord, withStop, buildPlan, depends } from '../src/views.mjs';
 
 let seq = 0;
 const ev = (at, kind, body, actor = null) => ({ seq: ++seq, at: `2026-11-26T${at}:00.000Z`, kind, body, actor });
@@ -236,11 +239,9 @@ test('v8: the canonical shared facts plus the separate metadata events set kind/
   ]);
   assert.equal(s.jobs['1'].kind, 'conversion');
   assert.equal(s.jobs['1'].started_by, 'ARCH1');
-  assert.equal(s.jobs['1'].merged_by, 'ARCH1');
   // a conversion job that merged marks its module converted — the canonical job.opened + separate job.kind still drive it
   assert.equal(s.modules.m1.converted, true);
   // job 2: job.mergedby arrived first; job.merged must not overwrite the already-set merged_by with null/actor
-  assert.equal(s.jobs['2'].merged_by, 'ARCH2');
 });
 
 test('v8 backward compat: an old-shape job.opened (kind/session/started_by) and job.merged (by) still fold correctly', () => {
@@ -252,7 +253,6 @@ test('v8 backward compat: an old-shape job.opened (kind/session/started_by) and 
   assert.equal(s.jobs['1'].kind, 'conversion');
   assert.equal(s.jobs['1'].session, 'J1');
   assert.equal(s.jobs['1'].started_by, 'ARCH1');
-  assert.equal(s.jobs['1'].merged_by, 'ARCH1');
   assert.equal(s.modules.m1.converted, true);
 });
 
@@ -606,7 +606,6 @@ test('plan.set stores the plan and syncs the charter to the current purpose; pla
   assert.equal(s.plan.purposes.length, 3);
   // the gating charter follows the current purpose, so next/the merge gate are unchanged
   assert.deepEqual([s.charter.kind, s.charter.words, s.charter.notices], ['conversions-only', 'Convert every module', 'hold']);
-  assert.equal(s.charter_log.length, 1);
   // advance by one -> the second purpose; the charter re-derives
   const s1 = fold([mods(3, 0), ev('20:01', 'plan.set', { purposes }), ev('20:02', 'plan.advance', {})]);
   assert.equal(s1.plan.current, 1);
@@ -710,7 +709,6 @@ test('an open conversion job stays tracked through a reconcile and a close-and-r
   ]);
   assert.equal(s.modules.m3.build_state, 'ready-to-merge');
   assert.ok(s.slot_holders.m3, 'the reopened conversion holds its slot');
-  assert.ok(!(s.effects_log || []).some((x) => (x.flags || []).some((f) => ['second-conversion', 'lifecycle-before-opened', 'impossible'].includes(f))));
 });
 
 test('v18: a run held under the old key is not a second run; a block keeps its own time; a re-record replaces the block', () => {
@@ -1044,7 +1042,6 @@ test('session liveness (e): a session named but absent HOLDs the archive and fla
   // a job that names NO session is history (the 4 Dec decision): no archive owed, no stale-slot flag in the transition log
   s = fold([mods(1, 1), ordinaryCharter, ev('20:02', 'job.opened', { pr: 3, module: 'm1' }), ev('20:03', 'job.merged', { pr: 3 })]);
   assert.deepEqual(s.archive_owed, {});
-  assert.equal(s.effects_log.filter((e) => e.flags.includes('stale-slot')).length, 0);
   assert.deepEqual(anomalies(s, { now }).stale_slots, []);
 });
 
@@ -1067,16 +1064,6 @@ test('no charter recorded is known none, not unknown: the default purpose stands
     assert.equal(next(s, { now }).charter.fed, true);
     assert.deepEqual(next(s, { now }).next, { module: 'm2', kind: 'conversion' });
   }
-});
-
-test('effects_log keeps a bounded tail (PR 3 ruling (6))', async () => {
-  const { EFFECTS_LOG_CAP } = await import('../src/reducer.mjs');
-  const evs = [ev('20:00', 'module.declared', { modules: [{ name: 'a', order: 1, converted: false }] })];
-  // each job.tests before its job.opened is flagged lifecycle-before-opened: one entry each
-  for (let i = 0; i < EFFECTS_LOG_CAP + 50; i++) evs.push(ev('20:01', 'job.tests', { pr: 10000 + i, passed: false }));
-  const s = fold(evs);
-  assert.equal(s.effects_log.length, EFFECTS_LOG_CAP);
-  assert.equal(s.effects_log[s.effects_log.length - 1].pr, 10000 + EFFECTS_LOG_CAP + 49);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -1227,7 +1214,7 @@ test('v12: a module first declared after its job opened seeds its machine from t
   assert.deepEqual([m.modules.mNew.build_state, m.modules.mBlk.build_state, m.modules.mNew.converted], ['merged-frozen', 'in-progress', true]);
 });
 
-// PR 7: the tool interface's two sources — what depends on what, and what has happened.
+// PR 7: the tool interface's source — what depends on what.
 test('depends: a module\'s providers and users with their build states and open jobs, the merge its job waits on, and what it holds', () => {
   // m1 <- m2 <- m3 (each uses the one before); m1's job is open, m2's job passed and waits for it
   const s = fold([mods(3, 3), ordinaryCharter,
@@ -1252,19 +1239,3 @@ test('depends: a module\'s providers and users with their build states and open 
   assert.deepEqual([d3.build_state, d3.design_question_at, d3.job.held], ['held-flaw', '2026-11-26T20:04:00.000Z', true]);
 });
 
-test('happened: lifecycle and recorded transitions newest first, one entry each, with effects/flags; since and limit bound it', () => {
-  // (the job's session is owed its archive, so its row stays: reducer.mjs release)
-  const s = fold([mods(2, 2), ordinaryCharter, ev('20:00', 'session.created', { session: 'S1' }),
-    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:01', 'job.session', { pr: 1, session: 'S1' }), ev('20:02', 'job.tests', { pr: 1, passed: false }),
-    ev('20:03', 'job.tests', { pr: 1, passed: true }), ev('20:04', 'job.merged', { pr: 1 }),
-    ev('20:05', 'job.closed', { pr: 1 })]); // a close after the merge: flagged, the merge stands
-  const h = happened(s, {});
-  assert.deepEqual(h.events.map((e) => e.what), ['job.closed', 'merged', 'passed', 'failed', 'opened']);
-  assert.deepEqual(h.events[0].flags, ['contradictory-terminal']);
-  assert.ok(h.events[1].effects.includes('freeze-frontier'), JSON.stringify(h.events[1]));
-  assert.equal(h.events[3].cause, 'unknown');
-  assert.equal(h.events.filter((e) => e.what === 'job.merged').length, 0, 'the merge and its transition are one entry');
-  const since = happened(s, { since: '2026-11-26T20:03:00.000Z', limit: 2 });
-  assert.deepEqual([since.total, since.events.length, since.more, since.events.map((e) => e.what)], [3, 2, 1, ['job.closed', 'merged']]);
-  assert.deepEqual(happened(fold([]), {}).events, []);
-});

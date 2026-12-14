@@ -14,12 +14,10 @@ import { usesData } from '../lib/usescmd.mjs';
 import { authoredCopies, readUses, usesText } from '../lib/usesfile.mjs';
 import { entryRows, fileOf } from '../../service/src/usesrows.mjs';
 import { memoryStore } from './usesservice.mjs';
-import { clearSpool, readSpool } from '../lib/spool.mjs';
 import { git } from '../lib/util.mjs';
 import { commit, config, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
 import { withUsesFiles } from './usesfiles.mjs';
 
-process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-usesmigrate-spool-'));
 
 const STATE = { state: { url: 'https://svc.example', product: 'migry' } };
 const READER = { language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } };
@@ -129,13 +127,11 @@ test('uses migrate --dry-run sends and writes nothing, and says what a run would
 
 test('uses migrate stops at an outage and fails, nothing spooled, to be run again (decision 6); a refusal fails it too', () => {
   const root = product();
-  clearSpool('migry');
   const svc = store();
   svc.o.down = true;
   const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
   const slept = []; ctx.wait = (ms) => slept.push(ms);
   assert.throws(() => usesMigrate(ctx, { _: [] }), (e) => e.notRecorded && /did not record the uses of p, u, w .*run the same command again once the store answers/.test(e.message));
-  assert.deepEqual(readSpool('migry'), []);
   // run again once the service answers: every module is sent
   svc.o.down = false;
   const back = run(root, svc);
@@ -145,7 +141,6 @@ test('uses migrate stops at an outage and fails, nothing spooled, to be run agai
   const old = store();
   old.o.noUses = true;
   assert.throws(() => run(root, old), /refused the uses of p, u, w/);
-  clearSpool('migry');
 });
 
 test('uses migrate needs a state service, and says so', () => {
@@ -165,16 +160,16 @@ test('uses migrate --write-copies takes back a copies file that would change wha
   assert.ok(r.out.some((l) => /copies files: 0 written, .*1 failed/.test(l)), r.out.join('\n'));
 });
 
-test('uses rows: ARCH\'s step asked of the store until it is done, where it stands printed each time', async () => {
-  const { usesRowsMove } = await import('../lib/migrate.mjs');
+test('state convert: ARCH\'s one conversion started in the store, where it stands printed; once done, one line', async () => {
+  const { convertStore } = await import('../lib/migrate.mjs');
   const root = product();
-  const answers = [{ form: 'moving', modules: 2, rows: 40, left: 1 }, { form: 'rows', done: true, modules: 3, rows: 61 }];
+  const answers = [{ converted: false, log: { log: 'none' }, uses: { form: 'moving', modules: 2, left: 1 } }, { converted: true, log: 'none', uses: 'rows' }];
   const asked = [];
   const call = (cfg, path, o) => { asked.push(`${o.method} ${path}`); return answers.shift(); };
   const { ctx, out } = ctxFor(root, fakeGitHub(), { serviceCall: call });
-  ctx.wait = () => {};
-  assert.equal(usesRowsMove(ctx), 0);
-  assert.deepEqual(asked, ['POST /p/migry/uses/move', 'POST /p/migry/uses/move']);
-  assert.deepEqual(out, ['uses rows (migry): 2 module(s) moved to plain rows, 40 row(s) written; 1 module(s) still held as sets',
-    'uses rows (migry): the uses are plain rows (3 module(s), 61 row(s)); the set tables are dropped']);
+  assert.equal(convertStore(ctx), 0);
+  assert.equal(convertStore(ctx), 0);
+  assert.deepEqual(asked, ['POST /p/migry/convert', 'POST /p/migry/convert']);
+  assert.deepEqual(out, ['the migry store is converting: no log; its uses being moved to rows (2 module(s) moved, 1 left). It goes on by itself; run state convert again to see where it stands',
+    'the migry store is converted: no log, the uses as plain rows, the notices as notice rows']);
 });

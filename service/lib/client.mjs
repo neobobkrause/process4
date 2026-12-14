@@ -19,11 +19,7 @@ function api(call, product) {
     buildPlan: (o = {}) => call('GET', `/p/${product}/build-plan${qs(o)}`),
     ledger: (o = {}) => call('GET', `/p/${product}/ledger${qs(o)}`),
     depends: (module, o = {}) => call('GET', `/p/${product}/depends${qs({ module, ...o })}`),
-    happened: (o = {}) => call('GET', `/p/${product}/happened${qs(o)}`),
     // PR 10: the versioning window's change-questions
-    why: (module, o = {}) => call('GET', `/p/${product}/why${qs({ module, ...o })}`),
-    moved: (o = {}) => call('GET', `/p/${product}/moved${qs(o)}`),
-    told: (pr, o = {}) => call('GET', `/p/${product}/told${qs({ pr, ...o })}`),
     // which modules have uses, and on which lines
     uses: () => call('GET', `/p/${product}/uses`),
     // one job's notices as the store counts them ({ pr }): noticereasons.mjs jobNoticesQuery

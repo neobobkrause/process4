@@ -1,9 +1,9 @@
-// Interface records and the preflight at a push (the owner's choice A of 9 Dec 2026; design part 2 §10, rule 6; preflight.mjs,
-// ifacestore.mjs, notice/iface.mjs, service/src/iface.mjs). A job's push says whom its change would tell, from its module's
-// record at the head and the tranche tip's: the store's where the same version made it from the same files, else worked out
-// from the code and sent; notify sends each changed module's record after the merge; a record holds only its module's facts,
-// so a provider's change since it was made is not taken for the job's; and the preflight prints only, every failure of it
-// a note. The fake service (usesservice.mjs) folds through the service's own reducer and keeps the records as the worker does.
+// Interface records and the preflight at a push (design part 2 §10, rule 6; preflight.mjs, ifacestore.mjs, notice/iface.mjs,
+// service/src/iface.mjs). A job's push says whom its change would tell, from its module's record at the head and its current
+// one: the store's (its last merge's), else worked out from the tip's code and put as current; the head's is put as the
+// branch's, which the merge makes current; a record holds only its module's facts, so a provider's change since it was made is
+// not taken for the job's; and the preflight prints only, every failure of it a note. The fake service (usesservice.mjs) keeps
+// the records as the worker does.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +12,6 @@ import { test } from 'node:test';
 import { push } from '../lib/commands.mjs';
 import { sendRows } from '../lib/usesstore.mjs';
 import { loadConfig } from '../lib/config.mjs';
-import { notifyCmd } from '../lib/notify.mjs';
 import { sendMergedUses } from '../lib/usescmd.mjs';
 import { moduleDigest } from '../lib/ifacestore.mjs';
 import { MEANS_FILES, decodeRecord, encodeRecord, interfaceRecord, meansVersion } from '../lib/notice/iface.mjs';
@@ -29,7 +28,6 @@ import { commit, config, converted, ctxFor, fakeGitHub, makeRepo } from './helpe
 import { withUsesFiles } from './usesfiles.mjs';
 import { memoryStore } from './usesservice.mjs';
 
-process.env.P4_SPOOL_DIR = mkdtempSync(join(tmpdir(), 'p4-preflight-spool-'));
 
 const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
 const READER = { language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } };
@@ -84,7 +82,7 @@ function migrated() {
   return { root, svc };
 }
 const fresh = (x) => { const gh = fakeGitHub(); return ctxFor(x.root, gh, x.svc ? { serviceCall: x.svc.call } : {}); };
-const records = (svc, from = 0) => svc.posted.slice(from).filter((e) => e.kind === 'iface.record');
+const records = (svc, from = 0) => svc.posted.slice(from).filter((e) => e.route === '/iface/put').map((e) => [e.body.module, e.body.line]);
 const flight = (out) => out.filter((l) => /^ {2}|^pre-flight|^note: (the store|the pre-flight)/.test(l)).join('\n');
 
 test('push: the preflight says which items of the job\'s module change and whom they would tell; the tip\'s record worked out once, then read from the store', (t) => {
@@ -99,21 +97,17 @@ test('push: the preflight says which items of the job\'s module change and whom 
   assert.match(first, new RegExp(`^pre-flight of dates against tranche at ${tip.slice(0, 10)} \\([\\d.]+ s; the tip's side from the code\\): what its merge would tell, at most; the merge decides, and nothing is refused$`, 'm'));
   assert.match(first, /^ {2}formatDay: cannot stand in$/m);
   assert.match(first, /^ {2}would tell, by the items they use \(1\): report \(formatDay\)$/m, 'report uses formatDay; orders, which uses parseDay alone, is not named');
-  // the tip's record, worked out from the code, is sent for the job's later pushes
-  const sent = records(x.svc, n);
-  assert.equal(sent.length, 1);
-  assert.deepEqual([sent[0].body.module, sent[0].body.commit, sent[0].body.digest, sent[0].body.means_version], ['dates', tip, moduleDigest(x.root, tip, 'dates'), meansVersion()]);
-  assert.ok(sent[0].body.bytes > 0 && sent[0].body.bytes === JSON.stringify(sent[0].body.record).length);
-  assert.ok(x.svc.s.iface.dates.length === 1);
-  // pushed again: the tip has not moved, so its record is the store's, and nothing more is sent
+  // the tip's record, worked out from the code, is put as dates' current one; the head's as the branch's
+  assert.deepEqual(records(x.svc, n), [['dates', ''], ['dates', 'job/dates.2']]);
+  // pushed again: the current record is the store's; the branch's is put again
   commit(x.root, { 'src/dates/index.mjs': `${DATES({ sep: true })}// again\n` });
   n = x.svc.posted.length;
   const b = fresh(x);
   assert.equal(push(b.ctx, { _: [] }), 0);
   assert.match(flight(b.out), /the tip's side from the store\)/);
   assert.match(flight(b.out), /^ {2}formatDay: cannot stand in$/m);
-  assert.deepEqual(records(x.svc, n), []);
-  assert.ok(x.svc.reads.some((r) => r.startsWith('GET /iface?module=dates&digest=')));
+  assert.deepEqual(records(x.svc, n), [['dates', 'job/dates.2']]);
+  assert.ok(x.svc.reads.some((r) => r.startsWith('GET /iface?module=dates')));
   // what the preflight took here, worked out from the code and read from the store (its own line says)
   const took = (out) => /^pre-flight of dates .*\(([\d.]+) s;/m.exec(flight(out))?.[1];
   t.diagnostic(`pre-flight of a small module: ${took(a.out)} s with the tip's side worked out, ${took(b.out)} s with it read from the store`);
@@ -136,7 +130,7 @@ test('a record holds only its module\'s facts: a provider\'s change since the ti
   assert.match(flight(a.out), /the tip's side from the code\)/);
   assert.match(flight(a.out), /^ {2}no item of orders changes$/m);
   // the record names dates' Day, and its bound lines, by reference
-  const held = decodeRecord(JSON.parse(x.svc.q("SELECT record FROM iface_records WHERE module = 'orders'").at(-1).record));
+  const held = decodeRecord(JSON.parse(x.svc.q("SELECT record FROM iface WHERE module = 'orders' AND line = ''")[0].record));
   assert.deepEqual(held.orderDay.handsBack, { k: 'named', name: 'dates.Day' });
   assert.deepEqual(held.orderDay.bounds, ['the bound lines of dates.Day']);
   // a dates job narrows Day's bound and merges into the tranche: orders' files are as they were, so its record still stands
@@ -156,31 +150,22 @@ test('a record holds only its module\'s facts: a provider\'s change since the ti
   assert.equal(push(b.ctx, { _: [] }), 0);
   assert.match(flight(b.out), /the tip's side from the store\)/);
   assert.match(flight(b.out), /^ {2}no item of orders changes$/m);
-  assert.deepEqual(records(x.svc, n), []);
+  assert.deepEqual(records(x.svc, n), [['orders', 'job/orders.4']]);
   git(['checkout', '-q', 'main'], { cwd: x.root });
 });
 
-test('notify sends each changed module\'s record after the merge, which a later job\'s preflight reads; the store keeps two of a module, the older\'s row deleted', () => {
+test('the merge makes the branch\'s record the module\'s current one, which a later job\'s preflight reads; a module keeps one current record', () => {
   const x = migrated();
-  const merge = (branch, files, n) => {
-    git(['checkout', '-q', '-b', branch, 'tranche'], { cwd: x.root });
-    commit(x.root, files);
-    const head = git(['rev-parse', 'HEAD'], { cwd: x.root });
-    git(['checkout', '-q', 'tranche'], { cwd: x.root });
-    git(['merge', '-q', '--no-ff', '-m', `Merge ${branch}`, branch], { cwd: x.root });
-    const sha = git(['rev-parse', 'HEAD'], { cwd: x.root });
-    git(['push', '-q', 'origin', 'tranche'], { cwd: x.root });
-    git(['checkout', '-q', 'main'], { cwd: x.root });
-    sendMergedUses(fresh(x).ctx, { branch, pr: n, commit: sha, head });
-    const gh = fakeGitHub(); converted(gh, MODULES);
-    gh.s.prs.push({ number: n, state: 'closed', merged_at: '2026-11-20T10:00:00Z', merge_commit_sha: sha, head: { ref: branch, sha: head }, base: { ref: 'tranche' } });
-    const { ctx, out } = ctxFor(x.root, gh, { serviceCall: x.svc.call });
-    const from = x.svc.posted.length;
-    assert.equal(notifyCmd(ctx, n), 0);
-    return { sha, out, sent: records(x.svc, from) };
-  };
-  const m1 = merge('job/dates.7', { 'src/dates/index.mjs': DATES({ bound: '1 to 30' }) }, 7);
-  assert.deepEqual(m1.sent.map((e) => [e.body.module, e.body.commit, e.body.digest]), [['dates', m1.sha, moduleDigest(x.root, m1.sha, 'dates')]]);
+  git(['checkout', '-q', '-b', 'job/dates.7', 'tranche'], { cwd: x.root });
+  commit(x.root, { 'src/dates/index.mjs': DATES({ bound: '1 to 30' }) });
+  assert.equal(push(fresh(x).ctx, { _: [] }), 0);
+  git(['checkout', '-q', 'tranche'], { cwd: x.root });
+  git(['merge', '-q', '--no-ff', '-m', 'Merge job/dates.7', 'job/dates.7'], { cwd: x.root });
+  git(['push', '-q', 'origin', 'tranche'], { cwd: x.root });
+  git(['checkout', '-q', 'main'], { cwd: x.root });
+  x.svc.call(null, P('events'), { method: 'POST', body: { key: 'import:job.opened:7', kind: 'job.opened', body: { pr: 7, module: 'dates' } } });
+  x.svc.call(null, P('merge'), { method: 'POST', body: { key: 'merge.recorded:7:dates', pr: 7, module: 'dates', line: 'job/dates.7', notices: [] } });
+  assert.deepEqual(x.svc.q("SELECT line FROM iface WHERE module = 'dates'").map((r) => r.line), ['']);
   // a later dates job's preflight reads that record: nothing is worked out from the tip's code
   git(['checkout', '-q', '-b', 'job/dates.8', 'tranche'], { cwd: x.root });
   commit(x.root, { 'src/dates/index.mjs': DATES({ bound: '1 to 30', sep: true }) });
@@ -188,29 +173,25 @@ test('notify sends each changed module\'s record after the merge, which a later 
   const from = x.svc.posted.length;
   assert.equal(push(a.ctx, { _: [] }), 0);
   assert.match(flight(a.out), /the tip's side from the store\)/);
-  assert.deepEqual(records(x.svc, from), []);
+  assert.match(flight(a.out), /^ {2}formatDay: cannot stand in$/m);
+  assert.doesNotMatch(flight(a.out), /parseDay/, 'the bound merged before is no change of this job');
+  assert.deepEqual(records(x.svc, from), [['dates', 'job/dates.8']]);
+  // its close: its branch's record goes
+  x.svc.call(null, P('uses/close'), { method: 'POST', body: { line: 'job/dates.8' } });
+  assert.deepEqual(x.svc.q("SELECT line FROM iface WHERE module = 'dates'").map((r) => r.line), ['']);
   git(['checkout', '-q', 'main'], { cwd: x.root });
-  // two more merges of dates: the store keeps the newest two records, the oldest one's row deleted
-  const m2 = merge('job/dates.9', { 'src/dates/index.mjs': DATES({ bound: '1 to 29' }) }, 9);
-  merge('job/dates.10', { 'src/dates/index.mjs': DATES({ bound: '1 to 28' }) }, 10);
-  assert.deepEqual(x.svc.s.iface.dates.map((e) => e.commit), [m2.sha, git(['rev-parse', 'tranche'], { cwd: x.root })]);
-  assert.equal(x.svc.q("SELECT COUNT(*) AS n FROM iface_records WHERE module = 'dates'")[0].n, 2);
-  assert.equal(x.svc.call(null, `${P('iface')}?module=dates&digest=${moduleDigest(x.root, m1.sha, 'dates')}&means_version=${meansVersion()}&reader=${encodeURIComponent(m1.sent[0].body.reader)}`).none, true);
 });
 
 test('the preflight prints only: a store that cannot be asked, or does not take the record, is a note and the push stands', () => {
   const x = migrated();
   git(['checkout', '-q', '-b', 'job/dates.2', 'tranche'], { cwd: x.root });
   commit(x.root, { 'src/dates/index.mjs': DATES({ sep: true }) });
-  x.svc.o.noIface = true;
-  x.svc.o.refuseKinds = ['iface.record'];
-  const a = fresh(x);
+  const call = (cfg, path, o = {}) => { if (/\/iface/.test(path)) { const e = new Error('the state service answered 404: no such route'); e.status = 404; throw e; } return x.svc.call(cfg, path, o); };
+  const a = ctxFor(x.root, fakeGitHub(), { serviceCall: call });
   assert.equal(push(a.ctx, { _: [] }), 0);
   const said = flight(a.out);
   assert.match(said, /^note: the store could not be asked for dates's interface record \(.*\); worked out from the code$/m);
-  assert.match(said, /^note: the store did not take the interface record of dates at [0-9a-f]{10} \(.*\); it is a cache, worked out again from the code where it is needed$/m);
-  assert.match(said, /^ {2}formatDay: cannot stand in$/m);
-  assert.equal(x.svc.s.iface, undefined);
+  assert.match(said, /^note: the pre-flight of dates could not be made \(.*\); the push stands$/m);
   git(['checkout', '-q', 'main'], { cwd: x.root });
 });
 

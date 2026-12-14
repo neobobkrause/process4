@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { merge } from '../lib/commands.mjs';
-import { config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { config, ctxFor, fakeGitHub, makeRepo, productFiles, noticeRoutes } from './helpers.mjs';
 
 const STATE = { state: { url: 'https://svc.example', product: 'proddy' } };
 const serviceFiles = () => ({ ...productFiles(), 'process.json': config(STATE) });
@@ -17,6 +17,7 @@ function fakeService({ records = { 'standing-notes': { data: { notes: [] }, word
     if (method === 'GET' && /\/records(\?|$)/.test(path)) return records;
     if (method === 'GET' && /\/merge-queue(\?|$)/.test(path)) return queue;
     if (method === 'POST' && /\/events$/.test(path)) { posted.push(body); return { seq: posted.length, at: '2026-12-01T00:00:00Z', duplicate: false }; }
+    { const a = noticeRoutes(method, path, body, typeof posted === 'undefined' ? [] : posted); if (a !== undefined) return a; }
     throw new Error(`fake service: no ${method} ${path}`);
   };
   return { call, posted };
@@ -26,24 +27,18 @@ function jobPR(gh) {
   return gh.createPR('o/product', { head: 'job/orders.1', base: 'tranche', draft: false });
 }
 
-test('merge on the service backend merges when the view says "merges", and mirrors job.merged', () => {
+test('merge on the service backend merges when the view says "merges", and records the merge with its notice in one request', () => {
   const gh = fakeGitHub();
   const pr = jobPR(gh);
   const svc = fakeService({ queue: { ready: [{ pr: pr.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] } });
   const { ctx, out } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
   assert.equal(merge(ctx, pr.number), 0);
   assert.ok(gh.s.calls.some((c) => c[0] === 'merge' && c[1] === pr.number), 'the pull request was merged');
-  // v8: the live mirror sends the canonical shared fact job.merged {pr} (byte-identical to the import/reconcile send, so it
-  // collapses on the shared key) plus the merging session on its own separate key job.mergedby {pr, by}.
-  const merged = svc.posted.find((e) => e.kind === 'job.merged');
-  assert.ok(merged, 'job.merged was mirrored');
-  assert.deepEqual(merged.body, { pr: pr.number });
-  assert.equal(merged.key, `import:job.merged:${pr.number}`);
-  const mergedby = svc.posted.find((e) => e.kind === 'job.mergedby');
-  assert.ok(mergedby, 'job.mergedby was mirrored on its own key');
-  assert.equal(mergedby.key, `import:job.mergedby:${pr.number}`);
-  assert.equal(mergedby.body.pr, pr.number);
-  assert.ok('by' in mergedby.body);
+  // the merge, its job's rows made current and its notices: one request (POST /merge), and no other merge fact
+  const merged = svc.posted.filter((e) => e.kind === 'merge.recorded');
+  assert.equal(merged.length, 1);
+  assert.deepEqual([merged[0].key, merged[0].body.pr, merged[0].body.module, merged[0].line], [`merge.recorded:${pr.number}:orders`, pr.number, 'orders', 'job/orders.1']);
+  assert.ok(!svc.posted.some((e) => ['job.merged', 'job.mergedby'].includes(e.kind)));
   assert.match(out.join('\n'), /merged pull request/);
 });
 

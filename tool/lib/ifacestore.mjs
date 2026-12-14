@@ -1,18 +1,14 @@
-// Interface records in the store (design part 2 §10, rule 6; notice/iface.mjs for what a record is; service/src/iface.mjs for
-// how the store keeps them). A record is named by its module and `digest`, the content of the module's own files it was made
-// from, and by the version that made it (`means_version` and the reader); the store answers one only where all three are the
-// ones asked for. A record is a cache the tool can always work out again (PROCESS's ruling (3), 9 Dec 2026): one the store
-// does not take, or cannot be asked for, is a printed note, never a failure of the command (decision 6 covers build facts).
+// Interface records in the store (the owner's design: worked out from the code, a branch's at each push, the module's current
+// one at its merge; service/src/iface.mjs): read and put by module and line. And the digest of a module's own files at a
+// commit, read from git alone (the push's preflight: whether a branch changes a module's files at all).
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { loadConfig } from './config.mjs';
 import { owner } from './notice/model.mjs';
-import { decodeRecord, encodeRecord, meansVersion, recordReader } from './notice/iface.mjs';
-import { base, serviceSend, serviceView } from './stateservice.mjs';
+import { decodeRecord, encodeRecord } from './notice/iface.mjs';
+import { base, notRecorded, serviceView, syncCall } from './stateservice.mjs';
 import { git, NO_TOKENS } from './util.mjs';
 
-/** A record larger than this (its JSON) is not sent: one event takes at most 256 KB. */
-export const IFACE_MAX = 200 * 1024;
 
 const sha = (x) => createHash('sha256').update(x).digest('hex');
 
@@ -81,13 +77,13 @@ export const moduleDigest = (root, commit, module, o) => moduleDigests(root, com
 const call = (ctx) => ({ call: ctx.serviceCall });
 
 /**
- * The store's record of `module` made from `digest` by this tool's means version and reader, as items (decodeRecord), or
- * null where it holds none; { error } where the store could not be asked.
+ * The store's interface record of `module` on `line` ('' its current one, made at its last merge; a job's branch, its last
+ * push's), as items (decodeRecord), or null where it holds none; { error } where the store could not be asked.
  */
-export function readRecord(ctx, cfg, module, digest) {
-  if (!base(cfg).url || !digest) return null;
+export function readRecord(ctx, cfg, module, line = '') {
+  if (!base(cfg).url) return null;
   try {
-    const r = serviceView(cfg, 'iface', { module, digest, means_version: meansVersion(), reader: recordReader() }, call(ctx));
+    const r = serviceView(cfg, 'iface', { module, ...(line ? { line } : {}) }, call(ctx));
     return r?.record ? decodeRecord(r.record) : null;
   } catch (e) {
     return { error: String(e?.message || e).slice(0, 200) };
@@ -95,24 +91,16 @@ export function readRecord(ctx, cfg, module, digest) {
 }
 
 /**
- * Sends a record (items, as interfaceRecord made them, or `record` already written by encodeRecord) of `module` at `commit`,
- * its files' `digest`, to the store, where one is configured. Answers { sent, bytes } or { skipped: why }; prints a note where the store does not take it.
+ * Puts the interface record of `module` (items, as interfaceRecord made them) on `line` in the store (POST /iface/put): a job's
+ * branch at its push (it becomes the module's current one at its merge), or the current one where the store held none. Not
+ * recorded, the command fails.
  */
-export function sendRecord(ctx, cfg, { module, digest, commit, items = null, record: given = null }) {
-  if (!base(cfg).url || !digest) return { skipped: 'no store' };
-  const record = given ?? encodeRecord(items);
-  const bytes = JSON.stringify(record).length;
-  if (bytes > IFACE_MAX) {
-    ctx.log(`note: the interface record of ${module} is ${bytes} bytes, more than the store keeps (${IFACE_MAX}); it is worked out from the code where it is needed`);
-    return { skipped: 'too large', bytes };
-  }
-  const body = { module, digest, means_version: meansVersion(), reader: recordReader(), commit, bytes, record };
-  const key = `iface.record:${module}:${sha(JSON.stringify([module, digest, body.means_version, body.reader, commit])).slice(0, 32)}`;
+export function putRecord(ctx, cfg, { module, line = '', items }) {
+  const { url, product } = base(cfg);
+  if (!url) return null;
   try {
-    serviceSend(cfg, { key, kind: 'iface.record', body }, call(ctx));
-    return { sent: true, bytes };
+    return (ctx.serviceCall || syncCall)(cfg, `/p/${product}/iface/put`, { method: 'POST', body: { module, line, record: encodeRecord(items) } });
   } catch (e) {
-    ctx.log(`note: the store did not take the interface record of ${module} at ${commit.slice(0, 10)} (${String(e?.message || e).slice(0, 200)}); it is a cache, worked out again from the code where it is needed`);
-    return { skipped: 'not taken', bytes };
+    throw notRecorded(`the interface record of ${module}${line ? ` on ${line}` : ''}`, e);
   }
 }

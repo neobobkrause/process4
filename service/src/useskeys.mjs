@@ -6,17 +6,17 @@
 // what the line sees (the current rows with the line's own over them); a line row equal to the current one is not kept, and a
 // use the job ended is a line row with no data. The merge makes the line's rows the current ones, by key, and deletes them; a
 // close deletes them. `use_names` is the lookup by provider and item over the current rows (rowNames: each module a row
-// names, with the item where it names one); `use_held` says which modules have uses on each line, and how many rows. An entry
-// whose text is longer than a row holds (ROW_TEXT) is kept in numbered part rows under its key (`part` 0, 1, ...); one sent in
-// pieces (a request holds at most ~1.8 MB) waits under its line's staging line until its last piece comes.
+// names, with the item where it names one); which modules have uses on a line is read from the rows' own key. An entry whose
+// text is longer than a row holds (ROW_TEXT) is kept in numbered part rows under its key (`part` 0, 1, ...); one sent in
+// pieces (a request holds at most ~1.8 MB) waits under its line's staging line until its last piece comes, and what an
+// abandoned send left there goes at the module's next put on that line.
 // Written against one query function `q(sql, ...params)`, so the object's SQL and node:sqlite (the tool's tests) run it alike.
 import { cutText, digest, entryKey, rowNames } from './usesrows.mjs';
-import { DROPPED_KIND, unnamed } from './usestable.mjs';
 
+// (an older object's use_rows has a `provider` column too, which nothing writes or reads now)
 export const USE_TABLES = [
-  'CREATE TABLE IF NOT EXISTS use_rows (module TEXT NOT NULL, line TEXT NOT NULL, key TEXT NOT NULL, part INTEGER NOT NULL, kind TEXT NOT NULL, provider TEXT, data TEXT, PRIMARY KEY (module, line, key, part)) WITHOUT ROWID',
+  'CREATE TABLE IF NOT EXISTS use_rows (module TEXT NOT NULL, line TEXT NOT NULL, key TEXT NOT NULL, part INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT, PRIMARY KEY (module, line, key, part)) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS use_names (name TEXT NOT NULL, item TEXT NOT NULL, module TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (name, item, module, key)) WITHOUT ROWID',
-  'CREATE TABLE IF NOT EXISTS use_held (line TEXT NOT NULL, module TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (line, module)) WITHOUT ROWID',
 ];
 export function useTablesInit(q) { for (const ddl of USE_TABLES) q(ddl); }
 
@@ -46,18 +46,31 @@ export const ROW_TEXT = 600 * 1024;
 // the line a piece of an entry sent in pieces waits under, until its last piece comes
 const staging = (line) => `${line}\u0001`;
 
-// An entry on a line: { kind, provider, data } (data its whole text, or null where the line ends the use), or undefined.
+// An entry on a line: { kind, data } (data its whole text, or null where the line ends the use), or undefined.
 function readData(q, module, line, key) {
-  const rows = q('SELECT part, kind, provider, data FROM use_rows WHERE module = ? AND line = ? AND key = ? ORDER BY part', module, line, key);
+  const rows = q('SELECT part, kind, data FROM use_rows WHERE module = ? AND line = ? AND key = ? ORDER BY part', module, line, key);
   if (!rows.length) return undefined;
-  return { kind: rows[0].kind, provider: rows[0].provider, data: rows[0].data == null ? null : rows.map((r) => r.data).join('') };
+  return { kind: rows[0].kind, data: rows[0].data == null ? null : rows.map((r) => r.data).join('') };
 }
 
 // An entry written on a line, its text in parts of ROW_TEXT where it is longer.
-function writeData(q, module, line, key, kind, provider, data) {
+function writeData(q, module, line, key, kind, data) {
   q('DELETE FROM use_rows WHERE module = ? AND line = ? AND key = ?', module, line, key);
   const parts = data == null ? [null] : cutText(data, ROW_TEXT);
-  parts.forEach((d, i) => q('INSERT INTO use_rows (module, line, key, part, kind, provider, data) VALUES (?, ?, ?, ?, ?, ?, ?)', module, line, key, i, kind, provider, d));
+  parts.forEach((d, i) => q('INSERT INTO use_rows (module, line, key, part, kind, data) VALUES (?, ?, ?, ?, ?, ?)', module, line, key, i, kind, d));
+}
+
+// The modules with rows, read from the key a module at a time (each the first after the last), and whether one has rows on a
+// line ('' the current rows; a staging line is no line of its own).
+function* rowModules(q) {
+  for (let m = q('SELECT module FROM use_rows ORDER BY module LIMIT 1')[0]?.module; m != null; m = q('SELECT module FROM use_rows WHERE module > ? ORDER BY module LIMIT 1', m)[0]?.module) yield m;
+}
+const hasRows = (q, module, line) => q('SELECT 1 AS x FROM use_rows WHERE module = ? AND line = ? LIMIT 1', module, line).length > 0;
+// A module whose uses name nothing still has its uses known: one row with the empty key says so (kind 'none'), on a line
+// where it has no other row; no read of entries reads it (each reads keys after '').
+function mark(q, module, line) {
+  if (q("SELECT 1 AS x FROM use_rows WHERE module = ? AND line = ? AND key <> '' LIMIT 1", module, line).length) q("DELETE FROM use_rows WHERE module = ? AND line = ? AND key = ''", module, line);
+  else q("INSERT OR REPLACE INTO use_rows (module, line, key, part, kind, data) VALUES (?, ?, '', 0, 'none', NULL)", module, line);
 }
 
 const dropData = (q, module, line, key) => q('DELETE FROM use_rows WHERE module = ? AND line = ? AND key = ?', module, line, key);
@@ -78,7 +91,7 @@ function putCurrent(q, module, key, kind, data) {
   if (had) putNames(q, module, key, had.kind, JSON.parse(had.data), false);
   if (data == null) { if (had) dropData(q, module, '', key); return had ? 1 : 0; }
   const v = JSON.parse(data);
-  writeData(q, module, '', key, kind, providerOf(v), data);
+  writeData(q, module, '', key, kind, data);
   putNames(q, module, key, kind, v, true);
   return 1;
 }
@@ -92,13 +105,8 @@ function putLine(q, module, line, key, kind, data) {
     return had ? 1 : 0;
   }
   if (had && had.data === data) return 0;
-  writeData(q, module, line, key, data == null ? cur.kind : kind, data == null ? cur.provider : providerOf(JSON.parse(data)), data);
+  writeData(q, module, line, key, data == null ? cur.kind : kind, data);
   return 1;
-}
-
-function recount(q, module, line) {
-  const n = q('SELECT COUNT(*) AS n FROM use_rows WHERE module = ? AND line = ? AND part = 0', module, line)[0].n;
-  q('INSERT INTO use_held (line, module, n) VALUES (?, ?, ?) ON CONFLICT (line, module) DO UPDATE SET n = excluded.n', line, module, n);
 }
 
 /**
@@ -119,7 +127,7 @@ export function usesPut(q, { module, line, put = [], del = [] } = {}) {
       if (!Number.isInteger(r.piece) || !Number.isInteger(r.of) || r.piece < 0 || r.piece >= r.of || typeof r.text !== 'string') refuse('a piece is { key, k, piece, of, text }');
       // an entry's first piece clears whatever an earlier send left of it, so a send begun again starts clean
       if (r.piece === 0) dropData(q, module, staging(l), r.key);
-      if (r.piece < r.of - 1) { q('INSERT OR REPLACE INTO use_rows (module, line, key, part, kind, provider, data) VALUES (?, ?, ?, ?, ?, NULL, ?)', module, staging(l), r.key, r.piece, r.k, r.text); continue; }
+      if (r.piece < r.of - 1) { q('INSERT OR REPLACE INTO use_rows (module, line, key, part, kind, data) VALUES (?, ?, ?, ?, ?, ?)', module, staging(l), r.key, r.piece, r.k, r.text); continue; }
       const had = q('SELECT data FROM use_rows WHERE module = ? AND line = ? AND key = ? ORDER BY part', module, staging(l), r.key);
       // a last piece sent again once the store took the entry (its answer lost): nothing is held of it, and it is done
       if (!had.length) continue;
@@ -136,7 +144,10 @@ export function usesPut(q, { module, line, put = [], del = [] } = {}) {
     if (q("SELECT 1 AS x FROM use_rows WHERE module = ? AND line = '' AND key = ? AND part = 0", module, key).length) written += putLine(q, module, l, key, null, null);
     else if (q('SELECT 1 AS x FROM use_rows WHERE module = ? AND line = ? AND key = ? AND part = 0', module, l, key).length) { dropData(q, module, l, key); written += 1; }
   }
-  recount(q, module, l);
+  // what an earlier send left waiting of an entry this put does not go on with (a send abandoned) goes: an entry's pieces are
+  // sent one after another, so one still on its way is named in this put
+  q('DELETE FROM use_rows WHERE module = ? AND line = ? AND key NOT IN (SELECT value FROM json_each(?))', module, staging(l), JSON.stringify(put.filter((r) => r?.of != null).map((r) => r.key)));
+  mark(q, module, l);
   return { written };
 }
 
@@ -144,14 +155,13 @@ export function usesPut(q, { module, line, put = [], del = [] } = {}) {
 export function usesMerge(q, { line } = {}) {
   const l = lineOf(line);
   if (!l) refuse('name the line (the merged branch)');
-  const modules = q('SELECT module FROM use_held WHERE line = ?', l).map((r) => r.module);
+  const modules = [...rowModules(q)].filter((m) => hasRows(q, m, l) || hasRows(q, m, staging(l)));
   let written = 0;
   for (const module of modules) {
-    for (const { key } of q('SELECT key FROM use_rows WHERE module = ? AND line = ? AND part = 0', module, l)) { const r = readData(q, module, l, key); written += putCurrent(q, module, key, r.kind, r.data); }
+    for (const { key } of q("SELECT key FROM use_rows WHERE module = ? AND line = ? AND part = 0 AND key <> ''", module, l)) { const r = readData(q, module, l, key); written += putCurrent(q, module, key, r.kind, r.data); }
     for (const x of [l, staging(l)]) q('DELETE FROM use_rows WHERE module = ? AND line = ?', module, x);
-    recount(q, module, '');
+    mark(q, module, '');
   }
-  q('DELETE FROM use_held WHERE line = ?', l);
   return { modules, written };
 }
 
@@ -159,19 +169,24 @@ export function usesMerge(q, { line } = {}) {
 export function usesClose(q, { line } = {}) {
   const l = lineOf(line);
   if (!l) refuse('name the line (the closed branch)');
-  const modules = q('SELECT module FROM use_held WHERE line = ?', l).map((r) => r.module);
+  const modules = [...rowModules(q)].filter((m) => hasRows(q, m, l) || hasRows(q, m, staging(l)));
   for (const module of modules) for (const x of [l, staging(l)]) q('DELETE FROM use_rows WHERE module = ? AND line = ?', module, x);
-  q('DELETE FROM use_held WHERE line = ?', l);
   return { modules };
 }
 
 // ---- reads ----
 
-/** Which modules have uses: { modules: module -> rows (current), lines: line -> { module -> rows } }. */
+/**
+ * Which modules have uses: { modules: module -> 1 (it has current rows), lines: line -> { module -> 1 } }, read from the rows'
+ * key a module and a line at a time (no count is kept).
+ */
 export function usesHeld(q) {
   const modules = {}; const lines = {};
-  for (const r of q('SELECT line, module, n FROM use_held ORDER BY line, module')) {
-    if (r.line) (lines[r.line] ||= {})[r.module] = r.n; else modules[r.module] = r.n;
+  for (const m of rowModules(q)) {
+    for (let l = q('SELECT line FROM use_rows WHERE module = ? ORDER BY line LIMIT 1', m)[0]?.line; l != null; l = q('SELECT line FROM use_rows WHERE module = ? AND line > ? ORDER BY line LIMIT 1', m, l)[0]?.line) {
+      if (l.endsWith('\u0001')) continue;
+      if (l) (lines[l] ||= {})[m] = 1; else modules[m] = 1;
+    }
   }
   return { modules, lines };
 }
@@ -181,11 +196,11 @@ export function usesHeld(q) {
 // read a row at a time until they reach `budget` characters (one row at least), the rest left to the next read.
 function viewOf(q, module, line, after, n, data = true, budget = Infinity) {
   const rows = line
-    ? q(`SELECT key, ? AS src, kind, provider, data IS NULL AS gone FROM use_rows WHERE module = ? AND line = ? AND key > ? AND part = 0
-        UNION ALL SELECT c.key, '' AS src, c.kind, c.provider, 0 AS gone FROM use_rows c WHERE c.module = ? AND c.line = '' AND c.key > ? AND c.part = 0
+    ? q(`SELECT key, ? AS src, kind, data IS NULL AS gone FROM use_rows WHERE module = ? AND line = ? AND key > ? AND part = 0
+        UNION ALL SELECT c.key, '' AS src, c.kind, 0 AS gone FROM use_rows c WHERE c.module = ? AND c.line = '' AND c.key > ? AND c.part = 0
           AND NOT EXISTS (SELECT 1 FROM use_rows l WHERE l.module = c.module AND l.line = ? AND l.key = c.key)
         ORDER BY 1 LIMIT ?`, line, module, line, after, module, after, line, n)
-    : q(`SELECT key, '' AS src, kind, provider, data IS NULL AS gone FROM use_rows WHERE module = ? AND line = '' AND key > ? AND part = 0 ORDER BY key LIMIT ?`, module, after, n);
+    : q(`SELECT key, '' AS src, kind, data IS NULL AS gone FROM use_rows WHERE module = ? AND line = '' AND key > ? AND part = 0 ORDER BY key LIMIT ?`, module, after, n);
   if (!data) return { rows: rows.filter((r) => !r.gone), last: rows.length ? rows[rows.length - 1].key : null, more: rows.length === n };
   const out = []; let used = 0; let last = null;
   for (const r of rows) {
@@ -198,7 +213,7 @@ function viewOf(q, module, line, after, n, data = true, budget = Infinity) {
   return { rows: out, last, more: rows.length === n };
 }
 
-const heldOn = (q, module, line) => q('SELECT line FROM use_held WHERE module = ? AND line IN (?, ?)', module, '', line).length > 0;
+const heldOn = (q, module, line) => hasRows(q, module, '') || (!!line && hasRows(q, module, line));
 
 /**
  * Named modules' rows as `line` sees them (`GET /uses/of`), a page at a time: { rows: [{ module, key, k, v }], none (the
@@ -311,9 +326,10 @@ export function usesModuleOld(q, { modules, after, cap, ids, branch } = {}) {
     for (let from = ''; ;) { const v = viewOf(q, m, l, from, 4096, false); meta.push(...v.rows); if (!v.more) break; from = v.last; }
     const lists = { uses: 0, outside: 0, orderFaults: 0, copies: 0, packages: 0 };
     for (const r of meta) lists[LIST_OF[r.kind]] += 1;
-    const providers = [...new Set(meta.filter((r) => r.kind === 'use' || r.kind === 'mock').map((r) => r.provider).filter(Boolean))].sort();
+    // (the providers read from each use's own text)
+    const providers = [...new Set(meta.filter((r) => r.kind === 'use' || r.kind === 'mock').map((r) => providerOf(JSON.parse(readData(q, m, r.src, r.key).data))).filter(Boolean))].sort();
     metas[m] = meta;
-    sets[m] = { set: 'rows', complete: true, rows: meta.length, head: { keys: OLD_KEYS, values: { module: m, providers }, lists }, ...(l ? { of: q('SELECT 1 AS x FROM use_held WHERE module = ? AND line = ?', m, l).length ? 'branch' : 'current' } : {}) };
+    sets[m] = { set: 'rows', complete: true, rows: meta.length, head: { keys: OLD_KEYS, values: { module: m, providers }, lists }, ...(l ? { of: hasRows(q, m, l) ? 'branch' : 'current' } : {}) };
   }
   const have = ms.filter((m) => sets[m]);
   const start = /^m(\d+)\.(\d+)$/.exec(String(after ?? ''));
@@ -338,6 +354,11 @@ export function usesModuleOld(q, { modules, after, cap, ids, branch } = {}) {
 // ---- ARCH's step: each module's current set turned into plain rows, and the set tables dropped ----
 
 const SET_TABLES = ['uses_rows', 'uses_names', 'uses_heads', 'uses_current', 'uses_gone'];
+// the rows a set held that the move does not keep: the takes-in rows (the owner's "Decision: stop storing takes-in records",
+// 9 Dec 2026), and places outside the standard that name no module (the owner's ruling, 14 Dec 2026: such a place tells no one)
+const DROPPED_KIND = 'takes-in';
+const unnamed = (row) => row?.k === 'outside' && !!row.v && typeof row.v === 'object' && !row.v.relabels
+  && (!Array.isArray(row.v.mayRefer) || (row.v.mayRefer.length > 0 && row.v.mayRefer.every((m) => m === '*' || m === '^')));
 export const MOVE_BUDGET = 20000;
 
 // The first module (by name) still holding anything in the set tables, each asked by its own index's first column.
@@ -374,7 +395,7 @@ export function usesMoveStep(q, budget = MOVE_BUDGET) {
         const n = seen.get(key) ?? 0; seen.set(key, n + 1);
         if (n) key = `${key}.${n}`;
         const data = JSON.stringify(v);
-        writeData(q, module, '', key, k, providerOf(v), data);
+        writeData(q, module, '', key, k, data);
         putNames(q, module, key, k, v, true);
         rows += 1;
       };
@@ -397,7 +418,7 @@ export function usesMoveStep(q, budget = MOVE_BUDGET) {
         if (batch.length < 512) break;
         after = batch[batch.length - 1].id;
       }
-      recount(q, module, '');
+      mark(q, module, '');
     }
     for (const t of SET_TABLES) q(`DELETE FROM ${t} WHERE module = ?`, module);
     modules += 1;
