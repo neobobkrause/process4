@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { startService } from '../lib/local.mjs';
 import { connect } from '../lib/client.mjs';
-import { answeredValid, carriedValid, reasonsFollow, reasonsQuery, reasonsTouched, REASONS_LIST_MAX } from '../src/noticereasons.mjs';
+import { NOTICE_TEXT, answeredValid, carriedValid, reasonsFollow, reasonsQuery, reasonsTake, reasonsTouched, REASONS_LIST_MAX } from '../src/noticereasons.mjs';
 import { apply, initial, validate, KINDS, REDUCER_VERSION } from '../src/reducer.mjs';
 import { told } from '../src/history.mjs';
 import { buildStates, usesIndex, USES_CAPS } from '../src/views.mjs';
@@ -38,31 +38,27 @@ function setOf(reasons, { pr = 7, provider = 'dates', module = 'orders', size = 
 const A = [{ item: 'parseDay', places: [{ file: 'src/orders/index.mjs', line: 6 }], before: 'whole number, 1 to 31', after: 'whole number, 1 to 30' }];
 const answer = (o = {}) => ({ pr: 7, provider: 'dates', module: 'orders', commit: T, files: ['test/orders/day.test.mjs'], passed: true, count: 3, ...o });
 
-/** A store in memory as the object keeps it: an events table, the fold, and (as the object takes an event) the follow-up. */
+/** A store in memory as the object keeps it (worker.js take): the state, the text a row a piece, and the follow-up. */
 function mem() {
   const db = new DatabaseSync(':memory:');
   const q = (text, ...params) => db.prepare(text).all(...params);
-  q('CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL)');
+  q(NOTICE_TEXT);
   const st = { s: initial(), n: 0 };
   const put = (kind, body, key = `k:${Math.random()}`) => {
     validate(kind, body);
     const at = new Date(Date.parse('2026-12-12T00:00:00Z') + 60000 * ++st.n).toISOString();
-    const seq = q('INSERT INTO events (key, kind, body, at) VALUES (?, ?, ?, ?) RETURNING seq', key, kind, JSON.stringify(body), at)[0].seq;
+    const seq = st.s.seq + 1;
     const touched = reasonsTouched(st.s, { kind, body });
     apply(st.s, { seq, key, at, kind, body });
+    if (kind === 'notice.reasons') reasonsTake(q, st.s, body);
     if (touched) reasonsFollow(q, st.s, touched);
     return { seq, at };
   };
   const send = (events) => events.map((e) => put('notice.reasons', e.body, e.key));
-  const refold = () => {
-    const s = initial();
-    for (const e of q("SELECT seq, key, kind, at, CASE kind WHEN 'notice.reasons' THEN json_remove(body, '$.text') ELSE body END AS body FROM events ORDER BY seq")) apply(s, { seq: e.seq, key: e.key, at: e.at, kind: e.kind, body: JSON.parse(e.body) });
-    return s;
-  };
-  return { q, put, send, refold, get s() { return st.s; } };
+  return { q, put, send, get s() { return st.s; } };
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
-const texts = (m) => m.q("SELECT COUNT(*) AS n FROM events WHERE kind = 'notice.reasons' AND json_extract(body, '$.text') IS NOT NULL")[0].n;
+const texts = (m) => m.q('SELECT COUNT(*) AS n FROM notice_text')[0].n;
 const declare = (m) => m.put('module.declared', { modules: ['dates', 'orders', 'report', 'late'].map((name, i) => ({ name, order: i + 1, converted: true, uses: i ? ['dates'] : [] })) });
 
 test('validation: notice.answered names its notice, told module, commit, test files, a pass and its count; notice.carried may name a count', () => {
@@ -114,10 +110,9 @@ test('notice.answered is indexed, recorded answered in the told history, and mov
   m.put('notice.answered', answer({ pr: 8, provider: 'late' }));
   assert.ok(m.s.notice_answered['8:late:orders']);
   assert.deepEqual(told(m.s, { pr: 8 }).told, []);
-  assert.deepEqual(plain(m.refold()), plain(m.s), 'a refold gives the same state');
 });
 
-test('an answer retires its set unless a live job carries it; the set leaves the index; a refold folds the same', () => {
+test('an answer retires its set unless a live job carries it; the set leaves the index', () => {
   const m = mem();
   declare(m);
   m.send(setOf(A));
@@ -135,7 +130,6 @@ test('an answer retires its set unless a live job carries it; the set leaves the
   // an answer for a merge with no set changes no set
   m.put('notice.answered', answer({ pr: 9 }));
   assert.deepEqual(Object.keys(m.s.notice_reasons), ['7:dates:report']);
-  assert.deepEqual(plain(m.refold()), plain(m.s));
 });
 
 test('notice.carried with a count: kept on the open job\'s row, not taken by an ended job; at the job\'s end its notices stop counting', () => {
@@ -173,7 +167,6 @@ test('notice.carried with a count: kept on the open job\'s row, not taken by an 
   // a counted carry naming a job the store does not hold: indexed, as before
   m.put('notice.carried', { job: 99, module: 'late', notices: [{ from: 'dates', merged: 12 }], seq: 1 });
   assert.equal(m.s.notice_carried['12:dates:late'].job, 99);
-  assert.deepEqual(plain(m.refold()), plain(m.s));
 });
 
 test('build-states names each module\'s open job where asked (open_job), and is the very answer it was where not', () => {
@@ -260,7 +253,7 @@ test('no version change: reducer 19, state form 1; the answers are a row map; th
   assert.equal('notice_answered' in initial(), false);
 });
 
-test('on workerd: an answer is taken and read back in the heads, the listing and told; build-states names open jobs where asked; a rebuild folds the same', async () => {
+test('on workerd: an answer is taken and read back in the heads, the listing and told; build-states names open jobs where asked', async () => {
   const c = w('nans');
   assert.equal((await r('nans').uses()).caps.notice_answered, 2);
   await c.append('module.declared', { modules: ['dates', 'orders', 'report'].map((name, i) => ({ name, order: i + 1, converted: true, uses: i ? ['dates'] : [] })) });
@@ -293,7 +286,4 @@ test('on workerd: an answer is taken and read back in the heads, the listing and
   const was = await state();
   assert.equal(was[0]['7:dates:orders'].commit, T);
   assert.equal(was[3].notice_seq, 1);
-  const rb = await (await fetch(`${svc.url}/p/nans/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.import}` } })).json();
-  assert.equal(rb.rebuilt, true);
-  assert.deepEqual(await state(), was);
 });

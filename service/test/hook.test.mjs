@@ -36,9 +36,9 @@ test('records create and archive from the harness answers; a repeat records once
   const c = await run(archived, env);
   assert.deepEqual([a.code, b.code, c.code], [0, 0, 0]);
   const cl = connect({ url: svc.url, key: svc.keys.reader, product: 'hooked' });
-  assert.equal((await cl.stats()).events, 2);
-  const evs = await cl.events();
-  assert.deepEqual(evs.map((e) => e.body.tool_name), [created.tool_name, archived.tool_name]);
+  assert.equal((await cl.stats()).seq, 2);
+  const s = await (await fetch(`${svc.url}/p/hooked/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
+  assert.equal(s.sessions.session_JOBbbbbbbbbbbbbbbbbbbbbb, undefined, 'archived, and owed nothing: its row went');
 });
 
 test('unreachable service: exits 0', { timeout: 10000 }, async () => {
@@ -59,10 +59,11 @@ test('bad input or no configuration: exits 0', async () => {
   assert.equal((await run(created, { P4_STATE_URL: '', P4_STATE_KEY: '', P4_PRODUCT: '' })).code, 0);
 });
 
-test('the folded state names the created session and its archive', async () => {
-  const s = await (await fetch(`${svc.url}/p/hooked/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
+test('the state names the created session', async () => {
+  assert.equal((await run(created, { P4_STATE_URL: svc.url, P4_STATE_KEY: svc.keys.writer, P4_PRODUCT: 'hooked2' })).code, 0);
+  const s = await (await fetch(`${svc.url}/p/hooked2/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
   const j = s.sessions.session_JOBbbbbbbbbbbbbbbbbbbbbb;
   assert.equal(j.by, 'session_ARCHaaaaaaaaaaaaaaaaaaaa');
   assert.equal(j.title, 'case-checker #6');
-  assert.ok(j.created && j.archived && j.archived >= j.created);
+  assert.ok(j.created && !j.archived);
 });

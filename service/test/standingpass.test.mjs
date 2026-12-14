@@ -5,7 +5,9 @@
 // stops listing it. Unproven stays in the plan: a signal after the job, or a notice after the run, keeps it needs-work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fold } from '../src/reducer.mjs';
+import { endedJob, fold } from '../src/reducer.mjs';
+// a job's row, or, where it went at its end, what its module keeps of it (reducer.mjs endJobRow)
+const jobOf = (s, pr) => s.jobs[String(pr)] || endedJob(s, pr);
 import { buildPlan } from '../src/views.mjs';
 
 const A = 'a'.repeat(40);
@@ -30,12 +32,12 @@ test('without a recorded pass a converted module with no work stays needs-work a
 
 test('a pass of the merged job, sent after its merge, is kept on the job at its own time and moves no machine', () => {
   const s = fold([...bringUp(), pass(2, 900, '2026-12-07T09:50Z')]);
-  assert.deepEqual(s.jobs['900'].tests, [{ at: '2026-12-07T09:50Z', passed: true, count: 3, cause: 'unknown', ran_at: '2026-12-07T09:50Z', run: 'conv-900' }]);
+  assert.deepEqual(jobOf(s, 900).tests, [{ at: '2026-12-07T09:50Z', passed: true, count: 3, cause: 'unknown', ran_at: '2026-12-07T09:50Z', run: 'conv-900' }]);
   assert.equal(s.modules.dates.build_state, 'merged-frozen'); // as before the pass: no step, no flag
   assert.ok(!s.effects_log.some((e) => e.kind === 'job.tests'));
   // the same run again (a re-import, a reconcile) is one run
   const again = fold([...bringUp(), pass(2, 900, '2026-12-07T09:50Z'), pass(3, 900, '2026-12-07T09:50Z')]);
-  assert.equal(again.jobs['900'].tests.length, 1);
+  assert.equal(jobOf(again, 900).tests.length, 1);
 });
 
 test('at the round boundary a module whose merged job passed settles and leaves the plan; one with no pass stays in it', () => {
@@ -59,7 +61,7 @@ test('unproven stays needs-work: a failed run, a signal after the job opened, a 
   // a notice that reached the job while it was open, after the run the record holds
   const noticed = fold([decl(), charter(), ev(1, 'job.opened', { pr: 900, module: 'dates' }), ev(3, 'notice.arrived', { module: 'dates', provider: 'clock', pr: 7 }),
     ev(4, 'job.merged', { pr: 900 }), pass(5, 900, '2026-12-07T10:02Z'), round(6)]);
-  assert.equal(noticed.jobs['900'].tests[0].at, '2026-12-07T10:02Z');
+  assert.equal(jobOf(noticed, 900).tests[0].at, '2026-12-07T10:02Z');
   assert.equal(noticed.modules.dates.build_state, 'needs-work');
   // the round record's `has work` verdict refutes it as before
   const work = fold([...bringUp(), pass(2, 900, '2026-12-07T09:50Z'), round(5, 1, [{ module: 'dates', state: 'has work' }])]);
@@ -69,7 +71,7 @@ test('unproven stays needs-work: a failed run, a signal after the job opened, a 
 test('a late pass of an older merged job does not move the module\'s open job (no step for an ended job)', () => {
   const s = fold([...bringUp(), round(2), ev(3, 'job.opened', { pr: 902, module: 'dates' }), pass(4, 900, '2026-12-07T09:50Z')]);
   assert.equal(s.modules.dates.build_state, 'in-progress');
-  assert.equal(s.jobs['902'].tests.length, 0);
+  assert.equal(jobOf(s, 902).tests.length, 0);
   // and a later round does not settle it while its job is open
   const r = fold([...bringUp(), round(2), ev(3, 'job.opened', { pr: 902, module: 'dates' }), pass(4, 900, '2026-12-07T09:50Z'), round(5, 2)]);
   assert.equal(r.modules.dates.build_state, 'in-progress');
@@ -78,7 +80,8 @@ test('a late pass of an older merged job does not move the module\'s open job (n
 test('a closed job\'s late run is history too: kept, in time order, with no step', () => {
   const s = fold([decl(), charter(), ev(1, 'job.opened', { pr: 903, module: 'orders' }), ev(2, 'job.tests', { pr: 903, passed: false, count: 1 }),
     ev(4, 'job.closed', { pr: 903 }), pass(5, 903, '2026-12-07T10:01Z')]);
-  assert.deepEqual(s.jobs['903'].tests.map((x) => x.passed), [true, false]);
+  // (its row went at the close: its module keeps its newest run by time, the fail)
+  assert.deepEqual(jobOf(s, 903).tests.map((x) => x.passed), [false]);
   assert.equal(s.modules.orders.build_state, 'needs-work');
 });
 
@@ -94,7 +97,7 @@ test('a told job closed with nothing to change: the store marks it, answers the 
   const before = [...settledDates(), notice(4, 7), ev(5, 'job.opened', { pr: 904, module: 'dates' })];
   assert.equal(fold(before).modules.dates.build_state, 'in-progress');
   const s = fold([...before, closed(6, 904, true)]);
-  assert.equal(s.jobs['904'].nothing_to_change, true);
+  assert.equal(jobOf(s, 904).nothing_to_change, true);
   assert.equal(s.modules.dates.build_state, 'settled');
   assert.ok(!buildPlan(s).plan.some((e) => e.module === 'dates'));
   const plain = fold([...before, closed(6, 904, false), round(7, 2)]);
@@ -111,11 +114,11 @@ test('a told job closed with nothing to change: the store marks it, answers the 
 test('a nothing-to-change close reaching the store after a plain close of the same job marks it; the boundary settles the module', () => {
   const during = [...settledDates(), notice(4, 7), ev(5, 'job.opened', { pr: 904, module: 'dates' }), notice(6, 8)];
   const s = fold([...during, closed(7, 904, false), closed(8, 904, true)]);
-  assert.deepEqual([s.jobs['904'].nothing_to_change, s.jobs['904'].closed_at, s.modules.dates.notice_open, s.modules.dates.build_state], [true, t(7), false, 'needs-work']);
+  assert.deepEqual([jobOf(s, 904).nothing_to_change, jobOf(s, 904).closed_at, s.modules.dates.notice_open, s.modules.dates.build_state], [true, t(7), false, 'needs-work']);
   assert.equal(fold([...during, closed(7, 904, false), closed(8, 904, true), round(9, 2)]).modules.dates.build_state, 'settled');
   // not where a newer job of the module is open: that job's notice is its own
   const newer = fold([...during, closed(7, 904, false), ev(8, 'job.opened', { pr: 905, module: 'dates' }), notice(9, 9), closed(10, 904, true)]);
-  assert.deepEqual([newer.jobs['904'].nothing_to_change, newer.modules.dates.notice_open], [true, true]);
+  assert.deepEqual([jobOf(newer, 904).nothing_to_change, newer.modules.dates.notice_open], [true, true]);
   // the flagged close again is one close (no second mark, no change)
   assert.equal(fold([...during, closed(7, 904, true), closed(8, 904, true)]).modules.dates.build_state, 'settled');
 });
