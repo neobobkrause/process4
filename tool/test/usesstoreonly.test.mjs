@@ -145,11 +145,11 @@ test('store mode fails closed: a store reached and then lost, or one rebuilding,
   assert.throws(() => usesFor(ctx, ['orders'], { current: true }), /the store's uses could not be read for orders .*nothing is read in its place/);
   x.svc.o.down = false;
   // rebuilding: the index still says the uses data is held there (the fold says it); its reads stop with the reason
-  x.svc.rebuild();
+  x.svc.o.rebuilding = true;
   const r = fresh(x).ctx;
   assert.equal(storeMode(r), true);
   assert.throws(() => usesFor(r, ['orders'], { current: true }), /the store's uses could not be read for orders \(.*rebuilding/);
-  while (!x.svc.step(1 << 30).done);
+  x.svc.o.rebuilding = false;
   assert.ok(sameUses(usesFor(fresh(x).ctx, ['orders'], { current: true }).get('orders'), x.data.orders));
 });
 

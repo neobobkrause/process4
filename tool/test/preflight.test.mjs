@@ -136,7 +136,7 @@ test('a record holds only its module\'s facts: a provider\'s change since the ti
   assert.match(flight(a.out), /the tip's side from the code\)/);
   assert.match(flight(a.out), /^ {2}no item of orders changes$/m);
   // the record names dates' Day, and its bound lines, by reference
-  const held = decodeRecord(JSON.parse(x.svc.q("SELECT body FROM events WHERE kind = 'iface.record'").at(-1).body).record);
+  const held = decodeRecord(JSON.parse(x.svc.q("SELECT record FROM iface_records WHERE module = 'orders'").at(-1).record));
   assert.deepEqual(held.orderDay.handsBack, { k: 'named', name: 'dates.Day' });
   assert.deepEqual(held.orderDay.bounds, ['the bound lines of dates.Day']);
   // a dates job narrows Day's bound and merges into the tranche: orders' files are as they were, so its record still stands
@@ -160,7 +160,7 @@ test('a record holds only its module\'s facts: a provider\'s change since the ti
   git(['checkout', '-q', 'main'], { cwd: x.root });
 });
 
-test('notify sends each changed module\'s record after the merge, which a later job\'s preflight reads; the store keeps two of a module, the older retired to a stub', () => {
+test('notify sends each changed module\'s record after the merge, which a later job\'s preflight reads; the store keeps two of a module, the older\'s row deleted', () => {
   const x = migrated();
   const merge = (branch, files, n) => {
     git(['checkout', '-q', '-b', branch, 'tranche'], { cwd: x.root });
@@ -190,16 +190,12 @@ test('notify sends each changed module\'s record after the merge, which a later 
   assert.match(flight(a.out), /the tip's side from the store\)/);
   assert.deepEqual(records(x.svc, from), []);
   git(['checkout', '-q', 'main'], { cwd: x.root });
-  // two more merges of dates: the store keeps the newest two records, the oldest event's body a stub that folds the same
+  // two more merges of dates: the store keeps the newest two records, the oldest one's row deleted
   const m2 = merge('job/dates.9', { 'src/dates/index.mjs': DATES({ bound: '1 to 29' }) }, 9);
   merge('job/dates.10', { 'src/dates/index.mjs': DATES({ bound: '1 to 28' }) }, 10);
   assert.deepEqual(x.svc.s.iface.dates.map((e) => e.commit), [m2.sha, git(['rev-parse', 'tranche'], { cwd: x.root })]);
-  const bodies = x.svc.q("SELECT body FROM events WHERE kind = 'iface.record' ORDER BY seq").map((r) => JSON.parse(r.body));
-  assert.deepEqual(bodies.map((b) => [b.commit === m1.sha, 'record' in b, b.retired ?? false]).filter(([first]) => first), [[true, false, true]]);
-  const before = JSON.stringify(x.svc.s.iface);
-  x.svc.refoldFold();
-  assert.equal(JSON.stringify(x.svc.s.iface), before, 'a refold over the stub gives the same index');
-  assert.equal(x.svc.call(null, `${P('iface')}?module=dates&digest=${moduleDigest(x.root, m1.sha, 'dates')}&means_version=${meansVersion()}&reader=${encodeURIComponent(bodies[0].reader)}`).none, true);
+  assert.equal(x.svc.q("SELECT COUNT(*) AS n FROM iface_records WHERE module = 'dates'")[0].n, 2);
+  assert.equal(x.svc.call(null, `${P('iface')}?module=dates&digest=${moduleDigest(x.root, m1.sha, 'dates')}&means_version=${meansVersion()}&reader=${encodeURIComponent(m1.sent[0].body.reader)}`).none, true);
 });
 
 test('the preflight prints only: a store that cannot be asked, or does not take the record, is a note and the push stands', () => {

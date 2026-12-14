@@ -87,11 +87,10 @@ function product(form = 'store') {
   const svc = memoryStore({ product: 'proddy' });
   svc.o.noCaps = form === 'comments';
   svc.o.answered = form === 'answered';
-  if (form === 'answered') {
-    const send = (kind, body) => svc.call(null, '/p/proddy/events', { method: 'POST', body: { key: `${kind}:${JSON.stringify(body)}`, kind, body } });
-    send('module.declared', { modules: ['dates', 'orders', 'report'].map((name, i) => ({ name, order: i + 1, uses: i ? ['dates'] : [], converted: true })) });
-    send('job.opened', { pr: 20, module: 'orders' });
-  }
+  // a product's store declares its modules (state import); the store that counts notices also holds orders' job open
+  const send = (kind, body) => svc.call(null, '/p/proddy/events', { method: 'POST', body: { key: `${kind}:${JSON.stringify(body)}`, kind, body } });
+  if (store) send('module.declared', { modules: ['dates', 'orders', 'report'].map((name, i) => ({ name, order: i + 1, uses: i ? ['dates'] : [], converted: true })) });
+  if (form === 'answered') send('job.opened', { pr: 20, module: 'orders' });
   if (!store) create(gh, 'o/product', ['waiting-work'], () => {});
   const w = watched(gh, svc);
   // where the store counts notices, a told module with no open job has its related tests run (noticeanswer.mjs); here they fail,
@@ -235,7 +234,7 @@ test('the store form and the comment form tell the same modules the same reasons
   assert.deepEqual([kept('orders'), kept('report')], [false, 'gone']);
   send('job.merged', { pr: 20 });
   assert.equal(kept('orders'), 'gone');
-  assert.equal(s.svc.log.filter((e) => e.kind === 'notice.reasons' && JSON.parse(e.body).text !== undefined).length, 0);
+  assert.equal(s.svc.q('SELECT COUNT(*) AS n FROM notice_text')[0].n, 0, 'the text gone with its sets');
   assert.deepEqual(s.svc.s.notice_carried, {});
   // a set wrongly gone reads as the whole module's tests, and says so: more tests, never fewer
   s.out.length = 0;
@@ -334,20 +333,17 @@ test('a set of several pieces stopped part way goes on from the piece lacking; t
   // the merge told another way (the code that reads it changed): a new set, which stands once whole
   sendReasons(ctx, 7, told(B));
   assert.deepEqual(reasonsOf(ctx, [{ from: 'dates', merged: 7 }], 'orders'), B);
-  // and the first way again: its pieces' keys are held by the store, which counts them no longer, so they go under keys of this run
+  // and the first way again: the store holds them no longer, so they are taken again
   const before = posted(svc).length;
   assert.deepEqual(sendReasons(ctx, 7, told(A)).sent, ['dates:orders']);
   assert.equal(posted(svc).length, before + of);
   assert.deepEqual(reasonsOf(ctx, [{ from: 'dates', merged: 7 }], 'orders'), A);
   assert.equal(readReasons(ctx, { state: { url: 'https://svc.example', product: 'proddy' } }, 7, 'dates', 'orders').pages, 1);
-  // the sets replaced are retired to stubs as they go: the log holds one set's text, and the index none
+  // the sets replaced go as they go: the table holds one set's text, and the index none
   assert.ok(JSON.stringify(svc.s.notice_reasons).length < 2000);
-  assert.deepEqual(svc.s.notice_reasons['7:dates:orders'].old, []);
-  assert.equal(svc.log.filter((e) => e.kind === 'notice.reasons' && !JSON.parse(e.body).retired).length, of);
+  assert.equal(svc.q('SELECT COUNT(*) AS n FROM notice_text')[0].n, of);
   // a set whose pieces are not its digest's is refused by the reader
-  const seq = svc.s.notice_reasons['7:dates:orders'].seqs[0];
-  const body = JSON.parse(svc.q('SELECT body FROM events WHERE seq = ?', seq)[0].body);
-  svc.q('UPDATE events SET body = ? WHERE seq = ?', JSON.stringify({ ...body, text: body.text.replace('first', 'FIRST') }), seq);
+  svc.q("UPDATE notice_text SET text = replace(text, 'first', 'FIRST') WHERE part = 1");
   assert.throws(() => reasonsOf(ctx, [{ from: 'dates', merged: 7 }], 'orders'), (e) => e instanceof Fail && /do not give their digest/.test(e.message));
 });
 
@@ -361,7 +357,8 @@ test('with no store, or a store that does not say it takes the reasons, notify d
   assert.equal(notifyCmd(old.ctx, 7), 0);
   assert.equal(posted(old.svc).length + posted(old.svc, 'notice.carried').length, 0);
   assert.ok(!old.w.line.some((x) => x.includes('/notice/reasons')));
-  assert.deepEqual(old.svc.log.map((e) => e.kind).filter((k) => /^noti/.test(k)), ['notice.arrived', 'notice.arrived', 'notify.done']);
+  // (notify.done for a merge the store owes no notice of changes nothing: a duplicate)
+  assert.deepEqual(old.svc.log.map((e) => e.kind).filter((k) => /^noti/.test(k)), ['notice.arrived', 'notice.arrived']);
   // both write the same job block and the same notice comment
   const bodies = (p) => p.gh.s.comments.filter((c) => c.on === 20 || c.on === 7).map((c) => c.body);
   assert.deepEqual(bodies(none), bodies(old));
@@ -474,15 +471,12 @@ test('a conversion\'s merge clears its module\'s waiting notices, and the store 
   assert.equal(s.svc.s.notice_reasons['7:dates:orders'].retired, false);
   sendCleared(s.ctx, 'report', entries, { by: 31 });
   assert.equal(s.svc.s.notice_reasons['7:dates:report'], undefined, 'retired, and gone from the index');
-  assert.deepEqual(posted(s.svc, 'notice.cleared').map((e) => e.body), [{ module: 'orders', notices: [{ from: 'dates', merged: 7 }] }, { module: 'report', notices: [{ from: 'dates', merged: 7 }] }]);
+  // (orders' clearing changes nothing, its set carried: a duplicate)
+  assert.deepEqual(posted(s.svc, 'notice.cleared').map((e) => e.body), [{ module: 'report', notices: [{ from: 'dates', merged: 7 }] }]);
   // entries in the comment form are not the store's to clear
   const n = s.svc.posted.length;
   sendCleared(s.ctx, 'report', [{ module: 'report', kind: 'notice', from: 'dates', merged: 3 }], { by: 31 });
   assert.equal(s.svc.posted.length, n);
-  // a refold of the log gives the same index
-  const was = JSON.stringify(s.svc.s.notice_reasons);
-  s.svc.refoldFold();
-  assert.equal(JSON.stringify(s.svc.s.notice_reasons), was);
 });
 
 test('a retired set is not held: notify run again sends it again, the store holds it whole, and the pointer is good', () => {
@@ -499,11 +493,8 @@ test('a retired set is not held: notify run again sends it again, the store hold
   assert.deepEqual(waiting(s), [entry]);
   assert.deepEqual(blockReasons(s.ctx, { module: 'report', notices: [entry] }), was);
   assert.equal(s.svc.s.notice_reasons['7:dates:report'].retired, false);
-  // the log folded afresh gives the same index; and again after it is retired once more
-  const idx = () => JSON.stringify(s.svc.s.notice_reasons);
-  let held = idx(); s.svc.refoldFold(); assert.equal(idx(), held);
+  // and retired once more
   sendCleared(s.ctx, 'report', waiting(s), { by: 32 });
-  held = idx(); s.svc.refoldFold(); assert.equal(idx(), held);
   assert.equal(readReasons(s.ctx, STATE, 7, 'dates', 'report').none, true);
 });
 

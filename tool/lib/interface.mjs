@@ -286,8 +286,8 @@ export function askCmd(ctx, a) {
   const since = a.since === undefined ? null : a.since;
   if (since !== null && (typeof since !== 'string' || Number.isNaN(Date.parse(since)))) fail('say --since <time>, an ISO time');
   const cfg = serviceCfg(ctx);
-  const at = { ...(typeof a.now === 'string' ? { now: a.now } : {}), ...(typeof a.asof === 'string' ? { asof: a.asof } : {}) };
-  const pick = question === 'next' && !at.asof ? shownPick(ctx) : null; // --asof reads the past: the view's own then
+  const at = typeof a.now === 'string' ? { now: a.now } : {};
+  const pick = question === 'next' ? shownPick(ctx) : null;
   ctx.log(answer(reader(ctx, cfg, at), question, { module, since, round, pr, max, pick }));
   return 0;
 }

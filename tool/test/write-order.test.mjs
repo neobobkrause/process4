@@ -191,10 +191,12 @@ test('merge: GitHub merged, the store did not record the branch\'s uses.merged: 
   gh.mergePR = (slug, n, head) => { gh.s.calls.push(['merge', n, head]); return { merged: true, sha: merged }; };
   const svc = memoryStore({ product: 'proddy' });
   let down = false;
+  const sent = [];
   const queue = { ready: [{ pr: pr.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] };
   const call = (cfg, path, o = {}) => {
     if (/\/merge-queue/.test(path)) return queue;
     if (down && o.method === 'POST' && o.body?.kind === 'uses.merged') { const e = new Error('the state service answered 500: not recorded'); e.unreachable = true; throw e; }
+    if (o.method === 'POST' && o.body?.kind === 'uses.merged') sent.push(o.body.body);
     return svc.call(cfg, path, o);
   };
   const { ctx } = ctxFor(root, gh, { serviceCall: call });
@@ -205,7 +207,8 @@ test('merge: GitHub merged, the store did not record the branch\'s uses.merged: 
   down = false;
   assert.equal(merge(ctx, pr.number), 0);
   assert.equal(gh.s.calls.filter((c) => c[0] === 'merge').length, 1, 'GitHub is not asked to merge again');
-  assert.deepEqual(svc.posted.filter((e) => e.kind === 'uses.merged').map((e) => e.body), [{ branch: 'job/orders.1', pr: pr.number, commit: merged, head: 'a'.repeat(40) }]);
+  // (the branch held no set: the store answers it a duplicate, which changes nothing)
+  assert.deepEqual(sent, [{ branch: 'job/orders.1', pr: pr.number, commit: merged, head: 'a'.repeat(40) }]);
 });
 
 test('close --nothing-to-change records the close as one that found nothing to change, under a key of its own; its re-run collapses (G6 b)', () => {

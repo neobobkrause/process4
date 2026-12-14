@@ -2,16 +2,16 @@
 // "Measure in use: a read-only store-against-GitHub comparison PROCESS reads; no gate, test or stop on the product"). For a
 // product on the state service it derives from GitHub the facts the store should hold for each job pull request into the
 // tranche branch (its opening and module, its end: merged or closed; and for an open one its kind, head, ready mark, newest
-// run and block) and for each module (declared in the module list, its order, converted), as `state import`/`reconcile` and
+// run and block) and for each module (declared in the module list, its order, converted), as `state import` and
 // `close` derive them (migrate.mjs jobFactEvents, jobOwnFacts), and compares them with the store's folded state (GET /state).
 // Each difference is reported once, with its kind, its pull request or module, GitHub's value and the store's, and whether
-// something explains it: a command owed its re-run under write order (decision 6), a fact older than the store's log, a store
+// something explains it: a command owed its re-run under write order (decision 6), a store
 // that holds no ready marks or heads (an older tool's product), a job opened before the store took them, a module split. A
 // difference that follows from another (a dependant's block or a module's conversion that a lost merge would end or make) is
-// told with that one, not again. It writes nothing to the store or to GitHub and sends nothing; it reads GitHub as reconcile
+// told with that one, not again. It writes nothing to the store or to GitHub and sends nothing; it reads GitHub as import
 // does (the pull-request list a page at a time, the comments of open job pull requests, and each merged pull request's job
-// kind once through the machine's merged-kinds cache, round.mjs mergedKinds) and the store twice (its state and the first
-// event of its log). It exits 0 whatever it finds: it is a measure, not a gate.
+// kind once through the machine's merged-kinds cache, round.mjs mergedKinds) and the store once (its state). It exits 0
+// whatever it finds: it is a measure, not a gate.
 import { CONFIG_FILE, loadConfig } from './config.mjs';
 import { JOB, dropMergedAt, jobBlockOf, jobRecordOf, mergedKinds } from './round.mjs';
 import { testRecordOf } from './testrecord.mjs';
@@ -69,13 +69,10 @@ export function compareProduct(ctx, { repository = null, branch = null, grace = 
   pcfg ||= { process_folder: 'process/', tranche_branch: 'tranche' };
   const tranche = branch || pcfg.tranche_branch || 'tranche';
 
-  // The store: its folded state, and when its log begins.
+  // The store: its state.
   const s = call(scfg, `/p/${product}/state`, { method: 'GET', timeoutMs: 30000 });
   reads.store += 1;
   if (!s || typeof s !== 'object' || !s.jobs || !s.modules) fail(`the ${product} store answered no state`);
-  const first = call(scfg, `/p/${product}/events?after=0&limit=1`, { method: 'GET' });
-  reads.store += 1;
-  const storeFrom = (Array.isArray(first) && first[0]?.at) || null;
 
   // GitHub: every pull request into the tranche branch; the jobs among them; the latest drop's merge.
   const all = gh.allPRs(slug, tranche).filter((p) => !p.base?.ref || p.base.ref === tranche);
@@ -94,7 +91,6 @@ export function compareProduct(ctx, { repository = null, branch = null, grace = 
     if (grace > 0 && Number.isFinite(age) && age < grace * 60000) return `recent (${Math.max(0, Math.round(age / 60000))} min): its command may be owed a re-run once the store answers (write order); compare again later`;
     return null;
   };
-  const before = (t) => !!(storeFrom && t && ms(t) < ms(storeFrom));
 
   // 1. Each job pull request's opening and end.
   const both = [];
@@ -111,7 +107,8 @@ export function compareProduct(ctx, { repository = null, branch = null, grace = 
       const d = add({
         kind: 'opened', pr: n, module, github: `${gs}${ended ? ` ${ended}` : ''} (opened ${pr.created_at || 'at an unknown time'})`,
         store: queued ? `no opening (${queued} fact(s) of it queued before one)` : 'no such job',
-        why: owedWhy(n, ended || pr.created_at) || (ended && before(ended) ? `it ended before the store's log begins (${storeFrom})` : null),
+        // (the store keeps no row of a job that ended and is owed nothing: service/src/reducer.mjs release)
+        why: owedWhy(n, ended || pr.created_at) || (gs !== 'open' ? 'the store keeps no row of a job that ended and is owed nothing' : null),
       });
       if (gs === 'merged') lost.set(n, d);
       continue;
@@ -139,7 +136,7 @@ export function compareProduct(ctx, { repository = null, branch = null, grace = 
     const jr = jobRecordOf(cs);
     const tr = testRecordOf(cs)?.data || null;
     const unmarked = !marksAt ? 'the store holds no job.ready or job.head fact (an older tool\'s product: its marks rule is off)'
-      : j.opened?.at && ms(j.opened.at) < ms(marksAt) ? `the job opened before the store took heads and ready marks (${marksAt}); reconcile sends them` : null;
+      : j.opened?.at && ms(j.opened.at) < ms(marksAt) ? `the job opened before the store took heads and ready marks (${marksAt})` : null;
 
     counts.facts += 1;
     const kind = jb?.kind || 'ordinary';
@@ -230,7 +227,7 @@ export function compareProduct(ctx, { repository = null, branch = null, grace = 
   diffs.sort((a, b) => (a.explained - b.explained) || ((a.pr ?? Infinity) - (b.pr ?? Infinity)) || String(a.module).localeCompare(String(b.module)));
   const unexplained = diffs.filter((d) => !d.explained).length;
   return {
-    product, repository: slug, branch: tranche, at: new Date(nowMs).toISOString(), store_from: storeFrom, marks_from: marksAt,
+    product, repository: slug, branch: tranche, at: new Date(nowMs).toISOString(), marks_from: marksAt,
     compared: counts, differences: diffs, unexplained, explained: diffs.length - unexplained, reads, notes,
   };
 }
@@ -240,7 +237,7 @@ export function reportLines(r, { max = 30 } = {}) {
   const c = r.compared;
   const out = [`compare: the ${r.product} store against ${r.repository} (${r.branch}): ${c.jobs} job pull request(s) (${c.open} open) and ${c.modules} module(s), ${c.facts} fact(s) compared`];
   out.push(r.differences.length ? `${r.differences.length} difference(s): ${r.unexplained} unexplained, ${r.explained} explained` : 'no difference');
-  out.push(`reads: ${r.reads.github} of GitHub, ${r.reads.store} of the store; the store's log begins ${r.store_from || '(empty)'}; ${r.marks_from ? `it holds heads and ready marks since ${r.marks_from}` : 'it holds no heads or ready marks (marks off)'}`);
+  out.push(`reads: ${r.reads.github} of GitHub, ${r.reads.store} of the store; ${r.marks_from ? `it holds heads and ready marks since ${r.marks_from}` : 'it holds no heads or ready marks (marks off)'}`);
   for (const n of r.notes) out.push(`note: ${n}`);
   const line = (d) => `- ${d.kind}, ${d.pr != null ? `pull request ${d.pr}${d.module ? ` (${d.module})` : ''}` : `module ${d.module}`}: GitHub ${d.github}; the store ${d.store}${d.also.length ? `; with it: ${d.also.join('; ')}` : ''}${d.why ? ` — ${d.why}` : ''}`;
   for (const [title, list] of [['unexplained:', r.differences.filter((d) => !d.explained)], ['explained:', r.differences.filter((d) => d.explained)]]) {

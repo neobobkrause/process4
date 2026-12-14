@@ -223,6 +223,10 @@ test('v8: the canonical shared facts plus the separate metadata events set kind/
     ev('20:00', 'job.opened', { pr: 1, module: 'm1' }),
     ev('20:00', 'job.kind', { pr: 1, kind: 'conversion' }),
     ev('20:00', 'job.starter', { pr: 1, started_by: 'ARCH1' }),
+    // (each with a session not archived: a merged job owed its session's archive keeps its row)
+    ev('20:00', 'job.session', { pr: 1, session: 'S1' }),
+    ev('20:01', 'job.session', { pr: 2, session: 'S2' }),
+    ev('20:00', 'session.created', { session: 'S1' }), ev('20:00', 'session.created', { session: 'S2' }),
     ev('20:05', 'job.merged', { pr: 1 }),
     ev('20:05', 'job.mergedby', { pr: 1, by: 'ARCH1' }),
     // the reverse order for a second job: metadata arrives before the shared fact it decorates
@@ -494,18 +498,31 @@ test('dashboard R4.4: "this round" counts are scoped to the round boundary when 
     ev('21:05', 'job.merged', { pr: 3 }),
     ev('21:06', 'job.opened', { pr: 4, module: 'm4', kind: 'ordinary', session: 'J4' }),
   ]);
+  // the same with the round the store holds begun at 20:30 (a merged or closed job's row goes once nothing is owed on it:
+  // the round's own counts count it, reducer.mjs endJobRow)
+  const r = fold([
+    mods(4, 0),
+    ev('20:00', 'job.opened', { pr: 1, module: 'm1', kind: 'conversion' }),
+    ev('20:05', 'job.merged', { pr: 1 }),
+    ev('20:06', 'job.opened', { pr: 2, module: 'm2', kind: 'ordinary' }),
+    ev('20:07', 'job.closed', { pr: 2 }),
+    ev('20:30', 'record.put', { key: 'round', data: { data: { round: 2, since: '2026-11-26T20:30:00.000Z' }, words: '' } }),
+    ev('21:00', 'job.opened', { pr: 3, module: 'm3', kind: 'conversion' }),
+    ev('21:05', 'job.merged', { pr: 3 }),
+    ev('21:06', 'job.opened', { pr: 4, module: 'm4', kind: 'ordinary', session: 'J4' }),
+  ]);
   // no round boundary: counts are to date (window 'overall') — every merged/closed job counts
   const overall = dashboard(s, { now: '2026-11-26T22:00:00.000Z', round: { round: 2 } });
   assert.equal(overall.jobs.window, 'overall');
   assert.equal(overall.jobs.since, null);
   assert.deepEqual([overall.jobs.merged, overall.jobs.closed], [2, 1]);
   // a round that started at 20:30: only jobs that ended at/after it count (pr3 merged; nothing closed); open is live either way
-  const scoped = dashboard(s, { now: '2026-11-26T22:00:00.000Z', round: { round: 2, since: '2026-11-26T20:30:00.000Z' } });
+  const scoped = dashboard(r, { now: '2026-11-26T22:00:00.000Z', round: { round: 2, since: '2026-11-26T20:30:00.000Z' } });
   assert.equal(scoped.jobs.window, 'round');
   assert.equal(scoped.jobs.since, '2026-11-26T20:30:00.000Z');
   assert.deepEqual([scoped.jobs.merged, scoped.jobs.closed, scoped.jobs.open], [1, 0, 1]);
   // the boundary may also sit in round.scope.since
-  const viaScope = dashboard(s, { now: '2026-11-26T22:00:00.000Z', round: { round: 2, scope: { since: '2026-11-26T20:30:00.000Z' } } });
+  const viaScope = dashboard(r, { now: '2026-11-26T22:00:00.000Z', round: { round: 2, scope: { since: '2026-11-26T20:30:00.000Z' } } });
   assert.deepEqual([viaScope.jobs.window, viaScope.jobs.merged], ['round', 1]);
 });
 

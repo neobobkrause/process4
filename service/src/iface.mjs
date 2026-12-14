@@ -5,11 +5,10 @@
 // after side, worked out already), and push where its preflight found none for the tranche tip and worked it out.
 //
 // A record is a cache the tool can always work out again, never a build fact: the fold keeps, per module, the newest
-// IFACE_KEEP records (one per digest and version) as a small index, `s.iface[module]`, and the record itself stays in its
-// event's body. A record the index no longer keeps has its body retired to a stub (its fields but the record), so the log
-// holds the live records only and grows with the code. A record is read only where its digest, means version and reader are
-// the ones asked for, so a record kept or retired wrongly can only make the tool work a side out afresh. The index is made
-// only when the first such event comes, so a log without one folds to the very state it folded to before.
+// IFACE_KEEP records (one per digest and version) as a small index, `s.iface[module]`, and the record itself is kept in its
+// own table, `iface_records`, a row a record. A record the index no longer keeps has its row deleted, so the table holds the
+// live records only. A record is read only where its digest, means version and reader are the ones asked for, so a record kept
+// or deleted wrongly can only make the tool work a side out afresh.
 
 /** The records of one module the store keeps: the tranche tip's, and one newer or racing it. */
 export const IFACE_KEEP = 2;
@@ -27,7 +26,7 @@ export function ifaceValid(b) {
   if (!ok) throw new Error('iface.record: {module, digest, means_version, reader, commit, bytes, record}');
 }
 
-/** The fold of an `iface.record` (a retired stub folds as its record did: it reads no record). */
+/** The fold of an `iface.record` (it reads no record: the object keeps it, ifaceTake). */
 export function applyIface(s, ev) {
   const b = ev.body;
   const idx = (s.iface ||= {});
@@ -37,26 +36,22 @@ export function applyIface(s, ev) {
   idx[b.module] = list.slice(-IFACE_KEEP);
 }
 
-/** The events of a module's records the index keeps (their seqs). */
-export const ifaceSeqs = (s, module) => (s.iface?.[module] || []).map((e) => e.seq);
+/** The table the records are kept in. */
+export const IFACE_RECORDS = 'CREATE TABLE IF NOT EXISTS iface_records (module TEXT NOT NULL, digest TEXT NOT NULL, means_version TEXT NOT NULL, reader TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY (module, digest, means_version, reader))';
 
 /**
- * After an `iface.record` is folded: the bodies of the module's records the index no longer keeps (`before`, its seqs before
- * the fold) are retired to stubs, their fields but the record kept, so a refold gives the same index. Answers the bytes freed.
+ * After an `iface.record` is folded (or found held already), inside its transaction: its record kept in its row where the
+ * index keeps it, and the rows of the module's records the index no longer keeps deleted.
  */
-export function ifaceRetire(q, s, module, before) {
-  const now = new Set(ifaceSeqs(s, module));
-  let freed = 0;
-  for (const seq of before.filter((x) => !now.has(x))) {
-    const r = q("SELECT body FROM events WHERE seq = ? AND kind = 'iface.record'", seq)[0];
-    if (!r) continue;
-    const { record, ...rest } = JSON.parse(r.body);
-    if (record === undefined) continue;
-    const stub = JSON.stringify({ ...rest, retired: true });
-    q('UPDATE events SET body = ? WHERE seq = ?', stub, seq);
-    freed += r.body.length - stub.length;
+export function ifaceTake(q, s, b) {
+  const list = s.iface?.[b.module] || [];
+  if (b.record != null && list.some((e) => e.digest === b.digest && e.means_version === b.means_version && e.reader === b.reader)) {
+    q('INSERT INTO iface_records (module, digest, means_version, reader, record) VALUES (?, ?, ?, ?, ?) ON CONFLICT(module, digest, means_version, reader) DO UPDATE SET record = excluded.record',
+      b.module, b.digest, b.means_version, b.reader, JSON.stringify(b.record));
   }
-  return freed;
+  for (const r of q('SELECT digest, means_version, reader FROM iface_records WHERE module = ?', b.module)) {
+    if (!list.some((e) => e.digest === r.digest && e.means_version === r.means_version && e.reader === r.reader)) q('DELETE FROM iface_records WHERE module = ? AND digest = ? AND means_version = ? AND reader = ?', b.module, r.digest, r.means_version, r.reader);
+  }
 }
 
 /**
@@ -69,8 +64,7 @@ export function ifaceQuery(q, s, { module, digest, means_version: version, reade
   const list = s.iface?.[module] || [];
   const e = list.find((x) => x.digest === digest && x.means_version === version && x.reader === reader);
   if (!e) return { none: true, held: list.length };
-  const r = q('SELECT body FROM events WHERE seq = ?', e.seq)[0];
-  const body = r ? JSON.parse(r.body) : null;
-  if (!body?.record) return { none: true, held: list.length };
-  return { module, digest, commit: e.commit, seq: e.seq, record: body.record };
+  const r = q('SELECT record FROM iface_records WHERE module = ? AND digest = ? AND means_version = ? AND reader = ?', module, digest, version, reader)[0];
+  if (!r) return { none: true, held: list.length };
+  return { module, digest, commit: e.commit, seq: e.seq, record: JSON.parse(r.record) };
 }
