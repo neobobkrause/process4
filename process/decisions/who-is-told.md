@@ -28,7 +28,7 @@
    within the module, the errors that can leave it, plain data or a class instance, `this`, the arguments it writes into,
    the channels and settings it reads or writes, and whether it answers at once or later. Only a change to the interface of an
    item the provider already offers tells, never a change to its implementation nor an addition to its interface, as an
-   optional parameter or member added (14 December 2026; this replaces, for additions, the 25 November decision that any
+   optional parameter or member added (a member dropped from what it accepts tells; 14 December 2026; this replaces, for additions, the 25 November decision that any
    change to what a provider accepts tells). Of the interface, only a change of its stated types or bounds tells: what it accepts and hands back, expanded, with its members, plain data or a class instance and
    `this`; a started program's start arguments and output streams (its interface); and a changed marked bound line. A new type error in an item's code is a change to its implementation and tells
    no one (PROCESS #91's reading of his 14 December words; it replaces that part of the 26 November "Decision: A"). The errors that can leave it, a value within its stated type, its other channels and settings, the

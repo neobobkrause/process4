@@ -115,7 +115,7 @@ Listing of pricing
 | No word: errors that can leave it, other channels, settings or files, arguments written into, a constant's value within its type | That part differs | Nobody |
 | `meaning changed` | ARCH named, or the pull request declared, a change of meaning | Its users |
 | `<module> now answers the same name` | A second module answers an operation's name | That operation's users |
-| `<provider> <name> now reaches it through a re-export` | A module hands the provider on by `export *`, and the provider has a new item of a name some uses set reaches through that module (`resolves: { via }`) | That name's users through that module |
+| `<provider> <name> now reaches it through a re-export` | A module hands the provider on by `export *`, and the provider has a new item of a name some uses rows reach through that module (`resolves: { via }`) | That name's users through that module |
 
 ```
 Notice for a change to pricing (TypeScript 5.6.3)

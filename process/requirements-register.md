@@ -150,8 +150,8 @@ to create). Design part 4 §10 / part 7; starting_texts/coordinator.md (keep the
 - R10.1 Every view branch has a producer. **MET** — the owner's "Decision: Reuse the proven picker over the store records"
   (3 Dec): the never-produced work-selection kinds (`work.waiting`/`work.offered`/`work.taken`/`merge.refused`) and the state
   they fed (`waiting`/`offered`/`refusals`) are removed, and the service `next()` view no longer reads them (it names only the
-  conversions the store can see; the tool picks converted-module work). `notice.arrived`/`notify.done` are KEPT — they feed a
-  job's `notice_at`/`notify_done`, which the owed and merge-queue views read (used in tracking, so not dead by the owner's own
+  conversions the store can see; the tool picks converted-module work). `notice.arrived` is KEPT — it feeds a
+  job's `notice_at`, which the owed and merge-queue views read (not `notify.done`) (used in tracking, so not dead by the owner's own
   R10.1 condition). REDUCER_VERSION 5→6 (refold; the removed kinds were never produced, so the refold's meaning is unchanged).
   **Test:** nextjob-service.test (the real picker, conversion + refactor + charter-hold), views.test "next". (#50)
 - R10.2 The two scope systems are reconciled. **MET** — the round-record scope stays the one scope axis (scopeOf → workOf); the

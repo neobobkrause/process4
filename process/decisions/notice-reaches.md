@@ -7,18 +7,19 @@ re-tested, and no others. It keeps two tables in the store, uses rows and notice
 versions, no copies, no stored text listing code places per notice.
 
 1. **A push updates the module's uses rows.** The tool reads that one module's code and updates only the rows that
-   changed; until the job merges they are kept as the job's own, beside the current ones.
+   changed; until the job merges they are kept as the job's own, beside the current ones; a close deletes them.
 2. **The notice is written inside the merge.** The merge command itself, at once and before it returns: the job's uses
    rows become the module's current rows; the tool compares what the module offered before with what it offers now and
    gets the changed items; it looks up in the uses rows which modules use the changed part of each; and it writes one
-   notice row for each such module, with one line saying what changed. There is no separate run afterwards and no queue.
-   A conversion's merge skips this and tells no one.
+   notice row for each such module, with one line saying what changed. Until the last row is written the store holds the
+   notice unwritten: its users' ready jobs wait, `owed` names it, and the merge run again writes it. The merge runs no
+   test. A conversion's merge skips this and tells no one.
 3. **Each told module is re-tested** on just the tests that touch the change, found from its own uses rows. A module with
    an open job: that job is told (the store records the notice on it, its notice count rises, ARCH messages it, a pass
-   recorded before no longer counts) and re-tests. A ready job whose test record stands and that is not a told job is
-   first tried by the tool, its head merged into the tranche's newest commit; a pass answers the notice and the job stays
-   ready (the decision of 12 December on a ready job). A module with no open job: the tool runs those tests itself on the newest
-   code; a pass ends it; only a failure creates a job, its next (the decision of 11 December, unchanged).
+   recorded before no longer counts) and re-tests. A ready job whose test record stands and that is not a told job waits
+   to be tried and does not merge meanwhile: ARCH's pass, `notify --sweep`, runs the tests on its head merged into the
+   tranche's newest commit; a pass answers the notice and the job stays ready (12 December). A module with no open job:
+   the same pass runs them on the newest code; a pass ends it; only a failure creates a job, its next (11 December).
 4. **The notice row is deleted** the moment the module has dealt with it.
 5. **No repeats.** A told module whose job pull request, open, merged or closed, already holds the notice is skipped.
 6. **A refused write** to GitHub ends with GitHub's own words, its message and errors included.
@@ -27,8 +28,7 @@ versions, no copies, no stored text listing code places per notice.
 each merge and went on merging): the notice is inside the merge. The rules that wrote a notice's reasons in
 `process4-notice` comments, then kept them whole in the store (10 December): only the notice row's one line is kept; the places
 are the told module's own uses rows. The rolling pass of 12 December (a `notify` run that only recorded affected modules, and a
-separate rolling pass, `notify --sweep`, that tested them): the merge writes the notice, and the tool's re-test of a module
-with no job stays (point 3). The decisions of 11 December (answer a notice in the store) and of 12 December on a ready job stand, as point 3 says. The notices are no
+separate rolling pass, `notify --sweep`, that tested them): the merge writes the notice, and the pass re-tests (point 3). The decisions of 11 December (answer a notice in the store) and of 12 December on a ready job stand, as point 3 says. The notices are no
 longer append-only: a row is deleted when dealt with.
 
 Why: the notice as built kept 2.61 GB of reasons in a store with a 10 GB limit, ran apart from the merge, and needed a
