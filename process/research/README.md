@@ -20,4 +20,6 @@ a new thread is a new entry in its area; a new entry here only for a new area.
   a product's bring-up.
 - **The process's own gates and tests** — `research-gates.md`: the records-check gate, test selection, the
   verification discipline.
+- **The notification build against his rules (14 Dec)** — `to-the-rule-14dec/README.md`: what was built, the two audits'
+  findings, his words, real figures from civicsmith. Nothing there is ready to merge.
 - **Before 30 November** — `research-early-archive.md`: the dated batches resolved 19–27 November.
