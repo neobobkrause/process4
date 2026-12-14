@@ -1,13 +1,12 @@
 // A state service in memory for the uses tests: messages taken by the service's own reducer (a message the state holds
-// already is a duplicate: reducer.mjs repeated), and the targeted uses index kept by the service's own table code
-// (service/src/usestable.mjs) over node:sqlite, so the follow-up the object makes to a uses message (a change set checked and
-// made current by its own `uses.current`, the sets no longer live gone from the tables) runs the very code the worker runs.
-// /records, /uses, /uses/rows, /uses/module, /uses/drop-unnamed, and /iface are answered as the worker answers them, so the tool is
+// already is a duplicate: reducer.mjs repeated), and the uses rows kept by the service's own table code (service/src/
+// useskeys.mjs) over node:sqlite, so a push's rows, a merge and a close run the very code the worker runs. /records, /uses,
+// /uses/of, /uses/users, /uses/put, /uses/merge, /uses/close and /iface are answered as the worker answers them, so the tool is
 // tested against the real store semantics. `log` is the messages taken, kept for the tests' eyes (the object keeps none).
 import { DatabaseSync } from 'node:sqlite';
-import { initial, apply, repeated, validate, usesTouched } from '../../service/src/reducer.mjs';
-import { USES_CAPS, buildStates, usesIndex } from '../../service/src/views.mjs';
-import { USES_FORM_VERSION, usesFollow, usesMetaSet, usesModuleQuery, usesRowsQuery, usesTableApply, usesTableInit, usesUnnamedStep } from '../../service/src/usestable.mjs';
+import { initial, apply, repeated, validate } from '../../service/src/reducer.mjs';
+import { USES_CAPS, buildStates } from '../../service/src/views.mjs';
+import { useTablesInit, usesClose, usesHeld, usesMerge, usesOf, usesPut, usesUsers } from '../../service/src/useskeys.mjs';
 import { IFACE_RECORDS, ifaceQuery, ifaceTake } from '../../service/src/iface.mjs';
 import { jobNoticesQuery } from '../../service/src/noticereasons.mjs';
 
@@ -16,27 +15,21 @@ const AT = '2026-12-06T00:00:00Z';
 export function memoryStore({ product = 'proddy' } = {}) {
   const db = new DatabaseSync(':memory:');
   const q = (text, ...params) => db.prepare(text).all(...params);
-  usesTableInit(q); q(IFACE_RECORDS);
+  useTablesInit(q); q(IFACE_RECORDS);
   q('CREATE TABLE records (key TEXT PRIMARY KEY, data TEXT, seq INTEGER)');
-  usesMetaSet(q, { form: USES_FORM_VERSION, seq: 0, rebuilding: false });
   const st = { s: initial() };
   const taken = [];
   const posted = []; const reads = []; const calls = []; const sent = [];
   // `answered`: the store says caps.notice_answered (it counts an open job's notices; GET /build-states, /job-notices): off by
   // default, so a test of the store form before it reads the store as civicsmith's runs today
-  const o = { down: false, noUses: false, refuse: false, noCaps: false, noNarrow: false, answered: false };
+  const o = { down: false, noUses: false, refuse: false, answered: false };
   const fail = (status, msg) => { const e = new Error(`the state service answered ${status}: ${msg}`); e.status = status; throw e; };
-  // as the worker's take/own: the fold, the tables (unless rebuilding), then a uses event's follow-up for each module it touches
-  // (a set's part its own; a branch's merge or close, every module with a set it changes)
-  const take = (ev, plan = null) => {
-    const touched = usesTouched(st.s, ev);
+  // as the worker's take: the fold, and an interface record into its table
+  const take = (ev) => {
     apply(st.s, ev);
     taken.push({ seq: ev.seq, key: ev.key, kind: ev.kind, actor: ev.actor, body: JSON.stringify(ev.body) });
     if (ev.kind === 'iface.record') ifaceTake(q, st.s, ev.body);
-    usesTableApply(q, st.s, ev, plan, touched);
-    if (ev.kind !== 'uses.current') for (const m of touched) usesFollow(q, st.s, m, { append: own });
   };
-  function own(e, plan) { take({ seq: st.s.seq + 1, key: e.key, at: AT, kind: e.kind, actor: e.actor, body: e.body }, plan); }
   // each record with its version, as the worker answers GET /records?versions=on
   const versions = () => Object.fromEntries(q('SELECT key, data, seq FROM records').map((r) => [r.key, { data: JSON.parse(r.data), seq: r.seq, at: AT, by: null }]));
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
@@ -49,7 +42,6 @@ export function memoryStore({ product = 'proddy' } = {}) {
       if (o.refuse || o.refuseKinds?.includes(body.kind)) fail(400, `unknown kind ${body.kind}`);
       validate(body.kind, body.body);
       sent.push(body);
-      if (body.kind === 'uses.current') fail(403, 'uses.current is written by the object itself');
       const rec = body.kind === 'record.put' ? q('SELECT data, seq FROM records WHERE key = ?', body.body.key)[0] : null;
       if (repeated(st.s, { key: body.key, kind: body.kind, actor: null, body: body.body }, { record: rec?.data })) {
         if (body.kind === 'iface.record') ifaceTake(q, st.s, body.body);
@@ -80,34 +72,27 @@ export function memoryStore({ product = 'proddy' } = {}) {
     if (route.startsWith('/uses')) {
       reads.push(`${method} ${route}${url.search}`);
       if (o.noUses) fail(404, `no ${method} ${route}`);
-      // `noCaps`: a store from before a branch's sets (its index says no caps)
+      const answer = (fn) => { try { return fn(); } catch (e) { if (e.status) fail(e.status, e.message); throw e; } };
       if (method === 'GET' && route === '/uses') {
-        // `rebuilding`: a store left in the middle of a uses rebuild by an older Worker, which says so until it ends
-        const idx = o.rebuilding ? { seq: st.s.seq, modules: {}, pending: {}, migrated: st.s.uses_migrated ?? null, caps: { ...USES_CAPS }, rebuilding: { at: 0 } } : usesIndex(st.s);
-        if (o.noCaps) { const { caps, branch, stale, ...old } = idx; return old; }
-        if (!o.answered) { const { notice_answered: _a, ...caps } = idx.caps; idx.caps = caps; }
-        // `noNarrow`: a store from before the narrow rows question (its caps do not say narrow_rows; it reads no `under`, `hands` or `cap`)
-        if (o.noNarrow) { const { narrow_rows: _r, ...caps } = idx.caps; return { ...idx, caps }; }
-        return idx;
+        const h = usesHeld(q);
+        const caps = { ...USES_CAPS };
+        if (!o.answered) delete caps.notice_answered;
+        // `noCaps`: a store from before store mode (its index says no caps)
+        if (o.noCaps) return { seq: st.s.seq, modules: {}, migrated: st.s.uses_migrated ?? null };
+        return { seq: st.s.seq, form: 'rows', modules: Object.fromEntries(Object.entries(h.modules).map(([m, n]) => [m, { set: 'rows', complete: true, rows: n }])), lines: h.lines, migrated: st.s.uses_migrated ?? null, caps };
       }
-      if (method === 'GET' && o.rebuilding) fail(503, 'the uses index is rebuilding; read the uses files');
-      if (method === 'GET' && route === '/uses/rows') {
-        if (o.noNarrow) { const { under: _u, hands: _h, cap: _c, ...old } = p; return usesRowsQuery(q, st.s, old); }
-        try { return usesRowsQuery(q, st.s, p); } catch (e) { if (e.status) fail(e.status, e.message); throw e; }
-      }
-      if (method === 'GET' && route === '/uses/module') return usesModuleQuery(q, st.s, { ...p, whole: p.whole === 'on', ids: p.ids === 'on' });
-      if (method === 'POST' && route === '/uses/retire') fail(410, 'POST /uses/retire is removed: the store keeps no log');
-      // (the worker takes a step a request and the rest by its alarm; here, a step a request)
-      if (method === 'POST' && route === '/uses/drop-unnamed') { const r = usesUnnamedStep(q, st.s); return { dropping: !r.done, ...r }; }
+      if (method === 'GET' && route === '/uses/of') return answer(() => usesOf(q, { ...p, keys: p.keys === 'on' }));
+      if (method === 'GET' && route === '/uses/users') return answer(() => usesUsers(q, p));
+      if (method === 'POST' && route === '/uses/put') { posted.push({ route, body }); return answer(() => usesPut(q, body)); }
+      if (method === 'POST' && route === '/uses/merge') { posted.push({ route, body }); return answer(() => usesMerge(q, body)); }
+      if (method === 'POST' && route === '/uses/close') { posted.push({ route, body }); return answer(() => usesClose(q, body)); }
     }
     throw new Error(`fake service: no ${method} ${path}`);
   };
   const tables = () => ({
-    rows: q('SELECT module, sid, slice, kind, data FROM uses_rows ORDER BY id'),
-    names: q('SELECT n.module, n.sid, n.name, n.item, r.data FROM uses_names n JOIN uses_rows r ON r.id = n.row ORDER BY n.row, n.name'),
-    heads: q('SELECT module, sid, head FROM uses_heads ORDER BY module, sid'),
-    current: q('SELECT module, sid FROM uses_current ORDER BY module'),
-    gone: q('SELECT module, sid, slice, rid FROM uses_gone ORDER BY rowid'),
+    rows: q('SELECT module, line, key, kind, data FROM use_rows ORDER BY module, line, key').map((r) => ({ ...r, data: r.data == null ? null : JSON.parse(r.data) })),
+    names: q('SELECT name, item, module, key FROM use_names ORDER BY name, item, module, key'),
+    held: q('SELECT line, module, n FROM use_held ORDER BY line, module'),
   });
   return { call, posted, sent, reads, calls, o, q, tables, get log() { return taken; }, get s() { return st.s; } };
 }

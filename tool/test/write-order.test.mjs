@@ -182,35 +182,6 @@ test('close records the job\'s own facts GitHub holds before it closes: a run th
   assert.match(out.join('\n'), /recorded 2 fact\(s\) of pull request \d+ the store lacked/);
 });
 
-test('merge: GitHub merged, the store did not record the branch\'s uses.merged: the command fails naming both; a re-run records it (part 3)', () => {
-  const root = makeRepo(serviceFiles());
-  const gh = fakeGitHub();
-  const pr = gh.createPR('o/product', { head: 'job/orders.1', base: 'tranche', draft: false });
-  pr.head.sha = 'a'.repeat(40);
-  const merged = mergeCommit(root, pr, pr.head.sha);
-  gh.mergePR = (slug, n, head) => { gh.s.calls.push(['merge', n, head]); return { merged: true, sha: merged }; };
-  const svc = memoryStore({ product: 'proddy' });
-  let down = false;
-  const sent = [];
-  const queue = { ready: [{ pr: pr.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] };
-  const call = (cfg, path, o = {}) => {
-    if (/\/merge-queue/.test(path)) return queue;
-    if (down && o.method === 'POST' && o.body?.kind === 'uses.merged') { const e = new Error('the state service answered 500: not recorded'); e.unreachable = true; throw e; }
-    if (o.method === 'POST' && o.body?.kind === 'uses.merged') sent.push(o.body.body);
-    return svc.call(cfg, path, o);
-  };
-  const { ctx } = ctxFor(root, gh, { serviceCall: call });
-  down = true;
-  assert.throws(() => merge(ctx, pr.number), (e) => e.notRecorded
-    && new RegExp(`^merged pull request ${pr.number} on GitHub, but the store did not record the merge of job/orders\\.1's uses sets`).test(e.message) && AGAIN.test(e.message));
-  Object.assign(pr, { state: 'closed', merged_at: '2026-11-20T10:00:00Z', merge_commit_sha: merged });
-  down = false;
-  assert.equal(merge(ctx, pr.number), 0);
-  assert.equal(gh.s.calls.filter((c) => c[0] === 'merge').length, 1, 'GitHub is not asked to merge again');
-  // (the branch held no set: the store answers it a duplicate, which changes nothing)
-  assert.deepEqual(sent, [{ branch: 'job/orders.1', pr: pr.number, commit: merged, head: 'a'.repeat(40) }]);
-});
-
 test('close --nothing-to-change records the close as one that found nothing to change, under a key of its own; its re-run collapses (G6 b)', () => {
   const root = makeRepo(withUsesFiles(serviceFiles())); // each module's uses file as its code gives it, so the close does not rewrite one
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });

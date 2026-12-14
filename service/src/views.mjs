@@ -308,15 +308,12 @@ export function happened(s, { since = null, limit = 100 } = {}) {
   return { seq: s.seq, since: cut == null ? null : since, total: kept.length, events: kept.slice(0, n), more: Math.max(0, kept.length - n) };
 }
 
-// The uses index (the owner's Decision C, v15): what the store holds of each module's uses — its current complete set's commit,
-// reader version, blob, set id and slice and row counts — small enough to read whole; and the sets still arriving, by module
-// (their slices so far). The rows are asked for by provider or by module (usestable.mjs, GET /uses/rows and /uses/module).
-// Uses data out of GitHub, part 2: each branch's sets by module (a module with none on a branch: { none: true }), the modules
-// a merge left stale, and `caps.branch_sets`, which says the store takes branch sets (a tool sends them only where it does).
-// `caps.narrow_rows`: GET /uses/rows takes `under`, `hands` and `cap` (usestable.mjs usesRowsQuery), so notify asks for the
-// rows of the changed items alone; a tool sends them only where the store says so (a store from before reads them as nothing).
-// `caps.notice_answered`: 2, the store takes `notice.answered` and a counted `notice.carried`, answers GET /build-states?open_job=on
-// and GET /job-notices (process/research/notice-answer-design-12dec.md); a tool answers notices in the store only where it says 2.
+// The uses index of an object whose uses are still sets (the owner's Decision C, v15; worker.js answers GET /uses so until ARCH's
+// step moves them to plain rows): each module's current complete set's commit, reader version, blob, set id and slice and
+// row counts; the sets still arriving, by module; each branch's sets; the modules a merge left stale. `caps` says what the
+// store takes, read by the tool in every form: `store_only` (a product may be in store mode), `notice_answered` (2: the
+// store counts an open job's notices, GET /build-states?open_job=on and GET /job-notices); and, for an older tool,
+// `branch_sets`, `copy` and `narrow_rows`, which it reads before it writes or reads sets.
 export const USES_CAPS = { branch_sets: 1, copy: 1, store_only: 1, narrow_rows: 1, notice_answered: 2 };
 export function usesIndex(s) {
   const pending = {};

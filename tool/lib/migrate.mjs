@@ -13,9 +13,9 @@ import { loadConfig, readAt } from './config.mjs';
 import { checkKey, create, readRecords, writeRecord } from './state.mjs';
 import { JOB, jobBlockOf, jobRecordOf, readView, workOf } from './round.mjs';
 import { testRecordOf } from './testrecord.mjs';
-import { base, notRecorded, sendPatiently, serviceAppend, serviceReadRecords, serviceSend, serviceView, syncCall } from './stateservice.mjs';
+import { base, notRecorded, serviceAppend, serviceReadRecords, serviceSend, serviceView, syncCall } from './stateservice.mjs';
 import { authoredCopies, copiesPath, handCopies, readUses, usesPath, usesText } from './usesfile.mjs';
-import { blobId, readerPin, usesSet } from './usesstore.mjs';
+import { sendRows } from './usesstore.mjs';
 import { storeUses } from './usesread.mjs';
 import { blockInstance, closedFact, headBody, jobKey, testsBody, testsInstance } from './jobevents.mjs';
 import { setBulk } from './pace.mjs';
@@ -64,7 +64,7 @@ export function exportState(ctx, a) {
     ctx.log(`wrote ${keys.length} record(s) from the ${product} state service into issue ${issue.number} of ${ctx.slug}`);
     return 0;
   }
-  return fail('say state export --to-issue (the records into the shared-state issue) or --uses (the uses sets as files)');
+  return fail('say state export --to-issue (the records into the shared-state issue) or --uses (the uses rows as files)');
 }
 
 // state empty-log
@@ -264,40 +264,39 @@ function doImportState(ctx, a) {
 }
 
 /**
- * uses drop-unnamed: ARCH runs this once on a store that holds the rows an earlier tool sent for places outside the standard
- * that name no module, which tell no one (the owner's ruling, 14 Dec 2026). The store drops them set by set, a bounded step a
- * request and the rest in its alarm (POST /uses/drop-unnamed; usestable.mjs usesUnnamedStep); this asks again until it is
- * done, then says what went. A set still arriving, or the base of one, is left: run it again later. Re-runnable.
+ * uses rows: ARCH runs this once on its product's store after the store's code moved to the uses as plain rows (piece 4),
+ * between rounds with no job open: the store turns each module's current uses set into plain rows and deletes the set forms,
+ * module by module in bounded steps, each in its own transaction, the rest by its alarm (POST /uses/move; service/src/
+ * useskeys.mjs usesMoveStep); it never holds two copies of a module's uses. This asks again until the store is done, printing
+ * where it stands each time. Re-runnable: run again, it prints that the uses are plain rows.
  */
-export function usesDropUnnamed(ctx) {
+export function usesRowsMove(ctx) {
   const { cfg, product } = serviceCfg(ctx);
   const call = ctx.serviceCall || syncCall;
   let r = {};
-  for (let first = true; first || !r.done; first = false) {
+  for (let first = true; first || r.form === 'moving'; first = false) {
     if (!first) (ctx.wait || sleep)(5000);
-    r = call(cfg, `/p/${product}/uses/drop-unnamed`, { method: 'POST', body: {} }) || {};
+    r = call(cfg, `/p/${product}/uses/move`, { method: 'POST', body: {}, timeoutMs: 60000 }) || {};
+    if (r.form === 'moving') ctx.log(`uses rows (${product}): ${r.modules} module(s) moved to plain rows, ${r.rows} row(s) written; ${r.left} module(s) still held as sets${r.waiting ? ` (waiting ${r.waiting})` : ''}`);
   }
-  ctx.log(`uses drop-unnamed (${product}): ${r.rows ?? 0} row(s) of places that name no module dropped from ${r.sets ?? 0} set(s)${r.waiting ? `; ${r.waiting} set(s) still arriving, or the base of one, left: run this again once they are made` : ''}`);
+  if (r.form !== 'rows') fail(`the store answered that its uses are ${r.form ?? 'in no form it names'}: the store's code is older than this tool's`);
+  ctx.log(`uses rows (${product}): the uses are plain rows${r.modules != null ? ` (${r.modules} module(s), ${r.rows} row(s))` : ''}; the set tables are dropped`);
   return 0;
 }
 
-// uses migrate [--write-copies] [--dry-run]
-// The one-shot, re-runnable bulk move of a product's already-converted modules' uses data into the store (build-plan
-// redesign PR 11; the owner's 6 Dec directive: one worker, not a Process4 job per module). ROOT or ARCH runs it once on the
-// service backend. At the tranche branch's tip (main where there is none) it reads every module's uses file and:
-// (1) sends each as its uses set at the tip — bounded slices of rows and a header, however large the file (the owner's
-// Decision C; usesstore.mjs usesSet, as the merge path jobevents.mjs sendUsesProjections sends it), each under its natural
-// key. A module the store already holds as a complete set of the very same uses-file object (blob) and reader is not sent
-// again — what its readers match on is the blob — so a re-run collapses to duplicates, and a module whose uses file changed is
-// sent as new. Once the service cannot be reached, the run stops there and fails, to be run again once it answers (build-plan
-// redesign decision 6: a fact not recorded fails the command; no spool).
+// uses migrate [--write-copies] [--dry-run] [--modules a,b]
+// The one-shot, re-runnable move of a product's uses files into the store (build-plan redesign PR 11; the owner's 6 Dec
+// directive: one worker, not a Process4 job per module). ROOT or ARCH runs it on the service backend. At the tranche branch's
+// tip (main where there is none) it reads every module's uses file and:
+// (1) sends its rows as the module's current rows, only those that differ from what the store holds (usesstore.mjs sendRows),
+// so a re-run sends nothing the store holds already. Once the service cannot be reached, the run stops there and fails, to be
+// run again once it answers (decision 6: a fact not recorded fails the command; no spool).
 // (2) with --write-copies, writes `<module>.copies.json` (the authored home of its `copies`, PR 9) into this checkout for
 // each module whose uses file holds hand-written copies and that has no copies file yet, from those copies exactly as the uses
 // file holds them; so each uses file, rewritten from the code and that home, is byte for byte the one it is now (asserted:
 // the copies the writer reads are the same before and after; a file for which they are not is taken back, as a failure).
-// The checkout's files must be the tip's (a p4 branch work branch); the role commits and pushes the files by the ordinary flow (branch, push, open, merge).
+// The checkout's files must be the tip's (a p4 branch work branch); the role commits and pushes the files by the ordinary flow.
 // --dry-run sends and writes nothing and says what a run would do. Prints a bounded summary; exit 1 on any failure.
-// A bulk mechanical move: no gate, stop or review; it reads GitHub not at all, and its git reads are local.
 export function usesMigrate(ctx, a) {
   if (a.mark && a.unmark) fail('say --mark or --unmark, not both');
   if (a.mark) return markMigrated(ctx);
@@ -338,94 +337,47 @@ function usesFileModule(cfg, f) {
   return /^[a-z0-9-]{1,100}$/.test(m) && usesPath(cfg, m) === f ? m : null;
 }
 
-/**
- * Each module's uses data on one line of the store (`line`: 'current', the sets as merged into the tranche branch; 'main',
- * main's sets), as the store puts it together again from its rows (usesread.mjs storeUses): module -> data, or null where it
- * has none there. The modules asked are those the store's index (`idx`, its GET /uses) holds on the line, those it holds as
- * current (main's line answers a module with no set of its own there with its current set), and `extra`. Shared by `uses
- * verify`, which compares them with git's files, and `state export --uses`, which writes them back as files. With `each`,
- * each module's data is handed to `each(module, data)` as its question's sets arrive and none is kept (storeUses `each`): a
- * product's every set held at once runs a machine out of memory.
- */
-export function storeLine(ctx, idx, line, extra = [], { each = null } = {}) {
-  const onMain = line === 'main' ? Object.keys(idx.branch?.main || {}) : [];
-  const modules = [...new Set([...extra, ...Object.keys(idx.modules || {}), ...onMain])].sort();
-  if (!modules.length) return each ? [] : new Map();
-  return storeUses(ctx, modules, line === 'main' ? { branch: 'main' } : { current: true }, { each });
-}
-
 /** The store's uses index (GET /uses), or a plain failure naming why it could not be read and `what` follows. */
 export function usesIndexOrFail(ctx, cfg, what) {
   try { return serviceView(cfg, 'uses', {}, { call: ctx.serviceCall }) || {}; } catch (e) { return fail(`the store's uses index could not be read (${String(e.message).slice(0, 200)}); ${what}`); }
 }
 
-// state export --uses [--out <dir>] [--main <dir>]
-// The way back from store mode (the uses data in the store only, U3; G8): every module's current set written as its uses
-// file, put together again from the store's rows exactly as the file it was sent from (usesText), into the checkout's modules
-// folder, or into <dir>; with --main <dir>, main's sets into <dir> likewise. It reads the store and writes files; it sends
-// nothing. The files are then committed by the ordinary flow, and `uses migrate --unmark` takes the store's mark away, so the
-// tool reads them again.
+// state export --uses [--out <dir>]
+// The way back from store mode (the uses data in the store only, U3; G8): every module's current rows written as its uses
+// file (usesrows.mjs fileOf: each list's entries in key order), into the checkout's modules folder, or into <dir>. It reads the
+// store and writes files; it sends nothing. The files are then committed by the ordinary flow, and `uses migrate --unmark`
+// takes the store's mark away, so the tool reads them again.
 export function exportUses(ctx, a) {
   const { cfg: svcCfg, product } = serviceCfg(ctx);
-  for (const k of ['out', 'main']) if (a[k] !== undefined && (typeof a[k] !== 'string' || !a[k])) fail(`say --${k} <dir>`);
+  if (a.out !== undefined && (typeof a.out !== 'string' || !a.out)) fail('say --out <dir>');
   const idx = usesIndexOrFail(ctx, svcCfg, 'nothing is written');
   const cfg = loadConfig(ctx.root) || svcCfg;
-  // each line's sets written as their question's sets arrive, none held after (storeLine `each`)
-  const put = (line, dir) => {
-    let n = 0;
-    storeLine(ctx, idx, line, [], {
-      each: (m, data) => {
-        if (!data) return;
-        const file = dir ? join(dir, `${m}.uses.json`) : join(ctx.root, usesPath(cfg, m));
-        mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, usesText(data));
-        n += 1;
-      },
-    });
-    return n;
-  };
-  const cur = put('current', a.out ?? null);
-  ctx.log(`wrote ${cur} uses file(s) of ${product}'s current sets into ${a.out ?? dirname(usesPath(cfg, 'x'))}`);
-  if (a.main) ctx.log(`wrote ${put('main', a.main)} uses file(s) of main's sets into ${a.main}`);
+  let n = 0;
+  // each module's file written as its question's modules arrive, none held after (storeUses `each`)
+  storeUses(ctx, Object.keys(idx.modules || {}).sort(), { current: true }, {
+    each: (m, data) => {
+      if (!data) return;
+      const file = a.out ? join(a.out, `${m}.uses.json`) : join(ctx.root, usesPath(cfg, m));
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, usesText(data));
+      n += 1;
+    },
+  });
+  ctx.log(`wrote ${n} uses file(s) of ${product}'s current uses into ${a.out ?? dirname(usesPath(cfg, 'x'))}`);
   return 0;
 }
 
-// A uses send that recovers from a timeout: stateservice.mjs sendPatiently, waits injectable (ctx.wait).
-const sendPatientlyCtx = (ctx, svcCfg, event) => sendPatiently(svcCfg, event, { call: ctx.serviceCall || syncCall, ...(ctx.wait ? { wait: ctx.wait } : {}) });
-
-// Whether the store has made `set` the module's set on its line (current, or main's) once its parts are sent: asked until it
-// says so, for up to a minute, so that a module's set is confirmed whole before the next module's is sent. False where it
-// never does (the run then says so and fails, to be run again; nothing later is held back by it).
-function confirmed(ctx, svcCfg, module, set, line = null) {
-  for (const wait of [0, 2000, 5000, 10000, 20000, 30000]) {
-    if (wait) (ctx.wait || sleep)(wait);
-    let u;
-    try { u = serviceView(svcCfg, 'uses', {}, { call: ctx.serviceCall }) || {}; } catch { continue; }
-    const e = line === 'main' ? u.branch?.main?.[module] : u.modules?.[module];
-    if (e?.set === set && (e.complete || line === 'main')) return true;
-  }
-  return false;
-}
-
 /**
- * `--modules a,b`: the modules a run is limited to (the owner's decision of 9 Dec: the migration's copy step and check can run
- * on chosen modules, to work on a failure), or null for every module. A name not in `known` stops the run, naming it.
+ * `--modules a,b`: the modules a run is limited to (the owner's decision of 9 Dec: the migration's copy step can run on chosen
+ * modules, to work on a failure), or null for every module. A name not in `known` stops the run, naming it.
  */
 export function chosenModules(a, known) {
   if (a.modules === undefined) return null;
   const only = String(a.modules === true ? '' : a.modules).split(',').map((m) => m.trim()).filter(Boolean);
   if (!only.length) fail('say --modules <module>[,<module>...]');
   const unknown = only.filter((m) => !known.has(m));
-  if (unknown.length) fail(`--modules names ${unknown.join(', ')}, which the tip, main and the store hold no uses data of`);
+  if (unknown.length) fail(`--modules names ${unknown.join(', ')}, which the tip holds no uses file of`);
   return new Set(only);
-}
-
-// Whether the set the store holds for a module (`at`, as storeUses names it) is not git's file `blob` when put together again:
-// true or false, or null where it could not be read back.
-function damaged(ctx, module, at, blob) {
-  let data;
-  try { data = storeUses(ctx, [module], at).get(module); } catch { return null; }
-  return !data || blobId(usesText(data), blob) !== blob;
 }
 
 function doUsesMigrate(ctx, a) {
@@ -438,23 +390,18 @@ function doUsesMigrate(ctx, a) {
   if (writeCopies && !dry && git(['rev-parse', 'HEAD^{tree}'], { cwd: ctx.root }) !== git(['rev-parse', `${tip}^{tree}`], { cwd: ctx.root })) {
     fail(`--write-copies writes into this checkout, whose files must be ${branch}'s tip ${tip.slice(0, 10)}: make a working branch from it first (p4 branch work/<name>) and check it out`);
   }
-  const call = { call: ctx.serviceCall };
-  // the store's index (module -> its complete set's commit, reader_version, blob): what it already holds, read once
-  let idx = {}; let pend = {}; let onMain = {};
-  try { const u = serviceView(svcCfg, 'uses', {}, call) || {}; idx = u.modules || {}; pend = u.pending || {}; onMain = u.branch?.main || {}; } catch (e) { ctx.log(`note: the store's uses index could not be read (${e.message}); every uses set is sent`); }
   const atTip = modulesWithUses(ctx.root, cfg, tip);
-  const only = chosenModules(a, new Set([...atTip, ...Object.keys(idx), ...Object.keys(onMain)]));
+  const only = chosenModules(a, new Set(atTip));
   const modules = only ? atTip.filter((m) => only.has(m)) : atTip;
 
   const copies = { written: [], toWrite: [], present: 0, none: 0, failed: [] };
-  const proj = { sent: 0, duplicate: 0, unsent: 0, failed: 0, unread: 0, slices: 0, toSend: [], changes: 0, bytes: 0, whole: 0, resent: [], unconfirmed: [] };
+  const sets = new Map();
   const notes = [];
   const note = (x) => { if (notes.length < NOTES) notes.push(x); };
-  let outage = false;
-
   for (const module of modules) {
+    const data = readUses(ctx.root, module, { cfg, ref: tip });
     // (1) the authored home of the module's copies
-    const hand = handCopies(readUses(ctx.root, module, { cfg, ref: tip }));
+    const hand = handCopies(data);
     const rel = copiesPath(cfg, module);
     if (!hand.length) copies.none += 1;
     else if (readAt(ctx.root, rel, tip) !== null || existsSync(join(ctx.root, rel))) copies.present += 1;
@@ -466,158 +413,52 @@ function doUsesMigrate(ctx, a) {
       if (JSON.stringify(authoredCopies(ctx.root, module, { cfg })) === before) copies.written.push(module);
       else { rmSync(join(ctx.root, rel)); copies.failed.push(module); note(`${module}: the copies file would change what its uses file says (is the checkout's uses file the tip's?); not written`); }
     }
-    // (2) the uses set
-    // (a module the store holds at another uses file goes as a change against its set where it can: usesstore.mjs usesSet)
-    const held = idx[module];
-    const set = usesSet(ctx.root, cfg, tip, module, { held, pending: pend[module] });
-    if (!set) { proj.unread += 1; note(`${module}: its uses file does not read as an object; not sent (its readers read the file)`); continue; }
-    let send = set;
-    if (set.held || (held && held.complete && held.blob === set.blob && held.reader_version === readerPin())) {
-      // held: read back whole and compared with git's file, so a set the store holds damaged is sent again (9 Dec: five
-      // sets held with characters lost in transit; process/research/uses-whole-timeout-09dec.md)
-      const bad = damaged(ctx, module, { current: true }, set.blob);
-      if (bad === false) { proj.duplicate += 1; continue; }
-      if (bad === null) { proj.unread += 1; note(`${module}: its set in the store could not be read back to check it; not sent again (run again once it can be)`); continue; }
-      proj.resent.push(module);
-      send = usesSet(ctx.root, cfg, tip, module, { resend: held.set });
-    }
-    if (dry) { proj.toSend.push(module); continue; }
-    if (outage) { proj.unsent += 1; continue; }
-    let dup = 0;
-    try {
-      for (const event of send.events) {
-        const r = sendPatientlyCtx(ctx, svcCfg, event);
-        if (r?.duplicate) dup += 1;
-      }
-      if (dup !== send.events.length && !confirmed(ctx, svcCfg, module, send.set)) { proj.unconfirmed.push(module); continue; }
-      if (dup === send.events.length) proj.duplicate += 1; else proj.sent += 1;
-      proj.slices += send.events.length - 1;
-      if (send.delta && dup !== send.events.length) { proj.changes += 1; proj.bytes += send.bytes; proj.whole += send.delta.whole; }
-    } catch (e) {
-      if (e?.unreachable) { outage = e; proj.unsent += 1; continue; }
-      proj.failed += 1;
-      note(`${module}: its uses set was refused (${e.message})`);
-    }
+    // (2) its rows
+    if (!data || typeof data !== 'object' || Array.isArray(data)) { note(`${module}: its uses file does not read as an object; not sent`); continue; }
+    sets.set(module, data);
   }
-
-  // (2b) main's line (the uses data in the store only, U3; the decided safe shape, step 2): every module's uses file at main
-  // as its set on the branch `main`, whole with its blob, so a drop restores main's sets from the store once git holds none; a
-  // module with a set at the tip and no uses file at main has none there (uses.none), so main's line never reads its current
-  // set in its place. A set the store holds there already is skipped, as on the tip's line.
-  const line = { main: null, sent: 0, duplicate: 0, none: 0, unsent: 0, failed: 0, unread: 0, toSend: [], resent: [], unconfirmed: [] };
-  const mainTip = branchTip(ctx, 'main');
-  if (!mainTip) { line.failed += 1; note('main could not be fetched from origin: main\'s sets are not sent; run again once it can be'); }
-  else {
-    line.main = mainTip;
-    const mainCfg = loadConfig(ctx.root, mainTip) || svcCfg;
-    const onMainMods = modulesWithUses(ctx.root, mainCfg, mainTip).filter((m) => !only || only.has(m));
-    const send = (events, module) => {
-      if (dry) { line.toSend.push(module); return; }
-      if (outage) { line.unsent += 1; return; }
-      try {
-        let dup = 0;
-        for (const event of events) if (sendPatientlyCtx(ctx, svcCfg, event)?.duplicate) dup += 1;
-        const set = events.find((e) => e.kind === 'uses.set')?.body.set;
-        if (set && dup !== events.length && !confirmed(ctx, svcCfg, module, set, 'main')) { line.unconfirmed.push(module); return; }
-        if (dup === events.length) line.duplicate += 1; else if (events[0].kind === 'uses.none') line.none += 1; else line.sent += 1;
-      } catch (e) {
-        if (e?.unreachable) { outage = e; line.unsent += 1; return; }
-        line.failed += 1;
-        note(`${module}: its set on main was refused (${e.message})`);
-      }
-    };
-    for (const module of onMainMods) {
-      const set = usesSet(ctx.root, mainCfg, mainTip, module, { branch: 'main', held: onMain[module] });
-      if (!set) { line.unread += 1; note(`${module}: its uses file at main does not read as an object; not sent`); continue; }
-      if (set.held) {
-        const bad = damaged(ctx, module, { branch: 'main' }, set.blob);
-        if (bad === false) { line.duplicate += 1; continue; }
-        if (bad === null) { line.unread += 1; note(`${module}: its set on main could not be read back to check it; not sent again (run again once it can be)`); continue; }
-        line.resent.push(module);
-        send(usesSet(ctx.root, mainCfg, mainTip, module, { branch: 'main', resend: onMain[module].set }).events, module);
-        continue;
-      }
-      send(set.events, module);
-    }
-    for (const module of modules.filter((m) => !onMainMods.includes(m))) {
-      if (onMain[module]?.none) { line.duplicate += 1; continue; }
-      send([{ key: `uses.none:${module}:main:${mainTip}`, kind: 'uses.none', body: { module, branch: 'main' } }], module);
-    }
-  }
-
   for (const n of notes) ctx.log(n);
-  const failed = proj.failed + copies.failed.length + line.failed + proj.unconfirmed.length + line.unconfirmed.length;
-  if (failed > NOTES) ctx.log(`(${failed - notes.length} more failure(s) not listed)`);
   const head = `uses migrate at ${branch} ${tip.slice(0, 10)} (${product}): ${modules.length} module(s) with a uses file${only ? ` (only those named: ${[...only].join(', ')})` : ''}`;
   const skipped = `${copies.present + copies.none} skipped (${copies.present} already have one, ${copies.none} hold no hand-written copies)`;
   if (dry) {
     ctx.log(`${head}; dry run, nothing sent or written`);
     ctx.log(`copies files: ${copies.toWrite.length} to write${copies.toWrite.length ? ` (${named(copies.toWrite)})` : ''}, ${skipped}`);
-    ctx.log(`uses sets: ${proj.toSend.length} to send, ${proj.duplicate} already held${proj.resent.length ? ` (${proj.resent.length} of those to send held damaged: ${proj.resent.join(', ')})` : ''}`);
-    if (line.main) ctx.log(`main's sets (main ${line.main.slice(0, 10)}): ${line.toSend.length} to send, ${line.duplicate} already held`);
+    ctx.log(`uses: ${sets.size} module(s) to send`);
     return 0;
   }
   ctx.log(head);
   ctx.log(`copies files: ${copies.written.length} written${copies.written.length ? ` (${named(copies.written)})` : ''}, ${skipped}${copies.toWrite.length ? `, ${copies.toWrite.length} to write with --write-copies (${named(copies.toWrite)})` : ''}${copies.failed.length ? `, ${copies.failed.length} failed` : ''}`);
-  ctx.log(`uses sets: ${proj.sent} sent (${proj.slices} slice(s)), ${proj.duplicate} duplicate, ${proj.unsent} not sent, ${proj.failed} failed${proj.unread ? `, ${proj.unread} not read` : ''}`);
-  for (const [what, l] of [['', proj.resent], [' on main', line.resent]]) if (l.length) ctx.log(`held damaged${what}, sent again whole: ${l.join(', ')}`);
-  for (const [what, l] of [['', proj.unconfirmed], [' on main', line.unconfirmed]]) if (l.length) ctx.log(`sent, but not confirmed whole in the store within a minute${what} (run again): ${l.join(', ')}`);
-  if (line.main) ctx.log(`main's sets (main ${line.main.slice(0, 10)}): ${line.sent} sent, ${line.none} none, ${line.duplicate} duplicate, ${line.unsent} not sent, ${line.failed} failed${line.unread ? `, ${line.unread} not read` : ''}`);
-  if (proj.changes) ctx.log(`${proj.changes} of them sent as changes against the store's sets (${proj.bytes} bytes; whole, ${proj.whole})`);
+  const r = sendRows(ctx, svcCfg, { line: '', sets }, { did: copies.written.length ? `wrote ${copies.written.length} copies file(s)` : null });
+  ctx.log(`uses: ${r.sent.length} module(s) sent (${r.rows} row(s) written), ${r.unchanged.length} held already`);
   if (copies.written.length) ctx.log(`commit the copies files by the ordinary flow (push rewrites no uses file: each is unchanged), and merge them into ${branch}`);
-  if (outage) throw notRecorded(`${proj.unsent} uses set(s)${line.unsent ? ` and ${line.unsent} of main's` : ''}`, outage, copies.written.length ? `wrote ${copies.written.length} copies file(s)` : null);
-  return failed ? 1 : 0;
+  return copies.failed.length || notes.length ? 1 : 0;
 }
 
 // uses migrate --mark
-// The last step of the decided safe shape (step 4): `uses.migrated {tip, main, modules}` sent only where the migration's
-// two-way check holds still. (a) The store records a passed `uses verify` (the uses-verify record); (b) the checkout's HEAD
-// differs from the verified tip only by deleted uses files (ARCH's pull request, development stopped meanwhile) and holds no
-// uses file; (c) the store's current sets and main's are still the ones checked; (d) main is still the main checked. Each
-// that does not hold is named, and nothing is sent. `tip` is HEAD: the tranche's commit after the deletion.
+// The last step: `uses.migrated {tip, main: null, modules}` sent once the checkout's HEAD (the tranche's commit after ARCH's
+// pull request deleted the uses files) holds no uses file; else it refuses, naming the files left. `modules` the modules the
+// store holds uses of.
 function markMigrated(ctx) {
   const { cfg: svcCfg } = serviceCfg(ctx);
   const call = { call: ctx.serviceCall };
-  const rec = serviceReadRecords(svcCfg, call).records['uses-verify']?.data;
-  if (!rec?.passed || !/^[0-9a-f]{40,64}$/.test(rec.tip || '')) fail('--mark refused: the store records no passed uses verify (the uses-verify record); run uses verify first');
   const head = git(['rev-parse', 'HEAD'], { cwd: ctx.root });
   const cfg = loadConfig(ctx.root, head) || svcCfg;
-  const differs = [];
-  const some = (list) => `${list.slice(0, 5).join(', ')}${list.length > 5 ? ` and ${list.length - 5} more` : ''}`;
-  // (b) only uses files deleted since the verified tip, and none left
-  const d = git(['diff', '--name-status', '--no-renames', rec.tip, head], { cwd: ctx.root, allowFail: true });
-  if (d.code !== 0) differs.push(`the verified tip ${rec.tip.slice(0, 10)} is not a commit here (fetch the tranche branch)`);
-  else {
-    const other = d.stdout.split('\n').filter(Boolean).filter((l) => { const [st, f] = l.split('\t'); return !(st === 'D' && usesFileModule(cfg, f)); });
-    if (other.length) differs.push(`HEAD ${head.slice(0, 10)} differs from the verified tip ${rec.tip.slice(0, 10)} by more than deleted uses files (${some(other.map((l) => l.replace('\t', ' ')))})`);
-  }
   const left = modulesWithUses(ctx.root, cfg, head);
-  if (left.length) differs.push(`HEAD ${head.slice(0, 10)} still holds the uses file of ${some(left)}`);
-  // (c) the store's sets, current and main's, as checked
-  const idx = usesIndexOrFail(ctx, svcCfg, 'nothing is sent');
-  const changed = (now, then) => [...new Set([...Object.keys(now), ...Object.keys(then || {})])].filter((m) => (now[m] ?? null) !== ((then || {})[m] ?? null)).sort();
-  const cur = changed(Object.fromEntries(Object.entries(idx.modules || {}).map(([m, e]) => [m, e.set])), rec.sets);
-  if (cur.length) differs.push(`the store's current sets differ from those checked for ${some(cur)}`);
-  const onMain = changed(Object.fromEntries(Object.entries(idx.branch?.main || {}).map(([m, e]) => [m, e.none ? null : e.set])), rec.mainSets);
-  if (onMain.length) differs.push(`the store's sets on main differ from those checked for ${some(onMain)}`);
-  // (d) main as checked
-  const main = branchTip(ctx, 'main');
-  if (main !== rec.main) differs.push(`main is ${main ? main.slice(0, 10) : 'not to be fetched'}, not the main checked (${String(rec.main).slice(0, 10)})`);
-  if (differs.length) fail(`--mark refused: ${differs.join('; ')}`);
-  const modules = Object.keys(rec.sets || {}).length;
+  if (left.length) fail(`--mark refused: HEAD ${head.slice(0, 10)} still holds the uses file of ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}`);
+  const modules = Object.keys(usesIndexOrFail(ctx, svcCfg, 'nothing is sent').modules || {}).length;
   try {
-    serviceSend(svcCfg, { key: `uses.migrated:${head}:${rec.at}`, kind: 'uses.migrated', body: { tip: head, main: rec.main, modules } }, call);
+    serviceSend(svcCfg, { key: `uses.migrated:${head}`, kind: 'uses.migrated', body: { tip: head, main: null, modules } }, call);
   } catch (e) {
     throw notRecorded('the mark that the uses data is held in the store alone (uses.migrated)', e);
   }
-  ctx.log(`the store records the migration at ${head.slice(0, 10)} (main ${rec.main.slice(0, 10)}, ${modules} module(s)): it is the uses data's one home from here on`);
+  ctx.log(`the store records the migration at ${head.slice(0, 10)} (${modules} module(s)): it is the uses data's one home from here on`);
   return 0;
 }
 
 // uses migrate --unmark
-// The way back's last step: once `state export --uses` has written every set back as files and those are committed, the
-// store's mark is taken away (`uses.unmigrated {tip}`, `tip` HEAD), so the tool reads the uses files again. Keyed by the mark
-// it takes away, so a re-run collapses and a later mark can be taken away in its turn.
+// The way back's last step: once `state export --uses` has written every module's uses back as files and those are committed,
+// the store's mark is taken away (`uses.unmigrated {tip}`, `tip` HEAD), so the tool reads the uses files again. Keyed by the
+// mark it takes away, so a re-run collapses and a later mark can be taken away in its turn.
 function unmarkMigrated(ctx) {
   const { cfg: svcCfg } = serviceCfg(ctx);
   const idx = usesIndexOrFail(ctx, svcCfg, 'nothing is sent');

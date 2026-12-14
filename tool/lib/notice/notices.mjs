@@ -4,7 +4,7 @@
 // read that were there before, each { module, filesChanged, conversion }; the items whose meaning ARCH named or the pull
 // request declared; those it records as keeping their domain and range; where given, the only modules that may be told
 // (`mayTell`: those whose conversion may have merged), and the only modules whose uses files are read (`usesOnly`: notify's
-// targeted read, usesstore.mjs targetUses), with, in store mode, the modules with a set on each side (`usesHeld`: { before,
+// targeted read, usesread.mjs storeSides), with, in store mode, the modules with a set on each side (`usesHeld`: { before,
 // after }; usesread.mjs storeSides); and the file to write the notices into. Its last line names the modules whose uses
 // files it read; after each module's notice comes its interface record after the change ({ iface: { module, record } }).
 //

@@ -1,6 +1,6 @@
 // The simulator's state store: the routes the tool calls (stateservice.mjs: `ctx.serviceCall(cfg, path, {method, body})`)
 // answered as the Worker answers them (service/src/worker.js), over node:sqlite, with the service's own fold (reducer.mjs
-// initial, apply, validate) and its own views (views.mjs, history.mjs, usestable.mjs). Two things the Worker has that a test
+// initial, apply, validate) and its own views (views.mjs, history.mjs) and uses rows (useskeys.mjs). Two things the Worker has that a test
 // needs to steer: the clock the store stamps each event's `at` from (the Worker's own clock, design part 3 section 3), and an
 // outage switch — unreachable, a 5xx or a 429 — answered as syncCall turns each into what the tool sees: an "unreachable"
 // failure for all three (the second audit of 7 Dec, finding 8), a plain failure for any other refusal. Built on the pattern of
@@ -9,10 +9,10 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { initial, apply, validate } from '../../../service/src/reducer.mjs';
 import {
-  anomalies, brief, buildPlan, buildStates, dashboard, depends, happened, ledger, mergeQueue, next, owed, rolesFromRecord, statuses, usesIndex,
+  anomalies, brief, buildPlan, buildStates, dashboard, depends, happened, ledger, mergeQueue, next, owed, rolesFromRecord, statuses, USES_CAPS,
 } from '../../../service/src/views.mjs';
 import { moved, told, why } from '../../../service/src/history.mjs';
-import { USES_KINDS, usesFollow, usesModuleQuery, usesRowsQuery, usesTableApply, usesTableInit } from '../../../service/src/usestable.mjs';
+import { useTablesInit, usesClose, usesHeld, usesMerge, usesOf, usesPut, usesUsers } from '../../../service/src/useskeys.mjs';
 import { jobNoticesQuery } from '../../../service/src/noticereasons.mjs';
 import { Fail } from '../../lib/util.mjs';
 
@@ -42,23 +42,12 @@ export function simStore({ clock, product }) {
   const q = (text, ...params) => db.prepare(text).all(...params);
   q('CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, at TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT, body TEXT NOT NULL, hash TEXT NOT NULL)');
   q('CREATE TABLE records (key TEXT PRIMARY KEY, data TEXT, seq INTEGER, at TEXT)');
-  usesTableInit(q);
+  useTablesInit(q);
   const st = { s: initial() };
   const o = { outage: null, calls: 0, refused: [] };
 
-  // The Worker's take/own (worker.js): the fold, the uses tables, then a uses event's follow-up.
-  const take = (ev, plan = null) => {
-    const m = USES_KINDS.has(ev.kind) ? ev.body.module : null;
-    apply(st.s, ev);
-    usesTableApply(q, st.s, ev, plan);
-    if (m && ev.kind !== 'uses.current') usesFollow(q, st.s, m, { rebuilding: false, append: own });
-  };
-  function own(e, plan) {
-    if (q('SELECT 1 AS x FROM events WHERE key = ?', e.key).length) return;
-    const at = clock.iso();
-    const seq = q('INSERT INTO events (key, at, kind, actor, body, hash) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq', e.key, at, e.kind, e.actor ?? null, JSON.stringify(e.body), e.hash ?? '')[0].seq;
-    take({ seq, key: e.key, at, kind: e.kind, actor: e.actor ?? null, body: e.body }, plan);
-  }
+  // The Worker's take (worker.js): the fold.
+  const take = (ev) => apply(st.s, ev);
 
   // A record's version, as worker.js recordVersion gives it.
   const version = (key) => { const r = q('SELECT r.seq, r.at, e.actor FROM records r LEFT JOIN events e ON e.seq = r.seq WHERE r.key = ?', key)[0]; return { seq: r?.seq ?? 0, at: r?.at ?? null, by: r?.actor ?? null }; };
@@ -132,9 +121,12 @@ export function simStore({ clock, product }) {
         case 'GET /statuses': { const out = statuses(s, { now, notes: rec('standing-notes') }); const roles = rec('roles'); if (roles) out.roles = rolesFromRecord(s, roles); return out; }
         case 'GET /dashboard': return dashboard(s, { now, y, round: rec('round'), stop: rec('stop'), notes: rec('standing-notes'), roles: rec('roles') });
         case 'GET /state': return s;
-        case 'GET /uses': return usesIndex(s);
-        case 'GET /uses/rows': return usesRowsQuery(q, s, { names: qp.names, items: qp.items, kinds: qp.kinds, after: qp.after, limit: qp.limit });
-        case 'GET /uses/module': return usesModuleQuery(q, s, { modules: qp.modules, after: qp.after, limit: qp.limit, whole: ['on', '1', 'true'].includes(qp.whole) });
+        case 'GET /uses': { const h = usesHeld(q); return { seq: s.seq, form: 'rows', modules: Object.fromEntries(Object.entries(h.modules).map(([x, n]) => [x, { set: 'rows', complete: true, rows: n }])), lines: h.lines, migrated: s.uses_migrated ?? null, caps: { ...USES_CAPS } }; }
+        case 'GET /uses/of': return usesOf(q, { ...qp, keys: ['on', '1', 'true'].includes(qp.keys) });
+        case 'GET /uses/users': return usesUsers(q, qp);
+        case 'POST /uses/put': return usesPut(q, body);
+        case 'POST /uses/merge': return usesMerge(q, body);
+        case 'POST /uses/close': return usesClose(q, body);
         case 'GET /events': return q('SELECT seq, key, at, kind, actor, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?', Number(qp.after || 0), Math.min(Number(qp.limit || 500), 5000)).map((r) => ({ ...r, body: JSON.parse(r.body) }));
         default: throw answered(404, `no ${method} ${m[2]}`);
       }

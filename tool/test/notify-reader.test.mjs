@@ -9,7 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { mergeNotices, readerOf } from '../lib/notify.mjs';
-import { sendUsesProjections } from '../lib/jobevents.mjs';
+import { sendRows } from '../lib/usesstore.mjs';
+import { loadConfig } from '../lib/config.mjs';
 import { sendMergedUses, writeUsesFiles } from '../lib/usescmd.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { readUses, usesText } from '../lib/usesfile.mjs';
@@ -135,7 +136,7 @@ function storeProduct() {
   const svc = memoryStore({ product: 'proddy' });
   const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
   const tip = git(['rev-parse', 'HEAD'], { cwd: root });
-  sendUsesProjections(ctx, tip);
+  sendRows(ctx, loadConfig(root), { line: '', sets: new Map(MODULES.map((m) => [m, readUses(root, m)])) });
   assert.ok(readUses(root, 'orders'));
   svc.call(null, '/p/proddy/events', { method: 'POST', body: { key: `uses.migrated:${tip}`, kind: 'uses.migrated', body: { tip, main: null, modules: MODULES.length } } });
   git(['rm', '-q', ...MODULES.map((m) => `process/modules/${m}.uses.json`)], { cwd: root });
@@ -178,39 +179,7 @@ test('store mode: notify tells the same, says the same, and reads the same of th
   assert.deepEqual(one.reads, apart.reads);
   assert.match(one.out, /TOLD orders/);
   assert.match(one.out, /TOLD report/);
-  assert.ok(one.reads.some((p) => /^GET \/uses\/rows\?names=dates.*under=/.test(p)), 'the narrow read');
+  assert.ok(one.reads.some((p) => /^GET \/uses\/users\?names=dates.*under=/.test(p)), 'the narrow read');
   assert.equal(count(apart.block, 'changed items worked out'), 2, apart.block);
   assert.equal(count(one.block, 'changed items worked out'), 1, one.block);
 });
-
-test('uses verify --reads: each of the last merges\' notices worked out from the whole sets and from the rows alone, compared; it writes nothing; a difference is printed and fails', async () => {
-  const { usesVerify } = await import('../lib/usesverify.mjs');
-  const x = storeProduct();
-  const run = (call, a = {}) => {
-    const gh = fakeGitHub(); converted(gh, MODULES); gh.s.prs.push(x.pr);
-    const { ctx, out } = ctxFor(x.root, gh, { serviceCall: call });
-    return { code: usesVerify(ctx, { _: [], reads: true, ...a }), out, gh };
-  };
-  const posted = x.svc.posted.length;
-  const reads = x.svc.reads.length;
-  const ok = run(x.svc.call, { merges: 3 });
-  assert.equal(ok.code, 0, ok.out.join('\n'));
-  assert.deepEqual(ok.out.slice(-3), [
-    'pull request 7: 2 told module(s): the same reading the whole sets and reading the rows alone',
-    `uses verify --reads at tranche ${x.pr.merge_commit_sha.slice(0, 10)} (proddy): 1 merge(s), 2 told module(s) in all, each merge's notices worked out from the whole sets (as before 12 Dec 2026) and from the rows alone (one reading process)`,
-    'no difference: who is told, and what each is told, is the same both ways; nothing is written',
-  ]);
-  assert.equal(x.svc.posted.length, posted, 'no event sent');
-  // both ways were read: the whole sets (no question by item) and the rows alone (by item)
-  const asked = x.svc.reads.slice(reads);
-  assert.ok(asked.some((p) => /^GET \/uses\/rows\?names=dates&kinds=use%2Cmock%2Coutside%2Corder-fault%2Ccopy&after=0$/.test(p)), asked.join('\n'));
-  assert.ok(asked.some((p) => /^GET \/uses\/rows\?names=dates.*under=/.test(p)));
-  // a store whose narrow answer lacks rows (as a fault in the narrow read would): the difference is said, and it fails
-  const lacking = (cfg, p, o) => { const r = x.svc.call(cfg, p, o); return /\/uses\/rows\?.*under=/.test(p) ? { ...r, rows: [] } : r; };
-  const bad = run(lacking);
-  assert.equal(bad.code, 1);
-  assert.ok(bad.out.some((l) => /^ {2}differs: pull request 7: (orders|report) is told of dates reading the whole sets, not reading the rows alone$/.test(l)), bad.out.join('\n'));
-  assert.match(bad.out.at(-1), /^\d+ difference\(s\) between the two ways of reading/);
-  assert.equal(x.svc.posted.length, posted);
-});
-

@@ -1,3 +1,5 @@
+// Since piece 4 the uses are plain rows (useskeys.mjs); this code answers only an object an older Worker wrote, whose uses are
+// still sets, until ARCH's step (`p4 uses rows`) moves them, and then has no caller in that object.
 // The targeted uses index's SQL tables (the owner's Decision C, 6 Dec 2026; usesrows.mjs for the row form). The product's object
 // keeps every row of each module's current uses set and of the sets still arriving: `uses_rows` (one
 // row each, its JSON as sent), `uses_names` (the modules each row names, with the provider's item where it names one: the
@@ -658,7 +660,7 @@ export function usesDropStep(q, budget = USES_DROP_BUDGET) {
 // ---- the rows of places that name no module dropped (the owner's ruling, 14 Dec 2026: such a place tells no one) ----
 
 /** Whether a row is a place outside the standard that names no module: its mayRefer none written, or only `^` and `*`. */
-const unnamed = (row) => row?.k === 'outside' && !!row.v && typeof row.v === 'object' && !row.v.relabels
+export const unnamed = (row) => row?.k === 'outside' && !!row.v && typeof row.v === 'object' && !row.v.relabels
   && (!Array.isArray(row.v.mayRefer) || (row.v.mayRefer.length > 0 && row.v.mayRefer.every((m) => m === '*' || m === '^')));
 
 /**

@@ -1,13 +1,16 @@
 // The state service: a Worker that checks a bearer key and hands each request to the product's own Durable Object
-// (SQLite-backed). The object is a database: its tables are the record (the folded state's rows, the uses tables, the shared
+// (SQLite-backed). The object is a database: its tables are the record (the folded state's rows, the uses rows, the shared
 // records and the interface records), each message changes the rows it names and nothing keeps the
-// messages (process/decisions/store-use.md). It stamps each message with its own clock and answers the derived views from
-// the state. Local prototype only: run with Miniflare or `wrangler dev --local`.
+// messages (process/decisions/store-use.md). The uses are plain rows updated by key (useskeys.mjs); an object an older
+// Worker wrote keeps them as sets (usestable.mjs), answered as before, until ARCH's step moves them (`p4 uses rows`). It
+// stamps each message with its own clock and answers the derived views from the state. Local prototype only: run with
+// Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
 import { REDUCER_VERSION, initial, apply, release, repeated, validate, usesTouched } from './reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex, USES_CAPS } from './views.mjs';
 import { USES_FORM_VERSION, USES_REBUILD_BUDGET, USES_REPLAY_KINDS, usesDropStep, usesHasDropped, usesUnnamedStep, usesKeepLive, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, usesFollow, USES_PAGE_BYTES,
   usesMeta, usesMetaSet, usesRebuildStep } from './usestable.mjs';
+import { useTablesInit, usesClose, usesHeld, usesMerge, usesModuleOld, usesMoveStep, usesOf, usesPut, usesUsers } from './useskeys.mjs';
 import { why, moved, told } from './history.mjs';
 import { IFACE_RECORDS, ifaceQuery, ifaceTake } from './iface.mjs';
 import { jobNoticesQuery } from './noticereasons.mjs';
@@ -95,6 +98,10 @@ const WRITE_ROWS_MAX = 40_000_000;
 const WRITE_ROWS_LOG = 2_000_000;
 const costliest = (m) => [...m.by].sort((x, y) => y[1].read - x[1].read).slice(0, 5).map(([sql, e]) => ({ sql: sql.replace(/\s+/g, ' ').slice(0, 160), calls: e.n, read: e.read }));
 const REMOVED = new Set(['GET /events', 'POST /admin/rebuild', 'POST /uses/retire']);
+// An older tool's uses writes, and its reads by name, once the sets are moved to plain rows; a newer tool's, before.
+const AS_ROWS = 'this store keeps the uses as plain rows now (ARCH\'s `p4 uses rows`), which this tool version does not write: take the version move';
+const AS_SETS = 'this store still keeps the uses as sets: ARCH runs `p4 uses rows` first, with no job open';
+const MOVING = 'this store is moving its uses to plain rows (ARCH\'s `p4 uses rows`), a few minutes: ask again then';
 
 export default {
   async fetch(req, env) {
@@ -156,24 +163,30 @@ export class P4StateProduct extends DurableObject {
       }
       return rows;
     };
-    // The uses index's rows (Decision C) and the interface records: each its own table.
-    usesTableInit(this.q);
+    // The uses: plain rows (useskeys.mjs), in a new object or once ARCH's step has moved an older one's sets; until then an older
+    // object's sets (usestable.mjs), whose tables are not made here. And the interface records, their own table.
+    this.form = !this.hasTable('uses_heads') ? 'rows' : this.hasTable('uses_move') ? 'moving' : 'sets';
+    if (this.form === 'rows') useTablesInit(this.q);
     this.q(IFACE_RECORDS);
     // The state, as many small rows, each written only when a message changes it (staterows.mjs); a new object starts empty.
     this.rows = new StateRows(this.q);
     this.state = this.rows.read();
     this.loaded = { state: this.state ? 'rows' : 'new' };
     if (!this.state) { this.state = initial(); this.rows.writeAll(this.state, { v: REDUCER_VERSION, seq: 0 }); }
-    let meta = usesMeta(this.q);
-    if (!meta) { usesMetaSet(this.q, { form: USES_FORM_VERSION, seq: 0, rebuilding: false }); meta = usesMeta(this.q); }
-    // A rebuild of the uses tables an older Worker began goes on to its end, from the log it began from (rebuildStep): readers
+    // A rebuild of the uses sets an older Worker began goes on to its end, from the log it began from (rebuildStep): readers
     // are told meanwhile to read the files. No rebuild is begun here.
-    this.rebuilding = !!meta.rebuilding;
+    let meta = null;
+    if (this.form !== 'rows') {
+      usesTableInit(this.q);
+      meta = usesMeta(this.q);
+      if (!meta) { usesMetaSet(this.q, { form: USES_FORM_VERSION, seq: 0, rebuilding: false }); meta = usesMeta(this.q); }
+    }
+    this.rebuilding = !!meta?.rebuilding;
     // An older object's log: never read, but by the rebuild above and by ARCH's step that empties it (emptyStep).
     this.log = this.hasTable('events');
     this.emptying = this.log && this.hasTable('log_empty');
     // The takes-in rows a set held from before the owner's decision of 9 Dec are dropped in bounded steps by the alarm.
-    this.dropping = !this.rebuilding && usesHasDropped(this.q);
+    this.dropping = this.form === 'sets' && !this.rebuilding && usesHasDropped(this.q);
   }
 
   // One message the object has taken, into the state and (unless they are rebuilding) the uses tables; a uses message is then
@@ -185,6 +198,7 @@ export class P4StateProduct extends DurableObject {
     const touched = usesTouched(this.state, ev);
     apply(this.state, ev);
     if (ev.kind === 'iface.record') ifaceTake(this.q, this.state, ev.body);
+    if (this.form !== 'sets') return;
     if (!this.rebuilding) usesTableApply(this.q, this.state, ev, plan, touched);
     if (ev.kind === 'uses.current') return;
     for (const m of touched) {
@@ -250,11 +264,11 @@ export class P4StateProduct extends DurableObject {
   }
 
   // While a step's work goes on, an alarm takes the next step after a pause, so it goes on without requests too.
-  async pace() { if (this.rebuilding || this.dropping || this.unnamed || this.emptying) await this.ctx.storage.setAlarm(Date.now() + USES_REBUILD_PAUSE); }
+  async pace() { if (this.rebuilding || this.dropping || this.unnamed || this.emptying || this.form === 'moving') await this.ctx.storage.setAlarm(Date.now() + USES_REBUILD_PAUSE); }
 
   // One step of dropping the takes-in rows, alone in its transaction (usestable.mjs usesDropStep).
   dropStep() {
-    if (this.rebuilding || !this.dropping) return null;
+    if (this.rebuilding || !this.dropping || this.form !== 'sets') return null;
     const r = this.ctx.storage.transactionSync(() => usesDropStep(this.q));
     if (r.done) { this.dropping = false; console.log(JSON.stringify({ dropped: 'takes-in', done: true })); }
     return r;
@@ -263,7 +277,7 @@ export class P4StateProduct extends DurableObject {
   // One step of dropping the rows of places that name no module, alone in its transaction (usestable.mjs usesUnnamedStep):
   // started by ARCH's `uses drop-unnamed` (POST /uses/drop-unnamed), never by a load, and carried on by the alarm until done.
   unnamedStep() {
-    if (this.rebuilding || !this.unnamed) return null;
+    if (this.rebuilding || !this.unnamed || this.form !== 'sets') return null;
     const r = this.ctx.storage.transactionSync(() => usesUnnamedStep(this.q, this.state));
     if (r.done) this.unnamed = false;
     this.unnamedDone = { sets: (this.unnamedDone?.sets ?? 0) + r.sets, rows: (this.unnamedDone?.rows ?? 0) + r.rows, waiting: r.waiting, done: r.done };
@@ -277,7 +291,50 @@ export class P4StateProduct extends DurableObject {
     this.unnamedStep();
     // a step that fails is rolled back and the state read again; the emptying goes on at the next alarm
     try { this.emptyStep(); } catch (e) { this.load(); console.log(JSON.stringify({ log: 'step failed', error: e.message })); }
+    try { this.moveStep(); } catch (e) { this.load(); console.log(JSON.stringify({ uses: 'move step failed', error: e.message })); }
     await this.pace();
+  }
+
+  // ---- ARCH's step (`p4 uses rows`: POST /uses/move): an older object's uses sets moved to plain rows ----
+  // Started once, between rounds with no job open; then a bounded step a request and the rest by the alarm, each step alone
+  // in its transaction (useskeys.mjs usesMoveStep): module by module its current set written as plain rows and every set row of
+  // it deleted, so what the step writes is taken back from the sets as it goes and the database never holds two copies;
+  // once none is left the set tables are dropped, and with them the sets' index in the state. From the start an older tool's
+  // uses writes are refused (no job is open), and its reads of a module's uses answered from the rows once moved.
+  moveStart() {
+    if (this.form === 'sets') {
+      this.sql.exec('CREATE TABLE IF NOT EXISTS uses_move (id INTEGER PRIMARY KEY CHECK (id = 1), at TEXT NOT NULL, modules INTEGER NOT NULL, rows INTEGER NOT NULL)');
+      this.sql.exec('INSERT OR IGNORE INTO uses_move (id, at, modules, rows) VALUES (1, ?, 0, 0)', this.stamp());
+      this.form = 'moving';
+    }
+    this.moveStep();
+    return this.moveStatus();
+  }
+
+  moveStep() {
+    if (this.form !== 'moving' || this.rebuilding) return null;
+    const r = this.ctx.storage.transactionSync(() => {
+      const step = usesMoveStep(this.q);
+      this.sql.exec('UPDATE uses_move SET modules = modules + ?, rows = rows + ? WHERE id = 1', step.modules, step.rows);
+      if (step.done) {
+        this.moved = this.sql.exec('SELECT modules, rows FROM uses_move WHERE id = 1').one();
+        this.sql.exec("DELETE FROM state_rows WHERE part IN ('map:uses_index', 'map:uses_pending', 'map:uses_branch', 'map:uses_stale')");
+        this.sql.exec('DROP TABLE uses_move');
+        this.sql.exec('DROP TABLE IF EXISTS uses_meta');
+      }
+      return step;
+    });
+    if (r.done) { this.load(); console.log(JSON.stringify({ uses: 'moved to plain rows', ...this.moved })); }
+    return r;
+  }
+
+  // Where the move stands: the modules and rows moved so far, and the modules whose sets are still to move.
+  moveStatus() {
+    if (this.form === 'rows') return { form: 'rows', done: true, ...(this.moved ? { modules: this.moved.modules, rows: this.moved.rows } : {}) };
+    if (this.form === 'sets') return { form: 'sets', done: false };
+    const m = this.sql.exec('SELECT modules, rows FROM uses_move WHERE id = 1').one();
+    const left = this.sql.exec('SELECT COUNT(*) AS n FROM uses_current').one().n;
+    return { form: 'moving', done: false, modules: m.modules, rows: m.rows, left, ...(this.rebuilding ? { waiting: 'for the uses rebuild an older Worker began' } : {}) };
   }
 
   // ---- an older object's log, emptied by ARCH's step (`p4 state empty-log`: POST /log/empty) ----
@@ -307,7 +364,8 @@ export class P4StateProduct extends DurableObject {
         this.sql.exec("UPDATE log_empty SET released = 1, module = '' WHERE id = 1");
         return { released: true };
       }
-      if (module != null) {
+      if (module != null && this.form !== 'sets') this.sql.exec('UPDATE log_empty SET module = NULL WHERE id = 1');
+      else if (module != null) {
         const next = [...this.q('SELECT module FROM uses_rows WHERE module > ? ORDER BY module LIMIT 1', module), ...this.q('SELECT module FROM uses_heads WHERE module > ? ORDER BY module LIMIT 1', module)]
           .map((r) => r.module).sort()[0] ?? null;
         if (next != null) usesKeepLive(this.q, this.state, next);
@@ -359,6 +417,7 @@ export class P4StateProduct extends DurableObject {
     if (typeof key !== 'string' || key.length < 8 || key.length > 200) return json({ error: 'an idempotency key of 8 to 200 characters is needed' }, 400);
     try { validate(kind, body); } catch (e) { return json({ error: e.message }, 400); }
     if (kind === 'uses.current') return json({ error: 'uses.current is written by the object itself, once it has checked the set' }, 403);
+    if (this.form !== 'sets' && USES_REPLAY_KINDS.has(kind)) return json({ error: AS_ROWS }, 410);
     if (input.at && role !== 'import') return json({ error: 'only an import key may give an event its time; the object stamps it' }, 403);
     const kept = kind === 'notice.arrived' ? shortNotice(body) : body;
     const text = JSON.stringify(kept);
@@ -533,6 +592,7 @@ export class P4StateProduct extends DurableObject {
         // ARCH's `uses drop-unnamed`: starts (or goes on with) the drop of the rows of places that name no module, a step now
         // and the rest by the alarm; answers what this object has dropped since it loaded, and whether it is done
         case 'POST /uses/drop-unnamed': {
+          if (this.form !== 'sets') return json({ dropping: false, done: true, sets: 0, rows: 0 });
           if (this.rebuilding) rebuilding();
           if (!this.unnamed && this.unnamedDone?.done) this.unnamedDone = null;
           this.unnamed = true;
@@ -567,7 +627,14 @@ export class P4StateProduct extends DurableObject {
         // `migrated`, whether the uses data is held here alone (store mode: the fold says it, so it is said while rebuilding too,
         // and the tool stops rather than read files that are not the data).
         case 'GET /uses': {
-          if (!this.rebuilding) return json(usesIndex(this.state));
+          if (this.form !== 'sets') {
+            // which modules have uses (an older tool reads each as a complete set, `rows` its id), and on which lines
+            const h = usesHeld(this.q);
+            const modules = Object.fromEntries(Object.entries(h.modules).map(([m, n]) => [m, { set: 'rows', complete: true, reader_version: 'rows', rows: n }]));
+            if (this.form === 'moving') for (const [m, e] of Object.entries(this.state.uses_index || {})) modules[m] ||= e;
+            return json({ seq: this.state.seq, form: this.form, modules, lines: h.lines, pending: {}, branch: {}, stale: {}, migrated: this.state.uses_migrated ?? null, caps: { ...USES_CAPS } });
+          }
+          if (!this.rebuilding) return json({ ...usesIndex(this.state), form: 'sets' });
           const m = usesMeta(this.q);
           return json({ seq: this.state.seq, modules: {}, pending: {}, migrated: this.state.uses_migrated ?? null, caps: { ...USES_CAPS }, rebuilding: { at: m.seq, of: m.of, steps: m.steps } });
         }
@@ -575,8 +642,10 @@ export class P4StateProduct extends DurableObject {
         case 'GET /iface': return json(ifaceQuery(this.q, this.state, { module: q.module, digest: q.digest, means_version: q.means_version, reader: q.reader }));
         // One job's notices as the store counts them (noticereasons.mjs jobNoticesQuery; the tool's jobView).
         case 'GET /job-notices': return json(jobNoticesQuery(this.state, { pr: q.pr }));
-        case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, under: q.under, kinds: q.kinds, hands: q.hands, after: q.after, limit: q.limit, cap: q.cap }));
+        case 'GET /uses/rows': if (this.form !== 'sets') return json({ error: AS_ROWS }, 410); if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, under: q.under, kinds: q.kinds, hands: q.hands, after: q.after, limit: q.limit, cap: q.cap }));
         case 'GET /uses/module': {
+          if (this.form === 'moving') return json({ error: MOVING }, 503);
+          if (this.form === 'rows') return json(usesModuleOld(this.q, { modules: q.modules, after: q.after, cap: q.cap, ids: q.ids, branch: q.branch || null }));
           if (this.rebuilding) rebuilding();
           const on = (x) => ['on', '1', 'true'].includes(x);
           // a set over the bound (USES_PAGE_BYTES) is never put together whole here, whoever asks: it is named in `deferred` and
@@ -586,6 +655,21 @@ export class P4StateProduct extends DurableObject {
           // may lower the bound, for tests; nothing raises it.)
           const most = Math.min(Number(this.env?.USES_WHOLE_BYTES) || USES_PAGE_BYTES, USES_PAGE_BYTES);
           return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, cap: q.cap, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, most }));
+        }
+        // The uses as plain rows: a module's rows as a line sees them, the rows naming modules, a push's rows, a merge, a close.
+        case 'GET /uses/of': if (this.form !== 'rows') return json({ error: this.form === 'moving' ? MOVING : AS_SETS }, 409); return json(usesOf(this.q, { modules: q.modules, line: q.line, after: q.after, cap: q.cap, keys: ['on', '1', 'true'].includes(q.keys) }));
+        case 'GET /uses/users': if (this.form !== 'rows') return json({ error: this.form === 'moving' ? MOVING : AS_SETS }, 409); return json(usesUsers(this.q, q));
+        case 'POST /uses/put': case 'POST /uses/merge': case 'POST /uses/close': {
+          if (this.form !== 'rows') return json({ error: this.form === 'moving' ? MOVING : AS_SETS }, 409);
+          const body = await input();
+          const fn = { 'POST /uses/put': usesPut, 'POST /uses/merge': usesMerge, 'POST /uses/close': usesClose }[`${req.method} ${url.pathname}`];
+          return json(this.ctx.storage.transactionSync(() => fn(this.q, body)));
+        }
+        // ARCH's step (`p4 uses rows`): an older object's uses sets moved to plain rows; answers where it stands
+        case 'POST /uses/move': {
+          const out = this.moveStart();
+          await this.pace();
+          return json(out);
         }
         case 'GET /statuses': {
           // the slot number lives in the standing-notes record, as for the dashboard below; and the standing roles come from
@@ -612,12 +696,12 @@ export class P4StateProduct extends DurableObject {
         }
         case 'GET /state': return json(s);
         case 'GET /stats': {
-          const m = usesMeta(this.q);
+          const m = this.form === 'rows' ? null : usesMeta(this.q);
           // `seq`: the messages taken; `state`: the state's rows, what is kept and what was written since the object loaded (the
           // built-in metrics); db_bytes, the database's size; `log`: an older object's log, until ARCH's step has emptied it
           return json({ seq: this.state.seq, reducer: REDUCER_VERSION, loaded: this.loaded, db_bytes: this.ctx.storage.sql.databaseSize,
             state: this.rows.stats(),
-            uses: { form: m.form, rebuilding: !!m.rebuilding, ...(m.rebuilding ? { at: m.seq, of: m.of, steps: m.steps } : {}) },
+            uses: m ? { form: this.form, rebuilding: !!m.rebuilding, ...(m.rebuilding ? { at: m.seq, of: m.of, steps: m.steps } : {}) } : { form: 'rows' },
             log: this.logStatus() });
         }
         // ARCH's step (`p4 state empty-log`): an older object's log emptied in bounded steps and dropped; answers where it stands

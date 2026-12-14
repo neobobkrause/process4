@@ -18,10 +18,10 @@ import { jobBlockBody, writeJobBlock } from './noticecomments.mjs';
 import { JOB, MEANING_MARK, describe as workLine, dropMergedAt, hasConverted, jobBlockOf, meaningsOf, untried } from './round.mjs';
 import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { recordStore } from './recordstore.mjs';
-import { isUsesPath, usesPath } from './usesfile.mjs';
-import { loadConfig, readAt } from './config.mjs';
+import { isUsesPath } from './usesfile.mjs';
+import { loadConfig } from './config.mjs';
 import { sendArrived } from './jobevents.mjs';
-import { checkoutAt, clearUses, fillSide, fillSides, storeMode, usesReader } from './usesread.mjs';
+import { checkoutAt, fillSide, fillSides, usesReader } from './usesread.mjs';
 import { moduleDigests, sendRecord } from './ifacestore.mjs';
 import { answerBudget, answerReady, answerer, sweepWaiting, takeSweepLock } from './noticeanswer.mjs';
 import { LINE_CHARS, answersNotices, jobView, noticeEntry, sendCarried, storeJob } from './noticestore.mjs';
@@ -190,8 +190,8 @@ function readerEnded(r, n, part, out) {
  * told which modules' uses the folders hold and writes the notices from the changed items it worked out for the facts, so
  * they are worked out once (notices.mjs --staged, kept by a thread of its own meanwhile: notice/readerhost.mjs). Where the
  * facts are not asked for, and for a notice read again with every set, a process is run for the notices alone, as before.
- * `P4_ONE_READER=off` (or `apart`; ctx.oneReader false, uses verify --reads) runs a process for the facts and another for the notices, as before 12 Dec 2026 (the same code works
- * out the same notices either way: test/notify-reader.test.mjs). `close()` ends a process still waiting.
+ * `P4_ONE_READER=off` (or `apart`) runs a process for the facts and another for the notices, as before 12 Dec 2026 (the same
+ * code works out the same notices either way: test/notify-reader.test.mjs). `close()` ends a process still waiting.
  */
 export function readerOf(dirB, dirA, mods, n, named, sameAs, mayTell, { apart = process.env.P4_ONE_READER === 'off' } = {}) {
   let kept = null; // { worker, port, state, seen, out }: the process that wrote the facts and waits for its line
@@ -315,20 +315,6 @@ function toOpenJobsInStore(ctx, told, n, states) {
   return rest;
 }
 
-// A product written out at `dir` given git's uses files at `commit` in place of its own (mergeNotices' usesAtTip).
-function putUsesAt(root, dir, commit) {
-  const cfg = loadConfig(dir) || {};
-  clearUses(dir, cfg);
-  const atCfg = loadConfig(root, commit) || cfg;
-  const r = git(['ls-tree', '-r', '--name-only', commit, '--', `${dirname(usesPath(atCfg, 'x'))}/`], { cwd: root, allowFail: true });
-  for (const f of r.code === 0 ? r.stdout.split('\n').filter((x) => isUsesPath(atCfg, x)) : []) {
-    const m = f.slice(f.lastIndexOf('/') + 1, -'.uses.json'.length);
-    const to = join(dir, usesPath(cfg, m));
-    mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, readAt(root, f, commit));
-  }
-}
-
 /**
  * The first parent of the merge commit `after`, both in the checkout once this returns. A merge commit the checkout lacks is
  * fetched. One it holds only as the edge of a shallow clone has no parent there (a role's fresh checkout is the harness's
@@ -361,21 +347,15 @@ function rowsOf(from, n, report) {
 
 /**
  * The notices of the merge of pull request `n` (`pr`, merged), worked out and nothing written: no job block, waiting-work
- * record or store event (writeNotices writes them; `uses verify` works a merge's notices out from the files and from the store
- * and compares them). Reads GitHub (the pull request's comments, once; the pull requests into the tranche branch, save where
+ * record or store event (writeNotices writes them). Reads GitHub (the pull request's comments, once; the pull requests into the tranche branch, save where
  * the store counts notices and says which modules converted) and git, and the uses data as usesread.mjs says. `answers` and
  * `states` (the store's build states, each module's open job named) where the store counts notices. Returns { told: [{ module,
  * kind, from, merged, items, line }], tranche, prs, conversion, records }: `conversion` ({ module }) where the merge is a
  * conversion's, which tells no one; `records` each read module's interface record after the merge ({ module, record },
  * notice/iface.mjs), for the store. `sides` ({ dirB, dirA }), where given, are the product written out at the merge's first
  * parent and at the merge commit already (merge writes them once for the store's uses and the notice); they are left.
- * `usesAtTip` (a commit; `uses verify` alone, for a merge whose notify is done, so the store keeps no set it replaced): the
- * users' uses are read on both sides as they stand at that commit, while the changed modules' items are still read from the
- * code at the merge's two commits. Read from the files, both folders hold git's uses files at that commit, every one read; read
- * from the store (store mode), the sides already hold the current sets, which are the tip's, as the merge replaced none the
- * store still keeps. So the two ways differ only in where the uses data is read from.
  */
-export function mergeNotices(ctx, n, pr, { usesAtTip = null, sides = null } = {}) {
+export function mergeNotices(ctx, n, pr, { sides = null } = {}) {
   const after = pr.merge_commit_sha;
   const before = mergeParent(ctx.root, after);
   // A conversion's merge tells no one (the owner's decision, 26 Nov 2026; design part 2, section 7): it changes no
@@ -412,8 +392,6 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null, sides = null } = {}
     // text 1b, command 11).
     const dirB = sides?.dirB ?? writeOut(ctx.root, before, base);
     const dirA = sides?.dirA ?? writeOut(ctx.root, after, base);
-    const tipFiles = usesAtTip && !storeMode(ctx);
-    if (tipFiles) for (const dir of [dirB, dirA]) putUsesAt(ctx.root, dir, usesAtTip);
     const treeB = loadTree(dirB), treeA = loadTree(dirA);
     times.mark('both sides written out');
     tranche = treeA.cfg.tranche_branch;
@@ -508,10 +486,10 @@ export function mergeNotices(ctx, n, pr, { usesAtTip = null, sides = null } = {}
       // rows of the uses the notice can use of them are read; usesread.mjs storeSides, narrowSides)
       // (the changed items are worked out once: the process that works the facts out waits while the uses are read, and
       // writes the notices from them; readerOf)
-      const reading = readerOf(dirB, dirA, readMods, n, named, sameAs, mayTell, ctx.oneReader === false ? { apart: true } : {});
+      const reading = readerOf(dirB, dirA, readMods, n, named, sameAs, mayTell, {});
       let target, got;
       try {
-        target = read.length && !tipFiles ? fillSides(ctx, sidesOf, { seeds: read, facts: reading.facts }) : null;
+        target = read.length ? fillSides(ctx, sidesOf, { seeds: read, facts: reading.facts }) : null;
         usesRead(target);
         got = read.length ? reading.notices(target) : [];
         if (target?.held && got.some((r) => r.usesWhole)) {

@@ -321,246 +321,59 @@ test('restart: the state is kept in its rows and read back on start, nothing ref
   rmSync(dir, { recursive: true, force: true });
 });
 
-const C1 = 'a'.repeat(40); const C2 = 'b'.repeat(40); const B1 = '1'.repeat(40); const B2 = '2'.repeat(40);
+// The uses as plain rows (useskeys.mjs), through the object: a job's push keeps only the rows that differ from the current ones,
+// the merge makes them current by key, a close drops them; the lookup by provider and item reads the current rows alone.
 const place = (i) => ({ file: 'src/orders/index.mjs', side: 'code', line: i + 1, in: `f${i}` });
-const usesFile = (module, n = 1) => ({
-  module, written: { commit: C1, tool: 't' }, providers: ['dates'],
-  uses: [{ provider: 'dates', item: 'parseDay', itemKind: 'function', type: 'call', route: 'direct', standard: true, where: Array.from({ length: n }, (_, i) => place(i)) },
-    { provider: 'dates', item: 'Day', itemKind: 'type', type: 'read', route: { via: 'calendar', item: 'Slot' }, standard: true, value: 'member', member: 'n', where: [place(0)] },
-    { provider: 'calendar', item: 'stub', itemKind: 'function', type: 'mock', route: 'direct', standard: true, where: [place(1)] }],
-  outside: [{ rule: 'R1', file: 'src/orders/index.mjs', side: 'code', line: 3, mayRefer: ['^'], waitsOn: 'this module', tests: [] }, { rule: 'S4', file: 'src/orders/index.mjs', side: 'code', line: 4, item: 'Mine', relabels: { provider: 'money', item: 'Amount' }, mayRefer: ['money'], waitsOn: 'this module', tests: [] }],
-  orderFaults: [{ provider: 'report', item: 'show', itemKind: 'function', type: 'call', file: 'src/orders/index.mjs', side: 'code', line: 9, in: 'f' }],
-  copies: [{ provider: 'dates', item: 'MAX', file: 'test/orders/x.json', pointer: '/max' }], packages: [{ package: 'node', facility: 'node:fs' }], takesIn: [{ item: 'orderDay', provider: 'dates', providerItem: 'parseDay', part: 'errors' }],
-});
-const setEvents = async (module, commit, blob, data) => {
-  const { usesRows, usesSlices } = await import('../src/usesrows.mjs');
-  const { head, rows } = usesRows(data);
-  const slices = usesSlices(rows);
-  const set = createHash('sha256').update(JSON.stringify([module, commit, blob, head, slices])).digest('hex').slice(0, 24);
-  const common = { module, commit, reader_version: 'typescript 5.6.3' };
-  return { set, rows: rows.length, events: [...slices.map((r, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: slices.length, rows: r } })),
-    { key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, blob, set, slices: slices.length, rows: rows.length, head } }] };
-};
-const send = (c, evs) => Promise.all(evs.map((e) => c.append(e.kind, e.body, { key: e.key })));
+const use = (item, places = 1, more = {}) => ({ provider: 'dates', item, itemKind: 'function', type: 'call', route: 'direct', standard: true, where: Array.from({ length: places }, (_, i) => place(i)), ...more });
 
-test('uses index: a module\'s rows in slices; read once complete, by provider (and items, kinds) or by module, the file put together again exactly; a re-send collapses; bounded answers page', async () => {
-  const c = w('usesidx');
-  const orders = await setEvents('orders', C1, B1, usesFile('orders'));
-  // every part but the header: not yet the module's
-  await send(c, orders.events.slice(0, -1));
-  assert.deepEqual((await c.uses()).modules, {});
-  assert.equal((await c.uses()).pending.orders[0].got, orders.events.length - 1);
-  assert.deepEqual((await c.usesRows({ names: 'dates' })).rows, []);
-  await send(c, orders.events.slice(-1));
-  const idx = await c.uses();
-  assert.deepEqual(idx.pending, {});
-  assert.deepEqual([idx.modules.orders.commit, idx.modules.orders.blob, idx.modules.orders.set, idx.modules.orders.rows, idx.modules.orders.complete], [C1, B1, orders.set, orders.rows, true]);
-  // a re-send collapses on its keys
-  const again = await send(c, orders.events);
-  assert.ok(again.every((r) => r.duplicate));
-  // by provider: only rows naming it (as provider, middle module, mayRefer or relabelled kind's provider)
-  const { rowNames } = await import('../src/usesrows.mjs');
-  const dates = (await c.usesRows({ names: 'dates' })).rows;
-  assert.deepEqual(dates.map((x) => x.row.k).sort(), ['copy', 'takes-in', 'use', 'use']);
-  assert.ok(dates.every((x) => x.module === 'orders' && x.set === orders.set && rowNames(x.row).some((n) => n.name === 'dates')));
-  assert.deepEqual((await c.usesRows({ names: 'calendar' })).rows.map((x) => x.row.k).sort(), ['mock', 'use']);
-  assert.deepEqual((await c.usesRows({ names: 'money' })).rows.map((x) => x.row.v.rule), ['S4']);
-  assert.deepEqual((await c.usesRows({ names: '^' })).rows, [], 'a place that names no module is found by no name');
-  assert.deepEqual((await c.usesRows({ names: 'report' })).rows.map((x) => x.row.k), ['order-fault']);
-  assert.deepEqual((await c.usesRows({ names: 'dates', items: 'MAX' })).rows.map((x) => x.row.k), ['copy']);
-  assert.deepEqual((await c.usesRows({ names: 'dates', kinds: ['use', 'mock'] })).rows.length, 2);
-  // asked narrowly (caps.narrow_rows): an item and what is under it; the rows that hand the module on; a larger page
-  assert.deepEqual((await c.usesRows({ names: 'dates', under: JSON.stringify(['MAX']), kinds: ['use', 'mock', 'copy'] })).rows.map((x) => x.row.k), ['copy']);
-  assert.deepEqual((await c.usesRows({ names: 'dates', under: 'nothing', kinds: ['use', 'mock', 'copy'] })).rows, []);
-  assert.deepEqual((await c.usesRows({ names: 'dates', hands: 'on' })).rows, []);
-  assert.equal((await c.usesRows({ names: 'dates', cap: 4194304 })).rows.length, dates.length);
-  await assert.rejects(c.usesRows({ names: 'dates', under: JSON.stringify(Array.from({ length: 13 }, (_, i) => `i${i}`)) }), (e) => e.status === 400);
-  // by module: the rows, and the file put together again
-  const mod = await c.usesModule({ modules: 'orders,nobody' });
-  assert.deepEqual(mod.missing, ['nobody']);
-  assert.equal(mod.rows.length, orders.rows);
-  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, usesFile('orders'));
-  // too many names to one question is refused, not cut
-  await assert.rejects(c.usesRows({ names: Array.from({ length: 41 }, (_, i) => `m${i}`) }), (e) => e.status === 400);
-  // a newer complete set replaces the module's; the old one's rows go
-  const later = await setEvents('orders', C2, B2, { ...usesFile('orders'), providers: [] });
-  await send(c, later.events);
-  assert.equal((await c.uses()).modules.orders.commit, C2);
-  assert.ok((await c.usesRows({ names: 'dates' })).rows.every((x) => x.set === later.set));
-  // a malformed part is refused before anything is written
-  await assert.rejects(c.append('uses.slice', { ...orders.events[0].body, slice: 5, of: 2 }, { key: 'uses.slice:bad:1' }), (e) => e.status === 400);
-  await assert.rejects(c.append('uses.set', { ...orders.events.at(-1).body, blob: 'not-an-object-id' }, { key: 'uses.set:bad:1' }), (e) => e.status === 400);
-});
-
-test('uses index: no per-module size limit — a uses file over 1 MB goes as slices each well under the one-event limit, and pages back', async () => {
-  const c = w('usesbig');
-  // with no takes-in rows: the store drops those itself, in its alarm, at a moment of its own, and a comparison across that
-  // moment failed now and then (the drop, PR 769)
-  const { takesIn, ...big } = usesFile('orders', 16000);
-  assert.ok(JSON.stringify(big).length > 1024 * 1024);
-  const s = await setEvents('orders', C1, B1, big);
-  assert.ok(s.events.length > 10);
-  assert.ok(s.events.every((e) => JSON.stringify(e.body).length < 128 * 1024));
-  await send(c, s.events);
-  const dates = await setEvents('dates', C1, B2, { module: 'dates', providers: [], uses: [], outside: [{ rule: 'R20', file: 'x', side: 'code', line: 1, mayRefer: [] }] });
-  await send(c, dates.events);
-  // the rows by module, a bounded page at a time
-  const rows = []; let after = 0; let pages = 0;
-  for (;;) { const r = await c.usesModule({ modules: 'orders', after, limit: 3 }); rows.push(...r.rows); pages += 1; if (r.next == null) break; after = r.next; }
-  assert.ok(pages > 1);
-  assert.equal(rows.length, s.rows);
-  const { reassemble } = await import('../src/usesrows.mjs');
-  assert.deepEqual(reassemble((await c.usesModule({ modules: 'orders' })).sets.orders.head, rows.map((x) => x.row)), big);
-});
-
-test('uses by module, whole, without `paged=on`: a set over the bound is not put together, named in deferred and paged as the paged form answers; read in pages it is the same file', async () => {
-  const small = await startService({ bindings: { USES_WHOLE_BYTES: '2000' } });
-  try {
-    const c = connect({ url: small.url, key: small.keys.writer, product: 'whole' });
-    await send(c, (await setEvents('orders', C1, B1, usesFile('orders', 100))).events);
-    await send(c, (await setEvents('dates', C1, B1, usesFile('dates'))).events);
-    const old = await c.usesModule({ modules: 'orders,dates', whole: true });
-    const paged = await c.usesModule({ modules: 'orders,dates', whole: true, paged: 'on' });
-    assert.deepEqual(old, paged, 'asked as an older tool asks, answered as the paged form');
-    assert.deepEqual([Object.keys(old.files), old.deferred, old.paged], [['dates'], ['orders'], ['orders']]);
-    assert.deepEqual(old.files.dates, usesFile('dates'), 'a set under the bound: whole as before');
-    // the set read in pages, as the tool reads it (usesread.mjs storeUses), and put together again
-    const { reassemble } = await import('../src/usesrows.mjs');
-    const rows = []; let after = 0; let head = null;
-    for (;;) {
-      const p = await c.usesModule({ modules: 'orders', after, cap: 1500, paged: 'on' });
-      head ||= p.sets.orders.head;
-      rows.push(...p.rows.map((x) => x.row));
-      if (p.next == null || p.next <= after) break;
-      after = p.next;
-    }
-    assert.deepEqual(reassemble(head, rows), usesFile('orders', 100));
-  } finally { await small.stop(); }
-});
-
-// The owner's three corrections (6 Dec 2026): a set sent as a change against the current one, formed and checked by the object
-// and made current by its own uses.current; superseded sets' rows gone as they go.
-const changeEvents = async (module, commit, blob, base, from, to) => {
-  const { usesRows, usesDelta, deltaSlices, setDigest } = await import('../src/usesrows.mjs');
-  const { head, rows } = usesRows(to);
-  const parts = deltaSlices(usesDelta(usesRows(from).rows, rows));
-  const set = createHash('sha256').update(JSON.stringify([module, commit, blob, base, parts])).digest('hex').slice(0, 24);
-  const common = { module, commit, reader_version: 'typescript 5.6.3' };
-  return { set, rows: rows.length, events: [...parts.map((p, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: parts.length, base, rows: p.rows, gone: p.gone } })),
-    { key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, blob, set, slices: parts.length, rows: rows.length, head, base, digest: setDigest(rows) } }] };
-};
-// orders' uses file with `n` more references to dates, and with `at`, one more inserted there (every later entry moves on)
-const manyUses = (n, at = null, item = 'added') => {
-  const f = usesFile('orders');
-  const gen = (i, it = `g${i}`) => ({ ...f.uses[0], item: it, where: [place(i)] });
-  const uses = [...f.uses, ...Array.from({ length: n }, (_, i) => gen(i))];
-  if (at != null) uses.splice(at, 0, gen(9999, item));
-  return { ...f, uses };
-};
-// A uses file as the tool sends it since the owner's "stop storing takes-in records" (9 Dec): no takes-in.
-const plainUses = (...x) => { const { takesIn, ...rest } = manyUses(...x); return rest; };
-const C3 = 'c'.repeat(40); const C4 = 'd'.repeat(40); const B3 = '3'.repeat(40); const B4 = '4'.repeat(40);
-
-test('uses corrections (1) and (3): a change set is formed by the object, checked and made current by its own uses.current (a writer may not send one); the file reassembles exactly; superseded sets\' rows go; a change that does not match stays pending', async () => {
-  const c = w('useschg');
-  const a = await setEvents('orders', C1, B1, plainUses(800));
-  await send(c, a.events);
-  const d = await changeEvents('orders', C2, B2, a.set, plainUses(800), plainUses(800, 3));
-  assert.deepEqual(d.events.map((e) => [e.kind, e.body.rows.length ?? e.body.rows, e.body.gone?.length]), [['uses.slice', 1, 0], ['uses.set', a.rows + 1, undefined]]);
-  for (const e of d.events) await c.append(e.kind, e.body, { key: e.key });
-  const idx = (await c.uses()).modules.orders;
-  assert.deepEqual([idx.set, idx.commit, idx.base, idx.chain, idx.rows], [d.set, C2, a.set, [a.set], a.rows + 1]);
-  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, plainUses(800, 3));
-  await assert.rejects(c.append('uses.current', { module: 'orders', set: d.set }, { key: 'uses.current:x:y' }), (e) => e.status === 403);
-  // a whole set supersedes the chain: the chain's rows go
-  const wh = await setEvents('orders', C3, B3, plainUses(10));
-  await send(c, wh.events);
-  assert.equal((await c.uses()).modules.orders.set, wh.set);
-  assert.ok((await c.usesRows({ names: 'dates' })).rows.every((x) => x.set === wh.set));
-  // a change that does not form what its header says: ready, but pending; the whole set stays current, its rows read
-  const bad = await changeEvents('orders', C4, B4, wh.set, plainUses(10), plainUses(10, 1));
-  bad.events[0].body.rows[0].v.item = 'tampered';
-  await send(c, bad.events);
-  const u = await c.uses();
-  assert.equal(u.modules.orders.set, wh.set);
-  assert.deepEqual(u.pending.orders.map((p) => [p.set, p.base, p.ready]), [[bad.set, wh.set, true]]);
-  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, plainUses(10));
-});
-
-// Uses data out of GitHub, part 2 (usesbranch.test.mjs has the behaviour, on the same code in memory): the object's routes
-// carry it — the index's caps, a branch's change set formed by the object's own uses.current, the module question by branch,
-// and for identities, and the merge.
-test('uses branch sets through the object: caps, a branch change set formed by the object, the module by branch, merged, identities', async () => {
-  const { wholeSet, changeSet, usesFile: file } = await import('./usesmem.mjs');
-  const c = w('usesbr');
-  assert.deepEqual((await c.uses()).caps, { branch_sets: 1, copy: 1, store_only: 1, narrow_rows: 1, notice_answered: 2 });
-  const a = wholeSet('orders', C1, B1, file('orders', 20));
-  await send(c, a.events);
-  const b = changeSet('orders', C2, null, a.set, file('orders', 20), file('orders', 20, 4), { branch: 'work/x' });
-  for (const e of b.events) await c.append(e.kind, e.body, { key: e.key });
-  const idx = await c.uses();
-  assert.deepEqual([idx.modules.orders.set, idx.branch['work/x'].orders.set], [a.set, b.set]);
-  assert.deepEqual((await c.usesModule({ modules: 'orders', branch: 'work/x', whole: true })).files.orders, file('orders', 20, 4));
-  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, file('orders', 20));
-  await c.append('uses.merged', { branch: 'work/x', pr: 7, commit: C3, head: C2 }, { key: 'uses.merged:work/x:7' });
-  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, file('orders', 20, 4));
-  assert.equal((await c.usesModule({ modules: 'orders', ids: true })).ids.orders.length, b.rows);
-  assert.ok((await c.usesRows({ names: 'dates' })).rows.every((r) => r.set === b.set));
-  assert.equal('past' in (await c.uses()), false, 'no set a merge replaced is kept');
-  // a branch's later change that removes rows (its base the branch's own earlier set: moved, its removed rows and their names
-  // deleted by that set, on workerd's SQL; process/research/store-stalls-09dec.md, "The names scan")
-  const y1 = changeSet('orders', C1, null, b.set, file('orders', 20, 4), file('orders', 20, 2), { branch: 'work/y' });
-  for (const e of y1.events) await c.append(e.kind, e.body, { key: e.key });
-  const y2 = changeSet('orders', C2, null, y1.set, file('orders', 20, 2), file('orders', 12, 2), { branch: 'work/y' });
-  for (const e of y2.events) await c.append(e.kind, e.body, { key: e.key });
-  assert.equal((await c.uses()).branch['work/y'].orders.set, y2.set);
-  assert.deepEqual((await c.usesModule({ modules: 'orders', branch: 'work/y', whole: true })).files.orders, file('orders', 12, 2));
-  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, file('orders', 20, 4));
-});
-
-test('uses: a large change set is formed by the alarm right after its last part, its writer answered at once; readers read the previous set meanwhile, then the new one', async () => {
-  const { wholeSet, changeSet, usesFile: file } = await import('./usesmem.mjs');
-  const one = await startService({ bindings: { USES_DEFER_ROWS: '10' } });
-  try {
-    const c = connect({ url: one.url, key: one.keys.writer, product: 'defer' });
-    const a = wholeSet('orders', C1, null, file('orders', 20), { branch: 'job/orders.2' });
-    for (const e of a.events) await c.append(e.kind, e.body, { key: e.key });
-    const b = changeSet('orders', C2, null, a.set, file('orders', 20), file('orders', 14, 3), { branch: 'job/orders.2' });
-    for (const e of b.events) await c.append(e.kind, e.body, { key: e.key });
-    let idx = await c.uses();
-    for (let i = 0; i < 50 && idx.branch['job/orders.2'].orders.set !== b.set; i++) { await new Promise((r) => setTimeout(r, 100)); idx = await c.uses(); }
-    assert.equal(idx.branch['job/orders.2'].orders.set, b.set, 'formed by the alarm');
-    assert.deepEqual(idx.pending, {});
-    assert.deepEqual((await c.usesModule({ modules: 'orders', branch: 'job/orders.2', whole: true })).files.orders, file('orders', 14, 3));
-  } finally { await one.stop(); }
-});
-
-test('uses: the takes-in rows a set holds are dropped by the alarm after a start, set by set, the rest of each set as it was and its names gone', async () => {
-  const { wholeSet, usesFile: file } = await import('./usesmem.mjs');
-  const dir = mkdtempSync(fileURLToPath(new URL('../.drop-', import.meta.url)));
-  const persist = join(dir, 'do');
-  const withIn = (n) => ({ ...file('orders', n), takesIn: Array.from({ length: 30 }, (_, i) => ({ item: `f${i}`, provider: 'dates', providerItem: 'parseDay', part: 'errors' })) });
-  try {
-    const one = await startService({ persist });
-    const c1 = connect({ url: one.url, key: one.keys.writer, product: 'drop' });
-    const a = wholeSet('orders', C1, B1, withIn(12));
-    for (const e of a.events) await c1.append(e.kind, e.body, { key: e.key });
-    const b = wholeSet('orders', C2, null, withIn(14), { branch: 'job/orders.3' });
-    for (const e of b.events) await c1.append(e.kind, e.body, { key: e.key });
-    assert.equal((await c1.usesModule({ modules: 'orders', whole: true })).files.orders.takesIn.length, 30);
-    await one.stop();
-    const two = await startService({ persist });
-    try {
-      const c = connect({ url: two.url, key: two.keys.writer, product: 'drop' });
-      const strip = (f) => { const { takesIn, ...rest } = f; return rest; };
-      let cur;
-      for (let i = 0; i < 50; i++) { cur = (await c.usesModule({ modules: 'orders', whole: true })).files.orders; if (!('takesIn' in cur)) break; await new Promise((r) => setTimeout(r, 100)); }
-      assert.deepEqual(cur, strip(withIn(12)), 'the current set: the same but takes-in');
-      assert.deepEqual((await c.usesModule({ modules: 'orders', branch: 'job/orders.3', whole: true })).files.orders, strip(withIn(14)), 'the branch set too');
-      assert.equal((await c.usesModule({ modules: 'orders', ids: true })).ids.orders.filter((r) => r[0] === 'takes-in').length, 0);
-      assert.ok((await c.usesRows({ names: 'dates' })).rows.every((r) => r.row.k !== 'takes-in'), 'no name finds a takes-in row');
-    } finally { await two.stop(); }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+test('uses rows: a push writes the rows that differ, kept as the line\'s; the merge makes them current by key; a close drops them; an older tool\'s set is refused', async () => {
+  const { entryRows, fileOf } = await import('../src/usesrows.mjs');
+  const P = 'rows';
+  const go = (method, path, body) => fetch(`${svc.url}/p/${P}${path}`, { method, headers: { authorization: `Bearer ${svc.keys.writer}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (x) => ({ status: x.status, ...(await x.json()) }));
+  const data = { module: 'orders', uses: [use('parseDay'), use('formatDay'), use('Day', 1, { itemKind: 'type', type: 'read', value: 'member', member: 'n' })], outside: [{ rule: 'R1', file: 'src/orders/a.mjs', line: 3, mayRefer: ['money'], tests: [] }] };
+  const rows = entryRows(data);
+  assert.equal((await go('POST', '/uses/put', { module: 'orders', line: '', put: rows, del: [] })).written, 4);
+  const index = await go('GET', '/uses');
+  assert.deepEqual([index.form, index.modules.orders.rows, index.lines, index.caps.store_only], ['rows', 4, {}, 1]);
+  // a job's push: parseDay gains a place, formatDay goes, a use of Week comes: three rows on its line, nothing else
+  const job = { ...data, uses: [use('parseDay', 2), data.uses[2], use('Week')] };
+  const had = Object.fromEntries(rows.map((r) => [r.key, JSON.stringify(r.v)]));
+  const now = entryRows(job);
+  const put = now.filter((r) => had[r.key] !== JSON.stringify(r.v));
+  const del = rows.filter((r) => !now.some((x) => x.key === r.key)).map((r) => r.key);
+  assert.equal((await go('POST', '/uses/put', { module: 'orders', line: 'job/orders.3', put, del })).written, 3);
+  const view = async (line) => { const r = await go('GET', `/uses/of?modules=orders&line=${encodeURIComponent(line)}`); return fileOf('orders', r.rows); };
+  assert.deepEqual(await view('job/orders.3'), fileOf('orders', now), 'the line sees its rows over the current ones');
+  assert.deepEqual(await view(''), fileOf('orders', rows), 'the current rows as they were');
+  assert.deepEqual((await go('GET', '/uses')).lines, { 'job/orders.3': { orders: 3 } });
+  // the keys answer a push compares with
+  const keys = await go('GET', '/uses/of?modules=orders&line=job%2Forders.3&keys=on');
+  assert.deepEqual(keys.keys.orders.map(([k]) => k).sort(), now.map((r) => r.key).sort());
+  // sent again, a row equal to the current one is not kept as the line's
+  await go('POST', '/uses/put', { module: 'orders', line: 'job/orders.3', put: [rows[0]], del: [] });
+  assert.deepEqual((await go('GET', '/uses')).lines, { 'job/orders.3': { orders: 2 } });
+  await go('POST', '/uses/put', { module: 'orders', line: 'job/orders.3', put: put.filter((r) => r.v.item === 'parseDay'), del: [] });
+  // the lookup by provider and item reads the current rows alone
+  const users = async (q) => (await go('GET', `/uses/users?${q}`)).rows.map((x) => `${x.module} ${x.v.item ?? x.v.rule}`).sort();
+  assert.deepEqual(await users('names=dates'), ['orders Day', 'orders formatDay', 'orders parseDay']);
+  assert.deepEqual(await users('names=dates&items=parseDay'), ['orders parseDay']);
+  assert.deepEqual(await users(`names=dates&under=${encodeURIComponent(JSON.stringify(['Day']))}`), ['orders Day']);
+  assert.deepEqual(await users('names=money'), ['orders R1']);
+  // the merge: the line's rows current by key, the line gone
+  assert.deepEqual((await go('POST', '/uses/merge', { line: 'job/orders.3' })).modules, ['orders']);
+  assert.deepEqual(await view(''), fileOf('orders', now));
+  assert.deepEqual(await users('names=dates'), ['orders Day', 'orders Week', 'orders parseDay']);
+  const after = await go('GET', '/uses');
+  assert.deepEqual([after.modules.orders.rows, after.lines], [4, {}]);
+  // a close drops a line's rows, the current ones as they are
+  await go('POST', '/uses/put', { module: 'orders', line: 'job/orders.4', put: [], del: now.map((r) => r.key) });
+  assert.deepEqual(await view('job/orders.4'), fileOf('orders', []));
+  await go('POST', '/uses/close', { line: 'job/orders.4' });
+  assert.deepEqual([(await go('GET', '/uses')).lines, await view('')], [{}, fileOf('orders', now)]);
+  // an older tool's set: refused, naming the version move
+  const old = await go('POST', '/events', { key: 'uses.set:orders:abcdef012345', kind: 'uses.set', body: { module: 'orders', commit: 'a'.repeat(40), reader_version: 't', set: 'abcdef012345', slices: 0, rows: 0, head: { keys: [], values: {}, lists: {} } } });
+  assert.equal(old.status, 410);
+  assert.match(old.error, /plain rows now .*take the version move/);
 });
 
 test('sync client: the same calls from synchronous code, as the tool makes them', async () => {

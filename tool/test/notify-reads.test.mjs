@@ -1,34 +1,29 @@
-// notify's reads of the uses in store mode (usesread.mjs storeSides): the rows the notice can use alone, asked narrowly of a
-// store that says narrow_rows, tell what the whole sets tell. A few recorded changes of each proof product compared through
-// every way (notify-reads-proof.mjs, which runs all 300: `node test/notify-reads-proof.mjs`), and where the rows alone are
-// not read: a new name the gathered tables answer, a store from before the narrow question, a set changed while its rows were
-// read. A new plain name of a changed module is read narrowly too, whether or not a module hands it on by `export *`.
+// notify's reads of the uses in store mode (usesread.mjs storeSides): the rows the notice can use alone, asked narrowly, tell
+// what the whole uses tell. A few recorded changes of each proof product compared through every way (notify-reads-proof.mjs,
+// which runs all 300: `node test/notify-reads-proof.mjs`), and where the rows alone are not read: a new name the gathered
+// tables answer. A new plain name of a changed module is read narrowly too, whether or not a module hands it on by `export *`.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { loadTree } from '../lib/notice/model.mjs';
 import { narrowFile, storeSides } from '../lib/usesread.mjs';
-import { branchSet } from '../lib/usesstore.mjs';
 import { readUses } from '../lib/usesfile.mjs';
-import { usesRows } from '../../service/src/usesrows.mjs';
+import { entryRows } from '../../service/src/usesrows.mjs';
 import { FIXTURE, buildTrees, listChanges, readChange } from './notice-replay.mjs';
 import { CONVERTED, NEW_CASES, PR, cfgRoot, compare, compareNew, counts, diffs, storeOf } from './notify-reads-proof.mjs';
 import { memoryStore } from './usesservice.mjs';
 
-test('a uses file of some of its rows alone: the entries in their order, an entry cut into parts put together, none where a part is missing', () => {
-  const where = Array.from({ length: 1500 }, (_, i) => ({ file: `src/f${i % 9}.mjs`, line: i + 1, in: `aFunctionWithAName${i}` }));
+test('a uses file of some of its rows alone: each list\'s entries in key order, as the whole rows put them', () => {
   const data = {
     module: 'orders', providers: ['dates'],
-    uses: [{ provider: 'dates', item: 'a', type: 'call', where: [] }, { provider: 'dates', item: 'b', type: 'mock', where }, { provider: 'dates', item: 'c', type: 'call', where: [] }],
-    outside: [{ rule: 'R1', file: 'x', line: 1, mayRefer: ['*'] }], orderFaults: [], copies: [{ provider: 'dates', item: 'a', file: 'x.json', pointer: '/a' }],
+    uses: [{ provider: 'dates', item: 'a', type: 'call', where: [] }, { provider: 'dates', item: 'b', type: 'mock', where: [] }, { provider: 'dates', item: 'c', type: 'call', where: [] }],
+    outside: [{ rule: 'R1', file: 'x', line: 1, mayRefer: ['dates'] }], orderFaults: [], copies: [{ provider: 'dates', item: 'a', file: 'x.json', pointer: '/a' }],
   };
-  const rows = usesRows(data).rows.filter((r) => ['use', 'mock', 'outside', 'copy'].includes(r.k));
-  assert.ok(rows.some((r) => r.p != null), 'an entry cut into parts');
-  assert.deepEqual(narrowFile('orders', rows.slice().reverse()), { module: 'orders', uses: data.uses, outside: data.outside, orderFaults: [], copies: data.copies });
-  const some = rows.filter((r) => !(r.k === 'use' && r.i === 1) && r.v.item !== 'c');
-  assert.deepEqual(narrowFile('orders', some).uses, [data.uses[0], data.uses[1]]);
-  assert.equal(narrowFile('orders', rows.filter((r) => r.p !== 1)), null, 'a part missing');
+  const rows = entryRows(data).filter((r) => ['use', 'mock', 'outside', 'copy'].includes(r.k));
+  const sorted = (xs) => [...xs].sort((x, y) => (x.key < y.key ? -1 : 1)).map((r) => r.v);
+  assert.deepEqual(narrowFile('orders', rows.slice().reverse()), { module: 'orders', uses: sorted(rows.filter((r) => r.k === 'use' || r.k === 'mock')), outside: data.outside, orderFaults: [], copies: data.copies });
+  assert.deepEqual(narrowFile('orders', rows.filter((r) => r.v.item !== 'c')).uses.map((u) => u.item).sort(), ['a', 'b']);
 });
 
 test('recorded changes of both proof products: who is told and why, byte for byte, through every read, with entries put in and without', () => {
@@ -40,7 +35,7 @@ test('recorded changes of both proof products: who is told and why, byte for byt
     }
   }
   assert.deepEqual(diffs, []);
-  assert.ok(Object.entries(counts).filter(([k]) => !/a new name/.test(k)).every(([, c]) => c.compared >= 9 && c.narrowRows > 0), JSON.stringify(counts));
+  assert.ok(Object.entries(counts).filter(([k]) => !/a new name/.test(k)).every(([, c]) => c.compared >= 6 && c.narrowRows > 0), JSON.stringify(counts));
   assert.ok(Object.values(counts).some((c) => c.asked.hands), 'the rows handing the module on were asked');
 });
 
@@ -63,10 +58,10 @@ function sidesOf(facts, { change = readChange('planned', listChanges('planned')[
 }
 const fact = (module, more = {}) => [{ module, telling: ['nothing'], handles: [], through: false, fresh: [], ...more }];
 
-test('the rows alone are read where the store says narrow_rows; every question by item is narrowed', () => {
+test('the rows alone are read; every question by item is narrowed', () => {
   const { got, svc } = sidesOf((p) => fact(p));
   assert.ok(got.narrow, 'read narrowly');
-  const rows = svc.reads.filter((x) => /^GET \/uses\/rows/.test(x));
+  const rows = svc.reads.filter((x) => /^GET \/uses\/users/.test(x));
   assert.ok(rows.length && rows.every((x) => /under=|items=|hands=|kinds=outside/.test(x)), rows.join('\n'));
 });
 
@@ -87,7 +82,7 @@ test('a new plain name, and a module importing the changed module\'s module obje
   const { got, svc } = sidesOf((p) => fact(p, { fresh: ['Brand'] }), { change, more: { [later]: [star] } });
   assert.ok(got.narrow && got.narrow.rows.includes(later), JSON.stringify(got.narrow));
   assert.deepEqual(got.narrow.handing, [], 'the import stands at no export *: no module hands the new name on');
-  assert.ok(svc.reads.some((x) => /^GET \/uses\/rows/.test(x) && /items=%2A|items=\*/.test(x)), 'the module object\'s imports were asked for');
+  assert.ok(svc.reads.some((x) => /^GET \/uses\/users/.test(x) && /items=%2A|items=\*/.test(x)), 'the module object\'s imports were asked for');
   // without that import, the rows alone too
   assert.ok(sidesOf((p) => fact(p, { fresh: ['Brand'] }), { change }).got.narrow);
 });
@@ -109,29 +104,4 @@ test('a new plain name of a changed module: read narrowly, and tells what the wh
       assert.equal(c.resolved > 0 && c.handing > 0, kind !== 'not reached', `${product} ${kind}: ${JSON.stringify(c)}`);
     }
   }
-});
-
-test('a store from before the narrow question is asked as before: no under, items, hands or cap', () => {
-  const { got, svc } = sidesOf((p) => fact(p), { o: { noNarrow: true } });
-  assert.ok(!got.narrow && Array.isArray(got.only));
-  assert.ok(!svc.reads.some((x) => /^GET \/uses\/rows.*(under|items|hands|cap)=/.test(x)), svc.reads.join('\n'));
-});
-
-test('a set made current while the rows alone were read: the folders are left to the whole sets', () => {
-  let once = false;
-  const wrap = (svc) => (cfg, p, o) => {
-    const a = svc.call(cfg, p, o);
-    if (!once && /\/uses\/rows\?/.test(p) && a.rows?.length) {
-      once = true;
-      const m = a.rows[0].module;
-      const data = svc.call(cfg, `/p/proof/uses/module?modules=${m}&whole=on`).files[m];
-      for (const e of branchSet(m, { branch: null, commit: 'c'.repeat(40), data: { ...data, providers: [...(data.providers ?? []), 'x'] }, store: true }).events) svc.call(null, '/p/proof/events', { method: 'POST', body: e });
-      // the question answered after the change: its rows are of the set made current since the index was read
-      return svc.call(cfg, p, o);
-    }
-    return a;
-  };
-  const { got } = sidesOf((p) => fact(p, { telling: [] , handles: [] }), { wrap, more: {} });
-  assert.ok(once, 'a set changed');
-  assert.ok(!got.narrow && Array.isArray(got.only));
 });
