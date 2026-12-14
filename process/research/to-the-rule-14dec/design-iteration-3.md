@@ -17,7 +17,8 @@ gives the reason, and says which are conflicts inside the document.
 
 1. **The store keeps a row for each unmet requirement that is in scope** (module and number). The document says the
    store "holds nothing of" requirements.
-2. **Work is also handed out when nothing is running.** Requirement 10 says a slot is refilled after a merge only.
+2. **Work is also handed out when nothing is running, and when a check session ends.** Requirement 10 says a slot is
+   refilled after a merge only.
 3. **Merge rows and flaw rows are kept until the tranche ends**, not the round.
 4. **The tool compares the changed modules' code, before and after, at the merge**, taking about a minute at
    civicsmith's size, not seconds. The document has the notice "worked out at the push".
@@ -28,6 +29,11 @@ gives the reason, and says which are conflicts inside the document.
    and does not hold for a module whose files a conversion's merge or a merge under a no-notice purpose changed, or
    after a drop (requirements 22 and 24, and his decision, say those tell no one).
 8. **A ready job that is told is tested in its own session, on ARCH's message,** not by the tool first.
+9. **A check's pass is not kept as a row.** The document counts a test run as a fact of an act; here the pass is the
+   deletion of the notice rows it covered, in the same step.
+10. **Who is told follows the document** (requirement 24 and his comment of 14 December on the design page,
+    unmarked), **not two decisions recorded earlier:** the type check that spared a told module whose own uses still
+    compile (7 December), and "accepting more tells" (`process/decisions/who-is-told.md`). Section 12 puts it to him.
 
 ## 2. What the store keeps
 
@@ -86,8 +92,9 @@ marks it unmet.
 **Hand-out.** The tool calculates the plan from the store alone: the earliest module with work, within the slots,
 unless the stop stands (2, 8, 9, 26). ARCH opens the job: GitHub gets the branch and pull request, the store the
 job's row with the work handed out (the module's requirement rows by number, its open flaws, its notice rows; the job
-reads a requirement's words in its own checkout). Work is handed out after a merge, and whenever nothing is running;
-a round's opening is the first such moment. No job is opened on a module a check session holds.
+reads a requirement's words in its own checkout). Work is handed out after a merge, when a check session ends, and
+whenever nothing is running; a round's opening is the first such moment. No job is opened on a module a check
+session holds. A dead job is replaced from its branch (41): the new session is written on the job's row.
 
 **Push.** Through the tool. For the job's own module it works out, from the branch's code, the uses rows and the
 interface rows, and replaces that job's branch rows where they differ. They are used for two things only: preflight
@@ -154,8 +161,10 @@ A pull request closed outside the tool is recorded by `close`, which finds it cl
   are its only work, it is given to a check session: a light session, with the product installed, that reads one
   short starting text; ARCH starts one at a hand-out where such a module waits and a slot is free. It asks the tool
   for a module to check. The store, in one step and not while the stop stands, gives it the earliest told module
-  whose only work is notices, that has no open job, is not frozen and is held by no check session, and writes the
-  session on that module's notice rows. The session then takes in the newest shared code, as `p4 test` does (again
+  whose only work is notices, that has no open job and is held by no check session, and writes the session on that
+  module's notice rows; where an earlier module waits for a job it answers "none", so the session ends and its slot
+  goes to that module (9). A frozen module is checked too: a check changes no code, so it cannot reopen a round; the
+  job a failed check makes waits, as the freeze requires (3). The session then takes in the newest shared code, as `p4 test` does (again
   where the store's rows describe a newer commit; where a merge is not yet recorded it says which, for ARCH to
   record, and then takes in again), and runs the related
   tests once (the whole module's for a whole-module notice). A pass deletes the rows it covered, at their counts;
@@ -169,7 +178,7 @@ A pull request closed outside the tool is recorded by `close`, which finds it cl
 however it became current (an advance, a new list, the fill): that step writes one whole-module notice for every
 converted module. A module with a requirement or an open flaw gets a job that takes the notice with it; the others
 are checked. Nothing marks it and nothing can leave it out. Advancing the purpose, or setting a new list, first
-records any merge of the shared code not yet recorded, so each merge is recorded under the purpose it was made in. Merges in it tell as above. The purposes before it (conversion, fixes, refactoring) send no notices.
+records any merge of the shared code not yet recorded, so each merge is recorded under the purpose it was made in. Merges in it tell as above. The step's answer names the open jobs it told, for ARCH to message, as a merge's does. The purposes before it (conversion, fixes, refactoring) send no notices.
 
 **Round end.** ARCH judges it (4). Nothing is deleted. **Tranche end, merged.** After the report, the tranche's
 merge into main is recorded alone, as one merge, compared with the commit the rows describe, which is the tranche's
@@ -184,7 +193,7 @@ requirement rows and module rows read again there. The drop's pull request, as t
 requirement the tranche had marked met that main does not hold as met (one the tranche itself added among them), so
 the files stay true of the code and the rows follow them. It writes no notice and runs no test. Its step also marks
 unconverted each module a merge row of the tranche converted, marks open again each flaw the tranche fixed, closes
-the tranche's jobs, and deletes its notices and merge rows.
+the tranche's jobs, and deletes its notices and merge rows, its own among them.
 
 **A version move that changes how the tool reads code** reads every module's uses and interface rows again from the
 shared code, and each open job's branch rows from its head, with the fill's reading (section 6), so the store's rows are never in two forms.
@@ -221,8 +230,9 @@ Once. Before the stop: ARCH writes, as a requirement in the module's file, each 
 
 1. *With the present tool:* the records, and the flaws in the waiting-work record, are read out of the old store.
 2. *civicsmith moves to the new version*, its settings naming a new, empty store.
-3. *The fill*, before anything reads the new store: the module rows from the module list; converted, and
-   the open job pull requests with their state, read from GitHub this once (37); every module's uses and interface
+3. *The fill*, before anything reads the new store: the module rows from the module list; converted, with a merge
+   row for each conversion the open tranche merged (a drop reads them), and the open job pull requests with their
+   kind, the work handed out and their last run, read from GitHub this once (37); every module's uses and interface
    rows worked out from the code at the tip, and each open job's branch rows from its head; requirement rows from the
    files at the tip; flaw rows and the other records from step 1; the round, purposes, slots and stop entered by
    ARCH; the commit the rows describe set to the tip read. No notice is carried: the full round's whole-module notices
@@ -234,8 +244,8 @@ the old tool read would stay in its form until each module next merged, the inte
 code in any case, and reading both is one pass over the same code; a copy would need a loader of the old form used
 once. If the reading proves slow at civicsmith's size, the copy is the fallback.
 
-Lost: the old store's history of ended jobs and sessions, its notices, and its list of the owner's words (those are
-in the decision record).
+Lost: the old store's history of ended jobs and sessions, its notices, each module's count of failed runs, which
+flaws the open tranche has fixed, and its list of the owner's words (those are in the decision record).
 
 ## 7. Added by this design, and removed
 
@@ -243,7 +253,7 @@ in the decision record).
 module's rows stays, for a version move that changes the reading; its reads of the old store and of GitHub are used
 once, then deleted from the tool); the count of merges; the shared commit the rows describe; the module's count of
 failed runs; the requirement rows; "sends no notices" on a purpose; the whole-module notice; on a notice row, the check session that holds it
-and "check failed"; a flaw's state; hand-out when nothing is running; ARCH messaging a told ready job; the tool, in the drop's pull
+and "check failed"; a flaw's state; hand-out when nothing is running and when a check session ends; ARCH messaging a told ready job; the tool, in the drop's pull
 request it already makes, marking unmet the requirements the tranche had marked met; the drop's step undoing the
 tranche's conversions and fixed flaws; a tranche's opening and its merge into main recorded as a merge is. No test, gate,
 review, stop, measurement, log, history or backup, and nothing for a failure.
@@ -293,6 +303,13 @@ shared code for each module it is given; `merge` records what is unrecorded befo
 move re-reads open jobs' branch rows; a check session's row goes when it ends; the tranche's merge into main is
 recorded alone, and a tranche's opening the same way; a working job tests once, at the end of its work.
 
+*Of its sixth draft, by a second auditor who had seen no earlier one, walking civicsmith's own path:* the fill
+writes the open tranche's conversion merge rows, so a drop after it undoes them; a check session yields to an earlier
+module that waits for a job, and the slot it leaves is handed out; frozen modules are checked; the step that begins
+a full round names the open jobs it told; the fill reads the open jobs' kind, work and last run; a dead job's
+replacement is written on its row; the drop deletes its own merge row; the two recorded decisions the document
+departs from are named.
+
 *Of its fourth draft:* the drop's pull request marks unmet what the tranche had marked met and main does not; every merge, the tranche's merge into main
 among them, is compared with the commit the rows describe, so a change on main the tranche never took in is read and
 told; a push's rows and the commit it took in are one request.
@@ -304,13 +321,14 @@ told; a push's rows and the commit it took in are one request.
    neither can hold.
 2. *A conflict inside the document.* Requirement 3 says every round ends, and 4 that it ends when ARCH judges its
    condition met; with every open job closed or blocked no merge can come, so "after a merge" alone (10) hands out
-   nothing and the condition can never be met.
+   nothing and the condition can never be met. A check session merges nothing, so the slot it leaves would wait for
+   some other merge while requirement 9 gives it to the earliest module with work.
 3. *A conflict inside the document.* Requirement 46's tranche report, 45's "what happened" and 22's flaws named read
    rows that "a round's records [deleted] when the round ends" would have removed.
 4. What a push works out is true of the shared code as it stood then; by the merge the shared code has usually moved
    (other jobs merged first). Both earlier builds that kept the push's answer lost or repeated notices. And telling a
    narrowing from a widening, or from the same thing written differently, needs the code of both sides and the type
-   checker (tool/lib/notice/notice.mjs:167-176, 274-301, 331-357); stored rows alone tell too many. The cost is the
+   checker (tool/lib/notice/notice.mjs:165-176, 331-357); stored rows alone tell too many. The cost is the
    tool's comparison of the changed modules at each merge: on civicsmith today, 46 seconds for the changed items and
    13 for writing the code out, against 302 for the whole of today's run.
 5. *A conflict inside the document.* Requirement 7 counts a module's failed runs; "a job's … failed runs [deleted]
@@ -322,6 +340,10 @@ told; a push's rows and the commit it took in are one request.
 8. A choice, not a necessity. A check session could test a ready job's branch merged with the newest code, as the
    document says; it would then need the branch's head held and compared so that a pass is not applied to a branch
    that has moved. Testing in the job's own session needs nothing more than `p4 test`. Section 12 puts it to him.
+
+9. Keeping the pass as a row would be a row with no reader: nothing asks whether a module with no notice was once
+   checked.
+10. The document and the decision record disagree; the document is the later.
 
 ## 10. Requirements this design leaves as they are today
 
@@ -335,8 +357,8 @@ rows while they are there; nothing is kept for them.
 
 A merge tells a median of 7 modules, 21 at the ninth decile, 40 at most, by the nearest measure on record; a module's
 related tests take 40 to 54 seconds. So a merge's told modules are 5 to 35 minutes of tests, spread over the check
-sessions the slots allow. A full round is 203 whole-module runs: not timed; at one to three minutes each, three to ten
-hours of tests, an hour or so across eight slots. A merge adds the tool's comparison of the changed modules, about a
+sessions the slots allow. A full round is at most 203 whole-module runs (fewer, since a module with other work is tested by its job): not
+timed; at one to three minutes each, three to ten hours of tests, shared among the slots with the round's jobs. A merge adds the tool's comparison of the changed modules, about a
 minute (section 9, point 4), and its working-out of those modules' uses and interface rows, which is not timed. A change of scope reads 203 requirements files in the tool's own checkout. Not known: what a check
 session's start costs; how long the fill's reading of all modules takes; whether one call deletes a 9 GB store.
 
@@ -361,6 +383,11 @@ session's start costs; how long the fill's reading of all modules takes; whether
 - Whether the module rows, which live as long as the module is in the list, count as a cache "cleared when the phase
   … finishes".
 - Whether check sessions count within the slots; requirement 8 names jobs and walks (here: yes).
+- Whether a frozen module may be checked (here: yes, since a check changes no code; without it most of a full round's
+  checks would wait for later rounds, because one late merge freezes every module before it).
+- Who is told (section 1, point 10): the document's rule, which tells every module whose use reaches a changed part
+  and lets its tests decide, or the recorded decision of 7 December, which first spared a module whose own uses
+  still compile; and whether accepting more tells no one (the document) or tells (the recorded decision).
 
 ## 13. The eight rules of the gate lane, walked
 

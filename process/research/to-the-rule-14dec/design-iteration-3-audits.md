@@ -104,3 +104,25 @@ had not seen, so a job could merge on a pass older than a notice; a version move
 old form; a check session that ended normally kept its row and so its slot; the tranche's merge into main, with a
 main merge not taken in, was recorded twice over; a told working job was made to test twice. It found no conflict
 between two requirements beyond those already listed, and no earlier finding returned but the rows in two forms.
+
+## Sixth draft (commits 7b001e7, 6e5d012): the fresh auditor's seven closed; a second fresh auditor found two more
+
+The first fresh auditor: all seven closed, nothing returned; one new fault in a correction (after a drop, a later fix
+on main told to no one) and a check session left holding a module while a merge was unrecorded; corrected.
+
+A second worker with no earlier view walked civicsmith's own path (the fill under a no-notice purpose, the
+refactoring round, the advance and the full round, ordinary rounds, a drop). Two faults that would do harm: a drop
+after the fill found no merge rows for the tranche's conversions and left unconverted code counted as converted;
+check sessions kept the slots, so a module that needed a job waited behind every later module's check. Gaps: the
+freeze would have pushed most of a full round's checks into later rounds; the step beginning a full round named no
+told jobs; the fill did not say how a job row's work, kind and last run were filled; no act wrote a replacement
+session on a dead job's row. And one matter of honesty: the design follows the reference document on who is told
+where two recorded decisions say otherwise (the type check of told modules, 7 December; "accepting more tells"),
+without having said so. No conflict of class (ii) found.
+
+## What the passes show
+
+Eight passes by four auditors. The count of faults that would do harm fell with each pass of the same auditor, and
+each auditor who had seen no earlier draft still found some (seven, then two). Every one was correctable in a line
+or two without adding a test, gate or stored row beyond those admitted. No auditor found a conflict between two of
+the owner's requirements that no design could satisfy.
