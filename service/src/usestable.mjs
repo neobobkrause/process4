@@ -65,7 +65,7 @@ const formed = (s, module, set) => [s.uses_index?.[module], ...Object.values(s.u
  * done, in bytes of rows written or moved.
  */
 export function usesTableApply(q, s, ev, plan = null, modules = null) {
-  if (!USES_REPLAY_KINDS.has(ev.kind)) return 0;
+  if (!USES_REPLAY_KINDS.has(ev.kind)) { for (const m of modules || []) usesKeepLive(q, s, m); return 0; }
   const b = ev.body;
   let work = 0;
   if (ev.kind === 'uses.current') work += usesSwitch(q, s, b.module, b.set, plan, b.branch ?? null);
@@ -90,7 +90,7 @@ export function usesTableApply(q, s, ev, plan = null, modules = null) {
 // Only the module's live sets stay: a set superseded by a newer complete one, dropped while arriving, gone with its branch or
 // ended with its merge's notify, goes; the removed identities only of the sets still arriving. `uses_current` names the
 // module's current set (re-pointed where a merge made a branch set current), and holds no row for a module with none.
-function usesKeepLive(q, s, module) {
+export function usesKeepLive(q, s, module) {
   const live = liveUsesSets(s, module);
   const not = live.length ? ` AND sid NOT IN (${marks(live)})` : '';
   for (const t of ['uses_rows', 'uses_names', 'uses_heads']) q(`DELETE FROM ${t} WHERE module = ?${not}`, module, ...live);

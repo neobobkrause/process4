@@ -107,7 +107,8 @@ export function compareProduct(ctx, { repository = null, branch = null, grace = 
       const d = add({
         kind: 'opened', pr: n, module, github: `${gs}${ended ? ` ${ended}` : ''} (opened ${pr.created_at || 'at an unknown time'})`,
         store: queued ? `no opening (${queued} fact(s) of it queued before one)` : 'no such job',
-        why: owedWhy(n, ended || pr.created_at),
+        // (the store keeps no row of a job that ended and is owed nothing: service/src/reducer.mjs release)
+        why: owedWhy(n, ended || pr.created_at) || (gs !== 'open' ? 'the store keeps no row of a job that ended and is owed nothing' : null),
       });
       if (gs === 'merged') lost.set(n, d);
       continue;

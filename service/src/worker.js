@@ -4,9 +4,9 @@
 // messages (process/decisions/store-use.md). It stamps each message with its own clock and answers the derived views from
 // the state. Local prototype only: run with Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
-import { REDUCER_VERSION, initial, apply, repeated, validate, usesTouched } from './reducer.mjs';
+import { REDUCER_VERSION, initial, apply, release, releasePast, repeated, validate, usesTouched } from './reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex, USES_CAPS } from './views.mjs';
-import { USES_FORM_VERSION, USES_REBUILD_BUDGET, USES_REPLAY_KINDS, usesDropStep, usesHasDropped, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, usesFollow, USES_PAGE_BYTES,
+import { USES_FORM_VERSION, USES_REBUILD_BUDGET, USES_REPLAY_KINDS, usesDropStep, usesHasDropped, usesKeepLive, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, usesFollow, USES_PAGE_BYTES,
   usesMeta, usesMetaSet, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
 import { IFACE_RECORDS, ifaceQuery, ifaceTake } from './iface.mjs';
@@ -278,13 +278,16 @@ export class P4StateProduct extends DurableObject {
   // The log is read by nothing here but this. In bounded steps, each alone in its transaction (an alarm takes one after
   // another): (1) once no uses rebuild an older Worker began is still reading it, the text tables take in what the state still
   // names and only the log holds — a notice's reasons pieces and the interface records — in the order of the messages that
-  // brought them, at most EMPTY_BYTES a step; the records take their writer from the message that wrote them; (2) the log's
-  // messages are deleted, EMPTY_EVENTS a step; (3) the emptied log (and the one-row snapshot an older Worker kept) is dropped.
-  // Nothing in the log is deleted before the tables have taken it in. Answers where it stands.
+  // brought them, at most EMPTY_BYTES a step; (2) what the older Worker kept that nothing needs any more goes: the ended jobs and
+  // archived sessions owed nothing, and the sets merges replaced that no notice is owed for (reducer.mjs release,
+  // releasePast), then each module's rows of sets no longer live, one module a step (an older Worker left a conversion's
+  // replaced sets, and sets orphaned, in the tables); (3) the records take their writer from the message that wrote them, and
+  // the log's messages are deleted, EMPTY_EVENTS a step; (4) the emptied log (and the one-row snapshot an older Worker kept) is
+  // dropped. Nothing in the log is deleted before the tables have taken it in. Answers where it stands.
   emptyStart() {
     if (this.log && !this.emptying) {
-      this.sql.exec('CREATE TABLE IF NOT EXISTS log_empty (id INTEGER PRIMARY KEY CHECK (id = 1), at TEXT NOT NULL, cursor INTEGER NOT NULL)');
-      this.sql.exec('INSERT OR IGNORE INTO log_empty (id, at, cursor) VALUES (1, ?, 0)', this.stamp());
+      this.sql.exec('CREATE TABLE IF NOT EXISTS log_empty (id INTEGER PRIMARY KEY CHECK (id = 1), at TEXT NOT NULL, cursor INTEGER NOT NULL, released INTEGER NOT NULL, module TEXT)');
+      this.sql.exec('INSERT OR IGNORE INTO log_empty (id, at, cursor, released, module) VALUES (1, ?, 0, 0, NULL)', this.stamp());
       this.emptying = true;
     }
     return this.logStatus();
@@ -310,7 +313,7 @@ export class P4StateProduct extends DurableObject {
   emptyStep() {
     if (!this.emptying || this.rebuilding) return null;
     return this.ctx.storage.transactionSync(() => {
-      const { cursor } = this.sql.exec('SELECT cursor FROM log_empty WHERE id = 1').one();
+      const { cursor, released, module } = this.sql.exec('SELECT cursor, released, module FROM log_empty WHERE id = 1').one();
       const named = this.bulkNamed().filter((x) => x.seq > cursor);
       if (named.length) {
         let bytes = 0; let last = cursor; let n = 0;
@@ -321,6 +324,20 @@ export class P4StateProduct extends DurableObject {
         }
         this.sql.exec('UPDATE log_empty SET cursor = ? WHERE id = 1', last);
         return { taken: n, left: named.length - n };
+      }
+      if (!released) {
+        releasePast(this.state);
+        release(this.state);
+        this.saveSnapshot();
+        this.sql.exec("UPDATE log_empty SET released = 1, module = '' WHERE id = 1");
+        return { released: true };
+      }
+      if (module != null) {
+        const next = [...this.q('SELECT module FROM uses_rows WHERE module > ? ORDER BY module LIMIT 1', module), ...this.q('SELECT module FROM uses_heads WHERE module > ? ORDER BY module LIMIT 1', module)]
+          .map((r) => r.module).sort()[0] ?? null;
+        if (next != null) usesKeepLive(this.q, this.state, next);
+        this.sql.exec('UPDATE log_empty SET module = ? WHERE id = 1', next);
+        if (next != null) return { swept: next };
       }
       this.sql.exec('UPDATE records SET by = (SELECT actor FROM events WHERE events.seq = records.seq) WHERE by IS NULL');
       const deleted = this.sql.exec('DELETE FROM events WHERE seq IN (SELECT seq FROM events ORDER BY seq LIMIT ?) RETURNING 1 AS x', EMPTY_EVENTS).toArray().length;

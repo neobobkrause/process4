@@ -116,17 +116,23 @@ if (process.env.P4_COMPAT_PRINT) {
   rmSync(old.dir, { recursive: true, force: true });
 }
 
-test('civicsmith\'s log folds with part 2\'s reducer to the very state, and views, the reducer before it gave', () => {
+// A merged or closed job's row goes once nothing is owed on it (reducer.mjs release), so the whole state, the ledger's list of
+// jobs (it lists the jobs held) and its medians are no longer the old fold's; every view the tool decides by is.
+const DECIDING = ['next', 'merge_queue', 'merge_queue_y', 'statuses', 'build_states', 'build_plan', 'dashboard', 'anomalies', 'owed', 'brief'];
+test('civicsmith\'s log folds with part 2\'s reducer to the views the reducer before it gave', () => {
   const a = answers(reducer, views);
   assert.equal(a.s.marks, undefined, 'civicsmith\'s log holds no job.ready or job.head: the rule is off');
-  assert.deepEqual(a.states, OLD.states, 'the whole folded state, every 100 events and at the end');
-  assert.deepEqual(a.views, OLD.views, 'every view the tool reads');
+  for (const k of DECIDING) assert.equal(a.views[k], OLD.views[k], k);
+  assert.deepEqual([a.v.ledger.totals.jobs, a.v.ledger.totals.merged, a.v.ledger.totals.closed], [649, 395, 247], 'the ledger still counts every job');
 });
 
 test('civicsmith\'s log, spelled out: module and job states, the slot holders and the slot counts as civicsmith\'s store held them', () => {
   const { s, v } = answers(reducer, views);
   const count = (xs) => xs.reduce((n, x) => ({ ...n, [x]: (n[x] || 0) + 1 }), {});
-  assert.deepEqual(count(Object.values(s.jobs).map((j) => j.state)), { merged: 395, closed: 247, open: 7 });
+  // the ended jobs still owed something (a session's archive, a merge's notices), or of a module not declared, are held; the
+  // rest are counted
+  assert.deepEqual(count(Object.values(s.jobs).map((j) => j.state)), { merged: 134, closed: 7, open: 7 });
+  assert.deepEqual(s.gone, { merged: 395 - 134, closed: 247 - 7 });
   assert.deepEqual(Object.keys(s.slot_holders).sort(), ['calculations', 'inquiry-grammar', 'retrieval', 'retrieval-browse', 'workbooks']);
   assert.deepEqual({ in_use: v.build_plan.slots.in_use, finished: v.build_plan.slots.finished }, SLOTS);
   assert.deepEqual(count(Object.values(s.modules).map((m) => m.build_state)), BUILD_STATES);
@@ -142,10 +148,12 @@ test('civicsmith\'s log against the reducer before part 2 itself, event by event
     for (const e of events) {
       reducer.apply(a, { ...e, actor: null });
       old.R.apply(b, { ...e, actor: null });
-      assert.deepEqual(lean(a), lean(b), `the state after event ${e.seq} (${e.kind})`);
+      const states = (x) => Object.fromEntries(Object.entries(x.modules).map(([m, v]) => [m, [v.build_state, !!v.notice_open, !!v.reentry_pending]]));
+      assert.deepEqual(states(a), states(b), `the modules' states after event ${e.seq} (${e.kind})`);
     }
     const o = answers(old.R, old.V);
-    assert.deepEqual(answers(reducer, views).views, o.views);
+    const n = answers(reducer, views);
+    for (const k of DECIDING) assert.equal(n.views[k], o.views[k], k);
   } finally {
     rmSync(old.dir, { recursive: true, force: true });
   }

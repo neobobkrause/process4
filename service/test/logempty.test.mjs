@@ -32,13 +32,13 @@ function oldSource(dir, edits = []) {
 const place = (i) => ({ file: 'src/orders/index.mjs', side: 'code', line: i + 1, in: `f${i}` });
 const usesFile = (n) => ({ module: 'orders', written: { commit: 'a'.repeat(40), tool: 't' }, providers: ['dates'],
   uses: Array.from({ length: n }, (_, i) => ({ provider: 'dates', item: `it${i}`, itemKind: 'function', type: 'call', route: 'direct', standard: true, where: [place(i)] })) });
-function setEvents(commit, data) {
-  const { head, rows } = usesRows(data);
+function setEvents(commit, data, { module = 'orders', branch = null } = {}) {
+  const { head, rows } = usesRows({ ...data, module });
   const slices = usesSlices(rows);
-  const set = sha(JSON.stringify([commit, head, slices])).slice(0, 24);
-  const common = { module: 'orders', commit, reader_version: 'typescript 5.6.3' };
-  return [...slices.map((r, i) => ({ key: `uses.slice:orders:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: slices.length, rows: r } })),
-    { key: `uses.set:orders:${set}`, kind: 'uses.set', body: { ...common, blob: 'b'.repeat(40), set, slices: slices.length, rows: rows.length, head } }];
+  const set = sha(JSON.stringify([module, branch, commit, head, slices])).slice(0, 24);
+  const common = { module, commit, reader_version: 'typescript 5.6.3', ...(branch ? { branch } : {}) };
+  return [...slices.map((r, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: slices.length, rows: r } })),
+    { key: `uses.set:${module}:${set}`, kind: 'uses.set', body: { ...common, ...(branch ? {} : { blob: 'b'.repeat(40) }), set, slices: slices.length, rows: rows.length, head } }];
 }
 function reasonsSet(reasons, size = 30) {
   const text = JSON.stringify(reasons);
@@ -66,7 +66,7 @@ async function reads(url, key) {
     reasons: text, iface: [await get(`/iface?module=dates&digest=${'2'.repeat(64)}&means_version=${'a'.repeat(32)}&reader=typescript%205.6.3`), await get(`/iface?module=dates&digest=${'3'.repeat(64)}&means_version=${'a'.repeat(32)}&reader=typescript%205.6.3`)],
   };
 }
-const without = (x) => { const { seq: _s, ...rest } = x; return rest; };
+const without = (x) => { const { seq: _s, past: _p, ...rest } = x; return rest; };
 const until = async (fn, what) => { for (let i = 0; i < 400; i++) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } throw new Error(`${what}: not reached`); };
 
 async function oldStore(t, edits) {
@@ -98,6 +98,15 @@ test('an old object\'s log: the new Worker reads nothing from it; ARCH\'s step t
     for (const d of ['1', '2', '3']) await c.append('iface.record', iface(d));
     await c.append('record.put', { key: 'round', data: { data: { tranche: 't', round: 1, since: '2026-12-01T00:00:00Z' }, words: '' } }, { actor: 'S1' });
     await c.append('record.put', { key: 'waiting-work', data: { data: { work: [] }, words: 'w' } }, { actor: 'S1' });
+    // report's conversion merges: the older Worker keeps the set it replaced for ever (no notice is owed for a conversion)
+    const was = setEvents('e'.repeat(40), usesFile(5), { module: 'report' });
+    for (const e of was) await c.append(e.kind, e.body, { key: e.key });
+    await c.append('job.opened', { pr: 3, module: 'report', kind: 'conversion' }, { key: 'import:job.opened:3' });
+    for (const e of setEvents('f'.repeat(40), usesFile(6), { module: 'report', branch: 'job/report.3' })) await c.append(e.kind, e.body, { key: e.key });
+    await c.append('job.merged', { pr: 3 }, { key: 'import:job.merged:3' });
+    await c.append('uses.merged', { branch: 'job/report.3', pr: 3, commit: '9'.repeat(40), head: 'f'.repeat(40) }, { key: 'uses.merged:job/report.3:3' });
+    const oldState = await (await fetch(`${one.url}/p/old/state`, { headers: { authorization: `Bearer ${one.keys.reader}` } })).json();
+    assert.deepEqual([oldState.uses_past.report.length, oldState.jobs['3'].state], [1, 'merged'], 'the older Worker keeps them');
     const before = await reads(one.url, one.keys.reader);
     assert.equal(before.reasons, JSON.stringify(REASONS));
     assert.deepEqual(before.iface.map((x) => x.record.d), ['2', '3']);
@@ -126,6 +135,12 @@ test('an old object\'s log: the new Worker reads nothing from it; ARCH\'s step t
     const after = await reads(two.url, two.keys.reader);
     for (const k of ['dashboard', 'queue', 'plan', 'next', 'owed', 'told', 'module', 'rows', 'reasons', 'iface', 'records']) assert.deepEqual(after[k], before[k], k);
     assert.deepEqual(without(after.uses), without(before.uses));
+    // what nothing needs went: the conversion's replaced set, rows and all, and its ended job; the counts the same
+    const st2 = await rd('/state');
+    assert.deepEqual([st2.uses_past, st2.jobs['3'], st2.jobs['1'] != null], [{}, undefined, true], 'job 1 is still owed its session\'s archive');
+    const sid = was.at(-1).body.set;
+    assert.equal((await rd('/uses/module?modules=report&pr=3&side=before')).missing.length, 1);
+    assert.ok(!(await rd('/uses/rows?names=dates')).rows.some((r) => r.set === sid));
     assert.deepEqual((await (await fetch(`${two.url}/p/old/log/empty`, { method: 'POST', headers: { authorization: `Bearer ${two.keys.writer}` } })).json()), { log: 'none' });
     // it goes on: a message taken, the same message sent again a duplicate, and a restart reads the tables alone
     const c2 = connect({ url: two.url, key: two.keys.writer, product: 'old' });

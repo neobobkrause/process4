@@ -117,8 +117,8 @@ test('retention: rounds older than the previous age out; a new tranche ages out 
   assert.equal(told(s, { pr: 1 }).found, true, 'the same tranche keeps its merges');
   const t2 = fold([...story(), ev('09:40', 'job.opened', { pr: 7, module: 'm3' }), ev('09:41', 'job.tests', { pr: 7, passed: true }), ev('09:42', 'job.merged', { pr: 7 }), roundRec('12:00', 't2', 1)]);
   const old = told(t2, { pr: 1 });
-  assert.deepEqual([old.found, old.job.state], [false, 'merged']);
-  assert.match(old.why, /not in the window/);
+  // (the merge's job row went once nothing was owed on it: reducer.mjs release)
+  assert.deepEqual([old.found, old.job], [false, null]);
   assert.deepEqual([told(t2, { pr: 7 }).found, told(t2, { pr: 7 }).owed], [true, true], 'a merge whose fan-out is still owed stays');
   // why keeps each module's latest re-entry and its newest causes only
   const many = fold([declare, charter, ev('09:00', 'job.opened', { pr: 1, module: 'm1' }), ev('09:01', 'job.merged', { pr: 1 }),

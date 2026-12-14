@@ -578,16 +578,17 @@ export function ledger(s, { now = null } = {}) {
   return {
     now,
     totals: {
-      jobs: jobs.length,
+      jobs: jobs.length + (s.gone?.merged ?? 0) + (s.gone?.closed ?? 0),
       open: jobs.filter((j) => j.state === 'open').length,
-      merged: jobs.filter((j) => j.state === 'merged').length,
-      closed: jobs.filter((j) => j.state === 'closed').length,
+      // (with the ended jobs whose rows went: reducer.mjs endJobRow counts them)
+      merged: jobs.filter((j) => j.state === 'merged').length + (s.gone?.merged ?? 0),
+      closed: jobs.filter((j) => j.state === 'closed').length + (s.gone?.closed ?? 0),
       blocked: jobs.filter((j) => j.blocked).length,
       median_to_ready_min: med(jobs.map((j) => j.to_ready_min)),
       median_ready_to_end_min: med(done.map((j) => j.ready_to_end_min)),
       median_total_min: med(done.map((j) => j.total_min)),
     },
-    round: r ? { tranche: r.tranche ?? null, round: r.round ?? null, since: r.since, merged: jobs.filter((j) => inRound(j) && j.end_state === 'merged').length, closed: jobs.filter((j) => inRound(j) && j.end_state === 'closed').length } : null,
+    round: r ? { tranche: r.tranche ?? null, round: r.round ?? null, since: r.since, merged: jobs.filter((j) => inRound(j) && j.end_state === 'merged').length + (r.gone?.merged ?? 0), closed: jobs.filter((j) => inRound(j) && j.end_state === 'closed').length + (r.gone?.closed ?? 0) } : null,
     jobs,
   };
 }
@@ -826,8 +827,10 @@ export function dashboard(s, { now = null, y = false, round = null, stop = null,
   // PR 10: where the record passed in marks no start, the round the store folded (s.round, from the same record) scopes it.
   const roundSince = round?.since || round?.scope?.since || s.round?.since || null;
   const atOrAfter = (t) => !roundSince || (t ? ms(t) >= ms(roundSince) : false);
-  const windowMerged = roundSince ? Object.values(sv.jobs).filter((j) => j.state === 'merged' && atOrAfter(j.merged_at)).length : l.totals.merged;
-  const windowClosed = roundSince ? Object.values(sv.jobs).filter((j) => j.state === 'closed' && atOrAfter(j.closed_at)).length : l.totals.closed;
+  // (with the ended jobs whose rows went in the round the store holds, where it is the round named)
+  const gone = roundSince && s.round?.since === roundSince ? s.round.gone : null;
+  const windowMerged = roundSince ? Object.values(sv.jobs).filter((j) => j.state === 'merged' && atOrAfter(j.merged_at)).length + (gone?.merged ?? 0) : l.totals.merged;
+  const windowClosed = roundSince ? Object.values(sv.jobs).filter((j) => j.state === 'closed' && atOrAfter(j.closed_at)).length + (gone?.closed ?? 0) : l.totals.closed;
   // R4.3: which store-only facts have been fed. The import carries only what GitHub holds (R2.1); the build plan and the
   // charter are store-only, re-established after a bring-up by ARCH (plan set / charter set). The roles are fed by the roles
   // record (ROOT writes it; the import carries it) or, for a caller passing no record, by the session facts (sessions --from).

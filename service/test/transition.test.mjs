@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { step, BUILD_STATES, initialFields, TRANSITION_KINDS } from '../src/transition.mjs';
-import { fold, REDUCER_VERSION } from '../src/reducer.mjs';
+import { endedJob, fold, REDUCER_VERSION } from '../src/reducer.mjs';
 import { buildStates, buildPlan } from '../src/views.mjs';
 
 // step(buildState, fields, {kind, body}, conditions) -> { build_state, fields, effects, flags, holds, changed }
@@ -432,10 +432,10 @@ test('ordering — job.opened on an already-live pr flags reopen-live-pr and doe
 
 test('ordering — contradictory terminal: the first terminal stands, the second flags', () => {
   const merged = fold([decl('m', false), ev('job.opened', { pr: 1, module: 'm' }), ev('job.merged', { pr: 1 }), ev('job.closed', { pr: 1 })]);
-  assert.equal(merged.jobs['1'].state, 'merged'); // merge stands; the later close flags
+  assert.equal((merged.jobs['1'] || endedJob(merged, 1)).state, 'merged'); // merge stands; the later close flags
   assert.equal(flagsFor(merged, 'contradictory-terminal').length, 1);
   const closed = fold([decl('m', false), ev('job.opened', { pr: 1, module: 'm' }), ev('job.closed', { pr: 1 }), ev('job.merged', { pr: 1 })]);
-  assert.equal(closed.jobs['1'].state, 'closed'); // close stands; the later merge flags
+  assert.equal((closed.jobs['1'] || endedJob(closed, 1)).state, 'closed'); // close stands; the later merge flags
   assert.equal(flagsFor(closed, 'contradictory-terminal').length, 1);
 });
 

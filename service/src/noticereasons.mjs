@@ -314,7 +314,8 @@ const haveOf = (x) => x.seqs.flatMap((seq, i) => (seq ? [i + 1] : []));
 const RANK = (j) => (j.state === 'merged' ? 2 : j.nothing_to_change ? 1 : 0);
 function endedCarriers(s, pr = null) {
   const out = new Map();
-  for (const j of Object.values(s.jobs || {})) {
+  // (a job whose row went at its end is kept on its module's row: reducer.mjs endJobRow)
+  for (const j of [...Object.values(s.jobs || {}), ...Object.values(s.modules || {}).flatMap((m) => m.ended || [])]) {
     if (!j.carried) continue;
     for (const n of j.carried) {
       if (pr != null && n.merged !== pr) continue;
