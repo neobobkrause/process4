@@ -112,3 +112,38 @@ out 13 s). ARCH's test pass: 699 s for 13 told modules, 12 passed. `uses verify 
 The store: 9.19 GB of 10; its old log (99,160 messages) is still there, unread; ARCH will not run
 `p4 state empty-log` without the owner's "Instruction: ARCH empties the civicsmith store's old log", because its
 starting text does not name the command.
+
+## The owner's direction after the second audit (14 Dec, about 17:30 UTC, typed in PROCESS #91's session, unmarked, exactly)
+
+"The objective of github and the store not holding duplicate information is a design objective that needs to be balanced
+with operational considerations like efficiency, velocity, cacheing, and maintaining a single source of truth. There may
+be points in development when some information is held in both the repo and the store for operational reasons - so long
+as the correct single source of truth is maintained (even if the tool or other element of the process queries a
+temporarily cached value for valid operational reasons, so long as the value is kept appropriately consistent, and the
+lifecycle of the cached value includes clearing the cache when the phase of development that was using it finishes."
+
+"Are you certain that the 3 rounds of "fix, then audit" aren't just fixing some problems by recreating others that had
+previously been fixed?"
+
+"The audit conclusions need to be folded into a new iteration of the design. The updated design must credibly address
+the audit's findings together with all other requirements before the implementation of the system is updated."
+
+"It's also time to refresh"
+
+**What follows for the next PROCESS.** No implementation is changed until a new iteration of the design exists that
+addresses the audits' findings together with every other requirement. The audit's list under "the system as it was
+before this work also departs from his document" is to be read with his first paragraph above: information held in both
+GitHub and the store is not in itself a fault where one of them is the single source of truth, the other is a cache
+kept consistent for a stated operational reason, and the cache is cleared when the phase that used it ends. The new
+design says, for each such case, which is the source, why the copy exists, how it is kept consistent and when it is
+cleared.
+
+**PROCESS #91's answer to his question, for the record: no, not certain, and in at least three cases the rounds did
+exactly that.** (1) A second reader found a notice could be lost when the store failed after GitHub merged; #91 had a
+flag added; the cleanup removed the flag at his word; the second audit then found a notice lost after GitHub merged by
+a different path (the stale-change check runs after the merge). (2) A reader found a finished job reopened by a
+repeated message; #91 had a growing list added; the cleanup replaced it with one number and then deleted finished rows
+at the round's end; late facts for those jobs are now simply ignored, which nobody has checked against the first
+defect. (3) The merge running tests for up to twenty minutes was "fixed" by a second command, then by a detached
+runner; each form left a way for a notice to wait with nothing set to deal with it. The rounds never had one design in
+which these cases were resolved together; each round answered the last reader's list.
