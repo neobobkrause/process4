@@ -26,12 +26,14 @@
 // (not marked; their modules have work already), each tried once the same way.
 //
 // A ready job (the owner's decision of 12 Dec 2026, "Decision: as recommended", option B; process/research/ready-job-notices-12dec.md):
-// a told module whose open job is ready with a standing pass (readyJob) is not told at once. The same related tests run on the
-// job's head merged into T (git merge-tree and commit-tree, as scopeForPR builds it; base T, so the tests that reach the job's
+// a told module whose open job is ready is not told by the merge, which runs no test: its entry waits untried, its job does
+// not merge meanwhile (commands.mjs merge), and `notify --sweep` tries it (answerJobs). Where the job is ready with a standing
+// pass (readyJob), the same related tests run on the job's head merged into T (git merge-tree and commit-tree, as scopeForPR builds it; base T, so the tests that reach the job's
 // own changed lines run too, as a told job's `p4 test` picks them), in a worktree of that commit removed after. A pass sends
 // `notice.answered` naming the job's head, and nothing else: no `notice.carried`, no `notice.arrived`, so the job's notice
 // count and the store's `notice_at` stay, and its pass stands. Anything else (a told job, a merge that conflicts, a failure,
-// tests that cannot run, the time, a head that moved while they ran) leaves the job to be told as before.
+// tests that cannot run, a head that moved while they ran, a job no longer ready) carries the notice to the job, and ARCH
+// messages it.
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,8 +44,8 @@ import { relatedList } from './notice/related.mjs';
 import { PACE_FILE } from './pace.mjs';
 import { runModules } from './scope.mjs';
 import { JOB, describe as workLine, jobBlockOf, jobRecordOf, untried } from './round.mjs';
-import { jobView, noticeEntry, storeJob } from './noticestore.mjs';
-import { recordStands, testRecordOf } from './testrecord.mjs';
+import { jobView, noticeEntry, sendCarried, storeJob } from './noticestore.mjs';
+import { noticeSeq, recordStands, testRecordOf } from './testrecord.mjs';
 import { usesOnly } from './testrun.mjs';
 import { recordStore } from './recordstore.mjs';
 import { notRecorded, sendPatiently } from './stateservice.mjs';
@@ -275,39 +277,77 @@ export function readyJob(ctx, cfg, module, job, states) {
 }
 
 /**
- * The told modules of merge `n` whose open job may be ready (`told`: mergeNotices' entries; `states`, the store's build states
- * with each module's open job): each whose job is ready with a standing pass (readyJob) has the notice's related tests run on
- * its head merged into the tranche's newest commit (one run for a module told by several providers). A pass, the job still
- * open and ready at that head after the run, is recorded as `notice.answered` at the job's head. Prints a line for each ready
- * job. Returns the entries answered: the caller carries none of them; every other is told as before.
+ * The waiting notices (`entries`, untried) of modules with an open job (`states`), tried in one pass of `notify --sweep`: a
+ * job ready with a standing pass (readyJob) has the notices' related tests run on its head merged into the tranche's newest
+ * commit (one run for all its notices); a pass, the job still open and ready at that head after the run, answers them in the
+ * store, and the job stays ready. Any other (a failure, a head that does not merge, a job no longer ready) is carried to the
+ * job (carryToJobs) and the store told it arrived, and ARCH messages the job. Answers { gone, left }: the entries settled, and
+ * those whose job ended meanwhile (they wait on, tried as a module's with no job).
  */
-export function answerReady(ctx, n, told, states, a) {
+function answerJobs(ctx, entries, states, a) {
   const cfg = loadConfig(ctx.root) || {};
-  const answered = [];
-  for (const [module, list] of byModule(told)) {
+  const gone = [];
+  const left = [];
+  for (const [module, list] of byModule(entries)) {
     const job = states?.[module]?.open_job;
+    const names = few(list);
     let at = null;
-    try { at = readyJob(ctx, cfg, module, job, states); } catch (e) { ctx.log(`${module} (pull request ${job}): whether its job is ready could not be read (${why(e)}); the job is told`); }
-    if (!at) continue;
-    const r = a.answerOn(module, list, at);
-    const entries = list.map((t) => ({ from: t.from, merged: n }));
-    const names = entries.map((t) => workLine({ kind: 'notice', ...t })).join(', ');
-    if (!r.passed) { ctx.log(`${module} (pull request ${job}, ready): ${r.why}; the job is told of the ${names}`); continue; }
-    // the job as it is now: one that merged, closed, went back to draft or took a new head while the tests ran is told
-    const now = ctx.gh.getPR(ctx.slug, job);
-    if (!now || now.state !== 'open' || now.merged_at || now.draft !== false || now.head?.sha !== at.head) {
-      ctx.log(`${module} (pull request ${job}): its job did not stay ready at ${short(at.head)} while its related tests ran; the job is told of the ${names}`);
-      continue;
+    try { at = readyJob(ctx, cfg, module, job, states); } catch (e) { ctx.log(`${module} (pull request ${job}): whether its job is ready could not be read (${why(e)})`); }
+    if (at) {
+      const r = a.answerOn(module, list.map(noticeEntry), at);
+      const now = r.passed ? ctx.gh.getPR(ctx.slug, job) : null;
+      if (r.passed && now && now.state === 'open' && !now.merged_at && now.draft === false && now.head?.sha === at.head && recordAnswer(ctx, module, list, r)) {
+        ctx.log(`${module} (pull request ${job}, ready): the ${names} answered in the store by ${r.files.length ? `its ${r.files.length} related test file(s), which passed` : 'its related list, which is empty,'} on its head ${short(r.commit)} merged with ${short(r.tip)}; the job is not told and stays ready`);
+        gone.push(...list);
+        continue;
+      }
+      ctx.log(r.passed ? `${module} (pull request ${job}): its job did not stay ready at ${short(at.head)} while its related tests ran; the job is told` : `${module} (pull request ${job}, ready): ${r.why}; the job is told`);
     }
-    try { for (const t of entries) sendAnswered(ctx, t.merged, t.from, module, r); } catch (e) {
-      ctx.log(`${module} (pull request ${job}, ready): its related tests passed, but ${why(e)}; the job is told of the ${names}`);
-      continue;
-    }
-    answered.push(...list);
-    ctx.log(`${module} (pull request ${job}, ready): the ${names} answered in the store by ${r.files.length ? `its ${r.files.length} related test file(s), which passed` : 'its related list, which is empty,'} on its head ${short(r.commit)} merged with ${short(r.tip)}; the job is not told and stays ready`);
+    const ended = carryToJobs(ctx, list, states);
+    const carried = list.filter((w) => !ended.includes(w));
+    sendArrived(ctx, carried, { did: `told the job of ${module} of the ${names}` });
+    gone.push(...carried);
+    left.push(...ended);
   }
-  return answered;
+  return { gone, left };
 }
+
+// Where the store counts an open job's notices (noticestore.mjs answersNotices): no job block is edited. `states` are the
+// store's build states with each module's open job (GET /build-states?open_job=on). Each told module with an open job:
+// `notice.carried {job, module, notices: [the entry], seq}`, `seq` one above the job's count (the store's, or, where the store
+// counts none yet, its block's). A carry the store does not take (the job ended meanwhile) leaves the module with no open job.
+// Returns the told modules with no open job. (`merge` writes a merge's notice so; `notify --sweep` carries a ready job's
+// notice so where its tests fail.)
+export function carryToJobs(ctx, told, states) {
+  const cfg = loadConfig(ctx.root) || {};
+  const counts = new Map();
+  const countOf = (job) => {
+    if (!counts.has(job)) {
+      const c = Number(storeJob(ctx, cfg, job).notice_seq) || 0;
+      counts.set(job, c || noticeSeq(jobBlockOf(ctx.gh.comments(ctx.slug, job))?.data));
+    }
+    return counts.get(job);
+  };
+  const rest = [];
+  for (const t of told) {
+    const job = states?.[t.module]?.open_job;
+    if (!job) { rest.push(t); continue; }
+    const seq = countOf(job) + 1;
+    sendCarried(ctx, job, t.module, [t], { seq, did: `told pull request ${job} of the notice from ${t.from}` });
+    const now = storeJob(ctx, cfg, job);
+    // GitHub's state too: a job GitHub merged before the store records it took the carry
+    const gp = ctx.gh.getPR(ctx.slug, job);
+    if (now.state !== 'open' || !(now.notices || []).some((x) => x.from === t.from && Number(x.merged) === Number(t.merged)) || gp?.state !== 'open' || gp?.merged_at) {
+      ctx.log(`the job of ${t.module} (pull request ${job}) ended while the notice from ${t.from} was told it; it waits for its next job`);
+      rest.push(t);
+      continue;
+    }
+    counts.set(job, seq);
+    ctx.log(`message the job of ${t.module} (pull request ${job}): a notice from ${t.from} reached it (notice ${seq}): ${t.line}`);
+  }
+  return rest;
+}
+
 
 const sameEntry = (a, b) => b?.kind === 'notice' && b.module === a.module && b.from === a.from && Number(b.merged) === Number(a.merged);
 
@@ -382,6 +422,12 @@ export function sweepWaiting(ctx, a, { states = null } = {}) {
     return true;
   };
   try {
+  // a told module whose open job is ready: its job's head is tried, or the job told
+  const withJob = waitingNow().filter((w) => !noJob(w) && untried(w) && !w.failed);
+  if (withJob.length && !a.out()) {
+    const r = answerJobs(ctx, withJob, states, a);
+    pending.gone.push(...r.gone);
+  }
   for (const [module, list] of groups) {
     if (a.out()) { out.late = true; break; }
     const done = [];

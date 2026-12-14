@@ -380,7 +380,9 @@ export function mergeQueue(s, { now, y = false } = {}) {
     // A blocked job holds no one (design part 2, section 8): blocked on a provider, or held as ARCH's design question
     // (held-flaw: the design's "recorded as blocked", part 4, section 10) — no job runs on either until its block ends.
     const holds = (h) => { const hs = jobStatus(s, h); return !hs.blocked && !hs.held; };
-    const holders = open.filter((h) => h !== j && holds(h) && uses.has(h.module)).map((h) => ({
+    // a merged job whose notice is not yet written holds its users as an open one does: they would merge untold
+    const unwritten = Object.values(s.jobs).filter((h) => h.state === 'merged' && h.notice === 'unwritten');
+    const holders = [...open.filter((h) => h !== j && holds(h)), ...unwritten].filter((h) => uses.has(h.module)).map((h) => ({
       pr: h.pr, module: h.module, label: h.label, opened: h.opened.at, opened_bound: h.opened.bound,
       ...(y ? { under_y: yEffect(h, since) } : {}),
     }));
@@ -525,6 +527,8 @@ export function owed(s, { session, now, y = false } = {}) {
     const j = s.jobs[String(a.pr)];
     if (mine(j ? (j.started_by || null) : null)) out.push({ act: 'archive', pr: a.pr, session: a.session, since: a.at, on: a.on, ...(a.held ? { held: true } : {}) });
   }
+  // a merge whose notice is not written: its merger (else ARCH) runs `p4 merge <n>` again, which writes it
+  for (const j of Object.values(s.jobs)) if (j.state === 'merged' && j.notice === 'unwritten' && mine(j.merged_by || null)) out.push({ act: 'notice', pr: j.pr, why: `its notice is not written: run p4 merge ${j.pr} again` });
   for (const j of openJobs(s).filter((x) => x.session === session)) {
     const m = s.modules[j.module];
     const js = jobStatus(s, j);

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { relatedList } from '../lib/notice/related.mjs';
+import { relatedList, noticePlaces } from '../lib/notice/related.mjs';
+import { ITEM_CHARS, cutItem } from '../lib/noticestore.mjs';
 import { relatedCmd } from '../lib/notify.mjs';
 import { block } from '../lib/github.mjs';
 import { JOB_MARK } from '../lib/round.mjs';
@@ -250,4 +251,13 @@ test('the shim reads the job block, the job\'s record and the test record with i
   // the one job keeps the name of the required check, and no trigger runs with the base's rights
   assert.match(wf, /^jobs:\n {2}module-tests:\n/m);
   assert.doesNotMatch(wf, /pull_request_target/);
+});
+
+test('an item name the notice cut for its length (a long type in it) still finds its uses rows, by its start', () => {
+  const long = `Box<${'x'.repeat(900)}>`;
+  const cut = cutItem(long);
+  assert.ok(cut.length === ITEM_CHARS + 1 && cut.endsWith('…'));
+  assert.equal(cutItem(long), cut, 'the same name, the same text');
+  const f = { uses: [{ provider: 'dates', item: long, where: [{ file: 'src/orders/index.mjs', line: 5 }] }], outside: [], orderFaults: [], copies: [] };
+  assert.deepEqual(noticePlaces(f, [{ from: 'dates', merged: 4, items: [cut] }]), { at: [{ file: 'src/orders/index.mjs', line: 5 }], none: [] });
 });

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { CONFIG_FILE, fetchLine, loadConfig, loadModules, needConfig, ownerOf, readAt, requiredCheck, requirementsFile } from './config.mjs';
 import { block, parseBlock } from './github.mjs';
 import { NOTICE_LIMIT, jobBlockBody, writeJobBlock } from './noticecomments.mjs';
-import { jobView, noticeEntry, sendCarried } from './noticestore.mjs';
+import { answersNotices, jobView, noticeEntry, sendCarried, storeJob } from './noticestore.mjs';
 import {
   HANDOVER_MAX, PROCESS_RECORDS, PRODUCT_RECORDS, checkKey, laneRefusal, liveNotes,
   noteEnded, parseRecordFile, readRecords,
@@ -920,6 +920,12 @@ export function merge(ctx, n) {
     ctx.log(`pull request ${n} is merged already${pr.merge_commit_sha ? ` (${pr.merge_commit_sha})` : ''}; nothing merged${serviceOn(loadConfig(ctx.root) || {}) ? '; its merge is recorded in the store' : ''}`);
     const merged = pr.head?.ref?.match(JOB)?.[1];
     if (merged) unansweredBack(ctx, n, merged);
+    // a merge whose notice the store holds not yet written (a first run that failed after GitHub merged): written now
+    const cfg = loadConfig(ctx.root) || {};
+    if (merged && pr.merge_commit_sha && cfg.tranche_branch && pr.base?.ref === cfg.tranche_branch && answersNotices(ctx, cfg) && storeJob(ctx, cfg, n).notice_unwritten) {
+      ctx.log(`the notice of pull request ${n} is not written: it is worked out and written now`);
+      return factsAndNotice(ctx, pr, pr.merge_commit_sha, `pull request ${n} is merged on GitHub`, records);
+    }
     mergeFacts(ctx, pr, pr.merge_commit_sha, `pull request ${n} is merged on GitHub`, records);
     return 0;
   }
@@ -933,6 +939,9 @@ export function merge(ctx, n) {
     stopGate(ctx, records);
     // Its tests must stand after every notice that reached it (answeredNow); read again after every wait, before GitHub merges.
     answeredNow(ctx, n, module);
+    // A notice that waits to be tried on its head (a provider merged while it was ready): `notify --sweep` tries it first.
+    const untriedNotice = (records['waiting-work']?.data?.work || []).find((w) => w?.kind === 'notice' && w.module === module && untried(w));
+    if (untriedNotice) { ctx.log(`pull request ${n} not merged: the ${describe(untriedNotice)} waits to be tried on its head: run p4 notify --sweep, then merge ${n} again`); return 0; }
     const cfg = loadConfig(ctx.root) || {};
     if (base(cfg).url) {
       // The service backend decides the wait from the merge-queue view (y off, matching the design: any open provider job
@@ -991,14 +1000,18 @@ export function merge(ctx, n) {
   if (module) unansweredBack(ctx, n, module);
   const cfg = loadConfig(ctx.root) || {};
   if (!cfg.tranche_branch || pr.base?.ref !== cfg.tranche_branch) { mergeFacts(ctx, pr, r.sha, `merged pull request ${n} on GitHub`, records); return 0; }
-  // A merge into the tranche branch writes its notice before it returns (design part 2, section 7): the job's uses rows become
-  // the module's current ones (mergeFacts), then who uses the changed part of each changed item is told. The product is
-  // written out once, at the merge's first parent and at the merge commit, for both.
+  return factsAndNotice(ctx, pr, r.sha, `merged pull request ${n} on GitHub`, records);
+}
+
+// A merge into the tranche branch writes its notice before it returns (design part 2, section 7): the job's uses rows become
+// the module's current ones (mergeFacts), then who uses the changed part of each changed item is told. The product is written
+// out once, at the merge's first parent and at the merge commit, for both.
+function factsAndNotice(ctx, pr, sha, did, records) {
   const out = mkdtempSync(join(tmpdir(), 'p4-merge-'));
   try {
-    const sides = { dirB: writeOut(ctx.root, mergeParent(ctx.root, r.sha), out), dirA: writeOut(ctx.root, r.sha, out) };
-    mergeFacts(ctx, pr, r.sha, `merged pull request ${n} on GitHub`, records, sides);
-    return noticeOfMerge(ctx, n, { ...pr, merge_commit_sha: r.sha }, { sides });
+    const sides = { dirB: writeOut(ctx.root, mergeParent(ctx.root, sha), out), dirA: writeOut(ctx.root, sha, out) };
+    mergeFacts(ctx, pr, sha, did, records, sides);
+    return noticeOfMerge(ctx, pr.number, { ...pr, merge_commit_sha: sha }, { sides });
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
@@ -1052,8 +1065,10 @@ function mergeFacts(ctx, pr, sha, did, records, sides = null) {
   const n = pr.number;
   const module = pr.head?.ref?.match(JOB)?.[1];
   if (module) {
-    sendJobEvent(ctx, 'merged', n, { pr: n }, { did });
+    // the merging session first: the store then holds the merge's notice not yet written (until notice.written), which an
+    // import's job.merged alone does not
     sendJobEvent(ctx, 'mergedby', n, { pr: n, by: actingSession() }, { did, held: true });
+    sendJobEvent(ctx, 'merged', n, { pr: n }, { did });
   } else { const dropped = pr.head?.ref?.match(DROP)?.[1]; if (dropped) sendTrancheDropped(ctx, dropped, { did }); }
   const cfg = loadConfig(ctx.root) || {};
   if (sha && pr.base?.ref && pr.base.ref === cfg.tranche_branch) {

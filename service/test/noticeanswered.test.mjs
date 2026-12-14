@@ -9,7 +9,7 @@ import { connect } from '../lib/client.mjs';
 import { answeredValid, carriedValid } from '../src/noticereasons.mjs';
 import { apply, endedJob, initial, validate, KINDS } from '../src/reducer.mjs';
 import { told } from '../src/history.mjs';
-import { buildStates, usesIndex, USES_CAPS } from '../src/views.mjs';
+import { buildStates, mergeQueue, owed, usesIndex, USES_CAPS } from '../src/views.mjs';
 
 let svc; let w; let r;
 before(async () => {
@@ -181,4 +181,33 @@ test('on workerd: an answer is taken and read back in told; build-states names o
   const state = async () => { const s = await (await fetch(`${svc.url}/p/nans/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json(); return [s.notice_carried, s.jobs['60']]; };
   const was = await state();
   assert.equal(was[1].notice_seq, 1);
+});
+
+test('a merge whose notice is not yet written holds its users\' ready jobs, is owed by its merger, and keeps its row until notice.written', () => {
+  const m = mem();
+  declare(m);
+  m.put('session.created', { session: 'ARCH1', role: 'arch' });
+  m.put('job.opened', { pr: 7, module: 'dates' });
+  m.put('job.opened', { pr: 8, module: 'orders' });
+  m.put('job.tests', { pr: 8, passed: true });
+  const now = '2026-12-13T00:00:00Z';
+  const verdict = () => mergeQueue(m.s, { now }).ready.find((r) => r.pr === 8)?.verdict;
+  // the merge command sends its own fact before the merge (state import and reconcile send job.merged alone, which owes none)
+  m.put('job.mergedby', { pr: 7, by: 'ARCH1' });
+  m.put('job.merged', { pr: 7 });
+  assert.equal(m.s.jobs['7'].notice, 'unwritten');
+  assert.equal(verdict(), 'waits');
+  assert.deepEqual(owed(m.s, { session: 'ARCH1', now }).owed.filter((x) => x.act === 'notice').map((x) => [x.pr, x.why]), [[7, 'its notice is not written: run p4 merge 7 again']]);
+  m.put('notice.written', { pr: 7 });
+  assert.equal(verdict(), 'merges');
+  assert.equal(m.s.jobs['7'], undefined, 'owed nothing more: its row is released');
+  assert.deepEqual(owed(m.s, { session: 'ARCH1', now }).owed.filter((x) => x.act === 'notice'), []);
+  // a conversion's merge writes no notice
+  m.put('job.opened', { pr: 9, module: 'report' });
+  m.put('job.kind', { pr: 9, kind: 'conversion' });
+  m.put('job.mergedby', { pr: 9, by: 'ARCH1' });
+  m.put('job.merged', { pr: 9 });
+  assert.equal(m.s.jobs['9']?.notice, undefined);
+  m.put('job.merged', { pr: 8 });
+  assert.equal(m.s.jobs['8'], undefined, 'a merge with no job.mergedby (an import) owes no notice');
 });

@@ -438,6 +438,18 @@ function sendArrivedOne(ctx, cfg, pr, t, did) {
 }
 
 /**
+ * That the merge of job pull request `pr` has its notice written (`notice.written`): the store then no longer holds the merge
+ * unfinished for its users' jobs. A no-op with no service; not recorded, it throws, and a re-run of `merge` writes it again.
+ */
+export function sendNoticeWritten(ctx, pr, { did = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product) return { skipped: true };
+  try { serviceSend(cfg, { key: `notice.written:${pr}`, kind: 'notice.written', body: { pr } }, { call: ctx.serviceCall }); } catch (e) { throw notRecorded(`that the notice of pull request ${pr} is written`, e, did); }
+  return { sent: true };
+}
+
+/**
  * The notice.arrived of told modules (`told`: [{ module, from, merged, items? }], each its own merge's): sent by the merge for
  * each module it tells, by `notify --sweep` where a waiting notice's related tests fail, and by `open` where it copies an
  * untried notice into a job. A no-op with no service; not recorded, it throws.

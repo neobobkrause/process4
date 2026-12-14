@@ -20,11 +20,11 @@ import { noticeSeq, testRecordOf } from './testrecord.mjs';
 import { recordStore } from './recordstore.mjs';
 import { isUsesPath, usesPath } from './usesfile.mjs';
 import { loadConfig, readAt } from './config.mjs';
-import { sendArrived } from './jobevents.mjs';
+import { sendArrived, sendNoticeWritten } from './jobevents.mjs';
 import { checkoutAt, clearUses, fillSide, fillSides, storeMode, usesReader } from './usesread.mjs';
 import { moduleDigests, sendRecord } from './ifacestore.mjs';
-import { answerBudget, answerReady, answerer, sweepWaiting, takeSweepLock } from './noticeanswer.mjs';
-import { LINE_CHARS, answersNotices, jobView, noticeEntry, sendCarried, storeJob } from './noticestore.mjs';
+import { answerBudget, answerer, carryToJobs, sweepWaiting, takeSweepLock } from './noticeanswer.mjs';
+import { LINE_CHARS, answersNotices, cutItem, jobView, noticeEntry, sendCarried, storeJob } from './noticestore.mjs';
 import { base as serviceBase, notRecorded, serviceView } from './stateservice.mjs';
 import { fail, git, run } from './util.mjs';
 import * as times from './times.mjs';
@@ -280,41 +280,6 @@ function toOpenJobs(ctx, base, told, n, prs) {
   return rest;
 }
 
-// Where the store counts an open job's notices (noticestore.mjs answersNotices): no job block is edited. `states` are the
-// store's build states with each module's open job (GET /build-states?open_job=on). Each told module with an open job:
-// `notice.carried {job, module, notices: [the entry], seq}`, `seq` one above the job's count (the store's, or, where the store
-// counts none yet, its block's). A carry the store does not take (the job ended meanwhile) leaves the module with no open job.
-// Returns the told modules with no open job.
-function toOpenJobsInStore(ctx, told, n, states) {
-  const cfg = loadConfig(ctx.root) || {};
-  const counts = new Map();
-  const countOf = (job) => {
-    if (!counts.has(job)) {
-      const c = Number(storeJob(ctx, cfg, job).notice_seq) || 0;
-      counts.set(job, c || noticeSeq(jobBlockOf(ctx.gh.comments(ctx.slug, job))?.data));
-    }
-    return counts.get(job);
-  };
-  const rest = [];
-  for (const t of told) {
-    const job = states?.[t.module]?.open_job;
-    if (!job) { rest.push(t); continue; }
-    const seq = countOf(job) + 1;
-    sendCarried(ctx, job, t.module, [t], { seq, did: `told pull request ${job} of the notice from ${t.from}` });
-    const now = storeJob(ctx, cfg, job);
-    // GitHub's state too: a job GitHub merged before the store records it took the carry
-    const gp = ctx.gh.getPR(ctx.slug, job);
-    if (now.state !== 'open' || !(now.notices || []).some((x) => x.from === t.from && Number(x.merged) === n) || gp?.state !== 'open' || gp?.merged_at) {
-      ctx.log(`the job of ${t.module} (pull request ${job}) ended while the notice from ${t.from} was told it; it waits for its next job`);
-      rest.push(t);
-      continue;
-    }
-    counts.set(job, seq);
-    ctx.log(`message the job of ${t.module} (pull request ${job}): a notice from ${t.from} reached it (notice ${seq}): ${t.line}`);
-  }
-  return rest;
-}
-
 // A product written out at `dir` given git's uses files at `commit` in place of its own (mergeNotices' usesAtTip).
 function putUsesAt(root, dir, commit) {
   const cfg = loadConfig(dir) || {};
@@ -353,7 +318,7 @@ const briefOf = (r) => (r.item ? `${r.module} ${r.item}: ${r.changes.join(', ')}
  */
 function rowsOf(from, n, report) {
   return report.told.map((t) => {
-    const items = [...new Set(t.reasons.filter((r) => r.item).map((r) => (r.module === from ? r.item : `${r.module} ${r.item}`)))];
+    const items = [...new Set(t.reasons.filter((r) => r.item).map((r) => cutItem(r.module === from ? r.item : `${r.module} ${r.item}`)))];
     const line = [...new Set(t.reasons.map(briefOf))].join('; ');
     return { module: t.user, kind: 'notice', from, merged: n, items, line: line.length > LINE_CHARS ? `${line.slice(0, LINE_CHARS - 1)}…` : line };
   });
@@ -580,19 +545,18 @@ function sendRecords(ctx, pr, records) {
  */
 export function noticeOfMerge(ctx, n, pr, { sides = null } = {}) {
   times.begin({ say: ctx.timesTo });
-  // the answering of a ready job's notice in the store (noticeanswer.mjs): one budget for the run
-  const run = { answerer: null, work: null, states: null };
+  const run = { work: null, states: null };
   try {
     const worked = mergeNotices(ctx, n, pr, { sides });
     run.states = worked.states ?? null;
     writeNotices(ctx, n, pr, worked, run);
+    if (JOB.test(pr.head?.ref || '')) sendNoticeWritten(ctx, n, { did: `wrote the notice of pull request ${n}` });
     sweepPrompt(ctx, run);
     return 0;
   } catch (e) {
     times.mark('up to the failure');
     throw e;
   } finally {
-    run.answerer?.close();
     times.print();
     times.end();
   }
@@ -617,7 +581,7 @@ function sweepPrompt(ctx, run) {
     const held = (Array.isArray(work) ? work : []).filter(untried);
     if (!held.length) return;
     const states = run.states ?? (serviceView(cfg, 'build-states', { open_job: true }, ctx.serviceCall ? { call: ctx.serviceCall } : {}) || {});
-    const k = new Set(held.filter((w) => !states[w.module]?.open_job).map((w) => w.module)).size;
+    const k = new Set(held.filter((w) => !states[w.module]?.open_job || states[w.module].build_state === 'ready-to-merge').map((w) => w.module)).size;
     if (k) ctx.log(`${k} told module(s) wait to be tried: run p4 notify --sweep (in the background, unless one is running)`);
   } catch { /* the line is left out */ }
 }
@@ -690,16 +654,11 @@ function writeNotices(ctx, n, pr, worked, run) {
     for (const t of held) ctx.log(`the job of ${t.module} (pull request ${states[t.module].open_job}) holds the notice from ${t.from} (pull request ${n}) already`);
     told = told.filter((t) => !held.includes(t));
     arrived = told;
+    // a told module whose job is ready is tried as one with no job is, by `notify --sweep`: the merge runs no test; meanwhile
+    // its job does not merge (commands.mjs merge: a notice waits to be tried for its module)
     const ready = onTranche ? told.filter((t) => states?.[t.module]?.open_job && states[t.module].build_state === 'ready-to-merge') : [];
-    if (ready.length) {
-      run.answerer ||= answerer(ctx, tranche);
-      const spared = new Set(answerReady(ctx, n, ready, states, run.answerer));
-      told = told.filter((t) => !spared.has(t));
-      arrived = arrived.filter((t) => !spared.has(t));
-      times.mark('the ready jobs answered');
-    }
-    told = toOpenJobsInStore(ctx, told, n, states);
-    // a told module with no open job is tried by `notify --sweep`, not told: no notice.arrived until its tests fail
+    told = [...carryToJobs(ctx, told.filter((t) => !ready.includes(t)), states), ...ready];
+    // a told module with no open job, or a ready one, is tried by `notify --sweep`, not told: no notice.arrived until its tests fail
     if (onTranche) { waits = new Set(told); arrived = arrived.filter((t) => !waits.has(t)); }
   } else if (told.length) told = toOpenJobs(ctx, tranche, told, n, worked.prs);
   times.mark('the open jobs told');
