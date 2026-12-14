@@ -591,3 +591,16 @@ test('store mode: the users of a changed module list are found from the store\'s
   assert.ok(named.some((ms) => ms.split(',').includes('orders')) && named.some((ms) => ms.split(',').includes('report')), named.join('\n'));
   git(['checkout', '-q', 'main'], { cwd: x.root });
 });
+
+test('a uses entry of about 3 MB is sent in pieces, one to a request, each well under the store\'s bound, and read back whole', () => {
+  const svc = memoryStore({ product: 'proddy' });
+  const root = makeRepo(product(STATE));
+  const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
+  const where = Array.from({ length: 42000 }, (_, i) => ({ file: `src/orders/part-${i % 9}.mjs`, side: 'code', line: i + 1, in: `f${i}` }));
+  const data = { module: 'orders', uses: [{ provider: 'dates', item: `Expanded<${'x'.repeat(4000)}>`, itemKind: 'type', type: 'read', route: 'direct', standard: true, where }, { provider: 'dates', item: 'parseDay', itemKind: 'function', type: 'call', route: 'direct', standard: true, where: [] }] };
+  const r = sendRows(ctx, loadConfig(root), { line: 'job/orders.1', sets: new Map([['orders', data]]) });
+  assert.deepEqual(r.sent, ['orders']);
+  const sizes = usesPosts(svc.posted).map((e) => JSON.stringify(e.body).length);
+  assert.ok(sizes.length > 6 && sizes.every((n) => n < 1024 * 1024), JSON.stringify(sizes));
+  assert.deepEqual(wholeOf(svc, 'orders', 'job/orders.1'), fileOf('orders', entryRows(data)));
+});

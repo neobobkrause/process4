@@ -376,6 +376,39 @@ test('uses rows: a push writes the rows that differ, kept as the line\'s; the me
   assert.match(old.error, /plain rows now .*take the version move/);
 });
 
+test('uses rows: an entry of about 3 MB goes in pieces, one to a request, and is kept in part rows under its key; read, looked up and merged whole', async () => {
+  const { entryRows, fileOf } = await import('../src/usesrows.mjs');
+  const P = 'big';
+  const go = (method, path, body) => fetch(`${svc.url}/p/${P}${path}`, { method, headers: { authorization: `Bearer ${svc.keys.writer}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (x) => ({ status: x.status, ...(await x.json()) }));
+  // a use with 42,000 places and a very long expanded type name: about 3 MB of text
+  const name = `Expanded<${'x'.repeat(4000)}>`;
+  const big = use(name, 42000);
+  const data = { module: 'orders', uses: [big, use('parseDay')] };
+  const rows = entryRows(data);
+  const text = JSON.stringify(rows[0].v.item === name ? rows[0].v : rows[1].v);
+  assert.ok(text.length > 2.5 * 1024 * 1024, `${text.length}`);
+  // as the tool sends it (usesstore.mjs sendRows): the long entry alone, its text in pieces of 400 K characters
+  const send = async (line, r) => {
+    const t = JSON.stringify(r.v); const of = Math.ceil(t.length / (400 * 1024));
+    if (of === 1) return go('POST', '/uses/put', { module: 'orders', line, put: [r], del: [] });
+    let last;
+    for (let i = 0; i < of; i++) last = await go('POST', '/uses/put', { module: 'orders', line, put: [{ key: r.key, k: r.k, piece: i, of, text: t.slice(i * 409600, (i + 1) * 409600) }], del: [] });
+    return last;
+  };
+  for (const r of rows) assert.equal((await send('', r)).status, 200);
+  const read = async (q) => fileOf('orders', (await go('GET', `/uses/of?modules=orders&cap=8388608${q}`)).rows);
+  assert.deepEqual(await read(''), fileOf('orders', rows));
+  assert.deepEqual((await go('GET', `/uses/users?names=dates&items=${encodeURIComponent(name)}`)).rows.map((x) => x.v.where.length), [42000]);
+  // on a job's line: one more place, the whole entry kept as the line's, and merged
+  const more = { ...big, where: [...big.where, { file: 'src/orders/new.mjs', side: 'code', line: 1, in: 'g' }] };
+  const r2 = entryRows({ module: 'orders', uses: [more] })[0];
+  assert.equal((await send('job/orders.9', r2)).written, 1);
+  assert.equal((await read('&line=job%2Forders.9')).uses.find((u) => u.item === name).where.length, 42001);
+  assert.equal((await go('POST', '/uses/merge', { line: 'job/orders.9' })).written, 1);
+  assert.equal((await read('')).uses.find((u) => u.item === name).where.length, 42001);
+  assert.deepEqual((await go('GET', '/uses')).modules.orders.rows, 2);
+});
+
 test('sync client: the same calls from synchronous code, as the tool makes them', async () => {
   const c = connectSync({ url: svc.url, key: svc.keys.writer, product: 'sync' });
   const a = c.append('slots.set', { number: 6 });

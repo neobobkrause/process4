@@ -69,8 +69,10 @@ function post(ctx, cfg, path, body) {
   }
 }
 
-// A push's rows of one module go in requests of about this many bytes (the store reads a request of at most ~1.8 MB).
+// A push's rows of one module go in requests of about this many bytes (the store reads a request of at most ~1.8 MB); an
+// entry longer than that goes alone, its text in pieces of PIECE characters (at most 3 bytes each), one to a request.
 const PUT_BYTES = 512 * 1024;
+const PIECE = 400 * 1024;
 
 /**
  * What differs between a module's uses `data` (read from its code) and the rows the store holds for it on a line (`held`, a
@@ -104,7 +106,14 @@ export function sendRows(ctx, cfg, { line, sets }, { did = null } = {}) {
       let part = []; let bytes = 0;
       const flush = (d = []) => { out.rows += post(ctx, cfg, 'put', { module: m, line, put: part, del: d })?.written ?? 0; part = []; bytes = 0; };
       for (const r of put) {
-        const n = JSON.stringify(r).length;
+        const text = JSON.stringify(r.v);
+        if (text.length > PIECE) {
+          if (part.length) flush();
+          const of = Math.ceil(text.length / PIECE);
+          for (let i = 0; i < of; i += 1) { part = [{ key: r.key, k: r.k, piece: i, of, text: text.slice(i * PIECE, (i + 1) * PIECE) }]; flush(); }
+          continue;
+        }
+        const n = text.length + r.key.length + 20;
         if (part.length && bytes + n > PUT_BYTES) flush();
         part.push(r); bytes += n;
       }
