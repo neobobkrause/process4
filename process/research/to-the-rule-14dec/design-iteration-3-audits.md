@@ -41,3 +41,27 @@ or more by civicsmith's figures) is acceptable.
 
 Held under attack: two check sessions asking at once; a dead check session; the same merge request twice; a merge
 found already merged while the stop stands.
+
+## Second draft (commit dca7cea): not ready; close
+
+The first auditor: nineteen of its twenty findings closed; nothing stored without a reader or deleter; everything added
+admitted. Remaining: the stop did not hold ARCH's own merges; after a version move that changes how code is read, new
+rows would be compared with old-form rows; departure 7 did not name conversions and drops; three matters missing from
+the list for the owner (his request for a copy of the uses rows overridden; a requirement reworded while marked met;
+a told ready job tested in its own session being a choice, not a necessity).
+
+The second auditor: its thirteen findings closed. New sequences that broke the draft:
+- A use added on a branch whose `p4 test` took in the shared code just before a provider's merge was recorded: the
+  provider's merge saw no such use, the job passed on code without the change, and merged.
+- A purpose list with no full round marked after a no-notice purpose: the changes merged without notices were never
+  told.
+- A notice row replaced at a new count lost "check failed", and its job could then answer "nothing to change".
+- A merge whose recording failed, recorded after a later merge that tells no one and touched the same module: its
+  change was already in the store's rows, so no part read as changed and its users were never told. A merge made
+  outside the tool and never recorded had the same effect.
+- Stored interface records cannot tell the same thing written differently (a renamed type parameter) from a change
+  (tool/lib/notice/notice.mjs:274-279; means.mjs:1110; iface.mjs:140-152), nor carry a job's "same" record.
+
+Held under attack: a job opened, or a check session's request or result, landing between the tool's read and its
+write; a row replaced while a test holds it; the same merge recorded twice; the freeze and check sessions; the drop;
+the fill with seven open jobs.
