@@ -3,6 +3,9 @@
     "allow": [
       "Bash(node tool/p4.mjs *)"
     ],
+    "ask": [
+      "Edit(/process/approved-changes.md)"
+    ],
     "deny": [
       "mcp__github__merge_pull_request",
       "Bash(gh pr merge *)",
