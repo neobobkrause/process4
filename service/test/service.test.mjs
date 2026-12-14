@@ -96,11 +96,11 @@ test('concurrent writers: 200 parallel events, none lost or doubled; 200 paralle
 test('GET /events: each stored body spliced into the answer unparsed is the same event as before: its fields in order, any body', async () => {
   const c = w('evsplice');
   const bodies = [{ session: 'é€😀 "q" \\ \n', live: true, n: [1, -2.5, 1e21, null], o: { a: {} } }, {}, { more: '</script> ' }];
-  for (const [i, b] of bodies.entries()) await c.append('owner.words', { text: 'x', ...b }, { key: `evsplice-${i}`, actor: i === 1 ? 'coordinator' : null });
+  for (const [i, b] of bodies.entries()) await c.append('owner.words', { text: `x${i}`, ...b }, { key: `evsplice-${i}`, actor: i === 1 ? 'coordinator' : null });
   const raw = await (await fetch(`${svc.url}/p/evsplice/events?limit=10`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).text();
   const got = JSON.parse(raw);
   assert.deepEqual(got.map((e) => Object.keys(e)), got.map(() => ['seq', 'key', 'at', 'received', 'kind', 'actor', 'body']));
-  assert.deepEqual(got.map((e) => e.body), bodies.map((b) => ({ text: 'x', ...b })));
+  assert.deepEqual(got.map((e) => e.body), bodies.map((b, i) => ({ text: `x${i}`, ...b })));
   assert.deepEqual(got.map((e) => [e.seq, e.key, e.kind, e.actor]), bodies.map((_, i) => [i + 1, `evsplice-${i}`, 'owner.words', i === 1 ? 'coordinator' : null]));
   assert.equal(raw, JSON.stringify(got), 'the answer is the JSON the parsed page would be written as');
   assert.deepEqual(await c.events({ after: 3 }), [], 'past the end: an empty page');
@@ -169,7 +169,7 @@ test('clock: the object stamps time; a writer may not give one; an import key ma
   const a = await w('clock').append('slots.set', { number: 2 });
   assert.ok(Date.parse(a.at) >= before - 1000 && Date.parse(a.at) <= Date.now() + 1000);
   await assert.rejects(w('clock').append('slots.set', { number: 2 }, { at: '2020-01-01T00:00:00.000Z' }), (e) => e.status === 403);
-  await assert.rejects(imp('clock').append('slots.set', { number: 2 }, { at: '2020-01-01T00:00:00.000Z' }), (e) => e.status === 409); // older than the live event
+  await assert.rejects(imp('clock').append('slots.set', { number: 3 }, { at: '2020-01-01T00:00:00.000Z' }), (e) => e.status === 409); // older than the live event
   const b = await imp('clock-import').append('slots.set', { number: 2 }, { at: '2020-01-01T00:00:00.000Z' });
   assert.equal(b.at, '2020-01-01T00:00:00.000Z');
   // an import older than the newest event is refused: the views fold in sequence order, which must be time order

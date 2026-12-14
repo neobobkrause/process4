@@ -2,7 +2,7 @@
 // (SQLite-backed). The object keeps an append-only event log, stamps each event with its own clock, and answers the
 // derived views from the folded state. Local prototype only: run with Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
-import { REDUCER_VERSION, initial, apply, validate } from './reducer.mjs';
+import { REDUCER_VERSION, initial, apply, repeated, validate } from './reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex, USES_CAPS } from './views.mjs';
 import { keptUsesSets, usesTouched } from './reducer.mjs';
 import { USES_FORM_VERSION, USES_REBUILD_BUDGET, usesDropStep, usesHasDropped, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, retirePlan, retireCandidates, usesFollow, USES_PAGE_BYTES, usesRetireAll,
@@ -355,6 +355,10 @@ export class P4StateProduct extends DurableObject {
     const had = this.sql.exec('SELECT seq, at, hash, kind, body FROM events WHERE key = ?', key).toArray()[0];
     if (had && had.hash !== hash && sameOpening(had, kind, body)) return json({ seq: had.seq, at: had.at, duplicate: true });
     if (had) return had.hash === hash || had.hash === sentHash ? json({ seq: had.seq, at: had.at, duplicate: true }) : json({ error: `key ${key} was used for a different event (seq ${had.seq})` }, 409);
+    // A message the rows hold already (reducer.mjs repeated) is a duplicate, whatever key it came under: nothing is written. A
+    // record's write is known by its own row, and answered with that row's version.
+    const rec = kind === 'record.put' ? this.sql.exec('SELECT data, seq, at FROM records WHERE key = ?', body.key).toArray()[0] : null;
+    if (repeated(this.state, { key, kind, actor, body: kept }, { record: rec?.data })) return json({ seq: rec ? rec.seq : this.state.seq, at: rec ? rec.at : this.state.last_at, duplicate: true });
     // A record write may name the version of the record it was made from (`base`: the seq of the record's last write, 0 for a
     // record never written). Where the record has moved on since, the write is refused and nothing is written: the writer read
     // an older copy, and writing it whole would drop what was written between (civicsmith, 10 Dec: 54 notice entries lost to a

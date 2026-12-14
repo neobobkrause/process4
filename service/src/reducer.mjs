@@ -165,7 +165,7 @@
 // its next pass, as before), and a later refold reads the notices already in the log this way.
 import { step } from './transition.mjs';
 import { applyIface, ifaceValid } from './iface.mjs';
-import { answeredValid, applyAnswered, applyCarried, applyCleared, applyReasons, carriedEnded, carriedRowEnded, carriedValid, clearedValid, reasonsKey, reasonsValid } from './noticereasons.mjs';
+import { answeredValid, applyAnswered, applyCarried, applyCleared, applyReasons, carriedEnded, carriedHeld, carriedRowEnded, carriedValid, clearedHeld, clearedValid, reasonsHeld, reasonsKey, reasonsValid } from './noticereasons.mjs';
 import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
 
 export const REDUCER_VERSION = 19;
@@ -646,6 +646,127 @@ export function validate(kind, b) {
 
 const job = (s, pr) => s.jobs[String(pr)];
 
+// ---- a message received twice ----
+// The store keeps no log of the messages it took, so a message sent again (a command re-run after a timeout, an older tool's
+// re-send under the same natural key) is known by the rows it would change: `repeated(s, ev)` is true where the state already
+// holds what the message says, and the object then answers it as a duplicate and applies nothing. A fact a row must keep for
+// this is kept on that row: the plan's last advance (`plan.advance`, a fresh key each act: tool charter.mjs planAdvanceCmd
+// sends an owed one again), the block instances a job took (`block_ats`: tool commands.mjs push reads `duplicate` to tell a
+// block recorded before from a new one), a module's last change-signal (`signal_key`), and the last tranche dropped.
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const SIGNAL_ROUTED = new Set(['requirement.changed', 'test.evolved', 'walk.flaw', 'iface.changed-by-job', 'providerref.changed', 'module.split']);
+export function repeated(s, ev, held = {}) {
+  const { kind, body: b = {} } = ev;
+  const by = b.by || ev.actor || null;
+  if (kind.startsWith('job.')) {
+    const j = job(s, b.pr);
+    if (!j) {
+      if ((s.pre_opened[String(b.pr)] || []).some((e) => e.key === ev.key)) return true;
+      if (META.has(kind) && metaHeld(s.meta_queue[String(b.pr)], kind, b)) return true;
+      return !!endedJob(s, b.pr); // a job whose row went at its end takes no more facts
+    }
+    switch (kind) {
+      case 'job.opened': return true;
+      case 'job.kind': return j.kind === b.kind;
+      case 'job.starter': return (j.started_by ?? null) === (b.started_by || null);
+      case 'job.mergedby': return (j.merged_by ?? null) === (b.by || null);
+      case 'job.session': return j.session === b.session;
+      case 'job.tests':
+        if (b.run) return j.tests.some((t) => t.run === b.run);
+        return !!b.ran_at && j.tests.some((t) => t.ran_at === b.ran_at && t.passed === b.passed);
+      case 'job.ready': return !!s.marks && (j.state !== 'open' || !!j.ready_at);
+      case 'job.head': return !!s.marks && (j.state !== 'open' || j.head === b.head);
+      case 'job.blocked': {
+        const at = keyTime(ev);
+        if (j.blocked) return same(j.blocked.by, b.by) && j.blocked.why === (b.why || j.blocked.why) && (!at || j.blocked.at === at);
+        return !!at && (j.block_ats || []).includes(at);
+      }
+      case 'job.unblocked': {
+        if (j.blocked || j.arch_held || j.again) return false;
+        const st = s.modules[j.module]?.build_state;
+        return b.from_record || j.state !== 'open' || !['held-flaw', 'blocked-provider'].includes(st);
+      }
+      case 'job.merged': return j.state === 'merged' && (b.by == null || b.by === j.merged_by);
+      case 'job.closed': return j.state === 'closed' && (b.nothing_to_change !== true || !!j.nothing_to_change);
+      default: return false;
+    }
+  }
+  switch (kind) {
+    case 'module.declared':
+      return b.modules.every((m) => { const p = s.modules[m.name]; return !!p && (!('order' in m) || (p.order ?? null) === (m.order ?? null)) && (!('uses' in m) || same(p.uses, m.uses || [])) && (!('converted' in m) || !!p.converted === !!m.converted); });
+    case 'charter.set': { const c = s.charter; return !!c && c.words === b.words && c.kind === b.kind && (c.n ?? null) === (b.n ?? null) && c.notices === (b.notices || 'hold') && (c.by ?? null) === by && (c.source ?? null) === (b.source || null); }
+    case 'stop.set': return !!s.stop && s.stop.words === (b.words || '') && (s.stop.by ?? null) === by;
+    case 'stop.lift': return !s.stop;
+    case 'scope.widen': return s.scope_log.some((e) => (e.by ?? null) === by && e.words === (b.words || '') && same(e.modules, b.modules || null) && e.what === (b.what || ''));
+    case 'slots.set': return !!s.slots && s.slots.number === Number(b.number) && s.slots.words === (b.words || '');
+    case 'owner.words': return s.words.some((w) => w.text === b.text && w.where === (b.where || ''));
+    case 'plan.set': return !!s.plan && same(s.plan.purposes, b.purposes) && s.plan.current === (Number.isInteger(b.current) ? b.current : 0) && (s.plan.by ?? null) === by;
+    case 'plan.advance': return !!s.plan && s.plan.advance === ev.key;
+    case 'tranche.dropped': return s.last_drop === b.tranche;
+    case 'notice.arrived': {
+      // the merge's told row holds this user told with these items and places (history.mjs recordTold)
+      const t = b.pr != null ? s.history?.merges?.[String(b.pr)]?.told?.[b.module] : null;
+      return !!t && (t.provider ?? null) === (b.provider ?? null) && (b.items || []).every((x) => t.items.includes(x) || t.items_n > t.items.length) && (b.places || []).every((x) => t.places.includes(x) || t.places_n > t.places.length);
+    }
+    case 'notify.done': {
+      const k = String(b.pr);
+      const m = s.history?.merges?.[k];
+      return !s.notices_owed[k] && (!m || !!m.done_at) && !Object.values(s.uses_past || {}).some((l) => l.some((x) => String(x.pr) === k));
+    }
+    case 'test.moved': return !!s.modules[b.to] && s.modules[b.to].signal_key === ev.key;
+    case 'round.advanced': { const c = s.round; return Number.isInteger(b.round) && !!c && c.round != null && (b.tranche ?? c.tranche) === c.tranche && b.round <= c.round; }
+    case 'session.created': return !!s.sessions[b.session]?.created;
+    case 'session.archived': return !!s.sessions[b.session]?.archived;
+    case 'session.liveness': { const v = s.sessions[b.session]; return !!v && (b.live ? !v.ended && !!v.liveness_at : !!(v.archived || v.ended)); }
+    // the record's own row holds this very value (its text, read from the records table by the object)
+    case 'record.put': return held.record != null && held.record === JSON.stringify(b.data ?? null);
+    case 'hook.post_tool_use': {
+      const name = String(b.tool_name || '');
+      const answerText = typeof b.tool_response === 'string' ? b.tool_response : JSON.stringify(b.tool_response ?? '');
+      if (name.endsWith('__create_session')) { const id = answerText.match(SESSION)?.[0]; return !id || !!s.sessions[id]; }
+      if (name.endsWith('__archive_session')) { const id = b.tool_input?.session_id; return !id || !!s.sessions[id]?.archived; }
+      return true; // nothing the store keeps
+    }
+    case 'uses.projected': { const p = s.uses_projected?.[b.module]; return !!p && p.commit === b.commit && p.reader_version === b.reader_version && (p.blob ?? null) === (b.blob ?? null); }
+    case 'uses.set': case 'uses.slice': {
+      if (s.uses_index?.[b.module]?.set === b.set) return true;
+      if (b.branch != null && s.uses_branch?.[b.branch]?.[b.module]?.set === b.set) return true;
+      const p = s.uses_pending?.[`${b.module}|${b.set}`];
+      return !!p && (kind === 'uses.set' ? p.slices != null : p.got.includes(b.slice));
+    }
+    case 'uses.merged': case 'uses.closed':
+      return !Object.keys(s.uses_branch?.[b.branch] || {}).length && !Object.values(s.uses_pending || {}).some((p) => p.branch === b.branch);
+    case 'uses.none': return !!s.uses_branch?.[b.branch]?.[b.module]?.none;
+    case 'uses.copy':
+      return [...new Set(b.modules)].every((m) => {
+        const src = b.from == null ? s.uses_index?.[m] : s.uses_branch?.[b.from]?.[m];
+        const dst = s.uses_branch?.[b.to]?.[m];
+        return !!dst && (!src || src.none ? !!dst.none : dst.set === src.set && dst.copied === (b.from ?? 'current'));
+      });
+    case 'uses.migrated': { const u = s.uses_migrated; return !!u && u.tip === b.tip && (u.main ?? null) === (b.main ?? null) && u.modules === b.modules; }
+    case 'uses.unmigrated': return !s.uses_migrated;
+    case 'iface.record': return (s.iface?.[b.module] || []).some((e) => e.digest === b.digest && e.means_version === b.means_version && e.reader === b.reader && e.commit === b.commit);
+    case 'notice.reasons': return reasonsHeld(s, b);
+    case 'notice.carried': return carriedHeld(s, b);
+    case 'notice.cleared': return clearedHeld(s, b);
+    case 'notice.answered': return s.notice_answered?.[reasonsKey(b.pr, b.provider, b.module)]?.commit === b.commit;
+    default:
+      if (SIGNAL_ROUTED.has(kind)) return !!s.modules[b.module] && s.modules[b.module].signal_key === ev.key;
+      return false;
+  }
+}
+// A job whose row went at its end, as its module keeps it (endJobRow): its pull request alone is known of it.
+export const endedJob = (s, pr) => { for (const m of Object.values(s.modules)) for (const x of m.ended || []) if (String(x.pr) === String(pr)) return x; return null; };
+const META = new Set(['job.kind', 'job.starter', 'job.mergedby', 'job.session']);
+// metadata queued for a job not yet opened
+function metaHeld(q, kind, b) {
+  if (!q) return false;
+  if (kind === 'job.kind') return q.kind === b.kind;
+  if (kind === 'job.starter') return 'started_by' in q && q.started_by === (b.started_by || null);
+  if (kind === 'job.mergedby') return 'merged_by' in q && q.merged_by === (b.by || null);
+  return q.session === b.session;
+}
+
 // A job's opening time as known: exact, or only an upper bound ("no later than") with an optional lower bound.
 const openedOf = (b, at) => ({ at, bound: b.bound === 'no-later-than' ? 'no-later-than' : 'exact', after: b.opened_after || null });
 
@@ -696,6 +817,7 @@ export function apply(s, ev) {
           next.reentry_pending = !!prev.reentry_pending;
           next.notice_open = !!prev.notice_open;
           if (prev.signal_at) next.signal_at = prev.signal_at;
+          if (prev.signal_key) next.signal_key = prev.signal_key;
         } else {
           next.build_state = converted ? 'needs-work' : 'needs-conversion';
           next.own_fail_count = 0; next.reentry_pending = false; next.notice_open = false;
@@ -728,6 +850,7 @@ export function apply(s, ev) {
         // A named --to is an absolute recompute (idempotent: the same `to` twice leaves current where it is). Clamp to
         // [0, length] (length means the plan is exhausted).
         s.plan.current = Math.max(0, Math.min(Number.isInteger(b.to) ? b.to : s.plan.current + 1, len));
+        s.plan.advance = ev.key; // the act's own key: the same advance sent again is known (repeated)
         const p = s.plan.current < len ? s.plan.purposes[s.plan.current] : { name: 'default', kind: 'ordinary', n: null };
         charterFromPurpose(s, p, { at, by: b.by || ev.actor, notices: b.notices || 'hold' });
       }
@@ -843,6 +966,7 @@ export function apply(s, ev) {
       // store took the fact: a block spooled or sent by reconcile after its provider merged was stamped later than the merge,
       // and never ended. A key without an instance (before 7 Dec) keeps the stamp.
       const since = keyTime(ev) || at;
+      if (keyTime(ev)) j.block_ats = [...new Set([...(j.block_ats || []), since])]; // the block instances taken (repeated)
       if (j.blocked) { // the block still in force, written again by ARCH: as the tool reads it, the new block replaces it
         j.blocked = { by: b.by, why: b.why || j.blocked.why, at: keyTime(ev) || j.blocked.at };
         break;
@@ -937,6 +1061,7 @@ export function apply(s, ev) {
       // time order), so comparing it to this event's `at` is a time compare; a module converted at or before the drop reverts to
       // not-converted until a later job.merged re-sets it. The drop never held on the service path before (the live mirror sent
       // no drop event), leaving the store wrong until a reconcile/import — this closes that (register R7.1).
+      s.last_drop = b.tranche; // the same drop sent again is known (repeated)
       for (const [name, m] of Object.entries(s.modules)) {
         const wasConverted = !!m.converted;
         const reverted = !(m.converted_at && m.converted_at > at);
@@ -988,12 +1113,15 @@ export function apply(s, ev) {
     case 'walk.flaw':
     case 'iface.changed-by-job':
     case 'providerref.changed':
+      if (s.modules[b.module]) s.modules[b.module].signal_key = ev.key; // the same signal sent again is known (repeated)
       if (s.modules[b.module]) routeStep(s, b.module, kind, b, { before_frontier: beforeFrontier(s, b.module), provider_job_open: false }, ev, null);
       break;
     case 'module.split':
+      if (s.modules[b.module]) s.modules[b.module].signal_key = ev.key;
       if (s.modules[b.module]) routeStep(s, b.module, 'module.split', b, {}, ev, null);
       break;
     case 'test.moved':
+      if (s.modules[b.to]) s.modules[b.to].signal_key = ev.key;
       if (s.modules[b.to]) routeStep(s, b.to, 'test.moved', b, { before_frontier: beforeFrontier(s, b.to) }, ev, null);
       break;
     // The round boundary (v10): an explicit round.advanced, or — the live source — the round record ARCH's `round open` writes.

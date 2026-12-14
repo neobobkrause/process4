@@ -129,6 +129,34 @@ export function applyReasons(s, ev) {
   Object.assign(e, set);
 }
 
+/** A piece the index holds already, of a set not retired: sent again, it changes nothing (reducer.mjs repeated). */
+export function reasonsHeld(s, b) {
+  const e = s.notice_reasons?.[reasonsKey(b.pr, b.provider, b.module)];
+  const is = (x) => !!x && x.digest === b.digest && x.of === b.of;
+  const set = is(e) ? e : is(e?.next) ? e.next : null;
+  return !!set && !set.retired && !!set.seqs[b.part - 1];
+}
+
+/** A carry the index (and the open job's row, for a counted one) holds already. */
+export function carriedHeld(s, b) {
+  const counted = b.seq !== undefined;
+  const j = counted ? s.jobs?.[String(b.job)] : null;
+  if (j && j.state !== 'open') return true;
+  if (!b.notices.every((n) => s.notice_carried?.[reasonsKey(n.merged, n.from, b.module)]?.job === b.job)) return false;
+  if (!j) return true;
+  const have = new Set((j.notices || []).map(noticeKey));
+  return (j.notice_seq || 0) >= b.seq && b.notices.every((n) => have.has(noticeKey(n)));
+}
+
+/** A clearing with nothing left to retire or take out of the index. */
+export function clearedHeld(s, b) {
+  return b.notices.every((n) => {
+    const k = reasonsKey(n.merged, n.from, b.module);
+    const e = s.notice_reasons?.[k];
+    return !e || liveCarrier(s, k) || (e.retired && !!e.next);
+  });
+}
+
 const noticeKey = (n) => `${n.merged}:${n.from}`;
 
 /**

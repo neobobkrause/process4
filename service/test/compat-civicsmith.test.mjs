@@ -24,6 +24,10 @@ const BASE = '962a4db5e672bada544e2995939690cfbaf7240d';
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const events = JSON.parse(gunzipSync(readFileSync(join(repo, 'tool/test/fixtures/civicsmith-trimmed.json.gz'))));
 const digest = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 24);
+// The facts a row keeps so a message sent twice is known by it (reducer.mjs repeated), which the reducer before kept nowhere:
+// left out of the comparison.
+const REPEAT_FACTS = new Set(['block_ats', 'signal_key', 'advance', 'last_drop']);
+const lean = (x) => JSON.parse(JSON.stringify(x, (k, v) => (REPEAT_FACTS.has(k) ? undefined : v)));
 
 // The records the Worker reads from its table for a view (worker.js rec): each key's latest record.put, its content.
 function records() {
@@ -37,8 +41,8 @@ function records() {
 function answers(R, V) {
   const s = R.initial();
   const states = [];
-  events.forEach((e, i) => { R.apply(s, { ...e, actor: null }); if ((i + 1) % 100 === 0) states.push(digest(s)); });
-  states.push(digest(s));
+  events.forEach((e, i) => { R.apply(s, { ...e, actor: null }); if ((i + 1) % 100 === 0) states.push(digest(lean(s))); });
+  states.push(digest(lean(s)));
   const now = new Date(Date.parse(events[events.length - 1].at) + 3600000).toISOString();
   const rec = records();
   const v = {
@@ -138,7 +142,7 @@ test('civicsmith\'s log against the reducer before part 2 itself, event by event
     for (const e of events) {
       reducer.apply(a, { ...e, actor: null });
       old.R.apply(b, { ...e, actor: null });
-      assert.deepEqual(a, b, `the state after event ${e.seq} (${e.kind})`);
+      assert.deepEqual(lean(a), lean(b), `the state after event ${e.seq} (${e.kind})`);
     }
     const o = answers(old.R, old.V);
     assert.deepEqual(answers(reducer, views).views, o.views);

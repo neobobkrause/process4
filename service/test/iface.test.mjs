@@ -63,8 +63,8 @@ test('on workerd: GET /iface answers the record asked for, none for another dige
   const rb = await (await fetch(`${svc.url}/p/ifc/admin/rebuild`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.import}` } })).json();
   assert.equal(rb.rebuilt, true);
   assert.deepEqual(await state(), was);
-  // the same record made again (another commit's key): it takes its own entry's place, and the index keeps the same two
+  // the same record sent again under another key: the index holds it already, so it is a duplicate, and the index keeps the same two
   const again = await c.append('iface.record', body('3', 'c', 3), { key: 'iface.record:dates:again-key' });
-  assert.equal(again.duplicate, false);
+  assert.equal(again.duplicate, true);
   assert.deepEqual((await state()).dates.map((e) => e.commit[0]), ['b', 'c']);
 });
