@@ -398,6 +398,20 @@ Of these, two ask him to accept something other than his document's own text: th
 session, and the requirement reworded while marked met. If he does not wish to revisit either, the document stands
 and the design follows it.
 
+**His answers (14 December 2026, typed in PROCESS #92's session, unmarked, exactly),** given in the order of his
+design page's list: (1) a minute of the tool's work inside each merge; (2) a told ready job tested in its own
+session; (3) a module counted settled though untested after a conversion's merge, a drop or a no-notice round; (4) a
+frozen module may be checked; (5) check sessions count within the slots; (6) a flaw set aside stops being work; (7)
+a requirement reworded while marked met; (8) the tool marking requirements unmet in a drop; (9) recording earlier
+unrecorded merges at each merge.
+
+"1. agreed 2. agreed 3. agreed 4. agreed 5. agreed 6. agreed 7. even a reworded requirement can remain met - as long
+is really is still met 8. Explain 9. agreed"
+
+So the design stands on 1 to 7 and 9 (on 7: a reworded requirement stays met while it really is still met; it is
+work only when ARCH marks it unmet). Point 8 was explained to him and is not yet answered. The module rows as a
+cache was not on his page's list.
+
 ## 13. The eight rules of the gate lane, walked
 
 1. *Everything justified.* Section 2 gives each table's reader by requirement; section 7 lists what is added.
