@@ -54,3 +54,21 @@ approvals naming the file as CLAUDE.md is named, judged by the permission checke
 Order of his merges: both files before the proofs (plan section 2 needs the ask rule on the real file). The sentence
 "Until the pull request that builds this gate is merged" keeps every change before the gate on his marked word, as the
 decision record says.
+
+## 4. The proofs of the dialog (plan section 2), 14 December 2026, PROCESS #93's session, auto mode
+
+His two files were merged by him (pull requests 864 and 865; main 888261e) before the tries.
+
+- **Try 1, held.** The edit tool, asked to create `process/approved-changes.md` with one test line, stopped; the owner
+  was shown the dialog, which named the file and showed the line (his "Confirmed"); he refused; the tool answered
+  "Denied by user" and no file was made.
+- **Try 2, FAILED.** One shell command (`printf … > process/approved-changes.md`) created the file. No dialog was
+  shown to him (his words: "Try 2 did not result in a dialog.") and nothing refused it. The ask rule holds the edit
+  tool only; against a shell command only the sentence in his approvals stands. The test file, never committed, was
+  removed on his "Instruction: remove the test file".
+- **Tries 3 and 4: not made.** They wait on his choice.
+
+By the plan, a failed proof comes to him before anything is built, with the alternative he set aside (his own Merge
+click on GitHub for that file, locked by a GitHub setting). Put to him in the session with two others (a deny rule for
+shell commands naming the file, which the documentation says a script that opens the file itself escapes; no change).
+Nothing is built. Not checked: whether his GitHub plan can restrict who merges a change to one file.
