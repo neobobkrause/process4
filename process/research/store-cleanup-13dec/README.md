@@ -1,7 +1,7 @@
 # The store cleanup: research (13 Dec 2026)
 
 Research by PROCESS #89 and its workers for bringing the operational store to the owner's rule of 13 Dec
-(`process/decisions/store-use.md`; design part 6, section 5). A plan in the making; nothing here is built.
+(`process/decisions/store-use.md`; design part 6, section 5). The plan is report 20; nothing here is built.
 
 - `07-store-size.md`: civicsmith's store against its 10 GB limit, what fills it, what already reclaims space.
 - `09-side-chat-summary.md`: the owner's side conversation of 13 Dec, his positions in his words.
@@ -46,4 +46,4 @@ The owner's direction on the plan (13 Dec, unmarked): "I need a plan that meets 
 requirements. So this research and the resulting plan needs to be aware of all requirements across process4's totality.
 Don't come back with a plan that doesn't meet all requirements." And: "the data store is a database. It must be managed
 correctly. But of properly managed it won't need to be rebuild. So follow the distinctions made in the build management
-design between github and the database. This work needs to be load-bearing." The plan is not yet written.
+design between github and the database. This work needs to be load-bearing."

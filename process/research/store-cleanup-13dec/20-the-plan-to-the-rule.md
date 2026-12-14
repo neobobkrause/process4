@@ -1,6 +1,6 @@
 # The store plan, written to the owner's rule (PROCESS #90, 14 Dec 2026)
 
-**Status: proposed. Nothing is built.** This replaces report 18, which the owner refused on 14 Dec: it kept a log he had said
+**Status: the plan; settled by the owner on 14 Dec as its last sections say. Nothing is built.** This replaces report 18, which the owner refused on 14 Dec: it kept a log he had said
 is not needed, kept rows his rule clears, added a simulator extension, measures and proofs with no benefit shown, and put
 eighteen invented choices to him. Report 18 stays in the folder as the record of what was refused.
 
@@ -61,11 +61,22 @@ in the middle of rebuilding a table; a finished job's replaced rows are released
 - The job ledger shows open jobs; a finished job's history is its pull request on GitHub.
 - The command that repairs the store from GitHub (`reconcile`) goes; filling an empty store at a product's set-up stays.
 
-## What is his, because the rule does not say
+## What he settled, 14 Dec, on the page "The notification component: design and plan"
 
-1. **The design sentence.** Part 6 §5 still says "its log holds only facts of acts and is cut at each saved state"
-   (PROCESS #89's wording). To be corrected to say there is no log, on his marked word.
-2. **A backup, or none.** There is none today. Without one, a lost store is refilled from GitHub and from the code, and
-   what only the store knew (the stop, the plan, handover notes, open notices) is re-entered by the sessions.
-3. **Who starts a step that changes civicsmith's stored data.** His approvals let PROCESS deploy the store, and reserve acts
-   on a product's services to that product's sessions. The steps of 3 and 4 run inside the store on civicsmith's data.
+1. **No log.** "Decision: remove the log from part 6" (pull request 843; `process/decisions/store-use.md`).
+2. **No backup.** The store is not backed up; a lost store is refilled from GitHub and from the code.
+3. **ARCH does the steps.** ARCH owns civicsmith's store and starts each step on its data with a tool command; PROCESS only
+   deploys the store's code.
+
+## The notification design this plan is now part of
+
+His page gives the whole component: two tables (uses; notices not yet dealt with) and four moments (a push updates the
+module's uses rows, only those changed; the merge command works out the notice and writes the notice rows; a told module
+is re-tested by the tool, a job only where tests fail; the notice row is deleted when dealt with). Four pieces of work:
+1 the store becomes a database (steps 1 to 4 above); 2 rows for code lines that name no module ("wildcard rows") go;
+3 the notice moves into the merge and its text is no longer stored (the test picker already re-reads places from the
+told module's uses rows, `tool/lib/notice/related.mjs:105-111, 210-219`); 4 uses updated by key (step 5 above). No stop of
+civicsmith for any piece: a version move lands between rounds. The type check on each told module is removed (174 to 204
+seconds a merge to spare about 2 modules a 25-second re-test). Which provider changes notify: only a change to the
+interface of something already offered, not an implementation change, not an addition (his comment, 14 Dec). The map of
+the notice code: `process/research/notice-redesign-13dec/01-requirements-and-anatomy.md`.
