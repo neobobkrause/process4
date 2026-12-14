@@ -6,7 +6,6 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const qs = (p) => { const e = Object.entries(p || {}).filter(([, v]) => v != null && v !== false); return e.length ? `?${new URLSearchParams(e.map(([k, v]) => [k, v === true ? 'on' : String(v)]))}` : ''; };
-const lists = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v]));
 const need = (o) => { for (const k of ['url', 'key', 'product']) if (!o[k]) throw new Error(`the state service needs ${k}`); return o; };
 
 function api(call, product) {
@@ -25,11 +24,8 @@ function api(call, product) {
     why: (module, o = {}) => call('GET', `/p/${product}/why${qs({ module, ...o })}`),
     moved: (o = {}) => call('GET', `/p/${product}/moved${qs(o)}`),
     told: (pr, o = {}) => call('GET', `/p/${product}/told${qs({ pr, ...o })}`),
-    // Decision C: the targeted uses index — what is held; the rows naming providers ({ names, items?, kinds?, after? });
-    // named modules' own rows ({ modules, after? }) or their uses files put together again ({ modules, whole: true })
+    // which modules have uses, and on which lines
     uses: () => call('GET', `/p/${product}/uses`),
-    usesRows: (o = {}) => call('GET', `/p/${product}/uses/rows${qs(lists(o))}`),
-    usesModule: (o = {}) => call('GET', `/p/${product}/uses/module${qs(lists(o))}`),
     // one job's notices as the store counts them ({ pr }): noticereasons.mjs jobNoticesQuery
     jobNotices: (o = {}) => call('GET', `/p/${product}/job-notices${qs(o)}`),
     statuses: (o = {}) => call('GET', `/p/${product}/statuses${qs(o)}`),

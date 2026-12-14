@@ -10,10 +10,9 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startService } from '../lib/local.mjs';
 import { connect } from '../lib/client.mjs';
-import { usesRows, usesSlices } from '../src/usesrows.mjs';
 
 const OLD = 'fa7a357';
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -33,9 +32,11 @@ function oldSource(dir, edits = []) {
 const place = (i) => ({ file: 'src/orders/index.mjs', side: 'code', line: i + 1, in: `f${i}` });
 const usesFile = (n) => ({ module: 'orders', written: { commit: 'a'.repeat(40), tool: 't' }, providers: ['dates'],
   uses: Array.from({ length: n }, (_, i) => ({ provider: 'dates', item: `it${i}`, itemKind: 'function', type: 'call', route: 'direct', standard: true, where: [place(i)] })) });
+// a set's events as the older tool made them (its usesrows.mjs, loaded with its Worker: oldStore)
+let oldRows = null;
 function setEvents(commit, data, { module = 'orders', branch = null } = {}) {
-  const { head, rows } = usesRows({ ...data, module });
-  const slices = usesSlices(rows);
+  const { head, rows } = oldRows.usesRows({ ...data, module });
+  const slices = oldRows.usesSlices(rows);
   const set = sha(JSON.stringify([module, branch, commit, head, slices])).slice(0, 24);
   const common = { module, commit, reader_version: 'typescript 5.6.3', ...(branch ? { branch } : {}) };
   return [...slices.map((r, i) => ({ key: `uses.slice:${module}:${set}:${i}`, kind: 'uses.slice', body: { ...common, set, slice: i, of: slices.length, rows: r } })),
@@ -62,13 +63,14 @@ async function reads(url, key) {
 }
 // The older Worker's reads but what this one keeps no longer: the notice runs a merge owed, and the notice reasons it took.
 const unowed = (r) => ({ ...r, uses: { ...r.uses, caps: (({ notice_reasons: _r, ...c }) => c)(r.uses.caps) }, plan: (({ notices_owed: _n, ...p }) => p)(r.plan), owed: { ...r.owed, owed: r.owed.owed.filter((x) => x.act !== 'notify') }, told: (({ owed: _o, done_at: _d, ...t }) => t)(r.told) });
-const without = (x) => { const { seq: _s, past: _p, ...rest } = x; return rest; };
+const without = (x) => { const { seq: _s, past: _p, form: _f, ...rest } = x; return rest; };
 const until = async (fn, what) => { for (let i = 0; i < 400; i++) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } throw new Error(`${what}: not reached`); };
 
 async function oldStore(t, edits) {
   const dir = mkdtempSync(fileURLToPath(new URL('../.logempty-', import.meta.url)));
   const src = oldSource(dir, edits);
   if (!src) { rmSync(dir, { recursive: true, force: true }); t.skip(`the checkout does not hold ${OLD}`); return null; }
+  oldRows = await import(pathToFileURL(join(src, 'usesrows.mjs')).href);
   return { dir, src, persist: join(dir, 'do') };
 }
 

@@ -42,7 +42,7 @@ export const USES_READ = new Set();
 
 /**
  * A module's uses file on one side, its lists made lists (build text 2c), or null where it has none (or none that reads).
- * With `only` (notify's targeted read on the service backend, usesstore.mjs targetUses): a module not in it is known to name
+ * With `only` (notify's targeted read in store mode, usesread.mjs storeSides): a module not in it is known to name
  * none of the changed modules, so its file, where it has one, reads as one with empty lists, and is not read. With `held`
  * (store mode: the modules with a set on this side), whether it has one is read from there, not from the folder.
  */

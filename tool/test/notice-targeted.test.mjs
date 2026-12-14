@@ -11,7 +11,7 @@ import { notice } from '../lib/notice/notice.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { readUses, usesPath } from '../lib/usesfile.mjs';
 import { selectUses } from '../lib/usesstore.mjs';
-import { rowNames, usesRows } from '../../service/src/usesrows.mjs';
+import { entryRows, rowNames } from '../../service/src/usesrows.mjs';
 
 const KINDS = ['use', 'mock', 'outside', 'order-fault', 'copy'];
 
@@ -29,7 +29,7 @@ function both(change, drop = []) {
         const d = readUses(t.root, m.id, { cfg: t.cfg });
         if (!d) { lacking.add(m.id); continue; }
         withFile.add(m.id);
-        for (const row of usesRows(d).rows) if (KINDS.includes(row.k)) rows.push({ module: m.id, row });
+        for (const { k, v } of entryRows(d)) if (KINDS.includes(k)) rows.push({ module: m.id, row: { k, v } });
       }
     }
     const { selected } = selectUses({

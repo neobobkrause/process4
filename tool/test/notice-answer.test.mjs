@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { block } from '../lib/github.mjs';
@@ -515,20 +515,26 @@ test('open takes out the notice it carries though the pass marked it failed betw
 test('several passes that find one stale lock at once: one alone takes it', async () => {
   const p = product();
   const lib = fileURLToPath(new URL('../lib/noticeanswer.mjs', import.meta.url));
-  // each taker waits for one moment, takes the lock, and holds it long enough for the others to have tried
+  // each taker, once loaded, says so and waits for the go file; the one that takes the lock holds it until every other has
+  // said what it found (a taker that came late, after the holder had let go, would take a lock no one holds)
   const child = `import { takeSweepLock } from ${JSON.stringify(lib)};
-    const [file, start] = process.argv.slice(1);
-    while (Date.now() < Number(start)) {}
-    try { const l = takeSweepLock({ sweepLockFile: file, root: '/x', log: () => {} }); console.log('GOT'); const end = Date.now() + 600; while (Date.now() < end) {} l.release(); } catch (e) { console.log(/runs already|could not be taken/.test(e.message) ? 'REFUSED' : e.message); }`;
+    import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+    import { basename, dirname } from 'node:path';
+    const [file, i] = process.argv.slice(1);
+    console.log('READY');
+    while (!existsSync(file + '.go')) {}
+    const said = (what) => writeFileSync(file + '.said.' + i, what);
+    const others = () => readdirSync(dirname(file)).filter((f) => f.startsWith(basename(file) + '.said.')).length;
+    try { const l = takeSweepLock({ sweepLockFile: file, root: '/x', log: () => {} }); said('GOT'); const end = Date.now() + 20000; while (others() < 5 && Date.now() < end) {} console.log('GOT'); l.release(); } catch (e) { said('REFUSED'); console.log(/runs already|could not be taken/.test(e.message) ? 'REFUSED' : e.message); }`;
   for (let round = 0; round < 6; round += 1) {
     const file = `${sweepLockFile(p.ctx)}.${round}`;
     writeFileSync(file, JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid, at: new Date().toISOString(), root: '/x' }));
-    const start = Date.now() + 400;
-    const outs = await Promise.all([0, 1, 2, 3, 4].map(() => new Promise((res) => {
+    let ready = 0;
+    const outs = await Promise.all([0, 1, 2, 3, 4].map((i) => new Promise((res) => {
       let o = '';
-      const c = spawn(process.execPath, ['--input-type=module', '-e', child, file, String(start)]);
-      c.stdout.on('data', (d) => { o += d; });
-      c.on('close', () => res(o.trim()));
+      const c = spawn(process.execPath, ['--input-type=module', '-e', child, file, String(i)]);
+      c.stdout.on('data', (d) => { o += d; if (/READY/.test(d) && ++ready === 5) writeFileSync(`${file}.go`, ''); });
+      c.on('close', () => res(o.replace('READY', '').trim()));
     })));
     assert.deepEqual(outs.slice().sort(), ['GOT', 'REFUSED', 'REFUSED', 'REFUSED', 'REFUSED'], `round ${round}: ${outs.join(',')}`);
     assert.ok(!existsSync(file), 'released');
@@ -564,7 +570,9 @@ test('two passes at once: the second is refused, naming the lock; a stale lock i
   q.out.length = 0;
   assert.equal(notifySweepCmd(q.ctx), 0);
   assert.match(text(q), /is stale: it is 51 minute\(s\) old, past twice the pass's time; taken over/);
+  // (one written a minute ago: a lock younger than that that does not read is one being written, read again)
   writeFileSync(qf, 'not json');
+  utimesSync(qf, new Date(Date.now() - 60000), new Date(Date.now() - 60000));
   assert.equal(notifySweepCmd(q.ctx), 0);
   assert.match(text(q), /is stale: it cannot be read; taken over/);
   // a failure of the pass releases the lock too

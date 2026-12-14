@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { push } from '../lib/commands.mjs';
-import { sendUsesProjections } from '../lib/jobevents.mjs';
+import { sendRows } from '../lib/usesstore.mjs';
+import { loadConfig } from '../lib/config.mjs';
 import { notifyCmd } from '../lib/notify.mjs';
 import { sendMergedUses } from '../lib/usescmd.mjs';
 import { moduleDigest } from '../lib/ifacestore.mjs';
@@ -74,7 +75,7 @@ function migrated() {
   const svc = memoryStore({ product: 'proddy' });
   const { ctx } = ctxFor(root, fakeGitHub(), { serviceCall: svc.call });
   const tip = git(['rev-parse', 'HEAD'], { cwd: root });
-  sendUsesProjections(ctx, tip);
+  sendRows(ctx, loadConfig(root), { line: '', sets: new Map(MODULES.map((m) => [m, readUses(root, m)])) });
   svc.call(null, P('events'), { method: 'POST', body: { key: `uses.migrated:${tip}`, kind: 'uses.migrated', body: { tip, main: null, modules: MODULES.length } } });
   git(['rm', '-q', ...MODULES.map((m) => `process/modules/${m}.uses.json`)], { cwd: root });
   git(['commit', '-q', '-m', 'the uses files deleted: the store holds them'], { cwd: root });

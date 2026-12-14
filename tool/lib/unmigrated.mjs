@@ -8,7 +8,7 @@ import { unmigratedReason } from './usesread.mjs';
 import { Fail, git } from './util.mjs';
 
 // The commands that still run on an un-migrated product, and why each may:
-// - the migration's own: `uses migrate` (every flag: the two lines, --write-copies, --mark, --unmark) and `uses verify`;
+// - the migration's own: `uses migrate` (every flag: --write-copies, --mark, --unmark);
 // - the reads and moves of the state, which are how a product is moved or recovered: state read, write, export (with
 //   --uses, the way back), import, reconcile, compare;
 // - the reports and reads of the store's views and the owner's records, which read no uses data: latest-version, brief,
@@ -20,7 +20,7 @@ import { Fail, git } from './util.mjs';
 //   from its records, and refusing them would block every pull request, the migration's own among them.
 // help and --help never reach here (a help flag never acts: p4.mjs).
 export const RUN_UNMIGRATED = new Set([
-  'uses migrate', 'uses verify',
+  'uses migrate',
   'state read', 'state write', 'state export', 'state import', 'reconcile', 'compare',
   'latest-version', 'brief', 'next-work', 'owed', 'anomalies', 'merge-queue', 'ledger', 'statuses', 'dashboard', 'ask',
   'charter', 'plan', 'sessions', 'words', 'walk read', 'failed-runs',

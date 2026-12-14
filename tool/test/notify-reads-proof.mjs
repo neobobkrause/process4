@@ -5,13 +5,10 @@
 // folders:
 // - `whole`: the sets of the modules whose rows name a changed module, each side's set read for itself (as the tool read them
 //   before the rows alone were read: `ctx.noticeSets === 'whole'`);
-// - `narrow`: the rows the notice can use alone, asked narrowly (`under`, `items`, `hands`) of a store that says narrow_rows;
-// - `old-store`: the same tool against a store from before the narrow question (its caps do not say narrow_rows);
-// - `old-tool`, where P4_OLD_TOOL names a checkout of the tool from before (its tool/ and service/ folders): that tool's
-//   storeSides against this store, and every answer this store gave it the same, byte for byte, as its own store's answers.
-// Each change's store holds every module's uses file as its current set, and a merge (pull request 7) that replaced the
-// provider's set (its uses as the tool writes them after the change) and, for every other change, the first module the
-// folders' notice tells (its set after the change the same data, sent again), so the replaced sets' two sides are read too.
+// - `narrow`: the rows the notice can use alone, asked narrowly (`under`, `items`, `hands`).
+// Each change's store holds every module's uses file as its current rows, and a merge (pull request 7) whose branch's rows
+// replaced the provider's (its uses as the tool writes them after the change) and, for every other change, the first module
+// the folders' notice tells (the same data, sent again).
 // For two changes of every three the notice is told which modules are converted (`mayTell`): every module but one, so that
 // one unconverted module is read every way.
 // Prints the counts; exits 1 on any difference.
@@ -23,7 +20,8 @@ import { notice } from '../lib/notice/notice.mjs';
 import { changedFacts } from '../lib/notice/notices.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { storeSides } from '../lib/usesread.mjs';
-import { branchSet } from '../lib/usesstore.mjs';
+import { rowsDiffer } from '../lib/usesstore.mjs';
+import { digest, entryRows } from '../../service/src/usesrows.mjs';
 import { importedModules, readUses, usesPath, usesText } from '../lib/usesfile.mjs';
 import { usesData } from '../lib/usescmd.mjs';
 import { FIXTURE, SERIES, buildTrees, listChanges, readChange } from './notice-replay.mjs';
@@ -33,24 +31,22 @@ export const CONVERTED = new URL('../../process/research/precision-26nov/convert
 const which = process.argv[2] || 'both';
 const most = Number(process.argv[3]) || Infinity;
 export const PR = 7;
-const C0 = 'a'.repeat(40), C1 = 'b'.repeat(40);
-const OLD = process.env.P4_OLD_TOOL || null;
-const old = OLD ? {
-  storeSides: (await import(pathToFileURL(path.join(OLD, 'tool/lib/usesread.mjs')).href)).storeSides,
-  memoryStore: (await import(pathToFileURL(path.join(OLD, 'tool/test/usesservice.mjs')).href)).memoryStore,
-} : null;
+const C1 = 'b'.repeat(40);
 
 export const cfgRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'p4-reads-proof-'));
 fs.writeFileSync(path.join(cfgRoot, 'process.json'), JSON.stringify({ state: { url: 'https://svc.example', product: 'proof' } }));
 
-// The store of one change: every module's file before it as its current set, then the merge replacing `replaced` (module ->
-// its data after the merge).
+// The store of one change: every module's file before it as its current rows, then the merge of a branch whose rows replaced
+// `replaced` (module -> its data after the merge).
 export function storeOf(make, files, replaced) {
   const svc = make({ product: 'proof' });
-  const post = (e) => svc.call(null, '/p/proof/events', { method: 'POST', body: e });
-  for (const [m, data] of Object.entries(files)) for (const e of branchSet(m, { branch: null, commit: C0, data, store: true }).events) post(e);
-  for (const [m, data] of Object.entries(replaced)) for (const e of branchSet(m, { branch: 'job/x.1', commit: C1, data, store: true }).events) post(e);
-  post({ key: `uses.merged:job/x.1:${PR}`, kind: 'uses.merged', body: { branch: 'job/x.1', pr: PR, commit: C1, head: C1 } });
+  const post = (route, body) => svc.call(null, `/p/proof/uses/${route}`, { method: 'POST', body });
+  for (const [m, data] of Object.entries(files)) post('put', { module: m, line: '', put: entryRows(data), del: [] });
+  for (const [m, data] of Object.entries(replaced)) {
+    const had = new Map(files[m] ? entryRows(files[m]).map((r) => [r.key, digest([JSON.stringify(r.v)])]) : []);
+    post('put', { module: m, line: 'job/x.1', ...rowsDiffer(data, files[m] ? had : null) });
+  }
+  post('merge', { line: 'job/x.1' });
   return svc;
 }
 
@@ -126,7 +122,7 @@ function inject(files, tree, provider, items, v) {
 export function compare(product, change, injected) {
   const { base, before, after } = buildTrees(change);
   const key = `${product}${injected ? ' (entries put in)' : ''}`;
-  const c = counts[key] ||= { changes: 0, told: 0, reasons: 0, compared: 0, narrowRows: 0, narrowWhole: 0, fellBack: 0, everySet: 0, again: 0, dropped: 0, oldAnswers: 0, asked: {} };
+  const c = counts[key] ||= { changes: 0, told: 0, reasons: 0, compared: 0, narrowRows: 0, narrowWhole: 0, fellBack: 0, everySet: 0, again: 0, dropped: 0, asked: {} };
   const where = `${key} ${change.series}/${change.id}`;
   try {
     const provider = change.provider;
@@ -168,15 +164,14 @@ export function compare(product, change, injected) {
     c.untold = (c.untold ?? 0) + (want.untold?.length ?? 0);
     c.told += want.told.length;
     c.reasons += want.told.reduce((n, t) => n + t.reasons.length, 0);
-    for (const mode of ['whole', 'narrow', 'old-store']) {
+    for (const mode of ['whole', 'narrow']) {
       const svc = storeOf(memoryStore, files, replaced);
-      if (mode === 'old-store') svc.o.noNarrow = true;
       const got = viaStore({ before, after, provider, named, svc, mode, mayTell });
       c.compared += 1;
       if (mode === 'narrow') {
         if (got.target.narrow) { c.narrowRows += got.target.narrow.rows.length; c.narrowWhole += got.target.narrow.whole.length; } else if (got.target.only === null) c.everySet += 1; else c.fellBack += 1;
         if (!got.factsRead && got.target.only !== null) diffs.push(`${where}: the narrow read was not asked`);
-        for (const x of svc.reads.filter((y) => /^GET \/uses\/rows/.test(y))) {
+        for (const x of svc.reads.filter((y) => /^GET \/uses\/users/.test(y))) {
           const q = new URLSearchParams(x.split('?')[1]);
           const k = q.has('under') ? 'under' : q.has('items') ? 'items' : q.has('hands') ? 'hands' : `kinds ${q.get('kinds')}`;
           c.asked[k] = (c.asked[k] ?? 0) + 1;
@@ -184,37 +179,11 @@ export function compare(product, change, injected) {
         // every question for uses rows by item is narrowed (a place outside the standard and an order fault are asked whole)
         // (but of a module that hands a changed module's new names on: every use row naming it)
         const handing = got.target.narrow?.handing ?? [];
-        if (got.target.narrow && svc.reads.some((x) => /^GET \/uses\/rows/.test(x) && /kinds=[^&]*use/.test(x) && !/(under|items|hands)=/.test(x) && !new URLSearchParams(x.split('?')[1]).get('names').split(',').every((n) => handing.includes(n)))) diffs.push(`${where}: a rows question by item that is not narrow`);
+        if (got.target.narrow && svc.reads.some((x) => /^GET \/uses\/users/.test(x) && /kinds=[^&]*use/.test(x) && !/(under|items|hands)=/.test(x) && !new URLSearchParams(x.split('?')[1]).get('names').split(',').every((n) => handing.includes(n)))) diffs.push(`${where}: a rows question by item that is not narrow`);
       }
       if (got.again) c.again += 1;
       if (told(got.r) !== told(want)) diffs.push(`${where} ${mode}: told ${told(got.r).slice(0, 300)} | folders ${told(want).slice(0, 300)}`);
       if (changed(got.r) !== changed(want)) diffs.push(`${where} ${mode}: changed items differ`);
-    }
-    if (old) {
-      // the tool from before against this store, and every answer this store gave it as the store from before gives it
-      const answers = (make) => {
-        const svc = storeOf(make, files, replaced);
-        const seen = [];
-        // (the index's caps say narrow_rows where this store answers: the one difference meant, taken out to compare the rest)
-        const call = (cfg, p, o = {}) => {
-          const a = svc.call(cfg, p, o);
-          if ((o.method || 'GET') !== 'GET') return a;
-          const shown = /\/uses$/.test(p) && a?.caps ? { ...a, caps: Object.fromEntries(Object.entries(a.caps).filter(([k]) => k !== 'narrow_rows')) } : a;
-          seen.push(`${p}\n${JSON.stringify(shown)}`);
-          return a;
-        };
-        const got = viaStore({ before, after, provider, named, svc: { call }, mode: 'old-tool', sides: old.storeSides, mayTell });
-        return { got, seen };
-      };
-      const now = answers(memoryStore);
-      const was = answers(old.memoryStore);
-      c.compared += 1;
-      c.oldAnswers += now.seen.length;
-      if (told(now.got.r) !== told(want)) diffs.push(`${where} old-tool: told differs`);
-      if (now.seen.length !== was.seen.length || now.seen.some((x, i) => x !== was.seen[i])) {
-        const i = now.seen.findIndex((x, j) => x !== was.seen[j]);
-        diffs.push(`${where} old-tool: answer ${i} differs from the old store's: ${String(now.seen[i]).slice(0, 300)} | ${String(was.seen[i]).slice(0, 300)}`);
-      }
     }
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
@@ -312,7 +281,7 @@ export function compareNew(product, change, kind) {
         if (facts().some((f) => f.telling.length)) c.telling += 1;
         if (!target.narrow) diffs.push(`${where}: the rows alone were not read`);
         else if (reached !== target.narrow.handing.length > 0) diffs.push(`${where}: ${target.narrow.handing.length} module(s) found handing the new name on`);
-        for (const x of svc.reads.filter((y) => /^GET \/uses\/rows/.test(y))) {
+        for (const x of svc.reads.filter((y) => /^GET \/uses\/users/.test(y))) {
           const q = new URLSearchParams(x.split('?')[1]);
           const k = q.has('under') ? 'under' : q.has('items') ? 'items' : q.has('hands') ? 'hands' : /use/.test(q.get('kinds')) ? 'every use of a handing module' : `kinds ${q.get('kinds')}`;
           c.asked[k] = (c.asked[k] ?? 0) + 1;

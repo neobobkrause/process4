@@ -1,66 +1,14 @@
-// The uses data as a targeted reference index (the owner's Decision C, 6 Dec 2026; process/research/uses-store-targeted-06dec.md).
-// A module's uses file (tool/lib/usesfile.mjs) is split into small rows, one per entry of its lists — each reference to a
-// provider's item with its places (`use`, or `mock` where a test replaces the member), each place outside the standard
-// (`outside`, with its mayRefer), each order fault, copy, package and taken-in part — and a small header holding the rest
-// (its module, written, providers and its key order). From the header and the rows the file is put together again exactly:
-// `reassemble` gives back the very object, so the tool's writer (usesText) writes the very text. Rows are sent in bounded
-// slices (several providers' rows to a slice, one provider's spread over several where it is large), so no module is too
-// large to hold: each slice stays well under the service's one-event limit. Pure: shared by the tool (which splits and
-// sends) and the state service (which indexes and answers). No Node or Worker facility is used here.
-
+// A module's uses as rows, shared by the tool (which reads them from the code and sends those that changed) and the state
+// service (which keeps them: useskeys.mjs). Since piece 4 (the owner's design of 13 Dec 2026) one row is one entry of the
+// module's uses file — each reference to a provider's item with its places (`use`, or `mock` where a test replaces the
+// member), each place outside the standard that names a module (`outside`), each order fault, copy and package — keyed by
+// what the entry is apart from its places (entryKey), so a change of places rewrites that row alone; the file is put together
+// again from the rows (fileOf). The older forms below (a set's rows by place, its header, a change formed against a base set)
+// are read only by the store's code for sets not yet moved to plain rows (usestable.mjs). Pure: no Node or Worker facility.
 /** The lists of a uses file that become rows, and the kind of row each entry becomes. */
 export const LISTS = { uses: 'use', outside: 'outside', orderFaults: 'order-fault', copies: 'copy', packages: 'package', takesIn: 'takes-in' };
 const LIST_OF = { use: 'uses', mock: 'uses', outside: 'outside', 'order-fault': 'orderFaults', copy: 'copies', package: 'packages', 'takes-in': 'takesIn' };
-export const ROW_KINDS = Object.keys(LIST_OF);
-
-/** A row's JSON stays under this; an entry larger than it is cut into parts along its longest list (a use's `where`). */
-export const ROW_MAX = 16 * 1024;
-/** The rows one slice carries, in JSON bytes: well under the service's one-event limit (256 KB). */
-export const SLICE_MAX = 96 * 1024;
-
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
-const size = (x) => JSON.stringify(x).length;
-
-/** An entry cut into parts along its longest list field, each part's JSON under ROW_MAX where the field allows. */
-function parts(v) {
-  if (!isObj(v) || size(v) <= ROW_MAX) return null;
-  const f = Object.keys(v).filter((k) => Array.isArray(v[k]) && v[k].length > 1).sort((a, b) => size(v[b]) - size(v[a]))[0];
-  if (!f) return null;
-  const rest = size({ ...v, [f]: [] });
-  const out = [];
-  let cur = [];
-  let n = rest;
-  for (const x of v[f]) {
-    const s = size(x) + 1;
-    if (cur.length && n + s > ROW_MAX) { out.push(cur); cur = []; n = rest; }
-    cur.push(x); n += s;
-  }
-  if (cur.length) out.push(cur);
-  return out.length > 1 ? { f, chunks: out } : null;
-}
-
-/**
- * A uses file's header and rows. The header: { keys (the file's keys in order), values (every key not a list of LISTS),
- * lists (each list's length) }. Each row: { k: its kind, i: its place in its list, v: the entry as the file holds it }, and
- * where an entry is cut into parts, { p: the part, n: how many, f: the list field cut }, `v` holding that part of it.
- */
-export function usesRows(data) {
-  if (!isObj(data)) throw new Error('a uses file is a JSON object');
-  const head = { keys: Object.keys(data), values: {}, lists: {} };
-  const rows = [];
-  for (const key of head.keys) {
-    const v = data[key];
-    if (!(key in LISTS) || !Array.isArray(v)) { head.values[key] = v; continue; }
-    head.lists[key] = v.length;
-    v.forEach((x, i) => {
-      const k = key === 'uses' && isObj(x) && x.type === 'mock' ? 'mock' : LISTS[key];
-      const cut = parts(x);
-      if (!cut) { rows.push({ k, i, v: x }); return; }
-      cut.chunks.forEach((c, p) => rows.push({ k, i, p, n: cut.chunks.length, f: cut.f, v: { ...x, [cut.f]: c } }));
-    });
-  }
-  return { head, rows };
-}
 
 /** The uses file again, from its header and every one of its rows (in any order); throws where a row is missing. */
 export function reassemble(head, rows) {
@@ -122,32 +70,7 @@ export function rowNames(row) {
   return [...out.values()];
 }
 
-/** The rows in slices of at most SLICE_MAX JSON bytes, each provider's rows together (and kept in order) where they fit. */
-export function usesSlices(rows) {
-  const group = (r) => rowNames(r)[0]?.name ?? `~${r.k}`;
-  const order = new Map();
-  for (const r of rows) { const g = group(r); if (!order.has(g)) order.set(g, []); order.get(g).push(r); }
-  const out = [];
-  let cur = []; let n = 0;
-  for (const rs of order.values()) {
-    for (const r of rs) {
-      const s = size(r) + 1;
-      if (cur.length && n + s > SLICE_MAX) { out.push(cur); cur = []; n = 0; }
-      cur.push(r); n += s;
-    }
-  }
-  if (cur.length) out.push(cur);
-  return out;
-}
-
-// ---- A changed module's rows as a change against the store's current set (the owner's three corrections, 6 Dec 2026, (3)) ----
-// A merge usually changes a few references of a module, not its 39,000; so where the store holds a complete current set for
-// the module, of a uses file the tool can read again (its blob), the tool sends only the rows added and the identities of the
-// rows removed, and a header naming the set it changes (`base`), the new set's row count and its digest. The store forms the
-// new set from the base's rows (usesDelta below, run by both sides), and makes it current only where its rows' digest is the
-// header's (else it stays pending and the base stays current: fail-safe). A row's identity is its content without its place
-// (kind, part and entry), so a delta does not change with the order its rows come in, and an entry moved by an insertion
-// before it is not sent again: the store gives the entries it keeps, in their old order, the places the added ones leave.
+// ---- a set sent as a change against its base set (the older form; usestable.mjs forms it) ----
 
 const LIST_KEYS = Object.keys(LISTS);
 
@@ -178,9 +101,6 @@ export function canonical(rows) {
   const at = (r) => LIST_KEYS.indexOf(LIST_OF[r.k]);
   return rows.map((r, j) => j).sort((x, y) => at(rows[x]) - at(rows[y]) || rows[x].i - rows[y].i || (rows[x].p ?? 0) - (rows[y].p ?? 0));
 }
-
-/** The digest of a set's rows (in any order): of each row's JSON in the canonical order. */
-export const setDigest = (rows) => digest(canonical(rows).map((j) => JSON.stringify(rows[j])));
 
 /**
  * The new set's rows from the base set's `base` rows, the identities of those removed (`gone`; each removes the first row in
@@ -230,52 +150,47 @@ export function applyDelta(head, base, gone, added, idOf = rowId) {
   return { rows, kept, removed: [...removed] };
 }
 
+// ---- the plain rows (piece 4) ----
+
+const STORED = ['uses', 'outside', 'orderFaults', 'copies', 'packages'];
+
+/** An entry's key: a digest of its kind and of the entry without its places (`where`). */
+export const entryKey = (k, v) => digest([JSON.stringify([k, isObj(v) ? { ...v, where: undefined } : v])]);
+
 /**
- * The change from the rows `base` to the rows `next` (pure; the tool's side): { gone, added }, entry by entry — an entry of a
- * list (all its parts) is kept where the same entry stands later in `next` than the last one kept (so the kept keep their
- * order), else its rows are removed and the new entry's rows added. Run through applyDelta it gives `next` again; the caller
- * checks that (and falls back to the whole set where it does not). `idOf` gives a base row's identity, as for applyDelta.
+ * A uses file's rows as the store keeps them: [{ key, k, v }], one for each entry of its lists (no `written`, no `takesIn`,
+ * which no reader reads from the store). Two entries alike apart from their places (none are, as the tool writes a file)
+ * keep apart by a count after the key.
  */
-export function usesDelta(base, next, idOf = rowId) {
-  const entries = (rows, key, id = rowId) => {
-    const out = [];
-    for (const j of canonical(rows)) {
-      const r = rows[j];
-      if (LIST_OF[r.k] !== key) continue;
-      const last = out[out.length - 1];
-      if (last && last.i === r.i) last.rows.push(r); else out.push({ i: r.i, rows: [r] });
+export function entryRows(data) {
+  const out = []; const seen = new Map();
+  for (const list of STORED) {
+    for (const v of Array.isArray(data?.[list]) ? data[list] : []) {
+      const k = list === 'uses' && isObj(v) && v.type === 'mock' ? 'mock' : LISTS[list];
+      let key = entryKey(k, v);
+      const n = seen.get(key) ?? 0; seen.set(key, n + 1);
+      if (n) key = `${key}.${n}`;
+      out.push({ key, k, v });
     }
-    for (const e of out) e.key = e.rows.map(id).join(',');
-    return out;
-  };
-  const gone = []; const added = [];
-  for (const key of LIST_KEYS) {
-    const old = entries(base, key, idOf);
-    const where = new Map();
-    old.forEach((e, j) => { if (!where.has(e.key)) where.set(e.key, []); where.get(e.key).push(j); });
-    const kept = new Set();
-    let last = -1;
-    for (const e of entries(next, key)) {
-      const q = where.get(e.key);
-      while (q?.length && q[0] <= last) q.shift();
-      if (q?.length) { last = q.shift(); kept.add(last); } else added.push(...e.rows);
-    }
-    old.forEach((e, j) => { if (!kept.has(j)) gone.push(...e.rows.map(idOf)); });
   }
-  return { gone, added };
+  return out;
 }
 
-/** A change's rows and removed identities in slices of at most SLICE_MAX JSON bytes: [{ rows, gone }]. */
-export function deltaSlices({ gone, added }) {
+/** A module's uses file put together from its rows (any order): each list's entries in key order, its providers those its uses name. */
+export function fileOf(module, rows) {
+  const data = { module, providers: [], uses: [], outside: [], orderFaults: [], copies: [], packages: [] };
+  for (const r of [...rows].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) { const l = LIST_OF[r.k]; if (data[l]) data[l].push(r.v); }
+  data.providers = [...new Set(data.uses.map((u) => u?.provider).filter((p) => typeof p === 'string'))].sort();
+  return data;
+}
+
+/** A text cut into pieces of at most `size` characters, never between the two halves of a surrogate pair. */
+export function cutText(text, size) {
   const out = [];
-  let cur = { rows: [], gone: [] }; let n = 0;
-  const put = (what, x) => {
-    const s = size(x) + 1;
-    if ((cur.rows.length || cur.gone.length) && n + s > SLICE_MAX) { out.push(cur); cur = { rows: [], gone: [] }; n = 0; }
-    cur[what].push(x); n += s;
-  };
-  for (const r of added) put('rows', r);
-  for (const id of gone) put('gone', id);
-  if (cur.rows.length || cur.gone.length) out.push(cur);
-  return out;
+  for (let at = 0; at < text.length;) {
+    let end = Math.min(at + size, text.length);
+    if (end < text.length && end - at > 1) { const c = text.charCodeAt(end - 1); if (c >= 0xd800 && c <= 0xdbff) end -= 1; }
+    out.push(text.slice(at, end)); at = end;
+  }
+  return out.length ? out : [''];
 }

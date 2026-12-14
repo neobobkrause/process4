@@ -26,7 +26,7 @@ import { moduleDigests, readRecord, sendRecord } from './ifacestore.mjs';
 import { storeMode } from './usesread.mjs';
 import { storeRowsNaming } from './usesstore.mjs';
 import { readUses } from './usesfile.mjs';
-import { rowNames, usesRows } from '../../service/src/usesrows.mjs';
+import { entryRows, rowNames } from '../../service/src/usesrows.mjs';
 import { writeOut } from './notify.mjs';
 import { base as serviceBase } from './stateservice.mjs';
 
@@ -110,7 +110,7 @@ function rowsNaming(ctx, cfg, module, tip) {
     if (e.name === module) continue;
     const data = readUses(ctx.root, e.name, { cfg: tipCfg, ref: tip });
     if (!data || typeof data !== 'object') continue;
-    for (const row of usesRows(data).rows) if (rowNames(row).some((n) => n.name === module)) out.push({ module: e.name, row });
+    for (const { k, v } of entryRows(data)) if (rowNames({ k, v }).some((n) => n.name === module)) out.push({ module: e.name, row: { k, v } });
   }
   return out;
 }
