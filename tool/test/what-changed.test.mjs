@@ -93,36 +93,43 @@ test('a type written differently that the checker can tell apart is a change', (
   for (const [b, a, want] of cases) assert.deepEqual(changes(b, a), want, a);
 });
 
-test('accepting more tells its users: the word only says, as the written forms show it, whether the old stands in', () => {
+test('an addition to what is accepted tells no one; a change that a use taken before may not stand in tells (the owner\'s design of 14 Dec 2026)', () => {
   const cases = [
-    [fn(['{string} x'], 'number'), `/**\n * @param {string} x\n * @param {number} [y]\n * @returns {number}\n */\nexport function f(x, y = 1) { return y; }\n`, ['f: accepts more']],
-    [fn(['{string} x'], 'number'), `/**\n * @param {string} x\n * @param {...number} more\n * @returns {number}\n */\nexport function f(x, ...more) { return more.length; }\n`, ['f: accepts more']],
-    [fn(["{'a'} x"], 'number'), fn(["{'a' | 'b'} x"], 'number'), ['f: accepts more']],
-    [fn(['{{a: string}} x'], 'number'), fn(['{{a: string, b?: number}} x'], 'number'), ['f: accepts more']],
+    [fn(['{string} x'], 'number'), `/**\n * @param {string} x\n * @param {number} [y]\n * @returns {number}\n */\nexport function f(x, y = 1) { return y; }\n`, []],
+    [fn(['{string} x'], 'number'), `/**\n * @param {string} x\n * @param {...number} more\n * @returns {number}\n */\nexport function f(x, ...more) { return more.length; }\n`, []],
+    [fn(["{'a'} x"], 'number'), fn(["{'a' | 'b'} x"], 'number'), []],
+    [fn(['{{a: string}} x'], 'number'), fn(['{{a: string, b?: number}} x'], 'number'), []],
     // a function handed in that is now handed narrower arguments: every function taken before is still taken, as the type
     // checker reads it (a function's parameters stand in the other way round; test/stands-in.test.mjs)
-    [fn(['{(s: string | number) => void} x'], 'number'), fn(['{(s: string) => void} x'], 'number'), ['f: accepts more']],
+    [fn(['{(s: string | number) => void} x'], 'number'), fn(['{(s: string) => void} x'], 'number'), []],
     // a function handed in that will be handed more than it took: it leaves the further argument unread, and is still taken
-    [fn(['{(s: string) => void} x'], 'number'), fn(['{(s: string, n?: number) => void} x'], 'number'), ['f: accepts more']],
+    [fn(['{(s: string) => void} x'], 'number'), fn(['{(s: string, n?: number) => void} x'], 'number'), []],
     // a function handed in that is now handed wider arguments, or must now hand back less: one taken before may not be
     [fn(['{(s: string) => void} x'], 'number'), fn(['{(s: string | number) => void} x'], 'number'), ['f: cannot stand in']],
     [fn(["{() => 'a' | 'b'} x"], 'number'), fn(["{() => 'a'} x"], 'number'), ['f: cannot stand in']],
     // the forms the type checker reads as wider: a fixed list as a list, a text of a stated shape as a text, the language's
     // own kinds argument by argument, a function handed in that may hand back more
-    [fn(['{[string, string]} x'], 'number'), fn(['{string[]} x'], 'number'), ['f: accepts more']],
-    [fn(['{`a${string}`} x'], 'number'), fn(['{string} x'], 'number'), ['f: accepts more']],
-    [fn(['{{a: string}} x'], 'number'), fn(['{Record<string, string>} x'], 'number'), ['f: accepts more']],
-    [fn(["{Promise<'a'>} x"], 'number'), fn(["{Promise<'a' | 'b'>} x"], 'number'), ['f: accepts more']],
-    [fn(["{ReadonlyMap<string, 'a'>} x"], 'number'), fn(["{ReadonlyMap<string, 'a' | 'b'>} x"], 'number'), ['f: accepts more']],
-    [fn(["{Set<'a'>} x"], 'number'), fn(["{Set<'a' | 'b'>} x"], 'number'), ['f: accepts more']],
-    [fn(["{{n: number, cb: () => 'a'}} x"], 'number'), fn(["{{n: number, cb: () => 'a' | 'b'}} x"], 'number'), ['f: accepts more']],
+    [fn(['{[string, string]} x'], 'number'), fn(['{string[]} x'], 'number'), []],
+    [fn(['{`a${string}`} x'], 'number'), fn(['{string} x'], 'number'), []],
+    [fn(['{{a: string}} x'], 'number'), fn(['{Record<string, string>} x'], 'number'), []],
+    [fn(["{Promise<'a'>} x"], 'number'), fn(["{Promise<'a' | 'b'>} x"], 'number'), []],
+    [fn(["{ReadonlyMap<string, 'a'>} x"], 'number'), fn(["{ReadonlyMap<string, 'a' | 'b'>} x"], 'number'), []],
+    [fn(["{Set<'a'>} x"], 'number'), fn(["{Set<'a' | 'b'>} x"], 'number'), []],
+    [fn(["{{n: number, cb: () => 'a'}} x"], 'number'), fn(["{{n: number, cb: () => 'a' | 'b'}} x"], 'number'), []],
     [fn(['{string[]} x'], 'number'), fn(['{[string, string]} x'], 'number'), ['f: cannot stand in']],
-    // a class member, a class's constructor, a handle's member
-    [`export class C {\n  /** @param {string} x @returns {number} */\n  m(x) { return 1; }\n}\n`, `export class C {\n  /** @param {string} x @param {number} [y] @returns {number} */\n  m(x, y = 0) { return y; }\n}\n`, ['C: hands back differently', 'C#m: accepts more']],
-    [`export class C {\n  /** @param {string} x */\n  constructor(x) { this.x = x; }\n}\n`, `export class C {\n  /** @param {string} [x] */\n  constructor(x = 'a') { this.x = x; }\n}\n`, ['C: accepts more']],
-    [`/**\n * @typedef {Object} H\n * @property {(s: string) => number} m\n */\n${fn(['{string} x'], 'H', 'return { m: () => 1 };')}`, `/**\n * @typedef {Object} H\n * @property {(s: string | number) => number} m\n */\n${fn(['{string} x'], 'H', 'return { m: () => 1 };')}`, ['H.m: accepts more']],
+    // a class member (the class as its member: an addition), a class's constructor, a handle's member
+    [`export class C {\n  /** @param {string} x @returns {number} */\n  m(x) { return 1; }\n}\n`, `export class C {\n  /** @param {string} x @param {number} [y] @returns {number} */\n  m(x, y = 0) { return y; }\n}\n`, []],
+    [`export class C {\n  /** @param {string} x @returns {number} */\n  m(x) { return 1; }\n}\n`, `export class C {\n  /** @param {'a'} x @returns {number} */\n  m(x) { return 1; }\n}\n`, ['C: hands back differently', 'C#m: cannot stand in']],
+    [`export class C {\n  /** @param {string} x */\n  constructor(x) { this.x = x; }\n}\n`, `export class C {\n  /** @param {string} [x] */\n  constructor(x = 'a') { this.x = x; }\n}\n`, []],
+    [`/**\n * @typedef {Object} H\n * @property {(s: string) => number} m\n */\n${fn(['{string} x'], 'H', 'return { m: () => 1 };')}`, `/**\n * @typedef {Object} H\n * @property {(s: string | number) => number} m\n */\n${fn(['{string} x'], 'H', 'return { m: () => 1 };')}`, []],
   ];
   for (const [b, a, want] of cases) assert.deepEqual(changes(b, a), want, a);
+  // a member of an accepted object dropped: a change to what is already offered (a caller's object written with it is
+  // refused), so it tells; the same in a kind used only as input, and in a class's method
+  assert.deepEqual(changes(fn(['{{a: string, b: number}} x'], 'number'), fn(['{{a: string}} x'], 'number')), ['f: no longer takes a member']);
+  const KIND = (m) => `/** @typedef {{ a: string${m} }} In */\n${fn(['{In} x'], 'number')}`;
+  assert.ok(changes(KIND(', b: number'), KIND('')).includes('In: no longer takes a member'), changes(KIND(', b: number'), KIND('')).join('; '));
+  assert.deepEqual(changes(`export class C {\n  /** @param {{a: string, b: number}} o @returns {number} */\n  m(o) { return 1; }\n}\n`, `export class C {\n  /** @param {{a: string}} o @returns {number} */\n  m(o) { return 1; }\n}\n`), ['C: hands back differently', 'C#m: no longer takes a member']);
 });
 
 test('only a stated type or a bound tells: errors, channels, arguments written into and a constant\'s value tell no one', () => {
@@ -141,11 +148,10 @@ export function f(box) { ${body} return /** @type {any} */ (box.n); }
   assert.deepEqual(changes(p(''), p('', 'number', '0 to 9', 6)), []);
   assert.deepEqual(worked(p(''), p("if (box.n < 0) throw new RangeError('n'); console.error('f'); box.n += 1;")),
     ['f: errors that can leave it', 'f: arguments written into', 'f: channels, settings and files']);
-  // a stated type, a bound and a new type error still tell
+  // a stated type and a bound still tell; a new type error in its code is its implementation, and tells no one
   assert.deepEqual(changes(p(''), p('', 'string')), ['f: hands back differently']);
   assert.deepEqual(changes(p(''), p('', 'number', '0 to 8')), ['f: bound changed']);
-  assert.deepEqual(changes(p(''), p("const s = /** @type {string} */ (1);")), ['f: type error in its code']);
-  // while the same type error stands, a change to its code changes no stated type
+  assert.deepEqual(changes(p(''), p("const s = /** @type {string} */ (1);")), []);
   assert.deepEqual(changes(p("const s = /** @type {string} */ (1);"), p("const s = /** @type {string} */ (1); box.n += 1;")), []);
 });
 

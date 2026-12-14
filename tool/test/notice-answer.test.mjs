@@ -15,13 +15,12 @@ import { test } from 'node:test';
 import { block } from '../lib/github.mjs';
 import { notifyCmd, notifySweepCmd } from '../lib/notify.mjs';
 import { CHECK_SAID, answerBudget, checkSaid, linkModules, sweepLockFile } from '../lib/noticeanswer.mjs';
-import { noticeOrphans } from '../lib/noticemigrate.mjs';
 import { recordStore } from '../lib/recordstore.mjs';
 import { JOB_MARK } from '../lib/round.mjs';
 import { TEST_MARK, noticeAfterTests, recordStands } from '../lib/testrecord.mjs';
 import { recordsOf } from '../lib/testrun.mjs';
 import { runModules } from '../lib/scope.mjs';
-import { finishedCmd, nextJob, open, roundDoneCmd, roundOpenCmd } from '../lib/commands.mjs';
+import { finishedCmd, merge, nextJob, open, roundDoneCmd, roundOpenCmd } from '../lib/commands.mjs';
 import { Fail, git, sleep } from '../lib/util.mjs';
 import { buildPlan, buildStates } from '../../service/src/views.mjs';
 import { commit, config, converted, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
@@ -140,13 +139,13 @@ test('notify <pr> runs no test for a told module with no open job: it waits untr
   assert.deepEqual(ran, []);
   assert.doesNotMatch(text(p), /related tests of told modules/);
   assert.equal(worktrees(p), 1);
-  // each told module's set is in the store, and its waiting-work entry names it, marked untried
-  assert.deepEqual([...new Set(posted(p.svc, 'notice.reasons').map((b) => b.module))].sort(), ['audit', 'orders', 'report']);
-  assert.deepEqual(waiting(p).map((w) => [w.module, w.from, w.merged, w.store, w.untried]).sort(), [['audit', 'dates', 7, true, true], ['orders', 'dates', 7, true, true], ['report', 'dates', 7, true, true]]);
-  // nothing that gives a module work: no notice.arrived, no answer; the merge's fan-out is closed
+  // each told module's waiting-work entry names the notice, its items and its line, marked untried
+  assert.deepEqual(waiting(p).map((w) => [w.module, w.from, w.merged, w.items, w.untried]).sort(), [['audit', 'dates', 7, ['Day', 'parseDay'], true], ['orders', 'dates', 7, ['Day', 'parseDay'], true], ['report', 'dates', 7, ['Day', 'formatDay'], true]]);
+  assert.ok(waiting(p).every((w) => /^dates /.test(w.line)), JSON.stringify(waiting(p).map((w) => w.line)));
+  // nothing that gives a module work: no notice.arrived, no answer; no reasons and no notify.done are sent
   assert.deepEqual(posted(p.svc, 'notice.arrived'), []);
   assert.deepEqual(posted(p.svc, 'notice.answered'), []);
-  assert.equal(posted(p.svc, 'notify.done').length, 1);
+  assert.deepEqual(p.svc.posted.filter((e) => ['notice.reasons', 'notify.done'].includes(e.kind)), []);
   for (const m of ['orders', 'report', 'audit']) assert.equal(stateOf(p, m).build_state, 'settled');
   // what ARCH does next is the run's last line
   assert.match(text(p), /waiting work: orders \(notice from dates\), report \(notice from dates\), audit \(notice from dates\); each waits to be tried/);
@@ -194,8 +193,6 @@ test('notify --sweep answers a passing module, takes its entry out, and a second
   assert.deepEqual(posted(p.svc, 'notice.answered'), [{ pr: 7, provider: 'dates', module: 'orders', commit: T, files: ['test/orders/index.test.mjs'], passed: true, count: 1 }]);
   assert.match(text(p), /2 node_modules folder\(s\) linked in/);
   assert.match(text(p), /waiting work: orders answered in the store the notice from dates \(pull request 7\): its 1 related test file\(s\) passed on [0-9a-f]{10}; no job/);
-  assert.deepEqual(p.svc.s.notice_answered['7:dates:orders'].commit, T);
-  assert.equal(p.svc.s.notice_reasons['7:dates:orders'], undefined, 'the answered set is retired and leaves the index');
   assert.equal(stateOf(p, 'orders').build_state, 'settled');
   // report's test fails and audit's cannot run (a missing dependency): each is told the store, marked failed at T, and has work
   assert.deepEqual(posted(p.svc, 'notice.arrived').map((b) => [b.module, b.provider, b.pr]).sort(), [['audit', 'dates', 7], ['report', 'dates', 7]]);
@@ -226,10 +223,6 @@ test('notify --sweep answers a passing module, takes its entry out, and a second
   assert.match(next, /^work: notice from dates \(pull request 7\)$/m);
   assert.match(next, /^kind: told$/m);
   assert.doesNotMatch(said(p, roundDoneCmd), /wait to be tried/);
-  // notify 7 run again leaves a failed entry failed (the same set), and orders answered
-  assert.equal(notifyCmd(p.ctx, 7), 0);
-  assert.match(text(p), /orders answered the notice from dates \(pull request 7\) already, in the store/);
-  assert.deepEqual([untriedOf(p), failedOf(p)], [[], ['audit', 'report']]);
 });
 
 test('notify --sweep runs a module\'s related tests once for its waiting notices from several merges; a later notice of a failed module joins it untested', () => {
@@ -367,71 +360,35 @@ test('the time for the pass: once it has run out, the modules left wait untried,
   } finally { if (was === undefined) delete process.env.P4_ANSWER_BUDGET_MS; else process.env.P4_ANSWER_BUDGET_MS = was; }
 });
 
-test('a waiting notice whose reasons the store does not give is tried by the module\'s whole tests, once for all its notices; a pass answers them', () => {
-  // every run passes here; what ran is kept
+test('a waiting notice of before 14 Dec 2026, naming no items, is tried by the tests that touch any use of its provider', () => {
   const ran = [];
   const passing = (root, scope) => scope.modules.map((m) => { ran.push([m.name, m.files.slice().sort()]); return { name: m.name, ok: true, passed: m.files.length, check: { code: 0 } }; });
-  const WHOLE = ['test/orders/index.test.mjs', 'test/orders/other.test.mjs'];
-  // (a) the entry names another set than the store holds: orders' whole tests run, pass, and answer it; no told job
   const p = withRound(product({ runner: passing }));
   assert.equal(notifyCmd(p.ctx, 7), 0);
-  recordStore(p.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.map((w) => (w.module === 'orders' ? { ...w, digest: 'e'.repeat(64) } : w)) }));
+  // orders' entry as the store form before left it: a pointer to a reasons set, no items
+  recordStore(p.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.map((w) => (w.module === 'orders' ? { module: 'orders', kind: 'notice', from: 'dates', merged: 7, store: true, reasons: 2, digest: 'e'.repeat(64), untried: true } : w)) }));
   p.out.length = 0;
   assert.equal(notifySweepCmd(p.ctx), 0);
-  assert.deepEqual(ran.find((r) => r[0] === 'orders'), ['orders', WHOLE]);
-  // (d) report and audit, their reasons read: their related tests alone, as before
-  assert.deepEqual(ran.filter((r) => r[0] !== 'orders').map((r) => r[1].length), [1, 1]);
-  assert.match(text(p), /waiting work: orders answered in the store the notice from dates \(pull request 7\): its whole tests, 2 file\(s\), passed on [0-9a-f]{10}: the reasons of the notice from dates \(pull request 7\) could not be read from the store \(the store holds another set than the entry names\); no job/);
-  assert.match(text(p), /waiting work: report answered in the store the notice from dates \(pull request 7\): its 1 related test file\(s\) passed/);
-  assert.deepEqual(posted(p.svc, 'notice.answered').find((b) => b.module === 'orders').files.slice().sort(), WHOLE);
+  assert.deepEqual(ran.find((r) => r[0] === 'orders'), ['orders', ['test/orders/index.test.mjs']]);
   assert.deepEqual(waiting(p), []);
-  assert.deepEqual(posted(p.svc, 'notice.arrived'), []);
-  assert.equal(stateOf(p, 'orders').build_state, 'settled');
   assert.match(text(p), /notify --sweep: 3 module\(s\) tried: 3 answered in the store, 0 failed/);
-  assert.match(said(p, nextJob), /none ready/);
-  // (c) one notice read and one the store holds no set of (an old one): one whole run answers both
-  const m = product({ runner: passing });
-  assert.equal(notifyCmd(m.ctx, 7), 0);
-  send(m.svc, 'job.opened', { pr: 5, module: 'dates' });
-  send(m.svc, 'job.merged', { pr: 5 });
-  recordStore(m.ctx).update('waiting-work', (had) => ({ ...had, work: [...had.work.filter((w) => w.module === 'orders'), { module: 'orders', kind: 'notice', from: 'dates', merged: 5, store: true, reasons: 2, digest: 'f'.repeat(64) }] }));
-  ran.length = 0;
-  m.out.length = 0;
-  assert.equal(notifySweepCmd(m.ctx), 0);
-  assert.deepEqual(ran, [['orders', WHOLE]], 'one run, the whole module');
-  assert.deepEqual(posted(m.svc, 'notice.answered').map((b) => [b.pr, b.module, b.files.length]).sort(), [[5, 'orders', 2], [7, 'orders', 2]]);
-  assert.match(text(m), /orders answered in the store the notice from dates \(pull request 7\), notice from dates \(pull request 5\): its whole tests, 2 file\(s\), passed on [0-9a-f]{10}: the reasons of the notice from dates \(pull request 5\) could not be read from the store \(the store holds none\); no job/);
-  assert.deepEqual(waiting(m), []);
-  assert.deepEqual(posted(m.svc, 'notice.arrived'), []);
-  // (b) the whole tests fail (orders' other test file throws): failed as any failure, the store told, a told job to come
-  const f = withRound(product());
-  assert.equal(notifyCmd(f.ctx, 7), 0);
-  recordStore(f.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.filter((w) => w.module === 'orders').map((w) => ({ ...w, digest: 'e'.repeat(64) })) }));
-  f.out.length = 0;
-  assert.equal(notifySweepCmd(f.ctx), 0);
-  assert.match(text(f), /orders: its 2 related test file\(s\) failed on [0-9a-f]{10}: 1 failed \(exit 1\) \(its whole tests ran: the reasons of the notice from dates \(pull request 7\) could not be read from the store \(the store holds another set than the entry names\)\); the notice from dates \(pull request 7\) failed: its told job answers them/);
-  assert.deepEqual(posted(f.svc, 'notice.answered'), []);
-  assert.deepEqual(posted(f.svc, 'notice.arrived').map((b) => b.module), ['orders']);
-  assert.deepEqual([untriedOf(f), failedOf(f)], [[], ['orders']]);
-  assert.match(said(f, nextJob), /^module: orders$/m);
 });
 
-test('the pass also tries, once, the waiting notices from before this form; one the store holds answered is taken out with nothing run', () => {
+test('the pass also tries, once, the waiting notices from before this form', () => {
   const p = product();
   assert.equal(notifyCmd(p.ctx, 7), 0);
   // as an earlier tool left them: not marked, their modules told (notice.arrived) and so with work already
   recordStore(p.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.map(({ untried, ...w }) => w) }));
   for (const m of ['orders', 'report', 'audit']) send(p.svc, 'notice.arrived', { module: m, provider: 'dates', pr: 7, items: ['parseDay'], places: [] });
-  send(p.svc, 'notice.answered', { pr: 7, provider: 'dates', module: 'audit', commit: 'a'.repeat(40), files: [], passed: true, count: 0 });
   const arrived = posted(p.svc, 'notice.arrived').length;
   p.out.length = 0;
   assert.equal(notifySweepCmd(p.ctx), 0);
-  // orders' tests pass: answered, its entry taken out; audit's taken out with nothing run; report's fails and is marked,
-  // with no second notice.arrived (the store was told when it arrived)
+  // orders' tests pass: answered, its entry taken out; report's fails and audit's cannot run: each marked, with no second
+  // notice.arrived (the store was told when it arrived)
   assert.deepEqual(posted(p.svc, 'notice.answered').at(-1), { pr: 7, provider: 'dates', module: 'orders', commit: tranche(p), files: ['test/orders/index.test.mjs'], passed: true, count: 1 });
-  assert.deepEqual(waiting(p).map((w) => [w.module, !!w.failed]), [['report', true]]);
+  assert.deepEqual(waiting(p).map((w) => [w.module, !!w.failed]), [['report', true], ['audit', true]]);
   assert.equal(posted(p.svc, 'notice.arrived').length, arrived);
-  assert.match(text(p), /notify --sweep: 3 module\(s\) tried: 2 answered in the store, 1 failed/);
+  assert.match(text(p), /notify --sweep: 3 module\(s\) tried: 1 answered in the store, 2 failed/);
   assert.equal(worktrees(p), 1);
 });
 
@@ -631,11 +588,11 @@ test('an ordinary job opened on a module with notices that wait untried carries 
   assert.equal(open(p.ctx, { _: [], module: 'orders' }), 0);
   git(['checkout', '-q', 'main'], { cwd: p.root });
   const job = p.gh.s.prs.find((x) => x.head.ref === 'job/orders.2');
-  // the job carries the notice: its block names the set, and the store holds the job as its carrier
+  // the job carries the notice: its block names it with its items, and the store holds the job as its carrier
   const { jobBlock } = recordsOf(p.ctx, job.number);
-  assert.deepEqual(jobBlock.notices.map((x) => [x.from, x.merged, x.store]), [['dates', 7, true]]);
+  assert.deepEqual(jobBlock.notices.map((x) => [x.from, x.merged, x.items]), [['dates', 7, ['Day', 'parseDay']]]);
   assert.equal(jobBlock.kind, 'ordinary');
-  assert.deepEqual(carried(p).map((b) => [b.job, b.module, b.notices]), [[job.number, 'orders', [{ from: 'dates', merged: 7 }]]]);
+  assert.deepEqual(carried(p).map((b) => [b.job, b.module, b.notices]), [[job.number, 'orders', [{ from: 'dates', merged: 7, items: ['Day', 'parseDay'], line: 'dates Day: bound changed; dates parseDay: bound changed' }]]]);
   // the store is told the notice arrived, before the opening: the job's row holds no notice time
   assert.deepEqual(posted(p.svc, 'notice.arrived').map((b) => [b.module, b.provider, b.pr]), [['orders', 'dates', 7]]);
   assert.equal(p.svc.s.jobs[String(job.number)].notice_at, null);
@@ -654,24 +611,6 @@ test('linkModules links each node_modules folder of the checkout where the workt
   const dir = makeRepo({ 'a/x.txt': 'x\n', 'b/y.txt': 'y\n' });
   mkdirSync(join(dir, 'b/node_modules'), { recursive: true });
   assert.deepEqual(linkModules(root, dir).sort(), ['a/node_modules', 'node_modules']);
-});
-
-test('notice orphans lists the sets nothing names, and with --clear the store retires them', () => {
-  const p = product({ runner: () => { throw new Error('not now'); } });
-  assert.equal(notifyCmd(p.ctx, 7), 0);
-  // a hand write of the waiting work that tells the store nothing: audit's set is named by nothing; orders' is answered
-  recordStore(p.ctx).update('waiting-work', (had) => ({ ...had, work: had.work.filter((w) => w.module === 'report') }));
-  send(p.svc, 'notice.answered', { pr: 7, provider: 'dates', module: 'orders', commit: 'a'.repeat(40), files: [], passed: true, count: 0 });
-  assert.ok(p.svc.s.notice_reasons['7:dates:orders'] === undefined, 'an answered set leaves the index');
-  p.out.length = 0;
-  assert.equal(noticeOrphans(p.ctx, {}), 0);
-  assert.match(text(p), /notice orphans: 2 set\(s\) in the store's index; 1 named by nothing/);
-  assert.match(text(p), /the reasons from dates to audit \(pull request 7\): \d+ reason\(s\)/);
-  assert.deepEqual(posted(p.svc, 'notice.cleared'), [], 'only listed');
-  assert.equal(noticeOrphans(p.ctx, { clear: true }), 0);
-  assert.deepEqual(posted(p.svc, 'notice.cleared'), [{ module: 'audit', notices: [{ from: 'dates', merged: 7 }] }]);
-  assert.equal(p.svc.s.notice_reasons['7:dates:audit'], undefined, 'retired, and gone from the index');
-  assert.ok(p.svc.s.notice_reasons['7:dates:report'], 'a set a waiting entry names stays');
 });
 
 // A notice that reaches a ready job (the owner's decision of 12 Dec 2026, option B; process/research/ready-job-notices-12dec.md).
@@ -699,56 +638,47 @@ function withJob({ ready = true, kind = 'ordinary', runner = checked } = {}) {
 }
 const jobRow = (p) => p.svc.call(null, '/p/proddy/job-notices?pr=20');
 
-test('a notice that reaches a ready job: its related tests pass on its head merged with the tip, and it is answered in the store, the job not told', () => {
+/** The merge's notice, then a pass of `notify --sweep`, which tries the ready job's head: its printout. */
+const mergedThenSwept = (p) => {
+  assert.equal(notifyCmd(p.ctx, 7), 0);
+  // the merge runs no test and carries nothing to a ready job: its notice waits to be tried, and the job does not merge meanwhile
+  assert.deepEqual(posted(p.svc, 'notice.answered'), []);
+  assert.deepEqual(carried(p), []);
+  assert.ok(untriedOf(p).includes('orders'));
+  p.out.length = 0;
+  assert.equal(notifySweepCmd(p.ctx), 0);
+  return text(p);
+};
+
+test('a notice that reaches a ready job: the merge runs no test; the sweep runs its related tests on its head merged with the tip, and a pass answers it in the store, the job not told', () => {
   const p = withJob();
   assert.equal(stateOf(p, 'orders').build_state, 'ready-to-merge');
-  assert.equal(notifyCmd(p.ctx, 7), 0);
-  // answered at the job's head, a commit GitHub holds; the related test alone ran, in a worktree of the merged commit
-  assert.deepEqual(posted(p.svc, 'notice.answered'), [{ pr: 7, provider: 'dates', module: 'orders', commit: p.head, files: ['test/orders/index.test.mjs'], passed: true, count: 1 }]);
-  assert.match(text(p), new RegExp(`orders \\(pull request 20, ready\\): the notice from dates \\(pull request 7\\) answered in the store by its 1 related test file\\(s\\), which passed on its head ${p.head.slice(0, 10)} merged with ${tranche(p).slice(0, 10)}; the job is not told and stays ready`));
-  // not carried: no notice.carried, no set, no notice.arrived and no waiting entry for orders
+  const said = mergedThenSwept(p);
+  assert.deepEqual(posted(p.svc, 'notice.answered').find((b) => b.module === 'orders'), { pr: 7, provider: 'dates', module: 'orders', commit: p.head, files: ['test/orders/index.test.mjs'], passed: true, count: 1 });
+  assert.match(said, new RegExp(`orders \\(pull request 20, ready\\): the notice from dates \\(pull request 7\\) answered in the store by its 1 related test file\\(s\\), which passed on its head ${p.head.slice(0, 10)} merged with ${tranche(p).slice(0, 10)}; the job is not told and stays ready`));
   assert.deepEqual(carried(p), []);
-  assert.ok(!posted(p.svc, 'notice.reasons').some((b) => b.module === 'orders'));
-  assert.deepEqual(posted(p.svc, 'notice.arrived'), []);
-  assert.deepEqual(untriedOf(p), ['audit', 'report']);
-  // the job's count and the store's notice time did not move: it stays ready, and merge's check does not trip
+  assert.ok(!posted(p.svc, 'notice.arrived').some((b) => b.module === 'orders'));
+  assert.ok(!waiting(p).some((w) => w.module === 'orders'));
   assert.deepEqual([jobRow(p).notice_seq, jobRow(p).notices], [0, []]);
-  assert.equal(p.svc.s.jobs['20'].notice_at, null);
   assert.equal(stateOf(p, 'orders').build_state, 'ready-to-merge');
   const { jobBlock, jobRecord, record } = recordsOf(p.ctx, 20);
   assert.equal(noticeAfterTests(record.data, jobBlock, jobRecord), false);
   assert.equal(recordStands(record.data, p.head, jobBlock, { jobRecord }).ok, true);
-  assert.equal(worktrees(p), 1, 'the worktree of the merged commit is removed');
-  // a run again: answered already, nothing run, nothing more sent for orders
-  p.out.length = 0;
-  assert.equal(notifyCmd(p.ctx, 7), 0);
-  assert.match(text(p), /orders answered the notice from dates \(pull request 7\) already, in the store/);
-  assert.equal(posted(p.svc, 'notice.answered').length, 1);
-  assert.deepEqual(carried(p), []);
-  assert.deepEqual(posted(p.svc, 'notice.arrived').map((b) => b.module).filter((m) => m === 'orders'), []);
-  assert.equal(jobRow(p).notice_seq, 0);
+  assert.equal(worktrees(p), 1, 'the worktrees are removed');
 });
 
-test('a ready job whose related tests fail on the merged code, or whose head does not merge with the tip, is told as before', () => {
+test('a ready job whose related tests fail on the merged code, or whose head does not merge with the tip, is told by the sweep', () => {
   const failing = (root, scope, o) => (scope.modules[0].name === 'orders' ? [{ name: 'orders', ok: false, check: { code: 0 }, failed: 1, code: 1 }] : checked(root, scope, o));
   const p = withJob({ runner: failing });
-  assert.equal(notifyCmd(p.ctx, 7), 0);
-  assert.deepEqual(posted(p.svc, 'notice.answered'), []);
-  assert.match(text(p), /orders \(pull request 20, ready\): its 1 related test file\(s\) failed on its head [0-9a-f]{10} merged with [0-9a-f]{10}: 1 failed \(exit 1\); the job is told of the notice from dates \(pull request 7\)/);
-  assert.deepEqual(carried(p), [{ job: 20, module: 'orders', notices: [{ from: 'dates', merged: 7 }], seq: 1 }]);
-  assert.match(text(p), /message the job of orders \(pull request 20\): a notice from dates reached it; its reasons are in the store \(notice 1\)/);
-  assert.deepEqual(posted(p.svc, 'notice.arrived').map((b) => b.module), ['orders'], 'the job is told; the two with no job wait untried');
-  assert.deepEqual(untriedOf(p), ['audit', 'report']);
+  const said = mergedThenSwept(p);
+  assert.match(said, /orders \(pull request 20, ready\): its 1 related test file\(s\) failed on its head [0-9a-f]{10} merged with [0-9a-f]{10}: 1 failed \(exit 1\); the job is told/);
+  assert.deepEqual(carried(p), [{ job: 20, module: 'orders', notices: [{ from: 'dates', merged: 7, items: ['Day', 'parseDay'], line: 'dates Day: bound changed; dates parseDay: bound changed' }], seq: 1 }]);
+  assert.match(said, /message the job of orders \(pull request 20\): a notice from dates reached it \(notice 1\): dates Day: bound changed; dates parseDay: bound changed/);
+  assert.ok(posted(p.svc, 'notice.arrived').some((b) => b.module === 'orders'));
+  assert.ok(!waiting(p).some((w) => w.module === 'orders'));
   assert.equal(jobRow(p).notice_seq, 1);
-  assert.ok(p.svc.s.jobs['20'].notice_at);
   const { jobBlock, jobRecord, record } = recordsOf(p.ctx, 20);
   assert.equal(noticeAfterTests(record.data, jobBlock, jobRecord), true, 'its pass no longer stands');
-  assert.equal(worktrees(p), 1);
-  // a check that did not exit 0 is said as what it did, with the last line it said: not always a disagreement
-  const stopped = (root, scope, o) => (scope.modules[0].name === 'orders' ? [{ name: 'orders', ok: false, check: { code: 2, out: 'reading\nrefused: no such module: orders\n' }, failed: 0, code: 0 }] : checked(root, scope, o));
-  const c = withJob({ runner: stopped });
-  assert.equal(notifyCmd(c.ctx, 7), 0);
-  assert.match(text(c), /orders \(pull request 20, ready\): its 1 related test file\(s\) failed on its head [0-9a-f]{10} merged with [0-9a-f]{10}: its check exited 2: refused: no such module: orders; the job is told/);
   assert.equal(checkSaid({ code: 1, out: 'Check of orders: 1 disagreement(s)\n  src/a.mjs:3 kind: text\n\n' }), 'its check exited 1: src/a.mjs:3 kind: text');
   assert.equal(checkSaid({ code: null, out: '' }), 'its check did not exit, saying nothing');
   assert.equal(checkSaid({ code: 134 }), 'its check exited 134, saying nothing');
@@ -763,54 +693,62 @@ test('a ready job whose related tests fail on the merged code, or whose head doe
   q.gh.s.comments.find((c) => c.on === 20 && c.body.includes(TEST_MARK)).body = block(TEST_MARK, { commit: head, notice_seq: 0, scope: 'whole module', modules: ['orders'], files: [], passed: 1, failed: 0, result: 'pass', fails_total: 0, written: '2026-11-20T09:30Z' }, '');
   send(q.svc, 'job.head', { pr: 20, head });
   send(q.svc, 'job.tests', { pr: 20, passed: true, commit: head });
-  assert.equal(stateOf(q, 'orders').build_state, 'ready-to-merge');
-  assert.equal(notifyCmd(q.ctx, 7), 0);
-  assert.match(text(q), /orders \(pull request 20, ready\): its head [0-9a-f]{10} does not merge cleanly into tranche at [0-9a-f]{10}; the job is told/);
+  assert.match(mergedThenSwept(q), /orders \(pull request 20, ready\): its head [0-9a-f]{10} does not merge cleanly into tranche at [0-9a-f]{10}; the job is told/);
   assert.deepEqual(carried(q).map((b) => [b.job, b.seq]), [[20, 1]]);
-  assert.equal(worktrees(q), 1);
 });
 
-test('an open job that is not ready, a told job, and a job whose head moved while its tests ran are told as before', () => {
-  // still at work: a draft, the store's state in-progress; GitHub is not read for it before the carry, and no test runs for it
+test('an open job that is not ready is told by the merge; one ready in the store but not on GitHub, or a told job, or one whose head moved while its tests ran, by the sweep', () => {
   const ran = [];
   const watching = (root, scope, o) => { ran.push(scope.modules[0].name); return checked(root, scope, o); };
   const p = withJob({ ready: false, runner: watching });
   assert.equal(stateOf(p, 'orders').build_state, 'in-progress');
   assert.equal(notifyCmd(p.ctx, 7), 0);
-  assert.deepEqual(posted(p.svc, 'notice.answered'), []);
-  assert.deepEqual(carried(p), [{ job: 20, module: 'orders', notices: [{ from: 'dates', merged: 7 }], seq: 1 }]);
+  assert.deepEqual(carried(p), [{ job: 20, module: 'orders', notices: [{ from: 'dates', merged: 7, items: ['Day', 'parseDay'], line: 'dates Day: bound changed; dates parseDay: bound changed' }], seq: 1 }]);
   assert.ok(!ran.includes('orders'));
-  assert.doesNotMatch(text(p), /\(pull request 20, ready\)/);
-  // ready in the store, a draft on GitHub: told
   const d = withJob({ runner: watching });
   d.gh.getPR('o/product', 20).draft = true;
-  assert.equal(notifyCmd(d.ctx, 7), 0);
+  mergedThenSwept(d);
   assert.deepEqual(carried(d).map((b) => b.seq), [1]);
-  // ready, but its record is for another commit than its head: told
-  const r = withJob({ runner: watching });
-  r.gh.getPR('o/product', 20).head.sha = git(['rev-parse', 'HEAD'], { cwd: r.root });
-  assert.equal(notifyCmd(r.ctx, 7), 0);
-  assert.deepEqual(carried(r).map((b) => b.seq), [1]);
-  // a told job, ready: its own related tests answer its notices, so it is told
   const t = withJob({ kind: 'told', runner: watching });
-  assert.equal(notifyCmd(t.ctx, 7), 0);
-  assert.deepEqual(posted(t.svc, 'notice.answered'), []);
+  mergedThenSwept(t);
   assert.deepEqual(carried(t).map((b) => b.seq), [1]);
-  assert.ok(!ran.includes('orders'), 'no related test of orders ran for any of them');
-  // a job that took a new head while its related tests ran: the pass is not recorded, and it is told
+  assert.ok(!ran.includes('orders'), 'no related test of orders ran for either');
   let m;
   m = withJob({ runner: (root, scope, o) => { if (scope.modules[0].name === 'orders') m.gh.getPR('o/product', 20).head.sha = 'c'.repeat(40); return checked(root, scope, o); } });
-  assert.equal(notifyCmd(m.ctx, 7), 0);
-  assert.deepEqual(posted(m.svc, 'notice.answered'), []);
-  assert.match(text(m), /orders \(pull request 20\): its job did not stay ready at [0-9a-f]{10} while its related tests ran; the job is told/);
+  assert.match(mergedThenSwept(m), /orders \(pull request 20\): its job did not stay ready at [0-9a-f]{10} while its related tests ran; the job is told/);
+  assert.ok(!posted(m.svc, 'notice.answered').some((b) => b.module === 'orders'));
   assert.deepEqual(carried(m).map((b) => b.seq), [1]);
 });
 
-test('the time for answering spent: a ready job is told as before', () => {
+test('the time for the pass spent: a ready job\'s notice waits for the next pass, and its job does not merge meanwhile', () => {
   const p = withJob();
   p.ctx.answerBudgetMs = 0;
+  mergedThenSwept(p);
+  assert.deepEqual(carried(p), []);
+  assert.ok(untriedOf(p).includes('orders'));
+});
+
+test('a ready job whose notice waits to be tried does not merge until the sweep has tried it', () => {
+  const p = withJob();
   assert.equal(notifyCmd(p.ctx, 7), 0);
-  assert.deepEqual(posted(p.svc, 'notice.answered'), []);
-  assert.deepEqual(carried(p).map((b) => [b.job, b.seq]), [[20, 1]]);
-  assert.match(text(p), /orders \(pull request 20, ready\): the time for answering ran out; the job is told/);
+  p.out.length = 0;
+  assert.equal(merge(p.ctx, 20), 0);
+  assert.match(text(p), /pull request 20 not merged: the notice from dates \(pull request 7\) waits to be tried on its head: run p4 notify --sweep, then merge 20 again/);
+  assert.equal(p.gh.s.calls.filter((c) => c[0] === 'merge').length, 0);
+});
+
+test('merge run again on a merged pull request whose notice the store holds unwritten works the notice out and writes it, once', () => {
+  const p = product();
+  send(p.svc, 'job.opened', { pr: 7, module: 'dates' });
+  send(p.svc, 'job.mergedby', { pr: 7, by: 'ARCH1' });
+  send(p.svc, 'job.merged', { pr: 7 });
+  assert.equal(p.svc.call(null, '/p/proddy/job-notices?pr=7').notice_unwritten, true);
+  assert.equal(merge(p.ctx, 7), 0);
+  assert.match(text(p), /the notice of pull request 7 is not written: it is worked out and written now[\s\S]*Notice for a change to dates/);
+  assert.deepEqual(untriedOf(p), ['audit', 'orders', 'report']);
+  assert.equal(p.svc.call(null, '/p/proddy/job-notices?pr=7').notice_unwritten, undefined);
+  // once written, a run again only records the merge's facts
+  p.out.length = 0;
+  assert.equal(merge(p.ctx, 7), 0);
+  assert.doesNotMatch(text(p), /Notice for a change/);
 });

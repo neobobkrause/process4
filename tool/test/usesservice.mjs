@@ -2,21 +2,21 @@
 // already is a duplicate: reducer.mjs repeated), and the targeted uses index kept by the service's own table code
 // (service/src/usestable.mjs) over node:sqlite, so the follow-up the object makes to a uses message (a change set checked and
 // made current by its own `uses.current`, the sets no longer live gone from the tables) runs the very code the worker runs.
-// /records, /uses, /uses/rows, /uses/module, /uses/drop-unnamed, /iface and /notice/reasons are answered as the worker answers them, so the tool is
+// /records, /uses, /uses/rows, /uses/module, /uses/drop-unnamed, and /iface are answered as the worker answers them, so the tool is
 // tested against the real store semantics. `log` is the messages taken, kept for the tests' eyes (the object keeps none).
 import { DatabaseSync } from 'node:sqlite';
 import { initial, apply, repeated, validate, usesTouched } from '../../service/src/reducer.mjs';
 import { USES_CAPS, buildStates, usesIndex } from '../../service/src/views.mjs';
 import { USES_FORM_VERSION, usesFollow, usesMetaSet, usesModuleQuery, usesRowsQuery, usesTableApply, usesTableInit, usesUnnamedStep } from '../../service/src/usestable.mjs';
 import { IFACE_RECORDS, ifaceQuery, ifaceTake } from '../../service/src/iface.mjs';
-import { NOTICE_TEXT, jobNoticesQuery, reasonsFollow, reasonsQuery, reasonsTake, reasonsTouched } from '../../service/src/noticereasons.mjs';
+import { jobNoticesQuery } from '../../service/src/noticereasons.mjs';
 
 const AT = '2026-12-06T00:00:00Z';
 
 export function memoryStore({ product = 'proddy' } = {}) {
   const db = new DatabaseSync(':memory:');
   const q = (text, ...params) => db.prepare(text).all(...params);
-  usesTableInit(q); q(NOTICE_TEXT); q(IFACE_RECORDS);
+  usesTableInit(q); q(IFACE_RECORDS);
   q('CREATE TABLE records (key TEXT PRIMARY KEY, data TEXT, seq INTEGER)');
   usesMetaSet(q, { form: USES_FORM_VERSION, seq: 0, rebuilding: false });
   const st = { s: initial() };
@@ -27,15 +27,12 @@ export function memoryStore({ product = 'proddy' } = {}) {
   const o = { down: false, noUses: false, refuse: false, noCaps: false, noNarrow: false, answered: false };
   const fail = (status, msg) => { const e = new Error(`the state service answered ${status}: ${msg}`); e.status = status; throw e; };
   // as the worker's take/own: the fold, the tables (unless rebuilding), then a uses event's follow-up for each module it touches
-  // (a set's part its own; a branch's merge or close, or a notify.done, every module with a set it changes)
+  // (a set's part its own; a branch's merge or close, every module with a set it changes)
   const take = (ev, plan = null) => {
     const touched = usesTouched(st.s, ev);
-    const reasons = reasonsTouched(st.s, ev);
     apply(st.s, ev);
     taken.push({ seq: ev.seq, key: ev.key, kind: ev.kind, actor: ev.actor, body: JSON.stringify(ev.body) });
     if (ev.kind === 'iface.record') ifaceTake(q, st.s, ev.body);
-    if (ev.kind === 'notice.reasons') reasonsTake(q, st.s, ev.body);
-    if (reasons) reasonsFollow(q, st.s, reasons);
     usesTableApply(q, st.s, ev, plan, touched);
     if (ev.kind !== 'uses.current') for (const m of touched) usesFollow(q, st.s, m, { append: own });
   };
@@ -55,7 +52,6 @@ export function memoryStore({ product = 'proddy' } = {}) {
       if (body.kind === 'uses.current') fail(403, 'uses.current is written by the object itself');
       const rec = body.kind === 'record.put' ? q('SELECT data, seq FROM records WHERE key = ?', body.body.key)[0] : null;
       if (repeated(st.s, { key: body.key, kind: body.kind, actor: null, body: body.body }, { record: rec?.data })) {
-        if (body.kind === 'notice.reasons') reasonsTake(q, st.s, body.body);
         if (body.kind === 'iface.record') ifaceTake(q, st.s, body.body);
         return { seq: rec ? rec.seq : st.s.seq, duplicate: true };
       }
@@ -77,12 +73,6 @@ export function memoryStore({ product = 'proddy' } = {}) {
     }
     // an interface record (service/src/iface.mjs), as the worker answers it
     if (method === 'GET' && route === '/iface') { reads.push(`${method} ${route}${url.search}`); if (o.noIface) fail(404, 'no GET /iface'); return ifaceQuery(q, st.s, p); }
-    // a notice's full reasons (service/src/noticereasons.mjs), as the worker answers them
-    if (method === 'GET' && route === '/notice/reasons') {
-      reads.push(`${method} ${route}${url.search}`);
-      if (o.noCaps || o.noReasons) fail(404, `no ${method} ${route}`);
-      try { return reasonsQuery(q, st.s, p); } catch (e) { fail(e.status || 500, e.message); }
-    }
     // the store's count of a job's notices and the build states with each module's open job, as the worker answers them
     // (only where `answered`: otherwise the store answers neither, as before)
     if (method === 'GET' && route === '/job-notices' && o.answered) { reads.push(`${method} ${route}${url.search}`); try { return jobNoticesQuery(st.s, p); } catch (e) { fail(e.status || 500, e.message); } }
@@ -94,10 +84,8 @@ export function memoryStore({ product = 'proddy' } = {}) {
       if (method === 'GET' && route === '/uses') {
         // `rebuilding`: a store left in the middle of a uses rebuild by an older Worker, which says so until it ends
         const idx = o.rebuilding ? { seq: st.s.seq, modules: {}, pending: {}, migrated: st.s.uses_migrated ?? null, caps: { ...USES_CAPS }, rebuilding: { at: 0 } } : usesIndex(st.s);
-        if (o.noCaps) { const { caps, branch, past, stale, ...old } = idx; return old; }
+        if (o.noCaps) { const { caps, branch, stale, ...old } = idx; return old; }
         if (!o.answered) { const { notice_answered: _a, ...caps } = idx.caps; idx.caps = caps; }
-        // `noReasons`: a store from before a notice's reasons (its caps do not say notice_reasons): notify writes them on GitHub
-        if (o.noReasons) { const { notice_reasons: _n, ...caps } = idx.caps; return { ...idx, caps }; }
         // `noNarrow`: a store from before the narrow rows question (its caps do not say narrow_rows; it reads no `under`, `hands` or `cap`)
         if (o.noNarrow) { const { narrow_rows: _r, ...caps } = idx.caps; return { ...idx, caps }; }
         return idx;

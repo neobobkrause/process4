@@ -11,9 +11,11 @@
 // RETENTION is pruned to what those questions justify; everything else ages out of the projection:
 //   - why: each module's LATEST re-entry episode only, with its newest WHY_CAUSES_CAP causes (the rest counted);
 //   - moved: the current and the previous round's windows (HISTORY_ROUNDS), each its newest ROUND_MOVES_CAP moves (rest counted);
-//   - told: the merges of the current tranche, plus any whose fan-out is still owed, at most MERGES_CAP (the oldest age out).
+//   - told: the merges of the current tranche, at most MERGES_CAP (the oldest age out).
 // The authoritative event log is NEVER pruned: the window is derived, so a REDUCER_VERSION refold (and an --asof fold) rebuilds
 // the same projection from the log. It binds nothing and is a gate nowhere (rule 2): a bounded read.
+import { endedJob } from './reducer.mjs';
+
 const ms = (t) => Date.parse(t);
 
 export const HISTORY_ROUNDS = 2;
@@ -68,12 +70,12 @@ function windowOf(s, at) {
 }
 
 // A round boundary (reducer roundBoundary, before it routes the modules, so the boundary's own resolutions land in the new
-// round): open its window, keep the last HISTORY_ROUNDS; a new tranche ages out the merges of older ones (unless still owed).
+// round): open its window, keep the last HISTORY_ROUNDS; a new tranche ages out the merges of older ones.
 export function openRound(s, { tranche, round, since, at }) {
   const h = H(s);
   h.rounds.push({ tranche: tranche ?? null, round: round ?? null, since: since || at, at, moves: [], aged: 0 });
   if (h.rounds.length > HISTORY_ROUNDS) h.rounds.splice(0, h.rounds.length - HISTORY_ROUNDS);
-  for (const [k, m] of Object.entries(h.merges)) if (m.tranche !== (tranche ?? null) && !(s.notices_owed || {})[k]) delete h.merges[k];
+  for (const [k, m] of Object.entries(h.merges)) if (m.tranche !== (tranche ?? null)) delete h.merges[k];
 }
 
 // One routed transition (reducer routeStep, and module.declared's direct converted flips): record the move into the current round
@@ -110,7 +112,7 @@ export function recordMove(s, ev, module, kind, body, pr, from, to, pendingBefor
 export function recordMerge(s, j, at) {
   const h = H(s);
   const r = roundFace(s);
-  h.merges[String(j.pr)] = { pr: j.pr, module: j.module, kind: j.kind, at, tranche: r ? r.tranche : null, round: r ? r.round : null, told: {}, done_at: null };
+  h.merges[String(j.pr)] = { pr: j.pr, module: j.module, kind: j.kind, at, tranche: r ? r.tranche : null, round: r ? r.round : null, told: {} };
   const keys = Object.keys(h.merges);
   if (keys.length > MERGES_CAP) {
     for (const k of keys.sort((a, b) => ms(h.merges[a].at) - ms(h.merges[b].at)).slice(0, keys.length - MERGES_CAP)) delete h.merges[k];
@@ -124,7 +126,7 @@ export function recordTold(s, b, at, stateWhenTold, answered = null) {
   const h = H(s);
   const k = String(b.pr);
   if (!h.merges[k]) {
-    const j = s.jobs[k];
+    const j = s.jobs[k] || endedJob(s, k); // (a job whose row went at its end, as its module keeps it: reducer.mjs endJobRow)
     if (!j || j.state !== 'merged') return; // a notice naming no merge the store knows is not a fan-out
     recordMerge(s, j, j.merged_at || at);
   }
@@ -138,11 +140,6 @@ export function recordTold(s, b, at, stateWhenTold, answered = null) {
     return;
   }
   m.told[b.module] = { at, provider: b.provider ?? null, items: it.list, items_n: it.n, places: pl.list, places_n: pl.n, state: stateWhenTold ?? null, answered };
-}
-
-export function recordNotifyDone(s, pr, at) {
-  const m = H(s).merges[String(pr)];
-  if (m && !m.done_at) m.done_at = at;
 }
 
 // A user module's answer to every notice told to it before `at`: a pass, a nothing-to-change close, settling, superseded.
@@ -206,12 +203,11 @@ export function told(s, { pr = null } = {}) {
   if (!m) {
     const j = s.jobs[String(pr)];
     return { pr, found: false, job: j ? { module: j.module, state: j.state, merged_at: j.merged_at || null } : null,
-      why: j && j.state === 'merged' ? 'its merge is not in the window (it keeps the merges of the current tranche, and those still owed)' : j ? `pull request ${pr} has not merged (${j.state})` : `the store knows no pull request ${pr}` };
+      why: j && j.state === 'merged' ? 'its merge is not in the window (it keeps the merges of the current tranche)' : j ? `pull request ${pr} has not merged (${j.state})` : `the store knows no pull request ${pr}` };
   }
   const users = Object.entries(m.told).map(([module, t]) => ({ module, ...t }));
   return {
     pr: m.pr, found: true, module: m.module, kind: m.kind, at: m.at, tranche: m.tranche, round: m.round,
-    owed: !!(s.notices_owed || {})[String(m.pr)], done_at: m.done_at,
     told: users, answered: users.filter((u) => u.answered).length,
   };
 }

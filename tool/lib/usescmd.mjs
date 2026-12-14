@@ -328,7 +328,7 @@ function checkoutAtOf(root) {
  * checkout cannot have, or a store that cannot be read, stops the command: nothing else holds the uses data. Not recorded,
  * the command fails (decision 6); a re-run's parts collapse on their keys. Returns { merged, sent }.
  */
-export function sendMergedUses(ctx, { branch, pr, commit, head }, { did = null, readers = null } = {}) {
+export function sendMergedUses(ctx, { branch, pr, commit, head }, { did = null, readers = null, sides = null } = {}) {
   if (!storeMode(ctx)) return sendUsesMerged(ctx, { branch, pr, commit, head }, { did });
   const root = ctx.root;
   const cfg = loadConfig(root) || {};
@@ -349,10 +349,11 @@ export function sendMergedUses(ctx, { branch, pr, commit, head }, { did = null, 
   const tmp = mkdtempSync(join(tmpdir(), 'p4-uses-merged-'));
   const sent = [];
   try {
-    const headTree = loadTree(writeOut(root, commit, tmp));
+    // the product at the merge commit and at its first parent, written out once where the merge wrote them already (`sides`)
+    const headTree = loadTree(sides?.dirA ?? writeOut(root, commit, tmp));
     const was = parent.code === 0 ? parent.stdout.trim() : null;
     const wasCfg = was ? loadConfig(root, was) : null;
-    const baseTree = wasCfg && loadModules(root, wasCfg, was).length ? loadTree(writeOut(root, was, tmp)) : null;
+    const baseTree = wasCfg && loadModules(root, wasCfg, was).length ? loadTree(sides?.dirB ?? writeOut(root, was, tmp)) : null;
     const users = (names) => usesNaming(ctx, names, headTree.modules.map((m) => m.id), { current: true });
     const changed = was ? modulesToWrite(root, baseTree, headTree, was, commit, null, { own: () => null, users }) : new Set(headTree.modules.map((m) => m.id));
     const ids = headTree.modules.map((m) => m.id).filter((m) => stale.has(m) || (changed.has(m) && !onBranch.has(m)));

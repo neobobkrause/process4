@@ -14,9 +14,9 @@
 // from its base's rows and made current only where it matches its header (`usesSettle`, `usesSwitch`).
 //
 // Uses data out of GitHub, part 2 (PROCESS #74; reducer.mjs, its uses part): the tables also keep the rows of each module's set
-// on each branch and of the before and after sets of each merge until its notify is done, all under their own set ids. A set
+// on each branch, under their own set ids. A set
 // sent as a change is formed by copying its base's kept rows where the base stays live (the current set a branch's change is
-// formed from, or a merge's before or after set); otherwise — the branch's own earlier set, or a main-line base — the base's
+// formed from); otherwise — the branch's own earlier set, or a main-line base — the base's
 // rows are moved (usesSwitch). A merge that makes a branch set current only re-points `uses_current` (its rows stay under their set id),
 // and one that leaves a module none deletes its `uses_current` row. A module's rows are asked for by its current set, its set
 // on a branch, or a merge's before or after set (`usesModuleQuery`): whole, a page of rows, or only their identities. A log
@@ -29,8 +29,8 @@ export const USES_FORM_VERSION = 1;
 /** The bytes (of event bodies read, and of rows moved forming a changed set) one rebuild step takes on, one event at least. */
 export const USES_REBUILD_BUDGET = 8 * 1024 * 1024;
 export const USES_KINDS = new Set(['uses.set', 'uses.slice', 'uses.current']);
-/** The kinds the uses state follows (reducer.mjs applyUses): a set's parts, the branch kinds, and notify.done (past sets). */
-export const USES_REPLAY_KINDS = new Set([...USES_KINDS, 'uses.merged', 'uses.closed', 'uses.none', 'uses.copy', 'notify.done']);
+/** The kinds the uses state follows (reducer.mjs applyUses): a set's parts and the branch kinds. */
+export const USES_REPLAY_KINDS = new Set([...USES_KINDS, 'uses.merged', 'uses.closed', 'uses.none', 'uses.copy']);
 
 export const USES_TABLES = [
   'CREATE TABLE IF NOT EXISTS uses_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, module TEXT NOT NULL, sid TEXT NOT NULL, slice INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL)',
@@ -87,8 +87,8 @@ export function usesTableApply(q, s, ev, plan = null, modules = null) {
   return work;
 }
 
-// Only the module's live sets stay: a set superseded by a newer complete one, dropped while arriving, gone with its branch or
-// ended with its merge's notify, goes; the removed identities only of the sets still arriving. `uses_current` names the
+// Only the module's live sets stay: a set superseded by a newer complete one, dropped while arriving or gone with its branch
+// goes; the removed identities only of the sets still arriving. `uses_current` names the
 // module's current set (re-pointed where a merge made a branch set current), and holds no row for a module with none.
 export function usesKeepLive(q, s, module) {
   const live = liveUsesSets(s, module);
@@ -334,7 +334,7 @@ export function usesMetaSet(q, m) {
 
 /**
  * One bounded step of a rebuild an older Worker began from its log (none is begun now): the uses events after the cursor, in order, folded into the replay's own uses state (the
- * uses kinds alone, and notify.done: reducer.mjs applyUses) and applied to the tables, until about `budget` bytes are done
+ * uses kinds alone: reducer.mjs applyUses) and applied to the tables, until about `budget` bytes are done
  * (one event at least); the cursor and that state are kept in uses_meta for the next step. Once it reaches the log's end, the
  * tables stand at it and readers read them again. Answers { done, seq, of, steps }.
  */
@@ -542,29 +542,16 @@ const refuse = (msg) => { const e = new Error(msg); e.status = 400; throw e; };
 
 /**
  * Which set of each module a question reads (pure over the fold): its current set; with `branch`, the branch's set of the
- * module, or its current set where the branch has none for it; with `pr` and `side` (before or after), the set that merge
- * replaced or the set it made current, kept until its notify is done. Answers module -> { set, entry } (entry what the store
- * says of the set), { none: true } (the module has no set on that side), or null (not known: missing).
+ * module, or its current set where the branch has none for it. Answers module -> { set, entry } (entry what the store says
+ * of the set), { none: true } (the module has no set on that side), or null (not known: missing).
  */
-function usesSideOf(s, { branch = null, pr = null, side = null } = {}) {
-  if (branch != null && pr != null) refuse('ask by branch or by pr and side, not both');
-  if ((pr != null) !== (side != null) || (side != null && side !== 'before' && side !== 'after')) refuse('ask by pr with side=before or side=after');
+function usesSideOf(s, { branch = null } = {}) {
   const cur = (x) => (s.uses_index?.[x] ? { set: s.uses_index[x].set, entry: s.uses_index[x] } : null);
   if (branch != null) {
     return (x) => {
       const e = s.uses_branch?.[branch]?.[x];
       if (e?.none) return { none: true };
       return e ? { set: e.set, entry: { ...e, of: 'branch' } } : cur(x) && { ...cur(x), entry: { ...cur(x).entry, of: 'current' } };
-    };
-  }
-  if (pr != null) {
-    return (x) => {
-      const p = (s.uses_past?.[x] || []).find((y) => String(y.pr) === String(pr));
-      if (!p || (side === 'after' && p.stale)) return null;
-      const set = side === 'before' ? p.set : p.after;
-      if (!set) return { none: true };
-      const known = side === 'before' ? { set, ...p.was } : s.uses_index?.[x]?.set === set ? s.uses_index[x] : (() => { const o = (s.uses_past[x] || []).find((y) => y.set === set); return o ? { set, ...o.was } : { set }; })();
-      return { set, entry: { ...known, of: side, pr: p.pr } };
     };
   }
   return cur;
@@ -579,14 +566,13 @@ function usesSideOf(s, { branch = null, pr = null, side = null } = {}) {
  * `whole`) and puts it together itself (usesrows.mjs reassemble), as the tool does (usesread.mjs storeUses); a tool that
  * reads whole sets alone stops on it with its reason ("answered none"), as before, never takes it for none. With `ids`,
  * only each row's place and identity — [k, i, p, id] (usesrows.mjs rowId), by module — a page at a time: the base a change
- * against the set is worked out from. With `branch`, or `pr` and `side`, another set of each module than its current one
- * (usesSideOf): each set's entry then says which (`of`), and the modules with none on that side are named in `none`.
+ * against the set is worked out from. With `branch`, another set of each module than its current one (usesSideOf): each set's entry then says which (`of`), and the modules with none on that side are named in `none`.
  */
-export function usesModuleQuery(q, s, { modules, after = 0, limit = USES_ROWS_MAX, cap = USES_ANSWER_BYTES, whole = false, ids = false, branch = null, pr = null, side = null, most = USES_PAGE_BYTES } = {}) {
+export function usesModuleQuery(q, s, { modules, after = 0, limit = USES_ROWS_MAX, cap = USES_ANSWER_BYTES, whole = false, ids = false, branch = null, most = USES_PAGE_BYTES } = {}) {
   const ms = bounded('modules', list(modules));
   if (!ms.length) refuse('name a module (modules=a,b)');
-  const other = branch != null || pr != null || side != null;
-  const of = usesSideOf(s, { branch: branch || null, pr: pr ?? null, side: side || null });
+  const other = branch != null;
+  const of = usesSideOf(s, { branch: branch || null });
   const sets = {}; const none = [];
   for (const x of ms) {
     const a = of(x);

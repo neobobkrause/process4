@@ -10,7 +10,6 @@ import { test } from 'node:test';
 import { loadTree } from '../lib/notice/model.mjs';
 import { loadReader, makeProgram, ts } from '../lib/notice/ts.mjs';
 import { check } from '../lib/notice/check.mjs';
-import { newTypeErrors } from '../lib/notice/notice.mjs';
 import { push } from '../lib/commands.mjs';
 import { usesCmd, usesData, usesReading } from '../lib/usescmd.mjs';
 import { authoredCopies, copiesPath, isCopiesPath, readUses, sameUses, usesPath, usesText, writeUses } from '../lib/usesfile.mjs';
@@ -1166,9 +1165,6 @@ export function all() {
       assert.ok(what.includes(`R6 ${line} an argument: optional member note that { read(): { value: number; }; ${m} } may hold under another kind`), what.join('; '));
     }
   }
-  // a value handed where any value is taken is written out too (notify: newTypeErrors), here the list
-  const tree = loadTree(root);
-  assert.deepEqual(newTypeErrors(tree, tree, 'u'), []);
 });
 
 test('S7: a call by name through a door written as build text 2b, section 5 now writes it is a use of the operation; R20 holds for the old form', () => {

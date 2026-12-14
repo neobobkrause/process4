@@ -321,7 +321,6 @@ test('store mode: a module the store flags stale at a merge is read at the merge
   const sent = usesEvents(x.svc.posted.slice(n));
   assert.deepEqual(sent.filter((e) => e.kind === 'uses.set').map((e) => [e.body.module, e.body.commit, e.body.base]), [['orders', mc, undefined]], 'whole');
   assert.deepEqual(x.svc.s.uses_stale, {});
-  assert.equal(x.svc.s.uses_past.orders.find((p) => p.pr === 7).after, x.svc.s.uses_index.orders.set, 'the merge\'s after set');
   // the current set is what the code at c's merge says: both tests
   const now = wholeOf(x.svc, 'orders');
   for (const f of ['test/orders/b.test.mjs', 'test/orders/c.test.mjs']) assert.ok(now.uses.some((u) => u.where.some((w) => w.file === f)), f);
@@ -333,7 +332,7 @@ test('store mode: a module the store flags stale at a merge is read at the merge
   git(['checkout', '-q', 'main'], { cwd: x.root });
 });
 
-test('store mode: notify reads the store\'s sets alone — the rows naming the changed module among the current sets, and the before sets of the modules the merge replaced — and tells as the store says, not as git\'s files', () => {
+test('store mode: notify reads the store\'s sets alone — the rows naming the changed module among the current sets — and tells as the store says, not as git\'s files', () => {
   const x = migrated({ keep: true });
   const { ctx } = fresh(x);
   // a job of dates (its bound narrowed) whose branch also changes orders' tests; pushed in store mode, then merged
@@ -348,7 +347,6 @@ test('store mode: notify reads the store\'s sets alone — the rows naming the c
   git(['push', '-q', 'origin', 'tranche'], { cwd: x.root });
   git(['checkout', '-q', 'main'], { cwd: x.root });
   sendMergedUses(ctx, { branch: 'job/dates.7', pr: 7, commit: sha, head });
-  assert.ok(x.svc.s.uses_past.orders.some((p) => p.pr === 7), 'the merge replaced orders\' set');
   const run = (svcCall) => {
     const gh = fakeGitHub(); converted(gh, MODULES);
     gh.s.prs.push({ number: 7, state: 'closed', merged_at: '2026-11-20T10:00:00Z', merge_commit_sha: sha, head: { ref: 'job/dates.7', sha: head }, base: { ref: 'tranche' } });
@@ -361,8 +359,6 @@ test('store mode: notify reads the store\'s sets alone — the rows naming the c
   const fromStore = run(x.svc.call);
   const asked = x.svc.reads.slice(reads);
   assert.ok(asked.some((p) => /^GET \/uses\/rows\?names=dates/.test(p)), asked.join('\n'));
-  // the set read a page of rows at a time, bounded by bytes, and put together here: never asked for whole (store-stalls-09dec)
-  assert.ok(asked.some((p) => /^GET \/uses\/module\?modules=orders&pr=7&side=before&after=0&cap=4194304&paged=on$/.test(p)), asked.join('\n'));
   assert.ok(!asked.some((p) => /whole=on/.test(p)), asked.join('\n'));
   assert.match(fromStore.out.join('\n'), /TOLD orders/);
   assert.match(fromStore.out.join('\n'), /TOLD report/);

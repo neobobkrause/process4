@@ -1,7 +1,7 @@
 // The views as pure functions over a folded log: no service needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, validate } from '../src/reducer.mjs';
+import { endedJob, fold, validate } from '../src/reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, planView, planProgress, rolesFromRecord, withStop, buildPlan, depends, happened } from '../src/views.mjs';
 
 let seq = 0;
@@ -197,7 +197,7 @@ test('next: surfaces the earliest conversion the charter allows; a converted mod
   assert.deepEqual([unset.next, unset.gating, unset.charter.fed, unset.charter.kind], [{ module: 'm3', kind: 'conversion' }, undefined, false, 'ordinary']);
 });
 
-test('owed: ARCH owes the archive, notify and a merge that no longer waits; a job owes a test run after a notice', () => {
+test('owed: ARCH owes the archive and a merge that no longer waits, and no notify; a job owes a test run after a notice', () => {
   const s = fold([
     mods(3, 3),
     ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }),
@@ -210,7 +210,7 @@ test('owed: ARCH owes the archive, notify and a merge that no longer waits; a jo
     ev('20:07', 'notice.arrived', { module: 'm3', from: 'm1' }),
   ]);
   const a = owed(s, { session: 'ARCH1', now: '2026-11-26T20:30:00.000Z' });
-  assert.deepEqual(a.owed.map((x) => `${x.act} ${x.pr}`).sort(), ['archive 1', 'merge 2', 'notify 1']);
+  assert.deepEqual(a.owed.map((x) => `${x.act} ${x.pr}`).sort(), ['archive 1', 'merge 2']);
   assert.deepEqual(owed(s, { session: 'J3', now: '2026-11-26T20:30:00.000Z' }).owed.map((x) => x.act), ['test again']);
 });
 
@@ -259,18 +259,17 @@ test('v8 backward compat: an old-shape job.opened (kind/session/started_by) and 
 test('v8 owed routing: an imported job (canonical opened, no starter) has started_by null and its archive routes to ARCH', () => {
   // Import/reconcile send only the canonical job.opened {pr, module} and job.merged {pr} — no job.starter/job.mergedby, since
   // GitHub carries no session info. So started_by and merged_by stay null, and ARCH (the fallback) owes the archive and notify.
-  const s = fold([
+  const opened = [
     mods(2, 2),
     ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }),
     ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), // imported: no session, no starter
     ev('20:01', 'job.kind', { pr: 1, kind: 'ordinary' }),
-    ev('20:02', 'job.merged', { pr: 1 }),
-  ]);
-  assert.equal(s.jobs['1'].started_by, null);
-  assert.equal(s.jobs['1'].merged_by, null);
+  ];
+  assert.equal(fold(opened).jobs['1'].started_by, null);
+  const s = fold([...opened, ev('20:02', 'job.merged', { pr: 1 })]);
+  assert.equal(s.jobs['1'], undefined, 'owed nothing: its row went at its merge');
   const a = owed(s, { session: 'ARCH1', now: '2026-11-26T20:30:00.000Z' });
-  // an imported job (merged_by null) routes its notify to ARCH (isArch && !merger): the merge transition owes the fan-out
-  assert.ok(a.owed.some((x) => x.act === 'notify' && x.pr === 1), 'ARCH owes the notify of the imported job');
+  assert.ok(!a.owed.some((x) => x.act === 'notify'), 'no merge owes a notify: the merge writes its notice itself');
   // PR 6: the archive owed is the terminal transition's record (s.archive_owed): an imported job names no session, so it is
   // history the store cannot archive and owes none (the owner's 4 Dec decision) — no more "archive, session: not recorded"
   assert.ok(!a.owed.some((x) => x.act === 'archive'), 'an imported job with no session owes no archive');
@@ -1164,7 +1163,7 @@ test('an open job the machine does not track is read off its own history (interi
   assert.deepEqual([u.tracked, u.build_state, u.verdict, u.uses_known], [false, null, 'unknown', false]);
 });
 
-test('owed reads the orchestration records: archive_owed (merge or close), notices_owed (closed by notify.done), notice_open', () => {
+test('owed reads the orchestration records: archive_owed (merge or close) and notice_open; no merge owes a notify', () => {
   const base = [
     mods(3, 3), ordinaryCharter,
     ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }),
@@ -1180,24 +1179,19 @@ test('owed reads the orchestration records: archive_owed (merge or close), notic
   let s = fold(base);
   let a = owed(s, { session: 'ARCH1', now: NOW });
   assert.deepEqual(a.owed.filter((x) => x.act === 'archive').map((x) => [x.pr, x.on]).sort(), [[1, 'merge'], [2, 'close']]);
-  assert.deepEqual(a.owed.filter((x) => x.act === 'notify').map((x) => x.pr), [1]);
+  assert.deepEqual(a.owed.filter((x) => x.act === 'notify').map((x) => x.pr), []);
   assert.deepEqual(owed(s, { session: 'J3', now: NOW }).owed.map((x) => x.act), ['test again']);
   assert.equal(s.modules.m3.notice_open, true);
-  // notify.done closes the owed fan-out; J1's archive settles its archive owed; a pass after the notice answers it
-  s = fold([...base, ev('20:08', 'notify.done', { pr: 1 }), ev('20:08', 'session.archived', { session: 'J1' }), ev('20:09', 'job.tests', { pr: 3, passed: true })]);
+  // J1's archive settles its archive owed; a pass after the notice answers it
+  s = fold([...base, ev('20:08', 'session.archived', { session: 'J1' }), ev('20:09', 'job.tests', { pr: 3, passed: true })]);
   a = owed(s, { session: 'ARCH1', now: NOW });
   assert.deepEqual(a.owed.filter((x) => x.act !== 'merge').map((x) => `${x.act} ${x.pr}`), ['archive 2']);
   assert.deepEqual(owed(s, { session: 'J3', now: NOW }).owed, []);
-  // a conversion merge owes no notice — nor does a merge whose kind is named conversion only after it (v12)
-  const conv = fold([mods(1, 0), ordinaryCharter, ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }),
-    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.merged', { pr: 1 })]);
-  assert.deepEqual(owed(conv, { session: 'ARCH1', now: NOW }).owed.filter((x) => x.act === 'notify'), []);
   const late = fold([mods(1, 1), ordinaryCharter, ev('20:00', 'session.created', { session: 'ARCH1', role: 'arch' }),
     ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.merged', { pr: 1 })]);
-  assert.deepEqual(Object.keys(late.notices_owed), ['1']);
-  assert.deepEqual(fold([...[mods(1, 1), ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.merged', { pr: 1 })], ev('20:03', 'job.kind', { pr: 1, kind: 'conversion' })]).notices_owed, {});
+  assert.equal('notices_owed' in late, false);
   // the job row no longer carries notify_done (the field-bag write nothing reads)
-  assert.equal('notify_done' in late.jobs['1'], false);
+  assert.equal('notify_done' in endedJob(late, 1), false);
 });
 
 test('next and plan progress read build_state: needs-conversion is the waiting conversion; a drop leaves an in-flight conversion in hand', () => {
@@ -1259,8 +1253,9 @@ test('depends: a module\'s providers and users with their build states and open 
 });
 
 test('happened: lifecycle and recorded transitions newest first, one entry each, with effects/flags; since and limit bound it', () => {
-  const s = fold([mods(2, 2), ordinaryCharter,
-    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:02', 'job.tests', { pr: 1, passed: false }),
+  // (the job's session is owed its archive, so its row stays: reducer.mjs release)
+  const s = fold([mods(2, 2), ordinaryCharter, ev('20:00', 'session.created', { session: 'S1' }),
+    ev('20:01', 'job.opened', { pr: 1, module: 'm1' }), ev('20:01', 'job.session', { pr: 1, session: 'S1' }), ev('20:02', 'job.tests', { pr: 1, passed: false }),
     ev('20:03', 'job.tests', { pr: 1, passed: true }), ev('20:04', 'job.merged', { pr: 1 }),
     ev('20:05', 'job.closed', { pr: 1 })]); // a close after the merge: flagged, the merge stands
   const h = happened(s, {});

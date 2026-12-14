@@ -19,8 +19,8 @@ test('civicsmith\'s trimmed log folds with no error, and a refold gives the same
   assert.equal(JSON.stringify(a), JSON.stringify(fold()));
   assert.equal(Object.keys(a.modules).length, 203);
   // a merged or closed job owed nothing has its row deleted, and is counted (service/src/reducer.mjs release)
-  assert.deepEqual(count(Object.values(a.jobs), (j) => j.state), { merged: 134, closed: 7, open: 7 });
-  assert.deepEqual(a.gone, { merged: 395 - 134, closed: 247 - 7 });
+  assert.deepEqual(count(Object.values(a.jobs), (j) => j.state), { merged: 31, closed: 7, open: 7 });
+  assert.deepEqual(a.gone, { merged: 395 - 31, closed: 247 - 7 });
 });
 
 test('civicsmith\'s trimmed log: the round, the slots and the re-entry as civicsmith\'s store held them when cut', () => {

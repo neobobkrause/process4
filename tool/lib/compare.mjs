@@ -23,6 +23,15 @@ import { fail } from './util.mjs';
 const HEX = /^[0-9a-f]{40,64}$/;
 const ms = (t) => Date.parse(t);
 const short = (sha) => String(sha || '').slice(0, 10);
+// A job whose row went at its end (service/src/reducer.mjs endJobRow): as its module keeps it, or, kept no more, its end alone.
+function endedOf(s, n) {
+  for (const [module, m] of Object.entries(s.modules || {})) {
+    const x = (m.ended || []).find((e) => String(e.pr) === String(n));
+    if (x) return x;
+    if (m.released?.[String(n)]) return { module, state: m.released[String(n)] };
+  }
+  return null;
+}
 const slugOf = (r) => String(r).replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');
 
 // GitHub read through a counter: each page of the pull-request list, each comments read and each file read is one read.
@@ -99,7 +108,7 @@ export function compareProduct(ctx, { repository = null, branch = null, grace = 
     const module = moduleOf(pr);
     const gs = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
     if (gs === 'open') counts.open += 1;
-    const j = s.jobs[String(n)];
+    const j = s.jobs[String(n)] || endedOf(s, n);
     counts.facts += 1;
     if (!j) {
       const ended = gs === 'merged' ? pr.merged_at : gs === 'closed' ? (pr.closed_at || null) : null;
@@ -107,8 +116,7 @@ export function compareProduct(ctx, { repository = null, branch = null, grace = 
       const d = add({
         kind: 'opened', pr: n, module, github: `${gs}${ended ? ` ${ended}` : ''} (opened ${pr.created_at || 'at an unknown time'})`,
         store: queued ? `no opening (${queued} fact(s) of it queued before one)` : 'no such job',
-        // (the store keeps no row of a job that ended and is owed nothing: service/src/reducer.mjs release)
-        why: owedWhy(n, ended || pr.created_at) || (gs !== 'open' ? 'the store keeps no row of a job that ended and is owed nothing' : null),
+        why: owedWhy(n, ended || pr.created_at),
       });
       if (gs === 'merged') lost.set(n, d);
       continue;

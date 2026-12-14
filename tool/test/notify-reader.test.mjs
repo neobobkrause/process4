@@ -196,9 +196,9 @@ test('uses verify --reads: each of the last merges\' notices worked out from the
   const ok = run(x.svc.call, { merges: 3 });
   assert.equal(ok.code, 0, ok.out.join('\n'));
   assert.deepEqual(ok.out.slice(-3), [
-    'pull request 7: 2 told module(s), 4 reason(s): the same reading the whole sets and reading the rows alone',
+    'pull request 7: 2 told module(s): the same reading the whole sets and reading the rows alone',
     `uses verify --reads at tranche ${x.pr.merge_commit_sha.slice(0, 10)} (proddy): 1 merge(s), 2 told module(s) in all, each merge's notices worked out from the whole sets (as before 12 Dec 2026) and from the rows alone (one reading process)`,
-    'no difference: who is told, and every reason, is the same both ways; nothing is written',
+    'no difference: who is told, and what each is told, is the same both ways; nothing is written',
   ]);
   assert.equal(x.svc.posted.length, posted, 'no event sent');
   // both ways were read: the whole sets (no question by item) and the rows alone (by item)
@@ -214,20 +214,3 @@ test('uses verify --reads: each of the last merges\' notices worked out from the
   assert.equal(x.svc.posted.length, posted);
 });
 
-test('a difference between two lists of reasons that name the same items says which fields differ, each value cut short; the names listed are bounded', async () => {
-  const { reasonsDiffer } = await import('../lib/usesverify.mjs');
-  const ways = ['reading the whole sets', 'reading the rows alone'];
-  const reason = (item, more = {}) => ({ module: 'dates', item, found: 'means', changes: ['hands back differently'], why: null, route: 'direct', places: ['orders/index.mjs:3'], ...more });
-  // the same item and places both ways, the type checker's words different (as two runs' folders made them, civicsmith 12 Dec 2026)
-  const a = [reason('World.ctx', { typeError: `t.mjs:4 TS2322: import("/tmp/p4-read-AAAA/after/w").World ${'x'.repeat(400)}` }), reason('World.db')];
-  const b = [reason('World.ctx', { typeError: `t.mjs:4 TS2322: import("/tmp/p4-read-BBBB/after/w").World ${'x'.repeat(400)}` }), reason('World.db')];
-  const said = reasonsDiffer(a, b, ways);
-  assert.match(said, /^1 reason\(s\) differ; reason 1 \("World\.ctx"\) differs in typeError: "t\.mjs:4 TS2322: import\(\\"\/tmp\/p4-read-AAAA\/after\/w\\"\)\.World x+… \(\d+ characters\) reading the whole sets, "t\.mjs:4 TS2322: import\(\\"\/tmp\/p4-read-BBBB\/.*… \(\d+ characters\) reading the rows alone$/);
-  assert.ok(said.length < 800, `${said.length}`);
-  // a field one way alone, another order, a reason more, and more differing reasons than are shown
-  assert.match(reasonsDiffer([reason('a')], [reason('a', { namedBy: ['named'] })], ways), /reason 1 \("a"\) differs in namedBy: absent reading the whole sets, \["named"\] reading the rows alone$/);
-  assert.match(reasonsDiffer([reason('a'), reason('b')], [reason('b'), reason('a')], ways), /^the same reasons in another order; 2 reason\(s\) differ; reason 1 \("a", "b" reading the rows alone\) differs in item: "a" reading the whole sets, "b" reading the rows alone;/);
-  assert.match(reasonsDiffer([reason('a')], [reason('a'), reason('b')], ways), /^1 reason\(s\) reading the whole sets, 2 reading the rows alone; 1 reason\(s\) differ; reason 2 \(b\) only reading the rows alone$/);
-  const many = (tag) => Array.from({ length: 30 }, (_, i) => reason(`i${i}`, { why: tag }));
-  assert.match(reasonsDiffer(many('x'), many('y'), ways), /^30 reason\(s\) differ; .*; and 27 more differing reason\(s\) not shown$/);
-});

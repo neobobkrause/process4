@@ -180,7 +180,7 @@ test('ask ahead: the derived plan in order with its holds, the frontier, the pur
   assert.match(text, /held with ARCH \(a design question\): 1\n {2}m3/);
   assert.match(text, /m0 \(re-enters\)/);
   assert.match(text, /settled: 5; superseded: 0/);
-  assert.match(text, /owed: 1 archive\(s\), 1 notice fan-out\(s\)/);
+  assert.match(text, /owed: 1 archive\(s\)\n/);
   // no charter recorded: the default purpose stands (X1), nothing held for it; no modules at all: cannot say
   const g = ask({ 'build-plan': { ...PLAN, focus: { kind: 'ordinary', n: null, notices: 'hold', words: null, fed: false } } }, { _: ['ahead'] }).text;
   assert.match(g, /focus: none recorded — the default purpose stands/);
@@ -277,14 +277,13 @@ const TOLD = { pr: 1, found: true, module: 'm1', kind: 'ordinary', at: '2026-12-
   told: [{ module: 'm2', at: '2026-12-06T09:14:00Z', provider: 'm1', items: ['parseDay'], items_n: 1, places: ['src/m2/a.ts:4'], places_n: 1, state: 'settled', answered: { at: '2026-12-06T09:21:00Z', by: 'pass', pr: 2 } },
     { module: 'm3', at: '2026-12-06T09:14:00Z', provider: 'm1', items: ['parseDay', 'MAX'], items_n: 3, places: [], places_n: 0, state: 'in-progress', answered: null }] };
 
-test('ask told <pr>: the users the merge told, items and places, whether each answered; not in the window is cannot say', () => {
+test('ask told <pr>: the users the merge told, their items, whether each answered; not in the window is cannot say', () => {
   const { text, seen } = ask({ told: TOLD }, { _: ['told', '1'] });
   assert.ok(seen[0].includes('/told?pr=1'), seen[0]);
-  assert.match(text, /^# ask told 1: what merge #1 told whom\nmerge #1 of m1 \(ordinary\) at 2026-12-06T09:13:00Z, t1 round 1\nfan-out: done at 2026-12-06T09:15:00Z/);
-  assert.match(text, /told: 2 user\(s\), 1 answered\n {2}m2 \(settled when told, 2026-12-06T09:14:00Z\): items parseDay; places src\/m2\/a\.ts:4; answered by a pass \(pr 2\) at 2026-12-06T09:21:00Z/);
-  assert.match(text, /m3 \(in-progress when told, .*\): items parseDay, MAX, \+1 more; places none named; NOT answered/);
+  assert.match(text, /^# ask told 1: what merge #1 told whom\nmerge #1 of m1 \(ordinary\) at 2026-12-06T09:13:00Z, t1 round 1\ntold: /);
+  assert.match(text, /told: 2 user\(s\), 1 answered\n {2}m2 \(settled when told, 2026-12-06T09:14:00Z\): items parseDay; answered by a pass \(pr 2\) at 2026-12-06T09:21:00Z/);
+  assert.match(text, /m3 \(in-progress when told, .*\): items parseDay, MAX, \+1 more; NOT answered/);
   assert.match(ask({ told: { ...TOLD, kind: 'conversion', told: [], answered: 0, done_at: null, owed: false } }, { _: ['told', '1'] }).text, /a conversion merge tells no module/);
-  assert.match(ask({ told: { ...TOLD, done_at: null, owed: true } }, { _: ['told', '1'] }).text, /fan-out: still owed/);
   const gone = ask({ told: { pr: 1, found: false, why: 'its merge is not in the window (it keeps the merges of the current tranche, and those still owed)' } }, { _: ['told', '1'] }).text;
   assert.match(gone, /^# ask told 1\ncannot say: its merge is not in the window/);
 });

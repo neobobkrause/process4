@@ -15,7 +15,7 @@ import { readSpool } from '../lib/spool.mjs';
 import { TEST_MARK } from '../lib/testrecord.mjs';
 import { jobKey, testsInstance } from '../lib/jobevents.mjs';
 import { git } from '../lib/util.mjs';
-import { commit, config, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
+import { commit, config, ctxFor, fakeGitHub, makeRepo, productFiles, mergeCommit } from './helpers.mjs';
 import { makeClock } from './sim/product.mjs';
 import { simStore } from './sim/store.mjs';
 import { memoryStore } from './usesservice.mjs';
@@ -36,6 +36,7 @@ function store({ queue = { ready: [], not_ready: [] } } = {}) {
   const call = (_cfg, path, { method = 'GET', body } = {}) => {
     if (method === 'GET' && /\/records(\?|$)/.test(path)) return { 'standing-notes': { data: { notes: [] }, words: '' } };
     if (method === 'GET' && /\/merge-queue(\?|$)/.test(path)) return queue;
+    if (method === 'GET' && /\/uses$/.test(path)) return { modules: {}, caps: {} }; // a store that counts no notices
     if (method === 'POST' && /\/events$/.test(path)) {
       if (!o.writes) { const e = new Error('the state service answered 500: not recorded'); e.unreachable = true; throw e; }
       const duplicate = keys.has(body.key);
@@ -48,7 +49,7 @@ function store({ queue = { ready: [], not_ready: [] } } = {}) {
   return { call, posted, o };
 }
 
-test('merge: GitHub merged, the store refused job.merged: the command fails naming both; a re-run records it, GitHub not asked again', () => {
+test('merge: GitHub merged, the store refused the merge\'s facts: the command fails naming both; a re-run records it, GitHub not asked again', () => {
   const gh = fakeGitHub();
   const pr = gh.createPR('o/product', { head: 'job/orders.1', base: 'tranche', draft: false });
   const svc = store({ queue: { ready: [{ pr: pr.number, module: 'orders', verdict: 'merges', uses_known: true, holders: [] }], not_ready: [] } });
@@ -56,7 +57,7 @@ test('merge: GitHub merged, the store refused job.merged: the command fails nami
   svc.o.writes = false;
   assert.throws(() => merge(ctx, pr.number), (e) => {
     assert.equal(e.notRecorded, true);
-    assert.match(e.message, new RegExp(`^merged pull request ${pr.number} on GitHub, but the store did not record job\\.merged of pull request ${pr.number} \\(`));
+    assert.match(e.message, new RegExp(`^merged pull request ${pr.number} on GitHub, but the store did not record job\\.mergedby of pull request ${pr.number} \\(`));
     assert.match(e.message, AGAIN);
     return true;
   });
@@ -68,7 +69,7 @@ test('merge: GitHub merged, the store refused job.merged: the command fails nami
   const { ctx: again, out } = ctxFor(makeRepo(serviceFiles()), gh, { serviceCall: svc.call });
   assert.equal(merge(again, pr.number), 0);
   assert.equal(gh.s.calls.filter((c) => c[0] === 'merge').length, 1, 'GitHub is not asked to merge again');
-  assert.deepEqual(svc.posted.map((e) => e.key), [`import:job.merged:${pr.number}`, `import:job.mergedby:${pr.number}`]);
+  assert.deepEqual(svc.posted.map((e) => e.key), [`import:job.mergedby:${pr.number}`, `import:job.merged:${pr.number}`]);
   assert.match(out.join('\n'), /is merged already .*its merge is recorded in the store/);
   // once more: both are duplicates, and it still succeeds
   assert.equal(merge(again, pr.number), 0);
@@ -187,7 +188,7 @@ test('merge: GitHub merged, the store did not record the branch\'s uses.merged: 
   const gh = fakeGitHub();
   const pr = gh.createPR('o/product', { head: 'job/orders.1', base: 'tranche', draft: false });
   pr.head.sha = 'a'.repeat(40);
-  const merged = git(['rev-parse', 'HEAD'], { cwd: root });
+  const merged = mergeCommit(root, pr, pr.head.sha);
   gh.mergePR = (slug, n, head) => { gh.s.calls.push(['merge', n, head]); return { merged: true, sha: merged }; };
   const svc = memoryStore({ product: 'proddy' });
   let down = false;

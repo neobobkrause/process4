@@ -30,9 +30,6 @@ function api(call, product) {
     uses: () => call('GET', `/p/${product}/uses`),
     usesRows: (o = {}) => call('GET', `/p/${product}/uses/rows${qs(lists(o))}`),
     usesModule: (o = {}) => call('GET', `/p/${product}/uses/module${qs(lists(o))}`),
-    // a notice's full reasons for one told module ({ pr, provider, module, after?, cap?, head? }), a merge's heads ({ pr }), or
-    // the whole index in pages ({ all: true, after?, limit? }): noticereasons.mjs
-    noticeReasons: (o = {}) => call('GET', `/p/${product}/notice/reasons${qs(o)}`),
     // one job's notices as the store counts them ({ pr }): noticereasons.mjs jobNoticesQuery
     jobNotices: (o = {}) => call('GET', `/p/${product}/job-notices${qs(o)}`),
     statuses: (o = {}) => call('GET', `/p/${product}/statuses${qs(o)}`),

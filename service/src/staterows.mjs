@@ -28,10 +28,11 @@
 export const STATE_FORM = 1;
 
 // The growing maps, by path in the folded state. Everything else in the state is the core, but for the lists below.
-export const MAPS = ['jobs', 'modules', 'sessions', 'uses_index', 'uses_projected', 'uses_pending', 'notices_owed', 'archive_owed',
+// (A part an older Worker kept as rows that is not named here reads as empty; its rows are left unread.)
+export const MAPS = ['jobs', 'modules', 'sessions', 'uses_index', 'uses_projected', 'uses_pending', 'archive_owed',
   'slot_holders', 'meta_queue', 'pre_opened', 'records', 'history.why', 'history.merges',
-  // made by the fold when first needed (s.x ||= {}): a branch's uses sets, the sets a merge replaced, the modules flagged stale
-  'uses_branch', 'uses_past', 'uses_stale', 'iface', 'notice_reasons', 'notice_carried', 'notice_answered'];
+  // made by the fold when first needed (s.x ||= {}): a branch's uses sets, the modules flagged stale
+  'uses_branch', 'uses_stale', 'iface', 'notice_carried'];
 const LIST = 'effects_log';
 
 const getPath = (s, path) => path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), s);

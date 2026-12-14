@@ -34,9 +34,7 @@
 // frozen — a change-signal for a settled module at/before it parks as reentry_pending for the next round instead of re-entering
 // the current plan); `free-slot` releases the module's slot (s.slot_holders, derived from the slot-holding states);
 // `archive-session` records the archive owed, keyed on the terminal transition that actually happened — merge or close, the
-// first terminal standing — never on merged_at||closed_at (s.archive_owed, cleared by the session's archive; finding (b));
-// `notice->users` records the merge's owed fan-out (s.notices_owed) — the fan-out itself is the tool's notify, which alone
-// knows the changed items, mirrored as notice.arrived{module, provider, pr, items[], places[]} and closed by notify.done; a
+// first terminal standing — never on merged_at||closed_at (s.archive_owed, cleared by the session's archive; finding (b)); a
 // notice naming a CONVERSION merge is refused (flag) — a conversion merge tells no module. `derived-unblock` keeps the v7
 // endBlocks rule. The round boundary is folded: `round.advanced` is a kind, and is DERIVED from the round record ARCH's
 // `round open` writes (record.put 'round' with a new tranche/round): every module is routed through it, a merged-frozen one
@@ -125,9 +123,7 @@
 // branch's own set of the module, and the object forms it and records it with its own `uses.current` naming the branch.
 // `uses.none {module, branch}` says the module has no set on the branch (a drop). `uses.merged {branch, pr, commit, head}`
 // makes each module's branch set current where it was formed from the current set, or is whole (or is none), and keeps the
-// set it replaces as a past entry (s.uses_past[module]: { set, after, pr, seq, was?, chain?, stale? }, at most USES_PAST_CAP,
-// its before and after sets' rows kept) until that merge's
-// `notify.done {pr}`; where the branch set was formed from a set no longer current, the current set is kept and the module
+// set it replaced as a past entry until that merge's `notify.done {pr}` (no longer, 14 Dec 2026); where the branch set was formed from a set no longer current, the current set is kept and the module
 // flagged stale (s.uses_stale) until a set read at the merge arrives. `uses.closed {branch}` drops the branch's sets. These
 // three maps are made only when such an event comes, so a log without them folds to the very state it folded to before (no
 // version bump; the uses tables' form is unchanged too).
@@ -153,8 +149,7 @@
 // merge or nothing-to-change close of the job that carried it, or its clearing. A log with no notice.reasons folds as before;
 // entries an object retired before this change stay in its kept state until a refold, which drops them; no version bump.
 // (v19, unchanged) Answering a notice in the store (process/research/notice-answer-design-12dec.md, PR 1): `notice.answered`
-// {pr, provider, module, commit, files, passed: true, count} indexes the answer (s.notice_answered), marks the told module
-// answered in the history, and steps no machine; `notice.carried` may name the job's notice count (`seq`), and then is kept
+// {pr, provider, module, commit, files, passed: true, count} marks the told module answered in the history, and steps no machine; `notice.carried` may name the job's notice count (`seq`), and then is kept
 // on the open job's row (notice_seq, notices) and not taken by an ended job; at a job's end its notices stop counting (row
 // `carried`). A log with neither a `notice.answered` nor a counted carry folds as before (compat-civicsmith.test.mjs): the
 // carry without `seq` is folded exactly as it was, so no version bump.
@@ -165,8 +160,8 @@
 // its next pass, as before), and a later refold reads the notices already in the log this way.
 import { step } from './transition.mjs';
 import { applyIface, ifaceValid } from './iface.mjs';
-import { answeredValid, applyAnswered, applyCarried, applyCleared, applyReasons, carriedEnded, carriedHeld, carriedRowEnded, carriedValid, clearedHeld, clearedValid, reasonsHeld, reasonsKey, reasonsValid } from './noticereasons.mjs';
-import { initialHistory, openRound, recordMove, recordMerge, recordTold, recordNotifyDone, answer } from './history.mjs';
+import { answeredValid, applyCarried, carriedEnded, carriedHeld, carriedRowEnded, carriedValid, reasonsKey } from './noticereasons.mjs';
+import { initialHistory, openRound, recordMove, recordMerge, recordTold, answer } from './history.mjs';
 
 export const REDUCER_VERSION = 19;
 
@@ -181,7 +176,7 @@ export const KINDS = new Set([
   // The store decides, part 2: a job's ready mark and its pull request's head, sent by the tool where they happen.
   'job.ready', 'job.head',
   'tranche.dropped',
-  'notice.arrived', 'notify.done',
+  'notice.arrived', 'notify.done', 'notice.written',
   // Change-signal and structural facts the per-module machine reacts to (build-plan redesign, v9). They carry the module they
   // target; nothing emits them yet (the tool side and the orchestration that fans them land in later PRs), so adding them is
   // additive — the refold of an existing log never encounters one.
@@ -232,7 +227,6 @@ export const initial = () => ({
   frontier: null,     // the current plan's merge-frontier: { module, order, pr, at } — it and every earlier module are frozen
   slot_holders: {},   // module -> { pr, at }: the modules whose state holds a slot (in-progress / ready-to-merge)
   archive_owed: {},   // pr -> { pr, module, session, on: merge|close, at, held }: the archive the terminal transition owes
-  notices_owed: {},   // pr -> { pr, module, at }: a non-conversion merge whose notice->users fan-out is not yet done
   // v13 (build-plan redesign PR 9): module -> { commit, reader_version, blob, seq, at, has }: the latest uses projection's index;
   // its content is the body of event `seq` (has: false where the projection carried none).
   uses_projected: {},
@@ -376,8 +370,6 @@ function consume(s, ev, module, pr, kind, res) {
       // the archive owed, keyed on the terminal transition (merge or close) — never merged_at||closed_at.
       const j = s.jobs[String(pr)];
       if (j) oweArchive(s, j, kind === 'job.merged' ? 'merge' : 'close', ev.at);
-    } else if (e.type === 'notice->users' && kind === 'job.merged' && pr != null) {
-      s.notices_owed[String(pr)] = { pr, module, at: ev.at }; // a non-conversion merge owes its fan-out (the tool's notify)
     }
   }
   // free-slot / take: the slot follows the slot-holding states (a free-slot effect always leaves one).
@@ -587,6 +579,7 @@ export function validate(kind, b) {
     case 'job.kind': req(b.pr != null && typeof b.kind === 'string', 'job.kind: {pr, kind}'); break;
     case 'job.starter': req(b.pr != null, 'job.starter: {pr, started_by}'); break;
     case 'job.mergedby': req(b.pr != null, 'job.mergedby: {pr, by}'); break;
+    case 'notice.written': req(b.pr != null, 'notice.written: {pr}'); break;
     case 'job.ready': req(b.pr != null, 'job.ready: {pr}'); break;
     case 'job.head': req(b.pr != null && typeof b.head === 'string' && HEX.test(b.head), 'job.head: {pr, head: <commit>}'); break;
     case 'job.tests': req(b.pr != null && typeof b.passed === 'boolean', 'job.tests: {pr, passed}'); req(b.cause == null || ['own-instability', 'provider', 'held-flaw', 'unknown'].includes(b.cause), 'job.tests cause: own-instability|provider|held-flaw|unknown'); req(b.run == null || (typeof b.run === 'string' && /^[0-9a-z-]{4,64}$/i.test(b.run)), 'job.tests run: an id of 4 to 64 letters, digits or hyphens'); break;
@@ -636,9 +629,7 @@ export function validate(kind, b) {
       'uses.migrated: {tip: a commit, main: a commit or null, modules: a count}'); break;
     case 'uses.unmigrated': req(typeof b.tip === 'string' && HEX.test(b.tip), 'uses.unmigrated: {tip: a commit}'); break;
     case 'iface.record': ifaceValid(b); break;
-    case 'notice.reasons': reasonsValid(b); break;
     case 'notice.carried': carriedValid(b); break;
-    case 'notice.cleared': clearedValid(b); break;
     case 'notice.answered': answeredValid(b); break;
     case 'round.advanced': req((b.round == null || Number.isInteger(b.round)) && (b.tranche == null || typeof b.tranche === 'string') && (b.modules == null || Array.isArray(b.modules)), 'round.advanced: {tranche?, round?, modules?}'); break;
     default:
@@ -675,7 +666,7 @@ export function repeated(s, ev, held = {}) {
       case 'job.opened': return true;
       case 'job.kind': return j.kind === b.kind;
       case 'job.starter': return (j.started_by ?? null) === (b.started_by || null);
-      case 'job.mergedby': return (j.merged_by ?? null) === (b.by || null);
+      case 'job.mergedby': return (j.merged_by ?? null) === (b.by || null) && (j.notice != null || j.kind === 'conversion');
       case 'job.session': return j.session === b.session;
       case 'job.tests':
         if (b.run) return j.tests.some((t) => t.run === b.run);
@@ -716,11 +707,6 @@ export function repeated(s, ev, held = {}) {
       const t = b.pr != null ? s.history?.merges?.[String(b.pr)]?.told?.[b.module] : null;
       return !!t && (t.provider ?? null) === (b.provider ?? null) && (b.items || []).every((x) => t.items.includes(x) || t.items_n > t.items.length) && (b.places || []).every((x) => t.places.includes(x) || t.places_n > t.places.length);
     }
-    case 'notify.done': {
-      const k = String(b.pr);
-      const m = s.history?.merges?.[k];
-      return !s.notices_owed[k] && (!m || !!m.done_at) && !Object.values(s.uses_past || {}).some((l) => l.some((x) => String(x.pr) === k));
-    }
     case 'test.moved': return !!s.modules[b.to] && s.modules[b.to].signal_key === ev.key;
     case 'round.advanced': { const c = s.round; return Number.isInteger(b.round) && !!c && c.round != null && (b.tranche ?? c.tranche) === c.tranche && b.round <= c.round; }
     case 'session.created': return !!s.sessions[b.session]?.created;
@@ -754,10 +740,12 @@ export function repeated(s, ev, held = {}) {
     case 'uses.migrated': { const u = s.uses_migrated; return !!u && u.tip === b.tip && (u.main ?? null) === (b.main ?? null) && u.modules === b.modules; }
     case 'uses.unmigrated': return !s.uses_migrated;
     case 'iface.record': return (s.iface?.[b.module] || []).some((e) => e.digest === b.digest && e.means_version === b.means_version && e.reader === b.reader && e.commit === b.commit);
-    case 'notice.reasons': return reasonsHeld(s, b);
+    // the end of a separate notice run, and a reasons set and its clearing, of before 14 Dec 2026: they fold to nothing
+    case 'notify.done': case 'notice.reasons': case 'notice.cleared': return true;
+    case 'notice.written': return s.jobs[String(b.pr)]?.notice !== 'unwritten';
     case 'notice.carried': return carriedHeld(s, b);
-    case 'notice.cleared': return clearedHeld(s, b);
-    case 'notice.answered': return s.notice_answered?.[reasonsKey(b.pr, b.provider, b.module)]?.commit === b.commit;
+    // the merge's told row holds the module answered at this commit (history.mjs recordTold)
+    case 'notice.answered': return s.history?.merges?.[String(b.pr)]?.told?.[b.module]?.answered?.commit === b.commit;
     default:
       if (SIGNAL_ROUTED.has(kind)) return !!s.modules[b.module] && s.modules[b.module].signal_key === ev.key;
       return false;
@@ -910,12 +898,16 @@ export function apply(s, ev) {
     case 'job.kind': {
       const j = job(s, b.pr);
       if (j) j.kind = b.kind; else (s.meta_queue[String(b.pr)] ||= {}).kind = b.kind;
-      // v12: a conversion merge tells no module — a kind naming an already-merged job a conversion withdraws the fan-out it owed
-      if (j && b.kind === 'conversion') { delete s.notices_owed[String(b.pr)]; if (j.state === 'merged') usesNotified(s, b.pr); }
+      if (j && b.kind === 'conversion' && j.notice === 'unwritten') delete j.notice; // a conversion's merge writes no notice
       break;
     }
     case 'job.starter': { const j = job(s, b.pr); if (j) j.started_by = b.started_by || null; else (s.meta_queue[String(b.pr)] ||= {}).started_by = b.started_by || null; break; }
-    case 'job.mergedby': { const j = job(s, b.pr); if (j) j.merged_by = b.by || null; else (s.meta_queue[String(b.pr)] ||= {}).merged_by = b.by || null; break; }
+    // the merge command's own fact (state import and reconcile send none): its notice is not yet written (notice.written)
+    case 'job.mergedby': {
+      const j = job(s, b.pr);
+      if (j) { j.merged_by = b.by || null; if (j.kind !== 'conversion' && j.notice == null) j.notice = 'unwritten'; } else (s.meta_queue[String(b.pr)] ||= {}).merged_by = b.by || null;
+      break;
+    }
     case 'job.session': {
       const j = job(s, b.pr);
       if (j) j.session = b.session; else (s.meta_queue[String(b.pr)] ||= {}).session = b.session;
@@ -1026,7 +1018,6 @@ export function apply(s, ev) {
       carriedRowEnded(j); // its notices and notice count stop counting
       recordMerge(s, j, at); // v14: what this merge tells whom
       if (j.kind === 'conversion' && s.modules[j.module]) { s.modules[j.module].converted = true; s.modules[j.module].converted_at = at; }
-      if (j.kind === 'conversion') usesNotified(s, b.pr); // a conversion tells no one: the sets its merge replaced are needed no more
       const unblocked = endBlocks(s, j.module, at);
       // This module's own merge → merged-frozen (+ freeze-frontier/free-slot/archive-session/notice→users via the machine).
       if (s.modules[j.module]) routeStep(s, j.module, 'job.merged', b, { kind: j.kind, of_this_module: true, session_liveness: livenessOf(s, j.session) }, ev, b.pr);
@@ -1125,7 +1116,8 @@ export function apply(s, ev) {
       if (mm) routeStep(s, b.module, 'notice.arrived', b, { before_frontier: beforeFrontier(s, b.module) }, ev, null);
       break;
     }
-    case 'notify.done': delete s.notices_owed[String(b.pr)]; recordNotifyDone(s, b.pr, at); usesNotified(s, b.pr); break; // v12: the owed fan-out is s.notices_owed alone
+    // the merge command's last write of a merge's notice; and, of before 14 Dec 2026, the end of a separate notice run
+    case 'notice.written': case 'notify.done': { const j = s.jobs[String(b.pr)]; if (j?.notice === 'unwritten') j.notice = 'written'; break; }
     // Change-signal and structural facts (v9): routed through the machine for the module they name, with the merge-frontier fed
     // (v10). provider_job_open is PR 5's condition feed (safe default here). module.split supersedes; test.moved targets `to`.
     case 'requirement.changed':
@@ -1203,14 +1195,12 @@ export function apply(s, ev) {
     case 'uses.unmigrated': s.uses_migrated = null; break;
     // an interface record: the newest of the module's kept as an index, its record in this event's body (iface.mjs)
     case 'iface.record': applyIface(s, ev); break;
-    // a notice's full reasons: the index of its pieces, their text in the events' bodies; and the job that carries a set
-    case 'notice.reasons': applyReasons(s, ev); break;
+    // the job that carries a notice; a reasons set of before 14 Dec 2026, and its clearing, fold to nothing
     case 'notice.carried': applyCarried(s, ev); break;
-    case 'notice.cleared': applyCleared(s, ev); break;
+    case 'notice.reasons': case 'notice.cleared': break;
     // a notice answered in the store (its related tests passed): indexed, and the told module answered in the history; no
     // machine steps (notice_open and build_state are left as they are), and its set goes unless a job carries it
     case 'notice.answered': {
-      applyAnswered(s, ev);
       const from = s.jobs[String(b.pr)] || endedJob(s, b.pr);
       if (!(from && from.kind === 'conversion')) recordTold(s, b, at, s.modules[b.module] ? s.modules[b.module].build_state : null, { at, by: 'notice-answered', commit: b.commit, tests: b.count });
       break;
@@ -1225,21 +1215,18 @@ export function apply(s, ev) {
 
 // ---- rows deleted when their need ends ----
 // The messages after which an ended job, or an archived session, may be owed nothing any more.
-const RELEASING = new Set(['job.merged', 'job.closed', 'job.kind', 'job.session', 'notify.done', 'session.archived', 'session.liveness', 'hook.post_tool_use',
-  'notice.carried', 'notice.cleared', 'notice.answered', 'uses.merged']);
-// What an ended job is still owed: its session's archive, its merge's notices, a notice it carries (a closed job's, until the
-// notice is cleared or carried by another), the sets its merge replaced (until that merge's notices are sent).
+const RELEASING = new Set(['job.merged', 'job.closed', 'job.session', 'session.archived', 'session.liveness', 'hook.post_tool_use', 'notice.carried', 'notice.written']);
+// What an ended job is still owed: its session's archive, a notice it carries (a closed job's, until another carries it), its
+// merge's notice not yet written.
 function jobOwed(s, pr) {
   const k = String(pr);
-  return !!(s.archive_owed[k] || s.notices_owed[k]
-    || Object.values(s.notice_carried || {}).some((c) => String(c.job) === k)
-    || Object.values(s.uses_past || {}).some((l) => l.some((x) => String(x.pr) === k)));
+  return !!(s.archive_owed[k] || s.jobs[k]?.notice === 'unwritten' || Object.values(s.notice_carried || {}).some((c) => String(c.job) === k));
 }
 /**
  * Every ended job owed nothing has its row deleted, and every archived session no job and no archive names (the report's
  * table, process/research/store-cleanup-13dec/20-the-plan-to-the-rule.md). Of a deleted job its module's row keeps the
- * newest ended job and the newest that proves its tests (not a close that found nothing to change), each with its last run
- * only: what doneOf, a late block's end and a message sent again (repeated) read of a job whose row went. The control panel's
+ * newest ended job, the newest that proves its tests (not a close that found nothing to change) and the newest merged (the
+ * proof once a later close is found to have changed nothing), each with its last run only: what doneOf, a late block's end and a message sent again (repeated) read of a job whose row went. The control panel's
  * counts of merges and closes go on counting it (s.gone, and the round's own).
  */
 export function release(s) {
@@ -1256,9 +1243,9 @@ function endJobRow(s, j, { counted = false } = {}) {
   if (jobOwed(s, j.pr)) return; // put back for a fact that made it owed again (its session linked): a row again
   {
     const kept = { ended: true, pr: j.pr, module: j.module, state: j.state, kind: j.kind, opened: { at: j.opened.at }, tests: j.tests.slice(-1), notice_at: j.notice_at ?? null,
-      merged_at: j.merged_at ?? null, closed_at: j.closed_at ?? null, ...(j.nothing_to_change ? { nothing_to_change: true } : {}), ...(j.carried ? { carried: j.carried } : {}) };
+      merged_at: j.merged_at ?? null, closed_at: j.closed_at ?? null, ...(j.nothing_to_change ? { nothing_to_change: true } : {}) };
     const all = [...(m.ended || []).filter((x) => String(x.pr) !== String(j.pr)), kept].sort((a, b) => (ms(b.opened.at) - ms(a.opened.at)) || (Number(b.pr) - Number(a.pr)));
-    m.ended = [...new Set([all[0], all.find((x) => !(x.state === 'closed' && x.nothing_to_change))].filter(Boolean))];
+    m.ended = [...new Set([all[0], all.find((x) => !(x.state === 'closed' && x.nothing_to_change)), all.find((x) => x.state === 'merged')].filter(Boolean))];
     // a job no longer kept whole: its pull request and end, so a fact of it sent again (an older tool's reconcile, an import
     // into a store not empty) is known (repeated)
     for (const x of all) if (!m.ended.includes(x)) m.released = { ...(m.released || {}), [String(x.pr)]: x.state };
@@ -1272,30 +1259,12 @@ function endJobRow(s, j, { counted = false } = {}) {
   if (s.round && s.round.since && end && ms(end) >= ms(s.round.since)) { s.round.gone = { merged: 0, closed: 0, ...(s.round.gone || {}) }; s.round.gone[st] += 1; }
 }
 
-/**
- * The sets merges replaced that no notice is owed for any more (a merged job owing no notice: a conversion, or one whose
- * notify is done), dropped from the state; once, by ARCH's step (worker.js), for those an older Worker left: a conversion's
- * merge never released them. Answers the modules whose sets so went.
- */
-export function releasePast(s) {
-  const out = new Set();
-  for (const [module, list] of Object.entries(s.uses_past || {})) {
-    const left = list.filter((x) => { const j = s.jobs[String(x.pr)] || endedJob(s, x.pr); return !(j && j.state === 'merged' && !s.notices_owed[String(x.pr)]); });
-    if (left.length === list.length) continue;
-    out.add(module);
-    if (left.length) s.uses_past[module] = left; else delete s.uses_past[module];
-  }
-  return [...out];
-}
-
 // The sets of one module still arriving are kept at most this many (the oldest dropped: a set re-sent whole completes anew).
 export const USES_PENDING_CAP = 4;
-// The past sets of one module (the sets merges replaced, kept until each merge's notify.done) are kept at most this many.
-export const USES_PAST_CAP = 4;
 
 /**
  * A uses event's effect on the fold alone (v15, v16): a set's header or one of its slices, or `uses.current`; and a branch's
- * `uses.merged`, `uses.closed` and `uses.none`, and `notify.done` (it ends a merge's past sets). Shared with the object's
+ * `uses.merged`, `uses.closed` and `uses.none`. Shared with the object's
  * bounded rebuild of its uses tables (usestable.mjs), which replays these kinds alone over a state holding only the uses
  * maps (`uses_index`, `uses_pending`, and the branch, past and stale ones where made): the uses state depends on no other kind.
  */
@@ -1307,7 +1276,6 @@ export function applyUses(s, ev) {
     case 'uses.closed': usesClosed(s, ev.body.branch); break;
     case 'uses.none': usesBranchPut(s, ev.body.branch, ev.body.module, { none: true, seq: ev.seq, at: ev.at }); break;
     case 'uses.copy': usesCopy(s, ev); break;
-    case 'notify.done': usesNotified(s, ev.body.pr); break;
     default:
   }
   return s;
@@ -1316,8 +1284,7 @@ export function applyUses(s, ev) {
 /**
  * The modules a uses event changes the uses state of, read on the state BEFORE it is folded (the object keeps their sets'
  * rows and retires the sets they keep no longer): a set's part, `uses.current` or `uses.none`, its module; `uses.merged`
- * and `uses.closed`, every module with a set on the branch, complete or arriving; `notify.done`, every module with a past set
- * of that merge. Any other kind: none.
+ * and `uses.closed`, every module with a set on the branch, complete or arriving. Any other kind: none.
  */
 export function usesTouched(s, ev) {
   const b = ev.body || {};
@@ -1326,8 +1293,6 @@ export function usesTouched(s, ev) {
     case 'uses.copy': return [...new Set(b.modules || [])].sort();
     case 'uses.merged': case 'uses.closed':
       return [...new Set([...Object.keys(s.uses_branch?.[b.branch] || {}), ...Object.values(s.uses_pending || {}).filter((p) => p.branch === b.branch).map((p) => p.module)])].sort();
-    // (a conversion's merge, or a job named a conversion once merged, releases the sets the merge replaced, as notify.done does)
-    case 'notify.done': case 'job.merged': case 'job.kind': return Object.keys(s.uses_past || {}).filter((m) => s.uses_past[m].some((p) => String(p.pr) === String(b.pr))).sort();
     default: return [];
   }
 }
@@ -1399,12 +1364,6 @@ function usesMadeCurrent(s, module, entry) {
   s.uses_index[module] = entry;
   const st = s.uses_stale?.[module];
   if (!st) return;
-  const past = (s.uses_past?.[module] || []).find((x) => x.stale && String(x.pr) === String(st.pr));
-  if (past) {
-    past.after = entry.set;
-    if (entry.chain?.length) past.chain = [...new Set([...(past.chain || []), ...entry.chain])];
-    delete past.stale;
-  }
   delete s.uses_stale[module];
 }
 
@@ -1413,22 +1372,11 @@ function usesBranchPut(s, branch, module, entry) {
   ((s.uses_branch ||= {})[branch] ||= {})[module] = entry;
 }
 
-// A merge's replaced set kept as a past entry of the module: `set` the set current before the merge (null where none was) and
-// `was` what its index entry said of it, `after` the set the merge made current (null where it made none, or, while stale,
-// none yet), `chain` the sets those two were formed from (their events are kept whole); the oldest past the cap goes.
-function usesPastPush(s, module, cur, after, pr, seq, { chain = [], stale = false } = {}) {
-  if (!cur && !after && !stale) return;
-  const kept = [...new Set([...(cur?.chain || []), ...chain])];
-  const list = ((s.uses_past ||= {})[module] ||= []);
-  list.push({ set: cur?.set ?? null, after, pr, seq, ...(cur ? { was: { commit: cur.commit, blob: cur.blob, reader_version: cur.reader_version, rows: cur.rows } } : {}), ...(kept.length ? { chain: kept } : {}), ...(stale ? { stale: true } : {}) });
-  while (list.length > USES_PAST_CAP) list.shift();
-}
-
-// `uses.merged {branch, pr, commit, head}`: each module's set on the branch, in name order. A set none: the module's current set
-// goes to its past and it has none. A whole set, or one formed from the set that is current now: it becomes current (its entry
-// naming the merge's pr and commit), the set it replaces kept as past. One formed from a set no longer current (another merge
-// changed the module meanwhile): the current set is kept, the module flagged stale, and a past entry kept whose after set is
-// to come (the set read at the merge, usesMadeCurrent). The branch's sets, and those still arriving on it, then go.
+// `uses.merged {branch, pr, commit, head}`: each module's set on the branch, in name order. A set none: the module has none. A
+// whole set, or one formed from the set that is current now: it becomes current (its entry naming the merge's pr and commit).
+// One formed from a set no longer current (another merge changed the module meanwhile): the current set is kept and the module
+// flagged stale, until the set read at the merge comes (usesMadeCurrent). The branch's sets, and those still arriving on it,
+// then go. No set a merge replaced is kept: the merge writes its notice before it returns, from both sides at hand.
 function usesMerged(s, ev) {
   const b = ev.body;
   const on = s.uses_branch?.[b.branch] || {};
@@ -1437,25 +1385,19 @@ function usesMerged(s, ev) {
     const e = on[module];
     const cur = idx[module];
     if (e.none) {
-      usesPastPush(s, module, cur, null, b.pr, ev.seq);
       delete idx[module];
       if (s.uses_stale) delete s.uses_stale[module];
       continue;
     }
     if (e.root && e.root !== cur?.set) {
       (s.uses_stale ||= {})[module] = { branch: b.branch, pr: b.pr, set: e.set, base: e.root, seq: ev.seq };
-      usesPastPush(s, module, cur, null, b.pr, ev.seq, { stale: true });
       continue;
     }
     const { root, ...rest } = e;
-    usesPastPush(s, module, cur, e.set, b.pr, ev.seq, { chain: e.chain });
     idx[module] = { ...rest, seq: ev.seq, at: ev.at, pr: b.pr, merged: b.commit };
     if (s.uses_stale) delete s.uses_stale[module];
   }
   usesClosed(s, b.branch);
-  // a conversion's merge (its job.merged came first) tells no one: the sets it replaced are needed no more
-  const j = s.jobs?.[String(b.pr)] || endedJob(s, b.pr);
-  if (j && j.state === 'merged' && j.kind === 'conversion') usesNotified(s, b.pr);
 }
 
 // `uses.copy {from, to, commit, modules}` (`commit` the one it is made for: a tranche's merge into main, or a drop's): each named module's set on `from` (a branch, or the current set where `from` is null) becomes
@@ -1478,25 +1420,15 @@ function usesClosed(s, branch) {
   for (const [k, p] of Object.entries(s.uses_pending || {})) if (p.branch === branch) delete s.uses_pending[k];
 }
 
-// `notify.done {pr}`: that merge's past sets go (its notify has read them). A log without past sets: nothing changes.
-function usesNotified(s, pr) {
-  if (!s.uses_past) return;
-  for (const [module, list] of Object.entries(s.uses_past)) {
-    const left = list.filter((x) => String(x.pr) !== String(pr));
-    if (left.length) s.uses_past[module] = left; else delete s.uses_past[module];
-  }
-}
-
 /**
  * The uses sets a module's rows may belong to (the worker keeps only these): its current set, those still arriving, its set on
- * each branch, and the before and after sets of each merge whose notify is not done.
+ * each branch.
  */
 export function liveUsesSets(s, module) {
   return [...new Set([
     s.uses_index?.[module]?.set,
     ...Object.values(s.uses_pending || {}).filter((x) => x.module === module).map((x) => x.set),
     ...Object.values(s.uses_branch || {}).map((on) => on[module]?.set),
-    ...(s.uses_past?.[module] || []).flatMap((x) => [x.set, x.after]),
   ].filter(Boolean))];
 }
 

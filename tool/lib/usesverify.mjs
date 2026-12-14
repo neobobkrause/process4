@@ -8,7 +8,7 @@
 //     worked out reading the files and reading the store (store mode forced for the check alone: ctx.usesFrom), nothing
 //     posted (notify.mjs mergeNotices), and the told modules and what each is told compared (a merge whose notify is done
 //     with the users' uses read at the tip both ways, below); then, at the tip, each told
-//     module's related tests (with the reasons it was told) and its check, worked out both ways and compared.
+//     module's related tests (for the notice it was told) and its check, worked out both ways and compared.
 // Each difference is printed and the command exits 1. On a clean check it writes the store's `uses-verify` record ({ tip,
 // main, sets, mainSets, merges, passed, at }), which `uses migrate --mark` reads before it records the migration.
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -80,48 +80,9 @@ function compareLine(ctx, svcCfg, idx, line, only = null) {
   return found.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, words]) => words);
 }
 
-// A told module's reasons as compared: the same data reads the same reasons, in the same order.
+// A told module's notice as compared: the items of the provider it is told of, and its line of what changed.
 const toldMap = (told) => new Map(told.map((t) => [`${t.from} -> ${t.module}`, t]));
-// What a reason names, as a difference's line shows it; of a told module's reasons, the first NAMES_SHOWN and how many more
-// (the two whole lists of one merge on civicsmith, 12 Dec 2026, were 1.6 MB of one line, and the same both ways).
-const nameOf = (r) => r.item || r.mock || r.outside || r.orderFault || 'no item';
-const NAMES_SHOWN = 20;
-const named = (t) => {
-  const all = [...new Set(t.uses.flatMap((r) => [r.item, r.mock, r.outside, r.orderFault].filter(Boolean)))];
-  return `${all.slice(0, NAMES_SHOWN).join(', ') || 'no item'}${all.length > NAMES_SHOWN ? `, and ${all.length - NAMES_SHOWN} more` : ''} [${t.uses.length} reason(s)]`;
-};
-const REASONS_SHOWN = 3; // differing reasons whose differing fields are shown
-const VALUE_SHOWN = 300; // characters of a differing field's value
-const shown = (v) => { const t = v === undefined ? 'absent' : JSON.stringify(v); return t.length > VALUE_SHOWN ? `${t.slice(0, VALUE_SHOWN)}… (${t.length} characters)` : t; };
-
-/**
- * Where two lists of one told module's reasons differ, in words: how many reasons differ, and for the first REASONS_SHOWN of
- * them the name of each field that differs with its value each way, cut to VALUE_SHOWN characters. The names a line lists
- * (`named`) are only `item`, `mock`, `outside` and `orderFault`; the comparison is of every field of every reason, in order
- * (found, namedBy, changes, why, items, route, copy, members, places, before, after, cut, typeError, whole, noUsesFile and
- * the order of the keys themselves), so two lists that print the same names can still differ: this says in what.
- * @param a,b the reasons each way  @param first,second what each way is called
- */
-export function reasonsDiffer(a, b, [first, second] = ['the first', 'the second']) {
-  const parts = [];
-  if (a.length !== b.length) parts.push(`${a.length} reason(s) ${first}, ${b.length} ${second}`);
-  const at = [];
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) at.push(i);
-  // the same reasons in another order: said so, as no field of any one reason then differs
-  const sorted = (l) => l.map((r) => JSON.stringify(r)).sort().join('\n');
-  if (at.length && a.length === b.length && sorted(a) === sorted(b)) parts.push('the same reasons in another order');
-  parts.push(`${at.length} reason(s) differ`);
-  for (const i of at.slice(0, REASONS_SHOWN)) {
-    const x = a[i], y = b[i];
-    if (!x || !y) { parts.push(`reason ${i + 1} (${nameOf(x || y)}) only ${x ? first : second}`); continue; }
-    const fields = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => JSON.stringify(x[k]) !== JSON.stringify(y[k]));
-    const words = fields.map((k) => `${k}: ${shown(x[k])} ${first}, ${shown(y[k])} ${second}`);
-    if (!fields.length) words.push(`the same fields in another order of keys: ${Object.keys(x).join(',')} ${first}, ${Object.keys(y).join(',')} ${second}`);
-    parts.push(`reason ${i + 1} (${shown(nameOf(x))}${nameOf(x) === nameOf(y) ? '' : `, ${shown(nameOf(y))} ${second}`}) differs in ${words.join('; ')}`);
-  }
-  if (at.length > REASONS_SHOWN) parts.push(`and ${at.length - REASONS_SHOWN} more differing reason(s) not shown`);
-  return parts.join('; ');
-}
+const toldOf = (t) => JSON.stringify({ items: t.items, line: t.line });
 
 /** (b) One merge's notices, worked out both ways (`both`: from -> mergeNotices' answer, or { error }), compared. */
 function compareNotices(n, both, [first, second] = ['reading the files', 'reading the store']) {
@@ -137,7 +98,7 @@ function compareNotices(n, both, [first, second] = ['reading the files', 'readin
     const a = f.get(k), b = s.get(k);
     if (!b) out.push(`pull request ${n}: ${k.split(' -> ')[1]} is told of ${k.split(' -> ')[0]} ${first}, not ${second}`);
     else if (!a) out.push(`pull request ${n}: ${k.split(' -> ')[1]} is told of ${k.split(' -> ')[0]} ${second}, not ${first}`);
-    else if (JSON.stringify(a.uses) !== JSON.stringify(b.uses)) out.push(`pull request ${n}: what ${a.module} is told of ${a.from} differs (${first.replace(/^reading /, '')}: ${named(a)}; ${second.replace(/^reading /, '')}: ${named(b)}): ${reasonsDiffer(a.uses, b.uses, [first, second])}`);
+    else if (toldOf(a) !== toldOf(b)) out.push(`pull request ${n}: what ${a.module} is told of ${a.from} differs (${first.replace(/^reading /, '')}: ${toldOf(a)}; ${second.replace(/^reading /, '')}: ${toldOf(b)})`);
   }
   return out;
 }
@@ -159,7 +120,7 @@ const same = (both) => JSON.stringify(both.files) === JSON.stringify(both.store)
  * - as before 12 Dec 2026: the whole set of every module whose rows name a changed module (`noticeSets: 'whole'`), a reading
  *   process for the facts and another for the notices;
  * - as notify now reads: the rows the notice can use alone, one reading process.
- * The told modules and each one's reasons are compared, as part (b) compares the files and the store. It reads git, GitHub
+ * The told modules and what each is told are compared, as part (b) compares the files and the store. It reads git, GitHub
  * and the store and writes nothing: no record (part (a), the related tests and the checks are not run), no event. A merge during which the store's sets changed is worked out again, twice at
  * most, as the two ways would then have read different sets. Each difference is printed and the command exits 1.
  */
@@ -193,7 +154,7 @@ function readsVerify(ctx, a) {
     diffs.push(...found);
     const told = both.rows.told || [];
     toldInAll += told.length;
-    ctx.log(`pull request ${pr.number}: ${both.rows.conversion ? 'a conversion\'s merge, which tells no one' : `${told.length} told module(s), ${told.reduce((k, t) => k + (t.uses || []).length, 0)} reason(s)`}: ${found.length ? `${found.length} difference(s)` : 'the same reading the whole sets and reading the rows alone'}`);
+    ctx.log(`pull request ${pr.number}: ${both.rows.conversion ? 'a conversion\'s merge, which tells no one' : `${told.length} told module(s)`}: ${found.length ? `${found.length} difference(s)` : 'the same reading the whole sets and reading the rows alone'}`);
   }
   ctx.log(`uses verify --reads at ${branch} ${tip.slice(0, 10)} (${product}): ${prs.length} merge(s), ${toldInAll} told module(s) in all, each merge's notices worked out from the whole sets (as before 12 Dec 2026) and from the rows alone (one reading process)`);
   if (diffs.length) {
@@ -201,7 +162,7 @@ function readsVerify(ctx, a) {
     ctx.log(`${diffs.length} difference(s) between the two ways of reading: tell PROCESS, and run notify with P4_ONE_READER=off meanwhile`);
     return 1;
   }
-  ctx.log('no difference: who is told, and every reason, is the same both ways; nothing is written');
+  ctx.log('no difference: who is told, and what each is told, is the same both ways; nothing is written');
   return 0;
 }
 
@@ -230,15 +191,12 @@ export function usesVerify(ctx, a) {
   const prs = merges ? gh.allPRs(ctx.slug, branch).filter((p) => p.base?.ref === branch && p.merged_at && p.merge_commit_sha)
     .sort((x, y) => (x.merged_at < y.merged_at ? 1 : x.merged_at > y.merged_at ? -1 : y.number - x.number)).slice(0, merges) : [];
   const told = [];
-  // A merge whose notify is not done: the store still keeps the sets it replaced (its past entries for the pull request), so
-  // its true before and after are compared both ways. An older one: the store keeps no set it replaced, so the users' uses
-  // are read on both sides at the tip both ways (the files at the tip, the current sets), the changed module's items still
-  // from the code at the merge's two commits: otherwise a user whose uses changed since would differ for no fault of the store.
-  const keeps = (n) => Object.values(idx.past || {}).some((list) => (list || []).some((p) => String(p.pr) === String(n)));
+  // The store keeps no set a merge replaced, so the users' uses are read on both sides at the tip both ways (the files at the
+  // tip, the current sets), the changed module's items still from the code at the merge's two commits: otherwise a user whose
+  // uses changed since would differ for no fault of the store.
   for (const pr of prs) {
-    const atMerge = keeps(pr.number);
-    ctx.log(`pull request ${pr.number}: ${atMerge ? 'compared at its merge (the store keeps the sets it replaced)' : 'compared with the users\' uses read at the tip both ways (its notify is done: the store keeps no set it replaced)'}`);
-    const both = bothWays((from) => mergeNotices(way(from), pr.number, pr, atMerge ? {} : { usesAtTip: tip }));
+    ctx.log(`pull request ${pr.number}: compared with the users' uses read at the tip both ways`);
+    const both = bothWays((from) => mergeNotices(way(from), pr.number, pr, { usesAtTip: tip }));
     diffs.push(...compareNotices(pr.number, both));
     if (both.files.told && both.store.told) {
       const s = toldMap(both.store.told);
@@ -255,10 +213,10 @@ export function usesVerify(ctx, a) {
       const users = new Set(loadTree(dir).modules.map((m) => m.id));
       const seen = new Set();
       for (const t of told.filter((x) => users.has(x.module))) {
-        const key = `${t.module}:${JSON.stringify(t.uses)}`;
+        const key = `${t.module}:${t.from}:${JSON.stringify(t.items)}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const rel = bothWays((from) => relatedList({ dir, gitRoot: ctx.root, base: tip, after: tip, module: t.module, uses: t.uses, ctx: way(from), usesAt: { current: true } }));
+        const rel = bothWays((from) => relatedList({ dir, gitRoot: ctx.root, base: tip, after: tip, module: t.module, notices: [t], ctx: way(from), usesAt: { current: true } }));
         if (!same(rel)) diffs.push(`${t.module}: its related tests for the notice of pull request ${t.pr} differ (the files: ${rel.files.files?.length ?? rel.files.error} file(s); the store: ${rel.store.files?.length ?? rel.store.error})`);
       }
       for (const m of [...new Set(told.map((t) => t.module))].filter((x) => users.has(x)).sort()) {

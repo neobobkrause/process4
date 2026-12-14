@@ -146,7 +146,7 @@ test('mergeNotices works a merge\'s notices out and writes nothing: no comment, 
   const posted = x.svc.posted.length;
   const r = mergeNotices(ctx, 7, x.gh.getPR('o/product', 7));
   assert.deepEqual(r.told.map((t) => t.module).sort(), ['orders', 'report']);
-  assert.ok(r.told.every((t) => t.from === 'dates' && t.merged === 7 && t.uses.length));
+  assert.ok(r.told.every((t) => t.from === 'dates' && t.merged === 7 && t.items.length && t.line));
   assert.equal(x.gh.s.comments.length, comments);
   assert.equal(x.svc.posted.length, posted);
   assert.ok(!x.gh.s.issues.length, 'no record written');
@@ -197,7 +197,7 @@ test('uses verify finds a module with a file in git and no set in the store, and
   assert.equal(record(x), null);
 });
 
-test('uses verify, a merge whose notify is done: the users\' uses read at the tip both ways, so a user whose uses changed since is no difference; a store set that says otherwise than git\'s file still is', () => {
+test('uses verify: the users\' uses read at the tip both ways, so a user whose uses changed since is no difference; a store set that says otherwise than git\'s file still is', () => {
   const x = ready();
   // after the merge, report stops using dates (its code and uses file at the tip say so): read at the merge, the files would
   // tell report and the current sets would not; read at the tip both ways, neither does
@@ -208,7 +208,7 @@ test('uses verify, a merge whose notify is done: the users\' uses read at the ti
   migrate(x);
   const r = verify(x);
   assert.equal(r.code, 0, r.out.join('\n'));
-  assert.ok(r.out.includes('pull request 7: compared with the users\' uses read at the tip both ways (its notify is done: the store keeps no set it replaced)'), r.out.join('\n'));
+  assert.ok(r.out.includes('pull request 7: compared with the users\' uses read at the tip both ways'), r.out.join('\n'));
   assert.ok(r.out.some((l) => /1 merge\(s\), 1 told module\(s\), 1 checked, both ways$/.test(l)), r.out.join('\n'));
   // a current set of orders that names no use of dates, unlike git's file: a byte difference, and orders is told reading the
   // files, not reading the store
@@ -223,20 +223,6 @@ test('uses verify, a merge whose notify is done: the users\' uses read at the ti
   const lines = verify(x, { merges: '0' });
   assert.equal(lines.code, 1);
   assert.equal(lines.out.filter((l) => /differs:/.test(l)).length, 1);
-});
-
-test('uses verify, a merge whose notify is not done: its true before and after compared both ways', () => {
-  const x = ready();
-  migrate(x);
-  // the merge replaced dates' set (sent from its job branch, made current by uses.merged), and its notify is not done
-  for (const e of usesSet(x.root, CFG, x.tip, 'dates', { branch: 'job/dates.7' }).events) send(x, e);
-  send(x, { key: 'uses.merged:job/dates.7:7', kind: 'uses.merged', body: { branch: 'job/dates.7', pr: 7, commit: x.tip, head: x.head } });
-  assert.ok(x.svc.s.uses_past.dates.some((p) => p.pr === 7));
-  const r = verify(x);
-  assert.equal(r.code, 0, r.out.join('\n'));
-  assert.ok(r.out.includes('pull request 7: compared at its merge (the store keeps the sets it replaced)'), r.out.join('\n'));
-  assert.ok(r.out.some((l) => /1 merge\(s\), 2 told module\(s\), 2 checked, both ways$/.test(l)), r.out.join('\n'));
-  assert.equal(record(x).sets.dates, x.svc.s.uses_index.dates.set);
 });
 
 test('uses migrate --mark is refused with no passed uses verify, before the files are deleted, with more than the files changed, once the store\'s sets changed, and once main moved; accepted where all hold', () => {

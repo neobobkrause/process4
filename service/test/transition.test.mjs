@@ -628,7 +628,7 @@ test('round boundary — a finished verdict the store took AFTER a signal settle
   assert.equal(s.modules.b.build_state, 'in-progress');
 });
 
-test('notice→users — a NON-conversion merge owes its fan-out until notify.done; a conversion merge sends none (a notice naming it is refused)', () => {
+test('notice→users — a merge owes no separate notice run; a conversion merge sends none (a notice naming it is refused)', () => {
   seq = 500;
   const s = fold([
     ABC(false),
@@ -638,14 +638,14 @@ test('notice→users — a NON-conversion merge owes its fan-out until notify.do
     tev(4, 'job.merged', { pr: 1 }),                                                     // a's CONVERSION merges
     tev(5, 'notice.arrived', { module: 'b', provider: 'a', pr: 1, items: ['x'], places: [] }), // a stray notice from it
   ]);
-  assert.deepEqual(s.notices_owed, {});                                     // a conversion merge owes no fan-out
+  assert.equal('notices_owed' in s, false);                               // no merge owes a fan-out
   assert.equal(s.effects_log.filter((e) => e.flags.includes('notice-from-conversion')).length, 1);
   assert.equal(s.jobs['2'].notice_at, null);                                // the refused notice touches no job row
   assert.deepEqual([s.modules.b.build_state, s.modules.b.notice_open], ['ready-to-merge', false]); // nor the machine
   const merge = s.effects_log.find((e) => e.pr === 1 && e.kind === 'job.merged');
   assert.ok(!merge.effects.some((x) => x.type === 'notice->users'));
 
-  // an ORDINARY merge owes its fan-out; each told user's notice reaches it; notify.done closes it
+  // an ORDINARY merge: each told user's notice reaches it; no run is owed (the merge writes its notice itself)
   seq = 520;
   const run = [
     ABC(),
@@ -656,13 +656,11 @@ test('notice→users — a NON-conversion merge owes its fan-out until notify.do
     tev(5, 'job.merged', { pr: 5 }),                 // a merges: owes notice→users
   ];
   let t = fold(run);
-  assert.deepEqual(Object.keys(t.notices_owed), ['5']);
+  assert.equal('notices_owed' in t, false);
   t = fold([...run, tev(6, 'notice.arrived', { module: 'b', provider: 'a', pr: 5, items: ['parse'], places: ['src/b.ts:1'] })]);
   assert.deepEqual([t.modules.b.build_state, t.modules.b.notice_open], ['in-progress', true]); // the pass no longer stands
   assert.ok(t.jobs['6'].notice_at);                                                         // the field-bag reads it too
   assert.equal(mergeQueueReady(t, 6), false);
-  t = fold([...run, tev(6, 'notice.arrived', { module: 'b', provider: 'a', pr: 5, items: ['parse'] }), tev(7, 'notify.done', { pr: 5 })]);
-  assert.deepEqual(t.notices_owed, {});
   // the standing() edge: a pass recorded AFTER the notice answers it — notice_open clears and the module is ready again
   t = fold([...run, tev(6, 'notice.arrived', { module: 'b', provider: 'a', pr: 5 }), tev(8, 'job.tests', { pr: 6, passed: true })]);
   assert.deepEqual([t.modules.b.build_state, t.modules.b.notice_open], ['ready-to-merge', false]);

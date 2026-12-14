@@ -145,7 +145,8 @@ export function compare(product, change, injected) {
     const write = () => {
       for (const [dir, t] of [[before, tb], [after, ta]]) {
         for (const m of ids) {
-          const data = dir === after && replaced[m] ? replaced[m] : files[m];
+          // a module the merge replaced reads its set as merged on both sides: the store keeps no set a merge replaced
+        const data = replaced[m] ?? files[m];
           const file = path.join(dir, usesPath(t.cfg, m));
           if (data) fs.writeFileSync(file, usesText(data)); else fs.rmSync(file, { force: true });
         }
@@ -284,7 +285,8 @@ export function compareNew(product, change, kind) {
     if (kind === 'reached, the handing module replaced by the merge') replaced[h] = { ...files[h], uses: [...files[h].uses] };
     for (const [dir, t] of [[before, tb], [after, ta]]) {
       for (const m of ids) {
-        const data = dir === after && replaced[m] ? replaced[m] : files[m];
+        // a module the merge replaced reads its set as merged on both sides: the store keeps no set a merge replaced
+        const data = replaced[m] ?? files[m];
         const file = path.join(dir, usesPath(t.cfg, m));
         if (data) fs.writeFileSync(file, usesText(data)); else fs.rmSync(file, { force: true });
       }

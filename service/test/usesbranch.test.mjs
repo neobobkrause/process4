@@ -1,12 +1,12 @@
 // Uses data out of GitHub, part 2: a branch's uses sets and the before sets a merge replaces (reducer.mjs, its uses part;
 // usestable.mjs). Run on an object in memory (usesmem.mjs) that takes each event as the worker does: a set on a branch lands
-// as the branch's, not current; its merge makes it current and keeps the set it replaced until the merge's notify is done; a
+// as the branch's, not current; its merge makes it current, and keeps no set it replaced; a
 // set formed from a set no longer current leaves the current set and flags the module stale; a closed branch's sets go; a
-// module with none on a branch has none after its merge. The module question by branch and by pr and side, the identities
+// module with none on a branch has none after its merge. The module question by branch, the identities
 // answer, and the index's caps.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { initial, validate, USES_PAST_CAP } from '../src/reducer.mjs';
+import { initial, validate } from '../src/reducer.mjs';
 import { usesIndex } from '../src/views.mjs';
 import * as T from '../src/usestable.mjs';
 import { usesModuleQuery, usesRowsQuery } from '../src/usestable.mjs';
@@ -16,7 +16,7 @@ import { C, changeSet, memStore, usesFile, wholeSet } from './usesmem.mjs';
 const fileOf = (x, o) => usesModuleQuery(x.q, x.st.s, { modules: 'orders', whole: true, ...o }).files.orders;
 const merged = (x, branch, pr, commit = C('e'), head = C('f')) => x.send('uses.merged', { branch, pr, commit, head }, `uses.merged:${branch}:${pr}`);
 
-test('a branch set, formed from the current set, is the branch\'s until its merge makes it current; the replaced set is kept as past until the merge\'s notify.done, then its rows go', () => {
+test('a branch set, formed from the current set, is the branch\'s until its merge makes it current; the replaced set is kept no longer than any other set no line keeps', () => {
   const x = memStore();
   const a = wholeSet('orders', C('1'), C('a'), usesFile('orders', 30));
   x.sendAll(a.events);
@@ -37,35 +37,25 @@ test('a branch set, formed from the current set, is the branch\'s until its merg
   assert.deepEqual([q.sets.orders.of, q.sets.dates.of, q.missing, q.none], ['branch', 'current', ['nobody'], []]);
   // the rows by provider read current sets only
   assert.ok(usesRowsQuery(x.q, s, { names: 'dates' }).rows.every((r) => r.set !== b.set));
-  // the merge: the branch set current, its entry naming the merge; the replaced set past; uses_current re-pointed
+  // the merge: the branch set current, its entry naming the merge; no set it replaced is kept; uses_current re-pointed
   merged(x, 'work/x', 7, C('e'));
   assert.deepEqual([s.uses_index.orders.set, s.uses_index.orders.pr, s.uses_index.orders.merged], [b.set, 7, C('e')]);
-  assert.deepEqual(s.uses_past.orders.map((p) => [p.set, p.after, p.pr, p.chain]), [[a.set, b.set, 7, [a.set]]]);
+  assert.equal('uses_past' in s, false);
   assert.equal(s.uses_branch['work/x'], undefined);
   assert.deepEqual(x.tables().current.find((r) => r.module === 'orders').sid, b.set);
   assert.ok(usesRowsQuery(x.q, s, { names: 'dates' }).rows.filter((r) => r.module === 'orders').every((r) => r.set === b.set));
   assert.deepEqual(fileOf(x), usesFile('orders', 30, 4));
-  assert.deepEqual(fileOf(x, { pr: '7', side: 'before' }), usesFile('orders', 30));
-  assert.deepEqual(fileOf(x, { pr: 7, side: 'after' }), usesFile('orders', 30, 4));
-  const before = usesModuleQuery(x.q, s, { modules: 'orders,dates', pr: 7, side: 'before' });
-  assert.deepEqual([before.sets.orders.of, before.sets.orders.commit, before.sets.orders.blob, before.missing], ['before', C('1'), C('a'), ['dates']]);
-  // a whole set on another branch (no blob, its digest): merged too; then pr 7's notify ends its past entry, and a (whole
-  // before b was formed from it) with b, past of pr 8, kept until pr 8's notify; then both go from the tables
+  // a whole set on another branch (no blob, its digest): merged too; b, and a, which b was formed from, are then kept by no
+  // line, and their rows go
   const w = wholeSet('orders', C('3'), null, usesFile('orders', 2), { branch: 'work/y', digest: true });
   x.sendAll(w.events);
   assert.match(s.uses_branch['work/y'].orders.digest, /^[0-9a-f]{16}$/);
   merged(x, 'work/y', 8);
-  assert.deepEqual(s.uses_past.orders.map((p) => [p.set, p.after, p.pr]), [[a.set, b.set, 7], [b.set, w.set, 8]]);
-  x.send('notify.done', { pr: 7 });
-  assert.deepEqual(s.uses_past.orders.map((p) => p.pr), [8]);
-  assert.ok(x.held().has(b.set), 'b, past of pr 8, still kept');
-  x.send('notify.done', { pr: 8 });
-  assert.deepEqual(s.uses_past, {});
   assert.deepEqual([...new Set(x.tables().rows.filter((r) => r.module === 'orders').map((r) => r.sid))], [w.set]);
   assert.ok(!x.held().has(a.set) && !x.held().has(b.set));
 });
 
-test('a branch set formed from a set no longer current: its merge keeps the current set and flags the module stale; the set read at the merge then fills the merge\'s after set', () => {
+test('a branch set formed from a set no longer current: its merge keeps the current set and flags the module stale; the set read at the merge then becomes current', () => {
   const x = memStore();
   const a = wholeSet('orders', C('1'), C('a'), usesFile('orders', 10));
   x.sendAll(a.events);
@@ -79,17 +69,13 @@ test('a branch set formed from a set no longer current: its merge keeps the curr
   merged(x, 'work/s', 9);
   assert.equal(s.uses_index.orders.set, m.set, 'the current set is kept');
   assert.deepEqual(s.uses_stale.orders, { branch: 'work/s', pr: 9, set: b.set, base: a.set, seq: s.uses_stale.orders.seq });
-  assert.deepEqual(s.uses_past.orders.map((p) => [p.set, p.after, p.stale]), [[m.set, null, true]]);
   assert.equal(s.uses_branch['work/s'], undefined);
-  assert.deepEqual(usesModuleQuery(x.q, s, { modules: 'orders', pr: 9, side: 'after' }).missing, ['orders']);
-  assert.deepEqual(fileOf(x, { pr: 9, side: 'before' }), usesFile('orders', 11));
   assert.deepEqual(usesIndex(s).stale.orders.pr, 9);
-  // the set read at the merge commit: current, the flag gone, the merge's after set
+  // the set read at the merge commit: current, the flag gone
   const r = wholeSet('orders', C('4'), C('c'), usesFile('orders', 11, 3));
   x.sendAll(r.events);
-  assert.deepEqual([s.uses_index.orders.set, s.uses_stale.orders, s.uses_past.orders[0].after, s.uses_past.orders[0].stale], [r.set, undefined, r.set, undefined]);
-  assert.deepEqual(fileOf(x, { pr: 9, side: 'after' }), usesFile('orders', 11, 3));
-  assert.deepEqual(fileOf(x, { pr: 9, side: 'before' }), usesFile('orders', 11));
+  assert.deepEqual([s.uses_index.orders.set, s.uses_stale.orders], [r.set, undefined]);
+  assert.deepEqual(fileOf(x), usesFile('orders', 11, 3));
 });
 
 test('a closed branch\'s sets go — complete and still arriving — their rows gone; the current set stays', () => {
@@ -109,7 +95,7 @@ test('a closed branch\'s sets go — complete and still arriving — their rows 
   assert.deepEqual(x.tables().gone, []);
 });
 
-test('uses.none: a module with no set on a branch (a drop) has none after the merge — its current set past, no uses_current row', () => {
+test('uses.none: a module with no set on a branch (a drop) has none after the merge — no uses_current row, its set retired', () => {
   const x = memStore();
   const a = wholeSet('orders', C('1'), C('a'), usesFile('orders', 3));
   x.sendAll(a.events);
@@ -120,34 +106,13 @@ test('uses.none: a module with no set on a branch (a drop) has none after the me
   assert.deepEqual([q.none, q.sets, q.missing], [['orders'], {}, []]);
   merged(x, 'work/d', 10);
   assert.equal(s.uses_index.orders, undefined);
-  assert.deepEqual(s.uses_past.orders.map((p) => [p.set, p.after]), [[a.set, null]]);
   assert.deepEqual(x.tables().current, []);
   assert.deepEqual(usesRowsQuery(x.q, s, { names: 'dates' }).rows, []);
-  assert.deepEqual(fileOf(x, { pr: 10, side: 'before' }), usesFile('orders', 3));
-  assert.deepEqual(usesModuleQuery(x.q, s, { modules: 'orders', pr: 10, side: 'after' }).none, ['orders']);
   assert.deepEqual(usesModuleQuery(x.q, s, { modules: 'orders' }).missing, ['orders']);
-  x.send('notify.done', { pr: 10 });
   assert.deepEqual(x.tables().rows, []);
 });
 
-test('past sets: at most USES_PAST_CAP a module, the oldest going (and its rows)', () => {
-  const x = memStore();
-  let cur = wholeSet('orders', C('0'), C('a'), usesFile('orders', 0));
-  x.sendAll(cur.events);
-  const sets = [cur.set];
-  for (let i = 1; i <= USES_PAST_CAP + 1; i++) {
-    const w = wholeSet('orders', C(String(i)), null, usesFile('orders', i), { branch: `work/${i}` });
-    x.sendAll(w.events);
-    merged(x, `work/${i}`, 100 + i);
-    sets.push(w.set);
-  }
-  const past = x.st.s.uses_past.orders;
-  assert.equal(past.length, USES_PAST_CAP);
-  assert.deepEqual(past.map((p) => p.pr), [102, 103, 104, 105]);
-  assert.ok(!x.tables().rows.some((r) => r.sid === sets[0]), 'the first set, past no more, has no rows');
-});
-
-test('a branch set formed from the branch\'s own earlier set (a second push) is merged as formed from the current set; a main-line change formed from a merge\'s after set copies its rows, which the merge\'s past still reads', () => {
+test('a branch set formed from the branch\'s own earlier set (a second push) is merged as formed from the current set; a main-line change formed from the merged set moves its rows', () => {
   const x = memStore();
   const a = wholeSet('orders', C('1'), C('a'), usesFile('orders', 12));
   x.sendAll(a.events);
@@ -171,28 +136,24 @@ test('a branch set formed from the branch\'s own earlier set (a second push) is 
   assert.deepEqual(fileOf(x, { branch: 'work/p' }), usesFile('orders', 12, 7, 'again'));
   merged(x, 'work/p', 11);
   assert.equal(s.uses_index.orders.set, b2.set);
-  // a main-line change against the merged set: formed by copying b2's rows, which pr 11's after side still reads
+  // a main-line change against the merged set: b2 is then kept by no line, so its rows move to d
   const d = changeSet('orders', C('4'), C('d'), b2.set, usesFile('orders', 12, 7, 'again'), usesFile('orders', 13, 7, 'again'));
   x.sendAll(d.events);
   assert.equal(s.uses_index.orders.set, d.set);
   assert.deepEqual(fileOf(x), usesFile('orders', 13, 7, 'again'));
-  assert.deepEqual(fileOf(x, { pr: 11, side: 'after' }), usesFile('orders', 12, 7, 'again'));
-  assert.deepEqual(fileOf(x, { pr: 11, side: 'before' }), usesFile('orders', 12));
-  // once pr 11's notify is done, b2 is no longer live: its rows go, d's stay whole
-  x.send('notify.done', { pr: 11 });
   assert.deepEqual([...new Set(x.tables().rows.map((r) => r.sid))], [d.set]);
   assert.deepEqual(fileOf(x), usesFile('orders', 13, 7, 'again'));
 });
 
-test('the uses index says caps.branch_sets, and shows the branch, past and stale sets; the identities answer pages each row\'s [k, i, p, id]', () => {
+test('the uses index says caps.branch_sets, and shows the branch and stale sets; the identities answer pages each row\'s [k, i, p, id]', () => {
   const x = memStore();
-  assert.deepEqual(usesIndex(initial()).caps, { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 2 });
+  assert.deepEqual(usesIndex(initial()).caps, { branch_sets: 1, copy: 1, store_only: 1, narrow_rows: 1, notice_answered: 2 });
   const a = wholeSet('orders', C('1'), C('a'), usesFile('orders', 25));
   x.sendAll(a.events);
   const b = wholeSet('orders', C('2'), null, usesFile('orders', 26), { branch: 'work/v' });
   x.sendAll(b.events);
   const idx = usesIndex(x.st.s);
-  assert.deepEqual([idx.caps, idx.modules.orders.set, idx.branch['work/v'].orders.set, idx.past, idx.stale], [{ branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 2 }, a.set, b.set, {}, {}]);
+  assert.deepEqual([idx.caps, idx.modules.orders.set, idx.branch['work/v'].orders.set, idx.stale], [{ branch_sets: 1, copy: 1, store_only: 1, narrow_rows: 1, notice_answered: 2 }, a.set, b.set, {}]);
   // the identities, a page at a time, are the current set's rows' places and identities
   const ids = []; let after = 0;
   for (;;) { const r = usesModuleQuery(x.q, x.st.s, { modules: 'orders', ids: true, limit: 7, after }); ids.push(...(r.ids.orders || [])); if (r.next == null) break; after = r.next; }
@@ -210,10 +171,6 @@ test('the uses index says caps.branch_sets, and shows the branch, past and stale
   assert.deepEqual(reassemble(usesModuleQuery(x.q, x.st.s, { modules: 'orders' }).sets.orders.head, got), usesFile('orders', 25));
   // the branch set's rows, put together again from a page of rows, are its file
   assert.deepEqual(reassemble(usesModuleQuery(x.q, x.st.s, { modules: 'orders', branch: 'work/v' }).sets.orders.head, usesModuleQuery(x.q, x.st.s, { modules: 'orders', branch: 'work/v' }).rows.map((r) => r.row)), usesFile('orders', 26));
-  // a question by branch and pr at once, or by pr without a side, is refused
-  assert.throws(() => usesModuleQuery(x.q, x.st.s, { modules: 'orders', branch: 'work/v', pr: 1, side: 'before' }), (e) => e.status === 400);
-  assert.throws(() => usesModuleQuery(x.q, x.st.s, { modules: 'orders', pr: 1 }), (e) => e.status === 400);
-  assert.throws(() => usesModuleQuery(x.q, x.st.s, { modules: 'orders', pr: 1, side: 'during' }), (e) => e.status === 400);
 });
 
 test('validation: a blob may be left out (on a branch and, in store mode, a current set); the branch kinds need their fields; a branch name is plainly spelled', () => {
@@ -246,7 +203,6 @@ test('uses.copy: one line\'s sets pointed at from a branch (current to main; mai
   const b = wholeSet('orders', C('2'), null, usesFile('orders', 6, 2), { branch: 'job/orders.1' });
   x.sendAll(b.events);
   merged(x, 'job/orders.1', 11);
-  x.send('notify.done', { pr: 11 });
   assert.equal(s.uses_index.orders.set, b.set);
   assert.deepEqual(fileOf(x, { branch: 'main' }), usesFile('orders', 6));
   assert.deepEqual(fileOf(x), usesFile('orders', 6, 2));
@@ -255,14 +211,13 @@ test('uses.copy: one line\'s sets pointed at from a branch (current to main; mai
   merged(x, 'drop/t1', 12);
   assert.equal(s.uses_index.orders.set, a.set);
   assert.deepEqual(fileOf(x), usesFile('orders', 6));
-  x.send('notify.done', { pr: 12 });
   assert.deepEqual(fileOf(x, { branch: 'main' }), usesFile('orders', 6), 'main still holds it');
   // main moved on (the next tranche's merge into main): the set main no longer keeps, and nothing else does, goes
   assert.ok(x.tables().rows.some((r) => r.sid === a.set && r.module === 'orders'), 'main keeps the set while it holds it');
   x.send('uses.copy', { from: null, to: 'main', modules: ['orders'], commit: C('6') });
   assert.equal(s.uses_index.orders.set, a.set, 'current is a (the drop restored it)');
   x.sendAll(wholeSet('orders', C('3'), null, usesFile('orders', 6, 3), { branch: 'job/orders.2' }).events);
-  merged(x, 'job/orders.2', 13); x.send('notify.done', { pr: 13 });
+  merged(x, 'job/orders.2', 13);
   x.send('uses.copy', { from: null, to: 'main', modules: ['orders'], commit: C('5') });
   assert.ok(!x.tables().rows.some((r) => r.sid === a.set && r.module === 'orders'), 'a set no line keeps any longer is gone');
   assert.throws(() => validate('uses.copy', { from: 'main', to: 'main', commit: C('1'), modules: [] }), /uses.copy/);

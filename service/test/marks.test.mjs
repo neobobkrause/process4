@@ -95,9 +95,10 @@ test('a mark or head before the job opens is queued and replayed; on an ended jo
   const s = fold(evs);
   assert.equal(bs(s, 'orders'), 'ready-to-merge');
   assert.equal(JSON.stringify(s), JSON.stringify(fold(evs)));
-  const m = fold([decl(), charter(), opened(1, 5, 'orders'), head(1, 5, A), run(2, 5, A), ready(3, 5), ev(4, 'job.merged', { pr: 5 }), head(5, 5, B)]);
+  const merged = [decl(), charter(), opened(1, 5, 'orders'), head(1, 5, A), run(2, 5, A), ready(3, 5), ev(4, 'job.merged', { pr: 5 })];
+  const m = fold([...merged, head(5, 5, B)]);
   assert.equal(bs(m, 'orders'), 'merged-frozen');
-  assert.equal(m.jobs['5'].head, A);
+  assert.deepEqual([m.jobs, m.modules], [fold(merged).jobs, fold(merged).modules]);
 });
 
 test('the slots: a job that passed but is not marked counts running, so next sees no free slot', () => {

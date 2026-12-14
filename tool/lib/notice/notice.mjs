@@ -2,55 +2,40 @@
 // before and after a change to one module, which of its items changed, and who is told and why.
 //
 // What changed: each item's means (means.mjs), worked out on both sides with the same tool and settings, and compared;
-// every item whose means differs, or that is removed, is a changed item. Only a change of an item's stated types or
-// bounds tells (the owner's decision of 26 November): what it accepts and hands back, expanded, with the parts that are
-// type facts (its sort, a member that may be missing, plain data or an instance, its object as `this`, a message's
-// channel; for a program it starts, the program's start arguments and the streams it writes out), its bound lines, and
-// a new type error in its code. Errors that can leave it, other channels, settings and files it reads or writes,
-// arguments it writes into, and a constant's value within its type are worked out and listed, and tell no one. Any
-// difference in what it accepts is a change, accepting more included; the words `accepts more` and `cannot stand in`
-// only say which. A change to its stated types alone tells a user only where the user's uses no longer type-check
-// against them (the owner's decision 1 of 7 December 2026, "Who a change tells", item 3; typeChecks). A new item tells
-// no one, unless it changes what a name already used resolves to (resolvesAnew). Describing an item (a part read as any
-// value, with no stated type or a stated `unknown`, now stated narrower) is no change where the item's code is
-// unchanged or the merge is the module's conversion (a merged job whose block's kind is `conversion`); at a conversion
-// every other change tells as always. Added to these: the items whose meaning ARCH names in the work it placed, and the
-// pull request declares (`named`): a name or a declaration may add a changed item, never remove one; and taken off: an
-// item the tool found changed that the pull request records as keeping its domain and range (`sameAs`, push --same). A
-// provider's error or channel that passes through a later module's item (its uses file's `takesIn`) does not make that
-// item changed; a provider's type does, being written out in the item's own stated types.
+// every item whose means differs, or that is removed, is a changed item. Only a change to the interface of an item the
+// provider already offers tells (the owner's design of 14 December 2026): what it accepts and hands back, expanded, with
+// the parts that are type facts (its sort, a member that may be missing, plain data or an instance, its object as `this`,
+// a message's channel; for a program it starts, the program's start arguments and the streams it writes out), and its
+// bound lines. A type error in its code is its implementation and tells no one; so do errors that can leave it, other
+// channels, settings and files it reads or writes, arguments it writes into, and a constant's value within its type. An
+// addition to an interface tells no one (isAddition): what it accepts now takes more (an optional parameter or member
+// added), or it hands back more members, or a kind gains a member that is optional; a change that makes an existing use
+// invalid (a required member added to a kind, `cannot stand in`) tells. A new item tells no one, unless it changes what a
+// name already used resolves to (resolvesAnew). Describing an item (a part read as any value, with no stated type or a
+// stated `unknown`, now stated narrower) is no change where the item's code is unchanged or the merge is the module's
+// conversion. Added to these: the items whose meaning ARCH names in the work it placed, and the pull request declares
+// (`named`): a name or a declaration may add a changed item, never remove one; and taken off: an item the tool found
+// changed that the pull request records as keeping its domain and range (`sameAs`, push --same).
 //
-// Who is told (design part 2, section 7, "Who is told"): a lookup in the later modules' uses files, then, for a change
-// to stated types alone, the type checker over the user's files after the change (typeChecks). Each module whose uses
-// file names a changed item or a member of a changed type (by its provider and name, whatever the route), or holds a
-// marked copy of one, or reads a kind an earlier module relabelled as its own from a changed kind (an S4 place that
-// lists what it `relabels`); where a kind, handle kind or class changed member by member, only the uses that change
-// reaches (a member added: the whole value's; one removed, changed or made optional: its readers' too), and an item
-// whose means differ only inside such kinds is told through them; a change of meaning alone is not told to a module
-// that only hands the value back to a later module that is told; and, on any change to the provider's files whether or
-// not an item changed, each module with a place outside the standard whose `mayRefer` names the provider, or a test
-// that replaces or mocks one of its members (a use of type `mock`), each module with an order fault naming it (an
-// earlier module: from its uses file or, with none, from its imports), and each later module with no uses file yet that
-// imports it, directly or through a module that re-exports it, names a path into it, or whose files the tool cannot
-// follow (read as text: usesfile.mjs, reachedModules and reExportsReached). A module with no uses file yet is the other
-// case where a told module's own files are read: as text, for what they import, never by the reader. At the provider's
-// conversion, neither a place outside the standard nor a module with no uses file is told for any change (hearsAny).
-// A place outside the standard (save one reading the provider's files by path or starting its program) and an order fault
-// in a uses file hear only where an item changed otherwise than by accepting more only (onlyAcceptsMore; the owner's
-// decisions of 7 and 10 December 2026).
-// Each is told once, with the reasons of build text 5, section 5. A package's or the host's version bump tells no one
-// (the owner's Group 1-6 fold, G2).
-import { createHash } from 'node:crypto';
+// Who is told (design part 2, section 7, "Who is told"): a lookup in the later modules' uses rows, and nothing more: a
+// module that uses the changed part is told, and its tests decide. Each module whose uses name a changed item or a member
+// of a changed type (by its provider and name, whatever the route), or holds a marked copy of one, or reads a kind an
+// earlier module relabelled as its own from a changed kind (an S4 place that lists what it `relabels`); where a kind,
+// handle kind or class changed member by member, only the uses that change reaches, and an item whose means differ only
+// inside such kinds is told through them; a change of meaning alone is not told to a module that only hands the value
+// back to a later module that is told; and, where an item of the provider changed, each module with a place outside the
+// standard whose `mayRefer` names the provider, a test that replaces or mocks a changed member (a use of type `mock`),
+// each module with an order fault naming it, and each later module with no uses file yet that imports it (read as text).
+// A place reading the provider's files by path or starting its program hears of any change to its files. A package's or
+// the host's version bump tells no one.
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadTree } from './model.mjs';
-import { forEachNode, loadReader, makeStandardProgram, readerVersion, ts, typeText, withoutFolder } from './ts.mjs';
+import { loadReader, makeStandardProgram, readerVersion } from './ts.mjs';
 import { moduleMeans, meansSideOf, MEANS_SIDE } from './means.mjs';
 import { anyPart, FORM_TEXT_MAX, formKey, formSize, render, same, settle, standsIn, textsIn } from './canon.mjs';
-import { fitReason } from '../noticecomments.mjs';
-import { itemsChanged, whyShown } from './anychange.mjs';
 import { importedModules, placeMayRefer, reachedModules, reExportsReached, readUses, starExportAt, usesPath } from '../usesfile.mjs';
-import { note, timed } from '../times.mjs';
+import { timed } from '../times.mjs';
 
 /** The modules whose uses files this process has read (notify reports how many: a targeted read reads fewer). */
 export const USES_READ = new Set();
@@ -294,309 +279,11 @@ function askerOf(b, a) {
 }
 
 /**
- * A change to an item's stated types alone (the owner's decision 1 of 7 December 2026, "Who a change tells", item 3):
- * accepting more or less, handing back differently, a member that may now be missing. Such a change tells a user only
- * where the user's own uses no longer type-check against the new types (typeChecks); a bound, a removal, a named or
- * declared change, a new type error in its code, its kind, a message's channel and every other word tell every user.
- */
-const TYPE_WORDS = new Set(['accepts more', 'cannot stand in', 'hands back differently', 'may now be missing']);
-/** Whether a written form holds one of the forms `ks`, at any depth. */
-function holds(c, ks, seen = new Set()) {
-  if (!c || typeof c !== 'object' || seen.has(c)) return false;
-  seen.add(c);
-  if (!Array.isArray(c) && ks.includes(c.k)) return true;
-  return Object.values(c).some((x) => holds(x, ks, seen));
-}
-/** Whether a written form holds a function or an object written out, at any depth. */
-const holdsFnOrObj = (c) => holds(c, ['fn', 'obj', 'overloads', 'params']);
-/** Whether a written form holds a function (one accepted, or a member that is one), at any depth. */
-const holdsFn = (c) => holds(c, ['fn', 'overloads', 'params']);
-
-/**
- * Whether what is accepted widened in place: `nu` takes everything `old` took (standsIn said so) and no existing call or
- * hand-over of the item can behave otherwise for it (the owner's decision of 10 Dec 2026, narrowed so that it is sound:
- * an added optional parameter reads `accepts more`, yet a function handed on to `map` is then given a second argument;
- * process/research/precision-26nov/misses.md, section 5). True only where the two forms have the same build and only the
- * kinds of existing places widened:
- * - a parameter list (or a fixed list): the same number of parameters, each as required, optional or rest as before, each
- *   one's kind widened in place; the same type parameters. A required parameter made optional is not in place: every
- *   existing call passes it, but the function's own `length` may be one less (a default given), which a user that hands
- *   the function to code reading its arity (a currying helper, a test runner's `done`) would see;
- * - an object written out: no member it did not have (a member added, even optional, may meet a member an existing value
- *   already carries under that name, of another kind); each member it keeps widened in place, and required only where it
- *   was (one made optional asks less: every existing value holds it), read-only where it was (one made read-only asks
- *   less too); a member it had may be dropped (an existing value still holds it, and nothing asks for it); the same index
- *   members and call forms;
- * - any value (`unknown`, or any), where no function is among what was accepted there: every existing value is one;
- * - a list or a promise: what it holds widened in place;
- * - a union that keeps every member it had and gains members that hold no function and no object written out; and a
- *   member-less kind widened to another (`'a'` to `string`), or to any value, where no function is among what was accepted;
- * - a function accepted (a callback), overloads, handles, generics and every other form: only the same form.
- * Anything else, a form missing on either side included, is not shown to be in place, and tells as before.
- */
-export function widensInPlace(old, nu) {
-  if (old == null || nu == null) return false;
-  if (same(old, nu)) return true;
-  const list = (oi, ni) => Array.isArray(oi) && Array.isArray(ni) && oi.length === ni.length
-    && oi.every((x, i) => !!x.opt === !!ni[i].opt && !!x.rest === !!ni[i].rest && widensInPlace(x.t, ni[i].t));
-  if (nu.k === 'any' || (nu.k === 'prim' && nu.n === 'unknown')) return !holdsFn(old);
-  if (old.k === 'union' || nu.k === 'union') {
-    const om = old.k === 'union' ? old.of : [old], nm = nu.k === 'union' ? nu.of : [nu];
-    if (!Array.isArray(om) || !Array.isArray(nm)) return false;
-    const kept = om.every((m) => nm.some((x) => same(m, x)));
-    return kept && nm.filter((x) => !om.some((m) => same(m, x))).every((x) => !holdsFnOrObj(x));
-  }
-  if (!holdsFnOrObj(old) && !holdsFnOrObj(nu)) return standsIn(old, nu);
-  if (old.k !== nu.k) return false;
-  switch (old.k) {
-    case 'params':
-    case 'tuple':
-      return !!old.ro === !!nu.ro && JSON.stringify(old.tparams ?? null) === JSON.stringify(nu.tparams ?? null) && list(old.items, nu.items);
-    case 'obj': {
-      if (!old.props || !nu.props || !same(old.index ?? null, nu.index ?? null) || !same(old.calls ?? null, nu.calls ?? null)) return false;
-      return Object.entries(nu.props).every(([x, np]) => {
-        const op = old.props[x];
-        return !!op && !(op.opt && !np.opt) && !(op.ro && !np.ro) && widensInPlace(op.t, np.t);
-      });
-    }
-    case 'arr':
-      return !!old.ro === !!nu.ro && widensInPlace(old.of, nu.of);
-    case 'promise':
-      return widensInPlace(old.of, nu.of);
-    default:
-      return false;
-  }
-}
-
-/**
- * Whether a changed item only accepts more, in place (the owner's "Decision: a change that only accepts more tells no one
- * through places outside the standard", 10 December 2026): its words are `accepts more` alone, and the comparison showed
- * the widening to be in place (`inPlace`, compareItem by widensInPlace), so no existing use of it, readable or not, can
- * break or behave otherwise. Any other word beside it (`hands back differently`, `cannot stand in`, `bound changed`,
- * `meaning changed` of a named or declared item, `removed`, a name that resolves anew, and the rest) is another change; and
- * an item that accepts more otherwise (a parameter added, even optional or rest; a required one made optional; an overload
- * added; a member added to an accepted object) is not exempt: each tells as before. `c` is a changed item of notify
- * (`changes`) or of the pre-flight (`words`); one that carries no `inPlace` is not exempt.
- */
-export const onlyAcceptsMore = (c) => {
-  const words = c?.changes ?? c?.words;
-  return c?.inPlace === true && Array.isArray(words) && words.length > 0 && words.every((w) => w === 'accepts more');
-};
-/** The changed items, of changedItems, whose change is to their stated types alone. */
-const TYPE_ONLY = new WeakSet();
-/**
- * The uses the type checker does not judge against the item's stated types: a mock, a call by an operation's written-out
- * name or through a table, a file read by path, a marked copy, an error thrown or caught. A reason with any of them tells.
- */
-const UNCHECKED = new Set(['mock', 'operation by name', 'table', 'file', 'marked copy', 'throw', 'catch']);
-
-/**
- * The type checker's errors in one module's files (code and tests) on one side, each { file, line, text, key }, its files'
- * errors asked file by file and kept with the side. The program (checkedOf) is the standard reading of the module's own
- * files, what they import (the reader follows every import, require, import() kind and reference itself), and every file
- * of the side that may change what any file sees without being imported (globalReach), made for one module at a time.
- * Until 11 Dec 2026 it was one program over every file of the side, kept for the whole run: on civicsmith, 100 s and 10 GB
- * for the two sides (notify 2256). The narrower program reads the module's files as the whole one did: a file's errors and
- * kinds depend only on what it imports and on the global scope, and every file that can put a name in the global scope or
- * add to another module (a script, `declare global`, `declare module`, a reference, globalThis) is read beside it
- * (proof: test/notify-typecheck-proof.mjs: on every change of both proof products, the same modules not told and the same
- * told; measure: test/notify-typecheck-measure.mjs).
- */
-const CHECKED = new WeakMap(); // tree -> { module, program, checker, byFile, slots, global }
-let PROGRAM_HOW = 'narrow';
-/** The program the type check reads: 'narrow' (checkedOf), or 'full', every file of the side (the tool before 11 Dec 2026), for the proof and the measure. */
-export function typeCheckProgram(how) { PROGRAM_HOW = how; }
-
-/** Extensions the reader always reads as a module (NodeNext), a declaration file aside. */
-const MODULE_BY_NAME = /\.(mjs|cjs|mts|cts)$/;
-/**
- * Text that may reach past a module's own scope: a global or module augmentation, an ambient or UMD global declaration, a
- * reference directive (a library or file for the whole program), and any mention of globalThis (the reader makes a global
- * of `globalThis.x = …`, `globalThis['x'] = …` and `Object.defineProperty(globalThis, 'x', …)` in a module; not of the
- * same through `global`, `window`, `self` or a copy of globalThis, 11 Dec 2026, reader 5.6.3).
- */
-const REACHES = /\bdeclare\s+(global|module|namespace)\b|\bexport\s+as\s+namespace\b|\/\/\/\s*<(reference|amd)|\bglobalThis\b/;
-/**
- * The files of a side that may change what another file sees without being imported by it: every file not certainly a
- * module (a script's declarations are global), and every module whose text REACHES. Conservative: a file read here
- * needlessly costs time only.
- */
-function globalReach(tree) {
-  loadReader();
-  const out = [];
-  for (const f of tree.allFiles) {
-    let text;
-    try { text = fs.readFileSync(f, 'utf8'); } catch { out.push(f); continue; }
-    if (REACHES.test(text)) { out.push(f); continue; }
-    if (MODULE_BY_NAME.test(f) && !/\.d\.[mc]ts$/.test(f)) continue;
-    // another kind of file is a module where it imports or exports; a CommonJS one, or one a package makes a module, is read as a script here
-    if (!ts.isExternalModule(ts.createSourceFile(f, text, ts.ScriptTarget.ES2022, false))) out.push(f);
-  }
-  return out;
-}
-/** Where more than this share of a side's files reach its global scope, each module's program is near the whole one: the whole one is read, once. */
-const REACH_MOST = 0.25;
-function keptOf(tree) {
-  if (!CHECKED.has(tree)) CHECKED.set(tree, { module: null, program: null, checker: null, byFile: new Map() });
-  return CHECKED.get(tree);
-}
-function checkedOf(tree, moduleId) {
-  const k = keptOf(tree);
-  if (PROGRAM_HOW === 'full' || (k.global ??= globalReach(tree)).length > REACH_MOST * tree.allFiles.length) {
-    if (k.module !== '*') Object.assign(k, { module: '*', program: makeStandardProgram(tree.allFiles), checker: null });
-    return k;
-  }
-  if (k.module !== moduleId) {
-    const own = new Set(tree.byId.get(moduleId)?.files ?? []);
-    k.program = null; k.checker = null; // the last module's program goes before the next is made
-    Object.assign(k, { module: moduleId, program: makeStandardProgram([...own, ...k.global.filter((f) => !own.has(f))]) });
-  }
-  return k;
-}
-function errorsIn(tree, moduleId) {
-  const m = tree.byId.get(moduleId);
-  if (!m) throw new Error(`${moduleId} is not on this side`);
-  const k = keptOf(tree);
-  const out = [];
-  for (const f of m.files) {
-    if (!k.byFile.has(f)) {
-      checkedOf(tree, moduleId);
-      const sf = k.program.getSourceFile(f);
-      if (!sf) throw new Error(`the checker did not read ${f}`);
-      const file = path.relative(tree.root, f).split(path.sep).join('/');
-      const lines = sf.text.split('\n');
-      const ds = [...k.program.getSyntacticDiagnostics(sf), ...k.program.getSemanticDiagnostics(sf)].filter((d) => d.category === ts.DiagnosticCategory.Error);
-      k.byFile.set(f, ds.map((d) => {
-        const line = d.start === undefined ? 0 : sf.getLineAndCharacterOfPosition(d.start).line + 1;
-        // the side's folder left out, as of a slot's type (slotsIn; ts.mjs withoutFolder): left in, an error that stood before
-        // never matched the same error after, the two sides lying in two folders
-        const text = withoutFolder(tree.root)(`TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`);
-        return { file, line, text, key: `${file}|${text}|${(lines[line - 1] ?? '').trim()}` };
-      }));
-    }
-    out.push(...k.byFile.get(f));
-  }
-  return out;
-}
-
-/**
- * Whether an expression stands where the checker takes any value, so that it judges nothing of the value's type: a
- * span of an untagged template, an operand of a `+` that makes text, or an argument to a parameter of kind any,
- * unknown, `object` or `{}` (`String`, `JSON.stringify`, `console.log`, a helper with no stated type).
- */
-function takesAny(checker, n) {
-  const p = n.parent;
-  if (!p || !ts.isExpression(n)) return false;
-  if (ts.isTemplateSpan(p)) return p.expression === n && !ts.isTaggedTemplateExpression(p.parent.parent);
-  if (ts.isBinaryExpression(p) && (p.operatorToken.kind === ts.SyntaxKind.PlusToken || p.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken)) {
-    return !!(checker.getTypeAtLocation(p).flags & ts.TypeFlags.StringLike);
-  }
-  if (!(ts.isCallExpression(p) || ts.isNewExpression(p)) || !(p.arguments ?? []).includes(n)) return false;
-  const sig = checker.getResolvedSignature(p);
-  const params = sig?.getParameters() ?? [];
-  const i = p.arguments.indexOf(n);
-  const last = params[params.length - 1];
-  const rest = !!(last?.valueDeclaration && ts.isParameter(last.valueDeclaration) && last.valueDeclaration.dotDotDotToken);
-  const prm = i < params.length - (rest ? 1 : 0) ? params[i] : rest ? last : null;
-  if (!prm) return false;
-  let t = checker.getTypeOfSymbolAtLocation(prm, p);
-  if (rest && prm === last) t = checker.getIndexTypeOfType(t, ts.IndexKind.Number) ?? t;
-  if (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) return true;
-  return !!(t.flags & ts.TypeFlags.Object) && !checker.getPropertiesOfType(t).length && !t.getCallSignatures().length && !t.getConstructSignatures().length
-    && !checker.getIndexInfosOfType(t).length;
-}
-
-/**
- * A slot's type as it is kept: the start of the text the checker writes (as much as a reason shows of it, typeChecks), and
- * a digest of the whole, by which two are compared. The whole text, kept for every slot of every file on both sides, ran to
- * more than a megabyte a slot for an unnamed kind reached along many paths (civicsmith, 10 Dec 2026).
- */
-export const SLOT_TYPE_SHOWN = 240;
-const slotType = (full) => ({ type: full.slice(0, SLOT_TYPE_SHOWN), digest: createHash('sha1').update(full).digest('hex') });
-
-/**
- * The expressions of one module's files on one side that stand where the checker takes any value (takesAny), each file
- * as { text, slots: Map(position -> { line, type, digest }) }, the type as the checker writes it, the side's folder left
- * out, kept as slotType says.
- */
-function slotsIn(tree, moduleId) {
-  const m = tree.byId.get(moduleId);
-  if (!m) throw new Error(`${moduleId} is not on this side`);
-  const k = keptOf(tree);
-  k.slots ??= new Map();
-  const out = new Map();
-  for (const f of m.files) {
-    if (!k.slots.has(f)) {
-      checkedOf(tree, moduleId);
-      const checker = (k.checker ??= k.program.getTypeChecker());
-      const sf = k.program.getSourceFile(f);
-      if (!sf) throw new Error(`the checker did not read ${f}`);
-      const slots = new Map();
-      forEachNode(sf, (n) => {
-        if (!takesAny(checker, n)) return;
-        const full = withoutFolder(tree.root)(typeText(checker, checker.getTypeAtLocation(n), undefined, ts.TypeFormatFlags.NoTruncation));
-        slots.set(`${n.getStart(sf)}:${n.end}`, { line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, ...slotType(full) });
-      });
-      k.slots.set(f, { text: sf.text, slots });
-    }
-    out.set(path.relative(tree.root, f).split(path.sep).join('/'), k.slots.get(f));
-  }
-  return out;
-}
-
-/**
- * What the checker finds in a user's files after the change that it did not find before: each type error after, less
- * one of the same file, message and line text before (lines may move); and each value that stands where the checker
- * takes any value (takesAny), whose type differs from before at the same place, or in a file that changed, any such
- * value: the checker judges nothing of it, so it is not known to still fit (be conservative: tell). Before is read only
- * where there is something after.
- */
-// Only timed (times.mjs): a side's check of one module's files, the module and its files counted the first time on that side.
-const SIDE_SEEN = new WeakMap();
-function sideTimed(name, tree, user, fn) {
-  return timed(name, fn, () => {
-    if (!SIDE_SEEN.has(tree)) SIDE_SEEN.set(tree, new Set());
-    const seen = SIDE_SEEN.get(tree);
-    if (seen.has(user)) return null;
-    seen.add(user);
-    return { modules: 1, files: tree.byId.get(user)?.files.length ?? 0 };
-  });
-}
-
-export function newTypeErrors(B, A, user) {
-  const fresh = [];
-  const after = sideTimed('type check, after side', A, user, () => errorsIn(A, user));
-  if (after.length) {
-    const had = new Map();
-    for (const e of B.byId.has(user) ? sideTimed('type check, before side', B, user, () => errorsIn(B, user)) : []) had.set(e.key, (had.get(e.key) ?? 0) + 1);
-    fresh.push(...after.filter((e) => {
-      const n = had.get(e.key) ?? 0;
-      if (n) had.set(e.key, n - 1);
-      return !n;
-    }));
-  }
-  const slots = sideTimed('type check, after side', A, user, () => slotsIn(A, user));
-  if (![...slots.values()].some((x) => x.slots.size)) return fresh;
-  const before = B.byId.has(user) ? sideTimed('type check, before side', B, user, () => slotsIn(B, user)) : new Map();
-  for (const [file, a] of slots) {
-    const b = before.get(file);
-    for (const [at, x] of a.slots) {
-      const was = b && b.text === a.text ? b.slots.get(at) : undefined;
-      if (was && was.digest === x.digest) continue;
-      fresh.push({ file, line: x.line, text: `a value of kind ${x.type}${was ? ` (was ${was.type})` : ''} stands where any value is taken, which the checker does not judge` });
-    }
-  }
-  return fresh;
-}
-
-/** Whether an item's code has a type error after that it did not have before (compareItem). */
-const newTypeError = (b, a) => { const had = new Set(b.typeErrors ?? []); return !!a.typeErrors?.some((e) => !had.has(e)); };
-
-/**
  * Compares the means of one item before and after: the parts that differ and tell, each with its word, and the one-line
- * why. Only its stated types and bounds tell (the owner's decision of 26 November); any difference in them tells,
- * accepting more included (the owner's decision, "Who a change tells", item 3); the words `accepts more` and `cannot
- * stand in` only say which, as the written forms show it. Returns null where nothing differs.
+ * why. Only its stated types and bounds tell (the owner's decision of 26 November); a type error in its code is its
+ * implementation and tells no one, and an addition to its interface tells no one (isAddition; the owner's design of 14
+ * December 2026). The words `accepts more` and `cannot stand in` only say which, as the written forms show it. Returns null
+ * where nothing that tells differs.
  * @param conversion whether the change is the module's conversion (describedBy)
  */
 export function compareItem(b, a, { conversion = false } = {}) {
@@ -614,15 +301,9 @@ export function compareItem(b, a, { conversion = false } = {}) {
   // Where the written forms differ, the type checker is asked about the declarations themselves (makeSame): a part it
   // finds the same is unchanged (a kind's name given or dropped, a type parameter renamed).
   const isSame = askerOf(b, a);
-  // whether what it accepts, where it differs, only widened in place (widensInPlace); an added overload did not
-  let inPlace = false;
   if (pb && pa && (ba?.k === 'overloads' || a.accepts?.k === 'overloads') && pb.length < pa.length && pb.every((x, i) => pa[i] === x)) differ('accepts more', render(ba), render(a.accepts));
   else {
-    if (!same(ba ?? null, a.accepts ?? null) && !isSame?.('accepts')) {
-      const more = standsIn(ba ?? null, a.accepts ?? null);
-      inPlace = more && widensInPlace(ba ?? null, a.accepts ?? null);
-      differ(more ? 'accepts more' : 'cannot stand in', ba, a.accepts, (u) => (u ? render(u) : 'nothing'));
-    }
+    if (!same(ba ?? null, a.accepts ?? null) && !isSame?.('accepts')) differ(!standsIn(ba ?? null, a.accepts ?? null) ? 'cannot stand in' : dropsMember(ba, a.accepts) ? 'no longer takes a member' : 'accepts more', ba, a.accepts, (u) => (u ? render(u) : 'nothing'));
     if (!same(bh ?? null, a.handsBack ?? null) && !isSame?.('handsBack')) differ('hands back differently', bh, a.handsBack, (u) => (u ? render(u) : 'nothing'));
   }
   // A message's channel (`@message stdin`) is part of what it hands back (build text 2b).
@@ -637,45 +318,57 @@ export function compareItem(b, a, { conversion = false } = {}) {
   // back (design part 2, section 7); its settings, files and other channels tell no one.
   if (!same(b.program ?? [], a.program ?? [])) differ('the program it starts changed', b.program ?? [], a.program ?? []);
   if (!!b.needsThis !== !!a.needsThis) differ(a.needsThis ? 'now needs its object as this' : 'no longer needs its object as this', !!b.needsThis, !!a.needsThis);
-  // Its code no longer matching its stated types is a change: a type error it did not have before (build text 2b,
-  // section 6). A change to its code while the same errors stand changes no stated type (the owner's decision of 26
-  // November); an error gone is none: stating a type where the checker read any value takes away its "implicitly has an
-  // 'any' type" (civicsmith, 26 Nov 2026: such a conversion told every module importing it).
-  if (newTypeError(b, a)) differ('type error in its code', b.typeErrors ?? [], a.typeErrors);
-  return parts.length ? { parts, why: whys.join('; '), ...(inPlace ? { inPlace: true } : {}) } : null;
+  if (!parts.length || isAddition(b, a, parts, bh, conversion)) return null;
+  return { parts, why: whys.join('; ') };
 }
 
 /**
- * The parts of the means (describe's fields) that each word of a change names (compareItem; build text 2b, section 6).
- * Errors, channels, arguments written into and a constant's value within its type are listed but tell no one, so no
- * word names them (the owner's decision of 26 November).
+ * Whether a change is an addition to the item's interface alone, which tells no one (the owner's design of 14 December
+ * 2026): every word is `accepts more` or `hands back differently`, the message channel the same, and what it hands back,
+ * where it differs, is what it was with members added: for a kind or class, only members that are optional (one required
+ * makes a value a user builds invalid); for any other item, members added to the plain objects it hands back (addsOnly). `bh` is what it handed back before, as compareItem reads it.
  */
-const PARTS_OF = {
-  'kind changed': ['kind'], 'accepts more': ['accepts'], 'cannot stand in': ['accepts'], 'hands back differently': ['handsBack', 'message', 'value'],
-  'may now be missing': ['optional'], 'bound changed': ['bounds'],
-  'plain data or instance changed': ['instances'], 'the program it starts changed': ['program'], 'now needs its object as this': ['needsThis'], 'no longer needs its object as this': ['needsThis'],
-  'type error in its code': ['typeErrors'],
-};
+function isAddition(b, a, parts, bh, conversion) {
+  if (!parts.every((w) => w === 'accepts more' || w === 'hands back differently') || (b.message ?? null) !== (a.message ?? null)) return false;
+  if (!parts.includes('hands back differently')) return true;
+  if (MEMBERED.has(a.kind)) { const m = memberLevel(b, a, conversion); return !!m && m.free.length > 0 && !m.added.length && !m.removed.length && !m.changed.length && !m.optional.length; }
+  return addsOnly(bh, a.handsBack);
+}
 
 /**
- * The parts of the means that differ, for the reason a told job reads (before and after), each as it was and is: the
- * parts its words (`changes`) name, as build text 5, section 5 has both. A part that differs in no way that is a change
- * is not among them: one only described (what was read as any value now stated; design part 2, section 7, "Not a
- * change"), a type error gone, or a part that tells no one. Where the two alone pass what one comment holds (NOTICE_LIMIT),
- * they are left out here, as cutReason leaves them out of a reason, before anything writes them: { cut }.
- * @param words the words of the change (compareItem's `parts`)
+ * Whether written form `a` is `b` with members added to its plain objects, at any depth of a union, list or promise, and
+ * nothing else; with `optional`, only members that are optional (a value of the kind a user builds stays valid).
  */
-export function partsThatDiffer(b, a, words) {
-  const db = describe(b) ?? {}, da = describe(a) ?? {};
-  const named = new Set(words.flatMap((w) => PARTS_OF[w] ?? []));
-  const before = {}, after = {};
-  for (const k of new Set([...Object.keys(db), ...Object.keys(da)])) {
-    if (!named.has(k) || JSON.stringify(db[k]) === JSON.stringify(da[k])) continue;
-    before[k] = db[k] ?? null;
-    after[k] = da[k] ?? null;
+function addsOnly(b, a, optional = false) {
+  if (sameOr(b, a)) return true;
+  if (!b || !a || b.k !== a.k) return false;
+  if (b.k === 'obj') {
+    return !!b.props && !!a.props && b.name === a.name && sameOr(b.index, a.index) && sameOr(b.calls, a.calls)
+      && Object.entries(b.props).every(([x, p]) => { const q = a.props[x]; return !!q && !!p.opt === !!q.opt && !!p.ro === !!q.ro && addsOnly(p.t, q.t, optional); })
+      && (!optional || Object.entries(a.props).every(([x, q]) => !!b.props[x] || !!q.opt));
   }
-  return fitReason({ before, after });
+  if (b.k === 'union') return Array.isArray(b.of) && Array.isArray(a.of) && b.of.length === a.of.length && b.of.every((x, i) => addsOnly(x, a.of[i], optional));
+  if (b.k === 'arr' || b.k === 'promise') return !!b.ro === !!a.ro && addsOnly(b.of, a.of, optional);
+  return false;
 }
+
+/**
+ * Whether what is accepted, `nu`, no longer has a member an object of `old` had, at any depth of its parameters, lists,
+ * unions and objects: a caller's object written in place with that member is then refused. Accepting more otherwise (a
+ * member made optional, a union widened, an optional parameter or member added) drops none.
+ */
+function dropsMember(old, nu) {
+  if (!old || !nu || typeof old !== 'object' || typeof nu !== 'object' || old.k !== nu.k || same(old, nu)) return false;
+  if (old.k === 'obj') return !!old.props && !!nu.props && Object.entries(old.props).some(([x, p]) => (nu.props[x] ? dropsMember(p.t, nu.props[x].t) : !nu.index));
+  if (old.k === 'params' || old.k === 'tuple') return Array.isArray(old.items) && Array.isArray(nu.items) && old.items.some((x, i) => nu.items[i] && dropsMember(x.t, nu.items[i].t));
+  if (old.k === 'union' || old.k === 'overloads') return Array.isArray(old.of) && Array.isArray(nu.of) && old.of.length === nu.of.length && old.of.some((x, i) => dropsMember(x, nu.of[i]));
+  if (old.k === 'arr' || old.k === 'promise') return dropsMember(old.of, nu.of);
+  if (old.k === 'fn') return dropsMember({ k: 'params', items: old.params }, { k: 'params', items: nu.params });
+  return false;
+}
+
+/** A class's method that now accepts more and hands back what it did, or more: an addition, as its own item is (isAddition). */
+const takesMore = (b, a) => b?.k === 'fn' && a?.k === 'fn' && sameOr(b.tparams, a.tparams) && standsIn({ k: 'params', items: b.params }, { k: 'params', items: a.params }) && !dropsMember(b, a) && addsOnly(b.ret, a.ret);
 
 /** Whether a used item is reached by a changed one: the same item, or a member or field of it (Amount.cents, Rooms.find of Rooms). */
 export const matches = (changed, used) => used === changed || used.startsWith(`${changed}.`) || used.startsWith(`${changed}#`);
@@ -691,14 +384,24 @@ const sameOr = (x, y) => same(x ?? null, y ?? null);
  * For a changed kind of plain data, handle kind or class, which of its members were added, removed, changed, or made
  * optional, where the change is member by member; null where it is not: its kind, what it is used for (accepts, hands
  * back or both), a class's constructor, an index signature, a call signature, its bound lines, or any other part of its
- * means changed. A handle kind's members are items of their own: here only their names count. A class's members here
- * are its instances' (its static members are items of their own).
+ * means changed, or where only members were added that no existing use can find wrong (an addition, isAddition). A
+ * handle kind's members are items of their own: here only their names count (a method added is one a user's own value of
+ * the kind lacks, so it tells). A class's
+ * members here are its instances' (its static members are items of their own). `added` holds only members added as
+ * required.
  */
 export function memberChanges(b, a, conversion = false) {
+  const m = memberLevel(b, a, conversion);
+  if (!m || !(m.added.length || m.removed.length || m.changed.length || m.optional.length)) return null;
+  const { free, ...out } = m;
+  return out;
+}
+/** memberChanges' lists, with `free` the members added that are no change (optional); null where the change is not member by member. */
+function memberLevel(b, a, conversion) {
   if (!b || !a || b.kind !== a.kind || !MEMBERED.has(a.kind) || (b.message ?? null) !== (a.message ?? null)) return null;
   for (const k of ['bounds', 'instances', 'program']) if (!same(b[k] ?? [], a[k] ?? [])) return null;
-  if (!!b.needsThis !== !!a.needsThis || !!b.optional !== !!a.optional || newTypeError(b, a)) return null;
-  const out = { added: [], removed: [], changed: [], optional: [] };
+  if (!!b.needsThis !== !!a.needsThis || !!b.optional !== !!a.optional) return null;
+  const out = { added: [], removed: [], changed: [], optional: [], free: [] };
   if (a.kind === 'handle kind') {
     const nb = b.handsBack?.names ?? [], na = a.handsBack?.names ?? [];
     if (b.handsBack?.k !== 'names' || a.handsBack?.k !== 'names') return null;
@@ -720,12 +423,12 @@ export function memberChanges(b, a, conversion = false) {
   if (sb?.k !== 'obj' || sa?.k !== 'obj' || sb.name !== sa.name || !sameOr(sb.index, sa.index) || !sameOr(sb.calls, sa.calls)) return null;
   for (const name of [...new Set([...Object.keys(sb.props), ...Object.keys(sa.props)])].sort()) {
     const pb = sb.props[name], pa = sa.props[name];
-    if (!pb) out.added.push(name);
+    if (!pb) (pa.opt ? out.free : out.added).push(name);
     else if (!pa) out.removed.push(name);
-    else if (!same(pb, pa)) (pa.opt && !pb.opt ? out.optional : out.changed).push(name);
+    else if (!same(pb, pa)) (pa.opt && !pb.opt ? out.optional : !!pa.opt === !!pb.opt && !!pa.ro === !!pb.ro && (addsOnly(pb.t, pa.t, true) || (a.kind === 'class' && takesMore(pb.t, pa.t))) ? out.free : out.changed).push(name);
   }
   // a difference no member shows is the kind's as a whole
-  return out.added.length || out.removed.length || out.changed.length || out.optional.length ? out : null;
+  return out.added.length || out.removed.length || out.changed.length || out.optional.length || out.free.length ? out : null;
 }
 
 /**
@@ -754,7 +457,7 @@ function byNameOf(c, names) {
 function onlyInside(b, a, names, conversion = false) {
   if (!names.size || b.kind !== a.kind || (b.message ?? null) !== (a.message ?? null)) return false;
   for (const k of ['bounds', 'instances', 'program']) if (!same(b[k] ?? [], a[k] ?? [])) return false;
-  if (!!b.needsThis !== !!a.needsThis || !!b.optional !== !!a.optional || newTypeError(b, a)) return false;
+  if (!!b.needsThis !== !!a.needsThis || !!b.optional !== !!a.optional) return false;
   const known = describedBy(b, a, conversion);
   return same(byName(known(b.accepts, a.accepts) ?? null, names), byName(a.accepts ?? null, names))
     && same(byName(known(b.handsBack, a.handsBack) ?? null, names), byName(a.handsBack ?? null, names));
@@ -848,13 +551,11 @@ export function changedItems(treeB, treeA, moduleId, { named = [], conversion = 
     const b = mb.items[item], a = ma.items[item];
     // At the module's conversion only describing is no change (compareItem reads it through `known`); an item removed, a
     // bound, a type error, and every other difference of its stated types tell as always.
-    if (!a) { out.push({ module: moduleId, item, found: 'means', changes: ['removed'], tells: true, why: null, before: describe(b), after: null }); continue; }
+    if (!a) { out.push({ module: moduleId, item, found: 'means', changes: ['removed'], tells: true, why: null }); continue; }
     if (!b) { fresh.push(item); continue; }
     const c = compareItem(b, a, { conversion });
     if (!c) continue;
-    const x = { module: moduleId, item, found: 'means', changes: c.parts, tells: true, why: null, words: c.why, ...(c.inPlace ? { inPlace: true } : {}), ...partsThatDiffer(b, a, c.parts) };
-    if (c.parts.every((w) => TYPE_WORDS.has(w)) && (b.message ?? null) === (a.message ?? null)) TYPE_ONLY.add(x);
-    out.push(x);
+    out.push({ module: moduleId, item, found: 'means', changes: c.parts, tells: true, why: null, words: c.why });
   }
   const mine = named.filter((n) => (n.module ? n.module === moduleId : !!(ma.items[n.item] ?? mb.items[n.item])));
   for (const n of mine) {
@@ -864,7 +565,7 @@ export function changedItems(treeB, treeA, moduleId, { named = [], conversion = 
       had.why = had.why ? `${had.why}; ${n.line}` : n.line;
       had.namedBy = [...new Set([...(had.namedBy ?? []), n.found])];
       had.tells = true;
-    } else out.push({ module: moduleId, item: n.item, found: n.found, changes: ['meaning changed'], tells: true, why: n.line, before: { meaning: n.line.split(';')[0].trim() }, after: { meaning: n.line.split(';').slice(1).join(';').trim() } });
+    } else out.push({ module: moduleId, item: n.item, found: n.found, changes: ['meaning changed'], tells: true, why: n.line });
   }
   // The insides only (design part 2, section 7): an item the tool found changed whose domain and range the job records
   // as the same tells no one; one ARCH named or the pull request declared still tells.
@@ -974,12 +675,11 @@ export function resolvesAnew(B, A, provider, fresh, order, only = null, held = n
  * @param o.usesHeld where given (store mode), the modules with a set on each side ({ before, after }), as the folders hold
  *   only the files of `usesOnly`. Where the notice reads every uses file all the same (a new name the gathered tables
  *   answer), the report says so (`usesWhole`), for notify to fill every module's set in and read the notice again.
- * @param o.typeCheck false to tell each user of a changed stated type without asking the type checker (typeChecks)
  * @param o.changed where given, the provider's changed items as this process worked them out already for these two products
  *   and the same `named`, `conversion` and `sameAs` (changedItems' own answer, the very object: notices.mjs, which works them
  *   out first for notify's read of the uses); they are not worked out again
  */
-export function notice(before, after, provider, { named = [], filesChanged = true, conversion = false, sameAs = [], mayTell = null, usesOnly = null, usesHeld = null, typeCheck = true, changed = null } = {}) {
+export function notice(before, after, provider, { named = [], filesChanged = true, conversion = false, sameAs = [], mayTell = null, usesOnly = null, usesHeld = null, changed = null } = {}) {
   loadReader();
   const treeOf = (x) => (typeof x === 'string' ? loadTree(x) : x);
   const B = treeOf(before), A = treeOf(after);
@@ -1005,14 +705,11 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
   for (const c of telling) { if (!byModule.has(c.module)) byModule.set(c.module, []); byModule.get(c.module).push(c); }
   if (filesChanged && !byModule.has(provider)) byModule.set(provider, []);
   const itemsOf = (m) => byModule.get(m).map((c) => c.item);
-  // A reason of any change says how many items changed, and carries their list once for each changed module in a told
-  // module's reasons, on the first such reason (anychange.mjs): a list in every reason, and its names in every `why`, grew
-  // a told module's reasons by (its places) x (the changed items) (civicsmith, notify 2367, 12 Dec 2026: 684 MB).
-  const anyChange = (m) => (itemsOf(m).length ? itemsChanged(itemsOf(m).length, m) : `its files changed, though no item's means did`);
-  // The changed items a place outside the standard and an order fault hear of (point 3): every one but an item that only
-  // accepts more, in place (onlyAcceptsMore). Where a module's every changed item only accepts more, they are told as where no item
-  // changed: only a place that reads its files by path or starts its program hears (CONTENT_RULES).
-  const heardOf = (m) => byModule.get(m).filter((c) => !onlyAcceptsMore(c)).map((c) => c.item);
+  // A reason of any change says how many items changed, never their names.
+  const anyChange = (m) => (itemsOf(m).length ? `${itemsOf(m).length} item${itemsOf(m).length === 1 ? '' : 's'} of ${m} changed` : `its files changed, though no item's means did`);
+  // The changed items a place outside the standard and an order fault hear of (point 3): every one.
+  // A change that only asks less of what it took (a member dropped) tells no place outside the standard (design part 2 §7).
+  const heardOf = (m) => byModule.get(m).filter((c) => !c.changes.every((w) => w === 'no longer takes a member')).map((c) => c.item);
   const hitsOf = new Map();
   // A conversion's merge tells no place outside the standard and no module with no uses file of any change to the
   // provider's files (point 3) while no item of the provider changed: its statement that it changes no behaviour stands
@@ -1033,8 +730,6 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       }
     }
   }
-  // each told module's reasons first, then, a module at a time in the same order, those the type checker judges (typeChecks)
-  const toCheck = [];
   for (const user of order) {
     const before = [...byModule.keys()].filter((m) => indexOf(m) < indexOf(user));
     // An order fault is a use of a later module: the module that holds it may come before the changed one.
@@ -1042,8 +737,6 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
     if (!before.length && !faultable.length) continue;
     const files = [usesAt(B, user), usesAt(A, user)].filter(Boolean);
     const reasons = [];
-    const listed = new Set();
-    const listOf = (m) => { if (itemsOf(m).length && listed.has(m)) return {}; listed.add(m); return { items: itemsOf(m) }; };
     if (!files.length) {
       // No uses file yet (before the module's conversion): told of any change to the files of an earlier module it
       // imports, directly or through a module that re-exports it, reads by path or whose program it starts, whether or
@@ -1058,7 +751,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
       const noUsesFile = `${user} has no uses file yet: its whole tests run`;
       for (const m of before.filter((x) => (x === provider ? hearsAny : true) && (how(x).length || cannot.length))) {
         const why = how(m).length ? `${user} has no uses file yet and ${how(m).join(' and ')} ${m}` : `${user} has no uses file yet, and the tool cannot tell which modules it reaches (${cannot[0].why} at ${cannot[0].at})`;
-        reasons.push({ module: m, ...listOf(m), found: 'any change', changes: [], why: `${anyChange(m)}; ${why}`, noUsesFile });
+        reasons.push({ module: m, found: 'any change', changes: [], why: `${anyChange(m)}; ${why}`, noUsesFile });
       }
       // An order fault read from its imports: a later module it imports, directly or through a module that re-exports
       // it, whose files changed (design part 2, section 7, point 3: each earlier module with an order fault naming it).
@@ -1066,7 +759,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
         if (!how(m).length) continue;
         const at = trees.flatMap((t) => importedModules(t, t.byId.get(user)).imported.get(m) ?? []);
         const places = [...new Set(at.map((x) => x.at))];
-        reasons.push({ module: m, ...listOf(m), found: 'any change', changes: [], orderFault: `imports ${places[0] ?? m}`,
+        reasons.push({ module: m, found: 'any change', changes: [], orderFault: `imports ${places[0] ?? m}`,
           why: `${anyChange(m)}; ${user} has no uses file yet and ${how(m).join(' and ')} ${m}, a later module: an order fault names ${m}`,
           places: firstPlaces(at.map((x) => { const [file, line] = x.at.split(':'); return { file, line: Number(line) }; })), noUsesFile });
       }
@@ -1084,7 +777,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
         const mocks = uses.filter((u) => u.provider === provider && u.type === 'mock'
           && byModule.get(provider).some((c) => matches(c.item, u.item)));
         if (mocks.length) {
-          reasons.push({ module: provider, ...listOf(provider), found: 'any change', changes: [], mock: [...new Set(mocks.map((u) => u.item))].join(', '),
+          reasons.push({ module: provider, found: 'any change', changes: [], mock: [...new Set(mocks.map((u) => u.item))].join(', '),
             why: `a member a test of ${user} mocks changed: ${[...new Set(mocks.map((u) => u.item))].join(', ')} of ${provider}`,
             places: firstPlaces(mocks.flatMap((u) => u.where)) });
         }
@@ -1116,7 +809,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
           if (through.length) {
             const reason = { module: m, item: c.item, found: c.found, ...(c.namedBy ? { namedBy: c.namedBy } : {}), changes: [...c.changes], why: c.why ?? null,
               route: { via: through[0].provider, item: through[0].item.split(/[.#]/)[0] }, copy: `${through[0].provider} ${through[0].item.split(/[.#]/)[0]}`,
-              places: firstPlaces(through.flatMap((h) => h.where)), ...(c.before !== undefined ? { before: c.before, after: c.after } : c.cut ? { cut: c.cut } : {}) };
+              places: firstPlaces(through.flatMap((h) => h.where)) };
             hitsOf.set(reason, { hits: through, marked: 0, user });
             reasons.push(reason);
             continue;
@@ -1126,7 +819,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
           const reason = { module: m, item: c.item, found: c.found, ...(c.namedBy ? { namedBy: c.namedBy } : {}), changes: [...c.changes], why: c.why ?? null, route,
             ...(c.members ? { members: membersText(c.members) } : {}),
             places: firstPlaces([...hits.flatMap((h) => h.where), ...marked.map((x) => ({ file: x.file, line: x.line, pointer: x.pointer }))]),
-            ...(c.before !== undefined ? { before: c.before, after: c.after } : c.cut ? { cut: c.cut } : {}) };
+          };
           hitsOf.set(reason, { hits, marked: marked.length, user, c });
           reasons.push(reason);
         }
@@ -1142,7 +835,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
             if (!heardOf(m).length && !CONTENT_RULES.has(o.rule)) continue;
             const may = placeMayRefer(o);
             if (!may.includes(m)) continue;
-            reasons.push({ module: m, ...listOf(m), found: 'any change', changes: [], outside: `${o.rule ?? 'outside'} ${o.file}:${o.line ?? ''}`,
+            reasons.push({ module: m, found: 'any change', changes: [], outside: `${o.rule ?? 'outside'} ${o.file}:${o.line ?? ''}`,
               why: `${anyChange(m)}; a place outside the coding standard that may refer to ${may.join(', ')}`,
               places: firstPlaces([{ file: o.file, line: o.line, ...(o.tests?.length ? { test: o.tests.join('; ') } : {}) }]) });
           }
@@ -1156,7 +849,7 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
         for (const f of faults) {
           const names = typeof f === 'string' ? [f] : [f.provider, f.module, ...(Array.isArray(f.mayRefer) ? f.mayRefer : [])].filter(Boolean);
           if (!names.includes(m)) continue;
-          reasons.push({ module: m, ...listOf(m), found: 'any change', changes: [], orderFault: `${f.rule ?? 'order'} ${f.file ?? ''}:${f.line ?? ''}`,
+          reasons.push({ module: m, found: 'any change', changes: [], orderFault: `${f.rule ?? 'order'} ${f.file ?? ''}:${f.line ?? ''}`,
             why: `${anyChange(m)}; an order fault names ${m}`, places: f.file ? firstPlaces([{ file: f.file, line: f.line }]) : [] });
         }
       }
@@ -1164,63 +857,17 @@ export function notice(before, after, provider, { named = [], filesChanged = tru
     if (!reasons.length) continue;
     // A module whose conversion has not merged is told of nothing; its conversion works on the newest code.
     if (may && !may.has(user)) { report.untold.push(user); continue; }
-    toCheck.push({ user, reasons });
-  }
-  // a line for a watcher of a timed run (times.mjs), before the type check, which says nothing while it runs
-  const checked = typeCheck ? toCheck.filter((x) => typedOf(x.reasons, hitsOf).length).length : 0;
-  if (checked) note(`checking ${checked} module(s)' uses against the changed types of ${provider} …`);
-  for (const { user, reasons } of toCheck) {
-    if (typeCheck) typeChecks(report, B, A, user, reasons, hitsOf);
-    if (reasons.length) report.told.push({ user, reasons });
+    report.told.push({ user, reasons });
   }
   passedOn(report, telling, hitsOf, indexOf);
   report.summary = noticeSummary(report);
   return report;
 }
 
-/**
- * A changed stated type tells a user only where the user's own uses no longer type-check against it (the owner's
- * decision 1 of 7 December 2026; design part 2, section 7, "What changes"). For each of a user's reasons whose item
- * changed in its stated types alone (TYPE_ONLY), found by its means and neither named nor declared, through uses the
- * checker judges (not UNCHECKED, nor a copy), the user's files, code and tests, are checked on the side after the change
- * (the merged result): the reason stays where a type error the user's files did not have before stands at one of its
- * places, or anywhere in a file that holds one, or in a file of the user that holds no place of any such reason (a
- * value may carry the new type there); otherwise it is dropped, and the report's `stillTypeChecks` says so. Where the
- * checker cannot be run, every reason stays. Edits `reasons` in place.
- */
-const typedOf = (reasons, hitsOf) => reasons.filter((r) => {
-  const h = hitsOf.get(r);
-  return h?.c && TYPE_ONLY.has(h.c) && h.c.found === 'means' && !h.c.namedBy && !r.copy && !h.marked && h.hits.length
-    && h.hits.every((u) => !UNCHECKED.has(u.type) && u.where.length && u.where.every((w) => typeof w.file === 'string' && w.file));
-});
-function typeChecks(report, B, A, user, reasons, hitsOf) {
-  const typed = typedOf(reasons, hitsOf);
-  if (!typed.length) return;
-  let fresh;
-  try { fresh = newTypeErrors(B, A, user); } catch { return; }
-  const where = (r) => hitsOf.get(r).hits.flatMap((u) => u.where);
-  const held = new Set(typed.flatMap((r) => where(r).map((w) => w.file)));
-  const loose = fresh.filter((e) => !held.has(e.file));
-  const dropped = new Set();
-  for (const r of typed) {
-    const ws = where(r);
-    const at = new Set(ws.map((w) => `${w.file}:${w.line}`)), files = new Set(ws.map((w) => w.file));
-    const e = fresh.find((x) => at.has(`${x.file}:${x.line}`)) ?? fresh.find((x) => files.has(x.file)) ?? loose[0];
-    if (e) r.typeError = `${e.file}:${e.line} ${e.text}`.slice(0, SLOT_TYPE_SHOWN);
-    else dropped.add(r);
-  }
-  if (!dropped.size) return;
-  report.stillTypeChecks ??= [];
-  for (const r of dropped) report.stillTypeChecks.push({ user, module: r.module, item: r.item, changes: [...r.changes], places: r.places });
-  const kept = reasons.filter((r) => !dropped.has(r));
-  reasons.splice(0, reasons.length, ...kept);
-}
-
 /** A notice's summary line, from its changed items, its told modules and those left untold as not yet converted. */
 export function noticeSummary(report) {
   const telling = report.changed.filter((c) => c.tells);
-  const untold = (report.untold?.length ? ` ${report.untold.length} module(s) not yet converted left untold.` : '')
-    + (report.stillTypeChecks?.length ? ` ${new Set(report.stillTypeChecks.map((x) => x.user)).size} module(s) not told of ${report.stillTypeChecks.length} changed type(s) their uses still type-check against.` : '');
+  const untold = report.untold?.length ? ` ${report.untold.length} module(s) not yet converted left untold.` : '';
   return (telling.length ? `${telling.length} item${telling.length === 1 ? '' : 's'} changed in a way that tells; ${report.told.length} module(s) told.`
     : `${report.changed.length ? 'No changed item tells anyone (each one the pull request records as keeping its domain and range)' : report.conversion ? `${report.provider}'s conversion: no item's means changed, describing aside` : 'No item\'s means changed'}; ${report.told.length ? `${report.told.length} module(s) that hear of any change told.` : 'nobody is told.'}`) + untold;
 }
@@ -1243,7 +890,7 @@ export const REASONS_SHOWN = 20;
 /**
  * Writes a notice for people (build text 2b, section 6), as lines, each cut at LINE_MAX characters (notify logs them one by
  * one). The changed items are printed once, in the lines of what changed; under a told module no reason prints their list
- * (whyShown), and of its reasons that name no one item the first REASONS_SHOWN are printed and the rest counted.
+ * , and of its reasons that name no one item the first REASONS_SHOWN are printed and the rest counted.
  */
 export function noticeTextLines(r) {
   const L = [`Notice for a change to ${r.provider} (${r.reader})`, r.summary];
@@ -1261,12 +908,10 @@ export function noticeTextLines(r) {
       if (!x.item && (unnamed += 1) > REASONS_SHOWN) continue;
       const at = (x.places ?? []).join(', ');
       if (x.item) L.push(`      uses ${x.module} ${x.item}${x.copy ? ` through ${x.copy}, a copy of it` : ''} (${x.changes.join(', ')}; found by ${[x.found, ...(x.namedBy ?? [])].map((f) => FOUND[f] ?? f).join(', ')}) at ${at || 'no place named'}`);
-      else L.push(`      ${x.outside ? `outside the standard, ${x.outside}` : x.orderFault ? `order fault, ${x.orderFault}` : x.mock ? `a mock of ${x.mock}` : x.package ? `package ${x.package}` : 'no uses file'}: ${whyShown(x)}`);
-      if (x.typeError) L.push(`        the type checker now finds: ${x.typeError}`);
+      else L.push(`      ${x.outside ? `outside the standard, ${x.outside}` : x.orderFault ? `order fault, ${x.orderFault}` : x.mock ? `a mock of ${x.mock}` : x.package ? `package ${x.package}` : 'no uses file'}: ${x.why}`);
     }
     if (unnamed > REASONS_SHOWN) L.push(`      and ${unnamed - REASONS_SHOWN} more reason(s) that name no one item, held with the notice and not printed`);
   }
-  for (const s of r.stillTypeChecks ?? []) L.push(`  NOT TOLD ${s.user} of ${s.module} ${s.item} (${s.changes.join(', ')}): its uses still type-check, at ${(s.places ?? []).join(', ') || 'no place named'}`);
   return L.map(cutLine);
 }
 

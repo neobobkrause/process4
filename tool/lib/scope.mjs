@@ -71,7 +71,7 @@ export function decideScope(root, { base, baseRef, branch, draft, jobBlock = nul
       let r;
       try {
         // the told module's uses as its branch holds them at its head (the merge's second parent), read from the checkout
-        r = relatedList({ dir: root, gitRoot: root, base: mergedBase, after: 'HEAD', module: job, uses: jobBlock.uses || [], ctx, usesAt: { branch, head: parents.length === 2 ? parents[1] : headSha } });
+        r = relatedList({ dir: root, gitRoot: root, base: mergedBase, after: 'HEAD', module: job, notices: jobBlock.notices || [], ctx, usesAt: { branch, head: parents.length === 2 ? parents[1] : headSha } });
       } catch (e) {
         return out('whole module', `told job of ${job}, but the reader could not make the related list (${e.message}): the whole module, the widest step`, whole([m]));
       }

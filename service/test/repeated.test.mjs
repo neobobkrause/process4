@@ -43,7 +43,7 @@ test('on workerd: a job opening sent again for a merged pull request, under anot
   const b = await c.append('job.merged', { pr: 5 }, { key: 'another-key-for-the-merge' });
   assert.equal(b.duplicate, true);
   const s = await (await fetch(`${svc.url}/p/twice/state`, { headers: { authorization: `Bearer ${svc.keys.reader}` } })).json();
-  assert.equal(s.jobs['5'].state, 'merged');
+  assert.equal(s.modules.orders.ended[0].state, 'merged', 'owed nothing, its row went; its module keeps it');
   // a record written again with the same value is the same write, answered with the record's version
   const w1 = await c.writeRecord('round', { round: 1 });
   const w2 = await c.writeRecord('round', { round: 1 });
@@ -56,7 +56,7 @@ test('a job released at its end that its module keeps no more: its opening and m
   const s = R.initial();
   const take = (kind, body) => { const e = ev(kind, body); if (!R.repeated(s, e)) R.apply(s, e); };
   take('module.declared', { modules: [{ name: 'orders', order: 1, converted: true }] });
-  for (const pr of [1, 2, 3, 4]) { take('job.opened', { pr, module: 'orders' }); take('job.merged', { pr }); take('notify.done', { pr }); }
+  for (const pr of [1, 2, 3, 4]) { take('job.opened', { pr, module: 'orders' }); take('job.merged', { pr }); }
   assert.deepEqual(s.jobs, {});
   assert.deepEqual(s.modules.orders.ended.map((x) => x.pr), [4]);
   assert.deepEqual(s.modules.orders.released, { 1: 'merged', 2: 'merged', 3: 'merged' });
@@ -65,7 +65,7 @@ test('a job released at its end that its module keeps no more: its opening and m
     assert.equal(R.repeated(s, ev(kind, body)), true, kind);
   }
   R.apply(s, ev('job.opened', { pr: 1, module: 'orders' })); // applied anyway, it changes nothing
-  assert.deepEqual([s.jobs['1'], s.notices_owed['1'], s.modules.orders.build_state], [undefined, undefined, s.modules.orders.build_state]);
+  assert.deepEqual([s.jobs['1'], s.modules.orders.build_state], [undefined, s.modules.orders.build_state]);
   assert.ok(s.seq > seq);
 });
 

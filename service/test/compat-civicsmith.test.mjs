@@ -8,6 +8,9 @@
 //  - where the checkout holds BASE (a full clone), against the old reducer itself, loaded from git: the whole state after
 //    every event, deep-equal.
 // P4_COMPAT_PRINT=1 prints the old fold's digests from BASE (how the snapshot was made).
+// Left out on both sides (14 Dec 2026): the notice runs a merge owed (`notices_owed`, a merge's `done_at` in the history, and
+// the merges of an earlier tranche it kept while owed; the `notify` an owed list names, the build plan's `notices_owed`): the
+// merge writes its notice itself, so the store owes none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -51,10 +54,10 @@ function answers(R, V) {
     merge_queue_y: V.mergeQueue(s, { now, y: true }),
     statuses: V.statuses(s, { now, notes: rec['standing-notes'] ?? null }),
     build_states: V.buildStates(s),
-    build_plan: V.buildPlan(s),
+    build_plan: (({ notices_owed, ...p }) => p)(V.buildPlan(s)),
     dashboard: V.dashboard(s, { now, round: rec.round ?? null, stop: rec.stop ?? null, notes: rec['standing-notes'] ?? null, roles: rec.roles ?? null }),
     anomalies: V.anomalies(s, { now, grace: 0 }),
-    owed: Object.keys(s.sessions).sort().map((session) => V.owed(s, { session, now })),
+    owed: Object.keys(s.sessions).sort().map((session) => { const o = V.owed(s, { session, now }); return { ...o, owed: o.owed.filter((x) => x.act !== 'notify') }; }),
     ledger: V.ledger(s, { now }),
     brief: V.brief(s, { role: 'arch', now }),
   };
@@ -64,11 +67,11 @@ function answers(R, V) {
 // The old fold's answers, from BASE (printed by P4_COMPAT_PRINT=1).
 const OLD = {
   states: [
-    'bef8898017788c1ea929219c', '1a09ba3bc99d6c0c62ce4e74', '3ef470b9982dec7cec0d68aa', 'a35990281c7e2ea6bb72928a',
-    '2f22cf870f47a013e1d417fc', 'd09cd3287ed3746b8428bf9e', 'b3d6e13f0cc25242675bd4dd', 'f51c393b82c73eedb5deae51',
-    '4bba58080193961353009eb6', '8407add55d08ba55c476c638', '32dfa19e1dd9242fa40296dd', 'a46094bd5fd8e3640ae66711',
-    'af51557fb45a1c2ae0e5513e', '293ed0f02dfb4544358b4a21', '828ac76d5514835195b55134', 'f9fcee49e8fb9681c45f2ad7',
-    '71fda3152fe76619ead9a2fc',
+    'c4bace0d7a94bf6aa1d8e4c6', '96cc7fa42c1380665eb1c213', 'd0014b39b5cdf57bc01f1584', '2d09691d07b3f5dae3d8ae62',
+    '75f90325cdf40b3074f5e55d', '9e65d3a4dfe776b9c8021432', '06ebc48dda86df781b1db724', 'e55515e0632335ad72d6feeb',
+    '819a7aa7f7cb37b3ec764d52', 'e9f0d90d1fe327f023a1a2b3', 'a16d49ef2b0428c809ad8e6d', '766adf9ac71beb919d24a6ed',
+    'ff3f113c542c5829c847e558', '989dc7e1c73a65aeb702892f', 'a8b9e2951d7646249debd7ac', 'fc5ee6df5562a0c9d16ae70d',
+    '4a9256f35686cb4ebb7d2b00',
   ],
   views: {
     next: '130e12b4962a61a9aa1ddd81',
@@ -76,7 +79,7 @@ const OLD = {
     merge_queue_y: '63828db7f0402d6c3f1a46d1',
     statuses: 'a9dc6fcad31a3f26627523d2',
     build_states: '49bc1e6f5b3381a8d2545add',
-    build_plan: '0e2be8f5d2ad5da07b608b2b',
+    build_plan: '7eba19db8aa9cf062d9a7902',
     dashboard: 'aae162f460744835d4d56986',
     anomalies: '1d57023f62f295f65105e209',
     owed: '4f53cda18c2baa0c0354bb5f',
@@ -129,10 +132,9 @@ test('civicsmith\'s log folds with part 2\'s reducer to the views the reducer be
 test('civicsmith\'s log, spelled out: module and job states, the slot holders and the slot counts as civicsmith\'s store held them', () => {
   const { s, v } = answers(reducer, views);
   const count = (xs) => xs.reduce((n, x) => ({ ...n, [x]: (n[x] || 0) + 1 }), {});
-  // the ended jobs still owed something (a session's archive, a merge's notices), or of a module not declared, are held; the
-  // rest are counted
-  assert.deepEqual(count(Object.values(s.jobs).map((j) => j.state)), { merged: 134, closed: 7, open: 7 });
-  assert.deepEqual(s.gone, { merged: 395 - 134, closed: 247 - 7 });
+  // the ended jobs still owed something (a session's archive), or of a module not declared, are held; the rest are counted
+  assert.deepEqual(count(Object.values(s.jobs).map((j) => j.state)), { merged: 31, closed: 7, open: 7 });
+  assert.deepEqual(s.gone, { merged: 395 - 31, closed: 247 - 7 });
   assert.deepEqual(Object.keys(s.slot_holders).sort(), ['calculations', 'inquiry-grammar', 'retrieval', 'retrieval-browse', 'workbooks']);
   assert.deepEqual({ in_use: v.build_plan.slots.in_use, finished: v.build_plan.slots.finished }, SLOTS);
   assert.deepEqual(count(Object.values(s.modules).map((m) => m.build_state)), BUILD_STATES);

@@ -180,8 +180,7 @@ function askAhead(read) {
     const sl = p.slots || {};
     L.push(`slots: ${sl.in_use ?? '?'} running${sl.finished ? `, ${sl.finished} finished-unmerged` : ''}${(sl.holders || []).some((h) => h.untracked) ? ' (incl. untracked open jobs)' : ''}`);
     const ar = p.archive_owed || [];
-    const no = p.notices_owed || [];
-    L.push(`owed: ${ar.length} archive(s)${ar.some((a) => a.held) ? ` (${ar.filter((a) => a.held).length} held: session unknown to the store)` : ''}, ${no.length} notice fan-out(s)`, ...cut(k, ar, (a) => `  archive ${a.session || '?'} after ${a.on} of ${a.pr}${a.held ? ' [held]' : ''}`), ...cut(k, no, (x) => `  notify ${x.pr} (${x.module})`));
+    L.push(`owed: ${ar.length} archive(s)${ar.some((a) => a.held) ? ` (${ar.filter((a) => a.held).length} held: session unknown to the store)` : ''}`, ...cut(k, ar, (a) => `  archive ${a.session || '?'} after ${a.on} of ${a.pr}${a.held ? ' [held]' : ''}`));
     return L.join('\n');
   };
 }
@@ -248,9 +247,8 @@ function askTold(read, pr) {
     const rw = roundWords(t);
     L.push(`merge #${t.pr} of ${t.module} (${t.kind || 'ordinary'}) at ${t.at}${rw ? `, ${rw}` : ''}`);
     if (t.kind === 'conversion') L.push('a conversion merge tells no module');
-    L.push(`fan-out: ${t.done_at ? `done at ${t.done_at}` : t.owed ? 'still owed (its notify has not finished)' : 'not recorded as done'}`);
     const list = (xs, n) => (xs.length ? `${xs.join(', ')}${n > xs.length ? `, +${n - xs.length} more` : ''}` : 'none named');
-    L.push(`told: ${t.told.length} user(s), ${t.answered} answered`, ...cut(k, t.told, (u) => `  ${u.module} (${u.state || 'undeclared'} when told, ${u.at}): items ${list(u.items || [], u.items_n || 0)}; places ${list(u.places || [], u.places_n || 0)}; ${answeredWords(u.answered)}`));
+    L.push(`told: ${t.told.length} user(s), ${t.answered} answered`, ...cut(k, t.told, (u) => `  ${u.module} (${u.state || 'undeclared'} when told, ${u.at}): items ${list(u.items || [], u.items_n || 0)}; ${answeredWords(u.answered)}`));
     return L.join('\n');
   };
 }

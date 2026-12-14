@@ -413,23 +413,16 @@ export function sendUsesCopy(ctx, { from, to, commit, modules }, { did = null } 
   return { copied: names };
 }
 
-// The notice→users fan-out mirror (build-plan redesign PR 4): `notify` is where a NON-conversion merge's notice reaches its
-// users (it alone knows which items changed and who names them), so it tells the state service too — one
-// notice.arrived {module, provider, pr, items[], places[]} for each told user module, then notify.done {pr}, which closes the
-// merge's owed fan-out in the store. The store's merge queue then reads the notice on an open job (its tests run again) and
-// the per-module machine takes it (in-progress: notice_open; settled: re-entry, or reentry_pending where the module is
-// frozen). A conversion's merge tells no one, and notify sends nothing for it (the reducer also refuses one). The items and
-// places are the told reasons' (bounded, so an event stays small). Keyed by the merge, the provider, the user and a content
-// hash, so a re-run of notify for the same merge collapses; a re-run that tells differently adds its notice. A no-op with
-// no service; a notice or notify.done not recorded fails the command before it writes anything on GitHub (decision 6), and a
-// re-run sends them again.
+// The notice→users mirror: the merge is where a NON-conversion merge's notice reaches its users (it alone knows which items
+// changed and who names them), so it tells the state service too: one notice.arrived {module, provider, pr, items[]} for
+// each told module. The per-module machine takes it (in-progress: notice_open; settled: re-entry, or reentry_pending where the
+// module is frozen). A conversion's merge tells no one, and sends nothing (the reducer also refuses one). Keyed by the merge,
+// the provider, the told module and a content hash, so a re-send for the same merge collapses. A no-op with no service; a
+// notice not recorded fails the command (decision 6), and a re-run sends it again.
 const NOTICE_LIST_CAP = 50;
 export function noticeBody(pr, t) {
-  const reasons = Array.isArray(t.uses) ? t.uses : [];
-  const items = [...new Set(reasons.flatMap((r) => (typeof r?.item === 'string' ? [r.item] : Array.isArray(r?.items) ? r.items : [])).filter((x) => typeof x === 'string'))];
-  const places = [...new Set(reasons.flatMap((r) => (Array.isArray(r?.places) ? r.places : []))
-    .map((x) => (typeof x === 'string' ? x : x && x.file ? `${x.file}${x.line != null && x.line !== '' ? `:${x.line}` : ''}` : null)).filter(Boolean))];
-  return { module: t.module, provider: t.from ?? null, pr, items: items.slice(0, NOTICE_LIST_CAP), places: places.slice(0, NOTICE_LIST_CAP) };
+  const items = (Array.isArray(t.items) ? t.items : []).filter((x) => typeof x === 'string');
+  return { module: t.module, provider: t.from ?? null, pr, items: items.slice(0, NOTICE_LIST_CAP) };
 }
 
 // One told user's notice.arrived, under the key above: sent again with the same reasons, it collapses.
@@ -445,28 +438,25 @@ function sendArrivedOne(ctx, cfg, pr, t, did) {
 }
 
 /**
- * The notice.arrived of notices that waited untried (round.mjs untried), sent when one reaches its module: `notify --sweep`
- * found its related tests failing (the module then has work, and the machine re-enters it), or `open` copied it into a job
- * that started meanwhile. `told`: [{ module, from, merged, uses? }], each its own merge's; no notify.done (the merge's run
- * sent it). A no-op with no service; not recorded, it throws.
+ * That the merge of job pull request `pr` has its notice written (`notice.written`): the store then no longer holds the merge
+ * unfinished for its users' jobs. A no-op with no service; not recorded, it throws, and a re-run of `merge` writes it again.
+ */
+export function sendNoticeWritten(ctx, pr, { did = null } = {}) {
+  const cfg = loadConfig(ctx.root) || {};
+  const { url, product } = base(cfg);
+  if (!url || !product) return { skipped: true };
+  try { serviceSend(cfg, { key: `notice.written:${pr}`, kind: 'notice.written', body: { pr } }, { call: ctx.serviceCall }); } catch (e) { throw notRecorded(`that the notice of pull request ${pr} is written`, e, did); }
+  return { sent: true };
+}
+
+/**
+ * The notice.arrived of told modules (`told`: [{ module, from, merged, items? }], each its own merge's): sent by the merge for
+ * each module it tells, by `notify --sweep` where a waiting notice's related tests fail, and by `open` where it copies an
+ * untried notice into a job. A no-op with no service; not recorded, it throws.
  */
 export function sendArrived(ctx, told, { did = null } = {}) {
   const cfg = loadConfig(ctx.root) || {};
   const { url, product } = base(cfg);
   if (!url || !product) return { skipped: true };
   return { sent: (told || []).map((t) => sendArrivedOne(ctx, cfg, Number(t.merged), t, did)) };
-}
-
-export function sendNotices(ctx, pr, told, { did = null } = {}) {
-  const cfg = loadConfig(ctx.root) || {};
-  const { url, product } = base(cfg);
-  if (!url || !product) return { skipped: true };
-  const sent = [];
-  for (const t of told || []) sent.push(sendArrivedOne(ctx, cfg, pr, t, did));
-  try {
-    serviceSend(cfg, { key: `notify.done:${pr}`, kind: 'notify.done', body: { pr } }, { call: ctx.serviceCall });
-  } catch (e) {
-    throw notRecorded(`notify.done of pull request ${pr}`, e, did);
-  }
-  return { sent, done: true };
 }

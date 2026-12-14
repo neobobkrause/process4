@@ -83,7 +83,10 @@ test('concurrent writers: 200 parallel events, none lost or doubled; 200 paralle
 
 test('POST bodies over the bound are refused (413) before they are read whole, at the front Worker and at the object; an event at the body cap still goes', async () => {
   const c = w('big');
-  const post = (path, body) => fetch(`${svc.url}/p/big/${path}`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.writer}`, 'content-type': 'application/json' }, body, duplex: 'half' });
+  // Refused unread, the connection is closed: a client still sending then sees it reset (about 1 in 100 under load), not the
+  // answer; sent again, it reads the answer.
+  const answer = async (send) => { for (let i = 0; ; i++) { try { return await send(); } catch (e) { if (i > 3 || e.cause?.code !== 'ECONNRESET') throw e; } } };
+  const post = (path, body) => answer(() => fetch(`${svc.url}/p/big/${path}`, { method: 'POST', headers: { authorization: `Bearer ${svc.keys.writer}`, 'content-type': 'application/json' }, body: typeof body === 'function' ? body() : body, duplex: 'half' }));
   const big = JSON.stringify({ key: 'big-key-1', kind: 'owner.words', body: { text: 'x'.repeat(2 * 1024 * 1024) } });
   // by its content-length
   const a = await post('events', big);
@@ -91,13 +94,13 @@ test('POST bodies over the bound are refused (413) before they are read whole, a
   assert.match((await a.json()).error, /over \d+ bytes/);
   // no content-length (sent in chunks): read only until it is over
   const n = big.length / 8;
-  const chunks = new ReadableStream({ start(k) { for (let i = 0; i < 8; i++) k.enqueue(new TextEncoder().encode(big.slice(i * n, (i + 1) * n))); k.close(); } });
+  const chunks = () => new ReadableStream({ start(k) { for (let i = 0; i < 8; i++) k.enqueue(new TextEncoder().encode(big.slice(i * n, (i + 1) * n))); k.close(); } });
   assert.equal((await post('events', chunks)).status, 413);
-  // the retirement and the push lease are held to the same bound
-  for (const path of ['uses/retire', 'push-lease']) assert.equal((await post(path, big)).status, 413, path);
+  // the push lease is held to the same bound
+  assert.equal((await post('push-lease', big)).status, 413);
   // the object itself, reached without the front Worker
   const ns = await svc.mf.getDurableObjectNamespace('P4STATE_PRODUCT');
-  const d = await ns.get(ns.idFromName('big')).fetch('https://object/events', { method: 'POST', headers: { 'x-p4-role': 'writer' }, body: big });
+  const d = await answer(() => ns.get(ns.idFromName('big')).fetch('https://object/events', { method: 'POST', headers: { 'x-p4-role': 'writer' }, body: big }));
   assert.equal(d.status, 413);
   assert.match((await d.json()).error, /over \d+ bytes/);
   assert.equal((await c.stats()).seq, 0, 'nothing written');
@@ -486,11 +489,11 @@ test('uses corrections (1) and (3): a change set is formed by the object, checke
 
 // Uses data out of GitHub, part 2 (usesbranch.test.mjs has the behaviour, on the same code in memory): the object's routes
 // carry it — the index's caps, a branch's change set formed by the object's own uses.current, the module question by branch,
-// by pr and side and for identities, the merge and its notify.
-test('uses branch sets through the object: caps, a branch change set formed by the object, the module by branch, merged, by pr and side, identities, notify.done', async () => {
+// and for identities, and the merge.
+test('uses branch sets through the object: caps, a branch change set formed by the object, the module by branch, merged, identities', async () => {
   const { wholeSet, changeSet, usesFile: file } = await import('./usesmem.mjs');
   const c = w('usesbr');
-  assert.deepEqual((await c.uses()).caps, { branch_sets: 1, copy: 1, store_only: 1, notice_reasons: 1, narrow_rows: 1, notice_answered: 2 });
+  assert.deepEqual((await c.uses()).caps, { branch_sets: 1, copy: 1, store_only: 1, narrow_rows: 1, notice_answered: 2 });
   const a = wholeSet('orders', C1, B1, file('orders', 20));
   await send(c, a.events);
   const b = changeSet('orders', C2, null, a.set, file('orders', 20), file('orders', 20, 4), { branch: 'work/x' });
@@ -500,14 +503,10 @@ test('uses branch sets through the object: caps, a branch change set formed by t
   assert.deepEqual((await c.usesModule({ modules: 'orders', branch: 'work/x', whole: true })).files.orders, file('orders', 20, 4));
   assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, file('orders', 20));
   await c.append('uses.merged', { branch: 'work/x', pr: 7, commit: C3, head: C2 }, { key: 'uses.merged:work/x:7' });
-  assert.deepEqual((await c.usesModule({ modules: 'orders', pr: 7, side: 'before', whole: true })).files.orders, file('orders', 20));
-  assert.deepEqual((await c.usesModule({ modules: 'orders', pr: 7, side: 'after', whole: true })).files.orders, file('orders', 20, 4));
+  assert.deepEqual((await c.usesModule({ modules: 'orders', whole: true })).files.orders, file('orders', 20, 4));
   assert.equal((await c.usesModule({ modules: 'orders', ids: true })).ids.orders.length, b.rows);
   assert.ok((await c.usesRows({ names: 'dates' })).rows.every((r) => r.set === b.set));
-  await assert.rejects(c.usesModule({ modules: 'orders', pr: 7 }), (e) => e.status === 400);
-  await c.append('notify.done', { pr: 7 }, { key: 'notify.done:7' });
-  assert.deepEqual((await c.uses()).past, {});
-  assert.deepEqual((await c.usesModule({ modules: 'orders', pr: 7, side: 'before' })).missing, ['orders']);
+  assert.equal('past' in (await c.uses()), false, 'no set a merge replaced is kept');
   // a branch's later change that removes rows (its base the branch's own earlier set: moved, its removed rows and their names
   // deleted by that set, on workerd's SQL; process/research/store-stalls-09dec.md, "The names scan")
   const y1 = changeSet('orders', C1, null, b.set, file('orders', 20, 4), file('orders', 20, 2), { branch: 'work/y' });

@@ -1,16 +1,16 @@
 // The state service: a Worker that checks a bearer key and hands each request to the product's own Durable Object
 // (SQLite-backed). The object is a database: its tables are the record (the folded state's rows, the uses tables, the shared
-// records, a notice's reasons text and the interface records), each message changes the rows it names and nothing keeps the
+// records and the interface records), each message changes the rows it names and nothing keeps the
 // messages (process/decisions/store-use.md). It stamps each message with its own clock and answers the derived views from
 // the state. Local prototype only: run with Miniflare or `wrangler dev --local`.
 import { DurableObject } from 'cloudflare:workers';
-import { REDUCER_VERSION, initial, apply, release, releasePast, repeated, validate, usesTouched } from './reducer.mjs';
+import { REDUCER_VERSION, initial, apply, release, repeated, validate, usesTouched } from './reducer.mjs';
 import { mergeQueue, anomalies, next, owed, brief, ledger, statuses, dashboard, buildStates, buildPlan, depends, happened, rolesFromRecord, usesIndex, USES_CAPS } from './views.mjs';
 import { USES_FORM_VERSION, USES_REBUILD_BUDGET, USES_REPLAY_KINDS, usesDropStep, usesHasDropped, usesUnnamedStep, usesKeepLive, usesTableApply, usesTableInit, usesModuleQuery, usesRowsQuery, usesFollow, USES_PAGE_BYTES,
   usesMeta, usesMetaSet, usesRebuildStep } from './usestable.mjs';
 import { why, moved, told } from './history.mjs';
 import { IFACE_RECORDS, ifaceQuery, ifaceTake } from './iface.mjs';
-import { NOTICE_TEXT, jobNoticesQuery, reasonsFollow, reasonsQuery, reasonsTake, reasonsTouched } from './noticereasons.mjs';
+import { jobNoticesQuery } from './noticereasons.mjs';
 import { StateRows } from './staterows.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
@@ -22,7 +22,7 @@ const MAX_BODY = 256 * 1024; // one message; a Durable Object's SQLite takes at 
 // kept under the row limit at 3 bytes a character (600 KB of characters, at most 1.8 MB, in the event's row and the record's).
 const MAX_RECORD = 600 * 1024;
 const maxBody = (kind) => (kind === 'record.put' ? MAX_RECORD : MAX_BODY);
-// A notice.arrived names its items and places for the views alone (the full reasons are notice.reasons): an item whose name
+// A notice.arrived names its items and places for the views alone: an item whose name
 // carries a very long type (civicsmith provenance, pull request 2222, 11 Dec: 282,752 characters in 50 items) is kept to its
 // first NOTICE_STRING characters, so the event fits whatever the tool sends; the same input always gives the same text.
 const NOTICE_STRING = 500;
@@ -30,7 +30,7 @@ const cut = (x) => (typeof x === 'string' && x.length > NOTICE_STRING ? `${x.sli
 const shortNotice = (b) => ({ ...b, ...(Array.isArray(b.items) ? { items: b.items.map(cut) } : {}), ...(Array.isArray(b.places) ? { places: b.places.map(cut) } : {}) });
 // The most bytes a POST may carry, refused (413) before it is read whole: one event's body is checked after parsing, in
 // characters (maxBody), and a character is at most 3 bytes in UTF-8, so a body the event check takes fits; the margin is the
-// event's key, kind, actor and time, or the other POSTs' small inputs (a retirement's 500 module names). A POST read whole and
+// event's key, kind, actor and time, or the other POSTs' small inputs. A POST read whole and
 // parsed before any check let one oversized request take the isolate's memory.
 const MAX_REQUEST = 3 * MAX_RECORD + 64 * 1024;
 const OVER = `the request is over ${MAX_REQUEST} bytes; an event's body is at most ${MAX_BODY} (a record's, ${MAX_RECORD})`;
@@ -156,9 +156,8 @@ export class P4StateProduct extends DurableObject {
       }
       return rows;
     };
-    // The uses index's rows (Decision C), a notice's reasons text and the interface records: each its own table.
+    // The uses index's rows (Decision C) and the interface records: each its own table.
     usesTableInit(this.q);
-    this.q(NOTICE_TEXT);
     this.q(IFACE_RECORDS);
     // The state, as many small rows, each written only when a message changes it (staterows.mjs); a new object starts empty.
     this.rows = new StateRows(this.q);
@@ -181,14 +180,11 @@ export class P4StateProduct extends DurableObject {
   // followed up (usestable.mjs usesFollow) for each module it touches (reducer.mjs usesTouched: a set's module, or every
   // module of a merged or closed branch, or of a merge whose notify is done): a ready change set that matches its header
   // made current (or a branch's) by the object's own `uses.current`, and the module's sets no longer live gone from the tables.
-  // A notice's reasons text and an interface record go into their tables; those the state no longer names go from them.
+  // An interface record goes into its table; those the state no longer names go from it.
   take(ev, plan = null) {
     const touched = usesTouched(this.state, ev);
-    const reasons = reasonsTouched(this.state, ev);
     apply(this.state, ev);
     if (ev.kind === 'iface.record') ifaceTake(this.q, this.state, ev.body);
-    if (ev.kind === 'notice.reasons') reasonsTake(this.q, this.state, ev.body);
-    if (reasons) reasonsFollow(this.q, this.state, reasons);
     if (!this.rebuilding) usesTableApply(this.q, this.state, ev, plan, touched);
     if (ev.kind === 'uses.current') return;
     for (const m of touched) {
@@ -285,14 +281,13 @@ export class P4StateProduct extends DurableObject {
   }
 
   // ---- an older object's log, emptied by ARCH's step (`p4 state empty-log`: POST /log/empty) ----
-  // Nothing is copied out of the log: the reasons and interface records only it holds read as gone (the tool runs the whole
-  // module's tests where a set is missing, and works a record out again), and a record written before reads no writer (`by`
-  // only names who wrote it in a refusal's words). In bounded steps, each alone in its transaction (an alarm takes one after
+  // Nothing is copied out of the log: the interface records only it holds read as gone (the tool works a record out again),
+  // and a record written before reads no writer (`by` only names who wrote it in a refusal's words). In bounded steps, each alone in its transaction (an alarm takes one after
   // another), once no uses rebuild an older Worker began is still reading the log: (1) what the older Worker kept that nothing
-  // needs goes: the ended jobs and archived sessions owed nothing, the sets merges replaced that no notice is owed for
-  // (reducer.mjs release, releasePast), then each module's rows of sets no longer live, one module a step; (2) the log's
-  // messages are deleted in seq order, EMPTY_EVENTS a step; (3) the emptied log (and the one-row snapshot an older Worker kept)
-  // is dropped. Nothing is written anywhere while the log is deleted, so the database never grows. Answers where it stands.
+  // needs goes: the ended jobs and archived sessions owed nothing (reducer.mjs release), then each module's rows of sets no
+  // longer live, one module a step; (2) the log's messages are deleted in seq order, EMPTY_EVENTS a step; (3) the emptied log
+  // is dropped, and what an older Worker kept that nothing reads: its one-row snapshot, a notice's reasons text and its rows of
+  // owed notice runs, replaced sets and notice reasons and answers. Nothing is written anywhere while the log is deleted, so the database never grows. Answers where it stands.
   emptyStart() {
     if (this.log && !this.emptying) {
       this.sql.exec('CREATE TABLE IF NOT EXISTS log_empty (id INTEGER PRIMARY KEY CHECK (id = 1), at TEXT NOT NULL, released INTEGER NOT NULL, module TEXT)');
@@ -307,7 +302,6 @@ export class P4StateProduct extends DurableObject {
     return this.ctx.storage.transactionSync(() => {
       const { released, module } = this.sql.exec('SELECT released, module FROM log_empty WHERE id = 1').one();
       if (!released) {
-        releasePast(this.state);
         release(this.state);
         this.saveSnapshot();
         this.sql.exec("UPDATE log_empty SET released = 1, module = '' WHERE id = 1");
@@ -327,6 +321,8 @@ export class P4StateProduct extends DurableObject {
       }
       this.sql.exec('DROP TABLE events');
       this.sql.exec('DROP TABLE IF EXISTS snapshot');
+      this.sql.exec('DROP TABLE IF EXISTS notice_text');
+      this.sql.exec("DELETE FROM state_rows WHERE part IN ('map:notices_owed', 'map:uses_past', 'map:notice_reasons', 'map:notice_answered')");
       this.sql.exec('DROP TABLE log_empty');
       this.log = false; this.emptying = false;
       console.log(JSON.stringify({ log: 'dropped' }));
@@ -369,12 +365,11 @@ export class P4StateProduct extends DurableObject {
     if (text.length > maxBody(kind)) return json({ error: `the body is ${text.length} bytes; at most ${maxBody(kind)}` }, 413);
     // From here to the end nothing awaits: the check, the change and the save are one synchronous step, which the object runs
     // alone, so concurrent writers cannot interleave inside it.
-    // A message the rows hold already (reducer.mjs repeated) is a duplicate, whatever key it came under: nothing is written (a
-    // reasons piece or an interface record held in the state but not in its table, an older log's, is kept in it). A record's
+    // A message the rows hold already (reducer.mjs repeated) is a duplicate, whatever key it came under: nothing is written (an
+    // interface record held in the state but not in its table, an older log's, is kept in it). A record's
     // write is known by its own row, and answered with that row's version.
     const rec = kind === 'record.put' ? this.sql.exec('SELECT data, seq, at FROM records WHERE key = ?', body.key).toArray()[0] : null;
     if (repeated(this.state, { key, kind, actor, body: kept }, { record: rec?.data })) {
-      if (kind === 'notice.reasons') reasonsTake(this.q, this.state, kept);
       if (kind === 'iface.record') ifaceTake(this.q, this.state, kept);
       return json({ seq: rec ? rec.seq : this.state.seq, at: rec ? rec.at : this.state.last_at, duplicate: true });
     }
@@ -566,8 +561,8 @@ export class P4StateProduct extends DurableObject {
         // Decision C (v15): the targeted uses index notify/related read:
         // what is held (the small index); the rows naming providers (?names=a,b[&items=x,y][&kinds=use,mock][&after=n]), across
         // every module's current set; a module's own rows (?modules=a,b[&after=n][&cap=bytes]) or its uses file put together again (&whole=on; a set too large for one answer is named in `paged`, read in pages),
-        // or only its rows' places and identities (&ids=on); its set on a branch (&branch=b) or a merge's before or after set
-        // (&pr=n&side=before|after) in place of its current one. Each answer is bounded, `next` (or `deferred`) naming where to
+        // or only its rows' places and identities (&ids=on); or its set on a branch (&branch=b) in place of its current
+        // one. Each answer is bounded, `next` (or `deferred`) naming where to
         // read on. The index says, in `caps`, what the store takes (branch sets), also while its tables are rebuilt; and, in
         // `migrated`, whether the uses data is held here alone (store mode: the fold says it, so it is said while rebuilding too,
         // and the tool stops rather than read files that are not the data).
@@ -578,9 +573,6 @@ export class P4StateProduct extends DurableObject {
         }
         // An interface record (iface.mjs): a module's, made from one content (digest) by one means version and reader, or none.
         case 'GET /iface': return json(ifaceQuery(this.q, this.state, { module: q.module, digest: q.digest, means_version: q.means_version, reader: q.reader }));
-        // A notice's full reasons for one told module (noticereasons.mjs): the standing set's pieces, a bounded page at a time.
-        // With all=on, every entry of the index across merges, a page at a time (for the one-off pass over orphan sets).
-        case 'GET /notice/reasons': return json(reasonsQuery(this.q, this.state, { pr: q.pr, provider: q.provider, module: q.module, after: q.after, cap: q.cap, head: q.head, all: q.all, limit: q.limit }));
         // One job's notices as the store counts them (noticereasons.mjs jobNoticesQuery; the tool's jobView).
         case 'GET /job-notices': return json(jobNoticesQuery(this.state, { pr: q.pr }));
         case 'GET /uses/rows': if (this.rebuilding) rebuilding(); return json(usesRowsQuery(this.q, this.state, { names: q.names, items: q.items, under: q.under, kinds: q.kinds, hands: q.hands, after: q.after, limit: q.limit, cap: q.cap }));
@@ -593,7 +585,7 @@ export class P4StateProduct extends DurableObject {
           // a tool now stops on the set it is not given, with its reason, never takes it for none. (The binding USES_WHOLE_BYTES
           // may lower the bound, for tests; nothing raises it.)
           const most = Math.min(Number(this.env?.USES_WHOLE_BYTES) || USES_PAGE_BYTES, USES_PAGE_BYTES);
-          return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, cap: q.cap, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, pr: q.pr || null, side: q.side || null, most }));
+          return json(usesModuleQuery(this.q, this.state, { modules: q.modules, after: q.after, limit: q.limit, cap: q.cap, whole: on(q.whole), ids: on(q.ids), branch: q.branch || null, most }));
         }
         case 'GET /statuses': {
           // the slot number lives in the standing-notes record, as for the dashboard below; and the standing roles come from
