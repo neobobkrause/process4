@@ -1817,9 +1817,9 @@
       "path": "process/areas/research-store.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 9044,
+      "bytes": 9514,
       "header": null,
-      "lines": 89,
+      "lines": 94,
       "last_section": null,
       "homes": [
         {
@@ -1916,6 +1916,11 @@
           "subject": "The tool's own round entry held a job as a design question (12 Dec)",
           "line": 86,
           "key": "process/areas/research-store.md§the tool s own round entry held a job as a design question 12 dec"
+        },
+        {
+          "subject": "The store cleanup: from a log to a database (13–14 Dec)",
+          "line": 91,
+          "key": "process/areas/research-store.md§the store cleanup from a log to a database 13 14 dec"
         }
       ]
     },
