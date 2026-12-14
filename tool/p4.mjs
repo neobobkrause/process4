@@ -149,8 +149,6 @@ const commands = {
   // The gate for changes to Process4 (process/lanes/gate/design.md, sections 5 and 6): the required run judges a process
   // change against the owner's line in main's process/approved-changes.md and the audit record; PROCESS writes the record.
   'gate verdict': (ctx, a) => {
-    if (typeof a.base !== 'string' || !/^[0-9a-f]{40}$/.test(a.base)) fail('say --base <the base commit>');
-    if (typeof a.head !== 'string' || !/^[0-9a-f]{40}$/.test(a.head)) fail('say --head <the head commit>');
     const approvals = typeof a.approvals === 'string' && existsSync(a.approvals) ? readFileSync(a.approvals, 'utf8') : '';
     return gateVerdict(ctx.root, { base: a.base, head: a.head, pr: Number(a.pr), approvals, record: readBlockFile(a.record, AUDIT_MARK), log: ctx.log });
   },

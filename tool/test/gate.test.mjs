@@ -2,6 +2,8 @@
 // parser, which pull requests are a process change, each refusal and each pass of the verdict, and the audit record's
 // staleness. Run once by `p4 self-test`.
 import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { auditRecord, auditRecordOf, gateVerdict, isProcessChange, lineFor, parseLine } from '../lib/gate.mjs';
 import { commit, makeRepo } from './helpers.mjs';
@@ -65,6 +67,20 @@ test('gate verdict passes what is not a process change, and a process change onl
   assert.throws(() => gateVerdict(null, { head: 'x', pr: 7, paths: [], ...q }), /--head/);
   assert.throws(() => gateVerdict(null, { head: H, pr: 7, ...q }), /--base/);
   assert.throws(() => gateVerdict(null, { head: H, pr: Number(undefined), paths: [], ...q }), /--pr/);
+});
+
+test('gate verdict reads its own paths: a file moved out of a process root, and a path that is not ASCII, are a process change', () => {
+  const root = makeRepo({ 'README.md': 'x', 'tool/lib/x.mjs': 'export const x = 1;\n' });
+  const base = git(['rev-parse', 'HEAD'], { cwd: root });
+  mkdirSync(join(root, 'process'));
+  git(['mv', 'tool/lib/x.mjs', 'process/x.mjs'], { cwd: root });
+  git(['commit', '-q', '-m', 'move'], { cwd: root });
+  const moved = git(['rev-parse', 'HEAD'], { cwd: root });
+  assert.deepEqual(git(['diff', '--name-only', `${base}...${moved}`], { cwd: root }).split('\n'), ['process/x.mjs']); // what rename detection would show
+  assert.throws(() => gateVerdict(root, { base, head: moved, pr: 7, approvals: '', ...q }), /holds no line for pull request 7/);
+  const accented = commit(root, { 'design/ü.md': 'x' });
+  assert.throws(() => gateVerdict(root, { base: moved, head: accented, pr: 7, approvals: '', ...q }), /holds no line for pull request 7/);
+  assert.equal(gateVerdict(root, { base: accented, head: commit(root, { 'process/research/ü.md': 'x' }), pr: 7, approvals: '', ...q }), 0);
 });
 
 test('gate verdict with the audit: the note must be the approved blob at the head, and the record for the head with no open departure', () => {

@@ -18,9 +18,9 @@ import { block, parseBlock } from './github.mjs';
 import { fail, git } from './util.mjs';
 
 export const SELFTEST_MARK = 'process4-self-test-record';
-const short = (s) => String(s).slice(0, 10);
-const utc = (ms) => new Date(ms).toISOString().replace(/:\d\d(\.\d+)?Z$/, 'Z');
-const SHA = /^[0-9a-f]{40}$/;
+export const short = (s) => String(s).slice(0, 10);
+export const utc = (ms) => new Date(ms).toISOString().replace(/:\d\d(\.\d+)?Z$/, 'Z');
+export const SHA = /^[0-9a-f]{40}$/;
 const GATE = 'tool-tests';
 const NPM_CI = ['npm', ['ci', '--no-audit', '--no-fund']];
 
