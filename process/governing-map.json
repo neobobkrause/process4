@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 26892,
+      "bytes": 27408,
       "header": {
         "lines": 67,
         "last": "4. The commands"
@@ -354,7 +354,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5174,
+      "bytes": 5214,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24425,
+      "bytes": 24424,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -3577,7 +3577,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7573,
+      "bytes": 7581,
       "header": {
         "lines": 27,
         "last": "Rules"
