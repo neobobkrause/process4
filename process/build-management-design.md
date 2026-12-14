@@ -34,12 +34,12 @@ Every term below is used in this document with this meaning and no other.
 | Build plan | The modules that still have work to do, in build order, worked out afresh from the five inputs of requirement 2 whenever it is needed, and never stored. A module leaves the build plan when it is settled. |
 | Purpose, focus | A purpose is a round's aim and the round's ending condition, taken in turn from the ordered list of purposes you set (requirement 4). The focus is the work the round's jobs take on: which kinds of work the build plan may include, and over which modules. |
 | Tranche | A set of rounds that ends with a release. |
-| Slots | How many jobs may run at once. You set the number. |
+| Slots | How many jobs, walks and check sessions may run at once. You set the number. |
 | The stop | Your switch that halts all handing out and merging. |
 | Uses record | One place in a module's code where it uses one item of another module: which item, how it is used, and the file and line. |
 | Interface record | One item a module offers, in the data store: what it takes and hands back, its bounds, its description, and the facts the tool works out from its code. |
 | Fact of an act | A record, in the data store only, that something was done: work handed to a job, a job blocked, a test run, a merge, a notice sent, a flaw found. It exists nowhere else. |
-| Merge record | The fact of a merge: which job, which commit, and which modules' code, tests, requirements and module-list entries it changed. |
+| Merge record | The fact of a merge: its pull request, its merge commit, the module if a job's, its kind, its count and its round. |
 | Calculated when read | Worked out by the tool from records each time it is asked, never stored: a module's state, what needs work next, who would be told of a change, the dashboard. |
 | Notice | A record telling a user module that a part of an item it uses changed: which module, which item of which provider, which merge, and one line saying what changed. Worked out and written at the merge, from the merged code, deleted once the module has dealt with it. |
 | The store | Each product's own database on Cloudflare, also called the data store. It holds every fact of an act and everything the tool works out from the code; GitHub holds what is written by hand. ARCH owns its product's data store and starts each step that changes its stored data; PROCESS only deploys the store's code, and a deploy changes no stored data. The model below says what goes where. |
@@ -59,7 +59,7 @@ Every term below is used in this document with this meaning and no other.
 4. You may set an ordered list of purposes (for example: convert every module, then refactor, then the default). A purpose is a round's aim and the round's ending condition. ARCH judges a round finished when the round's ending condition is judged to have been met; the tool then moves to the next purpose, and to the default purpose when none remains.
 5. A convert-only purpose still hands out a provider fix a blocked conversion waits on, and a conversion's fix to its own already-failing test.
 6. ARCH opens tranches and rounds without your approval and may narrow the scope.
-7. A module's third failed run, or a flaw handed back twice, becomes a design question for ARCH. ARCH may free the module's slot if the flaw cannot be fixed within the scope of that job. A failure that a provider caused is not counted. A module's count of failed runs is kept until its job merges. A flaw ARCH sets aside as not fixable in this tranche stops being work.
+7. A module's third failed run, or a flaw handed back twice, becomes a design question for ARCH. ARCH may free the module's slot if the flaw cannot be fixed within the scope of that job. A failure that a provider caused is not counted. A module's count of failed runs is kept until its job merges or ARCH settles the design question. A flaw ARCH sets aside as not fixable in this tranche stops being work.
 
 ### Handing out work and slots
 
@@ -88,7 +88,7 @@ Every term below is used in this document with this meaning and no other.
 
 23. A user is told only when the part of an item it actually uses changed; a place that reads a provider's files by path, or starts its program, hears of any change to those files; a line that names no module is not recorded and tells no one. A missed use is fixed in the uses records, never by telling more modules.
 24. Only a change to the interface of something a provider already offers tells anyone: a member removed from what an item accepts, a required member added, a removal, a changed limit, a meaning ARCH names or a job declares. Its implementation (a type error inside it included), an addition (an optional parameter or member, what it accepts widened), a conversion's merge, a package or host version change tell no one.
-25. An open job gets a notice at once and its earlier pass no longer counts; a ready job runs its tests again at once, in its own session, and stays ready on a pass. A module with no open job has its related tests, found from its uses records, run once by the tool on the newest code: a pass ends the notice and creates nothing in GitHub; only a failure makes a told job. Nothing is told twice; a told job with nothing to change records that and runs no test. A notice is deleted once dealt with.
+25. An open job gets a notice at once and its earlier pass no longer counts; a ready job runs its tests again at once, in its own session, on ARCH's message, and stays ready on a pass. A module with no open job whose only work is notices has its related tests, found from its uses records, run once by the tool (a check session) on the newest code: a pass ends the notice and creates nothing in GitHub; only a failure makes a told job. One with other work gets a job that is handed the notice and tests once. Nothing is told twice; a told job with nothing to change records that and runs no test, save for a notice of the whole module or one whose check failed. A notice is deleted once dealt with.
 
 ### Your control
 
@@ -103,7 +103,7 @@ Every term below is used in this document with this meaning and no other.
 31. Every product has its own data store, and it is the one source of truth for the build's state. GitHub keeps only what is written by hand (code, tests, requirements, the module list, the copies files, the process settings) and the pull requests themselves. Everything else about each module is in the data store, its uses data and its interface included. Every fact enters the data store as it happens. By default, every read and write of the data store goes through the tool.
 32. A command whose read or write the data store or GitHub does not complete fails, the same way for both: when one is down, work pauses until it is back; when one refuses, the command says why.
 33. One act gives exactly one fact, named by the act and ordered by counts, not times. A message received twice is recognised by the store from the row it would change and applied once.
-35. Nothing routinely compares the data store with GitHub, and nothing repairs one from the other: a wrong fact is corrected by an explicit act through the tool, recorded like any other. Recording, at each merge, the earlier merges not yet recorded, in order, is recording facts, not comparing.
+35. Nothing routinely compares the data store with GitHub, and nothing repairs one from the other: a wrong fact is corrected by an explicit act through the tool, recorded like any other. Recording earlier unrecorded merges at each merge, in order, is recording facts, not comparing.
 36. Uses records live in the store, kept current at each push (only the records that differ are rewritten) and read a piece at a time; GitHub holds none.
 37. At bring-up the data store is filled before anyone reads it. The data store is not backed up, and nothing is built or kept against its loss: it is as safe as the repository.
 
@@ -131,7 +131,7 @@ Five points. Every requirement in this document, every row of the table below an
 
 &#91;embedded content: one fact, one home · the tool is the only bridge\]
 
-- **One fact, one home.** GitHub holds what is written by hand and versioned: code, tests, requirements, the module list, copies files, process settings. It also holds what GitHub itself must have in order to merge: the pull request, and its pass or fail. The data store holds everything else. Nothing in either is a copy of the other.
+- **One fact, one home.** GitHub holds what is written by hand and versioned: code, tests, requirements, the module list, copies files, process settings. It also holds what GitHub itself must have in order to merge: the pull request, and its pass or fail. The data store holds everything else. Nothing in either is a copy of the other, save the unmet requirements, which the data store keeps as a declared cache of the requirements files.
 - **The data store holds two kinds of record.** Facts of acts, which exist nowhere else: work handed to a job, a job blocked, a test run, a merge, a notice sent, a flaw found. And data the tool works out from the code, once for each change: uses records and interface records. Anything that can be calculated from those records is calculated when it is read (a module's state, what needs work next, who is told of a change), never stored as a second fact.
 - **Why the line falls there.** GitHub never deletes and keeps every version forever; each file, with its history, is a separate object; nothing in it can be searched or grouped; every write counts against a limited budget. That suits text written by hand, and the merge. The data store's records are structured, can be searched and grouped any number of ways, scale in number, and can be deleted. That suits data that is plentiful, short-lived, or asked about a piece at a time.
 - **A store record is kept only while a tool function reads it.** The tool deletes it automatically when that need ends — for example, a module's replaced interface records once that merge's notices are sent. So dead data cannot pile up.
@@ -147,8 +147,8 @@ Five points. Every requirement in this document, every row of the table below an
 | --- | --- | --- |
 | **Written by hand, in GitHub** |  |  |
 | Code and tests | GitHub | The product itself; every version kept. |
-| Requirements: each requirement and whether it is met | GitHub, in the requirements files | Written by hand by ARCH, read beside the code they govern. The data store keeps a row for each unmet in-scope requirement, read from the file at each merge that changes it and at each change of scope. |
-| Module list: the build order, each module's files and tests | GitHub | Written by hand by ARCH; changes rarely. A change reaches the data store through the merge record. |
+| Requirements: each requirement and whether it is met | GitHub, in the requirements files | Written by hand by ARCH, save the unmet marks the tool writes in a drop's pull request; read beside the code they govern. The data store keeps a row for each unmet in-scope requirement, read from the file at each merge that changes it and at each change of scope. |
+| Module list: the build order, each module's files and tests | GitHub | Written by hand by ARCH; changes rarely. A change reaches the data store at the merge that makes it. |
 | Copies files | GitHub | Written by hand by a job, beside the test data they describe. |
 | Process settings | GitHub | A session reads them when it starts, before it can reach the data store: they hold its address. |
 | **What GitHub must have to merge** |  |  |
@@ -158,7 +158,7 @@ Five points. Every requirement in this document, every row of the table below an
 | The work handed to a job | Data store | ARCH's act, through the tool. |
 | A job's own record: blocked, unblocked, nothing to change, a change of meaning declared | Data store | The job's acts. |
 | Test runs: the commit, pass or fail, and the notices the run came after | Data store | Requirements 7, 15 and 19 read them; GitHub's pass or fail is written from them. A check session's pass is not kept: it deletes the notices it covered. |
-| Merges and closes: which job, which commit, and which modules' code, tests, requirements and module-list entries the merge changed | Data store | What gives a module new work, without reading GitHub back. |
+| Merges and closes: the pull request, the merge commit, the module if a job's, its kind, its count and its round | Data store | Requirements 3, 22, 33, 45 and 46 read them. A module's new work comes from the requirement records, notices and flaws, without reading GitHub back. |
 | Notices: which module was told of which change by which merge | Data store | Requirement 19 reads them. |
 | Conversion reports: what a conversion changed, for ARCH | Data store | ARCH reads them after a conversion. |
 | Walk flaws | Data store | The walk's act, through the tool. |
@@ -180,12 +180,12 @@ One job's path from hand-out to merge, with the requirement numbers each step se
 - **ARCH opens a tranche and its first round**, and you may set the purposes (requirements 4, 6). Each is an act, recorded in the data store.
 - **The tool calculates the next module** from the records: the earliest with work, within the slots, unless your stop stands (2, 8, 9, 26). A module has work when it has an unmet in-scope requirement, a notice reached it, a flaw in it is open, or it is not yet converted. Nothing is read back from GitHub.
 - **ARCH hands out the job:** the tool opens the branch and pull request in GitHub, and records the work handed out in the data store (17, 25).
-- **The job's session works and pushes.** At each push the tool works out the module's uses records and interface records from the branch's code and rewrites only those that differ; a uses record is deleted when the module stops using the item (36). From the difference from the module's current interface records it knows which parts of which items changed and who the merge would tell; ARCH and the job see this preflight, and nothing is sent.
+- **The job's session works and pushes.** At each push the tool works out the module's uses records and interface records from the branch's code and rewrites only those that differ; a uses record is deleted when the module stops using the item (36). From the difference from the module's current interface records it shows, as a warning, which parts of which items would change and who the merge would tell; ARCH and the job see this preflight, and nothing is sent.
 - **The job runs its tests once**, after taking in the newest shared code: the whole module, the related tests, or none (12, 13). The run is recorded in the data store; the tool writes its pass or fail on the pull request (14).
 - **The job marks itself ready.** GitHub's required check reads that pass or fail and runs nothing (14).
 - **If the tests fail three times, or a provider blocks the job,** the module goes to ARCH as a design question or waits without a slot (7, 8). Each is a fact of an act.
-- **ARCH merges** once no job is open on a module this one directly uses, and only on a pass recorded after every notice it received (17, 18, 19). GitHub merges the code. The tool compares the changed modules' code before and after; in one step with the merge record, the uses and interface records worked out from the merged code become the current records, the branch's records and those they replace are deleted, and one notice is written for each module that uses a changed part (23, 24); a conversion's merge tells no one. The freed slot is refilled (10).
-- **Each told module deals with its notice:** a job still working gets it at once; a ready job runs its tests again in its own session; a module with no open job is first tested by the tool, and told only if that fails (25).
+- **ARCH merges** once no job is open on a module this one directly uses, and only on a pass recorded after every notice it received (17, 18, 19). GitHub merges the code. The tool compares the changed modules' code before and after; in one step with the merge record, the uses and interface records worked out from the merged code become the current records, the branch's records and those they replace are deleted, and one notice is written for each module that uses a changed part (23, 24); a conversion's merge tells no one. Work is handed out (10).
+- **Each told module deals with its notice:** a job still working gets it at once; a ready job runs its tests again in its own session on ARCH's message, and stays ready on a pass; a module with no open job whose only work is notices is first tested by the tool (a check session), and told only if that fails; one with other work gets a job that is handed the notice and tests once (25).
 - **The round ends** when ARCH judges its ending condition met (3, 4).
 - **When the rounds drain, the walks run;** each flaw found is recorded in the data store. Then the release (22).
 - **Throughout,** you and the roles see the state through the dashboard and the tool's answers, calculated from the data store's records (42 to 46).
@@ -201,7 +201,7 @@ The process makes every reasonable effort to **neither over- nor under-notify**.
 Precision is the aim, not a thing the design stakes itself on. Perfect notification is neither reachable nor necessary, and build management stays sound when precision falls short, by three means:
 
 - **A rich enough notice.** The told job is shown why it was told and what actually changed — the provider, the changed items part by part, and its own places that reach them, read from its uses records — so the told job really understands the change, not merely that something changed.
-- **The told job's own judgment.** A told job makes every effort to assess whether it really needs to respond. The notice informs; it does not command. A job that finds the change does not affect it records that nothing need change, and runs no test (requirement 25).
+- **The told job's own judgment.** A told job makes every effort to assess whether it really needs to respond. The notice informs; it does not command. A job that finds the change does not affect it records that nothing need change, and runs no test, save for a notice of the whole module or one whose check failed (requirement 25).
 - **Graceful recovery for a miss.** A module that should have been told but was not is not lost. Its next job's tests, and the walks, find the stale use later and clean it up. The remedy for a miss is to make the uses records more accurate (requirement 23), never to tell every module to be safe.
 
 ## Measuring itself: learning from real-world data

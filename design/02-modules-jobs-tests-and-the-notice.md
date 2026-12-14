@@ -14,7 +14,7 @@ Part 2's other sections: 5, 9 in `02b-`, 10 in `02e-`.
 ## 2. Requirements
 
 - Each module has one requirements file. Each requirement has a permanent number and is marked met or not yet met.
-- ARCH writes and rewords the requirement text, and touches no code and no tests, other than by the mechanical edit (section 9). The module's job marks a requirement met in its own pull request. ARCH writes "not yet met" on a new requirement, and puts it back on a met one when a rewording changes what the product does; so does a drop's pull request, on each the tranche marked met and main does not (part 3, section 5).
+- ARCH writes and rewords the requirement text, and touches no code and no tests, other than by the mechanical edit (section 9). The module's job marks a requirement met in its own pull request. ARCH writes "not yet met" on a new requirement, and puts it back on a met one when a rewording changes what the product does; so does a drop's pull request, on each met on the tranche and not on main (part 3, section 5).
 - A rewording that changes what the product does comes to the owner first. One that only says the same thing more clearly is made, and told to him in the account after the round.
 - ARCH keeps a requirements file under the single-text maximum (part 5): when one nears it, ARCH splits the module in two. Nothing refuses a job or a merge for size.
 

@@ -604,7 +604,7 @@
       "path": "design/00b-words-used.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7262,
+      "bytes": 7279,
       "header": {
         "lines": 52,
         "last": "6. Words used"
@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24351,
+      "bytes": 24375,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -759,12 +759,12 @@
       "path": "design/02e-notice-internals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7261,
+      "bytes": 7013,
       "header": {
-        "lines": 31,
+        "lines": 30,
         "last": "10. The notice: how the tool finds the change"
       },
-      "lines": 31,
+      "lines": 30,
       "last_section": "10. The notice: how the tool finds the change",
       "homes": [
         {
@@ -802,7 +802,7 @@
       "path": "design/03b-the-tranche-and-release.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6682,
+      "bytes": 6692,
       "header": {
         "lines": 46,
         "last": "8. Support beyond the process"
@@ -846,7 +846,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 12608,
+      "bytes": 12807,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -1015,7 +1015,7 @@
       "path": "design/06-rules-permissions-and-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3795,
+      "bytes": 3792,
       "header": {
         "lines": 30,
         "last": "6. A process fault"
@@ -1068,7 +1068,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5446,
+      "bytes": 5440,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1106,7 +1106,7 @@
       "path": "design/06e-process4-develops-itself.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3778,
+      "bytes": 3788,
       "header": {
         "lines": 17,
         "last": "8. Process4 develops itself"
@@ -1125,7 +1125,7 @@
       "path": "design/07-harness-claude-code.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6003,
+      "bytes": 5992,
       "header": {
         "lines": 50,
         "last": "2. Reading, as measured"
@@ -3501,9 +3501,9 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 23633,
+      "bytes": 24325,
       "header": null,
-      "lines": 221,
+      "lines": 228,
       "last_section": null,
       "homes": [
         {

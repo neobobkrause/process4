@@ -1,6 +1,6 @@
 # Part 2 (continued): how the tool finds the notice
 
-Length: 31 lines. Last section: "10. The notice: how the tool finds the change".
+Length: 30 lines. Last section: "10. The notice: how the tool finds the change".
 
 Part 2's other sections: 1-4, 6-8 in `02-`, 5 and 9 in `02b-`.
 
