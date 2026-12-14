@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24025,
+      "bytes": 23995,
       "header": {
         "lines": 112,
         "last": "8. Not settled here"
@@ -55,12 +55,12 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29151,
+      "bytes": 26892,
       "header": {
-        "lines": 70,
+        "lines": 67,
         "last": "4. The commands"
       },
-      "lines": 70,
+      "lines": 67,
       "last_section": "4. The commands",
       "homes": [
         {
@@ -118,7 +118,7 @@
       "path": "build/02b-the-comment-and-the-listing.md",
       "group": "build",
       "kind": "section",
-      "bytes": 11020,
+      "bytes": 10884,
       "header": {
         "lines": 129,
         "last": "6. An interface listing, and an item's means"
@@ -142,7 +142,7 @@
       "path": "build/02c-the-coding-standard.md",
       "group": "build",
       "kind": "section",
-      "bytes": 16963,
+      "bytes": 16599,
       "header": {
         "lines": 93,
         "last": "10. The coding standard and the uses set"
@@ -257,7 +257,7 @@
       "path": "build/04-the-trial.md",
       "group": "build",
       "kind": "section",
-      "bytes": 14106,
+      "bytes": 14101,
       "header": {
         "lines": 141,
         "last": "5. What the trial cannot show"
@@ -296,7 +296,7 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 12749,
+      "bytes": 12742,
       "header": {
         "lines": 123,
         "last": "8. Unproven, and not settled here"
@@ -335,12 +335,12 @@
       "path": "build/05b-pull-request-comments.md",
       "group": "build",
       "kind": "section",
-      "bytes": 9701,
+      "bytes": 7038,
       "header": {
-        "lines": 61,
+        "lines": 57,
         "last": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's"
       },
-      "lines": 61,
+      "lines": 57,
       "last_section": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's",
       "homes": [
         {
@@ -354,7 +354,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5682,
+      "bytes": 5144,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -476,7 +476,7 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6466,
+      "bytes": 6445,
       "header": {
         "lines": 120,
         "last": "Build text 7"
@@ -686,7 +686,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24565,
+      "bytes": 24458,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -759,7 +759,7 @@
       "path": "design/02e-notice-internals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7500,
+      "bytes": 7043,
       "header": {
         "lines": 31,
         "last": "10. The notice: how the tool finds the change"
@@ -1068,7 +1068,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5447,
+      "bytes": 5440,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1106,7 +1106,7 @@
       "path": "design/06e-process4-develops-itself.md",
       "group": "design",
       "kind": "section",
-      "bytes": 4738,
+      "bytes": 4358,
       "header": {
         "lines": 17,
         "last": "8. Process4 develops itself"
@@ -2060,7 +2060,7 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5832,
+      "bytes": 5823,
       "header": null,
       "lines": 74,
       "last_section": null,
@@ -2216,9 +2216,9 @@
           "key": "process/decisions-index.md§who a change tells who is told md"
         },
         {
-          "subject": "How `notify` reads the product — `notify-reads.md`",
+          "subject": "What the notice reads — `notify-reads.md`",
           "line": 36,
-          "key": "process/decisions-index.md§how notify reads the product notify reads md"
+          "key": "process/decisions-index.md§what the notice reads notify reads md"
         },
         {
           "subject": "How a notice reaches a user — `notice-reaches.md`",
@@ -2810,9 +2810,9 @@
       "path": "process/decisions/notice-reaches.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 10013,
+      "bytes": 7828,
       "header": null,
-      "lines": 91,
+      "lines": 69,
       "last_section": null,
       "homes": [
         {
@@ -2826,15 +2826,15 @@
       "path": "process/decisions/notify-reads.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3640,
+      "bytes": 3821,
       "header": null,
-      "lines": 39,
+      "lines": 41,
       "last_section": null,
       "homes": [
         {
-          "subject": "How `notify` reads the product",
+          "subject": "What the notice reads",
           "line": 1,
-          "key": "How `notify` reads the product"
+          "key": "What the notice reads"
         }
       ]
     },
@@ -3018,7 +3018,7 @@
       "path": "process/decisions/record-overflow.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1411,
+      "bytes": 1461,
       "header": null,
       "lines": 16,
       "last_section": null,
@@ -3210,9 +3210,9 @@
       "path": "process/decisions/state-bring-up.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4153,
+      "bytes": 3892,
       "header": null,
-      "lines": 38,
+      "lines": 35,
       "last_section": null,
       "homes": [
         {
@@ -3242,9 +3242,9 @@
       "path": "process/decisions/store-use.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3368,
+      "bytes": 4356,
       "header": null,
-      "lines": 36,
+      "lines": 45,
       "last_section": null,
       "homes": []
     },
@@ -3348,9 +3348,9 @@
       "path": "process/decisions/uses-records.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2158,
+      "bytes": 3099,
       "header": null,
-      "lines": 29,
+      "lines": 37,
       "last_section": "The owner's words",
       "homes": []
     },
@@ -3438,9 +3438,9 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 23104,
+      "bytes": 25374,
       "header": null,
-      "lines": 216,
+      "lines": 235,
       "last_section": null,
       "homes": [
         {
@@ -3577,7 +3577,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7584,
+      "bytes": 7573,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -3615,7 +3615,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6954,
+      "bytes": 6947,
       "header": {
         "lines": 26,
         "last": "Rules"
@@ -3672,7 +3672,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5656,
+      "bytes": 5601,
       "header": {
         "lines": 37,
         "last": "Rules"

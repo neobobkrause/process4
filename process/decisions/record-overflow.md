@@ -3,9 +3,9 @@
 **The rule as it now stands.** A record of the shared state is one comment, or more where it outgrows one: its longest
 list is spread over as many comments as it needs, each under 60,000 characters, the first holding the rest of the record
 and how many parts there are; it is read back as one. A record with no list, or one entry too large for a comment alone,
-fails plainly. A starting job's block is kept under 60,000 characters at `open` as at `notify`: reasons first lose their
-before and after, then the largest notices each become one reason that runs the whole module's tests; an `open` that
-still cannot fit opens nothing. A job's pull request that opened without its block gets it at the next `open` (design
+fails plainly. A starting job's block is kept under 60,000 characters at `open`; an `open` that cannot fit opens nothing.
+(Its reasons, which were cut to fit, are no longer carried: since 14 December 2026 a notice holds one line of what changed,
+and its places are the told module's own uses rows, `notice-reaches.md`.) A job's pull request that opened without its block gets it at the next `open` (design
 part 4, section 4; build text 5, sections 1 and 5; build text 1b, commands 3 and 17). It refuses no work for size.
 
 Why: civicsmith's waiting-work record (1,937 entries) passed GitHub's 65,536-character limit, so notices for modules with

@@ -3,19 +3,16 @@
 **The rule as it now stands.** Setting up a product's state service — the operational store (part 6 §5) the development
 dashboard reads — is a named step of bringing a product up, not an afterthought left to be remembered. Its process config
 names the service (`state`, build text 2d §7), and ROOT populates it from the current GitHub state with `p4 state import`
-**before any role reads the store, so no session reads an empty one** (re-runnable; `p4 reconcile` where the store and GitHub
-diverge). Because a running role is not refreshed for a version move, the fresh ROOT the owner starts on the new version is
+**before any role reads the store, so no session reads an empty one** (re-runnable). Every other step that changes the
+store's data is ARCH's, which owns the store (14 December 2026, `store-use.md`); `reconcile` goes with the store's log. Because a running role is not refreshed for a version move, the fresh ROOT the owner starts on the new version is
 the one that populates the store, as its first act before it reads the shared state. A product is brought up without the store
 only where the owner explicitly chooses to skip it, recorded in his decisions, never by silent omission; without it there is
 no development dashboard. Design part 6 §8 states it; ROOT's starting text names the act (rule 1, before the shared-state read).
 **How much the import carries, and its times, now stand in the design too:** a product set up with its store from the start
 fills it through the ordinary writing of state as work happens (its import finds little to carry); a product that ran without a
 store and gains one later carries its whole past across in one import, the heavier case the import is built to stay practical
-at. The store lets only a privileged key set an event's own past time; where the importing session holds it the past is carried
-with its true times, and where it holds only an ordinary writing key the import lets the store time each event as it arrives —
-the events are still carried in their true order, so everything folds correctly and only the record of when each past thing
-happened becomes approximate, in the one view that shows that history. Which key the importing session holds is settled when the
-store is set up. (The per-product store-deploy mechanics stay in research/the build text until the records-store trial proves
+at. (The import's times, kept for its events by a privileged or an ordinary key, are no longer in the design: the store keeps
+no log of events, 14 December 2026.) (The per-product store-deploy mechanics stay in research/the build text until the records-store trial proves
 them end to end — option B, after the trial; rule 6.)
 
 **Why.** civicsmith reached its development stop with no dashboard: the store had been skipped at its restart (the owner's
