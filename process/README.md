@@ -1,9 +1,8 @@
 # PROCESS's folder
 
 This folder belongs to PROCESS: the session that changes Process4, and the only
-place it is changed (design part 6). PROCESS keeps its folder here in the
-process's own repository and records its research here before it proposes a
-change (design part 6, section 7).
+place it is changed (design part 6). PROCESS records its research here before it
+proposes a change (design part 6, section 7).
 
 ## What is kept here
 
@@ -18,12 +17,13 @@ change (design part 6, section 7).
   `handover-process` record (design part 4, section 4; build text 5, section 4),
   and this file is retired.
 - `research/` — PROCESS's working notes and research, recorded before it proposes
-  a change (part 6 §7). Its `README.md` names the areas; `areas/` holds
+  a change. Its `README.md` names the areas; `areas/` holds
   each area's index of live threads and its archive (build text 7 §6).
 - `requirements-register.md` — the requirements register (the owner's "Decision: enact
   option B", 2 December 2026): per area, what Process4 must guarantee, with each
   requirement's verification status. A PROCESS reference, read on demand and kept current
   like the design; the verification discipline (design part 6, section 7).
+- `audit-brief.md` — the brief of the audit of a process change.
 
 ## What is not kept here
 

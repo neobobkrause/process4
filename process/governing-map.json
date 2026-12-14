@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24025,
+      "bytes": 24023,
       "header": {
         "lines": 112,
         "last": "8. Not settled here"
@@ -1087,12 +1087,12 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5683,
+      "bytes": 5682,
       "header": {
-        "lines": 26,
+        "lines": 22,
         "last": "7. How the process is changed"
       },
-      "lines": 26,
+      "lines": 22,
       "last_section": "7. How the process is changed",
       "homes": [
         {
@@ -1280,7 +1280,7 @@
       "path": "process/README.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2337,
+      "bytes": 2333,
       "header": null,
       "lines": 39,
       "last_section": "What is not kept here",
@@ -1292,33 +1292,38 @@
         },
         {
           "subject": "What is kept here",
-          "line": 8,
+          "line": 7,
           "key": "process/README.md§what is kept here"
         },
         {
           "subject": "`decisions/` — the record of the owner's design",
-          "line": 10,
+          "line": 9,
           "key": "process/README.md§decisions the record of the owner s design"
         },
         {
           "subject": "`decisions-index.md` — one line for each subject of",
-          "line": 13,
+          "line": 12,
           "key": "process/README.md§decisions index md one line for each subject"
         },
         {
           "subject": "`handover.md` — an interim handover for the next",
-          "line": 15,
+          "line": 14,
           "key": "process/README.md§handover md an interim handover for the next"
         },
         {
           "subject": "`research/` — PROCESS's working notes and research, recorded",
-          "line": 20,
+          "line": 19,
           "key": "process/README.md§research process s working notes and research recorded"
         },
         {
           "subject": "`requirements-register.md` — the requirements register (the owner's \"Decision:",
-          "line": 23,
+          "line": 22,
           "key": "process/README.md§requirements register md the requirements register the owner"
+        },
+        {
+          "subject": "`audit-brief.md` — the brief of the audit of",
+          "line": 26,
+          "key": "process/README.md§audit brief md the brief of the audit"
         },
         {
           "subject": "What is not kept here",
@@ -3726,7 +3731,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6845,
+      "bytes": 6840,
       "header": {
         "lines": 33,
         "last": "Rules"

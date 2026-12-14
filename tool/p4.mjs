@@ -33,6 +33,7 @@ import { JOB_MARK, RECORD_MARK } from './lib/round.mjs';
 import { TEST_MARK } from './lib/testrecord.mjs';
 import { testArgs, testCmd, verdict } from './lib/testrun.mjs';
 import { selfTest, selfTestVerdict, SELFTEST_MARK } from './lib/selftest.mjs';
+import { AUDIT_MARK, auditRecord, gateVerdict } from './lib/gate.mjs';
 import { Fail, fail, git, parseArgs, repoRoot, repoSlug, sleep } from './lib/util.mjs';
 
 const pr = (a) => {
@@ -145,6 +146,20 @@ const commands = {
     if (typeof a.head !== 'string' || !/^[0-9a-f]{40}$/.test(a.head)) fail('say --head <the head commit>');
     return selfTestVerdict(ctx.root, { base: a.base, head: a.head, record: readBlockFile(a.record, SELFTEST_MARK), log: ctx.log });
   },
+  // The gate for changes to Process4 (process/lanes/gate/design.md, sections 5 and 6): the required run judges a process
+  // change against the owner's line in main's process/approved-changes.md and the audit record; PROCESS writes the record.
+  'gate verdict': (ctx, a) => {
+    if (typeof a.base !== 'string' || !/^[0-9a-f]{40}$/.test(a.base)) fail('say --base <the base commit>');
+    if (typeof a.head !== 'string' || !/^[0-9a-f]{40}$/.test(a.head)) fail('say --head <the head commit>');
+    const approvals = typeof a.approvals === 'string' && existsSync(a.approvals) ? readFileSync(a.approvals, 'utf8') : '';
+    return gateVerdict(ctx.root, { base: a.base, head: a.head, pr: Number(a.pr), approvals, record: readBlockFile(a.record, AUDIT_MARK), log: ctx.log });
+  },
+  'audit record': (ctx, a) => {
+    if (typeof a.from !== 'string' || !existsSync(a.from)) fail('say --from <file>');
+    let data;
+    try { data = JSON.parse(readFileSync(a.from, 'utf8')); } catch (e) { fail(`${a.from} is not JSON: ${e.message}`); }
+    return auditRecord(ctx, pr(a), data);
+  },
   // The required run's one job, on GitHub's machines only (build text 1, section 5): runs no test, reads the test record.
   'run verdict': (ctx, a) => {
     if (typeof a.head !== 'string' || !/^[0-9a-f]{40}$/.test(a.head)) fail('say --head <the head commit>');
@@ -225,11 +240,13 @@ export const HELP = {
   'doc archive': 'doc archive: archiving by status (two-level indexes). In every area index of the governed set (kind `area`; by default process/areas/*.md), moves each entry — a top-level bullet or a bold-led paragraph — that carries `**RESOLVED` or `**SUPERSEDED` to the end of that area\'s archive (<area>-archive.md, then -archive-2.md and on, each opened when the last would pass the single-text maximum), leaves one pointer line to the archives in the area index, and rewrites the map. Judges nothing and rewrites no entry. Reads and writes the checkout alone.',
   'self-test': 'self-test [<pr>]: the records-check gate of the process\'s own repository (build text 1, section 6; GitHub re-runs no test that has passed). Works out the suites the pull request needs from its changed files (tool-fast: the tool, shims, the job and walking-session starting texts, or the workflow; notice-proof: also a file in the notice proof\'s closure; service: the state service or the workflow), runs each once in this session (committed, pushed, at the pull request\'s head), and writes the SHA-named self-test record comment, rewritten in place, naming the head commit and each suite\'s result and runtime; the required run reads it instead of re-running them. Where no suite is needed, says so and writes nothing. Exit 1 on a failure, with the last lines of its output and a record that says so.',
   'self-test verdict': 'self-test verdict --base <sha> --head <sha> --record <file>: on GitHub\'s machines only, the records-check — runs no test; works out the suites the change needs from the checkout (from where the head left the base to the head), reads the self-test record (the workflow writes the record comment to the file), and passes where no suite is needed, or where the record is for the head commit and lists every needed suite as passed; fails otherwise, saying why (run p4 self-test at the head). Writes the step summary, with each suite certified and its runtime.',
+  'gate verdict': 'gate verdict --base <sha> --head <sha> --pr <n> --approvals <file> --record <file>: on GitHub\'s machines only, from the base\'s tool, the gate for changes to Process4 — passes a pull request that changes no file of the tool, the state service, the shims, a workflow or a governing text; otherwise refuses unless the file of approved changes as it stands on main (--approvals) holds a well-formed line for the pull request with approved: yes, the version the line names is the one at the head (the note\'s blob, or the head commit), and, where the line says audit: yes, the audit record (--record) is for the head commit with no open departure. Says why it refuses.',
+  'audit record': 'audit record <pr> --from <file>: writes the audit record on the pull request, rewritten in place: the commit audited and every departure found, the earlier rounds\' among them, each open or closed (the file: {"commit": "<sha>", "departures": [{"text": "…", "open": true|false}]}). The required run reads it where the owner\'s line calls for the audit.',
   'run verdict': 'run verdict --base <sha> --base-ref <b> --branch <b> --draft <true|false> --head <sha> [--job-block <file>] [--job-record <file>] [--test-record <file>]: on GitHub\'s machines only, the required run: runs no test; reads the job block (ARCH\'s), the job\'s record (the job\'s) and the test record; passes where no test record is needed (scope nothing, every notice that reached the job one its record says needs no change, and for a told job its record of nothing to change; a draft passes at once), or where the test record stands for the head commit after every notice the job\'s record does not answer; fails otherwise, saying why.',
 };
 
 // GitHub is reached only for commands that need it; `run`, `listing` and `check` read the checkout alone.
-const LOCAL = new Set(['listing', 'check', 'uses', 'uses migrate', 'doc map', 'doc check', 'doc home', 'doc update', 'doc archive', 'sizes', 'self-test verdict']);
+const LOCAL = new Set(['listing', 'check', 'uses', 'uses migrate', 'doc map', 'doc check', 'doc home', 'doc update', 'doc archive', 'sizes', 'self-test verdict', 'gate verdict']);
 export function context(name, overrides = {}) {
   const root = overrides.root || repoRoot();
   const ctx = {
