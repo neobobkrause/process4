@@ -1217,7 +1217,7 @@ test('R37, §6 (civicsmith\'s path): the old store\'s export and GitHub\'s open 
 // its own kind StampDay as a copy of dates' Day (S4), which legacy reads. calendar and report are not converted.
 // ============================================================================================================================
 
-/** dates with its kind Day changed: the member `day` removed (a removal: requirement 24), its own code kept to it. */
+/** dates with its kind Day changed (the member `day` removed: a removal, requirement 24) and parseDay narrowed to one day. */
 const DATES_NO_DAY = `/**
  * A day of the calendar.
  * @typedef {Object} Day
@@ -1225,7 +1225,7 @@ const DATES_NO_DAY = `/**
  * @property {number} month
  */
 /**
- * @param {string} text
+ * @param {"2026-01-01"} text
  * @returns {Day}
  */
 export function parseDay(text) { const [year, month] = String(text).split('-').map(Number); return { year, month }; }
@@ -1239,7 +1239,8 @@ const failingTest = (k) => testFile('orders', 'fails', `test('R1 fails (try ${k}
 
 test('Round 1 (setup), R37, §6: a product filled from the old store\'s export: the converted modules\' rows as copied, a place outside the standard naming dates, a copy of dates\' kind; the full round is checked', () => {
   // a fresh world: its own origin, GitHub and store product
-  return world().then((fresh) => {
+  // dates' requirements all met: its only work is the full round's notice
+  return world({ files: { 'process/modules/dates.md': REQS('dates', ['met', 'met']), 'process/modules/report.md': REQS('report', ['met', 'met']) } }).then((fresh) => {
     w = fresh;
     const dir = mkdtempSync(join(tmpdir(), 'p4-round1-'));
     const uses = join(dir, 'uses');
@@ -1252,7 +1253,7 @@ test('Round 1 (setup), R37, §6: a product filled from the old store\'s export: 
     set('legacy', { uses: [{ provider: 'stamp', item: 'StampDay', type: 'type named', where: ['src/legacy/index.mjs:1'] }] });
     const records = join(dir, 'records.txt');
     writeFileSync(records, ['the state service for o/product', `== roles\n${JSON.stringify({ arch: 'session_a', coordinator: 'session_c' }, null, 2)}`, 'ok'].join('\n'));
-    const out = ok(arch('fill', '--uses', uses, '--records', records, '--from', fileOf({ round: { tranche: 't1', number: 1 }, stop: { stopped: false, words: null } })), /filled the store at/);
+    const out = ok(arch('fill', '--uses', uses, '--records', records, '--from', fileOf({ round: { tranche: 't1', number: 1 }, stop: { stopped: false, words: null }, purposes: [{ name: 'the rest', kind: 'ordinary', work: ['requirement', 'flaw', 'notice'], condition: 'nothing left but conversions' }], current: 0 })), /filled the store at/);
     assert.match(out, /7 module\(s\) \(5 converted\)/);
     assert.deepEqual(sql(w, "SELECT module, provider, item, part FROM uses WHERE module IN ('invoice', 'stamp', 'legacy') AND line = '' AND provider <> 'orders' ORDER BY module, part"),
       [{ module: 'invoice', provider: 'dates', item: '', part: 'module' }, { module: 'legacy', provider: 'stamp', item: 'StampDay', part: '' }, { module: 'stamp', provider: 'dates', item: 'Day', part: '' }, { module: 'stamp', provider: 'dates', item: 'formatDay', part: '' }]);
