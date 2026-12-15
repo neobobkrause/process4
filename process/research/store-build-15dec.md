@@ -93,18 +93,36 @@ needed for points 1 and 2. Not checked with Cloudflare: one service carrying the
 
 ## What is now open with him
 
-Nothing of the nine points; one choice, marked OPEN WITH HIM among the stated departures below, is put to him. Each point is answered above and carried into the texts: the new store is deployed under `p4-state`
+Nothing. Each of the nine points is answered above and carried into the texts: the new store is deployed under `p4-state`
 by PROCESS inside civicsmith's move, and the old store's data is dropped by PROCESS's later deploy of `p4-state`, on his
 instruction, once the move is confirmed (`process/decisions/store-notice-design.md`); the one telling "to be safe" stays
 (`who-is-told.md`); his hold on one named merge stays (`round.md`); the panel's anomaly tile is gone (`panel-age.md`); ARCH
 fills a new product's store as its first act and ROOT sees it was done (`state-bring-up.md`); the stop holds everything of
-the build and nothing else (`update-keeps-stop.md`); a job's failed run marks no notice row (`job-tests.md`); the store's
+the build and, by his later answer on 22, any change to a module's files (`update-keeps-stop.md`); a job's failed run marks no notice row (`job-tests.md`); the store's
 merge step ends the `module-first` note (`round.md`). Not proven: Cloudflare's documentation does not say whether the old
-store's data stays reachable by deploying the old code again, or how long dropping about 9 GB takes.
+store's data stays reachable by deploying the old code again, or how long dropping about 9 GB takes. The list of stated
+departures below was put to him on his standing page and answered on 15 December (his words further below): nothing of it
+is open.
 
-## Small stated departures, for the final plan
+## Fixed on his word of 15 December (no longer departures)
 
-Each is put to him with the final plan, on his standing page; none blocks the build, save the one marked OPEN WITH HIM.
+- "The module that handed a flaw back is finished for the round" was not built (N23; his 1): the flaw's row now keeps the
+  round in which it was last handed back, and nothing offers its module work until the next round (`round.md`).
+- ARCH's test of a pull request that is not a job's could be run again at the same commit and its verdict rewritten, and
+  `ready` could write "none" over a fail at the same head where the base moved (N20, with round 4's jobs finding 5; his 10):
+  the store now keeps that pull request's last run, so a second `test` at the same commit runs nothing and `ready` never
+  writes "none" over a fail (`job-tests.md`, point 5).
+- `merge` waited the full ten minutes on a required run that ended in failure (N12; his 17): it now asks GitHub again every
+  30 seconds and stops at the first answer that the check is failing (`job-commands.md`, point 3).
+- The order of the two events the tool sends GitHub to have the check read again was not measured (his 25): the required run
+  now reads the pull request's present draft flag and head from GitHub when it runs (`job-tests.md`, point 1).
+- Under the stop a pull request that was not a job's still landed, ARCH's own change to the product's code among it (his
+  22): the stop now also holds any pull request that changes a module's files (`update-keeps-stop.md`).
+- In Process4's own repository `state write` accepted every record name a product has (N34; fixed after his question 11).
+
+## Accepted by him on 15 December ("I accept the remaining items on the list")
+
+Each as it was put to him on his page, completed where audit round 5 found a line incomplete.
 
 - Any merge older than the commit the store's rows describe whose merge row is gone (after a tranche's end, a drop or the
   fill) is refused when sent again, not answered "already recorded": the store knows a later commit only by its merge rows
@@ -115,7 +133,8 @@ Each is put to him with the final plan, on his standing page; none blocks the bu
 - Cloudflare's per-request logs of the Worker are kept, as on main, since a measured failure of 9 December; the design
   keeps no log (E31).
 - The required workflow's own comment on what each suite covers (`.github/workflows/tool-tests.yml`) is out of date; the
-  workflow is not changed by this build (E53).
+  workflow is not changed by this build (E53). PROCESS recommends a separate small pull request for it after this build
+  merges.
 - The read-only comparison of the store with GitHub that PROCESS ran on demand is gone with what it compared; his decision
   of 9 December kept it (`build-plan-redesign.md`, E64).
 - Walk findings stay on GitHub, as the walks are unchanged; the design's section 5 lists them as store-only (E14).
@@ -123,36 +142,36 @@ Each is put to him with the final plan, on his standing page; none blocks the bu
   pull request, a job's session too, can write a pass for any head, and a foreign comment that only begins with the mark
   is read first and never rewritten (E15).
 - The preflight, a warning, can still show as a change what a merge would not tell: a widening or an addition inside a
-  part, a description (a part stated where it was any value), and a change only inside kinds that change member by member;
-  stored rows cannot tell them apart. 17 of the proof's 150 changes are so (E8).
+  part, a description (a part stated where it was any value), a change only inside kinds that change member by member, and
+  a kind renamed with its shape unchanged; stored rows cannot tell them apart. 17 of the proof's 150 changes are so, 4 of
+  them a renamed kind (E8; P13).
 - Nothing is measured at civicsmith's size, and step 0 above is not done (E32).
 - Nothing installs the product for a session, a check session included; the design has a check session run "with the
   product installed" (E30).
-- ARCH's test of a pull request that is not a job's can be run again at the same commit, and its verdict rewritten; and
-  for such a pull request `ready` can write "none" over a fail at the same head where the base moved (N20).
 - A copy of a copy is told one level only; the design does not say whether a chain counts (N11).
-- "The module that handed a flaw back is finished for the round" is not built: no row says in which round a flaw was
-  handed back (N23).
 - How ARCH names a change of meaning in a job's work: no command carries it into the work `open` prints; ARCH writes it in
   a requirement or a flaw's words, and it reaches the tool only where the job declares it with `push --meaning` (N39).
 - The old store's data is dropped by a deploy of PROCESS's, on his instruction, though his reference document says a
   deploy changes no stored data.
-- The old store's R2 bucket (`p4-state-store`) stays, unused: the move's deploy drops its binding, and nothing in the build
-  deletes it.
+- The old store's R2 bucket (`p4-state-store`): the move's deploy drops its binding, and PROCESS deletes the bucket when the
+  time is right, after civicsmith's move is confirmed, on his instruction (his 21); where that fails PROCESS tells him and
+  gives him the steps (`store-notice-design.md`).
 - The old store's program is removed from the repository while civicsmith runs on the deployed copy until its move (E3).
 - Hand-written copies kept only inside an old uses file are dropped at that module's next merge, and their holders are no
   longer told; whether civicsmith has any is checked at its move, before the fill.
 - A job that fails its tests and then answers its notice "nothing to change" acts against its text, and the tool does not
   hold it (his answer to point 8): such a job can then add a commit that changes no running code; `ready` writes "none",
   the check passes and the module merges with those tests failing; a later job's tests or a walk find it.
-- A draft's required check passes at once, and a failed run sets the pull request back to draft, as on main; GitHub merges
-  no draft. The order of the two events the tool sends GitHub to have the check read again is not measured.
-- `merge` waits the full ten minutes on a required run that ended in failure: GitHub's state of the pull request does not
-  tell that from a run in progress, and the tool reads no check run (N12).
+- A draft's required check passes at once, and a failed run sets the pull request, a job's or not, back to draft, as on
+  main: after a failed run the latest `module-tests` on that head is the draft's pass, and GitHub's refusal to merge a draft
+  is what holds it.
 - The Worker keeps an empty stand-in of the old store's class until the deploy that drops the old data: Cloudflare's
   documentation does not say a deploy may stop exporting a class that still has stored objects.
-- OPEN WITH HIM, a choice: under the stop a pull request that is not a job's still lands, ARCH's own change to the
-  product's code among them, whose recording writes notices. PROCESS recommends that the stop hold it too.
+- The store's shared records (roles, lanes, wakes, handovers, standing notes), the stop, the slots and the sessions are
+  read and written before the fill, a read of the build's state answering empty (his page's 26; `state-bring-up.md`); since
+  audit round 5, a record the fill carries replaces the one of its key, and the rest, and every session, stay.
+- A job that deletes its module's tests clears a failed notice with no test run: a deliberate act against its text, which
+  the tool does not hold (his page's 27).
 
 His questions on four of them, typed in PROCESS #95's session, 15 December 2026, unmarked, exactly (the numbers are his
 page's: 10 is N20, 11 is N34, 12 is E53, 14 is E8): "10. What is the justification for ARCH rerunning tests?

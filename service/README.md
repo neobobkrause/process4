@@ -3,7 +3,8 @@
 A product's **store**: a single Cloudflare Worker (`src/store-worker.js`) fronting **one SQLite-backed Durable Object per
 product** (`P4Store`, `idFromName(product)`). It holds the tables of the store and notice design of 14 December 2026
 (`process/research/to-the-rule-14dec/design-iteration-3.md`, section 2): modules, uses, interface, jobs, notices,
-requirements, flaws, merges, conversion reports, round, purposes, settings, records, sessions and write leases. A change
+requirements, flaws, merges, the last runs of pull requests that are not a job's, conversion reports, round, purposes,
+settings, records, sessions and write leases. A change
 replaces the row; the store itself keeps no log, and nothing is folded or kept in memory between requests (the Worker keeps the
 platform's per-request logs, as main does, kept since a measured failure of 9 December). What is calculated (a module's state, the
 plan, the slots, the frozen frontier, the merge order, what is owed, preflight, the dashboard, the statuses the pacer reads)
@@ -27,7 +28,8 @@ made the old store's class `P4StateProduct`. The Worker keeps exporting `P4State
 nothing binds or routes to, so the old store's objects keep their data until a later deploy of `p4-state`, after the move
 and on the owner's instruction, drops it with a `deleted_classes` migration and removes the stub and its `v1` entry. The tool
 deletes nothing of the old store. The deploy drops the old store's R2 binding (`P4STATE_R2`), which this Worker does not
-have; the bucket itself stays. The Worker keeps its request logs. A deploy is PROCESS's act under the owner's approvals.
+have; the bucket `p4-state-store` itself stays until PROCESS deletes it after the move is confirmed, on the owner's
+instruction (`process/decisions/store-notice-design.md`). The Worker keeps its request logs. A deploy is PROCESS's act under the owner's approvals.
 
 ## Run the tests locally
 The tests run the Worker on `workerd` through Miniflare (`test/store-local.mjs`): no Cloudflare account, no network beyond

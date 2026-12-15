@@ -18,7 +18,7 @@ The verdict, `<!-- process4-verdict -->`, is a product's one comment on a pull r
 
 - `result` is `pass` or `fail`, the tests the tool chose run at `commit` in the session that owns the work, or `none`: no tests are needed there, as no running code under a module changed and no notice waits.
 - `test` writes it in the same command that records the run in the store (build text 1b, command 27). `none` is written by `ready` where nothing needs a run, by `drop` and by `round open --tranche` on the pull requests they open, and by `close --nothing-to-change` where the job declared a meaning.
-- The required run reads it and nothing else, and passes where its commit is the head and its result is `pass` or `none` (build text 1, section 5). The tool never reads its result back: it finds the comment only to rewrite it.
+- The required run reads it and the pull request as it is then, and passes a draft, or where the comment's commit is the present head and its result is `pass` or `none` (build text 1, section 5). The tool never reads its result back: it finds the comment only to rewrite it; a pull request not a job's has its last run kept in the store (build text 5, section 9).
 - Nothing else of a job is written on GitHub: its work, kind, block, declared meanings, runs, notices and a conversion's report are in the store alone (build text 5, section 9).
 
 The self-test record, `<!-- process4-self-test-record -->`, is the process's own repository's: written by `p4 self-test` in PROCESS's session, rewritten in place, and read by its `tool-tests` run, which passes only where `commit` is the head and every suite the change needs is listed as passed (build text 1, section 6):

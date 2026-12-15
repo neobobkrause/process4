@@ -137,8 +137,9 @@ test where one exists.
 - R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — the tool's fast suite (among it
   tool/test/whole-run.test.mjs: one product through three tranches and a second product's fill, through the real commands),
   the notice proof (its 150 changes through the store's own merge step on workerd) and the store's suite (service/test/store-*.test.mjs, store-rulings.test.mjs, store-rulings-2.test.mjs and store-rulings-3.test.mjs
-  among them) name the requirement or the audit item each encodes, on workerd through Miniflare and real git: at the fixers'
-  last runs the tool's fast suite 592 tests, the notice proof 11, the store 101, all passing; Process4's own-repository
+  among them) name the requirement or the audit item each encodes, on workerd through Miniflare and real git: at the texts'
+  check of 15 December the tool's fast suite ran 599 tests, all passing; the notice proof's and the store's counts are the
+  self-test record's; Process4's own-repository
   commands by tool/test/own-commands.test.mjs. Requirements 30, 39 and 40 cannot be tested here; 17 (only ARCH merges) is
   held by the texts. No test has run on a product. Missing: the configure-half client JS (needs a DOM),
   the retest-order measure.

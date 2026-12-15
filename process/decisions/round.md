@@ -27,8 +27,12 @@
    or, when its job finds that nothing in the module needs changing, by its job recording that in its pull request and
    closing it unmerged, which hands the flaw back to ARCH. ARCH re-places the flaw against another module, or gives it to the
    UX lane where the document is wrong; the module that handed it back is finished for the round, and the re-placed flaw is
-   the other module's work. A flaw handed back twice becomes a design question (design part 2, section 4; part 4, section
-   10).
+   the other module's work. As built (his answer of 15 December, below, to PROCESS's description): the flaw's row keeps the
+   round, its tranche and number, in which it was last handed back, written by the `close` that counts it; while a module
+   holds an open flaw handed back in the current round, nothing offers it work, whatever other work it has (the plan leaves
+   it out, `open --module` and the store's opening refuse it, and `ask` says why it waits); the next round offers it again,
+   and setting the flaw aside ends the hold (`service/src/store/state.mjs`, `writes.mjs` close). A flaw handed back twice
+   becomes a design question (design part 2, section 4; part 4, section 10).
 
 Why: the merge wait and the slot rule came with the update of 24 November 2026, the wait added on his explicit word (the
 subject "A job's tests, the test record and the required check"); the tool read blocks ARCH had ended as blocked and their
@@ -57,3 +61,9 @@ store, in the step that records the merge), unmarked: "9. as recommended". On po
 "4. explain clearly"; then, once PROCESS had explained that the stop halts everything, that the hold is on one pull request
 at his asking, and that the design's list of a merge's refusals does not name it (keep it, recommended, or remove it):
 "decision: 4. as recommended".
+
+15 December 2026, typed in PROCESS #95's session, unmarked, on item 1 of his page's list of stated departures, "the module
+that handed a flaw back is finished for the round" not built (no row said in which round a flaw was handed back): first "1.
+What is the correct way for this situation to be handled?"; PROCESS described the fix above (the flaw's row keeps the round
+in which it was last handed back) and asked whether to build it; his answer: "1. as recommended", and "build 1, 10, 17 and
+25 as described, and I accept the remaining items on the list" (his whole messages in `process/research/store-build-15dec.md`).

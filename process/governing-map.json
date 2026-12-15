@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 23284,
+      "bytes": 23606,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 28876,
+      "bytes": 29127,
       "header": {
         "lines": 56,
         "last": "4. The commands"
@@ -296,12 +296,12 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 23747,
+      "bytes": 24732,
       "header": {
-        "lines": 151,
+        "lines": 152,
         "last": "12. The fill"
       },
-      "lines": 151,
+      "lines": 152,
       "last_section": "12. The fill",
       "homes": [
         {
@@ -336,17 +336,17 @@
         },
         {
           "subject": "10. A merge recorded, and a tranche's opening, end and drop",
-          "line": 133,
+          "line": 134,
           "key": "05§10"
         },
         {
           "subject": "11. A notice's row, the module given to a check session, and the two cells",
-          "line": 143,
+          "line": 144,
           "key": "05§11"
         },
         {
           "subject": "12. The fill",
-          "line": 149,
+          "line": 150,
           "key": "05§12"
         }
       ]
@@ -355,7 +355,7 @@
       "path": "build/05b-pull-request-comments.md",
       "group": "build",
       "kind": "section",
-      "bytes": 2989,
+      "bytes": 3126,
       "header": {
         "lines": 34,
         "last": "5. The comments on pull requests: the verdict, and the process repository's two records"
@@ -706,7 +706,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24328,
+      "bytes": 24325,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -866,7 +866,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 12793,
+      "bytes": 12800,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -1131,7 +1131,7 @@
       "path": "design/06e-process4-develops-itself.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3739,
+      "bytes": 3755,
       "header": {
         "lines": 16,
         "last": "8. Process4 develops itself"
@@ -2539,9 +2539,9 @@
       "path": "process/decisions/build-plan-redesign.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 13334,
+      "bytes": 13672,
       "header": null,
-      "lines": 140,
+      "lines": 143,
       "last_section": null,
       "homes": [
         {
@@ -2779,9 +2779,9 @@
       "path": "process/decisions/job-commands.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4657,
+      "bytes": 5404,
       "header": null,
-      "lines": 49,
+      "lines": 56,
       "last_section": null,
       "homes": [
         {
@@ -2811,9 +2811,9 @@
       "path": "process/decisions/job-tests.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 8941,
+      "bytes": 10988,
       "header": null,
-      "lines": 86,
+      "lines": 103,
       "last_section": null,
       "homes": [
         {
@@ -3243,9 +3243,9 @@
       "path": "process/decisions/round.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 6128,
+      "bytes": 7314,
       "header": null,
-      "lines": 59,
+      "lines": 69,
       "last_section": null,
       "homes": [
         {
@@ -3307,9 +3307,9 @@
       "path": "process/decisions/state-bring-up.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4259,
+      "bytes": 4954,
       "header": null,
-      "lines": 40,
+      "lines": 48,
       "last_section": null,
       "homes": [
         {
@@ -3339,9 +3339,9 @@
       "path": "process/decisions/store-notice-design.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3886,
+      "bytes": 5250,
       "header": null,
-      "lines": 39,
+      "lines": 52,
       "last_section": null,
       "homes": [
         {
@@ -3429,9 +3429,9 @@
       "path": "process/decisions/update-keeps-stop.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3581,
+      "bytes": 4273,
       "header": null,
-      "lines": 36,
+      "lines": 43,
       "last_section": null,
       "homes": [
         {
@@ -3695,7 +3695,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7566,
+      "bytes": 7570,
       "header": {
         "lines": 27,
         "last": "Rules"

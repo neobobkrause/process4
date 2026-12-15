@@ -14,11 +14,12 @@
    in any state where none is open. The tool marks a pull request ready only by the route sessions can reach, and where
    GitHub refuses it ends with GitHub's own words; there is no fallback through `gh pr ready`, which uses GitHub's GraphQL
    interface and is refused to every session (build text 1b, command 4).
-3. **`merge` while the required run is in progress.** Where GitHub refuses as the head's required run is in progress,
-   `merge` waits for it to end (up to ten minutes, saying so), reading the pull request's own state every 30 seconds and no
-   check run, and asks once more; the run still has to pass. GitHub gives that state as held both while the run is in
-   progress and after it has failed, so a run that ended in failure is waited on for the whole ten minutes and then reported
-   as not passed (`tool/lib/build/merge.mjs`).
+3. **`merge` while the required run is in progress.** Where GitHub refuses as the head's required check is expected or in
+   progress, `merge` asks GitHub to merge again every 30 seconds, through the pacer as the first ask, and reads no check run;
+   it goes on where GitHub merges, stops at once at the first answer that the check is failing, saying so, and stops after
+   ten minutes at most, saying so; the run still has to pass (`tool/lib/build/merge.mjs`; his answer of 15 December, below,
+   to PROCESS's description, replacing a wait that read the pull request's own state, which GitHub gives as held after a
+   failed run too, so that a failed run was waited on for the whole ten minutes).
 
 Why: fix C of round 4 added the current-branch default, which a job's detached checkout could not resolve, so a told job
 could not close (researched in `process/research/close-detached-checkout-19nov.md`); a second `ready` after a merge answered
@@ -47,3 +48,9 @@ newest required run is in progress, waits for it to end (up to ten minutes, sayi
 having to pass; and the five sentences (build text 1, section 3; build text 1b, commands 4, 5, 6 and 11; build text 5,
 section 1). The owner's words, in PROCESS #85's session, 11 December 2026, about 16:44Z: "Decision: update the build texts
 for tonight's five fixes".
+
+15 December 2026, typed in PROCESS #95's session, unmarked, on item 17 of his page's list of stated departures (`merge`
+waited the full ten minutes on a required run that had failed): first "17. How do we get the merge command to NOT wait 10
+minutes?"; PROCESS described the fix (point 3 above: ask GitHub again every 30 seconds and stop at the first "failing") and
+asked whether to build it; his answer: "17. as recommended", and "build 1, 10, 17 and 25 as described, and I accept the
+remaining items on the list" (his whole messages in `process/research/store-build-15dec.md`).

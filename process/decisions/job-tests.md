@@ -4,8 +4,11 @@
 
 1. **The required check** is `module-tests` on a product and `tool-tests` on the process's repository; the tool chooses it
    per repository (`requiredCheck`). On a product, `module-tests` only reads the pass or fail the tool wrote on the pull
-   request for its head, in seconds, and runs no product code; the tool never reads it back (the design of 14 December,
-   section 5). Where no module's code or tests changed, and on the tranche's own pull request into main, the tool writes
+   request, and the pull request as it is when the run reads it (its draft flag and head, with the read-only token's
+   `pull-requests: read`, not as the event that started the run gave them, so the order in which two close events' runs end
+   changes nothing; its discipline gate skips a draft so read), in seconds, and runs no product code; it passes a draft, or
+   a pass or none for the present head; the tool never reads it back (the design of 14 December, section 5; his answer of
+   15 December, below, to PROCESS's description). Where no module's code or tests changed, and on the tranche's own pull request into main, the tool writes
    that nothing needs a run (design part 2, sections 6 and 9).
 2. **A job's tests run once, in the job.** The job runs `p4 test` in its own session, as one background command of up to two
    hours, and waits for it within its turn. `p4 test` first reads the module's notice rows, then brings the branch up to the
@@ -16,7 +19,8 @@
    job's row in the store, naming the notice rows it covered with their counts, and writes pass or fail on GitHub for that
    commit. A pass deletes those rows where their counts are unchanged. A fail marks no notice row: only a check session's
    fail writes "check failed" (PROCESS's recommendation, the design as written, which his answer of 15 December, below,
-   accepted); `ready` never writes "none" over a fail at the same head.
+   accepted); `ready` never writes "none" over a fail at the same head. A fail puts the pull request, a job's or not, back to
+   draft in the same command, so a check that passed at that head earlier cannot merge it.
    What the tool does not hold: a job whose run failed and which then answers its notices "nothing to change" acts against
    its starting text, and nothing refuses it: where it then adds a commit that changes no running code, `ready` writes
    "none", the check passes and the module merges with those tests failing, for a later job's tests or a walk to find. A push that changes only the process version carries
@@ -39,8 +43,11 @@
    a provider's change is a legitimate failure: it is recorded as that provider's and is not counted; where the module was
    not told, the uses gap goes to PROCESS as a process fault (the owner's decision of 7 December 2026, item 4 of four).
 5. **A pull request that is not a job's** and changes module code or tests is tested the same way by ARCH's session, each
-   touched module whole; such a pull request has no row in the store, so a second `test` at the same commit runs again and
-   rewrites its verdict (listed for him). A test file the module list gives to another module, unchanged, is not run for the move. A module
+   touched module whole. The store keeps its last run, and nothing else of it: the pull request, the commit, pass, fail or
+   none, written by the command that writes its verdict (`test`; `ready`, `round open --tranche` and `drop` where they write
+   none), read by `test`, for which a run at the same commit is a repeat that runs nothing and rewrites no verdict, and by
+   `ready`, which never writes none over a fail and marks ready only on a pass or none at the head; deleted by the step that
+   records its merge and by `close` (his answer of 15 December, below, to PROCESS's description). A test file the module list gives to another module, unchanged, is not run for the move. A module
    whose tests take more than two hours is ARCH's to split (design part 2, section 6).
 
 Removed by the update of 24 November 2026: the run on GitHub's machines in two parts, its 45-minute limit, the second run
@@ -84,3 +91,13 @@ December 2026: "Decision: write the provider's placeholder as <provider> in the 
 15 December 2026, typed in PROCESS #95's session, unmarked, on point 8 of the nine on building the design of 14 December, a
 job whose tests failed and which then answers its notice "nothing to change" (recommended: the design as written, no added
 refusal; his whole message in `process/research/store-build-15dec.md`): "8. as recommended".
+
+15 December 2026, typed in PROCESS #95's session, unmarked, on two items of his page's list of stated departures: on item
+10, ARCH's test of a pull request that is not a job's could be run again at the same commit and its verdict rewritten, first
+"10. What is the justification for ARCH rerunning tests?", then "10. No, we don't rerun tests that might have already
+passed. How do we *properly* track these tests?"; on item 25, the order of the two events the tool sends GitHub to have the
+check read again was not measured, "25. is there a reasonable means to properly handle this race condition?". PROCESS
+described a fix for each (10: the store keeps the last run of a pull request that is not a job's, deleted at its merge or
+close; 25: the required run reads the pull request's present draft state from GitHub when it runs) and asked whether to
+build them; his answer: "10. as recommended", "25. as recommended", and "build 1, 10, 17 and 25 as described, and I accept
+the remaining items on the list" (his whole messages in `process/research/store-build-15dec.md`).

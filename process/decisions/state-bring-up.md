@@ -4,10 +4,13 @@
 reads — is a named step of bringing a product up, not an afterthought left to be remembered. Its process config names the
 service (`state`, build text 2d §7), and the store is filled **before any role reads the build's state from it** (design
 part 6 §8): the `brief` and the plan. Before the fill a read answers empty, and the records, the stop, the slots and the
-sessions can be read and written, so ROOT's and ARCH's start reads may read their records. At a new product's bring-up ROOT
+sessions can be read and written, so ROOT's and ARCH's start reads may read their records; a record the fill then carries
+replaces the one of its key, one it does not carry stays, and so does every session, which the fill does not carry
+(PROCESS's ruling after audit round 5). That these are read and written before the fill was put to him on his page's list of
+stated departures, which he accepted on 15 December (below). At a new product's bring-up ROOT
 starts ARCH, whose first act, before it reads the `brief`, is `fill` (build text 5 §12): from the code at the tip, the module
-list and the requirements files; ROOT's bring-up still names the step, and ROOT starts the coordinator, and reads the `brief`
-itself, only once ARCH tells it the fill is done (his answer of 15 December, below, to the question his decision of 2
+list and the requirements files; ROOT's bring-up still names the step, and ROOT starts the watcher and the coordinator, and
+reads the `brief` itself, only once ARCH tells it the fill is done (his answer of 15 December, below, to the question his decision of 2
 December left open once the fill was ARCH's; the order within it, ARCH started before the coordinator and the `brief` read
 after the fill, is PROCESS's ruling after audit round 4, carrying out the correctness follow-up of 2 December below). A product that ran on an older store is moved by ARCH's fill too, with the stop
 standing and no session of it working, also from that store's export; the old store's data is dropped later by PROCESS's
@@ -38,3 +41,8 @@ to him: A no change / B the fuller fold incl. the per-product deploy step, after
 15 December 2026, typed in PROCESS #95's session, unmarked, on point 6 of the nine on building the design of 14 December, who
 fills a new product's store (recommended: ARCH, as its first act; ROOT sees it was done; his whole message in
 `process/research/store-build-15dec.md`): "6. as recommended".
+
+15 December 2026, typed in PROCESS #95's session, on the list of stated departures put to him on his standing page, among
+them item 26, the store's shared records read and written before the fill (his whole messages in
+`process/research/store-build-15dec.md`): "build 1, 10, 17 and 25 as described, and I accept the remaining items on the
+list".
