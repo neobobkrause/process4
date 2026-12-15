@@ -24,3 +24,4 @@ Where two lines name one pull request, the later one rules.
 ## The lines
 
 2026-12-15 | pull request 872 | approved: yes | full path: no | audit: yes | version: note process/research/selftest-paths-15dec.md f773dd76b1deec613213272d919bb37f1d805093
+2026-12-15 | pull request 875 | approved: yes | full path: no | audit: yes | version: note process/research/gate-line-last-15dec.md cb10f111fb0a7a7737b13e54e7ffbaaa59b35421
