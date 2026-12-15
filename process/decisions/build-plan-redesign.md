@@ -78,7 +78,8 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
    - **Interface rows are kept and compared at a push** (preflight, a warning), so a job learns before it is ready whom its
      change would tell. At a version move that changes how the tool reads code every row is read again (`rows reread`).
    - **The uses data is wholly in the store**; a product moves to it by the fill (`state-bring-up.md`).
-   - **No routine store-against-GitHub check.**
+   - **No routine store-against-GitHub check at a round's boundary.** The read-only comparison PROCESS runs on demand (6)
+     stays.
    - **A module blocked twice by one provider becomes a design question for ARCH** — PROCESS's ruling on the question he
      handed it, following the anti-loop intent of a flaw handed back twice; not his word.
 

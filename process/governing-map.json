@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 23255,
+      "bytes": 23285,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 26709,
+      "bytes": 27339,
       "header": {
         "lines": 56,
         "last": "4. The commands"
@@ -296,7 +296,7 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 22161,
+      "bytes": 22742,
       "header": {
         "lines": 152,
         "last": "12. The fill"
@@ -374,7 +374,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5579,
+      "bytes": 5637,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -2539,9 +2539,9 @@
       "path": "process/decisions/build-plan-redesign.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 12150,
+      "bytes": 12236,
       "header": null,
-      "lines": 131,
+      "lines": 132,
       "last_section": null,
       "homes": [
         {
@@ -2603,9 +2603,9 @@
       "path": "process/decisions/cleanup.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1489,
+      "bytes": 1641,
       "header": null,
-      "lines": 17,
+      "lines": 18,
       "last_section": null,
       "homes": [
         {
@@ -2635,7 +2635,7 @@
       "path": "process/decisions/conservative-fold.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7411,
+      "bytes": 7366,
       "header": null,
       "lines": 72,
       "last_section": null,
@@ -2651,7 +2651,7 @@
       "path": "process/decisions/conversion-purpose.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4252,
+      "bytes": 4250,
       "header": null,
       "lines": 39,
       "last_section": null,
@@ -2779,9 +2779,9 @@
       "path": "process/decisions/job-commands.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4027,
+      "bytes": 4428,
       "header": null,
-      "lines": 43,
+      "lines": 47,
       "last_section": null,
       "homes": [
         {
@@ -2811,9 +2811,9 @@
       "path": "process/decisions/job-tests.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7482,
+      "bytes": 7696,
       "header": null,
-      "lines": 73,
+      "lines": 75,
       "last_section": null,
       "homes": [
         {
@@ -2875,9 +2875,9 @@
       "path": "process/decisions/no-notice-rounds.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2498,
+      "bytes": 2475,
       "header": null,
-      "lines": 26,
+      "lines": 25,
       "last_section": null,
       "homes": [
         {
@@ -2971,7 +2971,7 @@
       "path": "process/decisions/pacer.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3318,
+      "bytes": 3248,
       "header": null,
       "lines": 32,
       "last_section": null,
@@ -3291,7 +3291,7 @@
       "path": "process/decisions/standard-reading.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7051,
+      "bytes": 7082,
       "header": null,
       "lines": 67,
       "last_section": null,
@@ -3413,9 +3413,9 @@
       "path": "process/decisions/tranche-opens.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7732,
+      "bytes": 7275,
       "header": null,
-      "lines": 72,
+      "lines": 69,
       "last_section": null,
       "homes": [
         {
@@ -3695,7 +3695,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7553,
+      "bytes": 7656,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -3752,7 +3752,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6900,
+      "bytes": 6916,
       "header": {
         "lines": 26,
         "last": "Rules"

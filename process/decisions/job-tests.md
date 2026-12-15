@@ -14,14 +14,16 @@
    merge the store has not recorded it stops and names it, for ARCH to record with `merge`. Where the two do not merge
    cleanly, it changes nothing and runs nothing. It then runs `check` and the tests in scope once, records the run on the
    job's row in the store, naming the notice rows it covered with their counts, and writes pass or fail on GitHub for that
-   commit. A pass deletes those rows where their counts are unchanged. A push that changes only the process version carries
+   commit. A pass deletes those rows where their counts are unchanged; a fail marks them "check failed", as a check
+   session's fail does, so they cannot then be answered "nothing to change". A push that changes only the process version carries
    the pass to the new commit (design part 2, sections 3 and 6; the design of 14 December, section 3).
 3. **The scope.** The tool decides it: the whole module for an ordinary job whose change changes running code, and for a
    whole-module notice; the related tests, found from the job's branch uses rows and its notice rows, for a told job;
    nothing where no running code changed, as for a conversion that only states types in comments or marks data files (the
    owner's words under "Who a change tells"). For a told job, its own edits count among "the changed parts"; the related
    tests are chosen a whole test file at a time, and where the tool cannot follow a told module's code inside it, its
-   related tests are reached by the import graph, not that module's whole tests (design part 2, sections 6 and 7; the owner's Group 1 fold). Unproven: that
+   related tests are reached by the import graph, not that module's whole tests; where no list can be made at all (a told module with no uses rows), its
+   whole tests run (design part 2, sections 6 and 7; the owner's Group 1 fold). Unproven: that
    the tool can trace a use to the tests that reach it.
 4. **Failed runs.** The module's count of failed runs is kept until its job merges or ARCH settles the design question. At
    the third failed run (two failed corrections) the job is recorded blocked, its slot freed, and the matter goes to ARCH

@@ -9,9 +9,9 @@ kind at the use, narrowed by `instanceof` or by the module's own guard, the guar
 judgment in it: `instanceof` a host class clears ordinary data too, where build text 2c names it for errors.
 R15 is judged by each union member the value fits, whatever the target type's spelling and whether the value is passed
 or assigned to a member. R19 is lifted to guidance (the fold): narrowing makes no place. The host description also covers `process.versions`, node:test's `mock.property` and
-`mock.timers.setTime`, added by hand; option C waits. `notify` counts only a new type error, or changed code while one
-stands, as a change; a reason carries only the parts that changed; the reading's result comes back in parts and equal
-type parts are kept once. A module's own channel (R2) includes its own data text, the files it writes or generates, the
+`mock.timers.setTime`, added by hand; option C waits. A type error inside an item's code is no change and tells no one (his words of 14
+December, `store-notice-design.md`); a notice row's line says only what changed; the reading's result comes back in parts
+and equal type parts are kept once. A module's own channel (R2) includes its own data text, the files it writes or generates, the
 output of a program it starts itself, and a table it declares; a symbol-keyed member is found by its symbol (R17);
 "possibly null" is "cannot tell" in every form; a value passed on purpose in an error assertion is "cannot tell" however
 the function reaches the assertion (decision J of 27 November 2026). The host description also covers the text decoder

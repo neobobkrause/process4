@@ -2,12 +2,11 @@
 
 **The rule as it now stands.** A purpose may be set to send no notices. Under it a merge does everything a merge does
 (its record, the module's uses and interface data made current, the freed slot) and tells no module. The conversion,
-fixes and refactoring purposes are run this way. The first general purpose after them is a full round: every module is
-told that the interfaces it uses may have changed, so each module's tests are run once by the tool, and a job is made
-only where those tests fail or a requirement is unmet; a merge in that round tells only what will not otherwise be
-tried after it. The round after it runs only told jobs. The switch is built on the present version now; the full round
-is built with the second iteration of the store and notice design. The design files are brought to this rule when the
-switch is built.
+fixes and refactoring purposes are run this way. A full round begins whenever the current purpose becomes one that sends notices after one that sent
+none: every converted module is told of its whole module, so each module's tests are run once (by its job where it has
+other work, else by a check session), and a job is made only where those tests fail or other work waits. A merge in that
+round tells as any merge does; a module still holding its whole-module notice gets no further row, so a merge tells only
+what has already been tried (the design of 14 December, "A full round").
 
 **Why.** Through these rounds interfaces change most and the notice work cost about five minutes a merge on civicsmith,
 with 648 notices waiting on 41 modules at the end of round 6. One full round answers all of it at once. The research:

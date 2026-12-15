@@ -18,7 +18,7 @@ import { storeFor } from '../store.mjs';
 import { modulesChanged, readMerge } from '../mergeread.mjs';
 import { DROP } from '../scope.mjs';
 import { Fail, fail, git } from '../util.mjs';
-import { has, heldRows, holds, inScope, rowChanges, scopeHolds, tipOf } from './jobcommon.mjs';
+import { has, heldRows, holds, inScope, moduleOfBranch, rowChanges, scopeHolds, tipOf } from './jobcommon.mjs';
 import { endModuleFirst } from './records.mjs';
 
 // ---- one merge's request ----
@@ -319,6 +319,10 @@ export function merge(ctx, n, { meanings = [] } = {}) {
     what.declared = what.declared ? { ...what.declared, named: [...what.declared.named, ...named] } : { named, same: [] };
   }
   recordMerges(ctx, st, { branch: shared, until: sha, kinds: new Map([[sha, what]]) });
+  // the merge of a job ends the owner's module-first note for its module, also where this merge was recorded already (a
+  // re-run): a repeat changes nothing once the note is gone (build text 5 §3)
+  const module = moduleOfBranch(pr.head?.ref);
+  if (module) endModuleFirst(ctx, st, module);
   return 0;
 }
 

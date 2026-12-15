@@ -13,9 +13,9 @@ entry named:
 - **Group 1 (notice reach).** Narrow Rule 1 (an outside-standard place reaches only its module's transitive providers, not
   every earlier module; `mayRefer: '*'` only for an unresolved computed import), Rule 2 (a told job's related tests chosen by
   recorded places and the import graph, not the whole module: a mock's notice runs the tests that mock the changed member,
-  and a change the tool cannot follow a call into reaches its tests by the import graph; the no-uses-file whole-module branch,
-  dead for a told job, is kept only as a defensive fallback for a missing or unreadable uses file), and Rule 4 (an oversized
-  notice spills across comments rather than collapsing to the whole module). Keep Rules 3, 5, 6 and 7 — the preconditions
+  and a change the tool cannot follow a call into reaches its tests by the import graph; where no list can be made, a told
+  module with no uses rows, its whole tests run), and Rule 4 (a notice is never collapsed to the whole module for its size:
+  it is a row in the store, with no size cap). Keep Rules 3, 5, 6 and 7 — the preconditions
   that make the narrows safe. (Subjects "Who a change tells", "How a notice reaches a user", "The round: slots, merge order,
   blocked jobs and a flaw handed back".)
 - **Group 2 (over-detection).** Narrow the equivalent-rewrite over-report (the precision tightening) and mock telling (only
@@ -26,13 +26,13 @@ entry named:
   newly needing `this` — are kept, since dropping them would miss real changes whose stated type is unchanged (verified
   against the converted proof), with a job's `--same` record the valve for the over-reports. Remove the auto-notify on a
   package or host version bump — his resolved choice; the exposure is caught at the using
-  module's next job, the walks, and the release-time install and update. (Subjects "Who a change tells", "How `notify` reads
+  module's next job, the walks, and the release-time install and update. (Subjects "Who a change tells", "How a merge reads
   the product".)
 - **Group 3 (GitHub throughput).** Keep the throughput margins as mechanisms that each track a published GitHub limit; keep
   the 30-minute cap freely tunable. (The per-role-shares-as-per-product-config part this group first proposed was later
   dropped — one product at a time — see the subject "The GitHub write budget: one product-wide allowance", 30 November.)
-  Narrow the merge wait to direct providers (drop "and theirs in turn", design part 2, section 8); keep the no-uses-file
-  direct-import fallback.
+  Narrow the merge wait to direct providers (drop "and theirs in turn", design part 2, section 8), named by the job's
+  branch uses rows.
   (Subjects "The round: slots, merge order, blocked jobs and a flaw handed back", "GitHub's limits".)
 - **Group 4 (let-fail over catch-in-advance).** Remove "the fresh session first works out why the corrections were made, so
   as to foresee the others" (design part 4, section 10). Narrow the failure-count handling: at the third failed run (two
