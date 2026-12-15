@@ -26,12 +26,16 @@ been measured of it happening; it was reproduced by the auditor in a throwaway r
 - `tool/test/selftest.test.mjs`: one test, of a file moved out of `tool/` and of an oddly named file, each still
   needing the tool's tests.
 
-Nothing else changes. No text of the design, the build texts or the starting texts changes.
+Besides these and this note, the pull request holds only the note's entry in `process/areas/research-gates.md` and the
+governing map's record of that file. No text of the design, the build texts or the starting texts changes.
 
 ## What follows from it
 
-A pull request that only moves a file out of the tool's folder, or adds an oddly named one, will now need its test
-record like any other change to the tool. No other pull request is treated differently.
+A pull request that moves a file out of a suite's files, or adds an oddly named one there, will now need the suites
+those files need, like any other change to them. That holds for each suite: the tool's and the shims' files (the fast
+suite), the state service's files (its suite), and, inside the tool's folder, the files the notice proof covers (a
+file moved out of those, even to another place in the tool's folder, now also needs the notice proof, about a minute
+more). No other pull request is treated differently.
 
 ## The options
 
