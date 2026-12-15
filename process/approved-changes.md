@@ -22,3 +22,5 @@ One line, six fields separated by " | ", in this order, with nothing else on the
 Where two lines name one pull request, the later one rules.
 
 ## The lines
+
+2026-12-15 | pull request 872 | approved: yes | full path: no | audit: yes | version: note process/research/selftest-paths-15dec.md f773dd76b1deec613213272d919bb37f1d805093
