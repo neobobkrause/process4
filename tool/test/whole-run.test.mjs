@@ -189,7 +189,7 @@ test('R36: push sends the job\'s branch rows, and on a second push only those th
 test('R12, R13, R14: test takes in the newest shared code, runs the module\'s tests once, records the run and writes the verdict; ready marks it', () => {
   const j = jobs.dates;
   const t = finish(j);
-  assert.match(t, /lacked tranche's newest commit/, 'the branch takes in the shared code (the opening\'s merge)');
+  assert.match(t, new RegExp(`with the shared commit ${short(tranche())}`), 'the push inside test names the shared commit it took in');
   assert.equal((t.match(/dates: started, check then/g) || []).length, 1, 'the module\'s tests run once');
   const headNow = j.pr().head.sha;
   git(['merge-base', '--is-ancestor', tranche(), headNow], { cwd: w.arch });
