@@ -298,7 +298,7 @@ export function poolReserveCmd(ctx, a = {}) {
 
 // The pacer's calls on the store, which tool/p4.mjs's probes make. Each takes the product's config and a short time: a slow or
 // absent store throws, and pace.mjs falls back to the role's static share.
-export const LEASE_TIMEOUT = 2000;
+const LEASE_TIMEOUT = 2000;
 /** One push to the repository `slug` (POST /push-lease): { go, ... }. */
 export const pushLease = (cfg, slug, role, { transport } = {}) => store(cfg, { transport }).post('/push-lease', { slug, role }, { timeoutMs: LEASE_TIMEOUT });
 /** One content write (POST /write-lease): { go, ... }. */

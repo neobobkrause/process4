@@ -75,7 +75,7 @@ export function oldRecords(text) {
 }
 
 /** Each module's uses set step 1 wrote (<dir>/<module>.uses.json): module -> its data. */
-export function oldUses(dir) {
+function oldUses(dir) {
   if (!existsSync(dir)) fail(`${dir} does not exist: write it first with the present tool, p4 state export --uses --out ${dir}`);
   const out = {};
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.uses.json')).sort()) {
@@ -89,7 +89,7 @@ const describe = (w) => (w.kind === 'notice' ? `notice from ${w.from} (pull requ
   : w.kind === 'walk-flaw' ? `walk flaw ${w.flaw} ${w.link}` : w.kind === 'meaning' ? `change of meaning of ${w.item}: ${w.line}` : `flaw from ${w.from}: ${w.words}`);
 
 /** The flaws in the waiting-work record: each entry that is not a notice nor a change of meaning, { module, words }. */
-export function oldFlaws(records, modules) {
+function oldFlaws(records, modules) {
   const work = records['waiting-work']?.data?.work;
   const seen = new Set();
   const out = [];
@@ -111,7 +111,7 @@ const blockOf = (comments, mark) => { for (const c of comments || []) { const b 
  * (process4-meaning: `meaning` [{ item, line }] and `same` [{ item }], the job's push --meaning and --same). `flawIds`:
  * module -> words -> the flaw's id in the fill.
  */
-export function oldJob(ctx, pr, flawIds) {
+function oldJob(ctx, pr, flawIds) {
   const module = pr.head.ref.match(JOB)[1];
   const comments = ctx.gh.comments(ctx.slug, pr.number);
   const job = blockOf(comments, 'process4-job') ?? {};
@@ -138,7 +138,7 @@ export function oldJob(ctx, pr, flawIds) {
  * with the round it merged in, by the old round record's number and start: at or after the start, that round; before it, the
  * one before.
  */
-export function oldConversions(ctx, prs, round) {
+function oldConversions(ctx, prs, round) {
   const main = tipOf(ctx, 'main');
   const merged = prs.filter((p) => p.merged_at && p.merge_commit_sha);
   const drops = merged.filter((p) => /^drop\//.test(p.head?.ref ?? '')).map((p) => p.merged_at).sort();
@@ -164,7 +164,7 @@ const allPRs = (ctx, base) => ctx.gh.pages(`repos/${ctx.slug}/pulls?state=all&ba
  * waiting-work record; from GitHub the open job pull requests of the modules on the list and the open tranche's conversions.
  * Answers { records, uses: module -> rows, converted: Set, flaws, jobs: [[job, its pull request]], merges }.
  */
-export function oldStore(ctx, a, { tranche, names }) {
+function oldStore(ctx, a, { tranche, names }) {
   if (typeof a.uses !== 'string' || !a.uses) fail('say --uses <dir>: the uses sets step 1 wrote (p4 state export --uses --out <dir>, with the present tool)');
   if (typeof a.records !== 'string' || !existsSync(a.records)) fail('say --records <file>: the records step 1 printed (p4 state read > <file>, with the present tool)');
   const records = oldRecords(readFileSync(a.records, 'utf8'));

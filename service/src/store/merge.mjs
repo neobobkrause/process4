@@ -7,13 +7,13 @@ import { purposeNow, roundNow } from './state.mjs';
 import { told } from './told.mjs';
 
 /** The kinds of a merge that is not a job's: another pull request, a drop, the tranche's merge into main, a tranche's opening. */
-export const OTHER_KINDS = new Set(['other', 'drop', 'tranche', 'opening']);
+const OTHER_KINDS = new Set(['other', 'drop', 'tranche', 'opening']);
 
 /**
  * A whole-module notice for `module` at `count`: it replaces the module's other notice rows, keeping "check failed" if any
  * had it, and frees them from any check session holding them (they wait again).
  */
-export function wholeNotice(q, module, count, what) {
+function wholeNotice(q, module, count, what) {
   const failed = q('SELECT 1 AS x FROM notices WHERE module = ? AND failed = 1 LIMIT 1', module).length ? 1 : 0;
   q('DELETE FROM notices WHERE module = ?', module);
   q("INSERT INTO notices (module, provider, item, part, count, what, holder, failed) VALUES (?, '', '', '', ?, ?, NULL, ?)", module, count, what, failed);

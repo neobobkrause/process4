@@ -23,7 +23,7 @@ import { filledAt, has, heldRows, holds, inScope, moduleOfBranch, rowChanges, sc
 // ---- one merge's request ----
 
 /** The pull request a merge commit names in its subject (GitHub's "Merge pull request #<n> from ..."), or null. */
-export function prOfCommit(ctx, sha) {
+function prOfCommit(ctx, sha) {
   const subject = git(['log', '-1', '--format=%s', sha], { cwd: ctx.root });
   const m = subject.match(/^Merge pull request #(\d+)\b/);
   return m ? Number(m[1]) : null;
@@ -35,7 +35,7 @@ export function prOfCommit(ctx, sha) {
  * go to the reading. Otherwise by its branch: drop/<tranche> a drop,
  * main into the tranche branch a tranche's opening, anything else `other`.
  */
-export function whatMerged(ctx, st, sha, { pr = prOfCommit(ctx, sha) } = {}) {
+function whatMerged(ctx, st, sha, { pr = prOfCommit(ctx, sha) } = {}) {
   if (pr == null) return { pr: null, kind: 'other', declared: null, job: null };
   const job = jobOf(st, pr);
   if (job) {
@@ -56,7 +56,7 @@ const kindOfHead = (head) => (DROP.test(head) ? 'drop' : head === 'main' ? 'open
  * changes against the store's, the module list where it changed, the unmet in-scope requirements of each module whose
  * requirements file changed.
  */
-export function mergeBody(ctx, st, { before, after, pr = null, kind, declared = null, round = null }) {
+function mergeBody(ctx, st, { before, after, pr = null, kind, declared = null, round = null }) {
   const r = readMerge({ repoDir: ctx.root, before, after, declared });
   const rows = Object.entries(r.rows).map(([module, x]) => { const { uses, interface: iface } = rowChanges(st, module, '', x); return { module, uses, interface: iface }; });
   let modules = { put: [], gone: [] };
@@ -91,7 +91,7 @@ function sayAnswer(ctx, st, sha, what, a) {
  * The tranche's report (requirements 22, 46), from the store's rows while they are there (GET /happened): the tranche's
  * merges (each with its kind, module, count and round) and its flaws (each with its state and the merge that fixed it).
  */
-export function printHappened(ctx, st, { title = 'the tranche' } = {}) {
+function printHappened(ctx, st, { title = 'the tranche' } = {}) {
   const h = st.get('/happened');
   const merges = h.merges ?? [];
   ctx.log(`${title}: ${merges.length} merge(s)`);

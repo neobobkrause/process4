@@ -64,10 +64,10 @@ export function digest(strings) {
 }
 
 /** An entry's key: a digest of its kind and of the entry without its places (`where`), as ref's useskeys.mjs keys it. */
-export const entryKey = (kind, v) => digest([JSON.stringify([kind, isObj(v) ? { ...v, where: undefined } : v])]);
+const entryKey = (kind, v) => digest([JSON.stringify([kind, isObj(v) ? { ...v, where: undefined } : v])]);
 
 /** The part of an item a use reaches (above). */
-export function usePart(v) {
+function usePart(v) {
   if (v.itemKind === 'file') return 'files';
   if (v.value === 'none') return 'name';
   if (v.value === 'member' && str(v.member)) return `${v.itemKind === ITEM_KINDS_CLASS ? '#' : '.'}${v.member}`;

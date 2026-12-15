@@ -10,7 +10,7 @@ import { loadConfig, loadModules } from '../config.mjs';
 import { fail, underPath } from '../util.mjs';
 
 /** A glob of the config's `language_reader.source` (or `exclude`) as a test of a path relative to the product's top. */
-export function globTest(patterns) {
+function globTest(patterns) {
   const res = [].concat(patterns).map((g) => {
     let re = '';
     for (let i = 0; i < g.length; i++) {

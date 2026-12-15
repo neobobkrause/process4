@@ -196,7 +196,7 @@ export function noticeLine(r) {
 }
 export const isWholeRow = (r) => r.provider === '' && r.item === '' && r.part === '';
 /** The words of a job's block as the store holds it: its block on a provider, and its module's third failed run; null where neither. */
-export const THIRD_FAIL_WORDS = "its module's third failed run: a design question for ARCH; it ends with question settle, with the merge of the module's job, or where a run recorded as a provider's takes the count under three";
+const THIRD_FAIL_WORDS = "its module's third failed run: a design question for ARCH; it ends with question settle, with the merge of the module's job, or where a run recorded as a provider's takes the count under three";
 export const blockWords = (j) => [j?.block?.words, j?.question ? THIRD_FAIL_WORDS : null].filter(Boolean).join('; ') || null;
 /**
  * The commit the store's rows describe, or a refusal where the fill has not set it: the system does not run on a store not yet

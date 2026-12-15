@@ -53,7 +53,7 @@ function scheduledNote(s) {
 }
 
 /** Every record of the product, with the cells shown as records: key -> { data, words, seq }. */
-export function readAllRecords(ctx) {
+function readAllRecords(ctx) {
   const st = storeFor(ctx);
   const got = st.get('/records', { versions: 'on' }).records || {};
   const s = st.get('/settings');

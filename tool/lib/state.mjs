@@ -5,7 +5,7 @@ import { fail } from './util.mjs';
 
 export const LABEL = 'process4-state';
 export const TITLE = 'Process4 shared state';
-export const BODY = 'The shared state of Process4: each comment below is one record.\nOnly the Process4 tool writes here.';
+const BODY = 'The shared state of Process4: each comment below is one record.\nOnly the Process4 tool writes here.';
 export const mark = (key) => `process4-record: ${key}`;
 
 export const PROCESS_RECORDS = ['handover-process', 'lanes', 'changes'];
@@ -32,7 +32,7 @@ export const HANDOVER_MAX = 8000;
 export const RECORD_LIMIT = 60000;
 
 // The lowest-numbered open issue with the label.
-export function findIssue(gh, slug) {
+function findIssue(gh, slug) {
   const issues = gh.issuesByLabel(slug, LABEL).sort((a, b) => a.number - b.number);
   return issues[0] || null;
 }

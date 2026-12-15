@@ -45,7 +45,7 @@ export function takeIn(ctx, { base, into, compare }) {
  * A module's uses entries on a line as the store holds them (GET /uses, page by page), put back into a uses set's lists;
  * `entries`: how many entries the store holds there (none: the module's uses are missing).
  */
-export function usesFileOf(st, module, line = '') {
+function usesFileOf(st, module, line = '') {
   const lists = { module, uses: [], outside: [], orderFaults: [], copies: [] };
   let entries = 0;
   const LIST = { use: 'uses', mock: 'uses', outside: 'outside', 'order-fault': 'orderFaults', copy: 'copies' };

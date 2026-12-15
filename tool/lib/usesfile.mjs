@@ -43,7 +43,7 @@ const modulesDir = (cfg) => `${(cfg.process_folder || 'process/').replace(/\/?$/
 export const usesPath = (cfg, module) => `${modulesDir(cfg)}${module}.uses.json`;
 
 /** A module's uses file, read from the folder (or, with ref, from that commit), or null where it has none yet. */
-export function readUses(root, module, { cfg, ref } = {}) {
+function readUses(root, module, { cfg, ref } = {}) {
   const text = readAt(root, usesPath(cfg ?? configOf(root, ref), module), ref);
   if (text === null) return null;
   try { return JSON.parse(text); } catch { return null; }
@@ -74,7 +74,7 @@ export const PROVIDERS = '^';
 export const placeMayRefer = (o) => (o?.rule === 'R14' && o.waitsOn !== UNRESOLVED_WAIT ? [] : Array.isArray(o?.mayRefer) ? o.mayRefer.map(String) : ['*']);
 
 /** The hand-written copies in JSON files ({ provider, item, file, pointer }) a list holds (a uses file's `copies`). */
-export const handCopies = (data) => (data?.copies ?? []).filter((c) => c && ['provider', 'item', 'file', 'pointer'].every((k) => typeof c[k] === 'string'));
+const handCopies = (data) => (data?.copies ?? []).filter((c) => c && ['provider', 'item', 'file', 'pointer'].every((k) => typeof c[k] === 'string'));
 
 /** Where a module's copies file is, the authored home of its `copies`: process/modules/<module>.copies.json. */
 export const copiesPath = (cfg, module) => `${modulesDir(cfg)}${module}.copies.json`;
@@ -100,7 +100,7 @@ export function authoredCopies(root, module, { cfg, ref } = {}) {
  * and the calls of import() or require() with a name not written out (`cannot`). Read from the text, no reader. */
 const WRITTEN = [/\bfrom\s*(['"])([^'"\n]+)\1/g, /(?<![.\w$])import\s*\(\s*(['"`])([^'"`\n$]+)\1\s*\)/g, /(?<![.\w$])import\s*(['"])([^'"\n]+)\1/g, /(?<![.\w$])require\s*\(\s*(['"`])([^'"`\n$]+)\1\s*\)/g];
 const COMPUTED = /(?<![.\w$])(?:import|require)\s*\(\s*(?!['"`\s])[^)]/g;
-export function importsOf(text) {
+function importsOf(text) {
   const lineAt = (i) => text.slice(0, i).split('\n').length;
   const out = [];
   for (const re of WRITTEN) { re.lastIndex = 0; for (let m; (m = re.exec(text));) out.push({ spec: m[2], line: lineAt(m.index), text: m[0] }); }
@@ -111,7 +111,7 @@ export function importsOf(text) {
 }
 
 /** The product's own package.json, or {}. */
-export function ownPackage(root) {
+function ownPackage(root) {
   try { return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) || {}; } catch { return {}; }
 }
 
@@ -178,7 +178,7 @@ export function makeResolver(tree) {
  * The other modules a module's files (code and tests) import, each with its places; and the imports the tool cannot
  * read or follow (`cannot`, with a why). Reads each file's text only: no reader is loaded.
  */
-export function importedModules(tree, mod, { only = null } = {}) {
+function importedModules(tree, mod, { only = null } = {}) {
   const resolver = makeResolver(tree);
   const imported = new Map();
   const cannot = [];
@@ -231,7 +231,7 @@ export function sideOf(entry, rel) {
 // ---- the facility list (R14) ----
 
 /** Where the product's facility list is (build text 2c, "The facility list"), written by ARCH with the module list. */
-export const facilitiesPath = (cfg) => `${modulesDir(cfg)}facilities.json`;
+const facilitiesPath = (cfg) => `${modulesDir(cfg)}facilities.json`;
 
 /**
  * The product's facility list (build text 2c, "Facilities"; R14): its pinned versions, its boundary modules, and the

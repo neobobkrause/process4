@@ -208,7 +208,7 @@ export const OWN_HELP = {
 };
 
 /** Whether the repository at `root` is a product (has process.json); Process4's own repository has none. */
-export const isProduct = (root) => existsSync(join(root, CONFIG_FILE));
+const isProduct = (root) => existsSync(join(root, CONFIG_FILE));
 
 // GitHub is reached only for commands that need it; these read the checkout alone.
 const LOCAL = new Set(['listing', 'check', 'uses', 'doc map', 'doc check', 'doc home', 'doc update', 'doc archive', 'sizes', 'self-test verdict', 'gate verdict']);
@@ -313,7 +313,7 @@ export function main(argv, overrides) {
 }
 
 /** The commit of the copy of the tool that runs (its own git checkout), or null where it is not one. */
-export function toolVersion() {
+function toolVersion() {
   const r = git(['rev-parse', 'HEAD'], { cwd: fileURLToPath(new URL('.', import.meta.url)), allowFail: true });
   return r.code === 0 ? r.stdout.trim() : null;
 }

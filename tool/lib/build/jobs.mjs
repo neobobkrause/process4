@@ -26,7 +26,7 @@ import { join } from 'node:path';
  * is a pass at a commit from which `head` differs only in the version process.json names, the pass is recorded at `head`
  * (POST /run, naming no notice row) and the verdict written for it. Answers whether it carried.
  */
-export function carryPass(ctx, st, n, job, head) {
+function carryPass(ctx, st, n, job, head) {
   const run = job?.run;
   if (!run || run.result !== 'pass' || run.commit === head || !versionOnly(ctx.root, run.commit, head)) return false;
   st.post('/run', { pr: String(n), commit: head, pass: true, rows: [] });
