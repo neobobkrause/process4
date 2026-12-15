@@ -2,17 +2,20 @@
 // Its records are handover-process, lanes and changes (state.mjs PROCESS_RECORDS); it has no store (the store and notice
 // design of 14 December 2026, section 5).
 import { existsSync, readFileSync } from 'node:fs';
-import { HANDOVER_MAX, PROCESS_RECORDS, checkProcessKey, create, laneRefusal, parseRecordFile, readRecords, writeRecord } from '../state.mjs';
+import { HANDOVER_MAX, PROCESS_RECORDS, checkProcessKey, create, isProcessKey, laneRefusal, parseRecordFile, readRecords, writeRecord } from '../state.mjs';
 import { fail } from '../util.mjs';
 
-/** state read [<record> ...] [--repository <owner/name>]: prints the records named, or all, of this repository or the one named. */
+/**
+ * state read [<record> ...] [--repository <owner/name>]: prints the records named, or all of Process4's own (handover-process,
+ * lanes, changes and the lanes' handovers; any other record the issue holds is not printed), of this repository or the one named.
+ */
 export function stateRead(ctx, keys, a = {}) {
   const slug = typeof a.repository === 'string' ? a.repository.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') : ctx.slug;
   const named = (Array.isArray(keys) ? keys : [keys]).filter(Boolean);
   for (const k of named) checkProcessKey(k);
   const { issue, records } = readRecords(ctx.gh, slug);
   ctx.log(`issue ${issue.number} of ${slug}`);
-  for (const k of named.length ? named : Object.keys(records)) {
+  for (const k of named.length ? named : Object.keys(records).filter(isProcessKey)) {
     const r = records[k] || { data: {}, words: '' };
     ctx.log(`== ${k}\n${JSON.stringify(r.data, null, 2)}${r.words ? `\n\n${r.words}` : ''}`);
   }

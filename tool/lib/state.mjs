@@ -15,9 +15,10 @@ export const checkKey = (key) => (KEY.test(key || '') ? key : fail(`no record is
  * A record of Process4's own repository: its three records (PROCESS_RECORDS) and the lanes' handovers (handover-lane-<name>),
  * as its lanes write them; a product's record name is refused, saying so (audit N34).
  */
+export const isProcessKey = (key) => PROCESS_RECORDS.includes(key) || /^handover-lane-[a-z0-9-]+$/.test(key);
 export const checkProcessKey = (key) => {
   checkKey(key);
-  if (PROCESS_RECORDS.includes(key) || /^handover-lane-[a-z0-9-]+$/.test(key)) return key;
+  if (isProcessKey(key)) return key;
   return fail(`${key} is a product's record: Process4's own repository keeps only ${PROCESS_RECORDS.join(', ')} and the lanes' handovers (handover-lane-<name>)`);
 };
 

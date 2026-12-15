@@ -97,6 +97,22 @@ test('audit N34: Process4\'s own repository writes and reads only its own record
   assert.equal(stateRead(ctx, ['handover-lane-ux', 'lanes', 'changes', 'handover-process'], { _: [] }), 0);
 });
 
+test('audit round 5, removal new 1 (the help: state read prints "or all: handover-process, lanes, changes and the lanes\' handovers"): a state read naming no record prints Process4\'s own records only, not a product\'s record the issue holds', () => {
+  const root = makeRepo(productFiles());
+  const gh = fakeGitHub();
+  const { ctx, out } = ctxFor(root, gh);
+  stateWrite(ctx, undefined, { _: [], create: true });
+  stateWrite(ctx, 'handover-lane-ux', { _: [], from: file(root, 'h.txt', '{"lane":"ux"}') });
+  // a product's records on the issue, written outside this repository's tool
+  const { issue, records } = readRecords(gh, ctx.slug);
+  for (const key of ['roles', 'handover-arch']) gh.addComment(ctx.slug, issue.number, recordParts(key, { x: 1 }, '')[0]);
+  assert.ok(['roles', 'handover-arch'].every((k) => !(k in records)) && ['roles', 'handover-arch'].every((k) => k in readRecords(gh, ctx.slug).records), 'the issue holds them');
+  out.length = 0;
+  assert.equal(stateRead(ctx, [], { _: [] }), 0);
+  const printed = out.join('\n').match(/^== [a-z0-9-]+$/gm).map((l) => l.slice(3));
+  assert.deepEqual(printed.sort(), ['changes', 'handover-lane-ux', 'handover-process', 'lanes']);
+});
+
 test('a second live session for a lane is refused', () => {
   const live = { lanes: [{ name: 'ux', session: 's1', live: true }] };
   assert.equal(laneRefusal(live, { lanes: [{ name: 'ux', session: 's1', live: true }] }), null);
