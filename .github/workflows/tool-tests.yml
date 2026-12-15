@@ -1,6 +1,6 @@
 # The required run of the process's own repository (build text 1, section 6; build text 7, stage C).
 # It reports on every pull request, so that none is left waiting for a run that never reports. One
-# run, with one name, does three things on a ready pull request, and a draft passes at once:
+# run, with one name, does four things on a ready pull request, and a draft passes at once:
 #   - The records-check of every test suite. GitHub always checks test results and never re-runs a
 #     test that has already passed (the owner's "Decision: GitHub always checks test results and never
 #     reruns tests that have already passed", 4 Dec 2026, which reverses his 2 Dec rule of re-running
@@ -32,6 +32,11 @@
 #     the set maximum (process/reading-sets.json), or a role over its budget (process/budgets.json,
 #     where present). This is the C3 gate (design part 6 §7; the owner approved it, 30 Nov 2026) with
 #     the budgets (N1, 4 Dec 2026). sizes reads the checkout alone and needs no npm install.
+#   - The gate for changes to Process4 (p4 gate verdict; process/lanes/gate/design.md, section 5) REFUSES a
+#     process change unless process/approved-changes.md, as it stands on the base, holds the owner's line
+#     approving it, the version the line names is the head's, and, where the line calls for the audit, the
+#     audit record stands for the head with no open departure. It runs the BASE's tool; where the base's
+#     tool has no gate (tool/lib/gate.mjs), it says so and passes.
 name: tool-tests
 on:
   pull_request:
@@ -106,3 +111,26 @@ jobs:
           fi
           unset GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
           node tool/p4.mjs self-test verdict --base "$BASE" --head "$HEAD_SHA" --record "$RUNNER_TEMP/self-test-record.txt"
+      - name: the gate for changes to Process4 (p4 gate verdict, on the base's tool)
+        if: steps.changed.outputs.ready == 'true'
+        env:
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The audit record, fetched as the self-test record is; the owner's file as it stands on the base. The tokens are
+          # gone before the tool runs.
+          if ! gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+              --jq '.[] | select(.body | startswith("<!-- process4-audit-record -->")) | .body' > "$RUNNER_TEMP/audit-record.txt"; then
+            : > "$RUNNER_TEMP/audit-record.txt"
+          fi
+          unset GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          [ -d "$RUNNER_TEMP/base" ] || git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          if [ ! -f "$RUNNER_TEMP/base/tool/lib/gate.mjs" ]; then
+            echo "The base's tool has no gate (no tool/lib/gate.mjs): this pull request is not judged against the owner's line."
+            exit 0
+          fi
+          git show HEAD^1:process/approved-changes.md > "$RUNNER_TEMP/approved-changes.md" 2>/dev/null || : > "$RUNNER_TEMP/approved-changes.md"
+          node "$RUNNER_TEMP/base/tool/p4.mjs" gate verdict --base "$BASE" --head "$HEAD_SHA" --pr "$PR" --approvals "$RUNNER_TEMP/approved-changes.md" --record "$RUNNER_TEMP/audit-record.txt"
