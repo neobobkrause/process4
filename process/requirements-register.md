@@ -24,7 +24,7 @@ test where one exists.
 ## Area 2 — Bring-up: the fill
 - R2.1 The store is filled before any role reads the build's state from it, by ARCH's `fill` (for a move, with the stop
   standing; design part 6 §8; the design of 14 December, section 6): modules, the open tranche's conversion merges, open jobs with their work and branch rows, uses and
-  interface rows, requirement rows, flaws, records, round, purposes, slots and stop, the commit the rows describe set last.
+  interface rows, requirement rows, flaws, records, round, purposes, and the slots and stop where none is held, the commit the rows describe set last.
   **built on the branch of 15 December**; tested by tool/test/build-fill.test.mjs and tool/test/whole-run.test.mjs (the fill of a product with no old store, and of one with an
   old store's export); step 4 is not the tool's: the new store is deployed under `p4-state` and the old store's data is
   dropped by PROCESS's later deploy, on the owner's instruction (his answers of 15 December); not run on a product.
@@ -138,7 +138,7 @@ test where one exists.
   tool/test/whole-run.test.mjs: one product through three tranches and a second product's fill, through the real commands),
   the notice proof (its 150 changes through the store's own merge step on workerd) and the store's suite (service/test/store-*.test.mjs, store-rulings.test.mjs, store-rulings-2.test.mjs and store-rulings-3.test.mjs
   among them) name the requirement or the audit item each encodes, on workerd through Miniflare and real git: at the texts'
-  check of 15 December the tool's fast suite ran 599 tests, all passing; the notice proof's and the store's counts are the
+  check of 15 December the tool's fast suite ran 607 tests, all passing; the notice proof 11; the store's count is the
   self-test record's; Process4's own-repository
   commands by tool/test/own-commands.test.mjs. Requirements 30, 39 and 40 cannot be tested here; 17 (only ARCH merges) is
   held by the texts. No test has run on a product. Missing: the configure-half client JS (needs a DOM),
