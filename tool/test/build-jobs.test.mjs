@@ -598,7 +598,7 @@ test('round 3 N2, N22, R7 ("kept until its job merges or ARCH settles the design
   assert.match(p.out.join('\n'), /for ARCH: orders has failed three runs; the store records its job blocked by its module's third failed run/);
   p.out.length = 0;
   push(p.ctx, { _: [], unblocked: 'ARCH said go on' });
-  assert.match(p.out.join('\n'), /has no block on a provider[\s\S]*still blocked by orders's third failed run: a design question for ARCH; question settle orders ends it/);
+  assert.match(p.out.join('\n'), /has no block on a provider[\s\S]*still blocked by orders's third failed run: a design question for ARCH; it ends with question settle orders, with the merge of orders's job, or where a run recorded as a provider's takes the count under three/);
   failing(4);
   push(p.ctx, { _: [] });
   p.out.length = 0;

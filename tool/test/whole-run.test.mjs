@@ -762,7 +762,7 @@ test('R7: a module\'s third failed run is a design question for ARCH; question s
   }
   assert.equal(mod('stamp').question, true);
   // design/04 l.41 (audit 75): at the third failed run the store records the job blocked with the reason, its slot freed
-  ok(j.p4('failed-runs', String(j.number)), /for ARCH: stamp has failed three runs; the store records its job blocked by its module's third failed run, its slot freed: take it as a design question, then question settle stamp ends that block/);
+  ok(j.p4('failed-runs', String(j.number)), /for ARCH: stamp has failed three runs; the store records its job blocked by its module's third failed run, its slot freed: take it as a design question; that block ends with question settle stamp, with the merge of stamp's job, or where a run recorded as a provider's takes the count under three/);
   assert.equal(w.get('/job', { pr: String(j.number) }).question, true);
   ok(arch('ask', 'next'), /design question with ARCH: stamp/);
   ok(arch('owed'), /design question: stamp \(3 failed run\(s\)/);
@@ -770,6 +770,15 @@ test('R7: a module\'s third failed run is a design question for ARCH; question s
   assert.equal(mod('stamp').fails, 0);
   assert.equal(w.get('/job', { pr: String(j.number) }).question, false, 'question settle ends the block');
   assert.equal(mod('stamp').question, false);
+  // R14 (audit round 4, jobs new 7): GitHub's required run decides the merge of a head whose run failed: put back to draft by
+  // the failed run, it is refused as a draft; marked ready on GitHub by hand, module-tests reads the verdict fail at the head
+  const head = j.pr().head.sha;
+  assert.deepEqual(verdicts(j.number).map((v) => [v.commit, v.result]), [[head, 'fail']]);
+  refused(arch('merge', String(j.number)), /GitHub did not merge pull request \d+: gh: Pull Request is still a draft/);
+  w.gh.getPR('o/product', j.number).draft = false;
+  refused(arch('merge', String(j.number)), new RegExp(`GitHub did not merge pull request \\d+: gh: Required status check "module-tests" is failing \\(HTTP 405\\): the verdict at ${short(head)} is fail`));
+  assert.equal(w.gh.getPR('o/product', j.number).merged_at ?? null, null, 'not merged');
+  w.gh.getPR('o/product', j.number).draft = true;
   finish(j, testFile('stamp', 'twice', "test('R1 the stamp is printed once', () => assert.equal(1, 1));"), 'stamp: printed once');
   // R15: the product moves to a new process version (only process.json's process changes); the job takes the tranche in and
   // pushes: its pass is carried to the new commit, and no test runs
