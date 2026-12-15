@@ -96,7 +96,8 @@ const str1 = (v, say) => (typeof v === 'string' && v.trim() && !Array.isArray(v)
 
 /**
  * open --module <name> [--session <id>] [--branch <b>] | --title "<t>" [--into-main | --into <branch>] [--branch <b>]:
- * ARCH's act. For a job: opens the branch's draft pull request on GitHub and records the job in the store (POST /job/open)
+ * ARCH's act. For a job (into the tranche's branch; --into-main and --into are refused with --module): opens the branch's
+ * draft pull request on GitHub and records the job in the store (POST /job/open)
  * with the work the store hands out, then prints it and the job's starting text. With the pull request open already (a
  * restart): records what the store lacks of the opening, brings a version move onto the branch (carrying its pass,
  * requirement 15), and, with --session, writes the new session on the job's row (a dead job replaced from its branch,
@@ -104,6 +105,9 @@ const str1 = (v, say) => (typeof v === 'string' && v.trim() && !Array.isArray(v)
  */
 export function open(ctx, a) {
   const module = typeof a.module === 'string' ? a.module : null;
+  // a job's pull request goes into the tranche's branch, where its merge is recorded; --into-main and --into go with --title
+  // only (p4 --help), and are refused with --module before anything is opened (audit round 4, jobs new 2)
+  if (module && (a['into-main'] !== undefined || a.into !== undefined)) fail('say --into-main or --into <branch> only with --title: a job\'s pull request goes into the tranche\'s branch');
   const here = git(['branch', '--show-current'], { cwd: ctx.root }) || null;
   const name = typeof a.branch === 'string' ? a.branch
     : module && !JOB.test(here || '') ? newestJobBranch(ctx, module)
@@ -156,7 +160,7 @@ export function open(ctx, a) {
   const kind = kindNow(st, module);
   if (correction && kind !== 'conversion') fail(`${module}'s job is ${kind}: a correction is named only in a conversion's work`);
   if (roleOf(ctx) === 'arch') paceFor(ctx, 'charge');
-  const base = a['into-main'] ? 'main' : typeof a.into === 'string' ? a.into : cfg.tranche_branch;
+  const base = cfg.tranche_branch;
   const k = Number(name.match(JOB)[2]);
   const pr = ctx.gh.createPR(ctx.slug, { head: name, base, title: `${module}: job ${k}`, body: `The job for ${module}. Its work is in the product's store: p4 open --module ${module} prints it.`, draft: true });
   try {

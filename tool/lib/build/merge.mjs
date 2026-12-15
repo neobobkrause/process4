@@ -18,7 +18,7 @@ import { storeFor } from '../store.mjs';
 import { modulesChanged, readMerge } from '../mergeread.mjs';
 import { DROP } from '../scope.mjs';
 import { Fail, fail, git } from '../util.mjs';
-import { has, heldRows, holds, inScope, rowChanges, scopeHolds, tipOf } from './jobcommon.mjs';
+import { has, heldRows, holds, inScope, moduleOfBranch, rowChanges, scopeHolds, tipOf } from './jobcommon.mjs';
 
 // ---- one merge's request ----
 
@@ -37,8 +37,7 @@ export function prOfCommit(ctx, sha) {
  */
 export function whatMerged(ctx, st, sha, { pr = prOfCommit(ctx, sha) } = {}) {
   if (pr == null) return { pr: null, kind: 'other', declared: null, job: null };
-  let job = null;
-  try { job = st.get('/job', { pr }); } catch (e) { if (!(e instanceof Fail) || e.status !== 404) throw e; }
+  const job = jobOf(st, pr);
   if (job) {
     const named = Object.entries(job.declared?.meanings ?? {}).map(([item, line]) => ({ item, line: String(line), found: 'declared' }));
     const same = (job.declared?.same ?? []).map((item) => ({ item, why: 'declared the same by the job' }));
@@ -197,6 +196,11 @@ function refusal(st, n, kind = null) {
   return null;
 }
 
+/** The store's open job of pull request `n`, or null where it has no row (GET /job answers 404: the job has ended). */
+function jobOf(st, n) {
+  try { return st.get('/job', { pr: n }); } catch (e) { if (!(e instanceof Fail) || e.status !== 404) throw e; return null; }
+}
+
 /**
  * The owner's hold on a pull request's merge: a `held-merge` note among the product's standing notes (the store's
  * `standing-notes` record) that names it and has not ended (build text 5, section 3: the coordinator writes it on his word,
@@ -285,6 +289,11 @@ export function merge(ctx, n, { meanings = [] } = {}) {
     // the owner's hold on this pull request: a `held-merge` standing note not yet ended (build text 5, section 3), as today
     const held = heldBy(st, n);
     if (held) { ctx.log(`held: the owner holds pull request ${n} ("${held.words}"); not merged`); return 0; }
+    // a job's pull request whose job has no row (closed, then reopened on GitHub): "A message about a job that has no row and
+    // is not an opening is refused, saying the job has ended" (design section 4); ARCH opens it again with open --module,
+    // which records it, and the store's refusals then hold it as any job's
+    const ofJob = recorded && !intoMain ? moduleOfBranch(pr.head?.ref ?? '') : null;
+    if (ofJob && !jobOf(st, n)) fail(`pull request ${n} not merged: it is from ${pr.head.ref}, a job's branch of ${ofJob}, and the job of pull request ${n} has ended in the store: ARCH opens it again with p4 open --module ${ofJob} --branch ${pr.head.ref}, which records it, then merges it`);
     // what the stop holds of a pull request that is not a job's, known as its recording knows it
     const built = intoMain ? 'tranche' : recorded && kindOfHead(pr.head?.ref ?? '') !== 'other' ? kindOfHead(pr.head.ref) : null;
     const no = refusal(st, n, built);

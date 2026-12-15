@@ -110,6 +110,31 @@ test('26, his answer to point 7 (15 Dec 2026, "7. as recommended": PROCESS\'s re
   assert.equal(w.gh.getPR(w.ctx.slug, jpr.number).merged_at ?? null, null, 'the job\'s pull request is not merged');
 });
 
+test('audit round 4, jobs new 1, design section 4 ("A message about a job that has no row and is not an opening is refused, saying the job has ended"), R19, R26: a job\'s pull request closed and reopened on GitHub is refused before GitHub is asked, with and without the stop; recorded again (POST /job/open, as open --module does) it merges as a job\'s; one found already merged is still recorded', async () => {
+  const w = await world();
+  branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
+  const pr = openPR(w, { head: 'job/report.2' });
+  openJob(w, { pr: pr.number, module: 'report', kind: 'ordinary' });
+  // closed by the tool, then reopened on GitHub by hand
+  w.st.post('/close', { pr: String(pr.number) });
+  Object.assign(w.gh.getPR(w.ctx.slug, pr.number), { state: 'open' });
+  assert.throws(() => merge(w.ctx, pr.number), /not merged: it is from job\/report\.2, a job's branch of report, and the job of pull request \d+ has ended in the store: ARCH opens it again with p4 open --module report/);
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  assert.throws(() => merge(w.ctx, pr.number), /has ended in the store/);
+  assert.ok(!w.gh.s.calls.some((c) => c[0] === 'merge'), 'GitHub was not asked');
+  w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
+  // ARCH opens it again: the store records it, and it merges as a job's
+  openJob(w, { pr: pr.number, module: 'report', kind: 'ordinary' });
+  assert.equal(merge(w.ctx, pr.number), 0);
+  assert.deepEqual(happened(w).merges.map((g) => [g.pr, g.kind, g.module]), [[String(pr.number), 'ordinary', 'report']]);
+  // a job's pull request merged on GitHub after its job ended, by hand: found merged, it is still recorded
+  branchWith(w.root, 'job/orders.2', { 'src/orders/extra.mjs': 'export const y = 1;\n' });
+  const o = openPR(w, { head: 'job/orders.2' });
+  w.gh.mergePR(w.ctx.slug, o.number, o.head.sha, `Merge pull request #${o.number} from job/orders.2`);
+  assert.equal(merge(w.ctx, o.number), 0);
+  assert.deepEqual(happened(w).merges.map((g) => [g.pr, g.kind]).at(-1), [String(o.number), 'other']);
+});
+
 test('24, 25: a told ready job is named for ARCH to message to run p4 test now; a conversion\'s merge tells no one', async () => {
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/more.mjs': 'export const r = 1;\n' });

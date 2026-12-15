@@ -141,6 +141,17 @@ test('26: open --module is refused while the stop stands, and no pull request is
   assert.equal(p.gh.s.prs.length, 1);
 });
 
+test('audit round 4, jobs new 2, R11 ("Nothing is stranded"): open --module refuses --into-main and --into before anything is opened (a job goes into the tranche\'s branch, where its merge is recorded); its pull request goes into the tranche', async () => {
+  const p = await product();
+  jobBranch(p, 'orders');
+  throwsSaying(() => open(p.ctx, { _: [], module: 'orders', 'into-main': true }), /--into-main or --into <branch> only with --title/);
+  throwsSaying(() => open(p.ctx, { _: [], module: 'orders', into: 'main' }), /only with --title/);
+  assert.equal(p.gh.s.prs.length, 0, 'no pull request opened');
+  await assert.rejects(p.get('/job', { pr: '1' }), (e) => e.status === 404, 'no job recorded');
+  assert.equal(open(p.ctx, { _: [], module: 'orders' }), 0);
+  assert.equal(p.gh.s.prs[0].base.ref, 'tranche');
+});
+
 test('Hand-out (44): open records the job with the store\'s work and prints it, no job block; a repeat opens nothing; 41: a replaced session is written on the row', async () => {
   const p = await product();
   jobBranch(p, 'orders');
@@ -564,15 +575,18 @@ test('round 3 N2, N22, R7 ("kept until its job merges or ARCH settles the design
   assert.match(p.out.join('\n'), /orders has 3 failed run\(s\) counted[\s\S]*orders's count is still three or more: the store holds this job blocked by its module's third failed run/);
 });
 
-test('round 3 N19, R25 ("An open job gets a notice at once and its earlier pass no longer counts"), design section 4 (a repeated run: "the job\'s last run holds that commit"): ready refuses a pass at the head that a later notice voids; a re-test at the same head of a job into main covers the new row as a new run', async () => {
+test('round 3 N19, R25 ("An open job gets a notice at once and its earlier pass no longer counts"), design section 4 (a repeated run: "the job\'s last run holds that commit"): ready refuses a pass at the head that a later notice voids; a re-test at the same head covers the new row as a new run (the notice here is the full round\'s, which comes with no new shared commit)', async () => {
   const p = await product();
   jobBranch(p, 'orders');
-  open(p.ctx, { _: [], module: 'orders', 'into-main': true });
+  open(p.ctx, { _: [], module: 'orders' });
   commit(p.root, { 'src/orders/index.mjs': ORDERS.replace('a + b', 'b + a') }, 'orders: R2');
   push(p.ctx, { _: [] });
   assert.equal(testCmd(p.ctx, 1, { runner }), 0);
   const head = tipOn(p.root, 'job/orders.2');
-  await p.post('/merge', { commit: 'm1', compared: p.c0, kind: 'other', changed: PARSE_DAY });
+  // a purpose that sends no notices, then one that does: the full round's whole-module notice reaches orders at the same
+  // shared commit, so the job's head does not move (design "A full round")
+  await p.post('/purposes', { purposes: [{ name: 'quiet', kind: 'refactoring', notices: false }, { name: 'loud', kind: 'default', notices: true }] });
+  assert.equal((await p.post('/purposes/advance', { leaves: 0 })).full_round, true);
   assert.equal((await p.get('/job', { pr: '1' })).notices.length, 1);
   throwsSaying(() => ready(p.ctx, 1), /not marked ready: 1 notice\(s\) reached orders after the run at the head .*; run p4 test/);
   assert.equal((await p.get('/job', { pr: '1' })).ready, false);
