@@ -46,6 +46,7 @@ function printJob(ctx, cfg, st, pr) {
   ctx.log(`${job.module}'s ${job.kind} job${job.session ? `, session ${job.session}` : ''}${job.ready ? ', ready' : ''}${job.block ? `, blocked: ${job.block.words}` : ''}`);
   ctx.log('work handed out:');
   if (job.kind === 'conversion') ctx.log('  the conversion: bring the module into the coding standard');
+  for (const c of job.work.corrections ?? []) ctx.log(`  the correction ARCH names, of a test of ${job.module}'s own that already fails: ${c}`);
   if (job.work.requirements.length) ctx.log(`  requirements ${job.work.requirements.join(', ')} (their words are in ${requirementsFile(cfg, job.module)})`);
   for (const id of job.work.flaws) ctx.log(`  flaw ${id}: ${words.get(id) ?? '(no longer open)'}`);
   const meanings = Object.entries(job.declared?.meanings ?? {});
@@ -95,7 +96,8 @@ export function open(ctx, a) {
     : module && !JOB.test(here || '') ? newestJobBranch(ctx, module)
       : here || fail('the checkout is detached; name the branch with --branch <b>');
   if (module && moduleOfBranch(name) !== module) fail(`${name} is not a job branch of ${module}`);
-  if (a.correction !== undefined) fail('open --correction: the store has no place for a correction added to an open job\'s work (a question for PROCESS); tell the job in a message');
+  const correction = a.correction === undefined ? null : str1(a.correction, 'say --correction "<the correction, in ARCH\'s words>"');
+  if (correction && !module) fail('say --correction with --module <name>: it is named in a conversion\'s work');
   const session = a.session === undefined ? null : str1(a.session, 'say --session <the job session\'s id>');
   const had = ctx.gh.prForBranch(ctx.slug, name);
   if (!module) {
@@ -112,13 +114,18 @@ export function open(ctx, a) {
   if (had) {
     let job = jobRow(st, had.number);
     if (!job) {
-      const r = st.post('/job/open', { pr: String(had.number), module, kind: kindNow(st, module), ...(session ? { session } : {}) });
+      const r = st.post('/job/open', { pr: String(had.number), module, kind: kindNow(st, module), ...(session ? { session } : {}), ...(correction ? { correction } : {}) });
       if (r.already === 'merged') fail(`pull request ${had.number} is merged: the store holds its merge`);
       ctx.log(`recorded the job of pull request ${had.number} in the store`);
       job = jobRow(st, had.number);
     } else if (session) {
       const r = st.post('/job/session', { pr: String(had.number), session });
       ctx.log(r.already ? `the job's row names session ${session} already` : `the job's row now names session ${session}`);
+    }
+    if (job && correction) {
+      if (job.kind !== 'conversion') fail(`pull request ${had.number} is ${module}'s ${job.kind} job: a correction is named only in a conversion's work`);
+      const r = st.post('/job/correction', { pr: String(had.number), correction });
+      ctx.log(r.already ? 'the conversion\'s work names that correction already' : `added to the conversion's work: ${correction}`);
     }
     const made = advanceOntoBase(ctx, had);
     if (made) carryPass(ctx, st, had.number, job, made);
@@ -132,12 +139,13 @@ export function open(ctx, a) {
   if (m.job) fail(`${module} has an open job: pull request ${m.job}`);
   if (m.held) fail(`${module} is held by check session ${m.held}`);
   const kind = kindNow(st, module);
+  if (correction && kind !== 'conversion') fail(`${module}'s job is ${kind}: a correction is named only in a conversion's work`);
   if (roleOf(ctx) === 'arch') paceFor(ctx, 'charge');
   const base = a['into-main'] ? 'main' : typeof a.into === 'string' ? a.into : cfg.tranche_branch;
   const k = Number(name.match(JOB)[2]);
   const pr = ctx.gh.createPR(ctx.slug, { head: name, base, title: `${module}: job ${k}`, body: `The job for ${module}. Its work is in the product's store: p4 open --module ${module} prints it.`, draft: true });
   try {
-    st.post('/job/open', { pr: String(pr.number), module, kind, ...(session ? { session } : {}) });
+    st.post('/job/open', { pr: String(pr.number), module, kind, ...(session ? { session } : {}), ...(correction ? { correction } : {}) });
   } catch (e) {
     if (e instanceof Fail) e.message = `opened pull request ${pr.number}, but ${e.message}; run open --module ${module} again once the store answers`;
     throw e;
@@ -223,7 +231,7 @@ function preflight(ctx, st, n) {
  * never forced (as today). For a job's branch with an open job: works out its module's uses and interface rows from the
  * branch's code and sends the ones that differ from the branch's rows the store holds (POST /push, requirement 36);
  * carries a pass across a change of the process version alone (requirement 15); shows preflight (a warning). The flags are
- * the job's own facts on its row: --blocked (POST /block, its first module the cause), --unblocked (POST /unblock),
+ * the job's own facts on its row: --blocked (POST /block, the modules named its cause: it ends as each merges), --unblocked (POST /unblock),
  * --meaning and --same (POST /declare), --notice-nothing (POST /nothing: the notice rows up to merge count n, or all).
  */
 export function push(ctx, a) {
@@ -265,9 +273,8 @@ export function push(ctx, a) {
   carryPass(ctx, st, pr.number, job, head);
   preflight(ctx, st, pr.number);
   if (by) {
-    const cause = by[0];
     const w = `${by.join(', ')}: ${words.reason}`;
-    const out = st.post('/block', { pr: String(pr.number), block: w, cause });
+    const out = st.post('/block', { pr: String(pr.number), block: w, cause: by });
     ctx.log(out.already ? `the job's row records that block already` : `recorded on the job of pull request ${pr.number}: blocked by ${by.join(' and ')} (${words.reason})`);
   }
   if (a.unblocked !== undefined) {
@@ -378,7 +385,8 @@ export function results(ctx, n) {
     ctx.log(`last run: ${job.run.result === 'provider' ? 'fail, traced to a provider and not counted' : job.run.result} at ${short(job.run.commit)} (${at}), covering ${job.run.rows.length} notice row(s)`);
   }
   const m = st.get('/module', { name: job.module });
-  ctx.log(`${job.module}: ${m.fails} failed run(s) counted${m.question ? ', a design question for ARCH' : ''}; ${job.ready ? 'ready' : 'not ready'}${job.block ? `; blocked: ${job.block.words}` : ''}`);
+  ctx.log(`${job.module}: ${m.fails} failed run(s) counted${m.question ? ', a design question for ARCH' : ''}; ${job.ready ? 'ready' : 'not ready'}${job.block ? `; blocked: ${job.block.words}${job.block.cause.length ? ` (waits for ${job.block.cause.join(', ')} to merge)` : ''}` : ''}`);
+  for (const c of job.work.corrections ?? []) ctx.log(`  the correction ARCH named: ${c}`);
   for (const r of job.notices) ctx.log(`  waiting: ${noticeLine(r)}`);
   return 0;
 }

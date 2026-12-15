@@ -161,3 +161,15 @@ test('the owner\'s decision of 11 December 2026 (job-commands.md): where GitHub 
   assert.match(w.said(), /is in progress: asking again every 30 s, up to ten minutes/);
   assert.ok(w.gh.getPR(w.ctx.slug, pr.number).merged_at);
 });
+
+test('design/02 l.35 ("When the other module merges, the job is made ready again"): merge names the job whose block ended, for ARCH to message', async () => {
+  const w = await world();
+  branchWith(w.root, 'job/dates.2', { 'src/dates/extra.mjs': 'export const e = 1;\n' });
+  const pr = openPR(w, { head: 'job/dates.2' });
+  w.st.post('/job/open', { pr: pr.number, module: 'dates', kind: 'ordinary' });
+  w.st.post('/job/open', { pr: '90', module: 'report', kind: 'ordinary' });
+  w.st.post('/block', { pr: '90', block: 'dates: parseDay must take a Day', cause: ['dates'] });
+  assert.equal(merge(w.ctx, pr.number), 0);
+  assert.match(w.said(), /unblocked: pull request 90 \(report\): each module it waited for has merged; message it to go on/);
+  assert.equal(w.st.get('/job', { pr: '90' }).block, null);
+});

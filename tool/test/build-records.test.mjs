@@ -95,3 +95,16 @@ test('build text 5, section 3: a module-first note carries the count of merges i
   stateWrite(p.ctx, 'standing-notes', { from: file({ notes: kept }) });
   assert.deepEqual((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes, [], 'ended by the merge, left out');
 });
+
+test('build text 5, section 3: a full-external-walk note ends when the store\'s round holds an external walk\'s record that is full and has its outcome; state write round keeps each walk\'s record whole', async () => {
+  const p = await product(s);
+  const note = { kind: 'full-external-walk', written: '2026-12-15T10:00Z' };
+  stateWrite(p.ctx, 'standing-notes', { from: file({ notes: [note] }) });
+  assert.equal((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes.length, 1);
+  const walk = { kind: 'external', issue: 9, full: true, outcome: 'without flaws', areas: ['Buy a thing'], sessions: [{ number: 1, session: 'w', live: false, copy: null }] };
+  stateWrite(p.ctx, 'round', { from: file({ tranche: 't1', round: 1, walks: [walk] }) });
+  assert.deepEqual((await s.get(p.name, '/settings')).round.walks, [{ ...walk, clean: true }]);
+  stateRead(p.ctx, ['standing-notes'], {});
+  stateWrite(p.ctx, 'standing-notes', { from: file({ notes: [note] }) });
+  assert.deepEqual((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes, []);
+});

@@ -120,7 +120,7 @@ export function oldJob(ctx, pr, flawIds) {
     pr: String(pr.number), module, session: null, kind: typeof job.kind === 'string' && job.kind ? job.kind : 'ordinary',
     work: { requirements: lines.filter((l) => /^R\d+$/.test(l)), flaws: lines.filter((l) => mine.has(l)).map((l) => mine.get(l)), notices: [] },
     ready: pr.draft === false,
-    block: rec.blocked ? String(rec.blocked.why || 'blocked') : null, cause: by[0] ?? null,
+    block: rec.blocked ? String(rec.blocked.why || 'blocked') : null, cause: by,
     declared: { meanings: {}, same: [] },
     run: test?.commit ? { commit: test.commit, result: test.result === 'fail' && test.cause === 'provider' ? 'provider' : test.result === 'pass' ? 'pass' : 'fail', rows: [] } : null,
   };

@@ -107,8 +107,8 @@ test('section 2 "settings", "round", "requirements": stop, scheduled stop, slots
   assert.equal((await s.post(p, '/stop/scheduled', { at: 'round', words: 'stop at round end' })).already, 'set');
   await s.post(p, '/slots', { number: 4 });
   assert.equal((await s.post(p, '/slots', { number: 4 })).already, 'set');
-  await s.post(p, '/round', { tranche: 't1', number: 2, walks: [{ name: 'w1', clean: false }] });
-  assert.equal((await s.post(p, '/round', { tranche: 't1', number: 2, walks: [{ name: 'w1', clean: false }] })).already, 'set');
+  await s.post(p, '/round', { tranche: 't1', number: 2, walks: [{ kind: 'internal', clean: false }] });
+  assert.equal((await s.post(p, '/round', { tranche: 't1', number: 2, walks: [{ kind: 'internal', clean: false }] })).already, 'set');
   await s.post(p, '/scope', { scope: { modules: 'all' }, requirements: [{ module: 'b', number: '1' }, { module: 'c', number: '2' }] });
   await s.post(p, '/scope', { scope: { modules: 'some' }, requirements: [{ module: 'c', number: '2' }] });
   assert.equal((await s.post(p, '/scope', { scope: { modules: 'some' }, requirements: [{ module: 'c', number: '2' }] })).already, 'set');
@@ -209,4 +209,19 @@ test('design section 3, a version move that changes how the tool reads code: a m
   assert.deepEqual((await s.get(p, '/module', { name: 'b' })).notices, nb);
   await refused(() => s.post(p, '/rows', { module: 'c', line: '99', uses: { put: [] } }), 404);
   await refused(() => s.post(p, '/rows', { module: 'zz', uses: { put: [] } }), 404);
+});
+
+test('design section 2 round ("the walks open and whether each is without flaws"); walks unchanged (section 10): each walk\'s record is kept whole, one replaced in place by POST /round/walk, the others left; replaced with the round', async () => {
+  const p = await fresh();
+  const internal = { kind: 'internal', clean: false, issue: 57, full: false, outcome: 'not yet', areas: ['Checkout'], sessions: [{ number: 1, session: 'sw1', live: true, copy: null }] };
+  await s.post(p, '/round', { tranche: 't1', number: 2, walks: [internal] });
+  const external = { kind: 'external', clean: false, issue: 58, full: true, outcome: 'not yet', areas: [], sessions: [{ number: 2, session: 'sw2', live: true, copy: { name: 'walk-ext-1', address: 'https://ext1.example' } }] };
+  await s.post(p, '/round/walk', { walk: external });
+  assert.equal((await s.post(p, '/round/walk', { walk: external })).already, 'set');
+  await s.post(p, '/round/walk', { walk: { ...internal, clean: true, outcome: 'without flaws' } });
+  assert.deepEqual((await s.get(p, '/settings')).round.walks, [{ ...internal, clean: true, outcome: 'without flaws' }, external]);
+  await refused(() => s.post(p, '/round/walk', { walk: { kind: 'internal' } }), 400);
+  await refused(() => s.post(p, '/round', { tranche: 't1', number: 2, walks: [internal, internal] }), 400);
+  await s.post(p, '/round', { tranche: 't1', number: 3, walks: [] });
+  assert.deepEqual((await s.get(p, '/settings')).round.walks, []);
 });

@@ -6,7 +6,7 @@ import { getSetting, setSetting, refuse } from './schema.mjs';
 import { checkModule, ifacePut, usesPut } from './uses.mjs';
 import { fullRound } from './merge.mjs';
 import { purposeNow } from './state.mjs';
-import { setPurposes } from './writes.mjs';
+import { setPurposes, walkRecord } from './writes.mjs';
 
 const notEmpty = (q) => getSetting(q, 'commit', null) != null || q('SELECT 1 AS x FROM modules LIMIT 1').length > 0;
 
@@ -43,12 +43,13 @@ export function fill(q, b) {
   for (const j of arr(b.jobs, 'jobs')) {
     q('INSERT INTO jobs (pr, module, session, kind, work, ready, block, cause, declared, run_commit, run_result, run_rows) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       String(j.pr), checkModule(j.module), j.session ?? null, String(j.kind), JSON.stringify(j.work ?? { requirements: [], flaws: [], notices: [] }), j.ready ? 1 : 0,
-      j.block ?? null, j.cause ?? null, JSON.stringify(j.declared ?? { meanings: {}, same: [] }), j.run?.commit ?? null, j.run?.result ?? null, j.run ? JSON.stringify(j.run.rows ?? []) : null);
+      j.block ?? null, j.cause == null || (Array.isArray(j.cause) && !j.cause.length) ? null : JSON.stringify([].concat(j.cause)), JSON.stringify(j.declared ?? { meanings: {}, same: [] }), j.run?.commit ?? null, j.run?.result ?? null, j.run ? JSON.stringify(j.run.rows ?? []) : null);
   }
   for (const r of arr(b.requirements, 'requirements')) q('INSERT OR IGNORE INTO requirements (module, number) VALUES (?, ?)', checkModule(r?.module), String(r.number));
   for (const f of arr(b.flaws, 'flaws')) q('INSERT OR IGNORE INTO flaws (module, words, handed, state, fixed_by) VALUES (?, ?, ?, ?, ?)', checkModule(f?.module), String(f.words), Number.isInteger(f.handed) ? f.handed : 0, ['open', 'fixed', 'aside'].includes(f.state) ? f.state : 'open', f.fixed_by ?? null);
   for (const [key, data] of Object.entries(b.records ?? {})) q('INSERT INTO records (key, data, seq) VALUES (?, ?, 1)', key, JSON.stringify(data ?? null));
   for (const s of arr(b.sessions, 'sessions')) q('INSERT INTO sessions (id, role, by) VALUES (?, ?, ?)', String(s.id), String(s.role), s.by ?? null);
+  if (b.round) (b.round.walks ?? []).forEach(walkRecord);
   if (b.round) q('INSERT INTO round (id, tranche, number, scope, walks) VALUES (1, ?, ?, ?, ?)', b.round.tranche ?? null, b.round.number ?? null, JSON.stringify(b.round.scope ?? null), JSON.stringify(b.round.walks ?? []));
   if (b.stop) setSetting(q, 'stop', { stopped: !!b.stop.stopped, words: b.stop.words ?? null, at: b.stop.at ?? new Date().toISOString() });
   if (b.scheduled) setSetting(q, 'scheduled', b.scheduled);

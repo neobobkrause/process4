@@ -127,9 +127,19 @@ export function mergeStep(q, b) {
   q('INSERT INTO merges (commit_id, pr, module, kind, count, round) VALUES (?, ?, ?, ?, ?, ?)', commit, pr, job ? job.module : null, kind, count, roundNow(q).number);
   setSetting(q, 'merges', count);
   setSetting(q, 'commit', commit);
+  const unblocked = [];
   if (job) {
     q('DELETE FROM jobs WHERE pr = ?', job.pr);
     q('UPDATE modules SET fails = 0 WHERE name = ?', job.module);
+    // design/02 l.35: "When the other module merges, the job is made ready again": each open job whose block names this job's
+    // module takes it off the modules it waits for; its block ends when none is left
+    for (const o of q('SELECT pr, module, cause FROM jobs WHERE block IS NOT NULL AND cause IS NOT NULL')) {
+      const waits = JSON.parse(o.cause);
+      if (!waits.includes(job.module)) continue;
+      const left = waits.filter((x) => x !== job.module);
+      if (left.length) q('UPDATE jobs SET cause = ? WHERE pr = ?', JSON.stringify(left), o.pr);
+      else { q('UPDATE jobs SET block = NULL, cause = NULL WHERE pr = ?', o.pr); unblocked.push({ pr: o.pr, module: o.module }); }
+    }
   }
   if (kind === 'drop') dropStep(q);
   if (kind === 'tranche') {
@@ -140,6 +150,7 @@ export function mergeStep(q, b) {
     recorded: commit, count, kind,
     told: jobsOn(q, [...toldMods], pr),
     requirements_changed: jobsOn(q, [...reqChanged], pr),
+    unblocked,
   };
 }
 

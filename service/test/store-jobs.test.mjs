@@ -102,7 +102,7 @@ test('design section 4: ready, block, unblock and a declared meaning are repeats
   assert.equal((await s.post(p, '/ready', { pr: '1', ready: true })).already, 'set');
   await s.post(p, '/block', { pr: '1', block: 'waits on a', cause: 'a' });
   assert.equal((await s.post(p, '/block', { pr: '1', block: 'waits on a', cause: 'a' })).already, 'set');
-  assert.deepEqual((await job(p, '1')).block, { words: 'waits on a', cause: 'a' });
+  assert.deepEqual((await job(p, '1')).block, { words: 'waits on a', cause: ['a'] });
   await s.post(p, '/unblock', { pr: '1' });
   assert.equal((await s.post(p, '/unblock', { pr: '1' })).already, 'unblocked');
   await s.post(p, '/declare', { pr: '1', meanings: { find: 'now returns null when absent' }, same: ['size'] });
@@ -223,4 +223,41 @@ test('R18, design Told: a job that has not pushed is read by its module\'s curre
   assert.deepEqual((await s.get(p, '/merge-check', { pr: '2' })).providers.map((x) => x.module), ['a']);
   const out = await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
   assert.deepEqual(out.told, [{ pr: '2', module: 'b' }]);
+});
+
+test('design/02 l.35 ("When the other module merges, the job is made ready again"): a job blocked by two modules waits for both; each merge takes its module off; the last ends the block, and the merge names the job', async () => {
+  const p = await fresh();
+  await s.post(p, '/job/open', { pr: '1', module: 'a', kind: 'ordinary' });
+  await s.post(p, '/job/open', { pr: '2', module: 'b', kind: 'ordinary' });
+  await s.post(p, '/job/open', { pr: '3', module: 'd', kind: 'ordinary' });
+  await s.post(p, '/block', { pr: '3', block: 'a, b: their kinds disagree', cause: ['a', 'b'] });
+  assert.deepEqual((await job(p, '3')).block.cause, ['a', 'b']);
+  assert.equal((await s.get(p, '/slots')).jobs_blocked, 1, 'a blocked job uses no slot (R8)');
+  const one = await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '1', changed: [] });
+  assert.deepEqual(one.unblocked, []);
+  assert.deepEqual((await job(p, '3')).block, { words: 'a, b: their kinds disagree', cause: ['b'] });
+  const two = await s.post(p, '/merge', { commit: 'm2', compared: 'm1', pr: '2', changed: [] });
+  assert.deepEqual(two.unblocked, [{ pr: '3', module: 'd' }]);
+  assert.equal((await job(p, '3')).block, null);
+});
+
+test('R5 (a conversion purpose hands out a provider\'s correction a blocked conversion waits on) reads the cause\'s list', async () => {
+  const p = await fresh({ purposes: [{ name: 'convert', kind: 'conversions-only', notices: false }], current: 0, modules: ['a', 'b', 'c', 'd'].map((name, place) => ({ name, place, converted: name !== 'd' })) }, { settle: false });
+  await s.post(p, '/job/open', { pr: '4', module: 'd', kind: 'conversion' });
+  await s.post(p, '/flaw', { module: 'b', words: 'its stated kind is narrower than its code' });
+  assert.deepEqual((await s.get(p, '/module', { name: 'b' })).work_for, null, 'a flaw is not a conversion purpose\'s work');
+  await s.post(p, '/block', { pr: '4', block: 'a, b: b must widen', cause: ['a', 'b'] });
+  assert.equal((await s.get(p, '/module', { name: 'b' })).work_for, 'job');
+});
+
+test('the owner\'s "Decision: A, allow the fix now" (conversion-purpose.md, "where ARCH names the correction in the conversion\'s work"): a correction is kept in a conversion\'s work, added once; refused for any other job', async () => {
+  const p = await fresh({ modules: ['a', 'b', 'c', 'd'].map((name, place) => ({ name, place, converted: name !== 'd' })) }, { settle: false });
+  const o = await s.post(p, '/job/open', { pr: '5', module: 'd', kind: 'conversion', correction: 'fix the memory bound test of d' });
+  assert.deepEqual(o.work.corrections, ['fix the memory bound test of d']);
+  assert.equal((await s.post(p, '/job/correction', { pr: '5', correction: 'fix the memory bound test of d' })).already, 'set');
+  await s.post(p, '/job/correction', { pr: '5', correction: 'and its time bound' });
+  assert.deepEqual((await job(p, '5')).work.corrections, ['fix the memory bound test of d', 'and its time bound']);
+  await s.post(p, '/job/open', { pr: '6', module: 'a', kind: 'ordinary' });
+  await refused(() => s.post(p, '/job/correction', { pr: '6', correction: 'x' }), 400);
+  await refused(() => s.post(p, '/job/open', { pr: '7', module: 'b', kind: 'ordinary', correction: 'x' }), 400);
 });

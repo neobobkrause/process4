@@ -22,7 +22,8 @@ export const TABLES = [
   // Deleted: as uses.
   'CREATE TABLE IF NOT EXISTS interface (module TEXT NOT NULL, line TEXT NOT NULL, item TEXT NOT NULL, part TEXT NOT NULL, data TEXT, PRIMARY KEY (module, line, item, part)) WITHOUT ROWID',
 
-  // jobs: an open job. work: the work handed out { requirements, flaws, notices }; declared: { meanings, same }; its last
+  // jobs: an open job. work: the work handed out { requirements, flaws, notices, corrections? (a conversion's own, ARCH's
+  // words) }; block and cause (the modules still to merge before the block ends, a JSON list); declared: { meanings, same }; its last
   // run: run_commit, run_result ('pass', 'fail', or 'provider' for a fail recorded as a provider's fault), run_rows (the notice
   // rows it covered, with their counts). Read: the plan, slots, merge order, the merge, progress (reads.mjs, merge.mjs).
   // Deleted: by its merge step; at its close.
@@ -49,7 +50,9 @@ export const TABLES = [
   // conversion reports: what a conversion changed, for ARCH. Read and deleted: when ARCH takes it.
   'CREATE TABLE IF NOT EXISTS reports (module TEXT PRIMARY KEY, text TEXT NOT NULL) WITHOUT ROWID',
 
-  // round: one row: the tranche, the round's number and scope, the walks open and whether each is without flaws. Replaced.
+  // round: one row: the tranche, the round's number and scope, the walks open and whether each is without flaws: each walk's
+  // record as the walk commands keep it (kind, clean, issue, full, outcome, areas, sessions). Read: the plan, the slots, the
+  // walk commands (GET /settings). Replaced (one walk's record in place by POST /round/walk).
   'CREATE TABLE IF NOT EXISTS round (id INTEGER PRIMARY KEY CHECK (id = 1), tranche TEXT, number INTEGER, scope TEXT, walks TEXT)',
 
   // purposes: the ordered purposes, each with its name, its kind, its focus, its ending condition in words (requirement 4:

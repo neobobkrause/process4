@@ -88,7 +88,7 @@ test('37, design section 6 (audit: the fill carries flaws and open jobs, the ope
   assert.deepEqual(w.st.get('/happened').merges.map((g) => [g.commit, g.kind, g.module, g.round]), [[rm, 'conversion', 'report', 1]]);
   // the open job: its kind, the work handed out, its block and its last run, read from GitHub this once
   const job = w.st.get('/job', { pr: pr.number });
-  assert.deepEqual([job.kind, job.ready, job.work, job.block, job.run.result], ['ordinary', false, { requirements: ['R2'], flaws: [1], notices: [] }, { words: 'waits for parseDay', cause: 'dates' }, 'provider']);
+  assert.deepEqual([job.kind, job.ready, job.work, job.block, job.run.result], ['ordinary', false, { requirements: ['R2'], flaws: [1], notices: [] }, { words: 'waits for parseDay', cause: ['dates'] }, 'provider']);
   // its branch rows, from its head (its interface; its ended uses wait on the route: the test below)
   assert.ok(w.st.get('/rows', { module: 'orders', line: String(pr.number) }).interface.length > 0);
   // the uses rows from step 1, the line that names no module left out

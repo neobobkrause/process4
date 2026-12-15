@@ -2,13 +2,13 @@
 // issue for each walk; each walking session writes its one comment there, rewritten in place; ARCH
 // reads the issue to place flaws. The tool judges nothing: it opens and closes the issue, writes and
 // reads comments, lists the round's candidate areas, and fills a walking session's starting text.
-// Walks are unchanged by the store and notice design of 14 December 2026 (section 10): the walk issue stays on GitHub. The
-// round is read from the product's store (GET /settings), with the owner's stop (requirement 26), the modules told of a
-// change and each module's users. The store's round row holds each walk as { name, clean } only, so `walk open` and `walk
-// text`, which need a walk's issue number and its walking sessions, say so and do nothing (a question for PROCESS).
+// Walks are unchanged by the store and notice design of 14 December 2026 (section 10): the walk issue stays on GitHub, and
+// each open walk's record (kind, issue, full, outcome, areas, sessions) is kept as today in the round, now the product's
+// store's round row (GET /settings; one walk's record written in place by POST /round/walk), with `clean`, whether it is
+// without flaws. The owner's stop (requirement 26), the modules told of a change and each module's users are the store's.
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadConfig, loadModules, needConfig, readAt, requirementsFile } from './config.mjs';
+import { fetchLine, loadConfig, loadModules, needConfig, readAt, requirementsFile } from './config.mjs';
 import { storeFor } from './store.mjs';
 import { fail } from './util.mjs';
 
@@ -23,25 +23,31 @@ const posInt = (x, what) => {
   return Number.isInteger(n) && n > 0 ? n : fail(`name the ${what} by its number`);
 };
 
-// The current round, from the product's store (GET /settings: the round row { tranche, number, walks: [{ name, clean }] }), in
-// the round record's form, or a failure (ARCH writes it before any walk).
+// The current round, from the product's store (GET /settings: { tranche, number, walks: [walk record] }), in the round
+// record's form, or a failure (ARCH writes it before any walk).
 function roundOf(ctx) {
   const r = storeFor(ctx).get('/settings').round;
   if (!r?.tranche) fail('no round yet; ARCH writes it before a walk');
   return { tranche: r.tranche, round: r.number, walks: r.walks ?? [] };
 }
 
-// What a walk needs that the store's round row does not hold (a QUESTION for PROCESS: the round row keeps each walk as
-// { name, clean } only): said plainly by the commands that need it, before anything is made.
-const LACKS = (what) => fail(`${what} needs the walk's issue number, areas and walking sessions (with each copy's name and address), which the store's round row does not hold ({ name, clean } for each walk); not done (a question for PROCESS)`);
-
-// 19. walk open <internal|external>: would open the walk issue and record its number in the round.
+// 19. walk open <internal|external>: opens the walk issue, records its number in the walk's record in the round.
 export function walkOpen(ctx, kind) {
   if (!KINDS.has(kind)) fail('say walk open internal | external');
-  const stop = storeFor(ctx).get('/settings').stop;
+  const st = storeFor(ctx);
+  const stop = st.get('/settings').stop;
   if (stop?.stopped) fail(`the owner's stop stands${stop.words ? `: "${stop.words}"` : ''}; no walk is opened until it is lifted (requirement 26)`);
-  roundOf(ctx);
-  return LACKS('walk open');
+  const round = roundOf(ctx);
+  let walk = round.walks.find((w) => w.kind === kind);
+  if (walk?.issue) { ctx.log(`walk issue ${walk.issue} is there already for the ${kind} walk`); return 0; }
+  ctx.gh.createLabel(ctx.slug, WALK_LABEL, '0e8a16', 'A Process4 walk');
+  const title = `Process4 walk: ${round.tranche} / round ${round.round} / ${kind}`;
+  const body = `The ${kind} walk of ${round.tranche}, round ${round.round}. Each walking session writes one comment here, through the Process4 tool.`;
+  const made = ctx.gh.createIssue(ctx.slug, { title, body, labels: [WALK_LABEL] });
+  walk = { ...(walk ?? { kind, clean: false, full: false, outcome: 'not yet', areas: [], sessions: [] }), issue: made.number };
+  st.post('/round/walk', { walk });
+  ctx.log(`walk issue ${made.number}${made.html_url ? `: ${made.html_url}` : ''} for the ${kind} walk`);
+  return 0;
 }
 
 // 19. walk close <issue>: closes the walk issue when ARCH has placed every entry.
@@ -97,10 +103,35 @@ function flawBlock(body, id) {
 
 // 22. walk text <session>: a walking session's starting instructions, filled with names and addresses only.
 export function walkText(ctx, sessionArg) {
-  posInt(sessionArg, 'walking session');
-  needConfig(ctx.root);
-  roundOf(ctx);
-  return LACKS('walk text');
+  const session = posInt(sessionArg, 'walking session');
+  const cfg = needConfig(ctx.root);
+  const round = roundOf(ctx);
+  // The walk this session serves: prefer a live entry, else any walk that names it.
+  let walk = null; let entry = null;
+  for (const w of round.walks || []) {
+    const e = (w.sessions || []).find((s) => s.number === session);
+    if (e && (!entry || e.live)) { walk = w; entry = e; if (e.live) break; }
+  }
+  if (!walk) fail(`the round record names no walking session ${session}`);
+  const copy = entry.copy && typeof entry.copy === 'object' ? entry.copy : null;
+  const copyName = copy ? copy.name : (entry.copy || '');
+  const copyAddr = copy ? copy.address : '';
+  const external = walk.kind === 'external';
+  const fill = {
+    '<number>': String(session),
+    '<product>': ctx.slug,
+    '<the internal walk | the external walk>': external ? 'the external walk' : 'the internal walk',
+    '<tranche>': String(round.tranche),
+    '<round>': String(round.round),
+    '<walk issue>': String(walk.issue ?? ''),
+    "<folder of the walks' documents>": cfg.walks_folder || '',
+    '<External walk: your copy is <name> at <address>.>': external ? `Your copy is ${copyName} at ${copyAddr}.` : '',
+    '<fetch line>': fetchLine(cfg),
+    '<the Screens document | the journeys>': external ? 'the journeys' : 'the Screens document',
+  };
+  const text = fs.readFileSync(new URL('../../starting_texts/walking-session.md', import.meta.url), 'utf8');
+  ctx.log(Object.entries(fill).reduce((t, [k, v]) => t.split(k).join(v), text));
+  return 0;
 }
 
 // 23. walk areas: the round's candidate areas, for ARCH to choose from (build text 3, section 2).

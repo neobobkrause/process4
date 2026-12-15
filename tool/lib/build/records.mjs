@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../config.mjs';
 import { storeFor, storeOf } from '../store.mjs';
-import { HANDOVER_MAX, checkKey, laneRefusal, parseRecordFile, readRecords } from '../state.mjs';
+import { HANDOVER_MAX, checkKey, laneRefusal, parseRecordFile } from '../state.mjs';
 import { fail } from '../util.mjs';
 import { scopeRequirements } from './controls.mjs';
 
@@ -136,20 +136,15 @@ export function stateWrite(ctx, key, a = {}) {
  * What ends each kind of standing note on a product's store (build text 5, section 3), as a test of one note; `.count` is the
  * store's count of merges now. held-merge: its `ended`. module-first: a merge of the module's own job after the note was
  * written, known by the count of merges the note carries (stamped with the count at the write that first holds it: GET
- * /settings `merges`) against the merge rows' counts (GET /happened). full-external-walk: the walk's record, which stays on
- * GitHub (walks are unchanged; walk.mjs keeps it in the round record of the product's shared-state issue), holding an external
- * walk with `full` and an outcome.
+ * /settings `merges`) against the merge rows' counts (GET /happened). full-external-walk: the walk's record in the store's
+ * round (GET /settings), an external walk with `full` and an outcome.
  */
 function noteEnders(ctx, st, notes) {
   const count = st.get('/settings').merges;
   const firsts = notes.filter((n) => n?.kind === 'module-first' && Number.isInteger(n.count));
   const merged = firsts.length ? st.get('/happened').merges ?? [] : [];
   let walks = null;
-  const walksNow = () => {
-    if (walks) return walks;
-    try { walks = readRecords(ctx.gh, ctx.slug).records.round?.data?.walks ?? []; } catch { walks = []; }
-    return walks;
-  };
+  const walksNow = () => (walks ??= st.get('/settings').round.walks ?? []);
   const ends = (n) => {
     switch (n?.kind) {
       case 'held-merge': return !!n.ended;
@@ -186,10 +181,12 @@ function writeRound(ctx, st, data) {
   return 0;
 }
 
-/** A walk as the store's round row holds it: { name, clean } (the design's round table). */
+/**
+ * A walk as the store's round row holds it: the walk's record as the walk commands keep it (kind, issue, full, outcome, areas,
+ * sessions), with `clean`, whether it is without flaws (its outcome says so).
+ */
 export function walkRow(w) {
-  if (w && typeof w.name === 'string' && typeof w.clean === 'boolean') return w;
-  return { name: String(w?.kind ?? w?.name ?? ''), clean: w?.outcome === 'without flaws' || w?.clean === true };
+  return { ...w, clean: typeof w?.clean === 'boolean' ? w.clean : w?.outcome === 'without flaws' };
 }
 
 // The owner's scheduled stop and the slot number, written by the coordinator as standing notes (build text 5, section 3),

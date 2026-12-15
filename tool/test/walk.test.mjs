@@ -93,12 +93,40 @@ test('walk areas lists the screen pages and journeys of the modules a notice wai
   assert.doesNotMatch(t.out.join('\n'), /orders/);
 });
 
-test('R26: walk open is refused while the owner\'s stop stands; walk open and walk text need what the store\'s round row does not hold, and say so', async () => {
+test('R26: walk open is refused while the owner\'s stop stands; it opens the walk issue and writes its number into the walk\'s record in the store\'s round, leaving the other walk\'s record; a second open says it is there', async () => {
   const t = await product();
   await s.post(t.name, '/stop', { stopped: true, words: 'halt' });
   assert.match(failure(() => walkOpen(t.ctx, 'internal')), /stop stands/);
+  assert.equal(t.gh.s.issues.length, 0);
   await s.post(t.name, '/stop', { stopped: false, words: 'go' });
-  assert.match(failure(() => walkOpen(t.ctx, 'internal')), /issue number, areas and walking sessions/);
-  assert.equal(t.gh.s.issues.length, 0, 'no issue is opened');
-  assert.match(failure(() => walkText(t.ctx, 1)), /issue number, areas and walking sessions/);
+  const external = { kind: 'external', clean: false, issue: 12, full: true, outcome: 'not yet', areas: [], sessions: [] };
+  await s.post(t.name, '/round/walk', { walk: external });
+  assert.equal(walkOpen(t.ctx, 'internal'), 0);
+  const issue = t.gh.s.issues[0];
+  assert.match(issue.title, /Process4 walk: t1 \/ round 2 \/ internal/);
+  const walks = (await s.get(t.name, '/settings')).round.walks;
+  assert.deepEqual(walks, [external, { kind: 'internal', clean: false, full: false, outcome: 'not yet', areas: [], sessions: [], issue: issue.number }]);
+  walkOpen(t.ctx, 'internal');
+  assert.match(t.out.at(-1), new RegExp(`walk issue ${issue.number} is there already`));
+  assert.equal(t.gh.s.issues.length, 1);
+});
+
+test('walk text fills the walking-session template from the walk\'s record in the store, leaving no placeholders; an internal session drops the external-copy clause', async () => {
+  const t = await product();
+  await s.post(t.name, '/round/walk', { walk: { kind: 'external', clean: false, issue: 77, full: true, outcome: 'not yet', areas: [], sessions: [{ number: 1, session: 'session_X', live: true, copy: { name: 'walk-ext-1', address: 'https://ext1.example' } }] } });
+  await s.post(t.name, '/round/walk', { walk: { kind: 'internal', clean: false, issue: 55, full: false, outcome: 'not yet', areas: [], sessions: [{ number: 2, session: 'session_Y', live: true, copy: null }] } });
+  assert.equal(walkText(t.ctx, 1), 0);
+  const text = t.out.join('\n');
+  assert.match(text, /You are walking session 1 for o\/product/);
+  assert.match(text, /the external walk/);
+  assert.match(text, /The walk issue is 77/);
+  assert.match(text, /Your copy is walk-ext-1 at https:\/\/ext1\.example\./);
+  assert.ok(Buffer.byteLength(text) <= 8192);
+  assert.doesNotMatch(text, /<number>|<product>|<tranche>|<round>|<walk issue>|<the internal walk|<External walk:|<the Screens document/);
+  t.out.length = 0;
+  walkText(t.ctx, 2);
+  const internal = t.out.join('\n');
+  assert.match(internal, /the internal walk/);
+  assert.doesNotMatch(internal, /Your copy is/);
+  assert.match(failure(() => walkText(t.ctx, 9)), /names no walking session 9/);
 });

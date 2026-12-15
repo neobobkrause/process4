@@ -7,7 +7,7 @@ import { told } from './told.mjs';
 
 const jobOut = (j) => j && ({
   pr: j.pr, module: j.module, session: j.session, kind: j.kind, work: JSON.parse(j.work), ready: !!j.ready,
-  block: j.block == null ? null : { words: j.block, cause: j.cause }, declared: JSON.parse(j.declared),
+  block: j.block == null ? null : { words: j.block, cause: j.cause == null ? [] : JSON.parse(j.cause) }, declared: JSON.parse(j.declared),
   run: j.run_commit == null ? null : { commit: j.run_commit, result: j.run_result, rows: JSON.parse(j.run_rows || '[]') },
 });
 const moduleOut = (m) => ({

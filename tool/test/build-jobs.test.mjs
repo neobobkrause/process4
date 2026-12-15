@@ -85,14 +85,14 @@ const tipOn = (root, b) => sh(root, ['ls-remote', 'origin', `refs/heads/${b}`]).
  * A product on a tranche branch, its store filled from the tranche's tip (every module converted, orders' R2 unmet), the
  * full round's notices checked; a fake GitHub whose pull requests' heads are their branches on origin.
  */
-async function product() {
+async function product({ unconverted = [] } = {}) {
   const name = `p${++seq}`;
   const root = makeRepo(files(S.url, name));
   sh(root, ['push', '-q', 'origin', 'main:refs/heads/tranche']);
   const c0 = sh(root, ['rev-parse', 'HEAD']);
   const all = readAll({ repoDir: root, commit: c0, readers: 1 });
   for (const [m, r] of Object.entries(all.rows)) await S.post(name, '/fill/rows', { module: m, uses: { put: r.uses }, interface: { put: r.interface } });
-  await S.post(name, '/fill', { commit: c0, modules: ['dates', 'orders', 'report'].map((n, place) => ({ name: n, place, converted: true })), round: { tranche: 't1', number: 1 } });
+  await S.post(name, '/fill', { commit: c0, modules: ['dates', 'orders', 'report'].map((n, place) => ({ name: n, place, converted: !unconverted.includes(n) })), round: { tranche: 't1', number: 1 } });
   const { settleAll } = await import(pathToFileURL(`${repoRoot}service/lib/store-local.mjs`).href);
   await settleAll(S, name);
   await S.post(name, '/scope', { scope: null, requirements: [{ module: 'orders', number: 'R2' }] });
@@ -175,7 +175,7 @@ test('The job\'s own facts are on its row, not on GitHub: --blocked, --unblocked
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders' });
   push(p.ctx, { _: ['parseDay is wrong'], blocked: 'dates' });
-  assert.deepEqual((await p.get('/job', { pr: '1' })).block, { words: 'dates: parseDay is wrong', cause: 'dates' });
+  assert.deepEqual((await p.get('/job', { pr: '1' })).block, { words: 'dates: parseDay is wrong', cause: ['dates'] });
   push(p.ctx, { _: [], unblocked: 'ARCH said go on' });
   assert.equal((await p.get('/job', { pr: '1' })).block, null);
   push(p.ctx, { _: ['counts from 1', 'only reworded'], meaning: 'orderYear', same: 'total' });
@@ -333,4 +333,23 @@ test('15: a version move brought onto the branch at a restart carries the pass t
   assert.notEqual(now, passed);
   assert.deepEqual([(await p.get('/job', { pr: '1' })).run.commit, (await p.get('/job', { pr: '1' })).run.result], [now, 'pass']);
   assert.deepEqual(verdictOf(p, 1), [{ commit: now, result: 'pass' }]);
+});
+
+test('the owner\'s "Decision: A, allow the fix now" (conversion-purpose.md: "where ARCH names the correction in the conversion\'s work"): open --correction names it in a conversion\'s work, adds it once to an open one, shows it; refused for another job', { skip: !served }, async () => {
+  const p = await product({ unconverted: ['report'] });
+  jobBranch(p, 'report');
+  open(p.ctx, { _: [], module: 'report', correction: 'its memory bound test already fails on the tranche' });
+  const job = await p.get('/job', { pr: '1' });
+  assert.equal(job.kind, 'conversion');
+  assert.deepEqual(job.work.corrections, ['its memory bound test already fails on the tranche']);
+  assert.match(p.out.join('\n'), /the correction ARCH names, of a test of report's own that already fails: its memory bound test/);
+  open(p.ctx, { _: [], module: 'report', correction: 'its memory bound test already fails on the tranche' });
+  assert.match(p.out.join('\n'), /names that correction already/);
+  open(p.ctx, { _: [], module: 'report', correction: 'and its time bound' });
+  assert.deepEqual((await p.get('/job', { pr: '1' })).work.corrections.length, 2);
+  p.out.length = 0;
+  results(p.ctx, 1);
+  assert.match(p.out.join('\n'), /the correction ARCH named: and its time bound/);
+  jobBranch(p, 'orders');
+  throwsSaying(() => open(p.ctx, { _: [], module: 'orders', correction: 'x' }), /only in a conversion's work/);
 });

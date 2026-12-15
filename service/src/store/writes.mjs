@@ -43,9 +43,30 @@ export function openJob(q, b) {
   if (m.job) refuse(`${module} has an open job: pull request ${m.job.pr}`, 409);
   if (m.held) refuse(`${module} is held by check session ${m.held}`, 409);
   const work = { requirements: m.work.requirements, flaws: m.work.flaws.map((f) => f.id), notices: m.work.notices.map(({ provider, item, part, count }) => ({ provider, item, part, count })) };
+  if (b.correction != null) {
+    if (kind !== 'conversion') refuse('a correction is named only in a conversion\'s work (process/decisions/conversion-purpose.md)');
+    work.corrections = [str(b.correction, 'correction')];
+  }
   q('INSERT INTO jobs (pr, module, session, kind, work, ready, block, cause, declared, run_commit, run_result, run_rows) VALUES (?, ?, ?, ?, ?, 0, NULL, NULL, ?, NULL, NULL, NULL)',
     pr, module, b.session == null ? null : str(b.session, 'session', 200), kind, JSON.stringify(work), JSON.stringify({ meanings: {}, same: [] }));
   return { opened: pr, module, work };
+}
+
+/**
+ * A conversion's own correction, named by ARCH in its work (the owner's "Decision: A, allow the fix now", 4 December 2026,
+ * process/decisions/conversion-purpose.md): { pr, correction }, added to an open conversion job's work. Repeat: its work
+ * holds those words.
+ */
+export function jobCorrection(q, b) {
+  const j = jobOf(q, b);
+  if (j.kind !== 'conversion') refuse('a correction is named only in a conversion\'s work (process/decisions/conversion-purpose.md)');
+  const words = str(b.correction, 'correction');
+  const work = JSON.parse(j.work);
+  const list = work.corrections ?? [];
+  if (list.includes(words)) return { already: 'set', pr: j.pr };
+  work.corrections = [...list, words];
+  q('UPDATE jobs SET work = ? WHERE pr = ?', JSON.stringify(work), j.pr);
+  return { pr: j.pr, corrections: work.corrections };
 }
 
 /** A dead job replaced from its branch: { pr, session } written on its row. */
@@ -110,14 +131,19 @@ export function ready(q, b) {
   return { pr: j.pr, ready: b.ready };
 }
 
-/** Block: { pr, block (the words), cause (the provider waited on, or null) }. Repeat: the cells hold it. */
+/**
+ * Block: { pr, block (the words), cause (the modules waited on: one or a list, or null) }. The cause is kept as the list of
+ * modules still to merge: each merge of one takes it off, and the block ends when none is left (design/02 l.35; merge.mjs).
+ * Repeat: the cells hold it.
+ */
 export function block(q, b) {
   const j = jobOf(q, b);
   const words = str(b.block, 'block');
-  const cause = b.cause == null ? null : checkModule(b.cause);
+  const list = b.cause == null ? [] : [...new Set([].concat(b.cause).map(checkModule))];
+  const cause = list.length ? JSON.stringify(list) : null;
   if (j.block === words && j.cause === cause) return { already: 'set', pr: j.pr };
   q('UPDATE jobs SET block = ?, cause = ? WHERE pr = ?', words, cause, j.pr);
-  return { pr: j.pr, block: words, cause };
+  return { pr: j.pr, block: words, cause: list };
 }
 
 /** Unblock: { pr }. Repeat: no block. */
@@ -312,16 +338,51 @@ export function setSlots(q, b) {
   return { number: b.number };
 }
 
-/** The round: { tranche, number, walks: [{ name, clean }] } (scope is set by POST /scope). Repeat: equal value. */
+/**
+ * A walk open in the round, its record as the walk commands keep it (build text 3; walks are unchanged, design section 10):
+ * { kind, clean (without flaws), issue, full, outcome, areas, sessions: [{ number, session, live, copy }] }. Checked, as sent.
+ */
+export function walkRecord(w) {
+  const bad = (what) => refuse(`a walk is { kind, clean, issue?, full?, outcome?, areas?, sessions? }: ${what}`);
+  if (!w || typeof w !== 'object' || Array.isArray(w)) bad('not an object');
+  if (typeof w.kind !== 'string' || !w.kind || w.kind.length > 40) bad('kind');
+  if (typeof w.clean !== 'boolean') bad('clean');
+  if (w.issue != null && !Number.isInteger(w.issue)) bad('issue');
+  if (w.full != null && typeof w.full !== 'boolean') bad('full');
+  if (w.outcome != null && typeof w.outcome !== 'string') bad('outcome');
+  if (w.areas != null && !Array.isArray(w.areas)) bad('areas');
+  if (w.sessions != null && (!Array.isArray(w.sessions) || w.sessions.some((s) => !s || !Number.isInteger(s.number)))) bad('sessions: [{ number, session, live, copy }]');
+  return w;
+}
+
+/** The round: { tranche, number, walks: [walk record] } (scope is set by POST /scope). Repeat: equal value. */
 export function setRound(q, b) {
   const tranche = b?.tranche == null ? null : str(b.tranche, 'tranche', 200);
   if (b?.number != null && !Number.isInteger(b.number)) refuse('number: a whole number');
   const walks = b?.walks == null ? [] : b.walks;
-  if (!Array.isArray(walks) || walks.some((w) => !w || typeof w.name !== 'string' || typeof w.clean !== 'boolean')) refuse('walks: [{ name, clean }]');
+  if (!Array.isArray(walks)) refuse('walks: [walk record]');
+  walks.forEach(walkRecord);
+  if (new Set(walks.map((w) => w.kind)).size !== walks.length) refuse('one record for each kind of walk');
   const had = q('SELECT tranche, number, walks FROM round WHERE id = 1')[0];
   if (had && had.tranche === tranche && had.number === (b.number ?? null) && had.walks === JSON.stringify(walks)) return { already: 'set' };
   q('INSERT INTO round (id, tranche, number, scope, walks) VALUES (1, ?, ?, NULL, ?) ON CONFLICT(id) DO UPDATE SET tranche = excluded.tranche, number = excluded.number, walks = excluded.walks', tranche, b.number ?? null, JSON.stringify(walks));
   return { tranche, number: b.number ?? null, walks };
+}
+
+/**
+ * One walk's record replaced in place in the round row (or added): { walk } (a walk command's write, which leaves the round's
+ * other walks as they are). Repeat: the round holds that record.
+ */
+export function setWalk(q, b) {
+  const w = walkRecord(b?.walk);
+  const r = q('SELECT tranche, number, walks FROM round WHERE id = 1')[0];
+  if (!r?.tranche) refuse('no round is open', 409);
+  const walks = JSON.parse(r.walks || '[]');
+  const at = walks.findIndex((x) => x.kind === w.kind);
+  if (at >= 0 && JSON.stringify(walks[at]) === JSON.stringify(w)) return { already: 'set', walk: w };
+  if (at >= 0) walks[at] = w; else walks.push(w);
+  q('UPDATE round SET walks = ? WHERE id = 1', JSON.stringify(walks));
+  return { walk: w };
 }
 
 /**

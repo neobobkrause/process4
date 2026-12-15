@@ -80,7 +80,7 @@ export function modulesNow(q) {
   const notices = group(q('SELECT module, provider, item, part, count, what, holder, failed FROM notices ORDER BY module, provider, item, part'));
   const jobs = new Map(q('SELECT * FROM jobs').map((j) => [j.module, j]));
   // requirement 5: a conversion purpose still hands out a provider's fix a blocked conversion waits on
-  const waitedOn = new Set([...jobs.values()].filter((j) => j.kind === 'conversion' && j.block != null && j.cause).map((j) => j.cause));
+  const waitedOn = new Set([...jobs.values()].filter((j) => j.kind === 'conversion' && j.block != null && j.cause).flatMap((j) => JSON.parse(j.cause)));
   const n = Number.isInteger(p.focus?.n) ? p.focus.n : null;
   const named = Array.isArray(p.focus?.modules) ? new Set(p.focus.modules) : null;
   return mods.map((m, i) => {
