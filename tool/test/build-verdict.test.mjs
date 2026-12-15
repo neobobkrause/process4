@@ -57,14 +57,18 @@ test('14: a verdict on a ready pull request asks GitHub for a run by draft and r
   assert.equal(pr.draft, false);
 });
 
-test('The required run: its job\'s name, its permissions and its triggers are as before; it reads only the verdict comment', () => {
+test('The required run: its job\'s name and its triggers are as before; its permissions gain only pull-requests: read; it reads the pull request as it is now (his "25. as recommended" of 15 Dec 2026) and the verdict comment, and judges the present head and draft flag', () => {
   const yml = readFileSync(new URL('../../shims/module-tests.yml', import.meta.url), 'utf8');
   assert.match(yml, /\njobs:\n {2}module-tests:\n/);
-  assert.equal((yml.match(/permissions:\n {6}contents: read\n/g) || []).length, 1, 'the job: contents read only');
+  assert.equal((yml.match(/permissions:\n {6}contents: read\n {6}pull-requests: read\n {4}steps:/g) || []).length, 1, 'the job: contents and pull requests, read only');
   assert.match(yml, /\npermissions:\n {2}contents: read\nconcurrency:/);
   assert.match(yml, /types: \[opened, synchronize, reopened, edited, ready_for_review, converted_to_draft\]/);
-  assert.doesNotMatch(yml, /pull_request_target|pull-requests:|: write\b/);
+  assert.doesNotMatch(yml, /pull_request_target|: write\b/);
+  assert.equal((yml.match(/pull-requests:/g) || []).length, 1);
   assert.doesNotMatch(yml, /process4-job|process4-test-record/);
+  assert.match(yml, /gh api "repos\/\$REPO\/pulls\/\$PR" --jq '"draft=\\\(\.draft\)", "head=\\\(\.head\.sha\)"' >> "\$GITHUB_OUTPUT"/);
+  assert.match(yml, /HEAD_SHA: \$\{\{ steps\.now\.outputs\.head \}\}\n {10}DRAFT: \$\{\{ steps\.now\.outputs\.draft \}\}/);
+  assert.doesNotMatch(yml, /github\.event\.pull_request\.head\.sha/);
   assert.match(yml, /startswith\("<!-- process4-verdict -->"\)/);
   assert.match(yml, /run verdict --head "\$HEAD_SHA" --draft "\$DRAFT" --verdict "\$RUNNER_TEMP\/verdict.txt"/);
   assert.match(yml, /the discipline gate \(doc check --strict --base, sizes --strict\)/);
