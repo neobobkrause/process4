@@ -60,6 +60,11 @@ test('22 (audit: the drop reads everything again from main and reopens the flaws
   assert.deepEqual(verdictOf(w, d.number), [{ commit: dtip, result: 'none' }]);
   assert.equal(d.draft, true);
 
+  // the stop holds the drop's merge too, opened before the stop (the owner's answer to point 7 of 15 Dec 2026)
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  assert.throws(() => merge(w.ctx, d.number), /the owner's stop stands/);
+  assert.equal(w.gh.getPR(w.ctx.slug, d.number).merged_at ?? null, null, 'the drop is not merged under the stop');
+  w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
   w.out.length = 0;
   assert.equal(merge(w.ctx, d.number), 0);
   const said = w.said();
@@ -117,6 +122,11 @@ test('22, 46, design "Tranche end, merged" and "A tranche opens": the report is 
   assert.ok(open, w.said());
   open.head.sha = tipOf(w, 'main');
   assert.deepEqual(verdictOf(w, open.number), [{ commit: open.head.sha, result: 'none' }]);
+  // the stop holds the opening's merge, opened before the stop (the owner's answer to point 7 of 15 Dec 2026)
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  assert.throws(() => merge(w.ctx, open.number), /the owner's stop stands/);
+  assert.equal(w.gh.getPR(w.ctx.slug, open.number).merged_at ?? null, null, 'the opening is not merged under the stop');
+  w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
   w.out.length = 0;
   assert.equal(merge(w.ctx, open.number), 0);
   const said = w.said();

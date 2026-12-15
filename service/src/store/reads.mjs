@@ -68,15 +68,18 @@ function providerJobs(q, j) {
   return q(`${JOBS} ORDER BY j.pr`).filter((o) => o.pr !== j.pr && ps.has(o.module) && !isBlocked(o)).map(({ pr, module }) => ({ pr, module }));
 }
 
+const BUILT = new Set(['tranche', 'drop', 'opening']);
+
 /**
- * What a merge is refused by, from the store (requirements 26, 19, 18): GET /merge-check?pr=[&kind=tranche]. The stop holds
- * everything of the build: a job's merge and the tranche's own pull request into main (`kind=tranche`, its end); a pull
- * request that is neither (a version move, a record of the owner's words) still lands (the owner's answer to point 7 of 15
- * December 2026). `stop`: whether the stop holds this merge.
+ * What a merge is refused by, from the store (requirements 26, 19, 18): GET /merge-check?pr=[&kind=]. The stop holds
+ * everything of the build: a job's merge, the tranche's own pull request into main (`kind=tranche`, its end), a drop's
+ * (`kind=drop`) and a tranche's opening (`kind=opening`), the kinds the merge step records them by; a pull request that is
+ * none of these (a version move, a record of the owner's words) still lands (the owner's answer to point 7 of 15 December
+ * 2026). `stop`: whether the stop holds this merge.
  */
 export function mergeCheck(q, { pr, kind }) {
   const j = q(`${JOBS} WHERE j.pr = ?`, String(pr ?? ''))[0];
-  const stop = stopStands(q) && (!!j || kind === 'tranche');
+  const stop = stopStands(q) && (!!j || BUILT.has(kind));
   if (!j) return { pr, job: false, stop, may: !stop };
   const notices = q('SELECT provider, item, part, count, what, failed FROM notices WHERE module = ? ORDER BY provider, item, part', j.module).map((r) => ({ ...r, failed: !!r.failed }));
   const providers = providerJobs(q, j);

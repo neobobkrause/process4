@@ -26,7 +26,8 @@ Durable Object class is `P4Store` (binding `P4STORE`, migration `v2`); the migra
 made the old store's class `P4StateProduct`. The Worker keeps exporting `P4StateProduct` as a stub with no routes, which
 nothing binds or routes to, so the old store's objects keep their data until a later deploy of `p4-state`, after the move
 and on the owner's instruction, drops it with a `deleted_classes` migration and removes the stub and its `v1` entry. The tool
-deletes nothing of the old store. The Worker keeps its request logs. A deploy is PROCESS's act under the owner's approvals.
+deletes nothing of the old store. The deploy drops the old store's R2 binding (`P4STATE_R2`), which this Worker does not
+have; the bucket itself stays. The Worker keeps its request logs. A deploy is PROCESS's act under the owner's approvals.
 
 ## Run the tests locally
 The tests run the Worker on `workerd` through Miniflare (`test/store-local.mjs`): no Cloudflare account, no network beyond

@@ -170,7 +170,9 @@ test('R18/R19/R26, R20: the merge\'s refusals and the order ready jobs merge, fr
   // the owner's answer to point 7 (15 Dec 2026): the tranche's pull request into main is held; one that is neither a job's
   // nor the tranche's still lands
   assert.deepEqual(await s.get(p, '/merge-check', { pr: '90', kind: 'tranche' }), { pr: '90', job: false, stop: true, may: false });
+  for (const kind of ['drop', 'opening']) assert.equal((await s.get(p, '/merge-check', { pr: '92', kind })).may, false, `a ${kind} is held`);
   assert.deepEqual(await s.get(p, '/merge-check', { pr: '91' }), { pr: '91', job: false, stop: false, may: true });
+  assert.equal((await s.get(p, '/merge-check', { pr: '91', kind: 'other' })).may, true);
   await s.post(p, '/stop', { stopped: false, words: 'go' });
   assert.equal((await s.get(p, '/merge-check', { pr: '90', kind: 'tranche' })).may, true);
 });

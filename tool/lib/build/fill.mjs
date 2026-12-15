@@ -4,8 +4,10 @@
 //
 // Step 1 was done with the PRESENT tool before the move: `p4 state export --uses --out <dir>` wrote every module's current
 // uses set as <dir>/<module>.uses.json (its migrate.mjs exportUses), and `p4 state read > <file>` printed
-// every record of the old store, the waiting-work record among them. Step 2 moved the product to this version, its
-// settings naming the new store. This is step 3:
+// every record of the old store, the waiting-work record among them. Step 2 moved the product to this version, and PROCESS
+// deployed the new store under the old store's name, `p4-state`: the product's process.json keeps its `state.url` (the
+// `p4-state` Worker's address) and `state.product`, which the tool reads (store.mjs storeOf), and they now reach the new
+// store's object for that product, empty until this step. This is step 3:
 //   p4 fill --uses <dir> --records <file> --from <file>
 // A product with no old store (brought up new, requirement 37) is filled with `p4 fill --from <file>` alone: every module's
 // uses and interface rows are read from the code at the tip, nothing is read from GitHub, and no module is converted.
