@@ -245,24 +245,24 @@ export function settleQuestion(q, b) {
 // ---- purposes, stop, slots, round, scope ----
 
 function purposeRows(list) {
-  if (!Array.isArray(list)) refuse('purposes: [{ kind, focus, notices }]');
+  if (!Array.isArray(list)) refuse('purposes: [{ name, kind, focus, condition, notices }]');
   return list.map((p, place) => {
-    if (!p || typeof p.kind !== 'string' || !p.kind || typeof p.notices !== 'boolean') refuse('a purpose is { kind, focus, notices: true|false }');
-    return { place, kind: p.kind, focus: p.focus == null ? null : JSON.stringify(p.focus), notices: p.notices ? 1 : 0 };
+    if (!p || typeof p.name !== 'string' || !p.name || typeof p.kind !== 'string' || !p.kind || typeof p.notices !== 'boolean' || (p.condition != null && typeof p.condition !== 'string')) refuse('a purpose is { name, kind, focus?, condition? (its ending condition in words), notices: true|false }');
+    return { place, name: p.name, kind: p.kind, focus: p.focus == null ? null : JSON.stringify(p.focus), condition: p.condition ?? null, notices: p.notices ? 1 : 0 };
   });
 }
 // Where the current purpose now sends notices after one that sent none, the full round begins: the open jobs it told.
 const afterChange = (q, before) => (!before && purposeNow(q).notices ? fullRound(q) : null);
 
-/** Set the purposes: { purposes: [{ kind, focus, notices }] }; the first is current. Repeat: the equal list. */
+/** Set the purposes: { purposes: [{ name, kind, focus, condition, notices }] }; the first is current. Repeat: the equal list. */
 export function setPurposes(q, b) {
   const rows = purposeRows(b?.purposes);
-  const have = q('SELECT place, kind, focus, notices FROM purposes ORDER BY place');
+  const have = q('SELECT place, name, kind, focus, condition, notices FROM purposes ORDER BY place');
   const cur = q('SELECT place FROM purposes WHERE current = 1')[0];
   if (JSON.stringify(have) === JSON.stringify(rows) && (rows.length ? cur?.place === 0 : true)) return { already: 'set' };
   const before = purposeNow(q).notices;
   q('DELETE FROM purposes');
-  for (const r of rows) q('INSERT INTO purposes (place, kind, focus, notices, current) VALUES (?, ?, ?, ?, ?)', r.place, r.kind, r.focus, r.notices, r.place === 0 ? 1 : 0);
+  for (const r of rows) q('INSERT INTO purposes (place, name, kind, focus, condition, notices, current) VALUES (?, ?, ?, ?, ?, ?, ?)', r.place, r.name, r.kind, r.focus, r.condition, r.notices, r.place === 0 ? 1 : 0);
   const told = afterChange(q, before);
   return { current: purposeNow(q), ...(told ? { full_round: true, told } : {}) };
 }

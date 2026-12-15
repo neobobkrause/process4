@@ -132,7 +132,7 @@ test('R22, R24, his decision of 14 Dec: a conversion\'s merge, a drop and a merg
   await s.post(p, '/job/open', { pr: '40', module: 'a', kind: 'conversion' });
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '40', changed: [QUOTE(), { module: 'c', files: true, items: [] }] });
   for (const m of ['b', 'c', 'd']) assert.deepEqual(await notices(p, m), [], `conversion: ${m}`);
-  const q = await fresh({ purposes: [{ kind: 'fixes', notices: false }, { kind: 'ordinary', notices: true }], current: 0 });
+  const q = await fresh({ purposes: [{ name: 'fixes', kind: 'fixes', notices: false }, { name: 'ordinary', kind: 'ordinary', notices: true }], current: 0 });
   await s.post(q, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE(), { module: 'c', files: true, items: [] }] });
   for (const m of ['b', 'c', 'd']) assert.deepEqual(await notices(q, m), [], `no-notice purpose: ${m}`);
   const r = await fresh();

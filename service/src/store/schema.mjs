@@ -52,9 +52,10 @@ export const TABLES = [
   // round: one row: the tranche, the round's number and scope, the walks open and whether each is without flaws. Replaced.
   'CREATE TABLE IF NOT EXISTS round (id INTEGER PRIMARY KEY CHECK (id = 1), tranche TEXT, number INTEGER, scope TEXT, walks TEXT)',
 
-  // purposes: the ordered purposes, each with its kind, focus and whether it sends notices; `current` marks the current one
+  // purposes: the ordered purposes, each with its name, its kind, its focus, its ending condition in words (requirement 4:
+  // "a round's aim and the round's ending condition", which ARCH judges) and whether it sends notices; `current` marks the current one
   // (none marked, with a list: the list is done and the default purpose stands). Replaced when a new list is set.
-  'CREATE TABLE IF NOT EXISTS purposes (place INTEGER PRIMARY KEY, kind TEXT NOT NULL, focus TEXT, notices INTEGER NOT NULL, current INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS purposes (place INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, focus TEXT, condition TEXT, notices INTEGER NOT NULL, current INTEGER NOT NULL)',
 
   // settings: one row each: stop, scheduled (the scheduled stop), slots, reserve (ARCH's reserve of GitHub writes), merges (the
   // count of merges), commit (the shared commit the rows describe). Replaced.

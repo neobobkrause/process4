@@ -92,6 +92,7 @@ const READS = {
   '/dashboard': R.dashboard,
   '/rows': R.rows,
   '/uses': R.uses,
+  '/users': R.users,
   '/records': R.records,
   '/reports': R.reports,
   '/write-pool': (q) => writePool(q),

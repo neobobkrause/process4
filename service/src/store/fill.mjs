@@ -25,7 +25,7 @@ const arr = (x, what) => { if (x == null) return []; if (!Array.isArray(x)) refu
  * The fill's last request: { commit, merges_count?, modules: [{ name, place, converted }], merges: [{ commit, pr, module,
  * kind, round }], jobs: [{ pr, module, session, kind, work, ready, block, cause, declared, run: { commit, result, rows } }],
  * requirements: [{ module, number }], flaws: [{ module, words, handed, state }], records: { key: data }, sessions: [{ id, role,
- * by }], round: { tranche, number, scope, walks }, purposes: [{ kind, focus, notices }], current (place of the current
+ * by }], round: { tranche, number, scope, walks }, purposes: [{ name, kind, focus, condition, notices }], current (place of the current
  * purpose, or null for the default), stop, scheduled, slots }. No notice is carried; the fill begins the full round where
  * the purpose it enters sends notices.
  */

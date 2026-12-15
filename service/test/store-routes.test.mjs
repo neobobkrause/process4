@@ -42,7 +42,7 @@ test('section 6 step 3: the fill carries open jobs with their kind, work and las
     jobs: [{ pr: '7', module: 'b', session: 'sb', kind: 'ordinary', work: { requirements: ['2'], flaws: [], notices: [] }, ready: true, run: { commit: 'h', result: 'pass', rows: [] } }],
     requirements: [{ module: 'b', number: '2' }], flaws: [{ module: 'a', words: 'open flaw', handed: 1, state: 'open' }],
     records: { roles: { data: { arch: 'sess-arch' } } }, sessions: [{ id: 'sess-arch', role: 'arch', by: 'root' }],
-    round: { tranche: 't9', number: 3 }, purposes: [{ kind: 'conversions-only', notices: false }, { kind: 'ordinary', notices: true }], current: 0, stop: { stopped: true, words: 'filling' }, slots: 6,
+    round: { tranche: 't9', number: 3 }, purposes: [{ name: 'conversions-only', kind: 'conversions-only', notices: false }, { name: 'ordinary', kind: 'ordinary', notices: true }], current: 0, stop: { stopped: true, words: 'filling' }, slots: 6,
   });
   assert.deepEqual([out.filled, out.merges, out.full_round], ['tip', 40, undefined], 'no notice: the purpose entered sends none');
   const j = await s.get(p, '/job', { pr: '7' });

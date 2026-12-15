@@ -113,7 +113,7 @@ test('design "A full round", section 8: it begins however the purpose comes to s
   const f = await fresh({}, { settle: false });
   for (const m of ['a', 'b', 'c', 'd']) assert.deepEqual((await notices(f, m)).map((r) => r.provider), [''], `fill: ${m}`);
   // an advance from a no-notice purpose; it names the open jobs it told
-  const p = await fresh({ purposes: [{ kind: 'conversions-only', notices: false }, { kind: 'ordinary', notices: true }], current: 0 });
+  const p = await fresh({ purposes: [{ name: 'conversions-only', kind: 'conversions-only', notices: false }, { name: 'ordinary', kind: 'ordinary', notices: true }], current: 0 });
   await s.post(p, '/job/open', { pr: '1', module: 'c', kind: 'ordinary' });
   const a = await s.post(p, '/purposes/advance', { leaves: 0 });
   assert.deepEqual([a.left, a.full_round, a.told], [0, true, [{ pr: '1', module: 'c' }]]);
@@ -121,23 +121,23 @@ test('design "A full round", section 8: it begins however the purpose comes to s
   // repeated: the purpose it names is no longer current
   assert.equal((await s.post(p, '/purposes/advance', { leaves: 0 })).already, 'left');
   // a new list
-  const q = await fresh({ purposes: [{ kind: 'fixes', notices: false }], current: 0 });
-  const l = await s.post(q, '/purposes', { purposes: [{ kind: 'ordinary', notices: true }] });
+  const q = await fresh({ purposes: [{ name: 'fixes', kind: 'fixes', notices: false }], current: 0 });
+  const l = await s.post(q, '/purposes', { purposes: [{ name: 'ordinary', kind: 'ordinary', notices: true }] });
   assert.equal(l.full_round, true);
   assert.equal((await notices(q, 'd'))[0].provider, '');
-  assert.equal((await s.post(q, '/purposes', { purposes: [{ kind: 'ordinary', notices: true }] })).already, 'set');
+  assert.equal((await s.post(q, '/purposes', { purposes: [{ name: 'ordinary', kind: 'ordinary', notices: true }] })).already, 'set');
   // an advance past the last purpose: the default, which sends notices; from a sending purpose no full round
-  const r = await fresh({ purposes: [{ kind: 'ordinary', notices: true }], current: 0 });
+  const r = await fresh({ purposes: [{ name: 'ordinary', kind: 'ordinary', notices: true }], current: 0 });
   const d = await s.post(r, '/purposes/advance', { leaves: 0 });
   assert.deepEqual([d.current.kind, d.full_round], ['default', undefined]);
   // only converted modules
-  const u = await fresh({ purposes: [{ kind: 'fixes', notices: false }], current: 0, modules: ['a', 'b', 'c', 'd'].map((name, place) => ({ name, place, converted: name !== 'c' })) });
-  await s.post(u, '/purposes', { purposes: [{ kind: 'ordinary', notices: true }] });
+  const u = await fresh({ purposes: [{ name: 'fixes', kind: 'fixes', notices: false }], current: 0, modules: ['a', 'b', 'c', 'd'].map((name, place) => ({ name, place, converted: name !== 'c' })) });
+  await s.post(u, '/purposes', { purposes: [{ name: 'ordinary', kind: 'ordinary', notices: true }] });
   assert.deepEqual(await notices(u, 'c'), []);
 });
 
 test('R2, R5, R8, R9: the plan: earliest first, within the free slots, the purpose\'s work only (a conversion purpose still gives a blocked conversion\'s provider its fix)', async () => {
-  const p = await fresh({ purposes: [{ kind: 'conversions-only', notices: false }], current: 0, slots: 2, modules: ['a', 'b', 'c', 'd'].map((name, place) => ({ name, place, converted: name === 'a' })) });
+  const p = await fresh({ purposes: [{ name: 'conversions-only', kind: 'conversions-only', notices: false }], current: 0, slots: 2, modules: ['a', 'b', 'c', 'd'].map((name, place) => ({ name, place, converted: name === 'a' })) });
   await s.post(p, '/flaw', { module: 'a', words: 'a flaw' });
   let plan = await s.get(p, '/plan');
   assert.deepEqual(plan.hand_out, ['b', 'c'], 'two slots; a\'s flaw is not a conversion purpose\'s work');
@@ -161,4 +161,53 @@ test('R8: check and walk sessions count within the slots; ready jobs within 1.5 
   await s.post(p, '/session', { id: 'k', role: 'check' });
   sl = await s.get(p, '/slots');
   assert.deepEqual([sl.running, sl.free], [2, 0]);
+});
+
+// eighteen modules m00..m17; m03 calls m00's `q`; every module converted; the fill's full round gives each a whole-module notice
+async function big(p) {
+  const names = Array.from({ length: 18 }, (_, i) => `m${String(i).padStart(2, '0')}`);
+  const { usesOf } = await import('../lib/store-local.mjs');
+  await s.post(p, '/fill/rows', { module: 'm03', uses: { put: usesOf('m03', { uses: [{ provider: 'm00', item: 'q', type: 'call', where: ['m03:1'] }] }) } });
+  await s.post(p, '/fill', { commit: 'c0', modules: names.map((name, place) => ({ name, place, converted: true })), round: { tranche: 't', number: 1 }, slots: 8 });
+  await s.post(p, '/flaw', { module: 'm03', words: 'other work' });
+  return names;
+}
+
+test('R9 (second sentence), R8: a told module earlier than the latest running job starts at once, above the slots, unless frozen', async () => {
+  const p = 'atonce1';
+  const names = await big(p);
+  for (let i = 10; i < 18; i++) await s.post(p, '/job/open', { pr: String(i), module: names[i], kind: 'ordinary' });
+  const plan = await s.get(p, '/plan');
+  assert.deepEqual([plan.slots.free, plan.hand_out, plan.at_once], [0, [], ['m03']]);
+  const o = await s.post(p, '/job/open', { pr: '3', module: 'm03', kind: 'ordinary' });
+  assert.equal(o.opened, '3', '/job/open takes it');
+  // frozen: a job on m05 merged this round
+  const q = 'atonce2';
+  await big(q);
+  await s.post(q, '/job/open', { pr: '5', module: 'm05', kind: 'ordinary' });
+  await s.post(q, '/merge', { commit: 'm1', compared: 'c0', pr: '5', changed: [] });
+  for (let i = 10; i < 18; i++) await s.post(q, '/job/open', { pr: String(i), module: names[i], kind: 'ordinary' });
+  const pq = await s.get(q, '/plan');
+  assert.equal((await s.get(q, '/module', { name: 'm03' })).frozen, true);
+  assert.deepEqual(pq.at_once, []);
+});
+
+test('R45 "what depends on what": GET /users names the modules whose current rows use a module, with the items', async () => {
+  const p = await fresh();
+  assert.deepEqual(await s.get(p, '/users', { module: 'a' }), { module: 'a', users: [{ module: 'b', items: ['quote'] }, { module: 'c', items: ['Rooms'] }, { module: 'd', items: [] }] });
+  assert.deepEqual((await s.get(p, '/users', { module: 'd' })).users, []);
+});
+
+test('R4: a purpose is a round\'s aim and ending condition: its name and condition are kept with its kind, focus and notices, read by the plan, settings and dashboard; a list differing only in a condition is no repeat', async () => {
+  const list = [{ name: 'convert all', kind: 'conversions-only', focus: { work: ['conversion'] }, condition: 'every module converted', notices: false }, { name: 'default', kind: 'ordinary', condition: 'nothing left', notices: true }];
+  const p = await fresh({ purposes: list, current: 0 });
+  const want = { place: 0, name: 'convert all', kind: 'conversions-only', focus: { work: ['conversion'] }, condition: 'every module converted', notices: false };
+  assert.deepEqual((await s.get(p, '/plan')).purpose, want);
+  assert.deepEqual((await s.get(p, '/settings')).purposes.map((x) => [x.name, x.condition, x.current]), [['convert all', 'every module converted', true], ['default', 'nothing left', false]]);
+  assert.deepEqual((await s.get(p, '/dashboard')).purpose, want);
+  assert.equal((await s.get(p, '/dashboard')).purposes.length, 2);
+  assert.equal((await s.post(p, '/purposes', { purposes: list })).already, 'set');
+  const changed = list.map((x, i) => (i === 0 ? { ...x, condition: 'half converted' } : x));
+  assert.equal((await s.post(p, '/purposes', { purposes: changed })).already, undefined);
+  await refused(() => s.post(p, '/purposes', { purposes: [{ kind: 'ordinary', notices: true }] }), 400);
 });

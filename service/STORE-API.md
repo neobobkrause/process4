@@ -27,7 +27,7 @@ Row forms are `src/store/rows.mjs`'s: a uses row `{ key, n, part, provider, item
 | `/flaw` | `{ module, words }` | `{ id }` | module and words | §2 flaws |
 | `/flaw/aside` | `{ id }` | `{ id, state: 'aside' }` | aside | R7 |
 | `/question/settle` | `{ module }` | `{ fails: 0 }` | count none | §2 modules, R7 |
-| `/purposes` | `{ purposes: [{ kind, focus?, notices }] }` | `{ current, full_round?, told? }` | equal list | §2 purposes, §3 A full round. First becomes current. `focus`: `{ work?: [conversion, requirement, flaw, notice], n?, modules? }`. |
+| `/purposes` | `{ purposes: [{ name, kind, focus?, condition?, notices }] }` (condition: the ending condition in words, R4) | `{ current, full_round?, told? }` | equal list | §2 purposes, §3 A full round. First becomes current. `focus`: `{ work?: [conversion, requirement, flaw, notice], n?, modules? }`. |
 | `/purposes/advance` | `{ leaves: place }` | `{ left, current, full_round?, told? }` | that purpose not current: `already: 'left'` | §3 A full round; past the last, the default purpose (all work, sends notices) |
 | `/stop` | `{ stopped, words }` | `{ stop }` | equal | R26 |
 | `/stop/scheduled` | `{ at: 'round' \| 'purpose' \| null, words }` | `{ scheduled }` | equal | R27 |
@@ -45,7 +45,7 @@ Row forms are `src/store/rows.mjs`'s: a uses row `{ key, n, part, provider, item
 | `/write-pool/reserve` | `{ role: 'arch', count }` | `{ reserve }` | equal | R38 |
 | `/fill/rows` | `{ module, line?, uses: { put }, interface: { put } }` | `{ written }` | equal rows write nothing | §6 step 3. Current rows before a job's line. 409 once filled. |
 | `/rows` | `{ module, line?, uses: { put, del: [key] }, interface: { put, del: [{ item, part }] } }` | `{ module, line, written }` | equal rows write nothing: `written: 0, already: 'equal'` | §3 "A version move that changes how the tool reads code": a module's current rows (`line` '') or an open job's branch rows (`line` = its pr) read again, as changes against GET /rows. Changes no commit, count, notice or other row. 404 for a module not in the list or a line that is not its open job's. |
-| `/fill` | `{ commit, modules, merges?, merges_count?, jobs?, requirements?, flaws?, records?, sessions?, round?, purposes?, current?, stop?, scheduled?, slots? }` | `{ filled, modules, merges, full_round?, told? }` | — | §6 step 3; 409 for a store not empty. Sets the rows' commit last. Begins the full round if the purpose entered sends notices. |
+| `/fill` | `{ commit, modules, merges?, merges_count?, jobs?, requirements?, flaws?, records?, sessions?, round?, purposes? (as /purposes), current?, stop?, scheduled?, slots? }` | `{ filled, modules, merges, full_round?, told? }` | — | §6 step 3; 409 for a store not empty. Sets the rows' commit last. Begins the full round if the purpose entered sends notices. |
 
 ## Reads (GET), calculated from the rows, storing nothing
 
@@ -53,7 +53,7 @@ Row forms are `src/store/rows.mjs`'s: a uses row `{ key, n, part, provider, item
 |---|---|---|---|
 | `/module` | `name` | `{ name, place, state, converted, fails, question, frozen, requirements, flaws, notices, held, job, work_for }` | R2 (a module's state) |
 | `/modules` | — | `{ modules: [as /module] }` | R2 |
-| `/plan` | — | `{ stopped, purpose, round, frontier, slots, hand_out: [module], check: [module], waiting: [...] }` | R2, 3, 5, 8, 9, 26; §3 Hand-out, Told |
+| `/plan` | — | `{ stopped, purpose, round, frontier, slots, hand_out: [module], at_once: [module], check: [module], waiting: [...] }` | R2, 3, 5, 8, 9, 26; §3 Hand-out, Told. `at_once` (R9's second sentence, as today's round.mjs chooseNext): told modules with a job's work, no open job, not frozen or held, earlier than the latest running (open, not blocked) job, not already in `hand_out`; they start above the slot number and the 1.5 cap. `/job/open` checks no slot, so it takes them. |
 | `/slots` | — | `{ number, running, jobs_working, jobs_ready, jobs_blocked, walks, checks, in_use, free }` | R8 |
 | `/merge-check` | `pr` | `{ stop, notices, providers: [{ pr, module }], may }` | §3 Merge: the refusals (26, 19, 18) |
 | `/merge-order` | — | `{ ready: [{ pr, module, place, notices, waits, stop, may }] }` earliest first | R18, R20 |
@@ -61,9 +61,10 @@ Row forms are `src/store/rows.mjs`'s: a uses row `{ key, n, part, provider, item
 | `/preflight` | `pr` | `{ changes: [{ item, part, was, now }], told: [told.mjs rows], told_jobs }` | §3 Push (a warning; new items left out; modules not yet converted left out, as at the merge) |
 | `/owed` | — | `{ message, merge, questions, reports }` | §2 "what is owed" |
 | `/happened` | `module?` | `{ merges, flaws }`; with `module`: `{ state, merges, why: { converted, requirements, flaws, notices (each with its merge) } }` | R45, R22, R46 |
-| `/settings` | — | `{ stop, scheduled, slots, reserve, merges, commit, round, purposes, current }` | §2 settings, round, purposes |
+| `/settings` | — | `{ stop, scheduled, slots, reserve, merges, commit, round, purposes: [{ place, name, kind, focus, condition, notices, current }], current }` | §2 settings, round, purposes |
 | `/statuses` | — | `{ roles, slots, counts: { open_jobs, walk_sessions, check_sessions, ... } }` | what `tool/p4.mjs` liveFleet reads |
-| `/dashboard` | — | `{ running, stop, scheduled, tranche, round, purpose, frontier, slots, jobs, next, check, modules, roles }` | R42-44 |
+| `/dashboard` | — | `{ running, stop, scheduled, tranche, round, purpose, purposes, frontier, slots, jobs, next, check, modules, roles }` | R42-44 |
+| `/users` | `module` | `{ module, users: [{ module, items }] }` from current rows | R45 "what depends on what" |
 | `/rows` | `module, line?, after?` | `{ uses: [[key, digest]], interface: [[item, part, digest]], next }` | what a push or merge compares with (digest: `rows.mjs digest`; uses: `uses.mjs entryDigest`) |
 | `/uses` | `module, line?, after?` | `{ entries: [{ key, rows }], next }` as the line sees them | §3 Test: related tests from the branch rows |
 | `/records` | `key?`, `versions=on?` | key → data; one `{ key, data, seq }`; or `{ records: key → { data, seq } }` | §2 records |

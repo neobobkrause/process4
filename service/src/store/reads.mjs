@@ -2,7 +2,7 @@
 // Each a function (q, query) -> answer. Written against q(sql, ...params) -> rows.
 import { getSetting, refuse } from './schema.mjs';
 import { checkModule, directProviders, ifaceDiff, lookup, rowsOf } from './uses.mjs';
-import { frontier, modulesNow, purposeNow, roundNow, slots, stateOf, stopNow, stopStands } from './state.mjs';
+import { frontier, modulesNow, purposeNow, purposeOut, roundNow, slots, stateOf, stopNow, stopStands } from './state.mjs';
 import { told } from './told.mjs';
 
 const jobOut = (j) => j && ({
@@ -38,9 +38,16 @@ export function plan(q) {
   const stopped = stopStands(q);
   const waiting = mods.filter((m) => m.for && !m.job).map((m) => ({ module: m.name, place: m.place, for: m.for, frozen: m.frozen, held: m.held, question: m.question, work: { conversion: m.work.conversion, requirements: m.work.requirements, flaws: m.work.flaws.map((f) => f.id), notices: m.work.notices.length } }));
   const can = waiting.filter((w) => w.for === 'job' && !w.frozen && !w.held);
+  const handOut = stopped ? [] : can.slice(0, s.free).map((w) => w.module);
+  // requirement 9: a told module earlier than the latest running job starts at once, unless frozen; as today (tool/lib/round.mjs
+  // chooseNext), above the slot number and the 1.5 cap: a module with a notice waiting, no open job, earlier in the order than
+  // the latest running (open, not blocked) job's module. Here, one whose work is a job's (one whose only work is notices is a
+  // check session's, which starts in a free slot).
+  const latest = Math.max(-Infinity, ...mods.filter((m) => m.job && m.job.block == null).map((m) => m.place));
+  const atOnce = stopped ? [] : can.filter((w) => w.work.notices > 0 && w.place < latest && !handOut.includes(w.module)).map((w) => w.module);
   return {
     stopped, purpose: purposeNow(q), round: roundNow(q).number, frontier: frontier(q), slots: s,
-    hand_out: stopped ? [] : can.slice(0, s.free).map((w) => w.module),
+    hand_out: handOut, at_once: atOnce,
     check: stopped ? [] : waiting.filter((w) => w.for === 'check' && !w.held).map((w) => w.module),
     waiting,
   };
@@ -142,12 +149,15 @@ export function happened(q, { module: name } = {}) {
   };
 }
 
+// The ordered purposes, each with its name, kind, focus, ending condition, whether it sends notices and whether it is current.
+const purposesList = (q) => q('SELECT * FROM purposes ORDER BY place').map((p) => ({ ...purposeOut(p), current: !!p.current }));
+
 /** The settings, the round and the purposes: GET /settings. */
 export function settings(q) {
   return {
     stop: stopNow(q), scheduled: getSetting(q, 'scheduled', null), slots: slots(q).number, reserve: getSetting(q, 'reserve', 0),
     merges: getSetting(q, 'merges', 0), commit: getSetting(q, 'commit', null), round: roundNow(q),
-    purposes: q('SELECT place, kind, focus, notices, current FROM purposes ORDER BY place').map((p) => ({ place: p.place, kind: p.kind, focus: p.focus == null ? null : JSON.parse(p.focus), notices: !!p.notices, current: !!p.current })),
+    purposes: purposesList(q),
     current: purposeNow(q),
   };
 }
@@ -190,13 +200,27 @@ export function dashboard(q) {
   const mergedThisRound = r.number == null ? 0 : q('SELECT COUNT(*) AS n FROM merges WHERE round = ? AND pr IS NOT NULL', r.number)[0].n;
   return {
     now: new Date().toISOString(), running: !stop?.stopped, stop: stop?.stopped ? { words: stop.words, at: stop.at } : null,
-    scheduled: getSetting(q, 'scheduled', null), tranche: r.tranche, round: r.number, purpose: purposeNow(q), frontier: p.frontier,
+    scheduled: getSetting(q, 'scheduled', null), tranche: r.tranche, round: r.number, purpose: purposeNow(q), purposes: purposesList(q), frontier: p.frontier,
     slots: { number: s.number, in_use: s.in_use, free: s.free },
     jobs: { open: jobs.length, ready: s.jobs_ready, blocked: s.jobs_blocked, merged: mergedThisRound, window: 'round', list: jobs.map((j) => ({ pr: j.pr, module: j.module, kind: j.kind, ready: j.ready, block: j.block, run: j.run && { commit: j.run.commit, result: j.run.result } })) },
     next: p.hand_out, check: p.check,
     modules: { total: mods.length, settled: mods.filter((m) => stateOf(m) === 'settled').length, converted: mods.filter((m) => m.converted).length, with_notices: mods.filter((m) => m.notices.length).length },
     roles: rolesOf(q),
   };
+}
+
+/**
+ * What depends on a module (requirement 45, "what depends on what"): GET /users?module=. The modules whose current rows use
+ * it, each with the items they use, from the uses table's index on provider. Stores nothing.
+ */
+export function users(q, { module: m }) {
+  checkModule(m);
+  const by = new Map();
+  for (const r of q("SELECT DISTINCT module, item FROM uses WHERE provider = ? AND line = '' AND module <> ? ORDER BY module, item", m, m)) {
+    if (!by.has(r.module)) by.set(r.module, []);
+    if (r.item) by.get(r.module).push(r.item);
+  }
+  return { module: m, users: [...by].map(([module, items]) => ({ module, items })) };
 }
 
 /** A module's rows on a line, as keys and digests, for the sender to compare with: GET /rows?module=&line=&after=. */

@@ -9,13 +9,16 @@ const WORK = ['conversion', 'requirement', 'flaw', 'notice'];
 export const SLOTS = 8;
 
 /**
- * The current purpose: { place, kind, focus, notices } of the row marked current; where none is marked (no list, or the list
+ * The current purpose: { place, name, kind, focus, condition, notices } of the row marked current; where none is marked (no list, or the list
  * is done) the default purpose (requirement 4), which allows all work and sends notices.
  */
+/** A purposes row as read: { place, name, kind, focus, condition, notices }. */
+export const purposeOut = (r) => ({ place: r.place, name: r.name, kind: r.kind, focus: r.focus == null ? null : JSON.parse(r.focus), condition: r.condition ?? null, notices: !!r.notices });
+
 export function purposeNow(q) {
-  const r = q('SELECT place, kind, focus, notices FROM purposes WHERE current = 1')[0];
-  if (!r) return { place: null, kind: 'default', focus: null, notices: true };
-  return { place: r.place, kind: r.kind, focus: r.focus == null ? null : JSON.parse(r.focus), notices: !!r.notices };
+  const r = q('SELECT place, name, kind, focus, condition, notices FROM purposes WHERE current = 1')[0];
+  if (!r) return { place: null, name: null, kind: 'default', focus: null, condition: null, notices: true };
+  return purposeOut(r);
 }
 
 /**
