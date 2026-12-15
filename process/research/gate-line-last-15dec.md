@@ -54,6 +54,11 @@ change to the design, the build texts or the starting texts needs his marked wor
 work that that is done during step 4 is just experimenting with proposed changes. It's not real work, nor are the
 porposed changes actual changes."
 
+On the final plan, where PROCESS had said that correcting the opening section of the file of approved changes waits
+for a clause in his approvals, and that a literal reading of them could refuse a draft: "I'm not sure what this small
+point is all about. A pull can be discarded as easily as it can be merged. So opening a pull and adding a proposed line
+- that can only really be added with my approval is not making a change without my approval."
+
 ## The change, as it now stands
 
 Before anything formal, a possible change begins as an informal conversation. He may be wrong that it is needed; nothing
@@ -105,7 +110,7 @@ The sequence is stated once, in a new section of the design (part 6, section 9);
   process change on his line (section 9)", where it said "on the owner's marked decision".
 - `starting_texts/process.md`: rule 3 points to the sequence instead of repeating it, keeping what PROCESS must do (record
   research first; nothing built or audited until he has agreed informally and said the weight; his line last, only by
-  his approval in the dialog, his decision; merge only where the required run finds it), and says that talk needs no
+  his approval in the dialog, his decision; merge only where the required run finds the line), and says that talk needs no
   page entry; the reading instruction names section 9 with section 7. To make room, "finds that line" becomes
   "finds the line" and "the governing-document map (`p4 doc home`)" becomes "`p4 doc home`". The file does not grow (6,843
   to 6,840 bytes; ten rules).
@@ -121,14 +126,13 @@ No governed home grows; the new section is a new home, which the discipline gate
 ## What is not in this pull request
 
 - The opening section of `process/approved-changes.md`, which defines the form of a line, must say the new form. That
-  file's opening is not PROCESS's to correct as his approvals stand (they let it only create the file and add a line),
-  so the correction waits until they allow it; the wording is drafted for him separately.
+  file's opening is corrected after this one merges, by an edit he allows in the dialog, in a pull request of its own:
+  by his words above, an edit that can only be added with his approval is not a change made without it.
 - The decision record's entry, which PROCESS writes.
 - His approvals (`CLAUDE.md`), which only he merges. They forbid changing the design, the build texts or the starting
   texts "except to carry out a change I chose by my marked decision at PROCESS". By his words above, the work of step 4
   is experiment with proposed changes and not a change to those files; they are changed when the change merges, on his
-  line, which his approvals name as his decision on it. One gap stays for him: his approvals let PROCESS create the file
-  of approved changes and add a line to it, not correct its opening section; that wording is drafted for him separately.
+  line, which his approvals name as his decision on it.
 
 ## What does not change
 
