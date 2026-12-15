@@ -40,3 +40,15 @@ removal new 2 and texts new 1 (his instruction on the bucket now begins his mess
 
 A finding counts against the merge only where it (a) loses work, (b) tells the wrong modules, (c) lets untested code
 merge, or (d) weakens a control of the owner's. Anything else is fixed in passing or stated once in the final plan.
+
+## Round 7's answers and what PROCESS #96 did with them (15 December 2026)
+
+Two auditors of the code changed since 96e21bc (`round-7-store.json`, `round-7-tool.json`); the texts read by PROCESS
+itself against the code. Every round 6 finding is closed, save the one stated below.
+
+- Store, new (the owner's control): a scheduled stop he cancels before the fill was put back by the fill's file. FIXED
+  in the same pass (11cf8d9): the cancel is kept until the fill, which then enters none; tested on workerd.
+- Tool, jobs new 7's remainder (small, none of the four): `round open --tranche` run again on a tranche that is open
+  sets its round back to 1 and empties its walks. NOT changed: the store's round row does not tell an open tranche from
+  an ended one of the same name, and telling them apart would add a stored fact. Stated once in the final plan.
+- No further round. Suites at the final head: fast 607, notice proof 11, store 111.
