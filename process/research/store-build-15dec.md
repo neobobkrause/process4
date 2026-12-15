@@ -237,3 +237,16 @@ stands a second `test` at that commit runs nothing and `ready` refuses on a fail
 deleted when the pull request merges; where the pull request is closed unmerged the row stays, so a reopen finds the fail,
 and it is deleted when the tranche ends, with the tranche's merge and flaw rows. His answer, typed in PROCESS #95's
 session, 15 December 2026, exactly: "C: build as you're now recommending". Nothing is open with him.
+
+## His words on how the audits are run (15 December 2026, typed in PROCESS #95's session, unmarked, exactly)
+
+"It's my sense these audits you're doing are finding issues, but simply creating a list of issues that remain open - which is causing a never ending series of audits. During an audit more effort needs to go into not just identifying issues and packaging them as questions that I need to be aware of and decide on. You know perfectly well that you have far more context for answering these questions that I do. The current process is needlessly burning time and tokens. You need to deliver load-bearing product - but you need to do so more efficiently than you have been.
+
+Yes, I'll start the next PROCESS after you add this sense of urgency into your handoff."
+
+PROCESS #95's reading of it, for its successor (PROCESS's words, not his): the aim is a load-bearing build delivered, not
+an empty list. PROCESS decides the technical questions itself and tells him what it decided; it brings him only a real
+trade-off of his (his controls, what a product's sessions may do, cost at real size, a change to what he decided). An
+audit round ends in fixes made, not in a list for him; a finding that does not lose work, tell the wrong modules, let
+untested code merge or weaken a control of his is fixed in passing or stated once in the final plan, and does not by itself
+call for another round. Six rounds, about 25 workers and some 28 questions put to him in one day is what he is describing.
