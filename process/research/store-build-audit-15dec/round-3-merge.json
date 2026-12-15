@@ -1,0 +1,136 @@
+{
+  "part": "merge",
+  "earlier": [
+    {
+      "e": "E5",
+      "open": true,
+      "why": "Ruled OWNER, not answered. tool/lib/notice/notice.mjs:116 SAME_ASK_MAX and :169-172 still take a part larger than about a megabyte as changed without asking the checker (\"the conservative answer\"): telling to be safe."
+    },
+    {
+      "e": "E6",
+      "open": true,
+      "why": "Ruled OWNER, not answered. tool/lib/build/merge.mjs:204-210 heldBy and :269-271 still refuse (hold) a pull request named in a held-merge note; build-merge.test.mjs:133 asserts it. Design section 3 \"Merge\": \"These are the document's own refusals; the tool adds none\"."
+    },
+    {
+      "e": "E20",
+      "open": true,
+      "why": "Same as E6 (removal part): merge.mjs:204-210, 269-271 unchanged; ruled STANDS/OWNER, his answer not recorded."
+    },
+    {
+      "e": "E7",
+      "open": true,
+      "why": "Ruled OWNER, not answered. Fill step 4 (old store deleted whole) still not built: tool/lib/build/fill.mjs:25-28 and 258-260 print \"step 4 ... is not done by the tool: see PROCESS\". Same for E3, E18, E25 as they concern fill.mjs."
+    },
+    {
+      "e": "E8",
+      "open": true,
+      "why": "Partly fixed: ifaceDiffOf (service/src/store/uses.mjs:188-205) no longer shows a new item, a new optional member, or an item row differing only in its members. Still shown as a change that \"would tell\" every user of the item: a widening or addition inside a part's form (optional parameter added, members added to what is handed back, an added overload, a list gaining a name), a description (a part stated where it was any value), and a change only inside kinds changed member by member (the item's own row differs; the merge tells callers nothing, part \"inside\"). The design allows the warning only to \"name a change that is only a different way of writing the same thing\" (design-iteration-3 section 3, Push); requirement 24 \"an addition ... tell[s] no one\". PROCESS's ruling that the design allows \"a widening\" is not what the sentence says. tool/test/notice-proof.test.mjs:65-83 enshrines 17 such changes (P07 accept-optional 3, P10 answer-gains-field 7, P11, P22a, P25, A12, X01, X05, X07, Y03, Z07, Z14, V01, V13 11, V14 overload-added, W14; P13 is the only pure \"written differently\" one)."
+    },
+    {
+      "e": "E9",
+      "open": false,
+      "why": "merge.mjs:291-306 now waits by reading the pull request's mergeable_state every 30 s (getPR only; no check run or workflow run read: build-merge.test.mjs:148-171 makes checkRuns/runsForHead throw) and asks GitHub once more, or fails after ten minutes; process/decisions/job-commands.md \"Built:\" paragraph is back as on main and the new point 3 describes the code. Residue listed as new (a failed run keeps \"blocked\")."
+    },
+    {
+      "e": "E63",
+      "open": false,
+      "why": "git diff origin/main c4855b19 -- process/decisions/job-commands.md: the dated \"Built: ... waits for it to end (up to ten minutes, saying so) and asks once more\" paragraph is unchanged from main; only rule points 1-3 changed, and point 3 matches merge.mjs."
+    },
+    {
+      "e": "E22",
+      "open": false,
+      "why": "tool/test/what-changed.test.mjs:2 now says \"accepting more is an addition, which tells no one\"; the restored errors/channels/arguments/constant test is present; pace.test.mjs and p4.test.mjs no longer import readRecords/writeRecord/git/readFileSync."
+    },
+    {
+      "e": "E23",
+      "open": true,
+      "why": "For my files: printHappened's `round` option (tool/lib/build/merge.mjs:96-98) still has no caller (grep: only merge.mjs:137 and :175, neither passes round), yet its comment (merge.mjs:91-95) says it prints \"the round's account\" (requirement 46), which views.mjs:155-162 does. R17 has still no test (not my files)."
+    },
+    {
+      "e": "E12",
+      "open": true,
+      "why": "Ruled OWNER (41), not answered. For my file: tool/lib/build/tranche.mjs drop() (lines 104-188) still pushes a branch and opens its pull request (createPR, line 168) with no stop check, while trancheOpen checks it (line 50). Requirement 26: \"While your stop stands, nothing is handed out, opened or merged.\""
+    },
+    {
+      "e": "E40",
+      "open": false,
+      "why": "told.mjs:66-74 now tells part \"module\" rows only for items not marked asksLess; mergeread.mjs:98 marks an item whose every change is compareItem's \"no longer takes a member\". Tested on paper (take({cents,note})->take({cents}) no place told; a dropped member with a narrowed other member: \"cannot stand in\", told; two items, one only dropping a member, one narrowed: told, text names only the narrowed one) and by told.test.mjs:231-244 and the workerd test :275-296 (real /merge). Edge cases listed as new."
+    },
+    {
+      "e": "E41",
+      "open": false,
+      "why": "told.mjs:83-93: a reader of the copy is told only where reaches(user, copy, part), part being the original's part where the whole item was copied, else the copy as a whole. Paper: change to Amount.note, reader of Price.cents not told; change to .cents, told as \"Price .cents\"; required member added (+x), reader of .cents not told. told.test.mjs:221-230 and workerd test :290-294 exercise the real step."
+    },
+    {
+      "e": "E42",
+      "open": true,
+      "why": "Ruled OWNER as a small stated departure, not answered: expected.json still records P01 door told \"bookings module: PRICE_PER_SEAT_NIGHT: hands back differently: 1500 -> 1800\" (constant with no stated type, value change only)."
+    },
+    {
+      "e": "E43",
+      "open": true,
+      "why": "The two silent losses named are now refused (merge.mjs:218-248, tests build-merge 11, 12). Still open: (1) --meaning is not limited to ARCH's own pull request: on a job's it is added to the job's declaration (merge.mjs:317-320); (2) on a job's pull request that changes a second module, a meaning for that module's item passes the check (mods.some, merge.mjs:245-246) but is attributed to the job's module (mergeread.mjs:171-173; notice.mjs:434-442 pushes an item of that name for the job's module) and told to no one, silently; (3) where GitHub merged but the recording failed and any later command records the merge first, whatMerged finds no meaning for a non-job pull request (merge.mjs:39-51), and the failure message does not say the meaning was not told."
+    },
+    {
+      "e": "E44",
+      "open": true,
+      "why": "Partly fixed: the merge's, push's and fill's reading pass a reader that reads no uses file (mergeread.mjs:53-55; test mergeread.test.mjs:278-287). But usesfile.mjs:91-99 authoredCopies still falls back to the copies of a uses file left in the product, \"so nothing is lost before a copies file is made\", and declaredUses (usesfile.mjs:213-220) still reads it; `p4 check` and `p4 uses` pass folderReader (tool/lib/build/code.mjs:97, 161), so what a job's check and uses show can take copies from a stale <module>.uses.json that the store's rows do not hold (requirement 36 \"GitHub holds none\")."
+    },
+    {
+      "e": "E45",
+      "open": false,
+      "why": "mergeread.mjs:100 carries c.why whole (\"meaning changed: <line>\"); whatMerged passes String(line); store partNotice writes the text uncut (service/src/store/merge.mjs:31); mergeread.test.mjs:270-276 checks a two-line meaning."
+    },
+    {
+      "e": "E52",
+      "open": false,
+      "why": "tool/lib/selftest.mjs:41 notice-proof pattern now matches service/src/store/(rows|told|uses|schema).mjs, tool/test/told-lookup.mjs, usesfiles.mjs, usesfile.mjs, config.mjs, util.mjs; every import of notice-replay.mjs is in it."
+    }
+  ],
+  "new": [
+    {
+      "text": "The preflight does not carry round 2's \"asks less\" rule: it builds its changed list with no asksLess mark (service/src/store/reads.mjs:106-110), so for a change that only drops a member from what an item takes, every place outside the standard naming the module and every order fault naming it are shown as \"would be told\", though the merge tells them nothing (told.mjs:70). It also always sends files: true (reads.mjs:109), so every place reading the module's files is shown as told even before the job has pushed or where its branch changed no file. Design section 3, Push: the preflight shows \"what a merge of this branch would change and whom it would tell; a warning, which may name a change that is only a different way of writing the same thing\". No test covers either.",
+      "severity": "small"
+    },
+    {
+      "text": "A place outside the standard and an order fault are still told where an item drops a member from what it takes and, besides, only adds to what it hands back (an addition, which is no change): mergeread.mjs:98 marks asksLess only where every word is \"no longer takes a member\", and compareItem (notice.mjs:256-257, 271) keeps the \"hands back differently\" word of the addition because isAddition looks at the whole item. Design part 2 section 7 point 3: \"unless it only asks less of what it took\". Telling more than the rule (requirement 23: \"never by telling more modules\"). Untested.",
+      "severity": "small"
+    },
+    {
+      "text": "A copy of a copy is told one level only: told.mjs:83-93 tells the readers of a kind relabelled from the changed item, but not the readers of a kind relabelled in turn from that copy (D reading C.X, C.X relabelled from B.Y, B.Y from A.Z: a change to A.Z tells B and C, not D, though D reads A.Z's values). Design part 2 section 7 point 2 (\"each module that holds a marked copy of a changed item, or reads a kind relabelled from one\") does not say whether a chain counts; untested either way. For PROCESS to state or the owner to judge.",
+      "severity": "small"
+    },
+    {
+      "text": "merge's wait treats \"blocked\" as \"still in progress\" (merge.mjs:185, 299-303): where the required run ends in a failure, GitHub keeps the pull request \"blocked\", so merge waits out the full ten minutes after the run has ended before failing. The decision (job-commands.md, 11 Dec) says merge \"waits for it to end ... and asks once more\". Other values: \"clean\", \"unstable\", \"has_hooks\" ask once more and merge; \"dirty\", \"behind\", \"draft\" ask once more and fail with GitHub's words; \"unknown\" and an absent state keep waiting; no check run is read.",
+      "severity": "small"
+    },
+    {
+      "text": "merge now rewrites the coordinator's standing-notes record after recording a job's merge (merge.mjs:146, 325 -> records.mjs:170-187 endModuleFirst), and where the store refuses the write as made from an older copy (409) it reads again and writes again with no bound: a retry of a failure nobody measured, beside a stored version number the design does not name (E38). It is also a second write after the store's step, not in it, so a failure between them leaves the ended note standing (E35/E48 remain possible). Tested only as a race simulation (build-merge.test.mjs \"a write from a copy that moved on\").",
+      "severity": "small"
+    },
+    {
+      "text": "The notice proof states it replays who is told \"as the store's merge step works them out\" (notice-proof.test.mjs:1-6; notice-replay.mjs:3-8), but it runs told() alone: it applies none of the step's filters (a module not yet converted told of nothing, a whole-module notice for a module whose files changed, the merging job's own module skipped; service/src/store/merge.mjs:98-107). On a product the entry calls \"unconverted\" the real step would tell none of its 235. A text that states something the code does not do; the totals (235/142/19) describe told() only.",
+      "severity": "small"
+    }
+  ],
+  "checked": [
+    "expected.json against main: needs identical in all 150 changes; refuses identical; told differs in 102; recomputed totals needed 112, told 235, toldWithoutNeed 142, neededAndMissed 19 equal the recorded totals; the 4 new misses (P16 front, Z15 reports: a type error in code; X01 billing, Z07 front: an addition) each have a changed_on_purpose reason under requirement 24. Round 2 did not change expected.json.",
+    "node --test test/notice-proof.test.mjs: 11/11 pass (61 s). node --test told, mergeread, build-merge: 55/55 pass.",
+    "told.mjs on paper: files alone tell only part \"files\" rows, never \"module\" rows; a change only asking less tells no \"module\" row; a removed item, a named/declared meaning and an \"inside\" change tell \"module\" rows; an item recorded the same tells no one; a required member added (+m) reaches whole-value uses, not readers of another member; a mock of one member is told only of that member; a module with both a plain use and a place naming the provider gets one row per part (item part, and \"module\"), as step 2's \"one notice row for each told module and part\".",
+    "An order fault, a place or a branch row of a module not yet converted: told of nothing (store merge.mjs:100-103 known(); preflight reads.mjs:111-112 converted filter).",
+    "The merge's reading, push and fill read no uses file from the product (mergeread.mjs NO_USES_FILE); copies files (hand-written, GitHub) are still read, as the design allows.",
+    "The meaning line is carried whole into the notice text.",
+    "merge --meaning refuses before merging: into main (tranche), into another base, merge already recorded (holds(after, at) is \"at is newer or equal\": correct), item not offered by a changed module.",
+    "merge refusals read: the stop for any pull request, notices waiting, open provider jobs (blocked ones now excluded by the store, reads.mjs:63-66), plus the held-merge note (E6). The refusals are read again right before GitHub is asked (before callback).",
+    "github.mjs: only fileAt and allPRs removed; every remaining call has a caller; nothing new.",
+    "tranche.mjs and fill.mjs were not changed by round 2; drop/open/rows reread read as before.",
+    "selftest closure now covers every file the proof imports."
+  ],
+  "not_checked": [
+    "E10, E11, E15, E16 (the required check and verdict that merge relies on for the pass): jobs part.",
+    "E33, E35, E36, E37, E48 store-side fixes (merge-check blocked filter seen only in passing; module-first note revival only from merge.mjs's side).",
+    "The whole of refs.mjs, means.mjs, canon.mjs and check.mjs beyond what told/asksLess/preflight rely on; whether the S4 relabel reader finds every copy.",
+    "build-tranche*, build-fill*, related.test.mjs and what-changed.test.mjs were not run (only read in part).",
+    "Requirement 38's one-merge-a-minute wait in merge (carried from main) not weighed against GitHub's published limits."
+  ]
+}

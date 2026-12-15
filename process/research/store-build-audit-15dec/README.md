@@ -12,3 +12,6 @@ PROCESS #94's working record, copied from its scratchpad so that a successor has
 
 The audit record itself is the comment on pull request 880 (`p4 audit record 880 --from <file>`), rewritten for each
 audited head. What is with the owner, not yet answered, is listed in `../store-build-15dec.md`.
+- `round-3-open.txt`: the 82 open after round 3 (31 earlier with round 3's reason, then the 51 new, N1 to N51).
+  `round-3-<part>.json`: each auditor's full answer. `round-3-rulings.md`: PROCESS #94's provisional rulings, not
+  yet carried out, and the two new questions for the owner.
