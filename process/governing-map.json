@@ -3695,7 +3695,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7656,
+      "bytes": 7567,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -3733,7 +3733,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7185,
+      "bytes": 7131,
       "header": {
         "lines": 32,
         "last": "Rules"

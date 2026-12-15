@@ -51,9 +51,13 @@ test where one exists.
   data).
 
 ## Area 5 — Control panel (configure, not just monitor)
-- R5.1 Run-status control: halt and resume, and the scheduled stop at a round's or a purpose's end. The panel's controls
-  are unchanged (panel.test, panel-oneclick.test); the scheduled stop is armed by `round open` and `plan advance` on the store:
-  **built on the branch of 15 December**; tested by tool/test/build-controls.test.mjs and build-records.test.mjs; not run on a product.
+- R5.1 Run-status control: halt and resume, and the scheduled stop at a round's end (the owner's "Decision: B now, then a
+  true one-click switch as part of the configure-half design", 2 Dec) or at the end of a named purpose ("Decision: add
+  stop-at-end-of-purpose", 3 Dec), one-click on his own page ("Decision: B, authenticate", 3 Dec; "Decision: yes", 3 Dec),
+  waking the coordinator at once ("Decision: build the instant-wake (sendToClaude) fix", 3 Dec). The panel's controls are
+  unchanged (panel.test, panel-oneclick.test); the scheduled stop is armed by `round open` and, for the purpose named, by
+  `plan advance`, on the store: **built on the branch of 15 December**; tested by tool/test/build-controls.test.mjs, build-records.test.mjs and
+  service/test/store-rulings.test.mjs ("audit 92"); not run on a product.
 - R5.2 Purpose/focus management. **MET** — a dedicated **Purpose plan** card (separate from the per-round stop, since a purpose is
   a phase, not a round) shows the current purpose and the queued-next ones with reorder arrows, a **"+ Add a purpose"** control and
   click-a-card-to-revise. Add and revise take the owner's **intent** in plain words and send it (one-click authenticated, or
@@ -104,9 +108,10 @@ test where one exists.
 ## Area 8 — Product test-efficiency (the refactoring-round benefits)
 - R8.1 All tests in the tested modules run. **MET** (scope; tested).
 - R8.2 Only tests related to the last changes run: a told job's and a check session's related tests are found from the
-  branch uses rows and the notice rows; where the reader cannot follow a call, by the import graph, never the whole module.
+  branch uses rows and the notice rows; where the reader cannot follow a call, by the import graph; for a told module with no uses rows at all, its whole tests.
   **built on the branch of 15 December**; tested by tool/test/build-jobs.test.mjs, build-check.test.mjs and tool/test/whole-run.test.mjs
-  ("R25" steps) and build-check.test.mjs ("audit 76") on small products; not run on a product. Picking the related tests is not proven at a real size.
+  ("R25" steps), build-check.test.mjs ("audit 76") and build-jobs.test.mjs ("a told module with no uses rows") on small
+  products; not run on a product. Picking the related tests is not proven at a real size.
 - R8.3 A passed test is not re-run: a pass deletes the notice rows it covered; a push that changes only the process version
   carries the pass. **built on the branch of 15 December**; tested by tool/test/build-jobs.test.mjs; not run on a product.
 - R8.4 Jobs merge in an order that minimizes retesting: ready jobs earliest in the order first, and a merge held while a job
@@ -120,16 +125,20 @@ test where one exists.
   by its title); not run on a product.
 
 ## Area 10 — One plan, read from the store
-- R10.1 Every read has a reader and every row a deleter (the design of 14 December, section 2). **built on the branch of 15 December**; not verified as a
-  whole.
+- R10.1 Every read has a reader and every row a deleter (the design of 14 December, section 2); one picker, nothing
+  selecting work by events (the owner's "Decision: Reuse the proven picker over the store records", 3 Dec, its substance
+  carried by the store's plan). **built on the branch of 15 December**; not verified as a whole.
 - R10.2 One plan: `next-job` reads the store's plan alone, the scope and the current purpose within it. **built on the branch of 15 December**; tested by
   tool/test/build-handout.test.mjs; not run on a product.
 
 ## Area 11 — Requirement-encoding test coverage
 - R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — the tool's fast suite (among it
   tool/test/whole-run.test.mjs: one product through three tranches and a second product's fill, through the real commands),
-  the notice proof and the store's suite (service/test/store-*.test.mjs, store-rulings.test.mjs among them) name the
-  requirement or the audit item each encodes, on workerd through Miniflare and real git; no test has run on a product. Missing: the configure-half client JS (needs a DOM),
+  the notice proof and the store's suite (service/test/store-*.test.mjs, store-rulings.test.mjs and store-rulings-2.test.mjs
+  among them) name the requirement or the audit item each encodes, on workerd through Miniflare and real git: at the fixers'
+  last runs the tool's fast suite 568 tests, the notice proof 11, the store 90, all passing; Process4's own-repository
+  commands by tool/test/own-commands.test.mjs. Requirements 30, 39 and 40 cannot be tested here; 17 (only ARCH merges) is
+  held by the texts. No test has run on a product. Missing: the configure-half client JS (needs a DOM),
   the retest-order measure.
 
 ## The move to the new store (R2.1, R3.1, R6.3, R9.1)

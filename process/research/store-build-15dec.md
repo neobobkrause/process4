@@ -25,8 +25,8 @@ you're about to build. Iterate over the audit results until you have a load-bear
 
 ## The description PROCESS gave him
 
-Of his words above, "This is what you're going to build, correct?" was answered yes by PROCESS, and his words on the
-weight followed; the bullets beyond what is built (the first) are PROCESS's plan, which he did not answer point by point.
+All the bullets below are PROCESS's words: the first is PROCESS's answer to his question "This is what you're going to
+build, correct?", the rest PROCESS's plan. He did not answer them point by point; his words on the weight followed.
 
 - What is built is his build management design: the reference document as it stands, with the third iteration.
   Exactly that and nothing else. Where the build meets something the design did not foresee, it comes to him.
@@ -70,3 +70,10 @@ build (audit: yes), repeated until the build holds and every test passes.
   - His hold on a named merge (the `held-merge` note), kept as on main.
   - The panel's lapse tile (his decision of 4 December on its count), gone from the built dashboard.
   - Who fills a new product's store, given his decision that the bring-up step is ROOT's.
+  - What his stop holds: on main, a job's opening and merge, administrative merges still landing; in the design of 14
+    December, every pull request.
+- Small stated departures PROCESS will put to him with the final plan: an older merge resent after its rows are deleted is
+  refused, not answered; the records keep a version and refuse a write from an older copy; a constant with no stated type
+  tells when its value changes (as on main); the platform's per-request logs are kept (as on main); the workflow file's
+  comment on the suites is out of date (the file is not changed); the on-demand comparison of the store with GitHub is gone
+  with what it compared; walks stay on GitHub as they are.
