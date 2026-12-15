@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { relatedList } from '../lib/notice/related.mjs';
-import { block } from '../lib/github.mjs';
 import { git } from '../lib/util.mjs';
-import { commit, config, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
+import { commit, config, makeRepo } from './helpers.mjs';
 
 // A made-up told module, orders, which uses dates.
 const entry = (name, uses = []) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`], uses });
@@ -154,4 +152,13 @@ test('step 2: a test file with an import the reader cannot resolve is related', 
     'test/orders/later.test.mjs': ['lost the thread, step 2: an import the reader cannot resolve: import() of a computed name at test/orders/later.test.mjs:2'],
     'test/orders/odd.test.mjs': ['lost the thread, step 2: an import the reader cannot resolve: ./nowhere.mjs at test/orders/odd.test.mjs:1'],
   });
+});
+
+test('design part 2 §7 (a told job runs "each [test file] ... holding a place the notice names"): a notice of a module named by a place outside the standard or an order fault relates the tests that reach those places, not the whole module', () => {
+  const { root, base } = merged({ 'src/orders/x.mjs': 'export const x = 1;\n' });
+  const withPlaces = { ...usesFile(), outside: [{ rule: 'S4', file: 'src/orders/sum.mjs', side: 'code', line: 3, mayRefer: ['dates'], waitsOn: 'x', tests: [] }], orderFaults: [{ provider: 'dates', item: 'later', file: 'src/orders/apply.mjs', side: 'code', line: 7, in: 'half' }] };
+  commit(root, { 'process/modules/orders.uses.json': withPlaces });
+  const r = list(root, base, [{ module: 'dates', item: '', places: [] }]);
+  assert.deepEqual(Object.keys(files(r)).sort(), ['test/orders/apply.test.mjs', 'test/orders/bill.test.mjs']);
+  assert.equal(r.whole, false);
 });

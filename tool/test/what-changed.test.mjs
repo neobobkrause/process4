@@ -93,6 +93,27 @@ test('a type written differently that the checker can tell apart is a change', (
   for (const [b, a, want] of cases) assert.deepEqual(changes(b, a), want, a);
 });
 
+test('24 (audit 69): only a stated type or a bound tells: errors, channels, arguments written into and a constant\'s value tell no one', () => {
+  const p = (body, ret = 'number', bound = '0 to 9', limit = 5) => `/** @type {number} */\nexport const LIMIT = ${limit};
+/**
+ * @param {{n: number}} box
+ * @returns {${ret}}
+ * @bound the answer: ${bound}
+ */
+export function f(box) { ${body} return /** @type {any} */ (box.n); }
+`;
+  // each of these is worked out and listed, and tells no one
+  assert.deepEqual(changes(p(''), p("if (box.n < 0) throw new RangeError('n');")), []);
+  assert.deepEqual(changes(p(''), p("console.error('f');")), []);
+  assert.deepEqual(changes(p(''), p('box.n += 1;')), []);
+  assert.deepEqual(changes(p(''), p('', 'number', '0 to 9', 6)), []);
+  assert.deepEqual(worked(p(''), p("if (box.n < 0) throw new RangeError('n'); console.error('f'); box.n += 1;")),
+    ['f: errors that can leave it', 'f: arguments written into', 'f: channels, settings and files']);
+  // a changed stated type and a changed bound tell
+  assert.deepEqual(changes(p(''), p('', 'string')), ['f: hands back differently']);
+  assert.deepEqual(changes(p(''), p('', 'number', '0 to 8')), ['f: bound changed']);
+});
+
 test('errors that can leave an item: one raised inside a try whose catch never names it is caught', () => {
   const p = (extra) => `/** @param {string} s @returns {number} */
 function parse(s) { if (!s) throw new TypeError('empty');${extra} return s.length; }

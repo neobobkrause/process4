@@ -12,8 +12,8 @@ import { pushHead } from '../branch.mjs';
 import { askRun, writeVerdict } from './verdict.mjs';
 import { relatedCmd, testCmd, testArgs } from './jobtest.mjs';
 import {
-  JOB, WORKING, advanceOntoBase, bringToolCommitsIn, isWholeRow, jobRow, jobText, moduleOfBranch, noticeLine,
-  ownScope, paceFor, prNamed, pushPace, pushRows, roleOf, rowKey, short, tipOf, versionOnly, warnUncommitted,
+  JOB, WORKING, advanceOntoBase, isWholeRow, jobRow, jobText, moduleOfBranch, noticeLine,
+  ownScope, paceFor, prNamed, pushRows, roleOf, rowKey, short, tipOf, versionOnly,
 } from './jobcommon.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,7 +69,7 @@ function kindNow(st, module) {
   return !other && (w ? w.notices : m.notices.length) ? 'told' : 'ordinary';
 }
 
-// The newest remote job branch of a module (commands.mjs newestJobBranch).
+// The newest remote job branch of a module.
 function newestJobBranch(ctx, module) {
   const refs = git(['ls-remote', '--heads', 'origin', 'refs/heads/job/*'], { cwd: ctx.root });
   const jobs = refs.split('\n').map((l) => l.split(/\s/)[1]?.replace('refs/heads/', '').match(JOB)).filter((m) => m && m[1] === module);
@@ -156,7 +156,7 @@ export function open(ctx, a) {
 
 // ---- push ----
 
-// The modules named by --blocked: repeated (--blocked a --blocked b) or with commas (a,b) (commands.mjs blockers).
+// The modules named by --blocked: repeated (--blocked a --blocked b) or with commas (a,b).
 function blockers(v) {
   const names = [].concat(v).filter((x) => typeof x === 'string').flatMap((x) => x.split(',')).map((x) => x.trim()).filter(Boolean);
   if (!names.length || [].concat(v).some((x) => x === true)) fail('say --blocked <module> "<why>"');
@@ -164,7 +164,7 @@ function blockers(v) {
   return [...new Set(names)];
 }
 
-// The words given with push's flags, each paired with its flag, in the order given (commands.mjs pushLines).
+// The words given with push's flags, each paired with its flag, in the order given.
 function pushLines(a, by, meanings, sames) {
   const order = a[ORDER];
   if (!order) {
@@ -202,8 +202,11 @@ function noticeNamed(v) {
  */
 function nothingToChange(ctx, st, n, job, why, upTo = null) {
   const mine = job.notices.filter((r) => upTo == null || r.count <= upTo);
-  const may = mine.filter((r) => !isWholeRow(r) && !r.failed);
-  for (const r of mine.filter((x) => !may.includes(x))) ctx.log(`not answered: ${noticeLine(r)}; it needs a run (p4 test)`);
+  // a row the job's own failed run covered has been tested: it is not answered this way (design "Told": a fail gives the change)
+  const tested = job.run && (job.run.result === 'fail' || job.run.result === 'provider') ? job.run.rows : [];
+  const covered = (r) => tested.some((x) => x.provider === r.provider && x.item === r.item && x.part === r.part && x.count === r.count);
+  const may = mine.filter((r) => !isWholeRow(r) && !r.failed && !covered(r));
+  for (const r of mine.filter((x) => !may.includes(x))) ctx.log(`not answered: ${noticeLine(r)}; ${covered(r) ? `the job's failed run at ${short(job.run.commit)} covered it: make the change and run p4 test` : 'it needs a run (p4 test)'}`);
   if (!may.length) return [];
   const r = st.post('/nothing', { pr: String(n), rows: may.map(rowKey) });
   ctx.log(`recorded for pull request ${n} that ${may.length} notice(s) need no change (${why})${r.already ? '; they were answered already' : `; ${r.deleted} deleted`}:`);
@@ -256,7 +259,9 @@ export function push(ctx, a) {
   const flags = by || a.unblocked !== undefined || items.length || sames.length || nothing !== undefined;
   const head = pushHead(ctx, name);
   if (!module) {
-    if (flags) fail(`${name} is not a job's branch: only a job records a block, a meaning or an answer`);
+    // ARCH's own work branch has no job row to hold a meaning: ARCH names it at the merge (arch.md rule 3)
+    if (items.length) fail(`${name} is not a job's branch: it has no job row to hold a meaning; name it at the merge: p4 merge <pr> --meaning <item> "<was; is now>"`);
+    if (flags) fail(`${name} is not a job's branch: only a job records a block or an answer`);
     return 0;
   }
   const pr = ctx.gh.prForBranch(ctx.slug, name);
@@ -299,9 +304,9 @@ export function push(ctx, a) {
 // ---- ready ----
 
 /**
- * The conversion's report, for ARCH (design section 2, "conversion reports"; POST /report): the places outside the standard
- * gone, by rule; the copies; the places still outside, with what each waits on; the time from the opening. Read from the
- * module's code at its base and its head (mergeread.mjs usesOf), as today's commands.mjs conversionReport reads it.
+ * The conversion's report, for ARCH (design section 2, "conversion reports": "what a conversion changed"; POST /report): the
+ * places outside the standard gone, by rule; the copies; the places still outside, with what each waits on. Read from the
+ * module's code at its base and its head (mergeread.mjs usesOf).
  */
 function conversionReport(ctx, st, pr, module) {
   const at = (sha) => {
@@ -314,13 +319,10 @@ function conversionReport(ctx, st, pr, module) {
   const was = count(base); const now = count(head);
   const converted = {};
   for (const [rule, k] of Object.entries(was)) if (k > (now[rule] ?? 0)) converted[rule] = k - (now[rule] ?? 0);
-  const mins = Math.max(0, Math.round((ctx.nowMs() - Date.parse(pr.created_at ?? new Date(ctx.nowMs()).toISOString())) / 60000));
   const data = {
     converted: base ? converted : 'unknown: the base could not be read',
     copies: (head?.copies ?? []).map((c) => `${c.file}${c.line ? `:${c.line}` : ''}${c.pointer ? ` ${c.pointer}` : ''} ${c.provider ? `${c.provider} ` : ''}${c.item ?? ''}`.trim()),
     waits: (head?.outside ?? []).map((o) => `${o.rule ?? '?'} ${o.file}:${o.line ?? ''}: ${o.waitsOn ?? 'nothing named'}`),
-    time: `${Math.floor(mins / 60)}h ${mins % 60}m`,
-    cost: 'unmeasured',
   };
   st.post('/report', { module, text: JSON.stringify(data, null, 2) });
   ctx.log(`the conversion's report is in the store for ARCH: ${Object.entries(converted).map(([r, k]) => `${r} ${k}`).join(', ') || 'no place converted'}; ${data.waits.length} place(s) still outside`);
@@ -328,9 +330,9 @@ function conversionReport(ctx, st, pr, module) {
 
 /**
  * ready [<pr>] [--branch <b>]: marks the pull request ready on GitHub. A job's: only where the store's last run is a pass at
- * the head, or where nothing needs a run (no running code under a module changed and no notice waits for the module), when the
- * verdict `none` is written for the head first; the store records it ready (POST /ready); a conversion's report goes to the
- * store. A pull request that is not a job's: where today's scope says no tests are needed (into main, a drop whose files are
+ * the head, or where nothing needs a run (no running code under a module changed and no notice waits for the module), when
+ * `none` is recorded on the job's row (POST /run) and the verdict the store then holds is written for the head; never where
+ * the store's run at the head is a fail. The store records it ready (POST /ready); a conversion's report goes to the store. A pull request that is not a job's: where today's scope says no tests are needed (into main, a drop whose files are
  * all main's, no file under a module, comments or layout alone), the verdict `none` is written for its head before it is
  * marked; otherwise its verdict is the one ARCH's p4 test writes.
  */
@@ -343,15 +345,22 @@ export function ready(ctx, n) {
   if (module) {
     const st = storeFor(ctx);
     const job = jobRow(st, n) || fail(`the store holds no open job of pull request ${n}: the job has ended`);
-    const stands = job.run?.commit === head && job.run.result === 'pass';
+    // a fail the store recorded at the head is never overwritten: the job makes the change and runs p4 test again (a new head)
+    const failed = (r) => r === 'fail' || r === 'provider';
+    const failSaid = (r) => `not marked ready: the store's run at the head ${short(head)} is a ${r === 'provider' ? 'fail traced to a provider' : 'fail'}; make the change, commit, and run p4 test again`;
+    if (job.run?.commit === head && failed(job.run.result)) fail(failSaid(job.run.result));
+    const stands = job.run?.commit === head && (job.run.result === 'pass' || job.run.result === 'none');
     if (!stands) {
-      const why = !job.run ? 'no run is recorded' : job.run.commit !== head ? `the last run is at ${short(job.run.commit)}, not the head ${short(head)}` : `the run at ${short(head)} is a ${job.run.result === 'provider' ? 'fail traced to a provider' : job.run.result}`;
+      const why = !job.run ? 'no run is recorded' : `the last run is at ${short(job.run.commit)}, not the head ${short(head)}`;
       if (job.notices.length) fail(`not marked ready: ${why}, and ${job.notices.length} notice(s) wait for ${module}; run p4 test`);
       const own = ownScope(ctx, { baseRef: pr.base.ref, branch: pr.head.ref, head });
       if (own.scope !== 'nothing') fail(`not marked ready: ${why}; run p4 test (scope ${own.scope}, because ${own.why})`);
+      // recorded on the job's row first (design section 5: the same command writes both); the verdict is what the store holds
+      const r = st.post('/run', { pr: String(n), commit: head, pass: true, none: true, rows: [] });
+      if (failed(r.result)) fail(failSaid(r.result));
       ctx.log(`no run needed: ${own.why}`);
-      writeVerdict(ctx, n, { commit: head, result: 'none' });
-    } else ctx.log(`pass recorded at ${short(head)}`);
+      writeVerdict(ctx, n, { commit: head, result: r.result });
+    } else ctx.log(`${job.run.result === 'none' ? 'no tests needed' : 'pass'} recorded at ${short(head)}`);
     if (pr.draft !== false) ctx.gh.markReady(ctx.slug, n);
     else if (!stands) askRun(ctx, n);
     const r = st.post('/ready', { pr: String(n), ready: true });
@@ -436,14 +445,15 @@ export function close(ctx, n, a = {}) {
 
 /**
  * failed-runs <pr>: the module's count of failed runs (requirement 7), from the store (GET /module): kept until its job
- * merges or ARCH settles the design question; a run traced to a provider is not counted. At the third, the line for ARCH.
+ * merges or ARCH settles the design question; a run traced to a provider is not counted. At the third the store has recorded
+ * the job blocked with the reason and freed its slot (design/04 l.41): the line for ARCH says so.
  */
 export function failedRuns(ctx, n) {
   const st = storeFor(ctx);
   const job = jobRow(st, n) || fail(`the store holds no open job of pull request ${n}`);
   const m = st.get('/module', { name: job.module });
   ctx.log(`${m.fails} failed test run(s) of ${job.module} counted since its last job merged (a run traced to a provider is not counted)${job.run ? `; the job's last run: ${job.run.result} at ${short(job.run.commit)}` : ''}`);
-  if (m.fails >= 3) ctx.log(`for ARCH: ${job.module} has failed three runs; record it blocked with the reason, free its slot, and take it as a design question`);
+  if (m.fails >= 3) ctx.log(`for ARCH: ${job.module} has failed three runs; the store records its job blocked${job.block ? ` (${job.block.words})` : ''}, its slot freed: take it as a design question, then question settle ${job.module} ends the block`);
   return 0;
 }
 

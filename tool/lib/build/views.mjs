@@ -1,12 +1,7 @@
 // What the roles and the owner read, on the product's store (the store and notice design of 14 December 2026,
 // process/research/to-the-rule-14dec/design-iteration-3.md, "the design": section 2, "Calculated when read"; requirements
 // 42-46 of process/build-management-design.md). Each answer is calculated by the store from its rows when asked and kept
-// nowhere; these commands reshape reads and bind nothing.
-//
-// Gone with the old store, no requirement and no table giving them a home: the anomaly counts and the `anomalies` command (the
-// old log's lapses: merged-not-archived, open-with-no-session, work outside the charter...), the `ledger` (stage times from
-// the log: times as order, removed by the design, section 7), the owner's latest words (no list of his words is kept: they
-// are in the decision record, section 6), and the panel's "feeds" (whether the old log's feeds had run).
+// nowhere; these commands reshape reads and bind nothing. The panel is given only what the store feeds.
 import { renderPanel } from '../panel.mjs';
 import { loadConfig } from '../config.mjs';
 import { storeFor, storeOf } from '../store.mjs';
@@ -18,8 +13,7 @@ const CONVERSION_KINDS = new Set(['conversions-only', 'first-n']);
 
 /**
  * The panel's data (tool/lib/panel.mjs renderPanel) from the store's reads: GET /dashboard, /settings (the purposes, the
- * scheduled stop), /merge-order (what holds each ready job). What the new store does not hold is left empty: the anomaly
- * counts, the latest words and the feeds.
+ * scheduled stop), /merge-order (what holds each ready job).
  */
 export function panelData(st) {
   const d = st.get('/dashboard');
@@ -39,17 +33,15 @@ export function panelData(st) {
       now: d.now, running: d.running, stop: d.stop, tranche: d.tranche, round: d.round, slots: d.slots,
       jobs: {
         open: d.jobs.open, ready: d.jobs.ready - waiting.length, waiting: waiting.length, blocked: d.jobs.blocked,
-        merged: d.jobs.merged, closed: 0, window: 'round', next: d.next[0] ?? null,
+        merged: d.jobs.merged, window: 'round', next: d.next[0] ?? null,
         next_why: d.next.length ? null : d.check.length ? `${d.check.length} module(s) wait for a check session` : 'none ready',
       },
       plan: at >= 0 ? { current: purposes[at], next: purposes.slice(at + 1) } : null,
       focus: at < 0 ? { kind: d.purpose.kind, words: 'the default purpose: all work' } : null,
       plan_progress: pp,
       round_stop: s.scheduled?.at === 'round' ? { round: d.round, words: s.scheduled.words } : null,
-      purpose_stop: s.scheduled?.at === 'purpose' ? { purpose: d.purpose.kind } : null,
+      purpose_stop: s.scheduled?.at === 'purpose' ? { purpose: s.scheduled.purpose ?? d.purpose.name ?? d.purpose.kind } : null,
       roles: Object.fromEntries(Object.entries(d.roles || {}).map(([k, v]) => [k, { session: v.session }])),
-      roles_source: 'record',
-      anomaly_counts: {}, latest_words: null, feeds: null,
     },
     mergeQueue: {
       ready: order.map((r) => ({ module: r.module, pr: r.pr, verdict: r.may ? 'merges' : 'waits', held_by: [r.stop ? 'the stop' : null, r.notices ? `${r.notices} notice row(s)` : null, ...r.waits.map((w) => w.module)].filter(Boolean) })),
@@ -63,7 +55,7 @@ export function dashboardCmd(ctx, a = {}) {
   const st = storeFor(ctx);
   if (!yes(a.html)) return json(ctx, st.get('/dashboard'));
   const { dashboard, mergeQueue } = panelData(st);
-  ctx.log(renderPanel({ dashboard, anomalies: {}, mergeQueue, product: storeOf(loadConfig(ctx.root) || {}).product }));
+  ctx.log(renderPanel({ dashboard, mergeQueue, product: storeOf(loadConfig(ctx.root) || {}).product }));
   return 0;
 }
 
@@ -91,15 +83,25 @@ function askNext(st) {
   const o = st.get('/owed');
   const lines = [];
   if (p.stopped) lines.push("the owner's stop stands: nothing is handed out, opened or merged");
-  lines.push(`next start: ${p.hand_out[0] ?? (p.check.length && p.slots.free ? 'a check session' : 'none')}`);
-  if (p.hand_out.length > 1) lines.push(`then, within the free slots: ${p.hand_out.slice(1).join(', ')}`);
+  const next = [...p.at_once, ...p.hand_out];
+  lines.push(`next start: ${next[0] ? `${next[0]}${p.at_once.includes(next[0]) ? ' (told and earlier than the latest running job: it starts at once, above the slots)' : ''}` : p.check.length && p.slots.free ? 'a check session' : 'none'}`);
+  if (next.length > 1) lines.push(`then: ${next.slice(1).join(', ')}`);
   if (p.check.length) lines.push(`to check (notices their only work): ${p.check.join(', ')}`);
   lines.push('merges, earliest in the order first:');
   for (const r of order) lines.push(`  ${r.pr} ${r.module}: ${r.may ? 'may merge' : `waits for ${[r.stop ? 'the stop' : null, r.notices ? `${r.notices} notice row(s)` : null, ...r.waits.map((w) => `${w.module} (${w.pr})`)].filter(Boolean).join(', ')}`}`);
   if (!order.length) lines.push('  none ready');
   for (const q of o.questions) lines.push(`design question with ARCH: ${q.module}`);
-  lines.push(`slots: ${p.slots.in_use} of ${p.slots.number} in use, ${p.slots.free} free`);
+  lines.push(slotsLine(p.slots));
   return lines;
+}
+
+/**
+ * The slots in words (requirement 8): in use of the number, and, where it is what binds, the cap of 1.5 times the number on
+ * running plus finished-and-waiting.
+ */
+export function slotsLine(sl) {
+  const capBinds = sl.free === 0 && sl.running < sl.number && sl.cap != null;
+  return `slots: ${sl.in_use} of ${sl.number} in use, ${sl.free} free${capBinds ? `; running plus finished-and-waiting ${sl.running + sl.jobs_ready} of ${sl.cap} (1.5 times the slots) binds` : ''}`;
 }
 
 function askDepends(st, module) {
@@ -122,14 +124,34 @@ function askDepends(st, module) {
   return lines;
 }
 
-function askHappened(st) {
+function askHappened(st, round) {
   const h = st.get('/happened');
+  if (round != null) return roundAccount(st, h, Number(round));
   const lines = ['merges of this tranche, in order:'];
   for (const g of h.merges) lines.push(`  ${g.count}. ${g.kind}${g.module ? ` ${g.module}` : ''}${g.pr ? ` (${g.pr})` : ''}, round ${g.round ?? '-'}, ${String(g.commit).slice(0, 10)}`);
   if (!h.merges.length) lines.push('  none');
   lines.push('flaws of this tranche:');
   for (const f of h.flaws) lines.push(`  ${f.id} ${f.module}: ${f.state}${f.fixed_by ? ` by ${String(f.fixed_by).slice(0, 10)}` : ''}${f.handed ? `, handed back ${f.handed}` : ''}: ${f.words}`);
   if (!h.flaws.length) lines.push('  none');
+  return lines;
+}
+
+/**
+ * The account of a round (requirement 46, "an account after each round"): its merges in order, the flaws they fixed, the
+ * flaws set aside, and the jobs blocked now (a blocked module's work carries to the next round, design/02 l.44), from the
+ * rows while they exist.
+ */
+function roundAccount(st, h, r) {
+  const merges = h.merges.filter((g) => g.round === r);
+  const commits = new Set(merges.map((g) => g.commit));
+  const lines = [`the account of round ${r}: ${merges.length} merge(s)`];
+  for (const g of merges) lines.push(`  ${g.count}. ${g.kind}${g.module ? ` ${g.module}` : ''}${g.pr ? ` (${g.pr})` : ''}, ${String(g.commit).slice(0, 10)}`);
+  const fixed = h.flaws.filter((f) => f.state === 'fixed' && commits.has(f.fixed_by));
+  lines.push(`flaws fixed: ${fixed.length ? fixed.map((f) => `${f.id} ${f.module}: ${f.words}`).join('; ') : 'none'}`);
+  const aside = h.flaws.filter((f) => f.state === 'aside');
+  lines.push(`flaws set aside: ${aside.length ? aside.map((f) => `${f.id} ${f.module}: ${f.words}`).join('; ') : 'none'}`);
+  const blocked = st.get('/dashboard').jobs.list.filter((j) => j.block);
+  lines.push(`blocked: ${blocked.length ? blocked.map((j) => `${j.module} (${j.pr}): ${j.block.words}`).join('; ') : 'none'}`);
   return lines;
 }
 
@@ -179,7 +201,7 @@ function askTold(st, pr) {
   return [`merge ${g.count} of pull request ${pr} told, of what still waits (a notice dealt with is deleted):`, ...(told.length ? told : ['  no one now'])];
 }
 
-/** ask <next | depends <m> | happened | ahead | why <m> | moved [--round <n>] | told <pr>> [--max <n>]. */
+/** ask <next | depends <m> | happened [--round <n>] | ahead | why <m> | moved [--round <n>] | told <pr>> [--max <n>]. */
 export function askCmd(ctx, a = {}) {
   const [q, arg] = a._ || [];
   const st = storeFor(ctx);
@@ -187,13 +209,13 @@ export function askCmd(ctx, a = {}) {
   const answers = {
     next: () => askNext(st),
     depends: () => askDepends(st, need('module')),
-    happened: () => askHappened(st),
+    happened: () => askHappened(st, a.round),
     ahead: () => askAhead(st),
     why: () => askWhy(st, need('module')),
     moved: () => askMoved(st, a.round),
     told: () => askTold(st, need('pr')),
   };
-  if (!answers[q]) fail('say ask next | depends <module> | happened | ahead | why <module> | moved [--round <n>] | told <pr>');
+  if (!answers[q]) fail('say ask next | depends <module> | happened [--round <n>] | ahead | why <module> | moved [--round <n>] | told <pr>');
   ctx.log(fit(answers[q](), Number(a.max) > 0 ? Number(a.max) : ASK_MAX));
   return 0;
 }

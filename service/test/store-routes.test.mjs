@@ -3,7 +3,8 @@
 // that is not empty, and the reads the pacer and the dashboard take.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startStore, fillSmall, usesOf } from '../lib/store-local.mjs';
+import { startStore } from '../lib/store-local.mjs';
+import { fillSmall, usesOf } from './small-product.mjs';
 
 let s;
 before(async () => { s = await startStore(); });
@@ -119,14 +120,19 @@ test('section 2 "settings", "round", "requirements": stop, scheduled stop, slots
   assert.deepEqual([d.running, d.stop.words, d.slots.number, d.round], [false, 'stop all', 4, 2]);
 });
 
-test('section 2 "conversion reports": kept until ARCH takes it; taking it again answers none', async () => {
+test('section 2 "conversion reports", R33 ("a message received twice is recognised ... and applied once"): kept until ARCH takes it; read first, then deleted by a request naming what was read, so a lost answer loses no report; taking it again answers none', async () => {
   const p = await fresh();
   await s.post(p, '/report', { module: 'a', text: 'renamed quote' });
   assert.equal((await s.post(p, '/report', { module: 'a', text: 'renamed quote' })).already, 'equal');
   assert.deepEqual((await s.get(p, '/reports')).modules, ['a']);
-  assert.deepEqual(await s.post(p, '/report/take', { module: 'a' }), { module: 'a', text: 'renamed quote' });
-  assert.equal((await s.post(p, '/report/take', { module: 'a' })).already, 'taken');
+  assert.deepEqual(await s.get(p, '/reports', { module: 'a' }), { module: 'a', text: 'renamed quote' });
+  // a report rewritten after it was read is not deleted by the take of the older text
+  await s.post(p, '/report', { module: 'a', text: 'renamed quote; and find' });
+  assert.equal((await s.post(p, '/report/take', { module: 'a', text: 'renamed quote' })).deleted, false);
+  assert.deepEqual(await s.post(p, '/report/take', { module: 'a', text: 'renamed quote; and find' }), { module: 'a', deleted: true });
+  assert.equal((await s.post(p, '/report/take', { module: 'a', text: 'renamed quote; and find' })).already, 'taken');
   assert.deepEqual((await s.get(p, '/reports')).modules, []);
+  assert.deepEqual(await s.get(p, '/reports', { module: 'a' }), { module: 'a', text: null });
 });
 
 test('R38, section 2 "write leases": granted under the caps; ARCH\'s reserve is held back from other roles; set once', async () => {
@@ -137,7 +143,7 @@ test('R38, section 2 "write leases": granted under the caps; ARCH\'s reserve is 
   await s.post(p, '/write-pool/reserve', { role: 'arch', count: 5 });
   assert.equal((await s.post(p, '/write-pool/reserve', { role: 'arch', count: 5 })).already, 'set');
   const pool = await s.get(p, '/write-pool');
-  assert.deepEqual([pool.hour.used, pool.hour.left_to_others, pool.by_role.job], [1, 447 - 5 - 1, 1]);
+  assert.deepEqual([pool.hour.used, pool.hour.left_to_others], [1, 447 - 5 - 1]);
 });
 
 test('R45: what happened and why a module came back, from the rows while they exist', async () => {
@@ -213,14 +219,14 @@ test('design section 3, a version move that changes how the tool reads code: a m
 
 test('design section 2 round ("the walks open and whether each is without flaws"); walks unchanged (section 10): each walk\'s record is kept whole, one replaced in place by POST /round/walk, the others left; replaced with the round', async () => {
   const p = await fresh();
-  const internal = { kind: 'internal', clean: false, issue: 57, full: false, outcome: 'not yet', areas: ['Checkout'], sessions: [{ number: 1, session: 'sw1', live: true, copy: null }] };
+  const internal = { kind: 'internal', issue: 57, full: false, outcome: 'not yet', areas: ['Checkout'], sessions: [{ number: 1, session: 'sw1', live: true, copy: null }] };
   await s.post(p, '/round', { tranche: 't1', number: 2, walks: [internal] });
-  const external = { kind: 'external', clean: false, issue: 58, full: true, outcome: 'not yet', areas: [], sessions: [{ number: 2, session: 'sw2', live: true, copy: { name: 'walk-ext-1', address: 'https://ext1.example' } }] };
+  const external = { kind: 'external', issue: 58, full: true, outcome: 'not yet', areas: [], sessions: [{ number: 2, session: 'sw2', live: true, copy: { name: 'walk-ext-1', address: 'https://ext1.example' } }] };
   await s.post(p, '/round/walk', { walk: external });
   assert.equal((await s.post(p, '/round/walk', { walk: external })).already, 'set');
-  await s.post(p, '/round/walk', { walk: { ...internal, clean: true, outcome: 'without flaws' } });
-  assert.deepEqual((await s.get(p, '/settings')).round.walks, [{ ...internal, clean: true, outcome: 'without flaws' }, external]);
-  await refused(() => s.post(p, '/round/walk', { walk: { kind: 'internal' } }), 400);
+  await s.post(p, '/round/walk', { walk: { ...internal, outcome: 'without flaws' } });
+  assert.deepEqual((await s.get(p, '/settings')).round.walks, [{ ...internal, outcome: 'without flaws' }, external]);
+  await refused(() => s.post(p, '/round/walk', { walk: { issue: 3 } }), 400);
   await refused(() => s.post(p, '/round', { tranche: 't1', number: 2, walks: [internal, internal] }), 400);
   await s.post(p, '/round', { tranche: 't1', number: 3, walks: [] });
   assert.deepEqual((await s.get(p, '/settings')).round.walks, []);

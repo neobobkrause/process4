@@ -8,11 +8,10 @@ export const WRITE_CAPS = { hour: { cap: 447, windowMs: 3600000 }, minute: { cap
 const KEEP = WRITE_CAPS.hour.windowMs;
 const RESERVE_FOR = 'arch';
 const RESERVE_MAX = Math.floor(WRITE_CAPS.hour.cap / 2);
-const roleOf = (x) => (typeof x === 'string' && x.length <= 40 ? x : null);
 
-/** A write lease: { role }. Granted { go: true }, or { go: false, retryAt, waitMs }. */
+/** A write lease: { role } (the role that asks: ARCH's reserve is left to it alone; not stored). Granted { go: true }, or { go: false, retryAt, waitMs }. */
 export function writeLease(q, b, now = Date.now()) {
-  const who = roleOf(b?.role);
+  const who = b?.role;
   q('DELETE FROM write_leases WHERE slug IS NULL AND at <= ?', now - KEEP);
   const recent = q('SELECT at FROM write_leases WHERE slug IS NULL AND at > ? ORDER BY at', now - KEEP).map((r) => r.at);
   const reserve = who === RESERVE_FOR ? 0 : getSetting(q, 'reserve', 0);
@@ -25,7 +24,7 @@ export function writeLease(q, b, now = Date.now()) {
     said[name] = { granted: inWindow.length, cap: mine };
   }
   if (retryAt > 0) return { go: false, retryAt, waitMs: retryAt - now, ...said };
-  q('INSERT INTO write_leases (at, role) VALUES (?, ?)', now, who);
+  q('INSERT INTO write_leases (at) VALUES (?)', now);
   for (const k of Object.keys(said)) said[k].granted += 1;
   return { go: true, at: now, ...said };
 }
@@ -39,17 +38,15 @@ export function setReserve(q, b) {
   return { reserve: b.count };
 }
 
-/** The pool now: each window's cap, used and left; what of the hour is left to roles other than ARCH; the hour's grants by role. */
+/** The pool now: each window's cap, used and left; what of the hour is left to roles other than ARCH. */
 export function writePool(q, now = Date.now()) {
-  const rows = q('SELECT at, role FROM write_leases WHERE slug IS NULL AND at > ?', now - KEEP);
+  const rows = q('SELECT at FROM write_leases WHERE slug IS NULL AND at > ?', now - KEEP);
   const reserve = getSetting(q, 'reserve', 0);
   const out = { at: now, reserve };
   for (const [name, { cap, windowMs }] of Object.entries(WRITE_CAPS)) {
     const used = rows.filter((r) => r.at > now - windowMs).length;
     out[name] = { cap, used, left: Math.max(0, cap - used), ...(name === 'hour' ? { left_to_others: Math.max(0, cap - reserve - used) } : {}) };
   }
-  out.by_role = {};
-  for (const r of rows) out.by_role[r.role ?? '(none)'] = (out.by_role[r.role ?? '(none)'] || 0) + 1;
   return out;
 }
 
@@ -61,7 +58,7 @@ export const PUSH_CAP = 6;
 export const PUSH_WINDOW = 63200;
 const SLUG = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 
-/** A push lease: { slug, role }. Granted { go: true, at, granted, cap, windowMs }, or { go: false, retryAt, waitMs, cap, windowMs }. */
+/** A push lease: { slug, role } (the role is not stored). Granted { go: true, at, granted, cap, windowMs }, or { go: false, retryAt, waitMs, cap, windowMs }. */
 export function pushLease(q, b, now = Date.now()) {
   const slug = b?.slug;
   if (typeof slug !== 'string' || !SLUG.test(slug)) refuse('name the repository as owner/name');
@@ -71,6 +68,6 @@ export function pushLease(q, b, now = Date.now()) {
     const retryAt = recent[recent.length - PUSH_CAP] + PUSH_WINDOW;
     return { go: false, retryAt, waitMs: retryAt - now, cap: PUSH_CAP, windowMs: PUSH_WINDOW };
   }
-  q('INSERT INTO write_leases (at, role, slug) VALUES (?, ?, ?)', now, roleOf(b.role), slug);
+  q('INSERT INTO write_leases (at, slug) VALUES (?, ?)', now, slug);
   return { go: true, at: now, granted: recent.length + 1, cap: PUSH_CAP, windowMs: PUSH_WINDOW };
 }

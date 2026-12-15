@@ -6,8 +6,11 @@ import { checkModule, ifacePut, lineGone, usesPut } from './uses.mjs';
 import { fullRound } from './merge.mjs';
 import { modulesNow, purposeNow, stopStands } from './state.mjs';
 
-const str = (x, what, most = 2000) => { if (typeof x !== 'string' || !x || x.length > most) refuse(`${what}: a string of 1 to ${most} characters`); return x; };
-const prOf = (b) => str(b?.pr == null ? b?.pr : String(b.pr), 'pr', 200);
+const str = (x, what) => { if (typeof x !== 'string' || !x) refuse(`${what}: a string, not empty`); return x; };
+const prOf = (b) => str(b?.pr == null ? b?.pr : String(b.pr), 'pr');
+
+/** The block the store records on a job at its module's third failed run (design/04 l.41); ARCH's question settle ends it. */
+export const THIRD_FAIL = 'its module\'s third failed run: a design question for ARCH, its slot freed (question settle ends it)';
 
 function jobOf(q, b) {
   const pr = prOf(b);
@@ -33,7 +36,7 @@ const delAtCount = (q, module, rows) => rows.reduce((n, r) => n + (q('DELETE FRO
 export function openJob(q, b) {
   const pr = prOf(b);
   const module = checkModule(b.module);
-  const kind = str(b.kind, 'kind', 40);
+  const kind = str(b.kind, 'kind');
   const had = q('SELECT * FROM jobs WHERE pr = ?', pr)[0];
   if (had) return { already: 'open', pr, module: had.module };
   if (q('SELECT 1 AS x FROM merges WHERE pr = ?', pr).length) return { already: 'merged', pr };
@@ -48,7 +51,7 @@ export function openJob(q, b) {
     work.corrections = [str(b.correction, 'correction')];
   }
   q('INSERT INTO jobs (pr, module, session, kind, work, ready, block, cause, declared, run_commit, run_result, run_rows) VALUES (?, ?, ?, ?, ?, 0, NULL, NULL, ?, NULL, NULL, NULL)',
-    pr, module, b.session == null ? null : str(b.session, 'session', 200), kind, JSON.stringify(work), JSON.stringify({ meanings: {}, same: [] }));
+    pr, module, b.session == null ? null : str(b.session, 'session'), kind, JSON.stringify(work), JSON.stringify({ meanings: {}, same: [] }));
   return { opened: pr, module, work };
 }
 
@@ -72,7 +75,7 @@ export function jobCorrection(q, b) {
 /** A dead job replaced from its branch: { pr, session } written on its row. */
 export function jobSession(q, b) {
   const j = jobOf(q, b);
-  const s = str(b.session, 'session', 200);
+  const s = str(b.session, 'session');
   if (j.session === s) return { already: 'set', pr: j.pr };
   q('UPDATE jobs SET session = ? WHERE pr = ?', s, j.pr);
   return { pr: j.pr, session: s };
@@ -99,31 +102,43 @@ export function push(q, b) {
 }
 
 /**
- * A run (design "Test"): { pr, commit, pass, rows } (the notice rows it covered, with their counts). A pass deletes exactly
- * those rows where their counts are unchanged; a fail raises the module's count of failed runs. Repeat: the job's last run
- * holds that commit.
+ * A run (design "Test"): { pr, commit, pass, rows, none? } (the notice rows it covered, with their counts; `none`: no tests
+ * were needed at that commit, recorded as 'none' and taken as a pass). A pass deletes exactly those rows where their counts
+ * are unchanged. A fail raises the module's count of failed runs and sets the job not ready ("a fail gives it the change to
+ * make"); at the module's third failed run the job is recorded blocked with the reason, its slot freed (design/04 l.41).
+ * Repeat: the job's last run holds that commit (answered with its result).
  */
 export function run(q, b) {
   const j = jobOf(q, b);
-  const commit = str(b.commit, 'commit', 100);
+  const commit = str(b.commit, 'commit');
   if (typeof b.pass !== 'boolean') refuse('pass: true or false');
+  if (b.none != null && (b.none !== true || !b.pass)) refuse('none: true, only with pass: true (no tests needed)');
   const rows = noticeKeys(b.rows ?? []);
   if (j.run_commit === commit) return { already: 'recorded', pr: j.pr, commit, result: j.run_result };
-  q('UPDATE jobs SET run_commit = ?, run_result = ?, run_rows = ? WHERE pr = ?', commit, b.pass ? 'pass' : 'fail', JSON.stringify(rows), j.pr);
-  if (!b.pass) { q('UPDATE modules SET fails = fails + 1 WHERE name = ?', j.module); return { pr: j.pr, commit, result: 'fail' }; }
-  return { pr: j.pr, commit, result: 'pass', deleted: delAtCount(q, j.module, rows) };
+  const result = b.none ? 'none' : b.pass ? 'pass' : 'fail';
+  q('UPDATE jobs SET run_commit = ?, run_result = ?, run_rows = ? WHERE pr = ?', commit, result, JSON.stringify(rows), j.pr);
+  if (!b.pass) {
+    q('UPDATE jobs SET ready = 0 WHERE pr = ?', j.pr);
+    const fails = q('UPDATE modules SET fails = fails + 1 WHERE name = ? RETURNING fails', j.module)[0]?.fails ?? 0;
+    const third = fails >= 3 && j.block == null;
+    if (third) q('UPDATE jobs SET block = ?, cause = NULL WHERE pr = ?', THIRD_FAIL, j.pr);
+    return { pr: j.pr, commit, result, ready: false, fails, ...(fails >= 3 ? { blocked: q('SELECT block FROM jobs WHERE pr = ?', j.pr)[0].block } : {}) };
+  }
+  return { pr: j.pr, commit, result, deleted: delAtCount(q, j.module, rows) };
 }
 
 /**
  * The job records its last run's fail as a provider's fault (requirement 7): { pr, commit }; the module's count of failed runs
- * is taken off. Repeat: the run is already so recorded.
+ * is taken off, and a block the store recorded for a third failed run ends where the count is then below three. Repeat: the
+ * run is already so recorded.
  */
 export function providerFault(q, b) {
   const j = jobOf(q, b);
   if (j.run_commit !== b.commit || (j.run_result !== 'fail' && j.run_result !== 'provider')) refuse(`the job's last run is not a fail at ${b.commit}`, 409);
   if (j.run_result === 'provider') return { already: 'recorded', pr: j.pr };
   q("UPDATE jobs SET run_result = 'provider' WHERE pr = ?", j.pr);
-  q('UPDATE modules SET fails = MAX(fails - 1, 0) WHERE name = ?', j.module);
+  const fails = q('UPDATE modules SET fails = MAX(fails - 1, 0) WHERE name = ? RETURNING fails', j.module)[0]?.fails ?? 0;
+  if (fails < 3) q('UPDATE jobs SET block = NULL, cause = NULL WHERE pr = ? AND block = ?', j.pr, THIRD_FAIL);
   return { pr: j.pr, result: 'provider' };
 }
 
@@ -182,8 +197,12 @@ export function declare(q, b) {
 export function nothingToChange(q, b) {
   const j = jobOf(q, b);
   const rows = noticeKeys(b.rows);
+  // "nothing to change" answers a notice the job has not tested: never one its own failed run covered
+  const failedOn = j.run_result === 'fail' || j.run_result === 'provider' ? JSON.parse(j.run_rows || '[]') : [];
+  const same = (x, r) => x.provider === r.provider && x.item === r.item && x.part === r.part && x.count === r.count;
   for (const r of rows) {
     if (isWhole(r)) refuse('a whole-module notice cannot be answered with nothing to change: it needs a run', 409);
+    if (failedOn.some((x) => same(x, r))) refuse(`the notice of ${r.provider} ${r.item} ${r.part} was covered by the job's failed run at ${j.run_commit}: make the change and run again`, 409);
     const row = q('SELECT failed FROM notices WHERE module = ? AND provider = ? AND item = ? AND part = ? AND count = ?', j.module, r.provider, r.item, r.part, r.count)[0];
     if (row?.failed) refuse(`the notice of ${r.provider} ${r.item} ${r.part} failed its check: it needs a run`, 409);
   }
@@ -208,13 +227,18 @@ export function close(q, b) {
 // ---- check sessions (design "Told", the module with no open job) ----
 
 /**
- * A check session asks for a module: { session }. Not while the stop stands. Repeat: it holds a module with no result yet,
- * which is given again. Else the earliest module whose only work is notices, with no open job and held by no session; but
+ * A check session asks for a module: { session }. While the stop stands, no module is given: the session's row is deleted and
+ * the rows it held wait again, and the answer names the stop, so the session ends. Repeat: it holds a module with no result
+ * yet, which is given again. Else the earliest module whose only work is notices, with no open job and held by no session; but
  * "none" where an earlier module waits for a job it can be given now (not frozen). On "none" the session's row is deleted.
  */
 export function checkTake(q, b) {
-  const session = str(b?.session, 'session', 200);
-  if (stopStands(q)) refuse('the stop stands: no module is given', 409, { stop: true });
+  const session = str(b?.session, 'session');
+  if (stopStands(q)) {
+    const freed = q('UPDATE notices SET holder = NULL WHERE holder = ? RETURNING 1 AS x', session).length;
+    q('DELETE FROM sessions WHERE id = ?', session);
+    return { module: null, stop: true, freed };
+  }
   const held = q('SELECT module, provider, item, part, count, what, failed FROM notices WHERE holder = ? ORDER BY module, provider, item, part', session);
   if (held.length) return { module: held[0].module, rows: held.filter((r) => r.module === held[0].module).map(({ module, ...r }) => ({ ...r, failed: !!r.failed })), already: 'given' };
   const mods = modulesNow(q);
@@ -234,7 +258,7 @@ export function checkTake(q, b) {
  * marked (fail).
  */
 export function checkResult(q, b) {
-  const session = str(b?.session, 'session', 200);
+  const session = str(b?.session, 'session');
   const module = checkModule(b.module);
   if (typeof b.pass !== 'boolean') refuse('pass: true or false');
   const rows = noticeKeys(b.rows);
@@ -250,7 +274,7 @@ export function checkResult(q, b) {
 /** A flaw found by a walk or reported by a job: { module, words }. Repeat: module and words. */
 export function flaw(q, b) {
   const module = checkModule(b?.module);
-  const words = str(b.words, 'words', 20000);
+  const words = str(b.words, 'words');
   const had = q('SELECT id FROM flaws WHERE module = ? AND words = ?', module, words)[0];
   if (had) return { already: 'recorded', id: had.id };
   const id = q("INSERT INTO flaws (module, words, handed, state, fixed_by) VALUES (?, ?, 0, 'open', NULL) RETURNING id", module, words)[0].id;
@@ -266,14 +290,18 @@ export function flawAside(q, b) {
   return { id: f.id, state: 'aside' };
 }
 
-/** ARCH settles a module's design question (requirement 7): { module }; its count of failed runs is none. Repeat: none. */
+/**
+ * ARCH settles a module's design question (requirement 7): { module }; its count of failed runs is none, and the block the
+ * store recorded on its open job at the third failed run ends. Repeat: none, and no such block.
+ */
 export function settleQuestion(q, b) {
   const module = checkModule(b?.module);
   const m = q('SELECT fails FROM modules WHERE name = ?', module)[0];
   if (!m) refuse(`${module} is not in the module list`, 404);
-  if (!m.fails) return { already: 'none', module };
+  const unblocked = q('UPDATE jobs SET block = NULL, cause = NULL WHERE module = ? AND block = ? RETURNING pr', module, THIRD_FAIL).map((r) => r.pr);
+  if (!m.fails && !unblocked.length) return { already: 'none', module };
   q('UPDATE modules SET fails = 0 WHERE name = ?', module);
-  return { module, fails: 0 };
+  return { module, fails: 0, ...(unblocked.length ? { unblocked: unblocked[0] } : {}) };
 }
 
 // ---- purposes, stop, slots, round, scope ----
@@ -321,15 +349,18 @@ export function stop(q, b) {
   const v = { stopped: b.stopped, words: b.words == null ? null : str(b.words, 'words') };
   const had = getSetting(q, 'stop', null);
   if (had && had.stopped === v.stopped && had.words === v.words) return { already: 'set', stop: had };
-  const out = { ...v, at: new Date().toISOString() };
-  setSetting(q, 'stop', out);
-  return { stop: out };
+  setSetting(q, 'stop', v);
+  return { stop: v };
 }
 
-/** A scheduled stop: { at: 'round' | 'purpose' | null, words }. Repeat: equal value. */
+/**
+ * A scheduled stop: { at: 'round' | 'purpose' | null, words, purpose? } (`purpose`: the name of the purpose at whose end it
+ * comes, where the note names one; else the current one's). Repeat: equal value.
+ */
 export function scheduledStop(q, b) {
   if (b?.at != null && b.at !== 'round' && b.at !== 'purpose') refuse("at: 'round', 'purpose' or null");
-  const v = b.at == null ? null : { at: b.at, words: b.words == null ? null : str(b.words, 'words') };
+  if (b?.purpose != null && (b.at !== 'purpose' || typeof b.purpose !== 'string' || !b.purpose)) refuse("purpose: a purpose's name, with at: 'purpose'");
+  const v = b.at == null ? null : { at: b.at, words: b.words == null ? null : str(b.words, 'words'), ...(b.purpose != null ? { purpose: b.purpose } : {}) };
   if (JSON.stringify(getSetting(q, 'scheduled', null)) === JSON.stringify(v)) return { already: 'set', scheduled: v };
   setSetting(q, 'scheduled', v);
   return { scheduled: v };
@@ -345,28 +376,29 @@ export function setSlots(q, b) {
 
 /**
  * A walk open in the round, its record as the walk commands keep it (build text 3; walks are unchanged, design section 10):
- * { kind, clean (without flaws), issue, full, outcome, areas, sessions: [{ number, session, live, copy }] }. Checked, as sent.
+ * { kind, issue, full, outcome, areas, sessions: [{ number, session, live, copy }] }; whether it is without flaws is its
+ * outcome, held once. Checked, and kept with those fields only.
  */
 export function walkRecord(w) {
-  const bad = (what) => refuse(`a walk is { kind, clean, issue?, full?, outcome?, areas?, sessions? }: ${what}`);
+  const bad = (what) => refuse(`a walk is { kind, issue?, full?, outcome?, areas?, sessions? }: ${what}`);
   if (!w || typeof w !== 'object' || Array.isArray(w)) bad('not an object');
-  if (typeof w.kind !== 'string' || !w.kind || w.kind.length > 40) bad('kind');
-  if (typeof w.clean !== 'boolean') bad('clean');
+  if (typeof w.kind !== 'string' || !w.kind) bad('kind');
   if (w.issue != null && !Number.isInteger(w.issue)) bad('issue');
   if (w.full != null && typeof w.full !== 'boolean') bad('full');
   if (w.outcome != null && typeof w.outcome !== 'string') bad('outcome');
   if (w.areas != null && !Array.isArray(w.areas)) bad('areas');
   if (w.sessions != null && (!Array.isArray(w.sessions) || w.sessions.some((s) => !s || !Number.isInteger(s.number)))) bad('sessions: [{ number, session, live, copy }]');
-  return w;
+  const out = {};
+  for (const k of ['kind', 'issue', 'full', 'outcome', 'areas', 'sessions']) if (w[k] !== undefined) out[k] = w[k];
+  return out;
 }
 
 /** The round: { tranche, number, walks: [walk record] } (scope is set by POST /scope). Repeat: equal value. */
 export function setRound(q, b) {
-  const tranche = b?.tranche == null ? null : str(b.tranche, 'tranche', 200);
+  const tranche = b?.tranche == null ? null : str(b.tranche, 'tranche');
   if (b?.number != null && !Number.isInteger(b.number)) refuse('number: a whole number');
-  const walks = b?.walks == null ? [] : b.walks;
-  if (!Array.isArray(walks)) refuse('walks: [walk record]');
-  walks.forEach(walkRecord);
+  if (b?.walks != null && !Array.isArray(b.walks)) refuse('walks: [walk record]');
+  const walks = (b?.walks ?? []).map(walkRecord);
   if (new Set(walks.map((w) => w.kind)).size !== walks.length) refuse('one record for each kind of walk');
   const had = q('SELECT tranche, number, walks FROM round WHERE id = 1')[0];
   if (had && had.tranche === tranche && had.number === (b.number ?? null) && had.walks === JSON.stringify(walks)) return { already: 'set' };
@@ -415,7 +447,7 @@ export function setScope(q, b) {
  * write is refused where the record has moved on. Repeat: equal value (answered with its seq).
  */
 export function putRecord(q, b) {
-  const key = str(b?.key, 'key', 200);
+  const key = str(b?.key, 'key');
   const data = JSON.stringify(b.data ?? null);
   const had = q('SELECT data, seq FROM records WHERE key = ?', key)[0];
   if (had && had.data === data) return { already: 'equal', key, seq: had.seq };
@@ -427,15 +459,15 @@ export function putRecord(q, b) {
 
 /** A record deleted (a lane's handover when the lane ends, a standing note when what ends it happens): { key }. Repeat: no row. */
 export function deleteRecord(q, b) {
-  const key = str(b?.key, 'key', 200);
+  const key = str(b?.key, 'key');
   if (!q('DELETE FROM records WHERE key = ? RETURNING 1 AS x', key).length) return { already: 'gone', key };
   return { deleted: key };
 }
 
 /** A live session: { id, role, by }. Repeat: equal value. */
 export function putSession(q, b) {
-  const id = str(b?.id, 'id', 200); const role = str(b.role, 'role', 40);
-  const by = b.by == null ? null : str(b.by, 'by', 200);
+  const id = str(b?.id, 'id'); const role = str(b.role, 'role');
+  const by = b.by == null ? null : str(b.by, 'by');
   const had = q('SELECT role, by FROM sessions WHERE id = ?', id)[0];
   if (had && had.role === role && had.by === by) return { already: 'recorded', id };
   q('INSERT INTO sessions (id, role, by) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET role = excluded.role, by = excluded.by', id, role, by);
@@ -444,7 +476,7 @@ export function putSession(q, b) {
 
 /** A session archived: { id }; its name comes off the notice rows it held, which wait again. Repeat: no row. */
 export function archiveSession(q, b) {
-  const id = str(b?.id, 'id', 200);
+  const id = str(b?.id, 'id');
   const freed = q('UPDATE notices SET holder = NULL WHERE holder = ? RETURNING 1 AS x', id).length;
   if (!q('DELETE FROM sessions WHERE id = ? RETURNING 1 AS x', id).length && !freed) return { already: 'archived', id };
   return { archived: id, freed };
@@ -453,16 +485,20 @@ export function archiveSession(q, b) {
 /** A conversion's report: { module, text }. Repeat: equal value. */
 export function putReport(q, b) {
   const module = checkModule(b?.module);
-  const text = str(b.text, 'text', 200000);
+  const text = str(b.text, 'text');
   const had = q('SELECT text FROM reports WHERE module = ?', module)[0];
   if (had?.text === text) return { already: 'equal', module };
   q('INSERT INTO reports (module, text) VALUES (?, ?) ON CONFLICT(module) DO UPDATE SET text = excluded.text', module, text);
   return { module };
 }
 
-/** ARCH takes a conversion's report: { module }; answered and deleted. Repeat: no row (answered none). */
+/**
+ * ARCH has taken a conversion's report: { module, text } (the text it read with GET /reports?module=); the report is deleted
+ * where it still holds that text, so a lost answer loses no report. Repeat: no such row (answered none).
+ */
 export function takeReport(q, b) {
   const module = checkModule(b?.module);
-  const r = q('DELETE FROM reports WHERE module = ? RETURNING text', module)[0];
-  return r ? { module, text: r.text } : { module, text: null, already: 'taken' };
+  const text = str(b.text, 'text (the report as read)');
+  const r = q('DELETE FROM reports WHERE module = ? AND text = ? RETURNING 1 AS x', module, text)[0];
+  return r ? { module, deleted: true } : { module, deleted: false, already: 'taken' };
 }

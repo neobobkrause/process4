@@ -138,7 +138,7 @@ test('37 ("at bring-up the data store is filled before anyone reads it"): a prod
   const dir = mkdtempSync(join(tmpdir(), 'p4-new-'));
   const from = join(dir, 'arch.json');
   writeFileSync(from, JSON.stringify({ round: { tranche: 't1', number: 1 }, purposes: [{ name: 'convert every module', kind: 'conversions-only', notices: false }], stop: { stopped: true, words: 'Instruction: stop for the bring-up' } }));
-  w.gh.allPRs = () => { throw new Error('GitHub is not read for a product with no old store'); };
+  w.gh.pages = () => { throw new Error('GitHub is not read for a product with no old store'); };
   assert.equal(fill(w.ctx, { _: [], from }), 0);
   const s = w.st.get('/settings');
   assert.equal(s.commit, tipOf(w, 'tranche'));
@@ -148,4 +148,21 @@ test('37 ("at bring-up the data store is filled before anyone reads it"): a prod
   const orders = w.st.get('/uses', { module: 'orders' }).entries.flatMap((e) => e.rows.map((r) => [r.provider, r.item]));
   assert.ok(orders.some(([p, i]) => p === 'dates' && i === 'parseDay'), JSON.stringify(orders));
   assert.match(w.out.join('\n'), /reading every module's uses and interface/);
+});
+
+test('audit 32, design section 6 (the fill carries the open jobs, read from GitHub this once): an open job\'s declared meanings and "same" items are carried, so they tell at its merge', async () => {
+  const w = await world({ fill: false });
+  branchWith(w.root, 'job/dates.2', { 'src/dates/extra.mjs': 'export const e = 1;\n' });
+  w.gh.s.next = 20;
+  const pr = openPR(w, { head: 'job/dates.2' });
+  w.gh.addComment(w.ctx.slug, pr.number, block('process4-job', { module: 'dates', kind: 'ordinary', work: [] }));
+  w.gh.addComment(w.ctx.slug, pr.number, block('process4-meaning', { meaning: [{ item: 'formatDay', line: 'year first; day first' }], same: [{ item: 'parseDay', why: 'the same days' }] }));
+  const one = stepOne(w);
+  assert.equal(fill(w.ctx, { _: [], uses: one.uses, records: one.records, from: one.from }), 0);
+  assert.deepEqual(w.st.get('/job', { pr: pr.number }).declared, { meanings: { formatDay: 'year first; day first' }, same: ['parseDay'] });
+});
+
+test('audit 31 (one input form): the records are read from the present tool\'s state read printout alone', () => {
+  // a JSON file of the records is no form step 1 writes: nothing is read from it
+  assert.deepEqual(oldRecords('{ "stop": { "data": { "stopped": false }, "words": "" } }'), {});
 });

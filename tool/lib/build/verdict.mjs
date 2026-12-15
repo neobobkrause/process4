@@ -38,7 +38,7 @@ export function writeVerdict(ctx, pr, { commit, result }) {
 /**
  * GitHub's required run reads the comment only when it runs; a comment starts no run. Where the pull request is not a draft,
  * it is put to draft and marked ready again, so that GitHub's ready_for_review event starts a run that reads the verdict
- * (today's testrun.mjs startRequiredRun; no run is read back). A draft's run comes from `ready`.
+ * (no run is read back). A draft's run comes from `ready`.
  */
 export function askRun(ctx, pr) {
   const now = ctx.gh.getPR(ctx.slug, pr);

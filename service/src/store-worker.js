@@ -13,9 +13,6 @@ import { pushLease, setReserve, writeLease, writePool } from './store/leases.mjs
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async (text) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
-// The most bytes a request may carry: a merge's rows for its changed modules come in one request (design section 3), an
-// entry's text up to a row's 600 K characters at 3 bytes each, several to a request.
-const MAX_REQUEST = 16 * 1024 * 1024;
 
 export default {
   async fetch(req, env) {
@@ -27,10 +24,7 @@ export default {
     const role = presented ? keys[await sha256(presented)] : undefined;
     if (role !== 'reader' && role !== 'writer') return json({ error: 'unauthorized' }, 401);
     if (req.method !== 'GET' && role === 'reader') return json({ error: 'this key reads only' }, 403);
-    const n = Number(req.headers.get('content-length'));
-    if (Number.isFinite(n) && n > MAX_REQUEST) return json({ error: `the request is over ${MAX_REQUEST} bytes` }, 413);
     const body = req.method === 'GET' ? undefined : await req.text();
-    if (body !== undefined && body.length > MAX_REQUEST) return json({ error: `the request is over ${MAX_REQUEST} bytes` }, 413);
     const stub = env.P4STORE.get(env.P4STORE.idFromName(m[1]));
     return stub.fetch(new Request(`https://object${m[2]}${url.search}`, { method: req.method, body }));
   },

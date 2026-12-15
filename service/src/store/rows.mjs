@@ -18,13 +18,20 @@
 //             only a change to the item as a whole reaches it, never a member's;
 //   '.m' '#m' one member read or written (`value: 'member'`): the whole item's change, or that member's;
 //   'files'   the provider's files read by path (an S5 place, an import of a file outside its interface) or its program
-//             started (an S6 place): any change to the provider's files reaches it (requirement 23).
+//             started (an S6 place): any change to the provider's files reaches it (requirement 23);
+//   'module'  (item '') the provider named as a module, by a place outside the standard under any rule but S5 and S6, or by
+//             an order fault: a change to any item of that module reaches it (design part 2, section 7, point 3;
+//             process/decisions/who-is-told.md point 1), never a change to its files alone.
 // A use of a member that is an item of its own (`Rooms.find`) is a row of that item; a change of the member `.find` of
 // `Rooms` reaches it too (told.mjs).
 //
 // A uses row is { key, n, part, provider, item, kind, data }: `key` what the entry is apart from its places, `n` its place
 // among the (provider, item) names the entry gives (0 its own provider; 1 the middle module a use came through, which the
-// direct providers of requirement 18 read), `kind` use | mock | outside | order-fault | copy, `data` the entry's JSON text.
+// direct providers of requirement 18 read), `kind` use | mock | outside | order-fault | copy, `data` the entry's JSON text,
+// on its first row (n 0) alone, null on the others: an entry is stored once.
+// An S4 place (a kind of the module written as a copy of an earlier module's kind) gives the row "this item of mine, `item`
+// in its data, is a copy of <provider>.<item>": a row of kind outside naming an item. Who is told reads, from it, the users
+// of the copy (told.mjs).
 // Left out: a line that names no module (a place whose `mayRefer` is empty, `^` or `*`; a package), and a module's
 // `takesIn` and `written` (the owner's "Decision: stop storing takes-in records", 9 December 2026; requirement 23).
 // An interface row is { item, part, data }: one for each item (part '', data the item's record) and one for each member
@@ -83,13 +90,11 @@ function namesOf(kind, v, module) {
       break;
     }
     case 'copy': if (str(v.item)) add(v.provider, v.item, ''); break;
-    case 'order-fault':
-      if (typeof v === 'string') add(v, '', '');
-      else if (str(v.item)) add(v.provider, v.item, '');
-      break;
+    // an order fault names a module, whether written as its name or as one of its items: any item's change reaches it
+    case 'order-fault': add(typeof v === 'string' ? v : v.provider, '', 'module'); break;
     case 'outside': {
       const content = CONTENT_RULES.has(v.rule);
-      for (const m of Array.isArray(v.mayRefer) ? v.mayRefer : []) add(String(m), '', content ? 'files' : '');
+      for (const m of Array.isArray(v.mayRefer) ? v.mayRefer : []) add(String(m), '', content ? 'files' : 'module');
       // a kind written as a copy of an earlier module's kind (S4): a use of that kind
       if (isObj(v.relabels) && str(v.relabels.item)) add(v.relabels.provider, v.relabels.item, '');
       break;
@@ -104,7 +109,7 @@ const LISTS = [['uses', 'use'], ['outside', 'outside'], ['orderFaults', 'order-f
 
 /**
  * A module's uses as rows: [{ key, n, part, provider, item, kind, data }], from its uses set as the tool reads it from the
- * code (usescmd.mjs usesReading's `data`; a uses file's lists). Two entries alike but for their places keep apart by a
+ * code (tool/lib/mergeread.mjs usesOf; a uses file's lists). Two entries alike but for their places keep apart by a
  * count after the key.
  */
 export function useRows(module, usesData) {
@@ -120,16 +125,16 @@ export function useRows(module, usesData) {
       const c = seen.get(key) ?? 0; seen.set(key, c + 1);
       if (c) key = `${key}.${c}`;
       const data = JSON.stringify(v);
-      names.forEach((x, n) => rows.push({ key, n, part: x.part, provider: x.provider, item: x.item, kind, data }));
+      names.forEach((x, n) => rows.push({ key, n, part: x.part, provider: x.provider, item: x.item, kind, data: n === 0 ? data : null }));
     }
   }
   return rows;
 }
 
 /**
- * A form written each part once, and each longer text once: { form: 1, parts, texts, top }, as tool/lib/notice/iface.mjs
- * encodeRecord writes it (its decodeRecord reads it): written out in full, a product's forms repeat the same parts on every
- * path down to them.
+ * A form written each part once, and each longer text once: { form: 1, parts, texts, top } (every object or list a numbered
+ * part, a part's own object values written `{ '#': n }`, each text of more than 8 characters written `{ $: n }`): written
+ * out in full, a product's forms repeat the same parts on every path down to them.
  */
 export function packed(value) {
   const parts = []; const texts = []; const ids = new Map(); const byText = new Map(); const textIds = new Map();

@@ -61,28 +61,25 @@ export function planSetCmd(ctx, a) {
   try { raw = JSON.parse(readFileSync(a.from, 'utf8')); } catch (e) { return fail(`the plan is not valid JSON: ${e.message}`); }
   const list = Array.isArray(raw) ? raw : Array.isArray(raw?.purposes) ? raw.purposes : null;
   if (!list) fail('the plan is a JSON array of purposes, or an object with a "purposes" array');
-  if (raw && !Array.isArray(raw) && raw.current != null && raw.current !== 0) fail('the store makes the first purpose current; set the list from the purpose that is to be current');
   const purposes = list.map(purposeRow);
-  const dropped = list.some((p) => p && typeof p.focus === 'string');
   recordUnrecorded(ctx);
   const got = storeFor(ctx).post('/purposes', { purposes });
   ctx.log(got.already ? 'the store holds this list of purposes already' : `set ${purposes.length} purpose(s); current: ${describePurpose(got.current)}`);
-  if (dropped) ctx.log('not kept: a purpose\'s focus given in words (the store keeps its name, kind, focus as { work, n, modules }, condition and whether it sends notices)');
   printTold(ctx, got);
   return 0;
 }
 
 /**
  * plan advance: ARCH judges the current purpose's condition met (requirement 4). Where the owner's scheduled stop at the end of
- * the purpose stands, the tool sets his stop with its words and clears the scheduled stop, and does not advance (process/
- * decisions/round-stop.md). Otherwise it records any merge not yet recorded, then advances the store's purpose, naming the
- * purpose it leaves (a repeat finds it no longer current), and prints the open jobs a full round told.
+ * the purpose stands (for the purpose its note names, or, naming none, the current one), the tool sets his stop with its words
+ * and clears the scheduled stop, and does not advance (process/decisions/round-stop.md). Otherwise it records any merge not
+ * yet recorded, then advances the store's purpose, naming the purpose it leaves (a repeat finds it no longer current), and
+ * prints the open jobs a full round told.
  */
-export function planAdvanceCmd(ctx, a = {}) {
-  if (a.to != null) fail('the store advances one purpose at a time: say plan advance (to move further, advance again, or set a new list)');
+export function planAdvanceCmd(ctx) {
   const st = storeFor(ctx);
   let s = st.get('/settings');
-  if (s.scheduled?.at === 'purpose') {
+  if (s.scheduled?.at === 'purpose' && (s.scheduled.purpose == null || s.scheduled.purpose === s.current.name)) {
     st.post('/stop', { stopped: true, words: s.scheduled.words || 'stop at the end of the current purpose' });
     st.post('/stop/scheduled', { at: null });
     ctx.log("the owner's scheduled stop at the end of the current purpose has come; development is stopped (lift the stop to advance)");
@@ -134,7 +131,6 @@ export function scopeWidenCmd(ctx, a) {
   const requirements = scopeRequirements(ctx, scope, s.round.tranche);
   const got = st.post('/scope', { scope, requirements });
   ctx.log(got.already ? 'the scope holds these already' : `the scope now holds ${scope.holds.length} entr(ies): ${got.requirements} unmet requirement(s) in it`);
-  if (a.what != null || a.words != null) ctx.log('not kept: --what and --words (the store keeps the scope itself)');
   return 0;
 }
 
@@ -183,33 +179,45 @@ export function flawAsideCmd(ctx, id) {
   return 0;
 }
 
-/** question settle <module>: ARCH settles the module's design question; its count of failed runs is none (requirement 7). */
+/**
+ * question settle <module>: ARCH settles the module's design question; its count of failed runs is none (requirement 7), and
+ * the block the store recorded on its job at the third failed run ends.
+ */
 export function questionSettleCmd(ctx, module) {
   if (typeof module !== 'string' || !module) fail('say question settle <module>');
   const got = storeFor(ctx).post('/question/settle', { module });
-  ctx.log(got.already ? `${module} has no failed runs counted` : `${module}'s design question is settled: its failed runs count none`);
+  ctx.log(got.already ? `${module} has no failed runs counted` : `${module}'s design question is settled: its failed runs count none${got.unblocked ? `; the block on its job (pull request ${got.unblocked}) ends: message it` : ''}`);
   return 0;
 }
 
-/** report take <module>: ARCH reads a conversion's report; the store answers it and deletes it. With no module, lists them. */
+/**
+ * report take <module>: ARCH reads a conversion's report (GET /reports?module=), prints it, then has it deleted by a request
+ * naming the text it read (POST /report/take), so an answer lost on the way loses no report: run again, it is read again. With
+ * no module, lists them.
+ */
 export function reportTakeCmd(ctx, module) {
   const st = storeFor(ctx);
   if (!module) { const r = st.get('/reports'); ctx.log(r.modules.length ? `conversion reports not yet taken: ${r.modules.join(', ')}` : 'no conversion report waits'); return 0; }
-  const got = st.post('/report/take', { module });
-  ctx.log(got.text == null ? `no conversion report of ${module} waits (taken already, or none written)` : got.text);
+  const { text } = st.get('/reports', { module });
+  if (text == null) { ctx.log(`no conversion report of ${module} waits (taken already, or none written)`); return 0; }
+  ctx.log(text);
+  st.post('/report/take', { module, text });
   return 0;
 }
 
 // ---- sessions (the design, section 2 `sessions`; requirements 8, 41, 43) ----
 
-// A job session's standard name is `<product> <module> #<n>` (design part 4, section 11).
+// A job session's standard name is `<product> <module> #<n>`, a walking session's `<product> walk #<n>` (design part 4,
+// section 11): a walking session's role is read from its title, as main's views read it.
 const TITLE_JOB = / ([a-z0-9-]+) #(\d+)$/;
+const TITLE_WALK = / walk #\d+$/;
 function sessionFacts(e) {
   const id = e.session || e.id || e.session_id || e?.ccr?.id;
   if (typeof id !== 'string' || !id) return null;
   const status = String(e.status || e.session_status || e.status_bucket || e?.ccr?.session_status || '');
+  const title = e.title || e?.ccr?.title || '';
   return {
-    id, role: e.role || null, title: e.title || e?.ccr?.title || '',
+    id, role: e.role || (TITLE_WALK.test(title) ? 'walk' : null), title,
     by: e.by || e.started_by || e.parent_session_id || e.parent || null,
     gone: !!(e.archived || e.archived_at) || /archiv/i.test(status) || e.live === false || !!(e.ended || e.ended_at) || /\bended\b/i.test(status),
   };
@@ -240,7 +248,7 @@ export function sessionsCmd(ctx, a = {}) {
     const f = e && typeof e === 'object' ? sessionFacts(e) : null;
     if (!f) { tally.skipped++; continue; }
     if (f.gone) { const g = st.post('/session/archive', { id: f.id }); if (!g.already) tally.archived++; continue; }
-    const tm = f.title.match(TITLE_JOB);
+    const tm = f.role ? null : f.title.match(TITLE_JOB);
     if (tm && jobs.has(tm[1]) && !f.role) { st.post('/job/session', { pr: jobs.get(tm[1]), session: f.id }); tally.linked++; continue; }
     if (!f.role) { tally.skipped++; continue; }
     st.post('/session', { id: f.id, role: f.role, ...(f.by ? { by: f.by } : {}) });
@@ -250,19 +258,14 @@ export function sessionsCmd(ctx, a = {}) {
   return 0;
 }
 
-// ---- the stop and the slots (requirements 26, 27, 8) ----
+// ---- the slots (requirement 8) ----
 
-/** slots [<n>]: the slots in use (GET /slots); with a number, the owner's slot number (POST /slots), on his word. */
-export function slotsCmd(ctx, a = {}) {
-  const st = storeFor(ctx);
-  if (a._?.[0] != null) {
-    const n = Number(a._[0]);
-    if (!Number.isInteger(n) || n < 0) fail('say slots <number>, a whole number');
-    const got = st.post('/slots', { number: n });
-    ctx.log(got.already ? `the slot number is ${n} already` : `the slot number is ${n}`);
-    return 0;
-  }
-  ctx.log(JSON.stringify(st.get('/slots'), null, 2));
+/**
+ * slots: the slots in use (GET /slots). The number is the owner's: the coordinator writes it from his word as a `slot-number`
+ * standing note (state write standing-notes), which the store keeps as its slot cell.
+ */
+export function slotsCmd(ctx) {
+  ctx.log(JSON.stringify(storeFor(ctx).get('/slots'), null, 2));
   return 0;
 }
 
@@ -272,12 +275,10 @@ export function slotsCmd(ctx, a = {}) {
 export function poolCmd(ctx, a = {}) {
   const p = storeFor(ctx).get('/write-pool');
   if (a.json === true || a.json === 'on') { ctx.log(JSON.stringify(p, null, 2)); return 0; }
-  const list = (m) => Object.entries(m || {}).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
   const h = p.hour || {}; const m = p.minute || {};
   ctx.log(`the product's write pool (GitHub's content writes at 95%, less PROCESS's share: ${h.cap} an hour and ${m.cap} a minute)`);
   ctx.log(`the hour: ${h.used} used, ${h.left} left${p.reserve ? ` (${h.left_to_others} to roles other than ARCH, whose reserve is ${p.reserve})` : ''}`);
   ctx.log(`the minute: ${m.used} used, ${m.left} left`);
-  ctx.log(`the hour by role: ${list(p.by_role)}`);
   return 0;
 }
 
@@ -291,13 +292,12 @@ export function poolReserveCmd(ctx, a = {}) {
   return 0;
 }
 
-// The pacer's calls on the new store, for PROCESS to wire into tool/p4.mjs's probes (pace.mjs is not edited here). Each takes
-// the product's config, as stateservice.mjs's did, and a short time: a slow or absent store throws, and pace.mjs falls back to
-// the role's static share.
+// The pacer's calls on the store, which tool/p4.mjs's probes make. Each takes the product's config and a short time: a slow or
+// absent store throws, and pace.mjs falls back to the role's static share.
 export const LEASE_TIMEOUT = 2000;
-/** One push to the repository `slug` (POST /push-lease): { go, ... } — the replacement of stateservice.mjs servicePushLease. */
+/** One push to the repository `slug` (POST /push-lease): { go, ... }. */
 export const pushLease = (cfg, slug, role, { transport } = {}) => store(cfg, { transport }).post('/push-lease', { slug, role }, { timeoutMs: LEASE_TIMEOUT });
-/** One content write (POST /write-lease): { go, ... } — the replacement of stateservice.mjs serviceWriteLease. */
+/** One content write (POST /write-lease): { go, ... }. */
 export const writeLease = (cfg, role, { transport } = {}) => store(cfg, { transport }).post('/write-lease', { role }, { timeoutMs: LEASE_TIMEOUT });
 /** The statuses the live-fleet probe reads (GET /statuses): roles, and counts.open_jobs, walk_sessions, check_sessions. */
 export const statuses = (cfg, { transport } = {}) => store(cfg, { transport }).get('/statuses', undefined, { timeoutMs: LEASE_TIMEOUT });
@@ -307,7 +307,7 @@ export const stopped = (cfg, { transport } = {}) => !!store(cfg, { transport }).
 export const commands = {
   plan: (ctx) => planCmd(ctx),
   'plan set': (ctx, a) => planSetCmd(ctx, a),
-  'plan advance': (ctx, a) => planAdvanceCmd(ctx, a),
+  'plan advance': (ctx) => planAdvanceCmd(ctx),
   'scope widen': (ctx, a) => scopeWidenCmd(ctx, a),
   'round open': (ctx, a) => roundOpenCmd(ctx, a),
   flaw: (ctx, a) => flawCmd(ctx, a),
@@ -315,7 +315,7 @@ export const commands = {
   'question settle': (ctx, a) => questionSettleCmd(ctx, a._[0]),
   'report take': (ctx, a) => reportTakeCmd(ctx, a._[0]),
   sessions: (ctx, a) => sessionsCmd(ctx, a),
-  slots: (ctx, a) => slotsCmd(ctx, a),
+  slots: (ctx) => slotsCmd(ctx),
   pool: (ctx, a) => poolCmd(ctx, a),
   'pool reserve': (ctx, a) => poolReserveCmd(ctx, a),
 };

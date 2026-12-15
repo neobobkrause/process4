@@ -3,7 +3,8 @@
 // the merges that tell no one, the drop and the tranche's end, and every deletion point of section 2 the merge owns.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startStore, fillSmall, usesOf, ifaceOf, IFACE_A } from '../lib/store-local.mjs';
+import { startStore } from '../lib/store-local.mjs';
+import { fillSmall, usesOf, ifaceOf, IFACE_A } from './small-product.mjs';
 
 let s;
 before(async () => { s = await startStore(); });

@@ -128,7 +128,8 @@ test('R4: the purposes are set, the first current (conversion, sending no notice
   ok(arch('plan', 'set', '--from', plan), /set 2 purpose\(s\); current: convert: conversions-only/);
   const s = settings();
   assert.deepEqual(s.purposes.map((p) => [p.name, p.notices, p.current]), [['convert', false, true], ['all work', true, false]]);
-  ok(arch('slots', '3'), /the slot number is 3/);
+  // the owner's slot number, written by the coordinator from his word as a standing note (audit 42: no `slots <n>` setter)
+  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [{ kind: 'slot-number', number: 3, written: '2026-11-20T09:00Z', words: 'Instruction: three slots' }] })), /the slot number is 3/);
   assert.equal(settings().slots, 3);
   const r = ok(arch('round', 'open', '--tranche', 't1'), /main into tranche; merge it with p4 merge (\d+)/);
   const n = Number(r.match(/p4 merge (\d+)/)[1]);
@@ -144,7 +145,8 @@ test('R4: the purposes are set, the first current (conversion, sending no notice
 // ---- the standing roles' own forms (starting_texts/root.md, coordinator.md, arch.md), each run as its text writes it ----
 
 test('ROOT (starting_texts/root.md): state write --create, the roles, wakes and handover records, state read; R43: the roles are shown', () => {
-  ok(root('state', 'write', '--create'), /the store needs no making/);
+  // audit 51: no special answer for a flag of Process4's own repository: a product's store needs no making
+  refused(root('state', 'write', '--create'), /no record is named/);
   ok(root('state', 'write', 'roles', '--from', fileOf({ root: 'session_root', watcher: 'session_watch', arch: 'session_arch', coordinator: 'session_coord', process: 'none' })), /wrote roles to the store/);
   ok(root('state', 'write', 'wakes', '--from', fileOf({ root: '2026-11-20T10:00Z' })), /wrote wakes to the store/);
   ok(root('state', 'write', 'handover-root', '--from', fileOf(`${JSON.stringify({ role: 'root', session: 'session_root', generation: 1, written: '2026-11-20T10:00Z' })}\nstarted the watcher, ARCH and the coordinator`)), /wrote handover-root to the store/);
@@ -463,7 +465,7 @@ test('R3: round open starts the next round; the modules frozen until now are han
   // R9 ("only your word puts one ahead"), build text 5 §2-3: the owner puts report first; the coordinator writes the note
   ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [{ kind: 'module-first', module: 'report', written: '2026-11-20T10:25Z', words: 'Instruction: do report first' }] })), /wrote standing-notes/);
   moduleFirst = { next: arch('next-job').out, plan: w.get('/plan').hand_out };
-  assert.deepEqual(w.get('/plan').hand_out, ['dates', 'orders', 'report']);
+  assert.deepEqual(w.get('/plan').hand_out, ['report', 'dates', 'orders'], 'R9: the owner\'s word puts report first (audit 91)');
   for (const m of ['dates', 'orders', 'report']) {
     jobs[m] = handOut(m);
     const row = w.get('/job', { pr: String(jobs[m].number) });
@@ -744,11 +746,14 @@ test('R7: a module\'s third failed run is a design question for ARCH; question s
     assert.equal(mod('stamp').fails, k);
   }
   assert.equal(mod('stamp').question, true);
-  ok(j.p4('failed-runs', String(j.number)), /for ARCH: stamp has failed three runs; record it blocked with the reason, free its slot, and take it as a design question/);
+  // design/04 l.41 (audit 75): at the third failed run the store records the job blocked with the reason, its slot freed
+  ok(j.p4('failed-runs', String(j.number)), /for ARCH: stamp has failed three runs; the store records its job blocked \(its module's third failed run[^)]*\), its slot freed: take it as a design question, then question settle stamp ends the block/);
+  assert.match(w.get('/job', { pr: String(j.number) }).block.words, /third failed run/);
   ok(arch('ask', 'next'), /design question with ARCH: stamp/);
   ok(arch('owed'), /design question: stamp \(3 failed run\(s\)/);
   ok(arch('question', 'settle', 'stamp'), /stamp's design question is settled/);
   assert.equal(mod('stamp').fails, 0);
+  assert.equal(w.get('/job', { pr: String(j.number) }).block, null, 'question settle ends the block');
   assert.equal(mod('stamp').question, false);
   finish(j, testFile('stamp', 'twice', "test('R1 the stamp is printed once', () => assert.equal(1, 1));"), 'stamp: printed once');
   // R15: the product moves to a new process version (only process.json's process changes); the job takes the tranche in and

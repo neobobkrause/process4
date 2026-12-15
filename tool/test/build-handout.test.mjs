@@ -56,3 +56,14 @@ test('R45: brief is one short block from the store', async () => {
   H.briefCmd(p.ctx, { max: 2000 });
   assert.match(p.out[0], /development runs\nt1, round 1; purpose default/);
 });
+
+test('audit 49, R8 ("running plus finished-and-waiting stay within 1.5 times it"): where that cap is what binds, next-job and brief name it', async () => {
+  const p = await product(s, { fill: { slots: 1 } });
+  await s.post(p.name, '/flaw', { module: 'orders', words: 'a flaw' });
+  await s.post(p.name, '/job/open', { pr: '1', module: 'dates', kind: 'ordinary' });
+  await s.post(p.name, '/ready', { pr: '1', ready: true });
+  H.nextJobCmd(p.ctx);
+  assert.match(p.out.join('\n'), /no free slot: slots in use 0 of 1; running plus finished-and-waiting 1 of 1 \(1\.5 times the slots\) binds/);
+  H.briefCmd(p.ctx, {});
+  assert.match(p.out.at(-1), /slots: 0 of 1 in use, 0 free; running plus finished-and-waiting 1 of 1 \(1\.5 times the slots\) binds/);
+});

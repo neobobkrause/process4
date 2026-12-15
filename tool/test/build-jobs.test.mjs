@@ -5,8 +5,6 @@
 // finding of an audit (design section 8), it encodes.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { existsSync } from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readAll } from '../lib/mergeread.mjs';
 import { runModules } from '../lib/scope.mjs';
 import { git } from '../lib/util.mjs';
@@ -15,14 +13,13 @@ import { relatedCmd, testCmd } from '../lib/build/jobtest.mjs';
 import { VERDICT_MARK } from '../lib/build/verdict.mjs';
 import { parseBlock } from '../lib/github.mjs';
 import { commit, config, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
+import { settleAll, startStore } from './build-records-helpers.mjs';
 
-const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
-const served = existsSync(`${repoRoot}service/node_modules/miniflare`);
+// The store runs in every run of the tool's suite: no test here is skipped where service's packages are missing (the suite
+// installs them first, tool/lib/selftest.mjs).
 let S = null;
 let seq = 0;
 before(async () => {
-  if (!served) return;
-  const { startStore } = await import(pathToFileURL(`${repoRoot}service/lib/store-local.mjs`).href);
   S = await startStore();
   process.env.P4_STATE_KEY = S.keys.writer;
 });
@@ -93,7 +90,6 @@ async function product({ unconverted = [] } = {}) {
   const all = readAll({ repoDir: root, commit: c0, readers: 1 });
   for (const [m, r] of Object.entries(all.rows)) await S.post(name, '/fill/rows', { module: m, uses: { put: r.uses }, interface: { put: r.interface } });
   await S.post(name, '/fill', { commit: c0, modules: ['dates', 'orders', 'report'].map((n, place) => ({ name: n, place, converted: !unconverted.includes(n) })), round: { tranche: 't1', number: 1 } });
-  const { settleAll } = await import(pathToFileURL(`${repoRoot}service/lib/store-local.mjs`).href);
   await settleAll(S, name);
   await S.post(name, '/scope', { scope: null, requirements: [{ module: 'orders', number: 'R2' }] });
   const gh = fakeGitHub();
@@ -129,7 +125,7 @@ const PARSE_DAY = [{ module: 'dates', files: true, items: [{ item: 'parseDay', p
 const verdictOf = (p, n) => p.gh.s.comments.filter((c) => c.on === n && parseBlock(c.body, VERDICT_MARK)).map((c) => parseBlock(c.body, VERDICT_MARK).data);
 const throwsSaying = (fn, re) => assert.throws(fn, (e) => re.test(e.message), re.toString());
 
-test('26: open is refused while the stop stands, and no pull request is opened', { skip: !served }, async () => {
+test('26: open is refused while the stop stands, and no pull request is opened', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   await p.post('/stop', { stopped: true, words: 'Decision: stop' });
@@ -140,7 +136,7 @@ test('26: open is refused while the stop stands, and no pull request is opened',
   assert.equal(p.gh.s.prs.length, 1);
 });
 
-test('Hand-out (44): open records the job with the store\'s work and prints it, no job block; a repeat opens nothing; 41: a replaced session is written on the row', { skip: !served }, async () => {
+test('Hand-out (44): open records the job with the store\'s work and prints it, no job block; a repeat opens nothing; 41: a replaced session is written on the row', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders', session: 'job-1' });
@@ -154,7 +150,7 @@ test('Hand-out (44): open records the job with the store\'s work and prints it, 
   assert.equal((await p.get('/job', { pr: '1' })).session, 'job-2');
 });
 
-test('36: push sends only the rows that differ from the branch\'s rows the store holds, naming no shared commit, and shows preflight', { skip: !served }, async () => {
+test('36: push sends only the rows that differ from the branch\'s rows the store holds, naming no shared commit, and shows preflight', async () => {
   const p = await product();
   jobBranch(p, 'dates');
   open(p.ctx, { _: [], module: 'dates' });
@@ -170,7 +166,7 @@ test('36: push sends only the rows that differ from the branch\'s rows the store
   assert.ok(p.out.some((l) => /rows in the store are those of/.test(l)), `a second push sends nothing new: ${p.out.join('\n')}`);
 });
 
-test('The job\'s own facts are on its row, not on GitHub: --blocked, --unblocked, --meaning, --same', { skip: !served }, async () => {
+test('The job\'s own facts are on its row, not on GitHub: --blocked, --unblocked, --meaning, --same', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders' });
@@ -183,7 +179,7 @@ test('The job\'s own facts are on its row, not on GitHub: --blocked, --unblocked
   assert.equal(p.gh.s.comments.length, 0);
 });
 
-test('13, 14, 19: test takes in the newest shared code, sends its rows with that commit, runs once, records the run and the verdict; a pass deletes the notice rows it covered', { skip: !served }, async () => {
+test('13, 14, 19: test takes in the newest shared code, sends its rows with that commit, runs once, records the run and the verdict; a pass deletes the notice rows it covered', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders' });
@@ -207,7 +203,7 @@ test('13, 14, 19: test takes in the newest shared code, sends its rows with that
   assert.equal(testCmd(p.ctx, 1, { runner: () => assert.fail('no second run') }), 0);
 });
 
-test('32: where the shared code holds a merge the store has not recorded, test stops and names it', { skip: !served }, async () => {
+test('32: where the shared code holds a merge the store has not recorded, test stops and names it', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders' });
@@ -219,7 +215,7 @@ test('32: where the shared code holds a merge the store has not recorded, test s
   assert.equal(testCmd(p.ctx, 1, { runner }), 0);
 });
 
-test('12, 25: a told job (its work only notices whose check failed) runs the related tests of its notice rows, not the whole module', { skip: !served }, async () => {
+test('12, 25: a told job (its work only notices whose check failed) runs the related tests of its notice rows, not the whole module', async () => {
   const p = await product();
   await p.post('/scope', { scope: null, requirements: [] });
   const m1 = datesMerge(p);
@@ -243,7 +239,7 @@ test('12, 25: a told job (its work only notices whose check failed) runs the rel
   assert.deepEqual(ran.modules[0].files, ['test/report/year.test.mjs'], JSON.stringify(ran.modules[0].related));
 });
 
-test('12: no running code changed and no notice waits: test runs nothing, and the verdict is none', { skip: !served }, async () => {
+test('12: no running code changed and no notice waits: test runs nothing, and the verdict is none', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders' });
@@ -253,7 +249,7 @@ test('12: no running code changed and no notice waits: test runs nothing, and th
   assert.deepEqual(verdictOf(p, 1).map((v) => v.result), ['none']);
 });
 
-test('7: test --provider records a failed run as the provider\'s, not counted; failed-runs reads the module\'s count', { skip: !served }, async () => {
+test('7: test --provider records a failed run as the provider\'s, not counted; failed-runs reads the module\'s count', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders' });
@@ -274,7 +270,7 @@ test('7: test --provider records a failed run as the provider\'s, not counted; f
   assert.ok(p.out.some((l) => /last run: fail, traced to a provider/.test(l)), p.out.join('\n'));
 });
 
-test('12: ready marks a job ready only on a pass at its head, and the store records it; a pull request that is not a job\'s and needs no tests gets the verdict none', { skip: !served }, async () => {
+test('12: ready marks a job ready only on a pass at its head, and the store records it; a pull request that is not a job\'s and needs no tests gets the verdict none', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders' });
@@ -296,7 +292,7 @@ test('12: ready marks a job ready only on a pass at its head, and the store reco
   assert.deepEqual(verdictOf(p, 2), [{ commit: tipOn(p.root, 'work/reqs'), result: 'none' }]);
 });
 
-test('25: close --nothing-to-change deletes the notice rows it names, with no test, and closes the job; a pull request closed outside the tool is recorded by close', { skip: !served }, async () => {
+test('25: close --nothing-to-change deletes the notice rows it names, with no test, and closes the job; a pull request closed outside the tool is recorded by close', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders' });
@@ -315,7 +311,7 @@ test('25: close --nothing-to-change deletes the notice rows it names, with no te
   await assert.rejects(p.get('/job', { pr: '2' }), (e) => e.status === 404);
 });
 
-test('15: a version move brought onto the branch at a restart carries the pass to the new commit', { skip: !served }, async () => {
+test('15: a version move brought onto the branch at a restart carries the pass to the new commit', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders' });
@@ -335,7 +331,7 @@ test('15: a version move brought onto the branch at a restart carries the pass t
   assert.deepEqual(verdictOf(p, 1), [{ commit: now, result: 'pass' }]);
 });
 
-test('the owner\'s "Decision: A, allow the fix now" (conversion-purpose.md: "where ARCH names the correction in the conversion\'s work"): open --correction names it in a conversion\'s work, adds it once to an open one, shows it; refused for another job', { skip: !served }, async () => {
+test('the owner\'s "Decision: A, allow the fix now" (conversion-purpose.md: "where ARCH names the correction in the conversion\'s work"): open --correction names it in a conversion\'s work, adds it once to an open one, shows it; refused for another job', async () => {
   const p = await product({ unconverted: ['report'] });
   jobBranch(p, 'report');
   open(p.ctx, { _: [], module: 'report', correction: 'its memory bound test already fails on the tranche' });
@@ -352,4 +348,139 @@ test('the owner\'s "Decision: A, allow the fix now" (conversion-purpose.md: "whe
   assert.match(p.out.join('\n'), /the correction ARCH named: and its time bound/);
   jobBranch(p, 'orders');
   throwsSaying(() => open(p.ctx, { _: [], module: 'orders', correction: 'x' }), /only in a conversion's work/);
+});
+
+// ---- PROCESS's rulings on the first audit of the store build (15 Dec 2026) ----
+
+const failing = (root, scope) => scope.modules.map((m) => ({ name: m.name, ok: false, check: { code: 0, out: '' }, code: 1, passed: 0, failed: 1, out: 'a test failed' }));
+
+test('audit 34, R14 ("the required check only reads the pass or fail the tool wrote from the data store\'s test run"), design Told ("a fail gives it the change to make"): a recorded fail is never turned into a passing check: the rows its run covered are not answered "nothing to change", and ready writes no verdict over it', async () => {
+  const p = await product();
+  jobBranch(p, 'orders');
+  open(p.ctx, { _: [], module: 'orders' });
+  const m1 = datesMerge(p);
+  await p.post('/merge', { commit: m1, compared: p.c0, kind: 'other', changed: PARSE_DAY });
+  commit(p.root, { 'src/orders/index.mjs': `// a comment only\n${ORDERS}` }, 'orders: a comment');
+  push(p.ctx, { _: [] });
+  assert.equal(testCmd(p.ctx, 1, { runner: failing }), 1);
+  const head = tipOn(p.root, 'job/orders.2');
+  assert.deepEqual(verdictOf(p, 1), [{ commit: head, result: 'fail' }]);
+  p.out.length = 0;
+  push(p.ctx, { _: [], 'notice-nothing': 'orderYear reads only the year' });
+  assert.match(p.out.join('\n'), /not answered: notice of dates parseDay[^\n]*the job's failed run at [0-9a-f]{10} covered it/);
+  assert.equal((await p.get('/job', { pr: '1' })).notices.length, 1, 'the row stays');
+  throwsSaying(() => ready(p.ctx, 1), /not marked ready: the store's run at the head [0-9a-f]{10} is a fail; make the change, commit, and run p4 test again/);
+  assert.deepEqual(verdictOf(p, 1), [{ commit: head, result: 'fail' }], 'the fail stands on GitHub');
+  assert.equal((await p.get('/job', { pr: '1' })).run.result, 'fail');
+});
+
+test('audit 37, 48, design Told ("A pass leaves a ready job ready; a fail gives it the change to make"): a ready job\'s failed run sets it not ready in the store and its pull request back to draft, in the same command; ready marks it again after a pass', async () => {
+  const p = await product();
+  jobBranch(p, 'orders');
+  open(p.ctx, { _: [], module: 'orders' });
+  commit(p.root, { 'src/orders/index.mjs': ORDERS.replace('a + b', 'b + a') }, 'orders: R2');
+  push(p.ctx, { _: [] });
+  testCmd(p.ctx, 1, { runner });
+  ready(p.ctx, 1);
+  assert.deepEqual([(await p.get('/job', { pr: '1' })).ready, p.gh.s.prs[0].draft], [true, false]);
+  const m1 = datesMerge(p);
+  await p.post('/merge', { commit: m1, compared: p.c0, kind: 'other', changed: PARSE_DAY });
+  assert.equal(testCmd(p.ctx, 1, { runner: failing }), 1);
+  assert.deepEqual([(await p.get('/job', { pr: '1' })).ready, p.gh.s.prs[0].draft], [false, true]);
+  assert.match(p.out.join('\n'), /pull request 1 is put back to draft/);
+  commit(p.root, { 'src/orders/index.mjs': ORDERS.replace('a + b', 'b + a + 0') }, 'orders: the change');
+  push(p.ctx, { _: [] });
+  assert.equal(testCmd(p.ctx, 1, { runner }), 0);
+  assert.equal(ready(p.ctx, 1), 0);
+  assert.deepEqual([(await p.get('/job', { pr: '1' })).ready, p.gh.s.prs[0].draft], [true, false]);
+});
+
+test('audit 46, design section 5 ("Pass or fail of a commit | the store\'s record of the run | the same command writes both, for that commit"): where ready writes "none" for a job, the job\'s row records it', async () => {
+  const p = await product();
+  jobBranch(p, 'orders');
+  open(p.ctx, { _: [], module: 'orders' });
+  commit(p.root, { 'src/orders/index.mjs': `// a comment only\n${ORDERS}` }, 'orders: a comment');
+  push(p.ctx, { _: [] });
+  assert.equal(ready(p.ctx, 1), 0);
+  const head = tipOn(p.root, 'job/orders.2');
+  assert.deepEqual(verdictOf(p, 1), [{ commit: head, result: 'none' }]);
+  assert.deepEqual((await p.get('/job', { pr: '1' })).run, { commit: head, result: 'none', rows: [] });
+});
+
+test('audit 50, design section 2 ("conversion reports | what a conversion changed, for ARCH"): the report holds what the conversion changed, no constant cost and no time read from GitHub', async () => {
+  const p = await product({ unconverted: ['report'] });
+  jobBranch(p, 'report');
+  open(p.ctx, { _: [], module: 'report' });
+  commit(p.root, { 'test/report/more.test.mjs': "import { test } from 'node:test';\ntest('R1 more', () => {});\n" }, 'report: converted');
+  push(p.ctx, { _: [] });
+  testCmd(p.ctx, 1, { runner });
+  ready(p.ctx, 1);
+  const { text } = await p.get('/reports', { module: 'report' });
+  assert.deepEqual(Object.keys(JSON.parse(text)).sort(), ['converted', 'copies', 'waits']);
+});
+
+test('audit 94, arch.md rule 3: ARCH\'s push --meaning on its own work branch, which has no job row, is refused naming where it is named: merge <pr> --meaning', async () => {
+  const p = await product();
+  sh(p.root, ['fetch', '-q', 'origin', 'tranche']);
+  sh(p.root, ['checkout', '-q', '-B', 'work/parse', 'FETCH_HEAD']);
+  commit(p.root, { 'src/dates/index.mjs': DATES('@param {"2026-01-01"} text') }, 'dates: the first day only');
+  throwsSaying(() => push(p.ctx, { _: ['any day; the first day only'], meaning: 'parseDay' }), /work\/parse is not a job's branch: it has no job row to hold a meaning; name it at the merge: p4 merge <pr> --meaning <item> "<was; is now>"/);
+});
+
+test('audit 70, R16 ("No other tests, gates or reviews"), R14: a job\'s tests run once, in its own session; ready runs none and asks no review; the required run reads the verdict and runs none', async () => {
+  const p = await product();
+  jobBranch(p, 'orders');
+  open(p.ctx, { _: [], module: 'orders' });
+  commit(p.root, { 'src/orders/index.mjs': ORDERS.replace('a + b', 'b + a') }, 'orders: R2');
+  push(p.ctx, { _: [] });
+  let runs = 0;
+  testCmd(p.ctx, 1, { runner: (r, sc, o) => { runs++; return runner(r, sc, o); } });
+  ready(p.ctx, 1);
+  assert.equal(runs, 1);
+  assert.deepEqual(p.gh.s.calls.filter(([k]) => !['draft'].includes(k)), [], 'no review is asked of GitHub, nor any other act');
+  const { verdict } = await import('../lib/build/verdict.mjs');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const f = `${mkdtempSync(`${tmpdir()}/p4-v-`)}/v.txt`;
+  writeFileSync(f, p.gh.s.comments.find((c) => c.on === 1).body);
+  assert.equal(verdict({ head: tipOn(p.root, 'job/orders.2'), verdictFile: f, log: () => {}, summary: null }), 0);
+});
+
+test('audit 70, R31 ("one source of truth"; "Everything else about each module is in the data store"): a job\'s facts are on its row; GitHub holds the pull request and its one verdict comment alone', async () => {
+  const p = await product();
+  jobBranch(p, 'orders');
+  open(p.ctx, { _: [], module: 'orders', session: 'job-1' });
+  commit(p.root, { 'src/orders/index.mjs': ORDERS.replace('a + b', 'b + a') }, 'orders: R2');
+  push(p.ctx, { _: ['parseDay is wrong'], blocked: 'dates' });
+  push(p.ctx, { _: [], unblocked: 'go on' });
+  push(p.ctx, { _: ['counts from 1'], meaning: 'orderYear' });
+  testCmd(p.ctx, 1, { runner });
+  ready(p.ctx, 1);
+  const job = await p.get('/job', { pr: '1' });
+  assert.deepEqual([job.session, job.declared.meanings, job.run.result, job.ready], ['job-1', { orderYear: 'counts from 1' }, 'pass', true]);
+  assert.equal(p.gh.s.comments.length, 1, 'one comment: the verdict');
+  assert.ok(parseBlock(p.gh.s.comments[0].body, VERDICT_MARK));
+});
+
+test('audit 70, R28 ("A version move ... never changes whether development is running or stopped"), R29 ("loses no work"): a job restarted onto a new process version under the owner\'s stop keeps its work, its commits and its pass, and the stop still stands', async () => {
+  const p = await product();
+  jobBranch(p, 'orders');
+  open(p.ctx, { _: [], module: 'orders', session: 'job-1' });
+  commit(p.root, { 'src/orders/index.mjs': ORDERS.replace('a + b', 'b + a') }, 'orders: R2');
+  push(p.ctx, { _: [] });
+  testCmd(p.ctx, 1, { runner });
+  const before = tipOn(p.root, 'job/orders.2');
+  const work = (await p.get('/job', { pr: '1' })).work;
+  await p.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  sh(p.root, ['fetch', '-q', 'origin', 'tranche']);
+  sh(p.root, ['checkout', '-q', '-B', 'tr', 'FETCH_HEAD']);
+  commit(p.root, { 'process.json': config({ state: { url: S.url, product: p.name }, language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] }, process: { repository: 'https://github.com/o/process4', version: '4.0.1', commit: 'b'.repeat(40) } }) }, 'version move');
+  sh(p.root, ['push', '-q', 'origin', 'HEAD:refs/heads/tranche']);
+  open(p.ctx, { _: [], module: 'orders', branch: 'job/orders.2', session: 'job-2' });
+  const now = tipOn(p.root, 'job/orders.2');
+  sh(p.root, ['fetch', '-q', 'origin', 'job/orders.2']);
+  sh(p.root, ['merge-base', '--is-ancestor', before, now]); // the branch's commits are kept (git fails otherwise)
+  const job = await p.get('/job', { pr: '1' });
+  assert.deepEqual([job.work, job.session, job.run.commit, job.run.result], [work, 'job-2', now, 'pass']);
+  assert.deepEqual((await p.get('/settings')).stop, { stopped: true, words: 'Instruction: stop' }, 'the stop stands as it stood');
 });

@@ -3,7 +3,7 @@
 // standing and no session of the product working, before anything reads the store.
 //
 // Step 1 was done with the PRESENT tool before the move: `p4 state export --uses --out <dir>` wrote every module's current
-// uses set as <dir>/<module>.uses.json (migrate.mjs exportUses, usesfile.mjs usesText), and `p4 state read > <file>` printed
+// uses set as <dir>/<module>.uses.json (its migrate.mjs exportUses), and `p4 state read > <file>` printed
 // every record of the old store, the waiting-work record among them. Step 2 moved the product to this version, its
 // settings naming the new store. This is step 3:
 //   p4 fill --uses <dir> --records <file> --from <file>
@@ -14,7 +14,8 @@
 // "scheduled"?: { at, words } }.
 // It reads the module list at the tranche branch's tip; every module's interface rows from the code there (readAll), its
 // uses rows from step 1's files (the lines that name no module left out, rows.mjs useRows); the open job pull requests,
-// with their kind, the work handed out, ready or not, a block and their last run, and the conversions the open tranche
+// with their kind, the work handed out, ready or not, a block, their declared meanings and "same" items and their last
+// run, and the conversions the open tranche
 // merged (a merge row each, with the round it merged in), from GitHub this once; each open job's branch rows from its head
 // (readBranch); the unmet in-scope requirements from the files at the tip; the flaws in the waiting-work record and the
 // records kept in the new store, from step 1. It sends each module's rows (POST /fill/rows, its current rows, then each
@@ -41,18 +42,16 @@ const KEPT = /^(roles|lanes|wakes|standing-notes|handover-[a-z0-9-]+)$/;
 
 // ======================================================================================================================
 // THE OLD FORM: read once, for civicsmith's fill, and deleted from the tool afterwards (design section 6, "The loader of
-// the old form is used this once and deleted"). Everything between this line and the matching END line goes.
+// the old form is used this once and deleted"; section 7, "its reads of the old store and of GitHub are used once, then
+// deleted from the tool"). Everything between this line and the matching END line goes, with the one call of oldStore in
+// fill below.
 // ======================================================================================================================
 
 /**
- * The records step 1 wrote: the present tool's `state read` printout ("== <key>" then the record's JSON, then its words), or
- * a JSON file { key: { data, words } }. Answers key -> { data, words }.
+ * The records step 1 printed: the present tool's `state read` printout ("== <key>" then the record's JSON, then its words).
+ * Answers key -> { data, words }.
  */
 export function oldRecords(text) {
-  try {
-    const j = JSON.parse(text);
-    if (j && typeof j === 'object' && !Array.isArray(j)) return Object.fromEntries(Object.entries(j).map(([k, v]) => [k, v && typeof v === 'object' && 'data' in v ? { data: v.data, words: v.words ?? '' } : { data: v, words: '' }]));
-  } catch { /* the printout */ }
   const out = {};
   const parts = text.split(/^== ([a-z0-9-]+)$/m);
   for (let i = 1; i < parts.length; i += 2) {
@@ -71,7 +70,7 @@ export function oldRecords(text) {
   return out;
 }
 
-/** Each module's uses set step 1 wrote (<dir>/<module>.uses.json, usesfile.mjs usesText): module -> its data. */
+/** Each module's uses set step 1 wrote (<dir>/<module>.uses.json): module -> its data. */
 export function oldUses(dir) {
   if (!existsSync(dir)) fail(`${dir} does not exist: write it first with the present tool, p4 state export --uses --out ${dir}`);
   const out = {};
@@ -104,8 +103,9 @@ const blockOf = (comments, mark) => { for (const c of comments || []) { const b 
 
 /**
  * An open job pull request as the present tool wrote it on GitHub: its job block (process4-job: module, kind, work lines), its
- * job record (process4-job-record: a block), its test record (process4-test-record: the last run). `flawIds`: module ->
- * words -> the flaw's id in the fill.
+ * job record (process4-job-record: a block), its test record (process4-test-record: the last run), its declaration
+ * (process4-meaning: `meaning` [{ item, line }] and `same` [{ item }], the job's push --meaning and --same). `flawIds`:
+ * module -> words -> the flaw's id in the fill.
  */
 export function oldJob(ctx, pr, flawIds) {
   const module = pr.head.ref.match(JOB)[1];
@@ -113,15 +113,17 @@ export function oldJob(ctx, pr, flawIds) {
   const job = blockOf(comments, 'process4-job') ?? {};
   const rec = blockOf(comments, 'process4-job-record') ?? {};
   const test = blockOf(comments, 'process4-test-record');
+  const said = blockOf(comments, 'process4-meaning') ?? {};
   const lines = Array.isArray(job.work) ? job.work.map(String) : [];
   const mine = flawIds.get(module) ?? new Map();
   const by = rec.blocked ? [].concat(rec.blocked.by).filter((x) => typeof x === 'string' && x) : [];
+  const items = (list) => (Array.isArray(list) ? list : []).filter((x) => x && typeof x.item === 'string' && x.item);
   return {
     pr: String(pr.number), module, session: null, kind: typeof job.kind === 'string' && job.kind ? job.kind : 'ordinary',
     work: { requirements: lines.filter((l) => /^R\d+$/.test(l)), flaws: lines.filter((l) => mine.has(l)).map((l) => mine.get(l)), notices: [] },
     ready: pr.draft === false,
     block: rec.blocked ? String(rec.blocked.why || 'blocked') : null, cause: by,
-    declared: { meanings: {}, same: [] },
+    declared: { meanings: Object.fromEntries(items(said.meaning).map((x) => [x.item, String(x.line ?? '')])), same: items(said.same).map((x) => x.item) },
     run: test?.commit ? { commit: test.commit, result: test.result === 'fail' && test.cause === 'provider' ? 'provider' : test.result === 'pass' ? 'pass' : 'fail', rows: [] } : null,
   };
 }
@@ -149,6 +151,39 @@ export function oldConversions(ctx, prs, round) {
   return out;
 }
 
+/** Every pull request into a branch, open and closed, newest first (GitHub's REST list, every page). */
+const allPRs = (ctx, base) => ctx.gh.pages(`repos/${ctx.slug}/pulls?state=all&base=${encodeURIComponent(base)}&sort=created&direction=desc&per_page=100`);
+
+/**
+ * What the fill takes from the old store and GitHub, this once: from step 1's files (`--uses <dir>`, `--records <file>`) the
+ * records, each module's uses rows (the lines that name no module left out, rows.mjs useRows) and the flaws in the
+ * waiting-work record; from GitHub the open job pull requests of the modules on the list and the open tranche's conversions.
+ * Answers { records, uses: module -> rows, converted: Set, flaws, jobs: [[job, its pull request]], merges }.
+ */
+export function oldStore(ctx, a, { tranche, names }) {
+  if (typeof a.uses !== 'string' || !a.uses) fail('say --uses <dir>: the uses sets step 1 wrote (p4 state export --uses --out <dir>, with the present tool)');
+  if (typeof a.records !== 'string' || !existsSync(a.records)) fail('say --records <file>: the records step 1 printed (p4 state read > <file>, with the present tool)');
+  const records = oldRecords(readFileSync(a.records, 'utf8'));
+  const sets = oldUses(a.uses);
+  // flaws, numbered as the empty store numbers them in the order sent (its first row is 1)
+  const flaws = oldFlaws(records, names).map((f) => ({ ...f, handed: 0, state: 'open' }));
+  const flawIds = new Map();
+  flaws.forEach((f, i) => { if (!flawIds.has(f.module)) flawIds.set(f.module, new Map()); flawIds.get(f.module).set(f.words, i + 1); });
+  const prs = allPRs(ctx, tranche);
+  const open = prs.filter((p) => p.state === 'open' && JOB.test(p.head?.ref ?? '') && names.has(p.head.ref.match(JOB)[1]));
+  const merges = oldConversions(ctx, prs, records.round?.data).filter((g) => names.has(g.module));
+  return {
+    records,
+    uses: Object.fromEntries([...names].map((m) => [m, useRows(m, sets[m] ?? {})])),
+    // converted: a module whose uses set the old store held (written at its conversion, taken away by a drop), or whose
+    // conversion the open tranche merged
+    converted: new Set([...Object.keys(sets), ...merges.map((g) => g.module)].filter((m) => names.has(m))),
+    flaws,
+    jobs: open.map((p) => [oldJob(ctx, p, flawIds), p]),
+    merges,
+  };
+}
+
 // ======================================================================================================================
 // END OF THE OLD FORM.
 // ======================================================================================================================
@@ -162,11 +197,6 @@ const readJson = (file, what) => {
 export function fill(ctx, a) {
   const cfg = needConfig(ctx.root);
   const st = storeFor(ctx);
-  // With no old store (a product brought up new, requirement 37), neither --uses nor --records: every module's rows are read
-  // from the code at the tip and the rest from ARCH's file; the old-form loaders are not used.
-  const old = a.uses !== undefined || a.records !== undefined;
-  if (old && (typeof a.uses !== 'string' || !a.uses)) fail('say --uses <dir>: the uses sets step 1 wrote (p4 state export --uses --out <dir>, with the present tool)');
-  if (old && (typeof a.records !== 'string' || !existsSync(a.records))) fail('say --records <file>: the records step 1 printed (p4 state read > <file>, with the present tool)');
   const arch = readJson(a.from, 'from');
   if (!arch.round || typeof arch.round !== 'object') fail('the --from file names the round: { "round": { "tranche", "number" }, ... }');
   if (!arch.stop || typeof arch.stop.stopped !== 'boolean') fail('the --from file names the stop: { "stop": { "stopped": true, "words": "<his words>" }, ... }');
@@ -178,40 +208,30 @@ export function fill(ctx, a) {
   const tip = tipOf(ctx, tranche);
   const list = loadModules(ctx.root, cfg, tip);
   const names = new Set(list.map((m) => m.name));
-  const records = old ? oldRecords(readFileSync(a.records, 'utf8')) : {};
-  const usesSets = old ? oldUses(a.uses) : null;
-
-  // flaws, numbered as the empty store numbers them in the order sent (its first row is 1)
-  const flaws = (old ? oldFlaws(records, names) : []).map((f) => ({ ...f, handed: 0, state: 'open' }));
-  const flawIds = new Map();
-  flaws.forEach((f, i) => { if (!flawIds.has(f.module)) flawIds.set(f.module, new Map()); flawIds.get(f.module).set(f.words, i + 1); });
-
-  // GitHub, this once: the open job pull requests and the open tranche's conversions
-  const prs = old ? ctx.gh.allPRs(ctx.slug, tranche) : [];
-  const open = prs.filter((p) => p.state === 'open' && JOB.test(p.head?.ref ?? '') && names.has(p.head.ref.match(JOB)[1]));
-  const jobs = old ? open.map((p) => oldJob(ctx, p, flawIds)) : [];
-  const merges = old ? oldConversions(ctx, prs, records.round?.data).filter((g) => names.has(g.module)) : [];
-
-  // converted: a module whose uses set the old store held (a module's set is written at its conversion and taken away by a
-  // drop), or whose conversion the open tranche merged
-  const converted = new Set([...Object.keys(usesSets ?? {}), ...merges.map((g) => g.module)].filter((m) => names.has(m)));
-  const modules = list.map((m, place) => ({ name: m.name, place, converted: converted.has(m.name) }));
+  // the old store and GitHub, read this once (the block above); a product brought up new (requirement 37) has neither --uses
+  // nor --records: every module's rows are read from the code at the tip and the rest from ARCH's file
+  const old = a.uses !== undefined || a.records !== undefined ? oldStore(ctx, a, { tranche, names }) : null;
+  const records = old?.records ?? {};
+  const flaws = old?.flaws ?? [];
+  const jobs = old?.jobs ?? [];
+  const merges = old?.merges ?? [];
+  const modules = list.map((m, place) => ({ name: m.name, place, converted: !!old?.converted.has(m.name) }));
   const round = { tranche: arch.round.tranche ?? null, number: arch.round.number ?? null, scope: arch.round.scope ?? null, walks: arch.round.walks ?? [] };
   const holdsNow = scopeHolds(round.scope, round.tranche);
   const requirements = list.flatMap((m) => notYetMet(readAt(ctx.root, requirementsFile(cfg, m.name), tip)).filter((n) => inScope(holdsNow, m.name, n)).map((number) => ({ module: m.name, number })));
 
-  // the rows: each module's uses from step 1, its interface from the code at the tip; then each open job's branch rows
+  // the rows: each module's uses from step 1 (with no old store, from the code), its interface from the code at the tip;
+  // then each open job's branch rows
   ctx.log(`reading every module's ${old ? 'interface' : 'uses and interface'} at ${tip.slice(0, 10)}`);
-  const all = readAll({ repoDir: ctx.root, commit: tip });
+  const all = readAll({ repoDir: ctx.root, commit: tip, uses: !old });
   let n = 0;
   try {
     for (const m of list) {
-      const uses = usesSets ? useRows(m.name, usesSets[m.name] ?? {}) : all.rows[m.name]?.uses ?? [];
-      const r = st.post('/fill/rows', { module: m.name, uses: { put: uses }, interface: { put: all.rows[m.name]?.interface ?? [] } });
+      const uses = old ? old.uses[m.name] : all.rows[m.name].uses;
+      const r = st.post('/fill/rows', { module: m.name, uses: { put: uses }, interface: { put: all.rows[m.name].interface } });
       n += r.written ?? 0;
     }
-    for (const j of jobs) {
-      const pr = open.find((p) => String(p.number) === j.pr);
+    for (const [j, pr] of jobs) {
       if (git(['cat-file', '-e', `${pr.head.sha}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) tipOf(ctx, pr.head.ref);
       // the branch's rows, held whole on its line (service/STORE-API.md): its whole uses and interface at its head
       const b = readBranch({ repoDir: ctx.root, head: pr.head.sha, module: j.module });
@@ -224,7 +244,7 @@ export function fill(ctx, a) {
   }
   const records2 = Object.fromEntries(Object.entries(records).filter(([k]) => KEPT.test(k)).map(([k, v]) => [k, { data: v.data, words: v.words }]));
   const body = {
-    commit: tip, modules, merges, merges_count: merges.length, jobs, requirements, flaws, records: records2, round,
+    commit: tip, modules, merges, merges_count: merges.length, jobs: jobs.map(([j]) => j), requirements, flaws, records: records2, round,
     ...(Array.isArray(arch.purposes) ? { purposes: arch.purposes.map(purposeRow), current: 'current' in arch ? arch.current : (arch.purposes.length ? 0 : null) } : {}),
     stop: { stopped: arch.stop.stopped, words: arch.stop.words ?? null },
     ...(arch.scheduled ? { scheduled: arch.scheduled } : {}),

@@ -1,6 +1,6 @@
-// Who a merge tells (the design of 14 December 2026, section 3, "The store's one step", part 2; requirement 23): the stored
-// uses rows against the merge's list of changed parts, one row at a time. Pure, and shared by the store (inside the merge
-// step) and the tool (preflight, the notice proof): no code is read here, only rows.
+// Who a merge tells (the design of 14 December 2026, section 3, "The store's one step", part 2; requirement 23; design part
+// 2, section 7, "Who is told"): the stored uses rows against the merge's list of changed parts, one row at a time. Pure, and
+// shared by the store (inside the merge step) and its preflight: no code is read here, only rows.
 //
 // `changed`: [{ module: the provider, files: whether its files differ, items: [{ item, parts: [{ part, text }] }] }], as the
 // tool works it out from the code before and after the merge (tool/lib/mergeread.mjs). A part is one of rows.mjs's parts of
@@ -12,16 +12,20 @@
 //   'inside'  the item's change is only inside kinds that changed member by member (notice.mjs `through`): a use that calls
 //             or names it is not told (it uses those kinds' values, each use of them recorded where it stands); any other
 //             use of it is.
-// `lookup.naming(provider, item)`: the stored use rows (each with its `module` and `line`) whose provider is that module and
-// whose item is that item or starts with `item.` or `item#`. `lookup.content(provider)`: the stored rows that read that
-// module's files by path or start its program (part 'files').
+// The lookup (service/src/store/uses.mjs lookup, over the store's rows):
+//   naming(provider, item)  the stored rows whose provider is that module and whose item is that item or starts with
+//                           `item.` or `item#`, each with its `module`, `line` and its entry's `data`;
+//   content(provider)       the rows that read that module's files by path or start its program (part 'files');
+//   module(provider)        the rows that name that module as a module (part 'module': a place outside the standard under
+//                           any rule but S5 and S6, an order fault).
 // Answers [{ module, line, provider, item, part, text }]: one for each told module (and line) and each changed part its use
-// reaches. A row of the provider itself tells no one.
+// reaches; for a place or an order fault naming the provider, one for the provider (item '', part 'module'). A row of the
+// provider itself tells no one.
 import { CALLED } from './rows.mjs';
 
-/** The type of the use a row records, read from its data only where a part asks for it. */
-function typeOf(row) {
-  try { const v = JSON.parse(row.data); return v && typeof v === 'object' ? v.type : undefined; } catch { return undefined; }
+/** An entry's data, read from a row only where a part asks for it. */
+function dataOf(row) {
+  try { const v = JSON.parse(row.data); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
 
 /**
@@ -33,7 +37,7 @@ function typeOf(row) {
  */
 export function reaches(row, item, cp) {
   if (cp === '') return true;
-  if (cp === 'inside') return !CALLED.has(typeOf(row));
+  if (cp === 'inside') return !CALLED.has(dataOf(row).type);
   if (row.item === item) {
     if (row.part === '') return true;
     if (row.part === 'name' || row.part === 'files') return false;
@@ -57,31 +61,30 @@ export function told(changed, lookup) {
     const provider = c.module;
     // a place that reads the provider's files by path, or starts its program, hears of any change to those files
     if (c.files) for (const row of lookup.content(provider)) if (row.module !== provider) tell(row, provider, '', 'files', 'its files changed');
-    for (const it of c.items ?? []) {
-      const parts = (it.parts ?? []).filter((p) => typeof p?.part === 'string');
-      if (!parts.length) continue;
+    const items = (c.items ?? []).map((it) => ({ item: it.item, parts: (it.parts ?? []).filter((p) => typeof p?.part === 'string') })).filter((it) => it.parts.length);
+    // point 3: a place outside the standard that names the provider, and an order fault naming it, hear of a change to any
+    // of its items (design part 2, section 7, line 99; process/decisions/who-is-told.md point 1)
+    if (items.length) {
+      const what = items.flatMap((it) => it.parts.map((p) => `${it.item}${p.part ? ` ${p.part}` : ''}: ${p.text}`)).join('; ');
+      for (const row of lookup.module(provider)) if (row.module !== provider) tell(row, provider, '', 'module', what);
+    }
+    for (const it of items) {
       for (const row of lookup.naming(provider, it.item)) {
         if (row.module === provider || row.part === 'files') continue;
-        for (const p of parts) if (reaches(row, it.item, p.part)) tell(row, provider, it.item, p.part, p.text);
+        for (const p of it.parts) if (reaches(row, it.item, p.part)) tell(row, provider, it.item, p.part, p.text);
+        // point 2: a kind the row's module wrote as a copy of this item (an S4 place, rows.mjs): each module that reads the
+        // copy, on the shared code, reads the changed kind through it and is told, by its own use of the copy
+        if (row.kind !== 'outside' || row.item === '' || row.line) continue;
+        const copy = dataOf(row).item;
+        const through = it.parts.filter((p) => reaches(row, it.item, p.part));
+        if (typeof copy !== 'string' || !copy || !through.length) continue;
+        const what = `${copy} of ${row.module} is a copy of ${row.item} of ${provider}, which changed: ${through.map((p) => `${it.item}${p.part ? ` ${p.part}` : ''}: ${p.text}`).join('; ')}`;
+        for (const user of lookup.naming(row.module, copy)) {
+          if (user.module === row.module || user.module === provider || user.part === 'files') continue;
+          tell(user, row.module, user.item, '', what);
+        }
       }
     }
   }
   return out;
-}
-
-/**
- * A lookup over rows held in memory (a test's, the proof's): `rows` [{ module, line, key, n, part, provider, item, kind,
- * data }], as the store's `uses` table holds them, read as the store's index on (provider, item) reads them.
- */
-export function memoryLookup(rows) {
-  const byProvider = new Map();
-  for (const r of rows) {
-    if (!byProvider.has(r.provider)) byProvider.set(r.provider, []);
-    byProvider.get(r.provider).push(r);
-  }
-  const under = (item) => (r) => r.item === item || r.item.startsWith(`${item}.`) || r.item.startsWith(`${item}#`);
-  return {
-    naming: (provider, item) => (byProvider.get(provider) ?? []).filter(under(item)),
-    content: (provider) => (byProvider.get(provider) ?? []).filter((r) => r.part === 'files'),
-  };
 }

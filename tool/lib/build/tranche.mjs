@@ -21,7 +21,7 @@ import { holds, pushPace, rowChanges, tipOf } from './jobcommon.mjs';
  * The reading of the code the store's uses and interface rows are written with (mergeread.mjs readAll, readBranch,
  * readMerge, and the row form of service/src/store/rows.mjs). A version of Process4 that changes how the tool reads code
  * raises it, and its notes say so; ARCH then runs `rows reread` once on the move (design section 3, last paragraph), so the
- * store's rows are never in two forms. The store keeps no cell for it (see the report's QUESTION).
+ * store's rows are never in two forms. The store keeps no cell for it.
  */
 export const READING = 1;
 

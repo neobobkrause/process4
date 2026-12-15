@@ -9,9 +9,8 @@ export const TABLES = [
   'CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, place INTEGER NOT NULL, converted INTEGER NOT NULL, fails INTEGER NOT NULL) WITHOUT ROWID',
 
   // uses: the rows of one entry of module A's uses (rows.mjs useRows: one for each (provider, item, part) the entry names,
-  // n its place among them), for A's current code (line '') or its open job's branch (line = the pull request); a line holds
-  // only the entries that differ from the current ones (one row with data NULL where the branch ended a use). Read: who is
-  // told (told.mjs through uses.mjs lookup), related tests and direct providers (reads.mjs). Deleted: current rows replaced by
+  // n its place among them), for A's current code (line '') or, whole, for its open job's branch (line = the pull request).
+  // Read: who is told (told.mjs through uses.mjs lookup), related tests and direct providers (reads.mjs). Deleted: current rows replaced by
   // the merge step of a merge that changes A; branch rows replaced at each push, deleted at the job's merge or close; all of
   // A's when A leaves the list.
   'CREATE TABLE IF NOT EXISTS uses (module TEXT NOT NULL, line TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL, part TEXT NOT NULL, provider TEXT NOT NULL, item TEXT NOT NULL, kind TEXT NOT NULL, data TEXT, PRIMARY KEY (module, line, key, n)) WITHOUT ROWID',
@@ -23,9 +22,10 @@ export const TABLES = [
   'CREATE TABLE IF NOT EXISTS interface (module TEXT NOT NULL, line TEXT NOT NULL, item TEXT NOT NULL, part TEXT NOT NULL, data TEXT, PRIMARY KEY (module, line, item, part)) WITHOUT ROWID',
 
   // jobs: an open job. work: the work handed out { requirements, flaws, notices, corrections? (a conversion's own, ARCH's
-  // words) }; block and cause (the modules still to merge before the block ends, a JSON list); declared: { meanings, same }; its last
-  // run: run_commit, run_result ('pass', 'fail', or 'provider' for a fail recorded as a provider's fault), run_rows (the notice
-  // rows it covered, with their counts). Read: the plan, slots, merge order, the merge, progress (reads.mjs, merge.mjs).
+  // words) }; block and cause (the modules still to merge before the block ends, a JSON list; or, with no cause, the module's
+  // third failed run, which ARCH's question settle ends); declared: { meanings, same }; its last run: run_commit, run_result
+  // ('pass', 'fail', 'provider' for a fail recorded as a provider's fault, or 'none': no tests needed at that commit), run_rows
+  // (the notice rows it covered, with their counts). Read: the plan, slots, merge order, the merge, progress (reads.mjs, merge.mjs).
   // Deleted: by its merge step; at its close.
   'CREATE TABLE IF NOT EXISTS jobs (pr TEXT PRIMARY KEY, module TEXT NOT NULL UNIQUE, session TEXT, kind TEXT NOT NULL, work TEXT NOT NULL, ready INTEGER NOT NULL, block TEXT, cause TEXT, declared TEXT NOT NULL, run_commit TEXT, run_result TEXT, run_rows TEXT) WITHOUT ROWID',
 
@@ -41,7 +41,7 @@ export const TABLES = [
 
   // flaws: the words; times handed back; open, fixed (by which merge commit), or aside. Read: the plan, the design question,
   // the tranche's report. Deleted: fixed or aside when the tranche ends merged; any when the module leaves the list.
-  'CREATE TABLE IF NOT EXISTS flaws (id INTEGER PRIMARY KEY AUTOINCREMENT, module TEXT NOT NULL, words TEXT NOT NULL, handed INTEGER NOT NULL, state TEXT NOT NULL, fixed_by TEXT, UNIQUE (module, words))',
+  'CREATE TABLE IF NOT EXISTS flaws (id INTEGER PRIMARY KEY, module TEXT NOT NULL, words TEXT NOT NULL, handed INTEGER NOT NULL, state TEXT NOT NULL, fixed_by TEXT, UNIQUE (module, words))',
 
   // merges: a merge of this tranche. Read: a repeated merge (33), the freeze, the round's account and report, what happened, a
   // drop. Deleted: when the tranche ends (its merge into main, or a drop).
@@ -51,7 +51,8 @@ export const TABLES = [
   'CREATE TABLE IF NOT EXISTS reports (module TEXT PRIMARY KEY, text TEXT NOT NULL) WITHOUT ROWID',
 
   // round: one row: the tranche, the round's number and scope, the walks open and whether each is without flaws: each walk's
-  // record as the walk commands keep it (kind, clean, issue, full, outcome, areas, sessions). Read: the plan, the slots, the
+  // record as the walk commands keep it (kind, issue, full, outcome, areas, sessions; its outcome says whether it is without
+  // flaws). Read: the plan, the slots, the
   // walk commands (GET /settings). Replaced (one walk's record in place by POST /round/walk).
   'CREATE TABLE IF NOT EXISTS round (id INTEGER PRIMARY KEY CHECK (id = 1), tranche TEXT, number INTEGER, scope TEXT, walks TEXT)',
 
@@ -60,7 +61,8 @@ export const TABLES = [
   // (none marked, with a list: the list is done and the default purpose stands). Replaced when a new list is set.
   'CREATE TABLE IF NOT EXISTS purposes (place INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, focus TEXT, condition TEXT, notices INTEGER NOT NULL, current INTEGER NOT NULL)',
 
-  // settings: one row each: stop, scheduled (the scheduled stop), slots, reserve (ARCH's reserve of GitHub writes), merges (the
+  // settings: one row each: stop (stopped and the owner's words), scheduled (the scheduled stop: at the end of the round, or of
+  // a purpose, named or the current one), slots, reserve (ARCH's reserve of GitHub writes), merges (the
   // count of merges), commit (the shared commit the rows describe). Replaced.
   'CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID',
 
@@ -73,10 +75,9 @@ export const TABLES = [
   // that no module waits.
   'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, role TEXT NOT NULL, by TEXT) WITHOUT ROWID',
 
-  // write leases: one GitHub write, with the role that asked (ARCH's reserve) and, for a push, the repository pushed to (slug;
-  // NULL for a content write). Deleted by the next request for a lease of its sort, once older than its window (an hour for
-  // a content write, 63.2 s for a push).
-  'CREATE TABLE IF NOT EXISTS write_leases (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, role TEXT, slug TEXT)',
+  // write leases: one GitHub write and, for a push, the repository pushed to (slug; NULL for a content write). Deleted by the
+  // next request for a lease of its sort, once older than its window (an hour for a content write, 63.2 s for a push).
+  'CREATE TABLE IF NOT EXISTS write_leases (at INTEGER NOT NULL, slug TEXT)',
   'CREATE INDEX IF NOT EXISTS write_leases_at ON write_leases (slug, at)',
 ];
 

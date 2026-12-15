@@ -26,10 +26,10 @@ export const entryDigest = (rows) => digest([JSON.stringify(rows.map((r) => [r.n
 // An entry's rows as sent (rows.mjs useRows, with one key), checked and put in n order.
 function entryRows(key, rows) {
   const out = rows.map((r) => {
-    if (!Number.isInteger(r.n) || typeof r.part !== 'string' || typeof r.provider !== 'string' || !r.provider || typeof r.item !== 'string' || !KINDS.has(r.kind) || typeof r.data !== 'string') {
-      refuse(`a uses row is { key, n, part, provider, item, kind, data } (rows.mjs useRows): ${key}`);
+    if (!Number.isInteger(r.n) || typeof r.part !== 'string' || typeof r.provider !== 'string' || !r.provider || typeof r.item !== 'string' || !KINDS.has(r.kind) || (r.n === 0 ? typeof r.data !== 'string' : r.data != null)) {
+      refuse(`a uses row is { key, n, part, provider, item, kind, data }, data on its first row only (rows.mjs useRows): ${key}`);
     }
-    return { n: r.n, part: r.part, provider: r.provider, item: r.item, kind: r.kind, data: r.data };
+    return { n: r.n, part: r.part, provider: r.provider, item: r.item, kind: r.kind, data: r.n === 0 ? r.data : null };
   }).sort((a, b) => a.n - b.n);
   if (new Set(out.map((r) => r.n)).size !== out.length) refuse(`${key}: two rows with the same n`);
   return out;
@@ -98,19 +98,25 @@ export function moduleRowsGone(q, module) {
  * The lookup told.mjs reads (design section 3, the store's one step, part 2), over the current rows of every module and the
  * branch rows of every open job: naming(provider, item), the rows whose provider is that module and whose item is that item
  * or one under it (`item.`, `item#`); content(provider), the rows that read that module's files by path or start its
- * program (part 'files', rows.mjs). Each row: { module, line, key, n, part, provider, item, kind, data }.
+ * program (part 'files'); module(provider), the rows that name that module as a module (part 'module', rows.mjs). Each row:
+ * { module, line, key, n, part, provider, item, kind, data }, `data` its entry's, which only the entry's first row holds.
  */
 export function lookup(q) {
   const lines = new Set(['', ...q('SELECT pr FROM jobs').map((r) => r.pr)]);
   const keep = (rows) => rows.filter((r) => lines.has(r.line));
+  const cols = `u.module, u.line, u.key, u.n, u.part, u.provider, u.item, u.kind,
+    CASE WHEN u.n = 0 THEN u.data ELSE (SELECT d.data FROM uses d WHERE d.module = u.module AND d.line = u.line AND d.key = u.key AND d.n = 0) END AS data`;
   return {
     naming(provider, item) {
-      return keep(q(`SELECT module, line, key, ${COLS} FROM uses
-        WHERE provider = ? AND data IS NOT NULL AND (item = ? OR (item >= ? AND item < ?) OR (item >= ? AND item < ?))
-        ORDER BY module, line, key, n`, provider, item, `${item}.`, `${item}/`, `${item}#`, `${item}$`));
+      return keep(q(`SELECT ${cols} FROM uses u
+        WHERE u.provider = ? AND (u.item = ? OR (u.item >= ? AND u.item < ?) OR (u.item >= ? AND u.item < ?))
+        ORDER BY u.module, u.line, u.key, u.n`, provider, item, `${item}.`, `${item}/`, `${item}#`, `${item}$`));
     },
     content(provider) {
-      return keep(q(`SELECT module, line, key, ${COLS} FROM uses WHERE provider = ? AND part = 'files' AND data IS NOT NULL ORDER BY module, line, key, n`, provider));
+      return keep(q(`SELECT ${cols} FROM uses u WHERE u.provider = ? AND u.part = 'files' ORDER BY u.module, u.line, u.key, u.n`, provider));
+    },
+    module(provider) {
+      return keep(q(`SELECT ${cols} FROM uses u WHERE u.provider = ? AND u.part = 'module' ORDER BY u.module, u.line, u.key, u.n`, provider));
     },
   };
 }
@@ -149,17 +155,23 @@ export function rowsOf(q, module, line = '', { after = '', limit = 2000 } = {}) 
 /**
  * A job's branch interface against the module's current one (preflight): [{ item, part, was, now }], each part that differs
  * (was null: not in the current rows; now null: not on the branch). None where the branch has no interface rows (not pushed).
+ * The rows hold only the parts of an item's means that tell (tool/lib/notice/iface.mjs: no code digest, no constant's value),
+ * so a change to those alone shows nothing.
  */
 export function ifaceDiff(q, module, line) {
   const br = q('SELECT item, part, data FROM interface WHERE module = ? AND line = ?', module, line);
   if (!br.length) return [];
-  const cur = q("SELECT item, part, data FROM interface WHERE module = ? AND line = ''", module);
+  return ifaceDiffOf(q("SELECT item, part, data FROM interface WHERE module = ? AND line = ''", module), br);
+}
+
+/** The comparison of ifaceDiff, of two lists of interface rows ({ item, part, data }): the current, then the branch's. */
+export function ifaceDiffOf(cur, br) {
   const k = (r) => `${r.item}\u0000${r.part}`;
   const b = new Map(br.map((r) => [k(r), r])); const c = new Map(cur.map((r) => [k(r), r]));
   const out = [];
   for (const key of new Set([...b.keys(), ...c.keys()])) {
     const x = c.get(key); const y = b.get(key);
-    if (x && y && x.data === y.data) continue;
+    if (x && y && (x.data ?? null) === (y.data ?? null)) continue;
     const r = x || y;
     out.push({ item: r.item, part: r.part, was: x ? x.data : null, now: y ? y.data : null, in_was: !!x, in_now: !!y });
   }

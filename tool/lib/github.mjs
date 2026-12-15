@@ -26,8 +26,8 @@ export function makeGitHub(gh = realGh) {
       const owner = slug.split('/')[0];
       return (api(`repos/${slug}/pulls?state=open&head=${owner}:${encodeURIComponent(branch)}&per_page=10`) || [])[0] || null;
     },
-    // Every pull request into a branch, open and closed, newest first.
-    allPRs: (slug, base) => pages(`repos/${slug}/pulls?state=all&base=${encodeURIComponent(base)}&sort=created&direction=desc&per_page=100`),
+    // Every page of a REST list, as one list.
+    pages,
     closePR: (slug, n) => send('PATCH', `repos/${slug}/pulls/${n}`, { state: 'closed' }),
     // The workflow runs of pull request events on one head commit, from GitHub's record of runs.
     runsForHead: (slug, sha) => pages(`repos/${slug}/actions/runs?head_sha=${sha}&event=pull_request&per_page=100`)
@@ -50,7 +50,7 @@ export function makeGitHub(gh = realGh) {
       if (r === null) fail(`GitHub would not mark pull request ${n} ready${gh.refused ? `: ${gh.refused}` : ''}`);
     },
     // Its pair by the same route, for the same reason: a ready pull request whose head has no required run is put to draft
-    // and marked ready again, so that GitHub's ready_for_review event starts the run (testrun.mjs startRequiredRun).
+    // and marked ready again, so that GitHub's ready_for_review event starts the run (build/verdict.mjs).
     convertToDraft: (slug, n) => {
       const r = gh(['api', '-X', 'POST', `repos/${slug}/pulls/${n}/ccr/convert_to_draft`], { allowFail: true });
       if (r === null) fail(`GitHub would not put pull request ${n} to draft${gh.refused ? `: ${gh.refused}` : ''}`);

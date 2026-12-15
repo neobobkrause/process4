@@ -1,7 +1,6 @@
 // The one place the tool asks TypeScript's reader to read plain JavaScript with its structured comments.
 // Ported from the notice's proof (proof: tool/lib/ts.mjs). The reader is loaded only when a command reads code
 // (build text 1, section 2): `ts` is empty until loadReader() is called.
-import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -119,7 +118,7 @@ function sharingParsed(host) {
  * A run in which the files the reader reads stay as they are (a commit written out, the tool's own files): within it,
  * every standard program shares what it learns of the files, so that a file is read, and an import or a library
  * resolved, once per run, not once per module. What a program finds is what it would find alone, the files being the
- * same. Used where a command reads module after module of a product written out (usescmd.mjs, usesworker.mjs, notices.mjs).
+ * same. Used where a command reads module after module of a product written out (mergeread.mjs).
  */
 let run = null;
 export function whileFilesStay(f) {
@@ -163,17 +162,6 @@ export function makeStandardProgram(files, oldProgram = undefined, virtual = nul
 }
 
 export const readerVersion = () => loadReader().version;
-
-/**
- * A text the checker wrote, with a product's folder left out of it: the checker names a kind by its file's whole path where
- * two kinds of one name meet (`import("<folder>/p/a").World`), in a type error's words as in a type's, and a side of a change
- * lies in a folder of its own, a run's own (notify's temporary one, a checkout). Left in, the same error or type reads as
- * another on the other side and in the next run (civicsmith, 12 Dec 2026: an old error counted as new on every merge). Both
- * the folder as the tool named it and its real path are left out (a temporary folder is often reached through a link:
- * macOS's /var is /private/var), the longer first.
- * @param root the product's folder (loadTree's `root`)  @returns (text) -> the text without it
- */
-const FOLDERS = new Map();
 
 /**
  * The text of a comment's tag, whitespace made single. A bound line is read from the comment as written, up to the

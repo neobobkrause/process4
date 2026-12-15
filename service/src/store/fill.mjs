@@ -1,7 +1,8 @@
 // The fill (design section 6, step 3): an empty store loaded once, before anything reads it. The rows of every module's uses
 // and interface come first, a module and a line at a time (POST /fill/rows), as they are too many for one request; the rest
 // comes in one last request (POST /fill), which sets the commit the rows describe and so ends the fill. Both refuse a store
-// whose commit is set (one filled, or one already in use).
+// whose commit is set (one filled, or one already in use), save the last request sent again: it finds the commit it set, and
+// is answered "already filled" (requirement 33).
 import { getSetting, setSetting, refuse } from './schema.mjs';
 import { checkModule, ifacePut, usesPut } from './uses.mjs';
 import { fullRound } from './merge.mjs';
@@ -30,6 +31,8 @@ const arr = (x, what) => { if (x == null) return []; if (!Array.isArray(x)) refu
  * the purpose it enters sends notices.
  */
 export function fill(q, b) {
+  const at = getSetting(q, 'commit', null);
+  if (at != null && at === b?.commit) return { already: 'filled', filled: at };
   if (notEmpty(q)) refuse('the store is not empty: the fill loads an empty store only', 409);
   if (typeof b?.commit !== 'string' || !b.commit) refuse('name the commit the rows describe (the tip read)');
   const mods = arr(b.modules, 'modules');
@@ -49,9 +52,8 @@ export function fill(q, b) {
   for (const f of arr(b.flaws, 'flaws')) q('INSERT OR IGNORE INTO flaws (module, words, handed, state, fixed_by) VALUES (?, ?, ?, ?, ?)', checkModule(f?.module), String(f.words), Number.isInteger(f.handed) ? f.handed : 0, ['open', 'fixed', 'aside'].includes(f.state) ? f.state : 'open', f.fixed_by ?? null);
   for (const [key, data] of Object.entries(b.records ?? {})) q('INSERT INTO records (key, data, seq) VALUES (?, ?, 1)', key, JSON.stringify(data ?? null));
   for (const s of arr(b.sessions, 'sessions')) q('INSERT INTO sessions (id, role, by) VALUES (?, ?, ?)', String(s.id), String(s.role), s.by ?? null);
-  if (b.round) (b.round.walks ?? []).forEach(walkRecord);
-  if (b.round) q('INSERT INTO round (id, tranche, number, scope, walks) VALUES (1, ?, ?, ?, ?)', b.round.tranche ?? null, b.round.number ?? null, JSON.stringify(b.round.scope ?? null), JSON.stringify(b.round.walks ?? []));
-  if (b.stop) setSetting(q, 'stop', { stopped: !!b.stop.stopped, words: b.stop.words ?? null, at: b.stop.at ?? new Date().toISOString() });
+  if (b.round) q('INSERT INTO round (id, tranche, number, scope, walks) VALUES (1, ?, ?, ?, ?)', b.round.tranche ?? null, b.round.number ?? null, JSON.stringify(b.round.scope ?? null), JSON.stringify((b.round.walks ?? []).map(walkRecord)));
+  if (b.stop) setSetting(q, 'stop', { stopped: !!b.stop.stopped, words: b.stop.words ?? null });
   if (b.scheduled) setSetting(q, 'scheduled', b.scheduled);
   if (Number.isInteger(b.slots)) setSetting(q, 'slots', b.slots);
   setSetting(q, 'merges', count);

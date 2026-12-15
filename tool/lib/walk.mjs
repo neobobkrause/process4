@@ -4,7 +4,7 @@
 // reads comments, lists the round's candidate areas, and fills a walking session's starting text.
 // Walks are unchanged by the store and notice design of 14 December 2026 (section 10): the walk issue stays on GitHub, and
 // each open walk's record (kind, issue, full, outcome, areas, sessions) is kept as today in the round, now the product's
-// store's round row (GET /settings; one walk's record written in place by POST /round/walk), with `clean`, whether it is
+// store's round row (GET /settings; one walk's record written in place by POST /round/walk); its outcome says whether it is
 // without flaws. The owner's stop (requirement 26), the modules told of a change and each module's users are the store's.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,7 +44,7 @@ export function walkOpen(ctx, kind) {
   const title = `Process4 walk: ${round.tranche} / round ${round.round} / ${kind}`;
   const body = `The ${kind} walk of ${round.tranche}, round ${round.round}. Each walking session writes one comment here, through the Process4 tool.`;
   const made = ctx.gh.createIssue(ctx.slug, { title, body, labels: [WALK_LABEL] });
-  walk = { ...(walk ?? { kind, clean: false, full: false, outcome: 'not yet', areas: [], sessions: [] }), issue: made.number };
+  walk = { ...(walk ?? { kind, full: false, outcome: 'not yet', areas: [], sessions: [] }), issue: made.number };
   st.post('/round/walk', { walk });
   ctx.log(`walk issue ${made.number}${made.html_url ? `: ${made.html_url}` : ''} for the ${kind} walk`);
   return 0;

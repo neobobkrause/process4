@@ -10,11 +10,10 @@ import { test } from 'node:test';
 import { loadTree } from '../lib/notice/model.mjs';
 import { loadReader, makeProgram, ts } from '../lib/notice/ts.mjs';
 import { check } from '../lib/notice/check.mjs';
-import { usesData, writeUses } from './usesfiles.mjs';
-import { authoredCopies, copiesPath, isCopiesPath, readUses, usesPath, usesText } from '../lib/usesfile.mjs';
-import { git } from '../lib/util.mjs';
+import { usesData, usesText, writeUses } from './usesfiles.mjs';
+import { authoredCopies, copiesPath, isCopiesPath, usesPath } from '../lib/usesfile.mjs';
 import { caseProduct, places, read, usesOf } from './refs-helpers.mjs';
-import { commit, config, ctxFor, fakeGitHub, makeRepo, write } from './helpers.mjs';
+import { write } from './helpers.mjs';
 
 // The providers of every case: a (animals), c (Cat), d (Dog), p (rows, amounts, words), q (a module that passes p's on).
 const A = `export class Animal {

@@ -1,6 +1,6 @@
 // A module's uses file (design part 2, section 7, "Who uses what"; build text 2c, "The uses file"):
-// process/modules/<module>.uses.json, written by the tool, never by hand, from the module's code and tests (push, test,
-// uses; usescmd.mjs). Its form:
+// what the tool reads from a module's code and tests (notice/refs.mjs readReferences), kept in the store as the module's uses
+// rows (service/src/store/rows.mjs); a uses file of this form is what a product's earlier store held. Its form:
 //   { "module", "written": { "commit", "tool": <the tool's commit> }, "providers": [earlier modules used, in order],
 //     "uses": [ { provider, item, itemKind, type, route: "direct" | { via, item }, standard,
 //                 value: "member" | "whole" | "handed back" | "none", member,
@@ -22,17 +22,17 @@
 // A use without `value` (a file written before it) reads as "whole": every reader reads a file an earlier tool wrote as
 // that tool meant it, and `written.tool` is information only. A place where the module relabels another
 // module's kind as a kind of its own (S4) gives the copy (`item`) and the kind it copies (`relabels`).
-// In mayRefer, "^" stands for the module's own transitive providers (the modules it imports, directly or through them),
-// worked out when who-is-told is read so it never goes stale: the bound of a place the tool cannot name the module for
-// (the owner's Group 1-6 fold, Rule 1). "*" stands for every module earlier than this one (the order can change) and is
-// kept only for an unresolved computed import, whose target could be any of them; it is also what a place with no
-// `mayRefer` reads as, so a file an earlier tool wrote still tells of every earlier module, as that tool meant. A place
+// In mayRefer, "^" stands for the module's own transitive providers (the modules it imports, directly or through them):
+// the bound of a place the tool cannot name the module for (the owner's Group 1-6 fold, Rule 1). "*" stands for every module
+// earlier than this one and is kept only for an unresolved computed import, whose target could be any of them; it is also
+// what a place with no `mayRefer` reads as. A place naming no module but by "^" or "*" is not stored and tells no one
+// (service/src/store/rows.mjs; requirement 23). A place
 // in a test that no test case reaches gives `in` in place of `test`. Its `copies` (a copy in a JSON file) are hand-written
 // in their authored home, the module's copies file beside it (process/modules/<module>.copies.json, a list of
 // { provider, item, file, pointer }), and copied in, so the file is a function of the code and that home; a module with no
 // copies file yet keeps the `copies` its uses file holds (build-plan redesign PR 9). Also here: declared uses, imports read
-// from the text for a module with no uses file yet, and the facility list. The commands read a module's uses data through
-// usesread.mjs; declaredUses, usersMap and authoredCopies take its reader, and read the file only where none is given.
+// from the text for a module with no uses file yet, and the facility list. declaredUses and authoredCopies take a reader of a
+// module's uses data, and read the file only where none is given.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readAt } from './config.mjs';
@@ -58,23 +58,11 @@ function configOf(root, ref) {
   try { return { process_folder: 'process/', ...JSON.parse(text ?? '{}') }; } catch { return { process_folder: 'process/' }; }
 }
 
-/** The file's text: its keys in a fixed order, each listed item on a line of its own, so that a change reads as lines. */
-export function usesText(data) {
-  const KEYS = ['module', 'written', 'providers', 'uses', 'outside', 'orderFaults', 'copies', 'packages', 'takesIn'];
-  const keys = [...KEYS.filter((k) => k in data), ...Object.keys(data).filter((k) => !KEYS.includes(k))];
-  const lines = keys.map((k) => {
-    const v = data[k];
-    if (Array.isArray(v) && v.length && v.some((x) => x && typeof x === 'object')) return `  ${JSON.stringify(k)}: [\n${v.map((x) => `    ${JSON.stringify(x)}`).join(',\n')}\n  ]`;
-    return `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`;
-  });
-  return `{\n${lines.join(',\n')}\n}\n`;
-}
-
 /** The text an R14 place waits on where it may be an import, by a bare name, of a module the tool cannot resolve. */
 export const UNRESOLVED_WAIT = 'ARCH: the facility list';
 /** A place outside the standard the tool cannot name the module for, but which can only reach the module's own
- *  (transitive) providers (the owner's Group 1-6 fold, Rule 1): resolved against the module's import reach at
- *  who-is-told, so it never goes stale. `*` (ANY) is kept only for an unresolved computed import. */
+ *  (transitive) providers (the owner's Group 1-6 fold, Rule 1). `*` (ANY) is kept only for an unresolved computed import.
+ *  Neither names a module: such a place tells no one. */
 export const PROVIDERS = '^';
 /**
  * The modules a place outside the standard may refer to, as every reader reads it, in a file of any tool's writing:
@@ -99,7 +87,7 @@ export const isCopiesPath = (cfg, rel) => rel.startsWith(modulesDir(cfg)) && rel
  * A module's hand-written copies in JSON files, from their authored home (read from the folder, or with ref from that
  * commit): its copies file, a JSON list of { provider, item, file, pointer }; where it has none, or none that reads as a
  * list, the `copies` its uses data holds, as written, so nothing is lost before a copies file is made. `read` gives that
- * uses data (usesread.mjs usesReader); by default the module's uses file, read where the copies file is.
+ * uses data; by default the module's uses file, read where the copies file is.
  */
 export function authoredCopies(root, module, { cfg, ref, read = null } = {}) {
   const c = cfg ?? configOf(root, ref);
@@ -218,18 +206,10 @@ export function importedModules(tree, mod, { only = null } = {}) {
   return { imported, cannot };
 }
 
-// `export … from '…'`, `export * from '…'` and `export * as n from '…'`, read from the text.
-const RE_EXPORT = /(?<![\w$.])export\s*(?:type\s*)?(?:\*(?:\s*as\s+[\w$]+)?|\{[^}]*\})\s*from\s*(['"])([^'"\n]+)\1/g;
-
-// Calls that read a file or start a program by a path (fs, child_process, worker_threads), read from the text.
-const BY_PATH = /(?<![\w$])(readFileSync|readFile|createReadStream|readdirSync|readdir|writeFileSync|writeFile|appendFileSync|appendFile|spawnSync|spawn|fork|execFileSync|execFile|execSync|Worker)\s*\(\s*/g;
-const LITERAL = /(['"`])((?:(?!\1)[^\n\\$])*)\1/g;
-
 /**
  * A module's declared uses (design part 2, section 6): the providers its uses file names, with its order faults and
  * places outside the standard; for a module with no uses file yet, the modules its files import (design part 2,
- * sections 7 and 8). `from` says which. `read` gives a module's uses data (usesread.mjs usesReader); by default its uses
- * file in the tree's folder.
+ * sections 7 and 8). `from` says which. `read` gives a module's uses data; by default its uses file in the tree's folder.
  */
 export function declaredUses(tree, mod, { read = null } = {}) {
   const data = read ? read(mod.id) : readUses(tree.root, mod.id, { cfg: tree.cfg });

@@ -28,9 +28,9 @@ const dash = {
   now: '2026-12-03T00:00:00Z', running: true, stop: null, tranche: 't4', round: 3, round_stop: null,
   focus: null, plan: null, slots: { number: 8, in_use: 6, free: 2 },
   jobs: { open: 6, ready: 2, waiting: 1, blocked: 1, merged: 11, closed: 1, next: null, next_why: null },
-  roles: {}, anomaly_counts: {}, latest_words: [],
+  roles: {},
 };
-const html = () => renderPanel({ dashboard: dash, anomalies: null, product: 'civicsmith' });
+const html = () => renderPanel({ dashboard: dash, product: 'civicsmith' });
 
 // The page-side stub of the artifact runtime. cfg: {runtime, isOwner, comments, createCode, canSend, sendCode}. It records
 // every create() call on window.__posted and every sendToClaude() call on window.__sent so the test can assert which verb
@@ -166,7 +166,7 @@ test('owner + comments: the stop-at-end-of-this-purpose checkbox send posts its 
   const withPlan = { ...dash, plan: { current: { name: 'Convert everything', focus: 'f', condition: 'c' }, next: [] } };
   const p = await browser.newPage();
   await p.addInitScript(stub, { runtime: true, isOwner: true, comments: true });
-  const body = renderPanel({ dashboard: withPlan, anomalies: null, mergeQueue: { ready: [], not_ready: [] }, product: 'civicsmith' });
+  const body = renderPanel({ dashboard: withPlan, mergeQueue: { ready: [], not_ready: [] }, product: 'civicsmith' });
   await p.route('**/*', (route) => route.request().url() === 'https://panel.test/'
     ? route.fulfill({ contentType: 'text/html', body }) : route.abort());
   await p.goto('https://panel.test/', { waitUntil: 'domcontentloaded' });
@@ -203,7 +203,7 @@ test('owner + comments: clicking a purpose card revises it by intent, naming the
   const withPlan = { ...dash, plan: { current: { name: 'Convert everything', focus: 'conversion', condition: 'all modules converted' }, next: [] } };
   const p = await browser.newPage();
   await p.addInitScript(stub, { runtime: true, isOwner: true, comments: true });
-  const body = renderPanel({ dashboard: withPlan, anomalies: null, product: 'civicsmith' });
+  const body = renderPanel({ dashboard: withPlan, product: 'civicsmith' });
   await p.route('**/*', (route) => route.request().url() === 'https://panel.test/'
     ? route.fulfill({ contentType: 'text/html', body }) : route.abort());
   await p.goto('https://panel.test/', { waitUntil: 'domcontentloaded' });
@@ -254,7 +254,7 @@ test('consent declined: the send reports it was not posted and re-enables, keepi
 // The render's age (the owner's "Decision: as recommended", 4 Dec 2026): the status line counts from the render's own time,
 // and a render older than 15 minutes while development runs marks the page out of date, pointing at Refresh.
 const at = (minAgo) => new Date(Date.now() - minAgo * 60000).toISOString();
-const agedHtml = (minAgo, extra = {}) => renderPanel({ dashboard: { ...dash, now: at(minAgo), ...extra }, anomalies: null, product: 'civicsmith' });
+const agedHtml = (minAgo, extra = {}) => renderPanel({ dashboard: { ...dash, now: at(minAgo), ...extra }, product: 'civicsmith' });
 const staleState = (p) => p.evaluate(() => ({
   line: document.getElementById('syncLine').textContent,
   lineStale: document.getElementById('syncLine').classList.contains('stale'),
@@ -302,7 +302,7 @@ test('render age: with no render time the line says so and nothing is marked or 
   const errors = [];
   const p = await browser.newPage();
   p.on('pageerror', (e) => errors.push(e.message));
-  const body = renderPanel({ dashboard: { ...dash, now: null }, anomalies: null, product: 'civicsmith' });
+  const body = renderPanel({ dashboard: { ...dash, now: null }, product: 'civicsmith' });
   await p.route('**/*', (route) => route.request().url() === 'https://panel.test/' ? route.fulfill({ contentType: 'text/html', body }) : route.abort());
   await p.goto('https://panel.test/', { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(1200);

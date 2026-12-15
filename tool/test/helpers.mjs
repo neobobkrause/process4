@@ -70,7 +70,8 @@ export function fakeGitHub(over = {}) {
     comments: (slug, n) => [...(s.earlier.find((p) => p.number === n)?.comments ?? []), ...s.comments.filter((c) => c.on === n)],
     addComment: (slug, n, body) => { const c = { id: s.nextComment++, on: n, body, created_at: s.time, updated_at: s.time }; s.comments.push(c); return c; },
     editComment: (slug, id, body) => { const c = s.comments.find((x) => x.id === id); if (!c) return null; c.body = body; c.updated_at = s.time; return c; },
-    allPRs: (slug, base) => [...s.earlier, ...s.prs].filter((p) => p.base.ref === base).slice().reverse(),
+    // every page of a REST list: the pull requests into a branch, open and closed, newest first
+    pages: (path) => { const m = /^repos\/[^/]+\/[^/]+\/pulls\?state=all&base=([^&]+)/.exec(path); if (!m) throw new Error(`no such list: ${path}`); return [...s.earlier, ...s.prs].filter((p) => p.base.ref === decodeURIComponent(m[1])).slice().reverse(); },
     closePR: (slug, n) => { s.calls.push(['close', n]); gh.getPR(slug, n).state = 'closed'; },
     runsForHead: (slug, sha) => s.wfruns.filter((r) => r.head_sha === sha),
     rerunRun: (slug, id) => { const r = s.wfruns.find((x) => x.id === id); s.calls.push(['rerun', id]); return !!r && r.status === 'completed'; },

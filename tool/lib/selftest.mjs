@@ -25,14 +25,16 @@ const GATE = 'tool-tests';
 const NPM_CI = ['npm', ['ci', '--no-audit', '--no-fund']];
 
 // Each suite, in the order run: the files whose change needs it, and the commands that run it, in its folder. The patterns
-// are the workflow's of 2 Dec. The fast suite installs the tool's one pinned package first, so the lockfile is what passed.
+// are the workflow's of 2 Dec. The fast suite installs the tool's one pinned package first, so the lockfile is what passed, and
+// the service's (miniflare), as its tests run the store: none is skipped for a package missing, and a change to the service's
+// package files asks for the fast suite too.
 // The notice proof's closure: tool/lib/notice/, the files it reaches outside it (the reading of a merge, mergeread.mjs, and
 // the store's row form and matcher, service/src/store/rows.mjs and told.mjs), the proof's own test, replay and fixtures, the
 // tool's package files (the pinned type reader), and the workflow. The tool's tests run the store (service/src, service/lib).
 export const SUITES = {
   'tool-fast': {
-    when: /^(tool\/|shims\/|service\/(src|lib)\/|starting_texts\/(job|walking-session|check-session)\.md$|\.github\/workflows\/tool-tests\.yml$)/,
-    dir: 'tool', steps: [NPM_CI, ['npm', ['run', 'test:fast']]],
+    when: /^(tool\/|shims\/|service\/(src|lib)\/|service\/package(-lock)?\.json$|starting_texts\/(job|walking-session|check-session)\.md$|\.github\/workflows\/tool-tests\.yml$)/,
+    dir: 'tool', steps: [NPM_CI, ['npm', ['ci', '--no-audit', '--no-fund', '--prefix', '../service']], ['npm', ['run', 'test:fast']]],
   },
   'notice-proof': {
     when: /^(tool\/lib\/notice\/|tool\/lib\/usesfile\.mjs$|tool\/lib\/mergeread\.mjs$|service\/src\/store\/(rows|told)\.mjs$|tool\/lib\/config\.mjs$|tool\/lib\/util\.mjs$|tool\/package(-lock)?\.json$|tool\/test\/notice-proof\.test\.mjs$|tool\/test\/notice-replay\.mjs$|tool\/test\/usesfiles\.mjs$|tool\/test\/fixtures\/notice-proof\/|\.github\/workflows\/tool-tests\.yml$)/,
@@ -132,8 +134,8 @@ export function selfTest(ctx, n, { run = runSuite } = {}) {
 }
 
 // On a ready pull request, a gate run that started before the record was written read none and failed: ask GitHub to run the
-// newest `tool-tests` run on the head again, so it reads the record (as `p4 test` does for a product, testrun.mjs askRerun). A
-// run that passed is left; a refusal (a run still going) is said and passed over.
+// newest `tool-tests` run on the head again, so it reads the record. A run that passed is left; a refusal (a run still going)
+// is said and passed over.
 function askGateRerun(ctx, head) {
   const runs = (ctx.gh.runsForHead(ctx.slug, head) || []).filter((r) => r.name === GATE)
     .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)) || (y.id - x.id));

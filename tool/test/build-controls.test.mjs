@@ -107,9 +107,11 @@ test('R38: the pacer\'s push lease, write lease and statuses over the new store'
   assert.match(p.out.join('\n'), /whose reserve is 10/);
 });
 
-test('R4: plan advance moves one purpose at a time; a purpose names its name', async () => {
+test('R4: plan advance moves one purpose at a time (audit 51: a removed flag gets no refusal of its own); a purpose names its name', async () => {
   const p = await product(s);
-  assert.match(failure(() => C.planAdvanceCmd(p.ctx, { to: 3 })), /one purpose at a time/);
+  C.planSetCmd(p.ctx, { from: file([{ name: 'a', kind: 'ordinary' }, { name: 'b', kind: 'ordinary' }, { name: 'c', kind: 'ordinary' }]) });
+  assert.equal(C.planAdvanceCmd(p.ctx, { to: 3 }), 0);
+  assert.equal((await s.get(p.name, '/settings')).current.name, 'b');
   assert.match(failure(() => C.planSetCmd(p.ctx, { from: file([{ kind: 'ordinary' }]) })), /names its name/);
 });
 
@@ -120,4 +122,51 @@ test('design "A full round": with no stand-in, plan set records the merges of th
   C.planSetCmd(p.ctx, { from: file([{ name: 'all', kind: 'ordinary' }]) });
   assert.equal((await s.get(p.name, '/settings')).commit, sha, 'the merge is recorded before the purposes are set');
   assert.equal((await s.get(p.name, '/settings')).purposes.length, 1);
+});
+
+test('audit 42, 58, R8 ("Eight slots unless you say otherwise"; the glossary: "You set the number"): slots only reads; the number comes from the coordinator\'s slot-number note on his word', async () => {
+  const p = await product(s);
+  C.slotsCmd(p.ctx, { _: ['3'] });
+  assert.equal((await s.get(p.name, '/settings')).slots, 8, 'no setter: the number is not changed');
+  assert.match(p.out.join('\n'), /"number": 8/);
+});
+
+test('audit 38, R8 ("Running jobs, walks and check sessions stay within the number"): sessions --from takes a walking session\'s role from its title "<product> walk #<n>", as a real listing gives it', async () => {
+  const p = await product(s);
+  C.sessionsCmd(p.ctx, { from: file([{ id: 'session_W1', title: 'o/product walk #1', status: 'running' }]) });
+  assert.match(p.out.at(-1), /sessions: 1 recorded/);
+  assert.equal((await s.get(p.name, '/slots')).walks, 1);
+});
+
+test('audit 92, R27 (a stop "at the end of ... a purpose"): a stop scheduled for the end of a named purpose fires only when that purpose is left', async () => {
+  const p = await product(s);
+  C.planSetCmd(p.ctx, { from: file([{ name: 'a', kind: 'ordinary' }, { name: 'b', kind: 'ordinary' }, { name: 'c', kind: 'ordinary' }]) });
+  await s.post(p.name, '/stop/scheduled', { at: 'purpose', words: 'stop at the end of b', purpose: 'b' });
+  C.planAdvanceCmd(p.ctx, {});
+  let st = await s.get(p.name, '/settings');
+  assert.deepEqual([st.current.name, !!st.stop?.stopped], ['b', false], 'leaving a, the stop named for b does not fire');
+  C.planAdvanceCmd(p.ctx, {});
+  st = await s.get(p.name, '/settings');
+  assert.deepEqual([st.current.name, st.stop.stopped, st.stop.words, st.scheduled], ['b', true, 'stop at the end of b', null], 'leaving b, it fires and b stays current');
+});
+
+test('audit 16, R33 ("a message received twice is recognised ... and applied once"), design section 2 conversion reports: report take reads the report, prints it, then deletes the report it read: an answer lost on the way loses no report; run again, none waits', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const { Fail } = await import('../lib/util.mjs');
+  const child = fileURLToPath(new URL('../../service/lib/sync-call.mjs', import.meta.url));
+  const p = await product(s);
+  await s.post(p.name, '/report', { module: 'orders', text: '{ "converted": { "S1": 2 } }' });
+  // the store does the deletion, and its answer is lost on the way back
+  p.ctx.storeTransport = ({ method, path, body }) => {
+    const out = JSON.parse(spawnSync(process.execPath, [child], { input: JSON.stringify({ url: s.url + path, key: s.keys.writer, method, body, timeoutMs: 30000 }), encoding: 'utf8' }).stdout);
+    if (method === 'POST' && path.endsWith('/report/take')) { const e = new Fail('the store did not answer POST /report/take'); e.unreachable = true; throw e; }
+    return out.body;
+  };
+  try { C.reportTakeCmd(p.ctx, 'orders'); } catch { /* the lost answer fails the command */ }
+  delete p.ctx.storeTransport;
+  C.reportTakeCmd(p.ctx, 'orders');
+  assert.match(p.out.join('\n'), /"S1": 2/, 'the report was printed before its deletion was asked for');
+  assert.deepEqual((await s.get(p.name, '/reports')).modules, []);
+  assert.match(p.out.at(-1), /no conversion report of orders waits/);
 });

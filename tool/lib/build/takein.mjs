@@ -81,8 +81,8 @@ export function wholeOf(ctx, commit, module, why) {
  * being the rows (each the provider's item; a row of a provider's files: the places outside the standard that name it), and
  * the module's uses being its rows on `line` in the store (its current rows, or its job's branch rows), written out as its
  * uses set. `base`: the commit from which a line counts as changed (a job's: the shared tip it took in, so the lines it
- * changed reach their tests too; a check session's: `at` itself). Where the reader cannot make the list, the whole module.
- * Answers the scope as scope.mjs runModules takes it: { scope, why, modules: [{ name, files }] }.
+ * changed reach their tests too; a check session's: `at` itself). Where the reader cannot follow a call, its import graph
+ * reaches the tests (design/02 l.49): never the whole module. Answers the scope as scope.mjs runModules takes it: { scope, why, modules: [{ name, files }] }.
  */
 export function relatedScope(ctx, st, { module, rows, line = '', at, base = at }) {
   if (rows.some(isWholeRow)) return wholeOf(ctx, at, module, 'a notice of the whole module waits');
@@ -100,12 +100,9 @@ export function relatedScope(ctx, st, { module, rows, line = '', at, base = at }
     const file = join(dir, usesPath(cfg, module));
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, `${JSON.stringify(uses, null, 2)}\n`);
-    let r;
-    try {
-      r = relatedList({ dir, gitRoot: ctx.root, base, after: at, module, uses: reasons });
-    } catch (e) {
-      return wholeOf(ctx, at, module, `the reader could not make the related list (${String(e.message).split('\n')[0]}): the whole module, the widest step`);
-    }
+    // where the reader cannot follow a call, the related tests are reached by the import graph (the reader's own steps,
+    // notice/related.mjs), never the whole module (design/02 l.49); a reader that fails fails the command
+    const r = relatedList({ dir, gitRoot: ctx.root, base, after: at, module, uses: reasons });
     if (!r.files.length) return { scope: 'nothing', why: `the related list of ${rows.length} notice row(s) is empty`, modules: [] };
     return { scope: 'related', why: `${r.files.length} related test file(s) for ${rows.length} notice row(s), ${r.leftOut.length} left out`, modules: [{ name: module, files: r.files.map((f) => f.file), related: r.files, left_out: r.leftOut }] };
   } finally {

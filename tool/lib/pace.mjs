@@ -127,8 +127,8 @@ let liveProbe = null;
 let liveSeen;
 /**
  * The live fleet (a map role -> live count) used to flex the backstopped limits (a minute and an hour), asked only when a request would
- * otherwise wait (p4.mjs sets it from the state service's /statuses view). Null where no roster is available — the PROCESS
- * single-session repository, and products on the GitHub backend — which keeps the static shares (today's safe division).
+ * otherwise wait (p4.mjs sets it from the product's store, GET /statuses). Null where no roster is available — the PROCESS
+ * single-session repository, which has no store — which keeps the static shares (today's safe division).
  */
 export const setLiveProbe = (fn) => { liveProbe = fn; liveSeen = undefined; };
 function liveNow() {
@@ -156,23 +156,21 @@ const LEASE_MIN_WAIT = 250;
 let pushLeaseProbe = null;
 let leaseBroken = false;
 /**
- * Asks the product's state service for one push to a repository ({ slug, role } -> its answer; p4.mjs sets it on the
- * service backend only). A git push answers with no rate-limit header, so no machine can see GitHub's six a minute coming;
+ * Asks the product's store for one push to a repository ({ slug, role } -> its answer; p4.mjs sets it for a product). A git push answers with no rate-limit header, so no machine can see GitHub's six a minute coming;
  * the service's one object can hand them out race-free across every machine, so a lone session pushes when it needs to
- * instead of once in its static slice of the peak fleet. Unset — the PROCESS repository, a product on the GitHub backend —
- * every push keeps its role's static share (pushWindow), as before.
+ * instead of once in its static slice of the peak fleet. Unset — the PROCESS repository, which has no store — every push
+ * keeps its role's static share (pushWindow), as before.
  */
 export const setPushLeaseProbe = (fn) => { pushLeaseProbe = fn; leaseBroken = false; };
 
 let writeLeaseProbe = null;
 let writeLeaseBroken = false;
 /**
- * Asks the product's state service for one content write ({ role } -> its answer; p4.mjs sets it on the service backend
- * only). GitHub counts the account's content writes as one total, 80 a minute and 500 an hour, but each machine sees only its
+ * Asks the product's store for one content write ({ role } -> its answer; p4.mjs sets it for a product). GitHub counts the account's content writes as one total, 80 a minute and 500 an hour, but each machine sees only its
  * own; the service's one object counts every machine's, race-free, so a busy role writes into the room the quiet ones leave
  * instead of its static slice of the peak fleet, and ARCH is charged nothing for the jobs it opens, whose real writes take
  * leases of their own (P1 of the pacer review, process/research/pacer-overcaution-11dec.md). Unset — the PROCESS repository,
- * a product without a store — or failed or garbled in this command, every write keeps its role's minute and hour shares and
+ * which has no store — or failed or garbled in this command, every write keeps its role's minute and hour shares and
  * ARCH's charge, exactly as before.
  */
 export const setWriteLeaseProbe = (fn) => { writeLeaseProbe = fn; writeLeaseBroken = false; };

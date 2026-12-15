@@ -19,7 +19,7 @@ import { relatedScope, takeIn, wholeOf } from './takein.mjs';
 
 const tail = (text, n = 40) => text.trimEnd().split('\n').slice(-n).join('\n');
 
-/** test's words: `--provider <module> "<why>"` takes the word given after its module as its why (today's testrun.mjs). */
+/** test's words: `--provider <module> "<why>"` takes the word given after its module as its why. */
 export function testArgs(a) {
   if (a.provider === undefined) return { rest: a._, provider: null };
   const say = 'say --provider <module> "<why>", once';
@@ -100,6 +100,17 @@ function scopeFor(ctx, st, pr, { job, module, head, tip, rows }) {
 }
 
 /**
+ * After a failed run (design "Told": "a fail gives it the change to make"; the store has set the job not ready in the same
+ * step): a pull request marked ready goes back to draft, so GitHub shows it is not ready; `ready` marks it again after a pass.
+ */
+function toDraft(ctx, n) {
+  const now = ctx.gh.getPR(ctx.slug, n);
+  if (!now || now.state !== 'open' || now.draft !== false) return;
+  ctx.gh.convertToDraft(ctx.slug, n);
+  ctx.log(`pull request ${n} is put back to draft: the store holds the job not ready; after a pass, p4 ready marks it ready again`);
+}
+
+/**
  * test [<pr>] [--branch <b>] [--provider <module> "<why>"]: the pull request's tests, once, in this session's checkout at the
  * pull request's head (design "Test", above). Exit 1 on a fail, after the run and the verdict are recorded.
  */
@@ -119,13 +130,14 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   const { head, tip, notices } = takeInAndPush(ctx, pr, { st: job ? st : null, module });
   const rows = job ? (notices ?? job.notices) : [];
   if (job?.run?.commit === head) {
-    // a repeat (design section 4): the job's last run holds this commit
+    // a repeat (design section 4): the job's last run holds this commit; the verdict is what the store's run says
     const r = job.run.result;
+    const passed = r === 'pass' || r === 'none';
     ctx.log(`the store holds a run at ${short(head)} already: ${r === 'provider' ? 'a fail traced to a provider' : r}; nothing is run again (commit a change to run anew)`);
     if (provider && r === 'fail') { st.post('/run/provider', { pr: String(n), commit: head }); ctx.log(`the fail at ${short(head)} is recorded as ${provider.module}'s change (${provider.why}), and not counted`); }
-    writeVerdict(ctx, n, { commit: head, result: r === 'pass' ? 'pass' : 'fail' });
-    if (r === 'pass') askRun(ctx, n);
-    return r === 'pass' ? 0 : 1;
+    writeVerdict(ctx, n, { commit: head, result: passed ? r : 'fail' });
+    if (passed) askRun(ctx, n); else toDraft(ctx, n);
+    return passed ? 0 : 1;
   }
   for (const r of rows) ctx.log(`waiting: ${noticeLine(r)}`);
   const scope = scopeFor(ctx, st, pr, { job, module, head, tip, rows });
@@ -137,13 +149,17 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   const ok = results.every((r) => r.ok);
   const result = scope.scope === 'nothing' ? 'none' : ok ? 'pass' : 'fail';
   if (job) {
-    const out = st.post('/run', { pr: String(n), commit: head, pass: ok, rows: rows.map(rowKey) });
-    ctx.log(`run recorded in the store: ${ok ? 'pass' : 'fail'} at ${short(head)}${ok ? `, covering ${rows.length} notice row(s)${out.deleted != null ? ` (${out.deleted} deleted)` : ''}` : ''}`);
+    const out = st.post('/run', { pr: String(n), commit: head, pass: ok, rows: rows.map(rowKey), ...(result === 'none' ? { none: true } : {}) });
+    ctx.log(`run recorded in the store: ${result} at ${short(head)}${ok ? `, covering ${rows.length} notice row(s)${out.deleted != null ? ` (${out.deleted} deleted)` : ''}` : ''}`);
     if (!ok && provider) { st.post('/run/provider', { pr: String(n), commit: head }); ctx.log(`the fail is recorded as ${provider.module}'s change (${provider.why}), and not counted`); }
+    // design/04 l.41: at the module's third failed run the store records the job blocked with the reason, its slot freed
+    if (!ok && out.blocked && !provider) ctx.log(`${module} has failed ${out.fails} runs: the store records this job blocked (${out.blocked}), its slot freed; ARCH takes it as a design question, and question settle ends the block`);
   }
   if (ok && provider) ctx.log('the tests passed, so --provider marks nothing');
   writeVerdict(ctx, n, { commit: head, result });
   if (!ok) {
+    // "a fail gives it the change to make": the store holds the job not ready, and its pull request goes back to draft
+    if (job) toDraft(ctx, n);
     for (const r of results.filter((x) => !x.ok)) {
       ctx.log(`== ${r.name} failed; the last lines of its output:`);
       if (r.check.code !== 0) ctx.log(tail(r.check.out));

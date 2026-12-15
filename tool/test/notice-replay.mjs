@@ -10,17 +10,19 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { compareItem } from '../lib/notice/notice.mjs';
+import { changedItems } from '../lib/notice/notice.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { check } from '../lib/notice/check.mjs';
 import { makeProgram, whileFilesStay } from '../lib/notice/ts.mjs';
 import { meansSideOf } from '../lib/notice/means.mjs';
-import { decodeRecord, interfaceRecord } from '../lib/notice/iface.mjs';
+import { interfaceRecord } from '../lib/notice/iface.mjs';
 import { mergeChanges } from '../lib/mergeread.mjs';
-import { usesPath, usesText } from '../lib/usesfile.mjs';
+import { usesPath } from '../lib/usesfile.mjs';
 import { ifaceRows, useRows } from '../../service/src/store/rows.mjs';
-import { memoryLookup, told as toldOf } from '../../service/src/store/told.mjs';
-import { writeAllUses } from './usesfiles.mjs';
+import { told as toldOf } from '../../service/src/store/told.mjs';
+import { ifaceDiffOf } from '../../service/src/store/uses.mjs';
+import { memoryLookup } from './told-lookup.mjs';
+import { usesText, writeAllUses } from './usesfiles.mjs';
 
 export const FIXTURE = new URL('./fixtures/notice-proof/', import.meta.url).pathname;
 export const SERIES = ['planned', 'adversarial', 'adversarial-independent', 'round3-independent', 'round4-independent',
@@ -104,15 +106,13 @@ export function filesDiffering(a, b) {
 }
 
 /** A told module's reason, briefly: the provider, its item and the part reached, and the one line saying what changed. */
-export const brief = (t) => (t.part === 'files' ? `${t.provider}: its files changed` : `${t.provider} ${t.item}${t.part ? ` ${t.part}` : ''}: ${t.text}`);
-
-/** The interface rows' items, read back from the rows (part '' of each item). */
-const recordOfRows = (rows) => Object.fromEntries(rows.filter((r) => r.part === '').map((r) => [r.item, decodeRecord(JSON.parse(r.data))]));
+export const brief = (t) => (t.part === 'files' ? `${t.provider}: its files changed` : `${[t.provider, t.item, t.part].filter(Boolean).join(' ')}: ${t.text}`);
 
 /**
  * The tool's answer to one change: who is told and, briefly, why (the changed parts, made JSON and read back, against every
- * module's uses rows); the changed parts; whose check refuses after it; and the items the provider's interface rows before
- * and after differ in (`records`, compareItem over the rows with no checker beside it, as a preflight reads them).
+ * module's uses rows); the changed parts; whose check refuses after it; the items the provider's interface rows before and
+ * after differ in, as the store's preflight compares them (`records`, uses.mjs ifaceDiffOf, items already offered); and the
+ * items the code's means find changed (`means`).
  * @param o.named false to leave out the items the change's `meaning` names (ARCH's placed work)
  */
 export function answer(change, { named = true } = {}) {
@@ -131,14 +131,16 @@ export function answer(change, { named = true } = {}) {
     for (const u of Object.keys(told)) told[u] = [...new Set(told[u])];
     const sorted = Object.fromEntries(Object.keys(told).sort().map((u) => [u, told[u]]));
     // the provider's interface rows on each side, from the means the changed parts were worked out with
-    const record = (t) => (meansSideOf(t, change.provider) ? recordOfRows(ifaceRows(change.provider, interfaceRecord(meansSideOf(t, change.provider), change.provider))) : null);
+    const record = (t) => (meansSideOf(t, change.provider) ? ifaceRows(change.provider, interfaceRecord(meansSideOf(t, change.provider), change.provider)) : null);
     const rb = record(B), ra = record(A);
-    const records = rb && ra ? [...new Set([...Object.keys(rb), ...Object.keys(ra)])].sort().filter((i) => !ra[i] || (rb[i] && compareItem(rb[i], ra[i]))) : null;
+    const offered = new Set((rb ?? []).map((r) => r.item));
+    const records = rb && ra ? [...new Set(ifaceDiffOf(rb, ra).filter((d) => offered.has(d.item)).map((d) => d.item))].sort() : null;
+    const means = whileFilesStay(() => changedItems(B, A, change.provider).changed.filter((c) => c.found === 'means').map((c) => c.item));
     const tree = loadTree(after);
     const order = tree.modules.map((m) => m.id);
     const fresh = { program: makeProgram(tree.allFiles) };
     const refuses = order.slice(order.indexOf(change.provider)).filter((m) => check(tree, m, { analysis: fresh }).refused);
-    return { changed, told: sorted, tells, refuses, records, rows: rows.length, ms };
+    return { changed, told: sorted, tells, refuses, records, means, rows: rows.length, ms };
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

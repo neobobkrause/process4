@@ -76,8 +76,8 @@ function sayAnswer(ctx, st, sha, what, a) {
   if (a.already) { ctx.log(`${sha.slice(0, 10)} is recorded already`); return; }
   ctx.log(`recorded ${sha.slice(0, 10)}${what.pr != null ? ` (pull request ${what.pr})` : ''}, ${a.kind}: merge ${a.count}`);
   for (const t of a.told ?? []) {
-    let ready = false;
-    try { ready = !!st.get('/job', { pr: t.pr }).ready; } catch { ready = false; }
+    // a read of the store that does not complete fails the command (requirement 32)
+    const ready = !!st.get('/job', { pr: t.pr }).ready;
     ctx.log(ready
       ? `told: pull request ${t.pr} (${t.module}) is ready: message it to run p4 test now`
       : `told: pull request ${t.pr} (${t.module}) is working: message it; it takes the notice in at its p4 test`);
@@ -204,8 +204,13 @@ function heldBy(st, n) {
   return notes.find((x) => x?.kind === 'held-merge' && Number(x.pull_request) === n && !x.ended) ?? null;
 }
 
-/** merge <pr> (design section 3, "Merge"). */
-export function merge(ctx, n) {
+/**
+ * merge <pr> [--meaning <item> "<was; is now>"] (design section 3, "Merge"). `meanings`: [{ item, line }], a change of
+ * meaning ARCH names on its own pull request, which has no job row to hold it: sent with this merge's reading as what ARCH
+ * names (design part 2, section 7, "It reaches the tool so"), a change of that item of whichever module the merge changed
+ * offers it.
+ */
+export function merge(ctx, n, { meanings = [] } = {}) {
   const cfg = needConfig(ctx.root);
   const st = storeFor(ctx);
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
@@ -258,6 +263,10 @@ export function merge(ctx, n) {
   const sha = pr.merge_commit_sha || fail(`GitHub gives no merge commit of pull request ${n}`);
   if (intoMain) { recordTrancheMerge(ctx, st, cfg, pr, sha); return 0; }
   const what = whatMerged(ctx, st, sha, { pr: n });
+  if (meanings.length) {
+    const named = meanings.map(({ item, line }) => ({ item, line, found: 'named' }));
+    what.declared = what.declared ? { ...what.declared, named: [...what.declared.named, ...named] } : { named, same: [] };
+  }
   recordMerges(ctx, st, { branch: shared, until: sha, kinds: new Map([[sha, what]]) });
   return 0;
 }
@@ -265,6 +274,13 @@ export function merge(ctx, n) {
 export const commands = {
   merge: (ctx, a) => {
     const n = Number(a._[0]);
-    return merge(ctx, Number.isInteger(n) && n > 0 ? n : fail('name the pull request by its number'));
+    // --meaning <item> "<was; is now>", once for each item (the item's name, then its one line)
+    const given = a.meaning === undefined ? [] : [].concat(a.meaning);
+    const words = a._.slice(1);
+    if (given.length && (given.length !== words.length || given.some((x) => typeof x !== 'string' || !x) || words.some((w) => !String(w).includes(';')))) {
+      fail('say --meaning <item> "<what it was>; <what it is now>" for each item');
+    }
+    const meanings = given.map((item, i) => ({ item, line: String(words[i]) }));
+    return merge(ctx, Number.isInteger(n) && n > 0 ? n : fail('name the pull request by its number'), { meanings });
   },
 };

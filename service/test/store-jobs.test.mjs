@@ -3,7 +3,8 @@
 // run's pass deleting only the rows it names at their counts; the merge's refusals read from the store; preflight.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startStore, fillSmall, usesOf, ifaceOf, IFACE_A } from '../lib/store-local.mjs';
+import { startStore } from '../lib/store-local.mjs';
+import { fillSmall, usesOf, ifaceOf, IFACE_A } from './small-product.mjs';
 
 let s;
 before(async () => { s = await startStore(); });

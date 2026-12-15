@@ -4,6 +4,7 @@
 // /plan) and stored nowhere; nothing is read from pull requests. Work is handed out after a merge, when a check session ends,
 // and whenever nothing is running: these commands only answer; ARCH acts (opens the job, starts the check session).
 import { storeFor } from '../store.mjs';
+import { slotsLine } from './views.mjs';
 
 const workLine = (w) => [
   w.work.conversion ? 'conversion: bring the module into the coding standard' : null,
@@ -25,7 +26,9 @@ export function nextJobCmd(ctx) {
   const p = storeFor(ctx).get('/plan');
   if (p.stopped) { ctx.log("the owner's stop stands: none handed out"); return 0; }
   const at = (m) => p.waiting.find((w) => w.module === m);
-  const slots = `slots in use ${p.slots.in_use} of ${p.slots.number}`;
+  // requirement 8: in use of the number, naming the cap of 1.5 times it where that is what binds
+  const capBinds = p.slots.free === 0 && p.slots.running < p.slots.number;
+  const slots = `slots in use ${p.slots.in_use} of ${p.slots.number}${capBinds ? `; running plus finished-and-waiting ${p.slots.running + p.slots.jobs_ready} of ${p.slots.cap} (1.5 times the slots) binds` : ''}`;
   const now = p.at_once[0] ?? p.hand_out[0] ?? null;
   if (now) {
     const w = at(now);
@@ -96,7 +99,7 @@ export function briefCmd(ctx, a = {}) {
   const lines = [
     d.running ? 'development runs' : `the owner's stop stands: "${d.stop?.words ?? ''}"`,
     `${d.tranche ?? 'no tranche'}, round ${d.round ?? '-'}; purpose ${d.purpose.kind}${d.purpose.notices ? '' : ' (sends no notices)'}`,
-    `slots: ${d.slots.in_use} of ${d.slots.number} in use, ${d.slots.free} free`,
+    slotsLine(st.get('/slots')),
     `next: ${d.next.join(', ') || 'none'}; to check: ${d.check.join(', ') || 'none'}`,
     `jobs: ${d.jobs.open} open, ${d.jobs.ready} ready, ${d.jobs.blocked} blocked, ${d.jobs.merged} merged this round`,
     ...d.jobs.list.map((j) => `  ${j.pr} ${j.module} ${j.kind}${j.ready ? ' ready' : ''}${j.block ? ` blocked: ${j.block.words}` : ''}${j.run ? ` last run ${j.run.result}` : ''}`),

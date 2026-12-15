@@ -5,14 +5,13 @@
 // its base, and the store refuses it where the record has moved on (civicsmith, 10 Dec). Process4's own repository has no
 // store: its three records stay on its GitHub issue (tool/lib/state.mjs), and that path is not here.
 //
-// Four keys of today's records are not records in the design:
+// Three keys of today's records are not only records in the design:
 //   stop           the settings' stop (POST /stop; requirement 26), read from GET /settings;
 //   round          the round row (POST /round) and the scope (POST /scope), read from GET /settings;
 //   standing-notes a record, save the owner's scheduled stop (`stop-after-round`, `stop-after-purpose`: the settings' scheduled
 //                  stop, POST /stop/scheduled; requirement 27) and the slot number (`slot-number`: the settings' slots,
-//                  POST /slots; requirement 8), which are carried to their cells;
-//   waiting-work   removed by the design (section 7): it has no home. Its entries are rows now: a flaw is `p4 flaw`, a change
-//                  of meaning the job's or ARCH's `/declare`, a notice the merge's row.
+//                  POST /slots; requirement 8), which are carried to their cells.
+// A lane's handover is deleted when the lane ends: the write of the lanes record that no longer names the lane.
 import { readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +21,7 @@ import { HANDOVER_MAX, checkKey, laneRefusal, parseRecordFile } from '../state.m
 import { fail } from '../util.mjs';
 import { scopeRequirements } from './controls.mjs';
 
-// ---- the version each record was read at, on this machine (as recordstore.mjs READS_FILE keeps it today) ----
+// ---- the version each record was read at, on this machine ----
 
 export const READS_FILE = join(tmpdir(), 'p4-record-reads.json');
 const readsOf = (file) => { try { const v = JSON.parse(readFileSync(file, 'utf8')); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
@@ -40,15 +39,15 @@ const lastRead = (ctx, key) => readsOf(ctx.readsFile || READS_FILE)[slotOf(ctx, 
 const SCHEDULED_KIND = { round: 'stop-after-round', purpose: 'stop-after-purpose' };
 const SCHEDULED_AT = { 'stop-after-round': 'round', 'stop-after-purpose': 'purpose' };
 
-/** The stop as the stop record showed it: { stopped, words, since }. */
-const stopRecord = (s) => (s.stop ? { stopped: !!s.stop.stopped, words: s.stop.words ?? null, since: s.stop.at ?? null } : {});
+/** The stop as the stop record showed it: { stopped, words }. */
+const stopRecord = (s) => (s.stop ? { stopped: !!s.stop.stopped, words: s.stop.words ?? null } : {});
 /** The round as the round record showed it: { tranche, round, scope, walks }. */
 const roundRecord = (s) => ({ tranche: s.round.tranche, round: s.round.number, scope: s.round.scope, walks: s.round.walks });
 /** The scheduled stop shown as the note the coordinator wrote. */
 function scheduledNote(s) {
   const at = s.scheduled?.at;
   if (!at) return null;
-  return { kind: SCHEDULED_KIND[at], words: s.scheduled.words ?? null, ...(at === 'round' ? { round: s.round.number } : {}) };
+  return { kind: SCHEDULED_KIND[at], words: s.scheduled.words ?? null, ...(at === 'round' ? { round: s.round.number } : {}), ...(s.scheduled.purpose ? { purpose: s.scheduled.purpose } : {}) };
 }
 
 /** Every record of the product, with the cells shown as records: key -> { data, words, seq }. */
@@ -71,10 +70,9 @@ export function readAllRecords(ctx) {
 }
 
 /** state read [<record> ...]: prints the records named, or all; each record's version is kept on this machine. */
-export function stateRead(ctx, keys, a = {}) {
-  if (typeof a.repository === 'string') fail("state read --repository reads another repository's GitHub issue; a product's store holds its own records only");
+export function stateRead(ctx, keys) {
   const named = (Array.isArray(keys) ? keys : [keys]).filter(Boolean);
-  for (const k of named) { if (k === 'waiting-work') fail(WAITING_WORK); checkKey(k); }
+  for (const k of named) checkKey(k);
   const records = readAllRecords(ctx);
   ctx.log('the store');
   const shown = named.length ? named : Object.keys(records).sort();
@@ -86,17 +84,13 @@ export function stateRead(ctx, keys, a = {}) {
   return 0;
 }
 
-/** What today's writers of the waiting-work record use instead (the design, section 7, removes the record). */
-export const WAITING_WORK = 'the waiting-work record is gone (the design of 14 December, section 7): a flaw is recorded with `p4 flaw --module <m> --words "<words>"`; a change of meaning with `p4 push --meaning` (the job) or the job\'s declaration (ARCH names it to the job); a notice is a row the merge writes, never written by hand';
-
 /**
  * state write <record> --from <file>: the record's new value. A write made from the copy `state read` last printed here names
  * that copy's version, and is refused where the record has moved on (the store's 409). `stop`, `round` and the scheduled stop
- * and slot number in `standing-notes` go to their cells; `waiting-work` has no home.
+ * and slot number in `standing-notes` go to their cells. A write of `lanes` that no longer names a lane the record named has
+ * that lane ended: its handover is deleted (design section 2, records: "a lane's handover when the lane ends").
  */
 export function stateWrite(ctx, key, a = {}) {
-  if (a.create) { if (!key) { ctx.log('the store needs no making: a record is made when it is first written'); return 0; } }
-  if (key === 'waiting-work') fail(WAITING_WORK);
   checkKey(key);
   if (typeof a.from !== 'string' || !existsSync(a.from)) fail('say --from <file>');
   let { data, words } = parseRecordFile(readFileSync(a.from, 'utf8'));
@@ -110,6 +104,7 @@ export function stateWrite(ctx, key, a = {}) {
   const had = (() => { try { return st.get('/records', { key }); } catch (e) { if (e.status === 404) return null; throw e; } })();
   const prev = had ? (had.data && typeof had.data === 'object' && 'data' in had.data ? had.data.data : had.data) : undefined;
   if (key === 'lanes') { const why = laneRefusal(prev, data); if (why) fail(why); }
+  const ended = key === 'lanes' ? lanesEnded(prev, data) : [];
   if (key === 'standing-notes') {
     const notes = Array.isArray(data?.notes) ? data.notes : [];
     settingsFromNotes(ctx, st, notes);
@@ -129,7 +124,17 @@ export function stateWrite(ctx, key, a = {}) {
   }
   remember(ctx, { [key]: got.seq });
   ctx.log(`wrote ${key} to the store${got.already ? ' (it already held this)' : ''}: ${Buffer.byteLength(JSON.stringify(value))} bytes`);
+  for (const lane of ended) {
+    const d = st.post('/records/delete', { key: `handover-lane-${lane}` });
+    ctx.log(d.already ? `lane ${lane} has ended; it has no handover in the store` : `lane ${lane} has ended: its handover is deleted`);
+  }
   return 0;
+}
+
+/** The lanes the present record names and the next no longer does: the lanes it ends. */
+function lanesEnded(present, next) {
+  const now = new Set((next?.lanes || []).map((l) => l?.name).filter(Boolean));
+  return [...new Set((present?.lanes || []).map((l) => l?.name).filter((n) => typeof n === 'string' && /^[a-z0-9-]+$/.test(n) && !now.has(n)))];
 }
 
 /**
@@ -170,7 +175,7 @@ function writeStop(ctx, st, data) {
 function writeRound(ctx, st, data) {
   const s = st.get('/settings');
   const number = data?.round ?? data?.number ?? s.round.number;
-  const walks = Array.isArray(data?.walks) ? data.walks.map(walkRow) : s.round.walks;
+  const walks = Array.isArray(data?.walks) ? data.walks : s.round.walks;
   st.post('/round', { tranche: data?.tranche ?? s.round.tranche, number: number == null ? null : Number(number), walks });
   if (data && 'scope' in data && JSON.stringify(data.scope ?? null) !== JSON.stringify(s.round.scope ?? null)) {
     const requirements = scopeRequirements(ctx, data.scope, data?.tranche ?? s.round.tranche);
@@ -181,22 +186,16 @@ function writeRound(ctx, st, data) {
   return 0;
 }
 
-/**
- * A walk as the store's round row holds it: the walk's record as the walk commands keep it (kind, issue, full, outcome, areas,
- * sessions), with `clean`, whether it is without flaws (its outcome says so).
- */
-export function walkRow(w) {
-  return { ...w, clean: typeof w?.clean === 'boolean' ? w.clean : w?.outcome === 'without flaws' };
-}
-
 // The owner's scheduled stop and the slot number, written by the coordinator as standing notes (build text 5, section 3),
-// carried to the store's cells: the scheduled stop is the note's (or none, where the notes hold none: his "clear" word); the
-// slot number is the latest slot-number note's, where one is written.
+// carried to the store's cells: the scheduled stop is the note's (or none, where the notes hold none: his "clear" word), with
+// the purpose a purpose's-end note names; the slot number is the newest slot-number note's, the last of them in the record's
+// list (counts, not times, order the acts: requirement 33).
 function settingsFromNotes(ctx, st, notes) {
   const sched = notes.find((n) => n && SCHEDULED_AT[n.kind]);
-  const got = st.post('/stop/scheduled', sched ? { at: SCHEDULED_AT[sched.kind], words: sched.words == null ? null : String(sched.words) } : { at: null });
-  if (!got.already) ctx.log(sched ? `the owner's scheduled stop: at the end of the ${SCHEDULED_AT[sched.kind]}` : "the owner's scheduled stop is cleared");
-  const slot = notes.filter((n) => n?.kind === 'slot-number').sort((x, y) => String(y.written).localeCompare(String(x.written)))[0];
+  const named = sched?.kind === 'stop-after-purpose' && typeof sched.purpose === 'string' && sched.purpose ? { purpose: sched.purpose } : {};
+  const got = st.post('/stop/scheduled', sched ? { at: SCHEDULED_AT[sched.kind], words: sched.words == null ? null : String(sched.words), ...named } : { at: null });
+  if (!got.already) ctx.log(sched ? `the owner's scheduled stop: at the end of the ${SCHEDULED_AT[sched.kind]}${named.purpose ? ` "${named.purpose}"` : ''}` : "the owner's scheduled stop is cleared");
+  const slot = notes.filter((n) => n?.kind === 'slot-number').at(-1);
   if (slot) {
     const n = Number(slot.number);
     if (!Number.isInteger(n) || n < 0) fail('a slot-number note names its number: { "kind": "slot-number", "number": <n>, "written": "<when>" }');
@@ -206,6 +205,6 @@ function settingsFromNotes(ctx, st, notes) {
 }
 
 export const commands = {
-  'state read': (ctx, a) => stateRead(ctx, a._, a),
+  'state read': (ctx, a) => stateRead(ctx, a._),
   'state write': (ctx, a) => stateWrite(ctx, a._[0], a),
 };

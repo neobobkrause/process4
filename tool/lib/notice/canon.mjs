@@ -19,7 +19,7 @@ const P = (n) => ({ k: 'prim', n });
 
 // A form written out in full can be far larger than the parts it is made of: a kind whose members name other kinds, each
 // with members naming further kinds, repeats the same parts on every path down (civicsmith, 7-8 Dec 2026: three
-// providers' kinds made text past the largest the machine can hold, and `ready`, `listing` and `notify` stopped with
+// providers' kinds made text past the largest the machine can hold, and `ready`, `listing` and the former `notify` stopped with
 // "Invalid string length"). The parts are kept once (keep, below); what follows compares, orders and writes forms
 // through those parts, never through the whole text. A part kept is never changed, so what is worked out for it is kept.
 const KEPT = new WeakSet(); // the parts keep has kept
@@ -424,7 +424,7 @@ export function makeCanon(checker, tree) {
 // ---- comparing two canonical forms ----
 
 // A form against no form (a part one side has and the other lacks) is never the same, and the form is not written out:
-// one whose parts are shared along many paths has no text of a length a string can hold (civicsmith, notify 2442, 13 Dec
+// one whose parts are shared along many paths has no text of a length a string can hold (civicsmith, the former notify's run 2442, 13 Dec
 // 2026: the reader ended in JSON.stringify).
 export const same = (a, b) => a === b || (isObj(a) && isObj(b) ? fingerprint(a) === fingerprint(b) : !isObj(a) && !isObj(b) && JSON.stringify(a) === JSON.stringify(b));
 

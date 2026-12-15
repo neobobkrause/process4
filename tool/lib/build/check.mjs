@@ -32,10 +32,10 @@ const named = (rows) => rows.map(({ provider, item, part, count }) => ({ provide
 export function checkNextCmd(ctx, a = {}) {
   const session = typeof a.session === 'string' && a.session ? a.session : fail('say --session <your name in the store>, as your starting text gives it');
   const st = storeFor(ctx);
-  let t;
-  try { t = st.post('/check/take', { session }); } catch (e) {
-    if (e?.body?.stop) { ctx.log("the owner's stop stands: no module is given; end this session and tell ARCH"); return 0; }
-    throw e;
+  const t = st.post('/check/take', { session });
+  if (t.stop) {
+    ctx.log(`the owner's stop stands: no module is given; end this session and tell ARCH (the store has deleted its row${t.freed ? `, and the ${t.freed} notice row(s) it held wait again` : ''})`);
+    return 0;
   }
   if (!t.module) {
     ctx.log(`none waits${t.yields_to ? ` (${t.yields_to}, earlier in the order, waits for a job: the slot goes to it)` : ''}: end this session, and tell ARCH`);
@@ -70,9 +70,10 @@ export function checkNextCmd(ctx, a = {}) {
 const TEXT = new URL('../../../starting_texts/check-session.md', import.meta.url);
 
 /**
- * check-text <n> [--by <ARCH's session>]: ARCH starts check session n. Records it in the store (POST /session, role `check`:
- * it counts within the slots, requirement 8) under the name `check-<n>`, and prints its starting text filled with names and
- * addresses only, as `walk text` fills a walker's.
+ * check-text <n> [--by <ARCH's session>]: ARCH starts check session n. Refused while the owner's stop stands (requirement 26:
+ * nothing is handed out). Records it in the store (POST /session, role `check`: it counts within the slots, requirement 8)
+ * under the name `check-<n>`, and prints its starting text filled with names and addresses only, as `walk text` fills a
+ * walker's.
  */
 export function checkTextCmd(ctx, n, a = {}) {
   const k = Number(n);
@@ -80,7 +81,10 @@ export function checkTextCmd(ctx, n, a = {}) {
   if (!existsSync(TEXT)) fail('starting_texts/check-session.md is not written yet');
   const cfg = needConfig(ctx.root);
   const name = `check-${k}`;
-  storeFor(ctx).post('/session', { id: name, role: 'check', ...(typeof a.by === 'string' && a.by ? { by: a.by } : {}) });
+  const st = storeFor(ctx);
+  const stop = st.get('/settings').stop;
+  if (stop?.stopped) fail(`the owner's stop stands${stop.words ? `: "${stop.words}"` : ''}; no check session is started until it is lifted`);
+  st.post('/session', { id: name, role: 'check', ...(typeof a.by === 'string' && a.by ? { by: a.by } : {}) });
   const fill = { '<number>': String(k), '<product>': ctx.slug ?? '', '<name>': name, '<fetch line>': fetchLine(cfg) };
   ctx.log(Object.entries(fill).reduce((t, [x, v]) => t.split(x).join(v), readFileSync(TEXT, 'utf8')));
   return 0;

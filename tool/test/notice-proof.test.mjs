@@ -27,9 +27,10 @@ test('every recorded change has an expected answer, and every expected answer a 
   assert.deepEqual(t, recorded.totals);
 });
 
-// The preflight's comparison of the provider's interface rows (rows.mjs ifaceRows, compared item by item with compareItem and
-// no checker beside it), on every change: it never misses an item the code's means find changed; it finds more only where the
-// checker, asked at the merge, finds two written forms the same (a kind's name given or dropped), which rows alone cannot ask.
+// The preflight's comparison of the provider's interface rows (rows.mjs ifaceRows, compared as the store compares them,
+// service/src/store/uses.mjs ifaceDiffOf), on every change: it never misses an item the code's means find changed; it finds
+// more only where the rows, compared as written, differ and the merge's comparison finds no change that tells (an addition,
+// the same thing written differently, a description), which rows alone cannot judge: a warning.
 const extra = {};
 const missed = [];
 let ms = 0;
@@ -43,7 +44,7 @@ for (const series of SERIES) {
       const a = answer(change);
       ms += a.ms;
       if (a.records) {
-        const means = a.changed.filter((c) => c.module === change.provider).flatMap((c) => c.means);
+        const means = a.means;
         for (const x of means) if (!a.records.includes(x)) missed.push(`${series}/${id}: ${x}`);
         const more = a.records.filter((x) => !means.includes(x));
         if (more.length) extra[`${series}/${id}`] = more.length;
@@ -56,10 +57,26 @@ for (const series of SERIES) {
   });
 }
 
-test('the interface rows\' comparison misses no changed item, and finds more only where the checker finds two forms the same', (t) => {
+test('23 (audit 23): the preflight\'s comparison, the store\'s own, misses no changed item; it finds more only where the rows differ as written and nothing tells', (t) => {
   t.diagnostic(`who is told, from the changed parts and the rows: ${(ms / 150).toFixed(2)} ms on average over 150 changes`);
   assert.deepEqual(missed, []);
   assert.deepEqual(extra, {
-    'planned/P13-kind-renamed': 3,
+    'planned/P07-accept-optional': 4,
+    'planned/P10-answer-gains-field': 7,
+    'planned/P11-list-gains-name': 1,
+    'planned/P13-kind-renamed': 4,
+    'planned/P22a-first-job-comments-step': 3,
+    'planned/P25-two-changes-one-commit': 2,
+    'adversarial/A12-caught-error-makes-user-unfollowed': 4,
+    'adversarial-independent/X01-optional-param-callback': 1,
+    'adversarial-independent/X05-stale-write': 2,
+    'adversarial-independent/X07-list-gains-name-lookup-table': 1,
+    'round3-independent/Y03-handle-member-optional': 1,
+    'round4-independent/Z07-handle-method-handed-on': 1,
+    'round4-independent/Z14-member-may-be-undefined': 1,
+    'round5-independent/V01-accepts-more-hides-static': 1,
+    'round5-independent/V13-states-named': 11,
+    'round5-independent/V14-overload-added': 1,
+    'round6-independent/W14-list-kind-named': 1,
   });
 });

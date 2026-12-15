@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { selfTest, selfTestVerdict, selfTestRecordOf, suitesFor, changedPaths } from '../lib/selftest.mjs';
+import { SUITES, selfTest, selfTestVerdict, selfTestRecordOf, suitesFor, changedPaths } from '../lib/selftest.mjs';
 import { commit, makeRepo, write } from './helpers.mjs';
 import { git } from '../lib/util.mjs';
 
@@ -34,6 +34,14 @@ test('suitesFor: the suites a change needs, by the workflow\'s patterns, in run 
   assert.deepEqual(suitesFor([WF]), all);
   assert.deepEqual(suitesFor(['service/x', 'tool/lib/util.mjs']), all);
   assert.deepEqual(suitesFor(['tool/lib/notice']), ['tool-fast']); // a file, not the folder: not in the closure
+});
+
+test('audit 67, 68 (no silent skip): the tool\'s fast suite installs the service\'s packages before it runs, and a change to the service\'s package files asks for it too', () => {
+  const steps = SUITES['tool-fast'].steps.map(([cmd, args]) => [cmd, ...args].join(' '));
+  const install = steps.findIndex((s) => /^npm ci .*--prefix \.\.\/service$/.test(s));
+  assert.ok(install >= 0, steps.join('; '));
+  assert.ok(install < steps.indexOf('npm run test:fast'), 'installed before the tests run');
+  for (const p of ['service/package.json', 'service/package-lock.json']) assert.deepEqual(suitesFor([p]), ['tool-fast', 'service'], p);
 });
 
 test('changedPaths reads the change from where the head left the base, so later base commits do not count', () => {

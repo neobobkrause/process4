@@ -6,7 +6,19 @@ import path from 'node:path';
 import { loadTree } from '../lib/notice/model.mjs';
 import { moduleMeans } from '../lib/notice/means.mjs';
 import { readReferences } from '../lib/notice/refs.mjs';
-import { folderReader, usesPath, usesText } from '../lib/usesfile.mjs';
+import { folderReader, usesPath } from '../lib/usesfile.mjs';
+
+/** The file's text: its keys in a fixed order, each listed item on a line of its own, so that a change reads as lines. */
+export function usesText(data) {
+  const KEYS = ['module', 'written', 'providers', 'uses', 'outside', 'orderFaults', 'copies', 'packages', 'takesIn'];
+  const keys = [...KEYS.filter((k) => k in data), ...Object.keys(data).filter((k) => !KEYS.includes(k))];
+  const lines = keys.map((k) => {
+    const v = data[k];
+    if (Array.isArray(v) && v.length && v.some((x) => x && typeof x === 'object')) return `  ${JSON.stringify(k)}: [\n${v.map((x) => `    ${JSON.stringify(x)}`).join(',\n')}\n  ]`;
+    return `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`;
+  });
+  return `{\n${lines.join(',\n')}\n}\n`;
+}
 
 /** A module's uses data as the reader reads it from the code (what its uses file held). */
 export function usesData(tree, moduleId, commit = 'test') {

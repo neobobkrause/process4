@@ -6,10 +6,8 @@
 //   (b) the module's code that disagrees with a provider's stated interface.
 // The proof's 23 refusals of rules of form (rules 2, 3, 4, 5, 11, 14, 19, 20, 22, 28, 29, 30, 31, 34, 35, 36, 38, 40,
 // 44, 45, 46, 47, 49) are not taken. Where the reader cannot tell, the check says so and never refuses.
-// Also: the comments-only verification of a module's first step.
-import fs from 'node:fs';
 import path from 'node:path';
-import { ts, loadReader, makeProgram, tagText, forEachNode, NODE_DESCRIPTION } from './ts.mjs';
+import { ts, loadReader, makeProgram, forEachNode, NODE_DESCRIPTION } from './ts.mjs';
 import { carrierOf } from './carriers.mjs';
 import { declaredUses, placeMayRefer } from '../usesfile.mjs';
 import { makeHostGap, SIGNATURE } from './refs.mjs';
@@ -424,8 +422,8 @@ function makeClaims(checker, tree, mod) {
  * @param tree the product
  * @param moduleId the module whose own tests run this check
  * @param opts { files: paths relative to the product (only these files' disagreements), analysis: a reading of the
- *   whole product already made ({ program }), to reuse, read: a module's uses data (usesread.mjs usesReader; by
- *   default its uses file in the tree's folder) }
+ *   whole product already made ({ program }), to reuse, read: a module's uses data (by default its uses file in the
+ *   tree's folder) }
  */
 export function check(tree, moduleId, opts = {}) {
   loadReader();
@@ -675,26 +673,7 @@ function declaredUsesCheck(tree, mod, refusals, cannotTell, only, read) {
   }
 }
 
-// ---- comments-only verification ----
-
-/** A file's running code as a tree with comments and grouping parentheses left out. */
-const isBoundTestStatement = (st) => ts.isExpressionStatement(st) && isTestCall(st.expression) && /^bound\s/.test(testName(st.expression) ?? '');
-
-/** A file's running code; with withoutBoundTests, its top-level tests named for a bound are left out. */
-function shape(file, withoutBoundTests = false) {
-  const text = fs.readFileSync(file, 'utf8');
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
-  if (!withoutBoundTests) return shapeOfNode(sf);
-  return sf.statements.filter((st) => !isBoundTestStatement(st)).map((st) => shapeOfNode(st)).join('');
-}
-
-/** The names (without 'bound ') of top-level tests named for a bound that are in the after file and not the before. */
-function addedBoundTests(before, after) {
-  const names = (file) => ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS).statements
-    .filter(isBoundTestStatement).map((st) => st.expression.arguments[0].text.replace(/^bound\s+/, '').replace(/\s+/g, ' ').trim());
-  const b = new Set(names(before));
-  return names(after).filter((n) => !b.has(n));
-}
+// ---- test calls ----
 
 /** Names of calls that name a test or a group of tests. */
 const TEST_CALLS = new Set(['test', 'it', 'describe', 'suite']);
@@ -727,32 +706,4 @@ function isRunnerOrContext(id) {
     return !!p.parent && ts.isCallExpression(p.parent) && p.parent.arguments.includes(p) && isTestCall(p.parent);
   }
   return runnerNames.get(sf).has(id.text);
-}
-const testName = (n) => { const a0 = n.arguments[0]; return a0 && (ts.isStringLiteral(a0) || ts.isNoSubstitutionTemplateLiteral(a0)) ? a0.text : null; };
-
-
-function shapeOfNode(root) {
-  const out = [];
-  // A grouping parenthesis writes nothing of its own: only what it holds (its one child).
-  const enter = (n) => {
-    if (ts.isParenthesizedExpression(n)) return true;
-    if (n.kind >= ts.SyntaxKind.FirstJSDocNode && n.kind <= ts.SyntaxKind.LastJSDocNode) return false;
-    let leaf = '';
-    if (ts.isIdentifier(n) || ts.isPrivateIdentifier(n)) leaf = n.text;
-    else if (ts.isStringLiteral(n) || ts.isNumericLiteral(n) || ts.isBigIntLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isRegularExpressionLiteral(n)) leaf = n.text;
-    else if (n.kind === ts.SyntaxKind.TemplateHead || n.kind === ts.SyntaxKind.TemplateMiddle || n.kind === ts.SyntaxKind.TemplateTail) leaf = n.text;
-    const chain = n.flags & ts.NodeFlags.OptionalChain ? '?' : '';
-    out.push(`(${n.kind}${chain}${leaf ? ':' + JSON.stringify(leaf) : ''}`);
-    return true;
-  };
-  const leave = (n) => {
-    if (ts.isParenthesizedExpression(n)) return;
-    // Tokens such as operators are not children in the tree: keep them.
-    if (ts.isBinaryExpression(n)) out.push(`op${n.operatorToken.kind}`);
-    if (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) out.push(`op${n.operator}`);
-    if (ts.isVariableDeclarationList(n)) out.push(`decl${n.flags & ts.NodeFlags.BlockScoped}`);
-    out.push(')');
-  };
-  forEachNode(root, enter, { leave });
-  return out.join('');
 }

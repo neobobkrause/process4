@@ -26,7 +26,6 @@ export const RULES = {
   changed: 'added or changed by this pull request',
   step1: 'lost the thread, step 1',
   step2: 'lost the thread, step 2: an import the reader cannot resolve',
-  step3: 'the whole module',
 };
 
 /**
@@ -90,22 +89,7 @@ export function relatedList({ dir, gitRoot, base, after, module, uses = [] }) {
     return { whole: files.length === tests.length && tests.length > 0, files, leftOut: tests.filter((t) => !reasons.get(t).size) };
   };
 
-  // The whole module: where the module has no uses file yet, or a reason says its whole tests run (a module told with
-  // no uses file, a reason the tool cannot read), or a reason names no item the tool can look up.
   const usesFile = folderReader(tree.root, tree.cfg)(module);
-  // The whole module where the uses file is missing or unreadable (dead for a told job, which has a merged conversion, but
-  // kept defensive: without it the reach cannot be trusted), or where a reason says so (`whole`: a reason too large for a
-  // comment even without its before and after, or a spilled part of the job block not found — an oversized notice itself
-  // spills, round.mjs jobBlockOf, and keeps its related tests; a user with no uses file: `noUsesFile`), or names no item
-  // the tool can look up and is not a mock (a package notice). A mock's recorded places pick the tests that mock the
-  // member (below), not the whole module (the owner's Group 1-6 fold, Rule 2).
-  const whole = !usesFile || typeof usesFile !== 'object' ? [`${module} has no uses file yet`]
-    : uses.filter((u) => u.whole || u.noUsesFile || (!(u.item || u.outside || u.orderFault) && !u.mock))
-      .map((u) => (u.whole ? String(u.whole) : u.noUsesFile ? String(u.noUsesFile) : `a reason from ${u.module ?? 'a provider'} that names no item`));
-  if (whole.length) {
-    for (const t of tests) for (const w of whole) give(t, `${RULES.step3}: ${w}`);
-    return result();
-  }
 
   const diff = hunks(gitRoot, base, after);
   const own = new Set(mod.files.map(rel));
@@ -204,9 +188,14 @@ export function relatedList({ dir, gitRoot, base, after, module, uses = [] }) {
   const placeTargets = new Set(), changedTargets = new Set();
   const named = (c, used) => used === c || used.startsWith(`${c}.`) || used.startsWith(`${c}#`);
   const target = (file, line) => { if (!own.has(file)) return; const p = pieceAt(file, line); if (p) placeTargets.add(p); };
+  // the places that name a module as a module (a place outside the standard under any rule but S5 and S6, an order fault):
+  // a notice of the module (item '', part 'module', service/src/store/rows.mjs) names them
+  const naming = (m) => [...(Array.isArray(usesFile?.outside) ? usesFile.outside : []).filter((o) => o && !['S5', 'S6'].includes(o.rule) && (o.mayRefer ?? []).includes(m)),
+    ...(Array.isArray(usesFile?.orderFaults) ? usesFile.orderFaults : []).filter((f) => f && typeof f === 'object' && f.provider === m)].filter((x) => typeof x.file === 'string');
   for (const u of uses) {
     const items = u.item ? [u.item] : [];
-    const now = items.length ? ((usesFile && Array.isArray(usesFile.uses)) ? usesFile.uses : []).filter((x) => x && x.provider === u.module && typeof x.item === 'string' && items.some((c) => named(c, x.item))).flatMap((x) => (Array.isArray(x.where) ? x.where : [])) : [];
+    const now = items.length ? ((usesFile && Array.isArray(usesFile.uses)) ? usesFile.uses : []).filter((x) => x && x.provider === u.module && typeof x.item === 'string' && items.some((c) => named(c, x.item))).flatMap((x) => (Array.isArray(x.where) ? x.where : []))
+      : !u.outside ? naming(u.module) : [];
     if (now.length) { for (const w of now) target(w.file, Number(w.line) || 1); continue; }
     // a place of a reason, `<file>:<line> <function or test>`
     for (const at of u.places ?? []) {

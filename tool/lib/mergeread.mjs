@@ -8,9 +8,10 @@
 // from the code of both sides), and its uses rows and interface rows at `after` (service/src/store/rows.mjs); the unmet
 // requirements of each module whose requirements file changed, read at `after`; and the module list, where it changed.
 // readBranch: one module's rows at a job's head (a push). readAll: every module's rows at one commit (the fill; a version
-// move that changes the reading), read in up to four processes, each sharing what it reads of the files.
+// move that changes the reading), read in up to four processes, each sharing what it reads of the files; where a reader
+// fails, the command fails.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -46,8 +47,8 @@ export function writeOut(root, sha, base) {
 export const readersFor = (n) => Math.max(1, Math.min(4, Math.floor(n / 8), availableParallelism(), Math.floor(freemem() / 2 ** 31)));
 
 /**
- * A module's uses as the reader reads them from the code (usescmd.mjs usesReading, without its `written` and `takesIn`, which
- * the store does not keep), and the lists the rows are made of.
+ * A module's uses as the reader reads them from the code (notice/refs.mjs readReferences, without the `written` stamp and
+ * `takesIn`, which the store does not keep): the lists the rows are made of.
  */
 export function usesOf(tree, moduleId) {
   const r = readReferences(tree, moduleId, { read: folderReader(tree.root, tree.cfg) });
@@ -66,15 +67,17 @@ function recordOf(tree, moduleId) {
   return interfaceRecord(meansSideOf(tree, moduleId), moduleId);
 }
 
-/** One module's rows on one side: { uses, interface } (rows.mjs). */
-export function rowsOf(tree, moduleId) {
-  return { uses: useRows(moduleId, usesOf(tree, moduleId)), interface: ifaceRows(moduleId, recordOf(tree, moduleId)) };
+/** One module's rows on one side: { uses, interface } (rows.mjs); with `uses` false, its interface rows alone. */
+export function rowsOf(tree, moduleId, { uses = true } = {}) {
+  return { ...(uses ? { uses: useRows(moduleId, usesOf(tree, moduleId)) } : {}), interface: ifaceRows(moduleId, recordOf(tree, moduleId)) };
 }
 
 /**
  * The changed parts of one module's changed items (changedItems' answer), as the store's step reads them (told.mjs): an item
  * changed as a whole is the part ''; one changed member by member names each member a use can reach (rows.mjs, told.mjs);
- * one changed only inside such kinds is 'inside'; a handle kind's method changed is also the handle kind's member.
+ * one changed only inside such kinds is 'inside'; a handle kind's method changed is also the handle kind's member. Each
+ * part's one line says what changed: what it was and what it is now (compareItem's words), a removal, or the meaning ARCH
+ * named or the job declared ("<was>; <is now>").
  */
 export function changedParts(answer) {
   const items = new Map();
@@ -85,14 +88,16 @@ export function changedParts(answer) {
   };
   for (const c of answer.changed) {
     if (!c.tells) continue;
-    const words = `${c.changes.join(', ')}${c.why ? `: ${String(c.why).split('\n')[0]}` : ''}`;
+    // what it was and is now: compareItem's words for a change of its means; ARCH's or the job's line for a meaning
+    const said = [c.words, c.why && `meaning changed: ${String(c.why).split('\n')[0]}`].filter(Boolean).join('; ');
+    const words = said || c.changes.join(', ');
     if (c.members) {
       const sep = c.kind === 'class' ? '#' : '.';
-      for (const m of c.members.removed) add(c.item, `${sep}${m}`, `member ${m} removed`);
-      for (const m of c.members.changed) add(c.item, `${sep}${m}`, `member ${m} changed`);
-      for (const m of c.members.optional) add(c.item, `${sep}${m}`, `member ${m} may now be missing`);
-      for (const m of c.members.added) add(c.item, `+${m}`, `required member ${m} added`);
-      for (const m of c.members.through ?? []) add(c.item, `~${m}`, `member ${m} changed only inside kinds that changed member by member`);
+      for (const m of c.members.removed) add(c.item, `${sep}${m}`, `member ${m} removed: ${words}`);
+      for (const m of c.members.changed) add(c.item, `${sep}${m}`, `member ${m} changed: ${words}`);
+      for (const m of c.members.optional) add(c.item, `${sep}${m}`, `member ${m} may now be missing: ${words}`);
+      for (const m of c.members.added) add(c.item, `+${m}`, `required member ${m} added: ${words}`);
+      for (const m of c.members.through ?? []) add(c.item, `~${m}`, `member ${m} changed only inside kinds that changed member by member: ${words}`);
     } else if (c.through) add(c.item, 'inside', `${words}; only inside ${c.through.join(', ')}`);
     else add(c.item, '', words);
     if (c.handle) add(c.handle.item, `.${c.handle.member}`, `its method ${c.handle.member}: ${words}`);
@@ -108,12 +113,12 @@ const listPaths = (cfg, names) => {
 
 /**
  * What a merge changed, from two products written out (`treeB` before, `treeA` after) and the files that differ between
- * them (`files`, paths as the repository writes them): the changed modules, each { module, files, listChanged, gone, items, means }, in
+ * them (`files`, paths as the repository writes them): the changed modules, each { module, files, listChanged, gone, items }, in
  * the module list's order (modules gone from the list last).
  * @param o.only where given, only these modules are read (a measure; a test)
  * @param o.declared { module, named: [{ item, line, found: 'named' | 'declared' }], same: [{ item, why }], conversion }: what
  *   ARCH named in the work it placed and the job declared (a meaning, a "same"), and whether the merge is that module's
- *   conversion (describing then tells no one)
+ *   conversion (describing then tells no one); with no module, what ARCH names on its own pull request
  */
 export function mergeChanges(treeB, treeA, files, { only = null, declared = null } = {}) {
   const ids = (t) => t.modules.map((m) => m.id);
@@ -127,15 +132,16 @@ export function mergeChanges(treeB, treeA, files, { only = null, declared = null
   const changed = all.filter((m) => (owners.has(m) || listChanged.has(m) || named.has(m)) && (!only || only.includes(m)));
   const out = [];
   for (const m of changed) {
-    const mine = declared?.module === m;
+    // a job's declared items are its own module's; ARCH's, named on its own pull request (merge --meaning), name no module
+    // and belong to the changed module that offers the item (changedItems)
+    const mine = !!declared && (declared.module ? declared.module === m : true);
     const answer = changedItems(treeB, treeA, m, {
-      named: mine ? (declared.named ?? []).map((x) => ({ module: m, found: 'named', ...x })) : [],
+      named: mine ? (declared.named ?? []).map((x) => ({ ...(declared.module ? { module: m } : {}), found: 'named', ...x })) : [],
       sameAs: mine ? (declared.same ?? []).map((x) => ({ module: m, ...x })) : [],
       conversion: mine && !!declared.conversion,
     });
-    // (`means`: the items the code shows changed, as a preflight's comparison of interface rows should find them; not sent)
-    out.push({ module: m, files: owners.has(m) || listChanged.has(m), listChanged: listChanged.has(m), gone: !treeA.byId.has(m), items: changedParts(answer),
-      means: answer.changed.filter((c) => c.found === 'means').map((c) => c.item) });
+    // `files`: its own files differ (requirement 23: the places that read them hear of it); an entry changed alone is not that
+    out.push({ module: m, files: owners.has(m), listChanged: listChanged.has(m), gone: !treeA.byId.has(m), items: changedParts(answer) });
   }
   return out;
 }
@@ -143,26 +149,17 @@ export function mergeChanges(treeB, treeA, files, { only = null, declared = null
 /**
  * The request body for one merge: { before, after, changed: [{ module, files, items }], rows: { module: { uses, interface } }
  * (none for a module gone from the list), requirements: { module: [numbers not yet met] } (each module whose requirements file
- * changed and that is still on the list), moduleList: null or { order, entries } }, and `times` (milliseconds: written out,
- * changed parts, rows), which a caller may show and nothing keeps.
+ * changed and that is still on the list), moduleList: null or { order, entries } }.
  */
 export function readMerge({ repoDir, before, after, modules = null, declared = null }) {
   const base = mkdtempSync(join(tmpdir(), 'p4-merge-'));
-  const times = {};
-  const t = () => performance.now();
   try {
-    let t0 = t();
     const treeB = loadTree(writeOut(repoDir, before, base));
     const treeA = loadTree(writeOut(repoDir, after, base));
-    times.writtenOut = t() - t0;
     const files = git(['diff', '--name-only', '--no-renames', before, after], { cwd: repoDir }).split('\n').filter(Boolean);
-    t0 = t();
     const changed = whileFilesStay(() => mergeChanges(treeB, treeA, files, { only: modules, declared }));
-    times.changedParts = t() - t0;
-    t0 = t();
     const rows = {};
     whileFilesStay(() => { for (const c of changed) if (!c.gone) rows[c.module] = rowsOf(treeA, c.module); });
-    times.rows = t() - t0;
     const cfgA = loadConfig(repoDir, after);
     const namesA = treeA.modules.map((m) => m.id);
     const namesB = treeB.modules.map((m) => m.id);
@@ -178,7 +175,7 @@ export function readMerge({ repoDir, before, after, modules = null, declared = n
     return {
       before, after,
       changed: changed.map(({ module, files: f, items }) => ({ module, files: f, items })),
-      rows, requirements, moduleList, times,
+      rows, requirements, moduleList,
     };
   } finally {
     rmSync(base, { recursive: true, force: true });
@@ -197,31 +194,31 @@ export function readBranch({ repoDir, head, module }) {
 }
 
 /**
- * Every module's rows at `commit`, for the fill: { commit, rows: { module: { uses, interface } } }. Read in `readers`
- * processes (by default as readersFor allows: up to four), each a share of the modules, one module after
- * another with their programs sharing what they read of the files (whileFilesStay); a module a reader did not give back is
- * read here. Each module's rows are the same either way.
+ * Every module's rows at `commit`, for the fill: { commit, rows: { module: { uses, interface } } }; with `uses` false, the
+ * interface rows alone (the fill that copies the uses rows from the old store reads none of them from the code). Read in
+ * `readers` processes (by default as readersFor allows: up to four), each a share of the modules, one module after another
+ * with their programs sharing what they read of the files (whileFilesStay). A reader that fails fails the command.
  */
-export function readAll({ repoDir, commit, readers = null }) {
+export function readAll({ repoDir, commit, readers = null, uses = true }) {
   const base = mkdtempSync(join(tmpdir(), 'p4-all-'));
   try {
     const root = writeOut(repoDir, commit, base);
     const tree = loadTree(root);
     const ids = tree.modules.map((m) => m.id);
+    const k = Math.max(1, Math.min(readers ?? readersFor(ids.length), ids.length));
+    const rows = {};
+    if (k === 1) {
+      whileFilesStay(() => { for (const id of ids) rows[id] = rowsOf(tree, id, { uses }); });
+      return { commit, rows };
+    }
     const out = join(base, 'rows');
     mkdirSync(out, { recursive: true });
-    const k = Math.max(1, Math.min(readers ?? readersFor(ids.length), ids.length));
-    if (k > 1) {
-      const shares = Array.from({ length: k }, (_, i) => ids.filter((_, j) => j % k === i));
-      const heap = process.execArgv.filter((a) => /^--(max-old-space-size|stack-size)=/.test(a));
-      spawnSync(process.execPath, [...heap, SELF], { input: JSON.stringify({ root, shares, out }), stdio: ['pipe', 'ignore', 'pipe'], maxBuffer: 1 << 26 });
-    }
-    const fileOf = (id) => join(out, `${id}.json`);
-    const here = ids.filter((id) => !existsSync(fileOf(id)));
-    const rows = {};
-    if (here.length) whileFilesStay(() => { for (const id of here) rows[id] = rowsOf(tree, id); });
-    for (const id of ids) if (!rows[id]) rows[id] = JSON.parse(readFileSync(fileOf(id), 'utf8'));
-    return { commit, rows, readHere: here };
+    const shares = Array.from({ length: k }, (_, i) => ids.filter((_, j) => j % k === i));
+    const heap = process.execArgv.filter((a) => /^--(max-old-space-size|stack-size)=/.test(a));
+    const r = spawnSync(process.execPath, [...heap, SELF], { input: JSON.stringify({ root, shares, out, uses }), stdio: ['pipe', 'ignore', 'pipe'], maxBuffer: 1 << 26 });
+    if (r.status !== 0) fail(`the reading of every module's rows at ${commit.slice(0, 10)} failed: ${String(r.stderr ?? r.error ?? '').trim().split('\n').slice(-3).join(' ')}`);
+    for (const id of ids) rows[id] = JSON.parse(readFileSync(join(out, `${id}.json`), 'utf8'));
+    return { commit, rows };
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
@@ -237,7 +234,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     whileFilesStay(() => {
       for (const id of job.share) {
         const file = join(job.out, `${id}.json`);
-        writeFileSync(`${file}.part`, JSON.stringify(rowsOf(tree, id)));
+        writeFileSync(`${file}.part`, JSON.stringify(rowsOf(tree, id, { uses: job.uses !== false })));
         renameSync(`${file}.part`, file);
       }
     });
@@ -247,7 +244,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       const c = spawn(process.execPath, [...process.execArgv, SELF], { stdio: ['pipe', 'ignore', 'inherit'] });
       c.on('error', () => done(1));
       c.on('exit', (code) => done(code ?? 1));
-      c.stdin.end(JSON.stringify({ root: job.root, out: job.out, share }));
+      c.stdin.end(JSON.stringify({ root: job.root, out: job.out, share, uses: job.uses }));
     })));
     process.exitCode = codes.some((c) => c !== 0) ? 1 : 0;
   }

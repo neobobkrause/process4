@@ -48,7 +48,8 @@ export const stopStands = (q) => !!stopNow(q)?.stopped;
 
 /**
  * The slots (requirement 8): the number; running (open jobs neither blocked nor ready, and live walk and check sessions);
- * finished and waiting (ready jobs not blocked); free (within the number, and running plus waiting within 1.5 times it).
+ * finished and waiting (ready jobs not blocked); `cap`, 1.5 times the number; free (within the number, and running plus
+ * waiting within the cap).
  */
 export function slots(q) {
   const number = getSetting(q, 'slots', SLOTS);
@@ -59,8 +60,9 @@ export function slots(q) {
   const waiting = jobs.filter((j) => j.block == null && j.ready).length;
   const blocked = jobs.filter((j) => j.block != null).length;
   const running = working + (by.walk || 0) + (by.check || 0);
-  const free = Math.max(0, Math.min(number - running, Math.floor(number * 1.5) - running - waiting));
-  return { number, running, jobs_working: working, jobs_ready: waiting, jobs_blocked: blocked, walks: by.walk || 0, checks: by.check || 0, in_use: running, free };
+  const cap = Math.floor(number * 1.5);
+  const free = Math.max(0, Math.min(number - running, cap - running - waiting));
+  return { number, running, jobs_working: working, jobs_ready: waiting, jobs_blocked: blocked, walks: by.walk || 0, checks: by.check || 0, in_use: running, cap, free };
 }
 
 /**
@@ -83,6 +85,12 @@ export function modulesNow(q) {
   const waitedOn = new Set([...jobs.values()].filter((j) => j.kind === 'conversion' && j.block != null && j.cause).flatMap((j) => JSON.parse(j.cause)));
   const n = Number.isInteger(p.focus?.n) ? p.focus.n : null;
   const named = Array.isArray(p.focus?.modules) ? new Set(p.focus.modules) : null;
+  // the round's scope, where it names this round's tranche (build text 5, section 2): a conversion is work only where `holds`
+  // names the module or one of its requirements (its requirement rows are those the scope takes in)
+  const r = roundNow(q);
+  const holds = r.scope && Array.isArray(r.scope.holds) && r.scope.tranche === r.tranche
+    ? r.scope.holds.map((x) => String(x).trim().replace(/\s+/g, ' ')) : null;
+  const scoped = (name) => !holds || holds.some((x) => x === name || x.startsWith(`${name} `));
   return mods.map((m, i) => {
     const inFocus = (n == null || i < n) && (!named || named.has(m.name));
     const ok = (w) => (inFocus && may.has(w)) || waitedOn.has(m.name);
@@ -90,7 +98,7 @@ export function modulesNow(q) {
     const fs = (flaws.get(m.name) || []).map(({ id, words, handed }) => ({ id, words, handed }));
     const ns = (notices.get(m.name) || []).map(({ module, ...r }) => ({ ...r, failed: !!r.failed }));
     const work = {
-      conversion: !m.converted && ok('conversion'),
+      conversion: !m.converted && scoped(m.name) && ok('conversion'),
       requirements: ok('requirement') ? rs : [],
       flaws: ok('flaw') ? fs : [],
       notices: ok('notice') ? ns : [],

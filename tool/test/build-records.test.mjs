@@ -54,10 +54,12 @@ test('R27, R8: a scheduled-stop note and a slot-number note go to the store\'s c
   assert.equal((await s.get(p.name, '/settings')).scheduled, null, "the owner's clear: the notes without it");
 });
 
-test('design section 7: the waiting-work record has no home; its writer is told what to use instead', async () => {
+test('design section 7 (the waiting-work record removed), audit 51, 59: it is refused as any record of no name is, with no refusal of its own; state read --repository and state write --create get none either', async () => {
   const p = await product(s);
-  assert.match(failure(() => stateWrite(p.ctx, 'waiting-work', { from: file({ work: [] }) })), /p4 flaw[\s\S]*--meaning/);
-  assert.match(failure(() => stateRead(p.ctx, ['waiting-work'], {})), /waiting-work record is gone/);
+  assert.equal(failure(() => stateWrite(p.ctx, 'waiting-work', { from: file({ work: [] }) })), 'no record is named waiting-work');
+  assert.equal(failure(() => stateRead(p.ctx, ['waiting-work'], {})), 'no record is named waiting-work');
+  assert.equal(failure(() => stateWrite(p.ctx, undefined, { create: true })), 'no record is named undefined');
+  assert.equal(stateRead(p.ctx, ['stop'], { repository: 'o/other' }), 0, 'the product\'s own store is read');
 });
 
 test('design part 6 section 5: a second live session for a lane is refused, on the store as on the issue', async () => {
@@ -103,8 +105,35 @@ test('build text 5, section 3: a full-external-walk note ends when the store\'s 
   assert.equal((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes.length, 1);
   const walk = { kind: 'external', issue: 9, full: true, outcome: 'without flaws', areas: ['Buy a thing'], sessions: [{ number: 1, session: 'w', live: false, copy: null }] };
   stateWrite(p.ctx, 'round', { from: file({ tranche: 't1', round: 1, walks: [walk] }) });
-  assert.deepEqual((await s.get(p.name, '/settings')).round.walks, [{ ...walk, clean: true }]);
+  assert.deepEqual((await s.get(p.name, '/settings')).round.walks, [walk], 'audit 3: "without flaws" is held once, in the outcome');
   stateRead(p.ctx, ['standing-notes'], {});
   stateWrite(p.ctx, 'standing-notes', { from: file({ notes: [note] }) });
   assert.deepEqual((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes, []);
+});
+
+test('audit 52, 57, R33 ("ordered by counts, not times"): the newest slot-number note is the last in the record\'s list, whatever its written time says', async () => {
+  const p = await product(s);
+  stateWrite(p.ctx, 'standing-notes', { from: file({ notes: [{ kind: 'slot-number', number: 5, written: '2026-12-15T12:00Z' }, { kind: 'slot-number', number: 2, written: '2026-12-15T09:00Z' }] }) });
+  assert.equal((await s.get(p.name, '/settings')).slots, 2);
+});
+
+test('audit 36, design section 2 records ("a lane\'s handover when the lane ends"): the write of the lanes record that no longer names a lane deletes its handover; a lane whose session is not live keeps it', async () => {
+  const p = await product(s);
+  stateWrite(p.ctx, 'handover-lane-ux', { from: file({ role: 'lane', generation: 1 }) });
+  stateWrite(p.ctx, 'handover-lane-api', { from: file({ role: 'lane', generation: 1 }) });
+  stateWrite(p.ctx, 'lanes', { from: file({ lanes: [{ name: 'ux', session: 's1', live: true }, { name: 'api', session: 's2', live: true }] }) });
+  stateRead(p.ctx, ['lanes'], {});
+  stateWrite(p.ctx, 'lanes', { from: file({ lanes: [{ name: 'api', session: 's2', live: false }] }) });
+  const keys = Object.keys(await s.get(p.name, '/records'));
+  assert.ok(!keys.includes('handover-lane-ux'), 'the ended lane\'s handover is deleted');
+  assert.ok(keys.includes('handover-lane-api'), 'a lane still named keeps its handover');
+  assert.match(p.out.join('\n'), /lane ux has ended: its handover is deleted/);
+});
+
+test('audit 92, R27, coordinator.md ("record that purpose\'s name in the note"): a stop-after-purpose note carries the purpose it names to the store\'s scheduled stop, and reads back with it', async () => {
+  const p = await product(s);
+  stateWrite(p.ctx, 'standing-notes', { from: file({ notes: [{ kind: 'stop-after-purpose', purpose: 'all work', words: 'Instruction: stop at the end of all work' }] }) });
+  assert.deepEqual((await s.get(p.name, '/settings')).scheduled, { at: 'purpose', words: 'Instruction: stop at the end of all work', purpose: 'all work' });
+  stateRead(p.ctx, ['standing-notes'], {});
+  assert.match(p.out.join('\n'), /"purpose": "all work"/);
 });

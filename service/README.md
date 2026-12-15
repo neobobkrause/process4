@@ -4,7 +4,8 @@ A product's **store**: a single Cloudflare Worker (`src/store-worker.js`) fronti
 product** (`P4Store`, `idFromName(product)`). It holds the tables of the store and notice design of 14 December 2026
 (`process/research/to-the-rule-14dec/design-iteration-3.md`, section 2): modules, uses, interface, jobs, notices,
 requirements, flaws, merges, conversion reports, round, purposes, settings, records, sessions and write leases. A change
-replaces the row; nothing is logged, folded or kept in memory between requests. What is calculated (a module's state, the
+replaces the row; the store itself keeps no log, and nothing is folded or kept in memory between requests (the Worker keeps the
+platform's per-request logs, as main does, kept since a measured failure of 9 December). What is calculated (a module's state, the
 plan, the slots, the frozen frontier, the merge order, what is owed, preflight, the dashboard, the statuses the pacer reads)
 is worked out from the rows when it is read and stored nowhere. Process4's own repository has no store.
 

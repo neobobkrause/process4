@@ -321,7 +321,7 @@ const SQL_STORAGE_READS = new Set(['one', 'toArray', 'raw', 'next']);
  * @param tree the product (model.mjs)
  * @param moduleId the module read
  * @param opts { facilities: the facility list (default: the product's, usesfile.mjs readFacilities), read: a module's
- *   uses data, for the copies of a module with no copies file yet (usesread.mjs usesReader; default its uses file) }
+ *   uses data, for the copies of a module with no copies file yet (default its uses file) }
  * @returns {{ module, providers, uses, outside, orderFaults, copies, marked, candidates, facilities }}
  */
 export function readReferences(tree, moduleId, opts = {}) {
@@ -522,12 +522,13 @@ export function readReferences(tree, moduleId, opts = {}) {
   }
   /** A place outside the standard. mayRefer: the modules it may refer to ([] none, [ANY] every earlier module). */
   // `unknownHost`: a note that stands only because the tool's description or classification of Node or workerd lacks
-  // a facility the code uses; printed by `uses`, never kept in the uses file (usescmd.mjs).
+  // a facility the code uses; never kept in the uses rows (mergeread.mjs usesOf leaves it out).
   // An R14 place refers to no product module (R14 is only about facilities of Node, workerd, the language or a
   // package): none, unless it says otherwise (a name the tool could not resolve, which may be the product's own).
   // `unresolvedImport`: the place's mechanism is an import/require the tool cannot resolve, whose target could be any
   // earlier module, so its `[ANY]` ('*') stands. Any other place for which the tool cannot name the module reaches only
-  // the module's own (transitive) providers (Rule 1), so its `[ANY]` becomes `[PROVIDERS]` ('^'), resolved at who-is-told.
+  // the module's own (transitive) providers (Rule 1), so its `[ANY]` becomes `[PROVIDERS]` ('^'). Neither names a module:
+  // such a place is not stored and tells no one (service/src/store/rows.mjs).
   // Where the tool knows the kinds a place involves (R2 casts and guards, R6, R15, R16, R17, S3), `kindOwners` names the
   // modules that declare them and gives `[ANY]` only where a kind cannot be resolved (the owner's decision, 7 Dec 2026).
   function place(rule, node, { what, mayRefer = rule === 'R14' ? [] : [ANY], waitsOn = 'this module', item, relabels, unknownHost = false, unresolvedImport = false } = {}) {

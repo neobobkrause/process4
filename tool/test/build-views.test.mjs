@@ -50,3 +50,33 @@ test('R43: statuses prints the roles, slots and session counts', async () => {
   V.statusesCmd(p.ctx);
   assert.equal(JSON.parse(p.out[0]).counts.open_jobs, 0);
 });
+
+test('audit 40, R42 and R45 ("what runs next"): ask next and the dashboard\'s next name a told module that starts at once, above the slots', async () => {
+  const p = await product(s, { fill: { slots: 1 } });
+  await s.post(p.name, '/job/open', { pr: '1', module: 'orders', kind: 'ordinary' });
+  await s.post(p.name, '/merge', { commit: 'm1', compared: p.tip, kind: 'other', changed: [{ module: 'dates', files: true, items: [] }] });
+  await s.post(p.name, '/session', { id: 'k', role: 'check' });
+  const t = await s.post(p.name, '/check/take', { session: 'k' });
+  await s.post(p.name, '/check/result', { session: 'k', module: 'dates', pass: false, rows: t.rows.map(({ provider, item, part, count }) => ({ provider, item, part, count })) });
+  V.askCmd(p.ctx, { _: ['next'] });
+  assert.match(p.out.at(-1), /next start: dates \(told and earlier than the latest running job: it starts at once, above the slots\)/);
+  V.dashboardCmd(p.ctx, {});
+  assert.deepEqual(JSON.parse(p.out.at(-1)).next, ['dates']);
+});
+
+test('audit 70, R46 ("You get an account after each round"): ask happened --round <n> prints the round\'s account: its merges, the flaws they fixed, the flaws set aside, the jobs blocked', async () => {
+  const p = await product(s);
+  const f = await s.post(p.name, '/flaw', { module: 'orders', words: 'a leap day is refused' });
+  const g = await s.post(p.name, '/flaw', { module: 'dates', words: 'not this tranche' });
+  await s.post(p.name, '/flaw/aside', { id: g.id });
+  await s.post(p.name, '/job/open', { pr: '4', module: 'orders', kind: 'ordinary' });
+  await s.post(p.name, '/merge', { commit: 'm1', compared: p.tip, pr: '4', changed: [] });
+  await s.post(p.name, '/job/open', { pr: '5', module: 'dates', kind: 'ordinary' });
+  await s.post(p.name, '/block', { pr: '5', block: 'waits for a design answer' });
+  V.askCmd(p.ctx, { _: ['happened'], round: '1' });
+  const out = p.out.at(-1);
+  assert.match(out, /^the account of round 1: 1 merge\(s\)\n {2}1\. ordinary orders \(4\), m1/);
+  assert.match(out, new RegExp(`flaws fixed: ${f.id} orders: a leap day is refused`));
+  assert.match(out, new RegExp(`flaws set aside: ${g.id} dates: not this tranche`));
+  assert.match(out, /blocked: dates \(5\): waits for a design answer/);
+});

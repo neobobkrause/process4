@@ -15,7 +15,7 @@ import { digest } from '../../../service/src/store/rows.mjs';
 import { entryDigest } from '../../../service/src/store/uses.mjs';
 
 export { JOB };
-export { WORKING, bringToolCommitsIn, paceFor, pushPace, roleOf, warnUncommitted } from '../branch.mjs';
+export { WORKING, paceFor, pushPace, roleOf } from '../branch.mjs';
 export const short = (sha) => String(sha ?? '').slice(0, 10);
 export const moduleOfBranch = (ref) => String(ref ?? '').match(JOB)?.[1] ?? null;
 
@@ -62,7 +62,7 @@ export const scopeHolds = (scope, tranche) => (scope && Array.isArray(scope.hold
 /** Whether requirement `number` (config.mjs notYetMet's form, R<n>) of `module` is within the scope's entries. */
 export const inScope = (holds, module, number) => !holds || holds.has(module) || holds.has(`${module} ${number}`);
 
-/** Whether process.json differs between two commits only in the process version it names (requirement 15; testrun.mjs). */
+/** Whether process.json differs between two commits only in the process version it names (requirement 15). */
 export function versionOnly(root, from, to) {
   if (!/^[0-9a-f]{40}$/.test(from || '') || !/^[0-9a-f]{40}$/.test(to || '') || from === to) return false;
   const d = git(['diff', '--name-only', '--no-renames', from, to], { cwd: root, allowFail: true });
@@ -142,7 +142,7 @@ export const describedCommit = (e) => (e instanceof Fail && e.status === 409 && 
 
 /**
  * Runs `fn(dir, { base, merged })` on the merged result of `head` into the base branch's newest commit, checked out in a
- * worktree removed after (today's testrun.mjs scopeForPR). A pull request into main has no merged result: `fn` gets null.
+ * worktree removed after. A pull request into main has no merged result: `fn` gets null.
  */
 export function onMerged(ctx, { baseRef, branch, head }, fn) {
   if (baseRef === 'main') return fn(null, { base: null, merged: null });
@@ -178,7 +178,7 @@ export function ownScope(ctx, { baseRef, branch, head }) {
   });
 }
 
-// ---- the job's text (today's commands.mjs jobText) ----
+// ---- the job's text ----
 
 const TEXTS = new URL('../../../starting_texts/', import.meta.url);
 /** The job's starting instructions: the job text filled in with names and addresses only. */
@@ -199,7 +199,7 @@ export const rowKey = ({ provider, item, part, count }) => ({ provider, item, pa
 
 /**
  * At a restart (a version move), a job's branch takes in its base's newest commit where the base names another process
- * version, by a plain merge commit made without the session's checkout and pushed (commands.mjs advanceOntoBase). Answers
+ * version, by a plain merge commit made without the session's checkout and pushed. Answers
  * the commit made, or null where nothing was made.
  */
 export function advanceOntoBase(ctx, pr) {

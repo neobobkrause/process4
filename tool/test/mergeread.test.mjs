@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { changedParts, readAll, readBranch, readMerge } from '../lib/mergeread.mjs';
 import { git } from '../lib/util.mjs';
-import { memoryLookup, told } from '../../service/src/store/told.mjs';
+import { told } from '../../service/src/store/told.mjs';
+import { memoryLookup } from './told-lookup.mjs';
 import { commit, config, makeRepo } from './helpers.mjs';
 
 const entry = (name, over = {}) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`], ...over });
@@ -120,7 +121,7 @@ test('24: what an item accepts widened (an addition) tells no one; narrowed, it 
   assert.deepEqual(tells(p, p.c0, c1).body.changed[0].items, []);
   const c2 = commit(p.root, { 'src/dates/index.mjs': DATES({ param: '@param {"2026-01-01"} text' }) });
   const { body, told: t } = tells(p, p.c0, c2);
-  assert.deepEqual(body.changed[0].items, [{ item: 'parseDay', parts: [{ part: '', text: 'cannot stand in' }] }]);
+  assert.deepEqual(body.changed[0].items, [{ item: 'parseDay', parts: [{ part: '', text: 'cannot stand in: (arg0: string) -> (arg0: "2026-01-01")' }] }]);
   assert.deepEqual(t, { orders: ['dates files', 'dates parseDay'], report: ['dates parseDay'] });
 });
 
@@ -189,6 +190,14 @@ test('a module whose entry in the module list changed is a changed module, and t
   assert.deepEqual(body.moduleList.entries.report.public, ['src/report/index.mjs', 'src/report/extra.mjs']);
 });
 
+test('audit 30, requirement 23: a module whose entry alone changed, none of its files, is not sent as one whose files changed', () => {
+  const p = product();
+  const c1 = commit(p.root, { 'process/modules/report.json': entry('report', { tests: ['test/report/', 'test/more/'] }) });
+  const body = readMerge({ repoDir: p.root, before: p.c0, after: c1 });
+  assert.deepEqual(body.changed.map((c) => [c.module, c.files]), [['report', false]]);
+  assert.deepEqual(told(body.changed, p.lookup), []);
+});
+
 test('24: a module taken off the list: each of its items is removed, a change; no rows are sent for it', () => {
   const p = product();
   const c1 = commit(p.root, { 'process/modules/order.txt': 'dates\norders\n' });
@@ -214,7 +223,6 @@ test('a job\'s branch rows at a push are its own module\'s, read from the code a
 test('every module\'s rows are the same read in one process and in two', () => {
   const p = product();
   const two = readAll({ repoDir: p.root, commit: p.c0, readers: 2 });
-  assert.deepEqual(two.readHere, []);
   assert.deepEqual(two.rows, p.all.rows);
 });
 
@@ -225,4 +233,36 @@ test('a handle kind\'s method changed is a change of that member of the handle k
     { item: 'Rooms.find', parts: [{ part: '', text: 'hands back differently' }] },
     { item: 'Rooms', parts: [{ part: '.find', text: 'its method find: hands back differently' }] },
   ]);
+});
+
+test('the reference document, "Telling users of a change": a notice\'s one line says what changed, what it was and what it is now', () => {
+  const p = product();
+  // a member's kind changed: the line says the kind before and after, not only that it changed
+  const c1 = commit(p.root, { 'src/dates/index.mjs': DATES().replace(' * @property {number} year', ' * @property {string} year') });
+  const parts = readMerge({ repoDir: p.root, before: p.c0, after: c1 }).changed.find((c) => c.module === 'dates').items.find((x) => x.item === 'Day').parts;
+  assert.deepEqual(parts.map((x) => x.part), ['.year']);
+  assert.match(parts[0].text, /^member year changed: .*year: number \} -> \{ .*year: string \}/);
+  // a meaning ARCH names: its own line, what it was and is now
+  const c2 = commit(p.root, { 'src/dates/index.mjs': DATES().replace('day: number', 'day: number') });
+  const named = readMerge({ repoDir: p.root, before: p.c0, after: c2, declared: { module: 'dates', named: [{ item: 'formatDay', line: 'day first; year first', found: 'named' }] } });
+  assert.deepEqual(named.changed.find((c) => c.module === 'dates').items, [{ item: 'formatDay', parts: [{ part: '', text: 'meaning changed: day first; year first' }] }]);
+});
+
+test('audit 26 (rule 5, nothing for an unmeasured failure): a reader process that fails fails the reading; nothing is read again in its place', () => {
+  const p = product();
+  const was = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = '--max-old-space-size=1';
+  try {
+    assert.throws(() => readAll({ repoDir: p.root, commit: p.c0, readers: 2 }), /the reading of every module's rows at .* failed/);
+  } finally { if (was === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = was; }
+});
+
+test('audit 22: the fill that copies the uses rows reads only the interface rows from the code', () => {
+  const p = product();
+  const one = readAll({ repoDir: p.root, commit: p.c0, readers: 1, uses: false });
+  const two = readAll({ repoDir: p.root, commit: p.c0, readers: 2, uses: false });
+  for (const m of Object.keys(p.all.rows)) {
+    assert.deepEqual(one.rows[m], { interface: p.all.rows[m].interface });
+    assert.deepEqual(two.rows[m], { interface: p.all.rows[m].interface });
+  }
 });

@@ -4,11 +4,14 @@
 // rows' form.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readAll, readMerge } from '../lib/mergeread.mjs';
+import { readAll, readBranch, readMerge } from '../lib/mergeread.mjs';
 import { git } from '../lib/util.mjs';
 import { ifaceRows, useRows } from '../../service/src/store/rows.mjs';
-import { memoryLookup, reaches, told } from '../../service/src/store/told.mjs';
+import { reaches, told } from '../../service/src/store/told.mjs';
+import { memoryLookup } from './told-lookup.mjs';
 import { commit, config, makeRepo } from './helpers.mjs';
+import { startStore } from '../../service/lib/store-local.mjs';
+import { settleAll } from './build-records-helpers.mjs';
 
 const entry = (name) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`] });
 const realProduct = (over = {}) => makeRepo({
@@ -137,9 +140,18 @@ test('one row for each entry and name, keyed by what the entry is apart from its
   const b = useRows('u', { uses: [use({ item: 'f', where: [{ file: 'src/u/b.mjs', side: 'code', line: 9 }] })] });
   assert.equal(a[0].key, b[0].key);
   assert.notEqual(a[0].data, b[0].data);
-  // a mock, a marked copy and an order fault are each one row naming the provider's item
+  // a mock and a marked copy are each one row naming the provider's item; an order fault one row naming the module
   const more = useRows('u', { uses: [use({ item: 'g', type: 'mock' })], copies: [{ provider: 'p', item: 'K', file: 'c.json', pointer: '/0' }], orderFaults: [{ provider: 'z', item: 'h', itemKind: 'function', type: 'call', file: 'a.mjs', side: 'code', line: 1 }] });
-  assert.deepEqual(more.map((r) => [r.kind, r.provider, r.item, r.part]), [['mock', 'p', 'g', ''], ['order-fault', 'z', 'h', ''], ['copy', 'p', 'K', '']]);
+  assert.deepEqual(more.map((r) => [r.kind, r.provider, r.item, r.part]), [['mock', 'p', 'g', ''], ['order-fault', 'z', '', 'module'], ['copy', 'p', 'K', '']]);
+});
+
+test('audit 14, rule 2 (nothing stored twice): an entry\'s data is on its first row alone, and the lookup answers each row with it', () => {
+  const rows = rowsOf('u', { uses: [use({ item: 'f', type: 'handed on', route: { via: 'mid', item: 'f' } })] });
+  assert.deepEqual(rows.map((r) => [r.n, r.provider, r.data === null]), [[0, 'p', false], [1, 'mid', true]]);
+  const [viaMid] = memoryLookup(rows).naming('mid', 'f');
+  assert.equal(viaMid.data, rows[0].data);
+  // and a change only inside kinds, which reads the use's type from the data, still tells the use through the middle module
+  assert.deepEqual(whoOf([{ module: 'mid', files: true, items: [{ item: 'f', parts: [{ part: 'inside', text: 'x' }] }] }], rows), ['u f inside']);
 });
 
 test('design section 2: what a module offers, item by item and part by part', () => {
@@ -152,4 +164,110 @@ test('design section 2: what a module offers, item by item and part by part', ()
   const rows = ifaceRows('p', rec);
   assert.deepEqual(rows.map((r) => `${r.item} ${r.part}`.trim()), ['Day', 'Day .note', 'Day .year', 'Quote', 'Quote #total', 'Rooms', 'Rooms .find', 'Rooms .list', 'parse']);
   assert.equal(rows.find((r) => r.item === 'Rooms' && r.part === '.find').data, null);
+});
+
+// A product whose middle module, shop, writes its own kind Price as a copy of money's Amount (an S4 place naming money) and
+// holds an order fault (it imports late, a later module); front reads Price.
+const AMOUNT = (member = 'cents', rate = 'number') => `/**\n * @typedef {{${member}: number}} Amount\n */\n/** @param {number} n @returns {Amount} */\nexport const amount = (n) => ({ ${member}: n });\n/** @returns {${rate}} */\nexport const rate = () => /** @type {any} */ (1);\n`;
+const LATER = (ret = 'number') => `/** @returns {${ret}} */\nexport const later = () => /** @type {any} */ (1);\n`;
+const copyProduct = () => makeRepo({
+  'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } }),
+  'process/modules/order.txt': 'money\nshop\nfront\nlate\n',
+  ...Object.fromEntries(['money', 'shop', 'front', 'late'].map((m) => [`process/modules/${m}.json`, entry(m)])),
+  'src/money/index.mjs': AMOUNT(),
+  'src/money/notes.txt': 'a\n',
+  'src/shop/index.mjs': "import { amount } from '../money/index.mjs';\nimport { later } from '../late/index.mjs';\n/**\n * @typedef {{cents: number}} Price\n */\n/** @param {number} n @returns {Price} */\nexport function price(n) { /** @type {Price} */ const p = amount(n); return p; }\n/** @returns {number} */\nexport const l = () => later();\n",
+  'src/front/index.mjs': "import { price } from '../shop/index.mjs';\n/** @returns {number} */\nexport function show() { return price(2).cents; }\n",
+  'src/late/index.mjs': LATER(),
+});
+/** Who a merge from `before` to `after` of the product at `root` tells, as told reads the rows of `before` (the store's). */
+const toldAt = (root, before, after) => whoOf(readMerge({ repoDir: root, before, after }).changed, rowsAt(root, before));
+
+test('design part 2 §7 point 3 (who-is-told.md point 1): a place outside the standard that names a module, and an order fault naming it, hear of a change to any item of that module, never of its files alone', () => {
+  const root = copyProduct();
+  const c0 = head(root);
+  // the rows as the reader makes them: shop's S4 place and its order fault each name a module, as a module
+  const rows = rowsAt(root, c0).filter((r) => r.module === 'shop' && r.part === 'module');
+  assert.deepEqual(rows.map((r) => [r.kind, r.provider, r.item]).sort(), [['order-fault', 'late', ''], ['order-fault', 'late', ''], ['outside', 'money', '']]);
+  // an item of money that shop's code never uses changed: shop's place names money, and is told
+  const c1 = commit(root, { 'src/money/index.mjs': AMOUNT('cents', 'string') });
+  assert.deepEqual(toldAt(root, c0, c1), ['shop module']);
+  // an item of late changed: the order fault naming late is told
+  const c2 = commit(root, { 'src/late/index.mjs': LATER('string') });
+  assert.deepEqual(toldAt(root, c1, c2), ['shop module']);
+  // money's files changed, no item: no one
+  const c3 = commit(root, { 'src/money/notes.txt': 'a\nb\n' });
+  assert.deepEqual(toldAt(root, c2, c3), []);
+});
+
+test('design part 2 §7 point 2: a module that reads a kind a middle module wrote as a copy of another module\'s kind is told when the original changes', () => {
+  const root = copyProduct();
+  const c0 = head(root);
+  const c1 = commit(root, { 'src/money/index.mjs': AMOUNT('minor') });
+  // shop is told by its own use of Amount (and its place naming money); front, which reads only shop's Price, by the copy
+  assert.deepEqual(toldAt(root, c0, c1), ['front Price', 'shop Amount +minor', 'shop Amount .cents', 'shop module']);
+  const t = told(readMerge({ repoDir: root, before: c0, after: c1 }).changed, memoryLookup(rowsAt(root, c0))).find((x) => x.module === 'front');
+  assert.equal(t.provider, 'shop');
+  assert.match(t.text, /^Price of shop is a copy of Amount of money, which changed: Amount \.cents: member cents removed: /);
+});
+
+test('design section 3, the store\'s one step, part 2, on workerd: the real merge step tells the place naming a module, the order fault, and the reader of a copy', async () => {
+  const root = copyProduct();
+  const c0 = head(root);
+  const all = readAll({ repoDir: root, commit: c0, readers: 1 });
+  const s = await startStore();
+  try {
+    const p = 'told';
+    const mods = ['money', 'shop', 'front', 'late'];
+    for (const m of mods) await s.post(p, '/fill/rows', { module: m, uses: { put: all.rows[m].uses }, interface: { put: all.rows[m].interface } });
+    await s.post(p, '/fill', { commit: c0, modules: mods.map((name, place) => ({ name, place, converted: true })), round: { tranche: 't1', number: 1 } });
+    await settleAll(s, p);
+    const notices = async (m) => (await s.get(p, '/module', { name: m })).notices.map((n) => [n.provider, n.item, n.part].filter(Boolean).join(' ')).sort();
+    // an item of money that shop never uses: shop's place naming money hears of it; front of nothing
+    const c1 = commit(root, { 'src/money/index.mjs': AMOUNT('cents', 'string') });
+    await s.post(p, '/merge', { commit: c1, compared: c0, kind: 'other', changed: readMerge({ repoDir: root, before: c0, after: c1 }).changed });
+    assert.deepEqual(await notices('shop'), ['money module']);
+    assert.deepEqual(await notices('front'), []);
+    // Amount's member renamed: front, reading shop's copy Price, is told
+    const c2 = commit(root, { 'src/money/index.mjs': AMOUNT('minor', 'string') });
+    await s.post(p, '/merge', { commit: c2, compared: c1, kind: 'other', changed: readMerge({ repoDir: root, before: c1, after: c2 }).changed });
+    assert.deepEqual(await notices('front'), ['shop Price']);
+    // an item of late, a later module shop imports: its order fault hears of it
+    const c3 = commit(root, { 'src/late/index.mjs': LATER('string') });
+    const out = await s.post(p, '/merge', { commit: c3, compared: c2, kind: 'other', changed: readMerge({ repoDir: root, before: c2, after: c3 }).changed });
+    assert.equal(out.count, 3);
+    assert.deepEqual(await notices('shop'), ['late module', 'money Amount +minor', 'money Amount .cents', 'money module']);
+  } finally { await s.stop(); }
+});
+
+test('requirement 24 and the design\'s push step, on workerd: the preflight shows only what would tell; an item\'s implementation or a constant\'s value within its type shows nothing', async () => {
+  const MONEY = (body = 'return 1;', limit = 5, ret = 'number') => `/** @type {number} */\nexport const LIMIT = ${limit};\n/** @returns {${ret}} */\nexport function rate() { ${body} }\n`;
+  const root = makeRepo({
+    'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } }),
+    'process/modules/order.txt': 'money\nshop\n',
+    ...Object.fromEntries(['money', 'shop'].map((m) => [`process/modules/${m}.json`, entry(m)])),
+    'src/money/index.mjs': MONEY(),
+    'src/shop/index.mjs': "import { rate, LIMIT } from '../money/index.mjs';\n/** @returns {number} */\nexport const go = () => rate() + LIMIT;\n",
+  });
+  const c0 = head(root);
+  const all = readAll({ repoDir: root, commit: c0, readers: 1 });
+  const s = await startStore();
+  try {
+    const p = 'pre';
+    for (const m of ['money', 'shop']) await s.post(p, '/fill/rows', { module: m, uses: { put: all.rows[m].uses }, interface: { put: all.rows[m].interface } });
+    await s.post(p, '/fill', { commit: c0, modules: ['money', 'shop'].map((name, place) => ({ name, place, converted: true })), round: { tranche: 't1', number: 1 } });
+    await settleAll(s, p);
+    await s.post(p, '/job/open', { pr: '7', module: 'money', kind: 'ordinary', session: 's7' });
+    const preflight = async (text) => {
+      const h = commit(root, { 'src/money/index.mjs': text });
+      const b = readBranch({ repoDir: root, head: h, module: 'money' });
+      const held = await s.get(p, '/rows', { module: 'money', line: '7' });
+      await s.post(p, '/push', { pr: '7', uses: { put: b.uses, del: held.uses.map(([k]) => k).filter((k) => !b.uses.some((r) => r.key === k)) }, interface: { put: b.interface, del: held.interface.map(([item, part]) => ({ item, part })).filter((x) => !b.interface.some((r) => r.item === x.item && r.part === x.part)) } });
+      const r = await s.get(p, '/preflight', { pr: '7' });
+      return { changes: r.changes.map((c) => c.item), told: r.told.map((t) => `${t.module} ${t.item}`) };
+    };
+    assert.deepEqual(await preflight(MONEY('return 2;')), { changes: [], told: [] });
+    assert.deepEqual(await preflight(MONEY('return 2;', 6)), { changes: [], told: [] });
+    assert.deepEqual(await preflight(MONEY('return 2;', 6, 'string')), { changes: ['rate'], told: ['shop rate'] });
+  } finally { await s.stop(); }
 });

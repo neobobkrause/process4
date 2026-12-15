@@ -27,17 +27,32 @@ export function module(q, { name }) {
 export const modules = (q) => ({ modules: modulesNow(q).map(moduleOut) });
 
 /**
+ * The modules the owner's word puts first (requirement 9, "only your word puts one ahead"; build text 5, sections 2 and 3):
+ * each `module-first` standing note of the coordinator's record, in the note's order, until that module's job merges after
+ * the note (a merge row of its job at a count above the one the note carries).
+ */
+function firstModules(q) {
+  const rec = recordData(q, 'standing-notes');
+  const notes = Array.isArray(rec?.notes) ? rec.notes : [];
+  const merged = q('SELECT module, count FROM merges WHERE pr IS NOT NULL AND module IS NOT NULL');
+  const ended = (n) => Number.isInteger(n.count) && merged.some((g) => g.module === n.module && g.count > n.count);
+  return notes.filter((n) => n?.kind === 'module-first' && typeof n.module === 'string' && !ended(n)).map((n) => n.module);
+}
+
+/**
  * The plan (requirements 2, 3, 5, 8, 9, 26; design "Hand-out", "Told"): GET /plan. The modules with work the current purpose
  * allows and no open job, in order; `hand_out`: the earliest of them a job can be given now (not frozen, not held by a check
- * session), within the free slots, none while the stop stands; `check`: the modules whose only work is notices, waiting for
- * a check session (frozen ones too).
+ * session), a module the owner's word puts first ahead of the rest, within the free slots, none while the stop stands;
+ * `check`: the modules whose only work is notices, waiting for a check session (frozen ones too).
  */
 export function plan(q) {
   const mods = modulesNow(q);
   const s = slots(q);
   const stopped = stopStands(q);
   const waiting = mods.filter((m) => m.for && !m.job).map((m) => ({ module: m.name, place: m.place, for: m.for, frozen: m.frozen, held: m.held, question: m.question, work: { conversion: m.work.conversion, requirements: m.work.requirements, flaws: m.work.flaws.map((f) => f.id), notices: m.work.notices.length } }));
-  const can = waiting.filter((w) => w.for === 'job' && !w.frozen && !w.held);
+  const first = firstModules(q);
+  const rank = (w) => { const i = first.indexOf(w.module); return i < 0 ? first.length : i; };
+  const can = waiting.filter((w) => w.for === 'job' && !w.frozen && !w.held).sort((a, b) => rank(a) - rank(b));
   const handOut = stopped ? [] : can.slice(0, s.free).map((w) => w.module);
   // requirement 9: a told module earlier than the latest running job starts at once, unless frozen; as today (tool/lib/round.mjs
   // chooseNext), above the slot number and the 1.5 cap: a module with a notice waiting, no open job, earlier in the order than
@@ -199,11 +214,11 @@ export function dashboard(q) {
   const jobs = q('SELECT * FROM jobs ORDER BY pr').map(jobOut);
   const mergedThisRound = r.number == null ? 0 : q('SELECT COUNT(*) AS n FROM merges WHERE round = ? AND module IS NOT NULL', r.number)[0].n;
   return {
-    now: new Date().toISOString(), running: !stop?.stopped, stop: stop?.stopped ? { words: stop.words, at: stop.at } : null,
+    now: new Date().toISOString(), running: !stop?.stopped, stop: stop?.stopped ? { words: stop.words } : null,
     scheduled: getSetting(q, 'scheduled', null), tranche: r.tranche, round: r.number, purpose: purposeNow(q), purposes: purposesList(q), frontier: p.frontier,
     slots: { number: s.number, in_use: s.in_use, free: s.free },
     jobs: { open: jobs.length, ready: s.jobs_ready, blocked: s.jobs_blocked, merged: mergedThisRound, window: 'round', list: jobs.map((j) => ({ pr: j.pr, module: j.module, kind: j.kind, ready: j.ready, block: j.block, run: j.run && { commit: j.run.commit, result: j.run.result } })) },
-    next: p.hand_out, check: p.check,
+    next: [...p.at_once, ...p.hand_out], check: p.check,
     modules: { total: mods.length, settled: mods.filter((m) => stateOf(m) === 'settled').length, converted: mods.filter((m) => m.converted).length, with_notices: mods.filter((m) => m.notices.length).length },
     roles: rolesOf(q),
   };
@@ -251,5 +266,12 @@ export function records(q, { key, versions }) {
   return Object.fromEntries(all.map((r) => [r.key, JSON.parse(r.data)]));
 }
 
-/** The conversion reports not yet taken (module names): GET /reports. */
-export const reports = (q) => ({ modules: q('SELECT module FROM reports ORDER BY module').map((r) => r.module) });
+/**
+ * The conversion reports not yet taken (module names): GET /reports; with `module`, that report's text, which ARCH reads
+ * before it names it taken (POST /report/take): GET /reports?module=.
+ */
+export function reports(q, { module: name } = {}) {
+  if (name == null) return { modules: q('SELECT module FROM reports ORDER BY module').map((r) => r.module) };
+  checkModule(name);
+  return { module: name, text: q('SELECT text FROM reports WHERE module = ?', name)[0]?.text ?? null };
+}

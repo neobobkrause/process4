@@ -106,3 +106,33 @@ test('R1: the check run before a module\'s tests is the tool\'s own `check`, rea
   checkNextCmd(p.ctx, { session: me });
   assert.match(p.out.join('\n'), /dates: FAILED, check found a disagreement[\s\S]*failed: dates's notice row\(s\) are marked "check failed"/);
 });
+
+test('audit 45, design Told and section 2 sessions ("a check session\'s when the store answers it that no module waits"): under the stop the check session\'s request deletes its row and frees the rows it held, and it ends', async () => {
+  const p = await product(s, { files: files(), settle: false });
+  const me = await checker(p);
+  const t = await s.post(p.name, '/check/take', { session: me });
+  assert.equal(t.module, 'dates');
+  await s.post(p.name, '/stop', { stopped: true, words: 'halt' });
+  checkNextCmd(p.ctx, { session: me });
+  assert.match(p.out.at(-1), /stop stands: no module is given; end this session and tell ARCH/);
+  assert.equal((await s.get(p.name, '/statuses')).counts.check_sessions, 0, 'its row is gone: it holds no slot');
+  assert.equal((await s.get(p.name, '/module', { name: 'dates' })).held, null, 'the rows it held wait again');
+});
+
+test('audit 41, R26 ("While your stop stands, nothing is handed out, opened or merged"): check-text starts no check session while the stop stands', async () => {
+  const p = await product(s, { files: files() });
+  await s.post(p.name, '/stop', { stopped: true, words: 'halt' });
+  assert.match(failure(() => checkTextCmd(p.ctx, '3', {})), /the owner's stop stands: "halt"; no check session is started/);
+  assert.equal((await s.get(p.name, '/statuses')).counts.check_sessions, 0, 'nothing is recorded');
+  assert.equal(p.out.length, 0, 'no starting text is printed');
+});
+
+test('audit 76, design/02 l.49 ("a change the tool cannot follow a call into reaches its related tests by the import graph ... neither runs the whole module"): a reader that cannot make the related list is not answered with the whole module; the command fails, saying why', async () => {
+  const { relatedScope } = await import('../lib/build/takein.mjs');
+  const p = await product(s, { files: files(), uses: USES });
+  const at = git(['rev-parse', 'HEAD'], { cwd: p.root });
+  const st = (await import('../lib/store.mjs')).storeFor(p.ctx);
+  const rows = [{ provider: 'dates', item: 'd', part: '', count: 1 }];
+  // the commit the lines count from is not one the reader can read: it cannot make the list
+  assert.throws(() => relatedScope(p.ctx, st, { module: 'orders', rows, at, base: 'f'.repeat(40) }), (e) => !/whole module/.test(e.message));
+});

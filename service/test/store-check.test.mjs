@@ -2,7 +2,8 @@
 // requirements 2, 3, 8, 9, 25, 26), on workerd's SQLite through Miniflare.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startStore, fillSmall } from '../lib/store-local.mjs';
+import { startStore } from '../lib/store-local.mjs';
+import { fillSmall } from './small-product.mjs';
 
 let s;
 before(async () => { s = await startStore(); });
@@ -15,13 +16,16 @@ const refused = async (fn, status) => { try { await fn(); } catch (e) { assert.e
 const notices = async (p, m) => (await s.get(p, '/module', { name: m })).notices;
 const take = (p, session) => s.post(p, '/check/take', { session });
 
-test('design Told, R26: a check session is given no module while the stop stands', async () => {
+test('design Told, R26, section 2 sessions: under the stop a check session is given no module; its request deletes its row and frees the rows it held, and answers the stop', async () => {
   const p = await fresh();
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [ITEM('quote')] });
   await s.post(p, '/session', { id: 'k', role: 'check' });
+  assert.equal((await take(p, 'k')).module, 'b');
+  assert.equal((await notices(p, 'b'))[0].holder, 'k');
   await s.post(p, '/stop', { stopped: true, words: 'halt' });
-  await refused(() => take(p, 'k'), 409);
-  assert.equal((await notices(p, 'b'))[0].holder, null);
+  assert.deepEqual(await take(p, 'k'), { module: null, stop: true, freed: 1 });
+  assert.equal((await notices(p, 'b'))[0].holder, null, 'the rows it held wait again');
+  assert.equal((await s.get(p, '/slots')).checks, 0, 'its row is gone: it holds no slot');
 });
 
 test('design Told: a check session never takes a module with an open job, nor one another session holds; a repeat gives the same module', async () => {
@@ -166,7 +170,7 @@ test('R8: check and walk sessions count within the slots; ready jobs within 1.5 
 // eighteen modules m00..m17; m03 calls m00's `q`; every module converted; the fill's full round gives each a whole-module notice
 async function big(p) {
   const names = Array.from({ length: 18 }, (_, i) => `m${String(i).padStart(2, '0')}`);
-  const { usesOf } = await import('../lib/store-local.mjs');
+  const { usesOf } = await import('./small-product.mjs');
   await s.post(p, '/fill/rows', { module: 'm03', uses: { put: usesOf('m03', { uses: [{ provider: 'm00', item: 'q', type: 'call', where: ['m03:1'] }] }) } });
   await s.post(p, '/fill', { commit: 'c0', modules: names.map((name, place) => ({ name, place, converted: true })), round: { tranche: 't', number: 1 }, slots: 8 });
   await s.post(p, '/flaw', { module: 'm03', words: 'other work' });

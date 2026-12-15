@@ -3,9 +3,9 @@
 // design.md) or the audit finding (design section 8) it encodes.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { merge, recordMerges } from '../lib/build/merge.mjs';
+import { commands, merge, recordMerges } from '../lib/build/merge.mjs';
 import { git } from '../lib/util.mjs';
-import { NARROWED, REQS, branchWith, mergeOnOrigin, openPR, stopStore, world } from './build-merge-world.test.mjs';
+import { DATES, NARROWED, REQS, branchWith, mergeOnOrigin, openPR, stopStore, world } from './build-merge-world.test.mjs';
 
 after(stopStore);
 
@@ -172,4 +172,16 @@ test('design/02 l.35 ("When the other module merges, the job is made ready again
   assert.equal(merge(w.ctx, pr.number), 0);
   assert.match(w.said(), /unblocked: pull request 90 \(report\): each module it waited for has merged; message it to go on/);
   assert.equal(w.st.get('/job', { pr: '90' }).block, null);
+});
+
+test('audit 94, design part 2 §7 ("ARCH ... names ... what it was and is now"): ARCH names a meaning on its own change at merge --meaning, sent with the merge as what ARCH names', async () => {
+  const w = await world();
+  // ARCH's own pull request changes formatDay's code only: its means are unchanged, so without the meaning no one is told
+  branchWith(w.root, 'arch/day-first', { 'src/dates/index.mjs': DATES().replace('${d.year}-${d.month}-${d.day}', '${d.day}-${d.month}-${d.year}') });
+  const pr = openPR(w, { head: 'arch/day-first' });
+  assert.equal(commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), 0);
+  const notices = w.st.get('/module', { name: 'report' }).notices;
+  assert.deepEqual(notices.map((n) => [n.provider, n.item, n.part, n.what]), [['dates', 'formatDay', '', 'meaning changed: year first; day first']]);
+  // orders, which reads dates' files by path, hears only that its files changed
+  assert.deepEqual(w.st.get('/module', { name: 'orders' }).notices.map((n) => [n.provider, n.item, n.part]), [['dates', '', 'files']]);
 });
