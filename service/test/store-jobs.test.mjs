@@ -68,11 +68,10 @@ test('design Push/Test: the push\'s commit is compared in the same step; another
   assert.equal(w.written, 2, 'two entries differ from the current ones (places changed; one new)');
   const again = await s.post(p, '/push', { pr: '1', commit: 'm1', uses: { put: newUses } });
   assert.deepEqual([again.written, again.already], [0, 'equal']);
-  // an entry put back as the current one is no longer a branch row
-  await s.post(p, '/push', { pr: '1', commit: 'm1', uses: { put: usesOf('b') } });
+  // the branch's own rows, whole: an entry deleted on the branch goes from them
+  await s.post(p, '/push', { pr: '1', commit: 'm1', uses: { del: [newUses[1].key] } });
   assert.equal((await s.get(p, '/rows', { module: 'b', line: '1' })).uses.length, 1);
-  // the branch's view: R18's direct providers read it
-  assert.deepEqual((await s.get(p, '/uses', { module: 'b', line: '1' })).entries.length, 2);
+  assert.deepEqual((await s.get(p, '/uses', { module: 'b', line: '1' })).entries.map((e) => e.key), [newUses[0].key]);
 });
 
 test('design Test: a run is recorded once per commit; a pass deletes exactly the rows it names where their counts are unchanged; a fail raises the module\'s count', async () => {
@@ -136,7 +135,7 @@ test('section 2 "jobs", "uses": a close deletes the job\'s row and its branch ro
   const p = await fresh();
   const f = await s.post(p, '/flaw', { module: 'b', words: 'w' });
   await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
-  await s.post(p, '/push', { pr: '1', commit: 'c0', uses: { put: [], del: usesOf('b').map((r) => r.key) }, interface: { put: ifaceOf('b', { x: { kind: 'function' } }) } });
+  await s.post(p, '/push', { pr: '1', commit: 'c0', uses: { put: usesOf('b') }, interface: { put: ifaceOf('b', { x: { kind: 'function' } }) } });
   assert.equal((await s.get(p, '/rows', { module: 'b', line: '1' })).uses.length, 1);
   await s.post(p, '/close', { pr: '1' });
   assert.deepEqual(await s.get(p, '/rows', { module: 'b', line: '1' }), { uses: [], interface: [], next: null });
@@ -157,7 +156,7 @@ test('R18/R19/R26, R20: the merge\'s refusals and the order ready jobs merge, fr
   let mo = await s.get(p, '/merge-order');
   assert.deepEqual(mo.ready.map((r) => [r.pr, r.may, r.waits.map((w) => w.module)]), [['1', true, []], ['2', false, ['a']], ['3', false, ['a']]]);
   // b's branch no longer uses a: it waits on nothing
-  await s.post(p, '/push', { pr: '2', commit: 'c0', uses: { put: [], del: usesOf('b').map((r) => r.key) } });
+  await s.post(p, '/push', { pr: '2', interface: { put: ifaceOf('b', { x: { kind: 'function' } }) } });
   mo = await s.get(p, '/merge-order');
   assert.deepEqual(mo.ready.map((r) => [r.pr, r.may]), [['1', true], ['2', true], ['3', false]]);
   // a notice row waiting for d's module refuses it too; the stop refuses every one
@@ -191,4 +190,37 @@ test('design Told: a merge tells an open job by its branch rows as well as the m
   const out = await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
   assert.deepEqual(out.told, [{ pr: '2', module: 'c' }], 'the answer names the open jobs told');
   assert.equal((await s.get(p, '/module', { name: 'b' })).notices.length, 1, 'b, with no job, has its row');
+});
+
+test('design "Push" names no comparison, "Test" does: a push without a commit replaces the branch rows whatever the rows\' commit; one with it is compared', async () => {
+  const p = await fresh();
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [] });
+  assert.equal((await s.post(p, '/push', { pr: '1', uses: { put: usesOf('b') } })).written, 1, 'mid-work: no comparison');
+  await refused(() => s.post(p, '/push', { pr: '1', commit: 'c0', uses: { put: [] } }), 409);
+});
+
+test('R36 with branch rows held whole: the first push sends all of the module\'s rows; a merge that replaces the module\'s current rows leaves the branch rows as pushed', async () => {
+  const p = await fresh();
+  await s.post(p, '/job/open', { pr: '1', module: 'c', kind: 'ordinary' });
+  assert.deepEqual((await s.get(p, '/rows', { module: 'c', line: '1' })).uses, [], 'not pushed: no branch rows');
+  assert.deepEqual((await s.get(p, '/uses', { module: 'c', line: '1' })).entries, []);
+  const mine = usesOf('c');
+  await s.post(p, '/push', { pr: '1', uses: { put: mine } });
+  const before = await s.get(p, '/rows', { module: 'c', line: '1' });
+  assert.equal(before.uses.length, 1, 'held even though equal to the current rows');
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [{ module: 'c', files: true, items: [] }], rows: [{ module: 'c', uses: { put: usesOf('c', { uses: [{ provider: 'a', item: 'quote', type: 'call', where: ['c:7'] }] }), del: mine.map((r) => r.key) } }] });
+  assert.deepEqual(await s.get(p, '/rows', { module: 'c', line: '1' }), before);
+  // the tool compares with the branch's own stored rows: the same rows again write nothing
+  assert.equal((await s.post(p, '/push', { pr: '1', uses: { put: mine } })).already, 'equal');
+});
+
+test('R18, design Told: a job that has not pushed is read by its module\'s current rows', async () => {
+  const p = await fresh();
+  await s.post(p, '/job/open', { pr: '1', module: 'a', kind: 'ordinary' });
+  await s.post(p, '/job/open', { pr: '2', module: 'b', kind: 'ordinary' });
+  await s.post(p, '/ready', { pr: '2', ready: true });
+  assert.deepEqual((await s.get(p, '/merge-check', { pr: '2' })).providers.map((x) => x.module), ['a']);
+  const out = await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
+  assert.deepEqual(out.told, [{ pr: '2', module: 'b' }]);
 });

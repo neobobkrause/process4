@@ -151,7 +151,7 @@ test('design "A drop", R22: it unconverts the tranche\'s conversions, reopens th
   assert.deepEqual((await s.get(p, '/happened')).flaws.map((x) => [x.id, x.state, x.fixed_by]), [[id, 'fixed', 'm2']], 'R22: the report reads which merge fixed it');
   await s.post(p, '/merge', { commit: 'm3', compared: 'm2', kind: 'other', changed: [QUOTE()] });
   await s.post(p, '/job/open', { pr: '52', module: 'c', kind: 'ordinary' });
-  await s.post(p, '/push', { pr: '52', commit: 'm3', uses: { put: usesOf('c', { uses: [] }), del: usesOf('c').map((r) => r.key) } });
+  await s.post(p, '/push', { pr: '52', commit: 'm3', uses: { put: usesOf('c') } });
   assert.ok((await s.get(p, '/rows', { module: 'c', line: '52' })).uses.length);
   const out = await s.post(p, '/merge', { commit: 'd1', compared: 'm3', kind: 'drop', changed: [] });
   assert.equal(out.kind, 'drop');
