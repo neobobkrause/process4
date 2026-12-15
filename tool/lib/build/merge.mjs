@@ -3,7 +3,7 @@
 // the shared branch's merges that `merge`, a tranche's opening, its merge into main and a drop share.
 //
 // Not yet merged: the merges of the shared branch the store has not recorded are recorded first, so that the refusals read
-// a store that is up to date; then the store's refusals (GET /merge-check: the stop for a job's pull request, a drop's, a tranche's opening and its pull request into main, not for another; for a job's, a
+// a store that is up to date; then the store's refusals (GET /merge-check: the stop for a job's pull request, a drop's, a tranche's opening and its pull request into main, and another whose changes touch a module's files, not for another; for a job's, a
 // notice row waiting for its module, or a job open on a module it directly uses), the document's own and no other; then
 // GitHub is asked to merge that head. Merged (now, or found merged, by anyone): every commit of the shared branch's
 // first-parent history after the commit the store's rows describe is recorded, oldest first, this one last, each read
@@ -13,7 +13,7 @@
 // "In the order they happened": the shared branch's first-parent history between the commit the rows describe and the merge
 // (`git rev-list --first-parent --reverse <rows>..<merge>`). A merge made outside the tool, and a merge whose recording failed,
 // are on that history like any other, so the next `merge` records them in their place, before its own.
-import { needConfig } from '../config.mjs';
+import { loadConfig, loadModules, needConfig, ownerOf } from '../config.mjs';
 import { storeFor } from '../store.mjs';
 import { modulesChanged, readMerge } from '../mergeread.mjs';
 import { DROP } from '../scope.mjs';
@@ -182,10 +182,16 @@ const HELD = new Set(['blocked', 'unknown', null]);
 /**
  * The store's refusals of a merge (GET /merge-check): the document's own, said plainly. Null where it may merge. The stop
  * holds everything of the build (his answer to point 7 of 15 December 2026, "7. as recommended": PROCESS's recommendation): a job's merge, and `kind` `tranche` (its
- * pull request into main), `drop` or `opening` (named as the recording names them: kindOfHead); not another pull request.
+ * pull request into main), `drop` or `opening` (named as the recording names them: kindOfHead); and `code`, another pull
+ * request whose changes touch a module's files (`touched`: those modules; his answer "22. as recommended" of 15 December
+ * 2026: under the stop, also hold any pull request that changes a module's files); not another pull request. `touched()`
+ * answers those modules; it is read only for a pull request that is none of the others, and only while the stop stands.
  */
-function refusal(st, n, kind = null) {
-  const c = st.get('/merge-check', { pr: n, ...(kind ? { kind } : {}) });
+function refusal(st, n, kind = null, touched = () => []) {
+  let c = st.get('/merge-check', { pr: n, ...(kind ? { kind } : {}) });
+  const code = !c.job && !kind && st.get('/settings').stop?.stopped ? touched() : [];
+  if (code.length) c = st.get('/merge-check', { pr: n, kind: 'code' });
+  if (c.stop && !c.job && code.length) return { fail: `the owner's stop stands, and it holds this pull request because it changes module ${code.join(', ')}: nothing of the build, and no change to a module's files, is merged while it does (requirement 26)` };
   if (c.stop) return { fail: `the owner's stop stands: nothing of the build (a job's pull request, a drop, a tranche's opening or its end) is merged while it does (requirement 26)` };
   if (!c.job) return null;
   if (c.notices?.length) {
@@ -193,6 +199,22 @@ function refusal(st, n, kind = null) {
   }
   if (c.providers?.length) return { waits: c.providers.map((p) => `waits for ${p.module} (pull request ${p.pr})`), module: c.module };
   return null;
+}
+
+/**
+ * The modules whose files a pull request's changes touch: the files that differ between the point its head left its base
+ * (their merge base) and its head, each owned by a module of the module list as it stands at that point (config.mjs
+ * loadModules and ownerOf, as test's scope reads them: scope.mjs decideScope). None where that point has no process config.
+ */
+function modulesTouched(ctx, pr) {
+  const base = tipOf(ctx, pr.base.ref);
+  if (!has(ctx, pr.head.sha)) tipOf(ctx, pr.head.ref);
+  const from = git(['merge-base', base, pr.head.sha], { cwd: ctx.root });
+  const cfg = loadConfig(ctx.root, from);
+  if (!cfg) return [];
+  const modules = loadModules(ctx.root, cfg, from);
+  const changed = git(['diff', '--name-only', '-z', from, pr.head.sha], { cwd: ctx.root }).split('\0').filter(Boolean);
+  return [...new Set(changed.map((f) => ownerOf(modules, f)?.name).filter(Boolean))];
 }
 
 /** The store's open job of pull request `n`, or null where it has no row (GET /job answers 404: the job has ended). */
@@ -302,7 +324,10 @@ export function merge(ctx, n, { meanings = [] } = {}) {
     if (ofJob && !jobOf(st, n)) fail(`pull request ${n} not merged: it is from ${pr.head.ref}, a job's branch of ${ofJob}, and the job of pull request ${n} has ended in the store: ARCH opens it again with p4 open --module ${ofJob} --branch ${pr.head.ref}, which records it, then merges it`);
     // what the stop holds of a pull request that is not a job's, known as its recording knows it
     const built = intoMain ? 'tranche' : recorded && kindOfHead(pr.head?.ref ?? '') !== 'other' ? kindOfHead(pr.head.ref) : null;
-    const no = refusal(st, n, built);
+    // and, while the stop stands, a pull request that is none of those and changes a module's files (his answer "22. as recommended")
+    let touched = null;
+    const code = () => (touched ??= modulesTouched(ctx, pr));
+    const no = refusal(st, n, built, code);
     if (no?.fail) fail(`pull request ${n} not merged: ${no.fail}`);
     if (no?.waits) {
       for (const l of no.waits) ctx.log(l);
@@ -314,7 +339,7 @@ export function merge(ctx, n, { meanings = [] } = {}) {
     const since = last ? ctx.nowMs() - Date.parse(last) : Infinity;
     if (since < 60000) { ctx.log(`waiting ${Math.ceil((60000 - since) / 1000)} s since the last merge into ${ctx.slug}`); ctx.wait(60000 - since); }
     // the refusals read again after every wait, right before GitHub is asked
-    const before = () => { const again = refusal(st, n, built); if (again) fail(`pull request ${n} not merged: ${again.fail ?? again.waits.join('; ')}`); };
+    const before = () => { const again = refusal(st, n, built, code); if (again) fail(`pull request ${n} not merged: ${again.fail ?? again.waits.join('; ')}`); };
     let r; let refused = null;
     const ask = () => {
       try { r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`, before); refused = r?.merged ? null : (r?.message || 'no answer'); }

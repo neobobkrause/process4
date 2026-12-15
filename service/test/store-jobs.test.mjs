@@ -173,8 +173,12 @@ test('R18/R19/R26, R20: the merge\'s refusals and the order ready jobs merge, fr
   for (const kind of ['drop', 'opening']) assert.equal((await s.get(p, '/merge-check', { pr: '92', kind })).may, false, `a ${kind} is held`);
   assert.deepEqual(await s.get(p, '/merge-check', { pr: '91' }), { pr: '91', job: false, stop: false, may: true });
   assert.equal((await s.get(p, '/merge-check', { pr: '91', kind: 'other' })).may, true);
+  // his answer "22. as recommended" (15 Dec 2026): another pull request whose changes touch a module's files, sent as
+  // kind=code by the tool, is held too
+  assert.deepEqual(await s.get(p, '/merge-check', { pr: '93', kind: 'code' }), { pr: '93', job: false, stop: true, may: false });
   await s.post(p, '/stop', { stopped: false, words: 'go' });
   assert.equal((await s.get(p, '/merge-check', { pr: '90', kind: 'tranche' })).may, true);
+  assert.deepEqual(await s.get(p, '/merge-check', { pr: '93', kind: 'code' }), { pr: '93', job: false, stop: false, may: true }, 'without the stop nothing holds it');
 });
 
 test('design Push, preflight: a branch\'s changed interface parts and whom a merge of it would tell; an added item tells no one', async () => {
