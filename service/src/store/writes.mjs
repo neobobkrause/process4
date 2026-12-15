@@ -58,13 +58,16 @@ export function jobSession(q, b) {
 }
 
 /**
- * A push (design "Push", "Test"): { pr, commit (the shared commit taken in), uses: { put, del }, interface: { put, del } }.
- * Refused, nothing written, where the rows describe another commit (the answer names it). Repeat: rows equal, nothing written.
+ * A push (design "Push", "Test"): { pr, commit?, uses: { put, del }, interface: { put, del } }, changes against the branch's
+ * own rows. With `commit` (the shared commit taken in, the push inside `p4 test`): refused, nothing written, where the rows
+ * describe another commit (the answer names it). Without: no comparison. Repeat: rows equal, nothing written.
  */
 export function push(q, b) {
   const j = jobOf(q, b);
   const at = getSetting(q, 'commit', null);
-  if (b.commit !== at) refuse(`the rows describe ${at}, not ${b.commit}: take in the newest shared code (or record its merges) and push again`, 409, { commit: at });
+  // the push inside `p4 test` names the shared commit it took in, compared in the same step (design "Test"); a push mid-work
+  // names none and is not compared (design "Push")
+  if (b.commit != null && b.commit !== at) refuse(`the rows describe ${at}, not ${b.commit}: take in the newest shared code (or record its merges) and push again`, 409, { commit: at });
   const written = usesPut(q, j.module, j.pr, b.uses || {}) + ifacePut(q, j.module, j.pr, b.interface || {});
   return { pr: j.pr, written, ...(written ? {} : { already: 'equal' }) };
 }

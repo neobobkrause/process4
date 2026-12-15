@@ -227,17 +227,12 @@ export function users(q, { module: m }) {
 export const rows = (q, { module: m, line = '', after = '', limit }) => rowsOf(q, checkModule(m), line, { after, limit });
 
 /**
- * A module's uses entries as a line sees them (its current entries with the line's own over them), a page at a time by key:
- * GET /uses?module=&line=&after=. The tool reads the job's branch uses rows to find related tests (design "Test").
+ * A module's own uses entries on a line ('' the current ones; a job's pull request its branch's, none before its first push),
+ * a page at a time by key: GET /uses?module=&line=&after=. The tool reads the job's branch uses rows to find related tests (design "Test").
  */
 export function uses(q, { module: m, line = '', after = '' }) {
   checkModule(m);
-  const keys = line
-    ? q(`SELECT DISTINCT key, line FROM uses WHERE module = ? AND line = ? AND key > ? AND data IS NOT NULL
-        UNION SELECT DISTINCT c.key, '' FROM uses c WHERE c.module = ? AND c.line = '' AND c.key > ?
-          AND NOT EXISTS (SELECT 1 FROM uses l WHERE l.module = c.module AND l.line = ? AND l.key = c.key)
-        ORDER BY 1 LIMIT 500`, m, line, after, m, after, line)
-    : q("SELECT DISTINCT key, line FROM uses WHERE module = ? AND line = '' AND key > ? ORDER BY key LIMIT 500", m, after);
+  const keys = q('SELECT DISTINCT key, line FROM uses WHERE module = ? AND line = ? AND key > ? ORDER BY key LIMIT 500', m, line, after);
   const out = []; let bytes = 0;
   for (const k of keys) {
     if (out.length && bytes > 4 * 1024 * 1024) return { entries: out, next: out[out.length - 1].key };

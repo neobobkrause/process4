@@ -1,8 +1,8 @@
 // The uses and interface rows (design section 2: "uses", "interface"), in the row form of rows.mjs (useRows, ifaceRows).
-// Uses, as the branch ref/to-the-rule-14dec kept them (service/src/useskeys.mjs): an entry's rows keyed by (module, line,
-// key); line '' for the module's current rows, the job's pull request for its branch rows; a line holds only the entries that
-// differ from the current ones (one row with data NULL where the branch ended a use). Interface: a module's current rows, and
-// an open job's branch rows whole. Written against one query function q(sql, ...params) -> rows.
+// Uses: an entry's rows keyed by (module, line, key); line '' for the module's current rows, the job's pull request for its
+// branch rows. Both uses and interface rows of a branch are held whole: the branch's own rows, which a push replaces where
+// they differ (the sender compares digests of the branch's stored rows, GET /rows with its line). A job that has not pushed
+// has no branch rows; its readers then read the module's current rows (pushed()). Written against one query function q(sql, ...params) -> rows.
 import { refuse } from './schema.mjs';
 import { digest } from './rows.mjs';
 
@@ -15,12 +15,10 @@ export const checkModule = (m) => { if (typeof m !== 'string' || !MODULE.test(m)
 const COLS = 'n, part, provider, item, kind, data';
 const entryOn = (q, module, line, key) => q(`SELECT ${COLS} FROM uses WHERE module = ? AND line = ? AND key = ? ORDER BY n`, module, line, key);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const gone = (rows) => rows.length === 1 && rows[0].data == null;
 function write(q, module, line, key, rows) {
   q('DELETE FROM uses WHERE module = ? AND line = ? AND key = ?', module, line, key);
   for (const r of rows) q('INSERT INTO uses (module, line, key, n, part, provider, item, kind, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', module, line, key, r.n, r.part, r.provider, r.item, r.kind, r.data);
 }
-const ENDED = (kind) => [{ n: 0, part: '', provider: '', item: '', kind, data: null }];
 
 /** The digest of an entry's rows (GET /rows), the same for the tool, which compares its rows with the store's. */
 export const entryDigest = (rows) => digest([JSON.stringify(rows.map((r) => [r.n, r.part, r.provider, r.item, r.kind, r.data]))]);
@@ -39,7 +37,7 @@ function entryRows(key, rows) {
 
 /**
  * A module's uses on a line changed: `put` (rows.mjs useRows rows, each with its key) written entry by entry, `del` [key]
- * deleted, against what the line sees (the current rows with the line's own over them). Answers the entries written.
+ * deleted, against that line's own rows. Answers the entries written or deleted.
  */
 export function usesPut(q, module, line, { put = [], del = [] } = {}) {
   if (!Array.isArray(put) || !Array.isArray(del)) refuse('uses: { put: [row], del: [key] }');
@@ -51,17 +49,9 @@ export function usesPut(q, module, line, { put = [], del = [] } = {}) {
   }
   let written = 0;
   const change = (key, rows) => {
-    const cur = entryOn(q, module, '', key);
-    if (!line) {
-      if (rows == null) { if (cur.length) { q("DELETE FROM uses WHERE module = ? AND line = '' AND key = ?", module, key); written += 1; } return; }
-      if (!same(cur, rows)) { write(q, module, '', key, rows); written += 1; }
-      return;
-    }
     const had = entryOn(q, module, line, key);
-    const want = rows == null ? (cur.length ? ENDED(cur[0].kind) : []) : same(cur, rows) ? [] : rows;
-    if (same(had, want)) return;
-    if (want.length) write(q, module, line, key, want); else q('DELETE FROM uses WHERE module = ? AND line = ? AND key = ?', module, line, key);
-    written += 1;
+    if (rows == null) { if (had.length) { q('DELETE FROM uses WHERE module = ? AND line = ? AND key = ?', module, line, key); written += 1; } return; }
+    if (!same(had, rows)) { write(q, module, line, key, rows); written += 1; }
   };
   for (const [key, rows] of byKey) change(key, entryRows(key, rows));
   for (const key of del) { if (typeof key !== 'string' || !key) refuse('uses del: [key]'); change(key, null); }
@@ -125,29 +115,29 @@ export function lookup(q) {
   };
 }
 
+/** Whether a job's line holds rows of its own (it has pushed): any uses or interface row on it. */
+export const pushed = (q, module, line) => !!line && (q('SELECT 1 AS x FROM uses WHERE module = ? AND line = ? LIMIT 1', module, line).length > 0
+  || q('SELECT 1 AS x FROM interface WHERE module = ? AND line = ? LIMIT 1', module, line).length > 0);
+
 /**
- * The providers a module uses directly, as `line` sees its rows (its current rows with the line's own over them): every
+ * The providers a module uses directly, by the branch's rows where its job has pushed, else by its current rows: every
  * module a use, mock, copy or place outside the standard names, but itself (requirement 18). Order faults are not uses.
  */
 export function directProviders(q, module, line = '') {
-  const rows = line
-    ? q(`SELECT provider FROM uses WHERE module = ? AND line = ? AND data IS NOT NULL AND kind <> 'order-fault'
-         UNION SELECT c.provider FROM uses c WHERE c.module = ? AND c.line = '' AND c.kind <> 'order-fault'
-           AND NOT EXISTS (SELECT 1 FROM uses l WHERE l.module = c.module AND l.line = ? AND l.key = c.key)`, module, line, module, line)
-    : q("SELECT DISTINCT provider FROM uses WHERE module = ? AND line = '' AND kind <> 'order-fault'", module);
+  const l = pushed(q, module, line) ? line : '';
+  const rows = q("SELECT DISTINCT provider FROM uses WHERE module = ? AND line = ? AND kind <> 'order-fault'", module, l);
   return [...new Set(rows.map((r) => r.provider).filter((p) => p && p !== module))].sort();
 }
 
 /**
- * A module's rows on a line, for the sender to compare with (GET /rows): its uses entries as [key, digest] (digest null for
- * an ended use on a line) and its interface rows as [item, part, digest of data] (null data: null), a page at a time
+ * A module's own rows on a line, for the sender to compare with (GET /rows): its uses entries as [key, digest] and its interface rows as [item, part, digest of data] (null data: null), a page at a time
  * (`after` the cursor `next` gave).
  */
 export function rowsOf(q, module, line = '', { after = '', limit = 2000 } = {}) {
   const n = Math.min(Math.max(Number(limit) || 2000, 1), 5000);
   const [ua = '', ia = ''] = String(after || '').split('\u0001');
   const keys = q('SELECT DISTINCT key FROM uses WHERE module = ? AND line = ? AND key > ? ORDER BY key LIMIT ?', module, line, ua, n)
-    .map(({ key }) => { const rows = entryOn(q, module, line, key); return [key, gone(rows) ? null : entryDigest(rows)]; });
+    .map(({ key }) => [key, entryDigest(entryOn(q, module, line, key))]);
   const [ai = '', ap = ''] = ia.split('\u0000');
   const iface = q('SELECT item, part, data FROM interface WHERE module = ? AND line = ? AND (item > ? OR (item = ? AND part > ?)) ORDER BY item, part LIMIT ?', module, line, ai, ai, ap, n)
     .map((r) => [r.item, r.part, r.data == null ? null : digest([r.data])]);
