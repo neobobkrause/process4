@@ -201,7 +201,7 @@ function realGitHub(w) {
 /** A checkout of the origin for one session, on `branch`. */
 export function checkout(w, branch = 'main') {
   const dir = mkdtempSync(join(tmpdir(), 'p4-session-'));
-  git(['clone', '-q', w.origin, dir]);
+  git(['clone', '-q', '-b', 'main', w.origin, dir]);
   for (const [k, v] of [['user.email', 'session@example.com'], ['user.name', 'Session'], ['commit.gpgsign', 'false']]) git(['config', k, v], { cwd: dir });
   if (branch !== 'main') git(['checkout', '-q', '-B', branch, `origin/${branch}`], { cwd: dir });
   return dir;
@@ -221,7 +221,7 @@ export async function world({ files = {} } = {}) {
   const c0 = head(seed);
   const c1 = commit(seed, { 'README.md': 'the product, moved on main\n' }, 'main moves on');
   git(['push', '-q', 'origin', 'main'], { cwd: seed });
-  const w = { s, product, origin, c0, c1, failNext: null, sessions: {}, jobs: {}, n: {} };
+  const w = { s, product, origin, c0, c1, failNext: null, sessions: {}, jobs: {}, n: {}, calls: 0 };
   w.arch = checkout(w);
   w.coord = checkout(w);
   w.rootDir = checkout(w);
@@ -258,7 +258,11 @@ export function p4(w, role, dir, ...argv) {
   let code;
   try {
     const { root: _r, log: _l, role: _role, ...keep } = w.sessions[dir];
-    code = main(['--as', role, ...argv], { ...keep, root: dir, log, storeTransport: w.transport });
+    // The pacer's push lease (six pushes a minute to one repository) is the store's, on the store's own clock, while each
+    // session here runs on a clock of its own that a wait only moves on; with one repository's name, the run's pushes would
+    // wait on a lease that real time never frees. Each command names the repository by a name of its own (the GitHub here
+    // reads no name), so that the run is not held by a limit it does not test.
+    code = main(['--as', role, ...argv], { ...keep, slug: `o/product-${++w.calls}`, root: dir, log, storeTransport: w.transport });
   } finally { console.log = was; }
   return { code, out: out.join('\n') };
 }

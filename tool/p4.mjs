@@ -182,6 +182,7 @@ export const PRODUCT_HELP = {
   'state read': 'state read [<record> ...]: prints the product\'s records from its store (the stop, the round and the scheduled stop shown as records); each record\'s version is kept on this machine.',
   'state write': 'state write <record> --from <file>: rewrites one record in the store, refused where it changed since this machine read it; the stop, the round (and its scope) and the scheduled stop and slot number in standing-notes go to their cells; a standing note that has ended is left out.',
   listing: 'listing <module> [--at <commit>]: prints the module\'s listing at that commit (default HEAD): each item\'s means, its stated kinds and bounds; writes nothing.',
+  uses: 'uses <module>: reads the module\'s code and tests in the checkout, as push reads them, and prints what a conversion\'s first step lists: every reference in standard form, by provider and item; every place outside the standard, with its rule and the modules it may refer to; every order fault; the copies; every literal exactly equal to a value an earlier module offers; and what a conversion needs from a provider first. Writes nothing.',
   check: 'check <module> [--files <list>]: prints each use of a module not before this one in the order (its uses read from its code), each disagreement of a structured comment with its code and of the code with a provider\'s stated interface; exit 1 if any.',
   'walk open': 'walk open <internal|external>: opens the walk issue, titled with the tranche, round and kind, and writes its number into the walk\'s record in the store\'s round; refused while the owner\'s stop stands.',
   'walk close': 'walk close <issue>: closes the walk issue once ARCH has placed every entry.',
@@ -210,7 +211,7 @@ export const OWN_HELP = {
 export const isProduct = (root) => existsSync(join(root, CONFIG_FILE));
 
 // GitHub is reached only for commands that need it; these read the checkout alone.
-const LOCAL = new Set(['listing', 'check', 'doc map', 'doc check', 'doc home', 'doc update', 'doc archive', 'sizes', 'self-test verdict', 'gate verdict']);
+const LOCAL = new Set(['listing', 'check', 'uses', 'doc map', 'doc check', 'doc home', 'doc update', 'doc archive', 'sizes', 'self-test verdict', 'gate verdict']);
 export function context(name, overrides = {}) {
   const root = overrides.root || repoRoot();
   const ctx = {
@@ -321,7 +322,7 @@ export function toolVersion() {
 // product needs more memory than node gives by default (build text 1b, command 11, "Limits"; process/decisions/notify-reads.md).
 // They run with most of the machine's memory: the node flag that allows it, or null where the default already allows that
 // much or the run already carries it.
-export const READS_CODE = new Set(['merge', 'fill', 'rows reread', 'test', 'push', 'check-next', 'check', 'listing', 'ready', 'related', 'plan set', 'plan advance', 'close']);
+export const READS_CODE = new Set(['merge', 'fill', 'rows reread', 'test', 'push', 'check-next', 'check', 'listing', 'ready', 'related', 'plan set', 'plan advance', 'close', 'uses']);
 export function heapFlag(name, { total = totalmem(), limit = getHeapStatistics().heap_size_limit, env = process.env } = {}) {
   if (!READS_CODE.has(name) || env.P4_HEAP) return null;
   const mb = Math.floor((total / 1048576) * 0.75);

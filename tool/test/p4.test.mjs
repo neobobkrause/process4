@@ -109,7 +109,7 @@ test('close with neither a number nor --branch on a detached checkout fails and 
 test('the commands that read code run with most of the machine\'s memory; others, and a run that has it, do not', () => {
   const GB = 1024 ** 3;
   // exactly the commands that call the language reader (notice/*: the reading of code), and no other
-  assert.deepEqual([...READS_CODE].sort(), ['check', 'check-next', 'close', 'fill', 'listing', 'merge', 'plan advance', 'plan set', 'push', 'ready', 'related', 'rows reread', 'test']);
+  assert.deepEqual([...READS_CODE].sort(), ['check', 'check-next', 'close', 'fill', 'listing', 'merge', 'plan advance', 'plan set', 'push', 'ready', 'related', 'rows reread', 'test', 'uses']);
   for (const name of READS_CODE) assert.ok(PRODUCT[name], name);
   assert.equal(heapFlag('merge', { total: 16 * GB, limit: 8 * GB, env: {} }), '--max-old-space-size=12288');
   assert.equal(heapFlag('check', { total: 16 * GB, limit: 8 * GB, env: {} }), '--max-old-space-size=12288');
