@@ -4,9 +4,8 @@
 // by its name, a class's instances) is written `{ k: 'named', name, args }`, and a bound line written only on another
 // module's kind as `the bound lines of <module>.<kind>`, so a provider's change never makes a user's record stale (rule 6's
 // second sentence). The provider's errors and channels are not in it at all: they tell no one, and the means already name the
-// providers' parts they take in by reference (`takesIn`, which the uses data keeps). One part the module's own code holds can
-// still change with a provider: its type errors (the owner's ruling (2), 9 Dec: compared all the same, and a difference in them
-// at a push is said to be one a provider's change may have made).
+// providers' parts they take in by reference (`takesIn`). A type error in an item's code is its implementation and no part of
+// its means (requirement 24; the owner's words of 14 December 2026), so a record holds none.
 //
 // "One tool-and-reader version" (rule 6, first sentence; PROCESS's ruling (1), 9 Dec 2026) is `means_version`, a digest of
 // the code that makes the means and this record (MEANS_FILES), with the reader's version beside it: a record is compared only
@@ -43,16 +42,8 @@ export function meansVersion() {
 /** The reader's version a record names. */
 export const recordReader = () => `typescript ${readerVersion()}`;
 
-/**
- * A type error as a record keeps it: a digest of its text. A comparison asks only whether the head's code has an error the
- * tip's had not (notice.mjs newTypeError), so the digest answers it as the text does, at a tenth of the size: code not yet
- * kept to the standard has hundreds, each item listing those of the code it reaches (measured on the tool's own lib/ read as
- * one module: their texts made nearly all of a 627 KB record).
- */
-const errorToken = (text) => createHash('sha256').update(String(text)).digest('hex').slice(0, 12);
-
 /** The parts of an item's means a record keeps: what compareItem, memberChanges and onlyInside read, and a constant's value. */
-const KEPT = ['kind', 'accepts', 'handsBack', 'side', 'optional', 'value', 'message', 'bounds', 'instances', 'program', 'needsThis', 'typeErrors', 'code'];
+const KEPT = ['kind', 'accepts', 'handsBack', 'side', 'optional', 'value', 'message', 'bounds', 'instances', 'program', 'needsThis', 'code'];
 
 /** A form with each kind of another module than `own` written by its name (and the arguments it was written with). */
 function byReference(c, own, memo) {
@@ -103,8 +94,7 @@ export function interfaceRecord(side, moduleId) {
     const r = {};
     for (const k of KEPT) {
       if (it[k] === undefined) continue;
-      r[k] = k === 'accepts' || k === 'handsBack' ? byReference(it[k], moduleId, memo) : k === 'bounds' ? boundsByReference(it[k], moduleId, side.boundsFrom)
-        : k === 'typeErrors' ? [...new Set(it[k].map(errorToken))].sort() : it[k];
+      r[k] = k === 'accepts' || k === 'handsBack' ? byReference(it[k], moduleId, memo) : k === 'bounds' ? boundsByReference(it[k], moduleId, side.boundsFrom) : it[k];
     }
     items[name] = r;
   }
