@@ -15,11 +15,12 @@ const file = (v) => { const f = join(mkdtempSync(join(tmpdir(), 'p4-ctl-')), 'f.
 
 test('design "A full round", R4: plan set and plan advance record unrecorded merges first; the step to a purpose that sends notices after one that sent none tells every converted module and names the open jobs told', async () => {
   const p = await product(s);
-  C.planSetCmd(p.ctx, { from: file([{ name: 'convert all', kind: 'conversions-only', notices: 'none', condition: 'every module converted' }, { name: 'the rest', kind: 'ordinary' }]) });
+  C.planSetCmd(p.ctx, { from: file([{ name: 'convert all', kind: 'conversions-only', work: ['conversion', 'requirement'], notices: 'none', condition: 'every module converted' }, { name: 'the rest', kind: 'ordinary' }]) });
   const st = await s.get(p.name, '/settings');
   assert.deepEqual(st.purposes.map((x) => [x.name, x.kind, x.condition, x.notices, x.current]), [['convert all', 'conversions-only', 'every module converted', false, true], ['the rest', 'ordinary', null, true, false]]);
   C.planCmd(p.ctx);
-  assert.match(p.out.join('\n'), /> 1\. convert all: conversions-only, sends no notices; condition: every module converted/);
+  assert.match(p.out.join('\n'), /> 1\. convert all: conversions-only \{"work":\["conversion","requirement"\]\}, sends no notices; condition: every module converted/);
+  // the purpose's focus allows requirement work too, so orders' job opens on its work (requirement 2)
   await openJob(s, p.name, { pr: '7', module: 'orders', kind: 'ordinary' });
   C.planAdvanceCmd(p.ctx, {});
   assert.match(p.out.join('\n'), /a full round begins[\s\S]*told: pull request 7 \(orders\)/);

@@ -5,14 +5,12 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { commands, merge, recordMerges } from '../lib/build/merge.mjs';
 import { git } from '../lib/util.mjs';
-import { DATES, NARROWED, REQS, branchWith, mergeOnOrigin, openPR, stopStore, world } from './build-merge-world.test.mjs';
+import { DATES, NARROWED, REQS, branchWith, mergeOnOrigin, openPR, stopStore, world, openJob } from './build-merge-world.test.mjs';
 
 after(stopStore);
 
 const happened = (w) => w.st.get('/happened');
 const rowsCommit = (w) => w.st.get('/settings').commit;
-// the owner's module-first note, by which a job is opened on a module with no other work (requirement 9)
-const first = (w, module) => w.st.post('/records', { key: 'standing-notes', data: { data: { notes: [{ kind: 'module-first', module }] }, words: '' } });
 const tipOf = (w, b = 'tranche') => git(['ls-remote', '--heads', 'origin', `refs/heads/${b}`], { cwd: w.root }).split(/\s/)[0];
 
 test('33, 35 (audit: merges recorded oldest first): a merge made outside the tool and one whose recording failed are recorded in their place, each from its own commit, before this one', async () => {
@@ -24,13 +22,13 @@ test('33, 35 (audit: merges recorded oldest first): a merge made outside the too
   // a merge whose recording failed: merged by the tool's GitHub, the store never told
   branchWith(w.root, 'job/orders.2', { 'process/modules/orders.md': REQS('met', 'not yet met') });
   const pr2 = openPR(w, { head: 'job/orders.2' });
-  w.st.post('/job/open', { pr: pr2.number, module: 'orders', kind: 'ordinary' });
+  openJob(w, { pr: pr2.number, module: 'orders', kind: 'ordinary' });
   const m2 = w.gh.mergePR(w.ctx.slug, pr2.number, pr2.head.sha, `Merge pull request #${pr2.number} from job/orders.2`);
   assert.equal(rowsCommit(w), w.c0);
   // now ARCH merges a third pull request with the tool
   branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
   const pr3 = openPR(w, { head: 'job/report.2' });
-  w.st.post('/job/open', { pr: pr3.number, module: 'report', kind: 'ordinary' });
+  openJob(w, { pr: pr3.number, module: 'report', kind: 'ordinary' });
   assert.equal(merge(w.ctx, pr3.number), 0);
   const h = happened(w);
   const m3 = w.gh.getPR(w.ctx.slug, pr3.number).merge_commit_sha;
@@ -68,11 +66,11 @@ test('26, 19, 18: merge refuses only as the document does: the stop, a notice wa
   const w = await world();
   branchWith(w.root, 'job/orders.2', { 'src/orders/more.mjs': 'export const m = 1;\n' });
   const pr = openPR(w, { head: 'job/orders.2' });
-  w.st.post('/job/open', { pr: pr.number, module: 'orders', kind: 'ordinary' });
+  openJob(w, { pr: pr.number, module: 'orders', kind: 'ordinary' });
   // 18: a job open on dates, which orders uses directly
   branchWith(w.root, 'job/dates.2', { 'src/dates/more.mjs': 'export const m = 1;\n' });
   const dpr = openPR(w, { head: 'job/dates.2' });
-  w.st.post('/job/open', { pr: dpr.number, module: 'dates', kind: 'ordinary' });
+  openJob(w, { pr: dpr.number, module: 'dates', kind: 'ordinary' });
   assert.equal(merge(w.ctx, pr.number), 0);
   assert.match(w.said(), new RegExp(`waits for dates \\(pull request ${dpr.number}\\)`));
   assert.ok(!w.gh.s.calls.some((c) => c[0] === 'merge'));
@@ -97,11 +95,11 @@ test('24, 25: a told ready job is named for ARCH to message to run p4 test now; 
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/more.mjs': 'export const r = 1;\n' });
   const rpr = openPR(w, { head: 'job/report.2' });
-  w.st.post('/job/open', { pr: rpr.number, module: 'report', kind: 'ordinary' });
+  openJob(w, { pr: rpr.number, module: 'report', kind: 'ordinary' });
   w.st.post('/ready', { pr: rpr.number, ready: true });
   branchWith(w.root, 'job/dates.2', { 'src/dates/index.mjs': NARROWED });
   const dpr = openPR(w, { head: 'job/dates.2' });
-  w.st.post('/job/open', { pr: dpr.number, module: 'dates', kind: 'conversion' });
+  openJob(w, { pr: dpr.number, module: 'dates', kind: 'conversion' });
   assert.equal(merge(w.ctx, dpr.number), 0);
   // a conversion's merge writes no notice (24)
   assert.doesNotMatch(w.said(), /told:/);
@@ -109,7 +107,8 @@ test('24, 25: a told ready job is named for ARCH to message to run p4 test now; 
   // the same change by an ordinary job tells the ready job
   branchWith(w.root, 'job/dates.3', { 'src/dates/index.mjs': NARROWED.replace('"2026-01-01"', '"2026-01-02"') });
   const d3 = openPR(w, { head: 'job/dates.3' });
-  w.st.post('/job/open', { pr: d3.number, module: 'dates', kind: 'ordinary' });
+  w.st.post('/round', { tranche: 't1', number: 2 }); // dates, merged this round, is frozen until the round ends (requirement 3)
+  openJob(w, { pr: d3.number, module: 'dates', kind: 'ordinary' });
   w.out.length = 0;
   assert.equal(merge(w.ctx, d3.number), 0);
   assert.match(w.said(), new RegExp(`told: pull request ${rpr.number} \\(report\\) is ready: message it to run p4 test now`));
@@ -119,7 +118,7 @@ test('22, 2 (requirement rows from the merged file, in scope): a merge that mark
   const w = await world();
   branchWith(w.root, 'job/orders.2', { 'process/modules/orders.md': REQS('not yet met', 'met') });
   const pr = openPR(w, { head: 'job/orders.2' });
-  w.st.post('/job/open', { pr: pr.number, module: 'orders', kind: 'ordinary' });
+  openJob(w, { pr: pr.number, module: 'orders', kind: 'ordinary' });
   assert.equal(merge(w.ctx, pr.number), 0);
   assert.deepEqual(w.st.get('/module', { name: 'orders' }).requirements, ['R1']);
   // a scope that leaves orders' R2 out: a later merge that makes R2 unmet again adds no row for it
@@ -134,7 +133,7 @@ test('build text 5, section 3: a held-merge standing note holds that pull reques
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
   const pr = openPR(w, { head: 'job/report.2' });
-  w.st.post('/job/open', { pr: pr.number, module: 'report', kind: 'ordinary' });
+  openJob(w, { pr: pr.number, module: 'report', kind: 'ordinary' });
   const note = { kind: 'held-merge', pull_request: pr.number, written: '2026-11-20T10:20Z', words: 'Instruction: hold the merge of report' };
   w.st.post('/records', { key: 'standing-notes', data: { data: { notes: [note] }, words: '' } });
   assert.equal(merge(w.ctx, pr.number), 0);
@@ -149,8 +148,7 @@ test('the owner\'s decision of 11 December 2026 (job-commands.md: merge "waits f
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
   const pr = openPR(w, { head: 'job/report.2' });
-  first(w, 'report');
-  w.st.post('/job/open', { pr: pr.number, module: 'report', kind: 'ordinary' });
+  openJob(w, { pr: pr.number, module: 'report', kind: 'ordinary' });
   const real = w.gh.mergePR;
   let asks = 0;
   w.gh.mergePR = (...args) => { asks += 1; return asks === 1 ? { merged: false, message: 'Required status check "module-tests" is in progress.' } : real(...args); };
@@ -175,8 +173,7 @@ test('the owner\'s decision of 11 December 2026 ("up to ten minutes, saying so")
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
   const pr = openPR(w, { head: 'job/report.2' });
-  first(w, 'report');
-  w.st.post('/job/open', { pr: pr.number, module: 'report', kind: 'ordinary' });
+  openJob(w, { pr: pr.number, module: 'report', kind: 'ordinary' });
   let asks = 0;
   w.gh.mergePR = () => { asks += 1; return { merged: false, message: 'Required status check "module-tests" is in progress.' }; };
   pr.mergeable_state = 'blocked';
@@ -194,8 +191,8 @@ test('design/02 l.35 ("When the other module merges, the job is made ready again
   const w = await world();
   branchWith(w.root, 'job/dates.2', { 'src/dates/extra.mjs': 'export const e = 1;\n' });
   const pr = openPR(w, { head: 'job/dates.2' });
-  w.st.post('/job/open', { pr: pr.number, module: 'dates', kind: 'ordinary' });
-  w.st.post('/job/open', { pr: '90', module: 'report', kind: 'ordinary' });
+  openJob(w, { pr: pr.number, module: 'dates', kind: 'ordinary' });
+  openJob(w, { pr: '90', module: 'report', kind: 'ordinary' });
   w.st.post('/block', { pr: '90', block: 'dates: parseDay must take a Day', cause: ['dates'] });
   assert.equal(merge(w.ctx, pr.number), 0);
   assert.match(w.said(), /unblocked: pull request 90 \(report\): each module it waited for has merged; message it to go on/);
@@ -229,3 +226,13 @@ test('audit round 2 ("nothing is lost silently"): merge --meaning fails before m
   assert.deepEqual(w.st.get('/module', { name: 'report' }).notices, []);
 });
 
+
+test('audit round 2 ("nothing is lost silently"): merge --meaning fails before merging on the tranche\'s pull request into main (recorded alone) and on a pull request into another base (not recorded)', async () => {
+  const w = await world();
+  const main = openPR(w, { head: 'tranche', base: 'main' });
+  assert.throws(() => commands.merge(w.ctx, { _: [String(main.number), 'year first; day first'], meaning: 'formatDay' }), new RegExp(`pull request ${main.number} not merged: it is the tranche's pull request into main, whose merge is recorded alone`));
+  branchWith(w.root, 'arch/side', { 'src/dates/index.mjs': DATES().replace('${d.year}-${d.month}-${d.day}', '${d.day}-${d.month}-${d.year}') });
+  const side = openPR(w, { head: 'arch/side', base: 'other' });
+  assert.throws(() => commands.merge(w.ctx, { _: [String(side.number), 'year first; day first'], meaning: 'formatDay' }), new RegExp(`pull request ${side.number} not merged: it goes into other, not the shared branch`));
+  assert.equal(w.gh.s.calls.filter((c) => c[0] === 'merge').length, 0, 'nothing is merged');
+});

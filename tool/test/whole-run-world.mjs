@@ -180,7 +180,7 @@ function realGitHub(w) {
   gh.lastPRForBranch = (slug, b) => fresh(plain.lastPRForBranch(slug, b));
   const write = (name, fn) => { const f = gh[name]; gh[name] = (...args) => { gh.s.writes.push([name, args[1]]); return (fn || f)(...args); }; };
   write('createPR', (slug, { head: h, base, title, draft }) => {
-    const pr = { number: gh.s.next++, state: 'open', draft, title, created_at: '2026-11-20T08:00:00Z', html_url: `https://gh/pr/${gh.s.next - 1}`, head: { ref: h, sha: sha(h) }, base: { ref: base } };
+    const pr = { number: gh.s.next++, state: 'open', draft, title, created_at: '2026-11-20T08:00:00Z', html_url: `https://gh/pr/${gh.s.next - 1}`, head: { ref: h, sha: sha(h) }, base: { ref: base }, mergeable_state: 'clean' };
     gh.s.prs.push(pr);
     return pr;
   });

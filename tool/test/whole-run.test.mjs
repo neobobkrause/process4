@@ -342,18 +342,29 @@ test('R2, R3, R10: the slots refill after the merges; the rest of the conversion
   for (const m of ['calendar', 'stamp', 'report']) finish(jobs[m], conversionTest(m), `${m}: converted`);
   ok(arch('merge', String(jobs.calendar.number)), /conversion: merge \d+/);
   // the owner's decision of 11 December (process/decisions/job-commands.md): where GitHub answers that the required run is in
-  // progress, merge asks again every 30 s, up to ten minutes, reading no check run
+  // progress, merge waits for it to end, reading the pull request's own state (its mergeable_state) every 30 s, up to ten
+  // minutes, and asks once more; no check run is read
   const real = w.gh.mergePR;
   let asks = 0;
   const inProgress = { merged: false, message: 'Required status check "module-tests" is in progress.' };
-  w.gh.mergePR = (...args) => (++asks <= 2 ? inProgress : real(...args));
-  const st1 = ok(arch('merge', String(jobs.stamp.number)), /is in progress: asking again every 30 s, up to ten minutes/);
+  const stamp = w.gh.getPR('o/product', jobs.stamp.number);
+  stamp.mergeable_state = 'blocked';
+  const waitOf = w.sessions[w.arch]?.wait;
+  let waited = 0;
+  if (w.sessions[w.arch]) w.sessions[w.arch].wait = (ms) => { waitOf(ms); waited += ms; if (waited >= 60000) stamp.mergeable_state = 'clean'; };
+  w.gh.mergePR = (...args) => (++asks === 1 ? inProgress : real(...args));
+  const st1 = ok(arch('merge', String(jobs.stamp.number)), /is in progress: waiting for it to end, reading the pull request every 30 s, up to ten minutes/);
   assert.match(st1, /conversion: merge \d+/);
-  assert.equal(asks, 3);
-  // a run that never finishes: after ten minutes, merge fails saying GitHub's words, and nothing is merged or recorded
-  w.gh.mergePR = () => inProgress;
+  assert.equal(asks, 2);
+  if (w.sessions[w.arch]) w.sessions[w.arch].wait = waitOf;
+  // a run that never finishes: after ten minutes, merge fails saying GitHub's state, and nothing is merged or recorded
+  asks = 0;
+  w.gh.mergePR = () => { asks += 1; return inProgress; };
+  w.gh.getPR('o/product', jobs.report.number).mergeable_state = 'blocked';
   const count = settings().merges;
-  refused(arch('merge', String(jobs.report.number)), /GitHub did not merge pull request \d+: Required status check "module-tests" is in progress/);
+  refused(arch('merge', String(jobs.report.number)), /not merged: after ten minutes GitHub still gives it as blocked \(its mergeable_state\)/);
+  assert.equal(asks, 1);
+  w.gh.getPR('o/product', jobs.report.number).mergeable_state = 'clean';
   assert.equal(settings().merges, count);
   assert.equal(jobs.report.pr().merged_at ?? null, null);
   w.gh.mergePR = real;
@@ -617,10 +628,8 @@ test('R25 (a failed check): invoice\'s check fails; its rows are marked "check f
   const lifted = standingNotes().map((x) => (x.kind === 'held-merge' ? { ...x, ended: 'lifted' } : x));
   ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: lifted })), /left out as ended/);
   assert.deepEqual(standingNotes().filter((x) => x.kind === 'held-merge'), []);
-  ok(arch('merge', String(r.number)), /ordinary: merge \d+/);
-  // the module-first note ends with report's job's merge: written again, it is left out
-  assert.deepEqual(standingNotes().map((x) => x.kind), ['module-first']);
-  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: standingNotes() })), /left out as ended/);
+  // the module-first note ends with report's job's merge: the merge takes it out of the standing notes (audit round 2)
+  ok(arch('merge', String(r.number)), /ordinary: merge \d+[\s\S]*the owner's module-first note for report has ended with its job's merge/);
   assert.deepEqual(standingNotes(), []);
   assert.deepEqual(notices(), []);
   throughout();
@@ -659,7 +668,9 @@ test('Build text 3, arch.md rule 4 (walks): walk open, the walking session recor
   ok(arch('walk', 'areas'), /candidate areas for t1 round 2/);
   ok(root('sessions', '--from', fileOf([{ id: 'walk-session-1', archived: true }])), /1 archived/);
   assert.equal(w.get('/slots').walks, 0);
-  // the owner asks for a full external walk; the note ends once the round holds that walk with an outcome
+  // the owner asks for a full external walk; the note ends once the round holds that walk with an outcome (the coordinator
+  // reads the record first: report's merge rewrote it, taking out the module-first note, audit round 2)
+  ok(coordinator('state', 'read', 'standing-notes'));
   ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [{ kind: 'full-external-walk', tranche: 't1', written: '2026-11-20T12:00Z', words: 'Instruction: walk everything' }] })), /wrote standing-notes/);
   assert.deepEqual(standingNotes().map((x) => x.kind), ['full-external-walk']);
   const ext = Number(ok(arch('walk', 'open', 'external'), /walk issue (\d+) for the external walk/).match(/walk issue (\d+)/)[1]);
@@ -750,13 +761,13 @@ test('R7: a module\'s third failed run is a design question for ARCH; question s
   }
   assert.equal(mod('stamp').question, true);
   // design/04 l.41 (audit 75): at the third failed run the store records the job blocked with the reason, its slot freed
-  ok(j.p4('failed-runs', String(j.number)), /for ARCH: stamp has failed three runs; the store records its job blocked \(its module's third failed run[^)]*\), its slot freed: take it as a design question, then question settle stamp ends the block/);
-  assert.match(w.get('/job', { pr: String(j.number) }).block.words, /third failed run/);
+  ok(j.p4('failed-runs', String(j.number)), /for ARCH: stamp has failed three runs; the store records its job blocked by its module's third failed run, its slot freed: take it as a design question, then question settle stamp ends that block/);
+  assert.equal(w.get('/job', { pr: String(j.number) }).question, true);
   ok(arch('ask', 'next'), /design question with ARCH: stamp/);
   ok(arch('owed'), /design question: stamp \(3 failed run\(s\)/);
   ok(arch('question', 'settle', 'stamp'), /stamp's design question is settled/);
   assert.equal(mod('stamp').fails, 0);
-  assert.equal(w.get('/job', { pr: String(j.number) }).block, null, 'question settle ends the block');
+  assert.equal(w.get('/job', { pr: String(j.number) }).question, false, 'question settle ends the block');
   assert.equal(mod('stamp').question, false);
   finish(j, testFile('stamp', 'twice', "test('R1 the stamp is printed once', () => assert.equal(1, 1));"), 'stamp: printed once');
   // R15: the product moves to a new process version (only process.json's process changes); the job takes the tranche in and
@@ -1086,7 +1097,7 @@ test('R22, §3 "Tranche end, merged": the tranche\'s merge into main is recorded
   // ARCH opens the tranche's pull request into main, from its checkout of the tranche branch
   const dir = checkout(w, 'tranche');
   const n = Number(ok(p4(w, 'arch', dir, 'open', '--title', 'tranche t2 into main', '--into-main'), /pull request (\d+)/).match(/pull request (\d+)/)[1]);
-  ok(arch('ready', String(n)), /no tests needed: the pull request is into the main branch/);
+  ok(arch('ready', String(n)), /no tests needed: the tranche's own pull request into main/);
   const count = settings().merges;
   const out = ok(arch('merge', String(n)), /the tranche's report \(t2\): 1 merge\(s\)/);
   const m = w.gh.getPR('o/product', n).merge_commit_sha;
@@ -1298,8 +1309,8 @@ test('round 1, items 37, 48 (design Told: "A pass leaves a ready job ready; a fa
 test('round 1, item 34 (R14: "the required check only reads the pass or fail the tool wrote from the data store\'s test run"): a recorded fail is never overwritten by "none": the rows its run covered are not answered "nothing to change", and ready writes no verdict', () => {
   const j = jobs.orders;
   const head = j.pr().head.sha;
-  ok(j.p4('push', '--notice-nothing', 'orderYear reads only the year'), /not answered: notice of dates [^\n]*the job's failed run at [0-9a-f]{10} covered it: make the change and run p4 test/);
-  assert.ok(notices('orders').length, 'the rows stay');
+  ok(j.p4('push', '--notice-nothing', 'orderYear reads only the year'), /not answered: notice of dates [^\n]*\(its check failed\); it needs a run \(p4 test\)/);
+  assert.ok(notices('orders').length && notices('orders').every((r) => r.failed === 1), 'the rows stay, marked "check failed" by the job\'s failed run (audit round 2)');
   refused(j.p4('ready', '--branch', j.branch), /not marked ready: the store's run at the head [0-9a-f]{10} is a fail; make the change, commit, and run p4 test again/);
   assert.deepEqual(verdicts(j.number), [{ commit: head, result: 'fail' }]);
   assert.equal(w.get('/job', { pr: String(j.number) }).run.result, 'fail');
@@ -1313,12 +1324,12 @@ test('round 1, item 75, design/04 l.41 ("At the module\'s third failed run the m
     refused(j.p4('test', '--branch', j.branch), /orders: FAILED/);
   }
   const row = w.get('/job', { pr: String(j.number) });
-  assert.match(row.block.words, /third failed run/);
+  assert.deepEqual([row.question, row.block], [true, null], 'blocked by its third failed run, a state of its own (audit round 2)');
   const sl = w.get('/slots');
   assert.deepEqual([sl.jobs_blocked, sl.jobs_working], [1, 0], 'its slot is freed');
-  ok(j.p4('failed-runs', String(j.number)), /for ARCH: orders has failed three runs; the store records its job blocked/);
-  ok(arch('question', 'settle', 'orders'), new RegExp(`the block on its job \\(pull request ${j.number}\\) ends`));
-  assert.equal(w.get('/job', { pr: String(j.number) }).block, null);
+  ok(j.p4('failed-runs', String(j.number)), /for ARCH: orders has failed three runs; the store records its job blocked by its module's third failed run/);
+  ok(arch('question', 'settle', 'orders'), new RegExp(`the block of its third failed run on its job \\(pull request ${j.number}\\) ends`));
+  assert.equal(w.get('/job', { pr: String(j.number) }).question, false);
   throughout();
 });
 
@@ -1348,4 +1359,148 @@ test('round 1, item 70, R46 ("You get an account after each round"): ask happene
   const out = ok(arch('ask', 'happened', '--round', '1'), /^the account of round 1: \d+ merge\(s\)/);
   assert.match(out, /\d+\. other \(\d+\), [0-9a-f]{10}/);
   assert.match(out, /flaws set aside: none/);
+});
+
+// ============================================================================================================================
+// 14. What round 2 of the audit fixed (15 Dec), on round 1's product: orders' job has failed its runs, and the rows they
+// covered are marked "check failed"
+// ============================================================================================================================
+
+/** dates with parseDay taking a second, required parameter (a required member added: a change, requirement 24). */
+const DATES_YEAR = `/**
+ * A day of the calendar.
+ * @typedef {Object} Day
+ * @property {number} year
+ * @property {number} month
+ */
+/**
+ * @param {"2026-01-01"} text
+ * @param {string} sep
+ * @returns {Day}
+ */
+export function parseDay(text, sep) { const [year, month] = String(text).split(sep || '-').map(Number); return { year, month }; }
+/**
+ * @param {Day} d
+ * @returns {string}
+ */
+export function formatDay(d) { return \`\${d.year}-\${d.month}\`; }
+`;
+
+test('round 2, item 34 (R25: "a told job with nothing to change records that and runs no test, save for ... one whose check failed"), the first path: the job closed and its pull request reopened; the rows its failed run covered stay "check failed", and the reopened job cannot answer them "nothing to change" nor be marked ready with no run', () => {
+  const j = jobs.orders;
+  const n = j.number;
+  const told = notices('orders');
+  assert.ok(told.length && told.every((r) => r.failed === 1), JSON.stringify(told));
+  ok(arch('close', String(n)), /closed pull request \d+ unmerged/);
+  assert.equal(w.gh.getPR('o/product', n).state, 'closed');
+  // the pull request reopened on GitHub; ARCH records its opening again
+  w.gh.getPR('o/product', n).state = 'open';
+  ok(arch('open', '--module', 'orders', '--branch', j.branch), new RegExp(`recorded the job of pull request ${n} in the store`));
+  assert.equal(w.get('/job', { pr: String(n) }).run, null, 'the reopened job has no run of its own');
+  ok(j.p4('push', '--notice-nothing', 'orderYear reads only the year'), /not answered: notice of dates [^\n]*\(its check failed\); it needs a run \(p4 test\)/);
+  assert.deepEqual(notices('orders'), told, 'the rows stay');
+  refused(j.p4('ready', '--branch', j.branch), /not marked ready: no run is recorded, and \d+ notice\(s\) wait for orders; run p4 test/);
+  assert.equal(verdicts(n).at(-1).result, 'fail', 'the fail stands on GitHub');
+});
+
+test('round 2, item 34, the second path (design section 3: "replacing a row for the same part and keeping its \'check failed\'"): the same part told again at a higher count keeps the mark, and is still not answered "nothing to change"', () => {
+  const j = jobs.orders;
+  const before = notices('orders');
+  const a = archWork('work/sep', { 'src/dates/index.mjs': DATES_YEAR, ...testFile('dates', 'parse', "test('R1 parses a day', () => assert.equal(parseDay('2026-01-01', '-').year, 2026));", "import { parseDay } from '../../src/dates/index.mjs';") }, 'dates: parseDay names its separator');
+  ok(a.p4('test', String(a.number)));
+  ok(a.p4('ready', String(a.number)));
+  const out = ok(arch('merge', String(a.number)), /other: merge (\d+)/);
+  const count = Number(out.match(/other: merge (\d+)/)[1]);
+  const now = notices('orders');
+  const again = now.filter((r) => before.some((b) => b.provider === r.provider && b.item === r.item && b.part === r.part));
+  assert.ok(again.length && again.every((r) => r.count === count && r.failed === 1), `told again at merge ${count}: ${JSON.stringify(now)}; before: ${JSON.stringify(before)}`);
+  ok(j.p4('push', '--notice-nothing', 'orderYear reads only the year'), /not answered: notice of dates [^\n]*\(its check failed\); it needs a run \(p4 test\)/);
+  assert.deepEqual(notices('orders'), again, 'the row told again stays "check failed"; only a row no run covered is answered');
+});
+
+test('round 2, item 35 (process/decisions/job-tests.md points 1 and 5, on main): a pull request into main that changes running code needs a run, and ready writes no "none" for it; the tranche\'s own pull request into main needs none', () => {
+  const dir = checkout(w);
+  ok(arch('branch', 'work/hotfix', '--into', 'main'));
+  git(['fetch', '-q', 'origin', 'work/hotfix'], { cwd: dir });
+  git(['checkout', '-q', '-B', 'work/hotfix', 'FETCH_HEAD'], { cwd: dir });
+  commit(dir, { 'src/legacy/index.mjs': "import { parseDay } from '../dates/index.mjs';\n/** @param {string} t @returns {number} */\nexport function legacyYear(t) { return parseDay(t).year + 0; }\n" }, 'legacy: an urgent fix on main');
+  ok(p4(w, 'arch', dir, 'push'));
+  const n = Number(ok(p4(w, 'arch', dir, 'open', '--title', 'an urgent fix', '--into-main'), /pull request (\d+)/).match(/pull request (\d+)/)[1]);
+  ok(p4(w, 'arch', dir, 'ready', String(n)), /scope whole module, because branch work\/hotfix is not a job's: each module touched/);
+  assert.deepEqual(verdicts(n), [], 'no "none" is written for it');
+  ok(p4(w, 'arch', dir, 'test', String(n)), /scope: whole module/);
+  assert.deepEqual(verdicts(n).map((v) => v.result), ['pass']);
+  ok(arch('close', String(n)), /closed pull request/);
+  // the tranche's own pull request into main: no tests (it is merged at the tranche's end, below)
+  const t = checkout(w, 'tranche');
+  const m = Number(ok(p4(w, 'arch', t, 'open', '--title', 'tranche t1 into main', '--into-main'), /pull request (\d+)/).match(/pull request (\d+)/)[1]);
+  ok(arch('ready', String(m)), /no tests needed: the tranche's own pull request into main/);
+  assert.deepEqual(verdicts(m).map((v) => v.result), ['none']);
+  w.intoMain = m;
+});
+
+test('round 2 (process/decisions/round.md point 2, "A blocked job holds no one"; R9, build text 5 §3, a module-first note ended at its merge): invoice\'s ready job merges though orders, a module it uses, has a job open, blocked; the owner\'s note putting invoice first ends with that merge, taken out of the standing notes', () => {
+  const o = jobs.orders;
+  ok(o.p4('push', '--blocked', 'dates', 'orderYear waits for dates\' day'), /blocked by dates/);
+  ok(arch('flaw', '--module', 'invoice', '--words', 'the invoice line names no month'));
+  const note = { kind: 'module-first', module: 'invoice', written: '2026-11-20T12:00Z', words: 'Instruction: invoice first' };
+  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [...standingNotes(), note] })), /wrote standing-notes/);
+  assert.deepEqual(standingNotes().filter((x) => x.kind === 'module-first'), [note], 'no count is stamped into the note');
+  assert.equal(w.get('/plan').hand_out[0], 'invoice');
+  jobs.invoice = handOut('invoice');
+  finish(jobs.invoice, { 'src/invoice/index.mjs': `${INVOICE('@param {"2026-01-01"} t')}// the line names the year alone\n` }, 'invoice: the flaw answered');
+  assert.deepEqual(w.get('/merge-check', { pr: String(jobs.invoice.number) }).providers, [], 'orders, blocked, holds no one');
+  const out = ok(arch('merge', String(jobs.invoice.number)), /: merge \d+/);
+  assert.doesNotMatch(out, /waits for orders/);
+  assert.match(out, /the owner's module-first note for invoice has ended with its job's merge/);
+  assert.deepEqual(standingNotes().filter((x) => x.kind === 'module-first'), []);
+});
+
+test('round 2, item 53 (R3, "frozen until the round ends"): open --module is refused for a module frozen this round, and no pull request is opened', () => {
+  ok(arch('flaw', '--module', 'dates', '--words', 'a day reads its month again'));
+  assert.equal(mod('dates').frozen, true, 'invoice\'s merge this round freezes the modules before it');
+  ok(arch('branch', 'job/dates.1'));
+  const prs = w.gh.s.prs.length;
+  refused(arch('open', '--module', 'dates'), /dates is frozen until the round ends \(requirement 3\)/);
+  assert.equal(w.gh.s.prs.length, prs);
+  ok(arch('round', 'open'), /round 2/);
+});
+
+test('round 2, item 75 (design/04 l.41): the third failed run\'s block is the job\'s own state: a third fail while blocked on a provider records it; push --unblocked and the provider\'s merge leave it; only question settle ends it', () => {
+  const j = jobs.orders;
+  let third = '';
+  for (const k of [4, 5, 6]) {
+    j.commit(failingTest(k), `orders: try ${k}`);
+    ok(j.p4('push'));
+    third = refused(j.p4('test', '--branch', j.branch), /orders: FAILED/);
+  }
+  assert.match(third, /the store records this job blocked by its module's third failed run, its slot freed/);
+  let row = w.get('/job', { pr: String(j.number) });
+  assert.deepEqual([row.question, row.block?.cause], [true, ['dates']], 'blocked on dates and by its third failed run, both');
+  ok(j.p4('push', '--unblocked', 'ARCH: go on'), /it goes on/);
+  row = w.get('/job', { pr: String(j.number) });
+  assert.deepEqual([row.question, row.block], [true, null], 'push --unblocked ends the block on dates only');
+  assert.equal(w.get('/slots').jobs_blocked, 1);
+  ok(j.p4('push', '--blocked', 'dates', 'orderYear waits for dates again'), /blocked by dates/);
+  w.n.dates = 1;
+  ok(arch('open', '--module', 'dates', '--session', 'dates-session-1'));
+  const d = jobSession(w, 'dates');
+  d.number = d.pr().number;
+  finish(d, { 'src/dates/index.mjs': `${DATES_YEAR}// a day reads its year\n` }, 'dates: the flaw answered');
+  ok(arch('merge', String(d.number)), new RegExp(`unblocked: pull request ${j.number} \\(orders\\)`));
+  row = w.get('/job', { pr: String(j.number) });
+  assert.deepEqual([row.question, row.block], [true, null], 'the provider\'s merge ends its block, not the question');
+  ok(j.p4('failed-runs', String(j.number)), /the store records its job blocked by its module's third failed run/);
+  ok(arch('question', 'settle', 'orders'), /the block of its third failed run on its job/);
+  assert.equal(w.get('/job', { pr: String(j.number) }).question, false);
+});
+
+test('round 2 (R9; build text 5 §3): after the tranche\'s merge into main deletes the merge rows, the ended module-first note does not come back: the order stands', () => {
+  ok(arch('merge', String(w.intoMain)), /tranche: merge \d+/);
+  assert.deepEqual(mergeRows(), []);
+  ok(arch('flaw', '--module', 'dates', '--words', 'a day reads its week'));
+  ok(arch('flaw', '--module', 'invoice', '--words', 'the invoice line is too long'));
+  const plan = w.get('/plan');
+  assert.ok(plan.hand_out.includes('invoice') && plan.hand_out.includes('dates'), JSON.stringify(plan));
+  assert.ok(plan.hand_out.indexOf('dates') < plan.hand_out.indexOf('invoice'), `dates, earlier in the order, first: ${plan.hand_out}`);
 });

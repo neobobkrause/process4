@@ -215,7 +215,11 @@ function heldBy(st, n) {
  * before anything is merged, where it would be told to no one: the pull request's merge is recorded already, or an item it
  * names is not an item of a module the merge changes (the items the store's interface rows of those modules hold).
  */
-function meaningsTold(ctx, st, n, pr, meanings, { recorded, shared }) {
+function meaningsTold(ctx, st, n, pr, meanings, { recorded, shared, intoMain }) {
+  // only a merge into the shared branch is recorded with the meanings named (the tranche's merge into main is recorded alone,
+  // as one merge of kind tranche; a pull request into another base is not recorded): anywhere else a meaning would be dropped
+  if (intoMain) fail(`pull request ${n} not merged: it is the tranche's pull request into main, whose merge is recorded alone, as the tranche's: a meaning named on it would be told to no one; name it on the pull request that changes the item`);
+  if (!recorded) fail(`pull request ${n} not merged: it goes into ${pr.base?.ref}, not the shared branch, so its merge is not recorded: a meaning named on it would be told to no one`);
   let before; let after;
   if (pr.merged_at) {
     after = pr.merge_commit_sha || fail(`GitHub gives no merge commit of pull request ${n}`);
@@ -257,7 +261,7 @@ export function merge(ctx, n, { meanings = [] } = {}) {
   const intoMain = pr.base?.ref === 'main' && pr.head?.ref === tranche && tranche !== 'main';
   const recorded = intoMain || pr.base?.ref === tranche;
   const shared = intoMain ? tranche : pr.base?.ref;
-  if (meanings.length) meaningsTold(ctx, st, n, pr, meanings, { recorded, shared });
+  if (meanings.length) meaningsTold(ctx, st, n, pr, meanings, { recorded, shared, intoMain });
   if (!pr.merged_at) {
     if (pr.state === 'closed') fail(`pull request ${n} is closed unmerged; nothing merged`);
     // first, what the shared branch holds that the store has not recorded, so the refusals read a store that is up to date

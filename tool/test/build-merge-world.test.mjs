@@ -157,3 +157,17 @@ export async function world({ fill = true, files = {}, over = {} } = {}) {
   }
   return w;
 }
+
+/**
+ * POST /job/open for a test that opens a job only to exercise its merge: a job opens only on a module with work the purpose
+ * allows (requirements 2, 3, 9), so a module with none is first given real work, an unmet requirement in scope (R9), beside
+ * the requirement rows it has kept and the scope as it stands.
+ */
+export function openJob(w, body) {
+  const m = w.st.get('/module', { name: body.module });
+  if (!m.work_for) {
+    const reqs = w.st.get('/modules').modules.flatMap((x) => x.requirements.map((number) => ({ module: x.name, number })));
+    w.st.post('/scope', { scope: w.st.get('/settings').round.scope, requirements: [...reqs, { module: body.module, number: 'R9' }] });
+  }
+  return w.st.post('/job/open', body);
+}

@@ -80,6 +80,7 @@ test('audit 70, R46 ("You get an account after each round"): ask happened --roun
   await s.post(p.name, '/flaw/aside', { id: g.id });
   await openJob(s, p.name, { pr: '4', module: 'orders', kind: 'ordinary' });
   await s.post(p.name, '/merge', { commit: 'm1', compared: p.tip, pr: '4', changed: [] });
+  await s.post(p.name, '/round', { tranche: 't1', number: 2 }); // dates is frozen until round 1 ends (requirement 3)
   await openJob(s, p.name, { pr: '5', module: 'dates', kind: 'ordinary' });
   await s.post(p.name, '/block', { pr: '5', block: 'waits for a design answer' });
   V.askCmd(p.ctx, { _: ['happened'], round: '1' });

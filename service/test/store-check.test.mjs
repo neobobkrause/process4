@@ -61,7 +61,7 @@ test('design Told, section 8: a check session yields only to an earlier module t
 test('R3, design Told: a frozen module is checked, and the job a failed check makes waits for the next round', async () => {
   const p = await fresh();
   await openJob(s, p, { pr: '1', module: 'd', kind: 'ordinary' });
-  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '1', changed: [] });
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '1', changed: [], requirements: [{ module: 'd', numbers: [] }] });
   await s.post(p, '/merge', { commit: 'm2', compared: 'm1', kind: 'other', changed: [ITEM('quote')] });
   const b = await s.get(p, '/module', { name: 'b' });
   assert.equal(b.frozen, true);
@@ -117,7 +117,7 @@ test('design "A full round", section 8: it begins however the purpose comes to s
   const f = await fresh({}, { settle: false });
   for (const m of ['a', 'b', 'c', 'd']) assert.deepEqual((await notices(f, m)).map((r) => r.provider), [''], `fill: ${m}`);
   // an advance from a no-notice purpose; it names the open jobs it told
-  const p = await fresh({ purposes: [{ name: 'conversions-only', kind: 'conversions-only', notices: false }, { name: 'ordinary', kind: 'ordinary', notices: true }], current: 0 });
+  const p = await fresh({ purposes: [{ name: 'conversions-only', kind: 'conversions-only', focus: { work: ['conversion', 'requirement'] }, notices: false }, { name: 'ordinary', kind: 'ordinary', notices: true }], current: 0 });
   await openJob(s, p, { pr: '1', module: 'c', kind: 'ordinary' });
   const a = await s.post(p, '/purposes/advance', { leaves: 0 });
   assert.deepEqual([a.left, a.full_round, a.told], [0, true, [{ pr: '1', module: 'c' }]]);

@@ -42,21 +42,17 @@ export async function settleAll(s, product, session = 'settler') {
 }
 
 /**
- * POST /job/open as the owner's word allows it on any module: a job on a module frozen until the round ends, or with no work
- * the purpose allows, opens only where a `module-first` standing note names it (requirements 2, 3, 9). For the tests that
- * open a job only to exercise what follows: the note naming the module is written for the opening, and the record is put back
- * as it was after it.
+ * POST /job/open for a test that opens a job only to exercise what follows: a job opens only on a module with work the purpose
+ * allows (requirements 2, 3, 9), so a module with none is first given real work, an unmet requirement in scope (R9), the
+ * requirement rows it has kept and the scope as it stands.
  */
 export async function openJob(s, product, body) {
-  let had = null;
-  try { had = await s.get(product, '/records', { key: 'standing-notes' }); } catch (e) { if (e.status !== 404) throw e; }
-  const data = had?.data?.data ?? { notes: [] };
-  const notes = Array.isArray(data.notes) ? data.notes : [];
-  await s.post(product, '/records', { key: 'standing-notes', data: { data: { ...data, notes: [...notes, { kind: 'module-first', module: body?.module, words: 'the test opens it' }] }, words: had?.data?.words ?? '' } });
-  try {
-    return await s.post(product, '/job/open', body);
-  } finally {
-    if (had) await s.post(product, '/records', { key: 'standing-notes', data: had.data });
-    else await s.post(product, '/records/delete', { key: 'standing-notes' });
+  let m = null;
+  try { m = await s.get(product, '/module', { name: body?.module }); } catch { m = null; }
+  if (m && !m.work_for) {
+    const reqs = (await s.get(product, '/modules')).modules.flatMap((x) => x.requirements.map((number) => ({ module: x.name, number })));
+    const scope = (await s.get(product, '/settings')).round.scope;
+    await s.post(product, '/scope', { scope, requirements: [...reqs, { module: body.module, number: 'R9' }] });
   }
+  return s.post(product, '/job/open', body);
 }

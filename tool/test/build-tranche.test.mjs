@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { merge } from '../lib/build/merge.mjs';
 import { drop, rowsReread, trancheOpen, unmetAgain } from '../lib/build/tranche.mjs';
 import { git } from '../lib/util.mjs';
-import { NARROWED, REQS, branchWith, mergeOnOrigin, openPR, stopStore, world } from './build-merge-world.test.mjs';
+import { NARROWED, REQS, branchWith, mergeOnOrigin, openPR, stopStore, world, openJob } from './build-merge-world.test.mjs';
 
 after(stopStore);
 
@@ -26,20 +26,21 @@ test('22 (audit: the drop reads everything again from main and reopens the flaws
   // the tranche: orders' job meets R2 and adds R3 met; report's conversion fixes a flaw
   branchWith(w.root, 'job/orders.2', { 'process/modules/orders.md': `${REQS('met', 'met')}- **R3** [met] three\n`, 'src/orders/more.mjs': 'export const m = 1;\n' });
   const opr = openPR(w, { head: 'job/orders.2' });
-  const opened = w.st.post('/job/open', { pr: opr.number, module: 'orders', kind: 'ordinary' });
+  const opened = openJob(w, { pr: opr.number, module: 'orders', kind: 'ordinary' });
   w.st.post('/run', { pr: opr.number, commit: opr.head.sha, pass: true, rows: opened.work.notices });
   assert.equal(merge(w.ctx, opr.number), 0);
   const flaw = w.st.post('/flaw', { module: 'report', words: 'the report reads the wrong year' });
   branchWith(w.root, 'job/report.1', { 'src/report/index.mjs': `${'import { parseDay, formatDay } from \'../dates/index.mjs\';\n'}/** @param {string} t @returns {string} */\nexport function again(t) { return formatDay(parseDay(t)); }\n` });
   const rpr = openPR(w, { head: 'job/report.1' });
-  w.st.post('/job/open', { pr: rpr.number, module: 'report', kind: 'conversion' });
+  openJob(w, { pr: rpr.number, module: 'report', kind: 'conversion' });
   assert.equal(merge(w.ctx, rpr.number), 0);
   assert.equal(w.st.get('/module', { name: 'report' }).converted, true);
   assert.deepEqual(w.st.get('/happened').flaws.map((f) => f.state), ['fixed']);
   // a job still open when the tranche is dropped
   branchWith(w.root, 'job/dates.2', { 'src/dates/more.mjs': 'export const x = 1;\n' });
   const dpr = openPR(w, { head: 'job/dates.2' });
-  w.st.post('/job/open', { pr: dpr.number, module: 'dates', kind: 'ordinary' });
+  w.st.post('/round', { tranche: 't1', number: 2 }); // dates is frozen until the round ends (requirement 3): the next round
+  openJob(w, { pr: dpr.number, module: 'dates', kind: 'ordinary' });
 
   assert.equal(drop(w.ctx, { _: [], tranche: 't1' }), 0);
   const d = w.gh.s.prs.find((p) => p.head.ref === 'drop/t1');
@@ -74,7 +75,7 @@ test('22, 46, design "Tranche end, merged" and "A tranche opens": the report is 
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/more.mjs': 'export const r = 1;\n' });
   const rpr = openPR(w, { head: 'job/report.2' });
-  w.st.post('/job/open', { pr: rpr.number, module: 'report', kind: 'ordinary' });
+  openJob(w, { pr: rpr.number, module: 'report', kind: 'ordinary' });
   assert.equal(merge(w.ctx, rpr.number), 0);
   const fl = w.st.post('/flaw', { module: 'dates', words: 'aside for now' });
   w.st.post('/flaw/aside', { id: fl.id });
@@ -93,7 +94,7 @@ test('22, 46, design "Tranche end, merged" and "A tranche opens": the report is 
   // orders has an open job when the next tranche opens
   branchWith(w.root, 'job/orders.2', { 'src/orders/more.mjs': 'export const m = 2;\n' });
   const opr = openPR(w, { head: 'job/orders.2' });
-  w.st.post('/job/open', { pr: opr.number, module: 'orders', kind: 'ordinary' });
+  openJob(w, { pr: opr.number, module: 'orders', kind: 'ordinary' });
   // the stop holds an opening
   w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
   assert.throws(() => trancheOpen(w.ctx, { tranche: 't2' }), /the owner's stop stands/);
@@ -124,7 +125,7 @@ test('design section 3, last paragraph: rows reread reads every module\'s rows a
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/index.mjs': 'export const again = 1;\n' });
   const pr = openPR(w, { head: 'job/report.2' });
-  w.st.post('/job/open', { pr: pr.number, module: 'report', kind: 'ordinary' });
+  openJob(w, { pr: pr.number, module: 'report', kind: 'ordinary' });
   // rows written in an older reading: one of report's uses entries is not held
   const key = w.st.get('/rows', { module: 'report' }).uses[0][0];
   w.st.post('/rows', { module: 'report', uses: { put: [], del: [key] }, interface: { put: [], del: [] } });
