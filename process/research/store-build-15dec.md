@@ -57,6 +57,37 @@ build (audit: yes), repeated until the build holds and every test passes.
 6. The build texts and starting texts brought to the built code.
 7. A whole run on a trial product: a small tranche from opening to end, a drop and a fill among it.
 
+## His answers to the nine points (15 December 2026, typed in PROCESS #95's session, exactly)
+
+The nine points as PROCESS #95 put them, each with a recommendation (his standing page, entry "Nine points on the
+store and notice build"): 1 the new store's service (recommended: his approvals name `p4-store` too); 2 deleting the
+old store after civicsmith's move (PROCESS deletes the whole old `p4-state` service on his instruction); 3 the one
+telling "to be safe" (keep); 4 his hold on one named merge (keep); 5 the panel's "something is off" tile (accept it
+gone); 6 who fills a new product's store (ARCH, as its first act; ROOT sees it was done); 7 what his stop holds
+(everything of the build; a pull request that is not part of the build still lands: a version move, a record of his
+words); 8 a job whose tests failed and which then answers "nothing to change" (the design as written: no added
+refusal); 9 who ends his "this module first" note (the store, in the step that records the merge).
+
+His first message, unmarked: "Approvals
+
+1. p4-state
+2. as recommended
+3. as recommended
+4. explain clearly
+5. as recommended
+6. as recommended
+7. as recommended
+8. as recommended
+9. as recommended"
+
+After PROCESS explained point 4 (the stop halts everything; the hold is on one pull request, at his asking; the
+design's list of a merge's refusals does not name it; keep it, recommended, or remove it): "decision: 4. as
+recommended"
+
+On point 1 PROCESS read "p4-state" as: no second service, the new store deployed under the existing name, inside
+civicsmith's move; point 2 then becomes a later deploy of `p4-state` that drops the old store's data. Put to him to
+confirm; not yet answered. Not checked with Cloudflare: one service carrying the old data unused beside the new.
+
 ## Told to him, and open
 
 - His approvals name one service PROCESS may deploy, `p4-state`. A second service beside it is not named. PROCESS
