@@ -32,20 +32,59 @@ function p4(root, gh, ...argv) {
   } finally { console.log = was; }
 }
 
-test('branch makes a work branch from the default branch with one empty commit, without moving the checkout; a second time it says it exists', () => {
+test('branch makes a work branch from the default branch with one empty commit and leaves the checkout on it; a second time it says it exists', () => {
   const root = own();
   const { ctx, out } = ctxFor(root, fakeGitHub());
-  const before = git(['rev-parse', 'HEAD'], { cwd: root });
   assert.equal(branch(ctx, 'work/record-1'), 0);
   const tip = remote(root, 'work/record-1');
   assert.equal(git(['rev-parse', `${tip}^`], { cwd: root }), remote(root, 'main'));
   assert.equal(git(['diff', '--name-only', `${tip}^`, tip], { cwd: root }), '', 'one empty start commit');
   assert.equal(git(['log', '-1', '--format=%s', tip], { cwd: root }), 'Start work/record-1');
-  assert.equal(git(['rev-parse', 'HEAD'], { cwd: root }), before);
-  assert.equal(git(['branch', '--show-current'], { cwd: root }), 'main');
+  // the fault of 15 December 2026 (process/research/finishing-a-change-15dec.md): the checkout stayed where it was, and the
+  // next commit went to the wrong branch
+  assert.equal(git(['branch', '--show-current'], { cwd: root }), 'work/record-1');
+  assert.equal(git(['rev-parse', 'HEAD'], { cwd: root }), tip);
+  assert.match(out.join('\n'), /the checkout is on work\/record-1/);
+  // a commit made next is the new branch's, and pushes
+  const sha = commit(root, { 'notes.md': 'a record\n' });
+  assert.equal(push(ctx), 0);
+  assert.equal(remote(root, 'work/record-1'), sha);
+  git(['checkout', '-q', 'main'], { cwd: root });
   branch(ctx, 'work/record-1');
-  assert.match(out.join('\n'), /exists already/);
+  assert.match(out.join('\n'), /work\/record-1 exists already at \w{40}; the checkout is left on main/);
+  assert.equal(git(['branch', '--show-current'], { cwd: root }), 'main');
   assert.throws(() => branch(ctx, 'tranche'), /job\/<module>\.<n> or work\/<what>/);
+});
+
+test('branch refuses a working tree that is not clean before it makes anything, saying so', () => {
+  const root = own();
+  const { ctx } = ctxFor(root, fakeGitHub());
+  for (const [file, text] of [['README.md', 'changed, not committed\n'], ['scratch.txt', 'untracked\n']]) {
+    writeFileSync(join(root, file), text);
+    assert.throws(() => branch(ctx, 'work/record-1'), /the working tree is not clean .* commit them or put them aside, then run branch work\/record-1 again/);
+    assert.equal(remote(root, 'work/record-1'), '', 'nothing is made on GitHub');
+    assert.equal(git(['branch', '--show-current'], { cwd: root }), 'main');
+    assert.equal(git(['branch', '--list', 'work/record-1'], { cwd: root }), '', 'nor in the checkout');
+    git(['checkout', '-q', '--', '.'], { cwd: root });
+    git(['clean', '-qfd'], { cwd: root });
+  }
+  assert.equal(branch(ctx, 'work/record-1'), 0);
+  assert.equal(git(['branch', '--show-current'], { cwd: root }), 'work/record-1');
+});
+
+test('branch where the checkout has a local branch of that name already puts the checkout on it, and the next push brings the start commit in', () => {
+  const root = own();
+  const { ctx, out } = ctxFor(root, fakeGitHub());
+  git(['checkout', '-q', '-b', 'work/record-1'], { cwd: root });
+  const mine = commit(root, { 'notes.md': 'a record made before the branch was on GitHub\n' });
+  git(['checkout', '-q', 'main'], { cwd: root });
+  assert.equal(branch(ctx, 'work/record-1'), 0);
+  assert.equal(git(['branch', '--show-current'], { cwd: root }), 'work/record-1');
+  assert.equal(git(['rev-parse', 'HEAD'], { cwd: root }), mine, 'its commits are kept');
+  assert.match(out.join('\n'), /the local branch it had already/);
+  const start = remote(root, 'work/record-1');
+  assert.equal(push(ctx), 0);
+  for (const c of [start, mine]) assert.equal(git(['merge-base', '--is-ancestor', c, remote(root, 'work/record-1')], { cwd: root, allowFail: true }).code, 0);
 });
 
 test('with no process.json, branch and open take --into, so a first pull request needs no config written first', () => {
@@ -57,7 +96,7 @@ test('with no process.json, branch and open take --into, so a first pull request
   const { ctx } = ctxFor(root, gh);
   branch(ctx, 'work/first-content', 'p4-tranche');
   assert.equal(git(['rev-parse', `${remote(root, 'work/first-content')}^`], { cwd: root }), remote(root, 'p4-tranche'));
-  git(['checkout', '-q', '-b', 'work/first-content'], { cwd: root });
+  assert.equal(git(['branch', '--show-current'], { cwd: root }), 'work/first-content');
   open(ctx, { _: [], title: 'First content', into: 'p4-tranche' });
   assert.equal(gh.s.prs[0].base.ref, 'p4-tranche');
   assert.throws(() => branch(ctx, 'work/y', true), /--into <branch>/);

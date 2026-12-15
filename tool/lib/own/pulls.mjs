@@ -10,7 +10,7 @@ const CANCELLED = ['cancelled', 'skipped'];
 const short = (sha) => String(sha ?? '').slice(0, 10);
 
 /** The required check's runs on a head commit, newest first (GitHub's record of workflow runs). */
-function requiredRuns(ctx, head) {
+export function requiredRuns(ctx, head) {
   const required = requiredCheck(ctx.root);
   return (ctx.gh.runsForHead(ctx.slug, head) || []).filter((r) => r.name === required)
     .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)) || (y.id - x.id));
@@ -77,17 +77,33 @@ export function results(ctx, n) {
   return 0;
 }
 
+/**
+ * Puts a ready pull request to draft and marks it ready again (a draft is only marked ready), so that GitHub's
+ * ready_for_review event starts a new required run, which judges it against its base as the base stands now.
+ */
+export function startRun(ctx, n) {
+  const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
+  if (pr.draft === false) ctx.gh.convertToDraft(ctx.slug, n);
+  ctx.gh.markReady(ctx.slug, n);
+  ctx.log(`${pr.draft === false ? `put pull request ${n} to draft and marked it ready again` : `marked pull request ${n} ready`}, so GitHub starts ${requiredCheck(ctx.root)} on ${short(pr.head.sha)}`);
+}
+
 const MERGE_RUN_WAIT = 600000;
 const MERGE_RUN_POLL = 30000;
-/** Waits for the newest required run on `head` to end, up to ten minutes; whether it ended. */
-function runEnds(ctx, head) {
+/**
+ * Waits for the newest required run on `head` to end, up to ten minutes; the run where it ended, else false. With `since`
+ * (a time), only a run GitHub began at or after it counts, and one not there yet is waited for too.
+ */
+export function runEnds(ctx, head, since) {
+  const after = since === undefined ? null : Date.parse(since);
   const name = `the newest ${requiredCheck(ctx.root)} run on ${short(head)}`;
+  const then = after === null ? 'asking GitHub once more' : 'merging';
   const until = ctx.nowMs() + MERGE_RUN_WAIT;
   for (let said = false; ; said = true) {
-    const run = requiredRuns(ctx, head)[0];
-    if (!run) return false;
-    if (run.status === 'completed') { ctx.log(`${name} has ended (${run.conclusion}); asking GitHub once more`); return true; }
-    if (!said) ctx.log(`${name} is in progress: waiting for it to end (up to ten minutes), then asking GitHub once more`);
+    const run = requiredRuns(ctx, head).filter((r) => after === null || Date.parse(r.created_at) >= after)[0];
+    if (!run && after === null) return false;
+    if (run?.status === 'completed') { ctx.log(`${name} has ended (${run.conclusion}); ${then}`); return run; }
+    if (!said) ctx.log(run ? `${name} is in progress: waiting for it to end (up to ten minutes), then ${then}` : `no ${requiredCheck(ctx.root)} run on ${short(head)} begun since ${since} yet: waiting for GitHub to start it and for it to end (up to ten minutes), then ${then}`);
     const left = until - ctx.nowMs();
     if (left <= 0) { ctx.log(`${name} has not ended in ten minutes`); return false; }
     ctx.wait(Math.min(MERGE_RUN_POLL, left));

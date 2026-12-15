@@ -1,5 +1,5 @@
 // A working branch, made and pushed (build text 1b, commands 1 and 2), in a product and in Process4's own repository alike:
-// `branch` makes it from the newest commit of the branch its pull request goes into; a push brings in first the tool's own
+// `branch` makes it from the newest commit of the branch its pull request goes into and leaves the checkout on it; a push brings in first the tool's own
 // commits on the remote branch that the checkout lacks, goes through the pacer, and warns of what it did not carry.
 import { loadConfig } from './config.mjs';
 import { roleFor, take } from './pace.mjs';
@@ -35,21 +35,40 @@ export function intoBranch(ctx, cfg, into) {
   return d;
 }
 
+/** Fails where the checkout holds a change not committed or a file git does not know, before `what` is done. */
+export function cleanTree(root, what) {
+  if (git(['status', '--porcelain'], { cwd: root })) fail(`the working tree is not clean (git status shows changed or untracked files); commit them or put them aside, then ${what}`);
+}
+
 /**
- * branch <name> [--into <branch>]: from the newest commit of the branch pull requests go into, with one empty commit so that
- * a pull request can open, made without moving the session's checkout.
+ * Makes the working branch `name` on GitHub from the newest commit of `base`, with one empty commit so that a pull request
+ * can open, pushed through the pacer, and puts the checkout on it: a new local branch at that commit, or the local branch
+ * of that name where the checkout has one (a push brings the start commit into it). Answers the start commit.
  */
-export function branch(ctx, name, into) {
-  if (!BRANCH.test(name || '')) fail('name the branch job/<module>.<n> or work/<what>');
-  const had = git(['ls-remote', '--heads', 'origin', `refs/heads/${name}`], { cwd: ctx.root });
-  if (had) { ctx.log(`${name} exists already at ${had.split(/\s/)[0]}`); return 0; }
-  const base = intoBranch(ctx, loadConfig(ctx.root), into);
+export function startBranch(ctx, name, base) {
   git(['fetch', '-q', 'origin', `refs/heads/${base}`], { cwd: ctx.root });
   const tip = git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
   const c = git(['commit-tree', `${tip}^{tree}`, '-p', tip, '-m', `Start ${name}`], { cwd: ctx.root });
   pushPace(ctx);
   git(['push', '-q', 'origin', `${c}:refs/heads/${name}`], { cwd: ctx.root });
-  ctx.log(`${name} made from ${base} at ${tip.slice(0, 10)}; its first commit is ${c}`);
+  const local = git(['rev-parse', '-q', '--verify', `refs/heads/${name}`], { cwd: ctx.root, allowFail: true }).code === 0;
+  git(local ? ['checkout', '-q', name] : ['checkout', '-q', '-b', name, c], { cwd: ctx.root });
+  ctx.log(`${name} made from ${base} at ${tip.slice(0, 10)}; its first commit is ${c}; the checkout is on ${name}${local ? ', the local branch it had already (the next push brings the first commit in)' : ''}`);
+  return c;
+}
+
+/**
+ * branch <name> [--into <branch>]: from the newest commit of the branch pull requests go into, with one empty commit so that
+ * a pull request can open; the checkout is left on the new branch. Refused, before anything is made, where the working
+ * tree is not clean.
+ */
+export function branch(ctx, name, into) {
+  if (!BRANCH.test(name || '')) fail('name the branch job/<module>.<n> or work/<what>');
+  const had = git(['ls-remote', '--heads', 'origin', `refs/heads/${name}`], { cwd: ctx.root });
+  if (had) { ctx.log(`${name} exists already at ${had.split(/\s/)[0]}; the checkout is left on ${git(['branch', '--show-current'], { cwd: ctx.root }) || 'no branch'}`); return 0; }
+  cleanTree(ctx.root, `run branch ${name} again`);
+  const base = intoBranch(ctx, loadConfig(ctx.root), into);
+  startBranch(ctx, name, base);
   return 0;
 }
 
