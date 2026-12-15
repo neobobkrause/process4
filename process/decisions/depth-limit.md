@@ -14,7 +14,7 @@ depth at its start. Three levels above the limit it puts a fresh ROOT on the own
 asks for no planned succession, but at its refresh point rewrites its handover record and the coordinator surfaces the
 fresh ROOT's start as blocking. A ROOT that has died is still succeeded. The owner starts the fresh ROOT at a pause. The
 watcher reads at its start only what it acts on: its starting text, design part 4, section 6, its handover, roles and
-wakes records (with the `brief` where a store is configured) and the product files `reading` names for it (design part
+wakes records, the `brief` and the product files `reading` names for it (design part
 4, section 6; part 7, section 1; ROOT's rules 1, 2, 5, 6 and 8; the watcher's starting text;
 `process/reading-sets.json`). It adds no test, gate, review or stop. Neither ROOT nor the watcher is refreshed for a
 version move: at a move ROOT fetches the new copy, refreshes ARCH and the coordinator from it, and goes on; a successor

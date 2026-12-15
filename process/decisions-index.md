@@ -62,7 +62,7 @@ dated words). The design states each rule as it now stands.
 - The tool warns when it runs from a version other than the product names — `version-warning.md`
 - The restart audit's smaller fixes: borrowing while stopped, and the text folds — `restart-fixes.md`
 - The pacer flexes to actual load, and pushes take a lease from the state service — `pacer.md`
-- The control panel's age, real-lapse count, and roles from the roles record — `panel-age.md`
+- The control panel's age, no anomaly tile, and roles from the roles record — `panel-age.md`
 - ARCH's reading load: bounded core, product reads, true fill, integration — `arch-reading.md`
 - The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes — `discipline-gate.md`
 - GitHub only through `p4`: one line in each starting text — `gh-first.md`

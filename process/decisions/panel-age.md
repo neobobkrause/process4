@@ -1,4 +1,4 @@
-### Subject: The control panel says how old it is, counts only real lapses, and names the roles from the roles record
+### Subject: The control panel says how old it is, shows no anomaly tile, and names the roles from the roles record
 
 **The rule as it now stands.** The control panel is a static render the coordinator republishes. Its status line shows the
 render's true age, counted from the render's own time; while development runs and the render is more than 15 minutes old, the

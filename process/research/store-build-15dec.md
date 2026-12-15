@@ -93,7 +93,7 @@ needed for points 1 and 2. Not checked with Cloudflare: one service carrying the
 
 ## What is now open with him
 
-Nothing of the nine points. Each is answered above and carried into the texts: the new store is deployed under `p4-state`
+Nothing of the nine points; one choice, marked OPEN WITH HIM among the stated departures below, is put to him. Each point is answered above and carried into the texts: the new store is deployed under `p4-state`
 by PROCESS inside civicsmith's move, and the old store's data is dropped by PROCESS's later deploy of `p4-state`, on his
 instruction, once the move is confirmed (`process/decisions/store-notice-design.md`); the one telling "to be safe" stays
 (`who-is-told.md`); his hold on one named merge stays (`round.md`); the panel's anomaly tile is gone (`panel-age.md`); ARCH
@@ -104,27 +104,32 @@ store's data stays reachable by deploying the old code again, or how long droppi
 
 ## Small stated departures, for the final plan
 
-Each is put to him with the final plan; none blocks the build.
+Each is put to him with the final plan, on his standing page; none blocks the build, save the one marked OPEN WITH HIM.
 
-- An older merge sent again after a tranche's end or a drop has deleted its rows is refused, not answered "already
-  recorded": the store knows a later commit only by its merge rows (E4).
-- The records keep a version and refuse a write made from an older copy, as on main; the design's records row names no
-  version (E38).
+- Any merge older than the commit the store's rows describe whose merge row is gone (after a tranche's end, a drop or the
+  fill) is refused when sent again, not answered "already recorded": the store knows a later commit only by its merge rows
+  (E4).
+- The records keep a version and refuse a write made from an older copy, as on main; the version is also raised by the
+  store's merge step when it takes a `module-first` note out; the design's records row names no version (E38).
 - A constant with no stated type tells when only its value changes, as on main (E42).
 - Cloudflare's per-request logs of the Worker are kept, as on main, since a measured failure of 9 December; the design
   keeps no log (E31).
-- The required workflow's own comment on what each suite covers is out of date; the workflow is not changed by this build
-  (E53).
+- The required workflow's own comment on what each suite covers (`.github/workflows/tool-tests.yml`) is out of date; the
+  workflow is not changed by this build (E53).
 - The read-only comparison of the store with GitHub that PROCESS ran on demand is gone with what it compared; his decision
   of 9 December kept it (`build-plan-redesign.md`, E64).
 - Walk findings stay on GitHub, as the walks are unchanged; the design's section 5 lists them as store-only (E14).
-- The required run takes the first verdict comment it finds, whoever wrote it, as on main (E15).
-- The preflight, a warning, can still show a widening or an addition inside a part as a change: stored rows cannot tell
-  them apart (E8).
+- The required run takes the first verdict comment it finds, whoever wrote it, as on main: anyone who can comment on the
+  pull request, a job's session too, can write a pass for any head, and a foreign comment that only begins with the mark
+  is read first and never rewritten (E15).
+- The preflight, a warning, can still show as a change what a merge would not tell: a widening or an addition inside a
+  part, a description (a part stated where it was any value), and a change only inside kinds that change member by member;
+  stored rows cannot tell them apart. 17 of the proof's 150 changes are so (E8).
 - Nothing is measured at civicsmith's size, and step 0 above is not done (E32).
 - Nothing installs the product for a session, a check session included; the design has a check session run "with the
   product installed" (E30).
-- ARCH's test of a pull request that is not a job's can be run again at the same commit, and its verdict rewritten (N20).
+- ARCH's test of a pull request that is not a job's can be run again at the same commit, and its verdict rewritten; and
+  for such a pull request `ready` can write "none" over a fail at the same head where the base moved (N20).
 - A copy of a copy is told one level only; the design does not say whether a chain counts (N11).
 - "The module that handed a flaw back is finished for the round" is not built: no row says in which round a flaw was
   handed back (N23).
@@ -132,11 +137,30 @@ Each is put to him with the final plan; none blocks the build.
   a requirement or a flaw's words, and it reaches the tool only where the job declares it with `push --meaning` (N39).
 - The old store's data is dropped by a deploy of PROCESS's, on his instruction, though his reference document says a
   deploy changes no stored data.
-- A job that fails its tests and then answers its notice "nothing to change" acts against its text; the tool does not
-  hold it (his answer to point 8).
+- The old store's R2 bucket (`p4-state-store`) stays, unused: the move's deploy drops its binding, and nothing in the build
+  deletes it.
+- The old store's program is removed from the repository while civicsmith runs on the deployed copy until its move (E3).
+- Hand-written copies kept only inside an old uses file are dropped at that module's next merge, and their holders are no
+  longer told; whether civicsmith has any is checked at its move, before the fill.
+- A job that fails its tests and then answers its notice "nothing to change" acts against its text, and the tool does not
+  hold it (his answer to point 8): such a job can then add a commit that changes no running code; `ready` writes "none",
+  the check passes and the module merges with those tests failing; a later job's tests or a walk find it.
+- A draft's required check passes at once, and a failed run sets the pull request back to draft, as on main; GitHub merges
+  no draft. The order of the two events the tool sends GitHub to have the check read again is not measured.
 - `merge` waits the full ten minutes on a required run that ended in failure: GitHub's state of the pull request does not
   tell that from a run in progress, and the tool reads no check run (N12).
-- In Process4's own repository `state write` accepts every record name a product has, as on main, though its records are
-  three (N34).
 - The Worker keeps an empty stand-in of the old store's class until the deploy that drops the old data: Cloudflare's
   documentation does not say a deploy may stop exporting a class that still has stored objects.
+- OPEN WITH HIM, a choice: under the stop a pull request that is not a job's still lands, ARCH's own change to the
+  product's code among them, whose recording writes notices. PROCESS recommends that the stop hold it too.
+
+His questions on four of them, typed in PROCESS #95's session, 15 December 2026, unmarked, exactly (the numbers are his
+page's: 10 is N20, 11 is N34, 12 is E53, 14 is E8): "10. What is the justification for ARCH rerunning tests?
+11. Why does process4 repo contain references to CivicSmith?
+12. Which file is out to date?
+14. Why is this addition notified?"
+
+Asked by him and answered by PROCESS; none is a decision. N34 (in Process4's own repository `state write` accepted every
+record name a product has) was fixed after his question: its `state read` and `state write` now accept only
+`handover-process`, `lanes`, `changes` and the lanes' `handover-lane-<name>`. The file of 12 is
+`.github/workflows/tool-tests.yml`. The facts PROCESS gave for 10 and 14 are in the lines for N20 and E8 above.

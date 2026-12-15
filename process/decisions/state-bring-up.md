@@ -2,14 +2,17 @@
 
 **The rule as it now stands.** Setting up a product's store — the operational store (part 6 §5) the development dashboard
 reads — is a named step of bringing a product up, not an afterthought left to be remembered. Its process config names the
-service (`state`, build text 2d §7), and the store is filled **before any role reads it, so no session reads an empty one**
-(design part 6 §8). At a new product's bring-up ARCH fills it as its first act, with `fill` (build text 5 §12): from the code
-at the tip, the module list and the requirements files; ROOT's bring-up still names the step, and ROOT sees that it was
-done before the roles work from the store (his answer of 15 December, below, to the question his decision of 2 December
-left open once the fill was ARCH's). A product that ran on an older store is moved by ARCH's fill too, with the stop
+service (`state`, build text 2d §7), and the store is filled **before any role reads the build's state from it** (design
+part 6 §8): the `brief` and the plan. Before the fill a read answers empty, and the records, the stop, the slots and the
+sessions can be read and written, so ROOT's and ARCH's start reads may read their records. At a new product's bring-up ROOT
+starts ARCH, whose first act, before it reads the `brief`, is `fill` (build text 5 §12): from the code at the tip, the module
+list and the requirements files; ROOT's bring-up still names the step, and ROOT starts the coordinator, and reads the `brief`
+itself, only once ARCH tells it the fill is done (his answer of 15 December, below, to the question his decision of 2
+December left open once the fill was ARCH's; the order within it, ARCH started before the coordinator and the `brief` read
+after the fill, is PROCESS's ruling after audit round 4, carrying out the correctness follow-up of 2 December below). A product that ran on an older store is moved by ARCH's fill too, with the stop
 standing and no session of it working, also from that store's export; the old store's data is dropped later by PROCESS's
-deploy, on his instruction (the design of 14 December, section 6; `store-notice-design.md`). The commands that read the
-commit the store's rows describe refuse until the fill has set it (`build-plan-redesign.md`, point 7). The import from
+deploy, on his instruction (the design of 14 December, section 6; `store-notice-design.md`). The commands that run the
+build refuse until the fill has set the commit the store's rows describe (`build-plan-redesign.md`, point 7). The import from
 GitHub, its key and its past times, and `reconcile`, went with the log. Every product has a store: the code for a product
 without one is removed (the design of 14 December, section 7).
 

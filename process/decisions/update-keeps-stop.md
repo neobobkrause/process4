@@ -10,13 +10,15 @@ the invariant; part 3 §1 (the version move) and part 4 §7 (the approvals edit)
 
 **What the stop holds.** The stop holds everything of the build: handing out, opening a job, a check session, every job's
 merge, a tranche's opening, its end and a drop. A pull request that is not part of the build still lands: a version move, a
-record of his words (his answer of 15 December, below; design part 4 §10). The tool refuses so: the store's plan hands out
+record of his words (PROCESS's recommendation, which his answer of 15 December, below, accepted; design part 4 §10). The tool refuses so: the store's plan hands out
 nothing and gives a check session no module; `open --module`, `check-text`, `walk open`, `round open --tranche` and `drop` refuse before
 GitHub is asked; `merge` refuses a job's pull request, a drop's, a tranche's opening and the tranche's own into main, known
 by the branch as their recording knows them (`mergeCheck`, `service/src/store/reads.mjs`; `tool/lib/build/merge.mjs`).
 `open --title`, the next round's `round open`, `plan advance`, `push`, `test` and `ready` are not held. This narrows his
 reference document's requirement 26 ("nothing is handed out, opened or merged") to the build, on his word; the coordinator's
-and a lane's record pull requests merge while it stands.
+and a lane's record pull requests merge while it stands, and so does ARCH's own change to the product's code opened with
+`open --title`, whose recording writes notices: a choice put to him, PROCESS recommending that the stop hold it
+(`process/research/store-build-15dec.md`).
 
 **Why.** The design restarted a product's open jobs on every update — a version move (part 3 §1, part 6 §7: "ARCH restarts
 any open job from its branch") and an approvals edit (part 4 §7) — unconditionally, so an update resumed development the owner

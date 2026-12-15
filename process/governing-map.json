@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 28283,
+      "bytes": 28876,
       "header": {
         "lines": 56,
         "last": "4. The commands"
@@ -296,7 +296,7 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 23046,
+      "bytes": 23747,
       "header": {
         "lines": 151,
         "last": "12. The fill"
@@ -706,7 +706,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24406,
+      "bytes": 24328,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -779,7 +779,7 @@
       "path": "design/02e-notice-internals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7187,
+      "bytes": 6975,
       "header": {
         "lines": 30,
         "last": "10. The notice: how the tool finds the change"
@@ -866,7 +866,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 12964,
+      "bytes": 12793,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -1107,7 +1107,7 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7223,
+      "bytes": 7130,
       "header": {
         "lines": 36,
         "last": "9. The sequence of a process change"
@@ -1131,12 +1131,12 @@
       "path": "design/06e-process4-develops-itself.md",
       "group": "design",
       "kind": "section",
-      "bytes": 4337,
+      "bytes": 3739,
       "header": {
-        "lines": 17,
+        "lines": 16,
         "last": "8. Process4 develops itself"
       },
-      "lines": 17,
+      "lines": 16,
       "last_section": "8. Process4 develops itself",
       "homes": [
         {
@@ -1232,7 +1232,7 @@
       "path": "design/09-hosting-cloudflare.md",
       "group": "design",
       "kind": "section",
-      "bytes": 2073,
+      "bytes": 2066,
       "header": {
         "lines": 28,
         "last": "3. Not known"
@@ -2110,7 +2110,7 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6057,
+      "bytes": 6056,
       "header": null,
       "lines": 77,
       "last_section": null,
@@ -2411,9 +2411,9 @@
           "key": "process/decisions-index.md§the pacer flexes to actual load and pushes"
         },
         {
-          "subject": "The control panel's age, real-lapse count, and roles",
+          "subject": "The control panel's age, no anomaly tile, and",
           "line": 65,
-          "key": "process/decisions-index.md§the control panel s age real lapse count"
+          "key": "process/decisions-index.md§the control panel s age no anomaly tile"
         },
         {
           "subject": "ARCH's reading load: bounded core, product reads, true",
@@ -2539,9 +2539,9 @@
       "path": "process/decisions/build-plan-redesign.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 12961,
+      "bytes": 13334,
       "header": null,
-      "lines": 137,
+      "lines": 140,
       "last_section": null,
       "homes": [
         {
@@ -2667,7 +2667,7 @@
       "path": "process/decisions/depth-limit.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4969,
+      "bytes": 4935,
       "header": null,
       "lines": 48,
       "last_section": null,
@@ -2811,9 +2811,9 @@
       "path": "process/decisions/job-tests.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 8522,
+      "bytes": 8941,
       "header": null,
-      "lines": 83,
+      "lines": 86,
       "last_section": null,
       "homes": [
         {
@@ -2987,15 +2987,15 @@
       "path": "process/decisions/panel-age.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3516,
+      "bytes": 3514,
       "header": null,
       "lines": 36,
       "last_section": null,
       "homes": [
         {
-          "subject": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record",
+          "subject": "The control panel says how old it is, shows no anomaly tile, and names the roles from the roles record",
           "line": 1,
-          "key": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record"
+          "key": "The control panel says how old it is, shows no anomaly tile, and names the roles from the roles record"
         }
       ]
     },
@@ -3195,7 +3195,7 @@
       "path": "process/decisions/restart-fixes.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3205,
+      "bytes": 3172,
       "header": null,
       "lines": 33,
       "last_section": null,
@@ -3243,9 +3243,9 @@
       "path": "process/decisions/round.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 5933,
+      "bytes": 6128,
       "header": null,
-      "lines": 58,
+      "lines": 59,
       "last_section": null,
       "homes": [
         {
@@ -3307,9 +3307,9 @@
       "path": "process/decisions/state-bring-up.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3803,
+      "bytes": 4259,
       "header": null,
-      "lines": 37,
+      "lines": 40,
       "last_section": null,
       "homes": [
         {
@@ -3429,9 +3429,9 @@
       "path": "process/decisions/update-keeps-stop.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3320,
+      "bytes": 3581,
       "header": null,
-      "lines": 34,
+      "lines": 36,
       "last_section": null,
       "homes": [
         {
@@ -3599,7 +3599,7 @@
       "path": "process/decisions/write-budget.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3678,
+      "bytes": 3650,
       "header": null,
       "lines": 35,
       "last_section": null,
@@ -3695,7 +3695,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7581,
+      "bytes": 7566,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -3733,7 +3733,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7110,
+      "bytes": 7130,
       "header": {
         "lines": 32,
         "last": "Rules"
@@ -3752,7 +3752,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6949,
+      "bytes": 6950,
       "header": {
         "lines": 26,
         "last": "Rules"
@@ -3809,7 +3809,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5384,
+      "bytes": 5464,
       "header": {
         "lines": 36,
         "last": "Rules"
@@ -3847,7 +3847,7 @@
       "path": "starting_texts/watcher.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 3041,
+      "bytes": 3012,
       "header": {
         "lines": 25,
         "last": "Rules"

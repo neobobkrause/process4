@@ -79,10 +79,13 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
      change would tell. At a version move that changes how the tool reads code every row is read again (`rows reread`).
    - **The uses data is wholly in the store**; a product moves to it by the fill (`state-bring-up.md`).
    - **The system does not run on a store not yet filled** (his words of 9 December, below: "the system should not run on an
-     un-migrated system"). As the build carries it: the commands that read the commit the store's rows describe refuse until
-     the fill has set it, saying the fill comes first: `merge`, `plan set`, `plan advance`, `rows reread` and `check-next`
-     (`tool/lib/build/merge.mjs` recordMerges, `tranche.mjs` rowsReread, `check.mjs`); an unfilled store holds no
-     module and no job, so `open --module` and a job's `test` find none. The other commands read and write it as it is.
+     un-migrated system"). As the build carries it: until the fill has set the commit the store's rows describe, `round open`
+     (both forms), `scope widen`, `state write round`, `plan set`, `plan advance`, `merge` and `rows reread` refuse, saying
+     the fill comes first, the round, scope and purposes refused by the store itself (`service/src/store/writes.mjs`
+     filledFirst; `tool/lib/build/jobcommon.mjs` filledAt); a check session's take-in fails the same way; an unfilled store
+     holds no module and no job, so `next-job` names none and `open --module` and a job's `test` find none. The records
+     (roles, lanes, handovers, standing notes), the stop, the slots and the sessions are read and written before it, a read
+     answering empty; `fill` takes a store that holds those and no rows, and refuses a second fill (build text 5 §12).
    - **No routine store-against-GitHub check.** The read-only comparison PROCESS ran on demand, which this point kept, is
      gone with what it compared (the design of 14 December, section 7); listed for him (`process/research/store-build-15dec.md`).
    - **A module blocked twice by one provider becomes a design question for ARCH** — PROCESS's ruling on the question he

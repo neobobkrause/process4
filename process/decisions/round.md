@@ -12,7 +12,8 @@
    ends and whenever nothing is running (design part 2, sections 3 and 5; the design of 14 December, departure 2). The
    owner's `module-first` note puts its module first in the plan and does nothing more: it passes no freeze and makes no
    work. The store's step that records that module's job's merge takes the note out of the standing notes; `merge` writes
-   no record (his answer of 15 December, below).
+   no record (PROCESS's recommendation, which his answer of 15 December, below, accepted). The step of a merge that takes
+   the module off the list takes it out too, as it does everything of that module (PROCESS's ruling after audit round 4).
 2. **Merge order.** A ready job merges once no job is open among the modules it uses: the direct providers its branch's
    uses rows name, not theirs in turn. `merge` says which job it waits for and merges nothing; ARCH merges once that job has
    merged. A blocked job holds no one. `merge` also refuses a job while a notice row waits for its module (design part 2,

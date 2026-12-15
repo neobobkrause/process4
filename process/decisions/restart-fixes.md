@@ -13,8 +13,8 @@
    roles record's PROCESS no longer answers after an account switch, messages its address to the highest-numbered PROCESS in
    its account's session listing and records it once it answers; build text 1b lists every command the tool has (items 33 to
    56), and `p4 help` prints every command's usage.
-3. **The old account's sessions in the store.** At an account switch ROOT archives what it can and, where the state service
-   is configured, records every session it cannot reach (another account's) as ended there, with one `p4 sessions --from`
+3. **The old account's sessions in the store.** At an account switch ROOT archives what it can and records
+   every session it cannot reach (another account's) as ended in the store, with one `p4 sessions --from`
    run listing their ids marked archived, so the store's views name only the new team from the start (build text 6 §4,
    step 2; `starting_texts/root.md`). `sessions --from` retires a session by its id alone.
 4. **`$HOME`.** The texts name the process copy by its literal folder, `/root/process4/current` (the same decision's A and
