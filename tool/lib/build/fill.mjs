@@ -23,9 +23,9 @@
 // tip read and so ends the fill. A store that is not empty is refused (the store says). No notice is carried: the fill
 // begins the full round where the purpose it enters sends notices.
 //
-// Step 4, the old store deleted whole, is NOT built: no route deletes a product's storage (process/research/
-// store-build-layout-15dec.md, section 5); PROCESS is asking the owner. It would be called at the end of `fill` below,
-// once the new store has answered `filled`.
+// Step 4, the old store's data dropped, is not the tool's: the new store is deployed under the old store's name, `p4-state`
+// (the owner's answer to point 1 of 15 December 2026), and the old store's data is dropped by PROCESS's later deploy of
+// `p4-state` (a `deleted_classes` migration of the old class), on the owner's instruction, after the move is confirmed.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadModules, needConfig, notYetMet, readAt, requirementsFile } from '../config.mjs';
@@ -256,9 +256,8 @@ export function fill(ctx, a) {
     ctx.log('the purpose entered sends notices: the full round begins (every converted module has a whole-module notice)');
     for (const t of got.told ?? []) ctx.log(`told: pull request ${t.pr} (${t.module}): message it`);
   }
-  // Step 4 (design section 6): the old store deleted whole. Not built: no route deletes a product's storage; PROCESS asks
-  // the owner whether a route on the old worker or his deletion of it does this. It would be called here.
-  ctx.log('step 4, deleting the old store whole, is not done by the tool: see PROCESS');
+  // Step 4 (design section 6): the old store's data is dropped by PROCESS's later deploy of p4-state, not by the tool
+  ctx.log("step 4: the tool does not delete the old store; its data is dropped by PROCESS's later deploy of p4-state, on the owner's instruction, once the move is confirmed");
   return 0;
 }
 

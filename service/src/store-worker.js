@@ -121,3 +121,14 @@ export class P4Store extends DurableObject {
     }
   }
 }
+
+/**
+ * The old store's class, kept exported and nothing else. This Worker is deployed under the old store's name, `p4-state` (the
+ * owner's answer to point 1 of 15 December 2026: "deploy the new store under p4-state"), whose migration `v1` made the class
+ * `P4StateProduct`; its objects keep the old store's data until the deploy that deletes the class, after civicsmith's move, on
+ * the owner's instruction. Cloudflare's documentation does not say whether a deploy may stop exporting a class that still has
+ * stored objects without a `deleted_classes` migration, so the class stays exported until then. It holds no routes and reads
+ * and writes nothing; no binding names it and nothing routes to it. It and its `v1` entry in wrangler.toml go in that later
+ * change (a `deleted_classes` migration).
+ */
+export class P4StateProduct extends DurableObject {}

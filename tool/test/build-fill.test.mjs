@@ -117,6 +117,8 @@ test('37, design "A full round" (it begins however the purpose becomes current, 
   assert.equal(fill(w.ctx, { _: [], uses: one.uses, records: one.records, from: one.from }), 0);
   assert.match(w.said(), new RegExp(`told: pull request ${pr.number} \\(orders\\)`));
   assert.deepEqual(w.st.get('/modules').modules.filter((m) => m.notices.length).map((m) => m.name), ['dates', 'orders']);
+  // design section 6, step 4, as the owner answered point 1 (15 Dec 2026): the tool deletes nothing of the old store
+  assert.match(w.said(), /step 4: the tool does not delete the old store; its data is dropped by PROCESS's later deploy of p4-state, on the owner's instruction, once the move is confirmed/);
 });
 
 test('design section 8 (audit: an open job carried through the fill has its branch rows): the branch\'s rows are held whole on its line, a use it ended absent there', async () => {

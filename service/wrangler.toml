@@ -3,9 +3,12 @@
 # they run the Worker on workerd through Miniflare's API (lib/store-local.mjs). A deploy is PROCESS's act under the owner's
 # approvals.
 #
-# Good-citizen naming (design 30 Nov, section 3): its own uniquely named Worker, Durable Object class and migration, touching
-# none of the shared account's other resources.
-name = "p4-store"
+# Deployed under the existing name `p4-state` (the owner's answer to point 1 of 15 December 2026: "deploy the new store under
+# p4-state"; no second service), by PROCESS inside civicsmith's move. The migrations continue the deployed history: `v1` made the
+# old store's class `P4StateProduct` (kept exported as a stub, src/store-worker.js, so its objects keep their data); `v2` makes
+# this store's class `P4Store`. A later deploy, after the move, on the owner's instruction, drops the old store's data with a
+# `deleted_classes` migration, removing the stub and its `v1` entry with it. Nothing binds the old class.
+name = "p4-state"
 main = "src/store-worker.js"
 compatibility_date = "2025-09-01"
 
@@ -21,6 +24,10 @@ class_name = "P4Store"
 
 [[migrations]]
 tag = "v1"
+new_sqlite_classes = ["P4StateProduct"]
+
+[[migrations]]
+tag = "v2"
 new_sqlite_classes = ["P4Store"]
 
 # KEYS: a JSON object mapping the sha-256 (hex) of each bearer key to its role (reader, writer), set as a secret
