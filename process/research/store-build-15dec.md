@@ -164,3 +164,20 @@ Asked by him and answered by PROCESS; none is a decision. N34 (in Process4's own
 record name a product has) was fixed after his question: its `state read` and `state write` now accept only
 `handover-process`, `lanes`, `changes` and the lanes' `handover-lane-<name>`. The file of 12 is
 `.github/workflows/tool-tests.yml`. The facts PROCESS gave for 10 and 14 are in the lines for N20 and E8 above.
+
+His further words on the list, typed in PROCESS #95's session, 15 December 2026, unmarked, exactly (the numbers are his
+page's: 1 is N23, 10 is N20, 17 is N12, 21 is the R2 bucket, 22 is the choice on ARCH's own change under the stop, 25 is
+the order of the two events): "1. What is the correct way for this situation to be handled?
+
+10. No, we don't rerun tests that might have already passed. How do we *properly* track these tests?
+17. How do we get the merge command to NOT wait 10 minutes?
+21. You will find that the Cloudflare token that you have includes permission to delete a bucket. Do not silently leave the old bucket stick around. It you try to delete it yourself and it fails then tell me, and include instructions on how I can delete it.
+22. as recommended
+25. is there a reasonable means to properly handle this race condition?"
+
+On 22 PROCESS's recommendation was: under the stop, also hold any pull request that changes a module's files. PROCESS
+answered 1, 10, 17 and 25 with a fix for each (1: the flaw's row keeps the round in which it was last handed back; 10: the
+store keeps the last run of a pull request that is not a job's, deleted at its merge or close; 17: `merge` asks GitHub
+again every 30 seconds and stops at the first "failing"; 25: the required run reads the pull request's present draft state
+from GitHub when it runs) and asked whether to build them; on 21, that the bucket is deleted after civicsmith's move, on
+his marked instruction, his approvals naming only the deploy of `p4-state`. Not yet answered.
