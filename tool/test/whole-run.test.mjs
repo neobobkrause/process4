@@ -628,8 +628,9 @@ test('R25 (a failed check): invoice\'s check fails; its rows are marked "check f
   const lifted = standingNotes().map((x) => (x.kind === 'held-merge' ? { ...x, ended: 'lifted' } : x));
   ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: lifted })), /left out as ended/);
   assert.deepEqual(standingNotes().filter((x) => x.kind === 'held-merge'), []);
-  // the module-first note ends with report's job's merge: the merge takes it out of the standing notes (audit round 2)
-  ok(arch('merge', String(r.number)), /ordinary: merge \d+[\s\S]*the owner's module-first note for report has ended with its job's merge/);
+  // the module-first note ends with report's job's merge: the store's step that records it takes it out of the standing notes
+  // (the owner's answer to point 9 of 15 Dec 2026)
+  ok(arch('merge', String(r.number)), /ordinary: merge \d+/);
   assert.deepEqual(standingNotes(), []);
   assert.deepEqual(notices(), []);
   throughout();
@@ -1306,11 +1307,10 @@ test('round 1, items 37, 48 (design Told: "A pass leaves a ready job ready; a fa
   assert.deepEqual(verdicts(j.number).map((v) => v.result), ['fail']);
 });
 
-test('round 1, item 34 (R14: "the required check only reads the pass or fail the tool wrote from the data store\'s test run"): a recorded fail is never overwritten by "none": the rows its run covered are not answered "nothing to change", and ready writes no verdict', () => {
+test('round 1, item 34 (R14: "the required check only reads the pass or fail the tool wrote from the data store\'s test run"): a recorded fail is never overwritten by "none": ready writes no verdict; the job\'s own failed run marks no row "check failed" (the owner\'s answer to point 8 of 15 Dec 2026)', () => {
   const j = jobs.orders;
   const head = j.pr().head.sha;
-  ok(j.p4('push', '--notice-nothing', 'orderYear reads only the year'), /not answered: notice of dates [^\n]*\(its check failed\); it needs a run \(p4 test\)/);
-  assert.ok(notices('orders').length && notices('orders').every((r) => r.failed === 1), 'the rows stay, marked "check failed" by the job\'s failed run (audit round 2)');
+  assert.ok(notices('orders').length && notices('orders').every((r) => r.failed === 0), 'the rows its failed run covered stay, unmarked');
   refused(j.p4('ready', '--branch', j.branch), /not marked ready: the store's run at the head [0-9a-f]{10} is a fail; make the change, commit, and run p4 test again/);
   assert.deepEqual(verdicts(j.number), [{ commit: head, result: 'fail' }]);
   assert.equal(w.get('/job', { pr: String(j.number) }).run.result, 'fail');
@@ -1362,8 +1362,8 @@ test('round 1, item 70, R46 ("You get an account after each round"): ask happene
 });
 
 // ============================================================================================================================
-// 14. What round 2 of the audit fixed (15 Dec), on round 1's product: orders' job has failed its runs, and the rows they
-// covered are marked "check failed"
+// 14. What round 2 of the audit fixed (15 Dec), on round 1's product: orders' job has failed its runs (which mark no row:
+// the owner's answer to point 8 of 15 Dec)
 // ============================================================================================================================
 
 /** dates with parseDay taking a second, required parameter (a required member added: a change, requirement 24). */
@@ -1386,36 +1386,34 @@ export function parseDay(text, sep) { const [year, month] = String(text).split(s
 export function formatDay(d) { return \`\${d.year}-\${d.month}\`; }
 `;
 
-test('round 2, item 34 (R25: "a told job with nothing to change records that and runs no test, save for ... one whose check failed"), the first path: the job closed and its pull request reopened; the rows its failed run covered stay "check failed", and the reopened job cannot answer them "nothing to change" nor be marked ready with no run', () => {
+test('round 3, N15, the owner\'s answer to point 8 ("the design as written: no added refusal"), R11 ("Nothing is stranded"), R25 ("A notice is deleted once dealt with"): the job closed after its failed runs and its pull request reopened; the rows those runs covered are not marked, so the reopened job answers them "nothing to change", and no row is left that no command can clear', () => {
   const j = jobs.orders;
   const n = j.number;
   const told = notices('orders');
-  assert.ok(told.length && told.every((r) => r.failed === 1), JSON.stringify(told));
+  assert.ok(told.length && told.every((r) => r.failed === 0), JSON.stringify(told));
   ok(arch('close', String(n)), /closed pull request \d+ unmerged/);
   assert.equal(w.gh.getPR('o/product', n).state, 'closed');
   // the pull request reopened on GitHub; ARCH records its opening again
   w.gh.getPR('o/product', n).state = 'open';
   ok(arch('open', '--module', 'orders', '--branch', j.branch), new RegExp(`recorded the job of pull request ${n} in the store`));
   assert.equal(w.get('/job', { pr: String(n) }).run, null, 'the reopened job has no run of its own');
-  ok(j.p4('push', '--notice-nothing', 'orderYear reads only the year'), /not answered: notice of dates [^\n]*\(its check failed\); it needs a run \(p4 test\)/);
-  assert.deepEqual(notices('orders'), told, 'the rows stay');
-  refused(j.p4('ready', '--branch', j.branch), /not marked ready: no run is recorded, and \d+ notice\(s\) wait for orders; run p4 test/);
-  assert.equal(verdicts(n).at(-1).result, 'fail', 'the fail stands on GitHub');
+  ok(j.p4('push', '--notice-nothing', 'orderYear reads only the year'), new RegExp(`recorded for pull request ${n} that ${told.length} notice\\(s\\) need no change`));
+  assert.deepEqual(notices('orders'), [], 'no row is stranded');
+  assert.deepEqual(w.get('/merge-check', { pr: String(n) }).notices, []);
+  assert.equal(verdicts(n).at(-1).result, 'fail', 'the fail stands on GitHub until a run');
 });
 
-test('round 2, item 34, the second path (design section 3: "replacing a row for the same part and keeping its \'check failed\'"): the same part told again at a higher count keeps the mark, and is still not answered "nothing to change"', () => {
+test('round 2, item 34, the second path (design section 3: a row told again replaces the row for the same part): a part told again at a higher count carries no mark from the job\'s failed run, and is answered "nothing to change"', () => {
   const j = jobs.orders;
-  const before = notices('orders');
   const a = archWork('work/sep', { 'src/dates/index.mjs': DATES_YEAR, ...testFile('dates', 'parse', "test('R1 parses a day', () => assert.equal(parseDay('2026-01-01', '-').year, 2026));", "import { parseDay } from '../../src/dates/index.mjs';") }, 'dates: parseDay names its separator');
   ok(a.p4('test', String(a.number)));
   ok(a.p4('ready', String(a.number)));
   const out = ok(arch('merge', String(a.number)), /other: merge (\d+)/);
   const count = Number(out.match(/other: merge (\d+)/)[1]);
   const now = notices('orders');
-  const again = now.filter((r) => before.some((b) => b.provider === r.provider && b.item === r.item && b.part === r.part));
-  assert.ok(again.length && again.every((r) => r.count === count && r.failed === 1), `told again at merge ${count}: ${JSON.stringify(now)}; before: ${JSON.stringify(before)}`);
-  ok(j.p4('push', '--notice-nothing', 'orderYear reads only the year'), /not answered: notice of dates [^\n]*\(its check failed\); it needs a run \(p4 test\)/);
-  assert.deepEqual(notices('orders'), again, 'the row told again stays "check failed"; only a row no run covered is answered');
+  assert.ok(now.length && now.every((r) => r.count === count && r.failed === 0), `told at merge ${count}: ${JSON.stringify(now)}`);
+  ok(j.p4('push', '--notice-nothing', 'orderYear reads only the year'), /need no change/);
+  assert.deepEqual(notices('orders'), [], 'answered');
 });
 
 test('round 2, item 35 (process/decisions/job-tests.md points 1 and 5, on main): a pull request into main that changes running code needs a run, and ready writes no "none" for it; the tranche\'s own pull request into main needs none', () => {
@@ -1439,7 +1437,7 @@ test('round 2, item 35 (process/decisions/job-tests.md points 1 and 5, on main):
   w.intoMain = m;
 });
 
-test('round 2 (process/decisions/round.md point 2, "A blocked job holds no one"; R9, build text 5 §3, a module-first note ended at its merge): invoice\'s ready job merges though orders, a module it uses, has a job open, blocked; the owner\'s note putting invoice first ends with that merge, taken out of the standing notes', () => {
+test('round 2 (process/decisions/round.md point 2, "A blocked job holds no one"; R9, build text 5 §3, a module-first note ended at its merge): invoice\'s ready job merges though orders, a module it uses, has a job open, blocked; the owner\'s note putting invoice first ends with that merge, taken out of the standing notes by the store\'s step', () => {
   const o = jobs.orders;
   ok(o.p4('push', '--blocked', 'dates', 'orderYear waits for dates\' day'), /blocked by dates/);
   ok(arch('flaw', '--module', 'invoice', '--words', 'the invoice line names no month'));
@@ -1452,8 +1450,8 @@ test('round 2 (process/decisions/round.md point 2, "A blocked job holds no one";
   assert.deepEqual(w.get('/merge-check', { pr: String(jobs.invoice.number) }).providers, [], 'orders, blocked, holds no one');
   const out = ok(arch('merge', String(jobs.invoice.number)), /: merge \d+/);
   assert.doesNotMatch(out, /waits for orders/);
-  assert.match(out, /the owner's module-first note for invoice has ended with its job's merge/);
-  assert.deepEqual(standingNotes().filter((x) => x.kind === 'module-first'), []);
+  assert.deepEqual(standingNotes().filter((x) => x.kind === 'module-first'), [], 'the store\'s merge step took it out (the owner\'s answer to point 9)');
+  assert.notEqual(w.get('/plan').hand_out[0], 'invoice', 'the plan no longer puts invoice first');
 });
 
 test('round 2, item 53 (R3, "frozen until the round ends"): open --module is refused for a module frozen this round, and no pull request is opened', () => {

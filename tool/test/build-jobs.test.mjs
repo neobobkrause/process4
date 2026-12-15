@@ -125,12 +125,17 @@ const PARSE_DAY = [{ module: 'dates', files: true, items: [{ item: 'parseDay', p
 const verdictOf = (p, n) => p.gh.s.comments.filter((c) => c.on === n && parseBlock(c.body, VERDICT_MARK)).map((c) => parseBlock(c.body, VERDICT_MARK).data);
 const throwsSaying = (fn, re) => assert.throws(fn, (e) => re.test(e.message), re.toString());
 
-test('26: open is refused while the stop stands, and no pull request is opened', async () => {
+test('26: open --module is refused while the stop stands, and no pull request is opened; open --title still opens one', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   await p.post('/stop', { stopped: true, words: 'Decision: stop' });
   throwsSaying(() => open(p.ctx, { _: [], module: 'orders' }), /stop stands/);
   assert.equal(p.gh.s.prs.length, 0);
+  // a pull request that is not a job's (a version move, a record of his words) is opened under the stop (the owner's answer
+  // to point 7 of 15 Dec 2026)
+  assert.equal(open(p.ctx, { _: [], branch: 'work/version-move', title: 'Move to the new process version' }), 0);
+  assert.deepEqual(p.gh.s.prs.map((x) => x.head.ref), ['work/version-move']);
+  p.gh.s.prs.length = 0;
   await p.post('/stop', { stopped: false, words: 'Decision: go' });
   assert.equal(open(p.ctx, { _: [], module: 'orders' }), 0);
   assert.equal(p.gh.s.prs.length, 1);
@@ -355,7 +360,7 @@ test('the owner\'s "Decision: A, allow the fix now" (conversion-purpose.md: "whe
 
 const failing = (root, scope) => scope.modules.map((m) => ({ name: m.name, ok: false, check: { code: 0, out: '' }, code: 1, passed: 0, failed: 1, out: 'a test failed' }));
 
-test('audit 34, R14 ("the required check only reads the pass or fail the tool wrote from the data store\'s test run"), design Told ("a fail gives it the change to make"): a recorded fail is never turned into a passing check: the rows its run covered are not answered "nothing to change", and ready writes no verdict over it', async () => {
+test('audit 34, R14 ("the required check only reads the pass or fail the tool wrote from the data store\'s test run"), design Told ("a fail gives it the change to make"), the owner\'s answer to point 8 (15 Dec 2026): a recorded fail is never turned into a passing check: ready writes no verdict over it; the job\'s own failed run marks no row "check failed", so the row it covered may be answered "nothing to change"', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders' });
@@ -368,9 +373,8 @@ test('audit 34, R14 ("the required check only reads the pass or fail the tool wr
   assert.deepEqual(verdictOf(p, 1), [{ commit: head, result: 'fail' }]);
   p.out.length = 0;
   push(p.ctx, { _: [], 'notice-nothing': 'orderYear reads only the year' });
-  assert.match(p.out.join('\n'), /not answered: notice of dates parseDay[^\n]*\(its check failed\); it needs a run \(p4 test\)/);
-  assert.equal((await p.get('/job', { pr: '1' })).notices[0].failed, true, 'the failed run marked the row it covered "check failed" (audit round 2)');
-  assert.equal((await p.get('/job', { pr: '1' })).notices.length, 1, 'the row stays');
+  assert.match(p.out.join('\n'), /recorded for pull request 1 that 1 notice\(s\) need no change \(orderYear reads only the year\); 1 deleted/);
+  assert.equal((await p.get('/job', { pr: '1' })).notices.length, 0, 'the row the job\'s failed run covered was not marked: it is answered');
   throwsSaying(() => ready(p.ctx, 1), /not marked ready: the store's run at the head [0-9a-f]{10} is a fail; make the change, commit, and run p4 test again/);
   assert.deepEqual(verdictOf(p, 1), [{ commit: head, result: 'fail' }], 'the fail stands on GitHub');
   assert.equal((await p.get('/job', { pr: '1' })).run.result, 'fail');

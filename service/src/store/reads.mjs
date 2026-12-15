@@ -68,10 +68,15 @@ function providerJobs(q, j) {
   return q(`${JOBS} ORDER BY j.pr`).filter((o) => o.pr !== j.pr && ps.has(o.module) && !isBlocked(o)).map(({ pr, module }) => ({ pr, module }));
 }
 
-/** What a merge of a job's pull request is refused by, from the store (requirements 26, 19, 18): GET /merge-check?pr=. */
-export function mergeCheck(q, { pr }) {
+/**
+ * What a merge is refused by, from the store (requirements 26, 19, 18): GET /merge-check?pr=[&kind=tranche]. The stop holds
+ * everything of the build: a job's merge and the tranche's own pull request into main (`kind=tranche`, its end); a pull
+ * request that is neither (a version move, a record of the owner's words) still lands (the owner's answer to point 7 of 15
+ * December 2026). `stop`: whether the stop holds this merge.
+ */
+export function mergeCheck(q, { pr, kind }) {
   const j = q(`${JOBS} WHERE j.pr = ?`, String(pr ?? ''))[0];
-  const stop = stopStands(q);
+  const stop = stopStands(q) && (!!j || kind === 'tranche');
   if (!j) return { pr, job: false, stop, may: !stop };
   const notices = q('SELECT provider, item, part, count, what, failed FROM notices WHERE module = ? ORDER BY provider, item, part', j.module).map((r) => ({ ...r, failed: !!r.failed }));
   const providers = providerJobs(q, j);

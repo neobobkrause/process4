@@ -213,8 +213,7 @@ function noticeNamed(v) {
 /**
  * "Nothing to change" (design "Told"; requirement 25): the job's module's notice rows, up to the merge count `upTo` where
  * given, deleted with no test (POST /nothing), naming each at its count. A whole-module notice and one whose check failed (a
- * check session's fail, or the job's own failed run that covered it, which the store marks so) cannot be answered so: they
- * are left, and said. Answers the rows named.
+ * check session's fail) cannot be answered so: they are left, and said. Answers the rows named.
  */
 function nothingToChange(ctx, st, n, job, why, upTo = null) {
   const mine = job.notices.filter((r) => upTo == null || r.count <= upTo);

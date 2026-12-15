@@ -97,7 +97,7 @@ function askNext(st) {
   const order = st.get('/merge-order').ready;
   const o = st.get('/owed');
   const lines = [];
-  if (p.stopped) lines.push("the owner's stop stands: nothing is handed out, opened or merged");
+  if (p.stopped) lines.push("the owner's stop stands: nothing of the build is handed out, opened or merged");
   const next = [...p.at_once, ...p.hand_out];
   lines.push(`next start: ${next[0] ? `${next[0]}${p.at_once.includes(next[0]) ? ' (told and earlier than the latest running job: it starts at once, above the slots)' : ''}` : p.check.length && p.slots.free ? 'a check session' : 'none'}`);
   if (next.length > 1) lines.push(`then: ${next.slice(1).join(', ')}`);

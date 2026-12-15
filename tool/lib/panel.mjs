@@ -168,7 +168,7 @@ export function renderPanel({ dashboard, mergeQueue, product } = {}) {
       <span class="pulse"></span>
       <div>
         <div class="lbl" id="stateLbl">Halted</div>
-        <div class="meta" id="stateMeta">A stop stands: &ldquo;${esc(d.stop.words)}&rdquo;. next-job, open, merge and walks decline.</div>
+        <div class="meta" id="stateMeta">A stop stands: &ldquo;${esc(d.stop.words)}&rdquo;. next-job, opening or merging a job, the tranche end, a drop and walks decline.</div>
       </div>
     </div>
     <button class="btn go" id="resumeBtn">Lift the stop…</button>
@@ -756,7 +756,7 @@ const JS = `(function(){
   if(previewHalt&&bar&&lbl&&meta)previewHalt.addEventListener('click',function(){
     ph=!ph;bar.classList.toggle('halted',ph);
     lbl.textContent=ph?'Halted':'Running';
-    meta.textContent=ph?'A stop stands. next-job, open, merge and walks decline.':'No stop stands. Jobs and merges proceed.';
+    meta.textContent=ph?'A stop stands. next-job, opening or merging a job, the tranche end, a drop and walks decline.':'No stop stands. Jobs and merges proceed.';
     this.textContent=ph?'Back to running view':'Preview the halted view';
   });
 

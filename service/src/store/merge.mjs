@@ -70,6 +70,25 @@ export function fullRound(q) {
   return jobsOn(q, mods);
 }
 
+/**
+ * The merge of `module`'s job ends each `module-first` standing note naming it (design section 2, records: deleted "a standing
+ * note when what ends it happens"; build text 5, section 3: "That module's job merging"; the owner's answer to point 9 of 15
+ * December 2026: "The store ends the note itself, in the same step that records the merge"). Taken out of the standing-notes
+ * record in this step; the record's version is raised, so a write made from a copy read before the merge is refused (409).
+ */
+function endModuleFirst(q, module) {
+  const had = q("SELECT data, seq FROM records WHERE key = 'standing-notes'")[0];
+  if (!had) return;
+  const value = JSON.parse(had.data);
+  const packed = value && typeof value === 'object' && 'data' in value;
+  const content = packed ? value.data : value;
+  const notes = Array.isArray(content?.notes) ? content.notes : [];
+  const kept = notes.filter((n) => !(n?.kind === 'module-first' && n.module === module));
+  if (kept.length === notes.length) return;
+  const next = { ...content, notes: kept };
+  q("UPDATE records SET data = ?, seq = ? WHERE key = 'standing-notes'", JSON.stringify(packed ? { ...value, data: next } : next), had.seq + 1);
+}
+
 function list(x, what) { if (x == null) return []; if (!Array.isArray(x)) refuse(`${what} is a list`); return x; }
 
 /**
@@ -138,7 +157,8 @@ export function mergeStep(q, b) {
     const ids = JSON.parse(job.work).flaws || [];
     for (const id of ids) q("UPDATE flaws SET state = 'fixed', fixed_by = ? WHERE id = ? AND state = 'open'", commit, id);
   }
-  // 5. the merge row, the count, the commit the rows describe; a job's row goes and its module's count of failed runs is none
+  // 5. the merge row, the count, the commit the rows describe; a job's row goes, its module's count of failed runs is none and
+  // the owner's module-first note for its module ends
   q('INSERT INTO merges (commit_id, pr, module, kind, count, round) VALUES (?, ?, ?, ?, ?, ?)', commit, pr, job ? job.module : null, kind, count, roundNow(q).number);
   setSetting(q, 'merges', count);
   setSetting(q, 'commit', commit);
@@ -146,6 +166,7 @@ export function mergeStep(q, b) {
   if (job) {
     q('DELETE FROM jobs WHERE pr = ?', job.pr);
     q('UPDATE modules SET fails = 0 WHERE name = ?', job.module);
+    endModuleFirst(q, job.module);
     // design/02 l.35: "When the other module merges, the job is made ready again": each open job whose block names this job's
     // module takes it off the modules it waits for; its block ends when none is left
     for (const o of q('SELECT pr, module, cause FROM jobs WHERE block IS NOT NULL AND cause IS NOT NULL')) {

@@ -89,7 +89,8 @@ export function unmetAgain(tipText, mainText) {
  * marked "not yet met" again. Pushed; a draft pull request into the tranche branch opened, its verdict "no tests needed"
  * written at its head: a drop runs no test. ARCH marks it ready and merges it with `merge`, which prints the tranche's report
  * and records the drop's merge from its own commit (kind `drop`): no notice; the store's step undoes the tranche's
- * conversions and fixed flaws, closes its jobs and deletes its notices and merge rows.
+ * conversions and fixed flaws, closes its jobs and deletes its notices and merge rows. Refused while the owner's stop stands,
+ * before anything is pushed or opened (requirement 26).
  */
 export function drop(ctx, a) {
   const name = a.tranche;
@@ -98,6 +99,9 @@ export function drop(ctx, a) {
   const cfg = needConfig(ctx.root);
   const tranche = cfg.tranche_branch;
   if (!tranche || tranche === 'main') fail(`${CONFIG_FILE} names no tranche branch apart from main`);
+  // the stop holds a drop (requirement 26; the owner's answer to point 7 of 15 December 2026): refused before anything is pushed or opened
+  const stop = storeFor(ctx).get('/settings').stop;
+  if (stop?.stopped) fail(`the owner's stop stands${stop.words ? `: "${stop.words}"` : ''}; no drop is made while it does`);
   if (git(['ls-remote', '--heads', 'origin', `refs/heads/${head}`], { cwd: ctx.root })) fail(`${head} exists already on origin; nothing made`);
   if (!git(['ls-remote', '--heads', 'origin', `refs/heads/${tranche}`], { cwd: ctx.root })) fail(`the tranche branch ${tranche} that ${CONFIG_FILE} names is not on origin`);
   const tip = tipOf(ctx, tranche);

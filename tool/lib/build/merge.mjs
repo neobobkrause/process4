@@ -3,7 +3,7 @@
 // the shared branch's merges that `merge`, a tranche's opening, its merge into main and a drop share.
 //
 // Not yet merged: the merges of the shared branch the store has not recorded are recorded first, so that the refusals read
-// a store that is up to date; then the store's refusals (GET /merge-check: the stop for any pull request; for a job's, a
+// a store that is up to date; then the store's refusals (GET /merge-check: the stop for a job's pull request and the tranche's into main, not for another; for a job's, a
 // notice row waiting for its module, or a job open on a module it directly uses), the document's own and no other; then
 // GitHub is asked to merge that head. Merged (now, or found merged, by anyone): every commit of the shared branch's
 // first-parent history after the commit the store's rows describe is recorded, oldest first, this one last, each read
@@ -18,8 +18,7 @@ import { storeFor } from '../store.mjs';
 import { modulesChanged, readMerge } from '../mergeread.mjs';
 import { DROP } from '../scope.mjs';
 import { Fail, fail, git } from '../util.mjs';
-import { has, heldRows, holds, inScope, moduleOfBranch, rowChanges, scopeHolds, tipOf } from './jobcommon.mjs';
-import { endModuleFirst } from './records.mjs';
+import { has, heldRows, holds, inScope, rowChanges, scopeHolds, tipOf } from './jobcommon.mjs';
 
 // ---- one merge's request ----
 
@@ -141,8 +140,6 @@ export function recordMerges(ctx, st, { branch, until = null, kinds = new Map(),
         throw e;
       }
       sayAnswer(ctx, st, sha, what, a);
-      // the merge of a module's job ends the owner's module-first note for it, written in the same command (build text 5 §3)
-      if (what.job && !a.already) endModuleFirst(ctx, st, what.job.module);
       at = sha;
     }
     if (restart == null) return at;
@@ -183,10 +180,14 @@ const MERGE_RUN_POLL = 30000;
 /** The pull request's `mergeable_state` while GitHub holds its merge or has not yet worked it out (null: not given). */
 const HELD = new Set(['blocked', 'unknown', null]);
 
-/** The store's refusals of a merge (GET /merge-check): the document's own, said plainly. Null where it may merge. */
-function refusal(st, n) {
-  const c = st.get('/merge-check', { pr: n });
-  if (c.stop) return { fail: `the owner's stop stands: nothing is merged while it does (requirement 26)` };
+/**
+ * The store's refusals of a merge (GET /merge-check): the document's own, said plainly. Null where it may merge. The stop
+ * holds a job's merge and the tranche's pull request into main (`intoMain`), not a pull request that is neither (the owner's
+ * answer to point 7 of 15 December 2026).
+ */
+function refusal(st, n, intoMain = false) {
+  const c = st.get('/merge-check', { pr: n, ...(intoMain ? { kind: 'tranche' } : {}) });
+  if (c.stop) return { fail: `the owner's stop stands: no job's pull request, and not the tranche's into main, is merged while it does (requirement 26)` };
   if (!c.job) return null;
   if (c.notices?.length) {
     return { fail: `${c.notices.length} notice(s) wait for ${c.module}: its job runs p4 test, or records that nothing need change, first (requirement 19): ${c.notices.map((x) => (x.provider ? `${x.provider} ${x.item} ${x.part}`.trim() : 'the whole module')).join('; ')}` };
@@ -283,7 +284,7 @@ export function merge(ctx, n, { meanings = [] } = {}) {
     // the owner's hold on this pull request: a `held-merge` standing note not yet ended (build text 5, section 3), as today
     const held = heldBy(st, n);
     if (held) { ctx.log(`held: the owner holds pull request ${n} ("${held.words}"); not merged`); return 0; }
-    const no = refusal(st, n);
+    const no = refusal(st, n, intoMain);
     if (no?.fail) fail(`pull request ${n} not merged: ${no.fail}`);
     if (no?.waits) {
       for (const l of no.waits) ctx.log(l);
@@ -295,7 +296,7 @@ export function merge(ctx, n, { meanings = [] } = {}) {
     const since = last ? ctx.nowMs() - Date.parse(last) : Infinity;
     if (since < 60000) { ctx.log(`waiting ${Math.ceil((60000 - since) / 1000)} s since the last merge into ${ctx.slug}`); ctx.wait(60000 - since); }
     // the refusals read again after every wait, right before GitHub is asked
-    const before = () => { const again = refusal(st, n); if (again) fail(`pull request ${n} not merged: ${again.fail ?? again.waits.join('; ')}`); };
+    const before = () => { const again = refusal(st, n, intoMain); if (again) fail(`pull request ${n} not merged: ${again.fail ?? again.waits.join('; ')}`); };
     let r; let refused = null;
     const ask = () => {
       try { r = ctx.gh.mergePR(ctx.slug, n, pr.head.sha, `Merge pull request #${n} from ${pr.head.ref}`, before); refused = r?.merged ? null : (r?.message || 'no answer'); }
@@ -336,10 +337,6 @@ export function merge(ctx, n, { meanings = [] } = {}) {
     if (meanings.length && e instanceof Fail) fail(`pull request ${n} is merged (${sha.slice(0, 10)}), but its merge is not recorded: ${e.message}. The meaning named (${meanings.map((x) => x.item).join(', ')}) goes only with this command's recording: run it again with the same --meaning; where another command records the merge first, it is not carried, and the modules that use the item are not told of it`);
     throw e;
   }
-  // the merge of a job ends the owner's module-first note for its module, also where this merge was recorded already (a
-  // re-run): a repeat changes nothing once the note is gone (build text 5 §3)
-  const module = moduleOfBranch(pr.head?.ref);
-  if (module) endModuleFirst(ctx, st, module);
   return 0;
 }
 

@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { commands, merge, recordMerges } from '../lib/build/merge.mjs';
-import { endModuleFirst } from '../lib/build/records.mjs';
 import { git } from '../lib/util.mjs';
 import { DATES, NARROWED, ORDERS, REPORT, REQS, branchWith, mergeOnOrigin, openPR, stopStore, world, openJob } from './build-merge-world.test.mjs';
 
@@ -75,9 +74,10 @@ test('26, 19, 18: merge refuses only as the document does: the stop, a notice wa
   assert.equal(merge(w.ctx, pr.number), 0);
   assert.match(w.said(), new RegExp(`waits for dates \\(pull request ${dpr.number}\\)`));
   assert.ok(!w.gh.s.calls.some((c) => c[0] === 'merge'));
-  // 26: the stop, for any pull request
+  // 26: the stop, for a job's pull request
   w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
   assert.throws(() => merge(w.ctx, dpr.number), /the owner's stop stands/);
+  assert.ok(!w.gh.s.calls.some((c) => c[0] === 'merge'), 'nothing is merged');
   w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
   // dates merges; its narrowing tells orders, whose job is open: 19 holds orders' merge
   branchWith(w.root, 'job/dates.2', { 'src/dates/index.mjs': NARROWED });
@@ -90,6 +90,24 @@ test('26, 19, 18: merge refuses only as the document does: the stop, a notice wa
   w.st.post('/ready', { pr: pr.number, ready: true });
   const notices = w.st.get('/job', { pr: pr.number }).notices;
   assert.ok(notices.length > 0);
+});
+
+test('26, the owner\'s answer to point 7 (15 Dec 2026: "A pull request that is not part of the build still lands: a version move, a record of your words"): under the stop a pull request that is not a job\'s merges and is recorded; a job\'s is refused', async () => {
+  const w = await world();
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  branchWith(w.root, 'work/record-words', { 'README.md': 'his words\n' });
+  const rpr = openPR(w, { head: 'work/record-words' });
+  assert.equal(merge(w.ctx, rpr.number), 0);
+  const m = w.gh.getPR(w.ctx.slug, rpr.number).merge_commit_sha;
+  assert.ok(m, 'merged');
+  assert.deepEqual(w.st.get('/happened').merges.map((g) => [g.commit, g.kind]), [[m, 'other']], 'and recorded');
+  branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
+  const jpr = openPR(w, { head: 'job/report.2' });
+  w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
+  openJob(w, { pr: jpr.number, module: 'report', kind: 'ordinary' });
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  assert.throws(() => merge(w.ctx, jpr.number), /the owner's stop stands/);
+  assert.equal(w.gh.getPR(w.ctx.slug, jpr.number).merged_at ?? null, null, 'the job\'s pull request is not merged');
 });
 
 test('24, 25: a told ready job is named for ARCH to message to run p4 test now; a conversion\'s merge tells no one', async () => {
@@ -280,41 +298,25 @@ test('audit round 2 ("nothing is lost silently"): merge --meaning fails before m
 const firstNote = (module) => ({ kind: 'module-first', module, written: '2026-11-20T10:00Z', words: `Instruction: ${module} first` });
 const notesNow = (w) => w.st.get('/records', { key: 'standing-notes' }).data.data.notes;
 
-test('build text 5 §3 ("That module\'s job merging" ends a module-first note): merge ends it; run again on a pull request whose merge is recorded already, it still ends a note the record holds, and a repeat changes nothing', async () => {
+test('the owner\'s answer to point 9 (15 Dec 2026: "The store ends the note itself, in the same step that records the merge"), build text 5 §3 ("That module\'s job merging"): merge ends the module-first note through the store\'s step and writes no record itself; a merge made outside the tool, recorded late by a later merge, ends its note the same way', async () => {
   const w = await world();
-  branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
-  const pr = openPR(w, { head: 'job/report.2' });
-  openJob(w, { pr: pr.number, module: 'report', kind: 'ordinary' });
-  w.st.post('/records', { key: 'standing-notes', data: { data: { notes: [firstNote('report'), firstNote('dates')] }, words: '' } });
-  assert.equal(merge(w.ctx, pr.number), 0);
-  assert.match(w.said(), /the owner's module-first note for report has ended with its job's merge/);
-  assert.deepEqual(notesNow(w), [firstNote('dates')]);
-  // the note in the record again (its ending was not written): merge run again on the merged pull request ends it
-  w.st.post('/records', { key: 'standing-notes', data: { data: { notes: [firstNote('report'), firstNote('dates')] }, words: '' } });
-  const count = w.st.get('/settings').merges;
-  assert.equal(merge(w.ctx, pr.number), 0);
-  assert.match(w.said(), /is merged already/);
-  assert.deepEqual(notesNow(w), [firstNote('dates')]);
-  assert.equal(w.st.get('/settings').merges, count, 'nothing more is recorded');
+  w.st.post('/records', { key: 'standing-notes', data: { data: { notes: [firstNote('orders'), firstNote('report'), firstNote('dates')] }, words: '' } });
   const seq = w.st.get('/records', { key: 'standing-notes' }).seq;
-  assert.equal(merge(w.ctx, pr.number), 0);
-  assert.equal(w.st.get('/records', { key: 'standing-notes' }).seq, seq, 'a repeat writes nothing');
-});
-
-test('build text 5 §3, the store\'s records (a write from a copy that moved on is refused): where another session rewrites the standing notes between merge\'s read and its write, merge reads the record again and writes again', async () => {
-  const w = await world();
-  w.st.post('/records', { key: 'standing-notes', data: { data: { notes: [firstNote('report')] }, words: '' } });
-  let raced = false;
-  const st = {
-    get: (r, q) => w.st.get(r, q),
-    post: (r, b) => {
-      if (r === '/records' && !raced) {
-        raced = true; // the coordinator writes the record after merge read it
-        w.st.post('/records', { key: 'standing-notes', data: { data: { notes: [firstNote('report'), firstNote('dates')] }, words: '' } });
-      }
-      return w.st.post(r, b);
-    },
-  };
-  assert.equal(endModuleFirst(w.ctx, st, 'report'), 1);
-  assert.deepEqual(notesNow(w), [firstNote('dates')], 'the other session\'s write is kept, and the note ended');
+  // orders' job merged on GitHub outside the tool: the store has not recorded it, and its note stands
+  branchWith(w.root, 'job/orders.2', { 'process/modules/orders.md': REQS('met', 'not yet met') });
+  const pr1 = openPR(w, { head: 'job/orders.2' });
+  openJob(w, { pr: pr1.number, module: 'orders', kind: 'ordinary' });
+  w.gh.mergePR(w.ctx.slug, pr1.number, pr1.head.sha, `Merge pull request #${pr1.number} from job/orders.2`);
+  assert.deepEqual(notesNow(w), [firstNote('orders'), firstNote('report'), firstNote('dates')]);
+  // ARCH merges report's job with the tool: orders' merge is recorded first, then report's; each step ends its module's note
+  branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
+  const pr2 = openPR(w, { head: 'job/report.2' });
+  openJob(w, { pr: pr2.number, module: 'report', kind: 'ordinary' });
+  assert.equal(merge(w.ctx, pr2.number), 0);
+  assert.doesNotMatch(w.said(), /module-first/, 'the command writes no record');
+  assert.deepEqual(notesNow(w), [firstNote('dates')], 'both notes ended in the steps that recorded the merges');
+  assert.equal(w.st.get('/records', { key: 'standing-notes' }).seq, seq + 2, 'each step raised the record\'s version');
+  // run again on the merged pull request: nothing recorded, nothing written
+  assert.equal(merge(w.ctx, pr2.number), 0);
+  assert.equal(w.st.get('/records', { key: 'standing-notes' }).seq, seq + 2, 'a repeat writes nothing');
 });

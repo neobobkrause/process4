@@ -160,13 +160,19 @@ test('R18/R19/R26, R20: the merge\'s refusals and the order ready jobs merge, fr
   await s.post(p, '/push', { pr: '2', interface: { put: ifaceOf('b', { x: { kind: 'function' } }) } });
   mo = await s.get(p, '/merge-order');
   assert.deepEqual(mo.ready.map((r) => [r.pr, r.may]), [['1', true], ['2', true], ['3', false]]);
-  // a notice row waiting for d's module refuses it too; the stop refuses every one
+  // a notice row waiting for d's module refuses it too; the stop refuses every job's
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [{ module: 'a', files: true, items: [] }] });
   const c = await s.get(p, '/merge-check', { pr: '3' });
   assert.deepEqual([c.notices.length, c.providers.map((x) => x.pr)], [1, ['1']]);
   await s.post(p, '/stop', { stopped: true, words: 'halt' });
   assert.equal((await s.get(p, '/merge-check', { pr: '2' })).may, false);
   assert.equal((await s.get(p, '/merge-check', { pr: '2' })).stop, true);
+  // the owner's answer to point 7 (15 Dec 2026): the tranche's pull request into main is held; one that is neither a job's
+  // nor the tranche's still lands
+  assert.deepEqual(await s.get(p, '/merge-check', { pr: '90', kind: 'tranche' }), { pr: '90', job: false, stop: true, may: false });
+  assert.deepEqual(await s.get(p, '/merge-check', { pr: '91' }), { pr: '91', job: false, stop: false, may: true });
+  await s.post(p, '/stop', { stopped: false, words: 'go' });
+  assert.equal((await s.get(p, '/merge-check', { pr: '90', kind: 'tranche' })).may, true);
 });
 
 test('design Push, preflight: a branch\'s changed interface parts and whom a merge of it would tell; an added item tells no one', async () => {

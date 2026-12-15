@@ -61,8 +61,8 @@ export const recordData = (q, key) => { const r = q('SELECT data FROM records WH
 /**
  * The modules the owner's word puts first (requirement 9, "only your word puts one ahead"; build text 5, sections 2 and 3):
  * each `module-first` standing note of the coordinator's record that is in force, in the note's order. A note is in force
- * while the record holds it: the merge of that module's job ends it, by the `merge` command taking it out of the record in
- * the same command (tool/lib/build/records.mjs endModuleFirst).
+ * while the record holds it: the merge of that module's job ends it, taken out of the record in the store's merge step
+ * (merge.mjs endModuleFirst).
  */
 export function firstModules(q) {
   const rec = recordData(q, 'standing-notes');

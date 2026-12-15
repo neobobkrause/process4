@@ -146,8 +146,8 @@ function lanesEnded(present, next) {
 /**
  * What ends each kind of standing note on a product's store (build text 5, section 3), as a test of one note. held-merge: its
  * `ended`. full-external-walk: the walk's record in the store's round (GET /settings), an external walk with `full` and an
- * outcome. module-first: the merge of that module's job, at which the `merge` command takes it out of the record
- * (endModuleFirst); no count is stamped into it.
+ * outcome. module-first: the merge of that module's job, at which the store's merge step takes it out of the record
+ * (service/src/store/merge.mjs); no count is stamped into it.
  */
 function noteEnders(ctx, st) {
   let walks = null;
@@ -159,32 +159,6 @@ function noteEnders(ctx, st) {
       default: return false;
     }
   };
-}
-
-/**
- * The merge of `module`'s job ends each `module-first` note naming it (build text 5, section 3: "That module's job merging"):
- * the `merge` command, recording that merge, writes the standing notes without them in the same command, from the record as
- * read (its version the write's base; where another session rewrote it in between, read again and written again). A repeat
- * changes nothing once the note is gone. Answers how many notes it ended.
- */
-export function endModuleFirst(ctx, st, module) {
-  for (;;) {
-    let had = null;
-    try { had = st.get('/records', { key: 'standing-notes' }); } catch (e) { if (e.status === 404) return 0; throw e; }
-    const value = had.data && typeof had.data === 'object' && 'data' in had.data ? had.data : { data: had.data, words: '' };
-    const notes = Array.isArray(value.data?.notes) ? value.data.notes : [];
-    const kept = notes.filter((n) => !(n?.kind === 'module-first' && n.module === module));
-    if (kept.length === notes.length) return 0;
-    try {
-      st.post('/records', { key: 'standing-notes', data: { ...value, data: { ...value.data, notes: kept } }, base: had.seq });
-    } catch (e) {
-      // another session rewrote the record between this read and this write: read it again and write again, as any writer
-      if (e.status === 409 && e.body?.conflict) continue;
-      throw e;
-    }
-    ctx.log(`the owner's module-first note for ${module} has ended with its job's merge: taken out of the standing notes`);
-    return notes.length - kept.length;
-  }
 }
 
 // The stop record: the owner's stop (requirement 26). Only his word sets or lifts it, through the coordinator's write.

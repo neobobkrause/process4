@@ -42,6 +42,12 @@ test('22 (audit: the drop reads everything again from main and reopens the flaws
   w.st.post('/round', { tranche: 't1', number: 2 }); // dates is frozen until the round ends (requirement 3): the next round
   openJob(w, { pr: dpr.number, module: 'dates', kind: 'ordinary' });
 
+  // the stop holds a drop (the owner's answer to point 7 of 15 Dec 2026): refused before anything is pushed or opened
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  assert.throws(() => drop(w.ctx, { _: [], tranche: 't1' }), /the owner's stop stands/);
+  assert.equal(tipOf(w, 'drop/t1'), '', 'no drop branch is pushed');
+  assert.ok(!w.gh.s.prs.some((p) => p.head.ref === 'drop/t1'), 'no pull request is opened');
+  w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
   assert.equal(drop(w.ctx, { _: [], tranche: 't1' }), 0);
   const d = w.gh.s.prs.find((p) => p.head.ref === 'drop/t1');
   const dtip = tipOf(w, 'drop/t1');
@@ -79,8 +85,12 @@ test('22, 46, design "Tranche end, merged" and "A tranche opens": the report is 
   assert.equal(merge(w.ctx, rpr.number), 0);
   const fl = w.st.post('/flaw', { module: 'dates', words: 'aside for now' });
   w.st.post('/flaw/aside', { id: fl.id });
-  // the tranche's pull request into main
+  // the tranche's pull request into main: the stop holds it (its end: the owner's answer to point 7 of 15 Dec 2026)
   const tpr = openPR(w, { head: 'tranche', base: 'main' });
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  assert.throws(() => merge(w.ctx, tpr.number), /the owner's stop stands/);
+  assert.equal(w.gh.getPR(w.ctx.slug, tpr.number).merged_at ?? null, null, 'not merged under the stop');
+  w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
   w.out.length = 0;
   assert.equal(merge(w.ctx, tpr.number), 0);
   const m = w.gh.getPR(w.ctx.slug, tpr.number).merge_commit_sha;

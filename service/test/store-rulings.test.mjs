@@ -75,14 +75,20 @@ test('audit 16, R33 ("a message received twice is recognised by the store from t
   await refused(() => s.post(p, '/fill', { ...body, commit: 'c9' }), 409);
 });
 
-test('audit 34, design Told ("a fail gives it the change to make"; "A job with nothing to change records that"): nothing to change is refused for a notice row the job\'s failed run covered (marked "check failed": audit round 2)', async () => {
+test('the owner\'s answer to point 8 (15 Dec 2026), design Told ("a fail gives it the change to make"; "A job with nothing to change records that"): a job\'s failed run marks no row, so nothing to change is taken for a row it covered; a row a check session\'s fail marked is still refused', async () => {
   const p = await fresh();
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
   await openJob(s, p, { pr: '1', module: 'b', kind: 'told' });
   await s.post(p, '/run', { pr: '1', commit: 'h1', pass: false, rows: [row(1)] });
-  const b = await refused(() => s.post(p, '/nothing', { pr: '1', rows: [row(1)] }), 409);
-  assert.match(b.error, /failed its check/);
-  assert.equal((await job(p, '1')).notices.length, 1);
+  assert.equal((await s.post(p, '/nothing', { pr: '1', rows: [row(1)] })).deleted, 1);
+  const q = await fresh();
+  await s.post(q, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
+  await s.post(q, '/session', { id: 'k', role: 'check' });
+  const t = await s.post(q, '/check/take', { session: 'k' });
+  await s.post(q, '/check/result', { session: 'k', module: t.module, pass: false, rows: [row(1)] });
+  await s.post(q, '/job/open', { pr: '2', module: 'b', kind: 'told' });
+  assert.match((await refused(() => s.post(q, '/nothing', { pr: '2', rows: [row(1)] }), 409)).error, /failed its check/);
+  assert.equal((await job(q, '2')).notices.length, 1);
 });
 
 test('audit 37, 48, design Told ("A pass leaves a ready job ready; a fail gives it the change to make"), R8: a failed run sets the job not ready, so it counts as running, not finished-and-waiting', async () => {

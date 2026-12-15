@@ -33,7 +33,7 @@ export const TABLES = [
 
   // notices: module A has not dealt with this change to part `part` of item `item` of provider `provider` (all three ''
   // for the whole module), at merge count `count`, with one line saying what changed, the check session holding it, and
-  // whether a check of it failed (a check session's fail, or the job's own failed run that covered it). Read: the merge's
+  // whether a check of it failed (a check session's fail). Read: the merge's
   // refusal (19), the plan, related tests. Deleted: by a pass covering it at
   // that count; by "nothing to change" naming it; when A leaves the list; by a drop.
   'CREATE TABLE IF NOT EXISTS notices (module TEXT NOT NULL, provider TEXT NOT NULL, item TEXT NOT NULL, part TEXT NOT NULL, count INTEGER NOT NULL, what TEXT NOT NULL, holder TEXT, failed INTEGER NOT NULL, PRIMARY KEY (module, provider, item, part)) WITHOUT ROWID',

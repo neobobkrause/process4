@@ -119,9 +119,9 @@ export function push(q, b) {
 /**
  * A run (design "Test"): { pr, commit, pass, rows, none? } (the notice rows it covered, with their counts; `none`: no tests
  * were needed at that commit, recorded as 'none' and taken as a pass, refused for a whole-module row or one whose check
- * failed, as "nothing to change" is). A pass deletes exactly those rows where their counts are unchanged. A fail is a check of
- * those rows that failed: it marks them "check failed" at their counts (the mark a check session's fail writes; it stays with
- * the row when it is told again, and a pass that covers it deletes it), raises the module's count of failed runs and sets the
+ * failed, as "nothing to change" is). A pass deletes exactly those rows where their counts are unchanged. A fail marks no
+ * notice row: "a notice whose check failed" is a check session's (requirement 25; design "Told"; the owner's answer to point 8
+ * of 15 December 2026, "the design as written"). It raises the module's count of failed runs and sets the
  * job not ready ("a fail gives it the change to make"); at the module's third failed run its job is blocked as a design
  * question, its slot freed (design/04 l.41; the module's count says so: state.mjs thirdFail). Repeat: the job's last run holds
  * that commit and is a fail, or covered every row this one names (answered with its result); a run at the same commit that
@@ -141,7 +141,6 @@ export function run(q, b) {
   q('UPDATE jobs SET run_commit = ?, run_result = ?, run_rows = ? WHERE pr = ?', commit, result, JSON.stringify(rows), j.pr);
   if (!b.pass) {
     q('UPDATE jobs SET ready = 0 WHERE pr = ?', j.pr);
-    for (const r of rows) q('UPDATE notices SET failed = 1 WHERE module = ? AND provider = ? AND item = ? AND part = ? AND count = ?', j.module, r.provider, r.item, r.part, r.count);
     const fails = q('UPDATE modules SET fails = fails + 1 WHERE name = ? RETURNING fails', j.module)[0]?.fails ?? 0;
     return { pr: j.pr, commit, result, ready: false, fails, ...(thirdFail(fails) ? { question: true } : {}) };
   }
@@ -219,8 +218,7 @@ export function declare(q, b) {
 
 /**
  * Nothing to change (design "Told"): { pr, rows } naming the job's module's notice rows, at their counts; deleted with no
- * test. Refused for a whole-module notice or one whose check failed (a check session's, or the job's own failed run that
- * covered it). Repeat: the rows are gone.
+ * test. Refused for a whole-module notice or one whose check failed (a check session's fail). Repeat: the rows are gone.
  */
 export function nothingToChange(q, b) {
   const j = jobOf(q, b);

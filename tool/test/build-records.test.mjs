@@ -6,8 +6,7 @@ import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { failure, product, startStore } from './build-records-helpers.mjs';
-import { endModuleFirst, stateRead, stateWrite } from '../lib/build/records.mjs';
-import { storeFor } from '../lib/store.mjs';
+import { stateRead, stateWrite } from '../lib/build/records.mjs';
 
 let s;
 before(async () => { s = await startStore(); });
@@ -80,20 +79,13 @@ test('build text 5: state write round sets the round row and, with a scope, the 
   assert.deepEqual((await s.get(p.name, '/module', { name: 'orders' })).requirements, ['R2'], 'no scope: every unmet requirement');
 });
 
-test('build text 5, section 3 ("That module\'s job merging"), audit round 2 (no merge count is stamped into the note): state write keeps a module-first note as written; the merge\'s write of the standing notes (endModuleFirst) takes out that module\'s notes in the same command, from the record as read', async () => {
+test('build text 5, section 3, audit round 2 (no merge count is stamped into the note): state write keeps a module-first note as written (the store\'s merge step ends it: service/test)', async () => {
   const p = await product(s);
   const note = { kind: 'module-first', module: 'orders', written: '2026-12-15T10:00Z' };
   const other = { kind: 'module-first', module: 'dates', written: '2026-12-15T10:05Z' };
   stateWrite(p.ctx, 'standing-notes', { from: file({ notes: [note, other] }) });
   assert.deepEqual((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes, [note, other], 'kept as written: no count');
   assert.deepEqual((await s.get(p.name, '/plan')).waiting, [], 'nothing waits: the notes rank only modules with work');
-  p.out.length = 0;
-  assert.equal(endModuleFirst(p.ctx, storeFor(p.ctx), 'orders'), 1);
-  assert.match(p.out.join('\n'), /the owner's module-first note for orders has ended with its job's merge/);
-  assert.deepEqual((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes, [other]);
-  assert.equal(endModuleFirst(p.ctx, storeFor(p.ctx), 'orders'), 0, 'a module with no note: nothing is written');
-  // the coordinator's copy read before the merge's write is refused, as any write from a copy that moved on
-  assert.match(failure(() => stateWrite(p.ctx, 'standing-notes', { from: file({ notes: [note, other] }) })), /the record changed since you read it/);
 });
 
 test('build text 5, section 3: a full-external-walk note ends when the store\'s round holds an external walk\'s record that is full and has its outcome; state write round keeps each walk\'s record whole', async () => {
