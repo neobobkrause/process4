@@ -168,8 +168,14 @@ export function mergeOnOrigin(origin, base, sha, title) {
 /**
  * The GitHub of helpers.mjs, where a pull request's head is its branch on the origin (read again while it is open), and
  * `mergePR` merges that head into the base with a merge commit on the origin, its subject "Merge pull request #<n> from
- * <head>", as GitHub does, and refuses as GitHub with the required run does: a draft, and a head whose verdict is not pass or
- * none. Every write the tool asks of it is counted in `s.writes`.
+ * <head>", as GitHub does, and refuses as GitHub with the required run does: a draft, and a head whose required run did not
+ * pass. The required run `module-tests` runs, as GitHub runs it, at the events the tool sends (shims/module-tests.yml:
+ * opened, ready_for_review, converted_to_draft), with the head and the draft flag of the event, and reads the verdict when
+ * it runs: after the command that sent the event (`settle`, called by p4 below; a later event of the same pull request
+ * cancels an earlier run, as the workflow's concurrency group does). A draft passes at once and cannot merge; a ready pull
+ * request is judged by its verdict as it stood then, not again at the merge. A head pushed after the last such event
+ * (synchronize, whose order against the verdict's write is not measured) is judged at the merge. Every write the tool asks
+ * of it is counted in `s.writes`.
  */
 function realGitHub(w) {
   const gh = fakeGitHub();
@@ -181,25 +187,43 @@ function realGitHub(w) {
   gh.prForBranch = (slug, b) => fresh(plain.prForBranch(slug, b));
   gh.lastPRForBranch = (slug, b) => fresh(plain.lastPRForBranch(slug, b));
   const write = (name, fn) => { const f = gh[name]; gh[name] = (...args) => { gh.s.writes.push([name, args[1]]); return (fn || f)(...args); }; };
-  write('createPR', (slug, { head: h, base, title, draft }) => {
-    const pr = { number: gh.s.next++, state: 'open', draft, title, created_at: '2026-11-20T08:00:00Z', html_url: `https://gh/pr/${gh.s.next - 1}`, head: { ref: h, sha: sha(h) }, base: { ref: base }, mergeable_state: 'clean' };
-    gh.s.prs.push(pr);
-    return pr;
-  });
-  write('mergePR', (slug, n, at, title, before) => {
-    before?.();
-    const pr = gh.getPR(slug, n);
-    // the required run `module-tests`, as GitHub holds a merge to it (requirement 14): a draft cannot merge, and the head
-    // merges only where its verdict comment, judged by the real `run verdict` (shims/module-tests.yml takes every comment
-    // beginning with the mark; the first is read), is pass or none
-    if (pr.draft !== false) throw new Fail(`gh: Pull Request is still a draft (HTTP 405)`);
+  // the required run `module-tests` at one event: the real `run verdict` over the verdict comments as they stand (the workflow
+  // takes every comment beginning with the mark; the first is read), at the pull request's head then; a draft passes at once
+  const judge = (slug, n, { head: at, draft }) => {
     const dir = mkdtempSync(join(tmpdir(), 'p4-gh-verdict-'));
     try {
       const file = join(dir, 'verdict.txt');
       writeFileSync(file, gh.comments(slug, n).map((c) => c.body).filter((b) => typeof b === 'string' && b.startsWith(`<!-- ${VERDICT_MARK} -->`)).join('\n'));
-      try { verdict({ head: at, verdictFile: file, draft: false, log: () => {}, summary: null }); }
-      catch (e) { if (!(e instanceof Fail)) throw e; throw new Fail(`gh: Required status check "module-tests" is failing (HTTP 405): ${e.message}`); }
+      try { verdict({ head: at, verdictFile: file, draft, log: () => {}, summary: null }); return { head: at, ok: true }; }
+      catch (e) { if (!(e instanceof Fail)) throw e; return { head: at, ok: false, why: e.message }; }
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  const pending = new Map();
+  const event = (slug, pr) => pending.set(pr.number, { slug, head: pr.head.sha, draft: pr.draft !== false });
+  gh.settle = () => {
+    for (const [n, e] of pending) gh.getPR(e.slug, n).check = judge(e.slug, n, e);
+    pending.clear();
+  };
+  write('createPR', (slug, { head: h, base, title, draft }) => {
+    const pr = { number: gh.s.next++, state: 'open', draft, title, created_at: '2026-11-20T08:00:00Z', html_url: `https://gh/pr/${gh.s.next - 1}`, head: { ref: h, sha: sha(h) }, base: { ref: base }, mergeable_state: 'clean' };
+    gh.s.prs.push(pr);
+    event(slug, pr);
+    return pr;
+  });
+  for (const name of ['markReady', 'convertToDraft']) {
+    const f = gh[name];
+    gh[name] = (slug, n) => { f(slug, n); event(slug, gh.getPR(slug, n)); };
+  }
+  write('mergePR', (slug, n, at, title, before) => {
+    before?.();
+    gh.settle();
+    const pr = gh.getPR(slug, n);
+    // the required run `module-tests`, as GitHub holds a merge to it (requirement 14): a draft cannot merge, and the head
+    // merges only where its required run passed: the run of the last event at this head, or, for a head pushed after it,
+    // the run judged now
+    if (pr.draft !== false) throw new Fail(`gh: Pull Request is still a draft (HTTP 405)`);
+    const run = pr.check?.head === at ? pr.check : judge(slug, n, { head: at, draft: false });
+    if (!run.ok) throw new Fail(`gh: Required status check "module-tests" is failing (HTTP 405): ${run.why}`);
     const m = mergeOnOrigin(w.origin, pr.base.ref, at, title);
     Object.assign(pr, { state: 'closed', merged_at: new Date(Date.parse('2026-11-20T09:00:00Z') + gh.s.prs.filter((p) => p.merged_at).length * 1000).toISOString(), merge_commit_sha: m });
     gh.s.calls.push(['merge', n, at]);
@@ -280,7 +304,7 @@ export function p4(w, role, dir, ...argv) {
     // wait on a lease that real time never frees. Each command names the repository by a name of its own (the GitHub here
     // reads no name), so that the run is not held by a limit it does not test.
     code = main(['--as', role, ...argv], { ...keep, slug: `o/product-${++w.calls}`, root: dir, log, storeTransport: w.transport });
-  } finally { console.log = was; }
+  } finally { console.log = was; w.gh.settle(); }
   return { code, out: out.join('\n') };
 }
 

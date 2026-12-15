@@ -100,14 +100,15 @@ function scopeFor(ctx, st, pr, { job, module, head, tip, rows }) {
 }
 
 /**
- * After a failed run (design "Told": "a fail gives it the change to make"; the store has set the job not ready in the same
- * step): a pull request marked ready goes back to draft, so GitHub shows it is not ready; `ready` marks it again after a pass.
+ * After a failed run (design "Told": "a fail gives it the change to make"; for a job the store has set it not ready in the
+ * same step): a pull request marked ready, a job's or not, goes back to draft, so GitHub merges nothing on a check that
+ * passed before the fail; `ready` marks it again after a pass. Nothing is stored.
  */
-function toDraft(ctx, n) {
+function toDraft(ctx, n, job) {
   const now = ctx.gh.getPR(ctx.slug, n);
   if (!now || now.state !== 'open' || now.draft !== false) return;
   ctx.gh.convertToDraft(ctx.slug, n);
-  ctx.log(`pull request ${n} is put back to draft: the store holds the job not ready; after a pass, p4 ready marks it ready again`);
+  ctx.log(`pull request ${n} is put back to draft${job ? ': the store holds the job not ready' : ''}; after a pass, p4 ready marks it ready again`);
 }
 
 /**
@@ -148,7 +149,7 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
     ctx.log(`the store holds a run at ${short(head)} already: ${r === 'provider' ? 'a fail traced to a provider' : r}; nothing is run again (commit a change to run anew)`);
     if (provider && r === 'fail') providerSaid(ctx, st.post('/run/provider', { pr: String(n), commit: head }), { module, provider, head });
     writeVerdict(ctx, n, { commit: head, result: passed ? r : 'fail' });
-    if (passed) askRun(ctx, n); else toDraft(ctx, n);
+    if (passed) askRun(ctx, n); else toDraft(ctx, n, job);
     return passed ? 0 : 1;
   }
   for (const r of rows) ctx.log(`waiting: ${noticeLine(r)}`);
@@ -170,8 +171,9 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   if (ok && provider) ctx.log('the tests passed, so --provider marks nothing');
   writeVerdict(ctx, n, { commit: head, result });
   if (!ok) {
-    // "a fail gives it the change to make": the store holds the job not ready, and its pull request goes back to draft
-    if (job) toDraft(ctx, n);
+    // "a fail gives it the change to make": the store holds a job not ready, and the pull request, a job's or not, goes back
+    // to draft, so a check that passed at this head before cannot merge it
+    toDraft(ctx, n, job);
     for (const r of results.filter((x) => !x.ok)) {
       ctx.log(`== ${r.name} failed; the last lines of its output:`);
       if (r.check.code !== 0) ctx.log(tail(r.check.out));

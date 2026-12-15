@@ -1515,3 +1515,25 @@ test('round 2 (R9; build text 5 §3): after the tranche\'s merge into main delet
   assert.ok(plan.hand_out.includes('invoice') && plan.hand_out.includes('dates'), JSON.stringify(plan));
   assert.ok(plan.hand_out.indexOf('dates') < plan.hand_out.indexOf('invoice'), `dates, earlier in the order, first: ${plan.hand_out}`);
 });
+
+test('audit round 5, jobs new 1, R14 ("the required check only reads the pass or fail the tool wrote"), design Told ("a fail gives it the change to make"): ARCH\'s own pull request (not a job\'s) passes and is marked ready; a second p4 test at the same head fails: the pull request goes back to draft in the same command, so the check that passed at ready cannot merge it; marked ready again on the fail, GitHub\'s run reads the fail', () => {
+  // a test that passes until a marker outside the repository exists: the same head, run twice, passes and then fails
+  const marker = join(mkdtempSync(join(tmpdir(), 'p4-marker-')), 'fail-now');
+  const a = archWork('work/flaky', testFile('dates', 'flaky', `test('R1 holds until the marker', () => assert.ok(!existsSync(${JSON.stringify(marker)})));`, "import { existsSync } from 'node:fs';"), 'dates: a test that depends on the machine');
+  ok(a.p4('test', String(a.number)), /scope: whole module/);
+  ok(a.p4('ready', String(a.number)), /is ready/);
+  const pr = () => w.gh.getPR('o/product', a.number);
+  const head = pr().head.sha;
+  assert.deepEqual([pr().draft, pr().check], [false, { head, ok: true }], 'GitHub\'s run at ready passed on the pass');
+  writeFileSync(marker, 'x');
+  refused(a.p4('test', String(a.number)), /pull request \d+ is put back to draft; after a pass, p4 ready marks it ready again/);
+  assert.equal(pr().head.sha, head, 'the same head');
+  assert.deepEqual(verdicts(a.number), [{ commit: head, result: 'fail' }]);
+  assert.equal(pr().draft, true, 'back to draft in the same command');
+  const merges = w.gh.s.calls.filter((c) => c[0] === 'merge').length;
+  refused(arch('merge', String(a.number)), /draft/);
+  ok(a.p4('ready', String(a.number)), /is ready/);
+  refused(arch('merge', String(a.number)), /Required status check "module-tests" is failing/);
+  assert.equal(w.gh.s.calls.filter((c) => c[0] === 'merge').length, merges, 'nothing merged');
+  ok(arch('close', String(a.number)), /closed pull request/);
+});
