@@ -216,3 +216,16 @@ and stops at the first "failing"; 25: the required run reads the pull request's 
 runs). His marked instruction on 21 stands: PROCESS deletes the R2 bucket `p4-state-store` when the time is right, which
 PROCESS told him is after civicsmith's move is confirmed; where the deletion fails PROCESS tells him and gives him the
 steps. Every other item of the list above he has accepted: none of them is an open departure.
+
+After audit round 6 PROCESS put three questions to him (his standing page, "Three questions on the store and notice
+build"): A, to type his instruction on the bucket as a message of its own, since his rule counts a message as an
+instruction where it begins with the mark; B, whether under his stop a pull request that changes only the module list, or
+only requirements files, is held too (recommended: yes, so that only a version move or a record of his words lands); C,
+whether to accept that the kept run of a pull request that is not a job's is forgotten where it is closed and then
+reopened by hand on GitHub (recommended: accept), or to keep the row at a close and delete it when the tranche ends.
+
+His answer, typed in PROCESS #95's session, 15 December 2026, exactly: "Instruction: PROCESS deletes the Cloudflare bucket p4-state-store after civicsmith's move is confirmed. B: as recommended
+C: Explain why a failed test run is forgotten by closing and reopening. What do you mean by "ARCH's own pull request"? Why would ARCH close the job of a module that is still failing tests? If a test does fail, why can't that failure be noted in the store with a lifecycle that recognizes the condition, handles it as appropriate, and cleans up once corrected?"
+
+So: his instruction on the bucket now begins his message and is his marked instruction. B is built as recommended. C is
+not answered: PROCESS explains and describes the lifecycle he asks about.
