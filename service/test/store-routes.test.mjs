@@ -225,3 +225,12 @@ test('design section 2 round ("the walks open and whether each is without flaws"
   await s.post(p, '/round', { tranche: 't1', number: 3, walks: [] });
   assert.deepEqual((await s.get(p, '/settings')).round.walks, []);
 });
+
+test('R44 (the dashboard\'s progress): jobs merged this round counts job merges only, not ARCH\'s own pull requests or an opening', async () => {
+  const p = await fresh();
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '1', changed: [] });
+  await s.post(p, '/merge', { commit: 'm2', compared: 'm1', pr: '7', kind: 'other', changed: [] });
+  await s.post(p, '/merge', { commit: 'm3', compared: 'm2', pr: '8', kind: 'opening', changed: [] });
+  assert.equal((await s.get(p, '/dashboard')).jobs.merged, 1);
+});

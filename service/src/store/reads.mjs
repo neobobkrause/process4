@@ -197,7 +197,7 @@ export function dashboard(q) {
   const r = roundNow(q);
   const p = plan(q);
   const jobs = q('SELECT * FROM jobs ORDER BY pr').map(jobOut);
-  const mergedThisRound = r.number == null ? 0 : q('SELECT COUNT(*) AS n FROM merges WHERE round = ? AND pr IS NOT NULL', r.number)[0].n;
+  const mergedThisRound = r.number == null ? 0 : q('SELECT COUNT(*) AS n FROM merges WHERE round = ? AND module IS NOT NULL', r.number)[0].n;
   return {
     now: new Date().toISOString(), running: !stop?.stopped, stop: stop?.stopped ? { words: stop.words, at: stop.at } : null,
     scheduled: getSetting(q, 'scheduled', null), tranche: r.tranche, round: r.number, purpose: purposeNow(q), purposes: purposesList(q), frontier: p.frontier,

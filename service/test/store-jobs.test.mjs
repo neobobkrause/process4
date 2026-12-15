@@ -261,3 +261,19 @@ test('the owner\'s "Decision: A, allow the fix now" (conversion-purpose.md, "whe
   await refused(() => s.post(p, '/job/correction', { pr: '6', correction: 'x' }), 400);
   await refused(() => s.post(p, '/job/open', { pr: '7', module: 'b', kind: 'ordinary', correction: 'x' }), 400);
 });
+
+test('design Test ("the push sends its rows and the shared commit it took in as one request ... so every merge after its push sees this branch\'s rows"): the push the store takes answers the module\'s notice rows as they stand in that same step; a merge after it re-tells at a newer commit, which the next push names', async () => {
+  const p = await fresh();
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
+  const one = await s.post(p, '/push', { pr: '1', commit: 'm1', uses: { put: [] } });
+  assert.deepEqual(one.notices.map((r) => [r.provider, r.item, r.count]), [['a', 'quote', 1]]);
+  assert.equal((await s.post(p, '/push', { pr: '1', uses: { put: [] } })).notices, undefined, 'a push mid-work names no commit and answers none');
+  // a provider's merge after the push: told anew at count 2; the push at the old commit is refused, the one at the new answers it
+  await s.post(p, '/merge', { commit: 'm2', compared: 'm1', kind: 'other', changed: [QUOTE] });
+  await refused(() => s.post(p, '/push', { pr: '1', commit: 'm1', uses: { put: [] } }), 409);
+  const two = await s.post(p, '/push', { pr: '1', commit: 'm2', uses: { put: [] } });
+  assert.deepEqual(two.notices.map((r) => r.count), [2]);
+  const run = await s.post(p, '/run', { pr: '1', commit: 'h2', pass: true, rows: two.notices.map(({ provider, item, part, count }) => ({ provider, item, part, count })) });
+  assert.equal(run.deleted, 1);
+});

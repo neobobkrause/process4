@@ -720,7 +720,7 @@ test('R25: a told job with nothing to change records that, naming the rows up to
   throughout();
 });
 
-test('R24 (a meaning a job declares tells), §3 "Test" (a pass deletes the rows it covered, at their counts): a provider merges while a told job\'s p4 test runs; the job takes in again, and the row told anew waits', () => {
+test('R24 (a meaning a job declares tells), §3 "Test" ("so every merge after its push sees this branch\'s rows"): a provider merges while a told job\'s p4 test takes in; the job takes in again, and its run covers the row told anew, as the store answered it with the push', () => {
   ok(arch('flaw', '--module', 'dates', '--words', 'walk: the day is read as the day of the year'), /recorded flaw 6 of dates/);
   const d = jobs.dates = handOut('dates');
   d.commit(testFile('dates', 'meaning', "test('R1 the day is the day of the month', () => assert.ok(true));"), 'dates: the day of the month');
@@ -745,17 +745,19 @@ test('R24 (a meaning a job declares tells), §3 "Test" (a pass deletes the rows 
   assert.match(merged.out, new RegExp(`told: pull request ${i.number} \\(invoice\\) is working`), 'the declared meaning tells invoice');
   const count = Number(merged.out.match(/ordinary: merge (\d+)/)[1]);
   assert.match(t, /the store's rows describe [0-9a-f]{10}, newer than [0-9a-f]{10}: taking in again/);
-  assert.match(t, new RegExp(`run recorded in the store: pass at [0-9a-f]{10}, covering 1 notice row\\(s\\) \\(0 deleted\\)`));
-  assert.deepEqual(w.get('/job', { pr: String(i.number) }).run.rows.map((r) => r.count), [read.count], 'the run names the row it read, at its count');
-  assert.deepEqual(notices('invoice').map((n) => [n.provider, n.item, n.count]), [['dates', 'parseDay', count]], 'the row told anew waits');
-  // the head the run was at already holds dates' merge; the row told anew needs a run there, which test treats as a repeat
+  assert.match(t, new RegExp(`run recorded in the store: pass at [0-9a-f]{10}, covering 1 notice row\\(s\\) \\(1 deleted\\)`));
+  assert.ok(count > read.count, 'dates\' merge told invoice anew, at a new count');
+  assert.deepEqual(w.get('/job', { pr: String(i.number) }).run.rows.map((r) => r.count), [count], 'the run names the row as the store answered it with the push, at its new count');
+  assert.deepEqual(notices('invoice'), [], 'the row told anew is covered');
+  // p4 test again at the same head is a repeat (design section 4), and nothing is left for it to cover
   const again = i.p4('test', '--branch', i.branch);
   repeatAfterRetell = { out: again.out, notices: notices('invoice') };
   throughout();
 });
 
 let repeatAfterRetell;
-test('§3 "Test", §4 (finding probe): once the job\'s head holds the merge that told it anew, p4 test again covers the new row', () => {
+test('§3 "Test", §8 ("p4 test takes in again until its branch holds the commit the store\'s rows describe, so a use added on a branch cannot slip between a provider\'s merge and its own test"), §4: no row is left that a repeat at the same head could not cover', () => {
+  assert.match(repeatAfterRetell.out, /the store holds a run at [0-9a-f]{10} already: pass/);
   assert.deepEqual(repeatAfterRetell.notices, [], `p4 test again at the same head: ${repeatAfterRetell.out}`);
 });
 
@@ -780,6 +782,7 @@ test('R22, §3 "A drop": the drop\'s pull request marks unmet what the tranche m
   const out = ok(arch('merge', String(n)), /the tranche, before its drop is recorded: \d+ merge\(s\)/);
   assert.match(out, new RegExp(`recorded [0-9a-f]{10} \\(pull request ${n}\\), drop: merge \\d+`));
   assert.doesNotMatch(out, /told: /);
+  assert.match(out, new RegExp(`closed with the drop: pull request ${jobs.report.number} \\(report\\); its pull request is still open on GitHub: close it with p4 close ${jobs.report.number}`), 'the drop\'s answer names the jobs it closed');
   const sha = w.gh.getPR('o/product', n).merge_commit_sha;
   assert.equal(settings().commit, sha);
   assert.deepEqual(sql(w, 'SELECT name, converted FROM modules ORDER BY place').map((m) => [m.name, m.converted]), MODULES.map((m) => [m, 0]), 'every module the tranche converted is unconverted');
@@ -797,11 +800,11 @@ test('R22, §3 "A drop": the drop\'s pull request marks unmet what the tranche m
   throughout();
 });
 
-test('§3 "A drop" (the pull request of a job the drop closed): the store holds no job of it; GitHub still shows it open', () => {
-  const pr = w.gh.getPR('o/product', jobs.report.number);
+test('design/03b ("closes its open jobs unmerged"): the store holds no job of a pull request the drop closed; ARCH closes it on GitHub with close, as the merge said', () => {
   assert.equal(w.get('/module', { name: 'report' }).job, null);
-  // Not a requirement of the design's text: recorded here so the report can say what the drop leaves on GitHub.
-  assert.equal(pr.state, 'open', 'the drop does not close the job\'s pull request on GitHub');
+  assert.equal(w.gh.getPR('o/product', jobs.report.number).state, 'open');
+  ok(arch('close', String(jobs.report.number)), /closed pull request \d+ unmerged/);
+  assert.equal(w.gh.getPR('o/product', jobs.report.number).state, 'closed');
 });
 
 test('R6, §3 "A tranche opens" after a drop: the rows already describe main\'s code; nothing differs and nothing is opened or told', () => {

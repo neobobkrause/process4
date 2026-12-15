@@ -81,7 +81,8 @@ export function jobSession(q, b) {
 /**
  * A push (design "Push", "Test"): { pr, commit?, uses: { put, del }, interface: { put, del } }, changes against the branch's
  * own rows. With `commit` (the shared commit taken in, the push inside `p4 test`): refused, nothing written, where the rows
- * describe another commit (the answer names it). Without: no comparison. Repeat: rows equal, nothing written.
+ * describe another commit (the answer names it); taken, the answer holds the module's notice rows as they stand in the same
+ * step, which the test's run covers. Without: no comparison. Repeat: rows equal, nothing written.
  */
 export function push(q, b) {
   const j = jobOf(q, b);
@@ -90,7 +91,11 @@ export function push(q, b) {
   // names none and is not compared (design "Push")
   if (b.commit != null && b.commit !== at) refuse(`the rows describe ${at}, not ${b.commit}: take in the newest shared code (or record its merges) and push again`, 409, { commit: at });
   const written = usesPut(q, j.module, j.pr, b.uses || {}) + ifacePut(q, j.module, j.pr, b.interface || {});
-  return { pr: j.pr, written, ...(written ? {} : { already: 'equal' }) };
+  // the push inside `p4 test`, its commit taken: the module's notice rows as they stand in this same step, every one written
+  // up to the commit the branch holds, which its run covers (design "Test": "so every merge after its push sees this
+  // branch's rows"; a merge recorded after it is a newer commit, a new take-in)
+  const notices = b.commit == null ? undefined : q('SELECT provider, item, part, count, what, holder, failed FROM notices WHERE module = ? ORDER BY provider, item, part', j.module).map((r) => ({ ...r, failed: !!r.failed }));
+  return { pr: j.pr, written, ...(written ? {} : { already: 'equal' }), ...(notices ? { notices } : {}) };
 }
 
 /**

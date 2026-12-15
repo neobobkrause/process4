@@ -27,6 +27,7 @@ test('design "A full round", R4: plan set and plan advance record unrecorded mer
   assert.equal(dates.notices[0].provider, '', 'a whole-module notice');
   // past the last purpose, the default stands; a further advance changes nothing
   C.planAdvanceCmd(p.ctx, {});
+  assert.match(p.out.at(-1), /^left purpose 2; current: the default purpose \(default, sends notices\)$|^left purpose 2; current: the default purpose \(default\)$/);
   assert.deepEqual((await s.get(p.name, '/settings')).current, { place: null, name: null, kind: 'default', focus: null, condition: null, notices: true });
   C.planAdvanceCmd(p.ctx, {});
   assert.match(p.out.at(-1), /default purpose stands/);

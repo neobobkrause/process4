@@ -83,6 +83,7 @@ function sayAnswer(ctx, st, sha, what, a) {
       : `told: pull request ${t.pr} (${t.module}) is working: message it; it takes the notice in at its p4 test`);
   }
   for (const t of a.requirements_changed ?? []) ctx.log(`requirements changed: pull request ${t.pr} (${t.module}): message it`);
+  for (const t of a.closed ?? []) ctx.log(`closed with the drop: pull request ${t.pr} (${t.module}); its pull request is still open on GitHub: close it with p4 close ${t.pr}`);
   for (const t of a.unblocked ?? []) ctx.log(`unblocked: pull request ${t.pr} (${t.module}): each module it waited for has merged; message it to go on`);
 }
 

@@ -1,7 +1,7 @@
 // p4 test on a product's store (the design of 14 December 2026, section 3, "Test"; requirements 7, 12, 13, 14, 25, 32, 33 of
-// process/build-management-design.md). In the session that owns the work, once: it reads the module's notice rows; takes in
-// the newest shared code and pushes; the push sends the branch's rows with the shared commit it took in, and the store
-// compares that commit with the one its rows describe (POST /push); where the store's rows describe a newer commit it takes
+// process/build-management-design.md). In the session that owns the work, once: it takes in the newest shared code and
+// pushes; the push sends the branch's rows with the shared commit it took in, and the store compares that commit with the one
+// its rows describe (POST /push) and, taking it, answers the module's notice rows as they stand in that same step; where the store's rows describe a newer commit it takes
 // in again, and where the shared code holds a merge the store has not recorded it stops and says which, for ARCH to record
 // with `merge`. Then it runs the tests once: the whole module, or the related tests found from the job's branch uses rows and
 // those notice rows, or none where no running code changed. It records the run on the job's row, naming the notice rows it
@@ -48,7 +48,7 @@ export function testArgs(a) {
  * and the shared tip taken in.
  */
 function takeInAndPush(ctx, pr, { st, module }) {
-  if (pr.base.ref === 'main' || /^drop\//.test(pr.head.ref)) return { head: pr.head.sha, tip: null };
+  if (pr.base.ref === 'main' || /^drop\//.test(pr.head.ref)) return { head: pr.head.sha, tip: null, notices: null };
   const cwd = ctx.root;
   const branch = pr.head.ref;
   const into = (tip) => {
@@ -63,12 +63,14 @@ function takeInAndPush(ctx, pr, { st, module }) {
     git(['push', '-q', 'origin', `HEAD:refs/heads/${branch}`], { cwd });
     ctx.log(`${branch} lacked ${pr.base.ref}'s newest commit ${short(tip)}: merged it in and pushed ${short(git(['rev-parse', 'HEAD'], { cwd }))}; the tests run there`);
   };
+  let notices = null;
   const compare = (tip) => {
     if (!st) return null;
     const head = git(['rev-parse', 'HEAD'], { cwd });
     try {
       const out = pushRows(ctx, st, { pr: pr.number, module, head, commit: tip });
       ctx.log(out.written ? `sent ${module}'s rows that differ at ${short(head)} (${out.written} written), with the shared commit ${short(tip)}` : `${module}'s rows at ${short(head)} are in the store already, with the shared commit ${short(tip)}`);
+      notices = out.notices ?? null;
       return null;
     } catch (e) {
       const s = describedCommit(e);
@@ -77,7 +79,7 @@ function takeInAndPush(ctx, pr, { st, module }) {
     }
   };
   const tip = takeIn(ctx, { base: pr.base.ref, into, compare });
-  return { head: git(['rev-parse', 'HEAD'], { cwd }), tip };
+  return { head: git(['rev-parse', 'HEAD'], { cwd }), tip, notices };
 }
 
 /**
@@ -112,9 +114,10 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   const st = module ? storeFor(ctx) : null;
   const job = st ? (jobRow(st, n) || fail(`the store holds no open job of pull request ${n}: the job has ended`)) : null;
   if (provider && !job) fail('--provider is for a job\'s run');
-  // the module's notice rows, read first: the run covers these, at these counts
-  const rows = job ? job.notices : [];
-  const { head, tip } = takeInAndPush(ctx, pr, { st: job ? st : null, module });
+  // the module's notice rows as the store answered them in the same step that took the push with the shared commit taken in:
+  // every row written up to that commit, at its count; the run covers these (design "Test")
+  const { head, tip, notices } = takeInAndPush(ctx, pr, { st: job ? st : null, module });
+  const rows = job ? (notices ?? job.notices) : [];
   if (job?.run?.commit === head) {
     // a repeat (design section 4): the job's last run holds this commit
     const r = job.run.result;

@@ -141,7 +141,7 @@ export function mergeStep(q, b) {
       else { q('UPDATE jobs SET block = NULL, cause = NULL WHERE pr = ?', o.pr); unblocked.push({ pr: o.pr, module: o.module }); }
     }
   }
-  if (kind === 'drop') dropStep(q);
+  const closed = kind === 'drop' ? dropStep(q) : [];
   if (kind === 'tranche') {
     q('DELETE FROM merges');
     q("DELETE FROM flaws WHERE state IN ('fixed', 'aside')");
@@ -151,19 +151,22 @@ export function mergeStep(q, b) {
     told: jobsOn(q, [...toldMods], pr),
     requirements_changed: jobsOn(q, [...reqChanged], pr),
     unblocked,
+    ...(kind === 'drop' ? { closed } : {}),
   };
 }
 
 /**
  * A drop's own step, after its merge is recorded (design "A drop"): each module a merge row of the tranche converted is
  * unconverted, each flaw the tranche fixed is open again, the tranche's jobs are closed, and its notices and merge rows go,
- * the drop's own among them.
+ * the drop's own among them. Answers the jobs it closed: [{ pr, module }].
  */
 function dropStep(q) {
   q("UPDATE modules SET converted = 0 WHERE name IN (SELECT module FROM merges WHERE kind = 'conversion' AND module IS NOT NULL)");
   q("UPDATE flaws SET state = 'open', fixed_by = NULL WHERE state = 'fixed'");
-  for (const { pr } of q('SELECT pr FROM jobs')) lineGone(q, pr);
+  const closed = q('SELECT pr, module FROM jobs ORDER BY pr');
+  for (const { pr } of closed) lineGone(q, pr);
   q('DELETE FROM jobs');
   q('DELETE FROM notices');
   q('DELETE FROM merges');
+  return closed;
 }

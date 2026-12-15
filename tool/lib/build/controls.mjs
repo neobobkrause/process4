@@ -92,7 +92,7 @@ export function planAdvanceCmd(ctx, a = {}) {
   s = st.get('/settings');
   if (s.current.place == null) { ctx.log(`no purpose of the list is current: the default purpose stands (${describePurpose(s.current)})`); return 0; }
   const got = st.post('/purposes/advance', { leaves: s.current.place });
-  ctx.log(got.already ? `purpose ${s.current.place + 1} was already left; current: ${describePurpose(got.current)}` : `left purpose ${got.left + 1}; current: ${got.current.place == null ? 'the default purpose' : `${got.current.place + 1}. `}${describePurpose(got.current)}`);
+  ctx.log(got.already ? `purpose ${s.current.place + 1} was already left; current: ${describePurpose(got.current)}` : `left purpose ${got.left + 1}; current: ${got.current.place == null ? `the default purpose (${describePurpose(got.current)})` : `${got.current.place + 1}. ${describePurpose(got.current)}`}`);
   printTold(ctx, got);
   return 0;
 }

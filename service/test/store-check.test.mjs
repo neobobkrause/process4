@@ -211,3 +211,21 @@ test('R4: a purpose is a round\'s aim and ending condition: its name and conditi
   assert.equal((await s.post(p, '/purposes', { purposes: changed })).already, undefined);
   await refused(() => s.post(p, '/purposes', { purposes: [{ kind: 'ordinary', notices: true }] }), 400);
 });
+
+test('design Told ("A row replaced at a new count while a session held it waits again"): a pass on the rows at the old count deletes nothing; the session is given the module again, at the new count, and its pass then deletes it', async () => {
+  const p = await fresh();
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [ITEM('quote')] });
+  await s.post(p, '/session', { id: 'k1', role: 'check' });
+  const t = await take(p, 'k1');
+  assert.equal(t.module, 'b');
+  const old = t.rows.map(({ provider, item, part, count }) => ({ provider, item, part, count }));
+  // while the session takes in and runs, a merge tells b anew at a new count
+  await s.post(p, '/merge', { commit: 'm2', compared: 'm1', kind: 'other', changed: [ITEM('quote')] });
+  const r = await s.post(p, '/check/result', { session: 'k1', module: 'b', pass: true, rows: old });
+  assert.equal(r.changed, 0);
+  assert.deepEqual((await notices(p, 'b')).map((n) => [n.count, n.holder]), [[2, null]], 'the row waits again');
+  const again = await take(p, 'k1');
+  assert.deepEqual([again.module, again.rows.map((x) => x.count)], ['b', [2]], 'the session is given it again: not stuck');
+  await s.post(p, '/check/result', { session: 'k1', module: 'b', pass: true, rows: again.rows.map(({ provider, item, part, count }) => ({ provider, item, part, count })) });
+  assert.deepEqual(await notices(p, 'b'), []);
+});
