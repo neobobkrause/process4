@@ -1,7 +1,7 @@
 // The check, run inside one module's own tests and on that module only (design part 2, section 6; build text 1b,
 // command 18). Ported from the notice's proof (proof: tool/lib/check.mjs), keeping only three parts:
-//   declared uses against the order: a use of a module that is not before this one disagrees (the uses file, which
-//     the tool writes from the module's code and tests; without one, the module's imports);
+//   declared uses against the order: a use of a module that is not before this one disagrees (the module's reading of
+//     its code and tests, as `p4 check` gives it; without one, the module's imports);
 //   (a) a structured comment that disagrees with the module's own code;
 //   (b) the module's code that disagrees with a provider's stated interface.
 // The proof's 23 refusals of rules of form (rules 2, 3, 4, 5, 11, 14, 19, 20, 22, 28, 29, 30, 31, 34, 35, 36, 38, 40,
@@ -422,15 +422,15 @@ function makeClaims(checker, tree, mod) {
  * @param tree the product
  * @param moduleId the module whose own tests run this check
  * @param opts { files: paths relative to the product (only these files' disagreements), analysis: a reading of the
- *   whole product already made ({ program }), to reuse, read: a module's uses data (by default its uses file in the
- *   tree's folder) }
+ *   whole product already made ({ program }), to reuse, read: a module's uses data, its own reading of its code (none
+ *   given: the modules its files import; no uses file is read) }
  */
 export function check(tree, moduleId, opts = {}) {
   loadReader();
   const mod = tree.byId.get(moduleId);
   if (!mod) throw new Error(`no such module: ${moduleId}`);
   const read = opts.read ?? null;
-  // The module's files and the interface files of the providers it declares (its uses file, or its imports).
+  // The module's files and the interface files of the providers it declares (its reading, or its imports).
   const ownProgram = () => makeProgram([...mod.files, ...declaredUses(tree, mod, { read }).providers.flatMap((u) => tree.byId.get(u)?.public ?? [])]);
   let program = opts.analysis?.program ?? ownProgram();
   let checker = program.getTypeChecker();
@@ -634,13 +634,12 @@ export function check(tree, moduleId, opts = {}) {
 }
 
 /**
- * Declared uses against the order (design part 2, section 6). A module's declared uses are the providers its uses file
- * names, which the tool writes from its code and tests (usesfile.mjs), so they match its imports by construction; a
- * module with no uses file yet declares the modules its code and tests import (build text 1b, command 18). A use of a
- * module that is not before this one in the order disagrees: the providers and the order faults its uses file names,
- * read against the order as it stands now. A place outside the coding standard that may refer to such a module is
- * "cannot tell", never refused, with what it waits on (the uses file does not keep what the place is); so is an import
- * the tool cannot read or follow.
+ * Declared uses against the order (design part 2, section 6). A module's declared uses are the providers its reading of
+ * its code and tests names (notice/refs.mjs, as `p4 check` reads it), so they match its imports by construction; where no
+ * reading is given, the modules its code and tests import (build text 1b, command 18). A use of a module that is not
+ * before this one in the order disagrees: the providers and the order faults its reading names, read against the order as
+ * it stands now. A place outside the coding standard that may refer to such a module is "cannot tell", never refused,
+ * with what it waits on; so is an import the tool cannot read or follow.
  */
 function declaredUsesCheck(tree, mod, refusals, cannotTell, only, read) {
   const d = declaredUses(tree, mod, { read });
@@ -659,7 +658,7 @@ function declaredUsesCheck(tree, mod, refusals, cannotTell, only, read) {
   const faults = d.data.orderFaults ?? [];
   for (const p of d.data.providers ?? []) {
     const o = notBefore(p);
-    if (o && !faults.some((f) => f.provider === p)) refusals.push({ at: d.file, code: 'uses', text: `its uses file names ${p}, which is ${why(o)}`, kind });
+    if (o && !faults.some((f) => f.provider === p)) refusals.push({ at: d.file, code: 'uses', text: `its uses name ${p}, which is ${why(o)}`, kind });
   }
   for (const f of faults) {
     const o = notBefore(f.provider);

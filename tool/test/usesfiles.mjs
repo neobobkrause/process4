@@ -6,7 +6,7 @@ import path from 'node:path';
 import { loadTree } from '../lib/notice/model.mjs';
 import { moduleMeans } from '../lib/notice/means.mjs';
 import { readReferences } from '../lib/notice/refs.mjs';
-import { folderReader, usesPath } from '../lib/usesfile.mjs';
+import { usesPath } from '../lib/usesfile.mjs';
 
 /** The file's text: its keys in a fixed order, each listed item on a line of its own, so that a change reads as lines. */
 export function usesText(data) {
@@ -22,7 +22,7 @@ export function usesText(data) {
 
 /** A module's uses data as the reader reads it from the code (what its uses file held). */
 export function usesData(tree, moduleId, commit = 'test') {
-  const r = readReferences(tree, moduleId, { read: folderReader(tree.root, tree.cfg) });
+  const r = readReferences(tree, moduleId);
   return {
     module: r.module,
     written: { commit, tool: 'test' },

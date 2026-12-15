@@ -4,14 +4,13 @@
 // keeps the standard raises nothing. Then the path rule (S5), order faults, copies (S13), test names (S12), the uses
 // file's form, and push writing it.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadTree } from '../lib/notice/model.mjs';
 import { loadReader, makeProgram, ts } from '../lib/notice/ts.mjs';
 import { check } from '../lib/notice/check.mjs';
-import { usesData, usesText, writeUses } from './usesfiles.mjs';
-import { authoredCopies, copiesPath, isCopiesPath, usesPath } from '../lib/usesfile.mjs';
+import { checkCmd, usesCmd } from '../lib/build/code.mjs';
+import { usesData } from './usesfiles.mjs';
+import { authoredCopies, copiesPath, declaredUses, isCopiesPath } from '../lib/usesfile.mjs';
 import { caseProduct, places, read, usesOf } from './refs-helpers.mjs';
 import { write } from './helpers.mjs';
 
@@ -687,7 +686,7 @@ test('u > writes and reads back in its own folders', async () => {
 
 // ---- order faults ----
 
-test('a reference to a later module is an order fault, not a use; check refuses it from the uses file', () => {
+test('a reference to a later module is an order fault, not a use; check refuses it from the module\'s own reading, as p4 check gives it', () => {
   const root = caseProduct({ ...BASE, 'src/u/index.mjs': 'export const x = 1;\n', 'src/u1/index.mjs': `import { x } from '../u/index.mjs';
 import { make } from '../p/index.mjs';
 /** @returns {number} */
@@ -698,8 +697,8 @@ export function f() { return x + make().length; }
   assert.deepEqual(r.providers, ['p']);
   assert.deepEqual([...new Set(r.orderFaults.map((o) => `${o.provider}:${o.item}`))], ['u:x']);
   assert.ok(!r.uses.some((u) => u.provider === 'u'));
-  writeUses(root, 'u1', usesData(tree, 'u1', 'c'.repeat(40)), { cfg: tree.cfg });
-  const c = check(loadTree(root), 'u1');
+  const own = usesData(tree, 'u1', 'c'.repeat(40));
+  const c = check(loadTree(root), 'u1', { read: (m) => (m === 'u1' ? own : null) });
   assert.ok(c.refusals.some((x) => /^src\/u1\/index\.mjs:\d+$/.test(x.at) && /uses u x \(\w+\), and u is later in the order/.test(x.text)), JSON.stringify(c.refusals));
 });
 
@@ -729,8 +728,8 @@ test('a > runs', () => { main(); });
   assert.deepEqual(r.orderFaults.map((o) => `${o.provider}:${o.item} ${o.file}:${o.line}`), ['u:* test/a/a.test.mjs:2']);
   assert.ok(!r.uses.some((u) => u.provider === 'u'));
   assert.ok(!r.outside.some((o) => /process/.test(o.what) && o.rule !== 'R14'), JSON.stringify(r.outside));
-  writeUses(root, 'a', usesData(tree, 'a', 'c'.repeat(40)), { cfg: tree.cfg });
-  const c = check(loadTree(root), 'a');
+  const own = usesData(tree, 'a', 'c'.repeat(40));
+  const c = check(loadTree(root), 'a', { read: (m) => (m === 'a' ? own : null) });
   assert.ok(!c.refusals.some((x) => /^src\/a\//.test(x.at)), JSON.stringify(c.refusals));
   // the writer keeps its places as before: the members it writes and calls on are host facilities
   const u = read(root, 'u');
@@ -755,7 +754,7 @@ test('u > lists the words', () => { assert.equal(f()[0], 'Price list'); });
 test('u > a chance match', () => { assert.equal(f().length, /** @notcopy */ ('Price list').length - 6); });
 `,
     'test/u/fixture.json': '{ "heading": "Price list", "op": "priceof" }\n',
-    'process/modules/u.uses.json': { module: 'u', copies: [{ provider: 'p', item: 'OP_PRICE', file: 'test/u/fixture.json', pointer: '/op' }] },
+    'process/modules/u.copies.json': [{ provider: 'p', item: 'OP_PRICE', file: 'test/u/fixture.json', pointer: '/op' }],
   });
   const r = read(root, 'u');
   const m = (pred) => r.marked.filter(pred);
@@ -772,36 +771,46 @@ test('u > a chance match', () => { assert.equal(f().length, /** @notcopy */ ('Pr
   assert.deepEqual(r.uses.find((u) => u.item === 'OP_PRICE').where, [{ file: 'test/u/fixture.json', side: 'test', line: 1 }]);
 });
 
-test('S13 (PR 9): the hand-written copies come from the module\'s copies file, their authored home; with none, from its uses file, as before; the uses file says the same either way', () => {
+test('E44, requirement 36 ("GitHub holds none" of the uses records): the hand-written copies come from the module\'s copies file, their authored home, alone; a uses file left in the product is never read', () => {
   const U = "import { LIMIT } from '../p/index.mjs';\n/** @returns {number} */\nexport function f() { return LIMIT; }\n";
   const P = '/** @type {number} */\nexport const LIMIT = 250;\n/** @type {string} */\nexport const OP_PRICE = "priceof";\n';
   const X = { provider: 'p', item: 'OP_PRICE', file: 'test/u/fixture.json', pointer: '/op' };
   const Y = { provider: 'p', item: 'LIMIT', file: 'test/u/fixture.json', pointer: '/max' };
-  const root = product(U, { 'src/p/index.mjs': P, 'test/u/fixture.json': '{ "op": "priceof", "max": 250 }\n', 'process/modules/u.uses.json': { module: 'u', copies: [X] } });
-  const tree = () => loadTree(root);
-  const cfg = tree().cfg;
-  // no copies file yet: the uses file's copies, kept as written (nothing is lost before a copies file is made)
-  assert.deepEqual(read(root, 'u').copies, [X]);
-  assert.deepEqual(authoredCopies(root, 'u', { cfg }), [X]);
-  // the uses file as the tool writes it now ...
-  writeUses(root, 'u', usesData(tree(), 'u', 'c'.repeat(40)), { cfg });
-  const before = readFileSync(join(root, usesPath(cfg, 'u')), 'utf8');
-  // ... is byte for byte the same once the same copies move to their authored home
+  const root = product(U, { 'src/p/index.mjs': P, 'test/u/fixture.json': '{ "op": "priceof", "max": 250 }\n', 'process/modules/u.uses.json': { module: 'u', providers: ['p'], copies: [X], orderFaults: [{ provider: 'u2', item: 'x', file: 'src/u/index.mjs', line: 1, type: 'call' }] } });
+  const cfg = loadTree(root).cfg;
+  // a stale uses file in the product, with no copies file: its copies are not read, by the reader or by authoredCopies
+  assert.deepEqual(read(root, 'u').copies, []);
+  assert.deepEqual(authoredCopies(root, 'u', { cfg }), []);
+  assert.ok(!usesOf(read(root, 'u')).includes('p:OP_PRICE marked copy'));
+  // nor its providers and order faults, by the check: with no reading given it reads the module's imports
+  assert.equal(declaredUses(loadTree(root), loadTree(root).byId.get('u')).from, 'imports');
+  // the copies file is the source, and each entry is a use
   write(root, { [copiesPath(cfg, 'u')]: [X] });
-  assert.equal(usesText(usesData(tree(), 'u', 'c'.repeat(40))), before);
-  // the copies file is the source: what it says, not the uses file, is what the uses file carries, and each entry is a use
+  assert.deepEqual(read(root, 'u').copies, [X]);
   write(root, { [copiesPath(cfg, 'u')]: [Y] });
   const r = read(root, 'u');
   assert.deepEqual(r.copies, [Y]);
   assert.ok(usesOf(r).includes('p:LIMIT marked copy'), usesOf(r).join('; '));
   assert.ok(!usesOf(r).includes('p:OP_PRICE marked copy'), usesOf(r).join('; '));
-  // an empty list says the module has none; a file that does not read as a list keeps the uses file's
+  // an empty list, or a file that does not read as a list, says the module has none
   write(root, { [copiesPath(cfg, 'u')]: [] });
   assert.deepEqual(read(root, 'u').copies, []);
   write(root, { [copiesPath(cfg, 'u')]: '{ not json' });
-  assert.deepEqual(read(root, 'u').copies, [X]);
+  assert.deepEqual(read(root, 'u').copies, []);
   assert.equal(isCopiesPath(cfg, 'process/modules/u.copies.json'), true);
   assert.equal(isCopiesPath(cfg, 'process/modules/u.uses.json'), false);
+});
+
+test('E44, requirement 36: p4 uses and p4 check read no uses file left in the product: a stale file\'s copy is neither listed nor read as a use', () => {
+  const X = { provider: 'p', item: 'OP_PRICE', file: 'test/u/fixture.json', pointer: '/op' };
+  const root = product("/** @returns {number} */\nexport function f() { return 1; }\n", { 'src/p/index.mjs': '/** @type {string} */\nexport const OP_PRICE = "priceof";\n', 'test/u/fixture.json': '{ "op": "priceof" }\n', 'process/modules/u.uses.json': { module: 'u', providers: ['p'], copies: [X] } });
+  const out = [];
+  const ctx = { root, log: (x) => out.push(String(x)) };
+  usesCmd(ctx, 'u');
+  assert.match(out.join('\n'), /copies in JSON files, kept as written \(0\)/);
+  assert.match(out.join('\n'), /providers: none\nreferences in standard form \(0\):/);
+  checkCmd(ctx, 'u');
+  assert.match(out.join('\n'), /Check of u: no disagreement found/);
 });
 
 test('S12: each place in a test names the full name of each test case that holds it or calls a helper that does', () => {
