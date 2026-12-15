@@ -1,5 +1,5 @@
-// The commands that read a product's code in the checkout, and nothing else (build text 1b, commands 10 and 18): `listing`
-// and `check`. They load the language reader (TypeScript, the tool's one dependency) when they run; they read neither the
+// The commands that read a product's code in the checkout, and nothing else (build text 1b, commands 10, 18 and 28):
+// `listing`, `check` and `uses`. They load the language reader (TypeScript, the tool's one dependency) when they run; they read neither the
 // store nor GitHub.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import { loadReader, readerVersion } from '../notice/ts.mjs';
 import { moduleMeans } from '../notice/means.mjs';
 import { LINE_MAX, cutLine, describe } from '../notice/notice.mjs';
 import { check } from '../notice/check.mjs';
-import { readReferences } from '../notice/refs.mjs';
+import { ANY, readReferences } from '../notice/refs.mjs';
 import { writeOut } from '../mergeread.mjs';
 import { folderReader } from '../usesfile.mjs';
 import { fail, git } from '../util.mjs';
@@ -104,7 +104,68 @@ export function checkCmd(ctx, moduleId, a = {}) {
   return 0;
 }
 
+const placeText = (w) => `${w.file}:${w.line}${w.test ? ` test "${w.test}"` : w.in ? ` in ${w.in}` : ''}`;
+const routeText = (r) => (r === 'direct' ? 'direct' : `via ${r.via} ${r.item}`);
+const mayText = (m) => (m.includes(ANY) ? 'every earlier module' : m.length ? m.join(', ') : 'no other module');
+
+/** What a conversion's first step lists (build text 2c, "The conversion", step 1), from a module's reading. */
+export function printedUses(r) {
+  const L = [`Uses of ${r.module}`];
+  L.push(`providers: ${r.providers.join(', ') || 'none'}`);
+  L.push(`references in standard form (${r.uses.length}):`);
+  for (const u of r.uses) {
+    const value = u.value === 'member' ? `, member ${u.member}` : u.value === 'none' ? ', no member used' : u.value ? `, ${u.value === 'whole' ? 'the whole value' : 'the whole value handed back'}` : '';
+    L.push(`  ${u.provider} ${u.item} (${u.itemKind}): ${u.type}${value}, ${routeText(u.route)}${u.standard ? '' : ', not by a standard form'}`);
+    for (const w of u.where) L.push(`      ${placeText(w)}`);
+  }
+  const byRule = new Map();
+  for (const o of r.outside) byRule.set(o.rule, (byRule.get(o.rule) ?? 0) + 1);
+  L.push(`places outside the standard (${r.outside.length}${byRule.size ? `: ${[...byRule].sort().map(([k, n]) => `${k} ${n}`).join(', ')}` : ''}):`);
+  for (const o of r.outside) {
+    L.push(`  ${o.rule} ${o.file}:${o.line} (${o.side}) ${o.what}${o.unknownHost ? ' [a Node or workerd facility the tool does not know: not kept in the uses file]' : ''}`);
+    L.push(`      may refer to ${mayText(o.mayRefer)}; waits on ${o.waitsOn}${o.tests.length ? `; tests: ${o.tests.map((t) => `"${t}"`).join(', ')}` : ''}`);
+  }
+  L.push(`order faults, for ARCH (${r.orderFaults.length}):`);
+  for (const o of r.orderFaults) L.push(`  ${o.provider} ${o.item} (${o.type}) at ${placeText(o)}: ${o.provider} is later in the order`);
+  L.push(`marked copies (${r.marked.length}):`);
+  for (const c of r.marked) L.push(`  ${c.provider} ${c.item} at ${placeText(c)}, marked ${c.marked}${c.differs ? `; differs: ${JSON.stringify(c.differs.here)} here, ${JSON.stringify(c.differs.provider)} in ${c.provider}` : ''}`);
+  L.push(`copies in JSON files, kept as written (${r.copies.length}):`);
+  for (const c of r.copies) L.push(`  ${c.file}${c.pointer}: ${c.provider} ${c.item}`);
+  L.push(`candidate restated facts: written-out values exactly equal to an earlier module's (${r.candidates.length}):`);
+  for (const c of r.candidates) L.push(`  ${c.provider} ${c.item} at ${placeText(c)}${c.pointer ? ` ${c.pointer}` : ''}`);
+  const waits = [...new Set(r.outside.map((o) => o.waitsOn).filter((w) => !/^this module/.test(w)))];
+  L.push(`what the conversion needs first (${waits.length}):`);
+  for (const w of waits) L.push(`  ${w}`);
+  L.push(`host facilities used (${r.facilities.length}): ${r.facilities.join(', ') || 'none'}`);
+  const byPackage = new Map();
+  for (const x of r.packages ?? []) byPackage.set(x.package, [...(byPackage.get(x.package) ?? []), x.facility]);
+  L.push(`packages used (${byPackage.size}): ${[...byPackage].map(([p, f]) => `${p} (${f.length})`).join(', ') || 'none'}`);
+  L.push(`what its items take in of their providers (${r.takesIn?.length ?? 0}):`);
+  for (const t of r.takesIn ?? []) L.push(`  ${t.item}: the ${t.part} of ${t.provider} ${t.providerItem}`);
+  return L.join('\n');
+}
+
+/**
+ * uses <module> (build text 1b, command 28): reads the module's code and tests in the checkout, as a push reads them
+ * (notice/refs.mjs readReferences), and prints what a conversion's first step lists (build text 2c): every reference in
+ * standard form, every place outside the standard with its rule and the modules it may refer to, the order faults, the
+ * copies, the candidate restated facts, what the conversion needs from a provider first. Writes nothing: the store's uses
+ * rows are written by push, test and merge.
+ */
+export function usesCmd(ctx, moduleId) {
+  if (!MODULE.test(moduleId || '')) fail('name the module');
+  loadReader();
+  const tree = loadTree(ctx.root);
+  if (!tree.byId.has(moduleId)) fail(`no module is named ${moduleId}`);
+  readerNote(ctx, tree);
+  const r = readReferences(tree, moduleId, { read: folderReader(tree.root, tree.cfg) });
+  ctx.log(printedUses({ ...r, takesIn: moduleMeans(tree, moduleId).takesIn }));
+  ctx.log(`read from the code in the checkout; nothing written (push sends the uses rows to the store)`);
+  return 0;
+}
+
 export const commands = {
   listing: (ctx, a) => listingCmd(ctx, a._[0], a),
   check: (ctx, a) => checkCmd(ctx, a._[0], a),
+  uses: (ctx, a) => usesCmd(ctx, a._[0]),
 };
