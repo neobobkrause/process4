@@ -1107,7 +1107,7 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7130,
+      "bytes": 7127,
       "header": {
         "lines": 36,
         "last": "9. The sequence of a process change"
@@ -1305,9 +1305,9 @@
       "path": "process/README.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2333,
+      "bytes": 2606,
       "header": null,
-      "lines": 39,
+      "lines": 44,
       "last_section": "What is not kept here",
       "homes": [
         {
@@ -1346,28 +1346,33 @@
           "key": "process/README.md§requirements register md the requirements register the owner"
         },
         {
-          "subject": "`audit-brief.md` — the brief of the audit of",
+          "subject": "`audit-brief.md` — the brief of the session that",
           "line": 26,
-          "key": "process/README.md§audit brief md the brief of the audit"
+          "key": "process/README.md§audit brief md the brief of the session"
+        },
+        {
+          "subject": "Workers",
+          "line": 28,
+          "key": "process/README.md§workers"
         },
         {
           "subject": "What is not kept here",
-          "line": 28,
+          "line": 33,
           "key": "process/README.md§what is not kept here"
         },
         {
           "subject": "The owner's standing approvals and the list of",
-          "line": 30,
+          "line": 35,
           "key": "process/README.md§the owner s standing approvals and the list"
         },
         {
           "subject": "The design document, the build texts and the",
-          "line": 33,
+          "line": 38,
           "key": "process/README.md§the design document the build texts and the"
         },
         {
           "subject": "The shared-state records that live on GitHub as",
-          "line": 38,
+          "line": 43,
           "key": "process/README.md§the shared state records that live on github"
         }
       ]
@@ -3035,9 +3040,9 @@
       "path": "process/decisions/process-gate.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7882,
+      "bytes": 9347,
       "header": null,
-      "lines": 85,
+      "lines": 98,
       "last_section": null,
       "homes": [
         {
@@ -3790,7 +3795,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6840,
+      "bytes": 6834,
       "header": {
         "lines": 33,
         "last": "Rules"

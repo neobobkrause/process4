@@ -11,9 +11,14 @@ dialog was proved on the real file first (`process/research/gate-build-14dec.md`
 change follows the sequence of design part 6, section 9 (in force from 15 December 2026, pull request 875): it begins
 as informal talk, in which he may be wrong that it is needed; PROCESS describes the change; he agrees informally or
 corrects it; he says the weight informally (the full path, an audit, both or neither), and nothing is built or audited
-before that; the work runs in rounds on a branch, as experiment with proposed changes, each round shown to him, until he
-likes what has passed; PROCESS describes the final plan once more; only then is his line added through the dialog; the
-gate judges that final change and PROCESS merges it. The one decision is his line, which names the exact final commit
+before that, though he may ask for an audit of the proposal at any time; the work runs on a branch, as experiment with
+proposed changes, until he says the change is ready; where he chose the audit, the final audit runs then, once; PROCESS
+gives him the full, clear explanation; on his yes his line is added through the dialog, the only dialog he sees for that
+change; where he allows it the gate judges and PROCESS merges, with no further audit or dialog. An audit is one pass by
+a session that did not build the change and that fixes what it finds, committing nothing until the pass ends; what it
+cannot settle goes to PROCESS, and to him only what is his; its fixes obey the eight rules and are held to all it audits
+for (`process/audit-brief.md`). The hand-work around the dialog is the tool's (`approve`, `approve --land`; `branch`
+leaves the checkout on the branch it made), from 15 December 2026 (`process/research/finishing-a-change-15dec.md`). The one decision is his line, which names the exact final commit
 (the "note" form of pull requests 872 and 875 is no longer read). A departure the audit finds is closed only by
 removing it, or, where he wants it, by correcting the description (`process/research/gate-line-last-15dec.md`).
 
@@ -83,3 +88,11 @@ On section 9, shown to him in full: "Yes, section 9 reads right". On the work of
 On opening a pull request and adding a proposed line before his approval:
 "I'm not sure what this small point is all about. A pull can be discarded as easily as it can be merged. So opening a pull and adding a proposed line - that can only really be added with my approval is not making a change without my approval."
 His line for pull request 875 is in `process/approved-changes.md`.
+
+On how a change is finished, 15 December 2026, in PROCESS #96's session, unmarked (his whole words in
+`process/research/finishing-a-change-15dec.md`), after seven audit rounds of pull request 880 and three dialogs for its
+one line: "There's absolutely no reason I can see why multiple rounds are necessary."; "the audit session is the one that
+has sufficient context to identify, study, and fix issues."; "an audit is an audit, even if that includes fixes."; "If I
+say yes, then at that point I'm presented with the only approval dialog I'll see related to that process change."; "if I
+allow in that dialog, then the change is made to the process without any further audit." On the weight of this change:
+"Yes, no full path, no audit". On the tool's part: "Yes, that's the fix, and it joins that change".

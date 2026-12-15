@@ -23,14 +23,14 @@ What follows from them:
 
 ## 9. The sequence of a process change
 
-- A possible change begins as an informal conversation between the owner and PROCESS that helps him understand it. He may be wrong that it is needed. Nothing said there is a decision, and the change can be dropped. How heavy to make it is something he also says informally; it needs no "Decision:" mark.
-- Once a change is worth pursuing, it follows this sequence:
-  1. PROCESS clearly describes the change as it understands it at that point. That is how the process starts.
-  2. He agrees informally to the description, or corrects it.
-  3. He says the weight: the full path (a design shown to him before it is built), an audit, both or neither. Nothing of the change is built or audited before he has agreed and said it.
-  4. The work runs through what he chose, in as many rounds as needed. PROCESS shows him each round's result, until he likes what has passed. This work is experiment with proposed changes, on a branch: nothing of Process4 is changed by it.
-  5. PROCESS clearly describes the final plan once more.
-  6. When he agrees, PROCESS adds the proposed line to `process/approved-changes.md`, and Claude Code's dialog shows that edit to him.
-  7. If he allows it, the gate judges that final change and PROCESS merges it.
-- The one decision is his line; everything before it is conversation in PROCESS's session, with no entry on his standing page. The line names the exact final commit, so nothing can change after it without a new line.
-- A departure the audit finds is closed only by removing it from the change. Where it is something he wants, the description is corrected, and it is then no departure.
+- A possible change begins as informal talk between the owner and PROCESS that helps him understand it. He may be wrong that it is needed; nothing said there is a decision. Its weight (how much help he wants developing it and confirming it meets the rules) he also says informally, with no mark.
+- Once a change is worth pursuing:
+  1. PROCESS clearly describes the change as it understands it.
+  2. He agrees informally, or corrects it.
+  3. He says the weight: the full path (a design shown to him before it is built), an audit, both or neither. Nothing is built or audited before that. He may ask for an audit of the proposal at any time.
+  4. The work runs on a branch, as experiment: nothing of Process4 is changed by it. PROCESS shows him results until he says the change is ready.
+  5. Where he chose the audit, the final audit runs then, once.
+  6. PROCESS gives him the full, clear explanation of the final change. On his yes it adds the line to `process/approved-changes.md`: the only dialog he sees for that change.
+  7. Where he allows it, the gate judges and PROCESS merges, with no further audit or dialog.
+- The one decision is his line, which names the exact final commit; all before it is conversation, with no entry on his standing page.
+- An audit is one pass by a session that did not build the change, and it fixes what it finds, committing nothing until the pass ends (one commit, one record). What it cannot settle goes to PROCESS, and to him only what is his. Its fixes obey section 7's rules and are held to all it audits for. A departure he wants is none once the description is corrected.
