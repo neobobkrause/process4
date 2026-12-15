@@ -27,7 +27,7 @@ What follows from them:
 - Once a change is worth pursuing, it follows this sequence:
   1. PROCESS clearly describes the change as it understands it at that point. That is how the process starts.
   2. He agrees informally to the description, or corrects it.
-  3. He says the weight: the full path (a design shown to him before it is built), an audit, both or neither. Nothing of the change is built or audited before he has agreed and said it.
+  3. He says the weight: the full path (a design shown to him before it is built), an audit, both or neither. Nothing of the change is built or audited before he has agreed and said it. Until his approvals name this sequence, a change to the design, the build texts or the starting texts also needs his marked word before those files are touched.
   4. The work runs through what he chose, in as many rounds as needed. PROCESS shows him each round's result, until he likes what has passed.
   5. PROCESS clearly describes the final plan once more.
   6. When he agrees, PROCESS adds the proposed line to `process/approved-changes.md`, and Claude Code's dialog shows that edit to him.

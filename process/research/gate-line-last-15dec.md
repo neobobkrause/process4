@@ -46,7 +46,8 @@ developed using a process that I choose, and the change is exactly what I've agr
 the flexibility and safeguards are preserved."
 
 On the second round's result, with section 9 shown to him in full and the sentence that the informal steps are
-conversation in PROCESS's session proposed: "Yes, section 9 reads right".
+conversation in PROCESS's session proposed, and after he had been told in the same message that his approvals forbid
+what the sequence does and shown the draft wording for them: "Yes, section 9 reads right".
 
 ## The change, as it now stands
 
@@ -85,7 +86,8 @@ The sequence is stated once, in a new section of the design (part 6, section 9);
 
 - `design/06d-changing-the-process.md`: a new section, "9. The sequence of a process change" (the informal start, the
   seven steps, the one decision, the line naming the final commit, that everything before the line is conversation in PROCESS's session with no
-  entry on his standing page, how a departure is closed). In section 7, two sentences change: rule 7's "his line decides whether" becomes
+  entry on his standing page, that until his approvals name the sequence a change to the design, the build texts or the
+  starting texts also needs his marked word before those files are touched, how a departure is closed). In section 7, two sentences change: rule 7's "his line decides whether" becomes
   "he chooses whether"; the sentence on when his line comes is replaced by a pointer, "It comes last, in the sequence of
   section 9." Section 7 shrinks. The length header is rewritten by the tool.
 - `design/00-index.md`: in section 4's table, the row for `06d` lists sections 7 and 9, its subject "Changes; their
@@ -94,11 +96,14 @@ The sequence is stated once, in a new section of the design (part 6, section 9);
   lines are written by hand, not by the tool. To keep each top from growing and from repeating another's eight-word run:
   in `06-` "Part 6's other sections" becomes "Its other sections" and the title loses its comma before "and changing the
   process"; in `06b-` "Part 6's other sections" becomes "Its other sections"; in `06c-` the title "Part 6 (continued):
-  the tool" becomes "Part 6: the tool"; in `06e-` "1, 3, 4 and 6" becomes "1, 3, 4, 6".
+  the tool" becomes "Part 6: the tool"; in `06e-` "1, 3, 4 and 6" becomes "1, 3, 4, 6". In `06b-`, section 2, the list of forbidden commands is changed "only as a
+  process change on his line (section 9)", where it said "on the owner's marked decision".
 - `starting_texts/process.md`: rule 3 points to the sequence instead of repeating it, keeping what PROCESS must do (record
   research first; nothing built or audited until he has agreed informally and said the weight; his line last, only by
-  his approval in the dialog, his decision; merge only where the required run finds it); the reading instruction names
-  section 9 with section 7. The file shrinks (6,843 to 6,839 bytes; ten rules).
+  his approval in the dialog, his decision; merge only where the required run finds it), and says that talk needs no
+  entry on his page; the reading instruction names section 9 with section 7. To make room, "finds that line" becomes
+  "finds it" and "the governing-document map (`p4 doc home`)" becomes "`p4 doc home`". The file does not grow (6,843
+  to 6,841 bytes; ten rules).
 - `process/audit-brief.md`: its first sentence says the audit runs where he chose it, before his line; the worker is
   given the description he agreed to informally, as last corrected; a departure is closed only where the change no longer
   holds it, and one he wants is met by correcting the description.
@@ -111,7 +116,8 @@ No governed home grows; the new section is a new home, which the discipline gate
 ## What is not in this pull request
 
 - The opening section of `process/approved-changes.md`, which defines the form of a line, must say the new form. That
-  file is changed only by an edit he approves in the dialog, in a pull request of its own, after this one merges.
+  file's opening is not PROCESS's to correct as his approvals stand (they let it only create the file and add a line),
+  so the correction waits until they allow it; the wording is drafted for him separately.
 - The decision record's entry, which PROCESS writes.
 - His approvals (`CLAUDE.md`), which only he merges. They forbid changing the design, the build texts or the starting
   texts "except to carry out a change I chose by my marked decision at PROCESS", and let PROCESS create the file of
@@ -145,7 +151,7 @@ form. So this change's own line, added last as the new sequence says, names this
    the code, none added beyond what the changed code needs.
 4. Nothing is measured.
 5. No failure is handled.
-6. Size: no cost at run time; the check does less. The design gains one section (1,552 bytes); every other governed home
+6. Size: no cost at run time; the check does less. The design gains one section (1,722 bytes); every other governed home
    is no longer than before.
 7. It adds nothing to the gate but his sequence, at his word; it removes the "note" form; rule 7 now says he chooses the
    weight.

@@ -1049,7 +1049,7 @@
       "path": "design/06b-the-approvals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3353,
+      "bytes": 3346,
       "header": {
         "lines": 19,
         "last": "2. The owner's standing approvals"
@@ -1087,7 +1087,7 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7036,
+      "bytes": 7197,
       "header": {
         "lines": 36,
         "last": "9. The sequence of a process change"
@@ -3746,7 +3746,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6839,
+      "bytes": 6841,
       "header": {
         "lines": 33,
         "last": "Rules"
