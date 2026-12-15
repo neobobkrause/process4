@@ -21,6 +21,7 @@ import { storeFor, storeOf } from '../store.mjs';
 import { HANDOVER_MAX, checkKey, laneRefusal, parseRecordFile } from '../state.mjs';
 import { fail } from '../util.mjs';
 import { scopeRequirements } from './controls.mjs';
+import { filledAt } from './jobcommon.mjs';
 
 // ---- the version each record was read at, on this machine ----
 
@@ -173,6 +174,7 @@ function writeStop(ctx, st, data) {
 // in-scope requirements read from the shared code; controls.mjs scopeRequirements).
 function writeRound(ctx, st, data) {
   const s = st.get('/settings');
+  filledAt(st, s);
   const number = data?.round ?? data?.number ?? s.round.number;
   const walks = Array.isArray(data?.walks) ? data.walks : s.round.walks;
   st.post('/round', { tranche: data?.tranche ?? s.round.tranche, number: number == null ? null : Number(number), walks });

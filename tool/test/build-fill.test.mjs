@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fill, oldRecords } from '../lib/build/fill.mjs';
+import { planSetCmd, roundOpenCmd, scopeWidenCmd } from '../lib/build/controls.mjs';
+import { stateWrite } from '../lib/build/records.mjs';
 import { git } from '../lib/util.mjs';
 import { block } from '../lib/github.mjs';
 import { REQS, branchWith, mergeOnOrigin, openPR, stopStore, world } from './build-merge-world.test.mjs';
@@ -167,4 +169,33 @@ test('audit 32, design section 6 (the fill carries the open jobs, read from GitH
 test('audit 31 (one input form): the records are read from the present tool\'s state read printout alone', () => {
   // a JSON file of the records is no form step 1 writes: nothing is read from it
   assert.deepEqual(oldRecords('{ "stop": { "data": { "stopped": false }, "words": "" } }'), {});
+});
+
+test('process/decisions/build-plan-redesign.md point 7 ("the system does not run on a store not yet filled"), R37, design section 6 step 3: before the fill, round open (with and without --tranche), scope widen, state write round and plan set refuse, saying the fill comes first, with nothing written to the store or opened on GitHub; records, the stop and sessions stay writable; the fill then succeeds, and no round row written before it can make it fail', async () => {
+  const w = await world({ fill: false });
+  const dir = mkdtempSync(join(tmpdir(), 'p4-unfilled-'));
+  const f = (name, text) => { const p = join(dir, name); writeFileSync(p, text); return p; };
+  const FIRST = /the store's rows describe no commit yet: the fill comes first \(p4 fill\)/;
+  assert.throws(() => roundOpenCmd(w.ctx, { tranche: 't1' }), FIRST);
+  assert.throws(() => roundOpenCmd(w.ctx, {}), FIRST);
+  assert.throws(() => scopeWidenCmd(w.ctx, { modules: 'orders' }), FIRST);
+  assert.throws(() => stateWrite(w.ctx, 'round', { from: f('round.json', JSON.stringify({ tranche: 't1', round: 1 })) }), FIRST);
+  assert.throws(() => planSetCmd(w.ctx, { from: f('plan.json', JSON.stringify([{ name: 'convert', kind: 'conversions-only', notices: 'none' }])) }), FIRST);
+  assert.equal(w.gh.s.prs.length, 0, 'nothing opened on GitHub');
+  const s0 = w.st.get('/settings');
+  assert.deepEqual([s0.commit, s0.round.tranche, s0.purposes], [null, null, []], 'nothing written to the store');
+  // the store's own routes refuse the same way
+  for (const [route, body] of [['/round', { tranche: 't1', number: 1, walks: [] }], ['/scope', { scope: null, requirements: [] }], ['/purposes', { purposes: [{ name: 'convert', kind: 'conversions-only', notices: false }] }], ['/purposes/advance', { leaves: 0 }]]) {
+    assert.throws(() => w.st.post(route, body), (e) => e.status === 409 && FIRST.test(e.message), route);
+  }
+  // what ROOT needs before the fill stays writable: records, the stop, sessions
+  assert.equal(stateWrite(w.ctx, 'roles', { from: f('roles.json', JSON.stringify({ root: 'session-root', arch: 'session-arch' })) }), 0);
+  assert.equal(stateWrite(w.ctx, 'stop', { from: f('stop.json', JSON.stringify({ stopped: true, words: 'Instruction: stop for the fill' })) }), 0);
+  assert.equal(w.st.post('/session', { id: 'session-arch', role: 'arch' }).id, 'session-arch');
+  // the fill then succeeds, and the round, purposes and stop are its own
+  const got = w.st.post('/fill', { commit: w.c0, modules: [{ name: 'dates', place: 0, converted: true }], round: { tranche: 't1', number: 1 }, stop: { stopped: false } });
+  assert.equal(got.filled, w.c0);
+  assert.equal(w.st.get('/settings').round.tranche, 't1');
+  assert.equal(w.st.get('/records', { key: 'roles' }).seq, 1, 'the record written before the fill is kept');
+  assert.equal(w.st.post('/round', { tranche: 't1', number: 2, walks: [] }).number, 2, 'after the fill the round is writable');
 });

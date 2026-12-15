@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { loadModules, needConfig, notYetMet, readAt, requirementsFile } from '../config.mjs';
 import { store, storeFor } from '../store.mjs';
 import { fail, git } from '../util.mjs';
-import { inScope, scopeHolds } from './jobcommon.mjs';
+import { filledAt, inScope, scopeHolds } from './jobcommon.mjs';
 import { recordUnrecorded } from './merge.mjs';
 import { trancheOpen } from './tranche.mjs';
 
@@ -125,6 +125,7 @@ export function scopeWidenCmd(ctx, a) {
   if (!named.length) fail('say --modules <module>[,<module> R<n>]: what the scope now takes in');
   const st = storeFor(ctx);
   const s = st.get('/settings');
+  filledAt(st, s);
   const holds = scopeHolds(s.round.scope, s.round.tranche);
   if (!holds) { ctx.log('no scope is recorded for this tranche: every requirement is in it already'); return 0; }
   const scope = { tranche: s.round.tranche, holds: [...new Set([...holds, ...named])] };
@@ -145,6 +146,7 @@ export function roundOpenCmd(ctx, a = {}) {
   if (a.tranche !== undefined) return trancheOpen(ctx, a);
   const st = storeFor(ctx);
   const s = st.get('/settings');
+  filledAt(st, s);
   const tranche = s.round.tranche;
   if (!tranche) fail('no tranche: name it with --tranche <name> to open its first round');
   if (s.scheduled?.at === 'round') {

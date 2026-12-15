@@ -198,6 +198,11 @@ export const isWholeRow = (r) => r.provider === '' && r.item === '' && r.part ==
 /** The words of a job's block as the store holds it: its block on a provider, and its module's third failed run; null where neither. */
 export const THIRD_FAIL_WORDS = "its module's third failed run: a design question for ARCH; it ends with question settle, with the merge of the module's job, or where a run recorded as a provider's takes the count under three";
 export const blockWords = (j) => [j?.block?.words, j?.question ? THIRD_FAIL_WORDS : null].filter(Boolean).join('; ') || null;
+/**
+ * The commit the store's rows describe, or a refusal where the fill has not set it: the system does not run on a store not yet
+ * filled (process/decisions/build-plan-redesign.md point 7). `s`: GET /settings where already read.
+ */
+export const filledAt = (st, s = st.get('/settings')) => s.commit || fail('the store\'s rows describe no commit yet: the fill comes first (p4 fill)');
 export const rowKey = ({ provider, item, part, count }) => ({ provider, item, part, count });
 /** Whether a job's run (`{ rows }`, the notice rows it covered) covered notice row `r` at its count. */
 export const covers = (run, r) => (run?.rows ?? []).some((x) => x.provider === r.provider && x.item === r.item && x.part === r.part && x.count === r.count);

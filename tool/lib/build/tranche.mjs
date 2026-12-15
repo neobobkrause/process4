@@ -15,7 +15,7 @@ import { isCopiesPath } from '../usesfile.mjs';
 import { fail, git, underPath } from '../util.mjs';
 import { writeVerdict } from './verdict.mjs';
 import { storeFor } from '../store.mjs';
-import { holds, pushPace, rowChanges, tipOf } from './jobcommon.mjs';
+import { filledAt, holds, pushPace, rowChanges, tipOf } from './jobcommon.mjs';
 
 // ---- a tranche opens ----
 
@@ -39,6 +39,8 @@ export function trancheOpen(ctx, a = {}) {
   if (!tranche || tranche === 'main') fail(`${CONFIG_FILE} names no tranche branch apart from main`);
   const st = storeFor(ctx);
   const s = st.get('/settings');
+  // nothing is written to the store or opened on GitHub before the fill (process/decisions/build-plan-redesign.md point 7)
+  filledAt(st, s);
   if (s.stop?.stopped) fail(`the owner's stop stands${s.stop.words ? `: "${s.stop.words}"` : ''}; no tranche is opened while it does`);
   const r = st.post('/round', { tranche: name, number: 1, walks: [] });
   ctx.log(r.already ? `${name} round 1 is open already` : `opened ${name} round 1`);
@@ -184,7 +186,7 @@ export function drop(ctx, a) {
 export function rowsReread(ctx) {
   const cfg = needConfig(ctx.root);
   const st = storeFor(ctx);
-  const at = st.get('/settings').commit || fail('the store\'s rows describe no commit yet: the fill comes first');
+  const at = filledAt(st);
   tipOf(ctx, cfg.tranche_branch);
   if (git(['cat-file', '-e', `${at}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) tipOf(ctx, 'main');
   ctx.log(`reading every module's rows at ${at.slice(0, 10)}`);

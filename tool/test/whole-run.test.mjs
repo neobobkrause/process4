@@ -1503,6 +1503,10 @@ test('round 2, item 75 (design/04 l.41): the third failed run\'s block is the jo
 });
 
 test('round 2 (R9; build text 5 §3): after the tranche\'s merge into main deletes the merge rows, the ended module-first note does not come back: the order stands', () => {
+  // the tranche moved on since its pull request into main was marked ready: GitHub's required check reads the verdict for the
+  // present head (R14), so ARCH runs ready again there, then merges (audit round 4, jobs new 7)
+  refused(arch('merge', String(w.intoMain)), new RegExp(`GitHub did not merge pull request ${w.intoMain}: .*Required status check "module-tests" is failing.*: GitHub's required check has not passed at the head [0-9a-f]{10}, which needs its own verdict: p4 ready ${w.intoMain} at the present head comes first, then merge`));
+  ok(arch('ready', String(w.intoMain)), /no tests needed: the tranche's own pull request into main/);
   ok(arch('merge', String(w.intoMain)), /tranche: merge \d+/);
   assert.deepEqual(mergeRows(), []);
   ok(arch('flaw', '--module', 'dates', '--words', 'a day reads its week'));

@@ -82,6 +82,21 @@ test('no record of another name is written', () => {
   assert.throws(() => stateWrite(ctx, 'ledger', { _: [], from: 'x' }), /no record is named ledger/);
 });
 
+test('audit N34: Process4\'s own repository writes and reads only its own records (handover-process, lanes, changes) and the lanes\' handovers; a product\'s record is refused, saying so, and nothing is written', () => {
+  const root = makeRepo(productFiles());
+  const gh = fakeGitHub();
+  const { ctx } = ctxFor(root, gh);
+  stateWrite(ctx, undefined, { _: [], create: true });
+  const before = gh.s.comments.length;
+  for (const key of ['roles', 'wakes', 'stop', 'standing-notes', 'round', 'handover-arch', 'handover-root']) {
+    assert.throws(() => stateWrite(ctx, key, { _: [], from: file(root, 'p.json', '{}') }), new RegExp(`${key} is a product's record: Process4's own repository keeps only handover-process, lanes, changes and the lanes' handovers`));
+    assert.throws(() => stateRead(ctx, [key], { _: [] }), /is a product's record/);
+  }
+  assert.equal(gh.s.comments.length, before, 'nothing written');
+  assert.equal(stateWrite(ctx, 'handover-lane-ux', { _: [], from: file(root, 'h.txt', '{"lane":"ux"}\n\nThe lane goes on.') }), 0);
+  assert.equal(stateRead(ctx, ['handover-lane-ux', 'lanes', 'changes', 'handover-process'], { _: [] }), 0);
+});
+
 test('a second live session for a lane is refused', () => {
   const live = { lanes: [{ name: 'ux', session: 's1', live: true }] };
   assert.equal(laneRefusal(live, { lanes: [{ name: 'ux', session: 's1', live: true }] }), null);

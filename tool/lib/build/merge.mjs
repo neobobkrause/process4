@@ -18,7 +18,7 @@ import { storeFor } from '../store.mjs';
 import { modulesChanged, readMerge } from '../mergeread.mjs';
 import { DROP } from '../scope.mjs';
 import { Fail, fail, git } from '../util.mjs';
-import { has, heldRows, holds, inScope, moduleOfBranch, rowChanges, scopeHolds, tipOf } from './jobcommon.mjs';
+import { filledAt, has, heldRows, holds, inScope, moduleOfBranch, rowChanges, scopeHolds, tipOf } from './jobcommon.mjs';
 
 // ---- one merge's request ----
 
@@ -117,8 +117,7 @@ export function recordMerges(ctx, st, { branch, until = null, kinds = new Map(),
   const end = until ?? tip;
   if (!has(ctx, end)) fail(`${end} is not on ${branch}`);
   const settings = st.get('/settings');
-  let at = settings.commit;
-  if (!at) fail('the store\'s rows describe no commit yet: the fill comes first (p4 fill)');
+  let at = filledAt(st, settings);
   const round = settings.round ?? null;
   for (;;) {
     if (!has(ctx, at)) { tipOf(ctx, 'main'); }
@@ -335,7 +334,16 @@ export function merge(ctx, n, { meanings = [] } = {}) {
     }
     // GitHub's "Base branch was modified" where another merge landed in the same moment: asked once more (as today)
     if (refused && /base branch was modified/i.test(refused)) { ctx.log('GitHub says the base branch was modified by another merge: asking once more'); ctx.wait(5000); ask(); }
-    if (refused) fail(`GitHub did not merge pull request ${n}: ${refused}`);
+    if (refused) {
+      // GitHub's own words say why, where they name its required check or a draft (requirement 14: the check reads the verdict
+      // written for the head); no check run is read
+      const job = moduleOfBranch(pr.head?.ref ?? '');
+      const first = job ? `p4 test ${n} in the job's session (or p4 ready ${n}, where no tests are needed)` : `p4 ready ${n}`;
+      const why = /required status check .* is (failing|expected)/i.test(refused)
+        ? `: GitHub's required check has not passed at the head ${pr.head.sha.slice(0, 10)}, which needs its own verdict: ${first} at the present head comes first, then merge`
+        : /still a draft/i.test(refused) ? `: it is a draft: ${first} at the present head comes first, then merge` : '';
+      fail(`GitHub did not merge pull request ${n}: ${refused}${why}`);
+    }
     ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
     pr.merge_commit_sha = r.sha;
   } else ctx.log(`pull request ${n} is merged already (${pr.merge_commit_sha ?? 'its merge commit not given'}); its merge is recorded`);

@@ -11,6 +11,15 @@ export const mark = (key) => `process4-record: ${key}`;
 export const PROCESS_RECORDS = ['handover-process', 'lanes', 'changes'];
 const KEY = /^(roles|lanes|wakes|stop|standing-notes|round|changes|handover-(root|watcher|arch|coordinator|process|lane-[a-z0-9-]+))$/;
 export const checkKey = (key) => (KEY.test(key || '') ? key : fail(`no record is named ${key}`));
+/**
+ * A record of Process4's own repository: its three records (PROCESS_RECORDS) and the lanes' handovers (handover-lane-<name>),
+ * as its lanes write them; a product's record name is refused, saying so (audit N34).
+ */
+export const checkProcessKey = (key) => {
+  checkKey(key);
+  if (PROCESS_RECORDS.includes(key) || /^handover-lane-[a-z0-9-]+$/.test(key)) return key;
+  return fail(`${key} is a product's record: Process4's own repository keeps only ${PROCESS_RECORDS.join(', ')} and the lanes' handovers (handover-lane-<name>)`);
+};
 
 const keyOf = (body) => body?.split('\n')[0].match(/^<!-- process4-record: ([a-z0-9-]+) -->$/)?.[1] || null;
 // A record too large for one comment goes on in further comments, each marked with its part (build text 5, section 1).

@@ -2,14 +2,14 @@
 // Its records are handover-process, lanes and changes (state.mjs PROCESS_RECORDS); it has no store (the store and notice
 // design of 14 December 2026, section 5).
 import { existsSync, readFileSync } from 'node:fs';
-import { HANDOVER_MAX, PROCESS_RECORDS, checkKey, create, laneRefusal, parseRecordFile, readRecords, writeRecord } from '../state.mjs';
+import { HANDOVER_MAX, PROCESS_RECORDS, checkProcessKey, create, laneRefusal, parseRecordFile, readRecords, writeRecord } from '../state.mjs';
 import { fail } from '../util.mjs';
 
 /** state read [<record> ...] [--repository <owner/name>]: prints the records named, or all, of this repository or the one named. */
 export function stateRead(ctx, keys, a = {}) {
   const slug = typeof a.repository === 'string' ? a.repository.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') : ctx.slug;
   const named = (Array.isArray(keys) ? keys : [keys]).filter(Boolean);
-  for (const k of named) checkKey(k);
+  for (const k of named) checkProcessKey(k);
   const { issue, records } = readRecords(ctx.gh, slug);
   ctx.log(`issue ${issue.number} of ${slug}`);
   for (const k of named.length ? named : Object.keys(records)) {
@@ -27,7 +27,7 @@ export function stateWrite(ctx, key, a = {}) {
     ({ issue, records } = create(ctx.gh, ctx.slug, PROCESS_RECORDS, ctx.log));
     if (!key) { ctx.log(`records made in issue ${issue.number}`); return 0; }
   }
-  checkKey(key);
+  checkProcessKey(key);
   if (typeof a.from !== 'string' || !existsSync(a.from)) fail('say --from <file>');
   const { data, words } = parseRecordFile(readFileSync(a.from, 'utf8'));
   if (key.startsWith('handover-')) {

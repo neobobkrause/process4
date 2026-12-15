@@ -7,7 +7,7 @@ import { getSetting, setSetting, refuse } from './schema.mjs';
 import { checkModule, ifacePut, usesPut } from './uses.mjs';
 import { fullRound } from './merge.mjs';
 import { purposeNow } from './state.mjs';
-import { setPurposes, walkRecord } from './writes.mjs';
+import { putPurposes, walkRecord } from './writes.mjs';
 
 const notEmpty = (q) => getSetting(q, 'commit', null) != null || q('SELECT 1 AS x FROM modules LIMIT 1').length > 0;
 
@@ -59,7 +59,7 @@ export function fill(q, b) {
   setSetting(q, 'merges', count);
   // the purposes, with the one entered current; then the commit, which ends the fill
   if (b.purposes) {
-    setPurposes(q, { purposes: b.purposes });
+    putPurposes(q, { purposes: b.purposes });
     q('UPDATE purposes SET current = 0');
     if (b.current != null) q('UPDATE purposes SET current = 1 WHERE place = ?', b.current);
   }

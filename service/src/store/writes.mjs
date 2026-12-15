@@ -326,6 +326,15 @@ export function settleQuestion(q, b) {
 
 // ---- purposes, stop, slots, round, scope ----
 
+/**
+ * The system does not run on a store not yet filled (process/decisions/build-plan-redesign.md point 7): the round, the scope
+ * and the purposes are refused until the fill has set the commit the rows describe; the fill enters them itself (design
+ * section 6, step 3). The records, the stop, the slots and the sessions stay writable before it.
+ */
+export function filledFirst(q) {
+  if (getSetting(q, 'commit', null) == null) refuse('the store\'s rows describe no commit yet: the fill comes first (p4 fill)', 409, { unfilled: true });
+}
+
 function purposeRows(list) {
   if (!Array.isArray(list)) refuse('purposes: [{ name, kind, focus, condition, notices }]');
   return list.map((p, place) => {
@@ -336,8 +345,17 @@ function purposeRows(list) {
 // Where the current purpose now sends notices after one that sent none, the full round begins: the open jobs it told.
 const afterChange = (q, before) => (!before && purposeNow(q).notices ? fullRound(q) : null);
 
-/** Set the purposes: { purposes: [{ name, kind, focus, condition, notices }] }; the first is current. Repeat: the equal list. */
+/**
+ * Set the purposes: { purposes: [{ name, kind, focus, condition, notices }] }; the first is current. Repeat: the equal list.
+ * Refused on a store not yet filled (filledFirst); the fill sets its purposes with putPurposes.
+ */
 export function setPurposes(q, b) {
+  filledFirst(q);
+  return putPurposes(q, b);
+}
+
+/** The purposes written, as setPurposes, with no check of the fill: the fill's own step (fill.mjs). */
+export function putPurposes(q, b) {
   const rows = purposeRows(b?.purposes);
   const have = q('SELECT place, name, kind, focus, condition, notices FROM purposes ORDER BY place');
   const cur = q('SELECT place FROM purposes WHERE current = 1')[0];
@@ -354,6 +372,7 @@ export function setPurposes(q, b) {
  * default. Repeat: the purpose it names is no longer current.
  */
 export function advance(q, b) {
+  filledFirst(q);
   const cur = q('SELECT place FROM purposes WHERE current = 1')[0];
   if (!cur || cur.place !== b?.leaves) return { already: 'left', current: purposeNow(q) };
   const before = purposeNow(q).notices;
@@ -415,6 +434,7 @@ export function walkRecord(w) {
 
 /** The round: { tranche, number, walks: [walk record] } (scope is set by POST /scope). Repeat: equal value. */
 export function setRound(q, b) {
+  filledFirst(q);
   const tranche = b?.tranche == null ? null : str(b.tranche, 'tranche');
   if (b?.number != null && !Number.isInteger(b.number)) refuse('number: a whole number');
   if (b?.walks != null && !Array.isArray(b.walks)) refuse('walks: [walk record]');
@@ -447,6 +467,7 @@ export function setWalk(q, b) {
  * as it then stands): every requirement row replaced. Repeat: equal value.
  */
 export function setScope(q, b) {
+  filledFirst(q);
   if (!Array.isArray(b?.requirements)) refuse('requirements: [{ module, number }]');
   const rows = [...new Map(b.requirements.map((r) => [`${checkModule(r?.module)}\u0000${String(r.number)}`, { module: r.module, number: String(r.number) }])).values()]
     .sort((x, y) => (x.module < y.module ? -1 : x.module > y.module ? 1 : x.number < y.number ? -1 : x.number > y.number ? 1 : 0));
