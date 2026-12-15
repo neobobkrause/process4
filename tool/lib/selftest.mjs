@@ -24,21 +24,27 @@ export const SHA = /^[0-9a-f]{40}$/;
 const GATE = 'tool-tests';
 const NPM_CI = ['npm', ['ci', '--no-audit', '--no-fund']];
 
-// Each suite, in the order run: the files whose change needs it, and the commands that run it, in its folder. The patterns
-// are the workflow's of 2 Dec. The fast suite installs the tool's one pinned package first, so the lockfile is what passed, and
-// the service's (miniflare), as its tests run the store: none is skipped for a package missing, and a change to the service's
-// package files asks for the fast suite too.
-// The notice proof's closure: tool/lib/notice/, the files it reaches outside it (the reading of a merge, mergeread.mjs; the
-// store's row form, matcher and preflight answer, service/src/store/rows.mjs, told.mjs and uses.mjs, and schema.mjs, which
-// uses.mjs imports), the proof's own test, replay, lookup over rows (told-lookup.mjs) and fixtures, the tool's package files
-// (the pinned type reader), and the workflow. The tool's tests run the store (service/src, service/lib).
+// Each suite, in the order run: every file it loads, whose change needs it, and the commands that run it, in its folder. The
+// patterns are the workflow's of 2 Dec. The fast suite installs the tool's one pinned package first, so the lockfile is what
+// passed, and the service's (miniflare), as its tests run the store: none is skipped for a package missing, and a change to the
+// service's package files asks for the fast suite too.
+// The tool's fast suite loads: tool/ and shims/; the store, which its tests run on workerd (service/src, and
+// service/lib/sync-call.mjs, the tool's store client's child); the service's test helpers its tests import
+// (service/test/store-local.mjs, which starts the store, and small-product.mjs); the starting texts its tests and commands read
+// (tool/test/pace.test.mjs reads each role's: arch, check-session, coordinator, job, lane, process, root, walking-session,
+// watcher); and the workflow.
+// The notice proof's closure, read from its imports: tool/lib/notice/; the files it reaches outside it (the reading of a merge,
+// mergeread.mjs, with usesfile.mjs, config.mjs and util.mjs, and pace.mjs, which util.mjs imports; the store's row form,
+// matcher and preflight answer, service/src/store/rows.mjs, told.mjs and uses.mjs, and schema.mjs, which uses.mjs imports);
+// the proof's own test, replay, lookup over rows (told-lookup.mjs), uses files (usesfiles.mjs) and fixtures; the tool's
+// package files (the pinned type reader); and the workflow.
 export const SUITES = {
   'tool-fast': {
-    when: /^(tool\/|shims\/|service\/(src|lib)\/|service\/package(-lock)?\.json$|starting_texts\/(job|walking-session|check-session)\.md$|\.github\/workflows\/tool-tests\.yml$)/,
+    when: /^(tool\/|shims\/|service\/(src|lib)\/|service\/test\/(store-local|small-product)\.mjs$|service\/package(-lock)?\.json$|starting_texts\/(arch|check-session|coordinator|job|lane|process|root|walking-session|watcher)\.md$|\.github\/workflows\/tool-tests\.yml$)/,
     dir: 'tool', steps: [NPM_CI, ['npm', ['ci', '--no-audit', '--no-fund', '--prefix', '../service']], ['npm', ['run', 'test:fast']]],
   },
   'notice-proof': {
-    when: /^(tool\/lib\/notice\/|tool\/lib\/usesfile\.mjs$|tool\/lib\/mergeread\.mjs$|service\/src\/store\/(rows|told|uses|schema)\.mjs$|tool\/lib\/config\.mjs$|tool\/lib\/util\.mjs$|tool\/package(-lock)?\.json$|tool\/test\/notice-proof\.test\.mjs$|tool\/test\/notice-replay\.mjs$|tool\/test\/told-lookup\.mjs$|tool\/test\/usesfiles\.mjs$|tool\/test\/fixtures\/notice-proof\/|\.github\/workflows\/tool-tests\.yml$)/,
+    when: /^(tool\/lib\/notice\/|tool\/lib\/usesfile\.mjs$|tool\/lib\/mergeread\.mjs$|service\/src\/store\/(rows|told|uses|schema)\.mjs$|tool\/lib\/config\.mjs$|tool\/lib\/util\.mjs$|tool\/lib\/pace\.mjs$|tool\/package(-lock)?\.json$|tool\/test\/notice-proof\.test\.mjs$|tool\/test\/notice-replay\.mjs$|tool\/test\/told-lookup\.mjs$|tool\/test\/usesfiles\.mjs$|tool\/test\/fixtures\/notice-proof\/|\.github\/workflows\/tool-tests\.yml$)/,
     dir: 'tool', steps: [['node', ['--test', 'test/notice-proof.test.mjs']]],
   },
   service: {

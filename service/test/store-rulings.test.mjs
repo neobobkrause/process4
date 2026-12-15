@@ -4,7 +4,7 @@
 // through Miniflare, save where a table's own form is the claim (node:sqlite over the same schema).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startStore } from '../lib/store-local.mjs';
+import { startStore } from './store-local.mjs';
 import { fillSmall, openJob } from './small-product.mjs';
 
 let s;

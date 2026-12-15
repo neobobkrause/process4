@@ -172,7 +172,9 @@ export function onMerged(ctx, { baseRef, branch, head }, fn) {
  * notices are chosen by the caller (takein.mjs).
  */
 export function ownScope(ctx, { baseRef, branch, head }) {
-  if (baseRef === 'main' && branch && branch === loadConfig(ctx.root)?.tranche_branch) return { scope: 'nothing', why: TRANCHE_INTO_MAIN, modules: [] };
+  // the tranche branch as the BASE's process.json names it, as decideScope reads it (scope.mjs), never the pull request's own
+  // head's (process/decisions/job-tests.md point 1: only "the tranche's own pull request into main")
+  if (baseRef === 'main' && branch && branch === loadConfig(ctx.root, tipOf(ctx, baseRef))?.tranche_branch) return { scope: 'nothing', why: TRANCHE_INTO_MAIN, modules: [] };
   return onMerged(ctx, { baseRef, branch, head }, (dir, { base }) => ({ ...decideScope(dir, { base, baseRef, branch, draft: false }), base }));
 }
 
@@ -197,6 +199,8 @@ export const isWholeRow = (r) => r.provider === '' && r.item === '' && r.part ==
 export const THIRD_FAIL_WORDS = "its module's third failed run: a design question for ARCH; question settle ends it";
 export const blockWords = (j) => [j?.block?.words, j?.question ? THIRD_FAIL_WORDS : null].filter(Boolean).join('; ') || null;
 export const rowKey = ({ provider, item, part, count }) => ({ provider, item, part, count });
+/** Whether a job's run (`{ rows }`, the notice rows it covered) covered notice row `r` at its count. */
+export const covers = (run, r) => (run?.rows ?? []).some((x) => x.provider === r.provider && x.item === r.item && x.part === r.part && x.count === r.count);
 
 /**
  * At a restart (a version move), a job's branch takes in its base's newest commit where the base names another process

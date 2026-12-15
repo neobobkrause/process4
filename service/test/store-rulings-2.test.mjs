@@ -4,8 +4,8 @@
 // audit's item. On workerd's SQLite through Miniflare.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startStore } from '../lib/store-local.mjs';
-import { fillSmall } from './small-product.mjs';
+import { startStore } from './store-local.mjs';
+import { fillSmall, openJob } from './small-product.mjs';
 
 let s;
 before(async () => { s = await startStore(); });
@@ -32,7 +32,7 @@ test('audit 2 (round 2), design section 8 ("no refusal beyond the document\'s"):
 test('audit 34 (round 2, close and reopen), R25 ("a told job with nothing to change records that and runs no test, save for ... one whose check failed"): the job\'s own failed run marks the rows it covered "check failed"; the mark stays with the row across a close and a reopen, and the reopened job cannot answer it "nothing to change" nor with a run that needed no tests', async () => {
   const p = await fresh();
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'told' });
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'told' });
   await s.post(p, '/run', { pr: '1', commit: 'h1', pass: false, rows: [row(1)] });
   assert.equal((await job(p, '1')).notices[0].failed, true, 'the rows the failed run covered are marked "check failed"');
   await s.post(p, '/close', { pr: '1' });
@@ -49,7 +49,7 @@ test('audit 34 (round 2, close and reopen), R25 ("a told job with nothing to cha
 test('audit 34 (round 2, told again), design section 3 ("replacing a row for the same part and keeping its \'check failed\'"): the same part told again at a higher count keeps the mark of the job\'s failed run, and cannot be answered "nothing to change"', async () => {
   const p = await fresh();
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'told' });
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'told' });
   await s.post(p, '/run', { pr: '1', commit: 'h1', pass: false, rows: [row(1)] });
   await s.post(p, '/merge', { commit: 'm2', compared: 'm1', kind: 'other', changed: [QUOTE] });
   const told = (await job(p, '1')).notices;
@@ -61,7 +61,7 @@ test('audit 34 (round 2, told again), design section 3 ("replacing a row for the
 test('audit 46 (round 2), design Told ("A whole-module notice, and a notice whose check failed, cannot be answered that way"): a run that needed no tests deletes no whole-module row and no row whose check failed: refused, as nothing to change is', async () => {
   const p = await fresh();
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [{ module: 'b', files: true, items: [] }] });
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'told' });
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'told' });
   assert.match((await refused(() => s.post(p, '/run', { pr: '1', commit: 'h1', pass: true, none: true, rows: [WHOLE(1)] }), 409)).error, /whole-module notice/);
   assert.equal((await job(p, '1')).run, null, 'nothing is recorded');
   // a row whose check failed (a check session's fail)
@@ -118,7 +118,7 @@ test('R9 ("only your word puts one ahead"), build text 5 section 3: the plan rea
   assert.deepEqual((await s.get(p, '/plan')).hand_out, ['a', 'b'], 'with the note gone from the record, the order stands');
 });
 
-test('audit 75 (round 2), design/04 l.41 ("the matter goes to ARCH as a design question"): the third failed run\'s block is the job\'s own state: push --unblocked, a block on a provider and that provider\'s merge neither end nor overwrite it; a third fail while blocked on a provider still records it; only question settle ends it', async () => {
+test('audit 75 (round 2), design/04 l.41 ("the matter goes to ARCH as a design question"): the third failed run\'s block is a state of its own (round 3: it lives with the module\'s count): push --unblocked, a block on a provider and that provider\'s merge neither end nor overwrite it; a third fail while blocked on a provider still records it; only question settle ends it', async () => {
   const p = await fresh();
   await s.post(p, '/scope', reqs('b'));
   await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
@@ -176,7 +176,7 @@ test('process/decisions/write-budget.md ("ARCH sees the pool (p4 pool: used, by 
   assert.deepEqual(pool.by_role, { arch: 1, job: 2 });
 });
 
-test('audit 53, R3 ("frozen until the round ends"), R2, R9 ("only your word puts one ahead"): /job/open refuses a module frozen until the round ends and one with no work the purpose and scope allow, unless the owner\'s module-first note names it', async () => {
+test('audit 53, R3 ("frozen until the round ends"), R2, R9 ("only your word puts one ahead"); round 3 N3, N17: /job/open refuses a module frozen until the round ends and one with no work the purpose and scope allow, and the owner\'s module-first note does not change that: it puts a module first in the plan and nothing more', async () => {
   const p = await fresh();
   await s.post(p, '/scope', reqs('a', 'c'));
   await s.post(p, '/job/open', { pr: '1', module: 'c', kind: 'ordinary' });
@@ -186,6 +186,19 @@ test('audit 53, R3 ("frozen until the round ends"), R2, R9 ("only your word puts
   assert.match((await refused(() => s.post(p, '/job/open', { pr: '3', module: 'd', kind: 'ordinary' }), 409)).error, /no work the current purpose and scope allow/);
   assert.deepEqual((await s.get(p, '/happened')).merges.length, 1, 'nothing more is recorded');
   await s.post(p, '/records', notes([{ kind: 'module-first', module: 'a', words: 'Instruction: a now' }, { kind: 'module-first', module: 'd', words: 'Instruction: d now' }]));
-  assert.equal((await s.post(p, '/job/open', { pr: '2', module: 'a', kind: 'ordinary' })).opened, '2');
-  assert.equal((await s.post(p, '/job/open', { pr: '3', module: 'd', kind: 'ordinary' })).opened, '3');
+  assert.match((await refused(() => s.post(p, '/job/open', { pr: '2', module: 'a', kind: 'ordinary' }), 409)).error, /frozen until the round ends/, 'R3: the note does not pass the freeze');
+  assert.match((await refused(() => s.post(p, '/job/open', { pr: '3', module: 'd', kind: 'ordinary' }), 409)).error, /no work the current purpose and scope allow/, 'R2: nor open a module with no work');
+  assert.deepEqual((await s.get(p, '/plan')).hand_out, [], 'the plan hands out neither');
+});
+
+test('round 3 N4, N18, R25 ("only a failure makes a told job"), design Told ("Where notices are its only work, it is given to a check session"): /job/open refuses a module whose only work is notices no check has failed, and takes it once its check failed', async () => {
+  const p = await fresh();
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
+  assert.equal((await s.get(p, '/module', { name: 'b' })).work_for, 'check');
+  const b = await refused(() => s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'told' }), 409);
+  assert.match(b.error, /given to a check session/);
+  await s.post(p, '/session', { id: 'k', role: 'check' });
+  const t = await s.post(p, '/check/take', { session: 'k' });
+  await s.post(p, '/check/result', { session: 'k', module: 'b', pass: false, rows: t.rows });
+  assert.equal((await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'told' })).opened, '1');
 });

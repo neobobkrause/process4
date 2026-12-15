@@ -1,0 +1,118 @@
+// The store's part of PROCESS's rulings on the third audit of the store build (15 Dec 2026), each test named after the
+// requirement of process/build-management-design.md ("R<n>"), the sentence of the design
+// (process/research/to-the-rule-14dec/design-iteration-3.md) or the design text it encodes, with the audit's finding
+// (round-3-open.txt, N<n>). On workerd's SQLite through Miniflare.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startStore } from './store-local.mjs';
+import { fillSmall } from './small-product.mjs';
+
+let s;
+before(async () => { s = await startStore(); });
+after(() => s.stop());
+
+let n = 0;
+const fresh = async (over = {}, o) => { const p = `w${++n}`; await fillSmall(s, p, over, o); return p; };
+const refused = async (fn, status) => { try { await fn(); } catch (e) { assert.equal(e.status, status, e.message); return e.body; } assert.fail('not refused'); };
+const job = (p, pr) => s.get(p, '/job', { pr });
+const QUOTE = { module: 'a', files: false, items: [{ item: 'quote', parts: [{ part: '', text: 'narrowed' }] }] };
+const reqs = (...mods) => ({ scope: null, requirements: mods.map((module) => ({ module, number: 'R1' })) });
+const fail3 = async (p, pr) => { for (const c of ['h1', 'h2', 'h3']) await s.post(p, '/run', { pr, commit: `${c}-${pr}`, pass: false, rows: [] }); };
+
+test('N2, N24, N50, R7 ("A module\'s third failed run ... becomes a design question for ARCH"; "kept until its job merges or ARCH settles the design question"), design/04 l.41 ("its slot is freed"): the question lives with the module\'s count: a close and a reopen keep it; the reopened job is blocked and uses no slot; the plan hands the module out to none; question settle ends it', async () => {
+  const p = await fresh();
+  await s.post(p, '/scope', reqs('b'));
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await fail3(p, '1');
+  assert.equal((await job(p, '1')).question, true);
+  await s.post(p, '/close', { pr: '1' });
+  const m = await s.get(p, '/module', { name: 'b' });
+  assert.deepEqual([m.fails, m.question, m.state], [3, true, 'blocked'], 'the close keeps the count, and the module waits on ARCH');
+  assert.deepEqual((await s.get(p, '/plan')).hand_out, [], 'the plan does not hand it out');
+  assert.equal((await s.post(p, '/job/open', { pr: '2', module: 'b', kind: 'ordinary' })).opened, '2');
+  assert.equal((await job(p, '2')).question, true, 'the job opened after the close is blocked by the question');
+  let sl = await s.get(p, '/slots');
+  assert.deepEqual([sl.jobs_blocked, sl.running], [1, 0], 'and uses no slot');
+  assert.equal((await s.get(p, '/module', { name: 'b' })).state, 'blocked');
+  const settled = await s.post(p, '/question/settle', { module: 'b' });
+  assert.equal(settled.unblocked, '2');
+  assert.equal((await job(p, '2')).question, false);
+  sl = await s.get(p, '/slots');
+  assert.deepEqual([sl.jobs_blocked, sl.jobs_working], [0, 1]);
+  assert.equal((await s.post(p, '/question/settle', { module: 'b' })).already, 'none');
+});
+
+test('N2, N22, R7 ("A failure that a provider caused is not counted"): a run taken off as a provider\'s that brings the count under three ends the question, and the answer says whether it stands; /unblock answers whether it stands', async () => {
+  const p = await fresh();
+  await s.post(p, '/scope', reqs('b'));
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await fail3(p, '1');
+  const u = await s.post(p, '/unblock', { pr: '1' });
+  assert.deepEqual([u.already, u.question], ['unblocked', true], 'no block on a provider, but the question stands');
+  await s.post(p, '/run', { pr: '1', commit: 'h4', pass: false, rows: [] });
+  const off = await s.post(p, '/run/provider', { pr: '1', commit: 'h4' });
+  assert.deepEqual([off.fails, off.question], [3, true], 'four failed, one taken off: the question stands');
+  assert.equal((await job(p, '1')).question, true);
+  const p2 = await fresh();
+  await s.post(p2, '/scope', reqs('b'));
+  await s.post(p2, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await fail3(p2, '1');
+  const off2 = await s.post(p2, '/run/provider', { pr: '1', commit: 'h3-1' });
+  assert.deepEqual([off2.fails, off2.question], [2, false], 'the count falls under three: the question ends');
+  assert.equal((await job(p2, '1')).question, false);
+  assert.equal((await s.get(p2, '/slots')).jobs_working, 1);
+});
+
+test('N1, N23, design/02 section 4 ("A flaw handed back twice is not placed again; ARCH decides it as a design question"): a flaw handed back twice is no module\'s work: the plan does not hand it out, /job/open refuses it, ARCH owes it as a question', async () => {
+  const p = await fresh();
+  const id = (await s.post(p, '/flaw', { module: 'b', words: 'the total is wrong' })).id;
+  for (const pr of ['1', '2']) {
+    assert.deepEqual((await s.post(p, '/job/open', { pr, module: 'b', kind: 'ordinary' })).work.flaws, [id]);
+    await s.post(p, '/close', { pr });
+  }
+  const m = await s.get(p, '/module', { name: 'b' });
+  assert.deepEqual([m.flaws[0].handed, m.work_for, m.state, m.question], [2, null, 'blocked', true]);
+  assert.ok(!(await s.get(p, '/plan')).waiting.some((w) => w.module === 'b'), 'not placed again');
+  assert.match((await refused(() => s.post(p, '/job/open', { pr: '3', module: 'b', kind: 'ordinary' }), 409)).error, /no work/);
+  assert.deepEqual((await s.get(p, '/owed')).questions, [{ module: 'b', fails: 0, flaws: [id] }]);
+});
+
+test('N5, design Told ("Its notice rows put it in the plan at its place in the order"; only the other work is "that the current purpose allows"): under a purpose that sends notices, notice rows are work whatever its focus', async () => {
+  const p = await fresh();
+  await s.post(p, '/purposes', { purposes: [{ name: 'a only', kind: 'ordinary', focus: { modules: ['a'], work: ['requirement'] }, notices: true }] });
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
+  const b = await s.get(p, '/module', { name: 'b' });
+  assert.deepEqual([b.work_for, b.state], ['check', 'waiting'], 'b is outside the focus, yet its notice is work');
+  assert.deepEqual((await s.get(p, '/plan')).check, ['b']);
+  await s.post(p, '/session', { id: 'k', role: 'check' });
+  assert.equal((await s.post(p, '/check/take', { session: 'k' })).module, 'b');
+});
+
+test('N6, design section 3 step 2 ("its whole-module row is replaced at the new count"), section 2 (a notice row has "one line saying what changed"): a whole-module notice told again takes the new merge\'s line', async () => {
+  const p = await fresh();
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [{ module: 'b', files: true, items: [] }] });
+  const [w1] = (await s.get(p, '/module', { name: 'b' })).notices;
+  assert.match(w1.what, /at m1/);
+  await s.post(p, '/merge', { commit: 'm2', compared: 'm1', kind: 'other', changed: [QUOTE] });
+  const ns = (await s.get(p, '/module', { name: 'b' })).notices;
+  assert.equal(ns.length, 1, 'still the one whole-module row');
+  assert.deepEqual([ns[0].provider, ns[0].count], ['', 2]);
+  assert.notEqual(ns[0].what, w1.what, 'its line is the new merge\'s');
+  assert.doesNotMatch(ns[0].what, /at m1/);
+});
+
+test('N19, R25 ("its earlier pass no longer counts"), design section 4 (a run is a repeat where "the job\'s last run holds that commit"): a run at the same commit naming a row the last pass did not cover is a new run; one naming only covered rows, or after a fail, is a repeat', async () => {
+  const p = await fresh();
+  await s.post(p, '/scope', reqs('b'));
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  assert.equal((await s.post(p, '/run', { pr: '1', commit: 'h1', pass: true, rows: [] })).result, 'pass');
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
+  const row = { provider: 'a', item: 'quote', part: '', count: 1 };
+  const again = await s.post(p, '/run', { pr: '1', commit: 'h1', pass: true, rows: [row] });
+  assert.deepEqual([again.already, again.deleted], [undefined, 1], 'a new run: it covers the new row');
+  assert.deepEqual((await job(p, '1')).run.rows, [row]);
+  assert.equal((await s.post(p, '/run', { pr: '1', commit: 'h1', pass: true, rows: [row] })).already, 'recorded', 'the same message again is a repeat');
+  await s.post(p, '/run', { pr: '1', commit: 'h2', pass: false, rows: [] });
+  await s.post(p, '/merge', { commit: 'm2', compared: 'm1', kind: 'other', changed: [QUOTE] });
+  assert.equal((await s.post(p, '/run', { pr: '1', commit: 'h2', pass: true, rows: [{ ...row, count: 2 }] })).already, 'recorded', 'a fail at that commit is never run over');
+});

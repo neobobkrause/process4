@@ -23,14 +23,13 @@ export const TABLES = [
   'CREATE TABLE IF NOT EXISTS interface (module TEXT NOT NULL, line TEXT NOT NULL, item TEXT NOT NULL, part TEXT NOT NULL, data TEXT, PRIMARY KEY (module, line, item, part)) WITHOUT ROWID',
 
   // jobs: an open job. work: the work handed out { requirements, flaws, notices, corrections? (a conversion's own, ARCH's
-  // words) }; block and cause (the modules still to merge before the block ends, a JSON list); question: 1 where the job is
-  // blocked by its module's third failed run, a design question for ARCH, a state of its own that a block on a provider and its
-  // end neither end nor overwrite; ARCH's question settle ends it (design/04 l.41), as does the run recorded as a provider's
-  // where the count then falls below three; declared: { meanings, same }; its last run: run_commit, run_result
+  // words) }; block and cause (the modules still to merge before the block ends, a JSON list) (a third failed run's design
+  // question is not here: it lives with the module's count, state.mjs thirdFail); declared: { meanings, same }; its last
+  // run: run_commit, run_result
   // ('pass', 'fail', 'provider' for a fail recorded as a provider's fault, or 'none': no tests needed at that commit), run_rows
   // (the notice rows it covered, with their counts). Read: the plan, slots, merge order, the merge, progress (reads.mjs, merge.mjs).
   // Deleted: by its merge step; at its close.
-  'CREATE TABLE IF NOT EXISTS jobs (pr TEXT PRIMARY KEY, module TEXT NOT NULL UNIQUE, session TEXT, kind TEXT NOT NULL, work TEXT NOT NULL, ready INTEGER NOT NULL, block TEXT, cause TEXT, question INTEGER NOT NULL DEFAULT 0, declared TEXT NOT NULL, run_commit TEXT, run_result TEXT, run_rows TEXT) WITHOUT ROWID',
+  'CREATE TABLE IF NOT EXISTS jobs (pr TEXT PRIMARY KEY, module TEXT NOT NULL UNIQUE, session TEXT, kind TEXT NOT NULL, work TEXT NOT NULL, ready INTEGER NOT NULL, block TEXT, cause TEXT, declared TEXT NOT NULL, run_commit TEXT, run_result TEXT, run_rows TEXT) WITHOUT ROWID',
 
   // notices: module A has not dealt with this change to part `part` of item `item` of provider `provider` (all three ''
   // for the whole module), at merge count `count`, with one line saying what changed, the check session holding it, and

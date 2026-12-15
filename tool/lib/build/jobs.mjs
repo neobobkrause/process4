@@ -13,7 +13,7 @@ import { askRun, writeVerdict } from './verdict.mjs';
 import { relatedCmd, testCmd, testArgs } from './jobtest.mjs';
 import {
   JOB, WORKING, advanceOntoBase, blockWords, isWholeRow, jobRow, jobText, moduleOfBranch, noticeLine,
-  ownScope, paceFor, prNamed, pushRows, roleOf, rowKey, short, tipOf, versionOnly,
+  covers, ownScope, paceFor, prNamed, pushRows, roleOf, rowKey, short, tipOf, versionOnly,
 } from './jobcommon.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -60,21 +60,26 @@ function printJob(ctx, cfg, st, pr) {
   ctx.log(jobText(ctx, cfg, { module: job.module, branch: pr.head.ref, url: pr.html_url }));
 }
 
-/** The modules the owner's `module-first` standing notes name (the store's `standing-notes` record), as the store reads them. */
-function firstNamed(st) {
-  let rec = null;
-  try { rec = st.get('/records', { key: 'standing-notes' }); } catch (e) { if (!(e instanceof Fail) || e.status !== 404) throw e; }
-  const data = rec?.data && typeof rec.data === 'object' && 'data' in rec.data ? rec.data.data : rec?.data;
-  return (Array.isArray(data?.notes) ? data.notes : []).filter((n) => n?.kind === 'module-first').map((n) => n.module);
+/**
+ * The store's refusals of an opening, read before GitHub is asked, as /job/open makes them (requirements 2, 3, 25): a module
+ * frozen until the round ends, one with no work the purpose and scope allow, and one whose only work is notices no check has
+ * failed, which is a check session's. The owner's `module-first` note puts a module first in the plan and passes none of
+ * these (requirement 9).
+ */
+function openable(m, module) {
+  if (m.frozen) fail(`${module} is frozen until the round ends (requirement 3): it is handed out in the next round`);
+  if (!m.work_for) fail(`${module} has no work the current purpose and scope allow (requirement 2)`);
+  if (m.work_for === 'check') fail(`${module}'s only work is notices no check has failed: it is given to a check session, and only a failure makes a told job (requirement 25)`);
 }
 
-/** The job's kind from the work the store would hand out now (GET /plan): conversion; told where notices are its only work. */
+/**
+ * The job's kind from the work the store hands out now (GET /plan, the module's work as the purpose allows it): conversion;
+ * told where notices are its only work (their check failed).
+ */
 function kindNow(st, module) {
-  const w = (st.get('/plan').waiting || []).find((x) => x.module === module)?.work;
-  const m = st.get('/module', { name: module });
-  if (w ? w.conversion : !m.converted) return 'conversion';
-  const other = w ? w.requirements.length || w.flaws.length : m.requirements.length || m.flaws.length;
-  return !other && (w ? w.notices : m.notices.length) ? 'told' : 'ordinary';
+  const w = (st.get('/plan').waiting || []).find((x) => x.module === module)?.work ?? fail(`${module} has no work a job is given now`);
+  if (w.conversion) return 'conversion';
+  return !w.requirements.length && !w.flaws.length && w.notices ? 'told' : 'ordinary';
 }
 
 // The newest remote job branch of a module.
@@ -122,6 +127,7 @@ export function open(ctx, a) {
   if (had) {
     let job = jobRow(st, had.number);
     if (!job) {
+      openable(st.get('/module', { name: module }), module);
       const r = st.post('/job/open', { pr: String(had.number), module, kind: kindNow(st, module), ...(session ? { session } : {}), ...(correction ? { correction } : {}) });
       if (r.already === 'merged') fail(`pull request ${had.number} is merged: the store holds its merge`);
       ctx.log(`recorded the job of pull request ${had.number} in the store`);
@@ -146,11 +152,7 @@ export function open(ctx, a) {
   const m = st.get('/module', { name: module });
   if (m.job) fail(`${module} has an open job: pull request ${m.job}`);
   if (m.held) fail(`${module} is held by check session ${m.held}`);
-  // requirements 2, 3, 9: a module frozen until the round ends, or with no work the purpose and scope allow, only on the
-  // owner's word (a module-first note), as the store refuses it
-  if ((m.frozen || !m.work_for) && !firstNamed(st).includes(module)) {
-    fail(m.frozen ? `${module} is frozen until the round ends (requirement 3): it is handed out in the next round` : `${module} has no work the current purpose and scope allow (requirement 2)`);
-  }
+  openable(m, module);
   const kind = kindNow(st, module);
   if (correction && kind !== 'conversion') fail(`${module}'s job is ${kind}: a correction is named only in a conversion's work`);
   if (roleOf(ctx) === 'arch') paceFor(ctx, 'charge');
@@ -295,7 +297,9 @@ export function push(ctx, a) {
   }
   if (a.unblocked !== undefined) {
     const out = st.post('/unblock', { pr: String(pr.number) });
-    ctx.log(out.already ? `the job of pull request ${pr.number} is not blocked` : `recorded on the job of pull request ${pr.number}: it goes on (${a.unblocked})`);
+    ctx.log(out.already ? `the job of pull request ${pr.number} has no block on a provider` : `recorded on the job of pull request ${pr.number}: it goes on (${a.unblocked})`);
+    // the design question of its module's third failed run is not a block it ends (design/04 l.41; requirement 7)
+    if (out.question) ctx.log(`the job of pull request ${pr.number} is still blocked by ${module}'s third failed run: a design question for ARCH; question settle ${module} ends it`);
   }
   if (items.length || sames.length) {
     const meanings = Object.fromEntries(items.map((item, i) => [String(item), String(words.meaning[i]).trim()]));
@@ -360,6 +364,10 @@ export function ready(ctx, n) {
     const failed = (r) => r === 'fail' || r === 'provider';
     const failSaid = (r) => `not marked ready: the store's run at the head ${short(head)} is a ${r === 'provider' ? 'fail traced to a provider' : 'fail'}; make the change, commit, and run p4 test again`;
     if (job.run?.commit === head && failed(job.run.result)) fail(failSaid(job.run.result));
+    // requirement 25: "An open job gets a notice at once and its earlier pass no longer counts": a notice row the run at the
+    // head did not cover (one that reached the module after it) voids its pass
+    const later = job.run?.commit === head ? job.notices.filter((r) => !covers(job.run, r)) : [];
+    if (later.length) fail(`not marked ready: ${later.length} notice(s) reached ${module} after the run at the head ${short(head)}, which did not cover them; run p4 test`);
     const stands = job.run?.commit === head && (job.run.result === 'pass' || job.run.result === 'none');
     if (!stands) {
       const why = !job.run ? 'no run is recorded' : `the last run is at ${short(job.run.commit)}, not the head ${short(head)}`;
@@ -456,9 +464,9 @@ export function close(ctx, n, a = {}) {
 
 /**
  * failed-runs <pr>: the module's count of failed runs (requirement 7), from the store (GET /module): kept until its job
- * merges or ARCH settles the design question; a run traced to a provider is not counted. Where the store records the job
- * blocked by its module's third failed run, its slot freed (design/04 l.41), the line for ARCH says so; a count of three or
- * more from an earlier job is a design question, said as one.
+ * merges or ARCH settles the design question; a run traced to a provider is not counted. At three or more the job is blocked
+ * by its module's third failed run, its slot freed (design/04 l.41), whichever job of the module failed: the line for ARCH
+ * says so.
  */
 export function failedRuns(ctx, n) {
   const st = storeFor(ctx);
@@ -466,7 +474,6 @@ export function failedRuns(ctx, n) {
   const m = st.get('/module', { name: job.module });
   ctx.log(`${m.fails} failed test run(s) of ${job.module} counted since its last job merged (a run traced to a provider is not counted)${job.run ? `; the job's last run: ${job.run.result} at ${short(job.run.commit)}` : ''}`);
   if (job.question) ctx.log(`for ARCH: ${job.module} has failed three runs; the store records its job blocked by its module's third failed run, its slot freed${job.block ? ` (it is also blocked: ${job.block.words})` : ''}: take it as a design question, then question settle ${job.module} ends that block`);
-  else if (m.fails >= 3) ctx.log(`for ARCH: ${job.module} has failed ${m.fails} runs counted since its last job merged: a design question; question settle ${job.module} settles it`);
   return 0;
 }
 

@@ -567,7 +567,7 @@ test('push lease: any failure of the probe falls back to the static share, uncha
   }
 });
 
-test('push lease: with no probe (the PROCESS repository, a GitHub-backend product) every push keeps its static share', () => {
+test('push lease: with no probe (Process4\'s own repository, which has no store) every push keeps its static share', () => {
   setPushLeaseProbe(null);
   const c = clock();
   const f = file();

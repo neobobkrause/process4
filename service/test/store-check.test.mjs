@@ -2,7 +2,7 @@
 // requirements 2, 3, 8, 9, 25, 26), on workerd's SQLite through Miniflare.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startStore } from '../lib/store-local.mjs';
+import { startStore } from './store-local.mjs';
 import { fillSmall, openJob } from './small-product.mjs';
 
 let s;

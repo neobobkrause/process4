@@ -43,8 +43,17 @@ export function frontier(q) {
   return q('SELECT MAX(m.place) AS top FROM merges g JOIN modules m ON m.name = g.module WHERE g.round = ? AND g.pr IS NOT NULL', n)[0]?.top ?? null;
 }
 
-/** Whether an open job is blocked: on a provider (its block), or by its module's third failed run (its question). */
-export const isBlocked = (j) => j.block != null || !!j.question;
+/**
+ * The design question of a module's failed runs (requirement 7: "A module's third failed run ... becomes a design question
+ * for ARCH"; design section 2: the modules row's count, read for "the design question (7)"): three or more counted. It lives
+ * with the module, not its job: design/04 l.41, "At the module's third failed run the module is recorded as blocked ..., its
+ * slot is freed". `question settle`, or a run taken off as a provider's that brings the count under three, ends it.
+ */
+export const thirdFail = (fails) => (fails ?? 0) >= 3;
+/** The open jobs, each with its module's count of failed runs (`fails`), read for whether it is blocked. */
+export const JOBS = 'SELECT j.*, m.fails AS fails FROM jobs j LEFT JOIN modules m ON m.name = j.module';
+/** Whether an open job (a row of JOBS) is blocked: on a provider (its block), or by its module's third failed run. */
+export const isBlocked = (j) => j.block != null || thirdFail(j.fails);
 
 /** A record's content: the tool writes { data, words }; the content is .data (a bare value is taken as is). */
 export const recordData = (q, key) => { const r = q('SELECT data FROM records WHERE key = ?', key)[0]; if (!r) return null; const v = JSON.parse(r.data); return v && typeof v === 'object' && 'data' in v ? v.data : v; };
@@ -71,7 +80,7 @@ export const stopStands = (q) => !!stopNow(q)?.stopped;
  */
 export function slots(q) {
   const number = getSetting(q, 'slots', SLOTS);
-  const jobs = q('SELECT ready, block, question FROM jobs');
+  const jobs = q(JOBS);
   const sessions = q("SELECT role, COUNT(*) AS n FROM sessions WHERE role IN ('walk', 'check') GROUP BY role");
   const by = Object.fromEntries(sessions.map((r) => [r.role, r.n]));
   const working = jobs.filter((j) => !isBlocked(j) && !j.ready).length;
@@ -85,9 +94,11 @@ export function slots(q) {
 
 /**
  * Every module with what it has (each read once): [{ name, place, converted, fails, requirements: [number], flaws: [{ id,
- * words, handed }] (open), notices: [row], job: row | null, held: session | null, frozen, question, work, for }]. `work` is
- * the work the current purpose allows ({ conversion, requirements, flaws, notices }), `for` 'job' (other work, or a notice
- * whose check failed), 'check' (notices its only work) or null (nothing to do now); by place.
+ * words, handed }] (open), notices: [row], job: row | null, held: session | null, frozen, third (its third failed run's
+ * design question: no job of it uses a slot, the plan hands it out to none), question (that, or a flaw handed back twice),
+ * work, for }]. `work` is the work the current purpose allows ({ conversion, requirements, flaws (none handed back twice),
+ * notices }), `for` 'job' (other work, or a notice whose check failed), 'check' (notices its only work) or null (nothing to
+ * do now); by place.
  */
 export function modulesNow(q) {
   const p = purposeNow(q);
@@ -98,7 +109,7 @@ export function modulesNow(q) {
   const reqs = group(q('SELECT module, number FROM requirements ORDER BY module, number'));
   const flaws = group(q("SELECT id, module, words, handed FROM flaws WHERE state = 'open' ORDER BY id"));
   const notices = group(q('SELECT module, provider, item, part, count, what, holder, failed FROM notices ORDER BY module, provider, item, part'));
-  const jobs = new Map(q('SELECT * FROM jobs').map((j) => [j.module, j]));
+  const jobs = new Map(q(JOBS).map((j) => [j.module, j]));
   // requirement 5: a conversion purpose still hands out a provider's fix a blocked conversion waits on
   const waitedOn = new Set([...jobs.values()].filter((j) => j.kind === 'conversion' && j.block != null && j.cause).flatMap((j) => JSON.parse(j.cause)));
   const n = Number.isInteger(p.focus?.n) ? p.focus.n : null;
@@ -118,8 +129,11 @@ export function modulesNow(q) {
     const work = {
       conversion: !m.converted && scoped(m.name) && ok('conversion'),
       requirements: ok('requirement') ? rs : [],
-      flaws: ok('flaw') ? fs : [],
-      notices: ok('notice') ? ns : [],
+      // design/02 section 4: "A flaw handed back twice is not placed again; ARCH decides it as a design question"
+      flaws: ok('flaw') ? fs.filter((f) => f.handed < 2) : [],
+      // design "Told": "Its notice rows put it in the plan at its place in the order": under a purpose that sends notices the
+      // focus does not hide them (only the other work is "that the current purpose allows")
+      notices: p.notices || ok('notice') ? ns : [],
     };
     const other = work.conversion || work.requirements.length > 0 || work.flaws.length > 0 || work.notices.some((x) => x.failed);
     const job = jobs.get(m.name) || null;
@@ -128,7 +142,8 @@ export function modulesNow(q) {
       requirements: rs, flaws: fs, notices: ns, job,
       held: ns.find((x) => x.holder)?.holder ?? null,
       frozen: top != null && m.place <= top,
-      question: m.fails >= 3 || fs.some((f) => f.handed >= 2),
+      third: thirdFail(m.fails),
+      question: thirdFail(m.fails) || fs.some((f) => f.handed >= 2),
       work,
       for: other ? 'job' : work.notices.length ? 'check' : null,
     };
@@ -141,6 +156,9 @@ export function stateOf(m) {
   if (m.held) return 'checking';
   const settled = m.converted && !m.requirements.length && !m.notices.length && !m.flaws.length;
   if (settled) return 'settled';
+  // a design question for ARCH (requirement 7): its third failed run, with work for a job; or a flaw handed back twice, which
+  // is not placed again, as all the work it has
+  if ((m.third && m.for === 'job') || (!m.for && m.flaws.some((f) => f.handed >= 2))) return 'blocked';
   if (m.frozen && m.for === 'job') return 'frozen';
   return m.for ? 'waiting' : 'outside the purpose';
 }

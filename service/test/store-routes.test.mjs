@@ -3,7 +3,7 @@
 // that is not empty, and the reads the pacer and the dashboard take.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startStore } from '../lib/store-local.mjs';
+import { startStore } from './store-local.mjs';
 import { fillSmall, usesOf, openJob } from './small-product.mjs';
 
 let s;
@@ -190,7 +190,7 @@ test('R38, the owner\'s decision of 4 Dec (pacer.md): a push lease, six in any 6
   assert.equal(pushLease(q, { slug: 'o/r', role: 'job' }, t0 + 63200).go, true, 'the oldest aged out');
   assert.equal(q('SELECT COUNT(*) AS n FROM write_leases WHERE slug IS NOT NULL')[0].n, 7, 'the push at t0 is deleted by the next request');
   assert.equal(q('SELECT COUNT(*) AS n FROM write_leases WHERE slug IS NULL')[0].n, 1, 'the content write is kept for its hour');
-  // on workerd: the route the tool calls (stateservice.mjs servicePushLease: { slug, role })
+  // on workerd: the route the tool calls (tool/lib/build/controls.mjs pushLease: { slug, role })
   const p = await fresh();
   assert.equal((await s.post(p, '/push-lease', { slug: 'owner/repo', role: 'job' })).go, true);
   await refused(() => s.post(p, '/push-lease', { slug: 'no slash', role: 'job' }), 400);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { failure, product, startStore, openJob } from './build-records-helpers.mjs';
+import { failure, product, startStore } from './build-records-helpers.mjs';
 import { endModuleFirst, stateRead, stateWrite } from '../lib/build/records.mjs';
 import { storeFor } from '../lib/store.mjs';
 

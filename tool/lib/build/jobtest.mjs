@@ -13,7 +13,7 @@ import { storeFor } from '../store.mjs';
 import { ORDER, fail, git } from '../util.mjs';
 import { askRun, writeVerdict } from './verdict.mjs';
 import {
-  describedCommit, holds, isWholeRow, jobRow, moduleOfBranch, noticeLine, onMerged, ownScope, pushPace, pushRows, rowKey, short,
+  covers, describedCommit, holds, isWholeRow, jobRow, moduleOfBranch, noticeLine, onMerged, ownScope, pushPace, pushRows, rowKey, short,
 } from './jobcommon.mjs';
 import { relatedScope, takeIn, wholeOf } from './takein.mjs';
 
@@ -111,6 +111,15 @@ function toDraft(ctx, n) {
 }
 
 /**
+ * What `--provider` recorded (POST /run/provider's answer): the fail taken off the module's count, and, where the count stays
+ * at three or more, that the design question of its third failed run still holds the job blocked (requirement 7).
+ */
+function providerSaid(ctx, out, { module, provider, head = null }) {
+  ctx.log(`the fail${head ? ` at ${short(head)}` : ''} is recorded as ${provider.module}'s change (${provider.why}), and not counted; ${module} has ${out.fails} failed run(s) counted`);
+  if (out.question) ctx.log(`${module}'s count is still three or more: the store holds this job blocked by its module's third failed run, a design question for ARCH; question settle ends it`);
+}
+
+/**
  * test [<pr>] [--branch <b>] [--provider <module> "<why>"]: the pull request's tests, once, in this session's checkout at the
  * pull request's head (design "Test", above). Exit 1 on a fail, after the run and the verdict are recorded.
  */
@@ -129,12 +138,15 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   // every row written up to that commit, at its count; the run covers these (design "Test")
   const { head, tip, notices } = takeInAndPush(ctx, pr, { st: job ? st : null, module });
   const rows = job ? (notices ?? job.notices) : [];
-  if (job?.run?.commit === head) {
-    // a repeat (design section 4): the job's last run holds this commit; the verdict is what the store's run says
+  // a repeat (design section 4: "the job's last run holds that commit"): its last run is at this commit, and is a fail (never
+  // run again over) or covered every notice row this run would cover. A notice that reached the module after a pass at the same
+  // head (a pull request into main takes nothing in) makes a new run: "its earlier pass no longer counts" (requirement 25)
+  const repeat = job?.run?.commit === head && (job.run.result === 'fail' || job.run.result === 'provider' || rows.every((r) => covers(job.run, r)));
+  if (repeat) {
     const r = job.run.result;
     const passed = r === 'pass' || r === 'none';
     ctx.log(`the store holds a run at ${short(head)} already: ${r === 'provider' ? 'a fail traced to a provider' : r}; nothing is run again (commit a change to run anew)`);
-    if (provider && r === 'fail') { st.post('/run/provider', { pr: String(n), commit: head }); ctx.log(`the fail at ${short(head)} is recorded as ${provider.module}'s change (${provider.why}), and not counted`); }
+    if (provider && r === 'fail') providerSaid(ctx, st.post('/run/provider', { pr: String(n), commit: head }), { module, provider, head });
     writeVerdict(ctx, n, { commit: head, result: passed ? r : 'fail' });
     if (passed) askRun(ctx, n); else toDraft(ctx, n);
     return passed ? 0 : 1;
@@ -151,8 +163,8 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   if (job) {
     const out = st.post('/run', { pr: String(n), commit: head, pass: ok, rows: rows.map(rowKey), ...(result === 'none' ? { none: true } : {}) });
     ctx.log(`run recorded in the store: ${result} at ${short(head)}${ok ? `, covering ${rows.length} notice row(s)${out.deleted != null ? ` (${out.deleted} deleted)` : ''}` : ''}`);
-    if (!ok && provider) { st.post('/run/provider', { pr: String(n), commit: head }); ctx.log(`the fail is recorded as ${provider.module}'s change (${provider.why}), and not counted`); }
-    // design/04 l.41: at the module's third failed run the store records the job blocked as a design question, its slot freed
+    if (!ok && provider) providerSaid(ctx, st.post('/run/provider', { pr: String(n), commit: head }), { module, provider });
+    // design/04 l.41: at the module's third failed run its job is blocked as a design question, its slot freed
     if (!ok && !provider && out.question) ctx.log(`${module} has failed ${out.fails} runs: the store records this job blocked by its module's third failed run, its slot freed; ARCH takes it as a design question, and question settle ends that block (a block on a provider, or its end, does not)`);
   }
   if (ok && provider) ctx.log('the tests passed, so --provider marks nothing');

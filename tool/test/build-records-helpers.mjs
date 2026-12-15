@@ -1,8 +1,8 @@
 // For the tests of tool/lib/build/{handout,check,controls,records,views}.mjs: a product in a real git repository (a bare
 // origin with its tranche branch), its process.json naming the new store run on workerd through Miniflare
-// (service/lib/store-local.mjs), and the store filled from the repository's tip as the fill fills it (POST /fill/rows, /fill).
+// (service/test/store-local.mjs), and the store filled from the repository's tip as the fill fills it (POST /fill/rows, /fill).
 // The tool's own store client (tool/lib/store.mjs) is used unchanged: one synchronous child per call, to the local store.
-import { startStore } from '../../service/lib/store-local.mjs';
+import { startStore } from '../../service/test/store-local.mjs';
 import { openJob } from '../../service/test/small-product.mjs';
 import { useRows } from '../../service/src/store/rows.mjs';
 import { commit, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
