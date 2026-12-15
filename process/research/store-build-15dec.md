@@ -181,3 +181,19 @@ store keeps the last run of a pull request that is not a job's, deleted at its m
 again every 30 seconds and stops at the first "failing"; 25: the required run reads the pull request's present draft state
 from GitHub when it runs) and asked whether to build them; on 21, that the bucket is deleted after civicsmith's move, on
 his marked instruction, his approvals naming only the deploy of `p4-state`. Not yet answered.
+
+His answer, typed in PROCESS #95's session, 15 December 2026, exactly: "1. as recommended
+
+10. as recommended
+17. as recommended
+21. Instruction: delete the p4-state-store bucket when the time is right
+25. as recommended
+build 1, 10, 17 and 25 as described, and I accept the remaining items on the list"
+
+So: the four fixes PROCESS described are built (1: the flaw's row keeps the round in which it was last handed back, and its
+module gets no work until the next round; 10: the store keeps the last run of a pull request that is not a job's, deleted
+at its merge or close, so a second `test` at the same commit runs nothing; 17: `merge` asks GitHub again every 30 seconds
+and stops at the first "failing"; 25: the required run reads the pull request's present draft state from GitHub when it
+runs). His marked instruction on 21 stands: PROCESS deletes the R2 bucket `p4-state-store` when the time is right, which
+PROCESS told him is after civicsmith's move is confirmed; where the deletion fails PROCESS tells him and gives him the
+steps. Every other item of the list above he has accepted: none of them is an open departure.
