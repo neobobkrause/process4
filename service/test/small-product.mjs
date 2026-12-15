@@ -42,14 +42,15 @@ export async function settleAll(s, product, session = 'settler') {
 }
 
 /**
- * POST /job/open for a test that opens a job only to exercise what follows: a job opens only on a module with work the purpose
- * allows (requirements 2, 3, 9), so a module with none is first given real work, an unmet requirement in scope (R9), the
- * requirement rows it has kept and the scope as it stands.
+ * POST /job/open for a test that opens a job only to exercise what follows: a job opens only on a module with work for a job
+ * the purpose allows (requirements 2, 3, 9, 25: a module whose only work is notices no check has failed is a check session's),
+ * so a module with none is first given real work, an unmet requirement in scope (R9), the requirement rows it has kept and the
+ * scope as it stands.
  */
 export async function openJob(s, product, body) {
   let m = null;
   try { m = await s.get(product, '/module', { name: body?.module }); } catch { m = null; }
-  if (m && !m.work_for) {
+  if (m && m.work_for !== 'job') {
     const reqs = (await s.get(product, '/modules')).modules.flatMap((x) => x.requirements.map((number) => ({ module: x.name, number })));
     const scope = (await s.get(product, '/settings')).round.scope;
     await s.post(product, '/scope', { scope, requirements: [...reqs, { module: body.module, number: 'R9' }] });

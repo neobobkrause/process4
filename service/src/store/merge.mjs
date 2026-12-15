@@ -21,12 +21,13 @@ export function wholeNotice(q, module, count, what) {
 
 /**
  * A notice of one changed part at `count`: it replaces a row for the same part, keeping its "check failed"; a module with a
- * whole-module notice gets no part rows, its whole-module row is replaced at the new count instead. A replaced row waits
- * again (no check session holds it).
+ * whole-module notice gets no part rows, its whole-module row is replaced at the new count instead, with the new merge's line
+ * (design section 3 step 2; section 2: a notice row has "one line saying what changed"). A replaced row waits again (no check
+ * session holds it).
  */
 function partNotice(q, module, provider, item, part, count, what) {
   const whole = q("SELECT failed FROM notices WHERE module = ? AND provider = '' AND item = '' AND part = ''", module)[0];
-  if (whole) { q("UPDATE notices SET count = ?, holder = NULL WHERE module = ? AND provider = '' AND item = '' AND part = ''", count, module); return; }
+  if (whole) { q("UPDATE notices SET count = ?, what = ?, holder = NULL WHERE module = ? AND provider = '' AND item = '' AND part = ''", count, String(what ?? ''), module); return; }
   const had = q('SELECT failed FROM notices WHERE module = ? AND provider = ? AND item = ? AND part = ?', module, provider, item, part)[0];
   q('INSERT OR REPLACE INTO notices (module, provider, item, part, count, what, holder, failed) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)', module, provider, item, part, count, String(what ?? ''), had?.failed ? 1 : 0);
 }

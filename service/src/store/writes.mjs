@@ -4,7 +4,7 @@
 import { getSetting, setSetting, refuse } from './schema.mjs';
 import { checkModule, ifacePut, lineGone, usesPut } from './uses.mjs';
 import { fullRound } from './merge.mjs';
-import { firstModules, modulesNow, purposeNow, stopStands } from './state.mjs';
+import { modulesNow, purposeNow, stopStands, thirdFail } from './state.mjs';
 
 const str = (x, what) => { if (typeof x !== 'string' || !x) refuse(`${what}: a string, not empty`); return x; };
 const prOf = (b) => str(b?.pr == null ? b?.pr : String(b.pr), 'pr');
@@ -39,9 +39,11 @@ const delAtCount = (q, module, rows) => rows.reduce((n, r) => n + (q('DELETE FRO
 // ---- jobs ----
 
 /**
- * Open a job: { pr, module, kind, session }. Refused, unless the owner's `module-first` note names the module, for a module
- * frozen until the round ends (requirement 3) and for one with no work the current purpose and scope allow (requirements 2,
- * 9). Repeat: its row exists, or a merge row holds that pull request.
+ * Open a job: { pr, module, kind, session }. Refused for a module frozen until the round ends (requirement 3: "frozen until
+ * the next round, so every round ends"), for one with no work the current purpose and scope allow (requirement 2), and for
+ * one whose only work is notices on which no check has failed, which is a check session's (design "Told"; requirement 25:
+ * "only a failure makes a told job"); the owner's `module-first` note puts a module first in the plan and nothing more
+ * (requirement 9). Repeat: its row exists, or a merge row holds that pull request.
  */
 export function openJob(q, b) {
   const pr = prOf(b);
@@ -55,10 +57,9 @@ export function openJob(q, b) {
   if (!m) refuse(`${module} is not in the module list`, 404);
   if (m.job) refuse(`${module} has an open job: pull request ${m.job.pr}`, 409);
   if (m.held) refuse(`${module} is held by check session ${m.held}`, 409);
-  if (!firstModules(q).includes(module)) {
-    if (m.frozen) refuse(`${module} is frozen until the round ends (requirement 3): it is handed out in the next round`, 409, { frozen: true });
-    if (!m.for) refuse(`${module} has no work the current purpose and scope allow (requirement 2)`, 409, { work: false });
-  }
+  if (m.frozen) refuse(`${module} is frozen until the round ends (requirement 3): it is handed out in the next round`, 409, { frozen: true });
+  if (!m.for) refuse(`${module} has no work the current purpose and scope allow (requirement 2)`, 409, { work: false });
+  if (m.for === 'check') refuse(`${module}'s only work is notices no check has failed: it is given to a check session, and only a failure makes a told job (requirement 25)`, 409);
   const work = { requirements: m.work.requirements, flaws: m.work.flaws.map((f) => f.id), notices: m.work.notices.map(({ provider, item, part, count }) => ({ provider, item, part, count })) };
   if (b.correction != null) {
     if (kind !== 'conversion') refuse('a correction is named only in a conversion\'s work (process/decisions/conversion-purpose.md)');
@@ -121,9 +122,9 @@ export function push(q, b) {
  * failed, as "nothing to change" is). A pass deletes exactly those rows where their counts are unchanged. A fail is a check of
  * those rows that failed: it marks them "check failed" at their counts (the mark a check session's fail writes; it stays with
  * the row when it is told again, and a pass that covers it deletes it), raises the module's count of failed runs and sets the
- * job not ready ("a fail gives it the change to make"); at the module's third failed run the job is recorded blocked as a
- * design question (its own state, beside any block on a provider), its slot freed (design/04 l.41). Repeat: the job's last
- * run holds that commit (answered with its result).
+ * job not ready ("a fail gives it the change to make"); at the module's third failed run its job is blocked as a design
+ * question, its slot freed (design/04 l.41; the module's count says so: state.mjs thirdFail). Repeat: the job's last run holds
+ * that commit (answered with its result).
  */
 export function run(q, b) {
   const j = jobOf(q, b);
@@ -139,26 +140,27 @@ export function run(q, b) {
     q('UPDATE jobs SET ready = 0 WHERE pr = ?', j.pr);
     for (const r of rows) q('UPDATE notices SET failed = 1 WHERE module = ? AND provider = ? AND item = ? AND part = ? AND count = ?', j.module, r.provider, r.item, r.part, r.count);
     const fails = q('UPDATE modules SET fails = fails + 1 WHERE name = ? RETURNING fails', j.module)[0]?.fails ?? 0;
-    if (fails >= 3) q('UPDATE jobs SET question = 1 WHERE pr = ?', j.pr);
-    return { pr: j.pr, commit, result, ready: false, fails, ...(fails >= 3 ? { question: true } : {}) };
+    return { pr: j.pr, commit, result, ready: false, fails, ...(thirdFail(fails) ? { question: true } : {}) };
   }
   return { pr: j.pr, commit, result, deleted: delAtCount(q, j.module, rows) };
 }
 
 /**
  * The job records its last run's fail as a provider's fault (requirement 7): { pr, commit }; the module's count of failed runs
- * is taken off, and the design question the store recorded for a third failed run ends where the count is then below three.
- * Repeat: the run is already so recorded.
+ * is taken off (a third failed run's design question ends where the count is then below three). Answers the count and
+ * whether the design question stands. Repeat: the run is already so recorded.
  */
 export function providerFault(q, b) {
   const j = jobOf(q, b);
   if (j.run_commit !== b.commit || (j.run_result !== 'fail' && j.run_result !== 'provider')) refuse(`the job's last run is not a fail at ${b.commit}`, 409);
-  if (j.run_result === 'provider') return { already: 'recorded', pr: j.pr };
+  if (j.run_result === 'provider') return { already: 'recorded', pr: j.pr, ...countOf(q, j.module) };
   q("UPDATE jobs SET run_result = 'provider' WHERE pr = ?", j.pr);
-  const fails = q('UPDATE modules SET fails = MAX(fails - 1, 0) WHERE name = ? RETURNING fails', j.module)[0]?.fails ?? 0;
-  if (fails < 3) q('UPDATE jobs SET question = 0 WHERE pr = ?', j.pr);
-  return { pr: j.pr, result: 'provider' };
+  q('UPDATE modules SET fails = MAX(fails - 1, 0) WHERE name = ?', j.module);
+  return { pr: j.pr, result: 'provider', ...countOf(q, j.module) };
 }
+
+// A module's count of failed runs and whether its third failed run's design question stands: { fails, question }.
+const countOf = (q, module) => { const fails = q('SELECT fails FROM modules WHERE name = ?', module)[0]?.fails ?? 0; return { fails, question: thirdFail(fails) }; };
 
 /** Ready or not: { pr, ready }. Repeat: the cell holds it. */
 export function ready(q, b) {
@@ -185,12 +187,15 @@ export function block(q, b) {
   return { pr: j.pr, block: words, cause: list };
 }
 
-/** Unblock: { pr } ends a block on a provider, never a third failed run's design question. Repeat: no block. */
+/**
+ * Unblock: { pr } ends a block on a provider, never a third failed run's design question, which is the module's count; the
+ * answer says whether that question still stands. Repeat: no block.
+ */
 export function unblock(q, b) {
   const j = jobOf(q, b);
-  if (j.block == null) return { already: 'unblocked', pr: j.pr };
+  if (j.block == null) return { already: 'unblocked', pr: j.pr, question: countOf(q, j.module).question };
   q('UPDATE jobs SET block = NULL, cause = NULL WHERE pr = ?', j.pr);
-  return { pr: j.pr, unblocked: true };
+  return { pr: j.pr, unblocked: true, question: countOf(q, j.module).question };
 }
 
 /**
@@ -242,7 +247,8 @@ export function close(q, b) {
  * A check session asks for a module: { session }. While the stop stands, no module is given: the session's row is deleted and
  * the rows it held wait again, and the answer names the stop, so the session ends. Repeat: it holds a module with no result
  * yet, which is given again. Else the earliest module whose only work is notices, with no open job and held by no session; but
- * "none" where an earlier module waits for a job it can be given now (not frozen). On "none" the session's row is deleted.
+ * "none" where an earlier module waits for a job it can be given now (not frozen, not at its third failed run). On "none" the
+ * session's row is deleted.
  */
 export function checkTake(q, b) {
   const session = str(b?.session, 'session');
@@ -255,7 +261,7 @@ export function checkTake(q, b) {
   if (held.length) return { module: held[0].module, rows: held.filter((r) => r.module === held[0].module).map(({ module, ...r }) => ({ ...r, failed: !!r.failed })), already: 'given' };
   const mods = modulesNow(q);
   const pick = mods.find((m) => m.for === 'check' && !m.job && !m.held);
-  const waiting = pick && mods.find((m) => m.place < pick.place && m.for === 'job' && !m.job && !m.held && !m.frozen);
+  const waiting = pick && mods.find((m) => m.place < pick.place && m.for === 'job' && !m.job && !m.held && !m.frozen && !m.third);
   if (!pick || waiting) {
     q('DELETE FROM sessions WHERE id = ?', session);
     return { module: null, none: true, ...(waiting ? { yields_to: waiting.name } : {}) };
@@ -303,18 +309,18 @@ export function flawAside(q, b) {
 }
 
 /**
- * ARCH settles a module's design question (requirement 7): { module }; its count of failed runs is none, and the design
- * question the store recorded on its open job at the third failed run ends (a block on a provider stays). Repeat: none, and
- * no such question.
+ * ARCH settles a module's design question (requirement 7): { module }; its count of failed runs is none, so the block of its
+ * third failed run on its open job ends (a block on a provider stays). Answers that job as `unblocked` where the count was
+ * three or more. Repeat: the count is none.
  */
 export function settleQuestion(q, b) {
   const module = checkModule(b?.module);
   const m = q('SELECT fails FROM modules WHERE name = ?', module)[0];
   if (!m) refuse(`${module} is not in the module list`, 404);
-  const unblocked = q('UPDATE jobs SET question = 0 WHERE module = ? AND question = 1 RETURNING pr', module).map((r) => r.pr);
-  if (!m.fails && !unblocked.length) return { already: 'none', module };
+  if (!m.fails) return { already: 'none', module };
+  const open = thirdFail(m.fails) ? q('SELECT pr FROM jobs WHERE module = ?', module)[0]?.pr : null;
   q('UPDATE modules SET fails = 0 WHERE name = ?', module);
-  return { module, fails: 0, ...(unblocked.length ? { unblocked: unblocked[0] } : {}) };
+  return { module, fails: 0, ...(open ? { unblocked: open } : {}) };
 }
 
 // ---- purposes, stop, slots, round, scope ----

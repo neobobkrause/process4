@@ -2,12 +2,13 @@
 // Each a function (q, query) -> answer. Written against q(sql, ...params) -> rows.
 import { getSetting, refuse } from './schema.mjs';
 import { checkModule, directProviders, ifaceDiff, lookup, rowsOf } from './uses.mjs';
-import { firstModules, frontier, isBlocked, modulesNow, purposeNow, purposeOut, recordData, roundNow, slots, stateOf, stopNow, stopStands } from './state.mjs';
+import { JOBS, firstModules, frontier, isBlocked, modulesNow, purposeNow, purposeOut, recordData, roundNow, slots, stateOf, stopNow, stopStands, thirdFail } from './state.mjs';
 import { told } from './told.mjs';
 
+// `question`: the job is blocked by its module's third failed run (the module's count, read through JOBS: state.mjs thirdFail)
 const jobOut = (j) => j && ({
   pr: j.pr, module: j.module, session: j.session, kind: j.kind, work: JSON.parse(j.work), ready: !!j.ready,
-  block: j.block == null ? null : { words: j.block, cause: j.cause == null ? [] : JSON.parse(j.cause) }, question: !!j.question, declared: JSON.parse(j.declared),
+  block: j.block == null ? null : { words: j.block, cause: j.cause == null ? [] : JSON.parse(j.cause) }, question: thirdFail(j.fails), declared: JSON.parse(j.declared),
   run: j.run_commit == null ? null : { commit: j.run_commit, result: j.run_result, rows: JSON.parse(j.run_rows || '[]') },
 });
 const moduleOut = (m) => ({
@@ -39,7 +40,9 @@ export function plan(q) {
   const waiting = mods.filter((m) => m.for && !m.job).map((m) => ({ module: m.name, place: m.place, for: m.for, frozen: m.frozen, held: m.held, question: m.question, work: { conversion: m.work.conversion, requirements: m.work.requirements, flaws: m.work.flaws.map((f) => f.id), notices: m.work.notices.length } }));
   const first = firstModules(q);
   const rank = (w) => { const i = first.indexOf(w.module); return i < 0 ? first.length : i; };
-  const can = waiting.filter((w) => w.for === 'job' && !w.frozen && !w.held).sort((a, b) => rank(a) - rank(b));
+  // a module at its third failed run is a design question for ARCH: handed out to no job (requirement 7; design/04 l.41)
+  const third = new Set(mods.filter((m) => m.third).map((m) => m.name));
+  const can = waiting.filter((w) => w.for === 'job' && !w.frozen && !w.held && !third.has(w.module)).sort((a, b) => rank(a) - rank(b));
   const handOut = stopped ? [] : can.slice(0, s.free).map((w) => w.module);
   // requirement 9: a told module earlier than the latest running job starts at once, unless frozen, above the slot number and
   // the 1.5 cap: a module with a notice waiting, no open job, earlier in the order than the latest running (open, not blocked)
@@ -62,12 +65,12 @@ export const slotsRead = (q) => slots(q);
 // one (process/decisions/round.md point 2; design/02 l.116).
 function providerJobs(q, j) {
   const ps = new Set(directProviders(q, j.module, j.pr));
-  return q('SELECT pr, module, block, question FROM jobs ORDER BY pr').filter((o) => o.pr !== j.pr && ps.has(o.module) && !isBlocked(o)).map(({ pr, module }) => ({ pr, module }));
+  return q(`${JOBS} ORDER BY j.pr`).filter((o) => o.pr !== j.pr && ps.has(o.module) && !isBlocked(o)).map(({ pr, module }) => ({ pr, module }));
 }
 
 /** What a merge of a job's pull request is refused by, from the store (requirements 26, 19, 18): GET /merge-check?pr=. */
 export function mergeCheck(q, { pr }) {
-  const j = q('SELECT * FROM jobs WHERE pr = ?', String(pr ?? ''))[0];
+  const j = q(`${JOBS} WHERE j.pr = ?`, String(pr ?? ''))[0];
   const stop = stopStands(q);
   if (!j) return { pr, job: false, stop, may: !stop };
   const notices = q('SELECT provider, item, part, count, what, failed FROM notices WHERE module = ? ORDER BY provider, item, part', j.module).map((r) => ({ ...r, failed: !!r.failed }));
@@ -81,13 +84,13 @@ export function mergeCheck(q, { pr }) {
  */
 export function mergeOrder(q) {
   const place = new Map(q('SELECT name, place FROM modules').map((m) => [m.name, m.place]));
-  const ready = q('SELECT * FROM jobs WHERE ready = 1 AND block IS NULL AND question = 0').sort((a, b) => (place.get(a.module) ?? Infinity) - (place.get(b.module) ?? Infinity) || (a.pr < b.pr ? -1 : 1));
+  const ready = q(`${JOBS} WHERE j.ready = 1`).filter((j) => !isBlocked(j)).sort((a, b) => (place.get(a.module) ?? Infinity) - (place.get(b.module) ?? Infinity) || (a.pr < b.pr ? -1 : 1));
   return { ready: ready.map((j) => { const c = mergeCheck(q, { pr: j.pr }); return { pr: j.pr, module: j.module, place: place.get(j.module) ?? null, notices: c.notices.length, waits: c.providers, stop: c.stop, may: c.may }; }) };
 }
 
 /** A job's row and its module's notice rows: GET /job?pr=. */
 export function job(q, { pr }) {
-  const j = q('SELECT * FROM jobs WHERE pr = ?', String(pr ?? ''))[0];
+  const j = q(`${JOBS} WHERE j.pr = ?`, String(pr ?? ''))[0];
   if (!j) refuse(`the job of pull request ${pr} has ended`, 404, { ended: true });
   const notices = q('SELECT provider, item, part, count, what, holder, failed FROM notices WHERE module = ? ORDER BY provider, item, part', j.module).map((r) => ({ ...r, failed: !!r.failed }));
   return { ...jobOut(j), notices };
@@ -197,7 +200,7 @@ export function dashboard(q) {
   const stop = stopNow(q);
   const r = roundNow(q);
   const p = plan(q);
-  const jobs = q('SELECT * FROM jobs ORDER BY pr').map(jobOut);
+  const jobs = q(`${JOBS} ORDER BY j.pr`).map(jobOut);
   const mergedThisRound = r.number == null ? 0 : q('SELECT COUNT(*) AS n FROM merges WHERE round = ? AND module IS NOT NULL', r.number)[0].n;
   return {
     now: new Date().toISOString(), running: !stop?.stopped, stop: stop?.stopped ? { words: stop.words } : null,
