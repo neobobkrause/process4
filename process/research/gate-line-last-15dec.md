@@ -106,9 +106,9 @@ The sequence is stated once, in a new section of the design (part 6, section 9);
 - `starting_texts/process.md`: rule 3 points to the sequence instead of repeating it, keeping what PROCESS must do (record
   research first; nothing built or audited until he has agreed informally and said the weight; his line last, only by
   his approval in the dialog, his decision; merge only where the required run finds it), and says that talk needs no
-  entry on his page; the reading instruction names section 9 with section 7. To make room, "finds that line" becomes
-  "finds it" and "the governing-document map (`p4 doc home`)" becomes "`p4 doc home`". The file does not grow (6,843
-  to 6,841 bytes; ten rules).
+  page entry; the reading instruction names section 9 with section 7. To make room, "finds that line" becomes
+  "finds the line" and "the governing-document map (`p4 doc home`)" becomes "`p4 doc home`". The file does not grow (6,843
+  to 6,840 bytes; ten rules).
 - `process/audit-brief.md`: its first sentence says the audit runs where he chose it, before his line; the worker is
   given the description he agreed to informally, as last corrected; a departure is closed only where the change no longer
   holds it, and one he wants is met by correcting the description.
