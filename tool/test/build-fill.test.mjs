@@ -119,7 +119,7 @@ test('37, design "A full round" (it begins however the purpose becomes current, 
   assert.deepEqual(w.st.get('/modules').modules.filter((m) => m.notices.length).map((m) => m.name), ['dates', 'orders']);
 });
 
-test('design section 8 (audit: an open job carried through the fill has its branch rows): a use the branch ended is held on its line', { todo: 'POST /fill/rows writes no del (service/src/store/fill.mjs fillRows): a QUESTION to PROCESS' }, async () => {
+test('design section 8 (audit: an open job carried through the fill has its branch rows): the branch\'s rows are held whole on its line, a use it ended absent there', async () => {
   const w = await world({ fill: false });
   branchWith(w.root, 'job/orders.2', { 'src/orders/index.mjs': 'export const o = 1;\n' });
   const pr = openPR(w, { head: 'job/orders.2' });
@@ -127,5 +127,25 @@ test('design section 8 (audit: an open job carried through the fill has its bran
   const one = stepOne(w);
   assert.equal(fill(w.ctx, { _: [], uses: one.uses, records: one.records, from: one.from }), 0);
   const line = w.st.get('/rows', { module: 'orders', line: String(pr.number) });
-  assert.ok(line.uses.some(([, d]) => d === null), JSON.stringify(line));
+  const current = w.st.get('/rows', { module: 'orders', line: '' });
+  assert.deepEqual(line.uses, [], 'the branch uses nothing: no use is held on its line');
+  assert.deepEqual(line.interface.map(([item]) => item), ['o'], 'its whole interface is held on its line');
+  assert.ok(current.uses.length > 0, 'the current rows keep the module\'s uses from the old store');
+});
+
+test('37 ("at bring-up the data store is filled before anyone reads it"): a product with no old store is filled from ARCH\'s file alone, every module\'s rows read from the code at the tip', async () => {
+  const w = await world({ fill: false });
+  const dir = mkdtempSync(join(tmpdir(), 'p4-new-'));
+  const from = join(dir, 'arch.json');
+  writeFileSync(from, JSON.stringify({ round: { tranche: 't1', number: 1 }, purposes: [{ name: 'convert every module', kind: 'conversions-only', notices: false }], stop: { stopped: true, words: 'Instruction: stop for the bring-up' } }));
+  w.gh.allPRs = () => { throw new Error('GitHub is not read for a product with no old store'); };
+  assert.equal(fill(w.ctx, { _: [], from }), 0);
+  const s = w.st.get('/settings');
+  assert.equal(s.commit, tipOf(w, 'tranche'));
+  assert.deepEqual(s.purposes.map((p) => p.name), ['convert every module']);
+  const mods = w.st.get('/modules').modules;
+  assert.deepEqual(mods.map((m) => [m.name, m.converted]), [['dates', false], ['orders', false], ['report', false]]);
+  const orders = w.st.get('/uses', { module: 'orders' }).entries.flatMap((e) => e.rows.map((r) => [r.provider, r.item]));
+  assert.ok(orders.some(([p, i]) => p === 'dates' && i === 'parseDay'), JSON.stringify(orders));
+  assert.match(w.out.join('\n'), /reading every module's uses and interface/);
 });

@@ -30,17 +30,6 @@ export const MEANS_FILES = ['means.mjs', 'listing.mjs', 'canon.mjs', 'carriers.m
 export const RECORD_FORM = 1;
 
 let version = null;
-/** The digest of MEANS_FILES as this copy of the tool holds them (rule 6's tool version for a record). */
-export function meansVersion() {
-  if (version) return version;
-  const h = createHash('sha256').update(`record form ${RECORD_FORM}\0`);
-  for (const f of MEANS_FILES) h.update(f).update('\0').update(readFileSync(new URL(`./${f}`, import.meta.url))).update('\0');
-  version = h.digest('hex').slice(0, 32);
-  return version;
-}
-
-/** The reader's version a record names. */
-export const recordReader = () => `typescript ${readerVersion()}`;
 
 /** The parts of an item's means a record keeps: what compareItem, memberChanges and onlyInside read, and a constant's value. */
 const KEPT = ['kind', 'accepts', 'handsBack', 'side', 'optional', 'value', 'message', 'bounds', 'instances', 'program', 'needsThis', 'code'];

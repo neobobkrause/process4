@@ -10,7 +10,7 @@ import { usesOf, writeOut } from '../mergeread.mjs';
 import { storeFor } from '../store.mjs';
 import { pushHead } from '../branch.mjs';
 import { askRun, writeVerdict } from './verdict.mjs';
-import { testCmd, testArgs } from './jobtest.mjs';
+import { relatedCmd, testCmd, testArgs } from './jobtest.mjs';
 import {
   JOB, WORKING, advanceOntoBase, bringToolCommitsIn, isWholeRow, jobRow, jobText, moduleOfBranch, noticeLine,
   ownScope, paceFor, prNamed, pushPace, pushRows, roleOf, rowKey, short, tipOf, versionOnly, warnUncommitted,
@@ -450,4 +450,5 @@ export const commands = {
   results: (ctx, a) => results(ctx, prNamed(ctx, a)),
   close: (ctx, a) => close(ctx, prNamed(ctx, a), a),
   'failed-runs': (ctx, a) => failedRuns(ctx, prOf(a)),
+  related: (ctx, a) => relatedCmd(ctx, prOf(a)),
 };

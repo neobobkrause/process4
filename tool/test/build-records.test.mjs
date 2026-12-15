@@ -76,3 +76,22 @@ test('build text 5: state write round sets the round row and, with a scope, the 
   stateWrite(p.ctx, 'round', { from: file({ tranche: 't1', round: 2, scope: null }) });
   assert.deepEqual((await s.get(p.name, '/module', { name: 'orders' })).requirements, ['R2'], 'no scope: every unmet requirement');
 });
+
+test('build text 5, section 3: a module-first note carries the count of merges it was written at, and ends when the module\'s own job merges after it', async () => {
+  const { pushShared } = await import('./build-records-helpers.mjs');
+  const p = await product(s);
+  const note = { kind: 'module-first', module: 'orders', written: '2026-12-15T10:00Z' };
+  stateWrite(p.ctx, 'standing-notes', { from: file({ notes: [note] }) });
+  const kept = (await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes;
+  assert.deepEqual(kept, [{ ...note, count: 0 }], 'stamped with the store\'s count of merges');
+  // another module's merge does not end it; orders' own job's merge does
+  stateRead(p.ctx, ['standing-notes'], {});
+  stateWrite(p.ctx, 'standing-notes', { from: file({ notes: kept }) });
+  assert.equal((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes.length, 1);
+  await s.post(p.name, '/job/open', { pr: '9', module: 'orders', kind: 'ordinary' });
+  const sha = pushShared(p.root, { 'src/orders/index.mjs': 'export const o = 2;\n' }, 'Merge pull request #9 from o/job/orders.1');
+  await s.post(p.name, '/merge', { commit: sha, compared: p.tip, pr: '9', changed: [], rows: [], modules: { put: [], gone: [] }, requirements: [] });
+  stateRead(p.ctx, ['standing-notes'], {});
+  stateWrite(p.ctx, 'standing-notes', { from: file({ notes: kept }) });
+  assert.deepEqual((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes, [], 'ended by the merge, left out');
+});

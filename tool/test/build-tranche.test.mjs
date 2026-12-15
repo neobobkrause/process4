@@ -131,9 +131,9 @@ test('design section 3, last paragraph: rows reread reads every module\'s rows a
   const before = w.st.get('/settings');
   assert.equal(rowsReread(w.ctx), 0);
   assert.ok(w.st.get('/rows', { module: 'report' }).uses.some(([k]) => k === key));
-  // the branch, which no longer uses dates, holds that as its rows
+  // the branch, which no longer uses dates, holds its own rows whole: no use, and its one item
   const line = w.st.get('/rows', { module: 'report', line: String(pr.number) });
-  assert.ok(line.uses.length > 0 && line.uses.every(([, d]) => d === null), JSON.stringify(line));
+  assert.deepEqual([line.uses, line.interface.map(([item]) => item)], [[], ['again']], JSON.stringify(line));
   const now = w.st.get('/settings');
   assert.deepEqual([now.commit, now.merges], [before.commit, before.merges]);
   w.out.length = 0;

@@ -26,15 +26,16 @@ const NPM_CI = ['npm', ['ci', '--no-audit', '--no-fund']];
 
 // Each suite, in the order run: the files whose change needs it, and the commands that run it, in its folder. The patterns
 // are the workflow's of 2 Dec. The fast suite installs the tool's one pinned package first, so the lockfile is what passed.
-// The notice proof's closure: tool/lib/notice/, the files it reaches outside it, the proof's own test, replay and fixtures,
-// the tool's package files (the pinned type reader), and the workflow.
+// The notice proof's closure: tool/lib/notice/, the files it reaches outside it (the reading of a merge, mergeread.mjs, and
+// the store's row form and matcher, service/src/store/rows.mjs and told.mjs), the proof's own test, replay and fixtures, the
+// tool's package files (the pinned type reader), and the workflow. The tool's tests run the store (service/src, service/lib).
 export const SUITES = {
   'tool-fast': {
-    when: /^(tool\/|shims\/|starting_texts\/(job|walking-session|check-session)\.md$|\.github\/workflows\/tool-tests\.yml$)/,
+    when: /^(tool\/|shims\/|service\/(src|lib)\/|starting_texts\/(job|walking-session|check-session)\.md$|\.github\/workflows\/tool-tests\.yml$)/,
     dir: 'tool', steps: [NPM_CI, ['npm', ['run', 'test:fast']]],
   },
   'notice-proof': {
-    when: /^(tool\/lib\/notice\/|tool\/lib\/usesfile\.mjs$|tool\/lib\/config\.mjs$|tool\/lib\/util\.mjs$|tool\/package(-lock)?\.json$|tool\/test\/notice-proof\.test\.mjs$|tool\/test\/notice-replay\.mjs$|tool\/test\/usesfiles\.mjs$|tool\/test\/fixtures\/notice-proof\/|\.github\/workflows\/tool-tests\.yml$)/,
+    when: /^(tool\/lib\/notice\/|tool\/lib\/usesfile\.mjs$|tool\/lib\/mergeread\.mjs$|service\/src\/store\/(rows|told)\.mjs$|tool\/lib\/config\.mjs$|tool\/lib\/util\.mjs$|tool\/package(-lock)?\.json$|tool\/test\/notice-proof\.test\.mjs$|tool\/test\/notice-replay\.mjs$|tool\/test\/usesfiles\.mjs$|tool\/test\/fixtures\/notice-proof\/|\.github\/workflows\/tool-tests\.yml$)/,
     dir: 'tool', steps: [['node', ['--test', 'test/notice-proof.test.mjs']]],
   },
   service: {

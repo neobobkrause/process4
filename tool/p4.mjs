@@ -149,6 +149,7 @@ export const PRODUCT_HELP = {
   ready: 'ready [<pr>] [--branch <b>]: marks the pull request ready. A job\'s: only where the store\'s last run is a pass at the head, or no run is needed (no running code under a module changed and no notice waits: the verdict "none" is written first); the store records it ready; a conversion\'s report goes to the store for ARCH. Another pull request: where no tests are needed, the verdict "none" is written first.',
   results: 'results [<pr>] [--branch <b>]: what the store holds of the job: its last run (at the head or not, the notice rows it covered), the module\'s failed runs, ready, block, the notice rows waiting. No check run is read.',
   close: 'close [<pr>] [--branch <b>] [--nothing-to-change "<why>"]: closes the job\'s pull request unmerged and records it (one closed on GitHub is recorded the same way); with the flag, first records that its notice rows need no change, and where the job declared an item of its own changed, marks it ready instead.',
+  related: 'related <pr>: lists the job\'s related test files for its notice rows, as test chooses them, on the merged result of its head into its base, each with the rule that put it there, and those left out; runs nothing.',
   'failed-runs': 'failed-runs <pr>: the module\'s count of failed runs, kept until its job merges or ARCH settles the design question (a run traced to a provider not counted); at the third, the line for ARCH.',
   'run verdict': 'run verdict --head <sha> --verdict <file> [--draft <true|false>]: on GitHub\'s machines only, the required run module-tests: runs no test; passes where the verdict comment (written to the file) is for the head with pass or none; a draft passes at once.',
   merge: 'merge <pr>: records first every merge of the shared branch the store has not recorded; refuses where the owner\'s stop stands, a notice waits for the job\'s module, or a job is open on a module it directly uses (then it waits); merges at the head commit (waiting up to ten minutes where GitHub says the required run is in progress); then records the merge from its own code, oldest first after any not yet recorded, printing the open jobs told. Run on a merged pull request, it records what is not yet recorded. The tranche\'s pull request into main is recorded alone after the report.',
@@ -320,7 +321,7 @@ export function toolVersion() {
 // product needs more memory than node gives by default (build text 1b, command 11, "Limits"; process/decisions/notify-reads.md).
 // They run with most of the machine's memory: the node flag that allows it, or null where the default already allows that
 // much or the run already carries it.
-export const READS_CODE = new Set(['merge', 'fill', 'rows reread', 'test', 'push', 'check-next', 'check', 'listing', 'ready']);
+export const READS_CODE = new Set(['merge', 'fill', 'rows reread', 'test', 'push', 'check-next', 'check', 'listing', 'ready', 'related', 'plan set', 'plan advance', 'close']);
 export function heapFlag(name, { total = totalmem(), limit = getHeapStatistics().heap_size_limit, env = process.env } = {}) {
   if (!READS_CODE.has(name) || env.P4_HEAP) return null;
   const mb = Math.floor((total / 1048576) * 0.75);

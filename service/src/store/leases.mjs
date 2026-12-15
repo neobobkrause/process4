@@ -1,6 +1,6 @@
 // The write lease and ARCH's reserve (requirement 38; design section 2, "write leases" and settings' "reserve"): one GitHub
 // content write of any machine of the product, granted where the product's grants in the last hour and the last minute are
-// under 95 percent of GitHub's limits less PROCESS's own share (the caps of today's service, service/src/worker.js), the
+// under 95 percent of GitHub's limits less PROCESS's own share (the caps of the earlier state service), the
 // hour's cap less ARCH's reserve for any other role. A lease older than the hour is deleted by the next request for one.
 import { getSetting, setSetting, refuse } from './schema.mjs';
 
@@ -53,7 +53,7 @@ export function writePool(q, now = Date.now()) {
   return out;
 }
 
-// The push lease (the owner's decision of 4 Dec 2026, process/decisions/pacer.md; today's service/src/worker.js pushLease):
+// The push lease (the owner's decision of 4 Dec 2026, process/decisions/pacer.md; as the earlier state service's push lease):
 // GitHub takes about six pushes a minute to one repository and a push answers with no rate-limit header, so each push asks
 // the product's one object first: six grants in any 63.2 s per repository, race-free; a refusal names when the oldest grant
 // ages out. Held in the write-leases table with the repository's slug.

@@ -30,7 +30,7 @@ test('suitesFor: the suites a change needs, by the workflow\'s patterns, in run 
   for (const p of ['tool/lib/notice/who.mjs', 'tool/lib/usesfile.mjs', 'tool/lib/config.mjs', 'tool/lib/util.mjs', 'tool/package.json',
     'tool/package-lock.json', 'tool/test/notice-proof.test.mjs', 'tool/test/notice-replay.mjs', 'tool/test/usesfiles.mjs',
     'tool/test/fixtures/notice-proof/expected.json']) assert.deepEqual(suitesFor([p]), ['tool-fast', 'notice-proof'], p);
-  assert.deepEqual(suitesFor(['service/src/index.js']), ['service']);
+  assert.deepEqual(suitesFor(['service/wrangler.toml']), ['service']);
   assert.deepEqual(suitesFor([WF]), all);
   assert.deepEqual(suitesFor(['service/x', 'tool/lib/util.mjs']), all);
   assert.deepEqual(suitesFor(['tool/lib/notice']), ['tool-fast']); // a file, not the folder: not in the closure
@@ -42,7 +42,7 @@ test('changedPaths reads the change from where the head left the base, so later 
   git(['checkout', '-q', '-b', 'work/x'], { cwd: root });
   const head = commit(root, { 'tool/lib/charter.mjs': 'x' });
   git(['checkout', '-q', 'main'], { cwd: root });
-  const base1 = commit(root, { 'service/src/index.js': 'x' });
+  const base1 = commit(root, { 'service/wrangler.toml': 'x' });
   assert.deepEqual(changedPaths(root, base0, head), ['tool/lib/charter.mjs']);
   assert.deepEqual(changedPaths(root, base1, head), ['tool/lib/charter.mjs']);
 });
@@ -81,7 +81,7 @@ test('self-test verdict passes for a record of the head that lists every needed 
 test('self-test verdict reads the needed suites from the checkout and writes the summary with each suite\'s runtime', () => {
   const root = makeRepo({ 'README.md': 'x' });
   const base = git(['rev-parse', 'HEAD'], { cwd: root });
-  const head = commit(root, { 'service/src/index.js': 'x' });
+  const head = commit(root, { 'service/wrangler.toml': 'x' });
   const out = [];
   assert.equal(selfTestVerdict(root, { base, head, record: rec({ commit: head, suites: [pass('service', 12)] }), log: (l) => out.push(l) }), 0);
   assert.match(out.join('\n'), /- service: passed in 12s/);
@@ -91,7 +91,7 @@ test('self-test verdict reads the needed suites from the checkout and writes the
 test('self-test runs each needed suite once, in order, and writes one SHA-named record, rewritten in place; a failure records it', () => {
   const root = makeRepo({ 'README.md': 'x' });
   const base = git(['rev-parse', 'HEAD'], { cwd: root });
-  const head = commit(root, { 'tool/lib/util.mjs': 'x', 'service/src/index.js': 'x' });
+  const head = commit(root, { 'tool/lib/util.mjs': 'x', 'service/wrangler.toml': 'x' });
   const comments = [];
   const pr = { number: 7, head: { sha: head, ref: 'work/x' }, base: { sha: base, ref: 'main' } };
   const gh = {
@@ -142,4 +142,11 @@ test('self-test needs a clean checkout at the head, and where no suite is needed
   assert.throws(() => selfTest(ctx, null, { run: never }), /not committed/);
   commit(root, { 'x.txt': 'y' }); // HEAD moves past the head
   assert.throws(() => selfTest(ctx, null, { run: never }), /push first/);
+});
+
+test('suitesFor: the check session\'s starting text, filled by the tool, needs the fast suite; the store the tool\'s tests run needs it too', () => {
+  assert.deepEqual(suitesFor(['starting_texts/check-session.md']), ['tool-fast']);
+  assert.deepEqual(suitesFor(['service/src/store/merge.mjs']), ['tool-fast', 'service']);
+  assert.deepEqual(suitesFor(['service/src/store/told.mjs']), ['tool-fast', 'notice-proof', 'service']);
+  assert.deepEqual(suitesFor(['tool/lib/mergeread.mjs']), ['tool-fast', 'notice-proof']);
 });

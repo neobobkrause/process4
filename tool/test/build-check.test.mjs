@@ -2,6 +2,7 @@
 // `node --test`, and the store on workerd. The GitHub given fails at any call: a check writes nothing in GitHub (R25).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { git } from '../lib/util.mjs';
 import { productFiles } from './helpers.mjs';
 import { failure, product, pushShared, startStore } from './build-records-helpers.mjs';
@@ -21,7 +22,6 @@ const files = (over = {}) => ({
 const USES = { orders: { uses: [{ provider: 'dates', item: 'd', type: 'call', where: [{ file: 'src/orders/index.mjs', line: 2 }] }] } };
 const checker = async (p, name = 'check-1') => {
   await s.post(p.name, '/session', { id: name, role: 'check' });
-  p.ctx.runCheck = () => ({ code: 0, stdout: '', stderr: '' }); // the tool's `check` of a module (requirement 1) is not under test
   p.ctx.role = 'check';
   return name;
 };
@@ -59,7 +59,7 @@ test('design Told, section 8: where the shared code holds a merge the store has 
   const me = await checker(p);
   const sha = pushShared(p.root, { 'src/dates/index.mjs': 'export const d = 2;\n' }, 'Merge pull request 4');
   const why = failure(() => checkNextCmd(p.ctx, { session: me }));
-  assert.match(why, new RegExp(`1 merge\\(s\\) the store has not recorded[\\s\\S]*${sha.slice(0, 7)} Merge pull request 4[\\s\\S]*Tell ARCH`));
+  assert.match(why, new RegExp(`1 merge\\(s\\) the store has not recorded[\\s\\S]*${sha.slice(0, 10)} \\(Merge pull request 4\\)[\\s\\S]*ARCH records them with merge`));
   const held = await s.post(p.name, '/check/take', { session: me });
   assert.deepEqual([held.module, held.already], ['dates', 'given']);
 });
@@ -74,7 +74,7 @@ test('R25, R12: a told module\'s related tests are found from its uses rows and 
   const me = await checker(p);
   for (let i = 0; i < 3; i++) checkNextCmd(p.ctx, { session: me });
   const out = p.out.join('\n');
-  assert.match(out, /module: orders, 1 notice row\(s\)\nat [0-9a-f]{10}: related, because 1 related test file\(s\), 1 left out\norders: passed; 1 passed/);
+  assert.match(out, /module: orders, 1 notice row\(s\)\nat [0-9a-f]{10}: related, because 1 related test file\(s\) for 1 notice row\(s\), 1 left out\norders: passed; 1 passed/);
   assert.match(out, /none waits/);
 });
 
@@ -86,7 +86,23 @@ test('R26: while the stop stands a check session is given nothing and ends', asy
   assert.match(p.out.at(-1), /stop stands: no module is given/);
 });
 
-test('check-text: the check session\'s starting text is a later step; the command says so', async () => {
+test('R8, design Told: check-text records check session n in the store (it counts in the slots) and prints starting_texts/check-session.md filled with its names alone', async () => {
   const p = await product(s, { files: files() });
-  assert.match(failure(() => checkTextCmd(p.ctx, '1', {})), /check-session\.md is not written yet/);
+  checkTextCmd(p.ctx, '2', { by: 'arch-1' });
+  const text = p.out.join('\n');
+  const raw = readFileSync(new URL('../../starting_texts/check-session.md', import.meta.url), 'utf8');
+  for (const k of ['<number>', '<product>', '<name>', '<fetch line>']) assert.ok(raw.includes(k), `the text names ${k}`);
+  assert.doesNotMatch(text, /<number>|<product>|<name>|<fetch line>/);
+  assert.match(text, /check-2/);
+  assert.match(text, /node process\/p4-fetch\.mjs/);
+  assert.equal((await s.get(p.name, '/statuses')).counts.check_sessions, 1);
+  assert.match(failure(() => checkTextCmd(p.ctx, 'x', {})), /check-text <n>/);
+});
+
+test('R1: the check run before a module\'s tests is the tool\'s own `check`, reading the module\'s uses from its code: a use of a later module is refused, and the check fails', async () => {
+  const later = { 'src/dates/index.mjs': "import { o } from '../orders/index.mjs';\nexport const d = o;\n" };
+  const p = await product(s, { files: files(later), uses: USES, settle: false });
+  const me = await checker(p);
+  checkNextCmd(p.ctx, { session: me });
+  assert.match(p.out.join('\n'), /dates: FAILED, check found a disagreement[\s\S]*failed: dates's notice row\(s\) are marked "check failed"/);
 });

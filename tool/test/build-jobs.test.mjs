@@ -11,7 +11,7 @@ import { readAll } from '../lib/mergeread.mjs';
 import { runModules } from '../lib/scope.mjs';
 import { git } from '../lib/util.mjs';
 import { close, failedRuns, open, push, ready, results } from '../lib/build/jobs.mjs';
-import { testCmd } from '../lib/build/jobtest.mjs';
+import { relatedCmd, testCmd } from '../lib/build/jobtest.mjs';
 import { VERDICT_MARK } from '../lib/build/verdict.mjs';
 import { parseBlock } from '../lib/github.mjs';
 import { commit, config, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
@@ -74,8 +74,9 @@ const files = (url, product) => ({
   'test/report/twice.test.mjs': "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { twice } from '../../src/report/twice.mjs';\ntest('R2 twice', () => assert.equal(twice(2), 4));\n",
 });
 
-// Today's check (requirement 1) is run by runModules for each module before its tests; here it is stood in for, as the check
-// reads the uses through the old service, which is not this store.
+// The tool's own check (requirement 1) runs before each module's tests; here it is stood in for, as these tests narrow
+// parseDay on purpose and the check rightly finds its callers disagree with it. The check itself is tested on the real
+// path in build-check.test.mjs.
 const runner = (root, scope, o) => runModules(root, scope, { ...o, check: () => ({ code: 0, stdout: '', stderr: '' }) });
 const sh = (root, args) => git(args, { cwd: root });
 const tipOn = (root, b) => sh(root, ['ls-remote', 'origin', `refs/heads/${b}`]).split(/\s/)[0];
@@ -153,7 +154,7 @@ test('Hand-out (44): open records the job with the store\'s work and prints it, 
   assert.equal((await p.get('/job', { pr: '1' })).session, 'job-2');
 });
 
-test('36: push sends only the rows that differ, with the shared commit the branch holds, and shows preflight', { skip: !served }, async () => {
+test('36: push sends only the rows that differ from the branch\'s rows the store holds, naming no shared commit, and shows preflight', { skip: !served }, async () => {
   const p = await product();
   jobBranch(p, 'dates');
   open(p.ctx, { _: [], module: 'dates' });
@@ -231,6 +232,10 @@ test('12, 25: a told job (its work only notices whose check failed) runs the rel
   jobBranch(p, 'report');
   open(p.ctx, { _: [], module: 'report' });
   assert.equal((await p.get('/job', { pr: '1' })).kind, 'told');
+  // related <pr> lists the related tests, with each file's rule, and runs nothing
+  p.out.length = 0;
+  assert.equal(relatedCmd(p.ctx, 1), 0);
+  assert.match(p.out.join('\n'), /related tests of report for pull request 1: related[\s\S]*test\/report\/year\.test\.mjs: [\s\S]*left out: /);
   p.out.length = 0;
   let ran = null;
   assert.equal(testCmd(p.ctx, 1, { runner: (root, scope, o) => { ran = scope; return runner(root, scope, o); } }), 0, p.out.join('\n'));

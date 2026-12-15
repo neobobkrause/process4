@@ -127,3 +127,37 @@ test('22, 2 (requirement rows from the merged file, in scope): a merge that mark
   assert.equal(merge(w.ctx, wpr.number), 0);
   assert.deepEqual(w.st.get('/module', { name: 'orders' }).requirements, ['R1']);
 });
+
+test('build text 5, section 3: a held-merge standing note holds that pull request\'s merge until it is ended; the hold is read from the store\'s standing notes', async () => {
+  const w = await world();
+  branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
+  const pr = openPR(w, { head: 'job/report.2' });
+  w.st.post('/job/open', { pr: pr.number, module: 'report', kind: 'ordinary' });
+  const note = { kind: 'held-merge', pull_request: pr.number, written: '2026-11-20T10:20Z', words: 'Instruction: hold the merge of report' };
+  w.st.post('/records', { key: 'standing-notes', data: { data: { notes: [note] }, words: '' } });
+  assert.equal(merge(w.ctx, pr.number), 0);
+  assert.match(w.said(), /held: the owner holds pull request \d+ \("Instruction: hold the merge of report"\); not merged/);
+  assert.equal(w.gh.getPR(w.ctx.slug, pr.number).merged_at ?? null, null);
+  w.st.post('/records', { key: 'standing-notes', data: { data: { notes: [{ ...note, ended: 'lifted' }] }, words: '' } });
+  assert.equal(merge(w.ctx, pr.number), 0);
+  assert.ok(w.gh.getPR(w.ctx.slug, pr.number).merged_at);
+});
+
+test('the owner\'s decision of 11 December 2026 (job-commands.md): where GitHub refuses as the required run is in progress, merge asks again every 30 s, up to ten minutes, reading no check run', async () => {
+  const w = await world();
+  branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
+  const pr = openPR(w, { head: 'job/report.2' });
+  w.st.post('/job/open', { pr: pr.number, module: 'report', kind: 'ordinary' });
+  const real = w.gh.mergePR;
+  let asks = 0;
+  w.gh.mergePR = (...args) => { asks += 1; return asks < 3 ? { merged: false, message: 'Required status check "module-tests" is in progress.' } : real(...args); };
+  w.gh.checkRuns = () => { throw new Error('no check run is read'); };
+  w.gh.runsForHead = () => { throw new Error('no run is read'); };
+  let waited = 0;
+  w.ctx.wait = (ms) => { waited += ms; };
+  assert.equal(merge(w.ctx, pr.number), 0);
+  assert.equal(asks, 3);
+  assert.ok(waited >= 60000);
+  assert.match(w.said(), /is in progress: asking again every 30 s, up to ten minutes/);
+  assert.ok(w.gh.getPR(w.ctx.slug, pr.number).merged_at);
+});

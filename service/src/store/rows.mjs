@@ -42,7 +42,7 @@ const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 const str = (x) => typeof x === 'string' && x.length > 0;
 
 /**
- * A 64-bit digest (16 hex digits) of strings in order, as service/src/usesrows.mjs `digest` (cyrb53's mixing): the same in
+ * A 64-bit digest (16 hex digits) of strings in order, (cyrb53's mixing): the same in
  * the tool and the Worker. Not cryptographic.
  */
 export function digest(strings) {

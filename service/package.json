@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "Process4 state service: a Cloudflare Worker fronting one SQLite-backed Durable Object per product (records store, facet 1).",
+  "description": "The Process4 store: a Cloudflare Worker fronting one SQLite-backed Durable Object per product.",
   "scripts": { "test": "node --test test/*.test.mjs" },
   "devDependencies": { "miniflare": "4.20260730.0" }
 }

@@ -13,7 +13,7 @@ import { storeFor } from '../store.mjs';
 import { ORDER, fail, git } from '../util.mjs';
 import { askRun, writeVerdict } from './verdict.mjs';
 import {
-  describedCommit, holds, isWholeRow, jobRow, moduleOfBranch, noticeLine, ownScope, pushPace, pushRows, rowKey, short,
+  describedCommit, holds, isWholeRow, jobRow, moduleOfBranch, noticeLine, onMerged, ownScope, pushPace, pushRows, rowKey, short,
 } from './jobcommon.mjs';
 import { relatedScope, takeIn, wholeOf } from './takein.mjs';
 
@@ -149,5 +149,30 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
     return 1;
   }
   askRun(ctx, n);
+  return 0;
+}
+
+/**
+ * related <pr>: lists the job's related test files for its notice rows (requirement 25; the job's text, rule 6), as `p4 test`
+ * chooses them, on the merged result of its head into its base's newest commit, each with the rule that put it there, and the
+ * files left out; runs nothing.
+ */
+export function relatedCmd(ctx, n) {
+  const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
+  const module = moduleOfBranch(pr.head.ref) || fail(`pull request ${n} is not a job's (its branch is ${pr.head.ref})`);
+  const st = storeFor(ctx);
+  const job = jobRow(st, n) || fail(`the store holds no open job of pull request ${n}: the job has ended`);
+  for (const r of job.notices) ctx.log(`waiting: ${noticeLine(r)}`);
+  if (!job.notices.length) { ctx.log(`no notice waits for ${module}: there is no related list`); return 0; }
+  // the job's branch rows where it has pushed, else its module's current rows, as the store's readers take them
+  const own = st.get('/rows', { module, line: String(n) });
+  const line = own.uses.length || own.interface.length ? String(n) : '';
+  const scope = onMerged(ctx, { baseRef: pr.base.ref, branch: pr.head.ref, head: pr.head.sha }, (dir, { base, merged }) => (dir
+    ? relatedScope(ctx, st, { module, rows: job.notices, line, at: merged, base })
+    : wholeOf(ctx, pr.head.sha, module, 'the pull request is into the main branch')));
+  ctx.log(`related tests of ${module} for pull request ${n}: ${scope.scope}, because ${scope.why}`);
+  const m = scope.modules[0];
+  for (const f of m?.related ?? (m?.files ?? []).map((file) => ({ file, reasons: [] }))) ctx.log(`  ${f.file}${f.reasons.length ? `: ${f.reasons.join('; ')}` : ''}`);
+  if (m?.left_out) ctx.log(`  left out: ${m.left_out.join(', ') || 'none'}`);
   return 0;
 }

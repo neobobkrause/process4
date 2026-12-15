@@ -189,7 +189,6 @@ export const PACE_FILE = join(tmpdir(), 'p4-writes.json');
 const MINUTE = 60000;
 const HOUR = 3600000;
 const GAP = 1000;
-const POINTS_WRITE_RESERVE = 5;
 
 const realSleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const utc = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
@@ -211,10 +210,6 @@ let machineRole = null;
 export const useRole = (role) => { machineRole = role; };
 export const currentRole = () => machineRole ?? roleFor(null);
 
-let bulk = false;
-/** state import/reconcile set this while they run so their reads yield POINTS_WRITE_RESERVE points of headroom to the role's writes. */
-export const setBulk = (on) => { bulk = !!on; };
-export const isBulk = () => bulk;
 
 function withLock(file, fn) {
   const lock = `${file}.lock`;
@@ -294,10 +289,7 @@ function limits(s, { kind, role, slug, now, stopped = false, live = null, leased
     out.push([s.primaryUntil, "GitHub's primary limit (x-ratelimit-remaining 0) until its reset"]);
     const pts = kind === 'write' ? 5 : 1;
     const points = eff('points');
-    // while a bulk op runs (state import/reconcile), its reads keep clear of POINTS_WRITE_RESERVE points so a write always
-    // fits; a write, or an ordinary read, uses the role's full nominal share. The message always names the full share.
-    const effShare = bulk && kind === 'read' ? Math.max(1, points.val - POINTS_WRITE_RESERVE) : points.val;
-    out.push([roomAt(s.points.filter(([t]) => t > now - MINUTE), MINUTE, effShare, pts), `the ${role} share of REST points, ${named(points, 'a minute on this machine')}`]);
+    out.push([roomAt(s.points.filter(([t]) => t > now - MINUTE), MINUTE, points.val, pts), `the ${role} share of REST points, ${named(points, 'a minute on this machine')}`]);
   }
   if (kind === 'write') {
     const minute = eff('minute');

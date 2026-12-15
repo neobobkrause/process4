@@ -8,10 +8,8 @@ export const TITLE = 'Process4 shared state';
 export const BODY = 'The shared state of Process4: each comment below is one record.\nOnly the Process4 tool writes here.';
 export const mark = (key) => `process4-record: ${key}`;
 
-export const PRODUCT_RECORDS = ['roles', 'lanes', 'wakes', 'stop', 'standing-notes', 'round', 'waiting-work',
-  'handover-root', 'handover-watcher', 'handover-arch', 'handover-coordinator'];
 export const PROCESS_RECORDS = ['handover-process', 'lanes', 'changes'];
-const KEY = /^(roles|lanes|wakes|stop|standing-notes|round|waiting-work|changes|handover-(root|watcher|arch|coordinator|process|lane-[a-z0-9-]+))$/;
+const KEY = /^(roles|lanes|wakes|stop|standing-notes|round|changes|handover-(root|watcher|arch|coordinator|process|lane-[a-z0-9-]+))$/;
 export const checkKey = (key) => (KEY.test(key || '') ? key : fail(`no record is named ${key}`));
 
 const keyOf = (body) => body?.split('\n')[0].match(/^<!-- process4-record: ([a-z0-9-]+) -->$/)?.[1] || null;
@@ -95,20 +93,6 @@ function jsonEnd(t) {
   }
   return -1;
 }
-
-// What ends each kind of standing note (build text 5, section 3). `mergedJobs` lists merged job
-// pull requests as { module, merged_at }; `round` is the round record's data.
-export function noteEnded(note, notes, { mergedJobs = [], round = {} } = {}) {
-  switch (note.kind) {
-    case 'held-merge': return !!note.ended;
-    case 'module-first': return mergedJobs.some((m) => m.module === note.module && m.merged_at > note.written);
-    case 'slot-number': return notes.some((n) => n !== note && n.kind === 'slot-number' && n.written > note.written);
-    case 'full-external-walk': return (round.walks || []).some((w) => w.kind === 'external' && w.full === true && w.outcome && w.outcome !== 'not yet');
-    default: return false;
-  }
-}
-
-export const liveNotes = (data, ctx) => (data?.notes || []).filter((n, _, all) => !noteEnded(n, all, ctx));
 
 // The design's own refusal: a second live session for a lane the present record shows live. A live entry written
 // before its lane starts names no session yet ("session": null); the starter fills in the address once, after the

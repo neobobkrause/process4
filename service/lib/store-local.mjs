@@ -1,26 +1,15 @@
 // Starts the store (src/store-worker.js) locally on workerd through Miniflare: no Cloudflare account, no network beyond
-// localhost. `extra`: files written beside a copy of src/ (path relative to src -> text), for a test that stands in for a
-// module another builder has not yet written; without it src/ runs as it is.
+// localhost.
 import { Miniflare } from 'miniflare';
 import { createHash, randomBytes } from 'node:crypto';
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const hash = (k) => createHash('sha256').update(k).digest('hex');
 
-export async function startStore({ persist = false, port = 0, extra = null } = {}) {
+export async function startStore({ persist = false, port = 0 } = {}) {
   const keys = { writer: `w-${randomBytes(16).toString('hex')}`, reader: `r-${randomBytes(16).toString('hex')}` };
-  let dir = here('../src');
-  let tmp = null;
-  if (extra) {
-    tmp = mkdtempSync(join(tmpdir(), 'p4-store-'));
-    cpSync(dir, tmp, { recursive: true });
-    for (const [p, text] of Object.entries(extra)) writeFileSync(join(tmp, p), text);
-    dir = tmp;
-  }
+  const dir = here('../src');
   const mf = new Miniflare({
     modules: true,
     scriptPath: `${dir}/store-worker.js`,
@@ -44,7 +33,7 @@ export async function startStore({ persist = false, port = 0, extra = null } = {
     /** GET a read with a query object. */
     get: async (product, path, query = {}) => { const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null)); const r = await call('GET', product, `${path}${qs.size ? `?${qs}` : ''}`, undefined, keys.reader); if (r.status >= 400) { const e = new Error(r.body.error); e.status = r.status; e.body = r.body; throw e; } return r.body; },
     call,
-    stop: async () => { await mf.dispose(); if (tmp) rmSync(tmp, { recursive: true, force: true }); },
+    stop: async () => { await mf.dispose(); },
   };
 }
 

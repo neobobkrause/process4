@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderPanel, STALE_MIN } from '../lib/panel.mjs';
 
-// A fully-populated dashboard view, as service/src/views.mjs composes it.
+// A fully-populated dashboard view, as the panel takes it (tool/lib/build/views.mjs panelData).
 const fullDashboard = {
   now: '2026-12-01T12:00:00Z',
   running: true,

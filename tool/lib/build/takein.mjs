@@ -107,7 +107,7 @@ export function relatedScope(ctx, st, { module, rows, line = '', at, base = at }
       return wholeOf(ctx, at, module, `the reader could not make the related list (${String(e.message).split('\n')[0]}): the whole module, the widest step`);
     }
     if (!r.files.length) return { scope: 'nothing', why: `the related list of ${rows.length} notice row(s) is empty`, modules: [] };
-    return { scope: 'related', why: `${r.files.length} related test file(s) for ${rows.length} notice row(s), ${r.leftOut.length} left out`, modules: [{ name: module, files: r.files.map((f) => f.file) }] };
+    return { scope: 'related', why: `${r.files.length} related test file(s) for ${rows.length} notice row(s), ${r.leftOut.length} left out`, modules: [{ name: module, files: r.files.map((f) => f.file), related: r.files, left_out: r.leftOut }] };
   } finally {
     git(['worktree', 'remove', '--force', dir], { cwd: ctx.root, allowFail: true });
     rmSync(top, { recursive: true, force: true });

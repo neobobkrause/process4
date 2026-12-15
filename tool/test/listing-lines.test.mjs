@@ -2,7 +2,7 @@
 // passed the language's longest string, "Invalid string length").
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LISTING_LINE_MAX, listingLines, listingText } from '../lib/notify.mjs';
+import { LISTING_LINE_MAX, listingLines, listingText } from '../lib/build/code.mjs';
 
 const listing = (accepts) => ({ module: 'big', hasInterfaceComments: true, entries: { f: { kind: 'function', where: 'src/big/f.mjs:1', accepts, handsBack: 'number' } } });
 

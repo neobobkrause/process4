@@ -1,33 +1,27 @@
-# For `wrangler dev --local` (not run by the tests; the tests use Miniflare's API directly). No deploy here:
-# which Cloudflare account, the deploy key, and the approvals that let a session deploy are the owner's.
+# The Process4 store: one Worker, one SQLite Durable Object per product (the store and notice design of 14 December 2026,
+# process/research/to-the-rule-14dec/design-iteration-3.md; its routes are STORE-API.md). The tests do not read this file:
+# they run the Worker on workerd through Miniflare's API (lib/store-local.mjs). A deploy is PROCESS's act under the owner's
+# approvals.
 #
-# Good-citizen naming (design 30 Nov, section 3): this service is its own single Worker, its own SQLite Durable
-# Object class and migration, and its own R2 bucket, all uniquely prefixed `p4-state` / `p4state`, so they touch
-# none of the shared account's existing `bio-*`, `p3dev`, or `agent-*` resources.
-name = "p4-state"
-main = "src/worker.js"
+# Good-citizen naming (design 30 Nov, section 3): its own uniquely named Worker, Durable Object class and migration, touching
+# none of the shared account's other resources.
+name = "p4-store"
+main = "src/store-worker.js"
 compatibility_date = "2025-09-01"
 
 # Per-request logs (Workers Logs), so a slow or failed request names itself (9 Dec: one call ran 35 s and reset the object,
-# and nothing recorded which). Read-only to PROCESS through the account's observability API.
+# and nothing recorded which).
 [observability]
 enabled = true
 head_sampling_rate = 1
 
 [[durable_objects.bindings]]
-name = "P4STATE_PRODUCT"
-class_name = "P4StateProduct"
+name = "P4STORE"
+class_name = "P4Store"
 
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["P4StateProduct"]
+new_sqlite_classes = ["P4Store"]
 
-# R2 for transient and bulk state that can be aged out (design section 3): events past a retention window once
-# folded into a durable snapshot, exports, large one-off blobs, with lifecycle rules deleting them after a point.
-# Uniquely named; the ported worker does not use it yet (the prototype had none) — the binding reserves the name.
-[[r2_buckets]]
-binding = "P4STATE_R2"
-bucket_name = "p4-state-store"
-
-# KEYS: a JSON object mapping the sha-256 (hex) of each bearer key to its role (reader, writer, import), set as a
-# secret (`wrangler secret put KEYS`) or in .dev.vars for local runs; never committed.
+# KEYS: a JSON object mapping the sha-256 (hex) of each bearer key to its role (reader, writer), set as a secret
+# (`wrangler secret put KEYS`) or in .dev.vars for local runs; never committed.

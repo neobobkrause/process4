@@ -21,7 +21,7 @@ test('R42, R43: dashboard prints the store\'s dashboard; --html renders the pane
 });
 
 test('R43, panel-plan decision: under a conversion purpose the panel shows how many modules are converted', async () => {
-  const p = await product(s, { fill: { purposes: [{ kind: 'conversions-only', notices: false }], current: 0, modules: [{ name: 'dates', place: 0, converted: true }, { name: 'orders', place: 1, converted: false }] } });
+  const p = await product(s, { fill: { purposes: [{ name: 'convert every module', kind: 'conversions-only', notices: false }], current: 0, modules: [{ name: 'dates', place: 0, converted: true }, { name: 'orders', place: 1, converted: false }] } });
   V.dashboardCmd(p.ctx, { html: true });
   assert.match(p.out[0], /1 of 2 modules converted/);
 });

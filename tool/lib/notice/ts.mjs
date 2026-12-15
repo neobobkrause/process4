@@ -97,8 +97,6 @@ export const standardOptions = () => ({
  */
 const parsed = new Map();
 const PARSED_MAX = 20000;
-/** Forgets every parsed file (the tool's tests use it to read a product with nothing parsed before). */
-export const forgetParsed = () => parsed.clear();
 function sharingParsed(host) {
   const { getSourceFile } = host;
   host.getSourceFile = (f, lang, onError, fresh) => {
@@ -176,18 +174,6 @@ export const readerVersion = () => loadReader().version;
  * @param root the product's folder (loadTree's `root`)  @returns (text) -> the text without it
  */
 const FOLDERS = new Map();
-export function withoutFolder(root) {
-  if (!FOLDERS.has(root)) {
-    const forms = new Set([root]);
-    try { forms.add(fs.realpathSync.native(root)); } catch { /* the folder as named alone */ }
-    try { forms.add(fs.realpathSync(root)); } catch { /* the same */ }
-    // (as the checker writes a path: with '/', whatever the platform's separator)
-    for (const f of [...forms]) forms.add(f.split(path.sep).join('/'));
-    const list = [...forms].filter(Boolean).sort((a, b) => b.length - a.length);
-    FOLDERS.set(root, (text) => list.reduce((t, f) => t.split(f).join(''), text));
-  }
-  return FOLDERS.get(root);
-}
 
 /**
  * The text of a comment's tag, whitespace made single. A bound line is read from the comment as written, up to the

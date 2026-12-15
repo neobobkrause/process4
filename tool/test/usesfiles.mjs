@@ -1,11 +1,36 @@
-// Each module's uses file, written by the tool's own writer (usescmd.mjs's usesData, from the reference reader of
-// notice/refs.mjs), for the tool's tests: a product as it stands once every module's job has pushed.
+// Each module's uses file, from the reference reader of notice/refs.mjs (the reading a push and a merge turn into uses rows),
+// for the tool's tests: a product as it stands once every module's job has pushed.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadTree } from '../lib/notice/model.mjs';
-import { usesData } from '../lib/usescmd.mjs';
-import { usesPath, usesText } from '../lib/usesfile.mjs';
+import { moduleMeans } from '../lib/notice/means.mjs';
+import { readReferences } from '../lib/notice/refs.mjs';
+import { folderReader, usesPath, usesText } from '../lib/usesfile.mjs';
+
+/** A module's uses data as the reader reads it from the code (what its uses file held). */
+export function usesData(tree, moduleId, commit = 'test') {
+  const r = readReferences(tree, moduleId, { read: folderReader(tree.root, tree.cfg) });
+  return {
+    module: r.module,
+    written: { commit, tool: 'test' },
+    providers: r.providers,
+    uses: r.uses,
+    outside: r.outside.filter((o) => !o.unknownHost).map(({ rule, file, side, line, mayRefer, waitsOn, tests, item, relabels }) => ({ rule, file, side, line, ...(relabels ? { item, relabels } : {}), mayRefer, waitsOn, tests })),
+    orderFaults: r.orderFaults,
+    copies: r.copies,
+    packages: r.packages,
+    takesIn: moduleMeans(tree, moduleId).takesIn,
+  };
+}
+
+/** Writes a module's uses file into the folder; returns its path relative to the folder. */
+export function writeUses(root, module, data, { cfg } = {}) {
+  const rel = usesPath(cfg ?? loadTree(root).cfg, module);
+  fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+  fs.writeFileSync(path.join(root, rel), usesText(data));
+  return rel;
+}
 
 /** Writes every module's uses file in a product folder; returns them by module. */
 export function writeAllUses(root, commit = 'test') {

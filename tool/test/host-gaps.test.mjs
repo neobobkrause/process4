@@ -8,7 +8,7 @@ import { loadTree } from '../lib/notice/model.mjs';
 import { check } from '../lib/notice/check.mjs';
 import { loadReader, makeProgram, makeStandardProgram, NODE_DESCRIPTION, HOST_DESCRIPTION, STANDARD_DESCRIPTION } from '../lib/notice/ts.mjs';
 import { hostFacilities, packageOf, isHostFacility } from '../lib/notice/refs.mjs';
-import { usesReading } from '../lib/usescmd.mjs';
+import { usesData } from './usesfiles.mjs';
 import { caseProduct, read } from './refs-helpers.mjs';
 
 const outside = (r, rule) => r.outside.filter((o) => !rule || o.rule === rule);
@@ -139,7 +139,7 @@ export function listen() { process.on('x', (v) => { console.log(v.a); }); }
   const r = read(root, 'u');
   assert.deepEqual(at(r, 'R1'), ['R1 4 host', 'R1 6 host', 'R1 7 host', 'R1 10']);
   assert.ok(at(r, 'S4').every((x) => x.endsWith(' host')), at(r, 'S4').join(', '));
-  const { data } = usesReading(loadTree(root), 'u', 'a'.repeat(40));
+  const data = usesData(loadTree(root), 'u', 'a'.repeat(40));
   assert.deepEqual(data.outside.filter((o) => o.rule === 'R1' || o.rule === 'S4').map((o) => `${o.rule} ${o.line}`), ['R1 10']);
 });
 

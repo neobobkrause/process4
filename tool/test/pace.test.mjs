@@ -5,14 +5,14 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { branch, jobText, merge, nextJob, open, stateWrite } from '../lib/commands.mjs';
-import { BUDGET, JOB_CHARGE, SHARES, STOPPED_SHARES, flexedShare, note, paceState, roleFor, roomAt, setBulk, setLiveProbe, setPushLeaseProbe, setStopProbe, setWriteLeaseProbe, sharesFor, take, writeLeaseInUse } from '../lib/pace.mjs';
+import { branch } from '../lib/branch.mjs';
+import { jobText } from '../lib/build/jobcommon.mjs';
+import { merge } from '../lib/own/pulls.mjs';
+import { BUDGET, JOB_CHARGE, SHARES, STOPPED_SHARES, flexedShare, note, paceState, roleFor, roomAt, setLiveProbe, setPushLeaseProbe, setStopProbe, setWriteLeaseProbe, sharesFor, take, writeLeaseInUse } from '../lib/pace.mjs';
 import { liveFleet } from '../p4.mjs';
-import { servicePushLease, serviceSetWriteReserve, serviceWriteLease, serviceWritePool } from '../lib/stateservice.mjs';
-import { mergedKinds } from '../lib/round.mjs';
 import { mark, readRecords, writeRecord } from '../lib/state.mjs';
 import { Fail, git, makeGh, methodOf } from '../lib/util.mjs';
-import { config, converted, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
+import { config, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
 
 const T0 = Date.parse('2026-11-27T10:00:00Z');
 const clock = () => {
@@ -109,38 +109,6 @@ test('REST points: a watcher\'s 11 a minute, a write 5 and a read 1', () => {
   assert.deepEqual(c.waits, [1]);
 });
 
-test('a bulk read yields points headroom so a role\'s write is not starved', () => {
-  // ROOT's 22 points a minute; a bulk op's reads keep 5 points (one write) of headroom, so reads cap at 17.
-  const reserve = 5;
-  const cap = SHARES.root.points - reserve; // 17
-  try {
-    setBulk(true);
-    // 17 bulk reads at one instant all fit under the 17-point cap: none waits
-    const c = clock();
-    const f = file();
-    for (let i = 0; i < cap; i++) take({ kind: 'read', role: 'root', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
-    assert.deepEqual(c.waits, []);
-    // an 18th bulk read now hits the cap and would wait, but a write still has room (17 + 5 = 22 <= 22): it does not wait
-    take({ kind: 'write', role: 'root', file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
-    assert.deepEqual(c.waits, []);
-    // the same 18th read, as a bulk read, does wait (the reserve holds it off the last 5 points)
-    const d = clock();
-    const g = file();
-    for (let i = 0; i < cap; i++) take({ kind: 'read', role: 'root', file: g, nowMs: d.nowMs, wait: d.wait, say: d.say });
-    assert.deepEqual(d.waits, []);
-    take({ kind: 'read', role: 'root', file: g, nowMs: d.nowMs, wait: d.wait, say: d.say });
-    assert.equal(d.waits.length, 1);
-    // off bulk mode, a plain read may again use the full 22-point share: an 18th read at one instant is immediate
-    setBulk(false);
-    const e = clock();
-    const h = file();
-    for (let i = 0; i <= cap; i++) take({ kind: 'read', role: 'root', file: h, nowMs: e.nowMs, wait: e.wait, say: e.say });
-    assert.deepEqual(e.waits, []);
-  } finally {
-    setBulk(false);
-  }
-});
-
 test('pushes: the role\'s share a minute to one repository, each repository apart', () => {
   const c = clock();
   const f = file();
@@ -203,70 +171,8 @@ test('a paginated read is counted page by page, and its primary refusal reads th
   assert.deepEqual(paceState(f).points.map(([, p]) => p), [1, 2]);
 });
 
-test('K1: a record whose body is unchanged is not written again; next-job writes the round record only when it changes', () => {
-  const root = makeRepo({
-    'process.json': config(),
-    'process/modules/order.txt': 'dates\n',
-    'process/modules/dates.json': { name: 'dates', files: ['src/dates/'], tests: ['test/dates/'], uses: [] },
-    'process/modules/dates.md': '- **R1** [not yet met] one\n',
-  });
-  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
-  const gh = fakeGitHub();
-  converted(gh, ['dates']);
-  let edits = 0;
-  const edit = gh.editComment;
-  gh.editComment = (...a) => { edits++; return edit(...a); };
-  const t = ctxFor(root, gh, { role: 'arch' });
-  stateWrite(t.ctx, undefined, { _: [], create: true });
-  const { issue, records } = readRecords(gh, 'o/product');
-  edits = 0;
-  writeRecord(gh, 'o/product', issue, records, 'stop', {});
-  assert.equal(edits, 0);
-  writeRecord(gh, 'o/product', issue, records, 'stop', { stop: true });
-  writeRecord(gh, 'o/product', issue, records, 'stop', { stop: true });
-  assert.equal(edits, 1);
-  // back to what it was, from the same records: written, since the comment now holds the other body
-  writeRecord(gh, 'o/product', issue, records, 'stop', {});
-  assert.equal(edits, 2);
-  edits = 0;
-  nextJob(t.ctx);
-  nextJob(t.ctx);
-  nextJob(t.ctx);
-  assert.equal(edits, 1);
-  assert.match(t.out.join('\n'), /module: dates/);
-});
-
-test('K3: ARCH\'s open --module charges its hour, locally; next-job waits for room when the hour is spent', () => {
-  const root = makeRepo({
-    'process.json': config(),
-    'process/modules/order.txt': 'dates\n',
-    'process/modules/dates.json': { name: 'dates', files: ['src/dates/'], tests: ['test/dates/'], uses: [] },
-    'process/modules/dates.md': '- **R1** [not yet met] one\n',
-  });
-  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
-  const gh = fakeGitHub();
-  converted(gh, ['dates']);
-  const t = ctxFor(root, gh, { role: 'arch' });
-  stateWrite(t.ctx, undefined, { _: [], create: true });
-  branch(t.ctx, 'job/dates.2');
-  open(t.ctx, { _: [], module: 'dates' });
-  assert.equal(paceState(t.ctx.paceFile).charges.length, 1);
-  // a job's own open charges nothing
-  const u = ctxFor(root, gh, { role: 'job' });
-  open(u.ctx, { _: [], module: 'dates' });
-  assert.equal(paceState(u.ctx.paceFile).charges.length, 0);
-  // ARCH's hour spent: next-job waits for room
-  writeFileSync(t.ctx.paceFile, JSON.stringify({ charges: [[t.ctx.nowMs(), SHARES.arch.hour]] }));
-  t.out.length = 0;
-  let now = t.ctx.nowMs() + 40 * 60000;
-  t.ctx.wait = (ms) => { t.out.push(`(waited ${ms})`); now += ms; };
-  t.ctx.nowMs = () => now;
-  nextJob(t.ctx);
-  assert.match(t.out[0], /^\(waited 1200000\)$/);
-});
-
 test('merges keep to GitHub\'s one a minute per repository, whatever the branch', () => {
-  const root = makeRepo({ 'process.json': config() });
+  const root = makeRepo({ 'README.md': 'Process4\\n' });
   const gh = fakeGitHub();
   const t = ctxFor(root, gh);
   const other = gh.createPR('o/product', { head: 'work/a', base: 'main', draft: false });
@@ -276,50 +182,15 @@ test('merges keep to GitHub\'s one a minute per repository, whatever the branch'
   assert.ok(t.out.includes('waiting 40 s since the last merge into o/product'));
 });
 
-test('K5: a merged pull request\'s job block kind is read once, then kept by repository and number', () => {
-  const kindsFile = join(mkdtempSync(join(tmpdir(), 'p4-kinds-')), 'k.json');
-  let reads = 0;
-  const read = () => { reads++; return 'conversion'; };
-  assert.equal(mergedKinds({ slug: 'o/a', kindsFile })(5, read), 'conversion');
-  assert.equal(mergedKinds({ slug: 'o/a', kindsFile })(5, read), 'conversion');
-  assert.equal(mergedKinds({ slug: 'o/a', kindsFile })(6, () => { reads++; return null; }), null);
-  assert.equal(mergedKinds({ slug: 'o/a', kindsFile })(6, read), null);
-  assert.equal(mergedKinds({ slug: 'o/b', kindsFile })(5, () => { reads++; return 'ordinary'; }), 'ordinary');
-  assert.equal(reads, 3);
-  assert.deepEqual(JSON.parse(readFileSync(kindsFile, 'utf8')), { 'o/a#5': 'conversion', 'o/a#6': null, 'o/b#5': 'ordinary' });
-});
-
-test('K5: next-job reads a merged job pull request\'s comments once, across calls', () => {
-  const root = makeRepo({
-    'process.json': config(),
-    'process/modules/order.txt': 'dates\npricing\n',
-    'process/modules/dates.json': { name: 'dates', files: ['src/dates/'], tests: ['test/dates/'], uses: [] },
-    'process/modules/pricing.json': { name: 'pricing', files: ['src/pricing/'], tests: ['test/pricing/'], uses: [] },
-    'process/modules/dates.md': '- **R1** [not yet met] one\n',
-    'process/modules/pricing.md': '- **R1** [met] one\n',
-  });
-  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
-  const gh = fakeGitHub();
-  converted(gh, ['dates', 'pricing']);
-  const read = {};
-  const comments = gh.comments;
-  gh.comments = (slug, n) => { read[n] = (read[n] || 0) + 1; return comments(slug, n); };
-  const t = ctxFor(root, gh, { role: 'arch' });
-  stateWrite(t.ctx, undefined, { _: [], create: true });
-  for (let i = 0; i < 3; i++) nextJob(t.ctx);
-  const merged = gh.s.earlier.map((p) => p.number);
-  assert.ok(merged.every((n) => read[n] === 1), JSON.stringify(read));
-});
-
 test('each starting text\'s p4 line gives its role as --as <role>, the filled job and walking texts included, each under 8,192 bytes', () => {
   const texts = new URL('../../starting_texts/', import.meta.url);
-  const roles = { 'arch.md': 'arch', 'coordinator.md': 'coordinator', 'job.md': 'job', 'lane.md': 'lane', 'process.md': 'process', 'root.md': 'root', 'walking-session.md': 'walker', 'watcher.md': 'watcher' };
+  const roles = { 'arch.md': 'arch', 'coordinator.md': 'coordinator', 'job.md': 'job', 'lane.md': 'lane', 'process.md': 'process', 'root.md': 'root', 'walking-session.md': 'walker', 'watcher.md': 'watcher', 'check-session.md': 'check' };
   for (const [f, role] of Object.entries(roles)) {
     const text = readFileSync(new URL(f, texts), 'utf8');
     assert.match(text, new RegExp(`\`p4\` means \`node [^\`]*tool/p4\\.mjs --as ${role}\``), f);
     assert.ok(Buffer.byteLength(text) <= 8192, f);
   }
-  const job = jobText({ slug: 'o/product' }, config(), { module: 'dates', branch: 'job/dates.2', url: 'https://github.com/o/product/pull/12' });
+  const job = jobText({ slug: 'o/product' }, config({ process: { repository: 'https://github.com/o/process4', commit: 'a'.repeat(40) } }), { module: 'dates', branch: 'job/dates.2', url: 'https://github.com/o/product/pull/12' });
   assert.match(job, /`p4` means `node \/root\/process4\/current\/tool\/p4\.mjs --as job`/);
   assert.ok(Buffer.byteLength(job) <= 8192);
   // the filled walking text: walk.test.mjs
@@ -706,21 +577,9 @@ test('push lease: with no probe (the PROCESS repository, a GitHub-backend produc
   assert.deepEqual(c.waits, [369231]);
 });
 
-test('push lease: the client posts the repository and role to the product\'s push-lease route, with a short timeout', () => {
-  const calls = [];
-  const cfg = { state: { url: 'https://state.example', product: 'proddy' } };
-  const got = servicePushLease(cfg, 'o/a', 'coordinator', { call: (...a) => { calls.push(a); return { go: true }; } });
-  assert.deepEqual(got, { go: true });
-  assert.equal(calls[0][1], '/p/proddy/push-lease');
-  assert.deepEqual(calls[0][2].body, { slug: 'o/a', role: 'coordinator' });
-  assert.equal(calls[0][2].method, 'POST');
-  assert.ok(calls[0][2].timeoutMs <= 3000);
-});
-
-// The write lease (P1 of the pacer review, 11 Dec 2026): where the product's state service counts the product's content
-// writes against GitHub's 500 an hour and 80 a minute (95%: 475 and 76), a write takes a lease from it instead of the role's
-// minute and hour shares, and ARCH's charge for a job it opens takes nothing; the machine's second between writes, its points,
-// the primary limit and a secondary refusal still hold. On any failure of the service the shares hold, exactly as before.
+// The write lease (P1 of the pacer review, 11 Dec 2026): where the product's store counts the product's content writes against
+// GitHub's 500 an hour and 80 a minute (95%: 475 and 76), a write takes a lease from it instead of the role's minute and hour
+// shares, and ARCH's charge for a job it opens takes nothing; on any failure of the store the shares hold, exactly as before.
 const write = (c, f, role = 'job') => take({ kind: 'write', role, file: f, nowMs: c.nowMs, wait: c.wait, say: c.say });
 const WRITE_WHY = "the product's write lease (GitHub's 500 an hour and 80 a minute, 95%, shared by its sessions)";
 
@@ -882,17 +741,12 @@ test('write lease: gh\'s every non-GET call asks the lease, through makeGh as a 
   }
 });
 
-test('write lease and pool: the clients post the role (and session) to the product\'s routes, the lease with a short timeout', () => {
-  const calls = [];
-  const cfg = { state: { url: 'https://state.example', product: 'proddy' } };
-  const call = (...a) => { calls.push(a); return { go: true }; };
-  assert.deepEqual(serviceWriteLease(cfg, 'arch', { call, session: 'S1' }), { go: true });
-  assert.equal(calls[0][1], '/p/proddy/write-lease');
-  assert.deepEqual(calls[0][2].body, { kind: 'write', role: 'arch', session: 'S1' });
-  assert.equal(calls[0][2].method, 'POST');
-  assert.ok(calls[0][2].timeoutMs <= 3000);
-  serviceWritePool(cfg, { call });
-  assert.deepEqual([calls[1][1], calls[1][2].method], ['/p/proddy/write-pool', 'GET']);
-  serviceSetWriteReserve(cfg, 20, 'arch', { call });
-  assert.deepEqual([calls[2][1], calls[2][2].method, calls[2][2].body], ['/p/proddy/write-pool/reserve', 'POST', { for: 'arch', count: 20, role: 'arch' }]);
+test('the check session writes nothing to GitHub and reads nothing through its REST interface: no share, the others\' sums unchanged; the live fleet counts it', () => {
+  assert.deepEqual(SHARES.check, { minute: 0, hour: 0, points: 0, pushes: 0 });
+  assert.equal(sum('points'), 854);
+  assert.equal(sum('minute'), 76);
+  assert.equal(BUDGET.points, 854);
+  assert.equal(BUDGET.minute, 76);
+  assert.equal(liveFleet({ roles: {}, counts: { open_jobs: 2, walk_sessions: 1, check_sessions: 3 } }).check, 3);
+  assert.equal(roleFor('/nowhere', { P4_ROLE: 'check' }), 'check');
 });

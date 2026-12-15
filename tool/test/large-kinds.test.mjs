@@ -7,14 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadTree } from '../lib/notice/model.mjs';
-import { changedItems, known, newTypeErrors, noticeText, noticeTextLines, partsThatDiffer, LINE_MAX, SAME_ASK_MAX, SLOT_TYPE_SHOWN } from '../lib/notice/notice.mjs';
-import { noticeLines } from '../lib/notice/notices.mjs';
+import { changedItems, known, LINE_MAX, SAME_ASK_MAX } from '../lib/notice/notice.mjs';
 import { meansSideOf, moduleMeans } from '../lib/notice/means.mjs';
 import { decodeRecord, encodeRecord, interfaceRecord } from '../lib/notice/iface.mjs';
 import { loadReader } from '../lib/notice/ts.mjs';
 import { FORM_TEXT_MAX, fingerprint, formSize, render, same, settle } from '../lib/notice/canon.mjs';
-import { NOTICE_LIMIT, jobBlockBodies, noticeParts } from '../lib/noticecomments.mjs';
-import { compareRecords } from '../lib/preflight.mjs';
 import { config, write } from './helpers.mjs';
 
 const entry = (name) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`] });
@@ -85,34 +82,6 @@ test('a large unnamed kind of many parts is written to a budget, the rest counte
   assert.doesNotMatch(render(small), /more parts/);
 });
 
-test('a notice of many large items stays bounded: its lines are cut, and before and after no comment holds are left out (fix 2)', () => {
-  const b = { kind: 'value', accepts: null, handsBack: wide(60, 'a') }, a = { kind: 'value', accepts: null, handsBack: wide(60, 'b') };
-  const words = `hands back differently: ${render(b.handsBack)} -> ${render(a.handsBack)}`;
-  const ba = partsThatDiffer(b, a, ['hands back differently']);
-  assert.deepEqual(ba, { cut: 'its before and after are left out: too large for one comment' });
-  const changed = Array.from({ length: 20 }, (_, i) => ({ module: 'p', item: `x${i}`, changes: ['hands back differently'], found: 'means', tells: true, words, ...ba }));
-  const report = { provider: 'p', reader: 'TypeScript', summary: 's', changed, told: [] };
-  const lines = noticeTextLines(report);
-  assert.ok(lines.every((l) => l.length < LINE_MAX + 100));
-  assert.ok(noticeText(report).length < 25 * (LINE_MAX + 200));
-  // a reason whose before and after pass one comment goes without them from the first; the others stay whole
-  const big = { module: 'p', item: 'x', changes: ['hands back differently'], places: ['src/u/index.mjs:1'], before: { handsBack: 'x'.repeat(NOTICE_LIMIT) }, after: { handsBack: 'y' } };
-  const small = { module: 'p', item: 'y', changes: ['hands back differently'], places: ['src/u/index.mjs:2'], before: { handsBack: 'x' }, after: { handsBack: 'y' } };
-  const { bodies, cut } = jobBlockBodies((uses) => ({ module: 'u', work: [], uses }), '', [], [big, small]);
-  assert.equal(bodies.length, 1);
-  assert.ok(cut);
-  assert.match(bodies[0], /"cut": ?"its before and after/);
-  assert.match(bodies[0], /"before": ?\{\s*"handsBack": ?"x"/);
-  const parts = noticeParts('p', 7, [['u', [big, small]]]);
-  assert.deepEqual(parts[0].users.u.map((r) => r.before === undefined), [true, false]);
-  const told = [{ user: 'u', reasons: [{ ...big }, small] }];
-  const json = [...noticeLines({ ...report, changed: [{ ...changed[0], before: big.before, after: big.after }], told })];
-  assert.ok(json.every((l) => l.length < 4 * FORM_TEXT_MAX), json.map((l) => l.length).join(', '));
-  const [, one, them] = json.map((l) => JSON.parse(l));
-  assert.ok(one.changed.cut && one.changed.before === undefined);
-  assert.deepEqual(them.told.reasons.map((r) => [!!r.cut, r.before === undefined]), [[true, true], [false, false]]);
-});
-
 test('known() of a form kept once, along many paths, is kept once too: comparing it is quick (fix 3)', () => {
   // twelve levels of three members each holding the next level's one kind; before, `any` at the leaf, after, a string
   const level = (leaf) => { let k = leaf; for (let i = 0; i < 12; i++) k = { k: 'obj', props: { a: { opt: false, t: k }, b: { opt: false, t: k }, c: { opt: false, t: k } } }; return settle(k); };
@@ -129,33 +98,7 @@ test('known() of a form kept once, along many paths, is kept once too: comparing
   assert.ok(r.changed.some((c) => c.item === 'f'));
 });
 
-test('interface records of kinds on many paths are compared quickly, fresh and read back (fix 4)', () => {
-  loadReader();
-  const B = product({ p: named(12, 'true') }), A = product({ p: named(12, 'false') });
-  moduleMeans(B, 'p'); moduleMeans(A, 'p');
-  const [recs, ms] = timed(() => [interfaceRecord(meansSideOf(B, 'p'), 'p'), interfaceRecord(meansSideOf(A, 'p'), 'p')]);
-  assert.ok(ms < 3000, `${ms} ms`);
-  const [fresh, ms2] = timed(() => compareRecords(recs[0], recs[1]));
-  const [read, ms3] = timed(() => compareRecords(decodeRecord(encodeRecord(recs[0])), decodeRecord(encodeRecord(recs[1]))));
-  assert.ok(ms2 < 3000 && ms3 < 3000, `${ms2} ms, ${ms3} ms`);
-  assert.ok(fresh.changed.some((c) => c.item === 'f'));
-  assert.deepEqual(read.changed.map((c) => c.item), fresh.changed.map((c) => c.item));
-});
-
-test('a slot\'s type is kept as its start and a digest: a type changed is found, one unchanged is not, and the text stays short (fix 5)', () => {
-  loadReader();
-  const user = "import { f } from '../p/index.mjs';\nconsole.log(f());\n";
-  const p = (leaf) => `${inferred(10, leaf)}export function f() { return l0(); }\n`;
-  const B = product({ p: p('number'), u: user });
-  const [fresh] = timed(() => newTypeErrors(B, product({ p: p('string'), u: user }), 'u'));
-  assert.equal(fresh.length, 1);
-  assert.match(fresh[0].text, /^a value of kind \{ a0: [^]* \(was \{ a0: [^]*\) stands where any value is taken/);
-  assert.ok(fresh[0].text.length < 2 * SLOT_TYPE_SHOWN + 200, `${fresh[0].text.length}`);
-  // the same type, by its digest, though its text is longer than the part kept
-  assert.deepEqual(newTypeErrors(B, product({ p: p('number').replace('return l0();', 'return l0(); // the same'), u: user }), 'u'), []);
-});
-
-test('describing a union member that then sorts elsewhere is no change; a member changed still is (side finding 6)', () => {
+test('describing a union member that then sorts elsewhere is no change (side finding 6)', () => {
   loadReader();
   const f = (t) => `/**\n * @param {${t}} v\n * @returns {number}\n */\nexport function f(v) { return 1; }\n`;
   const changes = (b, a) => changedItems(product({ p: f(b) }), product({ p: f(a) }), 'p').changed.map((c) => `${c.item}: ${c.changes.join(', ')}`);
@@ -163,8 +106,9 @@ test('describing a union member that then sorts elsewhere is no change; a member
   assert.deepEqual(changes('any[] | "x"[]', 'string[] | "x"[]'), []);
   assert.deepEqual(changes('{ k: any } | { k: "m" }', '{ k: "z" } | { k: "m" }'), []);
   assert.deepEqual(changes('any[] | number', 'string[] | number'), []);
-  // a change beside the describing still tells
-  assert.deepEqual(changes('any[] | "x"[]', 'string[] | "y"[]'), ['f: accepts more']);
+  // a change beside the describing: "x"[] to "y"[] beside string[] accepts the same values; under requirement 24 (an addition,
+  // or the same thing written differently, tells no one) it is no change
+  assert.deepEqual(changes('any[] | "x"[]', 'string[] | "y"[]'), []);
 });
 
 test('a class whose method takes a kind constrained by the class itself is written, and the same whichever item is read first', () => {

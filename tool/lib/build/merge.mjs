@@ -189,6 +189,19 @@ function refusal(st, n) {
   return null;
 }
 
+/**
+ * The owner's hold on a pull request's merge: a `held-merge` note among the product's standing notes (the store's
+ * `standing-notes` record) that names it and has not ended (build text 5, section 3: the coordinator writes it on his word,
+ * and ends it with `"ended"`). Null where none holds it.
+ */
+function heldBy(st, n) {
+  let rec = null;
+  try { rec = st.get('/records', { key: 'standing-notes' }); } catch (e) { if (!(e instanceof Fail) || e.status !== 404) throw e; }
+  const data = rec?.data && typeof rec.data === 'object' && 'data' in rec.data ? rec.data.data : rec?.data;
+  const notes = Array.isArray(data?.notes) ? data.notes : [];
+  return notes.find((x) => x?.kind === 'held-merge' && Number(x.pull_request) === n && !x.ended) ?? null;
+}
+
 /** merge <pr> (design section 3, "Merge"). */
 export function merge(ctx, n) {
   const cfg = needConfig(ctx.root);
@@ -202,6 +215,9 @@ export function merge(ctx, n) {
     if (pr.state === 'closed') fail(`pull request ${n} is closed unmerged; nothing merged`);
     // first, what the shared branch holds that the store has not recorded, so the refusals read a store that is up to date
     if (recorded) recordMerges(ctx, st, { branch: shared, ifHeld: pr.head?.ref === 'main' });
+    // the owner's hold on this pull request: a `held-merge` standing note not yet ended (build text 5, section 3), as today
+    const held = heldBy(st, n);
+    if (held) { ctx.log(`held: the owner holds pull request ${n} ("${held.words}"); not merged`); return 0; }
     const no = refusal(st, n);
     if (no?.fail) fail(`pull request ${n} not merged: ${no.fail}`);
     if (no?.waits) {

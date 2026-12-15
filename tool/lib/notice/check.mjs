@@ -756,33 +756,3 @@ function shapeOfNode(root) {
   forEachNode(root, enter, { leave });
   return out.join('');
 }
-
-/**
- * Did a change to one module touch comments only? Compares each file's running code with comments and grouping
- * parentheses left out (a parenthesis added around a value to attach a kind to it changes nothing that runs).
- */
-export function commentsOnly(beforeTree, afterTree, moduleId) {
-  const mb = beforeTree.byId.get(moduleId), ma = afterTree.byId.get(moduleId);
-  const boundLinesAfter = new Set();
-  for (const f of ma.src) {
-    const sf = ts.createSourceFile(f, fs.readFileSync(f, 'utf8'), ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
-    walk(sf, (n) => { for (const doc of n.jsDoc ?? []) for (const tag of doc.tags ?? []) if (tag.tagName.text === 'bound') boundLinesAfter.add(tagText(tag)); });
-  }
-  const rel = (m, t) => m.files.map((f) => path.relative(t.root, f)).sort();
-  const fb = rel(mb, beforeTree), fa = rel(ma, afterTree);
-  const files = [];
-  let ok = JSON.stringify(fb) === JSON.stringify(fa);
-  for (const f of new Set([...fb, ...fa])) {
-    const pb = path.join(beforeTree.root, f), pa = path.join(afterTree.root, f);
-    if (!fs.existsSync(pb) || !fs.existsSync(pa)) { files.push({ file: f, same: false, why: 'file added or removed' }); ok = false; continue; }
-    const isTest = ma.tests.includes(pa);
-    // Iteration 3: in a test file, tests named for a bound that this step adds are allowed (rule 4 needs them);
-    // everything else that runs must be unchanged.
-    const added = isTest ? addedBoundTests(pb, pa) : [];
-    const same = isTest ? shape(pb, true) === shape(pa, true) && added.every((t) => boundLinesAfter.has(t)) : shape(pb) === shape(pa);
-    const textSame = fs.readFileSync(pb, 'utf8') === fs.readFileSync(pa, 'utf8');
-    files.push({ file: f, same, textChanged: !textSame, ...(added.length ? { addedBoundTests: added } : {}) });
-    if (!same) ok = false;
-  }
-  return { module: moduleId, same: ok, files };
-}
