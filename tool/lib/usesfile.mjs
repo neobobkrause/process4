@@ -76,7 +76,7 @@ export const placeMayRefer = (o) => (o?.rule === 'R14' && o.waitsOn !== UNRESOLV
 /** The hand-written copies in JSON files ({ provider, item, file, pointer }) a list holds (a uses file's `copies`). */
 export const handCopies = (data) => (data?.copies ?? []).filter((c) => c && ['provider', 'item', 'file', 'pointer'].every((k) => typeof c[k] === 'string'));
 
-/** Where a module's copies file is, the authored home of its `copies`, beside its uses file. */
+/** Where a module's copies file is, the authored home of its `copies`: process/modules/<module>.copies.json. */
 export const copiesPath = (cfg, module) => `${modulesDir(cfg)}${module}.copies.json`;
 
 /** Is this path (relative to the product's top) a copies file? */
@@ -94,7 +94,7 @@ export function authoredCopies(root, module, { cfg, ref } = {}) {
   return Array.isArray(list) ? handCopies({ copies: list }) : [];
 }
 
-// ---- imports, for a module with no uses file yet ----
+// ---- imports, for a module whose reading of its code is not given ----
 
 /** The specifiers a file's text writes out: import and export from (and @import), import(), require(), import '…';
  * and the calls of import() or require() with a name not written out (`cannot`). Read from the text, no reader. */
@@ -211,12 +211,12 @@ export function declaredUses(tree, mod, { read = null } = {}) {
   const data = read ? read(mod.id) : null;
   if (data) {
     return {
-      from: 'uses data', file: usesPath(tree.cfg, mod.id), data,
+      from: 'uses data', data,
       providers: [...new Set([...(data.providers ?? []), ...(data.orderFaults ?? []).map((o) => o.provider)])].filter((p) => p !== mod.id),
     };
   }
   const { imported, cannot } = importedModules(tree, mod);
-  return { from: 'imports', file: usesPath(tree.cfg, mod.id), data: null, providers: [...imported.keys()], imported, cannot };
+  return { from: 'imports', data: null, providers: [...imported.keys()], imported, cannot };
 }
 
 /** Is a path (relative to the product's top) one of a module entry's test paths, by the longest matching path? */

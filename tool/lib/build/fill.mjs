@@ -26,7 +26,7 @@
 // begins the full round where the purpose it enters sends notices.
 //
 // Step 4, the old store's data dropped, is not the tool's: the new store is deployed under the old store's name, `p4-state`
-// (the owner's answer to point 1 of 15 December 2026), and the old store's data is dropped by PROCESS's later deploy of
+// (his answer of 15 December 2026 on point 1: "yes, deploy the new store under p4-state"), and the old store's data is dropped by PROCESS's later deploy of
 // `p4-state` (a `deleted_classes` migration of the old class), on the owner's instruction, after the move is confirmed.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

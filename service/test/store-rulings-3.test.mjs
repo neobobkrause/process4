@@ -117,12 +117,12 @@ test('N19, R25 ("its earlier pass no longer counts"), design section 4 (a run is
   assert.equal((await s.post(p, '/run', { pr: '1', commit: 'h2', pass: true, rows: [{ ...row, count: 2 }] })).already, 'recorded', 'a fail at that commit is never run over');
 });
 
-// ---- the owner's answers of 15 December 2026 (process/research/store-build-15dec.md, "His answers to the nine points") ----
+// ---- his answers of 15 December 2026 to PROCESS's recommendations (process/research/store-build-15dec.md, "His answers to the nine points") ----
 
 const notesOf = async (p) => (await s.get(p, '/records', { key: 'standing-notes' })).data.data.notes;
 const first = (module) => ({ kind: 'module-first', module, words: `Instruction: ${module} first` });
 
-test('the owner\'s answer to point 9 ("The store ends the note itself, in the same step that records the merge"), design section 2 records (deleted "a standing note when what ends it happens"), N7, N13, N38: the merge step of c\'s job takes c\'s module-first note out of the record and raises its version; the plan no longer puts c first; a coordinator\'s write from the copy read before is refused; a merge sent again, or one that is not a job\'s, writes nothing', async () => {
+test('his answer to point 9 ("9. as recommended": PROCESS\'s recommendation, that the store ends the note in the step that records the merge), design section 2 records (deleted "a standing note when what ends it happens"), N7, N13, N38: the merge step of c\'s job takes c\'s module-first note out of the record and raises its version; the plan no longer puts c first; a coordinator\'s write from the copy read before is refused; a merge sent again, or one that is not a job\'s, writes nothing', async () => {
   const p = await fresh({}, { settle: false });
   await s.post(p, '/scope', reqs('a', 'b', 'c', 'd'));
   await s.post(p, '/slots', { number: 2 });
@@ -147,4 +147,17 @@ test('the owner\'s answer to point 9 ("The store ends the note itself, in the sa
   // the merge sent again: already recorded, nothing written
   assert.equal((await s.post(p, '/merge', { commit: 'm2', compared: 'm1', pr: '9', changed: [] })).already, 'recorded');
   assert.equal((await s.get(p, '/records', { key: 'standing-notes' })).seq, before + 1);
+});
+
+test('audit round 4, store new 3, design section 2 (records: a standing note deleted "when what ends it happens"; everything of a module goes "when the module leaves the list"): the merge step that takes d off the list takes d\'s module-first note out of the record and raises its version; c\'s stays; a merge that changes no list ends none', async () => {
+  const p = await fresh({}, { settle: false });
+  await s.post(p, '/records', { key: 'standing-notes', data: { data: { notes: [first('c'), first('d')], other: 'kept' }, words: 'his words' } });
+  const before = (await s.get(p, '/records', { key: 'standing-notes' })).seq;
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [] });
+  assert.equal((await s.get(p, '/records', { key: 'standing-notes' })).seq, before, 'no module left the list: nothing written');
+  await s.post(p, '/merge', { commit: 'm2', compared: 'm1', kind: 'other', changed: [], modules: { put: [{ name: 'a', place: 0, converted: true }, { name: 'b', place: 1, converted: true }, { name: 'c', place: 2, converted: true }], gone: ['d'] }, requirements: [] });
+  const rec = await s.get(p, '/records', { key: 'standing-notes' });
+  assert.deepEqual(rec.data, { data: { notes: [first('c')], other: 'kept' }, words: 'his words' }, 'd\'s note is gone with d; the rest as written');
+  assert.equal(rec.seq, before + 1);
+  assert.ok(!(await s.get(p, '/modules')).modules.some((m) => m.name === 'd'));
 });

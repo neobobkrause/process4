@@ -42,7 +42,7 @@ test('22 (audit: the drop reads everything again from main and reopens the flaws
   w.st.post('/round', { tranche: 't1', number: 2 }); // dates is frozen until the round ends (requirement 3): the next round
   openJob(w, { pr: dpr.number, module: 'dates', kind: 'ordinary' });
 
-  // the stop holds a drop (the owner's answer to point 7 of 15 Dec 2026): refused before anything is pushed or opened
+  // the stop holds a drop (his answer to point 7 of 15 Dec 2026, "7. as recommended": PROCESS's recommendation): refused before anything is pushed or opened
   w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
   assert.throws(() => drop(w.ctx, { _: [], tranche: 't1' }), /the owner's stop stands/);
   assert.equal(tipOf(w, 'drop/t1'), '', 'no drop branch is pushed');
@@ -60,7 +60,7 @@ test('22 (audit: the drop reads everything again from main and reopens the flaws
   assert.deepEqual(verdictOf(w, d.number), [{ commit: dtip, result: 'none' }]);
   assert.equal(d.draft, true);
 
-  // the stop holds the drop's merge too, opened before the stop (the owner's answer to point 7 of 15 Dec 2026)
+  // the stop holds the drop's merge too, opened before the stop (his answer to point 7 of 15 Dec 2026, "7. as recommended": PROCESS's recommendation)
   w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
   assert.throws(() => merge(w.ctx, d.number), /the owner's stop stands/);
   assert.equal(w.gh.getPR(w.ctx.slug, d.number).merged_at ?? null, null, 'the drop is not merged under the stop');
@@ -90,7 +90,7 @@ test('22, 46, design "Tranche end, merged" and "A tranche opens": the report is 
   assert.equal(merge(w.ctx, rpr.number), 0);
   const fl = w.st.post('/flaw', { module: 'dates', words: 'aside for now' });
   w.st.post('/flaw/aside', { id: fl.id });
-  // the tranche's pull request into main: the stop holds it (its end: the owner's answer to point 7 of 15 Dec 2026)
+  // the tranche's pull request into main: the stop holds it (its end: his answer to point 7 of 15 Dec 2026, "7. as recommended": PROCESS's recommendation)
   const tpr = openPR(w, { head: 'tranche', base: 'main' });
   w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
   assert.throws(() => merge(w.ctx, tpr.number), /the owner's stop stands/);
@@ -122,7 +122,7 @@ test('22, 46, design "Tranche end, merged" and "A tranche opens": the report is 
   assert.ok(open, w.said());
   open.head.sha = tipOf(w, 'main');
   assert.deepEqual(verdictOf(w, open.number), [{ commit: open.head.sha, result: 'none' }]);
-  // the stop holds the opening's merge, opened before the stop (the owner's answer to point 7 of 15 Dec 2026)
+  // the stop holds the opening's merge, opened before the stop (his answer to point 7 of 15 Dec 2026, "7. as recommended": PROCESS's recommendation)
   w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
   assert.throws(() => merge(w.ctx, open.number), /the owner's stop stands/);
   assert.equal(w.gh.getPR(w.ctx.slug, open.number).merged_at ?? null, null, 'the opening is not merged under the stop');

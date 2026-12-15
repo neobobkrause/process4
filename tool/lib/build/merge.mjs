@@ -183,7 +183,7 @@ const HELD = new Set(['blocked', 'unknown', null]);
 
 /**
  * The store's refusals of a merge (GET /merge-check): the document's own, said plainly. Null where it may merge. The stop
- * holds everything of the build (the owner's answer to point 7 of 15 December 2026): a job's merge, and `kind` `tranche` (its
+ * holds everything of the build (his answer to point 7 of 15 December 2026, "7. as recommended": PROCESS's recommendation): a job's merge, and `kind` `tranche` (its
  * pull request into main), `drop` or `opening` (named as the recording names them: kindOfHead); not another pull request.
  */
 function refusal(st, n, kind = null) {

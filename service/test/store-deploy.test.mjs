@@ -1,4 +1,4 @@
-// The store deployed under the existing name `p4-state` (the owner's answer to point 1 of 15 December 2026: "deploy the new
+// The store deployed under the existing name `p4-state` (the owner's answer of 15 December 2026 on point 1: "yes, deploy the new
 // store under p4-state"): wrangler.toml continues the deployed migrations (v1, the old store's class P4StateProduct; v2, this
 // store's class P4Store), binds only P4Store, and the Worker still exports the old class, a stub no route reaches, so a deploy
 // keeps the old store's objects until the later deploy that deletes the class. On workerd through Miniflare.

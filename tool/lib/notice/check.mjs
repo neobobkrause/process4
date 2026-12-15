@@ -658,7 +658,11 @@ function declaredUsesCheck(tree, mod, refusals, cannotTell, only, read) {
   const faults = d.data.orderFaults ?? [];
   for (const p of d.data.providers ?? []) {
     const o = notBefore(p);
-    if (o && !faults.some((f) => f.provider === p)) refusals.push({ at: d.file, code: 'uses', text: `its uses name ${p}, which is ${why(o)}`, kind });
+    if (!o || faults.some((f) => f.provider === p)) continue;
+    // the places of its code and tests that use p, as its reading names them: the job removes those uses
+    const places = (d.data.uses ?? []).filter((u) => u?.provider === p).flatMap((u) => (Array.isArray(u.where) ? u.where : [])).filter((w) => w?.file);
+    const at = places.length ? `${places[0].file}:${places[0].line ?? 1}` : mod.id;
+    refusals.push({ at, code: 'uses', text: `its code and tests use ${p}${places.length > 1 ? ` (${places.length} places, the first here)` : ''}, which is ${why(o)}`, kind });
   }
   for (const f of faults) {
     const o = notBefore(f.provider);

@@ -75,7 +75,7 @@ test('audit 16, R33 ("a message received twice is recognised by the store from t
   await refused(() => s.post(p, '/fill', { ...body, commit: 'c9' }), 409);
 });
 
-test('the owner\'s answer to point 8 (15 Dec 2026), design Told ("a fail gives it the change to make"; "A job with nothing to change records that"): a job\'s failed run marks no row, so nothing to change is taken for a row it covered; a row a check session\'s fail marked is still refused', async () => {
+test('his answer to point 8 (15 Dec 2026, "8. as recommended": PROCESS\'s recommendation, the design as written), design Told ("a fail gives it the change to make"; "A job with nothing to change records that"): a job\'s failed run marks no row, so nothing to change is taken for a row it covered; a row a check session\'s fail marked is still refused', async () => {
   const p = await fresh();
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
   await openJob(s, p, { pr: '1', module: 'b', kind: 'told' });

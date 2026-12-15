@@ -45,12 +45,13 @@ function flawsGone(q) {
   }
 }
 
-/** A module that left the list: its row and every row of it. */
+/** A module that left the list: its row and every row of it, and each `module-first` note naming it. */
 function moduleGone(q, module) {
   moduleRowsGone(q, module);
   for (const t of ['notices', 'requirements', 'flaws']) q(`DELETE FROM ${t} WHERE module = ?`, module);
   q('DELETE FROM modules WHERE name = ?', module);
   flawsGone(q);
+  endModuleFirst(q, module);
 }
 
 /** The open jobs (pr, module) on the modules named, but the one merged. */
@@ -71,10 +72,12 @@ export function fullRound(q) {
 }
 
 /**
- * The merge of `module`'s job ends each `module-first` standing note naming it (design section 2, records: deleted "a standing
- * note when what ends it happens"; build text 5, section 3: "That module's job merging"; the owner's answer to point 9 of 15
- * December 2026: "The store ends the note itself, in the same step that records the merge"). Taken out of the standing-notes
- * record in this step; the record's version is raised, so a write made from a copy read before the merge is refused (409).
+ * Each `module-first` standing note naming `module` taken out of the standing-notes record: at the merge of that module's job,
+ * and when the module leaves the list (design section 2, records: deleted "a standing note when what ends it happens";
+ * everything of a module goes "when the module leaves the list"; build text 5, section 3: "That module's job merging"; his
+ * answer to point 9 of 15 December 2026, "9. as recommended": PROCESS's recommendation, that the store ends the note in the
+ * step that records the merge). Taken out in this step; the record's version is raised, so a write made from a copy read
+ * before it is refused (409).
  */
 function endModuleFirst(q, module) {
   const had = q("SELECT data, seq FROM records WHERE key = 'standing-notes'")[0];

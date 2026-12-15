@@ -298,7 +298,7 @@ export function push(ctx, a) {
     const out = st.post('/unblock', { pr: String(pr.number) });
     ctx.log(out.already ? `the job of pull request ${pr.number} has no block on a provider` : `recorded on the job of pull request ${pr.number}: it goes on (${a.unblocked})`);
     // the design question of its module's third failed run is not a block it ends (design/04 l.41; requirement 7)
-    if (out.question) ctx.log(`the job of pull request ${pr.number} is still blocked by ${module}'s third failed run: a design question for ARCH; question settle ${module} ends it`);
+    if (out.question) ctx.log(`the job of pull request ${pr.number} is still blocked by ${module}'s third failed run: a design question for ARCH; it ends with question settle ${module}, with the merge of ${module}'s job, or where a run recorded as a provider's takes the count under three`);
   }
   if (items.length || sames.length) {
     const meanings = Object.fromEntries(items.map((item, i) => [String(item), String(words.meaning[i]).trim()]));
@@ -412,7 +412,7 @@ export function results(ctx, n) {
     ctx.log(`last run: ${job.run.result === 'provider' ? 'fail, traced to a provider and not counted' : job.run.result} at ${short(job.run.commit)} (${at}), covering ${job.run.rows.length} notice row(s)`);
   }
   const m = st.get('/module', { name: job.module });
-  ctx.log(`${job.module}: ${m.fails} failed run(s) counted${m.question ? ', a design question for ARCH' : ''}; ${job.ready ? 'ready' : 'not ready'}${job.block ? `; blocked: ${job.block.words}${job.block.cause.length ? ` (waits for ${job.block.cause.join(', ')} to merge)` : ''}` : ''}${job.question ? `; blocked by its module's third failed run: question settle ends it` : ''}`);
+  ctx.log(`${job.module}: ${m.fails} failed run(s) counted${m.question ? ', a design question for ARCH' : ''}; ${job.ready ? 'ready' : 'not ready'}${job.block ? `; blocked: ${job.block.words}${job.block.cause.length ? ` (waits for ${job.block.cause.join(', ')} to merge)` : ''}` : ''}${job.question ? `; blocked by its module's third failed run: it ends with question settle, with the merge of the module's job, or where a run recorded as a provider's takes the count under three` : ''}`);
   for (const c of job.work.corrections ?? []) ctx.log(`  the correction ARCH named: ${c}`);
   for (const r of job.notices) ctx.log(`  waiting: ${noticeLine(r)}`);
   return 0;
@@ -472,7 +472,7 @@ export function failedRuns(ctx, n) {
   const job = jobRow(st, n) || fail(`the store holds no open job of pull request ${n}`);
   const m = st.get('/module', { name: job.module });
   ctx.log(`${m.fails} failed test run(s) of ${job.module} counted since its last job merged (a run traced to a provider is not counted)${job.run ? `; the job's last run: ${job.run.result} at ${short(job.run.commit)}` : ''}`);
-  if (job.question) ctx.log(`for ARCH: ${job.module} has failed three runs; the store records its job blocked by its module's third failed run, its slot freed${job.block ? ` (it is also blocked: ${job.block.words})` : ''}: take it as a design question, then question settle ${job.module} ends that block`);
+  if (job.question) ctx.log(`for ARCH: ${job.module} has failed three runs; the store records its job blocked by its module's third failed run, its slot freed${job.block ? ` (it is also blocked: ${job.block.words})` : ''}: take it as a design question; that block ends with question settle ${job.module}, with the merge of ${job.module}'s job, or where a run recorded as a provider's takes the count under three`);
   return 0;
 }
 

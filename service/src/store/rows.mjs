@@ -41,8 +41,8 @@
 const CONTENT_RULES = new Set(['S5', 'S6']);
 /** The kinds of the uses lists, as notice.mjs and refs.mjs write them. */
 const ITEM_KINDS_CLASS = 'class';
-/** Uses of an item that call it, take what a call hands back, or only name it (notice.mjs CALLED): an item whose change
- * is only inside kinds that changed member by member is not told to them (told.mjs, part 'inside'). */
+/** Uses of an item that call it, take what a call hands back, or only name it (the uses rows' types, as tool/lib/notice/refs.mjs
+ * write them): an item whose change is only inside kinds that changed member by member is not told to them (told.mjs, part 'inside'). */
 export const CALLED = new Set(['call', 'operation by name', 'receive', 'import', 'type named', 're-export']);
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);

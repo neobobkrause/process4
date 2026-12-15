@@ -19,6 +19,9 @@ test('R42, R43: dashboard prints the store\'s dashboard; --html renders the pane
   assert.match(html, /<!DOCTYPE html>|<html/i);
   assert.match(html, /Halted/);
   assert.match(html, /Instruction: stop\./);
+  // audit round 4, jobs new 8: the halted line names everything the stop holds, as the code holds it (a check session and a
+  // tranche's opening among them), and what still lands
+  for (const held of ['next-job', 'opening a job', 'starting a check session or giving it a module', 'a job&rsquo;s merge', 'a tranche&rsquo;s opening', 'its end', 'a drop', 'walks decline', 'not part of the build']) assert.ok(html.includes(held), held);
 });
 
 test('R43, panel-plan decision: under a conversion purpose the panel shows how many modules are converted', async () => {

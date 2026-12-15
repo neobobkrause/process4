@@ -22,7 +22,7 @@ import { holds, pushPace, rowChanges, tipOf } from './jobcommon.mjs';
 /**
  * A tranche's first round, `round open --tranche <name>` (controls.mjs; design section 3, "A tranche opens"; design/03b
  * section 1): ARCH opens a tranche from main.
- * Not while the stop stands (requirement 26: "the stop holds every merge and opening"). The round row becomes the new
+ * Not while the stop stands (requirement 26: "While your stop stands, nothing is handed out, opened or merged"). The round row becomes the new
  * tranche's first round (POST /round), and the tranche's scope ends with the last tranche (a change of scope: every
  * requirement row replaced from the shared code as it stands, POST /scope). Where main holds what the tranche branch does
  * not (after a tranche's merge into main, or an urgent fix), a pull request of main into the tranche branch is opened, its
@@ -99,7 +99,8 @@ export function drop(ctx, a) {
   const cfg = needConfig(ctx.root);
   const tranche = cfg.tranche_branch;
   if (!tranche || tranche === 'main') fail(`${CONFIG_FILE} names no tranche branch apart from main`);
-  // the stop holds a drop (requirement 26; the owner's answer to point 7 of 15 December 2026): refused before anything is pushed or opened
+  // the stop holds a drop (requirement 26; his answer to point 7 of 15 December 2026, "7. as recommended": PROCESS's
+  // recommendation, that the stop holds everything of the build): refused before anything is pushed or opened
   const stop = storeFor(ctx).get('/settings').stop;
   if (stop?.stopped) fail(`the owner's stop stands${stop.words ? `: "${stop.words}"` : ''}; no drop is made while it does`);
   if (git(['ls-remote', '--heads', 'origin', `refs/heads/${head}`], { cwd: ctx.root })) fail(`${head} exists already on origin; nothing made`);

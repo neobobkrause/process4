@@ -92,7 +92,7 @@ test('26, 19, 18: merge refuses only as the document does: the stop, a notice wa
   assert.ok(notices.length > 0);
 });
 
-test('26, the owner\'s answer to point 7 (15 Dec 2026: "A pull request that is not part of the build still lands: a version move, a record of your words"): under the stop a pull request that is not a job\'s merges and is recorded; a job\'s is refused', async () => {
+test('26, his answer to point 7 (15 Dec 2026, "7. as recommended": PROCESS\'s recommendation, that a pull request that is not part of the build still lands, a version move or a record of his words): under the stop a pull request that is not a job\'s merges and is recorded; a job\'s is refused', async () => {
   const w = await world();
   w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
   branchWith(w.root, 'work/record-words', { 'README.md': 'his words\n' });
@@ -298,7 +298,7 @@ test('audit round 2 ("nothing is lost silently"): merge --meaning fails before m
 const firstNote = (module) => ({ kind: 'module-first', module, written: '2026-11-20T10:00Z', words: `Instruction: ${module} first` });
 const notesNow = (w) => w.st.get('/records', { key: 'standing-notes' }).data.data.notes;
 
-test('the owner\'s answer to point 9 (15 Dec 2026: "The store ends the note itself, in the same step that records the merge"), build text 5 §3 ("That module\'s job merging"): merge ends the module-first note through the store\'s step and writes no record itself; a merge made outside the tool, recorded late by a later merge, ends its note the same way', async () => {
+test('his answer to point 9 (15 Dec 2026, "9. as recommended": PROCESS\'s recommendation, that the store ends the note in the step that records the merge), build text 5 §3 ("That module\'s job merging"): merge ends the module-first note through the store\'s step and writes no record itself; a merge made outside the tool, recorded late by a later merge, ends its note the same way', async () => {
   const w = await world();
   w.st.post('/records', { key: 'standing-notes', data: { data: { notes: [firstNote('orders'), firstNote('report'), firstNote('dates')] }, words: '' } });
   const seq = w.st.get('/records', { key: 'standing-notes' }).seq;

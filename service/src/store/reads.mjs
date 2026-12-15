@@ -74,8 +74,9 @@ const BUILT = new Set(['tranche', 'drop', 'opening']);
  * What a merge is refused by, from the store (requirements 26, 19, 18): GET /merge-check?pr=[&kind=]. The stop holds
  * everything of the build: a job's merge, the tranche's own pull request into main (`kind=tranche`, its end), a drop's
  * (`kind=drop`) and a tranche's opening (`kind=opening`), the kinds the merge step records them by; a pull request that is
- * none of these (a version move, a record of the owner's words) still lands (the owner's answer to point 7 of 15 December
- * 2026). `stop`: whether the stop holds this merge.
+ * none of these (a version move, a record of the owner's words) still lands (his answer to point 7 of 15 December 2026, "7.
+ * as recommended": PROCESS's recommendation, that the stop holds everything of the build and a pull request that is not part
+ * of the build still lands). `stop`: whether the stop holds this merge.
  */
 export function mergeCheck(q, { pr, kind }) {
   const j = q(`${JOBS} WHERE j.pr = ?`, String(pr ?? ''))[0];

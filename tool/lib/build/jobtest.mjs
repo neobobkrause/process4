@@ -116,7 +116,7 @@ function toDraft(ctx, n) {
  */
 function providerSaid(ctx, out, { module, provider, head = null }) {
   ctx.log(`the fail${head ? ` at ${short(head)}` : ''} is recorded as ${provider.module}'s change (${provider.why}), and not counted; ${module} has ${out.fails} failed run(s) counted`);
-  if (out.question) ctx.log(`${module}'s count is still three or more: the store holds this job blocked by its module's third failed run, a design question for ARCH; question settle ends it`);
+  if (out.question) ctx.log(`${module}'s count is still three or more: the store holds this job blocked by its module's third failed run, a design question for ARCH; it ends with question settle, with the merge of ${module}'s job, or where a run recorded as a provider's takes the count under three`);
 }
 
 /**
@@ -165,7 +165,7 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
     ctx.log(`run recorded in the store: ${result} at ${short(head)}${ok ? `, covering ${rows.length} notice row(s)${out.deleted != null ? ` (${out.deleted} deleted)` : ''}` : ''}`);
     if (!ok && provider) providerSaid(ctx, st.post('/run/provider', { pr: String(n), commit: head }), { module, provider });
     // design/04 l.41: at the module's third failed run its job is blocked as a design question, its slot freed
-    if (!ok && !provider && out.question) ctx.log(`${module} has failed ${out.fails} runs: the store records this job blocked by its module's third failed run, its slot freed; ARCH takes it as a design question, and question settle ends that block (a block on a provider, or its end, does not)`);
+    if (!ok && !provider && out.question) ctx.log(`${module} has failed ${out.fails} runs: the store records this job blocked by its module's third failed run, its slot freed; ARCH takes it as a design question; that block ends with question settle, with the merge of ${module}'s job, or where a run recorded as a provider's takes the count under three (a block on a provider, or its end, does not end it)`);
   }
   if (ok && provider) ctx.log('the tests passed, so --provider marks nothing');
   writeVerdict(ctx, n, { commit: head, result });

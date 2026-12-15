@@ -1,8 +1,9 @@
 // The product as the notice reads it, from the Process4 forms (build text 2, sections 3 and 7): process.json names
 // the process folder and the language reader's code files; <process folder>/modules/order.txt gives the order; each
 // module's entry <name>.json gives its files, tests and interface files (`public`). A file belongs to the module with
-// the longest matching path. A module's declared uses are not here: they are the providers its uses file names
-// (usesfile.mjs, declaredUses). Replaces the proof's loader of its own modules.json.
+// the longest matching path. A module's declared uses are not here: they are the providers its reading of its code names, or
+// where no reading is given the modules its files import (usesfile.mjs, declaredUses). Replaces the proof's loader of its own
+// modules.json.
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, loadModules } from '../config.mjs';

@@ -29,7 +29,7 @@ test('audit 2 (round 2), design section 8 ("no refusal beyond the document\'s"):
   assert.equal((await s.post(p, '/slots', { number: 5000 })).number, 5000);
 });
 
-test('the owner\'s answer to point 8 (15 Dec 2026: "the design as written"), R25 ("a notice whose check failed" is a check session\'s), audit round 3 N15: a job\'s own failed run marks no notice row; after a close and a reopen the row is not stranded: the reopened job answers it with a run that needed no tests, and the module may merge', async () => {
+test('his answer to point 8 (15 Dec 2026, "8. as recommended": PROCESS\'s recommendation, the design as written), R25 ("a notice whose check failed" is a check session\'s), audit round 3 N15: a job\'s own failed run marks no notice row; after a close and a reopen the row is not stranded: the reopened job answers it with a run that needed no tests, and the module may merge', async () => {
   const p = await fresh();
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
   await openJob(s, p, { pr: '1', module: 'b', kind: 'told' });
@@ -43,7 +43,7 @@ test('the owner\'s answer to point 8 (15 Dec 2026: "the design as written"), R25
   assert.equal((await s.get(p, '/merge-check', { pr: '2' })).notices.length, 0, 'no row waits: the module may merge');
 });
 
-test('the owner\'s answer to point 8, R25: after a job\'s own failed run the row it covered may be answered "nothing to change"; told again at a higher count it is still unmarked', async () => {
+test('his answer to point 8 ("8. as recommended"), R25: after a job\'s own failed run the row it covered may be answered "nothing to change"; told again at a higher count it is still unmarked', async () => {
   const p = await fresh();
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
   await openJob(s, p, { pr: '1', module: 'b', kind: 'told' });

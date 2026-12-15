@@ -120,8 +120,8 @@ export function push(q, b) {
  * A run (design "Test"): { pr, commit, pass, rows, none? } (the notice rows it covered, with their counts; `none`: no tests
  * were needed at that commit, recorded as 'none' and taken as a pass, refused for a whole-module row or one whose check
  * failed, as "nothing to change" is). A pass deletes exactly those rows where their counts are unchanged. A fail marks no
- * notice row: "a notice whose check failed" is a check session's (requirement 25; design "Told"; the owner's answer to point 8
- * of 15 December 2026, "the design as written"). It raises the module's count of failed runs and sets the
+ * notice row: "a notice whose check failed" is a check session's (requirement 25; design "Told"; his answer to point 8 of 15
+ * December 2026, "8. as recommended": PROCESS's recommendation, the design as written, with no added refusal). It raises the module's count of failed runs and sets the
  * job not ready ("a fail gives it the change to make"); at the module's third failed run its job is blocked as a design
  * question, its slot freed (design/04 l.41; the module's count says so: state.mjs thirdFail). Repeat: the job's last run holds
  * that commit and is a fail, or covered every row this one names (answered with its result); a run at the same commit that

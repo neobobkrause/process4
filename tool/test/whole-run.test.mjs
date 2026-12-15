@@ -629,7 +629,7 @@ test('R25 (a failed check): invoice\'s check fails; its rows are marked "check f
   ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: lifted })), /left out as ended/);
   assert.deepEqual(standingNotes().filter((x) => x.kind === 'held-merge'), []);
   // the module-first note ends with report's job's merge: the store's step that records it takes it out of the standing notes
-  // (the owner's answer to point 9 of 15 Dec 2026)
+  // (his answer to point 9 of 15 Dec 2026, "9. as recommended": PROCESS's recommendation)
   ok(arch('merge', String(r.number)), /ordinary: merge \d+/);
   assert.deepEqual(standingNotes(), []);
   assert.deepEqual(notices(), []);
@@ -1307,7 +1307,7 @@ test('round 1, items 37, 48 (design Told: "A pass leaves a ready job ready; a fa
   assert.deepEqual(verdicts(j.number).map((v) => v.result), ['fail']);
 });
 
-test('round 1, item 34 (R14: "the required check only reads the pass or fail the tool wrote from the data store\'s test run"): a recorded fail is never overwritten by "none": ready writes no verdict; the job\'s own failed run marks no row "check failed" (the owner\'s answer to point 8 of 15 Dec 2026)', () => {
+test('round 1, item 34 (R14: "the required check only reads the pass or fail the tool wrote from the data store\'s test run"): a recorded fail is never overwritten by "none": ready writes no verdict; the job\'s own failed run marks no row "check failed" (his answer to point 8 of 15 Dec 2026, "8. as recommended": PROCESS\'s recommendation)', () => {
   const j = jobs.orders;
   const head = j.pr().head.sha;
   assert.ok(notices('orders').length && notices('orders').every((r) => r.failed === 0), 'the rows its failed run covered stay, unmarked');
@@ -1363,7 +1363,7 @@ test('round 1, item 70, R46 ("You get an account after each round"): ask happene
 
 // ============================================================================================================================
 // 14. What round 2 of the audit fixed (15 Dec), on round 1's product: orders' job has failed its runs (which mark no row:
-// the owner's answer to point 8 of 15 Dec)
+// his answer to point 8 of 15 Dec, "8. as recommended": PROCESS's recommendation)
 // ============================================================================================================================
 
 /** dates with parseDay taking a second, required parameter (a required member added: a change, requirement 24). */
@@ -1386,7 +1386,7 @@ export function parseDay(text, sep) { const [year, month] = String(text).split(s
 export function formatDay(d) { return \`\${d.year}-\${d.month}\`; }
 `;
 
-test('round 3, N15, the owner\'s answer to point 8 ("the design as written: no added refusal"), R11 ("Nothing is stranded"), R25 ("A notice is deleted once dealt with"): the job closed after its failed runs and its pull request reopened; the rows those runs covered are not marked, so the reopened job answers them "nothing to change", and no row is left that no command can clear', () => {
+test('round 3, N15, his answer to point 8 ("8. as recommended": PROCESS\'s recommendation, the design as written, with no added refusal), R11 ("Nothing is stranded"), R25 ("A notice is deleted once dealt with"): the job closed after its failed runs and its pull request reopened; the rows those runs covered are not marked, so the reopened job answers them "nothing to change", and no row is left that no command can clear', () => {
   const j = jobs.orders;
   const n = j.number;
   const told = notices('orders');
@@ -1450,7 +1450,7 @@ test('round 2 (process/decisions/round.md point 2, "A blocked job holds no one";
   assert.deepEqual(w.get('/merge-check', { pr: String(jobs.invoice.number) }).providers, [], 'orders, blocked, holds no one');
   const out = ok(arch('merge', String(jobs.invoice.number)), /: merge \d+/);
   assert.doesNotMatch(out, /waits for orders/);
-  assert.deepEqual(standingNotes().filter((x) => x.kind === 'module-first'), [], 'the store\'s merge step took it out (the owner\'s answer to point 9)');
+  assert.deepEqual(standingNotes().filter((x) => x.kind === 'module-first'), [], 'the store\'s merge step took it out (his answer to point 9, "9. as recommended")');
   assert.notEqual(w.get('/plan').hand_out[0], 'invoice', 'the plan no longer puts invoice first');
 });
 

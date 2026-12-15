@@ -21,7 +21,7 @@ Source: `src/store-worker.js` (routing, keys, the object), `src/store/schema.mjs
 
 ## Deploy
 `wrangler.toml` names the Worker `p4-state`: the new store is deployed under the old store's name, with no second service
-(the owner's answer of 15 December 2026, "deploy the new store under p4-state"), by PROCESS inside civicsmith's move. Its
+(the owner's answer of 15 December 2026 on point 1, "yes, deploy the new store under p4-state"), by PROCESS inside civicsmith's move. Its
 Durable Object class is `P4Store` (binding `P4STORE`, migration `v2`); the migrations continue the deployed history, whose `v1`
 made the old store's class `P4StateProduct`. The Worker keeps exporting `P4StateProduct` as a stub with no routes, which
 nothing binds or routes to, so the old store's objects keep their data until a later deploy of `p4-state`, after the move

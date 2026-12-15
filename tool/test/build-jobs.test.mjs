@@ -131,8 +131,8 @@ test('26: open --module is refused while the stop stands, and no pull request is
   await p.post('/stop', { stopped: true, words: 'Decision: stop' });
   throwsSaying(() => open(p.ctx, { _: [], module: 'orders' }), /stop stands/);
   assert.equal(p.gh.s.prs.length, 0);
-  // a pull request that is not a job's (a version move, a record of his words) is opened under the stop (the owner's answer
-  // to point 7 of 15 Dec 2026)
+  // a pull request that is not a job's (a version move, a record of his words) is opened under the stop (his answer to
+  // point 7 of 15 Dec 2026, "7. as recommended": PROCESS's recommendation)
   assert.equal(open(p.ctx, { _: [], branch: 'work/version-move', title: 'Move to the new process version' }), 0);
   assert.deepEqual(p.gh.s.prs.map((x) => x.head.ref), ['work/version-move']);
   p.gh.s.prs.length = 0;
@@ -360,7 +360,7 @@ test('the owner\'s "Decision: A, allow the fix now" (conversion-purpose.md: "whe
 
 const failing = (root, scope) => scope.modules.map((m) => ({ name: m.name, ok: false, check: { code: 0, out: '' }, code: 1, passed: 0, failed: 1, out: 'a test failed' }));
 
-test('audit 34, R14 ("the required check only reads the pass or fail the tool wrote from the data store\'s test run"), design Told ("a fail gives it the change to make"), the owner\'s answer to point 8 (15 Dec 2026): a recorded fail is never turned into a passing check: ready writes no verdict over it; the job\'s own failed run marks no row "check failed", so the row it covered may be answered "nothing to change"', async () => {
+test('audit 34, R14 ("the required check only reads the pass or fail the tool wrote from the data store\'s test run"), design Told ("a fail gives it the change to make"), his answer to point 8 (15 Dec 2026, "8. as recommended": PROCESS\'s recommendation, the design as written): a recorded fail is never turned into a passing check: ready writes no verdict over it; the job\'s own failed run marks no row "check failed", so the row it covered may be answered "nothing to change"', async () => {
   const p = await product();
   jobBranch(p, 'orders');
   open(p.ctx, { _: [], module: 'orders' });
