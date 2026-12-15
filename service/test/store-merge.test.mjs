@@ -247,3 +247,23 @@ test('R8: walk sessions count in the slots the plan hands out by', async () => {
   assert.deepEqual((await s.get(p, '/plan')).hand_out, ['b']);
   assert.equal((await s.get(p, '/slots')).walks, 1);
 });
+
+test('decision A of 27 Nov 2026 (who-is-told.md point 6): before its conversion merges, a module is told of nothing, by any point: no part row, no whole-module row, not by its conversion job\'s branch rows, not in preflight', async () => {
+  const unconverted = ['a', 'b', 'c', 'd'].map((name, place) => ({ name, place, converted: name !== 'b' && name !== 'c' }));
+  const p = await fresh({ modules: unconverted });
+  await s.post(p, '/job/open', { pr: '80', module: 'c', kind: 'conversion' });
+  await s.post(p, '/push', { pr: '80', commit: 'c0', uses: { put: usesOf('c', { uses: [{ provider: 'a', item: 'quote', type: 'call', where: ['c:1'] }] }) } });
+  await s.post(p, '/job/open', { pr: '81', module: 'a', kind: 'ordinary' });
+  await s.post(p, '/push', { pr: '81', commit: 'c0', interface: { put: ifaceOf('a', { ...IFACE_A, quote: { kind: 'function', accepts: { k: 'num' } } }) } });
+  assert.deepEqual((await s.get(p, '/preflight', { pr: '81' })).told.map((t) => t.module), ['d']);
+  const out = await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE('x', true), { module: 'b', files: true, items: [] }] });
+  assert.deepEqual(await notices(p, 'b'), [], 'no part row, no whole-module row');
+  assert.deepEqual(await notices(p, 'c'), [], 'its conversion job\'s branch rows tell it nothing');
+  assert.deepEqual(out.told, [{ pr: '81', module: 'a' }], 'a, converted, whose files the merge changed, is told; c is not');
+  assert.deepEqual((await notices(p, 'd')).map((r) => [r.provider, r.count]), [['', 1]], 'a converted module is told as before (its full-round row, not yet checked, replaced at the new count)');
+  // once its conversion merges, it is told like any other
+  await s.post(p, '/merge', { commit: 'm2', compared: 'm1', pr: '80', changed: [], rows: [{ module: 'c', uses: { put: usesOf('c', { uses: [{ provider: 'a', item: 'quote', type: 'call', where: ['c:1'] }] }) } }] });
+  await s.post(p, '/merge', { commit: 'm3', compared: 'm2', kind: 'other', changed: [QUOTE('y')] });
+  assert.deepEqual((await notices(p, 'c')).map((r) => [r.item, r.count]), [['quote', 3]]);
+  assert.deepEqual(await notices(p, 'b'), []);
+});

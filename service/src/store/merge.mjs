@@ -81,7 +81,9 @@ export function mergeStep(q, b) {
   const sends = kind !== 'conversion' && kind !== 'drop' && purposeNow(q).notices;
   const toldMods = new Set();
   if (sends) {
-    const known = (m) => !gone.has(m) && q('SELECT 1 AS x FROM modules WHERE name = ?', m).length > 0;
+    // a module not yet converted is told of nothing, by any point, its conversion job's branch rows included (decision A of
+    // 27 November 2026, process/decisions/who-is-told.md point 6)
+    const known = (m) => !gone.has(m) && q('SELECT 1 AS x FROM modules WHERE name = ? AND converted = 1', m).length > 0;
     const wholes = new Set(changed.filter((c) => c.files && !(job && c.module === job.module)).map((c) => c.module).filter(known));
     for (const t of told(changed, lookup(q))) {
       if (wholes.has(t.module) || !known(t.module) || (job && t.module === job.module) || t.module === t.provider) continue;

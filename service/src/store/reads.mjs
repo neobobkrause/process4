@@ -97,7 +97,9 @@ export function preflight(q, { pr }) {
   const items = new Map();
   for (const d of diff) { if (!items.has(d.item)) items.set(d.item, []); items.get(d.item).push({ part: d.part, text: !d.in_now ? 'removed' : !d.in_was ? 'added' : 'changed' }); }
   const changed = [{ module: j.module, files: true, items: [...items].map(([item, parts]) => ({ item, parts })) }];
-  const t = told(changed, lookup(q)).filter((x) => x.module !== j.module);
+  // as the merge: a module not yet converted is told of nothing (decision A of 27 November 2026)
+  const converted = new Set(q('SELECT name FROM modules WHERE converted = 1').map((r) => r.name));
+  const t = told(changed, lookup(q)).filter((x) => x.module !== j.module && converted.has(x.module));
   const open = new Map(q('SELECT pr, module FROM jobs').map((o) => [o.module, o.pr]));
   return { pr: j.pr, module: j.module, changes: diff, told: t, told_jobs: [...new Set(t.map((x) => x.module))].filter((m) => open.has(m)).map((m) => ({ module: m, pr: open.get(m) })) };
 }
