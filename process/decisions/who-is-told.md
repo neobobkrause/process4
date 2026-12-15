@@ -32,6 +32,10 @@
    `this`; a started program's start arguments and output streams (its interface); and a changed marked bound line;
    a type error inside its code does not (point 3). The errors that can leave it, a value within its stated type, its other channels and settings, the
    arguments it writes into and what its tests need are listed but tell no one, nor does one taken in from a provider.
+   One telling "to be safe" stays: a part whose written form is over about a megabyte on either side is not put to the
+   type checker and is taken as changed, since asking it ran past the machine's memory on civicsmith (10 December 2026;
+   `SAME_ASK_MAX`, `tool/lib/notice/notice.mjs`); so such a part that is only written differently still tells (his answer
+   of 15 December 2026, below).
    So does an item whose meaning ARCH names in the work it places, or the job declares with the tool: ARCH, the
    lanes behind its requirements, and the job are how a change no type or bound shows reaches its users. Whether an item
    still gives the same answers is not asked; an accidental change of meaning is a bug in the provider, caught first by
@@ -121,7 +125,7 @@ two jobs. Options: 0 no change; A (recommended); B hold ordinary work during the
 `process/research/unconverted-told-every-merge-26nov.md`.
 
 **The owner's words.** All 25 November 2026; the early provider's three fixes and the unknown kind's three are under "How
-`notify` reads the product" and "How a notice reaches a user".
+a merge reads the product" and "How a notice reaches a user".
 On the union case and the reason printed: "Decision: 1b" — 25 November 2026 (a comment on his standing page, on option 1B).
 On one name exported twice: "Decision:4b" — 25 November 2026 (a comment on his standing page, on option 4B).
 On a user the tool cannot follow fully: "Decision: 3b" — 25 November 2026 (a comment on his standing page, on option 3B);
@@ -230,3 +234,6 @@ the places that read files or start a program (671 lines, from 117 modules and 4
 by a pass that covered it, a job's record, naming it, that nothing need change, or the store's own step (a drop, its
 module leaving the list, a whole-module notice replacing it) (`store-notice-design.md`).
 
+On the one telling "to be safe" kept (a part over about a megabyte taken as changed), 15 December 2026, typed in PROCESS #95's
+session, unmarked, point 3 of the nine on building the design of 14 December (recommended: keep; his whole message in
+`process/research/store-build-15dec.md`): "3. as recommended".

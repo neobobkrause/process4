@@ -26,7 +26,8 @@ test where one exists.
   14 December, section 6): modules, the open tranche's conversion merges, open jobs with their work and branch rows, uses and
   interface rows, requirement rows, flaws, records, round, purposes, slots and stop, the commit the rows describe set last.
   **built on the branch of 15 December**; tested by tool/test/build-fill.test.mjs and tool/test/whole-run.test.mjs (the fill of a product with no old store, and of one with an
-  old store's export); step 4, deleting the old store, not built; not run on a product.
+  old store's export); step 4 is not the tool's: the new store is deployed under `p4-state` and the old store's data is
+  dropped by PROCESS's later deploy, on the owner's instruction (his answers of 15 December); not run on a product.
 - R2.2 The fill is refused on a store that is not empty. **built on the branch of 15 December**; tested by tool/test/whole-run.test.mjs
   (a second fill refused); not run on a product.
 - R2.3 No time is kept as order, so nothing carried needs its past times (design section 7). By design.
@@ -134,9 +135,9 @@ test where one exists.
 ## Area 11 — Requirement-encoding test coverage
 - R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — the tool's fast suite (among it
   tool/test/whole-run.test.mjs: one product through three tranches and a second product's fill, through the real commands),
-  the notice proof and the store's suite (service/test/store-*.test.mjs, store-rulings.test.mjs and store-rulings-2.test.mjs
+  the notice proof (its 150 changes through the store's own merge step on workerd) and the store's suite (service/test/store-*.test.mjs, store-rulings.test.mjs and store-rulings-2.test.mjs
   among them) name the requirement or the audit item each encodes, on workerd through Miniflare and real git: at the fixers'
-  last runs the tool's fast suite 568 tests, the notice proof 11, the store 90, all passing; Process4's own-repository
+  last runs the tool's fast suite 585 tests, the notice proof 11, the store 100, all passing; Process4's own-repository
   commands by tool/test/own-commands.test.mjs. Requirements 30, 39 and 40 cannot be tested here; 17 (only ARCH merges) is
   held by the texts. No test has run on a product. Missing: the configure-half client JS (needs a DOM),
   the retest-order measure.

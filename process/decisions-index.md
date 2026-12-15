@@ -50,8 +50,8 @@ dated words). The design states each rule as it now stands.
 - The records store — the build go-ahead (account, trial, gate enactment, the owner's acts) — `store-go-ahead.md`
 - The reading model — a bounded core plus reference reading (partial, delayed, avoided); preparing a product's canon — `reading-model.md`
 - The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D) — `worker-platform.md`
-- The state service is a named bring-up step, assigned to ROOT — `state-bring-up.md`
-- An update to the process does not change a product's development running or stopped state — `update-keeps-stop.md`
+- The store is a named bring-up step: ARCH fills it first, ROOT sees it was done — `state-bring-up.md`
+- The owner's stop: what it holds; an update to the process leaves it as it is — `update-keeps-stop.md`
 - The verification discipline (option B) and the requirements register — `verification.md`
 - The round boundary, the scheduled round-stop, and the control panel's configure-half authentication (Decision: B) — `round-stop.md`
 - The records-check gate: GitHub reads recorded test results and re-runs none — `records-check.md`

@@ -14,8 +14,10 @@
    merge the store has not recorded it stops and names it, for ARCH to record with `merge`. Where the two do not merge
    cleanly, it changes nothing and runs nothing. It then runs `check` and the tests in scope once, records the run on the
    job's row in the store, naming the notice rows it covered with their counts, and writes pass or fail on GitHub for that
-   commit. A pass deletes those rows where their counts are unchanged; a fail marks them "check failed", as a check
-   session's fail does, so they cannot then be answered "nothing to change". A push that changes only the process version carries
+   commit. A pass deletes those rows where their counts are unchanged. A fail marks no notice row: only a check session's
+   fail writes "check failed" (his answer of 15 December, below); `ready` never writes "none" over a fail at the same head.
+   What the tool does not hold: a job whose run failed and which then answers its notices "nothing to change" acts against
+   its starting text, and nothing refuses it. A push that changes only the process version carries
    the pass to the new commit (design part 2, sections 3 and 6; the design of 14 December, section 3).
 3. **The scope.** The tool decides it: the whole module for an ordinary job whose change changes running code, and for a
    whole-module notice; the related tests, found from the job's branch uses rows and its notice rows, for a told job;
@@ -27,13 +29,15 @@
    the tool can trace a use to the tests that reach it.
 4. **Failed runs.** The module's count of failed runs is kept until its job merges or ARCH settles the design question. At
    the third failed run (two failed corrections) the job is recorded blocked, its slot freed, and the matter goes to ARCH
-   as a design question, which `question settle` ends; there is no
+   as a design question, which ends when `question settle` sets the count to none, when a run taken off as a provider's
+   brings it under three, or at the module's job's merge; there is no
    replace-the-session-and-try-twice-more step and no fifth-run threshold (design part 4, section 10; the owner's Group 4
    fold). A session fault — compaction or death — stays handled by refresh-at-fill and ROOT's wake. A run the job traces to
    a provider's change is a legitimate failure: it is recorded as that provider's and is not counted; where the module was
    not told, the uses gap goes to PROCESS as a process fault (the owner's decision of 7 December 2026, item 4 of four).
 5. **A pull request that is not a job's** and changes module code or tests is tested the same way by ARCH's session, each
-   touched module whole. A test file the module list gives to another module, unchanged, is not run for the move. A module
+   touched module whole; such a pull request has no row in the store, so a second `test` at the same commit runs again and
+   rewrites its verdict (listed for him). A test file the module list gives to another module, unchanged, is not run for the move. A module
    whose tests take more than two hours is ARCH's to split (design part 2, section 6).
 
 Removed by the update of 24 November 2026: the run on GitHub's machines in two parts, its 45-minute limit, the second run
@@ -73,3 +77,7 @@ tool fills every `<module>` of that text with the job's own module, so each job 
 belongs (civicsmith's admission job, 10 Dec: it did not use the flag, and the provider's failure was counted against it).
 The placeholder is now `<provider>`, which the tool leaves for the job. The owner's words, in PROCESS #83's session, 10
 December 2026: "Decision: write the provider's placeholder as <provider> in the job's starting text".
+
+15 December 2026, typed in PROCESS #95's session, unmarked, on point 8 of the nine on building the design of 14 December, a
+job whose tests failed and which then answers its notice "nothing to change" (recommended: the design as written, no added
+refusal; his whole message in `process/research/store-build-15dec.md`): "8. as recommended".

@@ -11,6 +11,13 @@ decision; construction goes through the gate (`process-gate.md`). Who is told is
 requirement 24 and his words of 14 December say: only a change to the interface of something already offered tells;
 an addition tells no one; a type error inside an item's code tells no one; no told module is type-checked to be
 spared. This replaces, in `who-is-told.md`, the type check of 7 December and "accepting more tells".
+The new store has no second service (his answers of 15 December, below): PROCESS deploys it under the existing name
+`p4-state`, inside a product's move, once the old store's data is read out and the product is stopped; the old store's
+data is not deleted by the fill but dropped by a later deploy of `p4-state`, on his instruction, after the move is
+confirmed, and until then the Worker keeps a stub of the old store's class so that data stays (`service/wrangler.toml`,
+migrations `v1` and `v2`); his approvals are unchanged. Not proven: Cloudflare's documentation does not say whether the
+old data stays reachable by deploying the old code again, or how long dropping about 9 GB takes. His reference document
+says a deploy changes no stored data; this drop is listed for him as a departure (`process/research/store-build-15dec.md`).
 
 **Why.** Two audits found the notification code built on 14 December not to his rules, and he directed: "The audit
 conclusions need to be folded into a new iteration of the design. The updated design must credibly address the
@@ -24,3 +31,9 @@ rows in the fill, restored at his word, was read by no auditor.
 agreed 2. agreed 3. agreed 4. agreed 5. agreed 6. agreed 7. even a reworded requirement can remain met - as long is
 really is still met 8. Explain 9. agreed", then "8. agreed" (the points are listed, in his order, in the design's
 section 12). Then, marked: "Decision: the store and notice design, third iteration".
+
+15 December 2026, typed in PROCESS #95's session, unmarked, answering the nine points on building this design (the points
+and his whole message in `process/research/store-build-15dec.md`): on point 1, the new store's service, "1. p4-state"; on
+point 2, deleting the old store after civicsmith's move, "2. as recommended". Put to him whether "p4-state" meant no second
+service, the new store deployed under the existing name during civicsmith's move and the old data dropped by a later deploy,
+he answered, unmarked: "yes, deploy the new store under p4-state".

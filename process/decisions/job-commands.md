@@ -16,7 +16,9 @@
    interface and is refused to every session (build text 1b, command 4).
 3. **`merge` while the required run is in progress.** Where GitHub refuses as the head's required run is in progress,
    `merge` waits for it to end (up to ten minutes, saying so), reading the pull request's own state every 30 seconds and no
-   check run, and asks once more; the run still has to pass.
+   check run, and asks once more; the run still has to pass. GitHub gives that state as held both while the run is in
+   progress and after it has failed, so a run that ended in failure is waited on for the whole ten minutes and then reported
+   as not passed (`tool/lib/build/merge.mjs`).
 
 Why: fix C of round 4 added the current-branch default, which a job's detached checkout could not resolve, so a told job
 could not close (researched in `process/research/close-detached-checkout-19nov.md`); a second `ready` after a merge answered

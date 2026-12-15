@@ -9,11 +9,15 @@
    fraction T = 0.5; the store's plan holds it, and `next-job` names it where it is what binds). A blocked job uses no slot.
    A module with a notice waiting and no open job, earlier in the order than the latest running job's module, starts at
    once, above the limits, unless frozen; a later one waits its turn. Work is handed out after a merge, when a check session
-   ends and whenever nothing is running (design part 2, sections 3 and 5; the design of 14 December, departure 2).
+   ends and whenever nothing is running (design part 2, sections 3 and 5; the design of 14 December, departure 2). The
+   owner's `module-first` note puts its module first in the plan and does nothing more: it passes no freeze and makes no
+   work. The store's step that records that module's job's merge takes the note out of the standing notes; `merge` writes
+   no record (his answer of 15 December, below).
 2. **Merge order.** A ready job merges once no job is open among the modules it uses: the direct providers its branch's
    uses rows name, not theirs in turn. `merge` says which job it waits for and merges nothing; ARCH merges once that job has
    merged. A blocked job holds no one. `merge` also refuses a job while a notice row waits for its module (design part 2,
-   sections 3 and 8).
+   sections 3 and 8). These are his reference document's own refusals, with one hold beside them, kept on his word of 15
+   December (below): his `held-merge` note holds the pull request it names until he approves or lifts it.
 3. **A blocked job.** A job stopped by another module records that it is blocked and its slot is freed; when that module
    merges, the job is ready again. Where ARCH ends the block by its own decision instead (a change to the module list, the
    order or a boundary, design part 2, section 8) and tells the job to go on, the job pushes with `--unblocked "<why>"`,
@@ -45,3 +49,10 @@ The rule discussed is the two-cap rule above: running + walks below the number, 
 jobs at the number, nothing new starts.
 On the refill after a slot frees otherwise than by a merge: "Decision: slot refill: A" — 7 December 2026, in PROCESS #70's
 session.
+
+15 December 2026, typed in PROCESS #95's session, answering the nine points on building the design of 14 December (his whole
+message in `process/research/store-build-15dec.md`). On point 9, who ends his "this module first" note (recommended: the
+store, in the step that records the merge), unmarked: "9. as recommended". On point 4, his hold on one named merge, first
+"4. explain clearly"; then, once PROCESS had explained that the stop halts everything, that the hold is on one pull request
+at his asking, and that the design's list of a merge's refusals does not name it (keep it, recommended, or remove it):
+"decision: 4. as recommended".

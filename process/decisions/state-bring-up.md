@@ -1,16 +1,17 @@
-### Subject: The state service is a named bring-up step, assigned to ROOT
+### Subject: The store is a named bring-up step: ARCH fills it first, ROOT sees it was done
 
-**The rule as it now stands.** Setting up a product's state service — the operational store (part 6 §5) the development
-dashboard reads — is a named step of bringing a product up, not an afterthought left to be remembered, and it is ROOT's
-(his decision of 2 December, below). Its process config names the service (`state`, build text 2d §7), and the store is
-filled **before any role reads it, so no session reads an empty one** (design part 6 §8). The store is filled by `fill`,
-once: from the code at the tip, the module list and the requirements files, and for a product that ran on an older store
-also from that store's export. The design has ARCH run civicsmith's fill, with the stop standing and no session of
-civicsmith working, the old store then deleted whole (the design of 14 December, section 6; `store-notice-design.md`).
-Who runs the fill for a new product, given this decision and the design, PROCESS has put to the owner; it is not answered.
-The import from GitHub, its key and its past times, and `reconcile`, went with the log. A product is brought up without the
-store only where the owner explicitly chooses to skip it, recorded in his decisions, never by silent omission; without it
-there is no development dashboard.
+**The rule as it now stands.** Setting up a product's store — the operational store (part 6 §5) the development dashboard
+reads — is a named step of bringing a product up, not an afterthought left to be remembered. Its process config names the
+service (`state`, build text 2d §7), and the store is filled **before any role reads it, so no session reads an empty one**
+(design part 6 §8). At a new product's bring-up ARCH fills it as its first act, with `fill` (build text 5 §12): from the code
+at the tip, the module list and the requirements files; ROOT's bring-up still names the step, and ROOT sees that it was
+done before the roles work from the store (his answer of 15 December, below, to the question his decision of 2 December
+left open once the fill was ARCH's). A product that ran on an older store is moved by ARCH's fill too, with the stop
+standing and no session of it working, also from that store's export; the old store's data is dropped later by PROCESS's
+deploy, on his instruction (the design of 14 December, section 6; `store-notice-design.md`). The commands that read the
+commit the store's rows describe refuse until the fill has set it (`build-plan-redesign.md`, point 7). The import from
+GitHub, its key and its past times, and `reconcile`, went with the log. Every product has a store: the code for a product
+without one is removed (the design of 14 December, section 7).
 
 **Why.** civicsmith reached its development stop with no dashboard: the store had been skipped at its restart (the owner's
 "skip the store import", relayed 00:29Z 2 Dec), and nothing in the design or any role's starting text made store setup a
@@ -30,3 +31,7 @@ ARCH #38 caught that pull request 557 ran it too late — merged under this same
 rather than changing it. On folding the import-key choice and the fresh-vs-retrofit distinction into part 6 §8 (the choices put
 to him: A no change / B the fuller fold incl. the per-product deploy step, after the trial / C the decision-relevant parts now),
 3 December 2026, on his standing page: "Decision: C".
+
+15 December 2026, typed in PROCESS #95's session, unmarked, on point 6 of the nine on building the design of 14 December, who
+fills a new product's store (recommended: ARCH, as its first act; ROOT sees it was done; his whole message in
+`process/research/store-build-15dec.md`): "6. as recommended".

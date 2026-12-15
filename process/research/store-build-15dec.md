@@ -91,23 +91,46 @@ confirm ("Is this what you meant by "p4-state": no second service, the new store
 service?"), he answered, unmarked: "yes, deploy the new store under p4-state". No change to his approvals is then
 needed for points 1 and 2. Not checked with Cloudflare: one service carrying the old data unused beside the new.
 
-## Told to him, and open
+## What is now open with him
 
-- His approvals name one service PROCESS may deploy, `p4-state`. A second service beside it is not named. PROCESS
-  leans to a second service, which leaves civicsmith's store untouched; that needs his approvals to name it when the
-  time comes. Not yet answered.
-- The measurements at civicsmith's real size need civicsmith's code; PROCESS does not act on its repository.
-- Put to him after the first audit of the built code, each not yet answered:
-  - The new store's service name: his approvals name only `p4-state`.
-  - How the old store is deleted, the fill's last step: no route deletes a product's storage.
-  - The one "to be safe" telling kept, for a measured out-of-memory failure.
-  - His hold on a named merge (the `held-merge` note), kept as on main.
-  - The panel's lapse tile (his decision of 4 December on its count), gone from the built dashboard.
-  - Who fills a new product's store, given his decision that the bring-up step is ROOT's.
-  - What his stop holds: on main, a job's opening and merge, administrative merges still landing; in the design of 14
-    December, every pull request.
-- Small stated departures PROCESS will put to him with the final plan: an older merge resent after its rows are deleted is
-  refused, not answered; the records keep a version and refuse a write from an older copy; a constant with no stated type
-  tells when its value changes (as on main); the platform's per-request logs are kept (as on main); the workflow file's
-  comment on the suites is out of date (the file is not changed); the on-demand comparison of the store with GitHub is gone
-  with what it compared; walks stay on GitHub as they are.
+Nothing of the nine points. Each is answered above and carried into the texts: the new store is deployed under `p4-state`
+by PROCESS inside civicsmith's move, and the old store's data is dropped by PROCESS's later deploy of `p4-state`, on his
+instruction, once the move is confirmed (`process/decisions/store-notice-design.md`); the one telling "to be safe" stays
+(`who-is-told.md`); his hold on one named merge stays (`round.md`); the panel's anomaly tile is gone (`panel-age.md`); ARCH
+fills a new product's store as its first act and ROOT sees it was done (`state-bring-up.md`); the stop holds everything of
+the build and nothing else (`update-keeps-stop.md`); a job's failed run marks no notice row (`job-tests.md`); the store's
+merge step ends the `module-first` note (`round.md`). Not proven: Cloudflare's documentation does not say whether the old
+store's data stays reachable by deploying the old code again, or how long dropping about 9 GB takes.
+
+## Small stated departures, for the final plan
+
+Each is put to him with the final plan; none blocks the build.
+
+- An older merge sent again after a tranche's end or a drop has deleted its rows is refused, not answered "already
+  recorded": the store knows a later commit only by its merge rows (E4).
+- The records keep a version and refuse a write made from an older copy, as on main; the design's records row names no
+  version (E38).
+- A constant with no stated type tells when only its value changes, as on main (E42).
+- Cloudflare's per-request logs of the Worker are kept, as on main, since a measured failure of 9 December; the design
+  keeps no log (E31).
+- The required workflow's own comment on what each suite covers is out of date; the workflow is not changed by this build
+  (E53).
+- The read-only comparison of the store with GitHub that PROCESS ran on demand is gone with what it compared; his decision
+  of 9 December kept it (`build-plan-redesign.md`, E64).
+- Walk findings stay on GitHub, as the walks are unchanged; the design's section 5 lists them as store-only (E14).
+- The required run takes the first verdict comment it finds, whoever wrote it, as on main (E15).
+- The preflight, a warning, can still show a widening or an addition inside a part as a change: stored rows cannot tell
+  them apart (E8).
+- Nothing is measured at civicsmith's size, and step 0 above is not done (E32).
+- Nothing installs the product for a session, a check session included; the design has a check session run "with the
+  product installed" (E30).
+- ARCH's test of a pull request that is not a job's can be run again at the same commit, and its verdict rewritten (N20).
+- A copy of a copy is told one level only; the design does not say whether a chain counts (N11).
+- "The module that handed a flaw back is finished for the round" is not built: no row says in which round a flaw was
+  handed back (N23).
+- How ARCH names a change of meaning in a job's work: no command carries it into the work `open` prints; ARCH writes it in
+  a requirement or a flaw's words, and it reaches the tool only where the job declares it with `push --meaning` (N39).
+- The old store's data is dropped by a deploy of PROCESS's, on his instruction, though his reference document says a
+  deploy changes no stored data.
+- A job that fails its tests and then answers its notice "nothing to change" acts against its text; the tool does not
+  hold it (his answer to point 8).

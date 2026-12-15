@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 23285,
+      "bytes": 23284,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 27339,
+      "bytes": 28283,
       "header": {
         "lines": 56,
         "last": "4. The commands"
@@ -296,12 +296,12 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 22742,
+      "bytes": 23046,
       "header": {
-        "lines": 152,
+        "lines": 151,
         "last": "12. The fill"
       },
-      "lines": 152,
+      "lines": 151,
       "last_section": "12. The fill",
       "homes": [
         {
@@ -331,22 +331,22 @@
         },
         {
           "subject": "9. The store: its tables, and what deletes each row",
-          "line": 110,
+          "line": 109,
           "key": "05§9"
         },
         {
           "subject": "10. A merge recorded, and a tranche's opening, end and drop",
-          "line": 134,
+          "line": 133,
           "key": "05§10"
         },
         {
           "subject": "11. A notice's row, the module given to a check session, and the two cells",
-          "line": 144,
+          "line": 143,
           "key": "05§11"
         },
         {
           "subject": "12. The fill",
-          "line": 150,
+          "line": 149,
           "key": "05§12"
         }
       ]
@@ -374,7 +374,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5637,
+      "bytes": 5641,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -706,7 +706,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24334,
+      "bytes": 24406,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -779,7 +779,7 @@
       "path": "design/02e-notice-internals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 6975,
+      "bytes": 7187,
       "header": {
         "lines": 30,
         "last": "10. The notice: how the tool finds the change"
@@ -866,7 +866,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 12807,
+      "bytes": 12964,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -1107,7 +1107,7 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7134,
+      "bytes": 7223,
       "header": {
         "lines": 36,
         "last": "9. The sequence of a process change"
@@ -1131,7 +1131,7 @@
       "path": "design/06e-process4-develops-itself.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3788,
+      "bytes": 4337,
       "header": {
         "lines": 17,
         "last": "8. Process4 develops itself"
@@ -1232,7 +1232,7 @@
       "path": "design/09-hosting-cloudflare.md",
       "group": "design",
       "kind": "section",
-      "bytes": 2067,
+      "bytes": 2073,
       "header": {
         "lines": 28,
         "last": "3. Not known"
@@ -2110,7 +2110,7 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6052,
+      "bytes": 6057,
       "header": null,
       "lines": 77,
       "last_section": null,
@@ -2351,14 +2351,14 @@
           "key": "process/decisions-index.md§the worker durable object platform model host types"
         },
         {
-          "subject": "The state service is a named bring-up step,",
+          "subject": "The store is a named bring-up step: ARCH",
           "line": 53,
-          "key": "process/decisions-index.md§the state service is a named bring up"
+          "key": "process/decisions-index.md§the store is a named bring up step"
         },
         {
-          "subject": "An update to the process does not change",
+          "subject": "The owner's stop: what it holds; an update",
           "line": 54,
-          "key": "process/decisions-index.md§an update to the process does not change"
+          "key": "process/decisions-index.md§the owner s stop what it holds an"
         },
         {
           "subject": "The verification discipline (option B) and the requirements",
@@ -2539,9 +2539,9 @@
       "path": "process/decisions/build-plan-redesign.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 12236,
+      "bytes": 12961,
       "header": null,
-      "lines": 132,
+      "lines": 137,
       "last_section": null,
       "homes": [
         {
@@ -2779,9 +2779,9 @@
       "path": "process/decisions/job-commands.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4428,
+      "bytes": 4657,
       "header": null,
-      "lines": 47,
+      "lines": 49,
       "last_section": null,
       "homes": [
         {
@@ -2811,9 +2811,9 @@
       "path": "process/decisions/job-tests.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7696,
+      "bytes": 8522,
       "header": null,
-      "lines": 75,
+      "lines": 83,
       "last_section": null,
       "homes": [
         {
@@ -2987,9 +2987,9 @@
       "path": "process/decisions/panel-age.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3304,
+      "bytes": 3516,
       "header": null,
-      "lines": 33,
+      "lines": 36,
       "last_section": null,
       "homes": [
         {
@@ -3243,9 +3243,9 @@
       "path": "process/decisions/round.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4789,
+      "bytes": 5933,
       "header": null,
-      "lines": 47,
+      "lines": 58,
       "last_section": null,
       "homes": [
         {
@@ -3307,15 +3307,15 @@
       "path": "process/decisions/state-bring-up.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3328,
+      "bytes": 3803,
       "header": null,
-      "lines": 32,
+      "lines": 37,
       "last_section": null,
       "homes": [
         {
-          "subject": "The state service is a named bring-up step, assigned to ROOT",
+          "subject": "The store is a named bring-up step: ARCH fills it first, ROOT sees it was done",
           "line": 1,
-          "key": "The state service is a named bring-up step, assigned to ROOT"
+          "key": "The store is a named bring-up step: ARCH fills it first, ROOT sees it was done"
         }
       ]
     },
@@ -3339,9 +3339,9 @@
       "path": "process/decisions/store-notice-design.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2491,
+      "bytes": 3886,
       "header": null,
-      "lines": 26,
+      "lines": 39,
       "last_section": null,
       "homes": [
         {
@@ -3429,15 +3429,15 @@
       "path": "process/decisions/update-keeps-stop.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1916,
+      "bytes": 3320,
       "header": null,
-      "lines": 20,
+      "lines": 34,
       "last_section": null,
       "homes": [
         {
-          "subject": "An update to the process does not change a product's development running or stopped state",
+          "subject": "The owner's stop: what it holds; an update to the process leaves it as it is",
           "line": 1,
-          "key": "An update to the process does not change a product's development running or stopped state"
+          "key": "The owner's stop: what it holds; an update to the process leaves it as it is"
         }
       ]
     },
@@ -3551,9 +3551,9 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 24653,
+      "bytes": 25353,
       "header": null,
-      "lines": 232,
+      "lines": 239,
       "last_section": null,
       "homes": [
         {
@@ -3695,7 +3695,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7567,
+      "bytes": 7581,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -3733,7 +3733,7 @@
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7131,
+      "bytes": 7110,
       "header": {
         "lines": 32,
         "last": "Rules"
@@ -3752,7 +3752,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6916,
+      "bytes": 6949,
       "header": {
         "lines": 26,
         "last": "Rules"
@@ -3771,7 +3771,7 @@
       "path": "starting_texts/lane.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4362,
+      "bytes": 4341,
       "header": {
         "lines": 28,
         "last": "Rules"
@@ -3809,7 +3809,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5297,
+      "bytes": 5401,
       "header": {
         "lines": 36,
         "last": "Rules"
