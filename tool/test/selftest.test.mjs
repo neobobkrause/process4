@@ -148,14 +148,14 @@ test('self-test runs each needed suite once, in order, and writes one SHA-named 
   assert.deepEqual(reran, [41, 41, 41]); // one for each pass before; a failure asks for no re-run
   assert.equal(selfTestRecordOf(comments).suites.find((s) => s.suite === 'service').passed, false);
   assert.throws(() => selfTestVerdict(root, { base, head: head3, record: selfTestRecordOf(comments), ...q }), /says service did not pass/);
-  // a suite that FAILED is not run again on code that has not changed either: the record keeps the fail until the code changes
+  // only a pass is carried: the suite that failed is run again on the same code (it may have failed for the machine's
+  // reasons), and the passes beside it are still not run
   ran.length = 0;
-  assert.equal(selfTest(ctx, 7, { run: runner(null) }), 1);
-  assert.deepEqual(ran, []);
-  const head4 = commit(root, { 'service/wrangler.toml': 'z' });
-  pr.head.sha = head4;
   assert.equal(selfTest(ctx, 7, { run: runner(null) }), 0);
   assert.deepEqual(ran, ['service']);
+  ran.length = 0;
+  assert.equal(selfTest(ctx, 7, { run: runner(null) }), 0);
+  assert.deepEqual(ran, []);
 });
 
 test('self-test needs a clean checkout at the head, and where no suite is needed runs none and writes nothing', () => {

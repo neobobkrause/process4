@@ -5,10 +5,10 @@ the tool's fast tests, the notice proof (a file in its closure changed) and the 
 once, in PROCESS's session, by `p4 self-test`, which writes one SHA-named record comment (`<!-- process4-self-test-record -->`,
 build text 5 §5) listing each suite's result. On GitHub's machines `p4 self-test verdict` works out the same suites from the change,
 reads the record (with the read-only `pull-requests: read` scope CLAUDE.md allows a records-check gate), and passes only where the
-record is for the head commit and every needed suite passed; else it refuses. No test is ever run again on code it has run
-on, whatever its length or result: a new commit needs a new record, and `self-test` then runs a suite only where a file
-that suite loads has changed since the commit the record says it ran at, and otherwise checks that run and carries it (a
-failed one too, until the code changes). PROCESS and its workers run a suite by `self-test` alone; a worker writing code
+record is for the head commit and every needed suite passed; else it refuses. No test that has passed is ever run again on
+the code it passed on, whatever its length: a new commit needs a new record, and `self-test` then runs a suite only where a
+file that suite loads has changed since the commit the record says it passed at, and otherwise checks that pass and carries
+it. Only a pass is carried: a suite whose last run failed is run again. PROCESS and its workers run a suite by `self-test` alone; a worker writing code
 runs only the test of the code it has just changed. This is the
 product result-check model (build text 1 §5) applied to the process's own repository (build text 1 §6; design part 6 §5). The
 governing-document check and the sizes gate read files and run no test, so they still run there. It adds no gate: it changes how
@@ -36,4 +36,6 @@ results and never reruns tests that have already passed". 15 December 2026, in P
 run whole suites by hand and again by `self-test`, and again at a commit with the same files, unmarked: "I thought that the
 rules didn't even allow you to rerun tests unnecessarily." Then: "Put that rule where it can't be lost again. And by the way,
 the rule had been updated so that no test is ever rerun, no matter how little time it takes. The second "run" should never be
-more than a check that the first run passed. Fix that with no full path and no audit."
+more than a check that the first run passed. Fix that with no full path and no audit." On a failed run, when PROCESS had built
+that a failed suite too is not run again until the code changes, and then recommended carrying a pass alone: "Yes, only a pass
+is carried".
