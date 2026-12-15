@@ -1,0 +1,129 @@
+// `merge <pr>` on the new store (tool/lib/build/merge.mjs; design section 3, "Merge"): real git repositories, a GitHub in
+// memory that merges for real, the store on workerd. Each test is named after the requirement (process/build-management-
+// design.md) or the audit finding (design section 8) it encodes.
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { merge, recordMerges } from '../lib/build/merge.mjs';
+import { git } from '../lib/util.mjs';
+import { NARROWED, REQS, branchWith, mergeOnOrigin, openPR, stopStore, world } from './build-merge-world.test.mjs';
+
+after(stopStore);
+
+const happened = (w) => w.st.get('/happened');
+const rowsCommit = (w) => w.st.get('/settings').commit;
+const tipOf = (w, b = 'tranche') => git(['ls-remote', '--heads', 'origin', `refs/heads/${b}`], { cwd: w.root }).split(/\s/)[0];
+
+test('33, 35 (audit: merges recorded oldest first): a merge made outside the tool and one whose recording failed are recorded in their place, each from its own commit, before this one', async () => {
+  const w = await world();
+  // a merge made outside the tool: a work branch merged by a person on GitHub, no p4
+  branchWith(w.root, 'work/readme', { 'README.md': 'outside\n' });
+  const m1 = mergeOnOrigin(w.root, 'tranche', git(['ls-remote', '--heads', 'origin', 'refs/heads/work/readme'], { cwd: w.root }).split(/\s/)[0], 'Merge pull request #41 from o/work/readme');
+  w.gh.s.prs.push({ number: 41, state: 'closed', merged_at: '2026-11-20T07:00:00Z', head: { ref: 'work/readme' }, base: { ref: 'tranche' } });
+  // a merge whose recording failed: merged by the tool's GitHub, the store never told
+  branchWith(w.root, 'job/orders.2', { 'process/modules/orders.md': REQS('met', 'not yet met') });
+  const pr2 = openPR(w, { head: 'job/orders.2' });
+  w.st.post('/job/open', { pr: pr2.number, module: 'orders', kind: 'ordinary' });
+  const m2 = w.gh.mergePR(w.ctx.slug, pr2.number, pr2.head.sha, `Merge pull request #${pr2.number} from job/orders.2`);
+  assert.equal(rowsCommit(w), w.c0);
+  // now ARCH merges a third pull request with the tool
+  branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
+  const pr3 = openPR(w, { head: 'job/report.2' });
+  w.st.post('/job/open', { pr: pr3.number, module: 'report', kind: 'ordinary' });
+  assert.equal(merge(w.ctx, pr3.number), 0);
+  const h = happened(w);
+  const m3 = w.gh.getPR(w.ctx.slug, pr3.number).merge_commit_sha;
+  // first-parent history between the rows' commit and the merge, oldest first, this one last
+  assert.deepEqual(h.merges.map((g) => [g.commit, g.count, g.kind]), [[m1, 1, 'other'], [m2.sha, 2, 'ordinary'], [m3, 3, 'ordinary']]);
+  assert.equal(rowsCommit(w), m3);
+  // the job recorded late is ended with its merge, and its requirement row followed the file at its own commit
+  assert.deepEqual(w.st.get('/module', { name: 'orders' }).requirements, ['R2']);
+  assert.equal(w.st.get('/module', { name: 'orders' }).job, null);
+  // run again on the merged pull request: already recorded, nothing sent twice (33)
+  w.out.length = 0;
+  assert.equal(merge(w.ctx, pr3.number), 0);
+  assert.match(w.said(), /merged already/);
+  assert.equal(happened(w).merges.length, 3);
+});
+
+test('35 (audit: a 409 naming another commit): the listing starts again from the commit the store names', async () => {
+  const w = await world();
+  branchWith(w.root, 'work/a', { 'README.md': 'a\n' });
+  const m1 = mergeOnOrigin(w.root, 'tranche', tipOf(w, 'work/a'), 'Merge pull request #51 from o/work/a');
+  branchWith(w.root, 'work/b', { 'README.md': 'b\n' });
+  const m2 = mergeOnOrigin(w.root, 'tranche', tipOf(w, 'work/b'), 'Merge pull request #52 from o/work/b');
+  for (const n of [51, 52]) w.gh.s.prs.push({ number: n, state: 'closed', merged_at: 'x', head: { ref: `work/${n}` }, base: { ref: 'tranche' } });
+  // the command's read says the rows describe m1, while the store's rows still describe c0: its request for m2, compared
+  // with m1, is refused 409 naming c0, and the listing starts again from c0
+  let first = true;
+  const st = { get: (r, q) => { const a = w.st.get(r, q); if (first && r === '/settings') { first = false; return { ...a, commit: m1 }; } return a; }, post: w.st.post };
+  const at = recordMerges(w.ctx, st, { branch: 'tranche' });
+  assert.equal(at, m2);
+  assert.match(w.said(), /the store's rows describe [0-9a-f]{10}: recording from there/);
+  assert.deepEqual(happened(w).merges.map((g) => g.commit), [m1, m2]);
+});
+
+test('26, 19, 18: merge refuses only as the document does: the stop, a notice waiting, a job open on a module it uses', async () => {
+  const w = await world();
+  branchWith(w.root, 'job/orders.2', { 'src/orders/more.mjs': 'export const m = 1;\n' });
+  const pr = openPR(w, { head: 'job/orders.2' });
+  w.st.post('/job/open', { pr: pr.number, module: 'orders', kind: 'ordinary' });
+  // 18: a job open on dates, which orders uses directly
+  branchWith(w.root, 'job/dates.2', { 'src/dates/more.mjs': 'export const m = 1;\n' });
+  const dpr = openPR(w, { head: 'job/dates.2' });
+  w.st.post('/job/open', { pr: dpr.number, module: 'dates', kind: 'ordinary' });
+  assert.equal(merge(w.ctx, pr.number), 0);
+  assert.match(w.said(), new RegExp(`waits for dates \\(pull request ${dpr.number}\\)`));
+  assert.ok(!w.gh.s.calls.some((c) => c[0] === 'merge'));
+  // 26: the stop, for any pull request
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  assert.throws(() => merge(w.ctx, dpr.number), /the owner's stop stands/);
+  w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
+  // dates merges; its narrowing tells orders, whose job is open: 19 holds orders' merge
+  branchWith(w.root, 'job/dates.2', { 'src/dates/index.mjs': NARROWED });
+  dpr.head.sha = tipOf(w, 'job/dates.2');
+  w.out.length = 0;
+  assert.equal(merge(w.ctx, dpr.number), 0);
+  assert.match(w.said(), new RegExp(`told: pull request ${pr.number} \\(orders\\) is working`));
+  assert.throws(() => merge(w.ctx, pr.number), /notice\(s\) wait for orders/);
+  // a told ready job: ARCH is told to message it to run p4 test now (25)
+  w.st.post('/ready', { pr: pr.number, ready: true });
+  const notices = w.st.get('/job', { pr: pr.number }).notices;
+  assert.ok(notices.length > 0);
+});
+
+test('24, 25: a told ready job is named for ARCH to message to run p4 test now; a conversion\'s merge tells no one', async () => {
+  const w = await world();
+  branchWith(w.root, 'job/report.2', { 'src/report/more.mjs': 'export const r = 1;\n' });
+  const rpr = openPR(w, { head: 'job/report.2' });
+  w.st.post('/job/open', { pr: rpr.number, module: 'report', kind: 'ordinary' });
+  w.st.post('/ready', { pr: rpr.number, ready: true });
+  branchWith(w.root, 'job/dates.2', { 'src/dates/index.mjs': NARROWED });
+  const dpr = openPR(w, { head: 'job/dates.2' });
+  w.st.post('/job/open', { pr: dpr.number, module: 'dates', kind: 'conversion' });
+  assert.equal(merge(w.ctx, dpr.number), 0);
+  // a conversion's merge writes no notice (24)
+  assert.doesNotMatch(w.said(), /told:/);
+  assert.equal(w.st.get('/job', { pr: rpr.number }).notices.length, 0);
+  // the same change by an ordinary job tells the ready job
+  branchWith(w.root, 'job/dates.3', { 'src/dates/index.mjs': NARROWED.replace('"2026-01-01"', '"2026-01-02"') });
+  const d3 = openPR(w, { head: 'job/dates.3' });
+  w.st.post('/job/open', { pr: d3.number, module: 'dates', kind: 'ordinary' });
+  w.out.length = 0;
+  assert.equal(merge(w.ctx, d3.number), 0);
+  assert.match(w.said(), new RegExp(`told: pull request ${rpr.number} \\(report\\) is ready: message it to run p4 test now`));
+});
+
+test('22, 2 (requirement rows from the merged file, in scope): a merge that marks a requirement met deletes its row; one that adds an unmet one in scope adds it', async () => {
+  const w = await world();
+  branchWith(w.root, 'job/orders.2', { 'process/modules/orders.md': REQS('not yet met', 'met') });
+  const pr = openPR(w, { head: 'job/orders.2' });
+  w.st.post('/job/open', { pr: pr.number, module: 'orders', kind: 'ordinary' });
+  assert.equal(merge(w.ctx, pr.number), 0);
+  assert.deepEqual(w.st.get('/module', { name: 'orders' }).requirements, ['R1']);
+  // a scope that leaves orders' R2 out: a later merge that makes R2 unmet again adds no row for it
+  w.st.post('/scope', { scope: { tranche: 't1', holds: ['orders R1'] }, requirements: [{ module: 'orders', number: 'R1' }] });
+  branchWith(w.root, 'work/reword', { 'process/modules/orders.md': REQS('not yet met', 'not yet met') });
+  const wpr = openPR(w, { head: 'work/reword' });
+  assert.equal(merge(w.ctx, wpr.number), 0);
+  assert.deepEqual(w.st.get('/module', { name: 'orders' }).requirements, ['R1']);
+});

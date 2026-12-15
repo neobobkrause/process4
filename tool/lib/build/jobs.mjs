@@ -1,0 +1,468 @@
+// A job's own commands on a product's store (the design of 14 December 2026, section 3 "Hand-out", "Push", "Told", the end
+// of "Merge"; section 4 for repeats; section 5; requirements 12-16, 19, 25, 33, 36, 41, 44 of
+// process/build-management-design.md): open, push, ready, results, close, failed-runs. `test` is in jobtest.mjs. Each reads
+// and writes the store (service/STORE-API.md) and, on GitHub, only the pull request itself and its one verdict comment
+// (verdict.mjs). Process4's own repository has no store and keeps today's commands.
+import { loadConfig, needConfig, requirementsFile } from '../config.mjs';
+import { ORDER, Fail, fail, git } from '../util.mjs';
+import { loadTree } from '../notice/model.mjs';
+import { writeOut } from '../notify.mjs';
+import { usesOf } from '../mergeread.mjs';
+import { askRun, writeVerdict } from './verdict.mjs';
+import { testCmd, testArgs } from './jobtest.mjs';
+import {
+  JOB, WORKING, advanceOntoBase, bringToolCommitsIn, describedCommit, isWholeRow, jobRow, jobText, moduleOfBranch, noticeLine,
+  ownScope, paceFor, prNamed, pushPace, pushRows, roleOf, rowKey, short, storeFor, tipOf, versionOnly, warnUncommitted,
+} from './jobcommon.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// ---- shared by the commands below ----
+
+/**
+ * Requirement 15: a push that changes only the process version carries the pass to the new commit. Where the job's last run
+ * is a pass at a commit from which `head` differs only in the version process.json names, the pass is recorded at `head`
+ * (POST /run, naming no notice row) and the verdict written for it. Answers whether it carried.
+ */
+export function carryPass(ctx, st, n, job, head) {
+  const run = job?.run;
+  if (!run || run.result !== 'pass' || run.commit === head || !versionOnly(ctx.root, run.commit, head)) return false;
+  st.post('/run', { pr: String(n), commit: head, pass: true, rows: [] });
+  writeVerdict(ctx, n, { commit: head, result: 'pass' });
+  ctx.log(`${short(head)} differs from ${short(run.commit)} only in the process version: its pass is carried to ${short(head)}`);
+  askRun(ctx, n);
+  return true;
+}
+
+/** The job's work and its module's notice rows, as `open` prints them (design "Hand-out"; requirement 44). */
+function printJob(ctx, cfg, st, pr) {
+  ctx.log(`pull request ${pr.number}: ${pr.html_url}`);
+  const job = jobRow(st, pr.number);
+  if (!job) { ctx.log(`the store holds no open job of pull request ${pr.number}`); return; }
+  const m = st.get('/module', { name: job.module });
+  const words = new Map((m.flaws || []).map((f) => [f.id, f.words]));
+  ctx.log(`${job.module}'s ${job.kind} job${job.session ? `, session ${job.session}` : ''}${job.ready ? ', ready' : ''}${job.block ? `, blocked: ${job.block.words}` : ''}`);
+  ctx.log('work handed out:');
+  if (job.kind === 'conversion') ctx.log('  the conversion: bring the module into the coding standard');
+  if (job.work.requirements.length) ctx.log(`  requirements ${job.work.requirements.join(', ')} (their words are in ${requirementsFile(cfg, job.module)})`);
+  for (const id of job.work.flaws) ctx.log(`  flaw ${id}: ${words.get(id) ?? '(no longer open)'}`);
+  const meanings = Object.entries(job.declared?.meanings ?? {});
+  for (const [item, line] of meanings) ctx.log(`  ${item} changes meaning: ${line}`);
+  if (job.notices.length) {
+    ctx.log(`notices waiting for ${job.module} (n is the merge's count; push --notice-nothing "<why>" --notice <n> answers those up to n):`);
+    for (const r of job.notices) ctx.log(`  ${noticeLine(r)}`);
+  }
+  if (!job.work.requirements.length && !job.work.flaws.length && !job.notices.length && job.kind !== 'conversion') ctx.log('  none');
+  ctx.log('starting instructions:');
+  ctx.log(jobText(ctx, cfg, { module: job.module, branch: pr.head.ref, url: pr.html_url }));
+}
+
+/** The job's kind from the work the store would hand out now (GET /plan): conversion; told where notices are its only work. */
+function kindNow(st, module) {
+  const w = (st.get('/plan').waiting || []).find((x) => x.module === module)?.work;
+  const m = st.get('/module', { name: module });
+  if (w ? w.conversion : !m.converted) return 'conversion';
+  const other = w ? w.requirements.length || w.flaws.length : m.requirements.length || m.flaws.length;
+  return !other && (w ? w.notices : m.notices.length) ? 'told' : 'ordinary';
+}
+
+// The newest remote job branch of a module (commands.mjs newestJobBranch).
+function newestJobBranch(ctx, module) {
+  const refs = git(['ls-remote', '--heads', 'origin', 'refs/heads/job/*'], { cwd: ctx.root });
+  const jobs = refs.split('\n').map((l) => l.split(/\s/)[1]?.replace('refs/heads/', '').match(JOB)).filter((m) => m && m[1] === module);
+  const top = jobs.sort((a, b) => Number(b[2]) - Number(a[2]))[0];
+  return top ? top[0] : fail(`no branch job/${module}.<n>; make it with branch first`);
+}
+
+const str1 = (v, say) => (typeof v === 'string' && v.trim() && !Array.isArray(v) ? v.trim() : fail(say));
+
+// ---- open ----
+
+/**
+ * open --module <name> [--session <id>] [--branch <b>] | --title "<t>" [--into-main | --into <branch>] [--branch <b>]:
+ * ARCH's act. For a job: opens the branch's draft pull request on GitHub and records the job in the store (POST /job/open)
+ * with the work the store hands out, then prints it and the job's starting text. With the pull request open already (a
+ * restart): records what the store lacks of the opening, brings a version move onto the branch (carrying its pass,
+ * requirement 15), and, with --session, writes the new session on the job's row (a dead job replaced from its branch,
+ * requirement 41: POST /job/session). Refused while the stop stands (requirement 26: the store says so).
+ */
+export function open(ctx, a) {
+  const module = typeof a.module === 'string' ? a.module : null;
+  const here = git(['branch', '--show-current'], { cwd: ctx.root }) || null;
+  const name = typeof a.branch === 'string' ? a.branch
+    : module && !JOB.test(here || '') ? newestJobBranch(ctx, module)
+      : here || fail('the checkout is detached; name the branch with --branch <b>');
+  if (module && moduleOfBranch(name) !== module) fail(`${name} is not a job branch of ${module}`);
+  if (a.correction !== undefined) fail('open --correction: the store has no place for a correction added to an open job\'s work (a question for PROCESS); tell the job in a message');
+  const session = a.session === undefined ? null : str1(a.session, 'say --session <the job session\'s id>');
+  const had = ctx.gh.prForBranch(ctx.slug, name);
+  if (!module) {
+    if (had) { ctx.log(`pull request ${had.number}: ${had.html_url}`); return 0; }
+    if (typeof a.title !== 'string') fail('say --module <name> or --title "<title>"');
+    const cfg = loadConfig(ctx.root);
+    const base = a['into-main'] ? 'main' : typeof a.into === 'string' ? a.into : cfg?.tranche_branch ?? ctx.gh.repo(ctx.slug).default_branch;
+    const pr = ctx.gh.createPR(ctx.slug, { head: name, base, title: a.title, body: `Opened by the Process4 tool from ${name}.`, draft: true });
+    ctx.log(`pull request ${pr.number}: ${pr.html_url}`);
+    return 0;
+  }
+  const cfg = needConfig(ctx.root);
+  const st = storeFor(ctx);
+  if (had) {
+    let job = jobRow(st, had.number);
+    if (!job) {
+      const r = st.post('/job/open', { pr: String(had.number), module, kind: kindNow(st, module), ...(session ? { session } : {}) });
+      if (r.already === 'merged') fail(`pull request ${had.number} is merged: the store holds its merge`);
+      ctx.log(`recorded the job of pull request ${had.number} in the store`);
+      job = jobRow(st, had.number);
+    } else if (session) {
+      const r = st.post('/job/session', { pr: String(had.number), session });
+      ctx.log(r.already ? `the job's row names session ${session} already` : `the job's row now names session ${session}`);
+    }
+    const made = advanceOntoBase(ctx, had);
+    if (made) carryPass(ctx, st, had.number, job, made);
+    printJob(ctx, cfg, st, had);
+    return 0;
+  }
+  // the store's refusals, read before GitHub is asked, so no pull request is opened that the store would not record
+  const stop = st.get('/settings').stop;
+  if (stop?.stopped) fail(`the owner's stop stands${stop.words ? `: "${stop.words}"` : ''}; nothing is opened until it is lifted`);
+  const m = st.get('/module', { name: module });
+  if (m.job) fail(`${module} has an open job: pull request ${m.job}`);
+  if (m.held) fail(`${module} is held by check session ${m.held}`);
+  const kind = kindNow(st, module);
+  if (roleOf(ctx) === 'arch') paceFor(ctx, 'charge');
+  const base = a['into-main'] ? 'main' : typeof a.into === 'string' ? a.into : cfg.tranche_branch;
+  const k = Number(name.match(JOB)[2]);
+  const pr = ctx.gh.createPR(ctx.slug, { head: name, base, title: `${module}: job ${k}`, body: `The job for ${module}. Its work is in the product's store: p4 open --module ${module} prints it.`, draft: true });
+  try {
+    st.post('/job/open', { pr: String(pr.number), module, kind, ...(session ? { session } : {}) });
+  } catch (e) {
+    if (e instanceof Fail) e.message = `opened pull request ${pr.number}, but ${e.message}; run open --module ${module} again once the store answers`;
+    throw e;
+  }
+  printJob(ctx, cfg, st, pr);
+  return 0;
+}
+
+// ---- push ----
+
+// The modules named by --blocked: repeated (--blocked a --blocked b) or with commas (a,b) (commands.mjs blockers).
+function blockers(v) {
+  const names = [].concat(v).filter((x) => typeof x === 'string').flatMap((x) => x.split(',')).map((x) => x.trim()).filter(Boolean);
+  if (!names.length || [].concat(v).some((x) => x === true)) fail('say --blocked <module> "<why>"');
+  for (const n of names) if (!/^[a-z0-9-]+$/.test(n)) fail(`${n} is not a module's name`);
+  return [...new Set(names)];
+}
+
+// The words given with push's flags, each paired with its flag, in the order given (commands.mjs pushLines).
+function pushLines(a, by, meanings, sames) {
+  const order = a[ORDER];
+  if (!order) {
+    const rest = a._.slice(by ? 1 : 0);
+    return { reason: by ? a._[0] : undefined, meaning: rest.slice(0, meanings.length), same: rest.slice(meanings.length, meanings.length + sames.length), extra: rest.length - meanings.length - sames.length };
+  }
+  const out = { reason: undefined, meaning: [], same: [], extra: 0 };
+  const pending = [];
+  let blockedSeen = false;
+  let word = 0;
+  let skip = order.filter((k) => k === '_').length - a._.length;
+  for (const k of order) {
+    if (k === '_' && skip > 0) { skip--; continue; }
+    if (k === 'blocked') { if (!blockedSeen) pending.push('blocked'); blockedSeen = true; } else if (k === 'meaning' || k === 'same') pending.push(k);
+    else if (k === '_') {
+      const line = a._[word++];
+      const to = pending.shift();
+      if (to === 'blocked') out.reason = line; else if (to) out[to].push(line); else out.extra++;
+    }
+  }
+  return out;
+}
+
+/** The merge count a job names with --notice <n> (the last notice row it read), or null where it names none. */
+function noticeNamed(v) {
+  if (v === undefined) return null;
+  const k = Number(v);
+  return Number.isInteger(k) && k >= 0 && !Array.isArray(v) ? k : fail('say --notice <n>, the merge count of the last notice you read (p4 open prints it)');
+}
+
+/**
+ * "Nothing to change" (design "Told"; requirement 25): the job's module's notice rows, up to the merge count `upTo` where
+ * given, deleted with no test (POST /nothing), naming each at its count. A whole-module notice and one whose check failed
+ * cannot be answered so: they are left, and said. Answers the rows named.
+ */
+function nothingToChange(ctx, st, n, job, why, upTo = null) {
+  const mine = job.notices.filter((r) => upTo == null || r.count <= upTo);
+  const may = mine.filter((r) => !isWholeRow(r) && !r.failed);
+  for (const r of mine.filter((x) => !may.includes(x))) ctx.log(`not answered: ${noticeLine(r)}; it needs a run (p4 test)`);
+  if (!may.length) return [];
+  const r = st.post('/nothing', { pr: String(n), rows: may.map(rowKey) });
+  ctx.log(`recorded for pull request ${n} that ${may.length} notice(s) need no change (${why})${r.already ? '; they were answered already' : `; ${r.deleted} deleted`}:`);
+  for (const x of may) ctx.log(`  ${noticeLine(x)}`);
+  return may;
+}
+
+/** Preflight (design "Push"): what a merge of this branch would change and whom it would tell. A warning; nothing is sent. */
+function preflight(ctx, st, n) {
+  const p = st.get('/preflight', { pr: String(n) });
+  if (!p.changes.length) { ctx.log('preflight: a merge of this branch changes no part of an item the module already offers, as its rows read'); return; }
+  ctx.log(`preflight (a warning; nothing is sent; a part only written differently shows here too): a merge of this branch would change ${p.changes.length} part(s) of ${p.module}'s items:`);
+  for (const c of p.changes) ctx.log(`  ${c.item}${c.part ? ` ${c.part}` : ''}: ${c.now == null ? 'removed' : c.was == null ? 'added' : 'changed'}`);
+  if (!p.told.length) ctx.log('  and would tell no module');
+  else {
+    ctx.log(`  and would tell ${[...new Set(p.told.map((t) => t.module))].join(', ')}:`);
+    for (const t of p.told) ctx.log(`    ${t.module}${t.line ? ` (job ${t.line})` : ''}: ${t.item || '(its files)'}${t.part ? ` ${t.part}` : ''}${t.text ? `: ${t.text}` : ''}`);
+  }
+  if (p.told_jobs.length) ctx.log(`  open jobs it would tell: ${p.told_jobs.map((j) => `${j.module} (pull request ${j.pr})`).join(', ')}`);
+}
+
+/**
+ * push [--blocked <module>[,<module>] "<why>" | --unblocked "<why>"] [--meaning <item> "<was; is now>"]...
+ * [--same <item> "<why>"]... [--notice-nothing "<why>" [--notice <n>]]: pushes the current working branch through the pace,
+ * never forced (as today). For a job's branch with an open job: works out its module's uses and interface rows from the
+ * branch's code and sends the ones that differ (POST /push, requirement 36), with the newest shared commit the branch holds;
+ * carries a pass across a change of the process version alone (requirement 15); shows preflight (a warning). The flags are
+ * the job's own facts on its row: --blocked (POST /block, its first module the cause), --unblocked (POST /unblock),
+ * --meaning and --same (POST /declare), --notice-nothing (POST /nothing: the notice rows up to merge count n, or all).
+ */
+export function push(ctx, a) {
+  const name = git(['branch', '--show-current'], { cwd: ctx.root }) || fail('the checkout is on no branch');
+  const cfg = loadConfig(ctx.root);
+  if (!WORKING.test(name) || name === 'main' || name === cfg?.tranche_branch) fail(`${name} is not a working branch; push only job/, work/ and drop/ branches`);
+  const by = a.blocked === undefined ? null : blockers(a.blocked);
+  if (a.unblocked !== undefined && (by || typeof a.unblocked !== 'string' || !a.unblocked)) fail('say --unblocked "<why>", without --blocked');
+  const nothing = a['notice-nothing'];
+  if (nothing !== undefined && (typeof nothing !== 'string' || !nothing.trim() || Array.isArray(nothing))) fail('say --notice-nothing "<why>"');
+  if (a.notice !== undefined && nothing === undefined) fail('say --notice <n> only with --notice-nothing "<why>"');
+  const upTo = noticeNamed(a.notice);
+  const items = a.meaning === undefined ? [] : [].concat(a.meaning);
+  const sames = a.same === undefined ? [] : [].concat(a.same);
+  const words = pushLines(a, by, items, sames);
+  if (by && !words.reason) fail('say --blocked <module> "<why>"');
+  const bad = (list, lines) => list.some((x) => x === true || !String(x)) || lines.length !== list.length || lines.some((l) => !String(l ?? '').trim());
+  if (bad(items, words.meaning)) fail('say --meaning <item> "<what it was; what it is now>", once for each item');
+  if (bad(sames, words.same)) fail('say --same <item> "<why its domain and range are the same>", once for each item');
+  if (words.extra > 0) fail('a word is given that no flag takes; say each line with its flag');
+  const module = moduleOfBranch(name);
+  const flags = by || a.unblocked !== undefined || items.length || sames.length || nothing !== undefined;
+  bringToolCommitsIn(ctx, name);
+  pushPace(ctx);
+  const send = () => git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root, allowFail: true });
+  let r = send();
+  if (r.code !== 0 && /non-fast-forward|fetch first|\[rejected\]/.test(r.stderr)) { bringToolCommitsIn(ctx, name); pushPace(ctx); r = send(); }
+  if (r.code !== 0) fail(`git push failed: ${r.stderr.trim()}`);
+  const head = git(['rev-parse', 'HEAD'], { cwd: ctx.root });
+  ctx.log(`pushed ${head} to ${name}`);
+  warnUncommitted(ctx);
+  if (!module || !cfg?.state) {
+    if (flags) fail(`${name} is not a job's branch on a product's store: only a job records a block, a meaning or an answer`);
+    return 0;
+  }
+  const pr = ctx.gh.prForBranch(ctx.slug, name);
+  if (!pr) {
+    if (flags) fail(`${name} has no open pull request to record on`);
+    ctx.log(`${name} has no open pull request yet: its rows are sent at its first push once it is open`);
+    return 0;
+  }
+  const st = storeFor(ctx);
+  const job = jobRow(st, pr.number) || fail(`the store holds no open job of pull request ${pr.number}: the job has ended (or ARCH has not yet recorded its opening: open --module ${module})`);
+  // the branch's rows, with the newest shared commit it holds (the store compares it with the commit its rows describe)
+  const shared = git(['merge-base', 'HEAD', tipOf(ctx, cfg.tranche_branch)], { cwd: ctx.root, allowFail: true }).stdout?.trim() || null;
+  try {
+    const out = pushRows(ctx, st, { pr: pr.number, module, head, commit: shared });
+    ctx.log(out.written ? `sent ${module}'s rows that differ (${out.written} written)` : `${module}'s rows in the store are those of ${short(head)} already`);
+  } catch (e) {
+    const s = describedCommit(e);
+    if (!s) throw e;
+    ctx.log(`${module}'s rows are not recorded: the store's rows describe ${short(s)}, which this branch does not hold (it holds ${short(shared)}); p4 test takes the shared code in and sends them`);
+  }
+  carryPass(ctx, st, pr.number, job, head);
+  preflight(ctx, st, pr.number);
+  if (by) {
+    const cause = by[0];
+    const w = `${by.join(', ')}: ${words.reason}`;
+    const out = st.post('/block', { pr: String(pr.number), block: w, cause });
+    ctx.log(out.already ? `the job's row records that block already` : `recorded on the job of pull request ${pr.number}: blocked by ${by.join(' and ')} (${words.reason})`);
+  }
+  if (a.unblocked !== undefined) {
+    const out = st.post('/unblock', { pr: String(pr.number) });
+    ctx.log(out.already ? `the job of pull request ${pr.number} is not blocked` : `recorded on the job of pull request ${pr.number}: it goes on (${a.unblocked})`);
+  }
+  if (items.length || sames.length) {
+    const meanings = Object.fromEntries(items.map((item, i) => [String(item), String(words.meaning[i]).trim()]));
+    st.post('/declare', { pr: String(pr.number), meanings, same: sames.map(String) });
+    for (const [item, line] of Object.entries(meanings)) ctx.log(`declared on the job of pull request ${pr.number}: a change of meaning of ${item} (${line})`);
+    if (job.kind === 'conversion' && items.length) ctx.log(`note: pull request ${pr.number} is ${module}'s conversion, and a conversion's merge tells no one: no user is told of the change of meaning declared of ${Object.keys(meanings).join(', ')}. Report it to ARCH, who places it.`);
+    sames.forEach((item, i) => ctx.log(`recorded on the job of pull request ${pr.number}: ${item} keeps its domain and range (${String(words.same[i]).trim()}); it tells no one`));
+  }
+  if (nothing !== undefined) {
+    const now = jobRow(st, pr.number) || job;
+    const done = nothingToChange(ctx, st, pr.number, now, nothing.trim(), upTo);
+    if (!done.length && !now.notices.length) fail(`no notice waits for ${module}; there is nothing to record`);
+  }
+  return 0;
+}
+
+// ---- ready ----
+
+/**
+ * The conversion's report, for ARCH (design section 2, "conversion reports"; POST /report): the places outside the standard
+ * gone, by rule; the copies; the places still outside, with what each waits on; the time from the opening. Read from the
+ * module's code at its base and its head (mergeread.mjs usesOf), as today's commands.mjs conversionReport reads it.
+ */
+function conversionReport(ctx, st, pr, module) {
+  const at = (sha) => {
+    const top = mkdtempSync(join(tmpdir(), 'p4-conversion-'));
+    try { const tree = loadTree(writeOut(ctx.root, sha, top)); return tree.byId.has(module) ? usesOf(tree, module) : null; } finally { rmSync(top, { recursive: true, force: true }); }
+  };
+  const head = at(pr.head.sha);
+  const base = at(tipOf(ctx, pr.base.ref));
+  const count = (u) => { const c = {}; for (const o of u?.outside ?? []) c[o.rule ?? '?'] = (c[o.rule ?? '?'] ?? 0) + 1; return c; };
+  const was = count(base); const now = count(head);
+  const converted = {};
+  for (const [rule, k] of Object.entries(was)) if (k > (now[rule] ?? 0)) converted[rule] = k - (now[rule] ?? 0);
+  const mins = Math.max(0, Math.round((ctx.nowMs() - Date.parse(pr.created_at ?? new Date(ctx.nowMs()).toISOString())) / 60000));
+  const data = {
+    converted: base ? converted : 'unknown: the base could not be read',
+    copies: (head?.copies ?? []).map((c) => `${c.file}${c.line ? `:${c.line}` : ''}${c.pointer ? ` ${c.pointer}` : ''} ${c.provider ? `${c.provider} ` : ''}${c.item ?? ''}`.trim()),
+    waits: (head?.outside ?? []).map((o) => `${o.rule ?? '?'} ${o.file}:${o.line ?? ''}: ${o.waitsOn ?? 'nothing named'}`),
+    time: `${Math.floor(mins / 60)}h ${mins % 60}m`,
+    cost: 'unmeasured',
+  };
+  st.post('/report', { module, text: JSON.stringify(data, null, 2) });
+  ctx.log(`the conversion's report is in the store for ARCH: ${Object.entries(converted).map(([r, k]) => `${r} ${k}`).join(', ') || 'no place converted'}; ${data.waits.length} place(s) still outside`);
+}
+
+/**
+ * ready [<pr>] [--branch <b>]: marks the pull request ready on GitHub. A job's: only where the store's last run is a pass at
+ * the head, or where nothing needs a run (no running code under a module changed and no notice waits for the module), when the
+ * verdict `none` is written for the head first; the store records it ready (POST /ready); a conversion's report goes to the
+ * store. A pull request that is not a job's: where today's scope says no tests are needed (into main, a drop whose files are
+ * all main's, no file under a module, comments or layout alone), the verdict `none` is written for its head before it is
+ * marked; otherwise its verdict is the one ARCH's p4 test writes.
+ */
+export function ready(ctx, n) {
+  const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
+  if (pr.merged_at) { ctx.log(`pull request ${n} is merged; there is nothing to mark ready`); return 0; }
+  if (pr.state === 'closed') { ctx.log(`pull request ${n} is closed; there is nothing to mark ready`); return 0; }
+  const module = moduleOfBranch(pr.head.ref);
+  const cfg = loadConfig(ctx.root);
+  const head = pr.head.sha;
+  if (module && cfg?.state) {
+    const st = storeFor(ctx);
+    const job = jobRow(st, n) || fail(`the store holds no open job of pull request ${n}: the job has ended`);
+    const stands = job.run?.commit === head && job.run.result === 'pass';
+    if (!stands) {
+      const why = !job.run ? 'no run is recorded' : job.run.commit !== head ? `the last run is at ${short(job.run.commit)}, not the head ${short(head)}` : `the run at ${short(head)} is a ${job.run.result === 'provider' ? 'fail traced to a provider' : job.run.result}`;
+      if (job.notices.length) fail(`not marked ready: ${why}, and ${job.notices.length} notice(s) wait for ${module}; run p4 test`);
+      const own = ownScope(ctx, { baseRef: pr.base.ref, branch: pr.head.ref, head });
+      if (own.scope !== 'nothing') fail(`not marked ready: ${why}; run p4 test (scope ${own.scope}, because ${own.why})`);
+      ctx.log(`no run needed: ${own.why}`);
+      writeVerdict(ctx, n, { commit: head, result: 'none' });
+    } else ctx.log(`pass recorded at ${short(head)}`);
+    if (pr.draft !== false) ctx.gh.markReady(ctx.slug, n);
+    else if (!stands) askRun(ctx, n);
+    const r = st.post('/ready', { pr: String(n), ready: true });
+    ctx.log(r.already ? `pull request ${n} is ready already` : `pull request ${n} is ready; GitHub's module-tests reads its verdict`);
+    if (job.kind === 'conversion' && !r.already) conversionReport(ctx, st, pr, module);
+    return 0;
+  }
+  const own = ownScope(ctx, { baseRef: pr.base.ref, branch: pr.head.ref, head });
+  if (own.scope === 'nothing') {
+    ctx.log(`no tests needed: ${own.why}`);
+    writeVerdict(ctx, n, { commit: head, result: 'none' });
+    if (pr.draft === false) askRun(ctx, n);
+  } else ctx.log(`scope ${own.scope}, because ${own.why}: GitHub's module-tests passes on the verdict p4 test ${n} writes for ${short(head)}`);
+  if (pr.draft !== false) ctx.gh.markReady(ctx.slug, n);
+  ctx.log(`pull request ${n} is ready`);
+  return 0;
+}
+
+// ---- results ----
+
+/** results [<pr>] [--branch <b>]: what the store holds of the job's last run, and of its row (requirement 44). No check run is read. */
+export function results(ctx, n) {
+  const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
+  const st = storeFor(ctx);
+  const job = jobRow(st, n);
+  if (!job) { ctx.log(`the store holds no open job of pull request ${n} (it has ended, or is not a job's)`); return 0; }
+  const head = pr.head.sha;
+  if (!job.run) ctx.log(`no run recorded; the head is ${short(head)}: run p4 test`);
+  else {
+    const at = job.run.commit === head ? 'at the head' : `not at the head ${short(head)}`;
+    ctx.log(`last run: ${job.run.result === 'provider' ? 'fail, traced to a provider and not counted' : job.run.result} at ${short(job.run.commit)} (${at}), covering ${job.run.rows.length} notice row(s)`);
+  }
+  const m = st.get('/module', { name: job.module });
+  ctx.log(`${job.module}: ${m.fails} failed run(s) counted${m.question ? ', a design question for ARCH' : ''}; ${job.ready ? 'ready' : 'not ready'}${job.block ? `; blocked: ${job.block.words}` : ''}`);
+  for (const r of job.notices) ctx.log(`  waiting: ${noticeLine(r)}`);
+  return 0;
+}
+
+// ---- close ----
+
+/**
+ * close [<pr>] [--branch <b>] [--nothing-to-change "<why>"]: closes the job's pull request unmerged and records it (POST
+ * /close). A pull request found closed outside the tool is recorded the same way (design section 3, end of "Merge"). With the
+ * flag: first the job's answer that its notice rows need no change (POST /nothing, as push --notice-nothing); where the job
+ * declared an item of its own changed with its provider's (push --meaning), the pull request is marked ready instead (ready,
+ * with the verdict `none`), so its merge tells the declared item's users.
+ */
+export function close(ctx, n, a = {}) {
+  const why = a['nothing-to-change'];
+  if (why !== undefined && (typeof why !== 'string' || !why.trim())) fail('say --nothing-to-change "<why>"');
+  const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
+  if (pr.merged_at) fail(`pull request ${n} is merged: ARCH records it with p4 merge ${n}`);
+  const module = moduleOfBranch(pr.head.ref);
+  const store = module && loadConfig(ctx.root)?.state ? storeFor(ctx) : null;
+  if (pr.state !== 'open') {
+    if (!store) { ctx.log(`pull request ${n} is closed already`); return 0; }
+    const r = store.post('/close', { pr: String(n) });
+    ctx.log(r.already ? `pull request ${n} is closed, and the store holds no open job of it` : `pull request ${n} was closed on GitHub; its close is recorded in the store`);
+    return 0;
+  }
+  if (why !== undefined) {
+    if (!store) fail(`pull request ${n} is not a job's on a product's store: only a job records nothing to change`);
+    const job = jobRow(store, n) || fail(`the store holds no open job of pull request ${n}: the job has ended`);
+    nothingToChange(ctx, store, n, job, why.trim());
+    const declared = Object.keys(job.declared?.meanings ?? {});
+    if (declared.length) {
+      ctx.log(`pull request ${n} declares ${declared.join(', ')} of ${module} changed with its provider: it merges, and its merge tells their users`);
+      return ready(ctx, n);
+    }
+  }
+  ctx.gh.closePR(ctx.slug, n);
+  ctx.log(`closed pull request ${n} unmerged`);
+  if (store) {
+    const r = store.post('/close', { pr: String(n) });
+    if (!r.already) ctx.log(`its close is recorded in the store; each flaw it was handed goes back to ARCH`);
+  }
+  return 0;
+}
+
+// ---- failed-runs ----
+
+/**
+ * failed-runs <pr>: the module's count of failed runs (requirement 7), from the store (GET /module): kept until its job
+ * merges or ARCH settles the design question; a run traced to a provider is not counted. At the third, the line for ARCH.
+ */
+export function failedRuns(ctx, n) {
+  const st = storeFor(ctx);
+  const job = jobRow(st, n) || fail(`the store holds no open job of pull request ${n}`);
+  const m = st.get('/module', { name: job.module });
+  ctx.log(`${m.fails} failed test run(s) of ${job.module} counted since its last job merged (a run traced to a provider is not counted)${job.run ? `; the job's last run: ${job.run.result} at ${short(job.run.commit)}` : ''}`);
+  if (m.fails >= 3) ctx.log(`for ARCH: ${job.module} has failed three runs; record it blocked with the reason, free its slot, and take it as a design question`);
+  return 0;
+}
+
+const prOf = (a) => { const n = Number(a._[0]); return Number.isInteger(n) && n > 0 ? n : fail('name the pull request by its number'); };
+
+/** The commands of this file, in tool/p4.mjs's table's form. */
+export const commands = {
+  open: (ctx, a) => open(ctx, a),
+  push: (ctx, a) => push(ctx, a),
+  test: (ctx, a) => { const { rest, provider } = testArgs(a); return testCmd(ctx, prNamed(ctx, { ...a, _: rest }), { provider }); },
+  ready: (ctx, a) => ready(ctx, prNamed(ctx, a)),
+  results: (ctx, a) => results(ctx, prNamed(ctx, a)),
+  close: (ctx, a) => close(ctx, prNamed(ctx, a), a),
+  'failed-runs': (ctx, a) => failedRuns(ctx, prOf(a)),
+};
