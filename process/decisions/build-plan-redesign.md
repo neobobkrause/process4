@@ -1,7 +1,7 @@
 ### Subject: The build-plan management redesign — the per-module build state, the three loops, the Done/`settled` definition, the store as the one source of truth, and the build-management design (9 Dec)
 
-**The rule as it now stands.** The management of a product's build is one system over **one persistent truth: each module's
-build state.** The build plan, the rounds, the tranche and the walks are all derived from, or drive, that one truth, so the
+**The rule as it now stands.** The management of a product's build is one system over **one truth: each module's
+build state, calculated from the store's rows when read, never stored** (the design of 14 December, section 2). The build plan, the rounds, the tranche and the walks are all derived from, or drive, that one truth, so the
 accounting cannot drift (it replaces two parallel derivations of "each module's build state" — the store fold and the GitHub
 recompute — that nothing reconciled). It corrects broken state handling; it adds no test, gate, review or stop (rule 2).
 Design part 2 §3–§4 (the job's life, the build state and `settled`), part 3 §1–§3, §5 (the three loops and the staged walks),
@@ -21,9 +21,9 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
 
 2. **The Done / `settled` definition (the owner delegated it to PROCESS and marked the exhaustive answer).** A module is
    `settled` — **out of the plan** — exactly when ALL hold, at the tranche branch's newest commit: (1) converted under the
-   coding standard, still converted after any drop; (2) every in-scope requirement met; (3) its own module tests pass — a
-   recorded standing pass at the current tip; (4) no unanswered notice; (5) no open flaw (walk or job-reported); (6) no open
-   job, and not `reentry_pending`. A module leaves `settled` exactly when one of clauses (2)–(5) becomes false through a
+   coding standard, still converted after any drop; (2) every in-scope requirement met; (3) its own module tests pass at its
+   current code — not stored: it holds by how code can change (the design of 14 December, section 2, and his point 3); (4) no unanswered notice; (5) no open flaw (walk or job-reported); (6) no open
+   job. A module leaves `settled` exactly when one of clauses (2)–(5) becomes false through a
    change-signal. The **exhaustive** reasons a module needs updating (so none is forgotten):
    - **A — own work incomplete:** not converted (conversion in scope); an unmet in-scope requirement; own tests not passing;
      an open job in flight.
@@ -39,12 +39,11 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
      comments or layout only. A provider that must change to serve a user's new need surfaces as a requirement or flaw on that
      provider (B/C), never silently — so every path in is one of A–D, with no "other" bucket.
 
-3. **The three nested loops.** Over the one persistent truth (each module's build state):
+3. **The three nested loops.** Over the one truth (each module's build state):
    - **ROUND** drains the **build plan** (the derived work-set) in **module order** behind the **merge-frontier invariant**:
      once a module merges, it and every earlier module are **frozen for the current plan**; a change aimed at a frozen or
-     earlier module marks it for the **next** round's plan (`reentry_pending`) and does not reopen the current one — this is
-     what makes "drain in module order" terminate. At the round boundary each merged-frozen module resolves to `settled`
-     (clean) or `needs-work` (if `reentry_pending`).
+     earlier module waits for the **next** round's plan and does not reopen the current one — this is
+     what makes "drain in module order" terminate. 
    - **TRANCHE** runs a sequence of rounds, then the walks: **special-purpose rounds lead** (e.g. convert, refactor; most
      tranches have none), then **default-purpose rounds** run until the next round's plan is empty, then the **walks run,
      staged and gated**. The tranche's purpose is **to deploy a properly functioning workflow.**
@@ -59,58 +58,27 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
    walk is clean is the **release deployment** begun.
 
 5. **The data boundary and the tool interface (decision 3).** One single source of truth, readily accessible by both the
-   dashboard and the build mechanics; transient data does not belong in GitHub. Where a product uses the operational store:
-   - **The store is the stable, authoritative single source of truth** for the derived build state, kept **in step by
-     construction** — every fact that changes the build state flows into it through the tool as it happens, not
-     re-derived-and-compared; a command fails if its fact is not recorded, so in a store outage work pauses rather than goes
-     on unrecorded (decision 6). There is no second derivation to disagree with, so the
-     drift is designed out.
-   - **GitHub is the ground truth for the store's inputs** (code, tests, requirements, the module order, PR facts).
-     Rebuilding the store from GitHub is **disaster recovery** (the store wiped or corrupted), not a routine reconciliation —
-     and it matters because generating the uses data is gargantuan, so the normal path never pays that cost; it reads the
-     store.
-   - **The tool interface is the abstraction boundary, and the only writer as it is the only reader.** Roles do not read
-     GitHub-versus-store directly; they ask the tool the decision questions (what runs next, what depends on what, what has
-     happened, what happens next) and receive bounded, token-cheap, already-reasoned answers. Nothing mutates the build state
-     out of band. This feeds the reading-model and velocity principles by shrinking what every role must read.
-   - **Derived state lives in the store, generated once when a module's code merges and kept while a tool function reads it (`store-use.md`)** — the uses data included, so
-     `notify`/`related` read one runtime truth. The hand-authored `copies` is given an **authored home** so the uses
-     derivation stays a clean function of code. The uses data is held as a **targeted reference index**, not one block per
-     module: each reference (user, provider, item, kind, place) is its own small row, looked up by provider and item and by
-     user, so a read costs what changed, not the product's size; with **no per-module size limit**, since it is read a piece at
-     a time (decision 4, `process/research/uses-store-targeted-06dec.md`, option C); a module's
-     replaced set is retired once its newer set is complete, the rows keep their own form version so a routine refold leaves them
-     (rebuilt only when their form changes, in bounded steps), and a merge sends a module's rows as a change against its
-     current set (decision 5, the three corrections measured on civicsmith in the same research file).
-   - **A surgical, bounded versioning window** is a first-class part of the interface: it answers exactly the change-questions
-     the build process needs (why a module re-entered the plan, what moved since the last round, what a merge told whom), and
-     retention is pruned to what a named interface question justifies; everything else ages out.
+   dashboard and the build mechanics; transient data does not belong in GitHub. The store holds the facts of acts and what
+   the tool works out from the code, as tables in which a change replaces the row; GitHub holds the code, tests,
+   requirements, the module order and the pull requests; where both hold a thing, the design's section 5 names its source of
+   truth, why the copy and how it is kept consistent (the design of 14 December). A command fails if its fact is not
+   recorded. The tool is the only writer and reader: roles ask it the decision questions (what runs next, what depends on
+   what, what has happened) and receive bounded, already-reasoned answers. The uses data is rows, one for each use of a part
+   of a provider's item, looked up by provider and item, with no per-module size limit; a merge sends a module's rows as a
+   change against its current rows. No log, history or versioning window is kept (`store-use.md`).
 
-6. **Making it load-bearing (option B).** The store holds the eight guarantees of
-   `process/research/load-bearing-07dec.md` (nothing stranded; the notice gate; each fact once; slots by his rules; his
-   stop; one derivation shown and governing; rounds end as part 2 §4 says; the log of facts rebuilds from its last saved state, `store-use.md`), proven first: a simulator in
-   the tool's own tests (no product gate), driving the real tool and reducer through generated sequences, its failures the
-   work list; then the store decides on a store product (counts, not arrival times; a key names the act; `reconcile` a
-   read-only check plus explicit corrections), and a read-only store-against-GitHub comparison PROCESS reads. A trimmed copy
-   of civicsmith's log (job, module, charter, plan and stop facts) is kept in Process4's tests as a fixed case. His
-   condition: none of it may materially slow civicsmith's development — few GitHub writes, a reducer deployed only after
-   civicsmith's log refolds to the same state, and civicsmith moved to a new version only on his approval.
+6. **Making it load-bearing (option B).** The guarantees of `process/research/load-bearing-07dec.md` are held by the
+   store's tables and its one step for each merge, and shown by the tool's and the store's tests, a whole run through the
+   real commands among them. His condition stands: none of it may materially slow civicsmith's development, and civicsmith
+   moves to a new version only on his approval.
 
 7. **The build-management design (9 December).** The owner's reference Doc "Process4 build management: design against
-   requirements" states build management's requirements and the design that meets them; its table of where each fact lives
-   (store or GitHub, one home each) is accepted. Within it:
-   - **Interface records are kept and compared at a push** (preflight), so a job learns before it is ready whom its change
-     would tell; a record is kept until no comparison needs it. Two conditions keep a stored side from going stale: a stored
-     record is compared only where the same tool-and-reader version made both sides, else both are worked out afresh from
-     the code; and a record holds only its own module's facts, naming a provider's kinds and errors by reference (design
-     part 2 §10, rule 6).
-   - **The uses data moves wholly into the store** by the safe migration (stop; every session onto the new version; every
-     copies file written; each uses file copied into records, every set whole, at the tranche tip and main; a two-way check
-     before anything is deleted; a write-back way back). The copy step and the check can each run on chosen modules, to work
-     on a failure; only a check of every module allows the deletion (PROCESS's guard). It starts when he lifts the build gate. A version that holds the
-     move refuses to run on a product not yet migrated.
-   - **No routine store-against-GitHub check at a round's boundary.** The read-only comparison PROCESS runs on demand (6)
-     stays.
+   requirements" states build management's requirements and the design that meets them; the third iteration of the design
+   (`store-notice-design.md`) builds it. Within it:
+   - **Interface rows are kept and compared at a push** (preflight, a warning), so a job learns before it is ready whom its
+     change would tell. At a version move that changes how the tool reads code every row is read again (`rows reread`).
+   - **The uses data is wholly in the store**; a product moves to it by the fill (`state-bring-up.md`).
+   - **No routine store-against-GitHub check.**
    - **A module blocked twice by one provider becomes a design question for ARCH** — PROCESS's ruling on the question he
      handed it, following the anti-loop intent of a flaw handed back twice; not his word.
 

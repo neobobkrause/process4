@@ -5,8 +5,8 @@ answers (design part 6, section 3). The limits are the whole account's and canno
 each machine: every content write at least one second after the last; content writes per minute (76) and per hour (475) as one
 pool in the product's store under ARCH's control, where it has one (`write-budget.md`), else each role's fixed share (ARCH's
 hour holding 10 for each job it opens), of points per minute (854) and of pushes per minute to one repository (5.7); a write beyond a share waits; no write that changes nothing; a machine
-GitHub has refused writes nothing until the wait ends; `branch` paced as pushes are; `next-job` keeps what is final of
-merged pull requests instead of re-reading them (build text 1, section 3; decision K1–K5 of 27 November 2026). Every
+GitHub has refused writes nothing until the wait ends; `branch` paced as pushes are; `next-job` reads the store's plan
+and no pull request (build text 1, section 3; decision K1–K5 of 27 November 2026). Every
 limit GitHub publishes is honoured (the primary requests an hour, read from its answers; points a minute; content a
 minute and an hour; pushes a minute and merges a minute per repository; its one-second advice between writes), and no
 restriction GitHub does not name as a limit is added (the owner's decision of 27 November 2026). The shares together

@@ -117,7 +117,7 @@ Listing of pricing
 | `meaning changed` | ARCH named, or the pull request declared, a change of meaning | Its users |
 | `<module> now answers the same name` | A second module answers an operation's name | That operation's users |
 | `<provider> <name> now reaches it through a re-export` | A module hands the provider on by `export *`, and the provider has a new item of a name used through it | Its users, by the middle module's row |
-| No word: a copied kind's original | It changed | The copy's users, only when the copy changes at its module's merge |
+| No word: a copied kind's original | It changed | The copy's users, found from the middle module's row |
 
 ```
 Notice for a change to pricing (TypeScript 5.6.3)

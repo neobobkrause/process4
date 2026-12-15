@@ -20,10 +20,12 @@
    whole-module notice; the related tests, found from the job's branch uses rows and its notice rows, for a told job;
    nothing where no running code changed, as for a conversion that only states types in comments or marks data files (the
    owner's words under "Who a change tells"). For a told job, its own edits count among "the changed parts"; the related
-   tests are chosen a whole test file at a time (design part 2, sections 6 and 7; the owner's Group 1 fold). Unproven: that
+   tests are chosen a whole test file at a time, and where the tool cannot follow a told module's code inside it, its
+   related tests are reached by the import graph, not that module's whole tests (design part 2, sections 6 and 7; the owner's Group 1 fold). Unproven: that
    the tool can trace a use to the tests that reach it.
 4. **Failed runs.** The module's count of failed runs is kept until its job merges or ARCH settles the design question. At
-   the third failed run (two failed corrections) the matter goes to ARCH as a design question; there is no
+   the third failed run (two failed corrections) the job is recorded blocked, its slot freed, and the matter goes to ARCH
+   as a design question, which `question settle` ends; there is no
    replace-the-session-and-try-twice-more step and no fifth-run threshold (design part 4, section 10; the owner's Group 4
    fold). A session fault — compaction or death — stays handled by refresh-at-fill and ROOT's wake. A run the job traces to
    a provider's change is a legitimate failure: it is recorded as that provider's and is not counted; where the module was

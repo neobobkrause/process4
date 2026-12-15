@@ -595,7 +595,8 @@ test('R25 (a failed check): invoice\'s check fails; its rows are marked "check f
   jobs.invoice = handOut('invoice');
   const j = jobs.invoice;
   assert.equal(w.get('/job', { pr: String(j.number) }).kind, 'told');
-  assert.match(j.opened, /notice of orders orderYear, at merge \d+: cannot stand in \(its check failed\)/);
+  // audit 24: the notice's one line says what the part was and what it is
+  assert.match(j.opened, /notice of orders orderYear, at merge \d+: cannot stand in: \(arg0: string\) -> \(arg0: "2026-01-01"\) \(its check failed\)/);
   const no = j.p4('push', '--notice-nothing', 'invoiceLine only formats the year');
   assert.match(no.out, /not answered: notice of orders orderYear.*\(its check failed\); it needs a run \(p4 test\)/);
   assert.equal(notices('invoice').length, 1, 'the row stays');
@@ -915,11 +916,12 @@ test('R25: a told job with nothing to change records that, naming the rows up to
   jobs.invoice.commit({ 'src/invoice/day.mjs': "import { parseDay } from '../dates/index.mjs';\n/** @param {\"2026-01-01\"} t @returns {number} */\nexport function invoiceDay(t) { return parseDay(t).day; }\n" }, 'invoice: the day');
   ok(jobs.invoice.p4('push'), /sent invoice's rows that differ/);
   const a = archWork('work/parse-first-day', { 'src/dates/index.mjs': NARROWED }, 'dates: parseDay takes the first day only, again');
-  // arch.md rule 3: "declare your own with push --meaning" (ARCH's own pull request, its mechanical edit)
-  archMeaning = a.p4('push', '--meaning', 'parseDay', 'any day; the first day only');
+  // arch.md rule 3 (audit 94): ARCH's own branch has no job row to hold a meaning; push --meaning says to name it at the merge
+  archMeaning = { push: a.p4('push', '--meaning', 'parseDay', 'any day; the first day only') };
   ok(a.p4('test', String(a.number)));
   ok(a.p4('ready', String(a.number)));
-  const out = ok(arch('merge', String(a.number)), /other: merge (\d+)/);
+  const out = ok(arch('merge', String(a.number), '--meaning', 'parseDay', 'any day; the first day only'), /other: merge (\d+)/);
+  archMeaning.notice = sql(w, "SELECT what FROM notices WHERE module = 'report' AND item = 'parseDay'")[0]?.what;
   const count = Number(out.match(/other: merge (\d+)/)[1]);
   assert.match(out, new RegExp(`told: pull request ${jobs.report.number} \\(report\\) is working`));
   assert.deepEqual(notices('report').map((n) => [n.provider, n.item, n.count]), [['dates', 'parseDay', count]]);
@@ -1006,8 +1008,9 @@ test('R25, job.md rule 6: close --nothing-to-change closes a told job unmerged, 
   throughout();
 });
 
-test('arch.md rule 3 ("declare your own with push --meaning"): ARCH\'s push of its own pull request records the change of meaning it declares', () => {
-  assert.equal(archMeaning.code, 0, archMeaning.out);
+test('arch.md rule 3, audit 94 (ARCH names a meaning on its own change at merge <pr> --meaning): push --meaning on ARCH\'s own branch is refused and says where it is named; the merge sends it, and the told module\'s notice carries it', () => {
+  refused(archMeaning.push, /work\/parse-first-day is not a job's branch: it has no job row to hold a meaning; name it at the merge: p4 merge <pr> --meaning <item> "<was; is now>"/);
+  assert.match(String(archMeaning.notice), /any day; the first day only/);
 });
 
 let flawsAtDrop;

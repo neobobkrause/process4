@@ -1,14 +1,16 @@
-### Subject: The state service is a named bring-up step, filled before any role reads it
+### Subject: The state service is a named bring-up step, assigned to ROOT
 
 **The rule as it now stands.** Setting up a product's state service — the operational store (part 6 §5) the development
-dashboard reads — is a named step of bringing a product up, not an afterthought left to be remembered. Its process config
-names the service (`state`, build text 2d §7), and the store is filled **before any role reads it, so no session reads an
-empty one** (design part 6 §8). A product that ran on an older store moves to the new one by ARCH's `fill`, once, with the
-stop standing and no session of the product working, in one session of ARCH; the old store is then deleted whole (the design
-of 14 December, section 6; `store-notice-design.md`). `fill` also fills a store with no old one behind it, its rows read
-from the code at the tip; who runs it for a new product is not yet decided. The import from GitHub, its key and its past times, and `reconcile`,
-went with the log. A product is brought up without the store only where the owner explicitly chooses to skip it, recorded in
-his decisions, never by silent omission; without it there is no development dashboard.
+dashboard reads — is a named step of bringing a product up, not an afterthought left to be remembered, and it is ROOT's
+(his decision of 2 December, below). Its process config names the service (`state`, build text 2d §7), and the store is
+filled **before any role reads it, so no session reads an empty one** (design part 6 §8). The store is filled by `fill`,
+once: from the code at the tip, the module list and the requirements files, and for a product that ran on an older store
+also from that store's export. The design has ARCH run civicsmith's fill, with the stop standing and no session of
+civicsmith working, the old store then deleted whole (the design of 14 December, section 6; `store-notice-design.md`).
+Who runs the fill for a new product, given this decision and the design, PROCESS has put to the owner; it is not answered.
+The import from GitHub, its key and its past times, and `reconcile`, went with the log. A product is brought up without the
+store only where the owner explicitly chooses to skip it, recorded in his decisions, never by silent omission; without it
+there is no development dashboard.
 
 **Why.** civicsmith reached its development stop with no dashboard: the store had been skipped at its restart (the owner's
 "skip the store import", relayed 00:29Z 2 Dec), and nothing in the design or any role's starting text made store setup a

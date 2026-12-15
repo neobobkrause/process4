@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 23247,
+      "bytes": 23255,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 25860,
+      "bytes": 26709,
       "header": {
         "lines": 56,
         "last": "4. The commands"
@@ -118,7 +118,7 @@
       "path": "build/02b-the-comment-and-the-listing.md",
       "group": "build",
       "kind": "section",
-      "bytes": 11007,
+      "bytes": 10993,
       "header": {
         "lines": 130,
         "last": "6. An interface listing, and an item's means"
@@ -257,7 +257,7 @@
       "path": "build/04-the-trial.md",
       "group": "build",
       "kind": "section",
-      "bytes": 13921,
+      "bytes": 13990,
       "header": {
         "lines": 141,
         "last": "5. What the trial cannot show"
@@ -296,12 +296,12 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 21312,
+      "bytes": 22161,
       "header": {
-        "lines": 151,
+        "lines": 152,
         "last": "12. The fill"
       },
-      "lines": 151,
+      "lines": 152,
       "last_section": "12. The fill",
       "homes": [
         {
@@ -331,22 +331,22 @@
         },
         {
           "subject": "9. The store: its tables, and what deletes each row",
-          "line": 109,
+          "line": 110,
           "key": "05§9"
         },
         {
           "subject": "10. A merge recorded, and a tranche's opening, end and drop",
-          "line": 133,
+          "line": 134,
           "key": "05§10"
         },
         {
           "subject": "11. A notice's row, the module given to a check session, and the two cells",
-          "line": 143,
+          "line": 144,
           "key": "05§11"
         },
         {
           "subject": "12. The fill",
-          "line": 149,
+          "line": 150,
           "key": "05§12"
         }
       ]
@@ -374,7 +374,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5389,
+      "bytes": 5579,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -1088,7 +1088,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5376,
+      "bytes": 5389,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -2110,7 +2110,7 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6048,
+      "bytes": 6052,
       "header": null,
       "lines": 77,
       "last_section": null,
@@ -2539,9 +2539,9 @@
       "path": "process/decisions/build-plan-redesign.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 15671,
+      "bytes": 12150,
       "header": null,
-      "lines": 163,
+      "lines": 131,
       "last_section": null,
       "homes": [
         {
@@ -2811,9 +2811,9 @@
       "path": "process/decisions/job-tests.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7250,
+      "bytes": 7482,
       "header": null,
-      "lines": 71,
+      "lines": 73,
       "last_section": null,
       "homes": [
         {
@@ -2907,9 +2907,9 @@
       "path": "process/decisions/notify-reads.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3687,
+      "bytes": 3895,
       "header": null,
-      "lines": 39,
+      "lines": 41,
       "last_section": null,
       "homes": [
         {
@@ -3243,9 +3243,9 @@
       "path": "process/decisions/round.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 5375,
+      "bytes": 4789,
       "header": null,
-      "lines": 52,
+      "lines": 47,
       "last_section": null,
       "homes": [
         {
@@ -3307,15 +3307,15 @@
       "path": "process/decisions/state-bring-up.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3193,
+      "bytes": 3328,
       "header": null,
-      "lines": 30,
+      "lines": 32,
       "last_section": null,
       "homes": [
         {
-          "subject": "The state service is a named bring-up step, filled before any role reads it",
+          "subject": "The state service is a named bring-up step, assigned to ROOT",
           "line": 1,
-          "key": "The state service is a named bring-up step, filled before any role reads it"
+          "key": "The state service is a named bring-up step, assigned to ROOT"
         }
       ]
     },
@@ -3695,7 +3695,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7568,
+      "bytes": 7553,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -3752,7 +3752,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6925,
+      "bytes": 6900,
       "header": {
         "lines": 26,
         "last": "Rules"

@@ -3,13 +3,12 @@
 **The rule as it now stands.** ARCH reads in full at start only the texts of its routine work: design 00, 01, 01b, 02, 02b,
 04, 04b, 05, 05b, 06 and its harness's part; build 02, 05 and 05b; its starting text. The texts it needs only at an event are
 references, read in full before the act that needs them: design 03, 03b and build 03, 03b (a walk, a round's end, a tranche's
-opening, end or drop, a release), build 02d (writing the process config), design 06d (a version move), design 09 (a deployment),
+opening, end or drop, a release), build 02d (writing the process config), design 06d (a version move), design 06e (the fill), design 09 (a deployment),
 build 02c (the coding standard) and build 01b (a command it has not used that session) (`starting_texts/arch.md`;
 `process/reading-sets.json`). Of the product it reads at start the process config, ranking page, module list and the owner's
 record in full; its own decision record through the index at the record's head, opening an entry when a question touches it
 (design part 5 §5; build text 2 §8); and of the shared state its own records in one `state read` (its handover, roles, stop,
-standing notes, lanes, waiting work) and the `brief` where a state service is configured, reading the round record when it
-writes it. Every long-lived role reads its fill from the usage of its own newest model message, not from a figure that lags
+standing notes, lanes) and the `brief`, reading the round record when it writes it. Every long-lived role reads its fill from the usage of its own newest model message, not from a figure that lags
 (design part 4 §5; part 7's fill-level row). PROCESS keeps a rule at its one home and does not restate it in the other texts a
 role reads; a new mechanism's running rules go to a reference text unless the role uses them in routine work. No size budget or
 new check is added (rule 2).

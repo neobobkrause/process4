@@ -13,8 +13,7 @@
    is ready already, merged or closed, it says so plainly and marks nothing; `--branch` finds the branch's newest pull request
    in any state where none is open. The tool marks a pull request ready only by the route sessions can reach, and where
    GitHub refuses it ends with GitHub's own words; there is no fallback through `gh pr ready`, which uses GitHub's GraphQL
-   interface and is refused to every session (build text 1b, command 4; `tool/lib/commands.mjs`, `tool/lib/github.mjs`,
-   `prOf` in `tool/p4.mjs`).
+   interface and is refused to every session (build text 1b, command 4).
 
 Why: fix C of round 4 added the current-branch default, which a job's detached checkout could not resolve, so a told job
 could not close (researched in `process/research/close-detached-checkout-19nov.md`); a second `ready` after a merge answered
