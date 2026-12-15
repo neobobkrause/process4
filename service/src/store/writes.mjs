@@ -233,13 +233,16 @@ export function nothingToChange(q, b) {
 /**
  * Close (a pull request closed unmerged): { pr }. A job's: its row and its branch rows go; each flaw it was handed and did not
  * fix counts one more time handed back, in this round (the round row's tranche and number: its module is finished for the
- * round, process/decisions/round.md point 4). A pull request that is not a job's: its last run goes (pr_runs). Repeat: no row.
+ * round, process/decisions/round.md point 4). A pull request that is not a job's: nothing changes; its last run stays, so a
+ * reopen finds a fail still there (his "C: build as you're now recommending" of 15 December 2026), until the tranche ends.
+ * With `merged: true`, a pull request that is not a job's merged where no merge step records it (into another base, or by a
+ * commit that does not name it): its last run goes. Repeat: no row.
  */
 export function close(q, b) {
   const pr = prOf(b);
   const j = q('SELECT * FROM jobs WHERE pr = ?', pr)[0];
   if (!j) {
-    if (q('DELETE FROM pr_runs WHERE pr = ? RETURNING 1 AS x', pr).length) return { closed: pr, module: null };
+    if (b.merged === true && q('DELETE FROM pr_runs WHERE pr = ? RETURNING 1 AS x', pr).length) return { closed: pr, module: null };
     return { already: 'closed', pr };
   }
   const round = roundKey(q);
@@ -254,12 +257,15 @@ export function close(q, b) {
 /**
  * The run of a pull request that is not a job's: { pr, commit, result: 'pass' | 'fail' | 'none' }, replacing its last run.
  * Repeat: its last run holds that commit, which is never rewritten (answered with the result held): a run at the same commit
- * runs nothing, and `ready` writes no none over a fail at the same head.
+ * runs nothing, and `ready` writes no none over a fail at the same head. Refused before the fill, and for a job's pull request.
  */
 export function prRun(q, b) {
+  filledFirst(q);
   const pr = prOf(b);
   const commit = str(b.commit, 'commit');
   if (!['pass', 'fail', 'none'].includes(b.result)) refuse("result: 'pass', 'fail' or 'none'");
+  // a job's runs are on its job row: the run of a job's pull request is never kept here as well
+  if (q('SELECT 1 AS x FROM jobs WHERE pr = ?', pr).length) refuse(`pull request ${pr} is a job's: its runs are kept on its job row`, 409);
   const had = q('SELECT commit_id, result FROM pr_runs WHERE pr = ?', pr)[0];
   if (had?.commit_id === commit) return { already: 'recorded', pr, commit, result: had.result };
   q('INSERT INTO pr_runs (pr, commit_id, result) VALUES (?, ?, ?) ON CONFLICT(pr) DO UPDATE SET commit_id = excluded.commit_id, result = excluded.result', pr, commit, b.result);
@@ -314,8 +320,9 @@ export function checkResult(q, b) {
 
 // ---- flaws ----
 
-/** A flaw found by a walk or reported by a job: { module, words }. Repeat: module and words. */
+/** A flaw found by a walk or reported by a job: { module, words }. Repeat: module and words. Refused before the fill. */
 export function flaw(q, b) {
+  filledFirst(q);
   const module = checkModule(b?.module);
   const words = str(b.words, 'words');
   const had = q('SELECT id FROM flaws WHERE module = ? AND words = ?', module, words)[0];
@@ -324,8 +331,9 @@ export function flaw(q, b) {
   return { id };
 }
 
-/** ARCH sets a flaw aside as not fixable in this tranche: { id }. Repeat: it is aside. */
+/** ARCH sets a flaw aside as not fixable in this tranche: { id }. Repeat: it is aside. Refused before the fill. */
 export function flawAside(q, b) {
+  filledFirst(q);
   const f = q('SELECT id, state FROM flaws WHERE id = ?', b?.id)[0];
   if (!f) refuse(`no flaw ${b?.id}`, 404);
   if (f.state === 'aside') return { already: 'aside', id: f.id };

@@ -188,6 +188,10 @@ export function mergeStep(q, b) {
   if (kind === 'tranche') {
     q('DELETE FROM merges');
     q("DELETE FROM flaws WHERE state IN ('fixed', 'aside')");
+    q('DELETE FROM pr_runs');
+    // the round a flaw was handed back in does not outlive its tranche: a later tranche of the same name and round number
+    // holds no module by it
+    q('UPDATE flaws SET handed_in = NULL');
     flawsGone(q);
   }
   return {
@@ -202,15 +206,18 @@ export function mergeStep(q, b) {
 /**
  * A drop's own step, after its merge is recorded (design "A drop"): each module a merge row of the tranche converted is
  * unconverted, each flaw the tranche fixed is open again, the tranche's jobs are closed, and its notices and merge rows go,
- * the drop's own among them. Answers the jobs it closed: [{ pr, module }].
+ * the drop's own among them, and every kept run of a pull request that is not a job's; no flaw keeps the round it was handed
+ * back in. Answers the jobs it closed: [{ pr, module }].
  */
 function dropStep(q) {
   q("UPDATE modules SET converted = 0 WHERE name IN (SELECT module FROM merges WHERE kind = 'conversion' AND module IS NOT NULL)");
   q("UPDATE flaws SET state = 'open', fixed_by = NULL WHERE state = 'fixed'");
+  q('UPDATE flaws SET handed_in = NULL');
   const closed = q('SELECT pr, module FROM jobs ORDER BY pr');
   for (const { pr } of closed) lineGone(q, pr);
   q('DELETE FROM jobs');
   q('DELETE FROM notices');
   q('DELETE FROM merges');
+  q('DELETE FROM pr_runs');
   return closed;
 }
