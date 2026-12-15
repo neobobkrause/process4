@@ -143,7 +143,7 @@ check of a line, as built in round 1.
 
 - A fix needed after his line is in needs a new line and another dialog.
 - The line already in the file for pull request 872 is in the "note" form. It stays as a record of that approval; the
-  tool no longer reads that form, which harms nothing, since 872 is merged. The file's opening section says so.
+  tool no longer reads that form, which harms nothing, since 872 is merged. The file's opening section, corrected after this one merges, will say so.
 
 ## This change's own line
 
