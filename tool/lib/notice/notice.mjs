@@ -268,6 +268,15 @@ export function compareItem(b, a, { conversion = false } = {}) {
   // back (design part 2, section 7); its settings, files and other channels tell no one.
   if (!same(b.program ?? [], a.program ?? [])) differ('the program it starts changed', b.program ?? [], a.program ?? []);
   if (!!b.needsThis !== !!a.needsThis) differ(a.needsThis ? 'now needs its object as this' : 'no longer needs its object as this', !!b.needsThis, !!a.needsThis);
+  // A change that only asks less of what it took (a member dropped), with what it hands back otherwise only added to: the
+  // addition is no change (requirement 24), so its word is left out and the change keeps the one word of asking less
+  // (design part 2, section 7, point 3; mergeread.mjs changedParts marks such an item asksLess).
+  const hb = parts.indexOf('hands back differently');
+  if (hb >= 0 && parts.every((w, i) => i === hb || w === 'no longer takes a member') && parts.length > 1
+    && (b.message ?? null) === (a.message ?? null) && addsOnly(bh, a.handsBack, MEMBERED.has(a.kind))) {
+    parts.splice(hb, 1);
+    whys.splice(hb, 1);
+  }
   if (!parts.length || isAddition(b, a, parts, bh, conversion)) return null;
   return { parts, why: whys.join('; ') };
 }

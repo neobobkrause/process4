@@ -243,6 +243,25 @@ test('design part 2 §7 point 3 ("unless it only asks less of what it took (... 
   assert.deepEqual(toldAt(root, c2, c3), ['shop module']);
 });
 
+// money's give takes an object and hands one back
+const GIVE = (takes, gives) => `/** @param {{${takes}}} x @returns {{${gives}}} */\nexport const give = (x) => /** @type {any} */ ({ cents: Number(x.cents) });\n`;
+
+test('N10, design part 2 §7 point 3 ("unless it only asks less of what it took (a kind widened in place, a member dropped)") and requirement 24 ("an addition ... tells no one"): an item that drops a member from what it takes and otherwise only adds to what it hands back asks less; its words say so, and no place naming the module is told', () => {
+  const root = copyProduct({ 'src/money/index.mjs': AMOUNT() + GIVE('cents: number, note: string', 'cents: number') });
+  const c0 = head(root);
+  // give no longer takes note, and hands back a member more: the member added is no change; it only asks less
+  const c1 = commit(root, { 'src/money/index.mjs': AMOUNT() + GIVE('cents: number', 'cents: number, extra: number') });
+  const [give] = readMerge({ repoDir: root, before: c0, after: c1 }).changed[0].items;
+  assert.equal(give.item, 'give');
+  assert.equal(give.asksLess, true);
+  assert.doesNotMatch(give.parts.map((p) => p.text).join('; '), /hands back differently/);
+  assert.deepEqual(toldAt(root, c0, c1), []);
+  // give now hands back cents as a text: that is a change, and asks more than less; the place naming money is told
+  const c2 = commit(root, { 'src/money/index.mjs': AMOUNT() + GIVE('cents: number', 'cents: string, extra: number') });
+  assert.deepEqual(readMerge({ repoDir: root, before: c1, after: c2 }).changed[0].items.map((i) => [i.item, !!i.asksLess]), [['give', false]]);
+  assert.deepEqual(toldAt(root, c1, c2), ['shop module']);
+});
+
 test('design section 3, the store\'s one step, part 2, on workerd: the real merge step tells the place naming a module, the order fault, and the reader of a copy', async () => {
   const root = copyProduct();
   const c0 = head(root);
