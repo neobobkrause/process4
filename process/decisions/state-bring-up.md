@@ -6,7 +6,7 @@ service (`state`, build text 2d §7), and the store is filled **before any role 
 part 6 §8): the `brief` and the plan. Before the fill a read answers empty, and the records, the stop, the slots and the
 sessions can be read and written, so ROOT's and ARCH's start reads may read their records; a record the fill then carries
 replaces the one of its key, one it does not carry stays, and so does every session, which the fill does not carry
-(PROCESS's ruling after audit round 5). That these are read and written before the fill was put to him on his page's list of
+(PROCESS's ruling after audit round 5), and a stop, a scheduled stop or a slot number held before it (after audit round 6). That these are read and written before the fill was put to him on his page's list of
 stated departures, which he accepted on 15 December (below). At a new product's bring-up ROOT
 starts ARCH, whose first act, before it reads the `brief`, is `fill` (build text 5 §12): from the code at the tip, the module
 list and the requirements files; ROOT's bring-up still names the step, and ROOT starts the watcher and the coordinator, and

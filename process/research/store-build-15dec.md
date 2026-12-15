@@ -98,7 +98,7 @@ by PROCESS inside civicsmith's move, and the old store's data is dropped by PROC
 instruction, once the move is confirmed (`process/decisions/store-notice-design.md`); the one telling "to be safe" stays
 (`who-is-told.md`); his hold on one named merge stays (`round.md`); the panel's anomaly tile is gone (`panel-age.md`); ARCH
 fills a new product's store as its first act and ROOT sees it was done (`state-bring-up.md`); the stop holds everything of
-the build and, by his later answer on 22, any change to a module's files (`update-keeps-stop.md`); a job's failed run marks no notice row (`job-tests.md`); the store's
+the build and, by his later answers on 22 and B, any change to a module's files, the module list or a requirements file (`update-keeps-stop.md`); a job's failed run marks no notice row (`job-tests.md`); the store's
 merge step ends the `module-first` note (`round.md`). Not proven: Cloudflare's documentation does not say whether the old
 store's data stays reachable by deploying the old code again, or how long dropping about 9 GB takes. The list of stated
 departures below was put to him on his standing page and answered on 15 December (his words further below): nothing of it
@@ -112,12 +112,19 @@ is open.
   `ready` could write "none" over a fail at the same head where the base moved (N20, with round 4's jobs finding 5; his 10):
   the store now keeps that pull request's last run, so a second `test` at the same commit runs nothing and `ready` never
   writes "none" over a fail (`job-tests.md`, point 5).
-- `merge` waited the full ten minutes on a required run that ended in failure (N12; his 17): it now asks GitHub again every
-  30 seconds and stops at the first answer that the check is failing (`job-commands.md`, point 3).
+- `merge` waited the full ten minutes on a required run that ended in failure (N12; his 17): while the run is in progress it
+  now asks GitHub again every 30 seconds and stops at the first answer that the check is failing; a check that is expected,
+  no run having started, is not waited on (`job-commands.md`, point 3).
 - The order of the two events the tool sends GitHub to have the check read again was not measured (his 25): the required run
-  now reads the pull request's present draft flag and head from GitHub when it runs (`job-tests.md`, point 1).
+  now reads the pull request's present draft flag from GitHub when it runs, and, PROCESS's part of the same fix, its present
+  head (`job-tests.md`, point 1).
 - Under the stop a pull request that was not a job's still landed, ARCH's own change to the product's code among it (his
-  22): the stop now also holds any pull request that changes a module's files (`update-keeps-stop.md`).
+  22): the stop now also holds any pull request that changes a module's files, an added module's among them, and (his B)
+  one that changes the module list or a requirements file, so only a version move or a record of his words lands
+  (`update-keeps-stop.md`).
+- The kept run of a pull request that is not a job's was deleted at its close, so a reopen at the same head lost a fail
+  (round 6's jobs finding 2; his C): it is now kept through a close unmerged, deleted at its merge whatever the base, and
+  every one deleted when the tranche ends (`job-tests.md`, point 5).
 - In Process4's own repository `state write` accepted every record name a product has (N34; fixed after his question 11).
 
 ## Accepted by him on 15 December ("I accept the remaining items on the list")
@@ -128,7 +135,8 @@ Each as it was put to him on his page, completed where audit round 5 found a lin
   fill) is refused when sent again, not answered "already recorded": the store knows a later commit only by its merge rows
   (E4).
 - The records keep a version and refuse a write made from an older copy, as on main; the version is also raised by the
-  store's merge step when it takes a `module-first` note out; the design's records row names no version (E38).
+  store's merge step when it takes a `module-first` note out, and by the fill where it replaces a record; the design's
+  records row names no version (E38).
 - A constant with no stated type tells when only its value changes, as on main (E42).
 - Cloudflare's per-request logs of the Worker are kept, as on main, since a measured failure of 9 December; the design
   keeps no log (E31).
@@ -153,23 +161,25 @@ Each as it was put to him on his page, completed where audit round 5 found a lin
   a requirement or a flaw's words, and it reaches the tool only where the job declares it with `push --meaning` (N39).
 - The old store's data is dropped by a deploy of PROCESS's, on his instruction, though his reference document says a
   deploy changes no stored data.
-- The old store's R2 bucket (`p4-state-store`): the move's deploy drops its binding, and PROCESS deletes the bucket when the
-  time is right, after civicsmith's move is confirmed, on his instruction (his 21); where that fails PROCESS tells him and
-  gives him the steps (`store-notice-design.md`).
+- The old store's R2 bucket (`p4-state-store`): the move's deploy drops its binding, and PROCESS deletes the bucket after
+  civicsmith's move is confirmed, on his marked instruction (his 21, then his message below that begins "Instruction:");
+  where that fails PROCESS tells him and gives him the steps (`store-notice-design.md`).
 - The old store's program is removed from the repository while civicsmith runs on the deployed copy until its move (E3).
 - Hand-written copies kept only inside an old uses file are dropped at that module's next merge, and their holders are no
   longer told; whether civicsmith has any is checked at its move, before the fill.
 - A job that fails its tests and then answers its notice "nothing to change" acts against its text, and the tool does not
   hold it (his answer to point 8): such a job can then add a commit that changes no running code; `ready` writes "none",
   the check passes and the module merges with those tests failing; a later job's tests or a walk find it.
-- A draft's required check passes at once, and a failed run sets the pull request, a job's or not, back to draft, as on
-  main: after a failed run the latest `module-tests` on that head is the draft's pass, and GitHub's refusal to merge a draft
+- A draft's required check passes at once, as on main, and a failed run sets the pull request, a job's or not, back to
+  draft, which is this build's (on main no failed run did): after a failed run the latest `module-tests` on that head is the draft's pass, and GitHub's refusal to merge a draft
   is what holds it.
 - The Worker keeps an empty stand-in of the old store's class until the deploy that drops the old data: Cloudflare's
   documentation does not say a deploy may stop exporting a class that still has stored objects.
 - The store's shared records (roles, lanes, wakes, handovers, standing notes), the stop, the slots and the sessions are
   read and written before the fill, a read of the build's state answering empty (his page's 26; `state-bring-up.md`); since
-  audit round 5, a record the fill carries replaces the one of its key, and the rest, and every session, stay.
+  audit round 5, a record the fill carries replaces the one of its key, and the rest, and every session, stay; since round 7,
+  a stop, a scheduled stop and a slot number held before the fill are kept, ARCH's file giving each only where none is held,
+  and before the fill the store also refuses a kept run, a flaw and a flaw set aside.
 - A job that deletes its module's tests clears a failed notice with no test run: a deliberate act against its text, which
   the tool does not hold (his page's 27).
 
@@ -199,7 +209,8 @@ answered 1, 10, 17 and 25 with a fix for each (1: the flaw's row keeps the round
 store keeps the last run of a pull request that is not a job's, deleted at its merge or close; 17: `merge` asks GitHub
 again every 30 seconds and stops at the first "failing"; 25: the required run reads the pull request's present draft state
 from GitHub when it runs) and asked whether to build them; on 21, that the bucket is deleted after civicsmith's move, on
-his marked instruction, his approvals naming only the deploy of `p4-state`. Not yet answered.
+his marked instruction, his approvals naming only the deploy of `p4-state`. These were not yet answered when PROCESS put
+them; his answer follows.
 
 His answer, typed in PROCESS #95's session, 15 December 2026, exactly: "1. as recommended
 
@@ -211,11 +222,11 @@ build 1, 10, 17 and 25 as described, and I accept the remaining items on the lis
 
 So: the four fixes PROCESS described are built (1: the flaw's row keeps the round in which it was last handed back, and its
 module gets no work until the next round; 10: the store keeps the last run of a pull request that is not a job's, deleted
-at its merge or close, so a second `test` at the same commit runs nothing; 17: `merge` asks GitHub again every 30 seconds
-and stops at the first "failing"; 25: the required run reads the pull request's present draft state from GitHub when it
-runs). His marked instruction on 21 stands: PROCESS deletes the R2 bucket `p4-state-store` when the time is right, which
-PROCESS told him is after civicsmith's move is confirmed; where the deletion fails PROCESS tells him and gives him the
-steps. Every other item of the list above he has accepted: none of them is an open departure.
+at its merge or close, so a second `test` at the same commit runs nothing, kept through a close since C below; 17: `merge`
+asks GitHub again every 30 seconds and stops at the first "failing"; 25: the required run reads the pull request's present
+draft state from GitHub when it runs). His line on 21 begins "Instruction:" inside a longer message, so his rule does not
+count it as marked; his message below, which begins so, is his marked instruction: PROCESS deletes the R2 bucket
+`p4-state-store` after civicsmith's move is confirmed; where the deletion fails PROCESS tells him and gives him the steps. Every other item of the list above he has accepted: none of them is an open departure.
 
 After audit round 6 PROCESS put three questions to him (his standing page, "Three questions on the store and notice
 build"): A, to type his instruction on the bucket as a message of its own, since his rule counts a message as an
@@ -227,8 +238,9 @@ reopened by hand on GitHub (recommended: accept), or to keep the row at a close 
 His answer, typed in PROCESS #95's session, 15 December 2026, exactly: "Instruction: PROCESS deletes the Cloudflare bucket p4-state-store after civicsmith's move is confirmed. B: as recommended
 C: Explain why a failed test run is forgotten by closing and reopening. What do you mean by "ARCH's own pull request"? Why would ARCH close the job of a module that is still failing tests? If a test does fail, why can't that failure be noted in the store with a lifecycle that recognizes the condition, handles it as appropriate, and cleans up once corrected?"
 
-So: his instruction on the bucket now begins his message and is his marked instruction. B is built as recommended. C is
-not answered: PROCESS explains and describes the lifecycle he asks about.
+So: his instruction on the bucket now begins his message and is his marked instruction. B is built as recommended:
+under the stop a pull request is held where it changes a module's files, the module list or a module's requirements file.
+C is not answered: PROCESS explains and describes the lifecycle he asks about.
 
 PROCESS explained C (the pull request meant is one that is not a module's job: ARCH's mechanical edit, a correction of the
 order or list, an urgent fix, a version move; a module's failed runs are counted on its row and already survive a close)
@@ -236,7 +248,8 @@ and recommended, in place of accepting the gap, this lifecycle of the kept run: 
 stands a second `test` at that commit runs nothing and `ready` refuses on a fail; replaced by a run at a new commit;
 deleted when the pull request merges; where the pull request is closed unmerged the row stays, so a reopen finds the fail,
 and it is deleted when the tranche ends, with the tranche's merge and flaw rows. His answer, typed in PROCESS #95's
-session, 15 December 2026, exactly: "C: build as you're now recommending". Nothing is open with him.
+session, 15 December 2026, exactly: "C: build as you're now recommending". It is built so: the row is deleted at the merge
+whatever the base, also where `merge` finds it merged; "the tranche ends" is its merge into main or a drop. Nothing is open with him.
 
 ## His words on how the audits are run (15 December 2026, typed in PROCESS #95's session, unmarked, exactly)
 

@@ -28,10 +28,11 @@
    closing it unmerged, which hands the flaw back to ARCH. ARCH re-places the flaw against another module, or gives it to the
    UX lane where the document is wrong; the module that handed it back is finished for the round, and the re-placed flaw is
    the other module's work. As built (his answer of 15 December, below, to PROCESS's description): the flaw's row keeps the
-   round, its tranche and number, in which it was last handed back, written by the `close` that counts it; while a module
-   holds an open flaw handed back in the current round, nothing offers it work, whatever other work it has (the plan leaves
-   it out, `open --module` and the store's opening refuse it, and `ask` says why it waits); the next round offers it again,
-   and setting the flaw aside ends the hold (`service/src/store/state.mjs`, `writes.mjs` close). A flaw handed back twice
+   round, its tranche and number, in which it was last handed back, written by the `close` that counts it; while any flaw
+   row of a module, open, set aside or fixed, was handed back in the current round, nothing offers it work, whatever other
+   work it has (the plan leaves it out, `open --module` and the store's opening refuse it, and `ask` says why it waits); the
+   next round offers it again. The steps that end a tranche (its merge into main, a drop) clear that round on the flaw rows
+   they keep (`service/src/store/state.mjs`, `merge.mjs`, `writes.mjs` close). A flaw handed back twice
    becomes a design question (design part 2, section 4; part 4, section 10).
 
 Why: the merge wait and the slot rule came with the update of 24 November 2026, the wait added on his explicit word (the

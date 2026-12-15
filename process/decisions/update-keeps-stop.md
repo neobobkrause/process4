@@ -9,18 +9,18 @@ to land safely (open jobs push and stop) is the update's own operational step, n
 the invariant; part 3 §1 (the version move) and part 4 §7 (the approvals edit) carry it; ARCH's starting text (rule 6) names it.
 
 **What the stop holds.** The stop holds everything of the build: handing out, opening a job, a check session, every job's
-merge, a tranche's opening, its end and a drop; and the merge of any other pull request that changes a module's files, ARCH's
-own change to the product's code among them. A pull request that is not part of the build and changes no module's files
-still lands: a version move, a record of his words, the coordinator's and a lane's record pull requests; a requirements
-file and the module list are not a module's files, so a pull request of those alone lands too (PROCESS's recommendations,
-which his answers of 15 December, below, accepted; design part 4 §10). The tool refuses so: the store's plan hands out
-nothing and gives a check session no module; `open --module`, `check-text`, `walk open`, `round open --tranche` and `drop`
-refuse before GitHub is asked; `merge` refuses a job's pull request, a drop's, a tranche's opening and the tranche's own
-into main, known by the branch as their recording knows them, and any other whose changes touch a file a module's `files`
-or `tests` paths own, by the module list at the point its head left its base, naming those modules (`mergeCheck`,
+merge, a tranche's opening, its end and a drop; and the merge of any other pull request that changes a module's files (an
+added module's among them), the module list or a module's requirements file, ARCH's own change to the product's code among
+them. Only a pull request that touches none of these lands: a version move, a record of his words (PROCESS's
+recommendations, which his answers of 15 December, below, accepted; design part 4 §10). The tool refuses so: the store's
+plan hands out nothing and gives a check session no module; `open --module`, `check-text`, `walk open`, `round open
+--tranche` and `drop` refuse before GitHub is asked; `merge` refuses a job's pull request, a drop's, a tranche's opening and
+the tranche's own into main, known by the branch as their recording knows them, and any other whose changes touch a file a
+module's `files` or `tests` paths own, the module list (its order file or a module's entry) or a module's requirements
+file, by the module list at the point its head left its base and at its head, naming which (`mergeCheck`,
 `service/src/store/reads.mjs`; `modulesTouched`, `tool/lib/build/merge.mjs`). `open --title`, the next round's `round
 open`, `plan advance`, `push`, `test` and `ready` are not held. This narrows his reference document's requirement 26
-("nothing is handed out, opened or merged") to the build and to changes of a module's files, on his word.
+("nothing is handed out, opened or merged") to the build, on his word.
 
 **Why.** The design restarted a product's open jobs on every update — a version move (part 3 §1, part 6 §7: "ARCH restarts
 any open job from its branch") and an approvals edit (part 4 §7) — unconditionally, so an update resumed development the owner
@@ -41,3 +41,8 @@ move, a record of his words; his whole message in `process/research/store-build-
 to him (under the stop a pull request that is not a job's still landed, ARCH's own change to the product's code among
 them, whose recording writes notices; recommended: under the stop, also hold any pull request that changes a module's
 files; his whole messages in `process/research/store-build-15dec.md`): "22. as recommended".
+
+15 December 2026, typed in PROCESS #95's session: asked on his page (B) whether under the stop a pull request that changes
+only the module list, or only requirements files, is held too (recommended: yes, so that only a version move or a record
+of his words lands), he answered, in a message that begins with his instruction on the old store's bucket (his whole
+message in `process/research/store-build-15dec.md`): "B: as recommended".

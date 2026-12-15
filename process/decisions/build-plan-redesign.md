@@ -80,14 +80,17 @@ part 4 §4 (the store as the one source of truth), and part 0 §6 (the words).
    - **The uses data is wholly in the store**; a product moves to it by the fill (`state-bring-up.md`).
    - **The system does not run on a store not yet filled** (his words of 9 December, below: "the system should not run on an
      un-migrated system"). As the build carries it: until the fill has set the commit the store's rows describe, `round open`
-     (both forms), `scope widen`, `state write round`, `plan set`, `plan advance`, `merge` and `rows reread` refuse, saying
-     the fill comes first, the round, scope, purposes and a merge refused by the store itself (`service/src/store/schema.mjs`
+     (both forms), `scope widen`, `state write round`, `plan set`, `plan advance`, `merge`, `rows reread`, `flaw`, `flaw
+     aside`, and `test` and `ready` of a pull request that is not a job's refuse, saying the fill comes first, the round,
+     scope, purposes, a merge, a flaw, a flaw set aside and a kept run refused by the store itself (`service/src/store/schema.mjs`
      filledFirst, called by `writes.mjs` and `merge.mjs`; `tool/lib/build/jobcommon.mjs` filledAt), so nothing but the fill
      sets the commit of an unfilled store; a check session's take-in fails the same way; an unfilled store
      holds no module and no job, so `next-job` names none and `open --module` and a job's `test` find none. The records
-     (roles, lanes, handovers, standing notes), the stop, the slots and the sessions are read and written before it, a read
-     answering empty; `fill` takes a store that holds those and no rows, a record it carries replacing the one of its key
-     and the rest kept, sessions all kept (it carries none), and refuses a second fill (build text 5 §12).
+     (roles, lanes, handovers, standing notes), the stop, the scheduled stop, the slots and the sessions are read and written
+     before it, a read answering empty; `fill` takes a store that holds those and no rows, a record it carries replacing the
+     one of its key (its version raised) and the rest kept, sessions all kept (it carries none), a stop, a scheduled stop and
+     a slot number kept, ARCH's file giving each only where none is held (requirement 26: "Only you set and lift it"), and
+     refuses a second fill (build text 5 §12).
    - **No routine store-against-GitHub check.** The read-only comparison PROCESS ran on demand, which this point kept, is
      gone with what it compared (the design of 14 December, section 7); put to him on the list of stated departures, which he
      accepted on 15 December: "I accept the remaining items on the list" (`process/research/store-build-15dec.md`).
