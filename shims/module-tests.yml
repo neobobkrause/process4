@@ -65,21 +65,6 @@ jobs:
           git clone -q "$REPO" "$RUNNER_TEMP/process4"
           git -C "$RUNNER_TEMP/process4" checkout -q "$COMMIT"
           (cd "$RUNNER_TEMP/process4/tool" && npm ci --no-audit --no-fund --loglevel=error)
-      # The discipline gate, by the base's tool, on a ready pull request of a prepared product.
-      - name: the discipline gate (doc check --strict --base, sizes --strict)
-        if: steps.pin.outputs.gate == 'true' && github.event.pull_request.draft != true
-        env:
-          BASE: ${{ steps.pin.outputs.base }}
-        run: |
-          unset GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
-          tool="$RUNNER_TEMP/process4/tool"
-          if [ ! -f "$tool/lib/docgate.mjs" ]; then
-            echo "The base's process version has no discipline gate (tool/lib/docgate.mjs): not run." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          echo "The base's process.json names \`governing\`: every governed home against the base $BASE, and every role against its budget, on the base's tool." | tee -a "$GITHUB_STEP_SUMMARY"
-          node "$tool/p4.mjs" doc check --strict --base "$BASE"
-          node "$tool/p4.mjs" sizes --strict
       # The pull request as it is now, its draft flag and its head, and the verdict, the comment
       # beginning <!-- process4-verdict -->, written by the tool in the session that ran the tests (or
       # by `p4 ready` where none are needed), are read with the read-only token, through gh's REST
@@ -99,6 +84,22 @@ jobs:
             echo "::notice::the verdict comment could not be read"
             : > "$RUNNER_TEMP/verdict.txt"
           fi
+      # The discipline gate, by the base's tool, on a pull request of a prepared product that is ready
+      # now (its draft flag as the step above read it, not as the event gave it).
+      - name: the discipline gate (doc check --strict --base, sizes --strict)
+        if: steps.pin.outputs.gate == 'true' && steps.now.outputs.draft != 'true'
+        env:
+          BASE: ${{ steps.pin.outputs.base }}
+        run: |
+          unset GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          tool="$RUNNER_TEMP/process4/tool"
+          if [ ! -f "$tool/lib/docgate.mjs" ]; then
+            echo "The base's process version has no discipline gate (tool/lib/docgate.mjs): not run." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "The base's process.json names \`governing\`: every governed home against the base $BASE, and every role against its budget, on the base's tool." | tee -a "$GITHUB_STEP_SUMMARY"
+          node "$tool/p4.mjs" doc check --strict --base "$BASE"
+          node "$tool/p4.mjs" sizes --strict
       - name: the verdict
         if: steps.pin.outputs.none != 'true'
         env:

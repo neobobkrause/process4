@@ -69,6 +69,10 @@ test('The required run: its job\'s name and its triggers are as before; its perm
   assert.match(yml, /gh api "repos\/\$REPO\/pulls\/\$PR" --jq '"draft=\\\(\.draft\)", "head=\\\(\.head\.sha\)"' >> "\$GITHUB_OUTPUT"/);
   assert.match(yml, /HEAD_SHA: \$\{\{ steps\.now\.outputs\.head \}\}\n {10}DRAFT: \$\{\{ steps\.now\.outputs\.draft \}\}/);
   assert.doesNotMatch(yml, /github\.event\.pull_request\.head\.sha/);
+  // the discipline gate skips on the present draft flag, read before it (PROCESS's ruling on fix 25): no event's flag is read
+  assert.match(yml, /- name: the discipline gate \(doc check --strict --base, sizes --strict\)\n {8}if: steps\.pin\.outputs\.gate == 'true' && steps\.now\.outputs\.draft != 'true'\n/);
+  assert.ok(yml.indexOf('id: now') < yml.indexOf('- name: the discipline gate'), 'the pull request is read before the gate');
+  assert.doesNotMatch(yml, /github\.event\.pull_request\.draft/);
   assert.match(yml, /startswith\("<!-- process4-verdict -->"\)/);
   assert.match(yml, /run verdict --head "\$HEAD_SHA" --draft "\$DRAFT" --verdict "\$RUNNER_TEMP\/verdict.txt"/);
   assert.match(yml, /the discipline gate \(doc check --strict --base, sizes --strict\)/);
