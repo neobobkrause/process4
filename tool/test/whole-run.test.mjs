@@ -1210,3 +1210,139 @@ test('R37, §6 (civicsmith\'s path): the old store\'s export and GitHub\'s open 
   refused(arch('fill', '--uses', uses, '--records', records, '--from', from), /the store is not empty/);
   throughout();
 });
+
+// ============================================================================================================================
+// 13. What round 1 of the audit fixed (15 Dec), on a product of its own: filled from the old store's export, so its uses rows
+// hold what the fill copies (design section 6): invoice has a place outside the standard that names dates (S3), and stamp writes
+// its own kind StampDay as a copy of dates' Day (S4), which legacy reads. calendar and report are not converted.
+// ============================================================================================================================
+
+/** dates with its kind Day changed: the member `day` removed (a removal: requirement 24), its own code kept to it. */
+const DATES_NO_DAY = `/**
+ * A day of the calendar.
+ * @typedef {Object} Day
+ * @property {number} year
+ * @property {number} month
+ */
+/**
+ * @param {string} text
+ * @returns {Day}
+ */
+export function parseDay(text) { const [year, month] = String(text).split('-').map(Number); return { year, month }; }
+/**
+ * @param {Day} d
+ * @returns {string}
+ */
+export function formatDay(d) { return \`\${d.year}-\${d.month}\`; }
+`;
+const failingTest = (k) => testFile('orders', 'fails', `test('R1 fails (try ${k})', () => assert.equal(${k}, 0));`);
+
+test('Round 1 (setup), R37, §6: a product filled from the old store\'s export: the converted modules\' rows as copied, a place outside the standard naming dates, a copy of dates\' kind; the full round is checked', () => {
+  // a fresh world: its own origin, GitHub and store product
+  return world().then((fresh) => {
+    w = fresh;
+    const dir = mkdtempSync(join(tmpdir(), 'p4-round1-'));
+    const uses = join(dir, 'uses');
+    mkdirSync(uses);
+    const set = (m, v) => writeFileSync(join(uses, `${m}.uses.json`), `${JSON.stringify({ module: m, uses: [], outside: [], ...v })}\n`);
+    set('dates', {});
+    set('orders', { uses: [{ provider: 'dates', item: 'parseDay', type: 'call', where: ['src/orders/index.mjs:3'] }] });
+    set('invoice', { uses: [{ provider: 'orders', item: 'orderYear', type: 'call', where: ['src/invoice/index.mjs:3'] }], outside: [{ rule: 'S3', file: 'src/invoice/index.mjs', line: 1, mayRefer: ['dates'], where: ['src/invoice/index.mjs:1'] }] });
+    set('stamp', { uses: [{ provider: 'dates', item: 'formatDay', type: 'call', where: ['src/stamp/index.mjs:3'] }], outside: [{ rule: 'S4', file: 'src/stamp/index.mjs', line: 1, item: 'StampDay', relabels: { provider: 'dates', item: 'Day' }, mayRefer: [], where: ['src/stamp/index.mjs:1'] }] });
+    set('legacy', { uses: [{ provider: 'stamp', item: 'StampDay', type: 'type named', where: ['src/legacy/index.mjs:1'] }] });
+    const records = join(dir, 'records.txt');
+    writeFileSync(records, ['the state service for o/product', `== roles\n${JSON.stringify({ arch: 'session_a', coordinator: 'session_c' }, null, 2)}`, 'ok'].join('\n'));
+    const out = ok(arch('fill', '--uses', uses, '--records', records, '--from', fileOf({ round: { tranche: 't1', number: 1 }, stop: { stopped: false, words: null } })), /filled the store at/);
+    assert.match(out, /7 module\(s\) \(5 converted\)/);
+    assert.deepEqual(sql(w, "SELECT module, provider, item, part FROM uses WHERE module IN ('invoice', 'stamp', 'legacy') AND line = '' AND provider <> 'orders' ORDER BY module, part"),
+      [{ module: 'invoice', provider: 'dates', item: '', part: 'module' }, { module: 'legacy', provider: 'stamp', item: 'StampDay', part: '' }, { module: 'stamp', provider: 'dates', item: 'Day', part: '' }, { module: 'stamp', provider: 'dates', item: 'formatDay', part: '' }]);
+    // orders has other work (R2): its job takes its whole-module notice; a check session passes the others'
+    jobs.orders = handOut('orders');
+    const c = startCheck(1);
+    for (const m of ['dates', 'invoice', 'stamp', 'legacy']) ok(c.next(), new RegExp(`passed: 1 notice row\\(s\\) of ${m} deleted`));
+    ok(c.next(), /none waits/);
+    finish(jobs.orders, { 'process/modules/orders.md': REQS('orders', ['met', 'met']) }, 'orders: R2');
+    assert.deepEqual(notices(), []);
+    throughout();
+  });
+});
+
+test('R23, design/02 l.98-99 (round 1, items 1, 17, 18): dates\' kind Day loses a member: invoice, whose place outside the standard names dates, is told of a change to any item of dates; legacy, reading stamp\'s copy of Day, is told when the original changes', () => {
+  const a = archWork('work/day', { 'src/dates/index.mjs': DATES_NO_DAY }, 'dates: a day is its year and month');
+  ok(a.p4('test', String(a.number)));
+  ok(a.p4('ready', String(a.number)));
+  const out = ok(arch('merge', String(a.number)), /other: merge (\d+)/);
+  const count = Number(out.match(/other: merge (\d+)/)[1]);
+  const told = notices();
+  assert.ok(told.some((n) => n.module === 'invoice' && n.provider === 'dates' && n.item === '' && n.part === 'module' && n.count === count), JSON.stringify(told));
+  assert.ok(told.some((n) => n.module === 'legacy' && n.provider === 'stamp' && n.item === 'StampDay' && n.count === count), JSON.stringify(told));
+  assert.ok(told.some((n) => n.module === 'stamp' && n.provider === 'dates' && n.item === 'Day'), JSON.stringify(told));
+  assert.ok(!told.some((n) => n.module === 'calendar' || n.module === 'report'), 'modules not converted are told of nothing');
+  assert.match(sql(w, "SELECT what FROM notices WHERE module = 'legacy'")[0].what, /StampDay of stamp is a copy of Day of dates, which changed/);
+});
+
+test('round 1, items 37, 48 (design Told: "A pass leaves a ready job ready; a fail gives it the change to make"): the ready job told, its p4 test fails: the store holds it not ready, and its pull request goes back to draft', () => {
+  const j = jobs.orders;
+  assert.deepEqual([w.get('/job', { pr: String(j.number) }).ready, j.pr().draft], [true, false]);
+  assert.ok(notices('orders').length, 'orders was told of parseDay');
+  j.commit(failingTest(1), 'orders: a test that fails');
+  ok(j.p4('push'));
+  refused(j.p4('test', '--branch', j.branch), /put back to draft: the store holds the job not ready/);
+  assert.deepEqual([w.get('/job', { pr: String(j.number) }).ready, j.pr().draft], [false, true]);
+  assert.deepEqual(verdicts(j.number).map((v) => v.result), ['fail']);
+});
+
+test('round 1, item 34 (R14: "the required check only reads the pass or fail the tool wrote from the data store\'s test run"): a recorded fail is never overwritten by "none": the rows its run covered are not answered "nothing to change", and ready writes no verdict', () => {
+  const j = jobs.orders;
+  const head = j.pr().head.sha;
+  ok(j.p4('push', '--notice-nothing', 'orderYear reads only the year'), /not answered: notice of dates [^\n]*the job's failed run at [0-9a-f]{10} covered it: make the change and run p4 test/);
+  assert.ok(notices('orders').length, 'the rows stay');
+  refused(j.p4('ready', '--branch', j.branch), /not marked ready: the store's run at the head [0-9a-f]{10} is a fail; make the change, commit, and run p4 test again/);
+  assert.deepEqual(verdicts(j.number), [{ commit: head, result: 'fail' }]);
+  assert.equal(w.get('/job', { pr: String(j.number) }).run.result, 'fail');
+});
+
+test('round 1, item 75, design/04 l.41 ("At the module\'s third failed run the module is recorded as blocked with the reason, its slot is freed, and the matter goes to ARCH"): question settle ends the block', () => {
+  const j = jobs.orders;
+  for (const k of [2, 3]) {
+    j.commit(failingTest(k), `orders: try ${k}`);
+    ok(j.p4('push'));
+    refused(j.p4('test', '--branch', j.branch), /orders: FAILED/);
+  }
+  const row = w.get('/job', { pr: String(j.number) });
+  assert.match(row.block.words, /third failed run/);
+  const sl = w.get('/slots');
+  assert.deepEqual([sl.jobs_blocked, sl.jobs_working], [1, 0], 'its slot is freed');
+  ok(j.p4('failed-runs', String(j.number)), /for ARCH: orders has failed three runs; the store records its job blocked/);
+  ok(arch('question', 'settle', 'orders'), new RegExp(`the block on its job \\(pull request ${j.number}\\) ends`));
+  assert.equal(w.get('/job', { pr: String(j.number) }).block, null);
+  throughout();
+});
+
+test('round 1, item 45 (design Told; section 2 sessions: a check session\'s row goes "when the store answers it that no module waits"): under the owner\'s stop a check session\'s request deletes its row and frees the rows it held; it ends', () => {
+  const c = startCheck(2);
+  w.failNext = (method, path) => method === 'POST' && path.endsWith('/check/result');
+  refused(c.next(), /the store did not answer POST \/check\/result/);
+  const held = sql(w, "SELECT DISTINCT module FROM notices WHERE holder = 'check-2'");
+  assert.equal(held.length, 1);
+  ok(coordinator('state', 'write', 'stop', '--from', fileOf({ stopped: true, words: 'Instruction: stop' })), /the stop stands/);
+  ok(c.next(), /the owner's stop stands: no module is given; end this session and tell ARCH/);
+  assert.deepEqual(sql(w, "SELECT id FROM sessions WHERE id = 'check-2'"), []);
+  assert.deepEqual(sql(w, "SELECT module FROM notices WHERE holder IS NOT NULL"), [], 'the rows it held wait again');
+  refused(arch('check-text', '3'), /the owner's stop stands: "Instruction: stop"; no check session is started/);
+  ok(coordinator('state', 'write', 'stop', '--from', fileOf({ stopped: false, words: 'Instruction: go on' })), /the stop is lifted/);
+});
+
+test('round 1, item 36 (design section 2 records: "a lane\'s handover when the lane ends"): the lanes record marking a lane ended deletes its handover', () => {
+  ok(arch('state', 'write', 'handover-lane-ux', '--from', fileOf({ role: 'lane', generation: 1 })), /wrote handover-lane-ux/);
+  ok(arch('state', 'write', 'lanes', '--from', fileOf({ lanes: [{ name: 'ux', session: 'session_ux', live: true }] })), /wrote lanes/);
+  ok(arch('state', 'read', 'lanes'));
+  ok(arch('state', 'write', 'lanes', '--from', fileOf({ lanes: [{ name: 'ux', session: 'session_ux', live: false, ended: 'ARCH: the area needs no further design' }] })), /lane ux has ended: its handover is deleted/);
+  assert.deepEqual(sql(w, "SELECT key FROM records WHERE key = 'handover-lane-ux'"), []);
+});
+
+test('round 1, item 70, R46 ("You get an account after each round"): ask happened --round prints the round\'s account', () => {
+  const out = ok(arch('ask', 'happened', '--round', '1'), /^the account of round 1: \d+ merge\(s\)/);
+  assert.match(out, /\d+\. other \(\d+\), [0-9a-f]{10}/);
+  assert.match(out, /flaws set aside: none/);
+});

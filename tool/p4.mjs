@@ -167,7 +167,7 @@ export const PRODUCT_HELP = {
   'report take': 'report take [<module>]: prints a conversion\'s report, then deletes from the store the report it printed (a lost answer loses none); with none named, lists those waiting.',
   sessions: 'sessions [--from <file> | --archive <id>]: with --from, records a session listing: archived or ended sessions archived (a check session\'s notice rows wait again), live ones with a role recorded, a live job session written on its job; with --archive, archives that session; with neither, prints the statuses.',
   slots: 'slots: the slots in use (the number is the owner\'s: the coordinator writes it from his word as a slot-number standing note).',
-  pool: 'pool [--json]: the product\'s write pool as the store counts it: the hour and the minute, used and left, ARCH\'s reserve, the hour by role.',
+  pool: 'pool [--json]: the product\'s write pool as the store counts it: the hour and the minute, used and left, and ARCH\'s reserve.',
   'pool reserve': 'pool reserve <count>: ARCH only: holds back <count> of the hour\'s content writes for its own; 0 lifts it.',
   'next-job': 'next-job: from the store\'s plan, the module to open a job for now (a told module earlier than the latest running job first, above the slots), with its work and kind; or a check session to start; or none, and why.',
   'next-work': 'next-work: the plan as the store calculates it, whole.',
