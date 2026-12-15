@@ -6,6 +6,7 @@
 // would change, requirement 33); when the store refuses, the failure carries its status and its answer.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { CONFIG_FILE, loadConfig } from './config.mjs';
 import { Fail, fail } from './util.mjs';
 
 const CHILD = fileURLToPath(new URL('../../service/lib/sync-call.mjs', import.meta.url));
@@ -61,4 +62,14 @@ export function store(cfg, { transport } = {}) {
     get: (route, q, opts = {}) => request(cfg, 'GET', route, { q, transport, ...opts }),
     post: (route, body, opts = {}) => request(cfg, 'POST', route, { body, transport, ...opts }),
   };
+}
+
+/**
+ * The store of the product a command runs in: its process.json's, through the test's transport where one is given
+ * (ctx.storeTransport). Fails plainly where the repository has no process.json or names no store.
+ */
+export function storeFor(ctx) {
+  const cfg = loadConfig(ctx.root) || fail(`no store is configured: this repository has no ${CONFIG_FILE}`);
+  storeOf(cfg);
+  return store(cfg, { transport: ctx.storeTransport });
 }

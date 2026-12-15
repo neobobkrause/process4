@@ -60,6 +60,9 @@ export function readUses(root, module, { cfg, ref } = {}) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
+/** A reader of a folder's uses files alone (a product written out): (module) -> its uses data, or null. */
+export const folderReader = (dir, cfg) => (module) => readUses(dir, module, { cfg });
+
 function configOf(root, ref) {
   const text = readAt(root, 'process.json', ref);
   try { return { process_folder: 'process/', ...JSON.parse(text ?? '{}') }; } catch { return { process_folder: 'process/' }; }

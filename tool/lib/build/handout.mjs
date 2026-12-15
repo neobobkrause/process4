@@ -3,7 +3,7 @@
 // 2-11, 18, 20, 26 of process/build-management-design.md). The plan is calculated by the store from its rows when asked (GET
 // /plan) and stored nowhere; nothing is read from pull requests. Work is handed out after a merge, when a check session ends,
 // and whenever nothing is running: these commands only answer; ARCH acts (opens the job, starts the check session).
-import { storeFor } from './records.mjs';
+import { storeFor } from '../store.mjs';
 
 const workLine = (w) => [
   w.work.conversion ? 'conversion: bring the module into the coding standard' : null,
@@ -19,22 +19,21 @@ const kindOf = (w) => (w.work.conversion ? 'conversion' : !w.work.requirements.l
  * next-job: from GET /plan alone. The owner's stop: none. Else the earliest module a job can be given now within the free slots
  * (requirements 8, 9); else, where a module whose only work is notices waits and a slot is free, a check session to start
  * (design "Told"). A told module earlier than the latest running job starts at once unless frozen, above the limits
- * (requirement 9; design part 2 section 5): the store's plan names it in `at_once` (see the report: the route does not yet).
+ * (requirement 9; design part 2 section 5): the store's plan names it in `at_once`.
  */
 export function nextJobCmd(ctx) {
   const p = storeFor(ctx).get('/plan');
   if (p.stopped) { ctx.log("the owner's stop stands: none handed out"); return 0; }
   const at = (m) => p.waiting.find((w) => w.module === m);
   const slots = `slots in use ${p.slots.in_use} of ${p.slots.number}`;
-  if (p.at_once === undefined) ctx.log('note: the store\'s plan does not name the told modules that start at once above the slots (GET /plan lacks at_once)');
-  const now = p.at_once?.[0] ?? p.hand_out[0] ?? null;
+  const now = p.at_once[0] ?? p.hand_out[0] ?? null;
   if (now) {
     const w = at(now);
     ctx.log(`module: ${now}`);
     ctx.log(`work: ${workLine(w)}`);
     ctx.log(`kind: ${kindOf(w)}`);
     ctx.log(`then: open --module ${now} opens its job and prints its starting instructions`);
-    if (p.at_once?.includes(now)) ctx.log(`${now} is told and earlier than the latest running job: it starts at once, above the slots`);
+    if (p.at_once.includes(now)) ctx.log(`${now} is told and earlier than the latest running job: it starts at once, above the slots`);
     ctx.log(slots);
     return 0;
   }

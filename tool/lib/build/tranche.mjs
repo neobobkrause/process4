@@ -1,11 +1,11 @@
-// The tranche's opening, its drop, and a version move's re-read of the rows, on the product's store (the design of 14
+// The tranche's opening (called by `round open --tranche`), its drop, and a version move's re-read of the rows, on the product's store (the design of 14
 // December 2026, process/research/to-the-rule-14dec/design-iteration-3.md, section 3: "A tranche opens", "A drop", "A
 // version move that changes how the tool reads code"; requirements 6, 22, 26, 33 of process/build-management-design.md).
 //
 // The tranche's merge into main is `merge <pr>` on the tranche's pull request into main (merge.mjs recordTrancheMerge),
 // recorded alone after the report, which `merge` prints from the store's rows (GET /happened) right before. A tranche's
 // opening and a drop are each recorded by `merge` on their own pull request, as any merge is, from their own commits.
-import { needConfig, CONFIG_FILE, loadConfig, loadModules, ownerOf, readAt, requirementsFile } from '../config.mjs';
+import { needConfig, CONFIG_FILE, loadConfig, loadModules, notYetMet, ownerOf, readAt, requirementsFile } from '../config.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,8 @@ import { DROP } from '../scope.mjs';
 import { isCopiesPath } from '../usesfile.mjs';
 import { fail, git, underPath } from '../util.mjs';
 import { writeVerdict } from './verdict.mjs';
-import { isAncestor, pushPace, rowChanges, storeFor, tipOf } from './merge.mjs';
+import { storeFor } from '../store.mjs';
+import { holds, pushPace, rowChanges, tipOf } from './jobcommon.mjs';
 
 /**
  * The reading of the code the store's uses and interface rows are written with (mergeread.mjs readAll, readBranch,
@@ -27,7 +28,8 @@ export const READING = 1;
 // ---- a tranche opens ----
 
 /**
- * tranche open --tranche <name> (design section 3, "A tranche opens"; design/03b section 1): ARCH opens a tranche from main.
+ * A tranche's first round, `round open --tranche <name>` (controls.mjs; design section 3, "A tranche opens"; design/03b
+ * section 1): ARCH opens a tranche from main.
  * Not while the stop stands (requirement 26: "the stop holds every merge and opening"). The round row becomes the new
  * tranche's first round (POST /round), and the tranche's scope ends with the last tranche (a change of scope: every
  * requirement row replaced from the shared code as it stands, POST /scope). Where main holds what the tranche branch does
@@ -43,20 +45,20 @@ export function trancheOpen(ctx, a = {}) {
   const cfg = needConfig(ctx.root);
   const tranche = cfg.tranche_branch;
   if (!tranche || tranche === 'main') fail(`${CONFIG_FILE} names no tranche branch apart from main`);
-  const st = storeFor(ctx, cfg);
+  const st = storeFor(ctx);
   const s = st.get('/settings');
   if (s.stop?.stopped) fail(`the owner's stop stands${s.stop.words ? `: "${s.stop.words}"` : ''}; no tranche is opened while it does`);
   const r = st.post('/round', { tranche: name, number: 1, walks: [] });
   ctx.log(r.already ? `${name} round 1 is open already` : `opened ${name} round 1`);
   if (s.round?.scope != null) {
     const tip = tipOf(ctx, tranche);
-    const requirements = loadModules(ctx.root, cfg, tip).flatMap((m) => notMet(readAt(ctx.root, requirementsFile(cfg, m.name), tip)).map((number) => ({ module: m.name, number })));
+    const requirements = loadModules(ctx.root, cfg, tip).flatMap((m) => notYetMet(readAt(ctx.root, requirementsFile(cfg, m.name), tip)).map((number) => ({ module: m.name, number })));
     const got = st.post('/scope', { scope: null, requirements });
     ctx.log(got.already ? 'the scope is every requirement already' : `the last tranche's scope ended: every unmet requirement is in scope (${requirements.length})`);
   }
   const main = tipOf(ctx, 'main');
   const tip = tipOf(ctx, tranche);
-  if (isAncestor(ctx, main, tip)) { ctx.log(`${tranche} holds main already: nothing to take in`); return 0; }
+  if (holds(ctx, main, tip)) { ctx.log(`${tranche} holds main already: nothing to take in`); return 0; }
   const open = ctx.gh.prForBranch(ctx.slug, 'main');
   const pr = open && open.base?.ref === tranche ? open : ctx.gh.createPR(ctx.slug, {
     head: 'main', base: tranche, title: `Open tranche ${name}: main into ${tranche}`, draft: false,
@@ -67,7 +69,6 @@ export function trancheOpen(ctx, a = {}) {
   return 0;
 }
 
-const notMet = (text) => [...(text || '').matchAll(/^- \*\*(R\d+)\*\* \[not yet met\]/gm)].map((m) => m[1]);
 const metIn = (text) => new Set([...(text || '').matchAll(/^- \*\*(R\d+)\*\* \[met\]/gm)].map((m) => m[1]));
 
 /**
@@ -185,7 +186,7 @@ export function drop(ctx, a) {
  */
 export function rowsReread(ctx) {
   const cfg = needConfig(ctx.root);
-  const st = storeFor(ctx, cfg);
+  const st = storeFor(ctx);
   const at = st.get('/settings').commit || fail('the store\'s rows describe no commit yet: the fill comes first');
   tipOf(ctx, cfg.tranche_branch);
   if (git(['cat-file', '-e', `${at}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) tipOf(ctx, 'main');
@@ -193,7 +194,8 @@ export function rowsReread(ctx) {
   const all = readAll({ repoDir: ctx.root, commit: at });
   let written = 0;
   for (const [module, rows] of Object.entries(all.rows)) {
-    const r = st.post('/rows', { module, line: '', ...rowChanges(st, module, '', rows) });
+    const { uses, interface: iface } = rowChanges(st, module, '', rows);
+    const r = st.post('/rows', { module, line: '', uses, interface: iface });
     written += r.written ?? 0;
   }
   ctx.log(`${Object.keys(all.rows).length} module(s) read again: ${written} change(s) written`);
@@ -203,14 +205,14 @@ export function rowsReread(ctx) {
     const head = pr?.head?.sha || fail(`GitHub gives no head of pull request ${j.pr}`);
     if (git(['cat-file', '-e', `${head}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) tipOf(ctx, pr.head.ref);
     const b = readBranch({ repoDir: ctx.root, head, module: j.module });
-    const r = st.post('/rows', { module: j.module, line: String(j.pr), ...rowChanges(st, j.module, String(j.pr), b) });
+    const { uses, interface: iface } = rowChanges(st, j.module, String(j.pr), b);
+    const r = st.post('/rows', { module: j.module, line: String(j.pr), uses, interface: iface });
     ctx.log(`pull request ${j.pr} (${j.module}) at ${head.slice(0, 10)}: ${r.written ?? 0} change(s) written`);
   }
   return 0;
 }
 
 export const commands = {
-  'tranche open': (ctx, a) => trancheOpen(ctx, a),
   drop: (ctx, a) => drop(ctx, a),
   'rows reread': (ctx) => rowsReread(ctx),
 };

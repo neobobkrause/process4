@@ -1,4 +1,4 @@
-Length: 123 lines. Last section: "8. Unproven, and not settled here".
+Length: 149 lines. Last section: "12. The fill".
 
 # Process4 build text 5: the records, and what the tool follows
 
@@ -6,20 +6,17 @@ Beside the design (`design/`, "the design"). **Status: proposed. Built in the to
 
 Marks: **Decided here:** a choice of this text; the owner or PROCESS can overrule any. **Unproven:** never shown to work.
 
-## 1. The issue that carries the shared state
+## 1. Where the records are
 
-- One issue in the product's repository, titled `Process4 shared state`, with the label `process4-state`. Its body says what it is, and that only the tool writes it.
-- Each record is one comment, or more where it outgrows one. Its first line is the hidden mark `<!-- process4-record: <key> -->`. **Decided here:** after the mark comes one JSON block; a handover has its plain words after the block; an empty record is the mark and `{}`.
-- Times are UTC, written `2026-11-20T09:00Z`. A session is named by the address its harness gives it. No record uses "@".
-- **Finding it.** Once a session, the tool takes the lowest-numbered open issue with the label. `state write --create`, run by ROOT, makes the label, the issue and the comments of section 2 that are not a lane's, each empty, and locks the issue.
-- **Reading.** The tool lists the issue's comments, 100 to a page, and keeps those whose first line is a mark. A missing key reads as empty. `state read [<record>]` prints one or all; with `--repository <address>`, another repository's (section 4). At start a role reads only its own records (its starting text names them) and, with a state service, the `brief`.
-- **Writing.** `state write <record> --from <file>` sends the whole new body in one request to that comment. A key with no comment yet is created. A record of 60,000 characters or more is written in as many comments as it needs, each under 60,000: its longest list (`work`, `modules`) spread over them, the first holding the rest and `parts`, the count, each further one, marked `<!-- process4-record: <key>, part <i> -->`, the next items; it is read back as one. A handover over 8,000 bytes (JSON and words) is refused, being read at every start; a record with no list, or one entry too large for a comment alone, cannot be written and fails plainly.
-- **A failed write.** On a rate-limit answer, server or network failure the tool waits as GitHub says, or longer each try, up to four times more (the design, part 4, section 4). A gone comment is remade. The store refuses a copy older than its record: read again, change that. Else, or tries used up: exit 1 with GitHub's words, the record as it was, a process fault.
+- **In a product,** each record is a row of its store (section 9): its key, its JSON (a handover's plain words beside it) and a version the store raises at each write. `state write` names the version `state read` printed on that machine, and the store refuses a write made from an older copy: read again, change that.
+- **In the process's repository,** which has no store, the records are on one issue titled `Process4 shared state`, with the label `process4-state`; its body says what it is, and that only the tool writes it. Each record is one comment, or more where it outgrows one, its first line the hidden mark `<!-- process4-record: <key> -->`. **Decided here:** after the mark comes one JSON block; a handover has its plain words after the block; an empty record is the mark and `{}`. The tool takes the lowest-numbered open issue with the label; `state write --create` makes the label, the issue and its empty records, and locks the issue. It lists the comments, 100 to a page, keeping those whose first line is a mark. A record of 60,000 characters or more is written in as many comments as it needs, its longest list spread over them, each further one marked `<!-- process4-record: <key>, part <i> -->`; it is read back as one. On a rate-limit answer, server or network failure the tool waits as GitHub says, or longer each try, up to four times more (the design, part 4, section 4); a gone comment is remade; else exit 1 with GitHub's words, the record as it was, a process fault.
+- Times are UTC, written `2026-11-20T09:00Z`. A session is named by the address its harness gives it. No record uses "@". A missing key reads as empty. A handover over 8,000 bytes (JSON and words) is refused, being read at every start.
+- At start a role reads only its own records (its starting text names them) and, in a product, the `brief`.
 - **One writing session for each record** (the design, part 4, section 4), held by the starting texts: all act as one GitHub account.
 
-## 2. The eight records
+## 2. The records
 
-Keys (each record's one writer: the design, part 4, section 4): `roles`, `lanes`, `wakes`, `stop`, `standing-notes`, `round`, `waiting-work`, and `handover-root`, `-watcher`, `-arch`, `-coordinator`, `-lane-<name>` for the handovers.
+Keys (each record's one writer: the design, part 4, section 4): `roles`, `lanes`, `wakes`, `standing-notes`, and `handover-root`, `-watcher`, `-arch`, `-coordinator`, `-lane-<name>` for the handovers. In a product `state read` also shows the store's stop, round row and scheduled stop as `stop`, `round` and a note, and `state write` sets them there (section 9).
 
 **Roles.**
 
@@ -42,11 +39,10 @@ Keys (each record's one writer: the design, part 4, section 4): `roles`, `lanes`
 { "root_last_woke": "2026-11-20T10:00Z" }
 ```
 
-**Stop.** Cleared, it is `{ "stopped": false }`.
+**Stop.** Cleared, it is `{ "stopped": false }`. `since` is when the store set it.
 
 ```json
-{ "stopped": true, "account": "the first account", "since": "2026-11-20T10:12Z",
-  "words": "Instruction: stop all work" }
+{ "stopped": true, "since": "2026-11-20T10:12Z", "words": "Instruction: stop all work" }
 ```
 
 **Standing notes.** One entry for each instruction now in force; what ends each is in section 3.
@@ -59,27 +55,13 @@ Keys (each record's one writer: the design, part 4, section 4): `roles`, `lanes`
   { "kind": "full-external-walk", "tranche": "t1", "written": "2026-11-20T10:35Z", "words": "Instruction: walk everything" } ] }
 ```
 
-**Round.** `round` is the round number and `since` the round's start (an ISO time), both stamped by `round open` (build text 1b, command 13) when ARCH opens the round, so the end of a round is a boundary the tool can act on and the dashboard scopes "this round" to; where `since` is absent (a round not opened by the tool) the dashboard shows the counts to date instead (R4.4). A module's `state` is `has work`, `open`, `finished` or `blocked`. `finished` and `blocked` are worked out afresh from GitHub at each write: a job's pull request merged, or closed with its nothing-to-change record; a blocked record on an open one. An area's `outcome` is `not yet`, `clean`, `flawed` or `not walked`; a walk's is `not yet`, `without flaws` or `with flaws`, as ARCH writes it. `sessions` are the walking sessions, `live` until ARCH archives each; `copy` is the name and address of an external walker's deployment.
+**Round.** The store's round row: the tranche, the round number `round open` sets (build text 1b, command 13), the tranche's scope, and each walk of the round with whether ARCH recorded it without flaws. A module's state is not in it: it is calculated from the store's rows when read (section 9).
 
-Where ARCH records the tranche's scope (the design, part 2, section 3), `scope` is `{ "tranche": "<this tranche>", "holds": ["<module> R<n>", "<module>", ...] }`. While `tranche` names this round's tranche, a requirement not yet met is work only where `holds` names it or its whole module, and a conversion only where `holds` names the module or one of its requirements; every other requirement and conversion waits for a later tranche; notices, walk flaws and flaws a job reports are always work. ARCH rewrites it with `state write round` as the tranche goes on, and in the same act as a split moves requirement lines to a new module. No `scope`, or one naming another tranche, counts every requirement. `next-job` keeps it when it rewrites the record.
-
-```json
-{ "tranche": "t1", "round": 2, "since": "2026-11-20T10:00Z", "scope": { "tranche": "t1", "holds": ["orders R3", "dates"] },
-  "modules": [ { "module": "orders", "state": "open", "pull_request": 41 },
-               { "module": "dates", "state": "blocked", "by": "pricing", "why": "priceOf refuses a valid date" } ],
-  "walks": [ { "kind": "internal", "full": false, "issue": 57, "outcome": "not yet",
-    "areas": [ { "area": "checkout", "source": "orders, step header", "session": 1, "outcome": "not yet" } ],
-    "sessions": [ { "number": 1, "session": "session_01F", "live": true, "copy": null } ] } ] }
-```
-
-**Waiting work.** What is placed against a module for its next job: a notice the store has not answered (build text 1b, command 11), a walk flaw, a flaw another module's job reported, and each interface change ARCH names in the work it places (`meaning`: the item, and one line of what it was and is now; the design, part 2, section 7). A requirement not yet met is not here; it is read from the requirements file. A notice's uses are not kept here: its entry names their set in the store, as a job block's does (section 5). An entry of an earlier form is read as it is.
+Where ARCH records the tranche's scope (the design, part 2, section 3), `scope` is `{ "tranche": "<this tranche>", "holds": ["<module> R<n>", "<module>", ...] }`. While `tranche` names this round's tranche, a requirement not yet met is work only where `holds` names it or its whole module, and a conversion only where `holds` names the module or one of its requirements; every other requirement and conversion waits for a later tranche; notices and flaws are always work. ARCH sets it with `state write round`, widens it with `scope widen`, and in the same act as a split moves requirement lines to a new module; the store's requirement rows are those it takes in. No `scope` counts every requirement, and a new tranche's opening ends the last one's.
 
 ```json
-{ "work": [
-  { "module": "orders", "kind": "notice", "from": "pricing", "merged": 40 },
-  { "module": "orders", "kind": "walk-flaw", "flaw": "t1-2-I-1-3", "link": "<the comment's address>" },
-  { "module": "dates", "kind": "job-flaw", "from": "orders", "words": "a leap day is refused" },
-  { "module": "pricing", "kind": "meaning", "item": "priceOf", "line": "pence was for one; is now for the whole quantity" } ] }
+{ "tranche": "t1", "round": 2, "scope": { "tranche": "t1", "holds": ["orders R3", "dates"] },
+  "walks": [ { "name": "internal", "clean": false } ] }
 ```
 
 **Handover.** The block, then what the successor needs, in plain words. `generation` is the role's session count, which the successor reads, names itself by and records as the design says (part 4, section 11); absent reads as 0.
@@ -88,7 +70,7 @@ Where ARCH records the tranche's scope (the design, part 2, section 3), `scope` 
 { "role": "arch", "session": "session_01C", "generation": 3, "written": "2026-11-20T11:00Z" }
 ```
 
-**Slots in use** for a product, and who starts above the slot number, are as build text 1b, command 9 says; a `slot-number` note, where one stands, replaces the product's share.
+**Slots in use** for a product, and who starts above the slot number, are as build text 1b, command 9 says; the owner's slot number, where he gave one, is the store's slot cell.
 
 ## 3. What ends each kind of standing note
 
@@ -96,12 +78,12 @@ Where ARCH records the tranche's scope (the design, part 2, section 3), `scope` 
 |---|---|---|
 | `held-merge` | The owner's approval, or his lifting it | The coordinator, on his word, writes the note with `"ended": "approved"` or `"ended": "lifted"` |
 | `module-first` | That module's job merging | A job pull request of that module merged after the note's `written` |
-| `slot-number` | A later slot number | The file holds another `slot-number` note with a later `written` |
-| `full-external-walk` | That walk recorded | The round record holds an external walk with `"full": true` and an outcome other than `not yet` |
-| `stop-after-round` | The named round reaching its end (the tool arms the owner's stop), or the owner clearing it | `round open` (and, defensively, `next-job`) writes the `stop` record with the note's words and drops the note once the named round has completed; the coordinator drops it on the owner's "clear" word |
-| `stop-after-purpose` | The current purpose completing — ARCH advancing the plan (the tool arms the owner's stop) — or the owner clearing it | `plan advance` writes the `stop` record with the note's words and drops the note, instead of advancing; the coordinator drops it on the owner's "clear" word |
+| `slot-number` | A later slot number | In a product the note is the store's slot cell, which the later number replaces |
+| `full-external-walk` | That walk recorded | The round holds an external walk with `"full": true` and an outcome other than `not yet` |
+| `stop-after-round` | The named round reaching its end, or the owner clearing it | `round open` sets the stop with the note's words and clears the note, instead of opening the round; the coordinator clears it on the owner's "clear" word |
+| `stop-after-purpose` | The current purpose ending, or the owner clearing it | `plan advance` sets the stop with the note's words and clears the note, instead of advancing; the coordinator clears it on the owner's "clear" word |
 
-The `stop-after-round` and `stop-after-purpose` notes are the owner's scheduled stop at a boundary (design part 4, section 10): `{ "kind": "stop-after-round", "round": <n>, "words": "<instruction>", "written": "<when>" }` and `{ "kind": "stop-after-purpose", "purpose": "<the current purpose's name>", "words": "<instruction>", "written": "<when>" }`. The coordinator writes each from his marked instruction, which the control panel composes (a one-click checkbox he authenticates on his own owner-only panel, or surface-and-type; the purpose plan is a separate card). When the boundary is reached — the named round completing (`round open` advancing past it, or `next-job` finding the round already past it), or the plan advancing past the current purpose (`plan advance`) — the tool writes the ordinary `stop` record with these words and removes the note; from then every gate honours the stop and the resume control lifts it. The owner's "clear the scheduled stop" word drops any such note.
+The `stop-after-round` and `stop-after-purpose` notes are the owner's scheduled stop at a boundary (design part 4, section 10): `{ "kind": "stop-after-round", "words": "<instruction>" }` and `{ "kind": "stop-after-purpose", "words": "<instruction>" }`, which in a product the store keeps as its scheduled-stop cell. The coordinator writes each from his marked instruction, which the control panel composes (a one-click checkbox he authenticates on his own owner-only panel, or surface-and-type). From the stop the tool sets, every gate honours it and the resume control lifts it.
 
 **Decided here:** `state write standing-notes` leaves each ended note out of what it writes, and a command that reads a note whose ending has come true treats it as gone. Costs: a held merge ends only by the coordinator's write, since nothing on GitHub shows the owner's word.
 
@@ -119,5 +101,49 @@ The process's repository has an issue of the same label and form, made by PROCES
 
 1. Every form in sections 1 to 5 is built and has not run in a process in force. Not verified from GitHub's own pages: the size a comment holds, that a rewrite notifies no one, and that a locked issue still takes the sessions' writes.
 2. Whether the owner can read the JSON records well enough on the page.
-3. Sections 5's `uses`, 6 and 7 are built and pass the tool's own tests; none of it has run on a product.
+3. Sections 6, 7 and 9 to 12 are built and pass their own tests; none has run on a product or Cloudflare.
 4. What is read of the shared state to show that an account switch lost no work is not written (build text 4, stage 7).
+
+## 9. The store: its tables, and what deletes each row
+
+Each product has its own store, a database on Cloudflare (the Worker `p4-store`, one SQLite object for each product), named by the process config's `state` field (build text 2d, section 7); Process4's own repository has none. Every request is `/p/<product>/<route>` with a bearer key whose role is `reader`, which only reads, or `writer`. The tool is its only reader and writer (build text 1b, section 4). A write is one transaction; refused, it writes nothing. A change replaces the row in place. Each table, the commands that write it, and what deletes a row:
+
+| Table | One row | Written by | Deleted |
+|---|---|---|---|
+| modules | a module of the list: its place, converted or not, its count of failed runs | the merge step (section 10); `test` raises the count, `test --provider` takes its fail off, `question settle` clears it | by the step of the merge that takes the module off the list |
+| uses | one provider, item and part an entry of a module's uses reaches, for its current code, or for its open job only the entries the branch changes | `merge` (current); `push` and `test` (the job's) | current: replaced by the step of a merge that changes the module; a job's: replaced at each push, deleted at its merge or close; all when the module leaves |
+| interface | one part of one item a module offers, for its current code, or whole for its open job's branch | as uses | as uses |
+| jobs | an open job: module, pull request, session, kind, work handed out, ready, block and cause, declared meanings and "same" items, its last run (commit; pass, fail or a provider's fail; the notice rows it covered) | `open`, `push`, `test`, `ready`, `sessions` | by its merge's step; at its close; by a drop |
+| notices | section 11 | the merge step; a full round | section 11 |
+| requirements | an unmet requirement in scope: module and number | the merge step, from the merged file; `scope widen`; `state write round` | when the merged file marks it met or lacks it; when the scope leaves it out; when the module leaves |
+| flaws | a flaw: module, words, times handed back, and open, fixed by a merge, or set aside | `flaw`, `flaw aside`; a job's merge marks its flaws fixed; its close counts each once more handed back | fixed or set aside: at the tranche's merge into main; any: when the module leaves |
+| merges | a merge of the tranche: merge commit, pull request, module where a job's, kind, its count, its round | the merge step | when the tranche ends (section 10) |
+| reports | a conversion's report | `ready`, on a conversion | `report take` |
+| round | one row: tranche, round number, scope, walks with whether each is without flaws | `round open`, `state write round`, `scope widen` | replaced |
+| purposes | the ordered purposes: name, kind, focus, ending condition, whether it sends notices, which is current | `plan set`, `plan advance` | replaced by a new list |
+| settings | one cell each: the stop, the scheduled stop, the slot number, ARCH's reserve, and the two cells of section 11 | `state write`, `slots`, `pool reserve`, `round open`, `plan advance`, the merge step | replaced |
+| records | a shared-state record (section 1) | `state write` | a lane's handover when the lane ends, a standing note when what ends it happens; the rest replaced |
+| sessions | a live session: its id, role, and who started it | `sessions`, `check-text` | when archived; a check session's when the store gives it no module |
+| write leases | one GitHub write in its window: the role that asked and, for a push, its repository | the pacer, for each write | by the next request for one of its sort, once older than its window (an hour; 63.2 seconds for a push) |
+
+**Calculated when read, never stored:** a module's state (settled, frozen, blocked, ready), the plan, the slots in use, the frozen frontier (the latest place in the order a job of this round merged at), the merge order, what is owed, who a branch would tell, what happened, the dashboard, and the statuses the pacer reads. A module is settled when it is converted and holds no requirement row, no notice row, no open flaw and no open job.
+
+## 10. A merge recorded, and a tranche's opening, end and drop
+
+- **The request.** For each merge commit, in the shared branch's order, `merge` sends one request: the commit; the commit it was compared with; the pull request and, where it is not an open job's, its kind (`other`, `drop`, `tranche` or `opening`); the changed parts (build text 5, section 6); the changed modules' uses and interface rows, as changes against those held; the module rows where the list changed; and the unmet requirement numbers of each module whose file changed. The store refuses a request compared with any commit but its rows' (answering that commit, from which the tool records again), and answers "already recorded" for a commit its rows describe or a merge row holds.
+- **The step,** in order, in one transaction: (1) that repeat test; (2) who is told, from the rows as they stand before this merge's (section 6): a notice row for each told module and part, and a whole-module notice to each module whose own files the merge changed but the merged job's, none at all at a conversion's merge, a drop, or under a purpose that sends no notices; (3) the changed modules' current rows replaced by those sent, the job's branch rows deleted; (4) the module and requirement rows brought to what was sent, each flaw the job was handed marked fixed by this merge; (5) the merge row written, the count raised and the rows' commit set; a job's row deleted and its module's count of failed runs cleared. The answer names the open jobs told and those whose module's requirements changed, for ARCH to message.
+- **A full round.** When the current purpose becomes one that sends notices after one that sent none, however it became current, every converted module gets a whole-module notice at the present count; the answer names the open jobs told.
+- **The tranche's opening** (`round open --tranche`) is main's merge into the tranche branch, recorded as kind `opening` against the rows' commit, so what main holds and the rows do not is read and told.
+- **The tranche's merge into main** is recorded alone, kind `tranche`, compared with the tranche's tip; then every merge row, and every flaw fixed or set aside, is deleted.
+- **A drop**, after the report, is the merge of its pull request into the tranche branch, recorded with kind `drop`; then each module a conversion of the tranche converted is unconverted again, each flaw the tranche fixed is open again, every open job and its branch rows go, and every notice and merge row, the drop's own among them, is deleted.
+- **A module that leaves the list** loses, at that step, its row and its rows of every table.
+
+## 11. A notice's row, the module given to a check session, and the two cells
+
+- **A notice's row** holds the told module; the provider, item and part (all three empty for a notice of the whole module); the count of merges it was written at; one line saying what changed; the check session holding it, if one does; and whether a check of it failed. Told again of the same part, the row is replaced at the new count, keeping "check failed". A whole-module notice replaces the module's other rows, keeping "check failed" where any had it; while it stands, a part told again raises its count and adds no row. A replaced row is held by no session: it waits again. A row is deleted by a pass that covered it at its count (a job's or a check's), by a job's "nothing to change" naming it (never a whole-module row or one whose check failed), by a drop, and when its module leaves the list.
+- **The module given to a check session** (`check-next`). Refused while the stop stands. A session that holds rows with no result yet is given that module again. Else the earliest module in the order whose only work is notices, with no open job and held by no session, frozen or not; its rows are then held by that session. Where an earlier module waits for a job it can be given now (no open job, not held, not frozen) the answer is none, naming that module, so the slot goes to it; on none the session's row is deleted. A result names the rows covered, at their counts: a pass deletes them, a fail marks them "check failed", and the hold ends. Archiving a session frees the rows it held.
+- **The two cells.** The count of merges, raised by each merge recorded, for the life of the store: a notice row carries it, so a later change to the same part is a different row from one a run already covered. The commit the rows describe, the merge commit last recorded: each merge is compared with it, and `test` and `check-next` take in the shared code against it.
+
+## 12. The fill
+
+Once for each product, in ARCH's one session, with the stop standing and no session of the product working, before anything reads a new, empty store (`fill`, build text 1b, command 67); the store refuses a fill of a store that is not empty. Before it ARCH writes into each module's requirements file, as a requirement, every change of meaning he had placed on it, and the product's present version writes out every module's uses and the records. The fill writes the module rows from the module list, a module converted where its uses were written out or the open tranche merged its conversion, with a merge row for each such conversion carrying the round it merged in; the open job pull requests with their kind, work and last run, read from GitHub this once; each module's uses rows from the files written out, leaving out the lines that name no module, and its interface rows from the code at the tranche tip; each open job's branch rows from its head; the requirement rows from the files at the tip; the flaws and the records from the records written out; the round, purposes, slots and stop from ARCH's file; and last the commit the rows describe, the tip read. No notice is carried; where the purpose it enters sends notices it begins a full round. The earlier store is then deleted whole.

@@ -11,7 +11,7 @@
 // move that changes the reading), read in up to four processes, each sharing what it reads of the files.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadConfig, loadModules, notYetMet, readAt, requirementsFile } from './config.mjs';
@@ -21,13 +21,29 @@ import { meansSideOf, moduleMeans } from './notice/means.mjs';
 import { interfaceRecord } from './notice/iface.mjs';
 import { changedItems } from './notice/notice.mjs';
 import { whileFilesStay } from './notice/ts.mjs';
-import { readersFor } from './usescmd.mjs';
-import { folderReader } from './usesread.mjs';
-import { writeOut } from './notify.mjs';
-import { git } from './util.mjs';
+import { folderReader } from './usesfile.mjs';
+import { fail, git, run } from './util.mjs';
 import { ifaceRows, useRows } from '../../service/src/store/rows.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
+
+/** Writes the product's files at a commit into a fresh folder `base`/<sha> outside the working tree (git archive). */
+export function writeOut(root, sha, base) {
+  const dir = join(base, sha);
+  mkdirSync(dir, { recursive: true });
+  const tar = join(base, `${sha}.tar`);
+  git(['archive', '--format=tar', '-o', tar, sha], { cwd: root });
+  const r = run('tar', ['-xf', tar, '-C', dir]);
+  if (r.code !== 0) fail(`could not write out ${sha.slice(0, 10)}: ${r.stderr.trim()}`);
+  rmSync(tar, { force: true });
+  return dir;
+}
+
+/**
+ * How many processes read n modules (civicsmith ARCH #28): one for up to 15 modules; otherwise one for each 8 modules, up to
+ * four, as the machine's cores and free memory (2 GB a reader) allow.
+ */
+export const readersFor = (n) => Math.max(1, Math.min(4, Math.floor(n / 8), availableParallelism(), Math.floor(freemem() / 2 ** 31)));
 
 /**
  * A module's uses as the reader reads them from the code (usescmd.mjs usesReading, without its `written` and `takesIn`, which
@@ -182,7 +198,7 @@ export function readBranch({ repoDir, head, module }) {
 
 /**
  * Every module's rows at `commit`, for the fill: { commit, rows: { module: { uses, interface } } }. Read in `readers`
- * processes (by default as usescmd.mjs readersFor allows: up to four), each a share of the modules, one module after
+ * processes (by default as readersFor allows: up to four), each a share of the modules, one module after
  * another with their programs sharing what they read of the files (whileFilesStay); a module a reader did not give back is
  * read here. Each module's rows are the same either way.
  */

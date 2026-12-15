@@ -6,13 +6,13 @@
 import { loadConfig, needConfig, requirementsFile } from '../config.mjs';
 import { ORDER, Fail, fail, git } from '../util.mjs';
 import { loadTree } from '../notice/model.mjs';
-import { writeOut } from '../notify.mjs';
-import { usesOf } from '../mergeread.mjs';
+import { usesOf, writeOut } from '../mergeread.mjs';
+import { storeFor } from '../store.mjs';
 import { askRun, writeVerdict } from './verdict.mjs';
 import { testCmd, testArgs } from './jobtest.mjs';
 import {
-  JOB, WORKING, advanceOntoBase, bringToolCommitsIn, describedCommit, isWholeRow, jobRow, jobText, moduleOfBranch, noticeLine,
-  ownScope, paceFor, prNamed, pushPace, pushRows, roleOf, rowKey, short, storeFor, tipOf, versionOnly, warnUncommitted,
+  JOB, WORKING, advanceOntoBase, bringToolCommitsIn, isWholeRow, jobRow, jobText, moduleOfBranch, noticeLine,
+  ownScope, paceFor, prNamed, pushPace, pushRows, roleOf, rowKey, short, tipOf, versionOnly, warnUncommitted,
 } from './jobcommon.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -220,7 +220,7 @@ function preflight(ctx, st, n) {
  * push [--blocked <module>[,<module>] "<why>" | --unblocked "<why>"] [--meaning <item> "<was; is now>"]...
  * [--same <item> "<why>"]... [--notice-nothing "<why>" [--notice <n>]]: pushes the current working branch through the pace,
  * never forced (as today). For a job's branch with an open job: works out its module's uses and interface rows from the
- * branch's code and sends the ones that differ (POST /push, requirement 36), with the newest shared commit the branch holds;
+ * branch's code and sends the ones that differ from the branch's rows the store holds (POST /push, requirement 36);
  * carries a pass across a change of the process version alone (requirement 15); shows preflight (a warning). The flags are
  * the job's own facts on its row: --blocked (POST /block, its first module the cause), --unblocked (POST /unblock),
  * --meaning and --same (POST /declare), --notice-nothing (POST /nothing: the notice rows up to merge count n, or all).
@@ -254,8 +254,8 @@ export function push(ctx, a) {
   const head = git(['rev-parse', 'HEAD'], { cwd: ctx.root });
   ctx.log(`pushed ${head} to ${name}`);
   warnUncommitted(ctx);
-  if (!module || !cfg?.state) {
-    if (flags) fail(`${name} is not a job's branch on a product's store: only a job records a block, a meaning or an answer`);
+  if (!module) {
+    if (flags) fail(`${name} is not a job's branch: only a job records a block, a meaning or an answer`);
     return 0;
   }
   const pr = ctx.gh.prForBranch(ctx.slug, name);
@@ -266,16 +266,9 @@ export function push(ctx, a) {
   }
   const st = storeFor(ctx);
   const job = jobRow(st, pr.number) || fail(`the store holds no open job of pull request ${pr.number}: the job has ended (or ARCH has not yet recorded its opening: open --module ${module})`);
-  // the branch's rows, with the newest shared commit it holds (the store compares it with the commit its rows describe)
-  const shared = git(['merge-base', 'HEAD', tipOf(ctx, cfg.tranche_branch)], { cwd: ctx.root, allowFail: true }).stdout?.trim() || null;
-  try {
-    const out = pushRows(ctx, st, { pr: pr.number, module, head, commit: shared });
-    ctx.log(out.written ? `sent ${module}'s rows that differ (${out.written} written)` : `${module}'s rows in the store are those of ${short(head)} already`);
-  } catch (e) {
-    const s = describedCommit(e);
-    if (!s) throw e;
-    ctx.log(`${module}'s rows are not recorded: the store's rows describe ${short(s)}, which this branch does not hold (it holds ${short(shared)}); p4 test takes the shared code in and sends them`);
-  }
+  // the branch's rows, held whole on its line; a push mid-work names no shared commit and is not compared (design "Push")
+  const out = pushRows(ctx, st, { pr: pr.number, module, head });
+  ctx.log(out.written ? `sent ${module}'s rows that differ (${out.written} written)` : `${module}'s rows in the store are those of ${short(head)} already`);
   carryPass(ctx, st, pr.number, job, head);
   preflight(ctx, st, pr.number);
   if (by) {
@@ -346,9 +339,8 @@ export function ready(ctx, n) {
   if (pr.merged_at) { ctx.log(`pull request ${n} is merged; there is nothing to mark ready`); return 0; }
   if (pr.state === 'closed') { ctx.log(`pull request ${n} is closed; there is nothing to mark ready`); return 0; }
   const module = moduleOfBranch(pr.head.ref);
-  const cfg = loadConfig(ctx.root);
   const head = pr.head.sha;
-  if (module && cfg?.state) {
+  if (module) {
     const st = storeFor(ctx);
     const job = jobRow(st, n) || fail(`the store holds no open job of pull request ${n}: the job has ended`);
     const stands = job.run?.commit === head && job.run.result === 'pass';
@@ -413,7 +405,7 @@ export function close(ctx, n, a = {}) {
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   if (pr.merged_at) fail(`pull request ${n} is merged: ARCH records it with p4 merge ${n}`);
   const module = moduleOfBranch(pr.head.ref);
-  const store = module && loadConfig(ctx.root)?.state ? storeFor(ctx) : null;
+  const store = module ? storeFor(ctx) : null;
   if (pr.state !== 'open') {
     if (!store) { ctx.log(`pull request ${n} is closed already`); return 0; }
     const r = store.post('/close', { pr: String(n) });
@@ -421,7 +413,7 @@ export function close(ctx, n, a = {}) {
     return 0;
   }
   if (why !== undefined) {
-    if (!store) fail(`pull request ${n} is not a job's on a product's store: only a job records nothing to change`);
+    if (!store) fail(`pull request ${n} is not a job's: only a job records nothing to change`);
     const job = jobRow(store, n) || fail(`the store holds no open job of pull request ${n}: the job has ended`);
     nothingToChange(ctx, store, n, job, why.trim());
     const declared = Object.keys(job.declared?.meanings ?? {});

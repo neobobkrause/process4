@@ -7,7 +7,7 @@
 // every record of the old store, the waiting-work record among them. Step 2 moved the product to this version, its
 // settings naming the new store. This is step 3:
 //   p4 fill --uses <dir> --records <file> --from <file>
-// `--from` is ARCH's own file: { "round": { "tranche", "number", "scope"?, "walks"? }, "purposes"?: [{ kind, focus?, notices }],
+// `--from` is ARCH's own file: { "round": { "tranche", "number", "scope"?, "walks"? }, "purposes"?: [as plan set takes them],
 // "current"?: <place of the current purpose, or null for the default>, "slots"?: <n>, "stop": { "stopped", "words" },
 // "scheduled"?: { at, words } }.
 // It reads the module list at the tranche branch's tip; every module's interface rows from the code there (readAll), its
@@ -30,7 +30,9 @@ import { parseBlock } from '../github.mjs';
 import { readAll, readBranch } from '../mergeread.mjs';
 import { Fail, fail, git } from '../util.mjs';
 import { useRows } from '../../../service/src/store/rows.mjs';
-import { JOB, inScope, isAncestor, rowChanges, storeFor, tipOf } from './merge.mjs';
+import { storeFor } from '../store.mjs';
+import { JOB, holds, inScope, scopeHolds, tipOf } from './jobcommon.mjs';
+import { purposeRow } from './controls.mjs';
 
 /** The records the new store keeps (design section 2, "records"): roles, lanes, wakes, standing notes, a handover. */
 const KEPT = /^(roles|lanes|wakes|standing-notes|handover-[a-z0-9-]+)$/;
@@ -136,7 +138,7 @@ export function oldConversions(ctx, prs, round) {
   const out = [];
   for (const p of merged.filter((x) => JOB.test(x.head?.ref ?? '')).sort((a, b) => String(a.merged_at).localeCompare(String(b.merged_at)))) {
     if (lastDrop && p.merged_at <= lastDrop) continue;
-    if (git(['cat-file', '-e', `${p.merge_commit_sha}^{commit}`], { cwd: ctx.root, allowFail: true }).code === 0 && isAncestor(ctx, p.merge_commit_sha, main)) continue;
+    if (git(['cat-file', '-e', `${p.merge_commit_sha}^{commit}`], { cwd: ctx.root, allowFail: true }).code === 0 && holds(ctx, p.merge_commit_sha, main)) continue;
     if (blockOf(ctx.gh.comments(ctx.slug, p.number), 'process4-job')?.kind !== 'conversion') continue;
     const n = Number.isInteger(round?.round) ? round.round : null;
     const r = n == null ? null : round.since && p.merged_at < round.since ? Math.max(n - 1, 0) : n;
@@ -157,7 +159,7 @@ const readJson = (file, what) => {
 /** fill --uses <dir> --records <file> --from <file> (above). */
 export function fill(ctx, a) {
   const cfg = needConfig(ctx.root);
-  const st = storeFor(ctx, cfg);
+  const st = storeFor(ctx);
   if (typeof a.uses !== 'string' || !a.uses) fail('say --uses <dir>: the uses sets step 1 wrote (p4 state export --uses --out <dir>, with the present tool)');
   if (typeof a.records !== 'string' || !existsSync(a.records)) fail('say --records <file>: the records step 1 printed (p4 state read > <file>, with the present tool)');
   const arch = readJson(a.from, 'from');
@@ -190,7 +192,8 @@ export function fill(ctx, a) {
   const converted = new Set([...Object.keys(usesSets), ...merges.map((g) => g.module)].filter((m) => names.has(m)));
   const modules = list.map((m, place) => ({ name: m.name, place, converted: converted.has(m.name) }));
   const round = { tranche: arch.round.tranche ?? null, number: arch.round.number ?? null, scope: arch.round.scope ?? null, walks: arch.round.walks ?? [] };
-  const requirements = list.flatMap((m) => notYetMet(readAt(ctx.root, requirementsFile(cfg, m.name), tip)).filter((n) => inScope(round, m.name, n)).map((number) => ({ module: m.name, number })));
+  const holdsNow = scopeHolds(round.scope, round.tranche);
+  const requirements = list.flatMap((m) => notYetMet(readAt(ctx.root, requirementsFile(cfg, m.name), tip)).filter((n) => inScope(holdsNow, m.name, n)).map((number) => ({ module: m.name, number })));
 
   // the rows: each module's uses from step 1, its interface from the code at the tip; then each open job's branch rows
   ctx.log(`reading every module's interface at ${tip.slice(0, 10)}`);
@@ -204,11 +207,9 @@ export function fill(ctx, a) {
     for (const j of jobs) {
       const pr = open.find((p) => String(p.number) === j.pr);
       if (git(['cat-file', '-e', `${pr.head.sha}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) tipOf(ctx, pr.head.ref);
+      // the branch's rows, held whole on its line (service/STORE-API.md): its whole uses and interface at its head
       const b = readBranch({ repoDir: ctx.root, head: pr.head.sha, module: j.module });
-      // the branch's changes against the current rows just filled: its whole uses and interface as put, and as del each
-      // current entry the branch no longer has (see the report: POST /fill/rows takes no del today)
-      const ch = rowChanges(st, j.module, j.pr, b);
-      const r = st.post('/fill/rows', { module: j.module, line: j.pr, uses: ch.uses, interface: { put: ch.interface.put } });
+      const r = st.post('/fill/rows', { module: j.module, line: j.pr, uses: { put: b.uses }, interface: { put: b.interface } });
       n += r.written ?? 0;
     }
   } catch (e) {
@@ -218,7 +219,7 @@ export function fill(ctx, a) {
   const records2 = Object.fromEntries(Object.entries(records).filter(([k]) => KEPT.test(k)).map(([k, v]) => [k, { data: v.data, words: v.words }]));
   const body = {
     commit: tip, modules, merges, merges_count: merges.length, jobs, requirements, flaws, records: records2, round,
-    ...(Array.isArray(arch.purposes) ? { purposes: arch.purposes, current: 'current' in arch ? arch.current : (arch.purposes.length ? 0 : null) } : {}),
+    ...(Array.isArray(arch.purposes) ? { purposes: arch.purposes.map(purposeRow), current: 'current' in arch ? arch.current : (arch.purposes.length ? 0 : null) } : {}),
     stop: { stopped: arch.stop.stopped, words: arch.stop.words ?? null },
     ...(arch.scheduled ? { scheduled: arch.scheduled } : {}),
     ...(Number.isInteger(arch.slots) ? { slots: arch.slots } : {}),

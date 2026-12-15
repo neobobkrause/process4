@@ -17,29 +17,10 @@ import { readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../config.mjs';
-import { store, storeOf } from '../store.mjs';
-import { HANDOVER_MAX, checkKey, laneRefusal, noteEnded, parseRecordFile } from '../state.mjs';
+import { storeFor, storeOf } from '../store.mjs';
+import { HANDOVER_MAX, checkKey, laneRefusal, parseRecordFile, readRecords } from '../state.mjs';
 import { fail } from '../util.mjs';
 import { scopeRequirements } from './controls.mjs';
-
-/** The product's store for a command: its config's address, or the test's transport (ctx.storeTransport). */
-export function storeFor(ctx) {
-  const cfg = loadConfig(ctx.root) || {};
-  storeOf(cfg); // fails plainly where no store is configured
-  return store(cfg, { transport: ctx.storeTransport });
-}
-
-/** Whether the product at ctx.root names a store (process.json `state`, or the environment). */
-export function hasStore(ctx) {
-  const cfg = loadConfig(ctx.root);
-  return !!((cfg?.state?.url || process.env.P4_STATE_URL) && (cfg?.state?.product || process.env.P4_PRODUCT));
-}
-
-/** The store's refusal "the stop stands", said plainly (requirement 26). Other failures pass through. */
-export function plainStop(e) {
-  if (e?.body?.stop) fail("the owner's stop stands: nothing is handed out, opened or merged until he lifts it");
-  throw e;
-}
 
 // ---- the version each record was read at, on this machine (as recordstore.mjs READS_FILE keeps it today) ----
 
@@ -132,9 +113,9 @@ export function stateWrite(ctx, key, a = {}) {
   if (key === 'standing-notes') {
     const notes = Array.isArray(data?.notes) ? data.notes : [];
     settingsFromNotes(ctx, st, notes);
-    const kept = notes.filter((n) => !(n && (SCHEDULED_AT[n.kind] || n.kind === 'slot-number')))
-      // what ends a note, as far as the store can tell it (build text 5, section 3); see the report's QUESTION on module-first
-      .filter((x, _, all) => !noteEnded(x, all, { mergedJobs: [], round: {} }));
+    const ends = noteEnders(ctx, st, notes);
+    const kept = notes.filter((n) => !(n && (SCHEDULED_AT[n.kind] || n.kind === 'slot-number'))).filter((x) => !ends(x))
+      .map((x) => (x?.kind === 'module-first' && !Number.isInteger(x.count) ? { ...x, count: ends.count } : x));
     if (kept.length !== notes.length) ctx.log(`carried ${notes.length - kept.length} note(s) to the store's settings or left out as ended`);
     data = { ...data, notes: kept };
   }
@@ -149,6 +130,36 @@ export function stateWrite(ctx, key, a = {}) {
   remember(ctx, { [key]: got.seq });
   ctx.log(`wrote ${key} to the store${got.already ? ' (it already held this)' : ''}: ${Buffer.byteLength(JSON.stringify(value))} bytes`);
   return 0;
+}
+
+/**
+ * What ends each kind of standing note on a product's store (build text 5, section 3), as a test of one note; `.count` is the
+ * store's count of merges now. held-merge: its `ended`. module-first: a merge of the module's own job after the note was
+ * written, known by the count of merges the note carries (stamped with the count at the write that first holds it: GET
+ * /settings `merges`) against the merge rows' counts (GET /happened). full-external-walk: the walk's record, which stays on
+ * GitHub (walks are unchanged; walk.mjs keeps it in the round record of the product's shared-state issue), holding an external
+ * walk with `full` and an outcome.
+ */
+function noteEnders(ctx, st, notes) {
+  const count = st.get('/settings').merges;
+  const firsts = notes.filter((n) => n?.kind === 'module-first' && Number.isInteger(n.count));
+  const merged = firsts.length ? st.get('/happened').merges ?? [] : [];
+  let walks = null;
+  const walksNow = () => {
+    if (walks) return walks;
+    try { walks = readRecords(ctx.gh, ctx.slug).records.round?.data?.walks ?? []; } catch { walks = []; }
+    return walks;
+  };
+  const ends = (n) => {
+    switch (n?.kind) {
+      case 'held-merge': return !!n.ended;
+      case 'module-first': return Number.isInteger(n.count) && merged.some((g) => g.module === n.module && g.pr != null && g.count > n.count);
+      case 'full-external-walk': return walksNow().some((w) => w.kind === 'external' && w.full === true && w.outcome && w.outcome !== 'not yet');
+      default: return false;
+    }
+  };
+  ends.count = count;
+  return ends;
 }
 
 // The stop record: the owner's stop (requirement 26). Only his word sets or lifts it, through the coordinator's write.

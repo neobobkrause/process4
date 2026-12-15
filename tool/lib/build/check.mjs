@@ -12,112 +12,17 @@
 // `check`) and prints its starting text; a dead one is archived with `sessions --archive` (requirement 41), and the rows it
 // held wait again.
 //
-// The take-in (`takeIn`) and the related tests (`relatedScope`) are exported for `p4 test` to share (builder 1's
-// tool/lib/build/jobs.mjs did not exist when this was written; PROCESS joins the two).
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fetchLine, loadModules, needConfig } from '../config.mjs';
-import { relatedList } from '../notice/related.mjs';
-import { runModules, testFiles } from '../scope.mjs';
-import { usesPath } from '../usesfile.mjs';
+// The take-in and the related tests are takein.mjs's, shared with `p4 test`: a check session has no branch, so it takes the
+// shared tip in by reading the commit the store's rows describe and checking the tip out detached.
+import { existsSync, readFileSync } from 'node:fs';
+import { fetchLine, needConfig } from '../config.mjs';
+import { runModules } from '../scope.mjs';
+import { storeFor } from '../store.mjs';
 import { fail, git } from '../util.mjs';
-import { storeFor } from './records.mjs';
+import { short } from './jobcommon.mjs';
+import { relatedScope, takeIn } from './takein.mjs';
 
-const short = (sha) => String(sha).slice(0, 10);
-const isWhole = (r) => r.provider === '' && r.item === '' && r.part === '';
 const named = (rows) => rows.map(({ provider, item, part, count }) => ({ provider, item, part, count }));
-/** How many times the take-in fetches again where the store's rows describe a commit newer than the tip it fetched. */
-export const TAKE_IN_TRIES = 3;
-
-/**
- * Takes the newest shared code into the checkout `ctx.root`, as `p4 test` does (the design, "Test" and "Told"): the tranche
- * branch is fetched and compared with the commit the store's rows describe (GET /settings). The same: it is checked out (a
- * check session's checkout holds no work of its own) and returned. The store's rows describe a newer commit than the one
- * fetched: fetched again. The shared code holds merges after the store's commit that it has not recorded: fails, naming them,
- * for ARCH to record with `merge`; run again then. `checkout: false` leaves the checkout as it is (a job's branch merges the
- * tip in its own way).
- * Returns { commit } — the shared commit taken in.
- */
-export function takeIn(ctx, { checkout = true } = {}) {
-  const cfg = needConfig(ctx.root);
-  const st = storeFor(ctx);
-  const cwd = ctx.root;
-  for (let i = 0; i < TAKE_IN_TRIES; i++) {
-    git(['fetch', '-q', 'origin', `refs/heads/${cfg.tranche_branch}`], { cwd });
-    const tip = git(['rev-parse', 'FETCH_HEAD'], { cwd });
-    const at = st.get('/settings').commit;
-    if (!at) fail('the store describes no commit of the shared code yet: it is not filled');
-    if (at === tip) {
-      if (checkout) {
-        if (git(['status', '--porcelain', '--untracked-files=no'], { cwd })) fail('the checkout has changes; a check session changes no code: put it back (git checkout -- .) and run again');
-        git(['checkout', '-q', '--detach', tip], { cwd });
-      }
-      return { commit: tip };
-    }
-    const known = git(['cat-file', '-e', `${at}^{commit}`], { cwd, allowFail: true }).code === 0;
-    if (known && git(['merge-base', '--is-ancestor', at, tip], { cwd, allowFail: true }).code === 0) {
-      const merges = git(['rev-list', '--first-parent', '--reverse', '--format=%h %s', `${at}..${tip}`], { cwd }).split('\n').filter((l) => l && !l.startsWith('commit '));
-      fail(`the shared code holds ${merges.length} merge(s) the store has not recorded, after ${short(at)}: ${merges.join('; ')}. Tell ARCH, for ARCH to record them (p4 merge records them); then run this again`);
-    }
-    // the store's rows describe a commit newer than the tip fetched: fetch again
-  }
-  return fail(`the store's rows describe a commit the shared code fetched ${TAKE_IN_TRIES} times does not hold; run this again in a minute`);
-}
-
-/** A module's uses entries as the store holds them (GET /uses, page by page), put back into a uses file's lists. */
-export function usesFileOf(ctx, module, line = '') {
-  const st = storeFor(ctx);
-  const lists = { uses: [], outside: [], orderFaults: [], copies: [] };
-  const LIST = { use: 'uses', mock: 'uses', outside: 'outside', 'order-fault': 'orderFaults', copy: 'copies' };
-  let after = '';
-  for (;;) {
-    const page = st.get('/uses', { module, line, after });
-    for (const e of page.entries) {
-      const r = e.rows[0];
-      if (!r || r.data == null || !LIST[r.kind]) continue;
-      try { lists[LIST[r.kind]].push(JSON.parse(r.data)); } catch { /* an entry that is not JSON is no use */ }
-    }
-    if (!page.next) break;
-    after = page.next;
-  }
-  return lists;
-}
-
-/**
- * The tests a told module runs for its notice rows (requirements 12, 25; the design, "Told"): the whole module's for a
- * whole-module notice; else the related tests, chosen by today's rule (tool/lib/notice/related.mjs relatedList) from the
- * module's uses as the store holds them (`line`: its current rows, or a job's branch rows) and the rows' changed items, on the
- * code at `commit`. Where the reader cannot make the list, the whole module, the widest step, as `p4 test` does today.
- * Returns the scope as tool/lib/scope.mjs runModules takes it: { scope, why, modules: [{ name, files }] }.
- */
-export function relatedScope(ctx, { module, rows, commit, line = '' }) {
-  const cfg = needConfig(ctx.root);
-  const modules = loadModules(ctx.root, cfg, commit);
-  const m = modules.find((x) => x.name === module) || fail(`${module} is not in the module list at ${short(commit)}`);
-  const all = git(['ls-tree', '-r', '--name-only', '-z', commit], { cwd: ctx.root }).split('\0').filter(Boolean);
-  const whole = (why) => ({ scope: 'whole module', why, modules: [{ name: module, files: testFiles(all, modules, m) }] });
-  if (rows.some(isWhole)) return whole('a notice of the whole module');
-  const dir = join(mkdtempSync(join(tmpdir(), 'p4-check-')), 'tree');
-  git(['worktree', 'add', '-q', '--detach', dir, commit], { cwd: ctx.root });
-  try {
-    const file = join(dir, usesPath(cfg, module));
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(usesFileOf(ctx, module, line), null, 2)}\n`);
-    let r;
-    try {
-      r = relatedList({ dir, gitRoot: ctx.root, base: commit, after: commit, module, uses: rows.map((x) => ({ module: x.provider, ...(x.item ? { item: x.item } : {}) })) });
-    } catch (e) {
-      return whole(`the reader could not make the related list (${String(e.message).split('\n')[0]}): the whole module, the widest step`);
-    }
-    if (!r.files.length) return { scope: 'nothing', why: 'its related list is empty', modules: [] };
-    return { scope: 'related', why: `${r.files.length} related test file(s), ${r.leftOut.length} left out`, modules: [{ name: module, files: r.files.map((f) => f.file) }] };
-  } finally {
-    git(['worktree', 'remove', '--force', dir], { cwd: ctx.root, allowFail: true });
-    rmSync(join(dir, '..'), { recursive: true, force: true });
-    git(['worktree', 'prune'], { cwd: ctx.root, allowFail: true });
-  }
-}
 
 /**
  * check-next --session <name>: one module's check. Asks the store for a module (POST /check/take); none: the session ends.
@@ -138,11 +43,18 @@ export function checkNextCmd(ctx, a = {}) {
   }
   const rows = named(t.rows);
   ctx.log(`module: ${t.module}${t.already ? ' (held by this session already)' : ''}, ${rows.length} notice row(s)`);
-  const { commit } = takeIn(ctx);
-  const scope = relatedScope(ctx, { module: t.module, rows, commit });
+  const cfg = needConfig(ctx.root);
+  const cwd = ctx.root;
+  const commit = takeIn(ctx, {
+    base: cfg.tranche_branch,
+    into: () => {},
+    compare: (tip) => { const at = st.get('/settings').commit || fail('the store describes no commit of the shared code yet: it is not filled'); return at === tip ? null : at; },
+  });
+  if (git(['status', '--porcelain', '--untracked-files=no'], { cwd })) fail('the checkout has changes; a check session changes no code: put it back (git checkout -- .) and run again');
+  git(['checkout', '-q', '--detach', commit], { cwd });
+  const scope = relatedScope(ctx, st, { module: t.module, rows, at: commit });
   ctx.log(`at ${short(commit)}: ${scope.scope}, because ${scope.why}`);
-  const results = (ctx.runModules ?? runModules)(ctx.root, scope, {
-    ...(ctx.runCheck ? { check: ctx.runCheck } : {}),
+  const results = runModules(ctx.root, scope, {
     onEnd: (r) => ctx.log(`${r.name}: ${r.ok ? 'passed' : 'FAILED'}${r.check.code !== 0 ? ', check found a disagreement' : ''}; ${r.code === null ? 'no test files' : `${r.passed ?? '?'} passed, ${r.failed ?? '?'} failed`}`),
   });
   const pass = results.every((r) => r.ok);

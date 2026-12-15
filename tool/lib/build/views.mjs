@@ -9,9 +9,8 @@
 // are in the decision record, section 6), and the panel's "feeds" (whether the old log's feeds had run).
 import { renderPanel } from '../panel.mjs';
 import { loadConfig } from '../config.mjs';
-import { storeOf } from '../store.mjs';
+import { storeFor, storeOf } from '../store.mjs';
 import { fail } from '../util.mjs';
-import { storeFor } from './records.mjs';
 
 const yes = (v) => v === true || ['on', 'true', '1'].includes(v);
 const json = (ctx, v) => { ctx.log(JSON.stringify(v, null, 2)); return 0; };
@@ -27,7 +26,7 @@ export function panelData(st) {
   const s = st.get('/settings');
   const order = st.get('/merge-order').ready;
   const waiting = order.filter((r) => !r.may);
-  const purposes = s.purposes.map((p) => ({ name: p.kind, focus: p.focus ? JSON.stringify(p.focus) : null, condition: null, notices: p.notices, current: p.current }));
+  const purposes = s.purposes.map((p) => ({ name: p.name, focus: p.focus ? JSON.stringify(p.focus) : null, condition: p.condition, notices: p.notices, current: p.current }));
   const at = purposes.findIndex((p) => p.current);
   const conv = d.jobs.list.filter((j) => j.kind === 'conversion');
   const pp = CONVERSION_KINDS.has(d.purpose.kind) ? {
@@ -118,7 +117,8 @@ function askDepends(st, module) {
   for (const pv of [...providers].sort()) {
     try { const x = st.get('/module', { name: pv }); lines.push(`  ${pv}: ${x.state}${x.job ? `, its job ${x.job}` : ''}`); } catch (e) { if (e.status !== 404) throw e; lines.push(`  ${pv}: not in the module list`); }
   }
-  lines.push('used by: cannot say: the store has no read of the modules that use a module (see the report: a missing route)');
+  const users = st.get('/users', { module }).users;
+  lines.push(`used by: ${users.map((u) => u.module).join(', ') || 'none'}`);
   return lines;
 }
 

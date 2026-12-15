@@ -14,100 +14,11 @@
 // (`git rev-list --first-parent --reverse <rows>..<merge>`). A merge made outside the tool, and a merge whose recording failed,
 // are on that history like any other, so the next `merge` records them in their place, before its own.
 import { needConfig } from '../config.mjs';
-import { store } from '../store.mjs';
+import { storeFor } from '../store.mjs';
 import { readMerge } from '../mergeread.mjs';
 import { DROP } from '../scope.mjs';
-import { roleFor, take } from '../pace.mjs';
 import { Fail, fail, git } from '../util.mjs';
-import { digest } from '../../../service/src/store/rows.mjs';
-import { entryDigest } from '../../../service/src/store/uses.mjs';
-
-/** A job's branch: job/<module>.<n>. */
-export const JOB = /^job\/([a-z0-9-]+)[./](\d+)$/;
-
-// ---- small shared pieces (tranche.mjs and fill.mjs use them too) ----
-
-/** The product's store, for a command: through the context's transport where a test gives one. */
-export const storeFor = (ctx, cfg = needConfig(ctx.root)) => store(cfg, { transport: ctx.storeTransport });
-
-/** The role a command's pacing is held to, and a push's place under the pacer (requirement 38), as today's commands take it. */
-export const pushPace = (ctx) => take({ kind: 'push', role: ctx.role ?? roleFor(ctx.root), slug: ctx.slug, file: ctx.paceFile, nowMs: ctx.nowMs, wait: ctx.wait });
-
-/** The newest commit of a branch on origin, fetched into this checkout. */
-export function tipOf(ctx, branch) {
-  git(['fetch', '-q', 'origin', `refs/heads/${branch}`], { cwd: ctx.root });
-  return git(['rev-parse', 'FETCH_HEAD'], { cwd: ctx.root });
-}
-const has = (ctx, sha) => /^[0-9a-f]{40}$/.test(sha || '') && git(['cat-file', '-e', `${sha}^{commit}`], { cwd: ctx.root, allowFail: true }).code === 0;
-export const isAncestor = (ctx, a, b) => git(['merge-base', '--is-ancestor', a, b], { cwd: ctx.root, allowFail: true }).code === 0;
-
-/**
- * Whether requirement `number` of `module` is within the scope the store's round holds (build text 5, section 2, as
- * controls.mjs reads it): a scope { tranche, holds: ["<module>", "<module> R<n>", ...] } written for the round's tranche
- * holds what it names; none, or one written for another tranche, holds every requirement.
- */
-export function inScope(round, module, number) {
-  const s = round?.scope;
-  if (!s || !Array.isArray(s.holds) || (round.tranche && s.tranche !== round.tranche)) return true;
-  const h = new Set(s.holds.map((x) => String(x).trim().replace(/\s+/g, ' ')));
-  return h.has(module) || h.has(`${module} ${number}`);
-}
-
-// ---- rows as changes against the store's (GET /rows) ----
-
-/** A module's rows on a line as the store holds them: uses key -> digest, interface item\0part -> digest. */
-export function heldRows(st, module, line = '') {
-  const uses = new Map(); const iface = new Map();
-  let after = '';
-  for (;;) {
-    const r = st.get('/rows', { module, line, after });
-    for (const [k, d] of r.uses ?? []) uses.set(k, d);
-    for (const [item, part, d] of r.interface ?? []) iface.set(`${item}\u0000${part}`, d);
-    if (!r.next) break;
-    after = r.next;
-  }
-  return { uses, iface };
-}
-
-const byKey = (rows) => {
-  const m = new Map();
-  for (const r of rows) { if (!m.has(r.key)) m.set(r.key, []); m.get(r.key).push(r); }
-  for (const v of m.values()) v.sort((a, b) => a.n - b.n);
-  return m;
-};
-
-/**
- * The changes that bring a module's rows on a line to `rows` ({ uses, interface }, rows.mjs form). Current rows (line ''):
- * the entries and interface rows that differ, and those to delete. A job's branch line: the branch's whole uses as put (the
- * store writes only what differs from the current rows) and, as del, each current entry the branch no longer has; its whole
- * interface as put and, as del, each branch interface row it no longer has.
- */
-export function rowChanges(st, module, line, rows) {
-  const mine = byKey(rows.uses ?? []);
-  const ifaceKey = (r) => `${r.item}\u0000${r.part}`;
-  if (!line) {
-    const held = heldRows(st, module, '');
-    const put = []; const del = [];
-    for (const [key, rs] of mine) if (held.uses.get(key) !== entryDigest(rs)) put.push(...rs);
-    for (const key of held.uses.keys()) if (!mine.has(key)) del.push(key);
-    const iput = []; const idel = [];
-    const now = new Set();
-    for (const r of rows.interface ?? []) {
-      now.add(ifaceKey(r));
-      const d = r.data == null ? null : digest([r.data]);
-      if (!held.iface.has(ifaceKey(r)) || held.iface.get(ifaceKey(r)) !== d) iput.push(r);
-    }
-    for (const k of held.iface.keys()) if (!now.has(k)) { const [item, part] = k.split('\u0000'); idel.push({ item, part }); }
-    return { uses: { put, del }, interface: { put: iput, del: idel } };
-  }
-  const current = heldRows(st, module, '');
-  const onLine = heldRows(st, module, line);
-  const now = new Set((rows.interface ?? []).map(ifaceKey));
-  return {
-    uses: { put: rows.uses ?? [], del: [...new Set([...current.uses.keys(), ...onLine.uses.keys()])].filter((k) => !mine.has(k)) },
-    interface: { put: rows.interface ?? [], del: [...onLine.iface.keys()].filter((k) => !now.has(k)).map((k) => { const [item, part] = k.split('\u0000'); return { item, part }; }) },
-  };
-}
+import { has, holds, inScope, rowChanges, scopeHolds, tipOf } from './jobcommon.mjs';
 
 // ---- one merge's request ----
 
@@ -147,14 +58,15 @@ export function whatMerged(ctx, st, sha, { pr = prOfCommit(ctx, sha) } = {}) {
  */
 export function mergeBody(ctx, st, { before, after, pr = null, kind, declared = null, round = null }) {
   const r = readMerge({ repoDir: ctx.root, before, after, declared });
-  const rows = Object.entries(r.rows).map(([module, x]) => ({ module, ...rowChanges(st, module, '', x) }));
+  const rows = Object.entries(r.rows).map(([module, x]) => { const { uses, interface: iface } = rowChanges(st, module, '', x); return { module, uses, interface: iface }; });
   let modules = { put: [], gone: [] };
   if (r.moduleList) {
     const had = new Map((st.get('/modules').modules ?? []).map((m) => [m.name, !!m.converted]));
     const order = r.moduleList.order;
     modules = { put: order.map((name, place) => ({ name, place, converted: had.get(name) ?? false })), gone: [...had.keys()].filter((m) => !order.includes(m)) };
   }
-  const requirements = Object.entries(r.requirements).map(([module, numbers]) => ({ module, numbers: numbers.filter((n) => inScope(round, module, n)) }));
+  const scope = scopeHolds(round?.scope, round?.tranche);
+  const requirements = Object.entries(r.requirements).map(([module, numbers]) => ({ module, numbers: numbers.filter((n) => inScope(scope, module, n)) }));
   return { commit: after, compared: before, ...(pr != null ? { pr } : {}), ...(kind ? { kind } : {}), changed: r.changed, rows, modules, requirements };
 }
 
@@ -210,8 +122,8 @@ export function recordMerges(ctx, st, { branch, until = null, kinds = new Map(),
   for (;;) {
     if (!has(ctx, at)) { tipOf(ctx, 'main'); }
     if (!has(ctx, at)) fail(`the store's rows describe ${at}, which this checkout cannot fetch from ${branch} or main`);
-    if (at === end || isAncestor(ctx, end, at)) return at;
-    if (!isAncestor(ctx, at, end)) {
+    if (at === end || holds(ctx, end, at)) return at;
+    if (!holds(ctx, at, end)) {
       if (ifHeld) return at;
       fail(`${branch} does not hold ${at.slice(0, 10)}, the commit the store's rows describe: the tranche takes main in first (round open --tranche <name>, then merge its pull request)`);
     }
@@ -233,6 +145,15 @@ export function recordMerges(ctx, st, { branch, until = null, kinds = new Map(),
     ctx.log(`the store's rows describe ${restart.slice(0, 10)}: recording from there`);
     at = restart;
   }
+}
+
+/**
+ * Records, oldest first, each merge of the shared code the store has not recorded (recordMerges on the tranche branch): what
+ * advancing the purpose or setting a new list does first (design section 3, "A full round"), so each merge is recorded under
+ * the purpose it was made in.
+ */
+export function recordUnrecorded(ctx) {
+  return recordMerges(ctx, storeFor(ctx), { branch: needConfig(ctx.root).tranche_branch });
 }
 
 /**
@@ -268,7 +189,7 @@ function refusal(st, n) {
 /** merge <pr> (design section 3, "Merge"). */
 export function merge(ctx, n) {
   const cfg = needConfig(ctx.root);
-  const st = storeFor(ctx, cfg);
+  const st = storeFor(ctx);
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   const tranche = cfg.tranche_branch;
   const intoMain = pr.base?.ref === 'main' && pr.head?.ref === tranche && tranche !== 'main';

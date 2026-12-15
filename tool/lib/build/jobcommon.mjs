@@ -1,28 +1,24 @@
-// What the commands of a job share, on a product's store (the design of 14 December 2026,
-// process/research/to-the-rule-14dec/design-iteration-3.md, section 3 "Hand-out", "Push", "Test"; service/STORE-API.md).
-// A product's commands read and write the store only, save the pull requests themselves and the one verdict comment
-// (verdict.mjs). Nothing of a job is written to GitHub here: no job block, job record, meaning comment or test record.
+// What a product's commands share, on its store (the design of 14 December 2026,
+// process/research/to-the-rule-14dec/design-iteration-3.md, section 3 "Hand-out", "Push", "Test", "Merge";
+// service/STORE-API.md). A product's commands read and write the store only, save the pull requests themselves and the one
+// verdict comment (verdict.mjs). Nothing of a job is written to GitHub here: no job block, job record, meaning comment or
+// test record.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fetchLine, needConfig } from '../config.mjs';
+import { fetchLine } from '../config.mjs';
 import { readBranch } from '../mergeread.mjs';
-import { decideScope } from '../scope.mjs';
+import { JOB, decideScope } from '../scope.mjs';
 import { roleFor, take } from '../pace.mjs';
-import { store } from '../store.mjs';
 import { Fail, fail, git } from '../util.mjs';
 import { digest } from '../../../service/src/store/rows.mjs';
 import { entryDigest } from '../../../service/src/store/uses.mjs';
 
-/** A job's branch: job/<module>.<n>. */
-export const JOB = /^job\/([a-z0-9-]+)[./](\d+)$/;
+export { JOB };
 /** A working branch a session pushes: a job's, work/ or drop/. */
 export const WORKING = /^(job\/[a-z0-9-]+[./]\d+|work\/[A-Za-z0-9._/-]+|drop\/[A-Za-z0-9._-]+)$/;
 export const short = (sha) => String(sha ?? '').slice(0, 10);
 export const moduleOfBranch = (ref) => String(ref ?? '').match(JOB)?.[1] ?? null;
-
-/** The product's store (tool/lib/store.mjs), from its process.json. */
-export const storeFor = (ctx) => store(needConfig(ctx.root), { transport: ctx.storeTransport });
 
 /** A read of the store that a job has ended answers as null, not as a failure. */
 export function jobRow(st, pr) {
@@ -62,6 +58,17 @@ export function tipOf(ctx, branch) {
 export const has = (ctx, sha) => /^[0-9a-f]{40}$/.test(sha || '') && git(['cat-file', '-e', `${sha}^{commit}`], { cwd: ctx.root, allowFail: true }).code === 0;
 export const holds = (ctx, older, newer) => git(['merge-base', '--is-ancestor', older, newer], { cwd: ctx.root, allowFail: true }).code === 0;
 
+// ---- the tranche's scope (build text 5, section 2): { tranche, holds: ["<module>", "<module> R<n>", ...] } ----
+
+/**
+ * The entries a scope holds, where it is written for this tranche (`tranche` falsy: any); null where no scope applies, which
+ * holds every requirement.
+ */
+export const scopeHolds = (scope, tranche) => (scope && Array.isArray(scope.holds) && (!tranche || scope.tranche === tranche)
+  ? new Set(scope.holds.map((x) => String(x).trim().replace(/\s+/g, ' '))) : null);
+/** Whether requirement `number` (config.mjs notYetMet's form, R<n>) of `module` is within the scope's entries. */
+export const inScope = (holds, module, number) => !holds || holds.has(module) || holds.has(`${module} ${number}`);
+
 /** Whether process.json differs between two commits only in the process version it names (requirement 15; testrun.mjs). */
 export function versionOnly(root, from, to) {
   if (!/^[0-9a-f]{40}$/.test(from || '') || !/^[0-9a-f]{40}$/.test(to || '') || from === to) return false;
@@ -77,63 +84,61 @@ export function versionOnly(root, from, to) {
   return JSON.stringify(ra) === JSON.stringify(rb);
 }
 
-// ---- the branch's rows (design "Push"; requirement 36: only the rows that differ are sent) ----
+// ---- a module's rows on a line, as changes against the store's (requirement 36: only the rows that differ are sent) ----
 
-/** Every page of GET /rows for a module's line: { uses: Map key -> digest|null, interface: Map item\0part -> digest|null }. */
-function rowsAt(st, module, line) {
+/** Every page of GET /rows for a module's line: { uses: Map key -> digest, iface: Map item\0part -> digest }. */
+export function heldRows(st, module, line = '') {
   const uses = new Map(); const iface = new Map();
   let after = '';
   for (;;) {
     const r = st.get('/rows', { module, line, after });
-    for (const [k, d] of r.uses) uses.set(k, d);
-    for (const [item, part, d] of r.interface) iface.set(`${item}\u0000${part}`, d);
+    for (const [k, d] of r.uses ?? []) uses.set(k, d);
+    for (const [item, part, d] of r.interface ?? []) iface.set(`${item}\u0000${part}`, d);
     if (!r.next) break;
     after = r.next;
   }
-  return { uses, interface: iface };
+  return { uses, iface };
 }
 
 /**
- * The changes a push sends for a job's branch rows (POST /push): uses against the branch's view (the module's current
- * entries with the branch's own over them), interface against the branch's own rows (on a job's line the store keeps the
- * branch's whole interface). `rows` is readBranch's { uses, interface }. Answers { uses: { put, del }, interface: { put, del },
- * count } where count is the number of entries and rows that differ.
+ * The changes that bring a module's rows on a line (its current rows, line '', or an open job's branch rows, line = its pull
+ * request) to `rows` ({ uses, interface }, rows.mjs form): each uses entry and interface row that differs from the line's own
+ * (GET /rows with the line: on a job's line the store holds the branch's rows whole), and, to delete, each the line holds
+ * that `rows` no longer has. Answers { uses: { put, del }, interface: { put, del }, count } (count: the entries and rows sent).
  */
-export function branchChanges(st, module, pr, rows) {
-  const cur = rowsAt(st, module, '');
-  const own = rowsAt(st, module, String(pr));
-  const view = new Map(cur.uses);
-  for (const [k, d] of own.uses) { if (d == null) view.delete(k); else view.set(k, d); }
+export function rowChanges(st, module, line, rows) {
+  const held = heldRows(st, module, line);
   const byKey = new Map();
-  for (const r of rows.uses) { if (!byKey.has(r.key)) byKey.set(r.key, []); byKey.get(r.key).push(r); }
+  for (const r of rows.uses ?? []) { if (!byKey.has(r.key)) byKey.set(r.key, []); byKey.get(r.key).push(r); }
   const uses = { put: [], del: [] };
   for (const [key, list] of byKey) {
     const sorted = [...list].sort((a, b) => a.n - b.n);
-    if (view.get(key) !== entryDigest(sorted)) uses.put.push(...sorted);
+    if (held.uses.get(key) !== entryDigest(sorted)) uses.put.push(...sorted);
   }
-  for (const key of view.keys()) if (!byKey.has(key)) uses.del.push(key);
+  for (const key of held.uses.keys()) if (!byKey.has(key)) uses.del.push(key);
   const iface = { put: [], del: [] };
   const want = new Set();
-  for (const r of rows.interface) {
+  for (const r of rows.interface ?? []) {
     const k = `${r.item}\u0000${r.part}`;
     want.add(k);
     const d = r.data == null ? null : digest([r.data]);
-    if (!own.interface.has(k) || own.interface.get(k) !== d) iface.put.push(r);
+    if (!held.iface.has(k) || held.iface.get(k) !== d) iface.put.push(r);
   }
-  for (const k of own.interface.keys()) if (!want.has(k)) { const [item, part] = k.split('\u0000'); iface.del.push({ item, part }); }
+  for (const k of held.iface.keys()) if (!want.has(k)) { const [item, part] = k.split('\u0000'); iface.del.push({ item, part }); }
   const keysPut = new Set(uses.put.map((r) => r.key)).size;
   return { uses, interface: iface, count: keysPut + uses.del.length + iface.put.length + iface.del.length };
 }
 
 /**
  * The push of a job's rows (POST /push): its module's uses and interface rows read from the code at `head` (mergeread.mjs
- * readBranch), the ones that differ, with the shared commit the branch took in (`commit`). Answers the store's answer; a
- * refusal is thrown as the store gave it (409 { commit } where the store's rows describe another commit).
+ * readBranch), those that differ from the branch's rows the store holds. `commit`, given only by the push inside `p4 test`, is
+ * the shared commit the branch took in, which the store compares with the commit its rows describe (a refusal is thrown as
+ * the store gave it: 409 { commit }); a push mid-work sends none and is not compared. Answers the store's answer.
  */
-export function pushRows(ctx, st, { pr, module, head, commit, rows = null }) {
+export function pushRows(ctx, st, { pr, module, head, commit = null, rows = null }) {
   const read = rows ?? readBranch({ repoDir: ctx.root, head, module });
-  const ch = branchChanges(st, module, pr, read);
-  const answer = st.post('/push', { pr: String(pr), commit, uses: ch.uses, interface: ch.interface });
+  const ch = rowChanges(st, module, String(pr), read);
+  const answer = st.post('/push', { pr: String(pr), ...(commit ? { commit } : {}), uses: ch.uses, interface: ch.interface });
   return { ...answer, sent: ch.count };
 }
 
@@ -170,13 +175,13 @@ export function onMerged(ctx, { baseRef, branch, head }, fn) {
 /**
  * Today's scope of a pull request's own change, as the required run decided it (scope.mjs decideScope): 'nothing' (into
  * main, no changed file under a module, comments or layout alone, a drop whose files are all main's, the trial's
- * mechanical-edit setting), else 'whole module' of each module touched (a job's: its own). A job's branch is judged as an
- * ordinary job's; the related tests of notices are chosen by the caller.
+ * mechanical-edit setting), else 'whole module' of each module touched (a job's: its own). The related tests of notices are
+ * chosen by the caller (takein.mjs).
  */
 export function ownScope(ctx, { baseRef, branch, head }) {
   return onMerged(ctx, { baseRef, branch, head }, (dir, { base }) => {
     if (!dir) return { scope: 'nothing', why: 'the pull request is into the main branch', modules: [] };
-    return { ...decideScope(dir, { base, baseRef, branch, draft: false, jobBlock: moduleOfBranch(branch) ? { kind: 'ordinary' } : null, related: false }), base };
+    return { ...decideScope(dir, { base, baseRef, branch, draft: false }), base };
   });
 }
 

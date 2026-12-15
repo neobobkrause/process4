@@ -5,29 +5,17 @@
 // the store answers `already`, and the command says so.
 import { existsSync, readFileSync } from 'node:fs';
 import { loadModules, needConfig, notYetMet, readAt, requirementsFile } from '../config.mjs';
-import { store } from '../store.mjs';
+import { store, storeFor } from '../store.mjs';
 import { fail, git } from '../util.mjs';
-import { storeFor } from './records.mjs';
-
-// Builder 2's function (tool/lib/build/merge.mjs): records, oldest first, each merge of the shared code the store has not
-// recorded. Advancing the purpose or setting a new list calls it FIRST (the design, "A full round"). Imported where it exists;
-// where it does not yet, a command that needs it fails saying so (a test passes its own as ctx.recordUnrecorded).
-let mergeModule = null;
-try { mergeModule = await import('./merge.mjs'); } catch { mergeModule = null; }
-// At the time of writing merge.mjs exports `recordMerges(ctx, st, { branch })` and no `recordUnrecorded`: that is called, on
-// the tranche branch, where `recordUnrecorded` is not there.
-function recordUnrecorded(ctx) {
-  const f = ctx.recordUnrecorded ?? mergeModule?.recordUnrecorded;
-  if (typeof f === 'function') return f(ctx);
-  if (typeof mergeModule?.recordMerges === 'function') return mergeModule.recordMerges(ctx, storeFor(ctx), { branch: needConfig(ctx.root).tranche_branch });
-  return fail('tool/lib/build/merge.mjs exports neither recordUnrecorded nor recordMerges: the merges not yet recorded cannot be recorded first, so the purpose is not changed');
-}
+import { inScope, scopeHolds } from './jobcommon.mjs';
+import { recordUnrecorded } from './merge.mjs';
+import { trancheOpen } from './tranche.mjs';
 
 const printTold = (ctx, got) => {
   if (got?.full_round) ctx.log('a full round begins: every converted module is told of its whole module');
   for (const t of got?.told || []) ctx.log(`told: pull request ${t.pr} (${t.module}) — message it`);
 };
-const describePurpose = (p) => `${p.kind}${p.focus ? ` ${JSON.stringify(p.focus)}` : ''}${p.notices ? '' : ', sends no notices'}`;
+const describePurpose = (p) => `${p.name ? `${p.name}: ` : ''}${p.kind}${p.focus ? ` ${JSON.stringify(p.focus)}` : ''}${p.notices ? '' : ', sends no notices'}${p.condition ? `; condition: ${p.condition}` : ''}`;
 
 // ---- the purposes (requirement 4; the design, section 2 `purposes`, section 3 "A full round") ----
 
@@ -41,11 +29,15 @@ export function planCmd(ctx) {
 }
 
 /**
- * A purpose of the plan file as the store holds it: { kind, focus: { work?, n?, modules? } | null, notices }. Today's file
- * names `notices: "none"` (or false) for a purpose whose merges tell no module; any other sends notices, as today.
+ * A purpose of the plan file as the store holds it: { name, kind, focus: { work?, n?, modules? } | null, condition, notices }
+ * (requirement 4: a purpose is a round's aim and its ending condition). Today's file names each purpose's name and kind,
+ * with an optional n, modules, work and condition, and `notices: "none"` (or false) for a purpose whose merges tell no
+ * module; any other sends notices, as today.
  */
 export function purposeRow(p) {
-  if (!p || typeof p.kind !== 'string' || !p.kind) fail('each purpose names its kind (first-n, conversions-only, ordinary, or another)');
+  if (!p || typeof p.name !== 'string' || !p.name) fail('each purpose names its name');
+  if (typeof p.kind !== 'string' || !p.kind) fail('each purpose names its kind (first-n, conversions-only, ordinary, or another)');
+  if (p.condition != null && typeof p.condition !== 'string') fail('a purpose\'s condition is its ending condition in words');
   const focus = {};
   const f = p.focus && typeof p.focus === 'object' && !Array.isArray(p.focus) ? p.focus : {};
   const n = p.n ?? f.n;
@@ -55,7 +47,7 @@ export function purposeRow(p) {
   if (modules != null) focus.modules = [].concat(modules).map(String);
   const work = p.work ?? f.work;
   if (work != null) focus.work = [].concat(work).map(String);
-  return { kind: p.kind, focus: Object.keys(focus).length ? focus : null, notices: !(p.notices === 'none' || p.notices === false) };
+  return { name: p.name, kind: p.kind, focus: Object.keys(focus).length ? focus : null, condition: p.condition ?? null, notices: !(p.notices === 'none' || p.notices === false) };
 }
 
 /**
@@ -71,11 +63,11 @@ export function planSetCmd(ctx, a) {
   if (!list) fail('the plan is a JSON array of purposes, or an object with a "purposes" array');
   if (raw && !Array.isArray(raw) && raw.current != null && raw.current !== 0) fail('the store makes the first purpose current; set the list from the purpose that is to be current');
   const purposes = list.map(purposeRow);
-  const dropped = list.some((p) => p && (p.name != null || p.condition != null || typeof p.focus === 'string'));
+  const dropped = list.some((p) => p && typeof p.focus === 'string');
   recordUnrecorded(ctx);
   const got = storeFor(ctx).post('/purposes', { purposes });
   ctx.log(got.already ? 'the store holds this list of purposes already' : `set ${purposes.length} purpose(s); current: ${describePurpose(got.current)}`);
-  if (dropped) ctx.log('not kept: each purpose\'s name, condition and focus words (the store keeps its kind, focus and whether it sends notices)');
+  if (dropped) ctx.log('not kept: a purpose\'s focus given in words (the store keeps its name, kind, focus as { work, n, modules }, condition and whether it sends notices)');
   printTold(ctx, got);
   return 0;
 }
@@ -105,22 +97,8 @@ export function planAdvanceCmd(ctx, a = {}) {
   return 0;
 }
 
-/** charter: the current purpose, which is what the charter was (the store keeps no charter apart from it). */
-export function charterCmd(ctx) {
-  const s = storeFor(ctx).get('/settings');
-  ctx.log(JSON.stringify(s.current, null, 2));
-  return 0;
-}
-/** charter set: no home. The design keeps the purposes (`plan set`); no charter is stored apart from them. */
-export function charterSetCmd() {
-  return fail('the store keeps no charter apart from the purposes (the design of 14 December, section 2): set the purposes with plan set --from <file>; the current one is what the charter was');
-}
-
 // ---- the round and its scope (the design, section 2 `round`, `requirements`) ----
 
-const holdsOf = (scope, tranche) => (scope && Array.isArray(scope.holds) && (!tranche || scope.tranche === tranche)
-  ? new Set(scope.holds.map((x) => String(x).trim().replace(/\s+/g, ' '))) : null);
-const inScope = (holds, module, r) => !holds || holds.has(module) || holds.has(`${module} ${r}`);
 
 /**
  * The unmet in-scope requirement rows, read from the requirements files in the tool's own checkout at the shared tip (the
@@ -130,7 +108,7 @@ const inScope = (holds, module, r) => !holds || holds.has(module) || holds.has(`
 export function scopeRequirements(ctx, scope, tranche) {
   const cfg = needConfig(ctx.root);
   git(['fetch', '-q', 'origin', `refs/heads/${cfg.tranche_branch}`], { cwd: ctx.root });
-  const holds = holdsOf(scope, tranche);
+  const holds = scopeHolds(scope, tranche);
   const out = [];
   for (const m of loadModules(ctx.root, cfg, 'FETCH_HEAD')) {
     for (const number of notYetMet(readAt(ctx.root, requirementsFile(cfg, m.name), 'FETCH_HEAD'))) {
@@ -150,7 +128,7 @@ export function scopeWidenCmd(ctx, a) {
   if (!named.length) fail('say --modules <module>[,<module> R<n>]: what the scope now takes in');
   const st = storeFor(ctx);
   const s = st.get('/settings');
-  const holds = holdsOf(s.round.scope, s.round.tranche);
+  const holds = scopeHolds(s.round.scope, s.round.tranche);
   if (!holds) { ctx.log('no scope is recorded for this tranche: every requirement is in it already'); return 0; }
   const scope = { tranche: s.round.tranche, holds: [...new Set([...holds, ...named])] };
   const requirements = scopeRequirements(ctx, scope, s.round.tranche);
@@ -161,39 +139,28 @@ export function scopeWidenCmd(ctx, a) {
 }
 
 /**
- * round open [--tranche <name>]: ARCH opens the next round (or a new tranche's first). Where the owner's scheduled stop at the
- * end of the round stands, the tool sets his stop with its words and clears the scheduled stop instead (process/decisions/
- * round-stop.md); a new tranche is a fresh act and does not fire it. Writes the round row (POST /round).
+ * round open [--tranche <name>]: ARCH opens the next round of the tranche, or, with --tranche, a new tranche's first round
+ * (tranche.mjs trancheOpen: refused while the stop stands; the round row, the scope's end, and the pull request of main into
+ * the tranche branch where main holds more). The next round: where the owner's scheduled stop at the end of the round stands,
+ * the tool sets his stop with its words and clears the scheduled stop instead (process/decisions/round-stop.md); otherwise it
+ * writes the round row (POST /round).
  */
 export function roundOpenCmd(ctx, a = {}) {
+  if (a.tranche !== undefined) return trancheOpen(ctx, a);
   const st = storeFor(ctx);
   const s = st.get('/settings');
-  const fresh = typeof a.tranche === 'string' && a.tranche ? a.tranche : null;
-  const tranche = fresh || s.round.tranche;
-  if (!tranche) fail('no tranche: name it with --tranche <name> to open the first round');
-  if (!fresh && s.scheduled?.at === 'round') {
+  const tranche = s.round.tranche;
+  if (!tranche) fail('no tranche: name it with --tranche <name> to open its first round');
+  if (s.scheduled?.at === 'round') {
     st.post('/stop', { stopped: true, words: s.scheduled.words || `stop at the end of round ${s.round.number}` });
     st.post('/stop/scheduled', { at: null });
     ctx.log(`the owner's scheduled stop at the end of round ${s.round.number} has come; development is stopped (lift the stop to open the next round)`);
     return 0;
   }
-  const number = fresh ? 1 : (Number.isInteger(s.round.number) ? s.round.number + 1 : 1);
-  st.post('/round', { tranche, number, walks: fresh ? [] : s.round.walks });
+  const number = Number.isInteger(s.round.number) ? s.round.number + 1 : 1;
+  st.post('/round', { tranche, number, walks: s.round.walks });
   ctx.log(`opened ${tranche} round ${number}`);
   return 0;
-}
-
-// ---- walks: the round's walks in the store (the design, sections 2 and 5) ----
-
-/** The round's walks, from the store: [{ name, clean }]. */
-export const roundWalks = (ctx) => storeFor(ctx).get('/settings').round.walks;
-
-/** A walk recorded in the round (POST /round): `name` its kind or name, `clean` whether it is without flaws. */
-export function setWalk(ctx, name, clean) {
-  const st = storeFor(ctx);
-  const r = st.get('/settings').round;
-  const walks = [...r.walks.filter((w) => w.name !== name), { name, clean: !!clean }];
-  return st.post('/round', { tranche: r.tranche, number: r.number, walks });
 }
 
 // ---- flaws, the design question, conversion reports (the design, section 2; requirement 7) ----
@@ -231,11 +198,6 @@ export function reportTakeCmd(ctx, module) {
   const got = st.post('/report/take', { module });
   ctx.log(got.text == null ? `no conversion report of ${module} waits (taken already, or none written)` : got.text);
   return 0;
-}
-
-/** words: no home. The store keeps no list of the owner's words; they are in the decision record (the design, section 6). */
-export function wordsCmd() {
-  return fail("the store keeps no list of the owner's words (the design of 14 December, section 6: those are in the decision record); record his words there");
 }
 
 // ---- sessions (the design, section 2 `sessions`; requirements 8, 41, 43) ----
@@ -346,15 +308,12 @@ export const commands = {
   plan: (ctx) => planCmd(ctx),
   'plan set': (ctx, a) => planSetCmd(ctx, a),
   'plan advance': (ctx, a) => planAdvanceCmd(ctx, a),
-  charter: (ctx) => charterCmd(ctx),
-  'charter set': () => charterSetCmd(),
   'scope widen': (ctx, a) => scopeWidenCmd(ctx, a),
   'round open': (ctx, a) => roundOpenCmd(ctx, a),
   flaw: (ctx, a) => flawCmd(ctx, a),
   'flaw aside': (ctx, a) => flawAsideCmd(ctx, a._[0]),
   'question settle': (ctx, a) => questionSettleCmd(ctx, a._[0]),
   'report take': (ctx, a) => reportTakeCmd(ctx, a._[0]),
-  words: () => wordsCmd(),
   sessions: (ctx, a) => sessionsCmd(ctx, a),
   slots: (ctx, a) => slotsCmd(ctx, a),
   pool: (ctx, a) => poolCmd(ctx, a),
