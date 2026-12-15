@@ -1,0 +1,24 @@
+# Approved changes to Process4
+
+This file holds the owner's decision on each change to Process4, one line for each change. A line reaches this file only
+by an edit the owner approves in Claude Code's own dialog. Nothing but a line of the form below counts as his decision.
+
+## The form of a line
+
+One line, six fields separated by " | ", in this order, with nothing else on the line:
+
+    <date> | pull request <number> | approved: <yes or no> | full path: <yes or no> | audit: <yes or no> | version: <what is approved>
+
+- date: the day he approved it, written YYYY-MM-DD.
+- pull request: the number of the change's pull request in this repository.
+- approved: yes or no.
+- full path: yes where a design was put to him and then built; no otherwise.
+- audit: yes where the final audit must stand before the change is merged; no otherwise.
+- version: what exactly is approved. With audit yes: the word "note", the path of the note put to him (a file in the
+  pull request) and its 40-character git blob, so the line holds only while that file is exactly what he approved.
+  With audit no: the word "commit" and the 40-character head commit, so nothing can be added after his approval
+  without a new line.
+
+Where two lines name one pull request, the later one rules.
+
+## The lines
