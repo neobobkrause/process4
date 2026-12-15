@@ -1,7 +1,7 @@
 # The audit worker's brief
 
 PROCESS starts a fresh worker with this brief where the owner chose the audit for a process change, before his line
-(`process/lanes/gate/design.md`, section 6). It gives the worker only these, and nothing else:
+(design part 6, section 9). It gives the worker only these, and nothing else:
 
 - the eight rules, from their home (design part 6, section 7);
 - what the owner agreed to informally: the description of the change in plain words, as last corrected;

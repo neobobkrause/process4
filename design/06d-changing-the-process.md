@@ -23,7 +23,7 @@ What follows from them:
 
 ## 9. The sequence of a process change
 
-- A possible change begins as an informal conversation between the owner and PROCESS. He may be wrong that it is needed. Nothing said there is a decision, and the change can be dropped. How heavy to make it is something he also says informally; it needs no "Decision:" mark.
+- A possible change begins as an informal conversation between the owner and PROCESS that helps him understand it. He may be wrong that it is needed. Nothing said there is a decision, and the change can be dropped. How heavy to make it is something he also says informally; it needs no "Decision:" mark.
 - Once a change is worth pursuing, it follows this sequence:
   1. PROCESS clearly describes the change as it understands it at that point. That is how the process starts.
   2. He agrees informally to the description, or corrects it.
@@ -32,5 +32,5 @@ What follows from them:
   5. PROCESS clearly describes the final plan once more.
   6. When he agrees, PROCESS adds the proposed line to `process/approved-changes.md`, and Claude Code's dialog shows that edit to him.
   7. If he allows it, the gate judges that final change and PROCESS merges it.
-- The one decision is his line; everything before it is conversation. The line names the exact final commit, so nothing can change after it without a new line. It enters the file in no other way than as an edit he allows in that dialog.
+- The one decision is his line; everything before it is conversation in PROCESS's session, with no entry on his standing page. The line names the exact final commit, so nothing can change after it without a new line.
 - A departure the audit finds is closed only by removing it from the change. Where it is something he wants, the description is corrected, and it is then no departure.

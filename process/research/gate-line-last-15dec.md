@@ -45,6 +45,9 @@ Then, on what the change keeps: "The gate remains the only way for a process cha
 developed using a process that I choose, and the change is exactly what I've agreed to and usually been audited. All
 the flexibility and safeguards are preserved."
 
+On the second round's result, with section 9 shown to him in full and the sentence that the informal steps are
+conversation in PROCESS's session proposed: "Yes, section 9 reads right".
+
 ## The change, as it now stands
 
 Before anything formal, a possible change begins as an informal conversation. He may be wrong that it is needed; nothing
@@ -81,8 +84,8 @@ The sequence is stated once, in a new section of the design (part 6, section 9);
 ## Every file this pull request changes
 
 - `design/06d-changing-the-process.md`: a new section, "9. The sequence of a process change" (the informal start, the
-  seven steps, the one decision, the line naming the final commit and reaching the file only by the edit he allows in
-  the dialog, how a departure is closed). In section 7, two sentences change: rule 7's "his line decides whether" becomes
+  seven steps, the one decision, the line naming the final commit, that everything before the line is conversation in PROCESS's session with no
+  entry on his standing page, how a departure is closed). In section 7, two sentences change: rule 7's "his line decides whether" becomes
   "he chooses whether"; the sentence on when his line comes is replaced by a pointer, "It comes last, in the sequence of
   section 9." Section 7 shrinks. The length header is rewritten by the tool.
 - `design/00-index.md`: in section 4's table, the row for `06d` lists sections 7 and 9, its subject "Changes; their
@@ -110,6 +113,12 @@ No governed home grows; the new section is a new home, which the discipline gate
 - The opening section of `process/approved-changes.md`, which defines the form of a line, must say the new form. That
   file is changed only by an edit he approves in the dialog, in a pull request of its own, after this one merges.
 - The decision record's entry, which PROCESS writes.
+- His approvals (`CLAUDE.md`), which only he merges. They forbid changing the design, the build texts or the starting
+  texts "except to carry out a change I chose by my marked decision at PROCESS", and let PROCESS create the file of
+  approved changes and add a line to it but not correct its opening section. Section 9 has no marked decision before
+  the line, so until his approvals say otherwise a later change still needs his marked word before its files are
+  touched. The wording is drafted for him separately; this change itself has his marked word ("Decision: not full
+  path, but audit").
 
 ## What does not change
 
