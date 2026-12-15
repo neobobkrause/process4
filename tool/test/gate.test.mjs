@@ -19,16 +19,14 @@ const line = (over = {}) => {
 
 test('parseLine reads each field of a well-formed line, and nothing of any other shape', () => {
   assert.deepEqual(parseLine(line()), { date: '2026-12-14', pr: 7, approved: 'yes', fullPath: 'no', audit: 'no', commit: H });
-  assert.deepEqual(parseLine(line({ approved: 'no', full: 'yes', audit: 'yes', version: `note process/lanes/x/note.md ${C}` })),
-    { date: '2026-12-14', pr: 7, approved: 'no', fullPath: 'yes', audit: 'yes', note: 'process/lanes/x/note.md', blob: C });
+  assert.deepEqual(parseLine(line({ approved: 'no', full: 'yes', audit: 'yes', version: `commit ${C}` })),
+    { date: '2026-12-14', pr: 7, approved: 'no', fullPath: 'yes', audit: 'yes', commit: C });
   for (const bad of [
     line({ date: '2026-13-01' }), line({ date: '2026-02-30' }), line({ date: '14 Dec 2026' }),
     line({ pr: 0 }), line({ pr: '07' }), line({ pr: 'x' }),
     line({ approved: 'Yes' }), line({ approved: 'maybe' }), line({ full: '' }), line({ audit: 'y' }),
     line({ version: `commit ${H.slice(1)}` }), line({ version: `commit ${'A'.repeat(40)}` }), line({ version: H }),
-    line({ audit: 'yes' }), // the audit runs, so the version is the note
-    line({ version: `note n.md ${C}` }), // no audit, so the version is the commit
-    line({ audit: 'yes', version: `note ${C}` }), line({ audit: 'yes', version: `note a b ${C}` }),
+    line({ version: `note n.md ${C}` }), line({ audit: 'yes', version: `note process/lanes/x/note.md ${C}` }), // a note is not a version
     `${line()} `, ` ${line()}`, `${line()} | extra`, line().replace(/ \| /g, '|'), `- ${line()}`, `${line()}\r`, '',
   ]) assert.equal(parseLine(bad), null, bad);
 });
@@ -85,14 +83,10 @@ test('gate verdict reads its own paths: a file moved out of a process root, and 
   assert.equal(gateVerdict(root, { base: quoted, head: commit(root, { 'process/research/ü.md': 'x' }), pr: 7, approvals: '', ...q }), 0);
 });
 
-test('gate verdict with the audit: the note must be the approved blob at the head, and the record for the head with no open departure', () => {
-  const root = makeRepo({ 'README.md': 'x' });
-  const base = git(['rev-parse', 'HEAD'], { cwd: root });
-  const head = commit(root, { 'tool/lib/x.mjs': 'x', 'process/lanes/x/note.md': 'what he approved\n' });
-  const blob = git(['rev-parse', `${head}:process/lanes/x/note.md`], { cwd: root });
-  const yes = line({ audit: 'yes', version: `note process/lanes/x/note.md ${blob}` });
-  const rec = (over = {}) => ({ commit: head, departures: [{ text: 'an earlier one, removed', open: false }], written: '2026-12-14T10:00Z', ...over });
-  const v = (approvals, record) => gateVerdict(root, { base, head, pr: 7, approvals, record, ...q });
+test('gate verdict with the audit: the head must be the line\'s commit, and the record for the head with no open departure', () => {
+  const yes = line({ audit: 'yes' });
+  const rec = (over = {}) => ({ commit: H, departures: [{ text: 'an earlier one, removed', open: false }], written: '2026-12-14T10:00Z', ...over });
+  const v = (approvals, record) => gateVerdict(null, { head: H, pr: 7, approvals, record, paths: ['tool/p4.mjs'], ...q });
   assert.equal(v(yes, rec()), 0);
   assert.equal(v(yes, rec({ departures: [] })), 0);
   assert.throws(() => v(yes, null), /calls for the audit, and pull request 7 has no audit record/);
@@ -100,13 +94,9 @@ test('gate verdict with the audit: the note must be the approved blob at the hea
   assert.throws(() => v(yes, rec({ departures: [{ text: 'd', open: true }] })), /has an open departure/);
   assert.throws(() => v(yes, rec({ departures: [{ text: 'd' }] })), /has an open departure/);
   assert.throws(() => v(yes, rec({ departures: undefined })), /has an open departure/);
-  assert.throws(() => v(line({ audit: 'yes', version: `note process/lanes/x/note.md ${C}` }), rec()), /note\.md at the head is .*, not the version cccccccccc/);
-  assert.throws(() => v(line({ audit: 'yes', version: `note process/lanes/x/gone.md ${blob}` }), rec()), /gone\.md at the head is absent/);
-  // the note changed after his approval: the line no longer holds
-  const head2 = commit(root, { 'process/lanes/x/note.md': 'more than he approved\n' });
-  assert.throws(() => gateVerdict(root, { base, head: head2, pr: 7, approvals: yes, record: rec({ commit: head2 }), ...q }), /not the version/);
+  assert.throws(() => v(line({ audit: 'yes', version: `commit ${C}` }), rec()), /approves the commit cccccccccc, not the head aaaaaaaaaa/);
   // where the audit is "no", the record is not read
-  assert.equal(v(line({ version: `commit ${head}` }), null), 0);
+  assert.equal(v(line(), null), 0);
 });
 
 test('audit record writes one marked record on the pull request, rewritten in place, naming the commit audited', () => {
