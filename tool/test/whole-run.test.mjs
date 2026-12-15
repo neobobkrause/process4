@@ -147,7 +147,7 @@ test('ROOT (starting_texts/root.md): state write --create, the roles, wakes and 
   ok(root('state', 'write', '--create'), /the store needs no making/);
   ok(root('state', 'write', 'roles', '--from', fileOf({ root: 'session_root', watcher: 'session_watch', arch: 'session_arch', coordinator: 'session_coord', process: 'none' })), /wrote roles to the store/);
   ok(root('state', 'write', 'wakes', '--from', fileOf({ root: '2026-11-20T10:00Z' })), /wrote wakes to the store/);
-  ok(root('state', 'write', 'handover-root', '--from', `${JSON.stringify({ role: 'root', session: 'session_root', generation: 1, written: '2026-11-20T10:00Z' })}\nstarted the watcher, ARCH and the coordinator`), /wrote handover-root to the store/);
+  ok(root('state', 'write', 'handover-root', '--from', fileOf(`${JSON.stringify({ role: 'root', session: 'session_root', generation: 1, written: '2026-11-20T10:00Z' })}\nstarted the watcher, ARCH and the coordinator`)), /wrote handover-root to the store/);
   const read = ok(root('state', 'read'), /== roles\n[\s\S]*"arch": "session_arch"/);
   assert.match(read, /== stop\n/);
   assert.match(read, /== handover-root\n[\s\S]*started the watcher/);
@@ -178,6 +178,7 @@ test('The coordinator (starting_texts/coordinator.md): its own record\'s pull re
   const html = ok(coordinator('dashboard', '--html'));
   assert.match(html, /<html|<!DOCTYPE html>/i);
   ok(coordinator('statuses'), /"open_jobs": 0/);
+  ok(coordinator('state', 'read', 'handover-coordinator', 'roles', 'stop', 'standing-notes'), /== stop\n[\s\S]*== standing-notes/);
   ok(coordinator('ask', 'ahead'), /the plan, in module order:/);
   throughout();
 });
@@ -525,6 +526,7 @@ test('R23, R24: dates\' narrowing, merged, tells each module that uses parseDay 
 test('R25 (a working job): its notice row is there; its p4 test covers it, and the pass deletes exactly that row', () => {
   const o = jobs.orders;
   assert.match(ok(o.p4('results', '--branch', o.branch)), /waiting: notice of dates parseDay, at merge \d+: cannot stand in/);
+  ok(arch('results', String(o.number)), /waiting: notice of dates parseDay/);
   ok(o.p4('related', String(o.number)), new RegExp(`related tests of orders for pull request ${o.number}: [\\s\\S]*test/orders/`));
   // the narrowing breaks orders' use (its check finds the disagreement): the job changes orders to accept what parseDay accepts
   o.commit({ 'src/orders/index.mjs': ORDERS('@param {"2026-01-01"} t') }, 'orders: orderYear accepts what parseDay accepts');
@@ -895,6 +897,7 @@ test('R45: the roles\' short answers (ask why, depends, happened, told) are calc
   ok(arch('owed'), /nothing owed/);
 });
 
+let archMeaning;
 test('R25: a told job with nothing to change records that, naming the rows up to the count it read; they are deleted with no test', () => {
   ok(arch('flaw', '--module', 'report', '--words', 'walk: the report title is wrong'), /recorded flaw 4 of report/);
   // legacy (place 6) merged in round 4: every module is frozen until round 5
@@ -907,6 +910,8 @@ test('R25: a told job with nothing to change records that, naming the rows up to
   jobs.invoice.commit({ 'src/invoice/day.mjs': "import { parseDay } from '../dates/index.mjs';\n/** @param {\"2026-01-01\"} t @returns {number} */\nexport function invoiceDay(t) { return parseDay(t).day; }\n" }, 'invoice: the day');
   ok(jobs.invoice.p4('push'), /sent invoice's rows that differ/);
   const a = archWork('work/parse-first-day', { 'src/dates/index.mjs': NARROWED }, 'dates: parseDay takes the first day only, again');
+  // arch.md rule 3: "declare your own with push --meaning" (ARCH's own pull request, its mechanical edit)
+  archMeaning = a.p4('push', '--meaning', 'parseDay', 'any day; the first day only');
   ok(a.p4('test', String(a.number)));
   ok(a.p4('ready', String(a.number)));
   const out = ok(arch('merge', String(a.number)), /other: merge (\d+)/);
@@ -994,6 +999,10 @@ test('R25, job.md rule 6: close --nothing-to-change closes a told job unmerged, 
   assert.ok(notices('invoice').some((n) => n.provider === 'orders' && n.item === 'orderYear'));
   assert.equal(flaws().find((f) => f.id === fo).state, 'fixed');
   throughout();
+});
+
+test('arch.md rule 3 ("declare your own with push --meaning"): ARCH\'s push of its own pull request records the change of meaning it declares', () => {
+  assert.equal(archMeaning.code, 0, archMeaning.out);
 });
 
 let flawsAtDrop;
