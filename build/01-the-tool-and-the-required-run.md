@@ -97,7 +97,7 @@ The order is build text 4's (`04-the-trial.md`, section 3), which rules. What ea
 1. The fetch line; `branch`, `push`, `open`, `ready`, `results`, `merge`, `test`; `state read`, and `state write` with `--create`; the workflow and `run verdict`, with scope steps 1, 2, 3 and 6.
 2. No command: the standing roles' texts, and the trials of the shared state.
 3. The store; `next-job`, `round open`, `failed-runs`, `close`.
-4. `listing`, `uses`, the rows at `push` and `merge`, `check-next`, `check`; then scope step 5 and `related`.
+4. `listing`, `uses`, the rows, `check-next`, `check`; then scope step 5 and `related`.
 5. The walk commands.
 6. Scope step 7; `drop` and scope step 4; `release prepare`, `release publish`.
 

@@ -9,14 +9,13 @@ import { join } from 'node:path';
 import { fetchLine } from '../config.mjs';
 import { readBranch } from '../mergeread.mjs';
 import { JOB, decideScope } from '../scope.mjs';
-import { roleFor, take } from '../pace.mjs';
+import { BOT, pushPace } from '../branch.mjs';
 import { Fail, fail, git } from '../util.mjs';
 import { digest } from '../../../service/src/store/rows.mjs';
 import { entryDigest } from '../../../service/src/store/uses.mjs';
 
 export { JOB };
-/** A working branch a session pushes: a job's, work/ or drop/. */
-export const WORKING = /^(job\/[a-z0-9-]+[./]\d+|work\/[A-Za-z0-9._/-]+|drop\/[A-Za-z0-9._-]+)$/;
+export { WORKING, bringToolCommitsIn, paceFor, pushPace, roleOf, warnUncommitted } from '../branch.mjs';
 export const short = (sha) => String(sha ?? '').slice(0, 10);
 export const moduleOfBranch = (ref) => String(ref ?? '').match(JOB)?.[1] ?? null;
 
@@ -24,12 +23,6 @@ export const moduleOfBranch = (ref) => String(ref ?? '').match(JOB)?.[1] ?? null
 export function jobRow(st, pr) {
   try { return st.get('/job', { pr: String(pr) }); } catch (e) { if (e instanceof Fail && e.status === 404) return null; throw e; }
 }
-
-// ---- pacing (pace.mjs, requirement 38), as today's commands take it ----
-
-export const roleOf = (ctx) => ctx.role ?? roleFor(ctx.root);
-export const paceFor = (ctx, kind) => take({ kind, role: roleOf(ctx), slug: ctx.slug, file: ctx.paceFile, nowMs: ctx.nowMs, wait: ctx.wait });
-export const pushPace = (ctx) => paceFor(ctx, 'push');
 
 // ---- the pull request a command names ----
 
@@ -203,37 +196,6 @@ export function noticeLine(r) {
 }
 export const isWholeRow = (r) => r.provider === '' && r.item === '' && r.part === '';
 export const rowKey = ({ provider, item, part, count }) => ({ provider, item, part, count });
-
-// ---- the tool's own commits on a branch, and what a push left behind (today's commands.mjs) ----
-
-const TOOL_COMMIT = /^(Start (job|work|drop)\/\S+|Merge \S+ into \S+ at a restart \(bring it onto the current version\))$/;
-const BOT = { GIT_AUTHOR_NAME: 'Claude', GIT_AUTHOR_EMAIL: 'noreply@anthropic.com', GIT_COMMITTER_NAME: 'Claude', GIT_COMMITTER_EMAIL: 'noreply@anthropic.com' };
-
-/** The tool's own commits on the remote branch that the checkout lacks are brought in before a push (commands.mjs). */
-export function bringToolCommitsIn(ctx, name) {
-  const cwd = ctx.root;
-  if (git(['fetch', '-q', 'origin', `refs/heads/${name}`], { cwd, allowFail: true }).code !== 0) return;
-  const there = git(['rev-parse', 'FETCH_HEAD'], { cwd });
-  if (holds(ctx, there, 'HEAD')) return;
-  const subjects = git(['rev-list', '--first-parent', `HEAD..${there}`], { cwd }).split('\n').filter(Boolean)
-    .map((c) => git(['log', '-1', '--format=%s', c], { cwd }));
-  const startAt = subjects.indexOf(`Start ${name}`);
-  const lacked = startAt < 0 ? subjects : subjects.slice(0, startAt + 1);
-  if (!lacked.every((m) => TOOL_COMMIT.test(m))) return;
-  if (git(['merge', '-q', '--no-edit', there], { cwd, env: { ...process.env, ...BOT }, allowFail: true }).code !== 0) {
-    git(['merge', '--abort'], { cwd, allowFail: true });
-    fail(`${name} on GitHub has the tool's commit ${short(there)} that this checkout lacks, and it would not merge in here; commit or put aside your changes, merge origin/${name}, and push again`);
-  }
-  ctx.log(`brought in the tool's commit(s) on ${name} that this checkout lacked (${short(there)})`);
-}
-
-/** A print after a push: tracked files with changes the push did not carry (commands.mjs warnUncommitted). */
-export function warnUncommitted(ctx) {
-  const dirty = git(['status', '--porcelain', '--untracked-files=no'], { cwd: ctx.root }).split('\n').filter(Boolean);
-  if (!dirty.length) return;
-  ctx.log(`warning: ${dirty.length} tracked file(s) have uncommitted changes that this push did NOT carry (the tool pushes only committed work). If they are your work, commit them with git and push again; never commit built files (rule 10):`);
-  for (const line of dirty) ctx.log(`  ${line}`);
-}
 
 /**
  * At a restart (a version move), a job's branch takes in its base's newest commit where the base names another process

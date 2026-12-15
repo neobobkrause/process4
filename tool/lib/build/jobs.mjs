@@ -8,6 +8,7 @@ import { ORDER, Fail, fail, git } from '../util.mjs';
 import { loadTree } from '../notice/model.mjs';
 import { usesOf, writeOut } from '../mergeread.mjs';
 import { storeFor } from '../store.mjs';
+import { pushHead } from '../branch.mjs';
 import { askRun, writeVerdict } from './verdict.mjs';
 import { testCmd, testArgs } from './jobtest.mjs';
 import {
@@ -245,15 +246,7 @@ export function push(ctx, a) {
   if (words.extra > 0) fail('a word is given that no flag takes; say each line with its flag');
   const module = moduleOfBranch(name);
   const flags = by || a.unblocked !== undefined || items.length || sames.length || nothing !== undefined;
-  bringToolCommitsIn(ctx, name);
-  pushPace(ctx);
-  const send = () => git(['push', '-q', 'origin', `HEAD:refs/heads/${name}`], { cwd: ctx.root, allowFail: true });
-  let r = send();
-  if (r.code !== 0 && /non-fast-forward|fetch first|\[rejected\]/.test(r.stderr)) { bringToolCommitsIn(ctx, name); pushPace(ctx); r = send(); }
-  if (r.code !== 0) fail(`git push failed: ${r.stderr.trim()}`);
-  const head = git(['rev-parse', 'HEAD'], { cwd: ctx.root });
-  ctx.log(`pushed ${head} to ${name}`);
-  warnUncommitted(ctx);
+  const head = pushHead(ctx, name);
   if (!module) {
     if (flags) fail(`${name} is not a job's branch: only a job records a block, a meaning or an answer`);
     return 0;
