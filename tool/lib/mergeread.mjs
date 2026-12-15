@@ -43,7 +43,7 @@ export function writeOut(root, sha, base) {
  * How many processes read n modules (civicsmith ARCH #28): one for up to 15 modules; otherwise one for each 8 modules, up to
  * four, as the machine's cores and free memory (2 GB a reader) allow.
  */
-export const readersFor = (n) => Math.max(1, Math.min(4, Math.floor(n / 8), availableParallelism(), Math.floor(freemem() / 2 ** 31)));
+const readersFor = (n) => Math.max(1, Math.min(4, Math.floor(n / 8), availableParallelism(), Math.floor(freemem() / 2 ** 31)));
 
 /**
  * A module's uses as the reader reads them from the code (notice/refs.mjs readReferences, without the `written` stamp and

@@ -79,7 +79,7 @@ export const statusesCmd = (ctx) => json(ctx, storeFor(ctx).get('/statuses'));
 
 // ---- ask: short, already-reasoned answers (requirement 45) ----
 
-export const ASK_MAX = 8000;
+const ASK_MAX = 8000;
 const bytes = (t) => Buffer.byteLength(t, 'utf8');
 /** Fits the lines into max bytes: the last lines go first, and the cut is marked. */
 function fit(lines, max) {
@@ -194,10 +194,14 @@ function askWhy(st, module) {
   if (!h.why.converted) lines.push('  not converted');
   if (h.why.requirements.length) lines.push(`  unmet requirements in scope: ${h.why.requirements.join(', ')}`);
   const r = h.state === 'finished for the round' ? st.get('/settings').round : null;
+  let told = false;
   for (const f of h.why.flaws) {
     const now = r && f.handed_in && f.handed_in.tranche === r.tranche && f.handed_in.number === r.number;
+    told ||= now;
     lines.push(`  open flaw ${f.id}: ${f.words}${now ? `; handed back in this round, so ${module} is ${FINISHED}` : ''}`);
   }
+  // the flaw handed back may since have been set aside or placed on another module: the module is finished all the same
+  if (r && !told) lines.push(`  a flaw of it was handed back in this round, so ${module} is ${FINISHED}`);
   for (const n of h.why.notices) lines.push(`  told of ${rowWords(n)} by ${n.merge ? `merge ${n.merge.count} (${n.merge.kind}${n.merge.module ? ` ${n.merge.module}` : ''})` : `merge count ${n.count}`}${n.failed ? ', its check failed' : ''}: ${n.what}`);
   if (lines.length === 1) lines.push('  nothing brings it back');
   return lines;

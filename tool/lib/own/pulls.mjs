@@ -10,7 +10,7 @@ const CANCELLED = ['cancelled', 'skipped'];
 const short = (sha) => String(sha ?? '').slice(0, 10);
 
 /** The required check's runs on a head commit, newest first (GitHub's record of workflow runs). */
-export function requiredRuns(ctx, head) {
+function requiredRuns(ctx, head) {
   const required = requiredCheck(ctx.root);
   return (ctx.gh.runsForHead(ctx.slug, head) || []).filter((r) => r.name === required)
     .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)) || (y.id - x.id));

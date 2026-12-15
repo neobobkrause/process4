@@ -13,7 +13,7 @@ import { askRun, writeVerdict } from './verdict.mjs';
 import { relatedCmd, testCmd, testArgs } from './jobtest.mjs';
 import {
   JOB, WORKING, advanceOntoBase, blockWords, isWholeRow, jobRow, jobText, moduleOfBranch, noticeLine,
-  covers, ownScope, paceFor, prNamed, pushRows, roleOf, rowKey, short, tipOf, versionOnly,
+  covers, filledAt, ownScope, paceFor, prNamed, pushRows, roleOf, rowKey, short, tipOf, versionOnly,
 } from './jobcommon.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -388,8 +388,10 @@ export function ready(ctx, n) {
       ctx.log(`no run needed: ${own.why}`);
       writeVerdict(ctx, n, { commit: head, result: r.result });
     } else ctx.log(`${job.run.result === 'none' ? 'no tests needed' : 'pass'} recorded at ${short(head)}`);
+    // a ready pull request: GitHub is asked for a run, also where the pass or none at the head stands (a failing check left
+    // at this head needs no new commit)
     if (pr.draft !== false) ctx.gh.markReady(ctx.slug, n);
-    else if (!stands) askRun(ctx, n);
+    else askRun(ctx, n);
     const r = st.post('/ready', { pr: String(n), ready: true });
     ctx.log(r.already ? `pull request ${n} is ready already` : `pull request ${n} is ready; GitHub's module-tests reads its verdict`);
     if (job.kind === 'conversion' && !r.already) conversionReport(ctx, st, pr, module);
@@ -414,6 +416,8 @@ export function ready(ctx, n) {
  */
 function readyOther(ctx, n, pr, own) {
   const st = storeFor(ctx);
+  // the store keeps no run before the fill
+  filledAt(st);
   const head = pr.head.sha;
   const failSaid = `not marked ready: the store's run of pull request ${n} at the head ${short(head)} is a fail; make the change, commit, and run p4 test ${n} again`;
   const run = st.get('/pr-run', { pr: String(n) }).run;
@@ -427,9 +431,10 @@ function readyOther(ctx, n, pr, own) {
     if (r.result === 'fail') fail(failSaid);
     ctx.log(`no tests needed: ${own.why}`);
     writeVerdict(ctx, n, { commit: head, result: r.result });
-    if (pr.draft === false) askRun(ctx, n);
   } else ctx.log(`${at === 'none' ? 'no tests needed' : 'pass'} recorded at ${short(head)}`);
+  // a ready pull request: GitHub is asked for a run, also where the pass or none at the head stands
   if (pr.draft !== false) ctx.gh.markReady(ctx.slug, n);
+  else askRun(ctx, n);
   ctx.log(`pull request ${n} is ready`);
   return 0;
 }
@@ -459,9 +464,10 @@ export function results(ctx, n) {
 
 /**
  * close [<pr>] [--branch <b>] [--nothing-to-change "<why>"]: closes the job's pull request unmerged and records it (POST
- * /close). A pull request found closed outside the tool is recorded the same way (design section 3, end of "Merge"). In a
- * product, a pull request that is not a job's is recorded too: the store's last run of it goes (his "10. as recommended" of
- * 15 December 2026). With the
+ * /close). A pull request found closed outside the tool is recorded the same way (design section 3, end of "Merge"), and so
+ * is a job's pull request merged on GitHub into a base that is not the tranche's branch, whose merge is never recorded. A pull
+ * request that is not a job's is closed on GitHub alone: the store's last run of it stays until the tranche ends (his "C: build
+ * as you're now recommending" of 15 December 2026). With the
  * flag: first the job's answer that its notice rows need no change (POST /nothing, as push --notice-nothing); where the job
  * declared an item of its own changed with its provider's (push --meaning), the pull request is marked ready instead (ready,
  * with the verdict `none`), so its merge tells the declared item's users.
@@ -470,13 +476,25 @@ export function close(ctx, n, a = {}) {
   const why = a['nothing-to-change'];
   if (why !== undefined && (typeof why !== 'string' || !why.trim())) fail('say --nothing-to-change "<why>"');
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
-  if (pr.merged_at) fail(`pull request ${n} is merged: ARCH records it with p4 merge ${n}`);
   const module = moduleOfBranch(pr.head.ref);
-  const store = module || loadConfig(ctx.root) ? storeFor(ctx) : null;
+  // a job's pull request merged on GitHub into a base that is not the tranche's branch: its merge is never recorded; its job
+  // is recorded ended as one closed outside the tool (requirement 11: nothing is stranded)
+  const elsewhere = pr.merged_at && module && pr.base?.ref !== needConfig(ctx.root).tranche_branch;
+  if (pr.merged_at && !elsewhere) fail(`pull request ${n} is merged: ARCH records it with p4 merge ${n}`);
+  // a pull request that is not a job's: its close changes nothing in the store; its last run stays, so a reopen finds a fail
+  // still there (his "C: build as you're now recommending" of 15 December 2026), until the tranche ends
+  const store = module ? storeFor(ctx) : null;
+  if (elsewhere) {
+    const r = store.post('/close', { pr: String(n) });
+    ctx.log(r.already
+      ? `pull request ${n} was merged on GitHub into ${pr.base.ref}, and the store holds no open job of it`
+      : `pull request ${n} was merged on GitHub into ${pr.base.ref}, not the tranche's branch: the store records its job of ${module} ended, as a close (its row and branch rows go; each flaw it was handed goes back to ARCH); nothing is recorded as a merge, and no module is told of it`);
+    return 0;
+  }
   if (pr.state !== 'open') {
     if (!store) { ctx.log(`pull request ${n} is closed already`); return 0; }
     const r = store.post('/close', { pr: String(n) });
-    ctx.log(r.already ? `pull request ${n} is closed, and the store holds no open job${module ? '' : ' and no run'} of it` : `pull request ${n} was closed on GitHub; its close is recorded in the store`);
+    ctx.log(r.already ? `pull request ${n} is closed, and the store holds no open job of it` : `pull request ${n} was closed on GitHub; its close is recorded in the store`);
     return 0;
   }
   if (why !== undefined) {
@@ -493,7 +511,7 @@ export function close(ctx, n, a = {}) {
   ctx.log(`closed pull request ${n} unmerged`);
   if (store) {
     const r = store.post('/close', { pr: String(n) });
-    if (!r.already) ctx.log(module ? `its close is recorded in the store; each flaw it was handed goes back to ARCH` : `its close is recorded in the store: its last run is deleted`);
+    if (!r.already) ctx.log('its close is recorded in the store; each flaw it was handed goes back to ARCH');
   }
   return 0;
 }

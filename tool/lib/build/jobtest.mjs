@@ -16,7 +16,7 @@ import { storeFor } from '../store.mjs';
 import { ORDER, fail, git } from '../util.mjs';
 import { askRun, writeVerdict } from './verdict.mjs';
 import {
-  covers, describedCommit, holds, isWholeRow, jobRow, moduleOfBranch, noticeLine, onMerged, ownScope, pushPace, pushRows, rowKey, short,
+  covers, describedCommit, filledAt, holds, isWholeRow, jobRow, moduleOfBranch, noticeLine, onMerged, ownScope, pushPace, pushRows, rowKey, short,
 } from './jobcommon.mjs';
 import { relatedScope, takeIn, wholeOf } from './takein.mjs';
 
@@ -139,6 +139,8 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   const st = module || loadConfig(ctx.root) ? storeFor(ctx) : null;
   const job = module ? (jobRow(st, n) || fail(`the store holds no open job of pull request ${n}: the job has ended`)) : null;
   if (provider && !job) fail('--provider is for a job\'s run');
+  // a pull request that is not a job's, in a product: its run is kept in the store, which keeps none before the fill
+  if (!job && st) filledAt(st);
   // the module's notice rows as the store answered them in the same step that took the push with the shared commit taken in:
   // every row written up to that commit, at its count; the run covers these (design "Test")
   const { head, tip, notices } = takeInAndPush(ctx, pr, { st: job ? st : null, module });
@@ -147,11 +149,15 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   // run again over) or covered every notice row this run would cover. A notice that reached the module after a pass at the same
   // head (a pull request into main takes nothing in) makes a new run: "its earlier pass no longer counts" (requirement 25)
   const repeat = job?.run?.commit === head && (job.run.result === 'fail' || job.run.result === 'provider' || rows.every((r) => covers(job.run, r)));
-  // a pull request that is not a job's: its last run at this commit is a repeat; nothing runs and its verdict is not rewritten
+  // a pull request that is not a job's: its last run at this commit is a repeat; nothing runs and its verdict is not rewritten.
+  // After a pass or none, GitHub is asked for a run as after a pass (a ready pull request), so a failing check left at this
+  // head does not need a new commit
   const held = !job && st ? st.get('/pr-run', { pr: String(n) }).run : null;
   if (held?.commit === head) {
     ctx.log(`the store holds a run of pull request ${n} at ${short(head)} already: ${held.result}; nothing is run again and its verdict is not rewritten (commit a change to run anew)`);
-    return held.result === 'fail' ? 1 : 0;
+    if (held.result === 'fail') return 1;
+    askRun(ctx, n);
+    return 0;
   }
   if (repeat) {
     const r = job.run.result;

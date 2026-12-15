@@ -13,7 +13,7 @@
 // "In the order they happened": the shared branch's first-parent history between the commit the rows describe and the merge
 // (`git rev-list --first-parent --reverse <rows>..<merge>`). A merge made outside the tool, and a merge whose recording failed,
 // are on that history like any other, so the next `merge` records them in their place, before its own.
-import { loadConfig, loadModules, needConfig, ownerOf } from '../config.mjs';
+import { loadConfig, loadModules, needConfig, ownerOf, requirementsFile } from '../config.mjs';
 import { storeFor } from '../store.mjs';
 import { modulesChanged, readMerge } from '../mergeread.mjs';
 import { DROP } from '../scope.mjs';
@@ -176,22 +176,29 @@ export function recordTrancheMerge(ctx, st, cfg, pr, mergeSha) {
 
 const MERGE_RUN_WAIT = 600000;
 const MERGE_RUN_POLL = 30000;
-/** GitHub's answer that the required check has not ended: expected (not yet started) or in progress. */
-const RUNNING = /status check .* is (expected|in progress)/i;
+/** GitHub's answer that the required check's run is in progress (one that is expected, not yet started, is not waited on). */
+const RUNNING = /status check .* is in progress/i;
 
 /**
  * The store's refusals of a merge (GET /merge-check): the document's own, said plainly. Null where it may merge. The stop
- * holds everything of the build (his answer to point 7 of 15 December 2026, "7. as recommended": PROCESS's recommendation): a job's merge, and `kind` `tranche` (its
- * pull request into main), `drop` or `opening` (named as the recording names them: kindOfHead); and `code`, another pull
- * request whose changes touch a module's files (`touched`: those modules; his answer "22. as recommended" of 15 December
- * 2026: under the stop, also hold any pull request that changes a module's files); not another pull request. `touched()`
- * answers those modules; it is read only for a pull request that is none of the others, and only while the stop stands.
+ * holds everything of the build (his answer to point 7 of 15 December 2026, "7. as recommended": PROCESS's recommendation): a
+ * job's merge, and `kind` `tranche` (its pull request into main), `drop` or `opening` (named as the recording names them:
+ * kindOfHead); and `code`, another pull request whose changes touch a module's files (his answer "22. as recommended" of 15
+ * December 2026: under the stop, also hold any pull request that changes a module's files), the module list, or a module's
+ * requirements file (his answer "B: as recommended" of 15 December 2026: PROCESS's recommendation, that only a version move or
+ * a record of his words lands); not another pull request. `touched()` answers what it touches (modulesTouched); it is read
+ * only for a pull request that is none of the others, and only while the stop stands.
  */
-function refusal(st, n, kind = null, touched = () => []) {
+function refusal(st, n, kind = null, touched = () => ({ modules: [], list: false, requirements: [] })) {
   let c = st.get('/merge-check', { pr: n, ...(kind ? { kind } : {}) });
-  const code = !c.job && !kind && st.get('/settings').stop?.stopped ? touched() : [];
-  if (code.length) c = st.get('/merge-check', { pr: n, kind: 'code' });
-  if (c.stop && !c.job && code.length) return { fail: `the owner's stop stands, and it holds this pull request because it changes module ${code.join(', ')}: nothing of the build, and no change to a module's files, is merged while it does (requirement 26)` };
+  const t = !c.job && !kind && st.get('/settings').stop?.stopped ? touched() : null;
+  const what = t ? [
+    t.modules.length ? `changes module ${t.modules.join(', ')}` : null,
+    t.list ? 'changes the module list' : null,
+    t.requirements.length ? `changes requirements of ${t.requirements.join(', ')}` : null,
+  ].filter(Boolean) : [];
+  if (what.length) c = st.get('/merge-check', { pr: n, kind: 'code' });
+  if (c.stop && !c.job && what.length) return { fail: `the owner's stop stands, and it holds this pull request because it ${what.join('; it ')}: nothing of the build, and no change to a module's files, the module list or a requirements file, is merged while it does (requirement 26)` };
   if (c.stop) return { fail: `the owner's stop stands: nothing of the build (a job's pull request, a drop, a tranche's opening or its end) is merged while it does (requirement 26)` };
   if (!c.job) return null;
   if (c.notices?.length) {
@@ -202,19 +209,29 @@ function refusal(st, n, kind = null, touched = () => []) {
 }
 
 /**
- * The modules whose files a pull request's changes touch: the files that differ between the point its head left its base
- * (their merge base) and its head, each owned by a module of the module list as it stands at that point (config.mjs
- * loadModules and ownerOf, as test's scope reads them: scope.mjs decideScope). None where that point has no process config.
+ * What of the build a pull request's changes touch, read from the files that differ between the point its head left its base
+ * (their merge base) and its head, against the module list as it stands at that point and at the head (config.mjs
+ * loadModules, ownerOf and requirementsFile, as test's scope and the recording read them), so that the files of a module the
+ * pull request adds count: { modules (those whose files it changes), list (whether it changes the module list: its order file
+ * or a module's entry), requirements (the modules whose requirements file it changes) }. Nothing where neither has a process
+ * config.
  */
 function modulesTouched(ctx, pr) {
   const base = tipOf(ctx, pr.base.ref);
   if (!has(ctx, pr.head.sha)) tipOf(ctx, pr.head.ref);
   const from = git(['merge-base', base, pr.head.sha], { cwd: ctx.root });
-  const cfg = loadConfig(ctx.root, from);
-  if (!cfg) return [];
-  const modules = loadModules(ctx.root, cfg, from);
-  const changed = git(['diff', '--name-only', '-z', from, pr.head.sha], { cwd: ctx.root }).split('\0').filter(Boolean);
-  return [...new Set(changed.map((f) => ownerOf(modules, f)?.name).filter(Boolean))];
+  const sides = [from, pr.head.sha].map((at) => { const cfg = loadConfig(ctx.root, at); return cfg ? { cfg, modules: loadModules(ctx.root, cfg, at) } : null; }).filter(Boolean);
+  const changed = new Set(git(['diff', '--name-only', '-z', from, pr.head.sha], { cwd: ctx.root }).split('\0').filter(Boolean));
+  const modules = new Set();
+  const requirements = new Set();
+  let list = false;
+  for (const { cfg, modules: ms } of sides) {
+    for (const f of changed) { const o = ownerOf(ms, f)?.name; if (o) modules.add(o); }
+    const dir = requirementsFile(cfg, 'x').slice(0, -'x.md'.length);
+    if (changed.has(`${dir}order.txt`) || ms.some((m) => changed.has(`${dir}${m.name}.json`))) list = true;
+    for (const m of ms) if (changed.has(requirementsFile(cfg, m.name))) requirements.add(m.name);
+  }
+  return { modules: [...modules], list, requirements: [...requirements] };
 }
 
 /** The store's open job of pull request `n`, or null where it has no row (GET /job answers 404: the job has ended). */
@@ -324,7 +341,8 @@ export function merge(ctx, n, { meanings = [] } = {}) {
     if (ofJob && !jobOf(st, n)) fail(`pull request ${n} not merged: it is from ${pr.head.ref}, a job's branch of ${ofJob}, and the job of pull request ${n} has ended in the store: ARCH opens it again with p4 open --module ${ofJob} --branch ${pr.head.ref}, which records it, then merges it`);
     // what the stop holds of a pull request that is not a job's, known as its recording knows it
     const built = intoMain ? 'tranche' : recorded && kindOfHead(pr.head?.ref ?? '') !== 'other' ? kindOfHead(pr.head.ref) : null;
-    // and, while the stop stands, a pull request that is none of those and changes a module's files (his answer "22. as recommended")
+    // and, while the stop stands, a pull request that is none of those and changes a module's files, the module list or a
+    // requirements file (his answers "22. as recommended" and "B: as recommended")
     let touched = null;
     const code = () => (touched ??= modulesTouched(ctx, pr));
     const no = refusal(st, n, built, code);
@@ -346,19 +364,20 @@ export function merge(ctx, n, { meanings = [] } = {}) {
       catch (e) { if (!(e instanceof Fail)) throw e; refused = e.message; if (/not merged:/.test(e.message)) throw e; }
     };
     ask();
-    // GitHub's refusal that the required check on the head is expected or in progress: merge asks GitHub to merge again every
-    // 30 s, through the pacer as the first ask; it goes on where GitHub merges, and stops at once at the first answer that the
-    // check is failing, with the words below; ten minutes is the outer limit (the owner's "Decision: update the build texts
-    // for tonight's five fixes", 11 December 2026, process/decisions/job-commands.md: "up to ten minutes, saying so"; his
-    // "17. as recommended" of 15 December 2026). No check run is read.
+    // GitHub's refusal that the required check's run on the head is in progress: merge asks GitHub to merge again every 30 s,
+    // through the pacer as the first ask; it goes on where GitHub merges, and stops at once at the first answer that the check
+    // is failing, with the words below; ten minutes is the outer limit, said as it waits (process/decisions/job-commands.md,
+    // the rule of the owner's "Decision: update the build texts for tonight's five fixes", 11 December 2026; his "17. as
+    // recommended" of 15 December 2026). A check that is expected (no run has started) is not waited on: it fails at once
+    // below, saying that test or ready at the present head comes first. No check run is read.
     if (refused && RUNNING.test(refused)) {
-      ctx.log(`GitHub says the required check on ${pr.head.sha.slice(0, 10)} has not ended: asking it to merge again every ${MERGE_RUN_POLL / 1000} s, up to ten minutes`);
+      ctx.log(`GitHub says the required check's run on ${pr.head.sha.slice(0, 10)} is in progress: asking it to merge again every ${MERGE_RUN_POLL / 1000} s, up to ten minutes`);
       const until = ctx.nowMs() + MERGE_RUN_WAIT;
       while (refused && RUNNING.test(refused) && ctx.nowMs() < until) {
         ctx.wait(Math.min(MERGE_RUN_POLL, until - ctx.nowMs()));
         ask();
       }
-      if (refused && RUNNING.test(refused)) fail(`pull request ${n} not merged: after ten minutes GitHub still says the required check on ${pr.head.sha.slice(0, 10)} has not ended: ${refused}`);
+      if (refused && RUNNING.test(refused)) fail(`pull request ${n} not merged: after ten minutes GitHub still says the required check's run on ${pr.head.sha.slice(0, 10)} is in progress: ${refused}`);
     }
     // GitHub's "Base branch was modified" where another merge landed in the same moment: asked once more (as today)
     if (refused && /base branch was modified/i.test(refused)) { ctx.log('GitHub says the base branch was modified by another merge: asking once more'); ctx.wait(5000); ask(); }
@@ -374,19 +393,32 @@ export function merge(ctx, n, { meanings = [] } = {}) {
     }
     ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
     pr.merge_commit_sha = r.sha;
-  } else ctx.log(`pull request ${n} is merged already (${pr.merge_commit_sha ?? 'its merge commit not given'})${recorded ? '; its merge is recorded' : ` into ${pr.base?.ref}, which is not the tranche's branch: the store records no merge of it`}`);
-  if (!recorded) return 0;
-  const sha = pr.merge_commit_sha || fail(`GitHub gives no merge commit of pull request ${n}`);
-  if (intoMain) { recordTrancheMerge(ctx, st, cfg, pr, sha); return 0; }
-  try {
-    const what = whatMerged(ctx, st, sha, { pr: n });
-    if (told?.named) what.declared = { named: told.named.map(({ module, item, line }) => ({ module, item, line, found: 'named' })), same: [] };
-    recordMerges(ctx, st, { branch: shared, until: sha, kinds: new Map([[sha, what]]) });
-  } catch (e) {
-    // the meanings named go only with this command's recording of the merge: said plainly where it did not complete
-    if (told?.named && e instanceof Fail) fail(`pull request ${n} is merged (${sha.slice(0, 10)}), but its merge is not recorded: ${e.message}. The meaning named (${told.named.map((x) => `${x.module}:${x.item}`).join(', ')}) goes only with this command's recording: run it again with the same --meaning; where another command records the merge first, it is not carried, and the modules that use the item are not told of it`);
-    throw e;
+  } else {
+    // a job's pull request merged on GitHub into a base that is not the tranche's branch: its merge is never recorded, and
+    // `close` records its job ended (requirement 11: nothing is stranded)
+    const ofJob = !recorded ? moduleOfBranch(pr.head?.ref ?? '') : null;
+    if (ofJob && jobOf(st, n)) fail(`pull request ${n} is merged already into ${pr.base?.ref}, not the tranche's branch ${tranche}: its merge is not recorded; the store holds its job of ${ofJob} open: run p4 close ${n}, which records the job ended`);
+    ctx.log(`pull request ${n} is merged already (${pr.merge_commit_sha ?? 'its merge commit not given'})${recorded ? '; its merge is recorded' : ` into ${pr.base?.ref}, which is not the tranche's branch: the store records no merge of it`}`);
   }
+  if (recorded) {
+    const sha = pr.merge_commit_sha || fail(`GitHub gives no merge commit of pull request ${n}`);
+    if (intoMain) recordTrancheMerge(ctx, st, cfg, pr, sha);
+    else {
+      try {
+        const what = whatMerged(ctx, st, sha, { pr: n });
+        if (told?.named) what.declared = { named: told.named.map(({ module, item, line }) => ({ module, item, line, found: 'named' })), same: [] };
+        recordMerges(ctx, st, { branch: shared, until: sha, kinds: new Map([[sha, what]]) });
+      } catch (e) {
+        // the meanings named go only with this command's recording of the merge: said plainly where it did not complete
+        if (told?.named && e instanceof Fail) fail(`pull request ${n} is merged (${sha.slice(0, 10)}), but its merge is not recorded: ${e.message}. The meaning named (${told.named.map((x) => `${x.module}:${x.item}`).join(', ')}) goes only with this command's recording: run it again with the same --meaning; where another command records the merge first, it is not carried, and the modules that use the item are not told of it`);
+        throw e;
+      }
+    }
+  }
+  // the last run the store keeps of a pull request that is not a job's ends with its merge, whatever base it merged into and
+  // however it was merged (a merge into another base is not recorded; a merge whose commit does not name it is recorded with
+  // no pull request): deleted by its number (POST /close, merged)
+  if (!jobOf(st, n) && st.post('/close', { pr: String(n), merged: true }).closed) ctx.log(`the store's last run of pull request ${n} is deleted with its merge`);
   return 0;
 }
 

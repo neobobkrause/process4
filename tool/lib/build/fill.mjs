@@ -2,7 +2,8 @@
 // requirement 37 of process/build-management-design.md): ARCH's one session loads the new store, which holds no rows yet,
 // once, the stop standing and no session of the product working. The records and sessions may be written before it (ROOT
 // records itself before ARCH exists): a record the fill carries replaces the one of the same key, one it does not carry is
-// kept.
+// kept. So may the owner's stop, a scheduled stop and the slot number: one the store holds is kept, and the --from file's is
+// entered only where the store holds none (requirement 26: "Only you set and lift it").
 //
 // Step 1 was done with the PRESENT tool before the move: `p4 state export --uses --out <dir>` wrote every module's current
 // uses set as <dir>/<module>.uses.json (its migrate.mjs exportUses), and `p4 state read > <file>` printed
