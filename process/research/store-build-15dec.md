@@ -86,7 +86,10 @@ recommended"
 
 On point 1 PROCESS read "p4-state" as: no second service, the new store deployed under the existing name, inside
 civicsmith's move; point 2 then becomes a later deploy of `p4-state` that drops the old store's data. Put to him to
-confirm; not yet answered. Not checked with Cloudflare: one service carrying the old data unused beside the new.
+confirm ("Is this what you meant by "p4-state": no second service, the new store deployed under the existing
+`p4-state` name during civicsmith's move, and the old data dropped by a later deploy instead of deleting the
+service?"), he answered, unmarked: "yes, deploy the new store under p4-state". No change to his approvals is then
+needed for points 1 and 2. Not checked with Cloudflare: one service carrying the old data unused beside the new.
 
 ## Told to him, and open
 
