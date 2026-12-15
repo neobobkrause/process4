@@ -3,7 +3,8 @@
 // session; a development release is a published pre-release made in one act and needs no approval.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { fail } from './util.mjs';
+import { needConfig } from './config.mjs';
+import { fail, git } from './util.mjs';
 
 // --file may be absent, one, or repeated; keep only the strings given.
 const fileList = (v) => [].concat(v ?? []).filter((x) => typeof x === 'string');
@@ -40,5 +41,23 @@ export function releasePublish(ctx, version, a) {
   ctx.log(`published release ${version}: ${done?.html_url || rel.html_url}`);
   // The owner's words are printed back and not judged by the tool (build text 1b, command 8).
   ctx.log(`the owner's approval, recorded not judged: ${a.approval}`);
+  return 0;
+}
+
+/**
+ * latest-version (build text 1b, command 25): the newest commit of the process repository's main branch (what a move to the
+ * latest version adopts), read by git from the address process.json names, and whether it differs from the pinned one.
+ * Reads only.
+ */
+export function latestVersion(ctx) {
+  const cfg = needConfig(ctx.root);
+  const repo = cfg.process?.repository;
+  if (!repo) fail('process.json must name process.repository');
+  const r = git(['ls-remote', repo, 'refs/heads/main'], { cwd: ctx.root, allowFail: true });
+  if (r.code !== 0) fail(`could not read the process repository's main: ${r.stderr.trim()}`);
+  const commit = (r.stdout.split('\n').find((l) => l.trim()) || '').split(/\s+/)[0];
+  if (!/^[0-9a-f]{40}$/.test(commit)) fail("could not read the process repository's latest main commit");
+  ctx.log(commit);
+  ctx.log(commit === cfg.process.commit ? 'already the pinned version' : `newer than the pinned ${cfg.process.commit}`);
   return 0;
 }

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The Process4 tool. Its one dependency, TypeScript at one exact version, is the language reader of listing, notify and check (build text 1, section 2).",
+  "description": "The Process4 tool. Its one dependency, TypeScript at one exact version, is the language reader of listing, check, push, test and merge (build text 1, section 2).",
   "engines": {
     "node": ">=22"
   },

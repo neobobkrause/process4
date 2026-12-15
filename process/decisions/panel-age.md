@@ -1,12 +1,11 @@
-### Subject: The control panel says how old it is, counts only real lapses, and names the roles from the roles record
+### Subject: The control panel says how old it is, shows no anomaly tile, and names the roles from the roles record
 
 **The rule as it now stands.** The control panel is a static render the coordinator republishes. Its status line shows the
 render's true age, counted from the render's own time; while development runs and the render is more than 15 minutes old, the
-page marks itself out of date and points at its Refresh button (`tool/lib/panel.mjs`). Its anomaly tile counts a job as
-"merged, not archived" only where the job's session is recorded and not yet marked ended, so jobs imported from GitHub with no
-session are history, not lapses (`anomalies`, `service/src/views.mjs`); the anomaly list and tile read the stop record alike.
-Its "Standing roles" card names each role's holder from the roles record, the single-writer record, not from session facts
-(`rolesFromRecord`; the dashboard view's `roles_source`); the session facts still feed the pacer's live fleet unchanged. The panel is a render of the store, **never a source of
+page marks itself out of date and points at its Refresh button (`tool/lib/panel.mjs`). The anomaly tile, whose count of
+lapses he decided on 4 December, is not shown: the store holds no ended jobs or sessions to count, and he accepted it gone
+(his answer of 15 December, below). Its "Standing roles" card names each role's holder from the roles record, the
+single-writer record, not from session facts (the store's dashboard view, `service/src/store/reads.mjs`); the session facts still feed the pacer's live fleet unchanged. The panel is a render of the store, **never a source of
 truth**: the coordinator — and every role — answers a question about live state (jobs, slots, roles, build progress, what is
 blocked) from a fresh reading of the store through the tool (`p4 statuses`/`dashboard`/`ask`), never from the rendered panel,
 which may be stale; `starting_texts/coordinator.md`'s "Answer the owner in words" act carries this, and the design already
@@ -31,3 +30,7 @@ is a net-zero reword of `coordinator.md`; freshness (2/3) stays open.
 Roles items: "Decision: as recommended".
 
 6 December 2026, in PROCESS #68's session, on the options above: "Decision: Option 1, as recommended".
+
+15 December 2026, typed in PROCESS #95's session, unmarked, on point 5 of the nine on building the design of 14 December,
+the panel's "something is off" tile gone from the built dashboard (recommended: accept it gone; his whole message in
+`process/research/store-build-15dec.md`): "5. as recommended".

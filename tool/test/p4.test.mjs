@@ -1,45 +1,57 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { HELP, heapFlag, main, relaunch } from '../p4.mjs';
+import { OWN, OWN_HELP, PRODUCT, PRODUCT_HELP, READS_CODE, heapFlag, main, relaunch } from '../p4.mjs';
 import { requiredCheck } from '../lib/config.mjs';
-import { block } from '../lib/github.mjs';
-import { TEST_MARK } from '../lib/testrecord.mjs';
 import { git } from '../lib/util.mjs';
 import { fakeGitHub, isolated, makeRepo, productFiles, write } from './helpers.mjs';
 
+// Process4's own repository: no process.json.
+const ownFiles = () => ({ 'README.md': 'Process4\n' });
 // Any reach to GitHub, git's checkout or the clock fails the test: --help must only print.
-// A pass recorded for a pull request's head, so that ready marks it.
-const passFor = (gh, pr) => gh.addComment('o/product', pr.number, block(TEST_MARK, { commit: pr.head.sha, notice_seq: 0, scope: 'whole module', result: 'pass', passed: 1, failed: 0 }));
 
 const untouchable = new Proxy({}, { get: (_, k) => () => { throw new Error(`--help reached ${String(k)}`); } });
 
-test('every command\'s --help only prints its help, and acts on nothing', () => {
-  for (const name of Object.keys(HELP)) {
+// The exact lines --help prints for a command: its one help line; where a product's and Process4's own differ, each, named.
+const helpLines = (name) => {
+  const p = PRODUCT_HELP[name]; const o = OWN_HELP[name];
+  if (p && o && p !== o) return [`in a product: ${p}`, `in Process4's own repository: ${o}`];
+  return [p ?? o];
+};
+
+test('the help covers exactly the commands that exist, in a product and in Process4\'s own repository; each command\'s --help prints exactly its help line, acting on nothing (audit round 3 N29, as on main)', () => {
+  assert.deepEqual(Object.keys(PRODUCT_HELP).sort(), Object.keys(PRODUCT).sort());
+  assert.deepEqual(Object.keys(OWN_HELP).sort(), Object.keys(OWN).sort());
+  for (const name of new Set([...Object.keys(PRODUCT), ...Object.keys(OWN)])) {
     for (const flag of ['--help', '-h']) {
       const out = [];
       const code = main([...name.split(' '), 'x', flag], { root: '/nonexistent', slug: 'o/p', gh: untouchable, wait: untouchable.wait, log: (l) => out.push(l) });
       assert.equal(code, 0, name);
-      assert.deepEqual(out, [HELP[name]], name);
+      assert.deepEqual(out, helpLines(name), name);
+      assert.ok(out.every((l) => typeof l === 'string' && l.length > 0), name);
     }
   }
   const out = [];
   assert.equal(main(['--help'], { log: (l) => out.push(l) }), 0);
-  assert.equal(out.length, Object.keys(HELP).length);
+  assert.equal(out.length, Object.keys(PRODUCT).length + Object.keys(OWN).length + 2);
 });
 
-// Tests once, in the job (24 Nov 2026): the required run is one job, still named module-tests, that runs no test,
-// installs none of the product's dependencies, and only reads the test record.
-test('the required run is one short job named module-tests that runs no test, only the verdict', () => {
-  const wf = readFileSync(new URL('../../shims/module-tests.yml', import.meta.url), 'utf8');
-  assert.match(wf, /\njobs:\n {2}module-tests:\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 10\n/);
-  assert.equal(wf.match(/^ {2}[\w-]+:\n {4}runs-on:/gm).length, 1);
-  assert.match(wf, /p4\.mjs" run verdict --base "\$BASE" --base-ref "\$BASE_REF" --branch "\$HEAD_REF" --draft "\$DRAFT" --head "\$HEAD_SHA"/);
-  assert.doesNotMatch(wf, /run tests|lock_files|needs:/);
-  assert.match(wf, /concurrency:\n {2}group: module-tests-\$\{\{ github\.event\.pull_request\.number \}\}\n {2}cancel-in-progress: true/);
-  assert.match(wf, /types: \[opened, synchronize, reopened, edited, ready_for_review, converted_to_draft\]/);
+test('a product\'s command where no store is configured fails plainly saying so; one of Process4\'s own in a product says whose it is', () => {
+  const own = makeRepo(ownFiles());
+  const said = [];
+  const log = console.log;
+  console.log = (l) => said.push(String(l));
+  try {
+    assert.equal(main(['next-job'], { root: own, slug: 'o/process4', gh: untouchable, log: () => {} }), 1);
+    assert.match(said.at(-1), /no store is configured: this repository has no process\.json, and next-job is a product's command/);
+    const product = makeRepo(productFiles());
+    assert.equal(main(['plan'], { root: product, slug: 'o/product', gh: untouchable, log: () => {} }), 1);
+    assert.match(said.at(-1), /no store is configured: name state\.url and state\.product in process\.json/);
+    assert.equal(main(['self-test'], { root: product, slug: 'o/product', gh: untouchable, log: () => {} }), 1);
+    assert.match(said.at(-1), /self-test is a command of Process4's own repository/);
+  } finally { console.log = log; }
 });
 
 // Fault A: the required check's name is tool-tests on the process repo (which holds the tool),
@@ -52,12 +64,11 @@ test('the required check is tool-tests on the process repo, module-tests on a pr
 });
 
 // Fault C: ready/results/close with no number use the current branch's one open pull request.
-test('ready with no number uses the current branch\'s open pull request', () => {
-  const root = makeRepo(productFiles());
-  git(['checkout', '-q', '-b', 'job/dates/1'], { cwd: root });
+test('in Process4\'s own repository, ready with no number uses the current branch\'s open pull request', () => {
+  const root = makeRepo(ownFiles());
+  git(['checkout', '-q', '-b', 'work/dates'], { cwd: root });
   const gh = fakeGitHub();
-  const pr = gh.createPR('o/product', { head: 'job/dates/1', base: 'tranche', draft: true, title: 'x' });
-  passFor(gh, pr);
+  const pr = gh.createPR('o/product', { head: 'work/dates', base: 'main', draft: true, title: 'x' });
   const out = [];
   const code = main(['ready'], { root, slug: 'o/product', gh, ...isolated(), log: (l) => out.push(String(l)), wait: () => {} });
   assert.equal(code, 0);
@@ -65,12 +76,12 @@ test('ready with no number uses the current branch\'s open pull request', () => 
   assert.match(out.join('\n'), new RegExp(`pull request ${pr.number} is open and ready`));
 });
 
-test('close --nothing-to-change with no number uses the current branch\'s pull request', () => {
-  const root = makeRepo(productFiles());
-  git(['checkout', '-q', '-b', 'job/orders/1'], { cwd: root });
+test('in Process4\'s own repository, close with no number uses the current branch\'s pull request', () => {
+  const root = makeRepo(ownFiles());
+  git(['checkout', '-q', '-b', 'work/orders'], { cwd: root });
   const gh = fakeGitHub();
-  const pr = gh.createPR('o/product', { head: 'job/orders/1', base: 'tranche', draft: true, title: 'x' });
-  const code = main(['close', '--nothing-to-change', 'nothing here'], { root, slug: 'o/product', gh, ...isolated(), log: () => {}, wait: () => {} });
+  const pr = gh.createPR('o/product', { head: 'work/orders', base: 'main', draft: true, title: 'x' });
+  const code = main(['close'], { root, slug: 'o/product', gh, ...isolated(), log: () => {}, wait: () => {} });
   assert.equal(code, 0);
   assert.equal(gh.getPR('o/product', pr.number).state, 'closed');
 });
@@ -78,39 +89,41 @@ test('close --nothing-to-change with no number uses the current branch\'s pull r
 // A job starts on a detached checkout of the tranche branch, so a told job that finds nothing
 // to change names --branch (close ignored it before; the trial's invoice job hit this, 19 Nov).
 test('close/ready resolve the pull request from --branch on a detached checkout', () => {
-  const root = makeRepo(productFiles());
+  const root = makeRepo(ownFiles());
   git(['checkout', '-q', '--detach'], { cwd: root });
   assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root }), 'HEAD');
   const gh = fakeGitHub();
-  const pr = gh.createPR('o/product', { head: 'job/invoice/8', base: 'tranche', draft: true, title: 'x' });
-  const code = main(['close', '--branch', 'job/invoice/8', '--nothing-to-change', 'nothing here'],
+  const pr = gh.createPR('o/product', { head: 'work/invoice', base: 'main', draft: true, title: 'x' });
+  const code = main(['close', '--branch', 'work/invoice'],
     { root, slug: 'o/product', gh, ...isolated(), log: () => {}, wait: () => {} });
   assert.equal(code, 0);
   assert.equal(gh.getPR('o/product', pr.number).state, 'closed');
   // ready resolves --branch the same way.
-  const pr2 = gh.createPR('o/product', { head: 'job/dates/3', base: 'tranche', draft: true, title: 'y' });
-  passFor(gh, pr2);
-  assert.equal(main(['ready', '--branch', 'job/dates/3'], { root, slug: 'o/product', gh, ...isolated(), log: () => {}, wait: () => {} }), 0);
+  const pr2 = gh.createPR('o/product', { head: 'work/dates', base: 'main', draft: true, title: 'y' });
+  assert.equal(main(['ready', '--branch', 'work/dates'], { root, slug: 'o/product', gh, ...isolated(), log: () => {}, wait: () => {} }), 0);
   assert.equal(gh.getPR('o/product', pr2.number).draft, false);
 });
 
 test('close with neither a number nor --branch on a detached checkout fails and closes nothing', () => {
-  const root = makeRepo(productFiles());
+  const root = makeRepo(ownFiles());
   git(['checkout', '-q', '--detach'], { cwd: root });
   const gh = fakeGitHub();
-  const pr = gh.createPR('o/product', { head: 'job/invoice/8', base: 'tranche', draft: true, title: 'x' });
-  const code = main(['close', '--nothing-to-change', 'x'], { root, slug: 'o/product', gh, ...isolated(), log: () => {}, wait: () => {} });
+  const pr = gh.createPR('o/product', { head: 'work/invoice', base: 'main', draft: true, title: 'x' });
+  const code = main(['close'], { root, slug: 'o/product', gh, ...isolated(), log: () => {}, wait: () => {} });
   assert.equal(code, 1);
   assert.equal(gh.getPR('o/product', pr.number).state, 'open');
 });
 
 test('the commands that read code run with most of the machine\'s memory; others, and a run that has it, do not', () => {
   const GB = 1024 ** 3;
-  assert.equal(heapFlag('notify', { total: 16 * GB, limit: 8 * GB, env: {} }), '--max-old-space-size=12288');
+  // exactly the commands that call the language reader (notice/*: the reading of code), and no other
+  assert.deepEqual([...READS_CODE].sort(), ['check', 'check-next', 'close', 'fill', 'listing', 'merge', 'plan advance', 'plan set', 'push', 'ready', 'related', 'rows reread', 'test', 'uses']);
+  for (const name of READS_CODE) assert.ok(PRODUCT[name], name);
+  assert.equal(heapFlag('merge', { total: 16 * GB, limit: 8 * GB, env: {} }), '--max-old-space-size=12288');
   assert.equal(heapFlag('check', { total: 16 * GB, limit: 8 * GB, env: {} }), '--max-old-space-size=12288');
   assert.equal(heapFlag('listing', { total: 16 * GB, limit: 13 * GB, env: {} }), null);
-  assert.equal(heapFlag('notify', { total: 16 * GB, limit: 8 * GB, env: { P4_HEAP: '1' } }), null);
-  assert.equal(heapFlag('merge', { total: 16 * GB, limit: 1 * GB, env: {} }), null);
+  assert.equal(heapFlag('merge', { total: 16 * GB, limit: 8 * GB, env: { P4_HEAP: '1' } }), null);
+  assert.equal(heapFlag('plan', { total: 16 * GB, limit: 1 * GB, env: {} }), null);
 });
 
 // A product's jobs, 10 Dec 2026: the run with the larger heap was killed by the kernel for the machine's memory limit, and
@@ -128,7 +141,7 @@ test('a run ended by a signal says so on stderr, with the signal, and exits non-
     assert.match(said[0], /running it again is safe.*when no other p4 command is running$/);
     // a command whose re-run is not known to repeat nothing is not called safe
     said.length = 0;
-    assert.equal(relaunch('--max-old-space-size=64', 'notify', [killed], { say: (l) => said.push(l) }), 137);
+    assert.equal(relaunch('--max-old-space-size=64', 'merge', [killed], { say: (l) => said.push(l) }), 137);
     assert.doesNotMatch(said[0], /is safe/);
     assert.match(said[0], /run it again when no other p4 command is running$/);
     // another signal is named, and not put down to memory

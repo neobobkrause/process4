@@ -1,33 +1,34 @@
-# For `wrangler dev --local` (not run by the tests; the tests use Miniflare's API directly). No deploy here:
-# which Cloudflare account, the deploy key, and the approvals that let a session deploy are the owner's.
+# The Process4 store: one Worker, one SQLite Durable Object per product (the store and notice design of 14 December 2026,
+# process/research/to-the-rule-14dec/design-iteration-3.md; its routes are STORE-API.md). The tests run the Worker on workerd
+# through Miniflare's API (test/store-local.mjs), not through this file; test/store-deploy.test.mjs reads it for the name and
+# migrations a deploy uses. A deploy is PROCESS's act under the owner's approvals.
 #
-# Good-citizen naming (design 30 Nov, section 3): this service is its own single Worker, its own SQLite Durable
-# Object class and migration, and its own R2 bucket, all uniquely prefixed `p4-state` / `p4state`, so they touch
-# none of the shared account's existing `bio-*`, `p3dev`, or `agent-*` resources.
+# Deployed under the existing name `p4-state` (the owner's answer of 15 December 2026 on point 1: "yes, deploy the new store under
+# p4-state"; no second service), by PROCESS inside civicsmith's move. The migrations continue the deployed history: `v1` made the
+# old store's class `P4StateProduct` (kept exported as a stub, src/store-worker.js, so its objects keep their data); `v2` makes
+# this store's class `P4Store`. A later deploy, after the move, on the owner's instruction, drops the old store's data with a
+# `deleted_classes` migration, removing the stub and its `v1` entry with it. Nothing binds the old class.
 name = "p4-state"
-main = "src/worker.js"
+main = "src/store-worker.js"
 compatibility_date = "2025-09-01"
 
 # Per-request logs (Workers Logs), so a slow or failed request names itself (9 Dec: one call ran 35 s and reset the object,
-# and nothing recorded which). Read-only to PROCESS through the account's observability API.
+# and nothing recorded which).
 [observability]
 enabled = true
 head_sampling_rate = 1
 
 [[durable_objects.bindings]]
-name = "P4STATE_PRODUCT"
-class_name = "P4StateProduct"
+name = "P4STORE"
+class_name = "P4Store"
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["P4StateProduct"]
 
-# R2 for transient and bulk state that can be aged out (design section 3): events past a retention window once
-# folded into a durable snapshot, exports, large one-off blobs, with lifecycle rules deleting them after a point.
-# Uniquely named; the ported worker does not use it yet (the prototype had none) — the binding reserves the name.
-[[r2_buckets]]
-binding = "P4STATE_R2"
-bucket_name = "p4-state-store"
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["P4Store"]
 
-# KEYS: a JSON object mapping the sha-256 (hex) of each bearer key to its role (reader, writer, import), set as a
-# secret (`wrangler secret put KEYS`) or in .dev.vars for local runs; never committed.
+# KEYS: a JSON object mapping the sha-256 (hex) of each bearer key to its role (reader, writer), set as a secret
+# (`wrangler secret put KEYS`) or in .dev.vars for local runs; never committed.

@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { relatedList } from '../lib/notice/related.mjs';
-import { relatedCmd } from '../lib/notify.mjs';
-import { block } from '../lib/github.mjs';
-import { JOB_MARK } from '../lib/round.mjs';
-import { decideScope, runModules } from '../lib/scope.mjs';
 import { git } from '../lib/util.mjs';
-import { commit, config, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
+import { commit, config, makeRepo } from './helpers.mjs';
 
 // A made-up told module, orders, which uses dates.
 const entry = (name, uses = []) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`], uses });
@@ -159,97 +154,11 @@ test('step 2: a test file with an import the reader cannot resolve is related', 
   });
 });
 
-test('the whole module: a reason that says so, or a module with no uses file yet; walk folders are never in the list', () => {
-  const { root, base } = merged({ 'README.md': 'x\n' });
-  const all = ['test/orders/apply.test.mjs', 'test/orders/bill.test.mjs', 'test/orders/day.test.mjs', 'test/orders/plain.test.mjs'];
-  const r = list(root, base, [{ module: 'dates', items: ['parseDay'], found: 'any change', changes: [], why: 'w', noUsesFile: 'orders has no uses file yet: its whole tests run' }]);
-  assert.equal(r.whole, true);
-  assert.deepEqual(r.files.map((f) => f.file), all);
-  assert.deepEqual(r.files[0].reasons, ['the whole module: orders has no uses file yet: its whole tests run']);
-  assert.equal(r.files.some((f) => /walk/.test(f.file)), false);
-  // a package's reason runs the whole module: it names no item to look up (removed by G2 separately)
-  const pkg = list(root, base, [{ module: 'package node', package: 'node', found: 'any change', changes: [], why: "node's version changed", places: [] }]);
-  assert.equal(pkg.whole, true);
-  assert.match(pkg.files[0].reasons[0], /^the whole module: a reason from package node that names no item/);
-  // a mock's reason no longer runs the whole module: its recorded places pick the tests that mock the member (Rule 2)
-  const mock = list(root, base, [{ module: 'dates', items: [], found: 'any change', changes: [], mock: 'parseDay', why: 'a test of orders mocks parseDay', places: ['test/orders/apply.test.mjs:3 orders > applies a price'] }]);
-  assert.equal(mock.whole, false);
-  assert.deepEqual(mock.files.map((f) => f.file), ['test/orders/apply.test.mjs']);
-  assert.match(mock.files[0].reasons[0], /holds a place/);
-  const none = merged({ 'process/modules/orders.uses.json': 'not json' });
-  const n = list(none.root, none.base, place('src/orders/index.mjs:5'));
-  assert.deepEqual(n.files.map((f) => f.file), all);
-  assert.match(n.files[0].reasons[0], /^the whole module: orders has no uses file yet/);
-});
-
-const told = (uses) => ({ module: 'orders', work: ['notice from dates (pull request 4)'], kind: 'told', uses });
-const scopeOf = (root, base, jobBlock) => decideScope(root, { base, baseRef: 'tranche', branch: 'job/orders/2', draft: false, jobBlock });
-
-test('decideScope: a told job runs its related list; an ordinary one, or one with no job block, its whole module', () => {
-  const { root, base } = merged({ 'src/orders/sum.mjs': SUM.replace('a + b, 0', 'b + a, 0') });
-  const s = scopeOf(root, base, told(place('src/orders/index.mjs:5')));
-  assert.equal(s.scope, 'related');
-  assert.deepEqual(s.modules.map((m) => [m.name, m.files, m.left_out]), [['orders', ['test/orders/bill.test.mjs', 'test/orders/day.test.mjs'], ['test/orders/apply.test.mjs', 'test/orders/plain.test.mjs']]]);
-  assert.deepEqual(s.modules[0].related.map((r) => r.reasons), [['reaches a piece with a line this pull request changed'], [REACHES]]);
-  const o = scopeOf(root, base, { ...told(place('src/orders/index.mjs:5')), kind: 'ordinary' });
-  assert.equal(o.scope, 'whole module');
-  assert.match(o.why, /its job block says ordinary/);
-  assert.equal(o.modules[0].files.length, 4);
-  assert.match(scopeOf(root, base, null).why, /no job block was read/);
-});
-
-test('decideScope: an empty related list passes at once and says so', () => {
-  // The told job stopped using parseDay; the notice's place is in lonely, which no test reaches.
-  const { root, base } = merged({ 'src/orders/index.mjs': INDEX.replace('return 2;', 'return 3;'), 'process/modules/orders.uses.json': { ...usesFile(), uses: [] } });
-  const s = scopeOf(root, base, told(place('src/orders/index.mjs:15')));
-  assert.equal(s.scope, 'nothing');
-  assert.match(s.why, /told job of orders, and its related list is empty: it passes at once/);
-  assert.equal(s.left_out.length, 4);
-});
-
-test('the related scope gives each related file\'s rule and the files left out, and runs only the related files', () => {
-  const { root, base } = merged({ 'src/orders/sum.mjs': SUM.replace('a + b, 0', 'b + a, 0') });
-  const s = scopeOf(root, base, told([]));
-  assert.equal(s.scope, 'related');
-  assert.deepEqual(s.modules[0].related, [{ file: 'test/orders/bill.test.mjs', reasons: ['reaches a piece with a line this pull request changed'] }]);
-  assert.deepEqual(s.modules[0].left_out, ['test/orders/apply.test.mjs', 'test/orders/day.test.mjs', 'test/orders/plain.test.mjs']);
-  const [r] = runModules(root, s, { check: () => ({ code: 0, stdout: '', stderr: '' }) });
-  assert.equal(r.ok, true);
-  assert.deepEqual(r.files, ['test/orders/bill.test.mjs']);
-});
-
-test('related <pr> lists the same from the session, from the merged result of the pull request, and runs nothing', () => {
-  const root = makeRepo(product());
-  git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: root });
-  git(['checkout', '-q', '-b', 'job/orders/2'], { cwd: root });
-  commit(root, { 'src/orders/sum.mjs': SUM.replace('a + b, 0', 'b + a, 0') });
-  git(['push', '-q', 'origin', 'job/orders/2'], { cwd: root });
-  git(['checkout', '-q', 'main'], { cwd: root });
-  const gh = fakeGitHub();
-  const pr = gh.createPR('o/product', { head: 'job/orders/2', base: 'tranche', draft: false });
-  gh.addComment('o/product', pr.number, block(JOB_MARK, told(place('src/orders/index.mjs:5'))));
-  const { ctx, out } = ctxFor(root, gh);
-  assert.equal(relatedCmd(ctx, pr.number), 0);
-  const text = out.join('\n');
-  assert.match(text, /^related tests of orders for pull request 1: job\/orders\/2 at [0-9a-f]{10} merged into tranche at [0-9a-f]{10}/);
-  assert.match(text, /\n {2}test\/orders\/bill\.test\.mjs: reaches a piece with a line this pull request changed\n {2}test\/orders\/day\.test\.mjs: reaches a piece that holds a place its uses file names for a changed item\n {2}left out: test\/orders\/apply\.test\.mjs, test\/orders\/plain\.test\.mjs$/);
-  assert.equal(git(['status', '--porcelain'], { cwd: root }), '');
-  assert.equal(git(['branch', '--show-current'], { cwd: root }), 'main');
-  // An ordinary job has no related list.
-  gh.s.comments[0].body = block(JOB_MARK, { ...told([]), kind: 'ordinary' });
-  out.length = 0;
-  relatedCmd(ctx, pr.number);
-  assert.match(out.join('\n'), /an ordinary job of orders: the required run runs its whole module/);
-  void join;
-});
-
-test('the shim reads the job block, the job\'s record and the test record with its read-only token, and widens no permission', async () => {
-  const { readFileSync } = await import('node:fs');
-  const wf = readFileSync(new URL('../../shims/module-tests.yml', import.meta.url), 'utf8');
-  assert.deepEqual(wf.match(/^\s*permissions:\n(\s+\w[\w-]*: \w+\n)+/gm).map((x) => x.replace(/\s+/g, ' ').trim()), ['permissions: contents: read', 'permissions: contents: read']);
-  assert.match(wf, /- name: the job block, the job's record and the test record\n[\s\S]*case "\$HEAD_REF" in job\/\*\)\n\s*read_mark process4-job "[^\n]*\n\s*read_mark process4-job-record "[\s\S]*read_mark process4-test-record /);
-  assert.match(wf, /--job-block "\$RUNNER_TEMP\/job-block\.txt" --job-record "\$RUNNER_TEMP\/job-record\.txt" --test-record "\$RUNNER_TEMP\/test-record\.txt"/);
-  // the one job keeps the name of the required check, and no trigger runs with the base's rights
-  assert.match(wf, /^jobs:\n {2}module-tests:\n/m);
-  assert.doesNotMatch(wf, /pull_request_target/);
+test('design part 2 §7 (a told job runs "each [test file] ... holding a place the notice names"): a notice of a module named by a place outside the standard or an order fault relates the tests that reach those places, not the whole module', () => {
+  const { root, base } = merged({ 'src/orders/x.mjs': 'export const x = 1;\n' });
+  const withPlaces = { ...usesFile(), outside: [{ rule: 'S4', file: 'src/orders/sum.mjs', side: 'code', line: 3, mayRefer: ['dates'], waitsOn: 'x', tests: [] }], orderFaults: [{ provider: 'dates', item: 'later', file: 'src/orders/apply.mjs', side: 'code', line: 7, in: 'half' }] };
+  commit(root, { 'process/modules/orders.uses.json': withPlaces });
+  const r = list(root, base, [{ module: 'dates', item: '', places: [] }]);
+  assert.deepEqual(Object.keys(files(r)).sort(), ['test/orders/apply.test.mjs', 'test/orders/bill.test.mjs']);
+  assert.equal(r.whole, false);
 });

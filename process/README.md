@@ -23,7 +23,12 @@ proposes a change (design part 6, section 7).
   option B", 2 December 2026): per area, what Process4 must guarantee, with each
   requirement's verification status. A PROCESS reference, read on demand and kept current
   like the design; the verification discipline (design part 6, section 7).
-- `audit-brief.md` — the brief of the audit of a process change.
+- `audit-brief.md` — the brief of the session that audits a process change and fixes what it finds.
+
+## Workers
+
+Every worker and lane PROCESS starts runs on Fable 5.2 at medium effort (the owner, 15 December 2026: "Everything
+should be running under Fable 5.2 medium"; "Which model to use is not a change of the process.").
 
 ## What is not kept here
 

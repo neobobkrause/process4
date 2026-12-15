@@ -2,15 +2,15 @@
 // issue for each walk; each walking session writes its one comment there, rewritten in place; ARCH
 // reads the issue to place flaws. The tool judges nothing: it opens and closes the issue, writes and
 // reads comments, lists the round's candidate areas, and fills a walking session's starting text.
+// Walks are unchanged by the store and notice design of 14 December 2026 (section 10): the walk issue stays on GitHub, and
+// each open walk's record (kind, issue, full, outcome, areas, sessions) is kept as today in the round, now the product's
+// store's round row (GET /settings; one walk's record written in place by POST /round/walk); its outcome says whether it is
+// without flaws. The owner's stop (requirement 26), the modules told of a change and each module's users are the store's.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fetchLine, loadConfig, loadModules, needConfig, readAt, requirementsFile } from './config.mjs';
-import { readRecords, writeRecord } from './state.mjs';
+import { storeFor } from './store.mjs';
 import { fail } from './util.mjs';
-import { loadTree } from './notice/model.mjs';
-import { providersOnly, usersMap } from './usesfile.mjs';
-import { usesReader } from './usesread.mjs';
-import { stopGate } from './commands.mjs';
 
 export const WALK_LABEL = 'process4-walk';
 const KINDS = new Set(['internal', 'external']);
@@ -23,29 +23,29 @@ const posInt = (x, what) => {
   return Number.isInteger(n) && n > 0 ? n : fail(`name the ${what} by its number`);
 };
 
-// The current round record, or a failure (ARCH writes it before any walk).
+// The current round, from the product's store (GET /settings: { tranche, number, walks: [walk record] }), in the round
+// record's form, or a failure (ARCH writes it before any walk).
 function roundOf(ctx) {
-  const { issue, records } = readRecords(ctx.gh, ctx.slug);
-  const round = records.round?.data;
-  if (!round || !round.tranche) fail('no round record yet; ARCH writes it before a walk');
-  return { issue, records, round };
+  const r = storeFor(ctx).get('/settings').round;
+  if (!r?.tranche) fail('no round yet; ARCH writes it before a walk');
+  return { tranche: r.tranche, round: r.number, walks: r.walks ?? [] };
 }
 
-// 19. walk open <internal|external>: opens the walk issue, records its number in the round record.
+// 19. walk open <internal|external>: opens the walk issue, records its number in the walk's record in the round.
 export function walkOpen(ctx, kind) {
   if (!KINDS.has(kind)) fail('say walk open internal | external');
-  stopGate(ctx); // A5: no walk is opened while the owner's stop stands
-  const { issue, records, round } = roundOf(ctx);
-  const walks = round.walks || (round.walks = []);
-  let walk = walks.find((w) => w.kind === kind);
+  const st = storeFor(ctx);
+  const stop = st.get('/settings').stop;
+  if (stop?.stopped) fail(`the owner's stop stands${stop.words ? `: "${stop.words}"` : ''}; no walk is opened until it is lifted (requirement 26)`);
+  const round = roundOf(ctx);
+  let walk = round.walks.find((w) => w.kind === kind);
   if (walk?.issue) { ctx.log(`walk issue ${walk.issue} is there already for the ${kind} walk`); return 0; }
   ctx.gh.createLabel(ctx.slug, WALK_LABEL, '0e8a16', 'A Process4 walk');
   const title = `Process4 walk: ${round.tranche} / round ${round.round} / ${kind}`;
   const body = `The ${kind} walk of ${round.tranche}, round ${round.round}. Each walking session writes one comment here, through the Process4 tool.`;
   const made = ctx.gh.createIssue(ctx.slug, { title, body, labels: [WALK_LABEL] });
-  if (!walk) { walk = { kind, full: false, outcome: 'not yet', areas: [], sessions: [] }; walks.push(walk); }
-  walk.issue = made.number;
-  writeRecord(ctx.gh, ctx.slug, issue, records, 'round', round);
+  walk = { ...(walk ?? { kind, full: false, outcome: 'not yet', areas: [], sessions: [] }), issue: made.number };
+  st.post('/round/walk', { walk });
   ctx.log(`walk issue ${made.number}${made.html_url ? `: ${made.html_url}` : ''} for the ${kind} walk`);
   return 0;
 }
@@ -105,7 +105,7 @@ function flawBlock(body, id) {
 export function walkText(ctx, sessionArg) {
   const session = posInt(sessionArg, 'walking session');
   const cfg = needConfig(ctx.root);
-  const { round } = roundOf(ctx);
+  const round = roundOf(ctx);
   // The walk this session serves: prefer a live entry, else any walk that names it.
   let walk = null; let entry = null;
   for (const w of round.walks || []) {
@@ -137,17 +137,16 @@ export function walkText(ctx, sessionArg) {
 // 23. walk areas: the round's candidate areas, for ARCH to choose from (build text 3, section 2).
 export function walkAreas(ctx) {
   const cfg = loadConfig(ctx.root);
-  const { records, round } = roundOf(ctx);
+  const round = roundOf(ctx);
   const modules = loadModules(ctx.root, cfg);
   const byName = new Map(modules.map((m) => [m.name, m]));
-  // Changed modules: the round's modules, plus those a notice was sent to (waiting-work).
-  const changed = new Set((round.modules || []).map((m) => m.module));
-  for (const w of records['waiting-work']?.data?.work || []) if (w.kind === 'notice') changed.add(w.module);
-  // Users of a module: the modules whose declared uses name it (their uses as merged, or without a uses file their imports).
-  let users = null;
-  // (in store mode every module's set is read, a question of forty at a time, and only its providers kept: usersMap reads no more)
-  const usersIn = (tree) => usersMap(tree, { read: usesReader(ctx, { current: true, dir: tree.root, cfg: tree.cfg }, { prefetch: tree.modules.map((m) => m.id), keep: providersOnly }) });
-  const usersOf = (name) => (users ??= usersIn(loadTree(ctx.root))).get(name) ?? [];
+  const st = storeFor(ctx);
+  // Changed modules: those of the round's merges (GET /happened), plus those a notice is waiting for (the store's notice rows).
+  const changed = new Set(st.get('/happened').merges.filter((g) => g.round === round.round && g.module).map((g) => g.module));
+  for (const m of st.get('/modules').modules) if (m.notices.length) changed.add(m.name);
+  // Users of a module: the modules whose current uses rows name it (GET /users).
+  const users = new Map();
+  const usersOf = (name) => { if (!users.has(name)) users.set(name, st.get('/users', { module: name }).users.map((u) => u.module)); return users.get(name); };
 
   const internal = new Map(); const external = new Map(); // page -> Set of "module (source)"
   const add = (map, page, label) => { if (!page) return; if (!map.has(page)) map.set(page, new Set()); map.get(page).add(label); };

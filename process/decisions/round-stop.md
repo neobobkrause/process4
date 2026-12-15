@@ -1,8 +1,8 @@
 ### Subject: The round boundary and the scheduled round-stop (the owner's round-stop switch)
 
-**The feature as it now stands.** ARCH opens each round with the tool (`round open`, build text 1b command 13), stamping the
-round's start (`since`) and number with no owner approval, so a round's end is a boundary the tool acts on and the dashboard
-scopes "this round" to (R4.4; design part 3 §2, build text 5 §2). From the control panel the owner schedules his stop at a
+**The feature as it now stands.** ARCH opens each round with the tool (`round open`, build text 1b command 13), recording the
+round's number with no owner approval (no time is kept: the design of 14 December), so a round's end is a boundary the tool
+acts on and the dashboard scopes "this round" to, by each merge's round (R4.4; design part 3 §2, build text 5 §2). From the control panel the owner schedules his stop at a
 boundary — the end of the current round or the current purpose: the coordinator records a `stop-after-round` or `stop-after-purpose`
 note (build text 5 §3); at that boundary (`round open` for a round, `plan advance` for a purpose — the purpose completing is ARCH
 advancing the plan) the tool arms the ordinary `stop` with his words and drops the note, so that round or purpose finishes and the

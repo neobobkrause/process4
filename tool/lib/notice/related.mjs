@@ -1,6 +1,6 @@
 // The related list (design part 2, section 7, "Which tests relate"; build text 5, section 7): the test files of a told
 // module that relate to its job, chosen by whole file, made with the reader on the merged result of the job's pull
-// request. The places are those the told module's uses file (read through usesread.mjs) names for the changed items its
+// request. The places are those the told module's uses file (written out from its rows in the store) names for the changed items its
 // notices name (and the places the notices carry, where the uses file no longer names them). Reads files; runs nothing.
 //
 // A piece is a function, a method, or the top-level code of one file, among the files under the module's `files`
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { loadTree } from './model.mjs';
 import { ts, loadReader, makeProgram, options, forEachNode } from './ts.mjs';
 import { fileSpecifier, git } from '../util.mjs';
-import { folderReader, usesFor } from '../usesread.mjs';
+import { folderReader } from '../usesfile.mjs';
 import { CODE, hunkRuns, tokensOf } from './running.mjs';
 
 const WALK = /(^|\/)walk\/(internal|external)\//;
@@ -26,7 +26,6 @@ export const RULES = {
   changed: 'added or changed by this pull request',
   step1: 'lost the thread, step 1',
   step2: 'lost the thread, step 2: an import the reader cannot resolve',
-  step3: 'the whole module',
 };
 
 /**
@@ -72,14 +71,11 @@ const isPiece = (n) => (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)
  * @param o.base the base of the pull request (the merge's first parent)
  * @param o.after the merged result's commit
  * @param o.module the told module
- * @param o.uses the job block's `uses`
- * @param o.ctx the command's context, for the told module's uses (usesread.mjs; in store mode from the store); without
- *   one, the uses file in o.dir
- * @param o.usesAt the set the told module's uses are read from (usesread.mjs `at`: the branch at its head), here read
- *   from the merged result's folder
+ * @param o.uses the reasons: the notice rows, each the provider's item, or a place outside the standard with its places
+ *   (build/takein.mjs relatedScope); the told module's own uses are its uses file in o.dir
  * @returns {{ whole: boolean, files: { file: string, reasons: string[] }[], leftOut: string[] }}
  */
-export function relatedList({ dir, gitRoot, base, after, module, uses = [], ctx = null, usesAt = null }) {
+export function relatedList({ dir, gitRoot, base, after, module, uses = [] }) {
   loadReader();
   const tree = loadTree(dir);
   const mod = tree.byId.get(module);
@@ -93,22 +89,7 @@ export function relatedList({ dir, gitRoot, base, after, module, uses = [], ctx 
     return { whole: files.length === tests.length && tests.length > 0, files, leftOut: tests.filter((t) => !reasons.get(t).size) };
   };
 
-  // The whole module: where the module has no uses file yet, or a reason says its whole tests run (a module told with
-  // no uses file, a reason the tool cannot read), or a reason names no item the tool can look up.
-  const usesFile = ctx ? usesFor(ctx, [module], { ...(usesAt ?? { branch: null, head: after }), dir: tree.root, cfg: tree.cfg }).get(module) : folderReader(tree.root, tree.cfg)(module);
-  // The whole module where the uses file is missing or unreadable (dead for a told job, which has a merged conversion, but
-  // kept defensive: without it the reach cannot be trusted), or where a reason says so (`whole`: a reason too large for a
-  // comment even without its before and after, or a spilled part of the job block not found — an oversized notice itself
-  // spills, round.mjs jobBlockOf, and keeps its related tests; a user with no uses file: `noUsesFile`), or names no item
-  // the tool can look up and is not a mock (a package notice). A mock's recorded places pick the tests that mock the
-  // member (below), not the whole module (the owner's Group 1-6 fold, Rule 2).
-  const whole = !usesFile || typeof usesFile !== 'object' ? [`${module} has no uses file yet`]
-    : uses.filter((u) => u.whole || u.noUsesFile || (!(u.item || u.outside || u.orderFault) && !u.mock))
-      .map((u) => (u.whole ? String(u.whole) : u.noUsesFile ? String(u.noUsesFile) : `a reason from ${u.module ?? 'a provider'} that names no item`));
-  if (whole.length) {
-    for (const t of tests) for (const w of whole) give(t, `${RULES.step3}: ${w}`);
-    return result();
-  }
+  const usesFile = folderReader(tree.root, tree.cfg)(module);
 
   const diff = hunks(gitRoot, base, after);
   const own = new Set(mod.files.map(rel));
@@ -207,9 +188,14 @@ export function relatedList({ dir, gitRoot, base, after, module, uses = [], ctx 
   const placeTargets = new Set(), changedTargets = new Set();
   const named = (c, used) => used === c || used.startsWith(`${c}.`) || used.startsWith(`${c}#`);
   const target = (file, line) => { if (!own.has(file)) return; const p = pieceAt(file, line); if (p) placeTargets.add(p); };
+  // the places that name a module as a module (a place outside the standard under any rule but S5 and S6, an order fault):
+  // a notice of the module (item '', part 'module', service/src/store/rows.mjs) names them
+  const naming = (m) => [...(Array.isArray(usesFile?.outside) ? usesFile.outside : []).filter((o) => o && !['S5', 'S6'].includes(o.rule) && (o.mayRefer ?? []).includes(m)),
+    ...(Array.isArray(usesFile?.orderFaults) ? usesFile.orderFaults : []).filter((f) => f && typeof f === 'object' && f.provider === m)].filter((x) => typeof x.file === 'string');
   for (const u of uses) {
     const items = u.item ? [u.item] : [];
-    const now = items.length ? ((usesFile && Array.isArray(usesFile.uses)) ? usesFile.uses : []).filter((x) => x && x.provider === u.module && typeof x.item === 'string' && items.some((c) => named(c, x.item))).flatMap((x) => (Array.isArray(x.where) ? x.where : [])) : [];
+    const now = items.length ? ((usesFile && Array.isArray(usesFile.uses)) ? usesFile.uses : []).filter((x) => x && x.provider === u.module && typeof x.item === 'string' && items.some((c) => named(c, x.item))).flatMap((x) => (Array.isArray(x.where) ? x.where : []))
+      : !u.outside ? naming(u.module) : [];
     if (now.length) { for (const w of now) target(w.file, Number(w.line) || 1); continue; }
     // a place of a reason, `<file>:<line> <function or test>`
     for (const at of u.places ?? []) {

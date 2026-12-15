@@ -33,13 +33,13 @@ dated words). The design states each rule as it now stands.
 - When the tool's own tests run — `tool-tests-run.md`
 - What the check refuses — `check-refuses.md`
 - Who a change tells — `who-is-told.md`
-- How `notify` reads the product — `notify-reads.md`
+- How a merge reads the product — `notify-reads.md`
 - How a notice reaches a user — `notice-reaches.md`
 - The walks' five matters — `walks.md`
 - Cleaning up Process4 before further improvements — `cleanup.md`
 - What PROCESS reads in full — `process-reads.md`
 - The limit on depth, and a fresh ROOT — `depth-limit.md`
-- A record that outgrows one comment, and a starting job's block — `record-overflow.md`
+- A record that outgrows one comment — `record-overflow.md`
 - The tool's reading of a product under the standard — `standard-reading.md`
 - Development velocity (the prototyping and measurement discipline among it) — `velocity.md`
 - GitHub's limits — `github-limits.md`
@@ -50,8 +50,8 @@ dated words). The design states each rule as it now stands.
 - The records store — the build go-ahead (account, trial, gate enactment, the owner's acts) — `store-go-ahead.md`
 - The reading model — a bounded core plus reference reading (partial, delayed, avoided); preparing a product's canon — `reading-model.md`
 - The Worker/Durable-Object platform model — host types and the own-channel SQL test (A, B, C and D) — `worker-platform.md`
-- The state service is a named bring-up step, assigned to ROOT — `state-bring-up.md`
-- An update to the process does not change a product's development running or stopped state — `update-keeps-stop.md`
+- The store is a named bring-up step: ARCH fills it first, ROOT sees it was done — `state-bring-up.md`
+- The owner's stop: what it holds; an update to the process leaves it as it is — `update-keeps-stop.md`
 - The verification discipline (option B) and the requirements register — `verification.md`
 - The round boundary, the scheduled round-stop, and the control panel's configure-half authentication (Decision: B) — `round-stop.md`
 - The records-check gate: GitHub reads recorded test results and re-runs none — `records-check.md`
@@ -62,7 +62,7 @@ dated words). The design states each rule as it now stands.
 - The tool warns when it runs from a version other than the product names — `version-warning.md`
 - The restart audit's smaller fixes: borrowing while stopped, and the text folds — `restart-fixes.md`
 - The pacer flexes to actual load, and pushes take a lease from the state service — `pacer.md`
-- The control panel's age, real-lapse count, and roles from the roles record — `panel-age.md`
+- The control panel's age, no anomaly tile, and roles from the roles record — `panel-age.md`
 - ARCH's reading load: bounded core, product reads, true fill, integration — `arch-reading.md`
 - The discipline gate: every start-read document governed, never longer, one home, budgets, two-level indexes — `discipline-gate.md`
 - GitHub only through `p4`: one line in each starting text — `gh-first.md`

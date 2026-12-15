@@ -5,14 +5,22 @@ import { fail } from './util.mjs';
 
 export const LABEL = 'process4-state';
 export const TITLE = 'Process4 shared state';
-export const BODY = 'The shared state of Process4: each comment below is one record.\nOnly the Process4 tool writes here.';
+const BODY = 'The shared state of Process4: each comment below is one record.\nOnly the Process4 tool writes here.';
 export const mark = (key) => `process4-record: ${key}`;
 
-export const PRODUCT_RECORDS = ['roles', 'lanes', 'wakes', 'stop', 'standing-notes', 'round', 'waiting-work',
-  'handover-root', 'handover-watcher', 'handover-arch', 'handover-coordinator'];
 export const PROCESS_RECORDS = ['handover-process', 'lanes', 'changes'];
-const KEY = /^(roles|lanes|wakes|stop|standing-notes|round|waiting-work|changes|handover-(root|watcher|arch|coordinator|process|lane-[a-z0-9-]+))$/;
+const KEY = /^(roles|lanes|wakes|stop|standing-notes|round|changes|handover-(root|watcher|arch|coordinator|process|lane-[a-z0-9-]+))$/;
 export const checkKey = (key) => (KEY.test(key || '') ? key : fail(`no record is named ${key}`));
+/**
+ * A record of Process4's own repository: its three records (PROCESS_RECORDS) and the lanes' handovers (handover-lane-<name>),
+ * as its lanes write them; a product's record name is refused, saying so (audit N34).
+ */
+export const isProcessKey = (key) => PROCESS_RECORDS.includes(key) || /^handover-lane-[a-z0-9-]+$/.test(key);
+export const checkProcessKey = (key) => {
+  checkKey(key);
+  if (isProcessKey(key)) return key;
+  return fail(`${key} is a product's record: Process4's own repository keeps only ${PROCESS_RECORDS.join(', ')} and the lanes' handovers (handover-lane-<name>)`);
+};
 
 const keyOf = (body) => body?.split('\n')[0].match(/^<!-- process4-record: ([a-z0-9-]+) -->$/)?.[1] || null;
 // A record too large for one comment goes on in further comments, each marked with its part (build text 5, section 1).
@@ -24,7 +32,7 @@ export const HANDOVER_MAX = 8000;
 export const RECORD_LIMIT = 60000;
 
 // The lowest-numbered open issue with the label.
-export function findIssue(gh, slug) {
+function findIssue(gh, slug) {
   const issues = gh.issuesByLabel(slug, LABEL).sort((a, b) => a.number - b.number);
   return issues[0] || null;
 }
@@ -95,20 +103,6 @@ function jsonEnd(t) {
   }
   return -1;
 }
-
-// What ends each kind of standing note (build text 5, section 3). `mergedJobs` lists merged job
-// pull requests as { module, merged_at }; `round` is the round record's data.
-export function noteEnded(note, notes, { mergedJobs = [], round = {} } = {}) {
-  switch (note.kind) {
-    case 'held-merge': return !!note.ended;
-    case 'module-first': return mergedJobs.some((m) => m.module === note.module && m.merged_at > note.written);
-    case 'slot-number': return notes.some((n) => n !== note && n.kind === 'slot-number' && n.written > note.written);
-    case 'full-external-walk': return (round.walks || []).some((w) => w.kind === 'external' && w.full === true && w.outcome && w.outcome !== 'not yet');
-    default: return false;
-  }
-}
-
-export const liveNotes = (data, ctx) => (data?.notes || []).filter((n, _, all) => !noteEnded(n, all, ctx));
 
 // The design's own refusal: a second live session for a lane the present record shows live. A live entry written
 // before its lane starts names no session yet ("session": null); the starter fills in the address once, after the

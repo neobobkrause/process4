@@ -9,14 +9,13 @@
    slot number, stop, move versions) — and still approves every public release (design part 1, section 3; part 3, section
    1; part 4, section 1).
 2. **From main.** A product's tranche branch is made from the newest commit of its main branch, also where main already
-   holds an earlier history (design part 7, section 4, act 8; part 6, section 2; build text 4, stage 1).
-3. **Its scope.** Where a tranche holds less than all the work, ARCH writes its scope in the round record: the tranche, and
+   holds an earlier history; its opening is recorded in the store as a merge is (the design of 14 December, section 3) (design part 7, section 4, act 8; part 6, section 2; build text 4, stage 1).
+3. **Its scope.** Where a tranche holds less than all the work, ARCH records its scope in the store's round: the tranche, and
    the requirements (`<module> R<n>`) or whole modules it holds. While it stands, a requirement not yet met is work only where
    the scope names it; every other requirement waits until the tranche ends. Notices, walk flaws and flaws a job reports are
    always work, since they come from the tranche's own changes. ARCH rewrites the scope as it adds work, and in the same act
-   as a split moves requirement lines. With no scope, every requirement is work. `next-job`, `open`, `finished` and
-   `round-done` all honour it; a job's block names only in-scope requirements and lists the module's others under
-   `not_this_tranche`, which the job leaves alone. The scope ends with the tranche (design part 3, section 1; build text 5,
+   as a split moves requirement lines. With no scope, every requirement is work. The store keeps a row only for an unmet requirement in scope, so the plan and
+   `open` honour it; a job is handed only those, and leaves the module's others alone. The scope ends with the tranche (design part 3, section 1; build text 5,
    section 2; build text 1b, commands 3 and 9; ARCH's rule 6; the job's rule 1). Not given by it: confirming stability
    before other work starts is the owner's halt.
 4. **The build plan of purposes.** The owner may give the product a build plan: an ordered list of purposes, each a focus
@@ -64,10 +63,7 @@ confirms the design as it stands — advancement is the tool's computation on AR
 change; adding an automatic completion gate would be a new gate (rule 2), and is not wanted.
 On how the next job is picked on the state-service backend (resolving R10.1, the dead selection branches, and R10.2, two scope
 representations): "Decision: Reuse the proven picker over the store records" — 3 December 2026 (chat, in PROCESS #49's session).
-The service backend now runs the same proven records-reading selector the GitHub backend uses (`next-job` over the stored round,
-waiting-work and module records, reading the repo for unmet requirements and flaws), with the current purpose's charter as an
-orthogonal kind-filter on top; the round-record scope (point 3) stays the one scope axis (R10.2). The store's own, never-fed
-work-selection event parallel is removed (R10.1): the never-produced kinds `work.waiting`/`work.offered`/`work.taken`/
-`merge.refused` and the state they fed. This makes refactor and default rounds work on the service backend — a converted
-module's work needs the repo, which the store's own view cannot read — and confirms the design as it stands (one picker; the
-build plan sets scope, point 4): no design change, a tool-correctness alignment.
+As it now stands, its substance holds by the design of 14 December: one picker, the store's plan, read from the store's
+own rows (the requirement rows among them, so a converted module's work needs no read of the repository), with the current
+purpose as a filter on the kind of work and the round's scope the one scope axis (R10.2); nothing selects work by events
+(R10.1).

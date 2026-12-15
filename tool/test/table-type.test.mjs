@@ -5,10 +5,10 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { notice } from '../lib/notice/notice.mjs';
+import { changedItems } from '../lib/notice/notice.mjs';
+import { loadTree } from '../lib/notice/model.mjs';
 import { caseProduct, read } from './refs-helpers.mjs';
 import { config, write } from './helpers.mjs';
-import { withUsesFiles } from './usesfiles.mjs';
 
 const WORDS = ['apple', 'pear', 'plum', 'fig', 'lime', 'kiwi', 'date', 'peach', 'grape'];
 const quoted = (ws) => ws.map((w) => `'${w}'`).join(', ');
@@ -83,7 +83,7 @@ test('R23: one value, a pair of different things, a record of mixed members, boo
 });
 
 const entry = (name) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`] });
-const product = (words, open) => withUsesFiles({
+const product = (words, open) => ({
   'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } }),
   'process/modules/order.txt': 'words\nu\n',
   'process/modules/words.json': entry('words'),
@@ -95,10 +95,10 @@ const told = (open) => {
   const b = mkdtempSync(join(tmpdir(), 'p4-r23-')), a = mkdtempSync(join(tmpdir(), 'p4-r23-'));
   write(b, product(WORDS, open));
   write(a, product([...WORDS, 'melon'], open));
-  return notice(b, a, 'words', { typeCheck: false }).told.map((t) => t.user);
+  return changedItems(loadTree(b), loadTree(a), 'words').changed.filter((c) => c.tells).map((c) => c.item);
 };
 
-test('R23: one more word in a table of open kind changes no item, so no one is told; in one whose kind lists the words, its user is', () => {
+test('R23, requirement 24: one more word changes no item, so no one is told: in a table of open kind nothing changes, and in one whose kind lists the words the word is an addition', () => {
   assert.deepEqual(told(true), []);
-  assert.deepEqual(told(false), ['u']);
+  assert.deepEqual(told(false), []);
 });

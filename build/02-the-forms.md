@@ -20,13 +20,13 @@ Sections 5 and 6 (build text 2b) give the structured comment and the interface l
 | Module order | `process/modules/order.txt` | ARCH |
 | A module's entry | `process/modules/<name>.json` | ARCH |
 | A module's requirements | `process/modules/<name>.md` | ARCH the text; the job the word `met` |
-| A module's uses set; the facility list | `process/modules/<name>.uses.json`; `process/modules/facilities.json` (section 10) | The tool, at each push; ARCH |
+| A module's uses; the facility list | In the product's store (build text 5, section 9); `process/modules/facilities.json` (section 10) | The tool; ARCH |
 | Ranking page | `process/ranking.md` | ARCH |
 | The owner's decisions on the product | `process/decisions/owner.md` | The coordinator |
 | ARCH's technical decisions | `process/decisions/arch.md` | ARCH |
 | Procedures, release notes, tranche reports | `process/procedures/`, `process/releases/`, `process/reports/` | ARCH |
-| A job's kind, its record and its test record | Three comments on the job's own pull request (build text 5, section 5) | The tool: the job block in ARCH's session, the record and the test record in the job's |
-| The shared state's records | Comments on one issue (build text 5, sections 1 to 4) | One session each |
+| A job: its work, kind, block and runs | The store; the verdict, one comment on its pull request (build text 5, sections 5 and 9) | The tool |
+| The shared state's records | Rows of the store (build text 5, sections 1 to 4) | One session each |
 
 ## 3. The module list
 
@@ -55,10 +55,10 @@ orders
 - `files`: the paths of the code the module owns. A path ending in `/` is a folder with everything under it. A file belongs to the module with the longest matching path.
 - `tests`: the paths of its tests, read the same way. Its walk steps are under these paths too, in `walk/internal/` and `walk/external/`, and the module's test command never runs those two folders (build text 3, section 3).
 - `public`: its interface files, read the same way: the files whose exports, with the further entries named there, make its listing (build text 2b, section 6). A helper for other modules' tests is one too.
-- The requirements file is not named: it is always the `.md` of the same name, and the uses set the `.uses.json`, which names the module's declared uses (section 10). An entry that holds `uses` is read without fault; nothing reads that field. The test command is not here either: it is one line of the process config (section 7).
+- The requirements file is not named: it is always the `.md` of the same name; the module's declared uses are its store's rows (section 10). An entry that holds `uses` is read without fault; nothing reads that field. The test command is not here either: it is one line of the process config (section 7).
 - A module is identified everywhere by its `name`: in the tool's commands, in a job's branch `job/<name>.<n>` (build text 1b, command 1), and in the records.
 
-**How "a module may use only modules before it" reads:** every provider the module's uses set names stands on an earlier line of the order file than the module's own. `orders` is on line 3, `dates` and `pricing` on lines 1 and 2, so it holds. Otherwise it is an order fault (part 2, sections 1 and 6; build text 1b, command 18). A job changes nothing in the list.
+**How "a module may use only modules before it" reads:** every provider the module's uses name stands on an earlier line of the order file than the module's own. `orders` is on line 3, `dates` and `pricing` on lines 1 and 2, so it holds. Otherwise it is an order fault (part 2, sections 1 and 6; build text 1b, command 18). A job changes nothing in the list.
 
 ## 4. A module's requirements file
 
@@ -83,7 +83,7 @@ Next number: 4
 - ARCH writes `[not yet met]` on a new requirement, and puts it back on a met one in the same change that rewords it so as to change what the product does (part 2, section 2).
 - Requirement text names what it serves by ending with `(screen: <page> / <screen>)` or `(journey: <page> step <n>)`. `walk areas` reads these endings.
 
-## 8. The ranking page, the two decision records, and a job's record
+## 8. The ranking page, the two decision records, and a job's facts
 
 **The ranking page,** `process/ranking.md`. Five numbered lines, highest first, each naming a kind of governing text and where it is kept, then the rule.
 
@@ -118,7 +118,7 @@ Decided: 19 Nov 2026.
 
 The `Decision` line is the one plain line the coordinator gives the owner. A changed decision rewrites the entry in place.
 
-**A job's kind, its record and its test record** are three comments on the job's own pull request: the job block, the job's record and the test record. Their forms are in build text 5, section 5 (`05b-pull-request-comments.md`), with the shared state's records.
+**A job's kind, its work and its runs** are kept by the store (build text 5, section 9); its one comment is the verdict (build text 5, section 5).
 
 ## 9. What could not be settled
 

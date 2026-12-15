@@ -2,23 +2,21 @@
 
 **The rule as it now stands.** The administrator tool for Process4 (design part 6, section 5) follows the *in-between capable
 design*: the read-only reports (worked out from what GitHub and the shared-state records already hold — the brief, "what did
-not happen", the merge queue, sizes), plus the few failure-driven *binding* functions (the tranche charter that holds the
-owner's exact words and its kind and binds the work the tool hands out to that intent; the merge queue with "Y", so a passed
-job is not kept waiting by newer work; and the owed-notice ledger), plus the bookkeeping group (roles, names and generations;
+not happen", the merge queue, sizes), plus the few failure-driven *binding* functions (the round's scope and the ordered purposes, each with
+its name, kind, focus and condition, binding the work the tool hands out to his intent; the merge queue with "Y", so a passed
+job is not kept waiting by newer work; and the notice rows, which `owed` and the plan read), plus the bookkeeping group (roles, names and generations;
 session-replacement counts; walks; the round's and tranche's phase; the mechanical edit and the dropped tranche; version
 moves and account switches) and the coordinator-kept dashboard the owner asked for. Its persistent, shared store is
-**Cloudflare**: a Worker with one SQLite Durable Object per product used as a database, its tables the record (`store-use.md`, 13 Dec), and
-an **R2 bucket for transient, cleanable state** (events past a retention window once folded into a durable snapshot, exports,
-large blobs) aged out by lifecycle rules so the store stays minimal — R2 deletes freely where GitHub does not (the owner's
-direction, 30 Nov). It removes the GitHub-side limits that pressed on the fuller tool (the 64 KB comment ceiling, the silent
+**Cloudflare**: a Worker with one SQLite Durable Object per product used as a database, its tables the record (`store-use.md`, 13 Dec); with no
+log and no events there is no transient state, so no R2 bucket is used (the design of 14 December, section 7). It removes the GitHub-side limits that pressed on the fuller tool (the 64 KB comment ceiling, the silent
 lost-write race, the account content-write budget) and solves the cross-repository reads the roles need. The account was
 checked (30 Nov, `process/research/cloudflare-account-check-30nov.md`): it already runs many SQLite Durable Objects and nine
 R2 buckets, so the feared single-DO limit does not apply; the real constraint is a shared, busy, low-cost account, in which
-the admin tool is a **good citizen** (its own uniquely-named Worker, DO class and R2 bucket, minimal footprint).
+the admin tool is a **good citizen** (its own uniquely-named Worker and DO class, minimal footprint).
 **Hooks are an optional hint layer, never load-bearing**: the tool's correctness never depends on a hook — "called at defined
 points" is held by text (sessions call the tool at the lifecycle points their starting texts name, as the process already
-works), the authoritative facts come from what is derived from GitHub or passed in plus `reconcile`, and the "what did not
-happen" report is the backstop for a missed call. A hook may be used where it helps, strictly as a hint the tool may use but
+works), the authoritative facts come from what is derived from GitHub or passed in, and a merge not recorded is recorded
+by the next `merge`. A hook may be used where it helps, strictly as a hint the tool may use but
 never trust (an unreliable hook degrades to the text path; a hook that fires too often is easily disabled or ignored). A
 separate hooks-implications study designs each such use, benefit-with-protection, before it is committed. The binding
 functions are designed *fail-safe*: where the tool cannot be sure, it does not block or redirect (as the merge-wait logic goes

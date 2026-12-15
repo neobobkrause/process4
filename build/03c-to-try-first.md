@@ -8,8 +8,8 @@ Section 8 of build text 3. Its other sections: 3 and 6 in `03-`; 2, 4, 5 and 7 i
 
 1. One session builds a made-up product of two screens on its own machine, serves it, and opens it in its browser.
 2. That session runs one internal step and walks one part by hand against a one-page Screens document with a planted mismatch, and writes one flaw in the form above.
-3. The tool opens a walk issue; the session writes its comment and rewrites it; ARCH's session reads it and writes one waiting-work entry.
-4. A job started from that entry finds the flaw, fixes it and corrects the step.
+3. The tool opens a walk issue; the session writes its comment and rewrites it; ARCH's session reads it and places one flaw (`flaw`).
+4. A job handed that flaw finds the flaw, fixes it and corrects the step.
 5. ARCH names areas from two changed modules and one notice. The changes are planted so that the areas they touch are known beforehand, and ARCH's list is compared with those.
 6. ARCH's session deploys one copy from a session, in steps, each timed.
 7. A walking session's browser reaches that copy, takes it through the first-use door, and follows one journey to its end.

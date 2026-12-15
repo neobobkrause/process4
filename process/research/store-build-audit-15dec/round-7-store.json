@@ -1,0 +1,36 @@
+{
+  "part": "store",
+  "head": "0baa3f9",
+  "earlier": [
+    {"e": "round 5 store new 3 (STORE-API sentences run together)", "open": false, "why": "FIXED: STORE-API.md /purposes/advance, /round and /scope rows now end their sentence before '409 { unfilled: true }'; grep '[a-z)] 409 ' finds only a sentence that reads correctly (/run row)."},
+    {"e": "round 6 N23 / store new 1 (finished for the round ends when the flaw is set aside or placed again)", "open": false, "why": "FIXED: state.mjs:122 finishedIn = modules with ANY flaw row (any state) whose handed_in = the current round key; openJob still refuses on m.finished (writes.mjs:59). Test store-owner-15dec 'audit round 6 store new 1' on workerd: hand back, aside, new flaw on c, same round -> b finished, /plan finished ['b'], /job/open 409 finished; next round frees it."},
+    {"e": "round 6 N20 + round-4 jobs new 5 / store new 2 (the kept run of a non-job pull request merged into another base is never deleted)", "open": false, "why": "FIXED store side: /close { merged: true } deletes the pr_runs row of a non-job pr (writes.mjs:261); a close unmerged keeps it (his C); every row deleted at a tranche's merge into main (merge.mjs:191) and a drop (merge.mjs:220). Tool merge.mjs:421 sends /close merged for every non-job pr it finds merged, whatever base. Store tests on workerd: merged:true deletes, repeat already closed; tranche and drop delete all. The tool path's own test is the tool part's."},
+    {"e": "round 6 store new 3 (the fill overwrites the owner's stop)", "open": false, "why": "FIXED for the stop and slots: fill.mjs:82-85 enters the file's stop/scheduled/slots only where getSetting is null; a stop row is always held once /stop is written (stopped:false too). Test 'audit round 6 store new 3': stop, scheduled, slots set before the fill survive a fill whose file says otherwise; a store holding none takes the file's. One gap remains for the scheduled stop: see new 1."},
+    {"e": "round 6 store new 4 (E38 line understates: the fill also raises a replaced record's version)", "open": true, "why": "Text only, nothing in service/ changed for it: at 0baa3f9 store-build-15dec.md:130-131 still names only the merge step raising the version, and :170-172 does not say the fill raises it; STORE-API /fill row says 'a record it carries replaces the one of that key' with no version. Assigned to the texts fixer (fix-round-7-texts.md:43-46), not yet joined in this checkout. Small."},
+    {"e": "round 6 store new 5 (writes before the fill not refused: flaw, flaw aside, pr-run)", "open": false, "why": "FIXED: filledFirst added to prRun (writes.mjs:273), flaw (:325), flawAside (:336); schema.mjs filledFirst comment and STORE-API /flaw, /flaw/aside, /pr-run rows name the 409. Test 'audit round 6 store new 5': all three and /round refused 409 unfilled on a fresh store; nothing kept. store-rulings.test.mjs sets a commit before its flaw."},
+    {"e": "round 6 store new 6 (/pr-run accepts a job's pull request)", "open": false, "why": "FIXED: writes.mjs:277-278 refuses 409 where a jobs row has that pr. Test 'audit round 6 store new 6' on workerd: refused, GET /pr-run null."},
+    {"e": "round 6 store new 7 (handed_in outlives its tranche; a reused tranche name holds the module)", "open": false, "why": "FIXED: merge.mjs:194 (tranche) and dropStep :213 set handed_in NULL on every kept flaw. Test 'audit round 6 store new 7' for both drop and tranche: after the end and /round t1 1 again, b not finished, work_for job, handed 1, handed_in null."},
+    {"e": "earlier entries closed in round 6 (E3, E4, E8, E31, E38 acceptance, R2 bucket, round 5 store new 1 and 2, his 22 kind=code)", "open": false, "why": "Not touched by 96e21bc..0baa3f9 in service/ beyond the lines above; nothing reopened."}
+  ],
+  "new": [
+    {"text": "A scheduled stop the owner cancels on the new store before the fill can be put back by the fill: a cancel (POST /stop/scheduled with at null) is stored as no row at all (writes.mjs:425-427; setSetting deletes on null, schema.mjs:112), and the fill enters the --from file's scheduled stop wherever no row is held (fill.mjs:82,84), so his cancellation is replaced by the old store's scheduled stop carried in ARCH's file, and the build stops at that end against his word. The stop and the slots have no such gap (a lifted stop is a row with stopped:false). Narrow (needs a cancel between the new store's deploy and the fill). Smallest fix: keep his cancel as a row, e.g. scheduledStop stores { at: null, words } and the readers of 'scheduled' treat at null as none; or the fill enters the file's scheduled stop only where the store has never been written a scheduled stop. Test: cancel before the fill, file names one, none after.", "kind": "owner's control"}
+  ],
+  "checked": [
+    "git diff 96e21bc..0baa3f9 -- service read in full: STORE-API.md, fill.mjs, leases.mjs, merge.mjs, schema.mjs, state.mjs, writes.mjs, store-owner-15dec.test.mjs, store-rulings.test.mjs",
+    "service suite run once, alone: 111 tests, 111 pass; no .wrangler/ at the root or in service/",
+    "finished for the round: one query on handed_in = roundKey over all flaw states; written only by close of a job (writes.mjs:249, open flaws it was handed); cleared only at a tranche's end (merge into main, drop); a new round of the same tranche frees it; flaws deleted with their module take the hold with them (module gone)",
+    "tranche end and drop delete every pr_runs row: his C ('deleted at its merge and when the tranche ends'); a fail lost this way cannot let a merge through untested: readyOther (tool jobs.mjs:427-431) writes none only where the scope says no tests are needed, else asks for p4 test",
+    "/close: without merged a non-job pr changes nothing (his C, test: reopen finds the fail, none not written over it); with merged:true only the pr_runs row goes; for a job's pr merged is ignored and the job closes as before",
+    "prRun refused before the fill: every tool writer (test, ready via readyOther filledAt, round open --tranche, drop) runs after the fill",
+    "fill keeps stop/scheduled/slots: getSetting null test; init writes no default settings row, so an untouched store takes the file's values (second half of the test)",
+    "exports made private (WRITE_CAPS, PUSH_CAP, PUSH_WINDOW, TABLES, SLOTS): no importer left in service/ (suite passes)",
+    "STORE-API /merge, /close, /pr-run, /flaw, /flaw/aside, /fill, /module rows against the code at 0baa3f9: true",
+    "nothing new stored: one body field (/close merged) serving his C's 'deleted at its merge'; no new table, column, retry or mechanism"
+  ],
+  "not_checked": [
+    "the tool suites and the tool's own tests of merge.mjs:421 (/close merged after a merge into another base or found merged): tool part",
+    "the texts fixer's sentences for store new 4 and 5 (not joined in this checkout at the time read): texts part",
+    "tool `test` of a non-job pull request before the fill now meeting the store's 409 (jobtest.mjs:189): whether it says 'the fill comes first' is the tool part's",
+    "Cloudflare's acceptance on a real deploy; no network"
+  ]
+}

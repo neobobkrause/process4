@@ -1,6 +1,6 @@
 # The build texts: the index
 
-Length: 120 lines. Last section: "Build text 7".
+Length: 125 lines. Last section: "Build text 7".
 
 PROCESS reads this index in full and reads a build text, or gives it to a worker, when a question touches it; it reads a
 text in full before it changes it (design part 5, section 3). One line for each text and each section. Keep it current
@@ -9,19 +9,20 @@ sections are.
 
 ## Build text 1
 
-`01-the-tool-and-the-required-run.md`: the tool and the required run (section 4 is in 1b).
+`01-the-tool-and-the-required-run.md`: the tool and the required run (4 and 9 are in 1b).
 - 1. What the tool is made of.
 - 2. Where the tool lives (the repository's folders), its language and one dependency, how a product names its version, the fetch line, what the tool reads from the product.
 - 3. Signing in on a session and on GitHub's machines, write limits, and the act the permission checker sees for each command.
-- 5. A pull request's tests run once by `p4 test`, the test record, the required run `module-tests` and its verdict, the seven steps that decide the scope.
+- 5. A pull request's tests run once by `p4 test`, the verdict comment, the required run `module-tests` reading it, the seven steps that decide the scope.
 - 6. The tool's own tests: what they cover, when they run (once, by `p4 self-test`; `tool-tests` reads the record and re-runs none), never on a product's work.
 - 7. Build order by trial stage, and who builds the tool.
 - 8. Not settled: a private process repository, the mechanical edit's scope, the approvals' wording, Codex.
 
 ## Build text 1b
 
-`01b-the-commands.md`: section 4 of build text 1.
-- 4. Every command, numbered 1 to 32 (`branch` to `doc update`), what each reads, writes and prints, and the required run's `run verdict`.
+`01b-the-commands.md`: its sections 4, 9.
+- 4. Every command (`branch` to `pool`): what each reads, writes, prints; `run verdict`.
+- 9. `approve`: around his dialog.
 
 ## Build text 2
 
@@ -30,7 +31,7 @@ sections are.
 - 2. Where everything is: `process.json`, the process folder, each form's place and writer.
 - 3. The module list: the order file, each module's entry (`name`, `files`, `tests`, `public`), how the order is read.
 - 4. A module's requirements file: one line each, permanent numbers, `[met]`, who changes which part, the screen or journey ending.
-- 8. The ranking page, the owner's and ARCH's decision records, and a job's three comments.
+- 8. The ranking page, the owner's and ARCH's decision records, and a job's facts.
 - 9. Not settled: the forms on a real product, another language, messages between running parts.
 
 ## Build text 2b
@@ -47,7 +48,7 @@ sections are.
 ## Build text 2c
 
 `02c-the-coding-standard.md`: section 10 of build text 2.
-- 10. The coding standard (a reference; S1 to S13; R1 to R23, R9 not used; the checker's settings), the facility list, how each rule is read, the conversion and its table, the uses set's form (its `mock` uses, `packages` and `takesIn`).
+- 10. The coding standard (a reference; S1 to S13; R1 to R23, R9 not used; the checker's settings), the facility list, how each rule is read, the conversion and its table, the uses set's form, kept as the store's rows.
 
 ## Build text 3
 
@@ -79,9 +80,13 @@ sections are.
 
 ## Build text 5
 
-`05-the-records-and-following.md`: the records, and what the tool follows (section 5 in 5b, 6 and 7 in 5c).
-- 1. The shared-state issue: label, marks, finding, reading, writing, a failed write, one writer each.
-- 2. The eight records and their JSON forms (roles with `process`, lanes, wakes, stop, standing notes, round with scope and `since`, waiting work, handover with `generation`).
+`05-the-records-and-following.md`: the records, the store (section 5 in 5b, 6, 7 in 5c).
+- 1. Where the records are: a product's store; the process repository's issue.
+- 2. The records and their JSON forms.
+- 9. The store's tables and what deletes each row.
+- 10. A merge's step; a tranche's opening, end, drop.
+- 11. Notice rows, a check session's module, two cells.
+- 12. The fill.
 - 3. What ends each kind of standing note.
 - 4. The process's repository: its three records and the `products` registry.
 - 8. Unproven, and not settled.
@@ -89,12 +94,12 @@ sections are.
 ## Build text 5b
 
 `05b-pull-request-comments.md`: section 5 of build text 5.
-- 5. The comments on pull requests: the job block, the job's record (the notices that need no change among it), the conversion's report, the declaration (meaning, and items recorded as the same), the test record and the heads it stands for, the notice comments.
+- 5. The comments on pull requests: a product's verdict; the process repository's self-test and audit records.
 
 ## Build text 5c
 
 `05c-the-means.md`: sections 6 and 7 of build text 5.
-- 6. How the tool works out the means (the closure's order, the implicit members, a module that keeps no state) and who is told, from the uses sets' fields.
+- 6. How the tool works out the means (the closure's order, the implicit members, a module that keeps no state) and who is told, from rows.
 - 7. How the tool makes a told job's related tests.
 
 ## Build text 6

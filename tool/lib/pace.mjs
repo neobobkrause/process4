@@ -44,6 +44,10 @@ export const SHARES = {
   walker: { minute: 1, hour: 9, points: 22, pushes: 0.1625 },
   process: { minute: 5, hour: 28, points: 65, pushes: 0.65 },
   lane: { minute: 1, hour: 9, points: 11, pushes: 0.1625 },
+  // A check session (the store and notice design of 14 December 2026, section 3, "Told") writes nothing to GitHub and reads
+  // nothing through its REST interface: it fetches the shared code with git and reads and writes the product's store only.
+  // It has no share; the others' sums are unchanged.
+  check: { minute: 0, hour: 0, points: 0, pushes: 0 },
 };
 /**
  * While a product's development is stopped no job runs, so the jobs' shares (eight jobs) sit idle. The standing roles of a
@@ -91,7 +95,8 @@ export const sharesFor = (role, stopped = false) => (stopped && STOPPED_SHARES[r
  * nothing while stopped (STOPPED_SHARES), the borrowed hour is the static one, so the larger is the flexed hour and the total
  * is at most 475 in every case: stopped or not, any fleet, or no roster (the static 475).
  */
-const PEAK = { arch: 1, job: 8, coordinator: 1, root: 1, watcher: 1, walker: 4, process: 1, lane: 4 };
+// A check session counts within the slots (eight at most); its shares are none, so it adds nothing to a budget.
+const PEAK = { arch: 1, job: 8, coordinator: 1, root: 1, watcher: 1, walker: 4, process: 1, lane: 4, check: 8 };
 const FLEX_METRICS = ['minute', 'points', 'hour'];
 /** The roles a metric is flexed over: every role, but for the hour every role except a job. */
 const flexRoles = (m) => Object.keys(PEAK).filter((r) => m !== 'hour' || r !== 'job');
@@ -122,8 +127,8 @@ let liveProbe = null;
 let liveSeen;
 /**
  * The live fleet (a map role -> live count) used to flex the backstopped limits (a minute and an hour), asked only when a request would
- * otherwise wait (p4.mjs sets it from the state service's /statuses view). Null where no roster is available — the PROCESS
- * single-session repository, and products on the GitHub backend — which keeps the static shares (today's safe division).
+ * otherwise wait (p4.mjs sets it from the product's store, GET /statuses). Null where no roster is available — the PROCESS
+ * single-session repository, which has no store — which keeps the static shares (today's safe division).
  */
 export const setLiveProbe = (fn) => { liveProbe = fn; liveSeen = undefined; };
 function liveNow() {
@@ -151,23 +156,21 @@ const LEASE_MIN_WAIT = 250;
 let pushLeaseProbe = null;
 let leaseBroken = false;
 /**
- * Asks the product's state service for one push to a repository ({ slug, role } -> its answer; p4.mjs sets it on the
- * service backend only). A git push answers with no rate-limit header, so no machine can see GitHub's six a minute coming;
+ * Asks the product's store for one push to a repository ({ slug, role } -> its answer; p4.mjs sets it for a product). A git push answers with no rate-limit header, so no machine can see GitHub's six a minute coming;
  * the service's one object can hand them out race-free across every machine, so a lone session pushes when it needs to
- * instead of once in its static slice of the peak fleet. Unset — the PROCESS repository, a product on the GitHub backend —
- * every push keeps its role's static share (pushWindow), as before.
+ * instead of once in its static slice of the peak fleet. Unset — the PROCESS repository, which has no store — every push
+ * keeps its role's static share (pushWindow), as before.
  */
 export const setPushLeaseProbe = (fn) => { pushLeaseProbe = fn; leaseBroken = false; };
 
 let writeLeaseProbe = null;
 let writeLeaseBroken = false;
 /**
- * Asks the product's state service for one content write ({ role } -> its answer; p4.mjs sets it on the service backend
- * only). GitHub counts the account's content writes as one total, 80 a minute and 500 an hour, but each machine sees only its
+ * Asks the product's store for one content write ({ role } -> its answer; p4.mjs sets it for a product). GitHub counts the account's content writes as one total, 80 a minute and 500 an hour, but each machine sees only its
  * own; the service's one object counts every machine's, race-free, so a busy role writes into the room the quiet ones leave
  * instead of its static slice of the peak fleet, and ARCH is charged nothing for the jobs it opens, whose real writes take
  * leases of their own (P1 of the pacer review, process/research/pacer-overcaution-11dec.md). Unset — the PROCESS repository,
- * a product without a store — or failed or garbled in this command, every write keeps its role's minute and hour shares and
+ * which has no store — or failed or garbled in this command, every write keeps its role's minute and hour shares and
  * ARCH's charge, exactly as before.
  */
 export const setWriteLeaseProbe = (fn) => { writeLeaseProbe = fn; writeLeaseBroken = false; };
@@ -184,7 +187,6 @@ export const PACE_FILE = join(tmpdir(), 'p4-writes.json');
 const MINUTE = 60000;
 const HOUR = 3600000;
 const GAP = 1000;
-const POINTS_WRITE_RESERVE = 5;
 
 const realSleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const utc = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
@@ -206,10 +208,6 @@ let machineRole = null;
 export const useRole = (role) => { machineRole = role; };
 export const currentRole = () => machineRole ?? roleFor(null);
 
-let bulk = false;
-/** state import/reconcile set this while they run so their reads yield POINTS_WRITE_RESERVE points of headroom to the role's writes. */
-export const setBulk = (on) => { bulk = !!on; };
-export const isBulk = () => bulk;
 
 function withLock(file, fn) {
   const lock = `${file}.lock`;
@@ -289,10 +287,7 @@ function limits(s, { kind, role, slug, now, stopped = false, live = null, leased
     out.push([s.primaryUntil, "GitHub's primary limit (x-ratelimit-remaining 0) until its reset"]);
     const pts = kind === 'write' ? 5 : 1;
     const points = eff('points');
-    // while a bulk op runs (state import/reconcile), its reads keep clear of POINTS_WRITE_RESERVE points so a write always
-    // fits; a write, or an ordinary read, uses the role's full nominal share. The message always names the full share.
-    const effShare = bulk && kind === 'read' ? Math.max(1, points.val - POINTS_WRITE_RESERVE) : points.val;
-    out.push([roomAt(s.points.filter(([t]) => t > now - MINUTE), MINUTE, effShare, pts), `the ${role} share of REST points, ${named(points, 'a minute on this machine')}`]);
+    out.push([roomAt(s.points.filter(([t]) => t > now - MINUTE), MINUTE, points.val, pts), `the ${role} share of REST points, ${named(points, 'a minute on this machine')}`]);
   }
   if (kind === 'write') {
     const minute = eff('minute');

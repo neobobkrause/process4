@@ -11,7 +11,7 @@
 2. **Error-condition tests.** A wrong-typed value a test passes on purpose inside an error assertion (`assert.throws`,
    `assert.rejects` and their kin), to show that an error condition is "properly identified and communicated", is neither
    refusal: the tool reads it as "cannot tell".
-3. **Declared uses.** A module's declared uses are the providers its uses file names, which the tool writes from the
+3. **Declared uses.** A module's declared uses are the providers its uses name, which the tool works out from the
    module's code and tests under the coding standard (the subject "Who a change tells"). The check refuses a use of a
    module that is not before this one in the order. A place outside the standard that may refer to a later module is
    "cannot tell". A job cannot settle a needed use of a later module in its own files: it reports to ARCH and is recorded

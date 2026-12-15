@@ -26,14 +26,14 @@
 //   the program by code outside the call does not reach it (SINKS); what the item's own code reads of what its caller
 //   handed it is its input, and does not take in the writers of those fields (paramReads); a call into a module proven
 //   to keep no state neither writes nor reads `ext` (statelessModule).
-// - A type error in the item's code under the standard's settings counts as a change: its errors, without positions,
-//   are part of its means, and while it has one, a change to its code is a change of its means (`code`, a digest of the
-//   code that runs during a call, comments left out).
+// - A type error in the item's code is its implementation and no part of its means (requirement 24 of the owner's
+//   reference document; his words of 14 December 2026). `code`, a digest of the code that runs during a call, comments
+//   left out, says whether the code changed, for describing (notice.mjs describedBy).
 // Each part over-approximates: a change can be reported where behaviour is the same, never missed (the safe side).
 import crypto from 'node:crypto';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
-import { ts, loadReader, makeStandardProgram, forEachNode, typeText, withoutFolder } from './ts.mjs';
+import { ts, loadReader, makeStandardProgram, forEachNode, typeText } from './ts.mjs';
 import { makeLister } from './listing.mjs';
 import { carrierOf } from './carriers.mjs';
 import { itemFiles } from './model.mjs';
@@ -56,9 +56,6 @@ const HOST_STATE = new Set(['process', 'globalThis', 'global', 'fetch', 'setTime
   'Atomics', 'SharedArrayBuffer', 'FinalizationRegistry', 'WeakRef', 'localStorage', 'sessionStorage', 'navigator', 'caches', 'XMLHttpRequest', 'EventSource']);
 /** Channels that only carry out of the program: what is written to them is read by no code of the product. */
 const SINKS = new Set(['writes standard output', 'writes standard error', 'writes to its parent']);
-/** The reader's complaints about what it has no description of (check.mjs): not the item's own type errors. */
-const NOT_THE_CODES = new Set([2307, 7016, 2580, 2591, 2867, 2868]);
-const NODE_NAMES = /'(crypto|fetch|performance|Buffer|AbortController|AbortSignal|Blob|Response|Request|Headers|FormData|WebSocket|global|globalThis|require|module|exports|__dirname|__filename|setImmediate|clearImmediate)'/;
 /** Items that carry no code of their own: their means is their stated kinds and bounds. */
 const NO_CODE = new Set(['kind', 'handle kind', 'operation table', 'stored rows']);
 
@@ -125,7 +122,7 @@ function makeCode(program, checker, tree, mod) {
   const add = (node, top = false) => {
     if (byNode.has(node)) return byNode.get(node);
     const p = { i: pieces.length, node, file: node.getSourceFile().fileName, top, member: memberNameOf(node), edges: new Set(), kinds: new Map(), contains: new Set(), reads: new Set(), paramReads: new Set(), writes: new Set(), rejects: new Set(),
-      thisUse: false, throws: new Set(), instances: new Set(), channels: new Set(), names: new Set(), news: [], params: [], errors: [], takes: new Map() };
+      thisUse: false, throws: new Set(), instances: new Set(), channels: new Set(), names: new Set(), news: [], params: [], takes: new Map() };
     pieces.push(p);
     byNode.set(node, p);
     return p;
@@ -772,19 +769,6 @@ function makeCode(program, checker, tree, mod) {
     }
   }
 
-  // Type errors under the standard's settings, each in the innermost piece holding it.
-  for (const sf of sfs) {
-    for (const d of [...program.getSyntacticDiagnostics(sf), ...program.getSemanticDiagnostics(sf)]) {
-      // (the side's folder left out, ts.mjs withoutFolder: an item's error is compared with the other side's by its words)
-      const text = withoutFolder(tree.root)(ts.flattenDiagnosticMessageText(d.messageText, ' '));
-      if (NOT_THE_CODES.has(d.code) || ((d.code === 2304 || d.code === 2552) && NODE_NAMES.test(text))) continue;
-      let n = sf;
-      for (;;) { let next = null; ts.forEachChild(n, (c) => { if (c.getStart(sf) <= (d.start ?? 0) && (d.start ?? 0) < c.end) { next = c; return true; } }); if (!next) break; n = next; }
-      const p = pieceOf(n);
-      if (p) p.errors.push(`TS${d.code}: ${text}`);
-    }
-  }
-
   // The closures.
   const back = new Map(pieces.map((p) => [p, new Set()]));
   for (const p of pieces) for (const q of p.edges) back.get(q).add(p);
@@ -940,7 +924,6 @@ function makeCode(program, checker, tree, mod) {
       // item's interface, what it accepts and hands back (design part 2, section 7; the owner's decision of 26 November
       // as corrected): they tell, where its other channels do not.
       program: starts ? sortedOf(called, (p) => [...p.channels].filter((c) => c === 'start arguments' || SINKS.has(c))) : [],
-      typeErrors: sortedOf(fc, (p) => p.errors),
       code: digestOf(fc),
       ...(whole_ ? { wholeModule: true } : {}),
       takes,

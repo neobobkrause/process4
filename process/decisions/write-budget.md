@@ -1,7 +1,7 @@
 ### Subject: The GitHub write budget: one product-wide pool
 
 **The rule as it now stands.** GitHub's change-rate limits are the whole account's, and only one product is in
-development at a time, so the account's budget is that product's. Where the product's store is configured, the budget is
+development at a time, so the account's budget is that product's. In a product the budget is
 **one pool**, run by the tool in the store under ARCH's control: GitHub's 500 content writes an hour and 80 a minute, held
 to 95% less PROCESS's own share (447 and 71), as PROCESS writes on the same account outside the store. Each session draws on the pool at the moment it writes, so no session holds an unused allocation and
 nothing has to be handed back or reclaimed. ARCH sees the pool (`p4 pool`: used, by whom, what remains) and may hold back a

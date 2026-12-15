@@ -1,18 +1,20 @@
-### Subject: How `notify` reads the product
+### Subject: How a merge reads the product
 
-**The rule as it now stands.** `notify` reads only what a merge can affect, and no user's code (build text 1b, command 11).
+**The rule as it now stands.** A merge reads only what it can affect, and no user's code (the design of 14 December,
+section 3; `notify` is gone, the merge does its work).
 
-1. It works out which modules a merge changed from the two module lists and the changed file names alone, before reading
-   any code; where none changed it says so and reads nothing.
-2. For each changed module it works out each item's means before and after (design part 2, section 7), from that
-   module's files and its providers' stated types, over the closure within the module. It adds the items ARCH's placed
-   work names and the job declares.
-3. It then reads the later modules' uses files, a lookup with no code read, and tells the modules that name a changed
-   item; and, for any change to the module's files, whether or not an item changed, those with a place outside the
-   standard that may refer to it or an order fault naming it, and those with no uses file yet that import it (the subject "Who a change tells").
-4. The commands that read a product's code (`listing`, `notify`, `check`) run with a memory allowance of three quarters of
-   the machine's memory where node's default is less. Where a reading still does not fit, `notify` says so plainly, tells
-   nobody, and names the notice owed, instead of crashing.
+1. It works out which modules a merge changed from the files that differ between the merge commit and the commit the
+   store's rows describe, and from the module list, before reading any code; where none changed it reads none.
+2. For each changed module it compares the code before and after (design part 2, section 7), from that module's files and
+   its providers' stated types, over the closure within the module, and adds the items ARCH names and the job declares.
+3. Who is told is then found in the store's own step from the uses rows, a lookup with no code read: the uses naming a
+   changed item whose use reaches a changed part; those with a place outside the standard that may refer to the module,
+   or an order fault naming it, for a change to any of its items; the users of a kind another module wrote as a copy of a
+   changed one; and the places that read the module's files by path or start its program (the subject "Who a change
+   tells").
+4. The commands that read a product's code (`merge`, `fill`, `rows reread`, `test`, `push`, `check-next`, `check`,
+   `listing`, `uses`, `ready`, `related`, `plan set`, `plan advance`, `close`) run with a memory allowance of three quarters of the machine's memory where
+   node's default is less. Where a reading still does not fit, the command says so plainly instead of crashing.
 
 The staged reading of the later modules' code (decision D of 23 November, and the early provider's first fix of 25
 November) is retired by decision C of 25 November (the subject "Who a change tells"): the users' files replace it.

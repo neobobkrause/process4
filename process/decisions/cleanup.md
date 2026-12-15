@@ -9,8 +9,9 @@ each under 8,192 bytes and ten rules; and the tool's duplicate code made one. Ea
 test, gate, review or stop. Option B of three (A no change; B clean up first; C the texts only). Researched in
 `process/research/cleanup-audit-25nov/`.
 
-Choice 6 (the waiting-work record and a starting job's block outgrowing one comment) waits, on the owner's suggestion, until
-the way the tool decides which modules are told of a change is corrected: "I think that the reason that the length of
+Choice 6 (the waiting-work record and a starting job's block outgrowing one comment) waited, on the owner's suggestion, until
+the way the tool decides which modules are told of a change was corrected; the design of 14 December keeps neither (a
+notice is a row in the store, a job's work is on its row), so nothing of it remains to do. His suggestion: "I think that the reason that the length of
 notices are overflowing is because the process for determining which modules need to be told when an earlier module changes
 is broken." — 25 November 2026 (conversation).
 

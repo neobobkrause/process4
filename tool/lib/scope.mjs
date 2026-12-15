@@ -1,13 +1,11 @@
-// The scope of a pull request's tests, and the tests themselves (build text 1, section 5). The tests run once, in
-// the session that owns the work (`p4 test`, tool/lib/testrun.mjs); GitHub's required run only reads the record
+// The scope of a pull request's own change, and the tests themselves (build text 1, section 5). The tests run once, in
+// the session that owns the work (`p4 test`, tool/lib/build/jobtest.mjs); GitHub's required run only reads the verdict
 // (`run verdict`).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig, loadModules, ownerOf } from './config.mjs';
-import { relatedList } from './notice/related.mjs';
 import { runningCode } from './notice/running.mjs';
 import { NO_TOKENS, git, run, underPath } from './util.mjs';
-import { JOB } from './round.mjs';
 
 const WALK = /(^|\/)walk\/(internal|external)\//;
 const isTestFile = (f) => /\.test\.[^/]*$/.test(f) && !WALK.test(f);
@@ -18,18 +16,18 @@ export function testFiles(all, modules, m) {
   return all.filter((f) => m.tests.some((p) => underPath(f, p)) && isTestFile(f) && ownerOf(modules, f) === m);
 }
 
+/** A job's branch: job/<module>.<n>. */
+export const JOB = /^job\/([a-z0-9-]+)[./](\d+)$/;
+/** Why the tranche's own pull request into main runs no test. */
+export const TRANCHE_INTO_MAIN = "the tranche's own pull request into main";
 // A drop's branch: drop/<tranche>, made by `p4 drop`.
 export const DROP = /^drop\/([A-Za-z0-9._-]+)$/;
 
-// Decides the scope. `root` is GitHub's merge of the pull request into its base, checked out.
-// `jobBlock` is the job block of the pull request (its `<!-- process4-job -->` comment), or null.
-// `mainRef` is the main branch as the checkout holds it (fetch-depth 0 brings origin/main), read
-// only for a drop's pull request (branch drop/<tranche>).
-// `related: false` makes no related list: a told job is judged as needing its test record, as the required run's
-// verdict judges it (it runs no reader on GitHub's machines). `ctx`, the command's context, reads the told module's uses
-// for its related list (usesread.mjs: in store mode the store's set); without one, the uses file in `root`.
-// Returns { scope, why, config_from, modules: [{ name, files, related?, left_out? }] }.
-export function decideScope(root, { base, baseRef, branch, draft, jobBlock = null, mainRef = 'origin/main', related = true, ctx = null }) {
+// Decides the scope of a pull request's own change. `root` is GitHub's merge of the pull request into its base, checked
+// out. `mainRef` is the main branch as the checkout holds it (fetch-depth 0 brings origin/main), read only for a drop's pull
+// request (branch drop/<tranche>). The related tests of a job's notice rows are chosen by `p4 test` (build/takein.mjs).
+// Returns { scope, why, config_from, modules: [{ name, files }] }.
+export function decideScope(root, { base, baseRef, branch, draft, mainRef = 'origin/main' }) {
   const [headSha, ...parents] = git(['rev-list', '--parents', '-n', '1', 'HEAD'], { cwd: root }).split(' ');
   const mergedBase = parents.length === 2 ? parents[0] : base;
   let cfg = loadConfig(root, mergedBase);
@@ -38,7 +36,9 @@ export function decideScope(root, { base, baseRef, branch, draft, jobBlock = nul
   let note = '';
   const out = (scope, why, modules = []) => ({ scope, why: note + why, config_from: from, modules });
 
-  if (baseRef === 'main') return out('nothing', 'the pull request is into the main branch');
+  // the tranche's own pull request into main runs none (process/decisions/job-tests.md point 1, on main); any other pull
+  // request into main is judged as any other (point 5)
+  if (baseRef === 'main' && branch && branch === cfg?.tranche_branch) return out('nothing', TRANCHE_INTO_MAIN);
   if (draft) return out('nothing', 'the pull request is a draft');
   if (!cfg) return out('nothing', 'no process config, so no module');
 
@@ -63,24 +63,7 @@ export function decideScope(root, { base, baseRef, branch, draft, jobBlock = nul
   if (job) {
     const m = modules.find((x) => x.name === job);
     if (!m) return out('whole module', `job branch for ${job}, which the module list does not name: every module touched`, whole(touched));
-    if (jobBlock?.kind === 'told' && !related) {
-      return out('whole module', `told job of ${job}: its related tests run in its own session (p4 test), so it needs its test record`, whole([m]));
-    }
-    if (jobBlock?.kind === 'told') {
-      // Step 3: the related list, made with the reader on the merged result (build text 5, section 7).
-      let r;
-      try {
-        // the told module's uses as its branch holds them at its head (the merge's second parent), read from the checkout
-        r = relatedList({ dir: root, gitRoot: root, base: mergedBase, after: 'HEAD', module: job, uses: jobBlock.uses || [], ctx, usesAt: { branch, head: parents.length === 2 ? parents[1] : headSha } });
-      } catch (e) {
-        return out('whole module', `told job of ${job}, but the reader could not make the related list (${e.message}): the whole module, the widest step`, whole([m]));
-      }
-      if (!r.files.length) return { ...out('nothing', `told job of ${job}, and its related list is empty: it passes at once`), left_out: r.leftOut };
-      return out('related', `told job of ${job}: ${r.files.length} related test file(s), ${r.leftOut.length} left out`,
-        [{ name: job, files: r.files.map((f) => f.file), related: r.files, left_out: r.leftOut }]);
-    }
-    const kind = jobBlock ? `its job block says ${jobBlock.kind || 'no kind'}` : 'no job block was read';
-    return out('whole module', `job branch for ${job}; ${kind}`, whole([m]));
+    return out('whole module', `job branch for ${job}: its own module`, whole([m]));
   }
   // Step 5, the mechanical edit (a non-job branch that changes module code). One trial-only config
   // line asks the required run to run none, so trial item 9's "none run" form can be tried
@@ -120,12 +103,10 @@ function dropCheck(root, mergedBase, mainRef) {
 
 // Runs each module's check and test command over its files, with the token variables removed, for `p4 test` in the
 // session (build text 1, section 5, "What runs"). Before each module's tests, the tool's `check` of that module (build
-// text 1, section 5), run from this same copy of the tool. `onStart`/`onEnd` report each module as it goes. `deadline` (a
-// time in ms), where given, ends each run still going then (notify's answer, noticeanswer.mjs): a run so ended fails.
+// text 1, section 5), run from this same copy of the tool. `onStart`/`onEnd` report each module as it goes.
 // Returns [{ name, files, check: { code, out }, code, out, passed, failed, ok }]; `code` is null where no test file ran.
 const P4 = new URL('../p4.mjs', import.meta.url).pathname;
-const left = (deadline) => (deadline ? { timeout: Math.max(1, deadline - Date.now()) } : {});
-const runCheck = (root, name, { deadline } = {}) => run(process.execPath, [P4, 'check', name], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'], ...left(deadline) });
+const runCheck = (root, name) => run(process.execPath, [P4, 'check', name], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'] });
 const countOf = (text, k) => { const m = text.match(new RegExp(`^(?:ℹ|#) ${k} (\\d+)`, 'm')); return m ? Number(m[1]) : null; };
 // A run's output is kept only as its last OUT_LINES lines a stream (with its trailing blank space): testrun prints no more of
 // it (the last 40 lines of the two together, the very lines it printed of the whole), and a module's tests can write
@@ -142,17 +123,17 @@ export function lastLines(text) {
 // The counts are read from the whole output (its standard output first, as when the two were read together).
 const countIn = (r, k) => countOf(r.stdout, k) ?? countOf(r.stderr, k);
 
-export function runModules(root, scope, { check = runCheck, onStart = () => {}, onEnd = () => {}, deadline = null } = {}) {
+export function runModules(root, scope, { check = runCheck, onStart = () => {}, onEnd = () => {} } = {}) {
   if (scope.scope === 'nothing') return [];
   const cfg = loadConfig(root, 'HEAD');
   const [cmd, ...args] = cfg.test_command.split(/\s+/).filter(Boolean);
   const results = [];
   for (const m of scope.modules) {
     onStart(m, `${cmd} ${[...args, ...m.files].join(' ')}`);
-    const c = check(root, m.name, { deadline });
+    const c = check(root, m.name);
     const res = { name: m.name, files: m.files, check: { code: c.code, out: lastLines(c.stdout) + lastLines(c.stderr) }, code: null, out: '', passed: 0, failed: 0, tests: 0 };
     if (m.files.length) {
-      const r = run(cmd, [...args, ...m.files], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'], ...left(deadline) });
+      const r = run(cmd, [...args, ...m.files], { cwd: root, unset: [...NO_TOKENS, 'NODE_TEST_CONTEXT'] });
       res.code = r.code;
       res.out = lastLines(r.stdout) + lastLines(r.stderr);
       res.tests = countIn(r, 'tests');

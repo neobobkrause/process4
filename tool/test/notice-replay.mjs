@@ -1,21 +1,31 @@
 // Replays the recorded changes of the notice's proof (build text 1, section 6), converted to the Process4 forms in
 // fixtures/notice-proof/: the product, and each change as an overlay of the files it writes (proof: proof/trees.mjs).
-// Each module's uses file is written for the product before the change by the tool's own writer (usescmd.mjs, through
-// usesfiles.mjs), as each module's last job would have left it; a merge rewrites no other module's uses file, so the product after the
-// change holds the same ones. A change's `meaning` ({ item, line }) stands for the items ARCH names in the work it placed.
+// What it replays, and what not: for each change, the changed parts of the modules the change's files belong to, read from
+// the code before and after (mergeread.mjs mergeChanges, the rule of requirement 24); then the store's own merge step
+// (service/src/store/merge.mjs mergeStep, POST /merge, on workerd through Miniflare), which finds who is told inside the step
+// by told.mjs over the store's SQL lookup of its uses table (uses.mjs lookup), and writes the notice rows read back here. Each
+// module's uses rows are those of the product before the change, read by the tool's own reader (notice/refs.mjs
+// readReferences, through usesfiles.mjs), loaded as the fill loads them; a merge rewrites no other module's rows. The merge
+// replayed is that of a job on the change's provider, in a store whose every module is converted, under the default
+// purpose (which sends notices): of the step's filters (merge.mjs, part 2) it applies the job's own module told of nothing,
+// a provider's own rows telling it nothing, and a whole-module notice, in place of part rows, for any other module whose
+// files the change touched; it does not apply a module not yet converted told of nothing (the proof's product is not
+// converted: there the step would tell no one), nor a conversion's merge, a drop, or a purpose that sends no notices, which
+// write no notice rows. A change's `meaning` ({ item, line }) stands for the items ARCH names in the work it placed.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { notice } from '../lib/notice/notice.mjs';
+import { changedItems } from '../lib/notice/notice.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { check } from '../lib/notice/check.mjs';
-import { makeProgram } from '../lib/notice/ts.mjs';
+import { makeProgram, whileFilesStay } from '../lib/notice/ts.mjs';
 import { meansSideOf } from '../lib/notice/means.mjs';
-import { decodeRecord, encodeRecord, interfaceRecord } from '../lib/notice/iface.mjs';
-import { compareRecords } from '../lib/preflight.mjs';
-import { usesPath, usesText } from '../lib/usesfile.mjs';
-import { writeAllUses } from './usesfiles.mjs';
+import { interfaceRecord } from '../lib/notice/iface.mjs';
+import { mergeChanges } from '../lib/mergeread.mjs';
+import { ifaceRows, useRows } from '../../service/src/store/rows.mjs';
+import { ifaceDiffOf } from '../../service/src/store/uses.mjs';
+import { usesData } from './usesfiles.mjs';
 
 export const FIXTURE = new URL('./fixtures/notice-proof/', import.meta.url).pathname;
 export const SERIES = ['planned', 'adversarial', 'adversarial-independent', 'round3-independent', 'round4-independent',
@@ -46,13 +56,13 @@ function applyChange(change, dir) {
   for (const d of change.delete ?? []) fs.rmSync(path.join(dir, d), { force: true });
 }
 
-/** Every file of a folder and its text, for the cache of uses files. */
+/** Every file of a folder and its text, for the cache of uses data. */
 function digestOf(dir) {
   const h = crypto.createHash('sha256');
   const walk = (rel) => {
     for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) walk(r); else if (!r.endsWith('.uses.json')) h.update(r).update('\0').update(fs.readFileSync(path.join(dir, r))).update('\0');
+      if (e.isDirectory()) walk(r); else h.update(r).update('\0').update(fs.readFileSync(path.join(dir, r))).update('\0');
     }
   };
   walk('');
@@ -60,13 +70,11 @@ function digestOf(dir) {
 }
 const usesCache = new Map();
 
-/** Each module's uses file, written into the product before the change and, the same, into the product after it. */
-function writeUses(before, after) {
+/** Each module's uses data, as the reader reads it from the product before the change; answers it by module. */
+function usesBefore(before) {
   const key = digestOf(before);
-  if (!usesCache.has(key)) usesCache.set(key, writeAllUses(before));
-  else for (const [m, data] of Object.entries(usesCache.get(key))) fs.writeFileSync(path.join(before, usesPath(loadTree(before).cfg, m)), usesText(data));
-  const cfg = loadTree(after).cfg;
-  for (const [m, data] of Object.entries(usesCache.get(key))) fs.writeFileSync(path.join(after, usesPath(cfg, m)), usesText(data));
+  if (!usesCache.has(key)) { const tree = loadTree(before); usesCache.set(key, Object.fromEntries(tree.modules.map((m) => [m.id, usesData(tree, m.id)]))); }
+  return usesCache.get(key);
 }
 
 /** The product before and after one change, in a fresh folder under `base`. */
@@ -80,40 +88,82 @@ export function buildTrees(change, base = fs.mkdtempSync(path.join(os.tmpdir(), 
   }
   copyDir(before, after);
   applyChange(change, after);
-  writeUses(before, after);
-  return { base, before, after };
+  return { base, before, after, uses: usesBefore(before) };
 }
 
-/** A told module's reason, briefly: provider, item and words, and how it was found where not by its means; or provider and why, for a reason with no item. */
-export const brief = (r) => (r.item ? `${r.module} ${r.item}: ${r.changes.join(', ')}${[r.found, ...(r.namedBy ?? [])].some((f) => f !== 'means') ? ` (${[r.found, ...(r.namedBy ?? [])].join(', ')})` : ''}`
-  : `${r.module}: ${r.outside ? 'a place outside the standard' : r.orderFault ? 'an order fault' : 'no uses file'}`);
+/** The files that differ between two products written out, as the repository writes their paths. */
+export function filesDiffering(a, b) {
+  const list = (dir, rel = '', out = new Map()) => {
+    for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) list(dir, r, out); else out.set(r, fs.readFileSync(path.join(dir, r)));
+    }
+    return out;
+  };
+  const x = list(a), y = list(b);
+  return [...new Set([...x.keys(), ...y.keys()])].filter((f) => !x.has(f) || !y.has(f) || !x.get(f).equals(y.get(f))).sort();
+}
 
 /**
- * The tool's answer to one change: who is told and, briefly, why; the changed items' words; whose check refuses after it; and
- * the items the provider's interface records before and after differ in (`records`, the preflight's comparison: iface.mjs).
+ * A notice row's reason, briefly: the provider, its item and the part reached, and the one line saying what changed; a
+ * whole-module notice as such.
+ */
+export const brief = (n) => (!n.provider ? 'the whole module: its files changed' : n.part === 'files' ? `${n.provider}: its files changed` : `${[n.provider, n.item, n.part].filter(Boolean).join(' ')}: ${n.what}`);
+
+let replayed = 0;
+/**
+ * Who the store's merge step tells of one change (above): a store of its own in `store` (service/test/store-local.mjs), filled
+ * with every module's uses rows before the change, each module converted and a job open on the provider, the full round the
+ * fill begins passed by one check session; then the merge of that job, its changed parts as sent; then the notice rows that
+ * merge wrote. Answers { module: [brief reason] }, sorted.
+ */
+async function toldByStore(store, change, uses, sent) {
+  const p = `proof-${process.pid}-${++replayed}`;
+  const order = Object.keys(uses);
+  for (const m of order) await store.post(p, '/fill/rows', { module: m, uses: { put: useRows(m, uses[m]) } });
+  await store.post(p, '/fill', { commit: 'before', modules: order.map((name, place) => ({ name, place, converted: true })), jobs: [{ pr: '1', module: change.provider, kind: 'ordinary' }] });
+  await store.post(p, '/session', { id: 'settler', role: 'check' });
+  for (;;) {
+    const t = await store.post(p, '/check/take', { session: 'settler' });
+    if (!t.module) break;
+    await store.post(p, '/check/result', { session: 'settler', module: t.module, pass: true, rows: t.rows.map(({ provider, item, part, count }) => ({ provider, item, part, count })) });
+  }
+  const { count } = await store.post(p, '/merge', { commit: 'after', compared: 'before', pr: '1', changed: sent });
+  // the merge's own notice rows, at its count (the provider's job keeps the fill's whole-module row, which no check takes)
+  const told = {};
+  for (const m of (await store.get(p, '/modules')).modules) {
+    const rows = m.notices.filter((n) => n.count === count);
+    if (rows.length) told[m.name] = [...new Set(rows.map(brief))].sort();
+  }
+  return Object.fromEntries(Object.keys(told).sort().map((u) => [u, told[u]]));
+}
+
+/**
+ * The tool's answer to one change: who the store's merge step tells and, briefly, why (the changed parts, made JSON and read
+ * back, against every module's uses rows in the store: toldByStore); the changed parts; whose check refuses after it; the
+ * items the provider's interface rows before and after differ in, as the store's preflight compares them (`records`, uses.mjs
+ * ifaceDiffOf, which leaves out a pure addition); and the items the code's means find changed (`means`).
+ * @param store the store on workerd (service/test/store-local.mjs startStore)
  * @param o.named false to leave out the items the change's `meaning` names (ARCH's placed work)
  */
-export function answer(change, { named = true } = {}) {
-  const { base, before, after } = buildTrees(change);
+export async function answer(store, change, { named = true } = {}) {
+  const { base, before, after, uses } = buildTrees(change);
   try {
     const B = loadTree(before), A = loadTree(after);
-    const n = notice(B, A, change.provider, { named: named ? (change.meaning ?? []).map((x) => ({ found: 'named', ...x })) : [] });
-    // the provider's records, from the means the notice worked out on each side
-    const record = (t) => (meansSideOf(t, change.provider) ? decodeRecord(encodeRecord(interfaceRecord(meansSideOf(t, change.provider), change.provider))) : null);
+    const declared = { module: change.provider, named: named ? (change.meaning ?? []) : [] };
+    const changed = whileFilesStay(() => mergeChanges(B, A, filesDiffering(before, after), { declared }));
+    const sent = JSON.parse(JSON.stringify(changed.map(({ module, files, items }) => ({ module, files, items }))));
+    const told = await toldByStore(store, change, uses, sent);
+    // the provider's interface rows on each side, from the means the changed parts were worked out with
+    const record = (t) => (meansSideOf(t, change.provider) ? ifaceRows(change.provider, interfaceRecord(meansSideOf(t, change.provider), change.provider)) : null);
     const rb = record(B), ra = record(A);
-    const told = {};
-    for (const t of n.told) told[t.user] = [...new Set(t.reasons.map(brief))];
+    const records = rb && ra ? [...new Set(ifaceDiffOf(rb, ra).map((d) => d.item))].sort() : null;
+    const means = whileFilesStay(() => changedItems(B, A, change.provider).changed.filter((c) => c.found === 'means').map((c) => c.item));
     const tree = loadTree(after);
     const order = tree.modules.map((m) => m.id);
     const fresh = { program: makeProgram(tree.allFiles) };
     const refuses = order.slice(order.indexOf(change.provider)).filter((m) => check(tree, m, { analysis: fresh }).refused);
-    return {
-      changed: n.changed.map((c) => `${c.module} ${c.item}: ${c.changes.join(', ')}${c.tells ? '' : ' (tells no one)'}`),
-      told,
-      refuses,
-      notice: n,
-      records: rb && ra ? compareRecords(rb, ra).changed.map((c) => c.item) : null,
-    };
+    return { changed, told, refuses, records, means };
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

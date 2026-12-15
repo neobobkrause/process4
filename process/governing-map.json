@@ -6,12 +6,12 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24024,
+      "bytes": 23656,
       "header": {
-        "lines": 112,
+        "lines": 113,
         "last": "8. Not settled here"
       },
-      "lines": 112,
+      "lines": 113,
       "last_section": "8. Not settled here",
       "homes": [
         {
@@ -21,32 +21,32 @@
         },
         {
           "subject": "2. Where the tool lives, its language, and how a session gets it",
-          "line": 19,
+          "line": 20,
           "key": "01§2"
         },
         {
           "subject": "3. Signing in, and what the permission checker sees",
-          "line": 29,
+          "line": 30,
           "key": "01§3"
         },
         {
           "subject": "5. The tests of a pull request, and the required run",
-          "line": 53,
+          "line": 55,
           "key": "01§5"
         },
         {
           "subject": "6. The tool's own tests",
-          "line": 83,
+          "line": 84,
           "key": "01§6"
         },
         {
           "subject": "7. Build order",
-          "line": 91,
+          "line": 92,
           "key": "01§7"
         },
         {
           "subject": "8. Not settled here",
-          "line": 105,
+          "line": 106,
           "key": "01§8"
         }
       ]
@@ -55,18 +55,23 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29144,
+      "bytes": 30584,
       "header": {
-        "lines": 70,
-        "last": "4. The commands"
+        "lines": 63,
+        "last": "9. Landing a change to Process4"
       },
-      "lines": 70,
-      "last_section": "4. The commands",
+      "lines": 63,
+      "last_section": "9. Landing a change to Process4",
       "homes": [
         {
           "subject": "4. The commands",
           "line": 9,
           "key": "01§4"
+        },
+        {
+          "subject": "9. Landing a change to Process4",
+          "line": 58,
+          "key": "01§9"
         }
       ]
     },
@@ -74,7 +79,7 @@
       "path": "build/02-the-forms.md",
       "group": "build",
       "kind": "section",
-      "bytes": 8358,
+      "bytes": 8136,
       "header": {
         "lines": 127,
         "last": "9. What could not be settled"
@@ -103,7 +108,7 @@
           "key": "02§4"
         },
         {
-          "subject": "8. The ranking page, the two decision records, and a job's record",
+          "subject": "8. The ranking page, the two decision records, and a job's facts",
           "line": 86,
           "key": "02§8"
         },
@@ -118,12 +123,12 @@
       "path": "build/02b-the-comment-and-the-listing.md",
       "group": "build",
       "kind": "section",
-      "bytes": 11020,
+      "bytes": 10993,
       "header": {
-        "lines": 129,
+        "lines": 130,
         "last": "6. An interface listing, and an item's means"
       },
-      "lines": 129,
+      "lines": 130,
       "last_section": "6. An interface listing, and an item's means",
       "homes": [
         {
@@ -142,7 +147,7 @@
       "path": "build/02c-the-coding-standard.md",
       "group": "build",
       "kind": "section",
-      "bytes": 16963,
+      "bytes": 16890,
       "header": {
         "lines": 93,
         "last": "10. The coding standard and the uses set"
@@ -161,12 +166,12 @@
       "path": "build/02d-the-process-config.md",
       "group": "build",
       "kind": "section",
-      "bytes": 4042,
+      "bytes": 4037,
       "header": {
-        "lines": 42,
+        "lines": 44,
         "last": "7. The process config"
       },
-      "lines": 42,
+      "lines": 44,
       "last_section": "7. The process config",
       "homes": [
         {
@@ -180,7 +185,7 @@
       "path": "build/03-the-walks.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5112,
+      "bytes": 5076,
       "header": {
         "lines": 74,
         "last": "6. The record, a flaw and an observation"
@@ -204,7 +209,7 @@
       "path": "build/03b-areas-and-the-walks.md",
       "group": "build",
       "kind": "section",
-      "bytes": 7725,
+      "bytes": 7713,
       "header": {
         "lines": 74,
         "last": "7. \"Without flaws\", and what the tool needs"
@@ -238,7 +243,7 @@
       "path": "build/03c-to-try-first.md",
       "group": "build",
       "kind": "section",
-      "bytes": 1559,
+      "bytes": 1547,
       "header": {
         "lines": 20,
         "last": "8. To try first in the trial repository, smallest first"
@@ -257,7 +262,7 @@
       "path": "build/04-the-trial.md",
       "group": "build",
       "kind": "section",
-      "bytes": 14106,
+      "bytes": 13990,
       "header": {
         "lines": 141,
         "last": "5. What the trial cannot show"
@@ -296,38 +301,58 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 12749,
+      "bytes": 25591,
       "header": {
-        "lines": 123,
-        "last": "8. Unproven, and not settled here"
+        "lines": 152,
+        "last": "12. The fill"
       },
-      "lines": 123,
-      "last_section": "8. Unproven, and not settled here",
+      "lines": 152,
+      "last_section": "12. The fill",
       "homes": [
         {
-          "subject": "1. The issue that carries the shared state",
+          "subject": "1. Where the records are",
           "line": 9,
           "key": "05§1"
         },
         {
-          "subject": "2. The eight records",
-          "line": 20,
+          "subject": "2. The records",
+          "line": 17,
           "key": "05§2"
         },
         {
           "subject": "3. What ends each kind of standing note",
-          "line": 93,
+          "line": 77,
           "key": "05§3"
         },
         {
           "subject": "4. In the process's repository",
-          "line": 108,
+          "line": 92,
           "key": "05§4"
         },
         {
           "subject": "8. Unproven, and not settled here",
-          "line": 118,
+          "line": 102,
           "key": "05§8"
+        },
+        {
+          "subject": "9. The store: its tables, and what deletes each row",
+          "line": 109,
+          "key": "05§9"
+        },
+        {
+          "subject": "10. A merge recorded, and a tranche's opening, end and drop",
+          "line": 134,
+          "key": "05§10"
+        },
+        {
+          "subject": "11. A notice's row, the module given to a check session, and the two cells",
+          "line": 144,
+          "key": "05§11"
+        },
+        {
+          "subject": "12. The fill",
+          "line": 150,
+          "key": "05§12"
         }
       ]
     },
@@ -335,16 +360,16 @@
       "path": "build/05b-pull-request-comments.md",
       "group": "build",
       "kind": "section",
-      "bytes": 9701,
+      "bytes": 3126,
       "header": {
-        "lines": 61,
-        "last": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's"
+        "lines": 34,
+        "last": "5. The comments on pull requests: the verdict, and the process repository's two records"
       },
-      "lines": 61,
-      "last_section": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's",
+      "lines": 34,
+      "last_section": "5. The comments on pull requests: the verdict, and the process repository's two records",
       "homes": [
         {
-          "subject": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's",
+          "subject": "5. The comments on pull requests: the verdict, and the process repository's two records",
           "line": 9,
           "key": "05§5"
         }
@@ -354,7 +379,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5682,
+      "bytes": 5641,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -378,7 +403,7 @@
       "path": "build/06-the-account-switch.md",
       "group": "build",
       "kind": "section",
-      "bytes": 10835,
+      "bytes": 10616,
       "header": {
         "lines": 161,
         "last": "7. Unproven, and not settled here"
@@ -476,12 +501,12 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6466,
+      "bytes": 6243,
       "header": {
-        "lines": 120,
+        "lines": 125,
         "last": "Build text 7"
       },
-      "lines": 120,
+      "lines": 125,
       "last_section": "Build text 7",
       "homes": [
         {
@@ -496,67 +521,67 @@
         },
         {
           "subject": "Build text 2",
-          "line": 26,
+          "line": 27,
           "key": "README.md§Build text 2"
         },
         {
           "subject": "Build text 2b",
-          "line": 36,
+          "line": 37,
           "key": "README.md§Build text 2b"
         },
         {
           "subject": "Build text 2d",
-          "line": 42,
+          "line": 43,
           "key": "README.md§Build text 2d"
         },
         {
           "subject": "Build text 2c",
-          "line": 47,
+          "line": 48,
           "key": "README.md§Build text 2c"
         },
         {
           "subject": "Build text 3",
-          "line": 52,
+          "line": 53,
           "key": "README.md§Build text 3"
         },
         {
           "subject": "Build text 3b",
-          "line": 58,
+          "line": 59,
           "key": "README.md§Build text 3b"
         },
         {
           "subject": "Build text 3c",
-          "line": 66,
+          "line": 67,
           "key": "README.md§Build text 3c"
         },
         {
           "subject": "Build text 4",
-          "line": 71,
+          "line": 72,
           "key": "README.md§Build text 4"
         },
         {
           "subject": "Build text 5",
-          "line": 80,
+          "line": 81,
           "key": "README.md§Build text 5"
         },
         {
           "subject": "Build text 5b",
-          "line": 89,
+          "line": 94,
           "key": "README.md§Build text 5b"
         },
         {
           "subject": "Build text 5c",
-          "line": 94,
+          "line": 99,
           "key": "README.md§Build text 5c"
         },
         {
           "subject": "Build text 6",
-          "line": 100,
+          "line": 105,
           "key": "README.md§Build text 6"
         },
         {
           "subject": "Build text 7",
-          "line": 111,
+          "line": 116,
           "key": "README.md§Build text 7"
         }
       ]
@@ -686,7 +711,7 @@
       "path": "design/02-modules-jobs-tests-and-the-notice.md",
       "group": "design",
       "kind": "section",
-      "bytes": 24334,
+      "bytes": 24325,
       "header": {
         "lines": 118,
         "last": "8. Who decides an interface, and changes that must land together"
@@ -846,7 +871,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 12807,
+      "bytes": 12795,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -1068,7 +1093,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5431,
+      "bytes": 5389,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1087,7 +1112,7 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7134,
+      "bytes": 7130,
       "header": {
         "lines": 36,
         "last": "9. The sequence of a process change"
@@ -1111,12 +1136,12 @@
       "path": "design/06e-process4-develops-itself.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3788,
+      "bytes": 3755,
       "header": {
-        "lines": 17,
+        "lines": 16,
         "last": "8. Process4 develops itself"
       },
-      "lines": 17,
+      "lines": 16,
       "last_section": "8. Process4 develops itself",
       "homes": [
         {
@@ -1212,7 +1237,7 @@
       "path": "design/09-hosting-cloudflare.md",
       "group": "design",
       "kind": "section",
-      "bytes": 2067,
+      "bytes": 2066,
       "header": {
         "lines": 28,
         "last": "3. Not known"
@@ -1241,7 +1266,7 @@
       "path": "design/10-open-and-unproven.md",
       "group": "design",
       "kind": "section",
-      "bytes": 11125,
+      "bytes": 11115,
       "header": {
         "lines": 103,
         "last": "6. Risks with no trial"
@@ -1285,9 +1310,9 @@
       "path": "process/README.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2333,
+      "bytes": 2593,
       "header": null,
-      "lines": 39,
+      "lines": 44,
       "last_section": "What is not kept here",
       "homes": [
         {
@@ -1326,28 +1351,33 @@
           "key": "process/README.md§requirements register md the requirements register the owner"
         },
         {
-          "subject": "`audit-brief.md` — the brief of the audit of",
+          "subject": "`audit-brief.md` — the brief of the session that",
           "line": 26,
-          "key": "process/README.md§audit brief md the brief of the audit"
+          "key": "process/README.md§audit brief md the brief of the session"
+        },
+        {
+          "subject": "Workers",
+          "line": 28,
+          "key": "process/README.md§workers"
         },
         {
           "subject": "What is not kept here",
-          "line": 28,
+          "line": 33,
           "key": "process/README.md§what is not kept here"
         },
         {
           "subject": "The owner's standing approvals and the list of",
-          "line": 30,
+          "line": 35,
           "key": "process/README.md§the owner s standing approvals and the list"
         },
         {
           "subject": "The design document, the build texts and the",
-          "line": 33,
+          "line": 38,
           "key": "process/README.md§the design document the build texts and the"
         },
         {
           "subject": "The shared-state records that live on GitHub as",
-          "line": 38,
+          "line": 43,
           "key": "process/README.md§the shared state records that live on github"
         }
       ]
@@ -2090,7 +2120,7 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6081,
+      "bytes": 6056,
       "header": null,
       "lines": 77,
       "last_section": null,
@@ -2246,9 +2276,9 @@
           "key": "process/decisions-index.md§who a change tells who is told md"
         },
         {
-          "subject": "How `notify` reads the product — `notify-reads.md`",
+          "subject": "How a merge reads the product — `notify-reads.md`",
           "line": 36,
-          "key": "process/decisions-index.md§how notify reads the product notify reads md"
+          "key": "process/decisions-index.md§how a merge reads the product notify reads"
         },
         {
           "subject": "How a notice reaches a user — `notice-reaches.md`",
@@ -2276,9 +2306,9 @@
           "key": "process/decisions-index.md§the limit on depth and a fresh root"
         },
         {
-          "subject": "A record that outgrows one comment, and a",
+          "subject": "A record that outgrows one comment — `record-overflow.md`",
           "line": 42,
-          "key": "process/decisions-index.md§a record that outgrows one comment and a"
+          "key": "process/decisions-index.md§a record that outgrows one comment record overflow"
         },
         {
           "subject": "The tool's reading of a product under the",
@@ -2331,14 +2361,14 @@
           "key": "process/decisions-index.md§the worker durable object platform model host types"
         },
         {
-          "subject": "The state service is a named bring-up step,",
+          "subject": "The store is a named bring-up step: ARCH",
           "line": 53,
-          "key": "process/decisions-index.md§the state service is a named bring up"
+          "key": "process/decisions-index.md§the store is a named bring up step"
         },
         {
-          "subject": "An update to the process does not change",
+          "subject": "The owner's stop: what it holds; an update",
           "line": 54,
-          "key": "process/decisions-index.md§an update to the process does not change"
+          "key": "process/decisions-index.md§the owner s stop what it holds an"
         },
         {
           "subject": "The verification discipline (option B) and the requirements",
@@ -2391,9 +2421,9 @@
           "key": "process/decisions-index.md§the pacer flexes to actual load and pushes"
         },
         {
-          "subject": "The control panel's age, real-lapse count, and roles",
+          "subject": "The control panel's age, no anomaly tile, and",
           "line": 65,
-          "key": "process/decisions-index.md§the control panel s age real lapse count"
+          "key": "process/decisions-index.md§the control panel s age no anomaly tile"
         },
         {
           "subject": "ARCH's reading load: bounded core, product reads, true",
@@ -2487,9 +2517,9 @@
       "path": "process/decisions/admin-tool.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 8954,
+      "bytes": 8801,
       "header": null,
-      "lines": 81,
+      "lines": 79,
       "last_section": null,
       "homes": [
         {
@@ -2503,9 +2533,9 @@
       "path": "process/decisions/arch-reading.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3150,
+      "bytes": 3123,
       "header": null,
-      "lines": 29,
+      "lines": 28,
       "last_section": null,
       "homes": [
         {
@@ -2519,9 +2549,9 @@
       "path": "process/decisions/build-plan-redesign.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 15671,
+      "bytes": 13990,
       "header": null,
-      "lines": 163,
+      "lines": 146,
       "last_section": null,
       "homes": [
         {
@@ -2535,7 +2565,7 @@
       "path": "process/decisions/check-refuses.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3669,
+      "bytes": 3666,
       "header": null,
       "lines": 41,
       "last_section": null,
@@ -2583,9 +2613,9 @@
       "path": "process/decisions/cleanup.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1489,
+      "bytes": 1641,
       "header": null,
-      "lines": 17,
+      "lines": 18,
       "last_section": null,
       "homes": [
         {
@@ -2615,7 +2645,7 @@
       "path": "process/decisions/conservative-fold.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7411,
+      "bytes": 7366,
       "header": null,
       "lines": 72,
       "last_section": null,
@@ -2631,9 +2661,9 @@
       "path": "process/decisions/conversion-purpose.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4459,
+      "bytes": 4250,
       "header": null,
-      "lines": 41,
+      "lines": 39,
       "last_section": null,
       "homes": [
         {
@@ -2647,7 +2677,7 @@
       "path": "process/decisions/depth-limit.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4969,
+      "bytes": 4935,
       "header": null,
       "lines": 48,
       "last_section": null,
@@ -2727,7 +2757,7 @@
       "path": "process/decisions/github-limits.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4510,
+      "bytes": 4482,
       "header": null,
       "lines": 44,
       "last_section": null,
@@ -2743,9 +2773,9 @@
       "path": "process/decisions/job-branch.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1057,
+      "bytes": 1035,
       "header": null,
-      "lines": 14,
+      "lines": 13,
       "last_section": null,
       "homes": [
         {
@@ -2759,9 +2789,9 @@
       "path": "process/decisions/job-commands.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4210,
+      "bytes": 5664,
       "header": null,
-      "lines": 45,
+      "lines": 59,
       "last_section": null,
       "homes": [
         {
@@ -2775,9 +2805,9 @@
       "path": "process/decisions/job-commit.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2568,
+      "bytes": 2427,
       "header": null,
-      "lines": 25,
+      "lines": 24,
       "last_section": null,
       "homes": [
         {
@@ -2791,9 +2821,9 @@
       "path": "process/decisions/job-tests.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7229,
+      "bytes": 12124,
       "header": null,
-      "lines": 71,
+      "lines": 114,
       "last_section": null,
       "homes": [
         {
@@ -2855,9 +2885,9 @@
       "path": "process/decisions/no-notice-rounds.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2498,
+      "bytes": 2475,
       "header": null,
-      "lines": 26,
+      "lines": 25,
       "last_section": null,
       "homes": [
         {
@@ -2871,9 +2901,9 @@
       "path": "process/decisions/notice-reaches.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 10013,
+      "bytes": 6461,
       "header": null,
-      "lines": 91,
+      "lines": 55,
       "last_section": null,
       "homes": [
         {
@@ -2887,15 +2917,15 @@
       "path": "process/decisions/notify-reads.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3640,
+      "bytes": 3895,
       "header": null,
-      "lines": 39,
+      "lines": 41,
       "last_section": null,
       "homes": [
         {
-          "subject": "How `notify` reads the product",
+          "subject": "How a merge reads the product",
           "line": 1,
-          "key": "How `notify` reads the product"
+          "key": "How a merge reads the product"
         }
       ]
     },
@@ -2951,7 +2981,7 @@
       "path": "process/decisions/pacer.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3366,
+      "bytes": 3248,
       "header": null,
       "lines": 32,
       "last_section": null,
@@ -2967,15 +2997,15 @@
       "path": "process/decisions/panel-age.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3304,
+      "bytes": 3514,
       "header": null,
-      "lines": 33,
+      "lines": 36,
       "last_section": null,
       "homes": [
         {
-          "subject": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record",
+          "subject": "The control panel says how old it is, shows no anomaly tile, and names the roles from the roles record",
           "line": 1,
-          "key": "The control panel says how old it is, counts only real lapses, and names the roles from the roles record"
+          "key": "The control panel says how old it is, shows no anomaly tile, and names the roles from the roles record"
         }
       ]
     },
@@ -2983,7 +3013,7 @@
       "path": "process/decisions/panel-plan.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2023,
+      "bytes": 1986,
       "header": null,
       "lines": 20,
       "last_section": null,
@@ -3015,9 +3045,9 @@
       "path": "process/decisions/process-gate.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7882,
+      "bytes": 9353,
       "header": null,
-      "lines": 85,
+      "lines": 98,
       "last_section": null,
       "homes": [
         {
@@ -3095,15 +3125,15 @@
       "path": "process/decisions/record-overflow.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1411,
+      "bytes": 1133,
       "header": null,
-      "lines": 16,
+      "lines": 14,
       "last_section": null,
       "homes": [
         {
-          "subject": "A record that outgrows one comment, and a starting job's block",
+          "subject": "A record that outgrows one comment",
           "line": 1,
-          "key": "A record that outgrows one comment, and a starting job's block"
+          "key": "A record that outgrows one comment"
         }
       ]
     },
@@ -3175,7 +3205,7 @@
       "path": "process/decisions/restart-fixes.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3205,
+      "bytes": 3172,
       "header": null,
       "lines": 33,
       "last_section": null,
@@ -3207,7 +3237,7 @@
       "path": "process/decisions/round-stop.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 5101,
+      "bytes": 5150,
       "header": null,
       "lines": 45,
       "last_section": null,
@@ -3223,9 +3253,9 @@
       "path": "process/decisions/round.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 5375,
+      "bytes": 7420,
       "header": null,
-      "lines": 52,
+      "lines": 70,
       "last_section": null,
       "homes": [
         {
@@ -3271,7 +3301,7 @@
       "path": "process/decisions/standard-reading.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7051,
+      "bytes": 7082,
       "header": null,
       "lines": 67,
       "last_section": null,
@@ -3287,15 +3317,15 @@
       "path": "process/decisions/state-bring-up.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4153,
+      "bytes": 5038,
       "header": null,
-      "lines": 38,
+      "lines": 48,
       "last_section": null,
       "homes": [
         {
-          "subject": "The state service is a named bring-up step, assigned to ROOT",
+          "subject": "The store is a named bring-up step: ARCH fills it first, ROOT sees it was done",
           "line": 1,
-          "key": "The state service is a named bring-up step, assigned to ROOT"
+          "key": "The store is a named bring-up step: ARCH fills it first, ROOT sees it was done"
         }
       ]
     },
@@ -3319,9 +3349,9 @@
       "path": "process/decisions/store-notice-design.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2491,
+      "bytes": 5607,
       "header": null,
-      "lines": 26,
+      "lines": 55,
       "last_section": null,
       "homes": [
         {
@@ -3377,9 +3407,9 @@
       "path": "process/decisions/tranche-ends.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3626,
+      "bytes": 3858,
       "header": null,
-      "lines": 39,
+      "lines": 41,
       "last_section": null,
       "homes": [
         {
@@ -3393,9 +3423,9 @@
       "path": "process/decisions/tranche-opens.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7674,
+      "bytes": 7275,
       "header": null,
-      "lines": 73,
+      "lines": 69,
       "last_section": null,
       "homes": [
         {
@@ -3409,15 +3439,15 @@
       "path": "process/decisions/update-keeps-stop.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1916,
+      "bytes": 4651,
       "header": null,
-      "lines": 20,
+      "lines": 48,
       "last_section": null,
       "homes": [
         {
-          "subject": "An update to the process does not change a product's development running or stopped state",
+          "subject": "The owner's stop: what it holds; an update to the process leaves it as it is",
           "line": 1,
-          "key": "An update to the process does not change a product's development running or stopped state"
+          "key": "The owner's stop: what it holds; an update to the process leaves it as it is"
         }
       ]
     },
@@ -3441,9 +3471,9 @@
       "path": "process/decisions/uses-records.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2158,
+      "bytes": 2133,
       "header": null,
-      "lines": 29,
+      "lines": 28,
       "last_section": "The owner's words",
       "homes": []
     },
@@ -3531,9 +3561,9 @@
       "path": "process/decisions/who-is-told.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 24653,
+      "bytes": 25353,
       "header": null,
-      "lines": 232,
+      "lines": 239,
       "last_section": null,
       "homes": [
         {
@@ -3579,7 +3609,7 @@
       "path": "process/decisions/write-budget.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3678,
+      "bytes": 3650,
       "header": null,
       "lines": 35,
       "last_section": null,
@@ -3656,12 +3686,12 @@
       "path": "starting_texts/00-index.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 8855,
+      "bytes": 8435,
       "header": {
-        "lines": 55,
+        "lines": 57,
         "last": "3. Silent in the design"
       },
-      "lines": 55,
+      "lines": 57,
       "last_section": "3. Silent in the design",
       "homes": [
         {
@@ -3691,10 +3721,29 @@
       ]
     },
     {
+      "path": "starting_texts/check-session.md",
+      "group": "starting",
+      "kind": "file",
+      "bytes": 2171,
+      "header": {
+        "lines": 20,
+        "last": "Rules"
+      },
+      "lines": 20,
+      "last_section": "Rules",
+      "homes": [
+        {
+          "subject": "check-session",
+          "line": 1,
+          "key": "check-session.md"
+        }
+      ]
+    },
+    {
       "path": "starting_texts/coordinator.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7185,
+      "bytes": 7130,
       "header": {
         "lines": 32,
         "last": "Rules"
@@ -3713,7 +3762,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6954,
+      "bytes": 6950,
       "header": {
         "lines": 26,
         "last": "Rules"
@@ -3732,7 +3781,7 @@
       "path": "starting_texts/lane.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 4362,
+      "bytes": 4341,
       "header": {
         "lines": 28,
         "last": "Rules"
@@ -3751,7 +3800,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6840,
+      "bytes": 6834,
       "header": {
         "lines": 33,
         "last": "Rules"
@@ -3770,12 +3819,12 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5656,
+      "bytes": 5495,
       "header": {
-        "lines": 37,
+        "lines": 36,
         "last": "Rules"
       },
-      "lines": 37,
+      "lines": 36,
       "last_section": "Rules",
       "homes": [
         {
@@ -3808,7 +3857,7 @@
       "path": "starting_texts/watcher.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 3041,
+      "bytes": 3012,
       "header": {
         "lines": 25,
         "last": "Rules"

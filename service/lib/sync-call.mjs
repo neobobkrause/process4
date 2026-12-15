@@ -1,4 +1,4 @@
-// One HTTP call for connectSync: reads {url, key, method, body, timeoutMs} on stdin, prints {status, body}.
+// One HTTP call for the tool's store client (tool/lib/store.mjs): reads {url, key, method, body, timeoutMs} on stdin, prints {status, body}.
 // The bytes are joined before they are decoded: a chunk boundary may fall inside a character, and decoding each chunk alone
 // turned such a character into replacement marks (9 Dec: five of civicsmith's uses sets; process/research/uses-whole-timeout-09dec.md).
 const chunks = [];

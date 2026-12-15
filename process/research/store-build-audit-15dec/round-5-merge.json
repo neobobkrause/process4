@@ -1,0 +1,40 @@
+{"part": "merge",
+"earlier": [
+{"e": "E8", "open": true, "why": "Stated departure, not accepted. The line now names widenings/additions, descriptions and member-by-member kinds, but still omits a kind renamed with its shape unchanged: P13-kind-renamed holds 4 of the 17 extra entries (notice-proof.test.mjs:72). The preflight's own output calls this 'a part only written differently' (jobs.mjs:237). So the line is true but not complete."},
+{"e": "E42", "open": true, "why": "Stated departure; store-build-15dec.md states it truly. The code is unchanged in round 5."},
+{"e": "E43", "open": false, "why": "Fixed. On a recorded merge, meaningsTold returns {done} (merge.mjs:240) and merge logs only what is true and exits 0 (merge.mjs:282-285). The 'not told' list is gone, and GET /users keeps its other readers (walk.mjs:149, views.mjs:137). A meaning on a job's pull request, on the pull request into main, into another base, or for an item of no changed module is refused. Tested in build-merge.test.mjs (20/20 pass, run once)."},
+{"e": "N11", "open": true, "why": "Stated departure; stated truly. The code is unchanged."},
+{"e": "N12", "open": true, "why": "Stated departure. The line 'merge waits the full ten minutes on a required run that ended in failure' is true only where GitHub first answered 'in progress' (merge.mjs:318-329). Where the run had already failed, GitHub answers 'is failing', and merge then fails at once with round 5's new 'test/ready comes first' text (merge.mjs:337-345). The line should say so."},
+{"e": "round-4 merge new 1", "open": false, "why": "Fixed. A second run of merge --meaning after a successful one exits 0, says nothing untrue and records nothing twice. Test: build-merge 'merge new 1 (R33)'."},
+{"e": "round-4 merge new 2", "open": false, "why": "Fixed: the 'not told' list was removed with its read."},
+{"e": "round-4 merge new 3", "open": false, "why": "Fixed. Where two changed modules offer the item name, merge refuses and asks for <module>:<item> (merge.mjs:261). Each named item now carries its module (merge.mjs:262, 355), and changedItems filters on n.module (notice.mjs:443), so only that module's users are told. Tested on the real path with dates/orders formatDay."},
+{"e": "round-4 merge new 4", "open": true, "why": "Stated departure, OPEN WITH HIM ('under the stop a pull request that is not a job's still lands, ARCH's own change to the product's code among them, whose recording writes notices'). Stated truly and completely. The code is unchanged (merge.mjs:298-299)."},
+{"e": "round-4 merge new 5", "open": false, "why": "Fixed: model.mjs:4-6 and usesfile.mjs:79 and :97 are now true, declaredUses carries no file, and check.mjs:660-666 places the refusal at the first place of use. The new refusal path is untested (see new 1)."},
+{"e": "round-4 merge new 6", "open": true, "why": "Stated departure. Stated truly ('dropped at that module's next merge, and their holders are no longer told'); the code is unchanged (usesfile.mjs:90-95)."},
+{"e": "round-4 merge new 7", "open": false, "why": "Fixed: kindOfHead is no longer exported (merge.mjs:51)."},
+{"e": "removal E21 (rows.mjs:44, my file)", "open": false, "why": "The comment now names the uses rows' types as refs.mjs writes them. All six types are found in refs.mjs."}
+],
+"new": [
+{"text": "The new refusal of a declared use of a later module (a provider that is not an order fault) has no test. It now points at the first place its reading names, or at the bare module name, and its words changed to 'its code and tests use <p>'. No test exercises it: grep finds no test for 'its code and tests use', and refs.test.mjs:702 covers only the order-fault branch. Rule: a refusal built must be shown on its path. tool/lib/notice/check.mjs:660-666.", "severity": "small"},
+{"text": "E8's stated line does not name the fourth kind of over-warning the proof shows: a kind renamed with its shape unchanged (P13, 4 of the 17). The owner's question 14 ('Why is this addition notified?') is answered against an incomplete list. process/research/store-build-15dec.md (E8 line); tool/test/notice-proof.test.mjs:72.", "severity": "small"},
+{"text": "N12's stated line says merge waits the full ten minutes on a required run that ended in failure. Since round 5, a run that had already failed when merge asks gets GitHub's 'is failing' answer: merge fails at once and says test/ready at the present head comes first. The line is no longer the whole truth. Compare merge.mjs:318 (wait only on 'is in progress') with :337-345; whole-run.test.mjs:779.", "severity": "small"}
+],
+"checked": [
+"The ended-job refusal (merge.mjs:293-297) runs before GitHub is asked, with and without the stop, after the held-merge check; a merged one is still recorded as 'other'. The reopen path (open --module --branch with an open PR and no row, jobs.mjs:132-139) is tested in whole-run.test.mjs:1407; build-merge test 'jobs new 1'.",
+"The <module>:<item> parse uses the same module pattern as JOB and store uses.mjs MODULE; the ambiguity check uses the PR's diff, and the recording uses the named module so a differing merge-commit diff cannot widen who is told.",
+"The done path computes nothing before returning and is reached only for a merge into the shared branch; an unfilled store still fails through filledAt in recordMerges.",
+"The catch-path message now names module:item (merge.mjs:359), tested.",
+"The GitHub-refusal 'why' text matches build/01b §6 and the merge --help (p4.mjs:155); no check run is read.",
+"trancheOpen, rowsReread and recordMerges refuse before the fill through filledAt, and trancheOpen does so before any write (tranche.mjs:43).",
+"Quoted owner words in merge.mjs, tranche.mjs, fill.mjs and the merge/tranche tests now quote only '7. as recommended', '9. as recommended' and 'yes, deploy the new store under p4-state'.",
+"store merge.mjs moduleGone now ends module-first notes through the same endModuleFirst (seq raised only where a note is taken out).",
+"told.mjs, uses.mjs and mergeread.mjs are unchanged in round 5; notice proof fixture and extra list unchanged.",
+"build-merge.test.mjs run once read-only: 20/20 pass; the working tree is unchanged."
+],
+"not_checked": [
+"The notice proof, build-tranche, whole-run and the store suites were not run.",
+"Whether real GitHub's refusal words for a failing or expected required check under rulesets match the regex at merge.mjs:340 (no network).",
+"Whether civicsmith keeps copies only inside uses files (new 6).",
+"told.mjs, rows.mjs and uses.mjs line by line (unchanged since round 4's audit).",
+"The jobs-side effects of the reopened job's old verdict comment (jobs part)."
+]}

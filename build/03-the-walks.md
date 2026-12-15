@@ -67,7 +67,7 @@ Among observations: a part of a page that no step covers and that matched when w
 
 **How ARCH turns a flaw into work.** ARCH reads the whole walk issue (`walk read`). For each flaw it does one of three things.
 
-1. **Work for a named module.** It names the module: the one in the step's requirement line; for a part walked by hand, the module that owns the screen's code in the module list; where the step itself is wrong, the module that holds the step. Where no requirement covers what the document says, ARCH first writes one, marked not yet met. ARCH's session, by the tool, writes the flaw's number, the module and a link to the comment into the waiting-work record (`state write`). The job block on its pull request carries them, and the job reads the flaw where it lies (`walk read`).
+1. **Work for a named module.** It names the module: the one in the step's requirement line; for a part walked by hand, the module that owns the screen's code in the module list; where the step itself is wrong, the module that holds the step. Where no requirement covers what the document says, ARCH first writes one, marked not yet met. ARCH's session places it on the module with `flaw`, its words naming the flaw's number and a link to the comment. `open` hands it to the module's next job, which reads the flaw where it lies (`walk read`).
 2. **The document is wrong.** ARCH gives it to the UX lane, which corrects the page. It is named in the account after the round.
 3. **It is none of the three things.** ARCH sets it aside with one line of reason. **Decided here:** each flaw set aside is named in the account after the round with that reason. ARCH judges entries about a product it designed; the account after the round is what lets the owner see each one.
 

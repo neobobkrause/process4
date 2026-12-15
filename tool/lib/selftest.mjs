@@ -24,17 +24,27 @@ export const SHA = /^[0-9a-f]{40}$/;
 const GATE = 'tool-tests';
 const NPM_CI = ['npm', ['ci', '--no-audit', '--no-fund']];
 
-// Each suite, in the order run: the files whose change needs it, and the commands that run it, in its folder. The patterns
-// are the workflow's of 2 Dec. The fast suite installs the tool's one pinned package first, so the lockfile is what passed.
-// The notice proof's closure: tool/lib/notice/, the files it reaches outside it, the proof's own test, replay and fixtures,
-// the tool's package files (the pinned type reader), and the workflow.
+// Each suite, in the order run: every file it loads, whose change needs it, and the commands that run it, in its folder. The
+// patterns are the workflow's of 2 Dec. The fast suite installs the tool's one pinned package first, so the lockfile is what
+// passed, and the service's (miniflare), as its tests run the store: none is skipped for a package missing, and a change to the
+// service's package files asks for the fast suite too.
+// The tool's fast suite loads: tool/ and shims/; the store, which its tests run on workerd (service/src, and
+// service/lib/sync-call.mjs, the tool's store client's child); the service's test helpers its tests import
+// (service/test/store-local.mjs, which starts the store, and small-product.mjs); the starting texts its tests and commands read
+// (tool/test/pace.test.mjs reads each role's: arch, check-session, coordinator, job, lane, process, root, walking-session,
+// watcher); and the workflow.
+// The notice proof's closure, read from its imports: tool/lib/notice/; the files it reaches outside it (the reading of a merge,
+// mergeread.mjs, with usesfile.mjs, config.mjs and util.mjs, and pace.mjs, which util.mjs imports); the store, whose own
+// merge step the proof runs on workerd (all of service/src/, started by service/test/store-local.mjs, with the service's
+// package files, which pin workerd); the proof's own test, replay, uses data (usesfiles.mjs) and fixtures; the tool's
+// package files (the pinned type reader); and the workflow.
 export const SUITES = {
   'tool-fast': {
-    when: /^(tool\/|shims\/|starting_texts\/(job|walking-session)\.md$|\.github\/workflows\/tool-tests\.yml$)/,
-    dir: 'tool', steps: [NPM_CI, ['npm', ['run', 'test:fast']]],
+    when: /^(tool\/|shims\/|service\/(src|lib)\/|service\/test\/(store-local|small-product)\.mjs$|service\/package(-lock)?\.json$|starting_texts\/(arch|check-session|coordinator|job|lane|process|root|walking-session|watcher)\.md$|\.github\/workflows\/tool-tests\.yml$)/,
+    dir: 'tool', steps: [NPM_CI, ['npm', ['ci', '--no-audit', '--no-fund', '--prefix', '../service']], ['npm', ['run', 'test:fast']]],
   },
   'notice-proof': {
-    when: /^(tool\/lib\/notice\/|tool\/lib\/usesfile\.mjs$|tool\/lib\/config\.mjs$|tool\/lib\/util\.mjs$|tool\/package(-lock)?\.json$|tool\/test\/notice-proof\.test\.mjs$|tool\/test\/notice-replay\.mjs$|tool\/test\/usesfiles\.mjs$|tool\/test\/fixtures\/notice-proof\/|\.github\/workflows\/tool-tests\.yml$)/,
+    when: /^(tool\/lib\/notice\/|tool\/lib\/usesfile\.mjs$|tool\/lib\/mergeread\.mjs$|service\/src\/|service\/test\/store-local\.mjs$|service\/package(-lock)?\.json$|tool\/lib\/config\.mjs$|tool\/lib\/util\.mjs$|tool\/lib\/pace\.mjs$|tool\/package(-lock)?\.json$|tool\/test\/notice-proof\.test\.mjs$|tool\/test\/notice-replay\.mjs$|tool\/test\/usesfiles\.mjs$|tool\/test\/fixtures\/notice-proof\/|\.github\/workflows\/tool-tests\.yml$)/,
     dir: 'tool', steps: [['node', ['--test', 'test/notice-proof.test.mjs']]],
   },
   service: {
@@ -80,7 +90,7 @@ function runSuite(suite, root) {
 }
 
 // The pull request's base commit in this checkout, fetched by its branch where the clone does not hold it yet.
-function baseHere(cwd, pr) {
+export function baseHere(cwd, pr) {
   const has = () => git(['cat-file', '-e', `${pr.base.sha}^{commit}`], { cwd, allowFail: true }).code === 0;
   if (!has()) git(['fetch', '--quiet', 'origin', pr.base.ref], { cwd, allowFail: true });
   return has() ? pr.base.sha : fail(`the base commit ${short(pr.base.sha)} of pull request ${pr.number} is not in this checkout; fetch ${pr.base.ref}, then run self-test`);
@@ -131,8 +141,8 @@ export function selfTest(ctx, n, { run = runSuite } = {}) {
 }
 
 // On a ready pull request, a gate run that started before the record was written read none and failed: ask GitHub to run the
-// newest `tool-tests` run on the head again, so it reads the record (as `p4 test` does for a product, testrun.mjs askRerun). A
-// run that passed is left; a refusal (a run still going) is said and passed over.
+// newest `tool-tests` run on the head again, so it reads the record. A run that passed is left; a refusal (a run still going)
+// is said and passed over.
 function askGateRerun(ctx, head) {
   const runs = (ctx.gh.runsForHead(ctx.slug, head) || []).filter((r) => r.name === GATE)
     .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)) || (y.id - x.id));

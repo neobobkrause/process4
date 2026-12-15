@@ -320,8 +320,7 @@ const SQL_STORAGE_READS = new Set(['one', 'toArray', 'raw', 'next']);
 /**
  * @param tree the product (model.mjs)
  * @param moduleId the module read
- * @param opts { facilities: the facility list (default: the product's, usesfile.mjs readFacilities), read: a module's
- *   uses data, for the copies of a module with no copies file yet (usesread.mjs usesReader; default its uses file) }
+ * @param opts { facilities: the facility list (default: the product's, usesfile.mjs readFacilities) }
  * @returns {{ module, providers, uses, outside, orderFaults, copies, marked, candidates, facilities }}
  */
 export function readReferences(tree, moduleId, opts = {}) {
@@ -522,12 +521,13 @@ export function readReferences(tree, moduleId, opts = {}) {
   }
   /** A place outside the standard. mayRefer: the modules it may refer to ([] none, [ANY] every earlier module). */
   // `unknownHost`: a note that stands only because the tool's description or classification of Node or workerd lacks
-  // a facility the code uses; printed by `uses`, never kept in the uses file (usescmd.mjs).
+  // a facility the code uses; never kept in the uses rows (mergeread.mjs usesOf leaves it out).
   // An R14 place refers to no product module (R14 is only about facilities of Node, workerd, the language or a
   // package): none, unless it says otherwise (a name the tool could not resolve, which may be the product's own).
   // `unresolvedImport`: the place's mechanism is an import/require the tool cannot resolve, whose target could be any
   // earlier module, so its `[ANY]` ('*') stands. Any other place for which the tool cannot name the module reaches only
-  // the module's own (transitive) providers (Rule 1), so its `[ANY]` becomes `[PROVIDERS]` ('^'), resolved at who-is-told.
+  // the module's own (transitive) providers (Rule 1), so its `[ANY]` becomes `[PROVIDERS]` ('^'). Neither names a module:
+  // such a place is not stored and tells no one (service/src/store/rows.mjs).
   // Where the tool knows the kinds a place involves (R2 casts and guards, R6, R15, R16, R17, S3), `kindOwners` names the
   // modules that declare them and gives `[ANY]` only where a kind cannot be resolved (the owner's decision, 7 Dec 2026).
   function place(rule, node, { what, mayRefer = rule === 'R14' ? [] : [ANY], waitsOn = 'this module', item, relabels, unknownHost = false, unresolvedImport = false } = {}) {
@@ -2438,7 +2438,7 @@ export function readReferences(tree, moduleId, opts = {}) {
   });
 
   // ---- copies (S13): marked copies are references; a literal exactly equal to an earlier module's export is listed ----
-  readCopies({ tree, mod, files, checker, wheres, addUse, addUseAt, place, copies, indexOf, read: opts.read ?? null });
+  readCopies({ tree, mod, files, checker, wheres, addUse, addUseAt, place, copies, indexOf });
   // S10: configuration in the module's folders names code only of its own
   for (const f of otherFiles(tree, mod)) {
     if (!/(^|\/)(package\.json|wrangler\.jsonc?)$/.test(f)) continue;
@@ -2571,7 +2571,7 @@ function ownerPath(tree, rel) {
   return best;
 }
 
-function readCopies({ tree, mod, files, checker, wheres, addUse, addUseAt, place, copies, indexOf, read }) {
+function readCopies({ tree, mod, files, checker, wheres, addUse, addUseAt, place, copies, indexOf }) {
   const lits = new Map();
   const exportsOf = new Map();
   for (const m of tree.modules) {
@@ -2660,7 +2660,7 @@ function readCopies({ tree, mod, files, checker, wheres, addUse, addUseAt, place
     const side = sideOf(mod.entry, file) ?? 'code';
     addUseAt({ module: provider, item: topItem(provider, item) ?? item, kind: 'copy of', listed: !!topItem(provider, item) }, { file, side, line }, 'marked copy');
   };
-  const hand = authoredCopies(tree.root, mod.id, { cfg: tree.cfg, read }); // the module's copies file, else its uses' (PR 9)
+  const hand = authoredCopies(tree.root, mod.id, { cfg: tree.cfg }); // the module's copies file, their authored home
   const handAt = new Set(hand.map((h) => `${h.file}|${h.pointer}`));
   for (const h of hand) {
     let line = 1;

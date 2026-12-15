@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { fail, gh as realGh } from './util.mjs';
 
 // A machine-readable comment: the hidden mark, one fenced JSON block, then any plain words. `indent` 0 writes the JSON on
-// one line, for the comments that hold many reasons (noticecomments.mjs); parseBlock reads either form.
+// one line; parseBlock reads either form.
 export const block = (mark, data, words = '', indent = 2) =>
   `<!-- ${mark} -->\n\`\`\`json\n${JSON.stringify(data, null, indent)}\n\`\`\`\n${words ? `\n${words.trim()}\n` : ''}`;
 
@@ -26,8 +26,8 @@ export function makeGitHub(gh = realGh) {
       const owner = slug.split('/')[0];
       return (api(`repos/${slug}/pulls?state=open&head=${owner}:${encodeURIComponent(branch)}&per_page=10`) || [])[0] || null;
     },
-    // Every pull request into a branch, open and closed, newest first.
-    allPRs: (slug, base) => pages(`repos/${slug}/pulls?state=all&base=${encodeURIComponent(base)}&sort=created&direction=desc&per_page=100`),
+    // Every page of a REST list, as one list.
+    pages,
     closePR: (slug, n) => send('PATCH', `repos/${slug}/pulls/${n}`, { state: 'closed' }),
     // The workflow runs of pull request events on one head commit, from GitHub's record of runs.
     runsForHead: (slug, sha) => pages(`repos/${slug}/actions/runs?head_sha=${sha}&event=pull_request&per_page=100`)
@@ -50,7 +50,7 @@ export function makeGitHub(gh = realGh) {
       if (r === null) fail(`GitHub would not mark pull request ${n} ready${gh.refused ? `: ${gh.refused}` : ''}`);
     },
     // Its pair by the same route, for the same reason: a ready pull request whose head has no required run is put to draft
-    // and marked ready again, so that GitHub's ready_for_review event starts the run (testrun.mjs startRequiredRun).
+    // and marked ready again, so that GitHub's ready_for_review event starts the run (build/verdict.mjs).
     convertToDraft: (slug, n) => {
       const r = gh(['api', '-X', 'POST', `repos/${slug}/pulls/${n}/ccr/convert_to_draft`], { allowFail: true });
       if (r === null) fail(`GitHub would not put pull request ${n} to draft${gh.refused ? `: ${gh.refused}` : ''}`);
@@ -63,12 +63,6 @@ export function makeGitHub(gh = realGh) {
     // `before` runs after every wait of the request (the pacer's, a rate limit's), right before it is sent (util.mjs makeGh)
     mergePR: (slug, n, sha, title, before) => send('PUT', `repos/${slug}/pulls/${n}/merge`, { sha, merge_method: 'merge', commit_title: title }, before ? { before } : undefined),
     comments: (slug, n) => pages(`repos/${slug}/issues/${n}/comments?per_page=100`),
-    // A file's text at a ref (the default branch where none is named), or null where there is none: one read, for a command
-    // that reads a product's files with no checkout of it (`compare --repository`).
-    fileAt: (slug, path, ref) => {
-      const r = api(`repos/${slug}/contents/${path.split('/').map(encodeURIComponent).join('/')}${ref ? `?ref=${encodeURIComponent(ref)}` : ''}`, { allowFail: true });
-      return r && typeof r.content === 'string' ? Buffer.from(r.content, 'base64').toString('utf8') : null;
-    },
     addComment: (slug, n, body) => send('POST', `repos/${slug}/issues/${n}/comments`, { body }),
     editComment: (slug, id, body, opts) => send('PATCH', `repos/${slug}/issues/comments/${id}`, { body }, opts),
     // GitHub's own words for the last call allowed to fail that failed, or ''.

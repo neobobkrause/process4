@@ -15,3 +15,7 @@ To try: whether a later merge into main (this note's) makes GitHub refresh it fo
 What would remove the fault: the gate's step reading the owner's file from main's newest commit, fetched in the run,
 and not from the run's merge commit. That is a change to a workflow, so a process change; it joins the change recorded in
 `finishing-a-change-15dec.md`, where `approve --land` must not depend on GitHub's timing.
+
+PROCESS put to him landing the store build with the new change, "plus the fix so the gate reads your line from main as it
+is at that moment". His answer, typed in PROCESS #96's session, 15 December 2026, exactly: "Yes, land the store build with
+the new change".

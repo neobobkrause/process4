@@ -1,0 +1,152 @@
+{
+ "part": "jobs",
+ "earlier": [
+  {
+   "e": "E12",
+   "open": true,
+   "why": "Answer 7 is built for next-job, open --module (jobs.mjs:150-151; writes.mjs:55), check-text/check-next (check.mjs:85-86, 36), trancheOpen (tranche.mjs:42), drop (tranche.mjs:102-104) and merges of kind job/tranche/drop/opening (reads.mjs:82). Still open: 'every job's merge' is not held for a job branch's pull request whose store row has ended (closed, then reopened on GitHub): merge.mjs:289 gives it kind null ('other'), reads.mjs:82 then holds nothing (see new 1). The opening of the tranche's own pull request into main is open --title, not held (jobs.mjs:116-123); only its merge is. His answer was given unmarked ('Approvals ... 7. as recommended'), store-build-15dec.md."
+  },
+  {
+   "e": "E13",
+   "open": false,
+   "why": "Answer 5 ('as recommended': the tile gone): panel.mjs:3 has no anomaly tile; process/decisions/panel-age.md now says it is not shown and why. (His answer unmarked; see E12.)"
+  },
+  {
+   "e": "E29",
+   "open": false,
+   "why": "Its point (a) was E13, closed with it."
+  },
+  {
+   "e": "E14",
+   "open": true,
+   "why": "Stated departure, not accepted. store-build-15dec.md's line ('Walk findings stay on GitHub ... section 5 lists them as store-only') states it truly; walk.mjs still writes findings as issue comments."
+  },
+  {
+   "e": "E15",
+   "open": true,
+   "why": "Stated departure, not accepted. The line is true but not complete: it does not say that anyone who can comment (a job's session included) can write a pass at any head and the check takes it, nor that a foreign comment only starting with the mark is read first (module-tests.yml:91-92, verdict.mjs:56) and is never rewritten (verdict.mjs:33), so it decides the check for good."
+  },
+  {
+   "e": "E17",
+   "open": false,
+   "why": "openable refuses a frozen module, one with no allowed work, and one whose work is a check session's, note or not (jobs.mjs:69-73; writes.mjs:59-62); kindNow has no fallback: it fails where /plan does not list the module (jobs.mjs:79-83)."
+  },
+  {
+   "e": "E30",
+   "open": true,
+   "why": "Stated departure, not accepted; the line ('Nothing installs the product for a session, a check session included') is true and complete: check.mjs runs runModules only."
+  },
+  {
+   "e": "E49",
+   "open": false,
+   "why": "A job's run marks no row (writes.mjs run(), 139-148: only untestable() for none); the only refusal left is the design's (whole-module or check-failed row)."
+  },
+  {
+   "e": "N15",
+   "open": true,
+   "why": "The job's-own-fail route is gone. The ruling's condition ('no path leaves a row no command can clear') is not fully met: a told job whose related list at its head is empty records 'none', which the store refuses for check-failed rows with 409 (jobtest.mjs:96, 162-164; takein.mjs:115; writes.mjs:31-35, 139); /nothing refuses them too. Only adding or changing a test that reaches the code gets out, and test's message (store 409 'it needs a run') does not say so. See new 3."
+  },
+  {
+   "e": "N16",
+   "open": false,
+   "why": "A job's run never marks a row (writes.mjs:139-148)."
+  },
+  {
+   "e": "N17",
+   "open": false,
+   "why": "As E17: module-first only orders (reads.mjs:44 rank); open refuses frozen/no-work modules noted or not."
+  },
+  {
+   "e": "N18",
+   "open": false,
+   "why": "open refuses a module whose only work is notices no check failed (jobs.mjs:72; writes.mjs:62)."
+  },
+  {
+   "e": "N19",
+   "open": false,
+   "why": "ready refuses where a notice row the head's run did not cover waits (jobs.mjs:368-369); test at the same head is a new run where a row is not covered (jobtest.mjs:144; writes.mjs:137); tested build-jobs.test.mjs:567-585 on the real commands."
+  },
+  {
+   "e": "N20",
+   "open": true,
+   "why": "Stated departure, not accepted; the line states it truly (jobtest.mjs:135: no store row for a non-job pull request, so no repeat)."
+  },
+  {
+   "e": "N21",
+   "open": false,
+   "why": "ownScope reads tranche_branch from the base tip's process.json (jobcommon.mjs:177); tested build-jobs.test.mjs:588-600."
+  },
+  {
+   "e": "N22",
+   "open": false,
+   "why": "push --unblocked says the third failed run's block still stands (jobs.mjs:299-301 from writes.mjs:196-201 'question'); test --provider says it (jobtest.mjs:117-120)."
+  },
+  {
+   "e": "N23",
+   "open": true,
+   "why": "Stated departure, not accepted; line true. A flaw handed back twice is not work (state.mjs flaws filter handed < 2), but once-handed-back flaws are offered again in the same round."
+  },
+  {
+   "e": "N24",
+   "open": false,
+   "why": "No question column on jobs (schema.mjs:25-33); job.question is the module's count read through JOBS (state.mjs:54-56; reads.mjs:11)."
+  }
+ ],
+ "new": [
+  {
+   "text": "A job's pull request whose job has ended in the store (closed by `close`, then reopened on GitHub, as whole-run.test.mjs:1389 shows can happen) can be merged with its module's notices unanswered and while the owner's stop stands: merge refuses nothing for a job branch with no job row. Its old verdict comment (a pass at that head) still passes module-tests on reopen. merge.mjs:289 (kindOfHead of job/* is 'other', so kind null), reads.mjs:81-83 (no job row: no notice check; stop only for a BUILT kind). Departs from the owner's answer 7 ('every job's merge' is held) and requirement 19 (a module with a notice waiting merges only after it is dealt with).",
+   "severity": "fix"
+  },
+  {
+   "text": "A job opened with open --module --into-main (or --into <other branch>), which the code accepts and a test uses (jobs.mjs:159; build-jobs.test.mjs:570), merges without its merge being recorded: merge.mjs:278 counts only merges into the tranche branch, and line 331 returns. The job's row is never ended, so `open` refuses its module for good ('has an open job'), `close` refuses a merged pull request (jobs.mjs:434), and no module using what it changed is told. Requirement 11 ('Nothing is stranded'), 19-23 (who is told). The help (p4.mjs:146) names --into-main only with --title.",
+   "severity": "fix"
+  },
+  {
+   "text": "A told job whose related list at its head is empty (its change no longer reaches the failed row's item through any test) cannot record a run: test records 'none', which the store refuses with 409 for a check-failed row (jobtest.mjs:96, 162-164; takein.mjs:115; writes.mjs:31-35, 139), and /nothing refuses it too; the message 'it needs a run' is given after test chose to run nothing. The job gets out only by changing a test so it reaches the code, which no text tells it. Requirement 11; the ruling's condition for N15.",
+   "severity": "small"
+  },
+  {
+   "text": "Round 1 item 34 returns by another commit, and store-build-15dec.md's point-8 line does not say it fully: a job whose related tests failed at H answers those rows 'nothing to change' (allowed: not marked, writes.mjs:139-148), commits any change with no running code (a comment) and runs ready: run not at the head, no notice waits, own scope nothing, so 'none' is recorded and written (jobs.mjs:370-380) and module-tests passes on code whose tests failed. The stated line says only that the job 'acts against its text; the tool does not hold it'; it should say the check then passes and the module merges with those tests failing.",
+   "severity": "small"
+  },
+  {
+   "text": "For a pull request that is not a job's, ready writes 'none' over a 'fail' verdict at the same head where its scope, worked out again against a newer base tip, is now nothing (jobs.mjs:389-393 reads no earlier verdict; there is no store row). Rule 8 against round 1 item 34 ('a recorded fail is never overwritten by none'); narrow (only where the base moved).",
+   "severity": "small"
+  },
+  {
+   "text": "module-tests passes a draft at once (verdict.mjs:70; module-tests.yml:20 runs on converted_to_draft). After a failed run, test puts the pull request back to draft (jobtest.mjs:174, 106-111), so the latest module-tests on the failed head is a pass; askRun fires converted_to_draft and ready_for_review back to back (verdict.mjs:46-47) in one cancel-in-progress group (module-tests.yml:23-25), so which run's result stands depends on the order GitHub starts them, which it does not promise. merge reads no store run or ready mark (merge.mjs:186-196) and relies on that check alone. Not measured; to be shown safe or stated.",
+   "severity": "small"
+  },
+  {
+   "text": "No test of merge exercises the required check: the whole run's GitHub merges any pull request whatever its verdict or draft state (whole-run-world.mjs:187-194), and merge checks no run, so nothing shows that a head whose verdict is fail cannot merge (requirement 14). R14's tests run `run verdict` alone (whole-run.test.mjs:265-274).",
+   "severity": "small"
+  },
+  {
+   "text": "The panel's halted line names what declines as 'next-job, opening or merging a job, the tranche end, a drop and walks' (panel.mjs:171, 759): it leaves out a check session and a tranche's opening, which the stop also holds (check.mjs:86; tranche.mjs:42).",
+   "severity": "small"
+  }
+ ],
+ "checked": [
+  "run verdict: passes only where the comment's commit equals the head and its result is pass or none, or the pull request is a draft (verdict.mjs:66-79); a stale verdict after any push fails",
+  "test: a fail at the head is never run over (repeat, jobtest.mjs:144-152; writes.mjs:137); a repeat writes the store's result, never pass for a fail",
+  "ready refuses a fail/provider at the head (jobs.mjs:365, 378) and a pass voided by a later notice (368-369); the verdict it writes is the store's answer",
+  "carryPass carries only a pass across a process.json change in the version alone (jobcommon.mjs:66-78); carried from main's testrun.mjs",
+  "--provider at a pass marks nothing; at a fail the verdict stays fail",
+  "a job's failed run marks no notice row (owner's answer 8); /nothing and none refused only for whole-module and check-failed rows",
+  "merge refusal re-read right before GitHub is asked (merge.mjs before()); a job's notices and the stop refuse its merge",
+  "open: stop, open job, check session hold, frozen, no work, check-only all refused before GitHub is asked, and again by the store",
+  "check-next/check-text refuse under the stop; a check pass deletes, a fail marks",
+  "ownScope and decideScope read the tranche branch from the base's process.json",
+  "test_command read from the head's process.json (scope.mjs:128) is carried from main (main scope.mjs:147), not new",
+  "the workflow's base-less fallback to the head's process.json is carried from main, unchanged in the diff",
+  "records.mjs: endModuleFirst removed with no caller left; views.mjs/panel.mjs stop wording",
+  "N24: no question column; question from the module's count"
+ ],
+ "not_checked": [
+  "No test suite run; GitHub's real event ordering and cancel-in-progress behaviour on askRun not measured",
+  "relatedList's handling of deleted lines (how often a told job's related list is empty) not traced in full",
+  "walk.mjs, pace.mjs, store.mjs, fill.mjs, code.mjs, controls.mjs beyond the stop and E14: not reread line by line this round",
+  "whole-run.test.mjs read in part (tests named above), not every test",
+  "service/ internals beyond the writes and reads my paths call"
+ ]
+}

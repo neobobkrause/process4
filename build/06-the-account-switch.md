@@ -42,10 +42,10 @@ trial (stage 7, item 15).
 - The repositories, their branches and their open pull requests, on GitHub.
 - The owner's committed approvals and forbidden commands, in each repository (the design,
   part 6, section 2).
-- The shared state, as comments on the shared-state issue on GitHub (the design, part 4,
-  section 4); the round, waiting-work, standing-notes, lanes and handover records with it.
-- Each open job's branch, its pull request, its job block, its record and its test record
-  (the design, part 4, section 11; build text 5, section 5).
+- The product's store, on Cloudflare, with its records, round, jobs, notices and every
+  other row (build text 5, section 9; the design, part 4, section 4).
+- Each open job's branch, its pull request and its verdict comment (the design, part 4,
+  section 11; build text 5, section 5).
 
 **Changes, because it is account-bound:**
 
@@ -56,11 +56,11 @@ trial (stage 7, item 15).
   on both repositories (the design, part 7, section 4, acts 5).
 - The secret values in the new account's cloud environment: the deploy token and any
   others (the design, part 1, section 3; part 7, section 4, act 6; part 9). Among them the
-  state service's key, for a product whose process config names a state service: the store's
+  store's key: the store's
   host takes a network secret on the environment, which does not carry over, and every role
   reads the store from its start. **Measured** (3 December 2026): without it every read is
   refused as unauthorized. Where the old key's value is not held, PROCESS makes new keys and
-  sets their fingerprints on the service, and the owner saves the new writer key.
+  sets their fingerprints on the store, and the owner saves the new writer key.
 - The permissions-management settings the new account's environment must carry (the
   design, part 7, section 5): the `autoMode` block that tells the checker the process's
   and products' repositories and the roles' cross-session, cross-repository acts are
@@ -80,7 +80,7 @@ part 7, section 5. The owner does these; no session can (the design, part 1, sec
 3. Connect Claude to GitHub as the sessions' account, and install the Claude GitHub App on
    both repositories (act 5).
 4. Make or carry the deploy token and enter the secret values in the new account's cloud
-   environment (act 6; part 9), the state service's key among them (section 2), and, for a
+   environment (act 6; part 9), the store's key among them (section 2), and, for a
    journey that uses AI, connect the AI account (part 1, section 3).
 5. **A session confirms the new account's cloud environment carries the permissions-management
    settings,** and where they are missing proposes the change, which the owner approves with a click (the design, part 7, section 5). Without it the restart below cannot complete.
@@ -104,8 +104,8 @@ account:
    2026): a session under the new account can neither see nor archive a session that ran
    under the old one (the harness answers "not found"), PROCESS's predecessor among them. Those
    sessions are left to end on their own, or the owner archives them from the old account,
-   and ROOT notes it. Where the product's state service is configured, ROOT also records each
-   of them as ended there, with one `p4 sessions --from` run listing their ids marked archived
+   and ROOT notes it. ROOT also records each
+   of them as ended in the store, with one `p4 sessions --from` run listing their ids marked archived
    (it retires a session by its id alone), so the store's views name only the new account's
    sessions from the start (the owner's decision, 4 December 2026).
 3. ROOT starts the standing roles afresh — the watcher, ARCH and the coordinator — and
@@ -113,7 +113,7 @@ account:
 4. The coordinator reads the stop record; the owner lifts the stop the usual way once the
    restart is confirmed (the design, part 4, section 10).
 5. ARCH starts a new session for each module with an open pull request, continuing from
-   its branch and pull request. The round goes on from the round record (the design, part
+   its branch and pull request. The round goes on from the store (the design, part
    4, section 7; part 3, section 1).
 6. A process change that was mid-flight at PROCESS is resumed by the owner starting PROCESS
    in the process's repository, surfaced by the coordinator on the owner's standing page
@@ -121,18 +121,18 @@ account:
 
 ## 5. What is read to show it lost no work
 
-**Decided here.** None of the work lives in the Claude account — the repositories, the
-shared state and every open pull request are on GitHub (section 2) — so the switch cannot
+**Decided here.** None of the work lives in the Claude account — the repositories and
+every open pull request are on GitHub, the shared state in the store (section 2) — so the switch cannot
 alter any of it, and the restart is itself what rebuilds from it. ROOT fetches and reads the
-roles, lanes, round and waiting-work records; ARCH starts a new session for each module the
-round record shows open, from its branch and pull request (section 4). That rebuild from the
+roles and lanes records; ARCH starts a new session for each job the
+store shows open, from its branch and pull request (section 4). That rebuild from the
 shared state is the one-for-one use of it. There is **no standing per-switch verification
 sweep on top of the restart**: a gate repeated at every switch would be caution with nothing
 measured behind it. The coordinator tells the owner in one line when the restart is complete
 and the round goes on.
 
-The detailed one-for-one confirmation — the round record's open and blocked modules matched
-against GitHub's open pull requests and blocked records, every open pull request with a live
+The detailed one-for-one confirmation — the store's open and blocked jobs matched
+against GitHub's open pull requests, every open pull request with a live
 new-account session, no merged pull request lost, each standing note still standing unless
 what ends it has come true, each successor started from its handover and the shared state —
 is read **once, in the trial** (stage 7, item 15), to rehearse the switch. It is a trial

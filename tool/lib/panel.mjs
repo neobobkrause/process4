@@ -1,6 +1,7 @@
-// The control panel's HTML face (D1): a pure renderer from the dashboard and anomalies views to the one self-contained page
-// the coordinator shows the owner — the owner-approved control-panel design, live from the records store, not a sample. It
-// binds nothing and reads nothing; `p4 dashboard --html` (tool/lib/reports.mjs) fetches the two views and calls this. The big
+// The control panel's HTML face (D1): a pure renderer from the dashboard view to the one self-contained page the coordinator
+// shows the owner — the owner-approved control-panel design, live from the records store, not a sample. It renders only what
+// the store feeds (no anomaly tile, no latest words, no feeds' state, no count of closed jobs: the store holds none of them).
+// It binds nothing and reads nothing; `p4 dashboard --html` (tool/lib/build/views.mjs) reads the store and calls this. The big
 // CSS and JS are template constants; only the dynamic data is interpolated, and every interpolated text value is HTML-escaped
 // (the data is ours, but escape for correctness and to never break the page). The configure controls are prominent one-click
 // tiles (the owner's 3 Dec "Decision: yes"), in two cards: Quick controls — direct tiles for the slot max and the
@@ -40,73 +41,13 @@ function purposeCard(p, role, i) {
 // A render older than this many minutes, while development runs, marks the page out of date (the owner's 4 Dec decision).
 export const STALE_MIN = 15;
 
-// The human label and severity for an anomaly kind, and the detail-row text builders.
-const SEV = { ready_waiting: 'warn', open_no_session: 'bad', merged_not_archived: 'warn', over_slots: 'bad', outside_charter: 'bad', scope_vs_charter: 'warn', stale_slots: 'warn' };
-const NOTE = {
-  ready_waiting: 'ready but waiting',
-  open_no_session: 'open with no session',
-  merged_not_archived: 'merged, not archived',
-  over_slots: 'over the slot limit',
-  outside_charter: 'work outside the charter',
-  scope_vs_charter: 'scope widened past the charter',
-  stale_slots: 'session unknown to the store',
-};
-
-function anomRow(sev, title, sub) {
-  return `<div class="anom"><span class="sev sev-${sev}"></span><div class="txt"><b>${esc(title)}</b> <span class="sub">${sub}</span></div></div>`;
-}
-
-// Render the anomalies detail lists (the `anomalies` view object). All empty → the all-clear line.
-function anomaliesHtml(an) {
-  const a = an || {};
-  const rows = [];
-  for (const x of a.ready_waiting || []) {
-    rows.push(anomRow('warn', `Ready, but still waiting${x.waited_min != null ? ` — ${esc(x.waited_min)} min.` : '.'}`,
-      `Job for <b>${esc(x.module)}</b>${x.pr != null ? ` (${esc(x.pr)})` : ''}: ${esc(x.verdict)}.${(x.held_by && x.held_by.length) ? ` Held by ${esc(x.held_by.join(', '))}.` : ''}`));
-  }
-  for (const x of a.open_no_session || []) {
-    rows.push(anomRow('bad', `Open with no session${x.for_min != null ? ` — ${esc(x.for_min)} min.` : '.'}`,
-      `A job is open for <b>${esc(x.module)}</b>${x.pr != null ? ` (${esc(x.pr)})` : ''} but no session is recorded${x.why ? `: ${esc(x.why)}` : ' — it should be started or recorded blocked.'}`));
-  }
-  for (const x of a.merged_not_archived || []) {
-    rows.push(anomRow('warn', `Merged but not archived${x.for_min != null ? ` — ${esc(x.for_min)} min.` : '.'}`,
-      `<b>${esc(x.module)}</b>${x.pr != null ? ` (${esc(x.pr)})` : ''}, session ${esc(x.session)}.`));
-  }
-  for (const x of a.outside_charter || []) {
-    rows.push(anomRow('bad', 'Work outside the charter.',
-      `<b>${esc(x.module)}</b>${x.pr != null ? ` (${esc(x.pr)})` : ''}: ${esc(x.kind)} work; charter is ${esc(x.charter)}.`));
-  }
-  for (const x of a.scope_vs_charter || []) {
-    rows.push(anomRow('warn', 'Scope widened past the charter.',
-      `${esc(x.widened)}${x.by ? ` by ${esc(x.by)}` : ''}${x.at ? ` at ${esc(x.at)}` : ''}.`));
-  }
-  if (a.over_slots) rows.push(anomRow('bad', 'Over the slot limit.', `${esc(a.over_slots.in_use)} in use of ${esc(a.over_slots.number)}.`));
-  // the fed-condition flag (build-plan redesign PR 5): a session the store does not know (stale-slot). A store with no charter
-  // is no anomaly: the default purpose stands there (X1 of the 9 Dec review).
-  for (const x of a.stale_slots || []) {
-    rows.push(anomRow('warn', 'Session unknown to the store.',
-      `<b>${esc(x.module)}</b>${x.pr != null ? ` (${esc(x.pr)})` : ''}: ${esc(x.why)}.`));
-  }
-  if (!rows.length) return `<div class="allclear"><span class="sev"></span>All clear — the records show nothing off.</div>`;
-  return rows.join('\n        ');
-}
-
-// The standing-roles block, in a stable display order with any extra roles after. The dashboard resolves the roles from the
-// roles RECORD (roles_source 'record'; the owner's 4 Dec decision): one holder per role, its title and generation where a
-// session fact names it, else its session id. An older dashboard (roles_source absent or 'sessions') sends the roles inferred
-// from the session facts, conflicts included, and they are shown as sent.
+// The standing-roles block, in a stable display order with any extra roles after: the roles as the store's roles record
+// names them (the owner's 4 Dec decision), one holder per role, its session id.
 const ROLE_ORDER = ['root', 'watcher', 'arch', 'coordinator', 'process'];
 const ROLE_LABEL = { root: 'ROOT', watcher: 'Watcher', arch: 'ARCH', coordinator: 'Coordinator', process: 'PROCESS' };
-function rolesHtml(roles, feeds, source) {
+function rolesHtml(roles) {
   const r = roles || {};
   const keys = [...ROLE_ORDER.filter((k) => k in r), ...Object.keys(r).filter((k) => !ROLE_ORDER.includes(k))];
-  // R4.3: no roles AND the store has events but the roles are not fed → "not fed yet", not "none", naming what feeds them: the
-  // roles record (ROOT writes it), or, on an older dashboard, the session facts ARCH feeds with `sessions --from`.
-  if (!keys.length && feeds?.any && !feeds?.roles) {
-    return source === 'record'
-      ? `<span class="r" style="grid-column:1 / -1;color:var(--muted)">Not fed yet — no roles record is written; ROOT writes it as it starts the standing sessions.</span>`
-      : `<span class="r" style="grid-column:1 / -1;color:var(--muted)">Not fed yet — ARCH runs <code>sessions --from</code> to populate the roles from the session listing.</span>`;
-  }
   if (!keys.length) return `<span class="r" style="grid-column:1 / -1;color:var(--muted)">No standing roles recorded.</span>`;
   return keys.map((k) => {
     const v = r[k] || {};
@@ -119,8 +60,8 @@ function rolesHtml(roles, feeds, source) {
   }).join('\n        ');
 }
 
-// The build-plan progress line (null when not measurable): for a conversion purpose, how many of the charter's modules are
-// converted, with the remainder broken down. It answers "how many of the plan's jobs are done" — the readout the owner asked
+// The build-plan progress line (null when not measurable): for a conversion purpose, how many of the purpose's modules (all in
+// order, or the first n) are converted, with the remainder broken down. It answers "how many of the plan's jobs are done" — the readout the owner asked
 // for (his 3 Dec "Decision: 1, A"). A meter makes the share legible; the breakdown parts are shown only when non-zero.
 function planProgressHtml(pp) {
   if (!pp || !pp.total) return '';
@@ -134,7 +75,7 @@ function planProgressHtml(pp) {
         <div class="meter"><i style="width:${pct}%"></i></div>`;
 }
 
-// The monitor focus box (This tranche & round): the current purpose, or the charter as a fallback, or a calm empty state.
+// The monitor focus box (This tranche & round): the current purpose, or the default purpose, or a calm empty state.
 function focusBoxHtml(d) {
   const cur = d.plan?.current || null;
   const prog = planProgressHtml(d.plan_progress);
@@ -149,18 +90,12 @@ function focusBoxHtml(d) {
   if (d.focus) {
     return `<div class="focus">
         <div class="kind"><span class="pill">Purpose</span> ${esc(d.focus.words || d.focus.kind)}</div>
-        <div class="fline"><span class="fl">Focus</span> charter kind: ${esc(d.focus.kind)}${d.focus.n != null ? ` (n=${esc(d.focus.n)})` : ''}</div>
+        <div class="fline"><span class="fl">Focus</span> purpose kind: ${esc(d.focus.kind)}${d.focus.n != null ? ` (n=${esc(d.focus.n)})` : ''}</div>
         ${prog}
       </div>`;
   }
-  // R4.3: no plan and no charter AND the store has events but the plan/charter feed has not run → "not fed yet", not "none".
-  // The build plan and charter are store-only (import does not carry them); ARCH sets the plan after a bring-up.
-  if (d.feeds?.any && !d.feeds?.plan && !d.feeds?.charter) {
-    return `<div class="focus"><div class="kind"><span class="pill">Purpose</span> Not fed yet</div>
-        <div class="fline">The store is imported but no build plan or charter has been set, so the default purpose stands: unmet requirements, flaws and notices. ARCH sets the plan (<code>plan set</code>) to aim the work otherwise.</div></div>`;
-  }
   return `<div class="focus"><div class="kind"><span class="pill">Purpose</span> No purpose set</div>
-        <div class="fline">No build plan or charter is recorded, so the default purpose stands: unmet requirements, flaws and notices. Set one at the coordinator to aim the work otherwise.</div></div>`;
+        <div class="fline">No purposes are recorded, so the default purpose stands: unmet requirements, flaws and notices. Set one at the coordinator to aim the work otherwise.</div></div>`;
 }
 
 // A row in the Open-jobs drill-down: module, pull request, a status word and a short detail. Built from the merge-queue view.
@@ -188,9 +123,8 @@ function openJobsListHtml(mq) {
   return rows.join('\n        ');
 }
 
-// The full page. `dashboard` is the dashboard view, `anomalies` the anomalies view, `mergeQueue` the open jobs with status, and
-// `product` the product name.
-export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) {
+// The full page. `dashboard` is the dashboard view, `mergeQueue` the open jobs with status, and `product` the product name.
+export function renderPanel({ dashboard, mergeQueue, product } = {}) {
   const d = dashboard || {};
   const j = d.jobs || {};
   const slots = d.slots || {};
@@ -202,15 +136,14 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
   const slotsV = slots.number != null ? `${esc(slots.in_use ?? 0)}<small> / ${esc(slots.number)}</small>` : `${esc(slots.in_use ?? 0)}`;
   const slotsNote = slots.number != null ? `${esc(slots.in_use ?? 0)} in use, ${esc(slots.free ?? 0)} free` : `${esc(slots.in_use ?? 0)} in use`;
 
-  // KPI: this round. finished = merged + closed; a round total is derivable from the jobs this round (open + merged + closed).
-  // R4.4: the store attributes a job to a round only where the round record marks the round's start — the dashboard then sends
-  // window 'round' and the merged/closed counts are scoped to it. Where it does not (no round boundary), the counts are to date,
-  // so the tile is titled "Overall" and the note says "to date" — never "This round" over whole-log totals.
-  const merged = j.merged ?? 0, closed = j.closed ?? 0, open = j.open ?? 0;
+  // KPI: this round. finished = merged; a round total is the jobs this round (open + merged). R4.4: where the dashboard sends
+  // window 'round' the merged count is scoped to it; where it does not, the count is to date, so the tile is titled "Overall"
+  // and the note says "to date" — never "This round" over whole totals.
+  const merged = j.merged ?? 0, open = j.open ?? 0;
   const roundScoped = j.window === 'round';
   const roundTitle = roundScoped ? 'This round' : 'Overall';
-  const finished = merged + closed;
-  const roundTotal = open + merged + closed;
+  const finished = merged;
+  const roundTotal = open + merged;
   const roundV = roundTotal > 0 ? `${esc(finished)}<small> / ${esc(roundTotal)}</small>` : `${esc(finished)}`;
   const roundPct = roundTotal > 0 ? Math.round((finished / roundTotal) * 100) : 0;
   const roundMeter = roundTotal > 0 ? `<div class="meter"><i style="width:${roundPct}%"></i></div>` : '';
@@ -226,15 +159,6 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
   const workLabel = halted ? `held (stopped)` : 'working';
   const openNote = `${esc(working)} ${workLabel} · ${esc(ready)} ready · ${esc(waiting)} waiting · ${esc(blocked)} blocked`;
 
-  // KPI: anomalies. sum of the counts; the note names the kind with the most.
-  const counts = d.anomaly_counts || {};
-  const anomTotal = Object.values(counts).reduce((n, v) => n + (Number(v) || 0), 0);
-  let anomNote = 'none — all clear';
-  if (anomTotal > 0) {
-    const top = Object.entries(counts).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])[0];
-    anomNote = top ? `${esc(top[1])} ${esc(NOTE[top[0]] || top[0])}` : `${esc(anomTotal)} to look at`;
-  }
-
   // Status strip. Running shows the Halt control and step; halted shows the stop words and the Lift (resume) control.
   const haltCmd = `Instruction: stop ${prod} development.`;
   const liftCmd = `Instruction: lift the stop on ${prod} development.`;
@@ -244,7 +168,7 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
       <span class="pulse"></span>
       <div>
         <div class="lbl" id="stateLbl">Halted</div>
-        <div class="meta" id="stateMeta">A stop stands: &ldquo;${esc(d.stop.words)}&rdquo;${d.stop.at ? ` (${esc(d.stop.at)})` : ''}. next-job, open, merge and walks decline.</div>
+        <div class="meta" id="stateMeta">A stop stands: &ldquo;${esc(d.stop.words)}&rdquo;. next-job, opening a job, starting a check session or giving it a module, a job&rsquo;s merge, a tranche&rsquo;s opening, its end, a drop and walks decline, and so does the merge of any other pull request that changes a module&rsquo;s files; a pull request that is not part of the build and changes no module&rsquo;s files (a version move, a record of the owner&rsquo;s words) still merges.</div>
       </div>
     </div>
     <button class="btn go" id="resumeBtn">Lift the stop…</button>
@@ -298,7 +222,7 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
     ${stopRows.join('\n    ')}
   </div>`;
 
-  // The drill-down dialogs, opened by clicking the Job slots, Open jobs and Anomalies tiles.
+  // The drill-down dialogs, opened by clicking the Job slots and Open jobs tiles.
   const slotModalHtml = `
   <div class="modal" id="slotModal" hidden>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="slotDlgTitle">
@@ -318,7 +242,7 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
   <div class="modal" id="jobsModal" hidden>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="jobsDlgTitle">
       <h3 id="jobsDlgTitle">Open jobs</h3>
-      <div class="dsub">${esc(open)} open · ${esc(merged)} merged, ${esc(closed)} closed (nothing to change) ${roundScoped ? 'this round' : 'to date'}.</div>
+      <div class="dsub">${esc(open)} open · ${esc(merged)} merged ${roundScoped ? 'this round' : 'to date'}.</div>
       <div class="joblegend">
         <span class="jk"><span class="jdot seg-ready"></span>ready to merge</span>
         <span class="jk"><span class="jdot seg-waiting"></span>waiting on a provider</span>
@@ -329,16 +253,6 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
         ${openJobsListHtml(mergeQueue)}
       </div>
       <div class="dlg-actions"><button class="btn" id="jobsDlgCancel">Close</button></div>
-    </div>
-  </div>`;
-  const anomModalHtml = `
-  <div class="modal" id="anomModal" hidden>
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="anomDlgTitle">
-      <h3 id="anomDlgTitle">What the records show is off</h3>
-      <div id="anomDlgList">
-        ${anomaliesHtml(anomalies)}
-      </div>
-      <div class="dlg-actions"><button class="btn" id="anomDlgCancel">Close</button></div>
     </div>
   </div>`;
 
@@ -354,10 +268,6 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
     : d.tranche != null ? esc(d.tranche)
     : d.round != null ? `round ${esc(d.round)}`
     : '<span style="color:var(--muted)">not recorded</span>';
-
-  // "Set by you" from the latest marked word, if any.
-  const marked = (d.latest_words || []).find((w) => w.marked);
-  const setByYou = marked ? `<dd class="words">Set by you — &ldquo;${esc(marked.text)}&rdquo;${marked.at ? ` <span style="color:var(--muted);font-style:normal"> — ${esc(marked.at)}</span>` : ''}</dd>` : '';
 
   // Configure: the purpose list (current + reorderable next), or a calm empty state.
   const cur = d.plan?.current || null;
@@ -393,11 +303,6 @@ export function renderPanel({ dashboard, anomalies, mergeQueue, product } = {}) 
       <button class="btn mini" id="copyApply">Copy words</button>
     </div>
   </section>`;
-
-  // Latest words.
-  const wordsHtml = (d.latest_words && d.latest_words.length)
-    ? d.latest_words.map((w) => `<dd class="words">&ldquo;${esc(w.text)}&rdquo;${w.at ? ` <span style="color:var(--muted);font-style:normal"> — ${esc(w.at)}</span>` : ''}</dd>`).join('\n        ')
-    : `<dd class="words" style="font-style:normal;color:var(--muted)">No words recorded yet.</dd>`;
 
   // The render's age (the owner's "Decision: as recommended", 4 Dec 2026; process/research/panel-staleness-04dec.md). The page
   // is a static render, so the status line states when it was rendered and, ticking in the page, how long ago that was —
@@ -447,7 +352,7 @@ ${CSS}
 
   <!-- SCHEDULED STOP (compact, by the run status) -->${stopLineHtml}
 
-  <!-- KPI TILES (clickable: slots → change; open jobs / anomalies → drill-down) -->
+  <!-- KPI TILES (clickable: slots → change; open jobs → drill-down) -->
   <div class="tiles">
     <button type="button" class="tile act" id="tileSlots" title="Change the slot limit">
       <div class="k">Job slots <span class="tilecue">change ›</span></div>
@@ -466,11 +371,6 @@ ${CSS}
       <div class="v">${esc(open)}</div>
       <div class="note">${openNote}</div>
     </button>
-    <button type="button" class="tile act" id="tileAnom" title="Show what the records flag"${anomTotal > 0 ? '' : ' disabled'}>
-      <div class="k">Anomalies${anomTotal > 0 ? ' <span class="tilecue">show ›</span>' : ''}</div>
-      <div class="v"${anomTotal > 0 ? ' style="color:var(--warn)"' : ''}>${esc(anomTotal)}</div>
-      <div class="note">${anomNote}</div>
-    </button>
   </div>
 ${purposePlanHtml}
 
@@ -482,7 +382,6 @@ ${purposePlanHtml}
       ${focusBoxHtml(d)}
       <dl class="kv">
         <dt>Tranche / round</dt><dd>${tr}</dd>
-        ${setByYou}
       </dl>
       <div style="height:14px"></div>
       ${nextHtml}
@@ -492,22 +391,14 @@ ${purposePlanHtml}
     <section class="card">
       <h2>Standing roles</h2>
       <div class="roles">
-        ${rolesHtml(d.roles, d.feeds, d.roles_source)}
+        ${rolesHtml(d.roles)}
       </div>
-    </section>
-
-    <!-- OWNER'S WORDS (monitor) -->
-    <section class="card span">
-      <h2>Your latest words, as recorded</h2>
-      <dl class="kv">
-        ${wordsHtml}
-      </dl>
     </section>
 
   </div>
 
   <div class="footnote">
-    <b>It updates on its own.</b> The coordinator refreshes this page from the store as development changes — a job merges, a slot frees, a purpose advances, an anomaly appears. The line under <b>Refresh</b> says how long ago this copy was rendered; if it falls more than ${STALE_MIN} minutes behind while development runs, the page says it is out of date, and <b>Refresh</b> asks the coordinator to re-render it.
+    <b>It updates on its own.</b> The coordinator refreshes this page from the store as development changes — a job merges, a slot frees, a purpose advances. The line under <b>Refresh</b> says how long ago this copy was rendered; if it falls more than ${STALE_MIN} minutes behind while development runs, the page says it is out of date, and <b>Refresh</b> asks the coordinator to re-render it.
     <br><br>
     <b>Monitor vs configure.</b> Everything here is read from the records store, so it is always what the system actually holds, never a session's memory. The <b>Halt</b> button, the <b>Job slots</b> tile, the <b>scheduled stop</b> and the <b>Purpose plan</b> are <b>controls</b>; <span id="ocFootnote" data-oc="because you are signed in as the owner, each binary control (halt, lift, the slot max, the scheduled stop) sends with one click — the panel posts it as your own authenticated comment to the coordinator, who records it — and adding or revising a purpose sends your intent for the coordinator to draft the precise wording and propose it. Nothing is written until the coordinator records your word.">by your choice they are surface-and-type — a click shows you the exact words to type to the coordinator, and the panel updates only once your word is recorded, so nothing here changes development on its own.</span> The rest only shows state.
   </div>
@@ -532,7 +423,7 @@ ${purposePlanHtml}
     </div>
   </div>
 </div>
-${slotModalHtml}${jobsModalHtml}${anomModalHtml}
+${slotModalHtml}${jobsModalHtml}
 
 <script>
 ${JS}
@@ -707,8 +598,6 @@ button.tile{margin:0;text-align:left;font:inherit;color:inherit;width:100%;displ
 .kv{display:grid;grid-template-columns:auto 1fr;gap:9px 16px;align-items:baseline;font-size:14px}
 .kv dt{color:var(--muted)}
 .kv dd{margin:0;text-align:right;font-weight:500}
-.kv dd.words{text-align:left;grid-column:1 / -1;color:var(--fg);background:var(--card2);
-  border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:13.5px;font-style:italic}
 
 .focus{background:var(--accent-soft);border:1px solid var(--line);border-radius:10px;padding:13px 14px;margin-bottom:14px}
 .focus .kind{font-family:var(--display);font-weight:600;font-size:14.5px;display:flex;align-items:center;gap:8px}
@@ -776,14 +665,6 @@ button.tile{margin:0;text-align:left;font:inherit;color:inherit;width:100%;displ
 .oc-status.ok{color:var(--good)} .oc-status.err{color:var(--bad)}
 .oc-or{font-size:12px;color:var(--muted)}
 
-.anom{display:flex;align-items:flex-start;gap:10px;font-size:13.5px;padding:10px 0;border-bottom:1px solid var(--line)}
-.anom:last-child{border-bottom:0}
-.anom .sev{flex:none;width:9px;height:9px;border-radius:50%;margin-top:6px}
-.sev-warn{background:var(--warn)} .sev-bad{background:var(--bad)}
-.anom .txt b{font-weight:600}
-.anom .txt .sub{color:var(--muted)}
-.allclear{color:var(--muted);font-size:13.5px;display:flex;align-items:center;gap:8px}
-.allclear .sev{width:9px;height:9px;border-radius:50%;background:var(--good);flex:none}
 
 .footnote{color:var(--muted);font-size:12.5px;margin-top:26px;line-height:1.6;
   border-top:1px solid var(--line);padding-top:16px}
@@ -857,9 +738,8 @@ const JS = `(function(){
   var copySlot=$('copySlot'); if(copySlot)copySlot.addEventListener('click',function(){copy(slotCmd.textContent,this);});
   wireModal('slotModal','tileSlots','slotDlgCancel',function(){if(slotIn){slotIn.focus();slotIn.select&&slotIn.select();}});
 
-  // Open jobs and Anomalies — click the tile to open the read-only drill-down dialog.
+  // Open jobs — click the tile to open the read-only drill-down dialog.
   wireModal('jobsModal','tileOpen','jobsDlgCancel');
-  wireModal('anomModal','tileAnom','anomDlgCancel');
 
   // Scheduled stop — each boundary checkbox (this round, this purpose) reveals its composed instruction (fixed to the current
   // round / current purpose, no arbitrary number); send with one click or copy. A single Clear shows when either is scheduled.
@@ -876,7 +756,7 @@ const JS = `(function(){
   if(previewHalt&&bar&&lbl&&meta)previewHalt.addEventListener('click',function(){
     ph=!ph;bar.classList.toggle('halted',ph);
     lbl.textContent=ph?'Halted':'Running';
-    meta.textContent=ph?'A stop stands. next-job, open, merge and walks decline.':'No stop stands. Jobs and merges proceed.';
+    meta.textContent=ph?'A stop stands. next-job, opening a job, starting a check session or giving it a module, a job\u2019s merge, a tranche\u2019s opening, its end, a drop and walks decline, and so does the merge of any other pull request that changes a module\u2019s files; a pull request that is not part of the build and changes no module\u2019s files (a version move, a record of the owner\u2019s words) still merges.':'No stop stands. Jobs and merges proceed.';
     this.textContent=ph?'Back to running view':'Preview the halted view';
   });
 
