@@ -124,7 +124,8 @@ export function push(q, b) {
  * the row when it is told again, and a pass that covers it deletes it), raises the module's count of failed runs and sets the
  * job not ready ("a fail gives it the change to make"); at the module's third failed run its job is blocked as a design
  * question, its slot freed (design/04 l.41; the module's count says so: state.mjs thirdFail). Repeat: the job's last run holds
- * that commit (answered with its result).
+ * that commit and is a fail, or covered every row this one names (answered with its result); a run at the same commit that
+ * names a row the last run did not cover is a new run (requirement 25: "its earlier pass no longer counts").
  */
 export function run(q, b) {
   const j = jobOf(q, b);
@@ -132,7 +133,9 @@ export function run(q, b) {
   if (typeof b.pass !== 'boolean') refuse('pass: true or false');
   if (b.none != null && (b.none !== true || !b.pass)) refuse('none: true, only with pass: true (no tests needed)');
   const rows = noticeKeys(b.rows ?? []);
-  if (j.run_commit === commit) return { already: 'recorded', pr: j.pr, commit, result: j.run_result };
+  const had = JSON.parse(j.run_rows || '[]');
+  const coveredBefore = (r) => had.some((x) => x.provider === r.provider && x.item === r.item && x.part === r.part && x.count === r.count);
+  if (j.run_commit === commit && (j.run_result === 'fail' || j.run_result === 'provider' || rows.every(coveredBefore))) return { already: 'recorded', pr: j.pr, commit, result: j.run_result };
   if (b.none) untestable(q, j.module, rows, 'a run that needed no tests');
   const result = b.none ? 'none' : b.pass ? 'pass' : 'fail';
   q('UPDATE jobs SET run_commit = ?, run_result = ?, run_rows = ? WHERE pr = ?', commit, result, JSON.stringify(rows), j.pr);

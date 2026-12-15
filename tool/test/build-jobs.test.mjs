@@ -507,7 +507,7 @@ test('audit 35 (round 2), process/decisions/job-tests.md points 1 and 5 (on main
   assert.deepEqual(verdictOf(p, own.number).map((v) => v.result), ['none']);
 });
 
-test('audit 53 (round 2), R3 ("frozen until the round ends"), R2, R9 ("only your word puts one ahead"): open --module refuses a frozen module and one with no work the purpose allows, before GitHub is asked, unless the owner\'s module-first note names it', async () => {
+test('audit 53 (round 2), R3 ("frozen until the round ends"), R2, R9 ("only your word puts one ahead"); round 3 N3, N17: open --module refuses a frozen module and one with no work the purpose allows, before GitHub is asked, and the owner\'s module-first note does not change that', async () => {
   const p = await product();
   await p.post('/flaw', { module: 'report', words: 'report rounds the year' });
   await p.post('/job/open', { pr: '50', module: 'report', kind: 'ordinary' });
@@ -518,10 +518,81 @@ test('audit 53 (round 2), R3 ("frozen until the round ends"), R2, R9 ("only your
   jobBranch(p, 'dates');
   await p.post('/round', { tranche: 't1', number: 2 });
   throwsSaying(() => open(p.ctx, { _: [], module: 'dates' }), /dates has no work the current purpose and scope allow \(requirement 2\)/);
-  assert.equal(p.gh.s.prs.length, 0, 'no pull request is opened');
   await p.post('/records', { key: 'standing-notes', data: { data: { notes: [{ kind: 'module-first', module: 'dates', words: 'Instruction: dates now' }] }, words: '' } });
-  assert.equal(open(p.ctx, { _: [], module: 'dates' }), 0);
-  assert.equal(p.gh.s.prs.length, 1);
+  throwsSaying(() => open(p.ctx, { _: [], module: 'dates' }), /dates has no work the current purpose and scope allow \(requirement 2\)/);
+  assert.equal(p.gh.s.prs.length, 0, 'no pull request is opened');
+});
+
+// ---- PROCESS's rulings on the third audit of the store build (15 Dec 2026; round-3-open.txt, N<n>) ----
+
+test('round 3 N4, N18, R25 ("only a failure makes a told job"), design Told ("Where notices are its only work, it is given to a check session"): open --module refuses a module whose only work is notices no check has failed, before GitHub is asked', async () => {
+  const p = await product();
+  await p.post('/scope', { scope: null, requirements: [] });
+  await p.post('/merge', { commit: 'm1', compared: p.c0, kind: 'other', changed: PARSE_DAY });
+  assert.equal((await p.get('/module', { name: 'orders' })).work_for, 'check');
+  jobBranch(p, 'orders');
+  throwsSaying(() => open(p.ctx, { _: [], module: 'orders' }), /orders's only work is notices no check has failed: it is given to a check session/);
+  assert.equal(p.gh.s.prs.length, 0);
+});
+
+test('round 3 N2, N22, R7 ("kept until its job merges or ARCH settles the design question"), design/04 l.41: after three failed runs, a close and a reopen keep the job blocked by its module\'s third failed run; failed-runs, push --unblocked and test --provider say so', async () => {
+  const p = await product();
+  jobBranch(p, 'orders');
+  open(p.ctx, { _: [], module: 'orders' });
+  const failing = (k) => commit(p.root, { 'test/orders/year.test.mjs': `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('R1 fails ${k}', () => assert.equal(1, 2));\n` }, `orders: failing ${k}`);
+  for (const k of [1, 2, 3]) { failing(k); push(p.ctx, { _: [] }); assert.equal(testCmd(p.ctx, 1, { runner }), 1); }
+  assert.equal(close(p.ctx, 1, {}), 0);
+  assert.equal((await p.get('/module', { name: 'orders' })).state, 'blocked', 'the close keeps the question');
+  jobBranch(p, 'orders', 3);
+  assert.equal(open(p.ctx, { _: [], module: 'orders' }), 0);
+  assert.equal((await p.get('/job', { pr: '2' })).question, true, 'the reopened job is blocked by the question');
+  assert.equal((await p.get('/slots')).jobs_blocked, 1, 'and uses no slot');
+  p.out.length = 0;
+  failedRuns(p.ctx, 2);
+  assert.match(p.out.join('\n'), /for ARCH: orders has failed three runs; the store records its job blocked by its module's third failed run/);
+  p.out.length = 0;
+  push(p.ctx, { _: [], unblocked: 'ARCH said go on' });
+  assert.match(p.out.join('\n'), /has no block on a provider[\s\S]*still blocked by orders's third failed run: a design question for ARCH; question settle orders ends it/);
+  failing(4);
+  push(p.ctx, { _: [] });
+  p.out.length = 0;
+  assert.equal(testCmd(p.ctx, 2, { runner, provider: { module: 'dates', why: 'parseDay narrowed' } }), 1);
+  assert.match(p.out.join('\n'), /orders has 3 failed run\(s\) counted[\s\S]*orders's count is still three or more: the store holds this job blocked by its module's third failed run/);
+});
+
+test('round 3 N19, R25 ("An open job gets a notice at once and its earlier pass no longer counts"), design section 4 (a repeated run: "the job\'s last run holds that commit"): ready refuses a pass at the head that a later notice voids; a re-test at the same head of a job into main covers the new row as a new run', async () => {
+  const p = await product();
+  jobBranch(p, 'orders');
+  open(p.ctx, { _: [], module: 'orders', 'into-main': true });
+  commit(p.root, { 'src/orders/index.mjs': ORDERS.replace('a + b', 'b + a') }, 'orders: R2');
+  push(p.ctx, { _: [] });
+  assert.equal(testCmd(p.ctx, 1, { runner }), 0);
+  const head = tipOn(p.root, 'job/orders.2');
+  await p.post('/merge', { commit: 'm1', compared: p.c0, kind: 'other', changed: PARSE_DAY });
+  assert.equal((await p.get('/job', { pr: '1' })).notices.length, 1);
+  throwsSaying(() => ready(p.ctx, 1), /not marked ready: 1 notice\(s\) reached orders after the run at the head .*; run p4 test/);
+  assert.equal((await p.get('/job', { pr: '1' })).ready, false);
+  let ran = 0;
+  assert.equal(testCmd(p.ctx, 1, { runner: (r, sc, o) => { ran++; return runner(r, sc, o); } }), 0);
+  assert.equal(ran, 1, 'not taken as a repeat: the run covers the new row');
+  const job = await p.get('/job', { pr: '1' });
+  assert.deepEqual([job.run.commit, job.notices.length], [head, 0]);
+  assert.equal(ready(p.ctx, 1), 0);
+});
+
+test('round 3 N21, process/decisions/job-tests.md point 1 (only "the tranche\'s own pull request into main"), scope.mjs decideScope: the tranche branch is read from the base\'s process.json, not from the pull request\'s own head', async () => {
+  const p = await product();
+  sh(p.root, ['fetch', '-q', 'origin', 'tranche']);
+  sh(p.root, ['checkout', '-q', '-B', 'work/sneaky', 'FETCH_HEAD']);
+  const cfg = JSON.parse(sh(p.root, ['show', 'HEAD:process.json']));
+  commit(p.root, { 'process.json': `${JSON.stringify({ ...cfg, tranche_branch: 'work/sneaky' }, null, 2)}\n`, 'src/orders/index.mjs': ORDERS.replace('a + b', 'b + a') }, 'orders: a change naming its own branch the tranche');
+  sh(p.root, ['push', '-q', 'origin', 'HEAD:refs/heads/work/sneaky']);
+  const pr = p.gh.createPR('o/product', { head: 'work/sneaky', base: 'main', draft: true });
+  p.out.length = 0;
+  assert.equal(ready(p.ctx, pr.number), 0);
+  assert.doesNotMatch(p.out.join('\n'), /the tranche's own pull request into main/);
+  assert.match(p.out.join('\n'), /scope whole module/);
+  assert.deepEqual(verdictOf(p, pr.number), [], 'no "none" is written');
 });
 
 test('audit round 2 (a told module with no uses rows), process/decisions/job-tests.md point 3 (on main: "the whole-module run is kept only as a defensive fallback where the module\'s uses file is missing or unreadable"): where the store holds no uses rows of a told module, no related list can be made and its whole tests run', async () => {

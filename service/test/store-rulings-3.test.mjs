@@ -100,3 +100,19 @@ test('N6, design section 3 step 2 ("its whole-module row is replaced at the new 
   assert.notEqual(ns[0].what, w1.what, 'its line is the new merge\'s');
   assert.doesNotMatch(ns[0].what, /at m1/);
 });
+
+test('N19, R25 ("its earlier pass no longer counts"), design section 4 (a run is a repeat where "the job\'s last run holds that commit"): a run at the same commit naming a row the last pass did not cover is a new run; one naming only covered rows, or after a fail, is a repeat', async () => {
+  const p = await fresh();
+  await s.post(p, '/scope', reqs('b'));
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  assert.equal((await s.post(p, '/run', { pr: '1', commit: 'h1', pass: true, rows: [] })).result, 'pass');
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
+  const row = { provider: 'a', item: 'quote', part: '', count: 1 };
+  const again = await s.post(p, '/run', { pr: '1', commit: 'h1', pass: true, rows: [row] });
+  assert.deepEqual([again.already, again.deleted], [undefined, 1], 'a new run: it covers the new row');
+  assert.deepEqual((await job(p, '1')).run.rows, [row]);
+  assert.equal((await s.post(p, '/run', { pr: '1', commit: 'h1', pass: true, rows: [row] })).already, 'recorded', 'the same message again is a repeat');
+  await s.post(p, '/run', { pr: '1', commit: 'h2', pass: false, rows: [] });
+  await s.post(p, '/merge', { commit: 'm2', compared: 'm1', kind: 'other', changed: [QUOTE] });
+  assert.equal((await s.post(p, '/run', { pr: '1', commit: 'h2', pass: true, rows: [{ ...row, count: 2 }] })).already, 'recorded', 'a fail at that commit is never run over');
+});
