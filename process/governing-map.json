@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 23128,
+      "bytes": 23247,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 25085,
+      "bytes": 25860,
       "header": {
         "lines": 56,
         "last": "4. The commands"
@@ -118,12 +118,12 @@
       "path": "build/02b-the-comment-and-the-listing.md",
       "group": "build",
       "kind": "section",
-      "bytes": 10995,
+      "bytes": 11007,
       "header": {
-        "lines": 129,
+        "lines": 130,
         "last": "6. An interface listing, and an item's means"
       },
-      "lines": 129,
+      "lines": 130,
       "last_section": "6. An interface listing, and an item's means",
       "homes": [
         {
@@ -204,7 +204,7 @@
       "path": "build/03b-areas-and-the-walks.md",
       "group": "build",
       "kind": "section",
-      "bytes": 7718,
+      "bytes": 7713,
       "header": {
         "lines": 74,
         "last": "7. \"Without flaws\", and what the tool needs"
@@ -257,7 +257,7 @@
       "path": "build/04-the-trial.md",
       "group": "build",
       "kind": "section",
-      "bytes": 13910,
+      "bytes": 13921,
       "header": {
         "lines": 141,
         "last": "5. What the trial cannot show"
@@ -296,12 +296,12 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 19896,
+      "bytes": 21312,
       "header": {
-        "lines": 149,
+        "lines": 151,
         "last": "12. The fill"
       },
-      "lines": 149,
+      "lines": 151,
       "last_section": "12. The fill",
       "homes": [
         {
@@ -316,37 +316,37 @@
         },
         {
           "subject": "3. What ends each kind of standing note",
-          "line": 75,
+          "line": 77,
           "key": "05§3"
         },
         {
           "subject": "4. In the process's repository",
-          "line": 90,
+          "line": 92,
           "key": "05§4"
         },
         {
           "subject": "8. Unproven, and not settled here",
-          "line": 100,
+          "line": 102,
           "key": "05§8"
         },
         {
           "subject": "9. The store: its tables, and what deletes each row",
-          "line": 107,
+          "line": 109,
           "key": "05§9"
         },
         {
           "subject": "10. A merge recorded, and a tranche's opening, end and drop",
-          "line": 131,
+          "line": 133,
           "key": "05§10"
         },
         {
           "subject": "11. A notice's row, the module given to a check session, and the two cells",
-          "line": 141,
+          "line": 143,
           "key": "05§11"
         },
         {
           "subject": "12. The fill",
-          "line": 147,
+          "line": 149,
           "key": "05§12"
         }
       ]
@@ -374,7 +374,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5307,
+      "bytes": 5389,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -2651,7 +2651,7 @@
       "path": "process/decisions/conversion-purpose.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4168,
+      "bytes": 4252,
       "header": null,
       "lines": 39,
       "last_section": null,
@@ -2779,9 +2779,9 @@
       "path": "process/decisions/job-commands.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4201,
+      "bytes": 4103,
       "header": null,
-      "lines": 45,
+      "lines": 44,
       "last_section": null,
       "homes": [
         {
@@ -2907,9 +2907,9 @@
       "path": "process/decisions/notify-reads.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3536,
+      "bytes": 3687,
       "header": null,
-      "lines": 38,
+      "lines": 39,
       "last_section": null,
       "homes": [
         {
@@ -3307,9 +3307,9 @@
       "path": "process/decisions/state-bring-up.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3050,
+      "bytes": 3193,
       "header": null,
-      "lines": 29,
+      "lines": 30,
       "last_section": null,
       "homes": [
         {
@@ -3397,9 +3397,9 @@
       "path": "process/decisions/tranche-ends.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3767,
+      "bytes": 3858,
       "header": null,
-      "lines": 40,
+      "lines": 41,
       "last_section": null,
       "homes": [
         {
@@ -3695,7 +3695,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7486,
+      "bytes": 7568,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -3809,7 +3809,7 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5330,
+      "bytes": 5297,
       "header": {
         "lines": 36,
         "last": "Rules"

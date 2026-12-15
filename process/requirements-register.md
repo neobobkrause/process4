@@ -15,18 +15,20 @@ test where one exists.
 - R1.1 A redeploy preserves the store's SQLite data; the store keeps no log: its tables are the record and a change replaces
   the row (the design of 14 December, section 2). **Not verified** — built on the branch of 15 December; never deployed (service/STORE-API.md).
 - R1.2 A repeat of a message changes nothing; it is known by the row it would change (design section 4). **built on the branch of 15 December**; tested by
-  service/test/store-merge, store-jobs, store-check and store-routes.test.mjs; not run on a product.
+  the store's suite (service/test/store-*.test.mjs, 65 tests) and tool/test/whole-run.test.mjs ("R33: the same merge run twice records
+  once"); not run on a product.
 - R1.3 Nothing is kept against the store's loss; what it holds of the code is worked out again from the code (the owner's
-  decisions in `store-use.md`). The re-reading is `rows reread`: **built on the branch of 15 December**; tested by tool/test/build-tranche.test.mjs; not run
-  on a product.
+  decisions in `store-use.md`). The re-reading is `rows reread`: **built on the branch of 15 December**; tested by tool/test/build-tranche.test.mjs and tool/test/whole-run.test.mjs (the `rows reread` step);
+  not run on a product.
 
 ## Area 2 — Bring-up: the fill
 - R2.1 The store is filled before any role reads it, by ARCH's `fill` with the stop standing (design part 6 §8; the design of
   14 December, section 6): modules, the open tranche's conversion merges, open jobs with their work and branch rows, uses and
   interface rows, requirement rows, flaws, records, round, purposes, slots and stop, the commit the rows describe set last.
-  **built on the branch of 15 December**; tested by tool/test/build-fill.test.mjs (one test a todo: an open job's ended use is not carried, the store's
-  `/fill/rows` taking no `del`); step 4, deleting the old store, not built; not run on a product.
-- R2.2 The fill is refused on a store that is not empty. **built on the branch of 15 December**; not verified by a named test.
+  **built on the branch of 15 December**; tested by tool/test/build-fill.test.mjs and tool/test/whole-run.test.mjs (the fill of a product with no old store, and of one with an
+  old store's export); step 4, deleting the old store, not built; not run on a product.
+- R2.2 The fill is refused on a store that is not empty. **built on the branch of 15 December**; tested by tool/test/whole-run.test.mjs
+  (a second fill refused); not run on a product.
 - R2.3 No time is kept as order, so nothing carried needs its past times (design section 7). By design.
 - R2.4 The fill carries no history of ended jobs or sessions, so no view can report one as a lapse. By design; the anomaly
   views are not built.
@@ -37,12 +39,14 @@ test where one exists.
   §8). **Not verified.**
 
 ## Area 4 — Dashboard view correctness
-- R4.1 Never show the process working while a stop stands. **built on the branch of 15 December** (GET /dashboard); not verified by a named test.
+- R4.1 Never show the process working while a stop stands. **built on the branch of 15 December** (GET /dashboard); the
+  stop's refusals tested by tool/test/whole-run.test.mjs ("R26"); the dashboard under a stop not by a named test.
 - R4.2 The slot number comes from the store's settings. **built on the branch of 15 December**; tested by tool/test/build-records.test.mjs (a slot-number
   note goes to the store); not run on a product.
 - R4.3 Every field reflects true store state: the dashboard is calculated from the rows when read and stores nothing.
   **built on the branch of 15 December**; tested by tool/test/build-views.test.mjs; not run on a product.
-- R4.4 Counts reflect the current round: each merge row carries its round. **built on the branch of 15 December**; not verified by a named test.
+- R4.4 Counts reflect the current round: each merge row carries its round; the merged count counts job merges only. **built on the branch of 15 December**; not
+  verified by a named test; not run on a product.
 - R4.5 Job status honest under a stop. **Not verified** on the new store (panel.mjs unchanged; its own tests are of the old
   data).
 
@@ -81,8 +85,8 @@ test where one exists.
 ## Area 6 — The purposes
 - R6.1 The store holds the ordered purposes, each with its kind, focus, condition and whether it sends notices; `plan advance`
   moves on when ARCH judges the condition met; the plan and `open` respect the current purpose; a full round begins when a
-  purpose that sends notices follows one that sent none. **built on the branch of 15 December**; tested by tool/test/build-controls.test.mjs and
-  service/test/store-check.test.mjs; not run on a product.
+  purpose that sends notices follows one that sent none. **built on the branch of 15 December**; tested by tool/test/build-controls.test.mjs, service/test/store-check.test.mjs
+  and tool/test/whole-run.test.mjs ("§3 'A full round', R4"); not run on a product.
 - R6.2 The purposes' commands are reachable by a running role: ARCH's starting text names `plan set`, `plan advance`,
   `scope widen` and `sessions`. **Met in the text.**
 - R6.3 The purposes survive the move: ARCH enters them in the fill. **built on the branch of 15 December**; tested by tool/test/build-fill.test.mjs; not run
@@ -90,7 +94,7 @@ test where one exists.
 
 ## Area 7 — Conversion/completion confirmation
 - R7.1 Converted-state is reliable, including after a drop: the drop's merge marks unconverted each module a merge of the
-  tranche converted (design section 3). **built on the branch of 15 December**; tested by tool/test/build-tranche.test.mjs; not run on a product.
+  tranche converted (design section 3). **built on the branch of 15 December**; tested by tool/test/build-tranche.test.mjs and tool/test/whole-run.test.mjs ("R22, §3 'A drop'"); not run on a product.
 - R7.2 The completion condition gates advancement and is confirmable. **MET by design** — the owner decided ARCH's judgment is
   sufficient ("Decision: ARCH's judgment is sufficient", 3 Dec): the condition is ARCH's to determine and `plan advance` is the
   tool's computation on that determination, not an automatic gate (design part, build-plan-of-purposes entry, dd1). An automatic
@@ -99,8 +103,8 @@ test where one exists.
 ## Area 8 — Product test-efficiency (the refactoring-round benefits)
 - R8.1 All tests in the tested modules run. **MET** (scope; tested).
 - R8.2 Only tests related to the last changes run: a told job's and a check session's related tests are found from the
-  branch uses rows and the notice rows. **built on the branch of 15 December**; tested by tool/test/build-jobs.test.mjs and build-check.test.mjs on small
-  products; not run on a product. Picking the related tests is not proven at a real size.
+  branch uses rows and the notice rows. **built on the branch of 15 December**; tested by tool/test/build-jobs.test.mjs, build-check.test.mjs and tool/test/whole-run.test.mjs
+  ("R25" steps) on small products; not run on a product. Picking the related tests is not proven at a real size.
 - R8.3 A passed test is not re-run: a pass deletes the notice rows it covered; a push that changes only the process version
   carries the pass. **built on the branch of 15 December**; tested by tool/test/build-jobs.test.mjs; not run on a product.
 - R8.4 Jobs merge in an order that minimizes retesting: ready jobs earliest in the order first, and a merge held while a job
@@ -119,9 +123,10 @@ test where one exists.
   tool/test/build-handout.test.mjs; not run on a product.
 
 ## Area 11 — Requirement-encoding test coverage
-- R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — the new store's and tool's tests (service/test/
-  store-*.test.mjs; tool/test/build-*.test.mjs; tool/test/notice-proof.test.mjs) name the requirement each encodes, on
-  workerd through Miniflare and real git; no test has run on a product. Missing: the configure-half client JS (needs a DOM),
+- R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — the tool's fast suite (470 tests, among them
+  tool/test/whole-run.test.mjs: 39 steps of one product through three tranches and a second product's fill, through the real commands), the
+  notice proof (11) and the store's suite (65) name the requirement each encodes, on workerd through Miniflare and real git;
+  the whole run passes 39 of 39; no test has run on a product. Missing: the configure-half client JS (needs a DOM),
   the retest-order measure.
 
 ## The move to the new store (R2.1, R3.1, R6.3, R9.1)

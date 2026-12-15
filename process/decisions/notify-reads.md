@@ -10,7 +10,8 @@ section 3; `notify` is gone, the merge does its work).
 3. Who is told is then found in the store's own step from the uses rows, a lookup with no code read: the uses naming a
    changed item whose use reaches a changed part, and the places that read the module's files by path or start its program
    (the subject "Who a change tells").
-4. The commands that read a product's code run with a memory allowance of three quarters of the machine's memory where
+4. The commands that read a product's code (`merge`, `fill`, `rows reread`, `test`, `push`, `check-next`, `check`,
+   `listing`, `uses`, `ready`, `related`, `plan set`, `plan advance`, `close`) run with a memory allowance of three quarters of the machine's memory where
    node's default is less. Where a reading still does not fit, the command says so plainly instead of crashing.
 
 The staged reading of the later modules' code (decision D of 23 November, and the early provider's first fix of 25

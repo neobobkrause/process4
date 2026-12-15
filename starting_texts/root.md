@@ -21,7 +21,7 @@ In your copy (`/root/process4/current`), the files whose names begin: `design/` 
 - Message or archive a session, removing the wake of one you archive.
 - Name yourself `<product> ROOT #<generation>`: one more than your handover record's generation (one if none), recorded there. The watcher, ARCH and the coordinator name themselves.
 - Record the live PROCESS in the roles record's `process` field from the message it sends on its start; on your own start, message your address to the PROCESS `process` names or, where it no longer answers, to the highest-numbered `PROCESS #<n>` in your account's session listing, recording it once it answers.
-- `p4 state read`; `p4 state write --create`, once; `p4 state write` for the roles, wakes and your handover records.
+- `p4 state read`; `p4 state write` for the roles, wakes and your handover records.
 - Start workers inside yourself.
 
 ## Rules

@@ -10,10 +10,10 @@ Limit for each: 8,192 bytes, measured on the role's instructions as filled in fo
 
 | File | For | Bytes | Rules |
 |---|---|---|---|
-| `root.md` | ROOT: the owner's plain prompt (part A) and what ROOT reads first (part B) | 5,330 | 9 |
+| `root.md` | ROOT: the owner's plain prompt (part A) and what ROOT reads first (part B) | 5,297 | 9 |
 | `watcher.md` | The watcher | 3,041 | 6 |
 | `coordinator.md` | The coordinator | 7,185 | 10 |
-| `arch.md` | ARCH | 7,486 | 10 |
+| `arch.md` | ARCH | 7,568 | 10 |
 | `process.md` | PROCESS | 6,840 | 10 |
 | `lane.md` | A lane, of a product or of PROCESS (template: area, folder, design pages) | 4,362 | 8 |
 | `job.md` | A job (template the tool fills when ARCH's session opens the pull request: module, branch, pull request; the work, the kind and the notices stay in the store) | 6,925 | 10 |

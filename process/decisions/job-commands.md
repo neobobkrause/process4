@@ -36,10 +36,9 @@ and one fault could not be fixed without a sentence: (1) a job closed unmerged b
 not go back to waiting work, and `notify`'s no-repeats rule counted the closed job as holding them; (2) the store refuses a
 write made from an out-of-date copy, which the text on a failed write did not say; (3) a merge refused while its required run
 is in progress left the session to try again; (4) while a product is stopped the hourly shares stay inside 95 percent, so the
-hour lends nothing; (5) `ready` refuses a job ARCH holds, beside one held after three failed runs. Built: a plain `close`
-first puts the notices its job block names back in waiting work, in the form `notify` writes them, and `notify`'s no-repeats
-rule counts a job closed unmerged only where its record says nothing to change; `merge`, where GitHub refuses as the head's
-newest required run is in progress, waits for it to end (up to ten minutes, saying so) and asks once more, the run still
-having to pass; and the five sentences (build text 1, section 3; build text 1b, commands 4, 5, 6 and 11; build text 5,
+hour lends nothing; (5) `ready` refuses a job ARCH holds, beside one held after three failed runs. As it now stands: a job closed
+unmerged leaves its notice rows with its module in the store (the design of 14 December); `merge`, where GitHub refuses as
+the required run is in progress, asks GitHub again every 30 seconds for up to ten minutes, saying so and reading no check
+run, the run still having to pass; and the five sentences (build text 1, section 3; build text 1b, commands 4, 5, 6 and 11; build text 5,
 section 1). The owner's words, in PROCESS #85's session, 11 December 2026, about 16:44Z: "Decision: update the build texts
 for tonight's five fixes".

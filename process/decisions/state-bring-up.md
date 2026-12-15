@@ -5,7 +5,8 @@ dashboard reads — is a named step of bringing a product up, not an afterthough
 names the service (`state`, build text 2d §7), and the store is filled **before any role reads it, so no session reads an
 empty one** (design part 6 §8). A product that ran on an older store moves to the new one by ARCH's `fill`, once, with the
 stop standing and no session of the product working, in one session of ARCH; the old store is then deleted whole (the design
-of 14 December, section 6; `store-notice-design.md`). The import from GitHub, its key and its past times, and `reconcile`,
+of 14 December, section 6; `store-notice-design.md`). `fill` also fills a store with no old one behind it, its rows read
+from the code at the tip; who runs it for a new product is not yet decided. The import from GitHub, its key and its past times, and `reconcile`,
 went with the log. A product is brought up without the store only where the owner explicitly chooses to skip it, recorded in
 his decisions, never by silent omission; without it there is no development dashboard.
 

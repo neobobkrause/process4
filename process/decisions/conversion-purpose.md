@@ -12,7 +12,7 @@ conversion names it (its block ends when the correction merges, or the conversio
 interface and places the correction as the provider's work; the purpose no longer refuses to dispatch it.
 The second exception, of 4 December 2026: a conversion that cannot pass because a test of its **own** module already fails on
 the tranche branch (so the conversion did not cause it) corrects that failure itself, where ARCH names the correction in the
-conversion's work, and so merges and completes. It holds only where the correction changes no item's meaning (a conversion's
+conversion's work (`open --correction`, kept with the job's work and printed by `open` and `results`), and so merges and completes. It holds only where the correction changes no item's meaning (a conversion's
 merge tells no one); one that would waits for the purpose that takes flaws. No tool change: the job is still a conversion, which
 the charter hands out. It widens only what a conversion may change; adds no test, gate, review or stop (rule 2).
 Folded: design part 2 §3; `starting_texts/job.md` rule 2; `starting_texts/arch.md` rule 3. Grounds:

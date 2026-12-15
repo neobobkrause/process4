@@ -1,4 +1,4 @@
-Length: 129 lines. Last section: "6. An interface listing, and an item's means".
+Length: 130 lines. Last section: "6. An interface listing, and an item's means".
 
 # Process4 build text 2b: the structured comment and the interface listing
 
@@ -98,14 +98,14 @@ Listing of pricing
 - An entry has a sort (function, value, kind, handle kind, method, class, class member, operation table, operation, stored rows) and, as they apply: what it accepts, what it hands back, its bound lines, a message's channel, whether a member may be missing, and the reader's printed declaration of it with comments removed.
 - A kind of plain data is written out in full, fields in name order, with its name kept, in every entry that accepts it or hands it back, and its bound lines go with it. A handle kind is written by name. Arguments are `arg0`, `arg1`: compared by place, not by name. Explanations in comments are in no entry. A constant's value is kept.
 
-**Comparing.** Each item's means is compared before and after (build text 5, section 6), entry by entry. Where what it accepts or hands back is written differently, the reader's checker is asked about the two declarations themselves, read in one program: a part it finds identical, and each side assignable to the other, is unchanged (a kind's name given, dropped or changed, a type parameter renamed, a handle kind renamed with the same members); anything the checker can tell apart is a change. Only a change of an item's stated types or bounds tells: what it accepts and hands back, its sort, a member that may be missing, plain data or an instance, its object as `this`, a message's channel, a program it starts (that program's start arguments and the streams it writes out), its bound lines. The errors that can leave it, its other channels, settings and files, the arguments it writes into, and a constant's value within its type are worked out and listed, and tell no one. With no difference the notice says `No item's means changed.` and tells only the modules that hear of any change to the provider's files (build text 5, section 6). Otherwise each item that differs gets one or more of these words:
+**Comparing.** Each item's means is compared before and after (build text 5, section 6), entry by entry. Where what it accepts or hands back is written differently, the reader's checker is asked about the two declarations themselves, read in one program: a part it finds identical, and each side assignable to the other, is unchanged (a kind's name given, dropped or changed, a type parameter renamed, a handle kind renamed with the same members); anything the checker can tell apart is a change. Only a change of an item's stated types or bounds tells: what it accepts and hands back, its sort, a member that may be missing, plain data or an instance, its object as `this`, a message's channel, a program it starts (that program's start arguments and the streams it writes out), its bound lines. The errors that can leave it, its other channels, settings and files, the arguments it writes into, and a constant's value within its type are worked out and listed, and tell no one. With no difference it tells only the modules that hear of any change to the provider's files (build text 5, section 6). Otherwise each item that differs gets one or more of these words:
 
 | Word | When | Told |
 |---|---|---|
 | `removed` | An item gone, or a name lost from a handle or table. A renamed item is this, and new under its new name | Its users |
 | No word: a new item | An item only after | Nobody, unless it changes what a name already used resolves to (the design, part 2, section 7) |
 | `kind changed` | Its sort (above) | Its users |
-| `accepts more` | What it accepts is wider, as the type checker reads the old and new in one program, and what it hands back the same | Nobody |
+| `accepts more` | What it accepts is wider, as the checker reads both in one program, and what it hands back the same | Nobody |
 | `cannot stand in` | What it accepts differs otherwise: removed, renamed, newly required or newly refused | Its users |
 | `hands back differently` | What it hands back, or a message's channel (`message`) | Its users |
 | `may now be missing` | A member that could not be missing before | Its users |
@@ -116,7 +116,8 @@ Listing of pricing
 | `type error in its code` | Its code no longer matches its stated types: an error it did not have. Its code changed while the same errors stand is none | Nobody |
 | `meaning changed` | ARCH named, or the pull request declared, a change of meaning | Its users |
 | `<module> now answers the same name` | A second module answers an operation's name | That operation's users |
-| `<provider> <name> now reaches it through a re-export` | A module hands the provider on by `export *`, and the provider has a new item of a name some uses set reaches through that module (`resolves: { via }`) | That name's users through that module |
+| `<provider> <name> now reaches it through a re-export` | A module hands the provider on by `export *`, and the provider has a new item of a name used through it | Its users, by the middle module's row |
+| No word: a copied kind's original | It changed | The copy's users, only when the copy changes at its module's merge |
 
 ```
 Notice for a change to pricing (TypeScript 5.6.3)

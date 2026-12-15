@@ -16,7 +16,8 @@
    lanes' folders stay. That pull request runs none of the tests, as none runs on the tranche's own pull request into main,
    and only when every file it changes is main's own. Its pull request also marks unmet each requirement the tranche had marked met that main does
    not hold as met. ARCH merges it with `merge`; its recording undoes the tranche's conversions, reopens the flaws it fixed,
-   closes its jobs, and deletes its notices and merge rows. No notice is sent and no test runs (the design of 14 December,
+   closes its jobs, and deletes its notices and merge rows; `merge` prints the pull requests the drop closed, and
+   ARCH closes each with `p4 close`. No notice is sent and no test runs (the design of 14 December,
    section 3, and his point 8 of 14 December; design part 3, section 5; part 2, section 9; build text 1, section 5, step 4; build text 1b,
    command 26; ARCH's starting text).
 
