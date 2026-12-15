@@ -722,6 +722,68 @@ test('his "10. as recommended" ("we don\'t rerun tests that might have already p
   assert.equal(runs, 2, 'nothing runs after a fail either');
   throwsSaying(() => ready(p.ctx, b), /not marked ready: the store's run of pull request \d+ at the head [0-9a-f]{10} is a fail/);
   assert.equal((await kept(b)).result, 'fail', 'ready wrote no none over the fail');
+  // his "C: build as you're now recommending" (audit round 6 jobs new 2): closed, then reopened on GitHub at the same head,
+  // the fail stands: test runs nothing and ready refuses; a run at a new commit replaces it
+  const failHead = p.gh.getPR(p.ctx.slug, b).head.sha;
   assert.equal(close(p.ctx, b, {}), 0);
-  assert.equal(await kept(b), null);
+  assert.deepEqual(await kept(b), { commit: failHead, result: 'fail' }, 'the close keeps the run');
+  p.gh.getPR(p.ctx.slug, b).state = 'open';
+  assert.equal(testCmd(p.ctx, b, { runner: counted }), 1);
+  assert.equal(runs, 2, 'nothing runs at the head of the fail');
+  throwsSaying(() => ready(p.ctx, b), /not marked ready: the store's run of pull request \d+ at the head [0-9a-f]{10} is a fail/);
+  commit(p.root, { 'test/orders/year.test.mjs': "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('R1 holds', () => assert.equal(1, 1));\n" }, 'fix');
+  sh(p.root, ['push', '-q', 'origin', 'HEAD:refs/heads/work/broken']);
+  assert.equal(testCmd(p.ctx, b, { runner: counted }), 0);
+  assert.deepEqual(await kept(b), { commit: p.gh.getPR(p.ctx.slug, b).head.sha, result: 'pass' }, 'replaced at the new commit');
+});
+
+test('build-plan-redesign.md point 7 (the system does not run on a store not yet filled), audit round 6 jobs new 3: test and ready of a pull request that is not a job\'s say the fill comes first, and the store keeps no run', async () => {
+  const name = `p${++seq}`;
+  const root = makeRepo(files(S.url, name));
+  sh(root, ['push', '-q', 'origin', 'main:refs/heads/tranche']);
+  const gh = fakeGitHub();
+  const plain = gh.getPR;
+  gh.getPR = (slug, n) => { const x = plain(slug, n); if (x && x.state === 'open') x.head.sha = tipOn(root, x.head.ref) || x.head.sha; return x; };
+  const { ctx } = ctxFor(root, gh, { role: 'arch' });
+  sh(root, ['checkout', '-q', '-B', 'work/early', 'origin/tranche']);
+  commit(root, { 'src/orders/early.mjs': 'export const e = 1;\n' }, 'early');
+  sh(root, ['push', '-q', 'origin', 'HEAD:refs/heads/work/early']);
+  const n = gh.createPR(ctx.slug, { head: 'work/early', base: 'tranche', title: 'early', draft: true }).number;
+  let runs = 0;
+  throwsSaying(() => testCmd(ctx, n, { runner: (...x) => { runs += 1; return runner(...x); } }), /the fill comes first/);
+  throwsSaying(() => ready(ctx, n), /the fill comes first/);
+  assert.equal(runs, 0);
+  assert.equal((await S.get(name, '/pr-run', { pr: String(n) })).run, null);
+  assert.equal(gh.s.prs[0].draft, true);
+});
+
+test('audit round 6 jobs new 4: where the store holds a pass or none at the head and the pull request is ready, a repeat test, and ready, ask GitHub for a run (draft, then ready again), storing nothing; a job\'s ready on a ready pull request too', async () => {
+  const p = await product();
+  sh(p.root, ['fetch', '-q', 'origin', 'tranche']);
+  sh(p.root, ['checkout', '-q', '-B', 'work/note', 'FETCH_HEAD']);
+  commit(p.root, { 'src/orders/note.mjs': 'export const note = 1;\n' }, 'note');
+  sh(p.root, ['push', '-q', 'origin', 'HEAD:refs/heads/work/note']);
+  const n = p.gh.createPR(p.ctx.slug, { head: 'work/note', base: 'tranche', title: 'note', draft: false }).number;
+  assert.equal(testCmd(p.ctx, n, { runner }), 0);
+  const asks = () => p.gh.s.calls.filter((c) => c[0] === 'draft' && c[1] === n).length;
+  const before = asks();
+  const kept = (await p.get('/pr-run', { pr: String(n) })).run;
+  assert.equal(testCmd(p.ctx, n, { runner }), 0);
+  assert.equal(asks(), before + 1, 'the repeat test asks for a run');
+  assert.equal(p.gh.getPR(p.ctx.slug, n).draft, false);
+  assert.equal(ready(p.ctx, n), 0);
+  assert.equal(asks(), before + 2, 'ready on a ready pull request asks for a run');
+  assert.deepEqual((await p.get('/pr-run', { pr: String(n) })).run, kept, 'nothing stored');
+  // a job's
+  sh(p.root, ['checkout', '-q', 'main']);
+  jobBranch(p, 'orders');
+  open(p.ctx, { _: [], module: 'orders' });
+  commit(p.root, { 'src/orders/index.mjs': ORDERS.replace('a + b', 'b + a') }, 'orders: R2');
+  push(p.ctx, { _: [] });
+  const j = p.gh.s.prs.find((x) => x.head.ref === 'job/orders.2').number;
+  testCmd(p.ctx, j, { runner });
+  assert.equal(ready(p.ctx, j), 0);
+  const jb = p.gh.s.calls.filter((c) => c[0] === 'draft' && c[1] === j).length;
+  assert.equal(ready(p.ctx, j), 0);
+  assert.equal(p.gh.s.calls.filter((c) => c[0] === 'draft' && c[1] === j).length, jb + 1);
 });

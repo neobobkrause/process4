@@ -121,7 +121,7 @@ export function branchWith(root, name, files, from = 'tranche') {
 /** An open pull request in the GitHub in memory, of a branch already on origin. */
 export function openPR(w, { head: ref, base = 'tranche', title = ref, draft = false }) {
   const sha = git(['ls-remote', '--heads', 'origin', `refs/heads/${ref}`], { cwd: w.root }).split(/\s/)[0];
-  const pr = { number: w.gh.s.next++, state: 'open', draft, title, html_url: `https://gh/pr/${w.gh.s.next - 1}`, created_at: '2026-11-20T08:00:00Z', head: { ref, sha }, base: { ref: base }, mergeable_state: 'clean' };
+  const pr = { number: w.gh.s.next++, state: 'open', draft, title, html_url: `https://gh/pr/${w.gh.s.next - 1}`, created_at: '2026-11-20T08:00:00Z', head: { ref, sha }, base: { ref: base } };
   w.gh.s.prs.push(pr);
   return pr;
 }

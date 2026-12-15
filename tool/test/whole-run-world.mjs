@@ -173,8 +173,9 @@ export function mergeOnOrigin(origin, base, sha, title) {
  * opened, ready_for_review, converted_to_draft), and reads the pull request's present head and draft flag and the verdict
  * when it runs: after the command that sent the event (`settle`, called by p4 below; the run that ends last is the pull
  * request's check, in whichever order the runs end). A draft passes at once and cannot merge; a ready pull request is
- * judged by its verdict as it stood then, not again at the merge. A head pushed after the last such event
- * (synchronize, whose order against the verdict's write is not measured) is judged at the merge. Every write the tool asks
+ * judged by its verdict as it stood then, not again at the merge: where no event came at the head, its check is the last run's,
+ * at another head, and GitHub answers that the required check is expected. (A push's synchronize run, whose order against the
+ * verdict's write is not measured, is not modelled: the tool asks for its run after the verdict.) Every write the tool asks
  * of it is counted in `s.writes`.
  */
 function realGitHub(w) {
@@ -211,7 +212,7 @@ function realGitHub(w) {
     pending.length = 0;
   };
   write('createPR', (slug, { head: h, base, title, draft }) => {
-    const pr = { number: gh.s.next++, state: 'open', draft, title, created_at: '2026-11-20T08:00:00Z', html_url: `https://gh/pr/${gh.s.next - 1}`, head: { ref: h, sha: sha(h) }, base: { ref: base }, mergeable_state: 'clean' };
+    const pr = { number: gh.s.next++, state: 'open', draft, title, created_at: '2026-11-20T08:00:00Z', html_url: `https://gh/pr/${gh.s.next - 1}`, head: { ref: h, sha: sha(h) }, base: { ref: base } };
     gh.s.prs.push(pr);
     event(slug, pr);
     return pr;
@@ -225,10 +226,10 @@ function realGitHub(w) {
     gh.settle();
     const pr = gh.getPR(slug, n);
     // the required run `module-tests`, as GitHub holds a merge to it (requirement 14): a draft cannot merge, and the head
-    // merges only where its required run passed: the run of the last event at this head, or, for a head pushed after it,
-    // the run judged now
+    // merges only where the run of the last event, at this head, passed; nothing is judged again here
     if (pr.draft !== false) throw new Fail(`gh: Pull Request is still a draft (HTTP 405)`);
-    const run = pr.check?.head === at ? pr.check : judge(slug, n, { head: at, draft: false });
+    const run = pr.check;
+    if (run?.head !== at) throw new Fail('gh: Required status check "module-tests" is expected. (HTTP 405)');
     if (!run.ok) throw new Fail(`gh: Required status check "module-tests" is failing (HTTP 405): ${run.why}`);
     const m = mergeOnOrigin(w.origin, pr.base.ref, at, title);
     Object.assign(pr, { state: 'closed', merged_at: new Date(Date.parse('2026-11-20T09:00:00Z') + gh.s.prs.filter((p) => p.merged_at).length * 1000).toISOString(), merge_commit_sha: m });

@@ -59,7 +59,7 @@ export function fakeGitHub(over = {}) {
     lastPRForBranch: (slug, b) => s.prs.filter((p) => p.head.ref === b).slice(-1)[0] || null,
     closedPRs: (slug, base) => s.prs.filter((p) => p.state === 'closed' && (!base || p.base.ref === base)),
     createPR: (slug, { head, base, title, draft }) => {
-      const pr = { number: s.next++, state: 'open', draft, title, html_url: `https://gh/pr/${s.next - 1}`, head: { ref: head, sha: 'h'.repeat(40) }, base: { ref: base }, mergeable_state: 'clean' };
+      const pr = { number: s.next++, state: 'open', draft, title, html_url: `https://gh/pr/${s.next - 1}`, head: { ref: head, sha: 'h'.repeat(40) }, base: { ref: base } };
       s.prs.push(pr);
       return pr;
     },

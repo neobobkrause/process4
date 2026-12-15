@@ -106,7 +106,7 @@ test('37, design section 6 (audit: the fill carries flaws and open jobs, the ope
   assert.deepEqual(w.st.get('/records', { key: 'handover-arch' }).data, { data: { next: 'merge 7' }, words: 'my words' });
   // no notice is carried; a purpose that sends none begins no full round
   assert.ok(w.st.get('/modules').modules.every((m) => !m.notices.length));
-  // a second fill: the store says it is not empty
+  // a second fill: the store already holds rows
   assert.throws(() => fill(w.ctx, { _: [], uses: one.uses, records: one.records, from: one.from }), /the store already holds rows/);
 });
 
