@@ -31,3 +31,6 @@ runtime data, fail-safe) with the tool work; subsumes the PR-450 required-run ca
 
 **The gate for changes to Process4 (build)** — `gate-build-14dec.md`: PROCESS #93's notes while building the gate lane's
 design: the file's name, what Claude Code documents about the ask dialog, the drafts of his two files.
+
+**The test-record check's listing of changed files** — `selftest-paths-15dec.md`: a moved or oddly named file asked for no
+tests; the fix, as put to the owner; the gate's first use.

@@ -5,7 +5,7 @@
 // the audit runs, an audit record stands for the head commit with no open departure. The required run runs it from the base's
 // tool, so a pull request cannot weaken the check that judges it.
 import { block, parseBlock } from './github.mjs';
-import { SHA, short, utc } from './selftest.mjs';
+import { SHA, changedPaths, short, utc } from './selftest.mjs';
 import { fail, git } from './util.mjs';
 
 export const AUDIT_MARK = 'process4-audit-record';
@@ -13,14 +13,6 @@ export const AUDIT_MARK = 'process4-audit-record';
 // A process change: a pull request that changes the tool, the state service, the shims, a workflow or a governing text.
 const PROCESS_FILE = /^(tool|service|shims|\.github\/workflows|design|build|starting_texts)\//;
 export const isProcessChange = (paths) => (paths || []).some((p) => PROCESS_FILE.test(p));
-
-// The paths the pull request changes, from where its head left the base: with no rename detection, so a file moved out of a
-// process root counts under its old name too, and NUL-separated, so no path is quoted.
-function gatePaths(root, base, head) {
-  const paths = git(['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', '-z', `${base}...${head}`], { cwd: root }).split('\0');
-  if (paths[paths.length - 1] === '') paths.pop();
-  return paths;
-}
 
 // One line of the file, exactly: six fields separated by ` | `, nothing else on the line. With `audit: yes` the version is
 // the note (its path and git blob); with `audit: no` it is the head commit. A line of any other shape is not a line.
@@ -58,7 +50,7 @@ export function gateVerdict(root, { base, head, pr, approvals, record, paths, lo
   if (!SHA.test(head || '')) fail('say --head <the head commit>');
   if (!paths && !SHA.test(base || '')) fail('say --base <the base commit>');
   if (!Number.isInteger(pr) || pr < 1) fail('say --pr <the pull request\'s number>');
-  if (!isProcessChange(paths || gatePaths(root, base, head))) {
+  if (!isProcessChange(paths || changedPaths(root, base, head))) {
     log(`Passed: pull request ${pr} is not a process change.`);
     return 0;
   }

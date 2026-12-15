@@ -51,11 +51,13 @@ export function suitesFor(paths) {
 
 /**
  * The paths the pull request changes: from where its head left the base (the merge base) to its head, so that commits added to
- * the base since do not count, and the session and the gate, given the same base and head, read the same list.
+ * the base since do not count, and the session and the gate, given the same base and head, read the same list. With no rename
+ * detection, so a file moved out of a folder counts under its old name too, and NUL-separated, so no path is quoted.
  */
 export function changedPaths(root, base, head) {
-  const out = git(['diff', '--name-only', `${base}...${head}`], { cwd: root });
-  return out ? out.split('\n') : [];
+  const paths = git(['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', '-z', `${base}...${head}`], { cwd: root }).split('\0');
+  if (paths[paths.length - 1] === '') paths.pop();
+  return paths;
 }
 
 /** The self-test record among a pull request's comments (the first marked), with its comment id, or null. */
