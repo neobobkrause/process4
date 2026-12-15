@@ -1,7 +1,7 @@
 // The read routes: each calculated from the rows when asked, storing nothing (design section 2, "Calculated when read").
 // Each a function (q, query) -> answer. Written against q(sql, ...params) -> rows.
 import { getSetting, refuse } from './schema.mjs';
-import { checkModule, directProviders, ifaceDiff, lookup, rowsOf } from './uses.mjs';
+import { asksLessOf, checkModule, directProviders, ifaceDiff, lookup, pushed, rowsOf } from './uses.mjs';
 import { firstModules, frontier, isBlocked, modulesNow, purposeNow, purposeOut, recordData, roundNow, slots, stateOf, stopNow, stopStands } from './state.mjs';
 import { told } from './told.mjs';
 
@@ -96,7 +96,9 @@ export function job(q, { pr }) {
 /**
  * Preflight (design "Push"): GET /preflight?pr=. What a merge of the job's branch would change (its branch interface rows
  * against the current ones; a new item is an addition and is left out) and whom it would tell, by the same matching as the
- * merge. A warning: a part written differently shows as a change here.
+ * merge, with the merge's "asks less" mark where the rows show it (uses.mjs asksLessOf). A warning: a part written
+ * differently shows as a change here. The module's files are sent as changed once the job has pushed: rows cannot show
+ * whether a file differs, only that the branch has rows of its own; before its first push nothing is told of its files.
  */
 export function preflight(q, { pr }) {
   const j = q('SELECT * FROM jobs WHERE pr = ?', String(pr ?? ''))[0];
@@ -105,8 +107,16 @@ export function preflight(q, { pr }) {
   const offered = new Set(q("SELECT DISTINCT item FROM interface WHERE module = ? AND line = ''", j.module).map((r) => r.item));
   const diff = all.filter((d) => offered.has(d.item));
   const items = new Map();
-  for (const d of diff) { if (!items.has(d.item)) items.set(d.item, []); items.get(d.item).push({ part: d.part, text: !d.in_now ? 'removed' : !d.in_was ? 'added' : 'changed' }); }
-  const changed = [{ module: j.module, files: true, items: [...items].map(([item, parts]) => ({ item, parts })) }];
+  for (const d of diff) { if (!items.has(d.item)) items.set(d.item, []); items.get(d.item).push(d); }
+  const changed = [{
+    module: j.module,
+    files: pushed(q, j.module, j.pr),
+    items: [...items].map(([item, ds]) => ({
+      item,
+      parts: ds.map((d) => ({ part: d.part, text: !d.in_now ? 'removed' : !d.in_was ? 'added' : 'changed' })),
+      ...(ds.length === 1 && ds[0].part === '' && ds[0].in_was && ds[0].in_now && asksLessOf(ds[0].was, ds[0].now) ? { asksLess: true } : {}),
+    })),
+  }];
   // as the merge: a module not yet converted is told of nothing (decision A of 27 November 2026)
   const converted = new Set(q('SELECT name FROM modules WHERE converted = 1').map((r) => r.name));
   const t = told(changed, lookup(q)).filter((x) => x.module !== j.module && converted.has(x.module));

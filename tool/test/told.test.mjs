@@ -380,3 +380,40 @@ test('requirement 24 ("an addition ... tells no one") and the design\'s push ste
     assert.deepEqual(await preflight(MONEY('x: number')), { changes: ['Amount .cents', 'Amount .x'], told: ['shop Amount'] });
   } finally { await s.stop(); }
 });
+
+test('N9, the design\'s push step ("what a merge of this branch would change and whom it would tell") and part 2 §7 point 3, on workerd: the preflight tells no place of a change that only asks less, and no reader of the module\'s files before the job has pushed', async () => {
+  const root = makeRepo({
+    'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } }),
+    'process/modules/order.txt': 'money\nshop\nshow\nlate\n',
+    ...Object.fromEntries(['money', 'shop', 'show', 'late'].map((m) => [`process/modules/${m}.json`, entry(m)])),
+    'src/money/index.mjs': AMOUNT() + TAKE('cents: number, note: string'),
+    'src/money/table.txt': 'a\n',
+    'src/shop/index.mjs': "import { amount } from '../money/index.mjs';\nimport { later } from '../late/index.mjs';\n/**\n * @typedef {{cents: number}} Price\n */\n/** @param {number} n @returns {Price} */\nexport function price(n) { /** @type {Price} */ const p = amount(n); return p; }\n/** @returns {number} */\nexport const l = () => later();\n",
+    'src/show/index.mjs': "import { readFileSync } from 'node:fs';\n/** @returns {string} */\nexport const table = () => readFileSync(new URL('../money/table.txt', import.meta.url), 'utf8');\n",
+    'src/late/index.mjs': LATER(),
+  });
+  const c0 = head(root);
+  const all = readAll({ repoDir: root, commit: c0, readers: 1 });
+  const mods = ['money', 'shop', 'show', 'late'];
+  const s = await startStore();
+  try {
+    const p = 'n9';
+    for (const m of mods) await s.post(p, '/fill/rows', { module: m, uses: { put: all.rows[m].uses }, interface: { put: all.rows[m].interface } });
+    await s.post(p, '/fill', { commit: c0, modules: mods.map((name, place) => ({ name, place, converted: true })), round: { tranche: 't1', number: 1 }, requirements: [{ module: 'money', number: 'R1' }] });
+    await settleAll(s, p);
+    await s.post(p, '/job/open', { pr: '9', module: 'money', kind: 'ordinary', session: 's9' });
+    const told = async () => [...new Set((await s.get(p, '/preflight', { pr: '9' })).told.map((t) => `${t.module} ${t.item || t.part}`))].sort();
+    // before the job's first push: nothing differs, and no reader of money's files is told
+    assert.deepEqual(await told(), []);
+    // take no longer takes note: it only asks less; shop's place naming money and its order fault are not told; show reads
+    // money's files, which the push changed
+    const h = commit(root, { 'src/money/index.mjs': AMOUNT() + TAKE('cents: number') });
+    const b = readBranch({ repoDir: root, head: h, module: 'money' });
+    await s.post(p, '/push', { pr: '9', uses: { put: b.uses }, interface: { put: b.interface } });
+    const r = await s.get(p, '/preflight', { pr: '9' });
+    assert.deepEqual(r.changes.map((c) => c.item), ['take']);
+    assert.deepEqual(await told(), ['show files']);
+    // the merge's own mark agrees
+    assert.deepEqual(readMerge({ repoDir: root, before: c0, after: h }).changed[0].items.map((i) => [i.item, i.asksLess]), [['take', true]]);
+  } finally { await s.stop(); }
+});
