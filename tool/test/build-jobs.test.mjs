@@ -256,6 +256,37 @@ test('12, 25: a told job (its work only notices whose check failed) runs the rel
   assert.deepEqual(ran.modules[0].files, ['test/report/year.test.mjs'], JSON.stringify(ran.modules[0].related));
 });
 
+test('audit round 4, N41, N15, jobs new 3, R25 ("save for a notice of the whole module or one whose check failed"), job-tests.md point 3 ("where no list can be made at all ... its whole tests run"), R11 ("Nothing is stranded"): a told job whose change leaves the failed row\'s related list empty runs the whole module, sends no run of none, and its pass clears the row', async () => {
+  const p = await product();
+  await p.post('/scope', { scope: null, requirements: [] });
+  const m1 = datesMerge(p);
+  await p.post('/merge', { commit: m1, compared: p.c0, kind: 'other', changed: PARSE_DAY });
+  await p.post('/session', { id: 'chk', role: 'check' });
+  let t;
+  while ((t = await p.post('/check/take', { session: 'chk' })).module && t.module !== 'report') await p.post('/check/result', { session: 'chk', module: t.module, pass: true, rows: t.rows.map(({ provider, item, part, count }) => ({ provider, item, part, count })) });
+  await p.post('/check/result', { session: 'chk', module: 'report', pass: false, rows: t.rows.map(({ provider, item, part, count }) => ({ provider, item, part, count })) });
+  jobBranch(p, 'report');
+  open(p.ctx, { _: [], module: 'report' });
+  const failed = (await p.get('/job', { pr: '1' })).notices;
+  assert.ok(failed.length && failed.every((r) => r.failed), JSON.stringify(failed));
+  // the job's fix stops using parseDay, keeps a use of dates' formatDay, and drops the test that reached yearOf: no test
+  // reaches the failed row's item or the lines it changed, so its related list is empty
+  sh(p.root, ['rm', '-q', 'test/report/year.test.mjs']);
+  commit(p.root, { 'src/report/index.mjs': "import { formatDay } from '../dates/index.mjs';\n/** @param {string} t @returns {number} */\nexport function yearOf(t) { return Number(String(t).split('-')[0]); }\n/** @param {import('../dates/index.mjs').Day} d @returns {string} */\nexport function show(d) { return formatDay(d); }\n" }, 'report: the year read without parseDay');
+  push(p.ctx, { _: [] });
+  p.out.length = 0;
+  let ran = null;
+  assert.equal(testCmd(p.ctx, 1, { runner: (root, scope, o) => { ran = scope; return runner(root, scope, o); } }), 0, p.out.join('\n'));
+  assert.equal(ran.scope, 'whole module', p.out.join('\n'));
+  assert.match(ran.why, /a notice whose check failed waits and its related list is empty/);
+  assert.deepEqual(ran.modules[0].files, ['test/report/twice.test.mjs']);
+  const job = await p.get('/job', { pr: '1' });
+  assert.equal(job.run.result, 'pass', 'a pass, not none');
+  assert.deepEqual(job.notices, [], 'the failed row is cleared by that pass');
+  assert.deepEqual((await p.get('/merge-check', { pr: '1' })).notices, []);
+  assert.deepEqual(verdictOf(p, 1).map((v) => v.result), ['pass']);
+});
+
 test('12: no running code changed and no notice waits: test runs nothing, and the verdict is none', async () => {
   const p = await product();
   jobBranch(p, 'orders');

@@ -48,7 +48,7 @@ export function whatMerged(ctx, st, sha, { pr = prOfCommit(ctx, sha) } = {}) {
 }
 
 /** The kind of a pull request into the shared branch that is not a job's, by its branch: drop/<tranche> a drop, main a tranche's opening, else `other`. */
-export const kindOfHead = (head) => (DROP.test(head) ? 'drop' : head === 'main' ? 'opening' : 'other');
+const kindOfHead = (head) => (DROP.test(head) ? 'drop' : head === 'main' ? 'opening' : 'other');
 
 /**
  * The body of the one POST /merge for the merge commit `after`, read between `before` (the commit the store's rows

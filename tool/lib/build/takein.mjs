@@ -89,7 +89,8 @@ export function wholeOf(ctx, commit, module, why) {
  * changed reach their tests too; a check session's: `at` itself). Where the reader cannot follow a call, its import graph
  * reaches the tests (design/02 l.49): never the whole module. Where the store holds no uses rows of the module on that line,
  * no related list can be made, and the whole module's tests run (process/decisions/job-tests.md point 3, on main: "the
- * whole-module run is kept only as a defensive fallback where the module's uses file is missing or unreadable"). Answers the
+ * whole-module run is kept only as a defensive fallback where the module's uses file is missing or unreadable"); and where the
+ * related list is empty while a row whose check failed waits, which no run of none may answer (requirement 25). Answers the
  * scope as scope.mjs runModules takes it: { scope, why, modules: [{ name, files }] }.
  */
 export function relatedScope(ctx, st, { module, rows, line = '', at, base = at }) {
@@ -112,7 +113,12 @@ export function relatedScope(ctx, st, { module, rows, line = '', at, base = at }
     // where the reader cannot follow a call, the related tests are reached by the import graph (the reader's own steps,
     // notice/related.mjs), never the whole module (design/02 l.49); a reader that fails fails the command
     const r = relatedList({ dir, gitRoot: ctx.root, base, after: at, module, uses: reasons });
-    if (!r.files.length) return { scope: 'nothing', why: `the related list of ${rows.length} notice row(s) is empty`, modules: [] };
+    if (!r.files.length) {
+      // a notice whose check failed is not answered without a test (requirement 25), so a run of none is never sent for it:
+      // where its related list is empty, the whole module's tests run, as for a whole-module notice (job-tests.md point 3)
+      if (rows.some((x) => x.failed)) return wholeOf(ctx, at, module, `a notice whose check failed waits and its related list is empty: the whole module's tests (requirement 25; job-tests.md point 3)`);
+      return { scope: 'nothing', why: `the related list of ${rows.length} notice row(s) is empty`, modules: [] };
+    }
     return { scope: 'related', why: `${r.files.length} related test file(s) for ${rows.length} notice row(s), ${r.leftOut.length} left out`, modules: [{ name: module, files: r.files.map((f) => f.file), related: r.files, left_out: r.leftOut }] };
   } finally {
     git(['worktree', 'remove', '--force', dir], { cwd: ctx.root, allowFail: true });
