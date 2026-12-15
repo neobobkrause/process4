@@ -1049,7 +1049,7 @@
       "path": "design/06b-the-approvals.md",
       "group": "design",
       "kind": "section",
-      "bytes": 3355,
+      "bytes": 3346,
       "header": {
         "lines": 19,
         "last": "2. The owner's standing approvals"
@@ -1068,7 +1068,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5440,
+      "bytes": 5431,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1087,18 +1087,23 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5666,
+      "bytes": 7134,
       "header": {
-        "lines": 22,
-        "last": "7. How the process is changed"
+        "lines": 36,
+        "last": "9. The sequence of a process change"
       },
-      "lines": 22,
-      "last_section": "7. How the process is changed",
+      "lines": 36,
+      "last_section": "9. The sequence of a process change",
       "homes": [
         {
           "subject": "7. How the process is changed",
           "line": 7,
           "key": "06§7"
+        },
+        {
+          "subject": "9. The sequence of a process change",
+          "line": 24,
+          "key": "06§9"
         }
       ]
     },
@@ -1407,9 +1412,9 @@
       "path": "process/areas/research-gates.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 3794,
+      "bytes": 3945,
       "header": null,
-      "lines": 36,
+      "lines": 39,
       "last_section": null,
       "homes": [
         {
@@ -1441,6 +1446,11 @@
           "subject": "The test-record check's listing of changed files",
           "line": 35,
           "key": "process/areas/research-gates.md§the test record check s listing of changed files"
+        },
+        {
+          "subject": "The line comes last",
+          "line": 38,
+          "key": "process/areas/research-gates.md§the line comes last"
         }
       ]
     },
@@ -3736,7 +3746,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6843,
+      "bytes": 6840,
       "header": {
         "lines": 33,
         "last": "Rules"

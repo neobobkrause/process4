@@ -1,8 +1,8 @@
-# Part 6. What holds a rule, the tool, and changing the process
+# Part 6. What holds a rule, the tool and changing the process
 
 Length: 30 lines. Last section: "6. A process fault".
 
-Part 6's other sections: 2 in `06b-`; 5 in `06c-`; 7 in `06d-`; 8 in `06e-`.
+Its other sections: 2 in `06b-`; 5 in `06c-`; 7 and 9 in `06d-`; 8 in `06e-`.
 
 ## 1. What holds a rule
 

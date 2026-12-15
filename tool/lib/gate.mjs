@@ -1,12 +1,12 @@
 // The gate for changes to Process4 (process/lanes/gate/design.md, sections 4 to 6; PROCESS #93's build note,
 // process/research/gate-build-14dec.md, section 5). Step one is the owner's line in process/approved-changes.md, put there
 // only through his dialog. Step two is here: the required run refuses a process change unless main's file holds a well-formed
-// line for the pull request with "approved: yes", the version the line names is the one at the head, and, where the line says
-// the audit runs, an audit record stands for the head commit with no open departure. The required run runs it from the base's
+// line for the pull request with "approved: yes", the head is the commit the line names, and, where the line says the audit
+// runs, an audit record stands for the head commit with no open departure. The required run runs it from the base's
 // tool, so a pull request cannot weaken the check that judges it.
 import { block, parseBlock } from './github.mjs';
 import { SHA, changedPaths, short, utc } from './selftest.mjs';
-import { fail, git } from './util.mjs';
+import { fail } from './util.mjs';
 
 export const AUDIT_MARK = 'process4-audit-record';
 
@@ -14,18 +14,17 @@ export const AUDIT_MARK = 'process4-audit-record';
 const PROCESS_FILE = /^(tool|service|shims|\.github\/workflows|design|build|starting_texts)\//;
 export const isProcessChange = (paths) => (paths || []).some((p) => PROCESS_FILE.test(p));
 
-// One line of the file, exactly: six fields separated by ` | `, nothing else on the line. With `audit: yes` the version is
-// the note (its path and git blob); with `audit: no` it is the head commit. A line of any other shape is not a line.
-const LINE = /^(\d{4}-\d{2}-\d{2}) \| pull request ([1-9]\d*) \| approved: (yes|no) \| full path: (yes|no) \| audit: (yes|no) \| version: (?:note (\S+) ([0-9a-f]{40})|commit ([0-9a-f]{40}))$/;
+// One line of the file, exactly: six fields separated by ` | `, nothing else on the line. The version is the final commit
+// he approves, which comes last. A line of any other shape is not a line.
+const LINE = /^(\d{4}-\d{2}-\d{2}) \| pull request ([1-9]\d*) \| approved: (yes|no) \| full path: (yes|no) \| audit: (yes|no) \| version: commit ([0-9a-f]{40})$/;
 
 /** The line's fields, or null where the text is not a well-formed line. */
 export function parseLine(text) {
   const m = LINE.exec(String(text));
   if (!m) return null;
-  const [, date, pr, approved, fullPath, audit, note, blob, commit] = m;
+  const [, date, pr, approved, fullPath, audit, commit] = m;
   if (Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) return null;
-  if ((audit === 'yes') !== (note !== undefined)) return null;
-  return { date, pr: Number(pr), approved, fullPath, audit, ...(note !== undefined ? { note, blob } : { commit }) };
+  return { date, pr: Number(pr), approved, fullPath, audit, commit };
 }
 
 /** The line for pull request `pr` in the file's text: where two name it, the later rules. Null where none does. */
@@ -43,7 +42,7 @@ export function auditRecordOf(comments) {
 
 /**
  * `gate verdict`: passes a pull request that is not a process change; otherwise refuses unless `approvals` (main's file, as
- * text) holds a well-formed line for `pr` with "approved: yes", the version it names holds at the head, and with "audit: yes"
+ * text) holds a well-formed line for `pr` with "approved: yes", the head is the commit it names, and with "audit: yes"
  * `record` is the audit record for the head commit with no open departure. `paths` is injected in tests in place of the diff.
  */
 export function gateVerdict(root, { base, head, pr, approvals, record, paths, log = console.log } = {}) {
@@ -58,12 +57,7 @@ export function gateVerdict(root, { base, head, pr, approvals, record, paths, lo
   let why = null;
   if (!line) why = `process/approved-changes.md on main holds no line for pull request ${pr}, a process change`;
   else if (line.approved !== 'yes') why = `the owner's line for pull request ${pr} says approved: no`;
-  else if (line.commit && line.commit !== head) why = `the owner's line approves the commit ${short(line.commit)}, not the head ${short(head)}`;
-  else if (line.note) {
-    const r = git(['rev-parse', `${head}:${line.note}`], { cwd: root, allowFail: true });
-    const blob = r.code === 0 ? r.stdout.trim() : null;
-    if (blob !== line.blob) why = `the note ${line.note} at the head is ${blob ? short(blob) : 'absent'}, not the version ${short(line.blob)} the owner's line approves`;
-  }
+  else if (line.commit !== head) why = `the owner's line approves the commit ${short(line.commit)}, not the head ${short(head)}`;
   if (!why && line.audit === 'yes') {
     if (!record) why = `the owner's line calls for the audit, and pull request ${pr} has no audit record`;
     else if (record.commit !== head) why = `the audit record is for ${short(record.commit)}, not the head ${short(head)}`;
