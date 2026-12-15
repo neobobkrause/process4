@@ -1,0 +1,40 @@
+{
+  "part": "store",
+  "earlier": [
+    {"e": "E3", "open": true, "why": "Stated departure, not accepted. store-build-15dec.md:142 now states the remainder ('The old store's program is removed from the repository while civicsmith runs on the deployed copy until its move (E3)'); with :138-139 (old data dropped by PROCESS's deploy) the list states it truly and completely."},
+    {"e": "E4", "open": true, "why": "Stated departure, not accepted; merge.mjs:106-108 unchanged. The list (store-build-15dec.md:109-111) now says '(after a tranche's end, a drop or the fill)': true and complete."},
+    {"e": "E8", "open": true, "why": "Stated departure, not accepted; uses.mjs ifaceDiffOf unchanged in round 5. List line :125-127 true and complete for the store side."},
+    {"e": "E31", "open": true, "why": "Stated departure, not accepted: wrangler.toml:15-19 [observability] enabled, head_sampling_rate = 1; list :115-116 true and complete."},
+    {"e": "E38", "open": true, "why": "Stated departure, not accepted: schema.mjs records.seq, writes /records 409 on base; merge.mjs:92 raises seq when endModuleFirst takes a note out (now both at a job's merge, :172, and when a module leaves the list, :54). List :112-113 ('also raised by the store's merge step when it takes a module-first note out') covers both: true and complete."},
+    {"e": "N41 (jobs new 3, N15)", "open": false, "why": "takein.mjs relatedScope: a waiting row with failed=1 and an empty related list now runs the whole module (wholeOf), so a pass (not none) is sent and writes.mjs run's delAtCount clears the row; build-jobs.test.mjs 'audit round 4, N41' exercises it on the workerd store through testCmd. Residual for the jobs part: a module with no test files gives a whole-module scope with files [] (takein.mjs wholeOf), whose result is then whatever the runner reports for no files."},
+    {"e": "store new 1 (R2 bucket)", "open": true, "why": "Stated departure, not accepted: store-build-15dec.md:140-141 and service/README.md:30-31 say the bucket p4-state-store stays unused and nothing deletes it; true and complete."},
+    {"e": "store new 2 (/run Repeat column)", "open": false, "why": "STORE-API.md:20 Repeat column now states writes.mjs:137 exactly (last run at that commit a fail, a provider's fail, or covering every row named; else a new run). The rule itself was closed as N19 by round-4-rulings.md:41."},
+    {"e": "store new 3 (module-first note of a module leaving the list)", "open": false, "why": "merge.mjs:54 moduleGone calls endModuleFirst; store-rulings-3.test.mjs (new last test) on workerd: /merge with modules.gone ['d'] removes d's note, keeps c's and other fields, raises seq by one; a merge with no gone writes nothing."},
+    {"e": "texts new 1 (owner's words quoted, store side)", "open": false, "why": "service/: every quotation of him is now 'yes, deploy the new store under p4-state' or 'N. as recommended' with PROCESS's recommendation named as such (README.md:24, wrangler.toml:6, store-worker.js:127, merge.mjs:77-79, reads.mjs:77-79, writes.mjs:123-124, STORE-API.md /merge,/run,/plan,/merge-check, tests); grep finds no other."}
+  ],
+  "new": [
+    {"text": "Round 5 made the store take records before the fill (the texts say it 'takes the records ... before the fill', build/05:151; the fix's own test writes 'roles' first, build-fill.test.mjs:174), but the fill still writes each carried record with a plain INSERT (service/src/store/fill.mjs:53, key is the PRIMARY KEY, schema.mjs:77). At civicsmith's move, where the fill carries the old store's roles, lanes, wakes, standing-notes and handover records (tool/lib/build/fill.mjs:43, :247), any of those a running session wrote to the new store after the deploy (ROOT recording PROCESS in roles, a coordinator's handover) makes the whole fill fail with SQLite's 'UNIQUE constraint failed' as a 500 (store-worker.js:118-120). The same class of fault the fixer found and closed for the round row (an unfilled store made unfillable by a write before the fill); rule 8 (a fix moves the fault elsewhere) and decision build-plan-redesign.md point 7 as now written.", "severity": "fix"},
+    {"text": "The store refuses round, scope and purposes before the fill (writes.mjs:333-336 filledFirst) but not /merge: a POST /merge with compared: null to an unfilled store is accepted (merge.mjs:106-108, at = null), records a merge and sets the commit, after which the fill refuses the store as not empty (fill.mjs:12, :36). Only the tool's own merge refuses (jobcommon.mjs:205 filledAt). STORE-API.md's /merge row names no such refusal, so this matches the text; small, store-side only.", "severity": "small"},
+    {"text": "STORE-API.md:34 /purposes/advance: the added refusal is joined to the previous sentence with no full stop ('... sends notices) 409 { unfilled: true } ...'); likewise :38 /round and :40 /scope. Text only.", "severity": "small"}
+  ],
+  "checked": [
+    "git log --stat 231f50c..HEAD: service/ changed only in 551c3aa (quotes, comments, moduleGone note ending, test) and 0d5a43d (filledFirst, putPurposes, STORE-API)",
+    "filledFirst: setPurposes, advance, setRound, setScope refuse 409 {unfilled} while settings.commit is null; fill uses putPurposes and inserts the round directly, so the fill itself is not refused; records, /stop, /slots, /session not refused; tested on workerd via tool/test/build-fill.test.mjs:174 (store routes asserted directly)",
+    "filledFirst follows his words on main (build-plan-redesign.md on main l.150, 'the system should not run on an un-migrated system'); not a refusal beyond his word",
+    "fill.mjs: round row now cannot pre-exist (setRound refused), so the INSERT INTO round at :55 no longer conflicts; settings stop/slots/scheduled are overwritten by setSetting",
+    "merge.mjs endModuleFirst: packed and bare record forms, no write where nothing is removed, seq +1, called at a job's merge and in moduleGone, all inside the one transaction",
+    "writes.mjs run repeat rule against STORE-API.md /run row",
+    "wrangler.toml: comment now true (store-deploy.test.mjs:15 reads it); name, migrations, binding, observability unchanged from round 4",
+    "rows.mjs CALLED comment: the types named are those refs.mjs writes (refs.mjs:309, 1658-1659, 1828, 2307)",
+    "no length caps returned (uses.mjs:9 MODULE has no length; STORE-API.md:5 states it)",
+    "stated-departures list in store-build-15dec.md for E3, E4, E8, E31, E38, the R2 bucket and the stub class: true and complete",
+    "owner quotations in service/ against his typed words in store-build-15dec.md:71-91"
+  ],
+  "not_checked": [
+    "the service and tool suites were not run (code read only); the records-collision finding is from fill.mjs:53 and schema.mjs:77, not reproduced",
+    "whether civicsmith's sessions in fact write records to the new store between the deploy and ARCH's fill (the move's order in the build texts is the texts part's)",
+    "tool-side callers (filledAt in jobcommon.mjs, merge's modules.gone, takein/jobtest whole-module run with no test files): jobs/merge parts",
+    "told.mjs, uses.mjs, rows.mjs logic in depth (merge part); leases.mjs and reads.mjs beyond the round-5 diff",
+    "Cloudflare's acceptance of the migrations and stub on a real deploy (no network)"
+  ]
+}
