@@ -1,6 +1,6 @@
 # The build texts: the index
 
-Length: 124 lines. Last section: "Build text 7".
+Length: 125 lines. Last section: "Build text 7".
 
 PROCESS reads this index in full and reads a build text, or gives it to a worker, when a question touches it; it reads a
 text in full before it changes it (design part 5, section 3). One line for each text and each section. Keep it current
@@ -9,7 +9,7 @@ sections are.
 
 ## Build text 1
 
-`01-the-tool-and-the-required-run.md`: the tool and the required run (section 4 is in 1b).
+`01-the-tool-and-the-required-run.md`: the tool and the required run (4 and 9 are in 1b).
 - 1. What the tool is made of.
 - 2. Where the tool lives (the repository's folders), its language and one dependency, how a product names its version, the fetch line, what the tool reads from the product.
 - 3. Signing in on a session and on GitHub's machines, write limits, and the act the permission checker sees for each command.
@@ -20,8 +20,9 @@ sections are.
 
 ## Build text 1b
 
-`01b-the-commands.md`: section 4 of build text 1.
-- 4. Every command, numbered (`branch` to `pool`), what each reads, writes and prints, and the required run's `run verdict`.
+`01b-the-commands.md`: its sections 4, 9.
+- 4. Every command (`branch` to `pool`): what each reads, writes, prints; `run verdict`.
+- 9. `approve`: around his dialog.
 
 ## Build text 2
 

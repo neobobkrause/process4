@@ -55,18 +55,23 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29137,
+      "bytes": 30477,
       "header": {
-        "lines": 56,
-        "last": "4. The commands"
+        "lines": 63,
+        "last": "9. Landing a change to Process4"
       },
-      "lines": 56,
-      "last_section": "4. The commands",
+      "lines": 63,
+      "last_section": "9. Landing a change to Process4",
       "homes": [
         {
           "subject": "4. The commands",
           "line": 9,
           "key": "01§4"
+        },
+        {
+          "subject": "9. Landing a change to Process4",
+          "line": 58,
+          "key": "01§9"
         }
       ]
     },
@@ -496,12 +501,12 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6253,
+      "bytes": 6243,
       "header": {
-        "lines": 124,
+        "lines": 125,
         "last": "Build text 7"
       },
-      "lines": 124,
+      "lines": 125,
       "last_section": "Build text 7",
       "homes": [
         {
@@ -516,67 +521,67 @@
         },
         {
           "subject": "Build text 2",
-          "line": 26,
+          "line": 27,
           "key": "README.md§Build text 2"
         },
         {
           "subject": "Build text 2b",
-          "line": 36,
+          "line": 37,
           "key": "README.md§Build text 2b"
         },
         {
           "subject": "Build text 2d",
-          "line": 42,
+          "line": 43,
           "key": "README.md§Build text 2d"
         },
         {
           "subject": "Build text 2c",
-          "line": 47,
+          "line": 48,
           "key": "README.md§Build text 2c"
         },
         {
           "subject": "Build text 3",
-          "line": 52,
+          "line": 53,
           "key": "README.md§Build text 3"
         },
         {
           "subject": "Build text 3b",
-          "line": 58,
+          "line": 59,
           "key": "README.md§Build text 3b"
         },
         {
           "subject": "Build text 3c",
-          "line": 66,
+          "line": 67,
           "key": "README.md§Build text 3c"
         },
         {
           "subject": "Build text 4",
-          "line": 71,
+          "line": 72,
           "key": "README.md§Build text 4"
         },
         {
           "subject": "Build text 5",
-          "line": 80,
+          "line": 81,
           "key": "README.md§Build text 5"
         },
         {
           "subject": "Build text 5b",
-          "line": 93,
+          "line": 94,
           "key": "README.md§Build text 5b"
         },
         {
           "subject": "Build text 5c",
-          "line": 98,
+          "line": 99,
           "key": "README.md§Build text 5c"
         },
         {
           "subject": "Build text 6",
-          "line": 104,
+          "line": 105,
           "key": "README.md§Build text 6"
         },
         {
           "subject": "Build text 7",
-          "line": 115,
+          "line": 116,
           "key": "README.md§Build text 7"
         }
       ]
