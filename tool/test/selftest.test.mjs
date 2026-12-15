@@ -4,8 +4,9 @@
 // verdict's pass/refuse logic and the record the run writes, with the suites' runner injected (no real suite runs here); the
 // end-to-end read on CI is exercised by the gate's own pull request.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { SUITES, selfTest, selfTestVerdict, selfTestRecordOf, suitesFor, changedPaths } from '../lib/selftest.mjs';
 import { commit, makeRepo, write } from './helpers.mjs';
@@ -21,7 +22,7 @@ const WF = '.github/workflows/tool-tests.yml';
 
 test('suitesFor: the suites a change needs, by the workflow\'s patterns, in run order', () => {
   assert.deepEqual(suitesFor([]), []);
-  assert.deepEqual(suitesFor(['design/part-1.md', 'process/README.md', 'starting_texts/arch.md']), []);
+  assert.deepEqual(suitesFor(['design/part-1.md', 'process/README.md', 'starting_texts/00-index.md']), []);
   assert.deepEqual(suitesFor(['tool/lib/charter.mjs']), ['tool-fast']);
   assert.deepEqual(suitesFor(['shims/module-tests.yml']), ['tool-fast']);
   assert.deepEqual(suitesFor(['starting_texts/job.md']), ['tool-fast']);
@@ -165,4 +166,35 @@ test('audit round 2 (the notice proof is asked for by every change to code it ru
   }
   assert.deepEqual(suitesFor(['tool/test/told-lookup.mjs']), ['tool-fast', 'notice-proof']);
   assert.deepEqual(suitesFor(['service/src/store/writes.mjs']), ['tool-fast', 'service'], 'a store file the proof does not run');
+});
+
+// Every file a set of entry files loads through relative imports (static, re-exports, and dynamic imports of a literal), as
+// paths from the repository's root.
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+function loads(entries) {
+  const seen = new Set();
+  const stack = entries.map((f) => resolve(ROOT, f));
+  while (stack.length) {
+    const f = stack.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const re = /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
+    for (const m of readFileSync(f, 'utf8').matchAll(re)) {
+      const spec = m[1] || m[2] || m[3];
+      if (!spec.startsWith('.')) continue;
+      const p = resolve(dirname(f), spec.split(/[?#]/)[0]);
+      if (existsSync(p)) stack.push(p);
+    }
+  }
+  return [...seen].map((f) => relative(ROOT, f));
+}
+
+test('audit round 3 N25, N26, N32: every suite is asked for by every file it loads: the notice proof by each file its imports reach (tool/lib/pace.mjs among them); the tool\'s fast suite by each file its tests import, the service\'s test helpers among them, and by each starting text its tests read', () => {
+  for (const p of loads(['tool/test/notice-proof.test.mjs'])) assert.ok(suitesFor([p]).includes('notice-proof'), p);
+  assert.deepEqual(suitesFor(['tool/lib/pace.mjs']), ['tool-fast', 'notice-proof']);
+  const fast = readdirSync(join(ROOT, 'tool/test')).filter((f) => f.endsWith('.test.mjs') && f !== 'notice-proof.test.mjs').map((f) => `tool/test/${f}`);
+  for (const p of loads([...fast, 'tool/p4.mjs'])) assert.ok(suitesFor([p]).includes('tool-fast'), p);
+  for (const p of ['service/test/store-local.mjs', 'service/test/small-product.mjs']) assert.deepEqual(suitesFor([p]), ['tool-fast', 'service'], p);
+  for (const t of ['arch', 'check-session', 'coordinator', 'job', 'lane', 'process', 'root', 'walking-session', 'watcher']) assert.deepEqual(suitesFor([`starting_texts/${t}.md`]), ['tool-fast'], t);
+  assert.ok(!existsSync(join(ROOT, 'service/lib/store-local.mjs')), 'the test-only helper lives with the tests');
 });

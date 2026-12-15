@@ -297,7 +297,7 @@ export function push(ctx, a) {
   }
   if (a.unblocked !== undefined) {
     const out = st.post('/unblock', { pr: String(pr.number) });
-    ctx.log(out.already ? `the job of pull request ${pr.number} has no block on a provider` : `recorded on the job of pull request ${pr.number}: its block on a provider ends (${a.unblocked})`);
+    ctx.log(out.already ? `the job of pull request ${pr.number} has no block on a provider` : `recorded on the job of pull request ${pr.number}: it goes on (${a.unblocked})`);
     // the design question of its module's third failed run is not a block it ends (design/04 l.41; requirement 7)
     if (out.question) ctx.log(`the job of pull request ${pr.number} is still blocked by ${module}'s third failed run: a design question for ARCH; question settle ${module} ends it`);
   }

@@ -1,6 +1,6 @@
 // A job's own commands on a product's store (tool/lib/build/jobs.mjs, jobtest.mjs; the design of 14 December 2026, section 3
 // "Hand-out", "Push", "Test", "Told"; section 4 for repeats). Real paths: real git repositories with a bare origin, the fake
-// GitHub of helpers.mjs, and the new store on workerd through Miniflare (service/lib/store-local.mjs), reached by the tool's
+// GitHub of helpers.mjs, and the new store on workerd through Miniflare (service/test/store-local.mjs), reached by the tool's
 // own synchronous client (tool/lib/store.mjs). Each test names the requirement of process/build-management-design.md, or the
 // finding of an audit (design section 8), it encodes.
 import assert from 'node:assert/strict';

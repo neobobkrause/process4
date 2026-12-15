@@ -1,4 +1,4 @@
-// The service tests' small product (moved here from lib/store-local.mjs: a test helper lives with the tests).
+// The service tests' small product (a test helper lives with the tests, beside store-local.mjs).
 // ---- a small product for tests: modules a, b, c, d in that order; b calls a's `quote`; c reads member `find` of a's kind
 // `Rooms`; d reads a's files by path. Rows made by the shared row form (src/store/rows.mjs). ----
 import { ifaceRows, useRows } from '../src/store/rows.mjs';

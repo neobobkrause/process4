@@ -14,7 +14,14 @@ const ownFiles = () => ({ 'README.md': 'Process4\n' });
 
 const untouchable = new Proxy({}, { get: (_, k) => () => { throw new Error(`--help reached ${String(k)}`); } });
 
-test('the help covers exactly the commands that exist, in a product and in Process4\'s own repository; --help only prints, acting on nothing', () => {
+// The exact lines --help prints for a command: its one help line; where a product's and Process4's own differ, each, named.
+const helpLines = (name) => {
+  const p = PRODUCT_HELP[name]; const o = OWN_HELP[name];
+  if (p && o && p !== o) return [`in a product: ${p}`, `in Process4's own repository: ${o}`];
+  return [p ?? o];
+};
+
+test('the help covers exactly the commands that exist, in a product and in Process4\'s own repository; each command\'s --help prints exactly its help line, acting on nothing (audit round 3 N29, as on main)', () => {
   assert.deepEqual(Object.keys(PRODUCT_HELP).sort(), Object.keys(PRODUCT).sort());
   assert.deepEqual(Object.keys(OWN_HELP).sort(), Object.keys(OWN).sort());
   for (const name of new Set([...Object.keys(PRODUCT), ...Object.keys(OWN)])) {
@@ -22,7 +29,8 @@ test('the help covers exactly the commands that exist, in a product and in Proce
       const out = [];
       const code = main([...name.split(' '), 'x', flag], { root: '/nonexistent', slug: 'o/p', gh: untouchable, wait: untouchable.wait, log: (l) => out.push(l) });
       assert.equal(code, 0, name);
-      assert.ok(out.length >= 1 && out.every((l) => typeof l === 'string' && l.length > 0), name);
+      assert.deepEqual(out, helpLines(name), name);
+      assert.ok(out.every((l) => typeof l === 'string' && l.length > 0), name);
     }
   }
   const out = [];

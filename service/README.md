@@ -24,7 +24,7 @@ Source: `src/store-worker.js` (routing, keys, the object), `src/store/schema.mjs
 keeps its request logs. A deploy is PROCESS's act under the owner's approvals.
 
 ## Run the tests locally
-The tests run the Worker on `workerd` through Miniflare (`lib/store-local.mjs`): no Cloudflare account, no network beyond
+The tests run the Worker on `workerd` through Miniflare (`test/store-local.mjs`): no Cloudflare account, no network beyond
 localhost.
 
 ```

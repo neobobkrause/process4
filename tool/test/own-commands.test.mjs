@@ -372,3 +372,102 @@ test('the commands through tool/p4.mjs in Process4\'s own repository: a product\
   assert.equal(r.code, 1);
   assert.match(r.out, /no store is configured: this repository has no process\.json, and failed-runs is a product's command, on its store/);
 });
+
+// ---- audit round 3 N28: the own-repository behaviours main's code had that no test covered ----
+
+const first = (r) => r.out.split('\n')[0];
+
+test('audit round 3 N28: merge of a pull request merged already says so and merges nothing; close of a merged one fails plainly; open without --title says so, and --into-main opens into main; results while the run is in progress says waiting', () => {
+  const root = own();
+  git(['push', '-q', 'origin', 'main:refs/heads/other'], { cwd: root });
+  const gh = fakeGitHub();
+  const { ctx, out } = ctxFor(root, gh);
+  const m = gh.createPR('o/process4', { head: 'work/m', base: 'main', draft: false });
+  m.state = 'closed'; m.merged_at = '2026-12-01T00:00:00Z'; m.merge_commit_sha = 'c'.repeat(40);
+  assert.equal(merge(ctx, m.number), 0);
+  assert.equal(out.at(-1), `pull request 1 is merged already (${'c'.repeat(40)}); nothing merged`);
+  assert.deepEqual(gh.s.calls, [], 'GitHub is asked nothing');
+  assert.throws(() => close(ctx, 1), /pull request 1 is merged already/);
+  git(['checkout', '-q', '-b', 'work/t'], { cwd: root });
+  assert.throws(() => open(ctx, { _: [] }), /say --title "<title>"/);
+  assert.equal(gh.s.prs.length, 1, 'nothing opened');
+  assert.equal(open(ctx, { _: [], title: 'Into main', 'into-main': true, into: 'other' }), 0);
+  assert.deepEqual([gh.s.prs[1].head.ref, gh.s.prs[1].base.ref, gh.s.prs[1].draft], ['work/t', 'main', true]);
+  gh.s.runs.push({ id: 9, sha: gh.s.prs[1].head.sha, name: 'tool-tests', status: 'in_progress', conclusion: null, started_at: '1', html_url: 'R9' });
+  out.length = 0;
+  assert.equal(results(ctx, 2), 0);
+  assert.equal(out.join('\n'), 'waiting: tool-tests on hhhhhhhhhh is in_progress: R9');
+});
+
+test('audit round 3 N28: ready, results and close through tool/p4.mjs find a merged or closed pull request by --branch (its last pull request), and say plainly what they can do', () => {
+  const root = own();
+  const gh = fakeGitHub();
+  const m = gh.createPR('o/process4', { head: 'work/m', base: 'main', draft: false });
+  m.state = 'closed'; m.merged_at = '2026-12-01T00:00:00Z';
+  const c = gh.createPR('o/process4', { head: 'work/c', base: 'main', draft: true });
+  c.state = 'closed';
+  let r = p4(root, gh, 'ready', '--branch', 'work/m');
+  assert.deepEqual([r.code, first(r)], [0, 'pull request 1 is merged; there is nothing to mark ready']);
+  r = p4(root, gh, 'ready', '--branch', 'work/c');
+  assert.deepEqual([r.code, first(r)], [0, 'pull request 2 is closed; there is nothing to mark ready']);
+  r = p4(root, gh, 'results', '--branch', 'work/m');
+  assert.deepEqual([r.code, first(r)], [0, 'waiting: tool-tests on hhhhhhhhhh has not started']);
+  r = p4(root, gh, 'close', '--branch', 'work/m');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /pull request 1 is merged already/);
+  r = p4(root, gh, 'close', '--branch', 'work/c');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /pull request 2 is closed already/);
+  assert.deepEqual(gh.s.calls, [], 'nothing is changed on GitHub');
+  r = p4(root, gh, 'ready', '--branch', 'work/none');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /no pull request for the branch work\/none; name it by its number/);
+});
+
+test('audit round 3 N28: state read --repository <owner/name> reads another repository\'s records issue, a GitHub address taken as its name', () => {
+  const root = own();
+  const gh = fakeGitHub();
+  const other = ctxFor(root, gh, { slug: 'o/other' });
+  assert.equal(stateWrite(other.ctx, undefined, { _: [], create: true }), 0);
+  const r = p4(root, gh, 'state', 'read', 'lanes', '--repository', 'https://github.com/o/other.git');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^issue \d+ of o\/other\n== lanes\n/);
+});
+
+test('audit round 3 N28: self-test, self-test verdict (with its --base and --head checks), gate verdict and audit record through tool/p4.mjs\'s dispatch in Process4\'s own repository', () => {
+  const root = own();
+  const base = git(['rev-parse', 'HEAD'], { cwd: root });
+  git(['checkout', '-q', '-b', 'work/st'], { cwd: root });
+  commit(root, { 'notes.txt': 'a file no suite covers\n' });
+  git(['push', '-q', 'origin', 'work/st'], { cwd: root });
+  const head = git(['rev-parse', 'HEAD'], { cwd: root });
+  const gh = fakeGitHub();
+  const pr = gh.createPR('o/process4', { head: 'work/st', base: 'main', draft: false });
+  pr.head.sha = head;
+  pr.base.sha = base;
+  let r = p4(root, gh, 'self-test');
+  assert.deepEqual([r.code, first(r)], [0, 'pull request 1 changes no file any suite covers: no suite is needed, and the gate needs no record']);
+  r = p4(root, gh, 'self-test', 'verdict', '--head', head);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /say --base <the base commit>/);
+  r = p4(root, gh, 'self-test', 'verdict', '--base', base, '--head', 'abc');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /say --head <the head commit>/);
+  r = p4(root, gh, 'self-test', 'verdict', '--base', base, '--head', head);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Passed: the change touches no file any suite covers/);
+  r = p4(root, gh, 'gate', 'verdict', '--base', base, '--head', head);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /say --pr <the pull request's number>/);
+  r = p4(root, gh, 'gate', 'verdict', '--base', base, '--head', head, '--pr', '1');
+  assert.deepEqual([r.code, first(r)], [0, 'Passed: pull request 1 is not a process change.']);
+  r = p4(root, gh, 'audit', 'record', '1');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /say --from <file>/);
+  const f = join(root, '..', `audit-${process.pid}.json`);
+  writeFileSync(f, JSON.stringify({ commit: head, departures: [{ text: 'one', open: false }] }));
+  r = p4(root, gh, 'audit', 'record', '1', '--from', f);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /wrote the audit record on pull request 1 for .*: 0 open departures/);
+  assert.equal(gh.s.comments.filter((c) => c.on === 1).length, 1);
+});
