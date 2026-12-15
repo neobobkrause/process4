@@ -1087,7 +1087,7 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5678,
+      "bytes": 5666,
       "header": {
         "lines": 22,
         "last": "7. How the process is changed"
@@ -3736,7 +3736,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6844,
+      "bytes": 6840,
       "header": {
         "lines": 33,
         "last": "Rules"
