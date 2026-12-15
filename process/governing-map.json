@@ -2507,9 +2507,9 @@
       "path": "process/decisions/admin-tool.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 8954,
+      "bytes": 8801,
       "header": null,
-      "lines": 81,
+      "lines": 79,
       "last_section": null,
       "homes": [
         {
@@ -2523,9 +2523,9 @@
       "path": "process/decisions/arch-reading.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3150,
+      "bytes": 3123,
       "header": null,
-      "lines": 29,
+      "lines": 28,
       "last_section": null,
       "homes": [
         {
@@ -2747,7 +2747,7 @@
       "path": "process/decisions/github-limits.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4510,
+      "bytes": 4482,
       "header": null,
       "lines": 44,
       "last_section": null,
@@ -2763,9 +2763,9 @@
       "path": "process/decisions/job-branch.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1057,
+      "bytes": 1035,
       "header": null,
-      "lines": 14,
+      "lines": 13,
       "last_section": null,
       "homes": [
         {
@@ -2779,9 +2779,9 @@
       "path": "process/decisions/job-commands.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4103,
+      "bytes": 4027,
       "header": null,
-      "lines": 44,
+      "lines": 43,
       "last_section": null,
       "homes": [
         {
@@ -2795,9 +2795,9 @@
       "path": "process/decisions/job-commit.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2568,
+      "bytes": 2427,
       "header": null,
-      "lines": 25,
+      "lines": 24,
       "last_section": null,
       "homes": [
         {
@@ -2891,9 +2891,9 @@
       "path": "process/decisions/notice-reaches.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 6011,
+      "bytes": 6461,
       "header": null,
-      "lines": 51,
+      "lines": 55,
       "last_section": null,
       "homes": [
         {

@@ -19,10 +19,14 @@ The decisions of 10 to 12 December, carried by the design: the reasons in the st
 hundreds of comments against ARCH's 350 an hour; options: build it and bring it in when proven, recommended; hold round 3;
 no change; `process/research/notice-reasons-store-10dec.md`); a notice answered in the store, a job only where tests fail
 (11 Dec; why: one merge told about 140 modules, each a whole GitHub job; options: answer in the store, recommended; no
-change; `pacer-overcaution-11dec.md`); a notice to a ready job tried first (12 Dec; options A no change, B the tool tries it,
-C merge first; `ready-job-notices-12dec.md`), which the design replaces by the ready job's own `p4 test`, as he agreed on 14
-December (his point 2); and one rolling pass over affected modules (12 Dec; options A no change, B a rolling pass, C cut the
-time limit; `notify-run-cost-12dec.md`), which check sessions replace.
+change; `pacer-overcaution-11dec.md`); a notice to a ready job tried first (12 Dec; why: on civicsmith, in one night, 76 notices reached
+jobs already ready and 69 needed no change, and a ready job a notice hit took 28 minutes to merge against 6; options A no
+change, B the tool tries it (recommended, chosen), C merge first and test afterwards (not recommended);
+`ready-job-notices-12dec.md`), which the design replaces by the ready job's own `p4 test`, as he agreed on 14
+December (his point 2); and one rolling pass over affected modules (12 Dec; why: three runs for one merge each spent the whole 20 minutes
+answering 51 of 92, 45 of 75 and 43 of 66 told modules, and 76 merges were owed their run; options A no change, B a rolling
+pass (recommended, chosen), C keep one run per merge and cut its testing time limit (not recommended);
+`notify-run-cost-12dec.md`), which check sessions replace.
 
 Why: ARCH held nine ready jobs while `notify` ran most of an hour, because the design promised an open job its notice
 before it merged (option B of three: A no change; B merging goes on; C only make `notify` faster); a waiting-work write was

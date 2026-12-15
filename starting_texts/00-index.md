@@ -13,10 +13,10 @@ Limit for each: 8,192 bytes, measured on the role's instructions as filled in fo
 | `root.md` | ROOT: the owner's plain prompt (part A) and what ROOT reads first (part B) | 5,297 | 9 |
 | `watcher.md` | The watcher | 3,041 | 6 |
 | `coordinator.md` | The coordinator | 7,185 | 10 |
-| `arch.md` | ARCH | 7,568 | 10 |
+| `arch.md` | ARCH | 7,553 | 10 |
 | `process.md` | PROCESS | 6,840 | 10 |
 | `lane.md` | A lane, of a product or of PROCESS (template: area, folder, design pages) | 4,362 | 8 |
-| `job.md` | A job (template the tool fills when ARCH's session opens the pull request: module, branch, pull request; the work, the kind and the notices stay in the store) | 6,925 | 10 |
+| `job.md` | A job (template the tool fills when ARCH's session opens the pull request: module, branch, pull request; the work, the kind and the notices stay in the store) | 6,900 | 10 |
 | `walking-session.md` | A walking session (template the tool fills with `walk text`: number, internal or external, tranche, round, the walk issue, the walks' folder, the copy's name and address; its areas stay in the round record and its two commands in the process config) | 4,079 | 10 |
 | `check-session.md` | A check session (template the tool fills with `check-text`: number, product, its name in the store) | 2,171 | 6 |
 

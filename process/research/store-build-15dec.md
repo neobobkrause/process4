@@ -23,7 +23,10 @@ included being audited. So neither are needed again." When PROCESS had said the 
 not of the design: "What code do you want the audit? The code you're about to build?" Then: "Yes, audit the code
 you're about to build. Iterate over the audit results until you have a load-bearing version that passes all tests."
 
-## The description he agreed to
+## The description PROCESS gave him
+
+Of his words above, "This is what you're going to build, correct?" was answered yes by PROCESS, and his words on the
+weight followed; the bullets beyond what is built (the first) are PROCESS's plan, which he did not answer point by point.
 
 - What is built is his build management design: the reference document as it stands, with the third iteration.
   Exactly that and nothing else. Where the build meets something the design did not foresee, it comes to him.
@@ -60,3 +63,10 @@ build (audit: yes), repeated until the build holds and every test passes.
   leans to a second service, which leaves civicsmith's store untouched; that needs his approvals to name it when the
   time comes. Not yet answered.
 - The measurements at civicsmith's real size need civicsmith's code; PROCESS does not act on its repository.
+- Put to him after the first audit of the built code, each not yet answered:
+  - The new store's service name: his approvals name only `p4-state`.
+  - How the old store is deleted, the fill's last step: no route deletes a product's storage.
+  - The one "to be safe" telling kept, for a measured out-of-memory failure.
+  - His hold on a named merge (the `held-merge` note), kept as on main.
+  - The panel's lapse tile (his decision of 4 December on its count), gone from the built dashboard.
+  - Who fills a new product's store, given his decision that the bring-up step is ROOT's.

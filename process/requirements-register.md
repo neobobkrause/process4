@@ -15,7 +15,7 @@ test where one exists.
 - R1.1 A redeploy preserves the store's SQLite data; the store keeps no log: its tables are the record and a change replaces
   the row (the design of 14 December, section 2). **Not verified** — built on the branch of 15 December; never deployed (service/STORE-API.md).
 - R1.2 A repeat of a message changes nothing; it is known by the row it would change (design section 4). **built on the branch of 15 December**; tested by
-  the store's suite (service/test/store-*.test.mjs, 65 tests) and tool/test/whole-run.test.mjs ("R33: the same merge run twice records
+  the store's suite (service/test/store-*.test.mjs) and tool/test/whole-run.test.mjs ("R33: the same merge run twice records
   once"); not run on a product.
 - R1.3 Nothing is kept against the store's loss; what it holds of the code is worked out again from the code (the owner's
   decisions in `store-use.md`). The re-reading is `rows reread`: **built on the branch of 15 December**; tested by tool/test/build-tranche.test.mjs and tool/test/whole-run.test.mjs (the `rows reread` step);
@@ -63,9 +63,10 @@ test where one exists.
   design part 4 §10; starting_texts/coordinator.md). Reorder stays surface-and-type. **Test:** panel-oneclick.test (add-a-purpose
   intent; revise-a-purpose-by-intent card). The owner (3 Dec) flagged that "Round purpose & focus" read as per-round; #52 renamed it
   the Purpose plan, split it from the stop control, and put the explainer behind a collapsible "How this works".
-- R5.3 Slot-max control. The panel's slot dialog is unchanged (panel.test, panel-oneclick.test); the number is the store's
-  (`slots`): **built on the branch of 15 December**; tested by tool/test/build-records.test.mjs; not run on a product. The Anomalies tile has no data on the
-  new store.
+- R5.3 Slot-max control. The panel's slot dialog is unchanged (panel.test, panel-oneclick.test); the number is set only by
+  the coordinator's slot-number note on his word, and `slots` only reads it: **built on the branch of 15 December**; tested by
+  tool/test/build-records.test.mjs and build-controls.test.mjs ("audit 42, 58"); not run on a product. The panel has no
+  anomaly tile (his decision of 4 December on it is with him).
 - R5.4 Controls are surface-and-type (a click can't change development; it shows the words to type). **MET** (panel.mjs).
 - R5.5 The configure-half behaviour is tested. **MET** (#51, extended #52) — `tool/test/panel-oneclick.test.mjs` drives the real page
   in Chromium (Playwright, resolved through the global require and **self-skipping** when no browser is present, so the required
@@ -103,8 +104,9 @@ test where one exists.
 ## Area 8 — Product test-efficiency (the refactoring-round benefits)
 - R8.1 All tests in the tested modules run. **MET** (scope; tested).
 - R8.2 Only tests related to the last changes run: a told job's and a check session's related tests are found from the
-  branch uses rows and the notice rows. **built on the branch of 15 December**; tested by tool/test/build-jobs.test.mjs, build-check.test.mjs and tool/test/whole-run.test.mjs
-  ("R25" steps) on small products; not run on a product. Picking the related tests is not proven at a real size.
+  branch uses rows and the notice rows; where the reader cannot follow a call, by the import graph, never the whole module.
+  **built on the branch of 15 December**; tested by tool/test/build-jobs.test.mjs, build-check.test.mjs and tool/test/whole-run.test.mjs
+  ("R25" steps) and build-check.test.mjs ("audit 76") on small products; not run on a product. Picking the related tests is not proven at a real size.
 - R8.3 A passed test is not re-run: a pass deletes the notice rows it covered; a push that changes only the process version
   carries the pass. **built on the branch of 15 December**; tested by tool/test/build-jobs.test.mjs; not run on a product.
 - R8.4 Jobs merge in an order that minimizes retesting: ready jobs earliest in the order first, and a merge held while a job
@@ -112,9 +114,10 @@ test where one exists.
   retest-minimizing order; nothing confirms the retest reduction. **PARTIAL GAP(M)**.
 
 ## Area 9 — Roles / sessions
-- R9.1 ARCH feeds the session listing with `sessions --from`; a check session is recorded by `check-text` and archived when
-  dead (`sessions --archive`). **built on the branch of 15 December**; tested by tool/test/build-controls.test.mjs (a dead check session archived; `sessions --from` not by a
-  named test); not run on a product.
+- R9.1 ARCH feeds the session listing with `sessions --from`, a walking session's role read from its title "<product> walk
+  #<n>"; a check session is recorded by `check-text` and archived when
+  dead (`sessions --archive`). **built on the branch of 15 December**; tested by tool/test/build-controls.test.mjs (a dead check session archived; "audit 38", a walking session
+  by its title); not run on a product.
 
 ## Area 10 — One plan, read from the store
 - R10.1 Every read has a reader and every row a deleter (the design of 14 December, section 2). **built on the branch of 15 December**; not verified as a
@@ -123,10 +126,10 @@ test where one exists.
   tool/test/build-handout.test.mjs; not run on a product.
 
 ## Area 11 — Requirement-encoding test coverage
-- R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — the tool's fast suite (470 tests, among them
-  tool/test/whole-run.test.mjs: 39 steps of one product through three tranches and a second product's fill, through the real commands), the
-  notice proof (11) and the store's suite (65) name the requirement each encodes, on workerd through Miniflare and real git;
-  the whole run passes 39 of 39; no test has run on a product. Missing: the configure-half client JS (needs a DOM),
+- R11.1 Requirements are encoded as tests on the real paths. **PARTIAL** — the tool's fast suite (among it
+  tool/test/whole-run.test.mjs: one product through three tranches and a second product's fill, through the real commands),
+  the notice proof and the store's suite (service/test/store-*.test.mjs, store-rulings.test.mjs among them) name the
+  requirement or the audit item each encodes, on workerd through Miniflare and real git; no test has run on a product. Missing: the configure-half client JS (needs a DOM),
   the retest-order measure.
 
 ## The move to the new store (R2.1, R3.1, R6.3, R9.1)
