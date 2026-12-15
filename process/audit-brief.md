@@ -19,7 +19,8 @@ The session audits and fixes, in one pass:
 3. Where it does not see the fix, it passes the finding to PROCESS with the evidence. PROCESS settles it where it sees
    the solution. The owner is asked only what is his: his controls, what sessions may do, cost at real size, a change to
    what he decided. Something he wants is no departure once the description is corrected.
-4. It audits its own fixes as strictly as the change it was given, and re-checks every earlier departure (rule 8).
+4. It audits its own fixes as strictly as the change it was given, and re-checks every earlier departure (rule 8): one
+   is closed only where the change no longer holds it.
 5. It commits nothing until the pass is finished. It reports what it found, what it changed, what it passed up and
    what it did not check.
 

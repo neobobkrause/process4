@@ -1,5 +1,5 @@
 // A working branch, made and pushed (build text 1b, commands 1 and 2), in a product and in Process4's own repository alike:
-// `branch` makes it from the newest commit of the branch its pull request goes into and leaves the checkout on it; a push brings in first the tool's own
+// `branch` makes it from the newest commit of the branch its pull request goes into and leaves the checkout on a work/ branch it made; a push brings in first the tool's own
 // commits on the remote branch that the checkout lacks, goes through the pacer, and warns of what it did not carry.
 import { loadConfig } from './config.mjs';
 import { roleFor, take } from './pace.mjs';
@@ -40,10 +40,11 @@ export function cleanTree(root, what) {
   if (git(['status', '--porcelain'], { cwd: root })) fail(`the working tree is not clean (git status shows changed or untracked files); commit them or put them aside, then ${what}`);
 }
 
+const here = (root) => git(['branch', '--show-current'], { cwd: root }) || 'no branch';
+
 /**
  * Makes the working branch `name` on GitHub from the newest commit of `base`, with one empty commit so that a pull request
- * can open, pushed through the pacer, and puts the checkout on it: a new local branch at that commit, or the local branch
- * of that name where the checkout has one (a push brings the start commit into it). Answers the start commit.
+ * can open, pushed through the pacer. The checkout is not moved. Answers the start commit.
  */
 export function startBranch(ctx, name, base) {
   git(['fetch', '-q', 'origin', `refs/heads/${base}`], { cwd: ctx.root });
@@ -51,24 +52,35 @@ export function startBranch(ctx, name, base) {
   const c = git(['commit-tree', `${tip}^{tree}`, '-p', tip, '-m', `Start ${name}`], { cwd: ctx.root });
   pushPace(ctx);
   git(['push', '-q', 'origin', `${c}:refs/heads/${name}`], { cwd: ctx.root });
-  const local = git(['rev-parse', '-q', '--verify', `refs/heads/${name}`], { cwd: ctx.root, allowFail: true }).code === 0;
-  git(local ? ['checkout', '-q', name] : ['checkout', '-q', '-b', name, c], { cwd: ctx.root });
-  ctx.log(`${name} made from ${base} at ${tip.slice(0, 10)}; its first commit is ${c}; the checkout is on ${name}${local ? ', the local branch it had already (the next push brings the first commit in)' : ''}`);
+  ctx.log(`${name} made from ${base} at ${tip.slice(0, 10)}; its first commit is ${c}`);
   return c;
 }
 
 /**
+ * Puts the checkout on the branch `name`: a new local branch at `commit`, or the local branch of that name where the
+ * checkout has one (a push brings the start commit into it). The working tree's changes are carried, as git carries them;
+ * whether git switched (it will not where a change conflicts).
+ */
+export function switchTo(ctx, name, commit) {
+  const local = git(['rev-parse', '-q', '--verify', `refs/heads/${name}`], { cwd: ctx.root, allowFail: true }).code === 0;
+  if (git(local ? ['checkout', '-q', name] : ['checkout', '-q', '-b', name, commit], { cwd: ctx.root, allowFail: true }).code !== 0) return false;
+  if (local) ctx.log(`${name} is the local branch the checkout had already (the next push brings the first commit in)`);
+  return true;
+}
+
+/**
  * branch <name> [--into <branch>]: from the newest commit of the branch pull requests go into, with one empty commit so that
- * a pull request can open; the checkout is left on the new branch. Refused, before anything is made, where the working
- * tree is not clean.
+ * a pull request can open. A work/ branch is the caller's own work: the checkout is left on it, the working tree's changes
+ * carried. A job's branch is another session's: the checkout stays where it is. Its last line says where the checkout is.
  */
 export function branch(ctx, name, into) {
   if (!BRANCH.test(name || '')) fail('name the branch job/<module>.<n> or work/<what>');
   const had = git(['ls-remote', '--heads', 'origin', `refs/heads/${name}`], { cwd: ctx.root });
-  if (had) { ctx.log(`${name} exists already at ${had.split(/\s/)[0]}; the checkout is left on ${git(['branch', '--show-current'], { cwd: ctx.root }) || 'no branch'}`); return 0; }
-  cleanTree(ctx.root, `run branch ${name} again`);
+  if (had) { ctx.log(`${name} exists already at ${had.split(/\s/)[0]}`); ctx.log(`the checkout is on ${here(ctx.root)}`); return 0; }
   const base = intoBranch(ctx, loadConfig(ctx.root), into);
-  startBranch(ctx, name, base);
+  const c = startBranch(ctx, name, base);
+  if (name.startsWith('job/') || switchTo(ctx, name, c)) ctx.log(`the checkout is on ${here(ctx.root)}`);
+  else ctx.log(`THE CHECKOUT IS STILL ON ${here(ctx.root)}: git would not switch to ${name} with the working tree's changes; commit them or put them aside, then put the checkout on it (its first commit is ${c})`);
   return 0;
 }
 

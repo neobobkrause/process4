@@ -115,6 +115,8 @@ function world() {
 const lineOf = (c, { full = 'no', audit = 'yes', date = '2026-11-20', head = c.head, pr = c.number } = {}) => `${date} | pull request ${pr} | approved: yes | full path: ${full} | audit: ${audit} | version: commit ${head}`;
 const APPROVE = (c, audit = 'yes') => ['approve', String(c.number), '--full-path', 'no', '--audit', audit];
 const LAND = (c) => ['approve', String(c.number), '--land'];
+/** The branch of the line approving the change at its head: named for the pull request and that head. */
+const LB = (c) => `work/approve-${c.number}-${c.head.slice(0, 10)}`;
 /** A change ready for the owner's line: its self-test record and its audit record stand for its head. */
 function readyChange(w) {
   const c = w.change({ 'tool/lib/new.mjs': 'export const x = 1;\n' });
@@ -136,7 +138,7 @@ test('approve refuses, in one plain sentence and changing nothing, a pull reques
     assert.equal(r.code, 1, r.out);
     assert.match(r.out, re);
     assert.equal(r.lines.length, 1, 'one sentence');
-    assert.equal(w.tipOf(`work/approve-${c.number}`), null, 'no branch is made');
+    assert.equal(w.tipOf(LB(c)), null, 'no branch is made');
     assert.equal(w.branch(), 'work/change', 'the checkout is where it was');
     assert.equal(w.status(), '');
   };
@@ -169,7 +171,7 @@ test('approve refuses, in one plain sentence and changing nothing, a pull reques
   r = w.p4(...APPROVE(d, 'no'));
   assert.equal(r.code, 1);
   assert.match(r.out, /p4 approve: pull request 2 is not a process change/);
-  assert.equal(w.tipOf('work/approve-2'), null);
+  assert.equal(w.tipOf(LB(d)), null);
 });
 
 test('approve refuses a working tree that is not clean before making anything, and in a product it is refused as a command of Process4\'s own repository', () => {
@@ -179,7 +181,7 @@ test('approve refuses a working tree that is not clean before making anything, a
   const r = w.p4(...APPROVE(c));
   assert.equal(r.code, 1);
   assert.match(r.out, /p4 approve: the working tree is not clean/);
-  assert.equal(w.tipOf('work/approve-1'), null);
+  assert.equal(w.tipOf(LB(c)), null);
   assert.equal(w.branch(), 'work/change');
 
   const product = makeRepo({ 'process.json': { tranche_branch: 'tranche' } });
@@ -190,7 +192,7 @@ test('approve refuses a working tree that is not clean before making anything, a
   assert.match(out.join('\n'), /approve is a command of Process4's own repository, not of a product/);
 });
 
-test('approve makes work/approve-<pr> from main\'s newest commit, leaves the checkout on it holding exactly what main holds, and prints the exact line and what to do with it; it never writes the owner\'s file', () => {
+test('approve makes work/approve-<pr>-<first 10 of the head> from main\'s newest commit, leaves the checkout on it holding exactly what main holds, and prints the exact line and what to do with it; it never writes the owner\'s file', () => {
   const w = world();
   const c = readyChange(w);
   // main moved on after the checkout was cloned: the branch is from main's newest commit on GitHub
@@ -203,8 +205,8 @@ test('approve makes work/approve-<pr> from main\'s newest commit, leaves the che
 
   const r = w.p4(...APPROVE(c));
   assert.equal(r.code, 0, r.out);
-  assert.equal(w.branch(), 'work/approve-1');
-  const start = w.tipOf('work/approve-1');
+  assert.equal(w.branch(), LB(c));
+  const start = w.tipOf(LB(c));
   assert.equal(git(['rev-parse', 'HEAD'], { cwd: w.root }), start);
   assert.equal(git(['rev-parse', `${start}^`], { cwd: w.root }), mainNow);
   assert.equal(git(['diff', '--name-only', mainNow, 'HEAD'], { cwd: w.root }), '', 'nothing but main');
@@ -223,9 +225,9 @@ test('approve makes work/approve-<pr> from main\'s newest commit, leaves the che
   const again = w.p4('approve', '1', '--full-path', 'yes', '--audit', 'no');
   assert.equal(again.code, 0, again.out);
   assert.ok(again.lines.includes(`2026-11-20 | pull request 1 | approved: yes | full path: yes | audit: no | version: commit ${c.head}`), again.out);
-  assert.match(again.out, /work\/approve-1 exists already from an earlier run and holds nothing but main: the checkout is on it/);
-  assert.equal(w.branch(), 'work/approve-1');
-  assert.equal(w.tipOf('work/approve-1'), start, 'nothing is pushed for a branch that exists');
+  assert.match(again.out, /work\/approve-1-\w{10} exists already from an earlier run and holds nothing but main: the checkout is on it/);
+  assert.equal(w.branch(), LB(c));
+  assert.equal(w.tipOf(LB(c)), start, 'nothing is pushed for a branch that exists');
 });
 
 test('approve uses the branch an earlier run left only where it holds nothing but main, bringing main\'s newer commits into the checkout; where main approves this head already it says so and stops', () => {
@@ -235,21 +237,21 @@ test('approve uses the branch an earlier run left only where it holds nothing bu
   // an earlier run's line, pushed and never merged: the branch holds a change main does not
   w.edit(lineOf(c, { head: 'd'.repeat(40) }));
   git(['commit', '-q', '-m', 'an earlier line', '--', FILE], { cwd: w.root });
-  git(['push', '-q', 'origin', 'work/approve-1'], { cwd: w.root });
+  git(['push', '-q', 'origin', LB(c)], { cwd: w.root });
   git(['checkout', '-q', 'work/change'], { cwd: w.root });
-  git(['branch', '-q', '-D', 'work/approve-1'], { cwd: w.root });
+  git(['branch', '-q', '-D', LB(c)], { cwd: w.root });
   let r = w.p4(...APPROVE(c));
   assert.equal(r.code, 1);
-  assert.match(r.out, /p4 approve: work\/approve-1 exists on GitHub from an earlier run and holds a change main does not hold/);
+  assert.match(r.out, /p4 approve: work\/approve-1-\w{10} exists on GitHub from an earlier run and holds a change main does not hold/);
   assert.equal(w.branch(), 'work/change');
 
   // that line merged into main (for another head): the branch holds nothing but main again, and main has moved past it
-  const lp = w.gh.createPR(SLUG, { head: 'work/approve-1', base: 'main', title: 'the line', draft: true });
+  const lp = w.gh.createPR(SLUG, { head: LB(c), base: 'main', title: 'the line', draft: true });
   w.gh.markReady(SLUG, lp.number);
   assert.equal(w.gh.mergePR(SLUG, lp.number, lp.head.sha).merged, true);
   r = w.p4(...APPROVE(c));
   assert.equal(r.code, 0, r.out);
-  assert.equal(w.branch(), 'work/approve-1');
+  assert.equal(w.branch(), LB(c));
   assert.equal(git(['diff', '--name-only', w.tipOf('main'), 'HEAD'], { cwd: w.root }), '');
   assert.equal(w.file(), git(['show', `${w.tipOf('main')}:${FILE}`], { cwd: w.root, allowFail: true }).stdout);
   assert.ok(r.lines.includes(lineOf(c)), r.out);
@@ -259,8 +261,8 @@ test('approve uses the branch an earlier run left only where it holds nothing bu
   const e = readyChange(v);
   allowed(v, e);
   git(['commit', '-q', '-m', 'the line', '--', FILE], { cwd: v.root });
-  git(['push', '-q', 'origin', 'work/approve-1'], { cwd: v.root });
-  const p = v.gh.createPR(SLUG, { head: 'work/approve-1', base: 'main', title: 'the line', draft: true });
+  git(['push', '-q', 'origin', LB(e)], { cwd: v.root });
+  const p = v.gh.createPR(SLUG, { head: LB(e), base: 'main', title: 'the line', draft: true });
   v.gh.markReady(SLUG, p.number);
   v.gh.mergePR(SLUG, p.number, p.head.sha);
   git(['checkout', '-q', 'work/change'], { cwd: v.root });
@@ -284,14 +286,14 @@ test('approve --land refuses, committing and opening nothing, a checkout on anot
   };
   // the fault of 15 December: the line on the change's own branch
   w.edit(lineOf(c));
-  nothing(/p4 approve: the checkout is on work\/change, not work\/approve-1/);
+  nothing(/p4 approve: the checkout is on work\/change, not work\/approve-1-\w{10}/);
   git(['checkout', '-q', '--', FILE], { cwd: w.root });
 
   assert.equal(w.p4(...APPROVE(c)).code, 0);
-  nothing(/work\/approve-1 holds no line yet: add the line approve 1 printed as the last line/);
+  nothing(/work\/approve-1-\w{10} holds no line yet: add the line approve 1 printed as the last line/);
   w.edit(lineOf(c));
   w.edit(lineOf(c, { pr: 2 }));
-  nothing(/process\/approved-changes\.md on work\/approve-1 has 2 lines added to main's, not exactly one/);
+  nothing(/process\/approved-changes\.md on work\/approve-1-\w{10} has 2 lines added to main's, not exactly one/);
   writeFileSync(join(w.root, FILE), `${OPENING.replace('# Approved', '# The approved')}${lineOf(c)}\n`);
   nothing(/differs from main's by more than one line added at its end/);
   writeFileSync(join(w.root, FILE), `${OPENING}- ${lineOf(c)}\n`);
@@ -303,21 +305,86 @@ test('approve --land refuses, committing and opening nothing, a checkout on anot
   nothing(/the working tree holds changes other than the line in process\/approved-changes\.md \(README\.md\)/);
 });
 
-test('approve --land refuses a line naming another commit: where the change\'s head moved after the line was printed, it says so and lands nothing', () => {
-  const w = world();
-  const c = readyChange(w);
-  allowed(w, c);
-  // a commit is added to the change after the owner allowed the line
+/** A commit added to the change after the owner allowed the line, with the records PROCESS then writes for the new head. */
+function headMoves(w, c) {
   const other = mkdtempSync(join(tmpdir(), 'p4-other-'));
   git(['clone', '-q', '-b', 'work/change', w.origin, other]);
   for (const [k, v] of [['user.email', 'o@example.com'], ['user.name', 'Other']]) git(['config', k, v], { cwd: other });
-  const moved = commit(other, { 'tool/lib/new.mjs': 'export const x = 2;\n' }, 'one more commit');
+  const head = commit(other, { 'tool/lib/new.mjs': 'export const x = 2;\n' }, 'one more commit');
   git(['push', '-q', 'origin', 'work/change'], { cwd: other });
-  const r = w.p4(...LAND(c));
-  assert.equal(r.code, 1);
-  assert.match(r.out, new RegExp(`the added line names another commit: it approves ${c.head.slice(0, 10)}, and the head of pull request 1 is now ${moved.slice(0, 10)} \\(the head moved\\)`));
-  assert.equal(w.status(), ` M ${FILE}`, 'the line is not committed');
-  assert.equal(w.gh.s.prs.length, 1);
+  git(['fetch', '-q', 'origin', 'work/change'], { cwd: w.root });
+  const moved = { ...c, head };
+  w.gh.s.comments.length = 0;
+  w.selfTested(moved);
+  w.audited(moved);
+  return moved;
+}
+
+test('the head moved after the owner allowed the line: approve --land commits his file on that head\'s line branch in the checkout only, pushes and opens nothing, and says approve is to be run again; approve then gives a new branch and line with no shell edit of his file, and the new line lands', () => {
+  const w = world();
+  const c = readyChange(w);
+  allowed(w, c);
+  const start = w.tipOf(LB(c));
+  const moved = headMoves(w, c);
+  for (const round of [1, 2]) {
+    const r = w.p4(...LAND(c));
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, new RegExp(`the added line names another commit: it approves ${c.head.slice(0, 10)}, and the head of pull request 1 is now ${moved.head.slice(0, 10)} \\(the head moved\\)\\. The line is committed on ${LB(c)} in this checkout only, not pushed and not landed; run approve 1 --full-path <yes\\|no> --audit <yes\\|no> again`));
+    assert.equal(w.status(), '', `the tree is clean (run ${round})`);
+    assert.equal(git(['log', '-1', '--format=%s'], { cwd: w.root }), `A line for pull request 1 at ${c.head.slice(0, 10)}, whose head has moved; not landed`);
+    assert.equal(git(['diff', '--name-only', 'HEAD~1', 'HEAD'], { cwd: w.root }), FILE, 'that file alone');
+    assert.equal(git(['rev-list', '--count', `${start}..HEAD`], { cwd: w.root }), '1', 'committed once');
+    assert.equal(w.tipOf(LB(c)), start, 'nothing is pushed');
+    assert.equal(w.gh.s.prs.length, 1, 'nothing is opened');
+  }
+  // approve again: a branch named for the new head, holding exactly main, and the new line
+  let r = w.p4(...APPROVE(moved));
+  assert.equal(r.code, 0, r.out);
+  assert.notEqual(LB(moved), LB(c));
+  assert.equal(w.branch(), LB(moved));
+  assert.equal(w.file(), OPENING, 'the earlier line is not on it');
+  assert.ok(r.lines.includes(lineOf(moved)), r.out);
+  w.edit(lineOf(moved));
+  r = w.p4(...LAND(moved));
+  assert.equal(r.code, 0, r.out);
+  assert.equal(w.gh.getPR(SLUG, 1).merged_at && w.gh.s.calls.filter((x) => x[0] === 'merge').pop()[2], moved.head);
+  assert.equal(git(['show', `main:${FILE}`], { cwd: w.root }), `${OPENING}${lineOf(moved)}`.trimEnd(), 'main holds the new line alone');
+});
+
+test('a line branch pushed for an earlier head never stands in the way: after the head moved, approve makes the new head\'s branch and the new line lands; a checkout on the earlier head\'s branch with the new line is refused', () => {
+  const w = world();
+  const c = readyChange(w);
+  allowed(w, c);
+  // the line was committed and pushed, and its pull request never opened
+  const create = w.gh.createPR;
+  w.gh.createPR = () => { w.gh.createPR = create; throw new Fail('GitHub refused: HTTP 502'); };
+  assert.equal(w.p4(...LAND(c)).code, 1);
+  const pushed = w.tipOf(LB(c));
+  assert.equal(pushed, git(['rev-parse', 'HEAD'], { cwd: w.root }));
+  const moved = headMoves(w, c);
+  let r = w.p4(...LAND(c));
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /the head moved/);
+  assert.deepEqual([w.status(), w.tipOf(LB(c)), w.gh.s.prs.length], ['', pushed, 1]);
+  r = w.p4(...APPROVE(moved));
+  assert.equal(r.code, 0, r.out);
+  assert.equal(w.branch(), LB(moved));
+  w.edit(lineOf(moved));
+  // the line for the new head on the earlier head's branch is not the line's branch
+  git(['stash', 'push', '-q', '-m', 'p4-test-line'], { cwd: w.root });
+  git(['checkout', '-q', LB(c)], { cwd: w.root });
+  git(['reset', '-q', '--hard', 'main'], { cwd: w.root });
+  w.edit(lineOf(moved));
+  r = w.p4(...LAND(moved));
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, new RegExp(`the checkout is on ${LB(c)}, not ${LB(moved)}, the branch of the line it holds`));
+  git(['checkout', '-q', '--', FILE], { cwd: w.root });
+  git(['checkout', '-q', LB(moved)], { cwd: w.root });
+  git(['stash', 'pop', '-q'], { cwd: w.root });
+  r = w.p4(...LAND(moved));
+  assert.equal(r.code, 0, r.out);
+  assert.ok(w.gh.getPR(SLUG, 1).merged_at);
+  assert.ok(git(['show', `main:${FILE}`], { cwd: w.root }).endsWith(lineOf(moved)));
 });
 
 test('approve --land carries a correct line through: the line merged into main, then the change judged by a required run begun after it and merged, the checkout left on main\'s newest commit; run a second time it says it is done', () => {
@@ -328,7 +395,7 @@ test('approve --land carries a correct line through: the line merged into main, 
   assert.equal(r.code, 0, r.out);
   // the line's own pull request: that file alone, into main, merged first
   const lp = w.gh.s.prs[1];
-  assert.deepEqual([lp.head.ref, lp.base.ref, lp.state, !!lp.merged_at], ['work/approve-1', 'main', 'closed', true]);
+  assert.deepEqual([lp.head.ref, lp.base.ref, lp.state, !!lp.merged_at], [LB(c), 'main', 'closed', true]);
   assert.deepEqual(changedPaths(w.root, `${lp.merge_commit_sha}^1`, lp.merge_commit_sha), [FILE]);
   assert.equal(git(['show', `${lp.merge_commit_sha}:${FILE}`], { cwd: w.root }), `${OPENING}${lineOf(c)}`.trimEnd());
   // then the change, at the head the line names, on a run that read main with the line
@@ -384,7 +451,7 @@ test('approve --land run again after a failure goes on from where it stands: the
   assert.match(r.out, /p4 approve: GitHub did not merge pull request 1: Merge conflict checking in progress/);
   const lp = w.gh.s.prs[1];
   assert.ok(lp.merged_at);
-  assert.equal(w.branch(), 'work/approve-1');
+  assert.equal(w.branch(), LB(c));
   const runs = w.gh.s.wfruns.length;
   const readies = w.gh.s.calls.filter((x) => x[0] === 'ready').length;
 
@@ -406,7 +473,7 @@ test('approve --land run again after a failure goes on from where it stands: the
   r = v.p4(...LAND(e));
   assert.equal(r.code, 1, r.out);
   const committed = git(['rev-parse', 'HEAD'], { cwd: v.root });
-  assert.equal(v.tipOf('work/approve-1'), committed, 'committed and pushed');
+  assert.equal(v.tipOf(LB(e)), committed, 'committed and pushed');
   r = v.p4(...LAND(e));
   assert.equal(r.code, 0, r.out);
   assert.equal(v.gh.s.prs[1].head.sha, committed, 'the same commit: nothing committed again');

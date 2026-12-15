@@ -28,7 +28,7 @@ proposes a change (design part 6, section 7).
 ## Workers
 
 Every worker and lane PROCESS starts runs on Fable 5.2 at medium effort (the owner, 15 December 2026: "Everything
-should be running under Fable 5.2 medium"). Which model is used is no process change and needs no marked word.
+should be running under Fable 5.2 medium"; "Which model to use is not a change of the process.").
 
 ## What is not kept here
 

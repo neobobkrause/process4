@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 30477,
+      "bytes": 30584,
       "header": {
         "lines": 63,
         "last": "9. Landing a change to Process4"
@@ -1112,7 +1112,7 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 7127,
+      "bytes": 7130,
       "header": {
         "lines": 36,
         "last": "9. The sequence of a process change"
@@ -1310,7 +1310,7 @@
       "path": "process/README.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2606,
+      "bytes": 2593,
       "header": null,
       "lines": 44,
       "last_section": "What is not kept here",
@@ -3045,7 +3045,7 @@
       "path": "process/decisions/process-gate.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 9347,
+      "bytes": 9353,
       "header": null,
       "lines": 98,
       "last_section": null,

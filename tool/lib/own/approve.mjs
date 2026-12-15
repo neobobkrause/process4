@@ -5,7 +5,7 @@
 // process/approved-changes.md: that file changes only by the edit he approves in Claude Code's own dialog.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BOT, cleanTree, pushHead, startBranch } from '../branch.mjs';
+import { BOT, cleanTree, pushHead, startBranch, switchTo } from '../branch.mjs';
 import { auditRecordOf, auditRefusal, isProcessChange, lineFor, parseLine } from '../gate.mjs';
 import { baseHere, changedPaths, selfTestRecordOf, selfTestVerdict, short } from '../selftest.mjs';
 import { fail, git } from '../util.mjs';
@@ -13,8 +13,11 @@ import { merge, open, ready, requiredRuns, runEnds, startRun } from './pulls.mjs
 
 const FILE = 'process/approved-changes.md';
 const YES_NO = ['yes', 'no'];
-/** The branch that carries the owner's line for pull request `n`. */
-export const lineBranch = (n) => `work/approve-${n}`;
+/**
+ * The branch that carries the owner's line approving pull request `n` at the commit `head`: named for both, so that a line
+ * branch for an earlier head never stands in the way of a new line.
+ */
+export const lineBranch = (n, head) => `work/approve-${n}-${short(head)}`;
 
 const ok = (root, args) => git(args, { cwd: root, allowFail: true }).code === 0;
 const onBranch = (root) => git(['branch', '--show-current'], { cwd: root }) || null;
@@ -66,8 +69,10 @@ function bringIn(ctx, commit, what, name) {
  * approve <pr> --full-path <yes|no> --audit <yes|no>: before the owner's dialog. Checks, in order, that the pull request is
  * open and a process change, that its self-test record stands for its head, with --audit yes that its audit record stands
  * for the head with no open departure, that main's file does not approve this head already (then it says so and stops),
- * and that the working tree is clean. Then makes work/approve-<pr> from main's newest commit (or uses the one an earlier
- * run made, where it holds nothing but main), leaves the checkout on it, and prints the line to add with the edit tool.
+ * and that the working tree is clean. Then makes work/approve-<pr>-<first 10 of the head> from main's newest commit (or uses
+ * the one an earlier run made, where it holds nothing but main), leaves the checkout on it, and prints the line to add with
+ * the edit tool. Where main's file gained another line after the line was pushed, the two do not merge and approve refuses
+ * this branch (it holds a change main does not): the way on is a new commit on the change, so a new head, branch and line.
  */
 export function approve(ctx, n, a = {}) {
   const cwd = ctx.root;
@@ -87,10 +92,12 @@ export function approve(ctx, n, a = {}) {
   if (had) { ctx.log(`${FILE} on ${main} holds the owner's line of ${had.date} approving pull request ${n} at ${short(head)} already: no line is to be added; run approve ${n} --land`); return 0; }
   cleanTree(cwd, `run approve ${n} again`);
 
-  const name = lineBranch(n);
+  const name = lineBranch(n, head);
   const there = git(['ls-remote', '--heads', 'origin', `refs/heads/${name}`], { cwd }).split(/\s/)[0];
-  if (!there) startBranch(ctx, name, main);
-  else {
+  if (!there) {
+    const c = startBranch(ctx, name, main);
+    if (!switchTo(ctx, name, c)) fail(`git would not put the checkout on ${name}; no line is to be added`);
+  } else {
     git(['fetch', '-q', 'origin', `refs/heads/${name}`], { cwd });
     if (!ok(cwd, ['diff', '--quiet', `${tip}...${there}`])) fail(`${name} exists on GitHub from an earlier run and holds a change ${main} does not hold; it cannot carry a new line`);
     git(ok(cwd, ['rev-parse', '-q', '--verify', `refs/heads/${name}`]) ? ['checkout', '-q', name] : ['checkout', '-q', '-b', name, there], { cwd });
@@ -111,14 +118,16 @@ export function approve(ctx, n, a = {}) {
 }
 
 /**
- * The checks of --land before anything changes: the checkout is on the line's branch, and all it holds beyond main is one
- * line added at the end of the owner's file, of the file's form, approving this pull request at its present head.
+ * The checks of --land before anything is pushed: the checkout is on a line branch of this pull request, and all it holds
+ * beyond main is one line added at the end of the owner's file, of the file's form, approving this pull request at the
+ * commit the branch is named for, which is its present head. Where the line names an earlier head (the head moved after
+ * he allowed the edit), the file alone is committed here, on that head's line branch, so that the tree is clean with no
+ * shell edit of his file; nothing is pushed or opened, and it fails saying approve is to be run again.
  */
 function oneLine(ctx, n, head, main, tip) {
   const cwd = ctx.root;
-  const name = lineBranch(n);
-  const here = onBranch(cwd);
-  if (here !== name) fail(`the checkout is on ${here || 'no branch'}, not ${name}: run approve ${n} --full-path <yes|no> --audit <yes|no> first, and add the line it prints`);
+  const name = onBranch(cwd);
+  if (!new RegExp(`^work/approve-${n}-[0-9a-f]{10}$`).test(name || '')) fail(`the checkout is on ${name || 'no branch'}, not ${lineBranch(n, head)}: run approve ${n} --full-path <yes|no> --audit <yes|no> first, and add the line it prints`);
   const other = git(['status', '--porcelain'], { cwd }).split('\n').filter((l) => l && l.slice(3) !== FILE);
   if (other.length) fail(`the working tree holds changes other than the line in ${FILE} (${other.map((l) => l.slice(3)).join(', ')}); nothing is committed`);
   const from = git(['merge-base', tip, 'HEAD'], { cwd });
@@ -134,7 +143,11 @@ function oneLine(ctx, n, head, main, tip) {
   const l = parseLine(added) || fail(`the added line is not of the file's form: "${added}"`);
   if (l.pr !== n) fail(`the added line names pull request ${l.pr}, not ${n}`);
   if (l.approved !== 'yes') fail('the added line says approved: no; nothing is landed on it');
-  if (l.commit !== head) fail(`the added line names another commit: it approves ${short(l.commit)}, and the head of pull request ${n} is now ${short(head)} (the head moved); run approve ${n} again for a line that names it`);
+  if (name !== lineBranch(n, l.commit)) fail(`the checkout is on ${name}, not ${lineBranch(n, l.commit)}, the branch of the line it holds (which approves ${short(l.commit)}); nothing is committed`);
+  if (l.commit !== head) {
+    if (git(['status', '--porcelain'], { cwd })) git(['commit', '-q', '-m', `A line for pull request ${n} at ${short(l.commit)}, whose head has moved; not landed`, '--', FILE], { cwd });
+    fail(`the added line names another commit: it approves ${short(l.commit)}, and the head of pull request ${n} is now ${short(head)} (the head moved). The line is committed on ${name} in this checkout only, not pushed and not landed; run approve ${n} --full-path <yes|no> --audit <yes|no> again for a new line, which the owner allows in a new dialog`);
+  }
   return name;
 }
 
@@ -194,8 +207,9 @@ export function land(ctx, n) {
     ({ main, tip } = mainTip(ctx));
     if (!approvedAt(cwd, tip, n, head)) fail(`the line's pull request is merged, and ${FILE} on ${main} does not hold the line approving pull request ${n} at ${short(head)}; pull request ${n} is not merged`);
   }
-  // The gate reads main's file as the run's own merge commit holds it, so only a run begun after the line reached main
-  // counts: the time of the commit on main's own line that last changed the file, which GitHub made at that merge.
+  // The gate's step reads main's file as main holds it when the run reads it (.github/workflows/tool-tests.yml), so only a
+  // run begun after the line reached main counts: the time of the commit on main's own line that last changed the file,
+  // which GitHub made at that merge.
   const since = git(['log', '--first-parent', '-1', '--format=%cI', tip, '--', FILE], { cwd });
   if (pr.draft !== false || !requiredRuns(ctx, head).some((r) => Date.parse(r.created_at) >= Date.parse(since))) startRun(ctx, n);
   passed(ctx, n, head, since, n);

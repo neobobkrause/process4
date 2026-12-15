@@ -7,7 +7,7 @@
 // (a bare origin), a GitHub in memory; the commands through tool/p4.mjs's dispatch where the test is of the command as a
 // session runs it.
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branch } from '../lib/branch.mjs';
@@ -51,25 +51,39 @@ test('branch makes a work branch from the default branch with one empty commit a
   assert.equal(remote(root, 'work/record-1'), sha);
   git(['checkout', '-q', 'main'], { cwd: root });
   branch(ctx, 'work/record-1');
-  assert.match(out.join('\n'), /work\/record-1 exists already at \w{40}; the checkout is left on main/);
+  assert.match(out.join('\n'), /work\/record-1 exists already at \w{40}\nthe checkout is on main$/);
   assert.equal(git(['branch', '--show-current'], { cwd: root }), 'main');
   assert.throws(() => branch(ctx, 'tranche'), /job\/<module>\.<n> or work\/<what>/);
 });
 
-test('branch refuses a working tree that is not clean before it makes anything, saying so', () => {
+test('branch refuses nothing for the working tree: its changes are carried to the work branch; where git will not switch, the branch is still made and the last line says, in capitals, where the checkout still is; a job\'s branch never takes the checkout', () => {
   const root = own();
-  const { ctx } = ctxFor(root, fakeGitHub());
-  for (const [file, text] of [['README.md', 'changed, not committed\n'], ['scratch.txt', 'untracked\n']]) {
-    writeFileSync(join(root, file), text);
-    assert.throws(() => branch(ctx, 'work/record-1'), /the working tree is not clean .* commit them or put them aside, then run branch work\/record-1 again/);
-    assert.equal(remote(root, 'work/record-1'), '', 'nothing is made on GitHub');
-    assert.equal(git(['branch', '--show-current'], { cwd: root }), 'main');
-    assert.equal(git(['branch', '--list', 'work/record-1'], { cwd: root }), '', 'nor in the checkout');
-    git(['checkout', '-q', '--', '.'], { cwd: root });
-    git(['clean', '-qfd'], { cwd: root });
-  }
+  const { ctx, out } = ctxFor(root, fakeGitHub());
+  writeFileSync(join(root, 'README.md'), 'changed, not committed\n');
+  writeFileSync(join(root, 'scratch.txt'), 'untracked\n');
   assert.equal(branch(ctx, 'work/record-1'), 0);
   assert.equal(git(['branch', '--show-current'], { cwd: root }), 'work/record-1');
+  assert.equal(git(['status', '--porcelain'], { cwd: root }), ' M README.md\n?? scratch.txt', 'the changes are carried, none lost');
+  assert.equal(out[out.length - 1], 'the checkout is on work/record-1');
+
+  // a job's branch is another session's work: made and pushed, the checkout left where it is (ARCH's hand-out)
+  assert.equal(branch(ctx, 'job/orders.1'), 0);
+  assert.ok(remote(root, 'job/orders.1'));
+  assert.equal(git(['branch', '--list', 'job/orders.1'], { cwd: root }), '');
+  assert.equal(out[out.length - 1], 'the checkout is on work/record-1');
+
+  // main has moved in a file the checkout changed: git will not switch, and nothing is lost or refused
+  git(['checkout', '-q', '--', 'README.md'], { cwd: root });
+  git(['checkout', '-q', 'main'], { cwd: root });
+  commit(root, { 'README.md': 'Process4, newer on main\n' });
+  git(['push', '-q', 'origin', 'main'], { cwd: root });
+  git(['checkout', '-q', '-b', 'work/older', 'HEAD~1'], { cwd: root });
+  writeFileSync(join(root, 'README.md'), 'changed here, not committed\n');
+  assert.equal(branch(ctx, 'work/record-2'), 0);
+  assert.ok(remote(root, 'work/record-2'), 'the branch is made and pushed');
+  assert.equal(git(['branch', '--show-current'], { cwd: root }), 'work/older');
+  assert.equal(readFileSync(join(root, 'README.md'), 'utf8'), 'changed here, not committed\n');
+  assert.match(out[out.length - 1], /^THE CHECKOUT IS STILL ON work\/older: git would not switch to work\/record-2/);
 });
 
 test('branch where the checkout has a local branch of that name already puts the checkout on it, and the next push brings the start commit in', () => {
@@ -81,7 +95,7 @@ test('branch where the checkout has a local branch of that name already puts the
   assert.equal(branch(ctx, 'work/record-1'), 0);
   assert.equal(git(['branch', '--show-current'], { cwd: root }), 'work/record-1');
   assert.equal(git(['rev-parse', 'HEAD'], { cwd: root }), mine, 'its commits are kept');
-  assert.match(out.join('\n'), /the local branch it had already/);
+  assert.match(out.join('\n'), /the local branch the checkout had already/);
   const start = remote(root, 'work/record-1');
   assert.equal(push(ctx), 0);
   for (const c of [start, mine]) assert.equal(git(['merge-base', '--is-ancestor', c, remote(root, 'work/record-1')], { cwd: root, allowFail: true }).code, 0);

@@ -111,8 +111,7 @@ export function open(ctx, a) {
   if (module && (a['into-main'] !== undefined || a.into !== undefined)) fail('say --into-main or --into <branch> only with --title: a job\'s pull request goes into the tranche\'s branch');
   const here = git(['branch', '--show-current'], { cwd: ctx.root }) || null;
   const name = typeof a.branch === 'string' ? a.branch
-    // `branch` leaves ARCH's checkout on the branch it made last, which may be another module's job: only this module's counts
-    : module && moduleOfBranch(here) !== module ? newestJobBranch(ctx, module)
+    : module && !JOB.test(here || '') ? newestJobBranch(ctx, module)
       : here || fail('the checkout is detached; name the branch with --branch <b>');
   if (module && moduleOfBranch(name) !== module) fail(`${name} is not a job branch of ${module}`);
   const correction = a.correction === undefined ? null : str1(a.correction, 'say --correction "<the correction, in ARCH\'s words>"');

@@ -53,6 +53,10 @@ development process, the option to audit the change, and a gate to ensure that t
 it has been in the past." On the mistakes: "What needs to be fixed so that you don't make mistakes again?" PROCESS
 answered with the three tool changes below; he: "Yes, that's the fix, and it joins that change".
 
+On the model: "Everything should be running under Fable 5.2 medium" and "Cut the crap! Which model to use is not a change
+of the process. You'd need a formal decision. Just do it!" On auditing part 2 (the tool and workflow part of this change):
+"Part 2 ended up being slightly more involved than initially expected. You should audit part 2".
+
 ## The change (PROCESS's description, as he corrected it)
 
 1. An audit of a process change is one pass by a session that has not built it. It finds, studies and fixes: where it

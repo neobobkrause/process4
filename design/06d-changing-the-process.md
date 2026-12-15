@@ -33,4 +33,4 @@ What follows from them:
   6. PROCESS gives him the full, clear explanation of the final change. On his yes it adds the line to `process/approved-changes.md`: the only dialog he sees for that change.
   7. Where he allows it, the gate judges and PROCESS merges, with no further audit or dialog.
 - The one decision is his line, which names the exact final commit; all before it is conversation, with no entry on his standing page.
-- An audit is one pass by a session that did not build the change, and it fixes what it finds, committing nothing until the pass ends (one commit, one record). What it cannot settle goes to PROCESS, and to him only what is his. Its fixes obey section 7's rules and are held to all it audits for. A departure he wants is none once the description is corrected.
+- An audit is one pass by a session that did not build the change; it fixes what it finds and commits nothing until it ends (one commit, one record). What it cannot settle goes to PROCESS; to him, only what is his. Its fixes meet section 7's rules and all it audits for. A departure closes only by removal; one he wants is none once the description is corrected.

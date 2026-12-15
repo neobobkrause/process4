@@ -18,7 +18,7 @@ change; where he allows it the gate judges and PROCESS merges, with no further a
 a session that did not build the change and that fixes what it finds, committing nothing until the pass ends; what it
 cannot settle goes to PROCESS, and to him only what is his; its fixes obey the eight rules and are held to all it audits
 for (`process/audit-brief.md`). The hand-work around the dialog is the tool's (`approve`, `approve --land`; `branch`
-leaves the checkout on the branch it made), from 15 December 2026 (`process/research/finishing-a-change-15dec.md`). The one decision is his line, which names the exact final commit
+leaves the checkout on a `work/` branch it made), from 15 December 2026 (`process/research/finishing-a-change-15dec.md`). The one decision is his line, which names the exact final commit
 (the "note" form of pull requests 872 and 875 is no longer read). A departure the audit finds is closed only by
 removing it, or, where he wants it, by correcting the description (`process/research/gate-line-last-15dec.md`).
 
