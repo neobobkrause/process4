@@ -1842,9 +1842,9 @@
       "path": "process/areas/research-store.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 9514,
+      "bytes": 9723,
       "header": null,
-      "lines": 94,
+      "lines": 97,
       "last_section": null,
       "homes": [
         {
@@ -1946,6 +1946,11 @@
           "subject": "The store cleanup: from a log to a database (13–14 Dec)",
           "line": 91,
           "key": "process/areas/research-store.md§the store cleanup from a log to a database 13 14 dec"
+        },
+        {
+          "subject": "Building the store and notice design",
+          "line": 96,
+          "key": "process/areas/research-store.md§building the store and notice design"
         }
       ]
     },

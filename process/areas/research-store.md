@@ -92,3 +92,6 @@ the tool marks such an entry as the store's own (`from: 'store'`) and the store 
 the owner's rule of 13 Dec; the inventory, target, review and two requirement sweeps; **report 18 is the plan** (A room and
 guard, B the database proper, C uses by key), checked by three workers (report 19). **OPEN: with the owner** — eighteen
 conflicts between his own requirements, on his page; nothing is built until his marked decision.
+
+**Building the store and notice design** — `store-build-15dec.md`: the description the owner agreed to on 15 December, his
+words, the weight (no design step, the built code audited), the steps of the work.
