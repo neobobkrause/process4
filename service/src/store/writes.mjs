@@ -4,13 +4,10 @@
 import { getSetting, setSetting, refuse } from './schema.mjs';
 import { checkModule, ifacePut, lineGone, usesPut } from './uses.mjs';
 import { fullRound } from './merge.mjs';
-import { modulesNow, purposeNow, stopStands } from './state.mjs';
+import { firstModules, modulesNow, purposeNow, stopStands } from './state.mjs';
 
 const str = (x, what) => { if (typeof x !== 'string' || !x) refuse(`${what}: a string, not empty`); return x; };
 const prOf = (b) => str(b?.pr == null ? b?.pr : String(b.pr), 'pr');
-
-/** The block the store records on a job at its module's third failed run (design/04 l.41); ARCH's question settle ends it. */
-export const THIRD_FAIL = 'its module\'s third failed run: a design question for ARCH; question settle ends this block';
 
 function jobOf(q, b) {
   const pr = prOf(b);
@@ -28,11 +25,24 @@ function noticeKeys(rows) {
   });
 }
 const isWhole = (r) => r.provider === '' && r.item === '' && r.part === '';
+const failedRow = (q, module, r) => !!q('SELECT failed FROM notices WHERE module = ? AND provider = ? AND item = ? AND part = ? AND count = ?', module, r.provider, r.item, r.part, r.count)[0]?.failed;
+// "Nothing to change", and a run that needed no tests, answer a notice the job has not tested: never a whole-module notice nor
+// one whose check failed (design "Told"; requirement 25): refused, as both /nothing and a `none` run are.
+function untestable(q, module, rows, what) {
+  for (const r of rows) {
+    if (isWhole(r)) refuse(`a whole-module notice cannot be answered with ${what}: it needs a run`, 409);
+    if (failedRow(q, module, r)) refuse(`the notice of ${r.provider} ${r.item} ${r.part} failed its check: it cannot be answered with ${what}; it needs a run`, 409);
+  }
+}
 const delAtCount = (q, module, rows) => rows.reduce((n, r) => n + (q('DELETE FROM notices WHERE module = ? AND provider = ? AND item = ? AND part = ? AND count = ? RETURNING 1 AS x', module, r.provider, r.item, r.part, r.count).length), 0);
 
 // ---- jobs ----
 
-/** Open a job: { pr, module, kind, session }. Repeat: its row exists, or a merge row holds that pull request. */
+/**
+ * Open a job: { pr, module, kind, session }. Refused, unless the owner's `module-first` note names the module, for a module
+ * frozen until the round ends (requirement 3) and for one with no work the current purpose and scope allow (requirements 2,
+ * 9). Repeat: its row exists, or a merge row holds that pull request.
+ */
 export function openJob(q, b) {
   const pr = prOf(b);
   const module = checkModule(b.module);
@@ -45,6 +55,10 @@ export function openJob(q, b) {
   if (!m) refuse(`${module} is not in the module list`, 404);
   if (m.job) refuse(`${module} has an open job: pull request ${m.job.pr}`, 409);
   if (m.held) refuse(`${module} is held by check session ${m.held}`, 409);
+  if (!firstModules(q).includes(module)) {
+    if (m.frozen) refuse(`${module} is frozen until the round ends (requirement 3): it is handed out in the next round`, 409, { frozen: true });
+    if (!m.for) refuse(`${module} has no work the current purpose and scope allow (requirement 2)`, 409, { work: false });
+  }
   const work = { requirements: m.work.requirements, flaws: m.work.flaws.map((f) => f.id), notices: m.work.notices.map(({ provider, item, part, count }) => ({ provider, item, part, count })) };
   if (b.correction != null) {
     if (kind !== 'conversion') refuse('a correction is named only in a conversion\'s work (process/decisions/conversion-purpose.md)');
@@ -103,10 +117,13 @@ export function push(q, b) {
 
 /**
  * A run (design "Test"): { pr, commit, pass, rows, none? } (the notice rows it covered, with their counts; `none`: no tests
- * were needed at that commit, recorded as 'none' and taken as a pass). A pass deletes exactly those rows where their counts
- * are unchanged. A fail raises the module's count of failed runs and sets the job not ready ("a fail gives it the change to
- * make"); at the module's third failed run the job is recorded blocked with the reason, its slot freed (design/04 l.41).
- * Repeat: the job's last run holds that commit (answered with its result).
+ * were needed at that commit, recorded as 'none' and taken as a pass, refused for a whole-module row or one whose check
+ * failed, as "nothing to change" is). A pass deletes exactly those rows where their counts are unchanged. A fail is a check of
+ * those rows that failed: it marks them "check failed" at their counts (the mark a check session's fail writes; it stays with
+ * the row when it is told again, and a pass that covers it deletes it), raises the module's count of failed runs and sets the
+ * job not ready ("a fail gives it the change to make"); at the module's third failed run the job is recorded blocked as a
+ * design question (its own state, beside any block on a provider), its slot freed (design/04 l.41). Repeat: the job's last
+ * run holds that commit (answered with its result).
  */
 export function run(q, b) {
   const j = jobOf(q, b);
@@ -115,22 +132,23 @@ export function run(q, b) {
   if (b.none != null && (b.none !== true || !b.pass)) refuse('none: true, only with pass: true (no tests needed)');
   const rows = noticeKeys(b.rows ?? []);
   if (j.run_commit === commit) return { already: 'recorded', pr: j.pr, commit, result: j.run_result };
+  if (b.none) untestable(q, j.module, rows, 'a run that needed no tests');
   const result = b.none ? 'none' : b.pass ? 'pass' : 'fail';
   q('UPDATE jobs SET run_commit = ?, run_result = ?, run_rows = ? WHERE pr = ?', commit, result, JSON.stringify(rows), j.pr);
   if (!b.pass) {
     q('UPDATE jobs SET ready = 0 WHERE pr = ?', j.pr);
+    for (const r of rows) q('UPDATE notices SET failed = 1 WHERE module = ? AND provider = ? AND item = ? AND part = ? AND count = ?', j.module, r.provider, r.item, r.part, r.count);
     const fails = q('UPDATE modules SET fails = fails + 1 WHERE name = ? RETURNING fails', j.module)[0]?.fails ?? 0;
-    const third = fails >= 3 && j.block == null;
-    if (third) q('UPDATE jobs SET block = ?, cause = NULL WHERE pr = ?', THIRD_FAIL, j.pr);
-    return { pr: j.pr, commit, result, ready: false, fails, ...(fails >= 3 ? { blocked: q('SELECT block FROM jobs WHERE pr = ?', j.pr)[0].block } : {}) };
+    if (fails >= 3) q('UPDATE jobs SET question = 1 WHERE pr = ?', j.pr);
+    return { pr: j.pr, commit, result, ready: false, fails, ...(fails >= 3 ? { question: true } : {}) };
   }
   return { pr: j.pr, commit, result, deleted: delAtCount(q, j.module, rows) };
 }
 
 /**
  * The job records its last run's fail as a provider's fault (requirement 7): { pr, commit }; the module's count of failed runs
- * is taken off, and a block the store recorded for a third failed run ends where the count is then below three. Repeat: the
- * run is already so recorded.
+ * is taken off, and the design question the store recorded for a third failed run ends where the count is then below three.
+ * Repeat: the run is already so recorded.
  */
 export function providerFault(q, b) {
   const j = jobOf(q, b);
@@ -138,7 +156,7 @@ export function providerFault(q, b) {
   if (j.run_result === 'provider') return { already: 'recorded', pr: j.pr };
   q("UPDATE jobs SET run_result = 'provider' WHERE pr = ?", j.pr);
   const fails = q('UPDATE modules SET fails = MAX(fails - 1, 0) WHERE name = ? RETURNING fails', j.module)[0]?.fails ?? 0;
-  if (fails < 3) q('UPDATE jobs SET block = NULL, cause = NULL WHERE pr = ? AND block = ?', j.pr, THIRD_FAIL);
+  if (fails < 3) q('UPDATE jobs SET question = 0 WHERE pr = ?', j.pr);
   return { pr: j.pr, result: 'provider' };
 }
 
@@ -154,7 +172,8 @@ export function ready(q, b) {
 /**
  * Block: { pr, block (the words), cause (the modules waited on: one or a list, or null) }. The cause is kept as the list of
  * modules still to merge: each merge of one takes it off, and the block ends when none is left (design/02 l.35; merge.mjs).
- * Repeat: the cells hold it.
+ * A third failed run's design question is a state of its own: a block neither ends nor overwrites it. Repeat: the cells hold
+ * it.
  */
 export function block(q, b) {
   const j = jobOf(q, b);
@@ -166,7 +185,7 @@ export function block(q, b) {
   return { pr: j.pr, block: words, cause: list };
 }
 
-/** Unblock: { pr }. Repeat: no block. */
+/** Unblock: { pr } ends a block on a provider, never a third failed run's design question. Repeat: no block. */
 export function unblock(q, b) {
   const j = jobOf(q, b);
   if (j.block == null) return { already: 'unblocked', pr: j.pr };
@@ -192,20 +211,13 @@ export function declare(q, b) {
 
 /**
  * Nothing to change (design "Told"): { pr, rows } naming the job's module's notice rows, at their counts; deleted with no
- * test. Refused for a whole-module notice or one whose check failed. Repeat: the rows are gone.
+ * test. Refused for a whole-module notice or one whose check failed (a check session's, or the job's own failed run that
+ * covered it). Repeat: the rows are gone.
  */
 export function nothingToChange(q, b) {
   const j = jobOf(q, b);
   const rows = noticeKeys(b.rows);
-  // "nothing to change" answers a notice the job has not tested: never one its own failed run covered
-  const failedOn = j.run_result === 'fail' || j.run_result === 'provider' ? JSON.parse(j.run_rows || '[]') : [];
-  const same = (x, r) => x.provider === r.provider && x.item === r.item && x.part === r.part && x.count === r.count;
-  for (const r of rows) {
-    if (isWhole(r)) refuse('a whole-module notice cannot be answered with nothing to change: it needs a run', 409);
-    if (failedOn.some((x) => same(x, r))) refuse(`the notice of ${r.provider} ${r.item} ${r.part} was covered by the job's failed run at ${j.run_commit}: make the change and run again`, 409);
-    const row = q('SELECT failed FROM notices WHERE module = ? AND provider = ? AND item = ? AND part = ? AND count = ?', j.module, r.provider, r.item, r.part, r.count)[0];
-    if (row?.failed) refuse(`the notice of ${r.provider} ${r.item} ${r.part} failed its check: it needs a run`, 409);
-  }
+  untestable(q, j.module, rows, 'nothing to change');
   const deleted = delAtCount(q, j.module, rows);
   return { pr: j.pr, deleted, ...(deleted ? {} : { already: 'gone' }) };
 }
@@ -291,14 +303,15 @@ export function flawAside(q, b) {
 }
 
 /**
- * ARCH settles a module's design question (requirement 7): { module }; its count of failed runs is none, and the block the
- * store recorded on its open job at the third failed run ends. Repeat: none, and no such block.
+ * ARCH settles a module's design question (requirement 7): { module }; its count of failed runs is none, and the design
+ * question the store recorded on its open job at the third failed run ends (a block on a provider stays). Repeat: none, and
+ * no such question.
  */
 export function settleQuestion(q, b) {
   const module = checkModule(b?.module);
   const m = q('SELECT fails FROM modules WHERE name = ?', module)[0];
   if (!m) refuse(`${module} is not in the module list`, 404);
-  const unblocked = q('UPDATE jobs SET block = NULL, cause = NULL WHERE module = ? AND block = ? RETURNING pr', module, THIRD_FAIL).map((r) => r.pr);
+  const unblocked = q('UPDATE jobs SET question = 0 WHERE module = ? AND question = 1 RETURNING pr', module).map((r) => r.pr);
   if (!m.fails && !unblocked.length) return { already: 'none', module };
   q('UPDATE modules SET fails = 0 WHERE name = ?', module);
   return { module, fails: 0, ...(unblocked.length ? { unblocked: unblocked[0] } : {}) };
@@ -368,7 +381,7 @@ export function scheduledStop(q, b) {
 
 /** The slot number: { number }. Repeat: equal value. */
 export function setSlots(q, b) {
-  if (!Number.isInteger(b?.number) || b.number < 0 || b.number > 1000) refuse('number: a whole number');
+  if (!Number.isInteger(b?.number) || b.number < 0) refuse('number: a whole number');
   if (getSetting(q, 'slots', null) === b.number) return { already: 'set', number: b.number };
   setSetting(q, 'slots', b.number);
   return { number: b.number };

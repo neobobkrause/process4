@@ -12,7 +12,7 @@ import { pushHead } from '../branch.mjs';
 import { askRun, writeVerdict } from './verdict.mjs';
 import { relatedCmd, testCmd, testArgs } from './jobtest.mjs';
 import {
-  JOB, WORKING, advanceOntoBase, isWholeRow, jobRow, jobText, moduleOfBranch, noticeLine,
+  JOB, WORKING, advanceOntoBase, blockWords, isWholeRow, jobRow, jobText, moduleOfBranch, noticeLine,
   ownScope, paceFor, prNamed, pushRows, roleOf, rowKey, short, tipOf, versionOnly,
 } from './jobcommon.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -43,7 +43,7 @@ function printJob(ctx, cfg, st, pr) {
   if (!job) { ctx.log(`the store holds no open job of pull request ${pr.number}`); return; }
   const m = st.get('/module', { name: job.module });
   const words = new Map((m.flaws || []).map((f) => [f.id, f.words]));
-  ctx.log(`${job.module}'s ${job.kind} job${job.session ? `, session ${job.session}` : ''}${job.ready ? ', ready' : ''}${job.block ? `, blocked: ${job.block.words}` : ''}`);
+  ctx.log(`${job.module}'s ${job.kind} job${job.session ? `, session ${job.session}` : ''}${job.ready ? ', ready' : ''}${blockWords(job) ? `, blocked: ${blockWords(job)}` : ''}`);
   ctx.log('work handed out:');
   if (job.kind === 'conversion') ctx.log('  the conversion: bring the module into the coding standard');
   for (const c of job.work.corrections ?? []) ctx.log(`  the correction ARCH names, of a test of ${job.module}'s own that already fails: ${c}`);
@@ -58,6 +58,14 @@ function printJob(ctx, cfg, st, pr) {
   if (!job.work.requirements.length && !job.work.flaws.length && !job.notices.length && job.kind !== 'conversion') ctx.log('  none');
   ctx.log('starting instructions:');
   ctx.log(jobText(ctx, cfg, { module: job.module, branch: pr.head.ref, url: pr.html_url }));
+}
+
+/** The modules the owner's `module-first` standing notes name (the store's `standing-notes` record), as the store reads them. */
+function firstNamed(st) {
+  let rec = null;
+  try { rec = st.get('/records', { key: 'standing-notes' }); } catch (e) { if (!(e instanceof Fail) || e.status !== 404) throw e; }
+  const data = rec?.data && typeof rec.data === 'object' && 'data' in rec.data ? rec.data.data : rec?.data;
+  return (Array.isArray(data?.notes) ? data.notes : []).filter((n) => n?.kind === 'module-first').map((n) => n.module);
 }
 
 /** The job's kind from the work the store would hand out now (GET /plan): conversion; told where notices are its only work. */
@@ -138,6 +146,11 @@ export function open(ctx, a) {
   const m = st.get('/module', { name: module });
   if (m.job) fail(`${module} has an open job: pull request ${m.job}`);
   if (m.held) fail(`${module} is held by check session ${m.held}`);
+  // requirements 2, 3, 9: a module frozen until the round ends, or with no work the purpose and scope allow, only on the
+  // owner's word (a module-first note), as the store refuses it
+  if ((m.frozen || !m.work_for) && !firstNamed(st).includes(module)) {
+    fail(m.frozen ? `${module} is frozen until the round ends (requirement 3): it is handed out in the next round` : `${module} has no work the current purpose and scope allow (requirement 2)`);
+  }
   const kind = kindNow(st, module);
   if (correction && kind !== 'conversion') fail(`${module}'s job is ${kind}: a correction is named only in a conversion's work`);
   if (roleOf(ctx) === 'arch') paceFor(ctx, 'charge');
@@ -197,16 +210,14 @@ function noticeNamed(v) {
 
 /**
  * "Nothing to change" (design "Told"; requirement 25): the job's module's notice rows, up to the merge count `upTo` where
- * given, deleted with no test (POST /nothing), naming each at its count. A whole-module notice and one whose check failed
- * cannot be answered so: they are left, and said. Answers the rows named.
+ * given, deleted with no test (POST /nothing), naming each at its count. A whole-module notice and one whose check failed (a
+ * check session's fail, or the job's own failed run that covered it, which the store marks so) cannot be answered so: they
+ * are left, and said. Answers the rows named.
  */
 function nothingToChange(ctx, st, n, job, why, upTo = null) {
   const mine = job.notices.filter((r) => upTo == null || r.count <= upTo);
-  // a row the job's own failed run covered has been tested: it is not answered this way (design "Told": a fail gives the change)
-  const tested = job.run && (job.run.result === 'fail' || job.run.result === 'provider') ? job.run.rows : [];
-  const covered = (r) => tested.some((x) => x.provider === r.provider && x.item === r.item && x.part === r.part && x.count === r.count);
-  const may = mine.filter((r) => !isWholeRow(r) && !r.failed && !covered(r));
-  for (const r of mine.filter((x) => !may.includes(x))) ctx.log(`not answered: ${noticeLine(r)}; ${covered(r) ? `the job's failed run at ${short(job.run.commit)} covered it: make the change and run p4 test` : 'it needs a run (p4 test)'}`);
+  const may = mine.filter((r) => !isWholeRow(r) && !r.failed);
+  for (const r of mine.filter((x) => !may.includes(x))) ctx.log(`not answered: ${noticeLine(r)}; it needs a run (p4 test)`);
   if (!may.length) return [];
   const r = st.post('/nothing', { pr: String(n), rows: may.map(rowKey) });
   ctx.log(`recorded for pull request ${n} that ${may.length} notice(s) need no change (${why})${r.already ? '; they were answered already' : `; ${r.deleted} deleted`}:`);
@@ -394,7 +405,7 @@ export function results(ctx, n) {
     ctx.log(`last run: ${job.run.result === 'provider' ? 'fail, traced to a provider and not counted' : job.run.result} at ${short(job.run.commit)} (${at}), covering ${job.run.rows.length} notice row(s)`);
   }
   const m = st.get('/module', { name: job.module });
-  ctx.log(`${job.module}: ${m.fails} failed run(s) counted${m.question ? ', a design question for ARCH' : ''}; ${job.ready ? 'ready' : 'not ready'}${job.block ? `; blocked: ${job.block.words}${job.block.cause.length ? ` (waits for ${job.block.cause.join(', ')} to merge)` : ''}` : ''}`);
+  ctx.log(`${job.module}: ${m.fails} failed run(s) counted${m.question ? ', a design question for ARCH' : ''}; ${job.ready ? 'ready' : 'not ready'}${job.block ? `; blocked: ${job.block.words}${job.block.cause.length ? ` (waits for ${job.block.cause.join(', ')} to merge)` : ''}` : ''}${job.question ? `; blocked by its module's third failed run: question settle ends it` : ''}`);
   for (const c of job.work.corrections ?? []) ctx.log(`  the correction ARCH named: ${c}`);
   for (const r of job.notices) ctx.log(`  waiting: ${noticeLine(r)}`);
   return 0;
@@ -445,15 +456,17 @@ export function close(ctx, n, a = {}) {
 
 /**
  * failed-runs <pr>: the module's count of failed runs (requirement 7), from the store (GET /module): kept until its job
- * merges or ARCH settles the design question; a run traced to a provider is not counted. At the third the store has recorded
- * the job blocked with the reason and freed its slot (design/04 l.41): the line for ARCH says so.
+ * merges or ARCH settles the design question; a run traced to a provider is not counted. Where the store records the job
+ * blocked by its module's third failed run, its slot freed (design/04 l.41), the line for ARCH says so; a count of three or
+ * more from an earlier job is a design question, said as one.
  */
 export function failedRuns(ctx, n) {
   const st = storeFor(ctx);
   const job = jobRow(st, n) || fail(`the store holds no open job of pull request ${n}`);
   const m = st.get('/module', { name: job.module });
   ctx.log(`${m.fails} failed test run(s) of ${job.module} counted since its last job merged (a run traced to a provider is not counted)${job.run ? `; the job's last run: ${job.run.result} at ${short(job.run.commit)}` : ''}`);
-  if (m.fails >= 3) ctx.log(`for ARCH: ${job.module} has failed three runs; the store records its job blocked${job.block ? ` (${job.block.words})` : ''}, its slot freed: take it as a design question, then question settle ${job.module} ends the block`);
+  if (job.question) ctx.log(`for ARCH: ${job.module} has failed three runs; the store records its job blocked by its module's third failed run, its slot freed${job.block ? ` (it is also blocked: ${job.block.words})` : ''}: take it as a design question, then question settle ${job.module} ends that block`);
+  else if (m.fails >= 3) ctx.log(`for ARCH: ${job.module} has failed ${m.fails} runs counted since its last job merged: a design question; question settle ${job.module} settles it`);
   return 0;
 }
 

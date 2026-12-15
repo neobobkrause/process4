@@ -19,9 +19,12 @@ function merged(files, { branch = 'job/orders/1', base = productFiles() } = {}) 
   return { root, base: baseSha };
 }
 
-test('step 1: a pull request into the main branch, or a draft, runs nothing', () => {
+test('step 1, process/decisions/job-tests.md points 1 and 5 (on main): the tranche\'s own pull request into main, or a draft, runs nothing; any other pull request into main that changes running code needs a run', () => {
   const { root, base } = merged({ 'src/orders/index.mjs': 'x' });
-  assert.equal(decideScope(root, { base, baseRef: 'main', branch: 'work/tranche-end', draft: false }).scope, 'nothing');
+  const own = decideScope(root, { base, baseRef: 'main', branch: 'tranche', draft: false });
+  assert.deepEqual([own.scope, own.why], ['nothing', "the tranche's own pull request into main"]);
+  const other = decideScope(root, { base, baseRef: 'main', branch: 'work/hotfix', draft: false });
+  assert.deepEqual([other.scope, other.modules.map((m) => m.name)], ['whole module', ['orders']]);
   assert.equal(decideScope(root, { base, baseRef: 'tranche', branch: 'job/orders/1', draft: true }).scope, 'nothing');
 });
 

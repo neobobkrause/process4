@@ -158,3 +158,11 @@ test('suitesFor: the check session\'s starting text, filled by the tool, needs t
   assert.deepEqual(suitesFor(['service/src/store/told.mjs']), ['tool-fast', 'notice-proof', 'service']);
   assert.deepEqual(suitesFor(['tool/lib/mergeread.mjs']), ['tool-fast', 'notice-proof']);
 });
+
+test('audit round 2 (the notice proof is asked for by every change to code it runs): the store\'s uses.mjs and schema.mjs, which the proof\'s replay runs, and its lookup over rows (told-lookup.mjs), need the notice proof', () => {
+  for (const p of ['service/src/store/uses.mjs', 'service/src/store/schema.mjs', 'service/src/store/rows.mjs', 'service/src/store/told.mjs']) {
+    assert.deepEqual(suitesFor([p]), ['tool-fast', 'notice-proof', 'service'], p);
+  }
+  assert.deepEqual(suitesFor(['tool/test/told-lookup.mjs']), ['tool-fast', 'notice-proof']);
+  assert.deepEqual(suitesFor(['service/src/store/writes.mjs']), ['tool-fast', 'service'], 'a store file the proof does not run');
+});

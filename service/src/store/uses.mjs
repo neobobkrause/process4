@@ -4,9 +4,9 @@
 // they differ (the sender compares digests of the branch's stored rows, GET /rows with its line). A job that has not pushed
 // has no branch rows; its readers then read the module's current rows (pushed()). Written against one query function q(sql, ...params) -> rows.
 import { refuse } from './schema.mjs';
-import { digest } from './rows.mjs';
+import { digest, unpacked } from './rows.mjs';
 
-const MODULE = /^[a-z0-9][a-z0-9-]{0,99}$/;
+const MODULE = /^[a-z0-9][a-z0-9-]*$/;
 const KINDS = new Set(['use', 'mock', 'outside', 'order-fault', 'copy']);
 export const checkModule = (m) => { if (typeof m !== 'string' || !MODULE.test(m)) refuse(`not a module name: ${JSON.stringify(m)}`); return m; };
 
@@ -154,9 +154,9 @@ export function rowsOf(q, module, line = '', { after = '', limit = 2000 } = {}) 
 
 /**
  * A job's branch interface against the module's current one (preflight): [{ item, part, was, now }], each part that differs
- * (was null: not in the current rows; now null: not on the branch). None where the branch has no interface rows (not pushed).
- * The rows hold only the parts of an item's means that tell (tool/lib/notice/iface.mjs: no code digest, no constant's value),
- * so a change to those alone shows nothing.
+ * and is not a pure addition (ifaceDiffOf). None where the branch has no interface rows (not pushed). The rows hold only the
+ * parts of an item's means that tell (tool/lib/notice/iface.mjs: no code digest, no constant's value), so a change to those
+ * alone shows nothing.
  */
 export function ifaceDiff(q, module, line) {
   const br = q('SELECT item, part, data FROM interface WHERE module = ? AND line = ?', module, line);
@@ -164,15 +164,41 @@ export function ifaceDiff(q, module, line) {
   return ifaceDiffOf(q("SELECT item, part, data FROM interface WHERE module = ? AND line = ''", module), br);
 }
 
-/** The comparison of ifaceDiff, of two lists of interface rows ({ item, part, data }): the current, then the branch's. */
+const parsed = (data) => { try { return unpacked(JSON.parse(data)); } catch { return null; } };
+/** An item's record with its members left out: a kind's or class's members, or a handle kind's methods, each a row of its own (rows.mjs ifaceRows). */
+const withoutMembers = (rec) => {
+  if (!rec || typeof rec !== 'object') return rec;
+  const out = { ...rec };
+  const strip = (f) => (f && typeof f === 'object' && f.k === 'obj' && f.props && typeof f.props === 'object' ? { ...f, props: 'each a row of its own' } : f);
+  if (rec.kind === 'kind') { out.accepts = strip(rec.accepts); out.handsBack = strip(rec.handsBack); }
+  else if (rec.kind === 'class') out.handsBack = strip(rec.handsBack);
+  else if (rec.kind === 'handle kind' && rec.handsBack?.k === 'names') out.handsBack = { k: 'names' };
+  return out;
+};
+
+/**
+ * The comparison of ifaceDiff, of two lists of interface rows ({ item, part, data }): the current, then the branch's. Each
+ * part that differs, but a pure addition (requirement 24: an addition tells no one; the design's push step: the preflight
+ * shows what a merge would change and whom it would tell), which the rows tell apart part by part: an item, or a member
+ * that is optional, the current rows do not hold; and an item's own row that differs only in its members, each a row of
+ * its own (rows.mjs ifaceRows) compared there. A required member, or a handle kind's method, the current rows do not hold
+ * is a change. What remains is a warning: a widening, or the same thing written differently, inside a part's form, which
+ * rows compared as written cannot tell apart from a change that tells.
+ */
 export function ifaceDiffOf(cur, br) {
   const k = (r) => `${r.item}\u0000${r.part}`;
   const b = new Map(br.map((r) => [k(r), r])); const c = new Map(cur.map((r) => [k(r), r]));
+  const held = new Set(cur.map((r) => r.item));
   const out = [];
   for (const key of new Set([...b.keys(), ...c.keys()])) {
     const x = c.get(key); const y = b.get(key);
     if (x && y && (x.data ?? null) === (y.data ?? null)) continue;
     const r = x || y;
+    if (!x && (!held.has(r.item) || (r.part !== '' && y.data != null && parsed(y.data)?.opt))) continue;
+    if (x && y && r.part === '') {
+      const was = parsed(x.data); const now = parsed(y.data);
+      if (was && now && JSON.stringify(withoutMembers(was)) === JSON.stringify(withoutMembers(now))) continue;
+    }
     out.push({ item: r.item, part: r.part, was: x ? x.data : null, now: y ? y.data : null, in_was: !!x, in_now: !!y });
   }
   return out.sort((p, r) => (k(p) < k(r) ? -1 : 1));

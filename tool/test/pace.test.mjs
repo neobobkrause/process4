@@ -10,8 +10,7 @@ import { jobText } from '../lib/build/jobcommon.mjs';
 import { merge } from '../lib/own/pulls.mjs';
 import { BUDGET, JOB_CHARGE, SHARES, STOPPED_SHARES, flexedShare, note, paceState, roleFor, roomAt, setLiveProbe, setPushLeaseProbe, setStopProbe, setWriteLeaseProbe, sharesFor, take, writeLeaseInUse } from '../lib/pace.mjs';
 import { liveFleet } from '../p4.mjs';
-import { mark, readRecords, writeRecord } from '../lib/state.mjs';
-import { Fail, git, makeGh, methodOf } from '../lib/util.mjs';
+import { Fail, makeGh, methodOf } from '../lib/util.mjs';
 import { config, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
 
 const T0 = Date.parse('2026-11-27T10:00:00Z');
@@ -419,7 +418,7 @@ test('the hour\'s total is never above 475: stopped or running, every fleet shap
   const roles = Object.keys(NONJOB);
   let shapes = 0;
   for (const stopped of [false, true]) {
-    // no roster (the PROCESS repository, the GitHub backend, a failed read): the static or borrowed shares, at peak exactly 475
+    // no roster (the PROCESS repository, a failed read): the static or borrowed shares, at peak exactly 475
     assert.equal(total(stopped, NONJOB, null), 475, `stopped ${stopped}, no roster`);
     // every fleet from none to the peak of each role, each live session dividing by the same roster
     const each = (i, counts) => {
@@ -715,7 +714,7 @@ test('write lease: any failure of the probe falls back to the role\'s shares, un
   }
 });
 
-test('write lease: with no probe (the PROCESS repository, a product without a store) every write keeps its role\'s shares', () => {
+test('write lease: with no probe (the PROCESS repository) every write keeps its role\'s shares', () => {
   setWriteLeaseProbe(null);
   assert.equal(writeLeaseInUse(), false);
   const c = clock();

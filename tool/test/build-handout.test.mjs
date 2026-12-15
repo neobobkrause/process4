@@ -2,7 +2,7 @@
 // commands fails at any call: the plan is the store's alone, nothing read from pull requests (design section 7).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { product, startStore } from './build-records-helpers.mjs';
+import { product, startStore, openJob } from './build-records-helpers.mjs';
 import * as H from '../lib/build/handout.mjs';
 
 let s;
@@ -41,8 +41,8 @@ test('R18, R20: merge-queue lists the ready jobs earliest in the order first, ea
   const p = await product(s, { uses: { orders: { uses: [{ provider: 'dates', item: 'd', type: 'call', where: [{ file: 'src/orders/index.mjs', line: 2 }] }] } } });
   await s.post(p.name, '/flaw', { module: 'dates', words: 'a flaw' });
   await s.post(p.name, '/flaw', { module: 'orders', words: 'another' });
-  await s.post(p.name, '/job/open', { pr: '2', module: 'orders', kind: 'ordinary' });
-  await s.post(p.name, '/job/open', { pr: '1', module: 'dates', kind: 'ordinary' });
+  await openJob(s, p.name, { pr: '2', module: 'orders', kind: 'ordinary' });
+  await openJob(s, p.name, { pr: '1', module: 'dates', kind: 'ordinary' });
   await s.post(p.name, '/ready', { pr: '2', ready: true });
   await s.post(p.name, '/ready', { pr: '1', ready: true });
   H.mergeQueueCmd(p.ctx);
@@ -57,13 +57,15 @@ test('R45: brief is one short block from the store', async () => {
   assert.match(p.out[0], /development runs\nt1, round 1; purpose default/);
 });
 
-test('audit 49, R8 ("running plus finished-and-waiting stay within 1.5 times it"): where that cap is what binds, next-job and brief name it', async () => {
+test('audit 49, R8 ("running plus finished-and-waiting stay within 1.5 times it"): where that cap is what binds, next-job and brief name it (⌈1.5 × 1⌉ = 2: round.md point 1)', async () => {
   const p = await product(s, { fill: { slots: 1 } });
   await s.post(p.name, '/flaw', { module: 'orders', words: 'a flaw' });
-  await s.post(p.name, '/job/open', { pr: '1', module: 'dates', kind: 'ordinary' });
+  await openJob(s, p.name, { pr: '1', module: 'dates', kind: 'ordinary' });
   await s.post(p.name, '/ready', { pr: '1', ready: true });
+  await openJob(s, p.name, { pr: '2', module: 'orders', kind: 'ordinary' });
+  await s.post(p.name, '/ready', { pr: '2', ready: true });
   H.nextJobCmd(p.ctx);
-  assert.match(p.out.join('\n'), /no free slot: slots in use 0 of 1; running plus finished-and-waiting 1 of 1 \(1\.5 times the slots\) binds/);
+  assert.match(p.out.join('\n'), /no free slot: slots in use 0 of 1; running plus finished-and-waiting 2 of 2 \(1\.5 times the slots\) binds/);
   H.briefCmd(p.ctx, {});
-  assert.match(p.out.at(-1), /slots: 0 of 1 in use, 0 free; running plus finished-and-waiting 1 of 1 \(1\.5 times the slots\) binds/);
+  assert.match(p.out.at(-1), /slots: 0 of 1 in use, 0 free; running plus finished-and-waiting 2 of 2 \(1\.5 times the slots\) binds/);
 });

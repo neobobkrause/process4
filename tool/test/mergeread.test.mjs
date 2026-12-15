@@ -266,3 +266,22 @@ test('audit 22: the fill that copies the uses rows reads only the interface rows
     assert.deepEqual(two.rows[m], { interface: p.all.rows[m].interface });
   }
 });
+
+test('design part 2 §7 ("one line saying what was and is now"): a declared meaning is told as it was declared, not cut to its first line', () => {
+  const p = product();
+  const c1 = commit(p.root, { 'src/dates/holidays.txt': '1-1\n12-25\n' });
+  const line = 'months counted from 0\nin every answer; counted from 1';
+  const { body } = tells(p, p.c0, c1, { module: 'dates', named: [{ item: 'formatDay', line }] });
+  assert.deepEqual(body.changed[0].items, [{ item: 'formatDay', parts: [{ part: '', text: `meaning changed: ${line}` }] }]);
+});
+
+test('requirement 36 ("GitHub holds none"): the merge\'s reading takes no uses from a uses file left in the product', () => {
+  // a uses file of the earlier form, holding a hand-written copy, left in the product's own folder; no copies file
+  const p = product({
+    'test/report/fixture.json': '{ "day": "2026-01-01" }\n',
+    'process/modules/report.uses.json': { module: 'report', copies: [{ provider: 'dates', item: 'parseDay', file: 'test/report/fixture.json', pointer: '/day' }] },
+  });
+  const rows = readBranch({ repoDir: p.root, head: p.c0, module: 'report' }).uses;
+  assert.deepEqual(rows.filter((r) => r.kind === 'copy'), []);
+  assert.deepEqual(p.all.rows.report.uses.filter((r) => r.kind === 'copy'), []);
+});

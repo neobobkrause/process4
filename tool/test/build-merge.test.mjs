@@ -11,6 +11,8 @@ after(stopStore);
 
 const happened = (w) => w.st.get('/happened');
 const rowsCommit = (w) => w.st.get('/settings').commit;
+// the owner's module-first note, by which a job is opened on a module with no other work (requirement 9)
+const first = (w, module) => w.st.post('/records', { key: 'standing-notes', data: { data: { notes: [{ kind: 'module-first', module }] }, words: '' } });
 const tipOf = (w, b = 'tranche') => git(['ls-remote', '--heads', 'origin', `refs/heads/${b}`], { cwd: w.root }).split(/\s/)[0];
 
 test('33, 35 (audit: merges recorded oldest first): a merge made outside the tool and one whose recording failed are recorded in their place, each from its own commit, before this one', async () => {
@@ -143,23 +145,49 @@ test('build text 5, section 3: a held-merge standing note holds that pull reques
   assert.ok(w.gh.getPR(w.ctx.slug, pr.number).merged_at);
 });
 
-test('the owner\'s decision of 11 December 2026 (job-commands.md): where GitHub refuses as the required run is in progress, merge asks again every 30 s, up to ten minutes, reading no check run', async () => {
+test('the owner\'s decision of 11 December 2026 (job-commands.md: merge "waits for it to end (up to ten minutes, saying so) and asks once more"): the wait reads the pull request\'s mergeable_state every 30 s, no check run', async () => {
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
   const pr = openPR(w, { head: 'job/report.2' });
+  first(w, 'report');
   w.st.post('/job/open', { pr: pr.number, module: 'report', kind: 'ordinary' });
   const real = w.gh.mergePR;
   let asks = 0;
-  w.gh.mergePR = (...args) => { asks += 1; return asks < 3 ? { merged: false, message: 'Required status check "module-tests" is in progress.' } : real(...args); };
+  w.gh.mergePR = (...args) => { asks += 1; return asks === 1 ? { merged: false, message: 'Required status check "module-tests" is in progress.' } : real(...args); };
+  // GitHub gives the pull request as blocked while the run goes on, and clean once it has passed: at the third reading
+  const plain = w.gh.getPR;
+  let reads = 0;
+  w.gh.getPR = (slug, n) => { const p = plain(slug, n); if (n === pr.number && asks === 1 && !p.merged_at) { reads += 1; p.mergeable_state = reads < 3 ? 'blocked' : 'clean'; } return p; };
   w.gh.checkRuns = () => { throw new Error('no check run is read'); };
   w.gh.runsForHead = () => { throw new Error('no run is read'); };
   let waited = 0;
-  w.ctx.wait = (ms) => { waited += ms; };
+  const wait = w.ctx.wait;
+  w.ctx.wait = (ms) => { waited += ms; wait(ms); };
   assert.equal(merge(w.ctx, pr.number), 0);
-  assert.equal(asks, 3);
-  assert.ok(waited >= 60000);
-  assert.match(w.said(), /is in progress: asking again every 30 s, up to ten minutes/);
+  assert.equal(asks, 2);
+  assert.equal(waited, 90000);
+  assert.match(w.said(), /is in progress: waiting for it to end, reading the pull request every 30 s, up to ten minutes/);
+  assert.match(w.said(), /GitHub gives pull request \d+ as clean \(its mergeable_state\): asking once more/);
   assert.ok(w.gh.getPR(w.ctx.slug, pr.number).merged_at);
+});
+
+test('the owner\'s decision of 11 December 2026 ("up to ten minutes, saying so"): a pull request GitHub still gives as blocked after ten minutes is not merged, and merge fails saying so', async () => {
+  const w = await world();
+  branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
+  const pr = openPR(w, { head: 'job/report.2' });
+  first(w, 'report');
+  w.st.post('/job/open', { pr: pr.number, module: 'report', kind: 'ordinary' });
+  let asks = 0;
+  w.gh.mergePR = () => { asks += 1; return { merged: false, message: 'Required status check "module-tests" is in progress.' }; };
+  pr.mergeable_state = 'blocked';
+  let waited = 0;
+  const wait = w.ctx.wait;
+  w.ctx.wait = (ms) => { waited += ms; wait(ms); };
+  const count = w.st.get('/settings').merges;
+  assert.throws(() => merge(w.ctx, pr.number), /pull request \d+ not merged: after ten minutes GitHub still gives it as blocked \(its mergeable_state\): the required run on [0-9a-f]{10} has not passed/);
+  assert.equal(asks, 1);
+  assert.equal(waited, 600000);
+  assert.equal(w.st.get('/settings').merges, count);
 });
 
 test('design/02 l.35 ("When the other module merges, the job is made ready again"): merge names the job whose block ended, for ARCH to message', async () => {
@@ -185,3 +213,19 @@ test('audit 94, design part 2 §7 ("ARCH ... names ... what it was and is now"):
   // orders, which reads dates' files by path, hears only that its files changed
   assert.deepEqual(w.st.get('/module', { name: 'orders' }).notices.map((n) => [n.provider, n.item, n.part]), [['dates', '', 'files']]);
 });
+
+test('audit round 2 ("nothing is lost silently"): merge --meaning fails before merging where the item is not an item of a module the merge changes, and where the pull request\'s merge is recorded already', async () => {
+  const w = await world();
+  // ARCH's own pull request changes dates alone: again is report's item, nope no module's
+  branchWith(w.root, 'arch/day-first', { 'src/dates/index.mjs': DATES().replace('${d.year}-${d.month}-${d.day}', '${d.day}-${d.month}-${d.year}') });
+  const pr = openPR(w, { head: 'arch/day-first' });
+  for (const item of ['again', 'nope']) {
+    assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: item }), new RegExp(`pull request ${pr.number} not merged: ${item} is not an item of a module this merge changes \\(dates\\)`));
+  }
+  assert.equal(w.gh.getPR(w.ctx.slug, pr.number).merged_at ?? null, null);
+  // merged and recorded without a meaning: a meaning named now is refused, not told to no one
+  assert.equal(merge(w.ctx, pr.number), 0);
+  assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), /merge is recorded already/);
+  assert.deepEqual(w.st.get('/module', { name: 'report' }).notices, []);
+});
+

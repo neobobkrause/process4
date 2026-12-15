@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { failure, product, startStore } from './build-records-helpers.mjs';
-import { stateRead, stateWrite } from '../lib/build/records.mjs';
+import { failure, product, startStore, openJob } from './build-records-helpers.mjs';
+import { endModuleFirst, stateRead, stateWrite } from '../lib/build/records.mjs';
+import { storeFor } from '../lib/store.mjs';
 
 let s;
 before(async () => { s = await startStore(); });
@@ -79,23 +80,20 @@ test('build text 5: state write round sets the round row and, with a scope, the 
   assert.deepEqual((await s.get(p.name, '/module', { name: 'orders' })).requirements, ['R2'], 'no scope: every unmet requirement');
 });
 
-test('build text 5, section 3: a module-first note carries the count of merges it was written at, and ends when the module\'s own job merges after it', async () => {
-  const { pushShared } = await import('./build-records-helpers.mjs');
+test('build text 5, section 3 ("That module\'s job merging"), audit round 2 (no merge count is stamped into the note): state write keeps a module-first note as written; the merge\'s write of the standing notes (endModuleFirst) takes out that module\'s notes in the same command, from the record as read', async () => {
   const p = await product(s);
   const note = { kind: 'module-first', module: 'orders', written: '2026-12-15T10:00Z' };
-  stateWrite(p.ctx, 'standing-notes', { from: file({ notes: [note] }) });
-  const kept = (await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes;
-  assert.deepEqual(kept, [{ ...note, count: 0 }], 'stamped with the store\'s count of merges');
-  // another module's merge does not end it; orders' own job's merge does
-  stateRead(p.ctx, ['standing-notes'], {});
-  stateWrite(p.ctx, 'standing-notes', { from: file({ notes: kept }) });
-  assert.equal((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes.length, 1);
-  await s.post(p.name, '/job/open', { pr: '9', module: 'orders', kind: 'ordinary' });
-  const sha = pushShared(p.root, { 'src/orders/index.mjs': 'export const o = 2;\n' }, 'Merge pull request #9 from o/job/orders.1');
-  await s.post(p.name, '/merge', { commit: sha, compared: p.tip, pr: '9', changed: [], rows: [], modules: { put: [], gone: [] }, requirements: [] });
-  stateRead(p.ctx, ['standing-notes'], {});
-  stateWrite(p.ctx, 'standing-notes', { from: file({ notes: kept }) });
-  assert.deepEqual((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes, [], 'ended by the merge, left out');
+  const other = { kind: 'module-first', module: 'dates', written: '2026-12-15T10:05Z' };
+  stateWrite(p.ctx, 'standing-notes', { from: file({ notes: [note, other] }) });
+  assert.deepEqual((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes, [note, other], 'kept as written: no count');
+  assert.deepEqual((await s.get(p.name, '/plan')).waiting, [], 'nothing waits: the notes rank only modules with work');
+  p.out.length = 0;
+  assert.equal(endModuleFirst(p.ctx, storeFor(p.ctx), 'orders'), 1);
+  assert.match(p.out.join('\n'), /the owner's module-first note for orders has ended with its job's merge/);
+  assert.deepEqual((await s.get(p.name, '/records', { key: 'standing-notes' })).data.data.notes, [other]);
+  assert.equal(endModuleFirst(p.ctx, storeFor(p.ctx), 'orders'), 0, 'a module with no note: nothing is written');
+  // the coordinator's copy read before the merge's write is refused, as any write from a copy that moved on
+  assert.match(failure(() => stateWrite(p.ctx, 'standing-notes', { from: file({ notes: [note, other] }) })), /the record changed since you read it/);
 });
 
 test('build text 5, section 3: a full-external-walk note ends when the store\'s round holds an external walk\'s record that is full and has its outcome; state write round keeps each walk\'s record whole', async () => {

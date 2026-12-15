@@ -60,8 +60,8 @@ function rolesHtml(roles) {
   }).join('\n        ');
 }
 
-// The build-plan progress line (null when not measurable): for a conversion purpose, how many of the charter's modules are
-// converted, with the remainder broken down. It answers "how many of the plan's jobs are done" — the readout the owner asked
+// The build-plan progress line (null when not measurable): for a conversion purpose, how many of the purpose's modules (all in
+// order, or the first n) are converted, with the remainder broken down. It answers "how many of the plan's jobs are done" — the readout the owner asked
 // for (his 3 Dec "Decision: 1, A"). A meter makes the share legible; the breakdown parts are shown only when non-zero.
 function planProgressHtml(pp) {
   if (!pp || !pp.total) return '';
@@ -75,7 +75,7 @@ function planProgressHtml(pp) {
         <div class="meter"><i style="width:${pct}%"></i></div>`;
 }
 
-// The monitor focus box (This tranche & round): the current purpose, or the charter as a fallback, or a calm empty state.
+// The monitor focus box (This tranche & round): the current purpose, or the default purpose, or a calm empty state.
 function focusBoxHtml(d) {
   const cur = d.plan?.current || null;
   const prog = planProgressHtml(d.plan_progress);
@@ -90,12 +90,12 @@ function focusBoxHtml(d) {
   if (d.focus) {
     return `<div class="focus">
         <div class="kind"><span class="pill">Purpose</span> ${esc(d.focus.words || d.focus.kind)}</div>
-        <div class="fline"><span class="fl">Focus</span> charter kind: ${esc(d.focus.kind)}${d.focus.n != null ? ` (n=${esc(d.focus.n)})` : ''}</div>
+        <div class="fline"><span class="fl">Focus</span> purpose kind: ${esc(d.focus.kind)}${d.focus.n != null ? ` (n=${esc(d.focus.n)})` : ''}</div>
         ${prog}
       </div>`;
   }
   return `<div class="focus"><div class="kind"><span class="pill">Purpose</span> No purpose set</div>
-        <div class="fline">No build plan or charter is recorded, so the default purpose stands: unmet requirements, flaws and notices. Set one at the coordinator to aim the work otherwise.</div></div>`;
+        <div class="fline">No purposes are recorded, so the default purpose stands: unmet requirements, flaws and notices. Set one at the coordinator to aim the work otherwise.</div></div>`;
 }
 
 // A row in the Open-jobs drill-down: module, pull request, a status word and a short detail. Built from the merge-queue view.

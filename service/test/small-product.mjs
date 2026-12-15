@@ -40,3 +40,23 @@ export async function settleAll(s, product, session = 'settler') {
   }
   throw new Error('settleAll did not end');
 }
+
+/**
+ * POST /job/open as the owner's word allows it on any module: a job on a module frozen until the round ends, or with no work
+ * the purpose allows, opens only where a `module-first` standing note names it (requirements 2, 3, 9). For the tests that
+ * open a job only to exercise what follows: the note naming the module is written for the opening, and the record is put back
+ * as it was after it.
+ */
+export async function openJob(s, product, body) {
+  let had = null;
+  try { had = await s.get(product, '/records', { key: 'standing-notes' }); } catch (e) { if (e.status !== 404) throw e; }
+  const data = had?.data?.data ?? { notes: [] };
+  const notes = Array.isArray(data.notes) ? data.notes : [];
+  await s.post(product, '/records', { key: 'standing-notes', data: { data: { ...data, notes: [...notes, { kind: 'module-first', module: body?.module, words: 'the test opens it' }] }, words: had?.data?.words ?? '' } });
+  try {
+    return await s.post(product, '/job/open', body);
+  } finally {
+    if (had) await s.post(product, '/records', { key: 'standing-notes', data: had.data });
+    else await s.post(product, '/records/delete', { key: 'standing-notes' });
+  }
+}

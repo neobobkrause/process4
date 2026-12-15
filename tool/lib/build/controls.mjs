@@ -181,12 +181,12 @@ export function flawAsideCmd(ctx, id) {
 
 /**
  * question settle <module>: ARCH settles the module's design question; its count of failed runs is none (requirement 7), and
- * the block the store recorded on its job at the third failed run ends.
+ * the block the store recorded on its job at the third failed run ends (a block on a provider stays).
  */
 export function questionSettleCmd(ctx, module) {
   if (typeof module !== 'string' || !module) fail('say question settle <module>');
   const got = storeFor(ctx).post('/question/settle', { module });
-  ctx.log(got.already ? `${module} has no failed runs counted` : `${module}'s design question is settled: its failed runs count none${got.unblocked ? `; the block on its job (pull request ${got.unblocked}) ends: message it` : ''}`);
+  ctx.log(got.already ? `${module} has no failed runs counted` : `${module}'s design question is settled: its failed runs count none${got.unblocked ? `; the block of its third failed run on its job (pull request ${got.unblocked}) ends (a block on a provider stays): message it` : ''}`);
   return 0;
 }
 
@@ -271,7 +271,7 @@ export function slotsCmd(ctx) {
 
 // ---- the write pool and the pacer's leases (requirement 38) ----
 
-/** pool [--json]: the product's write pool as the store counts it (GET /write-pool). */
+/** pool [--json]: the product's write pool as the store counts it (GET /write-pool): used, by whom (the hour by role), what remains (process/decisions/write-budget.md). */
 export function poolCmd(ctx, a = {}) {
   const p = storeFor(ctx).get('/write-pool');
   if (a.json === true || a.json === 'on') { ctx.log(JSON.stringify(p, null, 2)); return 0; }
@@ -279,6 +279,8 @@ export function poolCmd(ctx, a = {}) {
   ctx.log(`the product's write pool (GitHub's content writes at 95%, less PROCESS's share: ${h.cap} an hour and ${m.cap} a minute)`);
   ctx.log(`the hour: ${h.used} used, ${h.left} left${p.reserve ? ` (${h.left_to_others} to roles other than ARCH, whose reserve is ${p.reserve})` : ''}`);
   ctx.log(`the minute: ${m.used} used, ${m.left} left`);
+  const by = Object.entries(p.by_role || {}).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
+  ctx.log(`the hour by role: ${by}`);
   return 0;
 }
 

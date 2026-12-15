@@ -5,6 +5,7 @@
 // and whenever nothing is running: these commands only answer; ARCH acts (opens the job, starts the check session).
 import { storeFor } from '../store.mjs';
 import { slotsLine } from './views.mjs';
+import { blockWords } from './jobcommon.mjs';
 
 const workLine = (w) => [
   w.work.conversion ? 'conversion: bring the module into the coding standard' : null,
@@ -102,7 +103,7 @@ export function briefCmd(ctx, a = {}) {
     slotsLine(st.get('/slots')),
     `next: ${d.next.join(', ') || 'none'}; to check: ${d.check.join(', ') || 'none'}`,
     `jobs: ${d.jobs.open} open, ${d.jobs.ready} ready, ${d.jobs.blocked} blocked, ${d.jobs.merged} merged this round`,
-    ...d.jobs.list.map((j) => `  ${j.pr} ${j.module} ${j.kind}${j.ready ? ' ready' : ''}${j.block ? ` blocked: ${j.block.words}` : ''}${j.run ? ` last run ${j.run.result}` : ''}`),
+    ...d.jobs.list.map((j) => `  ${j.pr} ${j.module} ${j.kind}${j.ready ? ' ready' : ''}${blockWords(j) ? ` blocked: ${blockWords(j)}` : ''}${j.run ? ` last run ${j.run.result}` : ''}`),
     `owed: ${o.message.length} to message, ${o.merge.length} to merge, ${o.questions.length} design question(s), ${o.reports.length} report(s)`,
   ];
   // over the cap, the open jobs' lines go first, from the last, then the text is cut and marked

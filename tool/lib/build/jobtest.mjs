@@ -152,8 +152,8 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
     const out = st.post('/run', { pr: String(n), commit: head, pass: ok, rows: rows.map(rowKey), ...(result === 'none' ? { none: true } : {}) });
     ctx.log(`run recorded in the store: ${result} at ${short(head)}${ok ? `, covering ${rows.length} notice row(s)${out.deleted != null ? ` (${out.deleted} deleted)` : ''}` : ''}`);
     if (!ok && provider) { st.post('/run/provider', { pr: String(n), commit: head }); ctx.log(`the fail is recorded as ${provider.module}'s change (${provider.why}), and not counted`); }
-    // design/04 l.41: at the module's third failed run the store records the job blocked with the reason, its slot freed
-    if (!ok && out.blocked && !provider) ctx.log(`${module} has failed ${out.fails} runs: the store records this job blocked (${out.blocked}), its slot freed; ARCH takes it as a design question, and question settle ends the block`);
+    // design/04 l.41: at the module's third failed run the store records the job blocked as a design question, its slot freed
+    if (!ok && !provider && out.question) ctx.log(`${module} has failed ${out.fails} runs: the store records this job blocked by its module's third failed run, its slot freed; ARCH takes it as a design question, and question settle ends that block (a block on a provider, or its end, does not)`);
   }
   if (ok && provider) ctx.log('the tests passed, so --provider marks nothing');
   writeVerdict(ctx, n, { commit: head, result });
@@ -186,9 +186,7 @@ export function relatedCmd(ctx, n) {
   // the job's branch rows where it has pushed, else its module's current rows, as the store's readers take them
   const own = st.get('/rows', { module, line: String(n) });
   const line = own.uses.length || own.interface.length ? String(n) : '';
-  const scope = onMerged(ctx, { baseRef: pr.base.ref, branch: pr.head.ref, head: pr.head.sha }, (dir, { base, merged }) => (dir
-    ? relatedScope(ctx, st, { module, rows: job.notices, line, at: merged, base })
-    : wholeOf(ctx, pr.head.sha, module, 'the pull request is into the main branch')));
+  const scope = onMerged(ctx, { baseRef: pr.base.ref, branch: pr.head.ref, head: pr.head.sha }, (_, { base, merged }) => relatedScope(ctx, st, { module, rows: job.notices, line, at: merged, base }));
   ctx.log(`related tests of ${module} for pull request ${n}: ${scope.scope}, because ${scope.why}`);
   const m = scope.modules[0];
   for (const f of m?.related ?? (m?.files ?? []).map((file) => ({ file, reasons: [] }))) ctx.log(`  ${f.file}${f.reasons.length ? `: ${f.reasons.join('; ')}` : ''}`);

@@ -59,7 +59,7 @@ export function fakeGitHub(over = {}) {
     lastPRForBranch: (slug, b) => s.prs.filter((p) => p.head.ref === b).slice(-1)[0] || null,
     closedPRs: (slug, base) => s.prs.filter((p) => p.state === 'closed' && (!base || p.base.ref === base)),
     createPR: (slug, { head, base, title, draft }) => {
-      const pr = { number: s.next++, state: 'open', draft, title, html_url: `https://gh/pr/${s.next - 1}`, head: { ref: head, sha: 'h'.repeat(40) }, base: { ref: base } };
+      const pr = { number: s.next++, state: 'open', draft, title, html_url: `https://gh/pr/${s.next - 1}`, head: { ref: head, sha: 'h'.repeat(40) }, base: { ref: base }, mergeable_state: 'clean' };
       s.prs.push(pr);
       return pr;
     },
@@ -112,7 +112,7 @@ export function ctxFor(root, gh, over = {}) {
       nowMs: () => t,
       paceFile: join(mkdtempSync(join(tmpdir(), 'p4-pace-')), 'pace.json'),
       kindsFile: join(mkdtempSync(join(tmpdir(), 'p4-kinds-')), 'kinds.json'),
-      readsFile: join(mkdtempSync(join(tmpdir(), 'p4-reads-')), 'reads.json'), // each test's own "machine" (recordstore.mjs READS_FILE)
+      readsFile: join(mkdtempSync(join(tmpdir(), 'p4-reads-')), 'reads.json'), // each test's own "machine" (build/records.mjs READS_FILE)
       ...over,
     },
   };

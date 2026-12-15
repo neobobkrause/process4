@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startStore } from '../lib/store-local.mjs';
-import { fillSmall, usesOf, ifaceOf, IFACE_A } from './small-product.mjs';
+import { fillSmall, usesOf, ifaceOf, IFACE_A, openJob } from './small-product.mjs';
 
 let s;
 before(async () => { s = await startStore(); });
@@ -46,9 +46,9 @@ test('design step: refused where "compared against" is not the commit the rows d
 test('design step parts 2-5 and R23/R24: told by the part used; rows replaced; branch rows, job row and handed flaws dealt with; answer names the open jobs told and those whose requirements changed', async () => {
   const p = await fresh();
   const { id } = await s.post(p, '/flaw', { module: 'a', words: 'quote rounds wrong' });
-  await s.post(p, '/job/open', { pr: '10', module: 'a', kind: 'ordinary', session: 'sa' });
-  await s.post(p, '/job/open', { pr: '11', module: 'b', kind: 'ordinary', session: 'sb' });
-  await s.post(p, '/job/open', { pr: '12', module: 'c', kind: 'ordinary', session: 'sc' });
+  await openJob(s, p, { pr: '10', module: 'a', kind: 'ordinary', session: 'sa' });
+  await openJob(s, p, { pr: '11', module: 'b', kind: 'ordinary', session: 'sb' });
+  await openJob(s, p, { pr: '12', module: 'c', kind: 'ordinary', session: 'sc' });
   const branchA = ifaceOf('a', { ...IFACE_A, quote: { kind: 'function', accepts: { k: 'num' }, handsBack: { k: 'num' } } });
   await s.post(p, '/push', { pr: '10', commit: 'c0', uses: { put: [] }, interface: { put: branchA } });
   await s.post(p, '/run', { pr: '10', commit: 'h1', pass: false, rows: [] });
@@ -106,7 +106,7 @@ test('design step 2: a module whose own files another merge changed gets a whole
 
 test('design section 8: a whole-module notice told again is replaced at the new count, so a pass on older code does not delete it', async () => {
   const p = await fresh();
-  await s.post(p, '/job/open', { pr: '20', module: 'b', kind: 'ordinary' });
+  await openJob(s, p, { pr: '20', module: 'b', kind: 'ordinary' });
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [{ module: 'b', files: true, items: [] }] });
   const whole = (await notices(p, 'b'))[0];
   assert.deepEqual([whole.provider, whole.count], ['', 1]);
@@ -123,14 +123,14 @@ test('design section 8: a whole-module notice told again is replaced at the new 
 
 test('design step 2: a merge of a module\'s own job writes it no whole-module notice', async () => {
   const p = await fresh();
-  await s.post(p, '/job/open', { pr: '30', module: 'b', kind: 'ordinary' });
+  await openJob(s, p, { pr: '30', module: 'b', kind: 'ordinary' });
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '30', changed: [{ module: 'b', files: true, items: [] }] });
   assert.deepEqual(await notices(p, 'b'), []);
 });
 
 test('R22, R24, his decision of 14 Dec: a conversion\'s merge, a drop and a merge under a purpose that sends no notices write no notice rows', async () => {
   const p = await fresh();
-  await s.post(p, '/job/open', { pr: '40', module: 'a', kind: 'conversion' });
+  await openJob(s, p, { pr: '40', module: 'a', kind: 'conversion' });
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '40', changed: [QUOTE(), { module: 'c', files: true, items: [] }] });
   for (const m of ['b', 'c', 'd']) assert.deepEqual(await notices(p, m), [], `conversion: ${m}`);
   const q = await fresh({ purposes: [{ name: 'fixes', kind: 'fixes', notices: false }, { name: 'ordinary', kind: 'ordinary', notices: true }], current: 0 });
@@ -144,14 +144,14 @@ test('R22, R24, his decision of 14 Dec: a conversion\'s merge, a drop and a merg
 test('design "A drop", R22: it unconverts the tranche\'s conversions, reopens the flaws it fixed, closes its jobs, deletes its notices and merge rows, its own among them', async () => {
   const p = await fresh();
   const { id } = await s.post(p, '/flaw', { module: 'b', words: 'b is slow' });
-  await s.post(p, '/job/open', { pr: '50', module: 'a', kind: 'conversion' });
+  await openJob(s, p, { pr: '50', module: 'a', kind: 'conversion' });
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '50', changed: [] });
-  await s.post(p, '/job/open', { pr: '51', module: 'b', kind: 'ordinary' });
+  await openJob(s, p, { pr: '51', module: 'b', kind: 'ordinary' });
   await s.post(p, '/merge', { commit: 'm2', compared: 'm1', pr: '51', changed: [] });
   assert.deepEqual((await s.get(p, '/module', { name: 'b' })).flaws, []);
   assert.deepEqual((await s.get(p, '/happened')).flaws.map((x) => [x.id, x.state, x.fixed_by]), [[id, 'fixed', 'm2']], 'R22: the report reads which merge fixed it');
   await s.post(p, '/merge', { commit: 'm3', compared: 'm2', kind: 'other', changed: [QUOTE()] });
-  await s.post(p, '/job/open', { pr: '52', module: 'c', kind: 'ordinary' });
+  await openJob(s, p, { pr: '52', module: 'c', kind: 'ordinary' });
   await s.post(p, '/push', { pr: '52', commit: 'm3', uses: { put: usesOf('c') } });
   assert.ok((await s.get(p, '/rows', { module: 'c', line: '52' })).uses.length);
   const out = await s.post(p, '/merge', { commit: 'd1', compared: 'm3', kind: 'drop', changed: [] });
@@ -172,7 +172,7 @@ test('design "Tranche end, merged", R22/R46: the merge rows and the flaws fixed 
   const f2 = await s.post(p, '/flaw', { module: 'c', words: 'set aside' });
   const f3 = await s.post(p, '/flaw', { module: 'd', words: 'still open' });
   await s.post(p, '/flaw/aside', { id: f2.id });
-  await s.post(p, '/job/open', { pr: '60', module: 'b', kind: 'ordinary' });
+  await openJob(s, p, { pr: '60', module: 'b', kind: 'ordinary' });
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '60', changed: [] });
   await s.post(p, '/merge', { commit: 'main1', compared: 'm1', kind: 'tranche', changed: [QUOTE('an urgent fix on main')] });
   assert.deepEqual((await s.get(p, '/happened')).merges, []);
@@ -234,7 +234,7 @@ test('section 2 "requirements": a merge whose file marks a requirement met (or n
 test('design/02 line 43, design "A drop": the drop closes the tranche\'s jobs without handing their flaws back (no count raised)', async () => {
   const p = await fresh();
   const f = await s.post(p, '/flaw', { module: 'c', words: 'c flaw' });
-  await s.post(p, '/job/open', { pr: '70', module: 'c', kind: 'ordinary' });
+  await openJob(s, p, { pr: '70', module: 'c', kind: 'ordinary' });
   await s.post(p, '/merge', { commit: 'd1', compared: 'c0', kind: 'drop', changed: [] });
   assert.deepEqual((await s.get(p, '/module', { name: 'c' })).flaws, [{ id: f.id, words: 'c flaw', handed: 0 }]);
 });
@@ -252,9 +252,9 @@ test('R8: walk sessions count in the slots the plan hands out by', async () => {
 test('decision A of 27 Nov 2026 (who-is-told.md point 6): before its conversion merges, a module is told of nothing, by any point: no part row, no whole-module row, not by its conversion job\'s branch rows, not in preflight', async () => {
   const unconverted = ['a', 'b', 'c', 'd'].map((name, place) => ({ name, place, converted: name !== 'b' && name !== 'c' }));
   const p = await fresh({ modules: unconverted });
-  await s.post(p, '/job/open', { pr: '80', module: 'c', kind: 'conversion' });
+  await openJob(s, p, { pr: '80', module: 'c', kind: 'conversion' });
   await s.post(p, '/push', { pr: '80', commit: 'c0', uses: { put: usesOf('c', { uses: [{ provider: 'a', item: 'quote', type: 'call', where: ['c:1'] }] }) } });
-  await s.post(p, '/job/open', { pr: '81', module: 'a', kind: 'ordinary' });
+  await openJob(s, p, { pr: '81', module: 'a', kind: 'ordinary' });
   await s.post(p, '/push', { pr: '81', commit: 'c0', interface: { put: ifaceOf('a', { ...IFACE_A, quote: { kind: 'function', accepts: { k: 'num' } } }) } });
   assert.deepEqual((await s.get(p, '/preflight', { pr: '81' })).told.map((t) => t.module), ['d']);
   const out = await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE('x', true), { module: 'b', files: true, items: [] }] });

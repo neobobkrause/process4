@@ -6,9 +6,9 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fetchLine } from '../config.mjs';
+import { fetchLine, loadConfig } from '../config.mjs';
 import { readBranch } from '../mergeread.mjs';
-import { JOB, decideScope } from '../scope.mjs';
+import { JOB, TRANCHE_INTO_MAIN, decideScope } from '../scope.mjs';
 import { BOT, pushPace } from '../branch.mjs';
 import { Fail, fail, git } from '../util.mjs';
 import { digest } from '../../../service/src/store/rows.mjs';
@@ -141,11 +141,10 @@ export const describedCommit = (e) => (e instanceof Fail && e.status === 409 && 
 // ---- the scope of a pull request's tests (scope.mjs decideScope, on GitHub's merge of the head into its base) ----
 
 /**
- * Runs `fn(dir, { base, merged })` on the merged result of `head` into the base branch's newest commit, checked out in a
- * worktree removed after. A pull request into main has no merged result: `fn` gets null.
+ * Runs `fn(dir, { base, merged })` on the merged result of `head` into the base branch's newest commit (main's too), checked
+ * out in a worktree removed after.
  */
 export function onMerged(ctx, { baseRef, branch, head }, fn) {
-  if (baseRef === 'main') return fn(null, { base: null, merged: null });
   const cwd = ctx.root;
   const baseTip = tipOf(ctx, baseRef);
   if (!has(ctx, head)) git(['fetch', '-q', 'origin', `refs/heads/${branch}`], { cwd });
@@ -166,16 +165,15 @@ export function onMerged(ctx, { baseRef, branch, head }, fn) {
 }
 
 /**
- * Today's scope of a pull request's own change, as the required run decided it (scope.mjs decideScope): 'nothing' (into
- * main, no changed file under a module, comments or layout alone, a drop whose files are all main's, the trial's
- * mechanical-edit setting), else 'whole module' of each module touched (a job's: its own). The related tests of notices are
- * chosen by the caller (takein.mjs).
+ * Today's scope of a pull request's own change, as the required run decided it (scope.mjs decideScope): 'nothing' (the
+ * tranche's own pull request into main, no changed file under a module, comments or layout alone, a drop whose files are all
+ * main's, the trial's mechanical-edit setting), else 'whole module' of each module touched (a job's: its own). Any other pull
+ * request into main is judged as any other (process/decisions/job-tests.md points 1 and 5, on main). The related tests of
+ * notices are chosen by the caller (takein.mjs).
  */
 export function ownScope(ctx, { baseRef, branch, head }) {
-  return onMerged(ctx, { baseRef, branch, head }, (dir, { base }) => {
-    if (!dir) return { scope: 'nothing', why: 'the pull request is into the main branch', modules: [] };
-    return { ...decideScope(dir, { base, baseRef, branch, draft: false }), base };
-  });
+  if (baseRef === 'main' && branch && branch === loadConfig(ctx.root)?.tranche_branch) return { scope: 'nothing', why: TRANCHE_INTO_MAIN, modules: [] };
+  return onMerged(ctx, { baseRef, branch, head }, (dir, { base }) => ({ ...decideScope(dir, { base, baseRef, branch, draft: false }), base }));
 }
 
 // ---- the job's text ----
@@ -195,6 +193,9 @@ export function noticeLine(r) {
   return `notice of ${what}, at merge ${r.count}${r.what ? `: ${r.what}` : ''}${r.failed ? ' (its check failed)' : ''}${r.holder ? ` (held by check session ${r.holder})` : ''}`;
 }
 export const isWholeRow = (r) => r.provider === '' && r.item === '' && r.part === '';
+/** The words of a job's block as the store holds it: its block on a provider, and its module's third failed run; null where neither. */
+export const THIRD_FAIL_WORDS = "its module's third failed run: a design question for ARCH; question settle ends it";
+export const blockWords = (j) => [j?.block?.words, j?.question ? THIRD_FAIL_WORDS : null].filter(Boolean).join('; ') || null;
 export const rowKey = ({ provider, item, part, count }) => ({ provider, item, part, count });
 
 /**

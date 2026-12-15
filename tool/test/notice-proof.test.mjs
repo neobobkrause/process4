@@ -28,9 +28,11 @@ test('every recorded change has an expected answer, and every expected answer a 
 });
 
 // The preflight's comparison of the provider's interface rows (rows.mjs ifaceRows, compared as the store compares them,
-// service/src/store/uses.mjs ifaceDiffOf), on every change: it never misses an item the code's means find changed; it finds
-// more only where the rows, compared as written, differ and the merge's comparison finds no change that tells (an addition,
-// the same thing written differently, a description), which rows alone cannot judge: a warning.
+// service/src/store/uses.mjs ifaceDiffOf), on every change: it never misses an item the code's means find changed; it shows
+// no pure addition (an item or an optional member the current rows do not hold, an item's row that differs only in its
+// members); it finds more only where a part's form, compared as written, differs and the merge's comparison finds no change
+// that tells (a widening or an addition inside the form, the same thing written differently, a description), which rows
+// compared part by part cannot tell apart: a warning.
 const extra = {};
 const missed = [];
 let ms = 0;
@@ -61,13 +63,13 @@ test('23 (audit 23): the preflight\'s comparison, the store\'s own, misses no ch
   t.diagnostic(`who is told, from the changed parts and the rows: ${(ms / 150).toFixed(2)} ms on average over 150 changes`);
   assert.deepEqual(missed, []);
   assert.deepEqual(extra, {
-    'planned/P07-accept-optional': 4,
+    'planned/P07-accept-optional': 3,
     'planned/P10-answer-gains-field': 7,
     'planned/P11-list-gains-name': 1,
     'planned/P13-kind-renamed': 4,
     'planned/P22a-first-job-comments-step': 3,
-    'planned/P25-two-changes-one-commit': 2,
-    'adversarial/A12-caught-error-makes-user-unfollowed': 4,
+    'planned/P25-two-changes-one-commit': 1,
+    'adversarial/A12-caught-error-makes-user-unfollowed': 3,
     'adversarial-independent/X01-optional-param-callback': 1,
     'adversarial-independent/X05-stale-write': 2,
     'adversarial-independent/X07-list-gains-name-lookup-table': 1,

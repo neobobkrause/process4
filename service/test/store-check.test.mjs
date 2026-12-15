@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startStore } from '../lib/store-local.mjs';
-import { fillSmall } from './small-product.mjs';
+import { fillSmall, openJob } from './small-product.mjs';
 
 let s;
 before(async () => { s = await startStore(); });
@@ -31,7 +31,7 @@ test('design Told, R26, section 2 sessions: under the stop a check session is gi
 test('design Told: a check session never takes a module with an open job, nor one another session holds; a repeat gives the same module', async () => {
   const p = await fresh();
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [ITEM('quote'), ITEM('Rooms')] });
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'ordinary' });
   await s.post(p, '/session', { id: 'k1', role: 'check' });
   await s.post(p, '/session', { id: 'k2', role: 'check' });
   const t1 = await take(p, 'k1');
@@ -50,7 +50,7 @@ test('design Told, section 8: a check session yields only to an earlier module t
   const y = await take(p, 'k1');
   assert.deepEqual([y.module, y.yields_to], [null, 'b'], 'b, earlier, waits for a job it can be given now');
   // b frozen this round (a job on b merged in round 1): the check session no longer yields to it
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'ordinary' });
   await s.post(p, '/merge', { commit: 'm2', compared: 'm1', pr: '1', changed: [] });
   await s.post(p, '/flaw', { module: 'b', words: 'another flaw' });
   assert.equal((await s.get(p, '/module', { name: 'b' })).frozen, true);
@@ -60,7 +60,7 @@ test('design Told, section 8: a check session yields only to an earlier module t
 
 test('R3, design Told: a frozen module is checked, and the job a failed check makes waits for the next round', async () => {
   const p = await fresh();
-  await s.post(p, '/job/open', { pr: '1', module: 'd', kind: 'ordinary' });
+  await openJob(s, p, { pr: '1', module: 'd', kind: 'ordinary' });
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '1', changed: [] });
   await s.post(p, '/merge', { commit: 'm2', compared: 'm1', kind: 'other', changed: [ITEM('quote')] });
   const b = await s.get(p, '/module', { name: 'b' });
@@ -118,7 +118,7 @@ test('design "A full round", section 8: it begins however the purpose comes to s
   for (const m of ['a', 'b', 'c', 'd']) assert.deepEqual((await notices(f, m)).map((r) => r.provider), [''], `fill: ${m}`);
   // an advance from a no-notice purpose; it names the open jobs it told
   const p = await fresh({ purposes: [{ name: 'conversions-only', kind: 'conversions-only', notices: false }, { name: 'ordinary', kind: 'ordinary', notices: true }], current: 0 });
-  await s.post(p, '/job/open', { pr: '1', module: 'c', kind: 'ordinary' });
+  await openJob(s, p, { pr: '1', module: 'c', kind: 'ordinary' });
   const a = await s.post(p, '/purposes/advance', { leaves: 0 });
   assert.deepEqual([a.left, a.full_round, a.told], [0, true, [{ pr: '1', module: 'c' }]]);
   for (const m of ['a', 'b', 'c', 'd']) assert.equal((await notices(p, m)).length, 1);
@@ -145,7 +145,7 @@ test('R2, R5, R8, R9: the plan: earliest first, within the free slots, the purpo
   await s.post(p, '/flaw', { module: 'a', words: 'a flaw' });
   let plan = await s.get(p, '/plan');
   assert.deepEqual(plan.hand_out, ['b', 'c'], 'two slots; a\'s flaw is not a conversion purpose\'s work');
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'conversion' });
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'conversion' });
   await s.post(p, '/block', { pr: '1', block: 'needs a fixed', cause: 'a' });
   plan = await s.get(p, '/plan');
   assert.deepEqual(plan.hand_out, ['a', 'c'], 'a blocked job uses no slot; a\'s fix is handed out for the blocked conversion');
@@ -158,7 +158,7 @@ test('R2, R5, R8, R9: the plan: earliest first, within the free slots, the purpo
 test('R8: check and walk sessions count within the slots; ready jobs within 1.5 times', async () => {
   const p = await fresh({ slots: 2, modules: ['a', 'b', 'c', 'd'].map((name, place) => ({ name, place, converted: false })) });
   await s.post(p, '/session', { id: 'w', role: 'walk' });
-  await s.post(p, '/job/open', { pr: '1', module: 'a', kind: 'conversion' });
+  await openJob(s, p, { pr: '1', module: 'a', kind: 'conversion' });
   await s.post(p, '/ready', { pr: '1', ready: true });
   let sl = await s.get(p, '/slots');
   assert.deepEqual([sl.running, sl.jobs_ready, sl.free], [1, 1, 1]);
@@ -180,17 +180,17 @@ async function big(p) {
 test('R9 (second sentence), R8: a told module earlier than the latest running job starts at once, above the slots, unless frozen', async () => {
   const p = 'atonce1';
   const names = await big(p);
-  for (let i = 10; i < 18; i++) await s.post(p, '/job/open', { pr: String(i), module: names[i], kind: 'ordinary' });
+  for (let i = 10; i < 18; i++) await openJob(s, p, { pr: String(i), module: names[i], kind: 'ordinary' });
   const plan = await s.get(p, '/plan');
   assert.deepEqual([plan.slots.free, plan.hand_out, plan.at_once], [0, [], ['m03']]);
-  const o = await s.post(p, '/job/open', { pr: '3', module: 'm03', kind: 'ordinary' });
+  const o = await openJob(s, p, { pr: '3', module: 'm03', kind: 'ordinary' });
   assert.equal(o.opened, '3', '/job/open takes it');
   // frozen: a job on m05 merged this round
   const q = 'atonce2';
   await big(q);
-  await s.post(q, '/job/open', { pr: '5', module: 'm05', kind: 'ordinary' });
+  await openJob(s, q, { pr: '5', module: 'm05', kind: 'ordinary' });
   await s.post(q, '/merge', { commit: 'm1', compared: 'c0', pr: '5', changed: [] });
-  for (let i = 10; i < 18; i++) await s.post(q, '/job/open', { pr: String(i), module: names[i], kind: 'ordinary' });
+  for (let i = 10; i < 18; i++) await openJob(s, q, { pr: String(i), module: names[i], kind: 'ordinary' });
   const pq = await s.get(q, '/plan');
   assert.equal((await s.get(q, '/module', { name: 'm03' })).frozen, true);
   assert.deepEqual(pq.at_once, []);

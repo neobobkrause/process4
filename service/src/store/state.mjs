@@ -43,24 +43,42 @@ export function frontier(q) {
   return q('SELECT MAX(m.place) AS top FROM merges g JOIN modules m ON m.name = g.module WHERE g.round = ? AND g.pr IS NOT NULL', n)[0]?.top ?? null;
 }
 
+/** Whether an open job is blocked: on a provider (its block), or by its module's third failed run (its question). */
+export const isBlocked = (j) => j.block != null || !!j.question;
+
+/** A record's content: the tool writes { data, words }; the content is .data (a bare value is taken as is). */
+export const recordData = (q, key) => { const r = q('SELECT data FROM records WHERE key = ?', key)[0]; if (!r) return null; const v = JSON.parse(r.data); return v && typeof v === 'object' && 'data' in v ? v.data : v; };
+
+/**
+ * The modules the owner's word puts first (requirement 9, "only your word puts one ahead"; build text 5, sections 2 and 3):
+ * each `module-first` standing note of the coordinator's record that is in force, in the note's order. A note is in force
+ * while the record holds it: the merge of that module's job ends it, by the `merge` command taking it out of the record in
+ * the same command (tool/lib/build/records.mjs endModuleFirst).
+ */
+export function firstModules(q) {
+  const rec = recordData(q, 'standing-notes');
+  const notes = Array.isArray(rec?.notes) ? rec.notes : [];
+  return [...new Set(notes.filter((n) => n?.kind === 'module-first' && typeof n.module === 'string').map((n) => n.module))];
+}
+
 export const stopNow = (q) => getSetting(q, 'stop', null);
 export const stopStands = (q) => !!stopNow(q)?.stopped;
 
 /**
  * The slots (requirement 8): the number; running (open jobs neither blocked nor ready, and live walk and check sessions);
- * finished and waiting (ready jobs not blocked); `cap`, 1.5 times the number; free (within the number, and running plus
- * waiting within the cap).
+ * finished and waiting (ready jobs not blocked); `cap`, the combined cap ⌈1.5 × the number⌉ (process/decisions/round.md
+ * point 1); free (within the number, and running plus waiting within the cap).
  */
 export function slots(q) {
   const number = getSetting(q, 'slots', SLOTS);
-  const jobs = q('SELECT ready, block FROM jobs');
+  const jobs = q('SELECT ready, block, question FROM jobs');
   const sessions = q("SELECT role, COUNT(*) AS n FROM sessions WHERE role IN ('walk', 'check') GROUP BY role");
   const by = Object.fromEntries(sessions.map((r) => [r.role, r.n]));
-  const working = jobs.filter((j) => j.block == null && !j.ready).length;
-  const waiting = jobs.filter((j) => j.block == null && j.ready).length;
-  const blocked = jobs.filter((j) => j.block != null).length;
+  const working = jobs.filter((j) => !isBlocked(j) && !j.ready).length;
+  const waiting = jobs.filter((j) => !isBlocked(j) && j.ready).length;
+  const blocked = jobs.filter(isBlocked).length;
   const running = working + (by.walk || 0) + (by.check || 0);
-  const cap = Math.floor(number * 1.5);
+  const cap = Math.ceil(number * 1.5);
   const free = Math.max(0, Math.min(number - running, cap - running - waiting));
   return { number, running, jobs_working: working, jobs_ready: waiting, jobs_blocked: blocked, walks: by.walk || 0, checks: by.check || 0, in_use: running, cap, free };
 }
@@ -119,7 +137,7 @@ export function modulesNow(q) {
 
 /** A module's state (requirement 2): settled, or what keeps it from being so. */
 export function stateOf(m) {
-  if (m.job) return m.job.block != null ? 'blocked' : m.job.ready ? 'ready' : 'working';
+  if (m.job) return isBlocked(m.job) ? 'blocked' : m.job.ready ? 'ready' : 'working';
   if (m.held) return 'checking';
   const settled = m.converted && !m.requirements.length && !m.notices.length && !m.flaws.length;
   if (settled) return 'settled';

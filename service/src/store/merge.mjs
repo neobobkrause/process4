@@ -31,11 +31,25 @@ function partNotice(q, module, provider, item, part, count, what) {
   q('INSERT OR REPLACE INTO notices (module, provider, item, part, count, what, holder, failed) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)', module, provider, item, part, count, String(what ?? ''), had?.failed ? 1 : 0);
 }
 
+/**
+ * After flaw rows are deleted: each open job's work keeps only the flaws that still have a row, so that no row names the
+ * number of a deleted flaw when a new flaw takes that number (a flaw's id is SQLite's rowid, with no counter kept).
+ */
+function flawsGone(q) {
+  const have = new Set(q('SELECT id FROM flaws').map((f) => f.id));
+  for (const j of q('SELECT pr, work FROM jobs')) {
+    const work = JSON.parse(j.work);
+    const kept = (work.flaws || []).filter((id) => have.has(id));
+    if (kept.length !== (work.flaws || []).length) q('UPDATE jobs SET work = ? WHERE pr = ?', JSON.stringify({ ...work, flaws: kept }), j.pr);
+  }
+}
+
 /** A module that left the list: its row and every row of it. */
 function moduleGone(q, module) {
   moduleRowsGone(q, module);
   for (const t of ['notices', 'requirements', 'flaws']) q(`DELETE FROM ${t} WHERE module = ?`, module);
   q('DELETE FROM modules WHERE name = ?', module);
+  flawsGone(q);
 }
 
 /** The open jobs (pr, module) on the modules named, but the one merged. */
@@ -145,6 +159,7 @@ export function mergeStep(q, b) {
   if (kind === 'tranche') {
     q('DELETE FROM merges');
     q("DELETE FROM flaws WHERE state IN ('fixed', 'aside')");
+    flawsGone(q);
   }
   return {
     recorded: commit, count, kind,

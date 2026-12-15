@@ -1,7 +1,8 @@
 // The write lease and ARCH's reserve (requirement 38; design section 2, "write leases" and settings' "reserve"): one GitHub
 // content write of any machine of the product, granted where the product's grants in the last hour and the last minute are
 // under 95 percent of GitHub's limits less PROCESS's own share (the caps of the earlier state service), the
-// hour's cap less ARCH's reserve for any other role. A lease older than the hour is deleted by the next request for one.
+// hour's cap less ARCH's reserve for any other role. A lease keeps the role that made it, for the pool's "used, by whom, what
+// remains" (process/decisions/write-budget.md). A lease older than the hour is deleted by the next request for one.
 import { getSetting, setSetting, refuse } from './schema.mjs';
 
 export const WRITE_CAPS = { hour: { cap: 447, windowMs: 3600000 }, minute: { cap: 71, windowMs: 60000 } };
@@ -9,7 +10,7 @@ const KEEP = WRITE_CAPS.hour.windowMs;
 const RESERVE_FOR = 'arch';
 const RESERVE_MAX = Math.floor(WRITE_CAPS.hour.cap / 2);
 
-/** A write lease: { role } (the role that asks: ARCH's reserve is left to it alone; not stored). Granted { go: true }, or { go: false, retryAt, waitMs }. */
+/** A write lease: { role } (the role that asks: ARCH's reserve is left to it alone; kept on the lease). Granted { go: true }, or { go: false, retryAt, waitMs }. */
 export function writeLease(q, b, now = Date.now()) {
   const who = b?.role;
   q('DELETE FROM write_leases WHERE slug IS NULL AND at <= ?', now - KEEP);
@@ -24,7 +25,7 @@ export function writeLease(q, b, now = Date.now()) {
     said[name] = { granted: inWindow.length, cap: mine };
   }
   if (retryAt > 0) return { go: false, retryAt, waitMs: retryAt - now, ...said };
-  q('INSERT INTO write_leases (at) VALUES (?)', now);
+  q('INSERT INTO write_leases (at, role) VALUES (?, ?)', now, typeof who === 'string' && who ? who : null);
   for (const k of Object.keys(said)) said[k].granted += 1;
   return { go: true, at: now, ...said };
 }
@@ -38,15 +39,17 @@ export function setReserve(q, b) {
   return { reserve: b.count };
 }
 
-/** The pool now: each window's cap, used and left; what of the hour is left to roles other than ARCH. */
+/** The pool now: each window's cap, used and left; what of the hour is left to roles other than ARCH; the hour's writes by role. */
 export function writePool(q, now = Date.now()) {
-  const rows = q('SELECT at FROM write_leases WHERE slug IS NULL AND at > ?', now - KEEP);
+  const rows = q('SELECT at, role FROM write_leases WHERE slug IS NULL AND at > ?', now - KEEP);
   const reserve = getSetting(q, 'reserve', 0);
   const out = { at: now, reserve };
   for (const [name, { cap, windowMs }] of Object.entries(WRITE_CAPS)) {
     const used = rows.filter((r) => r.at > now - windowMs).length;
     out[name] = { cap, used, left: Math.max(0, cap - used), ...(name === 'hour' ? { left_to_others: Math.max(0, cap - reserve - used) } : {}) };
   }
+  out.by_role = {};
+  for (const r of rows) { const k = r.role ?? '(none)'; out.by_role[k] = (out.by_role[k] || 0) + 1; }
   return out;
 }
 

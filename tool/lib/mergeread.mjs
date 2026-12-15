@@ -22,7 +22,6 @@ import { meansSideOf, moduleMeans } from './notice/means.mjs';
 import { interfaceRecord } from './notice/iface.mjs';
 import { changedItems } from './notice/notice.mjs';
 import { whileFilesStay } from './notice/ts.mjs';
-import { folderReader } from './usesfile.mjs';
 import { fail, git, run } from './util.mjs';
 import { ifaceRows, useRows } from '../../service/src/store/rows.mjs';
 
@@ -48,10 +47,12 @@ export const readersFor = (n) => Math.max(1, Math.min(4, Math.floor(n / 8), avai
 
 /**
  * A module's uses as the reader reads them from the code (notice/refs.mjs readReferences, without the `written` stamp and
- * `takesIn`, which the store does not keep): the lists the rows are made of.
+ * `takesIn`, which the store does not keep): the lists the rows are made of. No uses file in the product is read (requirement
+ * 36: the store holds the uses records, GitHub none): the reader is given one that reads nothing.
  */
+const NO_USES_FILE = () => null;
 export function usesOf(tree, moduleId) {
-  const r = readReferences(tree, moduleId, { read: folderReader(tree.root, tree.cfg) });
+  const r = readReferences(tree, moduleId, { read: NO_USES_FILE });
   return {
     module: r.module,
     uses: r.uses,
@@ -77,19 +78,26 @@ export function rowsOf(tree, moduleId, { uses = true } = {}) {
  * changed as a whole is the part ''; one changed member by member names each member a use can reach (rows.mjs, told.mjs);
  * one changed only inside such kinds is 'inside'; a handle kind's method changed is also the handle kind's member. Each
  * part's one line says what changed: what it was and what it is now (compareItem's words), a removal, or the meaning ARCH
- * named or the job declared ("<was>; <is now>").
+ * named or the job declared ("<was>; <is now>"), whole. An item whose every change only asks less of what it took is marked
+ * `asksLess`.
  */
 export function changedParts(answer) {
   const items = new Map();
+  let less = false;
   const add = (item, part, text) => {
-    if (!items.has(item)) items.set(item, []);
-    const parts = items.get(item);
-    if (!parts.some((p) => p.part === part)) parts.push({ part, text });
+    if (!items.has(item)) items.set(item, { parts: [], less: true });
+    const it = items.get(item);
+    it.less &&= less;
+    if (!it.parts.some((p) => p.part === part)) it.parts.push({ part, text });
   };
   for (const c of answer.changed) {
     if (!c.tells) continue;
+    // a change that only asks less of what the item took (compareItem's one word `no longer takes a member`: every value it
+    // took it still takes, a member dropped), which tells no place outside the standard and no order fault (design part 2,
+    // section 7, point 3: "unless it only asks less of what it took")
+    less = c.found === 'means' && !c.why && c.changes.length > 0 && c.changes.every((w) => w === 'no longer takes a member');
     // what it was and is now: compareItem's words for a change of its means; ARCH's or the job's line for a meaning
-    const said = [c.words, c.why && `meaning changed: ${String(c.why).split('\n')[0]}`].filter(Boolean).join('; ');
+    const said = [c.words, c.why && `meaning changed: ${String(c.why)}`].filter(Boolean).join('; ');
     const words = said || c.changes.join(', ');
     if (c.members) {
       const sep = c.kind === 'class' ? '#' : '.';
@@ -102,7 +110,7 @@ export function changedParts(answer) {
     else add(c.item, '', words);
     if (c.handle) add(c.handle.item, `.${c.handle.member}`, `its method ${c.handle.member}: ${words}`);
   }
-  return [...items].map(([item, parts]) => ({ item, parts }));
+  return [...items].map(([item, { parts, less: l }]) => ({ item, parts, ...(l ? { asksLess: true } : {}) }));
 }
 
 /** The module list's place in a product: its order file and each module's entry. */
@@ -110,6 +118,38 @@ const listPaths = (cfg, names) => {
   const dir = requirementsFile(cfg, 'x').slice(0, -'x.md'.length);
   return new Set([`${dir}order.txt`, ...names.map((n) => `${dir}${n}.json`)]);
 };
+
+/**
+ * The modules of two products written out (`treeB` before, `treeA` after) and the files that differ between them: `all` the
+ * modules of either side, in the module list's order; `owners` those whose files differ; `listChanged` those whose entry in
+ * the module list changed (its files, tests or interface files, read from both sides' lists).
+ */
+function changedModules(treeB, treeA, files) {
+  const ids = (t) => t.modules.map((m) => m.id);
+  const owners = new Set();
+  for (const f of files) for (const t of [treeA, treeB]) { const m = t.moduleOfFile(join(t.root, f)); if (m) owners.add(m); }
+  const entryOf = (t, m) => (t.byId.has(m) ? JSON.stringify(t.byId.get(m).entry, (k, v) => (k === 'order' ? undefined : v)) : null);
+  const all = [...new Set([...ids(treeA), ...ids(treeB)])];
+  const listChanged = new Set(all.filter((m) => entryOf(treeA, m) !== entryOf(treeB, m)));
+  return { all, owners, listChanged };
+}
+
+/**
+ * The modules a merge from commit `before` to commit `after` changes, as readMerge finds them (mergeChanges): those whose
+ * files differ and those whose entry in the module list changed. No code is read.
+ */
+export function modulesChanged({ repoDir, before, after }) {
+  const base = mkdtempSync(join(tmpdir(), 'p4-modules-'));
+  try {
+    const treeB = loadTree(writeOut(repoDir, before, base));
+    const treeA = loadTree(writeOut(repoDir, after, base));
+    const files = git(['diff', '--name-only', '--no-renames', before, after], { cwd: repoDir }).split('\n').filter(Boolean);
+    const { all, owners, listChanged } = changedModules(treeB, treeA, files);
+    return all.filter((m) => owners.has(m) || listChanged.has(m));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
 
 /**
  * What a merge changed, from two products written out (`treeB` before, `treeA` after) and the files that differ between
@@ -121,13 +161,7 @@ const listPaths = (cfg, names) => {
  *   conversion (describing then tells no one); with no module, what ARCH names on its own pull request
  */
 export function mergeChanges(treeB, treeA, files, { only = null, declared = null } = {}) {
-  const ids = (t) => t.modules.map((m) => m.id);
-  const owners = new Set();
-  for (const f of files) for (const t of [treeA, treeB]) { const m = t.moduleOfFile(join(t.root, f)); if (m) owners.add(m); }
-  // an entry changed: its files, tests or interface files, read from both sides' lists
-  const entryOf = (t, m) => (t.byId.has(m) ? JSON.stringify(t.byId.get(m).entry, (k, v) => (k === 'order' ? undefined : v)) : null);
-  const all = [...new Set([...ids(treeA), ...ids(treeB)])];
-  const listChanged = new Set(all.filter((m) => entryOf(treeA, m) !== entryOf(treeB, m)));
+  const { all, owners, listChanged } = changedModules(treeB, treeA, files);
   const named = declared?.module ? new Set([declared.module]) : new Set();
   const changed = all.filter((m) => (owners.has(m) || listChanged.has(m) || named.has(m)) && (!only || only.includes(m)));
   const out = [];

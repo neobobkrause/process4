@@ -109,9 +109,8 @@ export function stateWrite(ctx, key, a = {}) {
   if (key === 'standing-notes') {
     const notes = Array.isArray(data?.notes) ? data.notes : [];
     settingsFromNotes(ctx, st, notes);
-    const ends = noteEnders(ctx, st, notes);
-    const kept = notes.filter((n) => !(n && (SCHEDULED_AT[n.kind] || n.kind === 'slot-number'))).filter((x) => !ends(x))
-      .map((x) => (x?.kind === 'module-first' && !Number.isInteger(x.count) ? { ...x, count: ends.count } : x));
+    const ends = noteEnders(ctx, st);
+    const kept = notes.filter((n) => !(n && (SCHEDULED_AT[n.kind] || n.kind === 'slot-number'))).filter((x) => !ends(x));
     if (kept.length !== notes.length) ctx.log(`carried ${notes.length - kept.length} note(s) to the store's settings or left out as ended`);
     data = { ...data, notes: kept };
   }
@@ -145,28 +144,38 @@ function lanesEnded(present, next) {
 }
 
 /**
- * What ends each kind of standing note on a product's store (build text 5, section 3), as a test of one note; `.count` is the
- * store's count of merges now. held-merge: its `ended`. module-first: a merge of the module's own job after the note was
- * written, known by the count of merges the note carries (stamped with the count at the write that first holds it: GET
- * /settings `merges`) against the merge rows' counts (GET /happened). full-external-walk: the walk's record in the store's
- * round (GET /settings), an external walk with `full` and an outcome.
+ * What ends each kind of standing note on a product's store (build text 5, section 3), as a test of one note. held-merge: its
+ * `ended`. full-external-walk: the walk's record in the store's round (GET /settings), an external walk with `full` and an
+ * outcome. module-first: the merge of that module's job, at which the `merge` command takes it out of the record
+ * (endModuleFirst); no count is stamped into it.
  */
-function noteEnders(ctx, st, notes) {
-  const count = st.get('/settings').merges;
-  const firsts = notes.filter((n) => n?.kind === 'module-first' && Number.isInteger(n.count));
-  const merged = firsts.length ? st.get('/happened').merges ?? [] : [];
+function noteEnders(ctx, st) {
   let walks = null;
   const walksNow = () => (walks ??= st.get('/settings').round.walks ?? []);
-  const ends = (n) => {
+  return (n) => {
     switch (n?.kind) {
       case 'held-merge': return !!n.ended;
-      case 'module-first': return Number.isInteger(n.count) && merged.some((g) => g.module === n.module && g.pr != null && g.count > n.count);
       case 'full-external-walk': return walksNow().some((w) => w.kind === 'external' && w.full === true && w.outcome && w.outcome !== 'not yet');
       default: return false;
     }
   };
-  ends.count = count;
-  return ends;
+}
+
+/**
+ * The merge of `module`'s job ends each `module-first` note naming it (build text 5, section 3: "That module's job merging"):
+ * the `merge` command, recording that merge, writes the standing notes without them in the same command, from the record as
+ * read (its version the write's base). Answers how many notes it ended.
+ */
+export function endModuleFirst(ctx, st, module) {
+  let had = null;
+  try { had = st.get('/records', { key: 'standing-notes' }); } catch (e) { if (e.status === 404) return 0; throw e; }
+  const value = had.data && typeof had.data === 'object' && 'data' in had.data ? had.data : { data: had.data, words: '' };
+  const notes = Array.isArray(value.data?.notes) ? value.data.notes : [];
+  const kept = notes.filter((n) => !(n?.kind === 'module-first' && n.module === module));
+  if (kept.length === notes.length) return 0;
+  st.post('/records', { key: 'standing-notes', data: { ...value, data: { ...value.data, notes: kept } }, base: had.seq });
+  ctx.log(`the owner's module-first note for ${module} has ended with its job's merge: taken out of the standing notes`);
+  return notes.length - kept.length;
 }
 
 // The stop record: the owner's stop (requirement 26). Only his word sets or lifts it, through the coordinator's write.

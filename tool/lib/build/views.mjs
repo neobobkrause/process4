@@ -6,14 +6,34 @@ import { renderPanel } from '../panel.mjs';
 import { loadConfig } from '../config.mjs';
 import { storeFor, storeOf } from '../store.mjs';
 import { fail } from '../util.mjs';
+import { blockWords } from './jobcommon.mjs';
 
 const yes = (v) => v === true || ['on', 'true', '1'].includes(v);
 const json = (ctx, v) => { ctx.log(JSON.stringify(v, null, 2)); return 0; };
 const CONVERSION_KINDS = new Set(['conversions-only', 'first-n']);
 
 /**
+ * How far a conversion purpose has got (process/decisions/panel-plan.md, on main: "the figure is ... every ordered module for
+ * a conversions-only [purpose], the first n for a first-n [purpose]"): of the modules in order (GET /modules), all, or the
+ * first n the purpose's focus names, how many are converted, and of the rest how many have an open conversion job working or
+ * blocked, and how many have none. Null for any other kind of purpose, or with no module in scope.
+ */
+function planProgress(st, d) {
+  if (!CONVERSION_KINDS.has(d.purpose.kind)) return null;
+  const n = d.purpose.kind === 'first-n' && Number.isInteger(d.purpose.focus?.n) ? d.purpose.focus.n : null;
+  const mods = st.get('/modules').modules;
+  const scope = n == null ? mods : mods.slice(0, n);
+  if (!scope.length) return null;
+  const jobs = new Map(d.jobs.list.filter((j) => j.kind === 'conversion').map((j) => [j.module, j]));
+  const open = scope.filter((m) => !m.converted && jobs.has(m.name));
+  const blocked = open.filter((m) => blockWords(jobs.get(m.name))).length;
+  const converted = scope.filter((m) => m.converted).length;
+  return { total: scope.length, converted, in_progress: open.length - blocked, blocked, not_started: Math.max(0, scope.length - converted - open.length) };
+}
+
+/**
  * The panel's data (tool/lib/panel.mjs renderPanel) from the store's reads: GET /dashboard, /settings (the purposes, the
- * scheduled stop), /merge-order (what holds each ready job).
+ * scheduled stop), /merge-order (what holds each ready job), /modules (a conversion purpose's progress).
  */
 export function panelData(st) {
   const d = st.get('/dashboard');
@@ -22,12 +42,7 @@ export function panelData(st) {
   const waiting = order.filter((r) => !r.may);
   const purposes = s.purposes.map((p) => ({ name: p.name, focus: p.focus ? JSON.stringify(p.focus) : null, condition: p.condition, notices: p.notices, current: p.current }));
   const at = purposes.findIndex((p) => p.current);
-  const conv = d.jobs.list.filter((j) => j.kind === 'conversion');
-  const pp = CONVERSION_KINDS.has(d.purpose.kind) ? {
-    total: d.modules.total, converted: d.modules.converted,
-    in_progress: conv.filter((j) => !j.block).length, blocked: conv.filter((j) => j.block).length,
-    not_started: Math.max(0, d.modules.total - d.modules.converted - conv.length),
-  } : null;
+  const pp = planProgress(st, d);
   return {
     dashboard: {
       now: d.now, running: d.running, stop: d.stop, tranche: d.tranche, round: d.round, slots: d.slots,
@@ -45,7 +60,7 @@ export function panelData(st) {
     },
     mergeQueue: {
       ready: order.map((r) => ({ module: r.module, pr: r.pr, verdict: r.may ? 'merges' : 'waits', held_by: [r.stop ? 'the stop' : null, r.notices ? `${r.notices} notice row(s)` : null, ...r.waits.map((w) => w.module)].filter(Boolean) })),
-      not_ready: d.jobs.list.filter((j) => !j.ready || j.block).map((j) => ({ module: j.module, pr: j.pr, why: j.block ? `blocked: ${j.block.words}` : 'working' })),
+      not_ready: d.jobs.list.filter((j) => !j.ready || blockWords(j)).map((j) => ({ module: j.module, pr: j.pr, why: blockWords(j) ? `blocked: ${blockWords(j)}` : 'working' })),
     },
   };
 }
@@ -150,8 +165,8 @@ function roundAccount(st, h, r) {
   lines.push(`flaws fixed: ${fixed.length ? fixed.map((f) => `${f.id} ${f.module}: ${f.words}`).join('; ') : 'none'}`);
   const aside = h.flaws.filter((f) => f.state === 'aside');
   lines.push(`flaws set aside: ${aside.length ? aside.map((f) => `${f.id} ${f.module}: ${f.words}`).join('; ') : 'none'}`);
-  const blocked = st.get('/dashboard').jobs.list.filter((j) => j.block);
-  lines.push(`blocked: ${blocked.length ? blocked.map((j) => `${j.module} (${j.pr}): ${j.block.words}`).join('; ') : 'none'}`);
+  const blocked = st.get('/dashboard').jobs.list.filter((j) => blockWords(j));
+  lines.push(`blocked: ${blocked.length ? blocked.map((j) => `${j.module} (${j.pr}): ${blockWords(j)}`).join('; ') : 'none'}`);
   return lines;
 }
 

@@ -275,17 +275,18 @@ test('R14: the required run (run verdict) passes on the head the verdict names a
 
 test('R8: running plus finished-and-waiting stay within 1.5 times the slots; a walking session counts in the slots; a blocked job uses none', () => {
   finish(jobs.orders, conversionTest('orders'), 'orders: converted');
-  // dates and orders ready, invoice working: 1 running, 2 waiting; 3 slots, 4 at most running and waiting
-  assert.deepEqual((({ running, jobs_ready, free }) => ({ running, jobs_ready, free }))(w.get('/slots')), { running: 1, jobs_ready: 2, free: 1 });
-  // a walking session (recorded from ARCH's session listing) takes a slot: 2 running + 2 waiting is the cap, though 1 of 3 is unused
+  // dates and orders ready, invoice working: 1 running, 2 waiting; 3 slots, ⌈1.5 × 3⌉ = 5 at most running and waiting
+  // (process/decisions/round.md point 1; audit round 2: the cap rounds up)
+  assert.deepEqual((({ running, jobs_ready, free, cap }) => ({ running, jobs_ready, free, cap }))(w.get('/slots')), { running: 1, jobs_ready: 2, free: 2, cap: 5 });
+  // a walking session (recorded from ARCH's session listing) takes a slot: 2 running + 2 waiting, one slot left within the cap
   ok(arch('sessions', '--from', fileOf([{ id: 'walk-session-0', role: 'walk', status: 'running' }])), /sessions: 1 recorded/);
-  assert.deepEqual((({ running, walks, in_use, free }) => ({ running, walks, in_use, free }))(w.get('/slots')), { running: 2, walks: 1, in_use: 2, free: 0 });
-  ok(arch('next-job'), /no free slot: slots in use 2 of 3/);
+  assert.deepEqual((({ running, walks, in_use, free }) => ({ running, walks, in_use, free }))(w.get('/slots')), { running: 2, walks: 1, in_use: 2, free: 1 });
+  ok(arch('next-job'), /slots in use 2 of 3/);
   // invoice's job waits on dates and orders (job.md rule 7: push --blocked): blocked, it uses no slot
   const i = jobs.invoice;
   ok(i.p4('push', '--blocked', 'dates,orders', 'its conversion waits for both providers\' conversions'), /blocked by dates and orders/);
   assert.deepEqual(w.get('/job', { pr: String(i.number) }).block, { words: 'dates, orders: its conversion waits for both providers\' conversions', cause: ['dates', 'orders'] });
-  assert.deepEqual((({ running, jobs_blocked, free }) => ({ running, jobs_blocked, free }))(w.get('/slots')), { running: 1, jobs_blocked: 1, free: 1 });
+  assert.deepEqual((({ running, jobs_blocked, free }) => ({ running, jobs_blocked, free }))(w.get('/slots')), { running: 1, jobs_blocked: 1, free: 2 });
   ok(arch('sessions'), /"walk_sessions": 1/);
   // the walking session ends: ROOT records it archived from its listing (root.md rule 1)
   ok(root('sessions', '--from', fileOf({ sessions: [{ id: 'walk-session-0', archived: true }] })), /1 archived/);
@@ -585,9 +586,10 @@ test('R25 (a failed check): invoice\'s check fails; its rows are marked "check f
   assert.deepEqual(notices('invoice').map((n) => [n.failed, n.holder]), [[1, null]]);
   ok(c.next(), /none waits/);
   ok(arch('next-job'), /module: invoice\nwork: 1 notice row\(s\)\nkind: told/);
-  // R9: with the slots full (the owner's slot number, 1, written by the coordinator as a standing note), a told module earlier
-  // than the latest running job (report, ready, place 5) starts at once, above the slot number, as it is not frozen
-  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [...standingNotes(), { kind: 'slot-number', number: 1, written: '2026-11-20T11:00Z', words: 'Instruction: one slot' }] })), /the slot number is 1/);
+  // R9: with no slot free (the owner's slot number, 0, written by the coordinator as a standing note: with one, ⌈1.5 × 1⌉ = 2
+  // would leave a slot for report's one finished job, audit round 2), a told module earlier than the latest running job
+  // (report, ready, place 5) starts at once, above the slot number, as it is not frozen
+  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [...standingNotes(), { kind: 'slot-number', number: 0, written: '2026-11-20T11:00Z', words: 'Instruction: no slot' }] })), /the slot number is 0/);
   assert.equal(w.get('/slots').free, 0);
   const p = w.get('/plan');
   assert.deepEqual([p.hand_out, p.at_once], [[], ['invoice']]);

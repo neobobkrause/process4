@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { failure, product, startStore } from './build-records-helpers.mjs';
+import { failure, product, startStore, openJob } from './build-records-helpers.mjs';
 import * as C from '../lib/build/controls.mjs';
 
 let s;
@@ -20,7 +20,7 @@ test('design "A full round", R4: plan set and plan advance record unrecorded mer
   assert.deepEqual(st.purposes.map((x) => [x.name, x.kind, x.condition, x.notices, x.current]), [['convert all', 'conversions-only', 'every module converted', false, true], ['the rest', 'ordinary', null, true, false]]);
   C.planCmd(p.ctx);
   assert.match(p.out.join('\n'), /> 1\. convert all: conversions-only, sends no notices; condition: every module converted/);
-  await s.post(p.name, '/job/open', { pr: '7', module: 'orders', kind: 'ordinary' });
+  await openJob(s, p.name, { pr: '7', module: 'orders', kind: 'ordinary' });
   C.planAdvanceCmd(p.ctx, {});
   assert.match(p.out.join('\n'), /a full round begins[\s\S]*told: pull request 7 \(orders\)/);
   const dates = await s.get(p.name, '/module', { name: 'dates' });
@@ -105,6 +105,16 @@ test('R38: the pacer\'s push lease, write lease and statuses over the new store'
   C.poolReserveCmd(p.ctx, { _: ['10'] });
   C.poolCmd(p.ctx, {});
   assert.match(p.out.join('\n'), /whose reserve is 10/);
+});
+
+test('process/decisions/write-budget.md ("ARCH sees the pool (p4 pool: used, by whom, what remains)"): pool prints the hour\'s writes by the role that made them', async () => {
+  const p = await product(s);
+  const cfg = { state: { url: s.url, product: p.name } };
+  for (const role of ['job', 'job', 'arch']) assert.equal(C.writeLease(cfg, role).go, true);
+  C.poolCmd(p.ctx, {});
+  const out = p.out.join('\n');
+  assert.match(out, /the hour: 3 used/);
+  assert.match(out, /the hour by role: job 2, arch 1/);
 });
 
 test('R4: plan advance moves one purpose at a time (audit 51: a removed flag gets no refusal of its own); a purpose names its name', async () => {

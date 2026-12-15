@@ -1,8 +1,9 @@
 // What the roles and the owner read, on the new store (tool/lib/build/views.mjs), against the store on workerd.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { product, startStore } from './build-records-helpers.mjs';
+import { product, startStore, openJob } from './build-records-helpers.mjs';
 import * as V from '../lib/build/views.mjs';
+import { storeFor } from '../lib/store.mjs';
 
 let s;
 before(async () => { s = await startStore(); });
@@ -24,6 +25,14 @@ test('R43, panel-plan decision: under a conversion purpose the panel shows how m
   const p = await product(s, { fill: { purposes: [{ name: 'convert every module', kind: 'conversions-only', notices: false }], current: 0, modules: [{ name: 'dates', place: 0, converted: true }, { name: 'orders', place: 1, converted: false }] } });
   V.dashboardCmd(p.ctx, { html: true });
   assert.match(p.out[0], /1 of 2 modules converted/);
+});
+
+test('process/decisions/panel-plan.md ("the figure is ... the first n for a first-n charter"): under a first-n purpose the panel\'s progress counts the first n modules only', async () => {
+  const p = await product(s, { fill: { purposes: [{ name: 'convert the first', kind: 'first-n', focus: { n: 1 }, notices: false }], current: 0, modules: [{ name: 'dates', place: 0, converted: true }, { name: 'orders', place: 1, converted: false }] } });
+  const pp = V.panelData(storeFor(p.ctx)).dashboard.plan_progress;
+  assert.deepEqual([pp.total, pp.converted, pp.not_started], [1, 1, 0]);
+  V.dashboardCmd(p.ctx, { html: true });
+  assert.match(p.out[0], /1 of 1 modules converted/);
 });
 
 test('R45: ask next, ahead, why, happened and told answer from the store, short and already reasoned', async () => {
@@ -53,7 +62,7 @@ test('R43: statuses prints the roles, slots and session counts', async () => {
 
 test('audit 40, R42 and R45 ("what runs next"): ask next and the dashboard\'s next name a told module that starts at once, above the slots', async () => {
   const p = await product(s, { fill: { slots: 1 } });
-  await s.post(p.name, '/job/open', { pr: '1', module: 'orders', kind: 'ordinary' });
+  await openJob(s, p.name, { pr: '1', module: 'orders', kind: 'ordinary' });
   await s.post(p.name, '/merge', { commit: 'm1', compared: p.tip, kind: 'other', changed: [{ module: 'dates', files: true, items: [] }] });
   await s.post(p.name, '/session', { id: 'k', role: 'check' });
   const t = await s.post(p.name, '/check/take', { session: 'k' });
@@ -69,9 +78,9 @@ test('audit 70, R46 ("You get an account after each round"): ask happened --roun
   const f = await s.post(p.name, '/flaw', { module: 'orders', words: 'a leap day is refused' });
   const g = await s.post(p.name, '/flaw', { module: 'dates', words: 'not this tranche' });
   await s.post(p.name, '/flaw/aside', { id: g.id });
-  await s.post(p.name, '/job/open', { pr: '4', module: 'orders', kind: 'ordinary' });
+  await openJob(s, p.name, { pr: '4', module: 'orders', kind: 'ordinary' });
   await s.post(p.name, '/merge', { commit: 'm1', compared: p.tip, pr: '4', changed: [] });
-  await s.post(p.name, '/job/open', { pr: '5', module: 'dates', kind: 'ordinary' });
+  await openJob(s, p.name, { pr: '5', module: 'dates', kind: 'ordinary' });
   await s.post(p.name, '/block', { pr: '5', block: 'waits for a design answer' });
   V.askCmd(p.ctx, { _: ['happened'], round: '1' });
   const out = p.out.at(-1);

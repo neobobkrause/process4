@@ -8,7 +8,6 @@ import { Fail, fail } from '../util.mjs';
 
 const CANCELLED = ['cancelled', 'skipped'];
 const short = (sha) => String(sha ?? '').slice(0, 10);
-const NOT_HERE = (what) => fail(`${what} is a job's, on a product's store; this repository has no process.json`);
 
 /** The required check's runs on a head commit, newest first (GitHub's record of workflow runs). */
 export function requiredRuns(ctx, head) {
@@ -17,18 +16,16 @@ export function requiredRuns(ctx, head) {
     .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)) || (y.id - x.id));
 }
 
-/** push: the current working branch pushed, never forced, through the pacer. The flags are a job's. */
-export function push(ctx, a = {}) {
+/** push: the current working branch pushed, never forced, through the pacer. */
+export function push(ctx) {
   const name = currentBranch(ctx.root);
   if (!WORKING.test(name) || name === 'main') fail(`${name} is not a working branch; push only job/, work/ and drop/ branches`);
-  for (const f of ['blocked', 'unblocked', 'meaning', 'same', 'notice-nothing', 'notice']) if (a[f] !== undefined) NOT_HERE(`push --${f}`);
   pushHead(ctx, name);
   return 0;
 }
 
 /** open --title "<t>" [--into-main | --into <branch>] [--branch <b>]: a draft pull request of the branch, or the open one printed. */
 export function open(ctx, a = {}) {
-  if (a.module !== undefined) NOT_HERE('open --module');
   const name = typeof a.branch === 'string' ? a.branch : currentBranch(ctx.root);
   const had = ctx.gh.prForBranch(ctx.slug, name);
   if (had) { ctx.log(`pull request ${had.number}: ${had.html_url}`); return 0; }
@@ -127,8 +124,7 @@ export function merge(ctx, n) {
 }
 
 /** close <pr>: closes the pull request unmerged. */
-export function close(ctx, n, a = {}) {
-  if (a['nothing-to-change'] !== undefined) NOT_HERE('close --nothing-to-change');
+export function close(ctx, n) {
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   if (pr.state !== 'open') fail(`pull request ${n} is ${pr.merged_at ? 'merged' : pr.state} already`);
   ctx.gh.closePR(ctx.slug, n);

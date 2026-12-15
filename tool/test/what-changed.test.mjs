@@ -1,5 +1,5 @@
 // What counts as a change (design part 2, section 7; build text 5, section 6): an item whose type is written differently
-// but means the same is unchanged, as the type checker finds it; accepting more is a change, which tells its users; only
+// but means the same is unchanged, as the type checker finds it; accepting more is an addition, which tells no one; only
 // a change of an item's stated types or bounds tells (the owner's decision of 26 November), a program it starts (its
 // start arguments and output) among them: errors, other channels, arguments written into and a constant's value within
 // its type tell no one; describing is no change only where the item's code

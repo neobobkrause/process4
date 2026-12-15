@@ -18,6 +18,8 @@ export function testFiles(all, modules, m) {
 
 /** A job's branch: job/<module>.<n>. */
 export const JOB = /^job\/([a-z0-9-]+)[./](\d+)$/;
+/** Why the tranche's own pull request into main runs no test. */
+export const TRANCHE_INTO_MAIN = "the tranche's own pull request into main";
 // A drop's branch: drop/<tranche>, made by `p4 drop`.
 export const DROP = /^drop\/([A-Za-z0-9._-]+)$/;
 
@@ -34,7 +36,9 @@ export function decideScope(root, { base, baseRef, branch, draft, mainRef = 'ori
   let note = '';
   const out = (scope, why, modules = []) => ({ scope, why: note + why, config_from: from, modules });
 
-  if (baseRef === 'main') return out('nothing', 'the pull request is into the main branch');
+  // the tranche's own pull request into main runs none (process/decisions/job-tests.md point 1, on main); any other pull
+  // request into main is judged as any other (point 5)
+  if (baseRef === 'main' && branch && branch === cfg?.tranche_branch) return out('nothing', TRANCHE_INTO_MAIN);
   if (draft) return out('nothing', 'the pull request is a draft');
   if (!cfg) return out('nothing', 'no process config, so no module');
 

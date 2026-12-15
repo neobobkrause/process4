@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { git } from '../lib/util.mjs';
 import { productFiles } from './helpers.mjs';
-import { failure, product, pushShared, startStore } from './build-records-helpers.mjs';
+import { failure, product, pushShared, startStore, openJob } from './build-records-helpers.mjs';
 import { checkNextCmd, checkTextCmd } from '../lib/build/check.mjs';
 
 let s;
@@ -50,7 +50,7 @@ test('R25: a failed check marks the rows "check failed"; the module then needs a
   assert.equal(m.notices[0].failed, true);
   assert.equal(m.held, null, 'the hold ends');
   assert.equal(m.work_for, 'job');
-  const opened = await s.post(p.name, '/job/open', { pr: '3', module: 'dates', kind: 'told' });
+  const opened = await openJob(s, p.name, { pr: '3', module: 'dates', kind: 'told' });
   assert.deepEqual(opened.work.notices.map((r) => r.provider), [''], 'the job is handed those rows');
 });
 

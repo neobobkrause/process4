@@ -12,6 +12,8 @@
 //   'inside'  the item's change is only inside kinds that changed member by member (notice.mjs `through`): a use that calls
 //             or names it is not told (it uses those kinds' values, each use of them recorded where it stands); any other
 //             use of it is.
+// An item marked `asksLess` (mergeread.mjs changedParts) changed only by asking less of what it took: it tells no place
+// outside the standard and no order fault (part 'module').
 // The lookup (service/src/store/uses.mjs lookup, over the store's rows):
 //   naming(provider, item)  the stored rows whose provider is that module and whose item is that item or starts with
 //                           `item.` or `item#`, each with its `module`, `line` and its entry's `data`;
@@ -61,11 +63,13 @@ export function told(changed, lookup) {
     const provider = c.module;
     // a place that reads the provider's files by path, or starts its program, hears of any change to those files
     if (c.files) for (const row of lookup.content(provider)) if (row.module !== provider) tell(row, provider, '', 'files', 'its files changed');
-    const items = (c.items ?? []).map((it) => ({ item: it.item, parts: (it.parts ?? []).filter((p) => typeof p?.part === 'string') })).filter((it) => it.parts.length);
+    const items = (c.items ?? []).map((it) => ({ item: it.item, asksLess: it.asksLess === true, parts: (it.parts ?? []).filter((p) => typeof p?.part === 'string') })).filter((it) => it.parts.length);
     // point 3: a place outside the standard that names the provider, and an order fault naming it, hear of a change to any
-    // of its items (design part 2, section 7, line 99; process/decisions/who-is-told.md point 1)
-    if (items.length) {
-      const what = items.flatMap((it) => it.parts.map((p) => `${it.item}${p.part ? ` ${p.part}` : ''}: ${p.text}`)).join('; ');
+    // of its items, unless it only asks less of what it took (design part 2, section 7, point 3; process/decisions/
+    // who-is-told.md point 1)
+    const more = items.filter((it) => !it.asksLess);
+    if (more.length) {
+      const what = more.flatMap((it) => it.parts.map((p) => `${it.item}${p.part ? ` ${p.part}` : ''}: ${p.text}`)).join('; ');
       for (const row of lookup.module(provider)) if (row.module !== provider) tell(row, provider, '', 'module', what);
     }
     for (const it of items) {
@@ -73,15 +77,19 @@ export function told(changed, lookup) {
         if (row.module === provider || row.part === 'files') continue;
         for (const p of it.parts) if (reaches(row, it.item, p.part)) tell(row, provider, it.item, p.part, p.text);
         // point 2: a kind the row's module wrote as a copy of this item (an S4 place, rows.mjs): each module that reads the
-        // copy, on the shared code, reads the changed kind through it and is told, by its own use of the copy
+        // copy, on the shared code, reads the changed kind through it and is told, by its own use of the copy, where the
+        // change reaches the part of the copy it uses (requirement 23): the copy's parts are the original's (a member of
+        // the item copied is the same member of the copy; where a member of the item was copied, the copy as a whole)
         if (row.kind !== 'outside' || row.item === '' || row.line) continue;
         const copy = dataOf(row).item;
-        const through = it.parts.filter((p) => reaches(row, it.item, p.part));
-        if (typeof copy !== 'string' || !copy || !through.length) continue;
-        const what = `${copy} of ${row.module} is a copy of ${row.item} of ${provider}, which changed: ${through.map((p) => `${it.item}${p.part ? ` ${p.part}` : ''}: ${p.text}`).join('; ')}`;
-        for (const user of lookup.naming(row.module, copy)) {
-          if (user.module === row.module || user.module === provider || user.part === 'files') continue;
-          tell(user, row.module, user.item, '', what);
+        if (typeof copy !== 'string' || !copy) continue;
+        for (const p of it.parts.filter((x) => reaches(row, it.item, x.part))) {
+          const part = row.item === it.item ? p.part : '';
+          const what = `${copy} of ${row.module} is a copy of ${row.item} of ${provider}, which changed: ${it.item}${p.part ? ` ${p.part}` : ''}: ${p.text}`;
+          for (const user of lookup.naming(row.module, copy)) {
+            if (user.module === row.module || user.module === provider || user.part === 'files') continue;
+            if (reaches(user, copy, part)) tell(user, row.module, copy, part, what);
+          }
         }
       }
     }

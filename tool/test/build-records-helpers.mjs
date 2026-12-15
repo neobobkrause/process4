@@ -3,11 +3,12 @@
 // (service/lib/store-local.mjs), and the store filled from the repository's tip as the fill fills it (POST /fill/rows, /fill).
 // The tool's own store client (tool/lib/store.mjs) is used unchanged: one synchronous child per call, to the local store.
 import { startStore } from '../../service/lib/store-local.mjs';
+import { openJob } from '../../service/test/small-product.mjs';
 import { useRows } from '../../service/src/store/rows.mjs';
 import { commit, ctxFor, fakeGitHub, makeRepo, productFiles } from './helpers.mjs';
 import { git } from '../lib/util.mjs';
 
-export { startStore };
+export { startStore, openJob };
 let n = 0;
 
 /** A GitHub that fails at any call: the commands tested here read and write the store only. */

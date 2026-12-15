@@ -3,8 +3,8 @@
 // As the store's merge step works it out (the design of 14 December 2026, section 3): the changed parts of the modules the
 // change's files belong to, read from the code before and after (mergeread.mjs mergeChanges, the rule of requirement 24),
 // then who is told from those parts and every module's uses rows alone (service/src/store/told.mjs), no code at hand. Each
-// module's uses are read for the product before the change by the tool's own reader (usescmd.mjs, through usesfiles.mjs), as
-// the store's current rows would hold them; a merge rewrites no other module's rows. A change's `meaning` ({ item, line })
+// module's uses are read for the product before the change by the tool's own reader (notice/refs.mjs readReferences, through
+// usesfiles.mjs), as the store's current rows would hold them; a merge rewrites no other module's rows. A change's `meaning` ({ item, line })
 // stands for the items ARCH names in the work it placed.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -111,7 +111,7 @@ export const brief = (t) => (t.part === 'files' ? `${t.provider}: its files chan
 /**
  * The tool's answer to one change: who is told and, briefly, why (the changed parts, made JSON and read back, against every
  * module's uses rows); the changed parts; whose check refuses after it; the items the provider's interface rows before and
- * after differ in, as the store's preflight compares them (`records`, uses.mjs ifaceDiffOf, items already offered); and the
+ * after differ in, as the store's preflight compares them (`records`, uses.mjs ifaceDiffOf, which leaves out a pure addition); and the
  * items the code's means find changed (`means`).
  * @param o.named false to leave out the items the change's `meaning` names (ARCH's placed work)
  */
@@ -133,8 +133,7 @@ export function answer(change, { named = true } = {}) {
     // the provider's interface rows on each side, from the means the changed parts were worked out with
     const record = (t) => (meansSideOf(t, change.provider) ? ifaceRows(change.provider, interfaceRecord(meansSideOf(t, change.provider), change.provider)) : null);
     const rb = record(B), ra = record(A);
-    const offered = new Set((rb ?? []).map((r) => r.item));
-    const records = rb && ra ? [...new Set(ifaceDiffOf(rb, ra).filter((d) => offered.has(d.item)).map((d) => d.item))].sort() : null;
+    const records = rb && ra ? [...new Set(ifaceDiffOf(rb, ra).map((d) => d.item))].sort() : null;
     const means = whileFilesStay(() => changedItems(B, A, change.provider).changed.filter((c) => c.found === 'means').map((c) => c.item));
     const tree = loadTree(after);
     const order = tree.modules.map((m) => m.id);

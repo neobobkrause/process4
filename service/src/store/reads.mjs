@@ -2,12 +2,12 @@
 // Each a function (q, query) -> answer. Written against q(sql, ...params) -> rows.
 import { getSetting, refuse } from './schema.mjs';
 import { checkModule, directProviders, ifaceDiff, lookup, rowsOf } from './uses.mjs';
-import { frontier, modulesNow, purposeNow, purposeOut, roundNow, slots, stateOf, stopNow, stopStands } from './state.mjs';
+import { firstModules, frontier, isBlocked, modulesNow, purposeNow, purposeOut, recordData, roundNow, slots, stateOf, stopNow, stopStands } from './state.mjs';
 import { told } from './told.mjs';
 
 const jobOut = (j) => j && ({
   pr: j.pr, module: j.module, session: j.session, kind: j.kind, work: JSON.parse(j.work), ready: !!j.ready,
-  block: j.block == null ? null : { words: j.block, cause: j.cause == null ? [] : JSON.parse(j.cause) }, declared: JSON.parse(j.declared),
+  block: j.block == null ? null : { words: j.block, cause: j.cause == null ? [] : JSON.parse(j.cause) }, question: !!j.question, declared: JSON.parse(j.declared),
   run: j.run_commit == null ? null : { commit: j.run_commit, result: j.run_result, rows: JSON.parse(j.run_rows || '[]') },
 });
 const moduleOut = (m) => ({
@@ -27,19 +27,6 @@ export function module(q, { name }) {
 export const modules = (q) => ({ modules: modulesNow(q).map(moduleOut) });
 
 /**
- * The modules the owner's word puts first (requirement 9, "only your word puts one ahead"; build text 5, sections 2 and 3):
- * each `module-first` standing note of the coordinator's record, in the note's order, until that module's job merges after
- * the note (a merge row of its job at a count above the one the note carries).
- */
-function firstModules(q) {
-  const rec = recordData(q, 'standing-notes');
-  const notes = Array.isArray(rec?.notes) ? rec.notes : [];
-  const merged = q('SELECT module, count FROM merges WHERE pr IS NOT NULL AND module IS NOT NULL');
-  const ended = (n) => Number.isInteger(n.count) && merged.some((g) => g.module === n.module && g.count > n.count);
-  return notes.filter((n) => n?.kind === 'module-first' && typeof n.module === 'string' && !ended(n)).map((n) => n.module);
-}
-
-/**
  * The plan (requirements 2, 3, 5, 8, 9, 26; design "Hand-out", "Told"): GET /plan. The modules with work the current purpose
  * allows and no open job, in order; `hand_out`: the earliest of them a job can be given now (not frozen, not held by a check
  * session), a module the owner's word puts first ahead of the rest, within the free slots, none while the stop stands;
@@ -54,11 +41,11 @@ export function plan(q) {
   const rank = (w) => { const i = first.indexOf(w.module); return i < 0 ? first.length : i; };
   const can = waiting.filter((w) => w.for === 'job' && !w.frozen && !w.held).sort((a, b) => rank(a) - rank(b));
   const handOut = stopped ? [] : can.slice(0, s.free).map((w) => w.module);
-  // requirement 9: a told module earlier than the latest running job starts at once, unless frozen; as today (tool/lib/round.mjs
-  // chooseNext), above the slot number and the 1.5 cap: a module with a notice waiting, no open job, earlier in the order than
-  // the latest running (open, not blocked) job's module. Here, one whose work is a job's (one whose only work is notices is a
-  // check session's, which starts in a free slot).
-  const latest = Math.max(-Infinity, ...mods.filter((m) => m.job && m.job.block == null).map((m) => m.place));
+  // requirement 9: a told module earlier than the latest running job starts at once, unless frozen, above the slot number and
+  // the 1.5 cap: a module with a notice waiting, no open job, earlier in the order than the latest running (open, not blocked)
+  // job's module. Here, one whose work is a job's (one whose only work is notices is a check session's, which starts in a
+  // free slot).
+  const latest = Math.max(-Infinity, ...mods.filter((m) => m.job && !isBlocked(m.job)).map((m) => m.place));
   const atOnce = stopped ? [] : can.filter((w) => w.work.notices > 0 && w.place < latest && !handOut.includes(w.module)).map((w) => w.module);
   return {
     stopped, purpose: purposeNow(q), round: roundNow(q).number, frontier: frontier(q), slots: s,
@@ -71,10 +58,11 @@ export function plan(q) {
 /** The slots in use (requirement 8): GET /slots. */
 export const slotsRead = (q) => slots(q);
 
-// The open jobs on the modules a job's module directly uses, by its branch uses rows (requirement 18).
+// The open jobs on the modules a job's module directly uses, by its branch uses rows (requirement 18); a blocked job holds no
+// one (process/decisions/round.md point 2; design/02 l.116).
 function providerJobs(q, j) {
   const ps = new Set(directProviders(q, j.module, j.pr));
-  return q('SELECT pr, module FROM jobs ORDER BY pr').filter((o) => o.pr !== j.pr && ps.has(o.module));
+  return q('SELECT pr, module, block, question FROM jobs ORDER BY pr').filter((o) => o.pr !== j.pr && ps.has(o.module) && !isBlocked(o)).map(({ pr, module }) => ({ pr, module }));
 }
 
 /** What a merge of a job's pull request is refused by, from the store (requirements 26, 19, 18): GET /merge-check?pr=. */
@@ -93,7 +81,7 @@ export function mergeCheck(q, { pr }) {
  */
 export function mergeOrder(q) {
   const place = new Map(q('SELECT name, place FROM modules').map((m) => [m.name, m.place]));
-  const ready = q('SELECT * FROM jobs WHERE ready = 1 AND block IS NULL').sort((a, b) => (place.get(a.module) ?? Infinity) - (place.get(b.module) ?? Infinity) || (a.pr < b.pr ? -1 : 1));
+  const ready = q('SELECT * FROM jobs WHERE ready = 1 AND block IS NULL AND question = 0').sort((a, b) => (place.get(a.module) ?? Infinity) - (place.get(b.module) ?? Infinity) || (a.pr < b.pr ? -1 : 1));
   return { ready: ready.map((j) => { const c = mergeCheck(q, { pr: j.pr }); return { pr: j.pr, module: j.module, place: place.get(j.module) ?? null, notices: c.notices.length, waits: c.providers, stop: c.stop, may: c.may }; }) };
 }
 
@@ -177,8 +165,6 @@ export function settings(q) {
   };
 }
 
-// A record's content: the tool writes { data, words }; the content is .data (a bare value is taken as is).
-const recordData = (q, key) => { const r = q('SELECT data FROM records WHERE key = ?', key)[0]; if (!r) return null; const v = JSON.parse(r.data); return v && typeof v === 'object' && 'data' in v ? v.data : v; };
 const ROLES = ['root', 'watcher', 'arch', 'coordinator', 'process'];
 function rolesOf(q) {
   const rec = recordData(q, 'roles');
@@ -217,7 +203,7 @@ export function dashboard(q) {
     now: new Date().toISOString(), running: !stop?.stopped, stop: stop?.stopped ? { words: stop.words } : null,
     scheduled: getSetting(q, 'scheduled', null), tranche: r.tranche, round: r.number, purpose: purposeNow(q), purposes: purposesList(q), frontier: p.frontier,
     slots: { number: s.number, in_use: s.in_use, free: s.free },
-    jobs: { open: jobs.length, ready: s.jobs_ready, blocked: s.jobs_blocked, merged: mergedThisRound, window: 'round', list: jobs.map((j) => ({ pr: j.pr, module: j.module, kind: j.kind, ready: j.ready, block: j.block, run: j.run && { commit: j.run.commit, result: j.run.result } })) },
+    jobs: { open: jobs.length, ready: s.jobs_ready, blocked: s.jobs_blocked, merged: mergedThisRound, window: 'round', list: jobs.map((j) => ({ pr: j.pr, module: j.module, kind: j.kind, ready: j.ready, block: j.block, question: j.question, run: j.run && { commit: j.run.commit, result: j.run.result } })) },
     next: [...p.at_once, ...p.hand_out], check: p.check,
     modules: { total: mods.length, settled: mods.filter((m) => stateOf(m) === 'settled').length, converted: mods.filter((m) => m.converted).length, with_notices: mods.filter((m) => m.notices.length).length },
     roles: rolesOf(q),

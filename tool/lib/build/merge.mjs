@@ -15,10 +15,11 @@
 // are on that history like any other, so the next `merge` records them in their place, before its own.
 import { needConfig } from '../config.mjs';
 import { storeFor } from '../store.mjs';
-import { readMerge } from '../mergeread.mjs';
+import { modulesChanged, readMerge } from '../mergeread.mjs';
 import { DROP } from '../scope.mjs';
 import { Fail, fail, git } from '../util.mjs';
-import { has, holds, inScope, rowChanges, scopeHolds, tipOf } from './jobcommon.mjs';
+import { has, heldRows, holds, inScope, rowChanges, scopeHolds, tipOf } from './jobcommon.mjs';
+import { endModuleFirst } from './records.mjs';
 
 // ---- one merge's request ----
 
@@ -141,6 +142,8 @@ export function recordMerges(ctx, st, { branch, until = null, kinds = new Map(),
         throw e;
       }
       sayAnswer(ctx, st, sha, what, a);
+      // the merge of a module's job ends the owner's module-first note for it, written in the same command (build text 5 §3)
+      if (what.job && !a.already) endModuleFirst(ctx, st, what.job.module);
       at = sha;
     }
     if (restart == null) return at;
@@ -178,6 +181,8 @@ export function recordTrancheMerge(ctx, st, cfg, pr, mergeSha) {
 
 const MERGE_RUN_WAIT = 600000;
 const MERGE_RUN_POLL = 30000;
+/** The pull request's `mergeable_state` while GitHub holds its merge or has not yet worked it out (null: not given). */
+const HELD = new Set(['blocked', 'unknown', null]);
 
 /** The store's refusals of a merge (GET /merge-check): the document's own, said plainly. Null where it may merge. */
 function refusal(st, n) {
@@ -205,6 +210,40 @@ function heldBy(st, n) {
 }
 
 /**
+ * A meaning ARCH names at `merge <pr> --meaning` is told only with the recording of this merge, as a change of an item of a
+ * module the merge changes (mergeread.mjs: the modules whose files differ or whose entry in the list changed). Fails,
+ * before anything is merged, where it would be told to no one: the pull request's merge is recorded already, or an item it
+ * names is not an item of a module the merge changes (the items the store's interface rows of those modules hold).
+ */
+function meaningsTold(ctx, st, n, pr, meanings, { recorded, shared }) {
+  let before; let after;
+  if (pr.merged_at) {
+    after = pr.merge_commit_sha || fail(`GitHub gives no merge commit of pull request ${n}`);
+    if (recorded) {
+      tipOf(ctx, shared);
+      const at = st.get('/settings').commit;
+      if (at && has(ctx, after) && has(ctx, at) && (at === after || holds(ctx, after, at))) fail(`pull request ${n}'s merge is recorded already (${after.slice(0, 10)}): a meaning named now would be told to no one`);
+    }
+    if (!has(ctx, after)) tipOf(ctx, pr.base.ref);
+    before = git(['rev-parse', `${after}^1`], { cwd: ctx.root });
+  } else {
+    after = pr.head.sha;
+    const base = tipOf(ctx, pr.base.ref);
+    if (!has(ctx, after)) tipOf(ctx, pr.head.ref);
+    before = git(['merge-base', base, after], { cwd: ctx.root });
+  }
+  const mods = modulesChanged({ repoDir: ctx.root, before, after });
+  const items = new Map();
+  const offers = (m, item) => {
+    if (!items.has(m)) items.set(m, new Set([...heldRows(st, m, '').iface.keys()].map((k) => k.split('\u0000')[0])));
+    return items.get(m).has(item);
+  };
+  for (const { item } of meanings) {
+    if (!mods.some((m) => offers(m, item))) fail(`pull request ${n} not merged: ${item} is not an item of a module this merge changes (${mods.join(', ') || 'none'}): its meaning would be told to no one`);
+  }
+}
+
+/**
  * merge <pr> [--meaning <item> "<was; is now>"] (design section 3, "Merge"). `meanings`: [{ item, line }], a change of
  * meaning ARCH names on its own pull request, which has no job row to hold it: sent with this merge's reading as what ARCH
  * names (design part 2, section 7, "It reaches the tool so"), a change of that item of whichever module the merge changed
@@ -218,6 +257,7 @@ export function merge(ctx, n, { meanings = [] } = {}) {
   const intoMain = pr.base?.ref === 'main' && pr.head?.ref === tranche && tranche !== 'main';
   const recorded = intoMain || pr.base?.ref === tranche;
   const shared = intoMain ? tranche : pr.base?.ref;
+  if (meanings.length) meaningsTold(ctx, st, n, pr, meanings, { recorded, shared });
   if (!pr.merged_at) {
     if (pr.state === 'closed') fail(`pull request ${n} is closed unmerged; nothing merged`);
     // first, what the shared branch holds that the store has not recorded, so the refusals read a store that is up to date
@@ -244,13 +284,20 @@ export function merge(ctx, n, { meanings = [] } = {}) {
       catch (e) { if (!(e instanceof Fail)) throw e; refused = e.message; if (/not merged:/.test(e.message)) throw e; }
     };
     ask();
-    // GitHub's refusal that the required run on the head is in progress: waits and asks again, every 30 s up to ten minutes,
-    // saying so (the owner's "Decision: update the build texts for tonight's five fixes", 11 December 2026,
-    // process/decisions/job-commands.md). GitHub's answer to the merge is read; no check run is read.
-    const until = ctx.nowMs() + MERGE_RUN_WAIT;
-    for (let said = false; refused && /status check .* is in progress/i.test(refused) && ctx.nowMs() < until; said = true) {
-      if (!said) ctx.log(`GitHub says the required run on ${pr.head.sha.slice(0, 10)} is in progress: asking again every ${MERGE_RUN_POLL / 1000} s, up to ten minutes`);
-      ctx.wait(Math.min(MERGE_RUN_POLL, until - ctx.nowMs()));
+    // GitHub's refusal that the required run on the head is in progress: merge waits for it to end (up to ten minutes, saying
+    // so) and asks once more (the owner's "Decision: update the build texts for tonight's five fixes", 11 December 2026,
+    // process/decisions/job-commands.md). The wait reads the pull request's own state, its `mergeable_state`, every 30 s:
+    // GitHub gives it as "blocked" while a required run has not passed, "unknown" while it works it out. No check run is read.
+    if (refused && /status check .* is in progress/i.test(refused)) {
+      ctx.log(`GitHub says the required run on ${pr.head.sha.slice(0, 10)} is in progress: waiting for it to end, reading the pull request every ${MERGE_RUN_POLL / 1000} s, up to ten minutes`);
+      const until = ctx.nowMs() + MERGE_RUN_WAIT;
+      let state = null;
+      do {
+        ctx.wait(Math.min(MERGE_RUN_POLL, until - ctx.nowMs()));
+        state = ctx.gh.getPR(ctx.slug, n)?.mergeable_state ?? null;
+      } while (HELD.has(state) && ctx.nowMs() < until);
+      if (HELD.has(state)) fail(`pull request ${n} not merged: after ten minutes GitHub still gives it as ${state ?? 'not worked out'} (its mergeable_state): the required run on ${pr.head.sha.slice(0, 10)} has not passed`);
+      ctx.log(`GitHub gives pull request ${n} as ${state} (its mergeable_state): asking once more`);
       ask();
     }
     // GitHub's "Base branch was modified" where another merge landed in the same moment: asked once more (as today)

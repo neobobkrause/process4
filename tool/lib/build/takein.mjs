@@ -41,19 +41,24 @@ export function takeIn(ctx, { base, into, compare }) {
   }
 }
 
-/** A module's uses entries on a line as the store holds them (GET /uses, page by page), put back into a uses set's lists. */
+/**
+ * A module's uses entries on a line as the store holds them (GET /uses, page by page), put back into a uses set's lists;
+ * `entries`: how many entries the store holds there (none: the module's uses are missing).
+ */
 export function usesFileOf(st, module, line = '') {
   const lists = { module, uses: [], outside: [], orderFaults: [], copies: [] };
+  let entries = 0;
   const LIST = { use: 'uses', mock: 'uses', outside: 'outside', 'order-fault': 'orderFaults', copy: 'copies' };
   let after = '';
   for (;;) {
     const page = st.get('/uses', { module, line, after });
     for (const e of page.entries) {
+      entries += 1;
       const r = e.rows[0];
       if (!r || r.data == null || !LIST[r.kind]) continue;
       try { lists[LIST[r.kind]].push(JSON.parse(r.data)); } catch { /* an entry that is not JSON names nothing */ }
     }
-    if (!page.next) return lists;
+    if (!page.next) return Object.defineProperty(lists, 'entries', { value: entries });
     after = page.next;
   }
 }
@@ -82,11 +87,15 @@ export function wholeOf(ctx, commit, module, why) {
  * the module's uses being its rows on `line` in the store (its current rows, or its job's branch rows), written out as its
  * uses set. `base`: the commit from which a line counts as changed (a job's: the shared tip it took in, so the lines it
  * changed reach their tests too; a check session's: `at` itself). Where the reader cannot follow a call, its import graph
- * reaches the tests (design/02 l.49): never the whole module. Answers the scope as scope.mjs runModules takes it: { scope, why, modules: [{ name, files }] }.
+ * reaches the tests (design/02 l.49): never the whole module. Where the store holds no uses rows of the module on that line,
+ * no related list can be made, and the whole module's tests run (process/decisions/job-tests.md point 3, on main: "the
+ * whole-module run is kept only as a defensive fallback where the module's uses file is missing or unreadable"). Answers the
+ * scope as scope.mjs runModules takes it: { scope, why, modules: [{ name, files }] }.
  */
 export function relatedScope(ctx, st, { module, rows, line = '', at, base = at }) {
   if (rows.some(isWholeRow)) return wholeOf(ctx, at, module, 'a notice of the whole module waits');
   const uses = usesFileOf(st, module, line);
+  if (!uses.entries) return wholeOf(ctx, at, module, `the store holds no uses rows of ${module}, so no related list can be made: the whole module's tests (job-tests.md point 3)`);
   const named = (p, item) => (v) => v?.provider === p && typeof v.item === 'string' && (v.item === item || v.item.startsWith(`${item}.`) || v.item.startsWith(`${item}#`));
   const all = [...uses.uses, ...uses.copies, ...uses.orderFaults.filter((v) => typeof v === 'object')];
   const reasons = rows.map((r) => (r.item === '' && r.part === 'files'

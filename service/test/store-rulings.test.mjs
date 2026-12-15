@@ -5,7 +5,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startStore } from '../lib/store-local.mjs';
-import { fillSmall } from './small-product.mjs';
+import { fillSmall, openJob } from './small-product.mjs';
 
 let s;
 before(async () => { s = await startStore(); });
@@ -49,7 +49,7 @@ test('audit 6, 84, design section 2 settings ("the stop and a scheduled stop"): 
   assert.deepEqual((await s.get(q, '/settings')).stop, { stopped: true, words: 'for the move' });
 });
 
-test('audit 7, 8, design section 2 ("write leases: one GitHub write in the last hour"; "Nothing else is stored"): a lease stores no role and no counter; no table keeps a counter', async () => {
+test('audit 7, 8, design section 2 ("write leases: one GitHub write in the last hour"; "Nothing else is stored"): a lease stores no counter (its role, for the pool\'s "by whom": audit round 2); no table keeps a counter', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const { init } = await import('../src/store/schema.mjs');
   const { writeLease, pushLease, writePool } = await import('../src/store/leases.mjs');
@@ -61,9 +61,9 @@ test('audit 7, 8, design section 2 ("write leases: one GitHub write in the last 
   writeLease(q, { role: 'arch' }, 1000);
   pushLease(q, { slug: 'o/p', role: 'job' }, 1000);
   flaw(q, { module: 'b', words: 'one' });
-  assert.deepEqual(q('PRAGMA table_info(write_leases)').map((c) => c.name), ['at', 'slug']);
+  assert.deepEqual(q('PRAGMA table_info(write_leases)').map((c) => c.name), ['at', 'slug', 'role']);
   assert.deepEqual(q("SELECT name FROM sqlite_master WHERE name = 'sqlite_sequence'"), [], 'no AUTOINCREMENT counter');
-  assert.equal('by_role' in writePool(q, 1000), false, 'the pool says what the rows give');
+  assert.deepEqual(writePool(q, 1000).by_role, { arch: 1 }, 'the pool says what the rows give: the content writes by role');
 });
 
 test('audit 16, R33 ("a message received twice is recognised by the store from the row it would change and applied once"): the fill\'s last request sent again is answered "already filled", not refused', async () => {
@@ -75,19 +75,19 @@ test('audit 16, R33 ("a message received twice is recognised by the store from t
   await refused(() => s.post(p, '/fill', { ...body, commit: 'c9' }), 409);
 });
 
-test('audit 34, design Told ("a fail gives it the change to make"; "A job with nothing to change records that"): nothing to change is refused for a notice row the job\'s failed run covered', async () => {
+test('audit 34, design Told ("a fail gives it the change to make"; "A job with nothing to change records that"): nothing to change is refused for a notice row the job\'s failed run covered (marked "check failed": audit round 2)', async () => {
   const p = await fresh();
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'told' });
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'told' });
   await s.post(p, '/run', { pr: '1', commit: 'h1', pass: false, rows: [row(1)] });
   const b = await refused(() => s.post(p, '/nothing', { pr: '1', rows: [row(1)] }), 409);
-  assert.match(b.error, /covered by the job's failed run at h1/);
+  assert.match(b.error, /failed its check/);
   assert.equal((await job(p, '1')).notices.length, 1);
 });
 
 test('audit 37, 48, design Told ("A pass leaves a ready job ready; a fail gives it the change to make"), R8: a failed run sets the job not ready, so it counts as running, not finished-and-waiting', async () => {
   const p = await fresh();
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'ordinary' });
   await s.post(p, '/run', { pr: '1', commit: 'h1', pass: true, rows: [] });
   await s.post(p, '/ready', { pr: '1', ready: true });
   assert.equal((await s.get(p, '/slots')).jobs_ready, 1);
@@ -100,7 +100,7 @@ test('audit 37, 48, design Told ("A pass leaves a ready job ready; a fail gives 
 
 test('audit 46, design section 5 ("Pass or fail of a commit ... the same command writes both, for that commit"): a run with no tests needed is recorded on the job\'s row as none', async () => {
   const p = await fresh();
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'ordinary' });
   const r = await s.post(p, '/run', { pr: '1', commit: 'h1', pass: true, none: true, rows: [] });
   assert.equal(r.result, 'none');
   assert.deepEqual((await job(p, '1')).run, { commit: 'h1', result: 'none', rows: [] });
@@ -111,32 +111,29 @@ test('audit 46, design section 5 ("Pass or fail of a commit ... the same command
 
 test('audit 75, design/04 l.41 ("At the module\'s third failed run the module is recorded as blocked with the reason, its slot is freed, and the matter goes to ARCH"): question settle ends that block', async () => {
   const p = await fresh();
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
-  for (const c of ['h1', 'h2']) assert.equal((await s.post(p, '/run', { pr: '1', commit: c, pass: false, rows: [] })).blocked, undefined);
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'ordinary' });
+  for (const c of ['h1', 'h2']) assert.equal((await s.post(p, '/run', { pr: '1', commit: c, pass: false, rows: [] })).question, undefined);
   const third = await s.post(p, '/run', { pr: '1', commit: 'h3', pass: false, rows: [] });
-  assert.match(third.blocked, /third failed run/);
-  assert.match((await job(p, '1')).block.words, /third failed run/);
+  assert.equal(third.question, true);
+  assert.equal((await job(p, '1')).question, true);
   const sl = await s.get(p, '/slots');
   assert.deepEqual([sl.jobs_blocked, sl.running], [1, 0], 'its slot is freed');
   assert.equal((await s.get(p, '/module', { name: 'b' })).question, true);
   const settled = await s.post(p, '/question/settle', { module: 'b' });
   assert.equal(settled.unblocked, '1');
-  assert.equal((await job(p, '1')).block, null);
+  assert.equal((await job(p, '1')).question, false);
   assert.equal((await s.get(p, '/module', { name: 'b' })).fails, 0);
 });
 
-test('audit 91, R9 ("The earliest module in the order gets a free slot first; only your word puts one ahead"): a module-first standing note puts that module first in the hand-out, until its job merges', async () => {
+test('audit 91, R9 ("The earliest module in the order gets a free slot first; only your word puts one ahead"): a module-first standing note puts that module first in the hand-out, while the record holds it (the merge command ends it: audit round 2)', async () => {
   const p = await fresh({}, { settle: false });
   await s.post(p, '/scope', { scope: null, requirements: ['a', 'b', 'c', 'd'].map((module) => ({ module, number: 'R1' })) });
   await s.post(p, '/slots', { number: 2 });
   assert.deepEqual((await s.get(p, '/plan')).hand_out, ['a', 'b']);
-  await s.post(p, '/records', { key: 'standing-notes', data: { data: { notes: [{ kind: 'module-first', module: 'c', count: 0, words: 'Instruction: c first' }] }, words: '' } });
+  await s.post(p, '/records', { key: 'standing-notes', data: { data: { notes: [{ kind: 'module-first', module: 'c', words: 'Instruction: c first' }] }, words: '' } });
   assert.deepEqual((await s.get(p, '/plan')).hand_out, ['c', 'a']);
-  await s.post(p, '/job/open', { pr: '9', module: 'c', kind: 'ordinary' });
-  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '9', changed: [] });
-  await s.post(p, '/scope', { scope: null, requirements: ['a', 'b', 'c', 'd'].map((module) => ({ module, number: 'R1' })) });
-  await s.post(p, '/round', { tranche: 't1', number: 2 });
-  assert.deepEqual((await s.get(p, '/plan')).hand_out, ['a', 'b'], 'the note has ended with c\'s job\'s merge');
+  await s.post(p, '/records', { key: 'standing-notes', data: { data: { notes: [] }, words: '' } });
+  assert.deepEqual((await s.get(p, '/plan')).hand_out, ['a', 'b'], 'the note ended (taken out of the record), the order stands');
 });
 
 test('audit 92, R27 ("A scheduled stop at the end of a round or a purpose"), build text 5 section 3: a stop scheduled for the end of a named purpose keeps the purpose\'s name', async () => {
@@ -160,7 +157,7 @@ test('audit 93, build text 5 section 2 ("a conversion only where holds names the
 test('audit 40, R42 ("The dashboard shows what governs ... next job"): the dashboard\'s next names a told module that starts at once, above the slots', async () => {
   const p = await fresh();
   await s.post(p, '/slots', { number: 1 });
-  await s.post(p, '/job/open', { pr: '1', module: 'd', kind: 'ordinary' });
+  await openJob(s, p, { pr: '1', module: 'd', kind: 'ordinary' });
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
   await s.post(p, '/session', { id: 'k', role: 'check' });
   const t = await s.post(p, '/check/take', { session: 'k' });
@@ -170,8 +167,8 @@ test('audit 40, R42 ("The dashboard shows what governs ... next job"): the dashb
   assert.deepEqual((await s.get(p, '/dashboard')).next, ['b']);
 });
 
-test('audit 49, R8 ("running plus finished-and-waiting stay within 1.5 times it"): the slots name the cap of 1.5 times the number', async () => {
+test('audit 49, R8 ("running plus finished-and-waiting stay within 1.5 times it"): the slots name the cap of 1.5 times the number, rounded up (round.md point 1)', async () => {
   const p = await fresh();
   await s.post(p, '/slots', { number: 3 });
-  assert.equal((await s.get(p, '/slots')).cap, 4);
+  assert.equal((await s.get(p, '/slots')).cap, 5);
 });

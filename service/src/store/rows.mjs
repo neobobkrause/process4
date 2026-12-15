@@ -157,6 +157,25 @@ export function packed(value) {
   return { form: 1, parts, texts, top: top['#'] };
 }
 
+/** An object written by `packed`, read back whole (a value that is not of that form is answered as it is). */
+export function unpacked(value) {
+  if (!isObj(value) || value.form !== 1 || !Array.isArray(value.parts) || !Array.isArray(value.texts)) return value;
+  const { parts, texts } = value;
+  const memo = new Map();
+  const dec = (v) => {
+    if (Array.isArray(v)) return v.map(dec);
+    if (!isObj(v)) return v;
+    const keys = Object.keys(v);
+    if (keys.length === 1 && keys[0] === '$' && Number.isInteger(v.$)) return texts[v.$];
+    if (keys.length === 1 && keys[0] === '#' && Number.isInteger(v['#'])) {
+      if (!memo.has(v['#'])) memo.set(v['#'], dec(parts[v['#']]));
+      return memo.get(v['#']);
+    }
+    return Object.fromEntries(keys.map((k) => [k, dec(v[k])]));
+  };
+  return dec({ '#': value.top });
+}
+
 /** An item's members as parts: `.m` of a kind (its form) or a handle kind (its methods), `#m` of a class's instances. */
 function membersOf(it) {
   if (it.kind === 'handle kind') return it.handsBack?.k === 'names' && Array.isArray(it.handsBack.names) ? it.handsBack.names.map((n) => [`.${n}`, null]) : [];

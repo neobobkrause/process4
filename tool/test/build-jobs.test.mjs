@@ -152,6 +152,7 @@ test('Hand-out (44): open records the job with the store\'s work and prints it, 
 
 test('36: push sends only the rows that differ from the branch\'s rows the store holds, naming no shared commit, and shows preflight', async () => {
   const p = await product();
+  await p.post('/flaw', { module: 'dates', words: 'dates reads one day only' }); // its work: a job opens only on a module with work
   jobBranch(p, 'dates');
   open(p.ctx, { _: [], module: 'dates' });
   commit(p.root, { 'src/dates/index.mjs': DATES('@param {"2026-01-01"} text') }, 'dates: narrower');
@@ -367,7 +368,8 @@ test('audit 34, R14 ("the required check only reads the pass or fail the tool wr
   assert.deepEqual(verdictOf(p, 1), [{ commit: head, result: 'fail' }]);
   p.out.length = 0;
   push(p.ctx, { _: [], 'notice-nothing': 'orderYear reads only the year' });
-  assert.match(p.out.join('\n'), /not answered: notice of dates parseDay[^\n]*the job's failed run at [0-9a-f]{10} covered it/);
+  assert.match(p.out.join('\n'), /not answered: notice of dates parseDay[^\n]*\(its check failed\); it needs a run \(p4 test\)/);
+  assert.equal((await p.get('/job', { pr: '1' })).notices[0].failed, true, 'the failed run marked the row it covered "check failed" (audit round 2)');
   assert.equal((await p.get('/job', { pr: '1' })).notices.length, 1, 'the row stays');
   throwsSaying(() => ready(p.ctx, 1), /not marked ready: the store's run at the head [0-9a-f]{10} is a fail; make the change, commit, and run p4 test again/);
   assert.deepEqual(verdictOf(p, 1), [{ commit: head, result: 'fail' }], 'the fail stands on GitHub');
@@ -483,4 +485,56 @@ test('audit 70, R28 ("A version move ... never changes whether development is ru
   const job = await p.get('/job', { pr: '1' });
   assert.deepEqual([job.work, job.session, job.run.commit, job.run.result], [work, 'job-2', now, 'pass']);
   assert.deepEqual((await p.get('/settings')).stop, { stopped: true, words: 'Instruction: stop' }, 'the stop stands as it stood');
+});
+
+// ---- PROCESS's rulings on the second audit of the store build (15 Dec 2026) ----
+
+test('audit 35 (round 2), process/decisions/job-tests.md points 1 and 5 (on main): only the tranche\'s own pull request into main needs no tests; any other pull request into main that changes running code needs a run, and ready writes no "none" for it', async () => {
+  const p = await product();
+  sh(p.root, ['fetch', '-q', 'origin', 'tranche']);
+  sh(p.root, ['checkout', '-q', '-B', 'work/hotfix', 'FETCH_HEAD']);
+  commit(p.root, { 'src/orders/index.mjs': ORDERS.replace('parseDay(t).year;', 'parseDay(t).year + 0;') }, 'orders: an urgent fix');
+  sh(p.root, ['push', '-q', 'origin', 'HEAD:refs/heads/work/hotfix']);
+  const fix = p.gh.createPR('o/product', { head: 'work/hotfix', base: 'main', draft: true });
+  p.out.length = 0;
+  assert.equal(ready(p.ctx, fix.number), 0);
+  assert.match(p.out.join('\n'), /scope whole module, because branch work\/hotfix is not a job's: each module touched/);
+  assert.deepEqual(verdictOf(p, fix.number), [], 'no "none" is written: the verdict is the one p4 test writes');
+  const own = p.gh.createPR('o/product', { head: 'tranche', base: 'main', draft: true });
+  p.out.length = 0;
+  assert.equal(ready(p.ctx, own.number), 0);
+  assert.match(p.out.join('\n'), /no tests needed: the tranche's own pull request into main/);
+  assert.deepEqual(verdictOf(p, own.number).map((v) => v.result), ['none']);
+});
+
+test('audit 53 (round 2), R3 ("frozen until the round ends"), R2, R9 ("only your word puts one ahead"): open --module refuses a frozen module and one with no work the purpose allows, before GitHub is asked, unless the owner\'s module-first note names it', async () => {
+  const p = await product();
+  await p.post('/flaw', { module: 'report', words: 'report rounds the year' });
+  await p.post('/job/open', { pr: '50', module: 'report', kind: 'ordinary' });
+  await p.post('/merge', { commit: 'm1', compared: p.c0, pr: '50', changed: [] });
+  assert.equal((await p.get('/module', { name: 'orders' })).frozen, true);
+  jobBranch(p, 'orders');
+  throwsSaying(() => open(p.ctx, { _: [], module: 'orders' }), /orders is frozen until the round ends \(requirement 3\)/);
+  jobBranch(p, 'dates');
+  await p.post('/round', { tranche: 't1', number: 2 });
+  throwsSaying(() => open(p.ctx, { _: [], module: 'dates' }), /dates has no work the current purpose and scope allow \(requirement 2\)/);
+  assert.equal(p.gh.s.prs.length, 0, 'no pull request is opened');
+  await p.post('/records', { key: 'standing-notes', data: { data: { notes: [{ kind: 'module-first', module: 'dates', words: 'Instruction: dates now' }] }, words: '' } });
+  assert.equal(open(p.ctx, { _: [], module: 'dates' }), 0);
+  assert.equal(p.gh.s.prs.length, 1);
+});
+
+test('audit round 2 (a told module with no uses rows), process/decisions/job-tests.md point 3 (on main: "the whole-module run is kept only as a defensive fallback where the module\'s uses file is missing or unreadable"): where the store holds no uses rows of a told module, no related list can be made and its whole tests run', async () => {
+  const p = await product();
+  jobBranch(p, 'orders');
+  open(p.ctx, { _: [], module: 'orders' });
+  const m1 = datesMerge(p);
+  await p.post('/merge', { commit: m1, compared: p.c0, kind: 'other', changed: PARSE_DAY });
+  assert.ok((await p.get('/job', { pr: '1' })).notices.length, 'orders is told');
+  const keys = (await p.get('/rows', { module: 'orders' })).uses.map(([k]) => k);
+  await p.post('/rows', { module: 'orders', uses: { del: keys } });
+  p.out.length = 0;
+  assert.equal(relatedCmd(p.ctx, 1), 0);
+  assert.match(p.out.join('\n'), /related tests of orders for pull request 1: whole module, because the store holds no uses rows of orders, so no related list can be made/);
+  assert.ok(p.out.some((l) => /test\/orders\/year\.test\.mjs/.test(l)), p.out.join('\n'));
 });

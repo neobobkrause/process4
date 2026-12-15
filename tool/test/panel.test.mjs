@@ -81,7 +81,7 @@ test('renderPanel degrades to calm empty states on a near-empty store, without t
   const empty = {
     now: null, running: true, stop: null, tranche: null, round: null, focus: null, plan: null,
     slots: { number: null, in_use: 0, free: null },
-    jobs: { open: 0, ready: 0, waiting: 0, blocked: 0, merged: 0, next: null, next_why: 'nothing the charter allows is waiting' },
+    jobs: { open: 0, ready: 0, waiting: 0, blocked: 0, merged: 0, next: null, next_why: 'nothing the purpose allows is waiting' },
     roles: {},
   };
   let html;
@@ -91,7 +91,7 @@ test('renderPanel degrades to calm empty states on a near-empty store, without t
   assert.ok(html.includes('No purposes set'), 'calm empty plan');
   assert.ok(html.includes('No purpose set'), 'calm empty focus');
   assert.ok(html.includes('No standing roles recorded'), 'calm empty roles');
-  assert.ok(html.includes('nothing the charter allows is waiting'), 'the next-why shows when there is no next job');
+  assert.ok(html.includes('nothing the purpose allows is waiting'), 'the next-why shows when there is no next job');
 });
 
 test('renderPanel labels the round tile honestly: "This round" with a round window, else "Overall / to date" (R4.4)', () => {

@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startStore } from '../lib/store-local.mjs';
-import { fillSmall, usesOf } from './small-product.mjs';
+import { fillSmall, usesOf, openJob } from './small-product.mjs';
 
 let s;
 before(async () => { s = await startStore(); });
@@ -77,7 +77,7 @@ test('section 2 "sessions": recorded once; archived (deleted); the statuses the 
   await s.post(p, '/session', { id: 'w1', role: 'walk', by: 'arch' });
   assert.equal((await s.post(p, '/session', { id: 'w1', role: 'walk', by: 'arch' })).already, 'recorded');
   await s.post(p, '/records', { key: 'roles', data: { data: { arch: 'A1', coordinator: 'C1', root: 'none' } } });
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'ordinary' });
   const st = await s.get(p, '/statuses');
   assert.deepEqual(Object.keys(st.roles).sort(), ['arch', 'coordinator']);
   assert.deepEqual([st.counts.open_jobs, st.counts.walk_sessions], [1, 1]);
@@ -93,7 +93,7 @@ test('section 2 "flaws", R7: a flaw is known by module and words; ARCH sets one 
   await s.post(p, '/flaw/aside', { id: f.id });
   assert.equal((await s.post(p, '/flaw/aside', { id: f.id })).already, 'aside');
   assert.deepEqual((await s.get(p, '/plan')).hand_out, []);
-  await s.post(p, '/job/open', { pr: '1', module: 'd', kind: 'ordinary' });
+  await openJob(s, p, { pr: '1', module: 'd', kind: 'ordinary' });
   for (const c of ['h1', 'h2', 'h3']) await s.post(p, '/run', { pr: '1', commit: c, pass: false, rows: [] });
   assert.deepEqual((await s.get(p, '/owed')).questions, [{ module: 'd', fails: 3, flaws: [] }], 'R7: the third failed run');
   await s.post(p, '/question/settle', { module: 'd' });
@@ -199,7 +199,7 @@ test('R38, the owner\'s decision of 4 Dec (pacer.md): a push lease, six in any 6
 test('design section 3, a version move that changes how the tool reads code: a module\'s current rows and an open job\'s branch rows replaced outside a merge; nothing else changes; equal rows write nothing', async () => {
   const p = await fresh();
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [{ module: 'a', files: false, items: [{ item: 'quote', parts: [{ part: '', text: 'x' }] }] }] });
-  await s.post(p, '/job/open', { pr: '4', module: 'c', kind: 'ordinary' });
+  await openJob(s, p, { pr: '4', module: 'c', kind: 'ordinary' });
   const before = await s.get(p, '/settings');
   const nb = (await s.get(p, '/module', { name: 'b' })).notices;
   const newB = usesOf('b', { uses: [{ provider: 'a', item: 'quote', type: 'call', value: 'none', where: ['b/x.ts:1'] }] });
@@ -234,7 +234,7 @@ test('design section 2 round ("the walks open and whether each is without flaws"
 
 test('R44 (the dashboard\'s progress): jobs merged this round counts job merges only, not ARCH\'s own pull requests or an opening', async () => {
   const p = await fresh();
-  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await openJob(s, p, { pr: '1', module: 'b', kind: 'ordinary' });
   await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '1', changed: [] });
   await s.post(p, '/merge', { commit: 'm2', compared: 'm1', pr: '7', kind: 'other', changed: [] });
   await s.post(p, '/merge', { commit: 'm3', compared: 'm2', pr: '8', kind: 'opening', changed: [] });
