@@ -10,6 +10,8 @@ import { runModules } from '../lib/scope.mjs';
 import { git } from '../lib/util.mjs';
 import { close, failedRuns, open, push, ready, results } from '../lib/build/jobs.mjs';
 import { relatedCmd, testCmd } from '../lib/build/jobtest.mjs';
+import { roundOpenCmd } from '../lib/build/controls.mjs';
+import { askCmd } from '../lib/build/views.mjs';
 import { VERDICT_MARK } from '../lib/build/verdict.mjs';
 import { parseBlock } from '../lib/github.mjs';
 import { commit, config, ctxFor, fakeGitHub, makeRepo } from './helpers.mjs';
@@ -542,10 +544,10 @@ test('audit 35 (round 2), process/decisions/job-tests.md points 1 and 5 (on main
   commit(p.root, { 'src/orders/index.mjs': ORDERS.replace('parseDay(t).year;', 'parseDay(t).year + 0;') }, 'orders: an urgent fix');
   sh(p.root, ['push', '-q', 'origin', 'HEAD:refs/heads/work/hotfix']);
   const fix = p.gh.createPR('o/product', { head: 'work/hotfix', base: 'main', draft: true });
-  p.out.length = 0;
-  assert.equal(ready(p.ctx, fix.number), 0);
-  assert.match(p.out.join('\n'), /scope whole module, because branch work\/hotfix is not a job's: each module touched/);
+  // his "10. as recommended" (audit N20): ready marks it only on a pass or none at its head, as for a job
+  throwsSaying(() => ready(p.ctx, fix.number), /not marked ready: no run is recorded; run p4 test \d+ \(scope whole module, because branch work\/hotfix is not a job's: each module touched\)/);
   assert.deepEqual(verdictOf(p, fix.number), [], 'no "none" is written: the verdict is the one p4 test writes');
+  assert.equal(p.gh.getPR('o/product', fix.number).draft, true);
   const own = p.gh.createPR('o/product', { head: 'tranche', base: 'main', draft: true });
   p.out.length = 0;
   assert.equal(ready(p.ctx, own.number), 0);
@@ -637,10 +639,10 @@ test('round 3 N21, process/decisions/job-tests.md point 1 (only "the tranche\'s 
   commit(p.root, { 'process.json': `${JSON.stringify({ ...cfg, tranche_branch: 'work/sneaky' }, null, 2)}\n`, 'src/orders/index.mjs': ORDERS.replace('a + b', 'b + a') }, 'orders: a change naming its own branch the tranche');
   sh(p.root, ['push', '-q', 'origin', 'HEAD:refs/heads/work/sneaky']);
   const pr = p.gh.createPR('o/product', { head: 'work/sneaky', base: 'main', draft: true });
-  p.out.length = 0;
-  assert.equal(ready(p.ctx, pr.number), 0);
-  assert.doesNotMatch(p.out.join('\n'), /the tranche's own pull request into main/);
-  assert.match(p.out.join('\n'), /scope whole module/);
+  // ready refuses without a run at its head (his "10. as recommended", audit N20), naming the scope it read
+  const said = (() => { try { ready(p.ctx, pr.number); } catch (e) { return e.message; } return assert.fail('not refused'); })();
+  assert.doesNotMatch(said, /the tranche's own pull request into main/);
+  assert.match(said, /not marked ready: .*scope whole module/);
   assert.deepEqual(verdictOf(p, pr.number), [], 'no "none" is written');
 });
 
@@ -657,4 +659,69 @@ test('audit round 2 (a told module with no uses rows), process/decisions/job-tes
   assert.equal(relatedCmd(p.ctx, 1), 0);
   assert.match(p.out.join('\n'), /related tests of orders for pull request 1: whole module, because the store holds no uses rows of orders, so no related list can be made/);
   assert.ok(p.out.some((l) => /test\/orders\/year\.test\.mjs/.test(l)), p.out.join('\n'));
+});
+
+// ---- the owner's fixes of 15 December 2026 ("build 1, 10, 17 and 25 as described") ----
+
+test('process/decisions/round.md point 4 ("the module that handed it back is finished for the round"), his "1. as recommended", audit N23: a job closed unmerged hands its flaw back; open --module refuses the module in the same round, whatever other work it has, before GitHub is asked; ask says why it waits; after round open it is offered again', async () => {
+  const p = await product();
+  const id = (await p.post('/flaw', { module: 'orders', words: 'orders rounds the total' })).id;
+  jobBranch(p, 'orders');
+  assert.equal(open(p.ctx, { _: [], module: 'orders' }), 0);
+  assert.equal(close(p.ctx, 1, {}), 0);
+  const m = await p.get('/module', { name: 'orders' });
+  assert.deepEqual([m.state, m.finished, m.requirements], ['finished for the round', true, ['R2']], 'its requirement does not override it');
+  jobBranch(p, 'orders', 3);
+  throwsSaying(() => open(p.ctx, { _: [], module: 'orders' }), /orders handed a flaw back in this round: it is finished for the round/);
+  assert.equal(p.gh.s.prs.length, 1, 'no pull request is opened');
+  p.out.length = 0;
+  askCmd(p.ctx, { _: ['ahead'] });
+  askCmd(p.ctx, { _: ['why', 'orders'] });
+  const said = p.out.join('\n');
+  assert.match(said, /finished for the round \(a job of it handed a flaw back in this round\): offered again when the next round opens: orders/);
+  assert.match(said, new RegExp(`open flaw ${id}: orders rounds the total; handed back in this round, so orders is finished for the round`));
+  roundOpenCmd(p.ctx, {});
+  assert.equal((await p.get('/module', { name: 'orders' })).finished, false);
+  assert.equal(open(p.ctx, { _: [], module: 'orders' }), 0);
+  assert.deepEqual((await p.get('/job', { pr: '2' })).work.flaws, [id]);
+});
+
+test('his "10. as recommended" ("we don\'t rerun tests that might have already passed"), audit N20: ARCH\'s pull request that is not a job\'s: a second test at the same commit runs nothing after a pass and after a fail; ready refuses after a fail; the run the store keeps is gone after its merge and after a close', async () => {
+  const p = await product();
+  const work = (name, files) => {
+    sh(p.root, ['fetch', '-q', 'origin', 'tranche']);
+    sh(p.root, ['checkout', '-q', '-B', name, 'FETCH_HEAD']);
+    commit(p.root, files, name);
+    sh(p.root, ['push', '-q', 'origin', `HEAD:refs/heads/${name}`]);
+    return p.gh.createPR(p.ctx.slug, { head: name, base: 'tranche', title: name, draft: true }).number;
+  };
+  let runs = 0;
+  const counted = (root, scope, o) => { runs += 1; return runner(root, scope, o); };
+  const kept = async (n) => (await p.get('/pr-run', { pr: String(n) })).run;
+  // a pass, then the same commit again: nothing runs
+  const a = work('work/total', { 'src/orders/index.mjs': `${ORDERS}// a note\nexport const one = 1;\n` });
+  assert.equal(testCmd(p.ctx, a, { runner: counted }), 0);
+  const head = p.gh.getPR(p.ctx.slug, a).head.sha;
+  assert.deepEqual([runs, await kept(a)], [1, { commit: head, result: 'pass' }]);
+  const verdicts = verdictOf(p, a).length;
+  p.out.length = 0;
+  assert.equal(testCmd(p.ctx, a, { runner: counted }), 0);
+  assert.equal(runs, 1, 'nothing runs');
+  assert.match(p.out.join('\n'), /the store holds a run of pull request \d+ at [0-9a-f]{10} already: pass; nothing is run again/);
+  assert.equal(verdictOf(p, a).length, verdicts, 'the verdict is not rewritten');
+  assert.equal(ready(p.ctx, a), 0);
+  // its merge's step deletes the run kept
+  await p.post('/merge', { commit: 'ma', compared: p.c0, pr: String(a), kind: 'other', changed: [] });
+  assert.equal(await kept(a), null);
+  // a fail, then the same commit again: nothing runs; ready refuses; close deletes the run kept
+  sh(p.root, ['checkout', '-q', 'main']);
+  const b = work('work/broken', { 'test/orders/year.test.mjs': "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('R1 fails', () => assert.equal(1, 2));\n" });
+  assert.equal(testCmd(p.ctx, b, { runner: counted }), 1);
+  assert.equal(runs, 2);
+  assert.equal(testCmd(p.ctx, b, { runner: counted }), 1);
+  assert.equal(runs, 2, 'nothing runs after a fail either');
+  throwsSaying(() => ready(p.ctx, b), /not marked ready: the store's run of pull request \d+ at the head [0-9a-f]{10} is a fail/);
+  assert.equal((await kept(b)).result, 'fail', 'ready wrote no none over the fail');
+  assert.equal(close(p.ctx, b, {}), 0);
+  assert.equal(await kept(b), null);
 });

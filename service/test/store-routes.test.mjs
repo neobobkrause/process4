@@ -42,7 +42,7 @@ test('section 6 step 3: the fill carries open jobs with their kind, work and las
     merges: [{ commit: 'x1', pr: '3', module: 'a', kind: 'conversion', round: 1 }], merges_count: 40,
     jobs: [{ pr: '7', module: 'b', session: 'sb', kind: 'ordinary', work: { requirements: ['2'], flaws: [], notices: [] }, ready: true, run: { commit: 'h', result: 'pass', rows: [] } }],
     requirements: [{ module: 'b', number: '2' }], flaws: [{ module: 'a', words: 'open flaw', handed: 1, state: 'open' }],
-    records: { roles: { data: { arch: 'sess-arch' } } }, sessions: [{ id: 'sess-arch', role: 'arch', by: 'root' }],
+    records: { roles: { data: { arch: 'sess-arch' } } },
     round: { tranche: 't9', number: 3 }, purposes: [{ name: 'conversions-only', kind: 'conversions-only', notices: false }, { name: 'ordinary', kind: 'ordinary', notices: true }], current: 0, stop: { stopped: true, words: 'filling' }, slots: 6,
   });
   assert.deepEqual([out.filled, out.merges, out.full_round], ['tip', 40, undefined], 'no notice: the purpose entered sends none');
@@ -50,7 +50,7 @@ test('section 6 step 3: the fill carries open jobs with their kind, work and las
   assert.deepEqual([j.kind, j.ready, j.run.commit, j.work.requirements], ['ordinary', true, 'h', ['2']]);
   assert.equal((await s.get(p, '/rows', { module: 'b', line: '7' })).uses.length, 1);
   assert.deepEqual((await s.get(p, '/happened')).merges, [{ commit: 'x1', pr: '3', module: 'a', kind: 'conversion', count: 1, round: 1 }]);
-  assert.deepEqual((await s.get(p, '/statuses')).roles, { arch: { session: 'sess-arch', live: true, by: 'root' } });
+  assert.deepEqual((await s.get(p, '/statuses')).roles, { arch: { session: 'sess-arch', live: false, by: null } }, 'the roles record is carried; the fill carries no session (design section 6 step 3)');
   const st = await s.get(p, '/settings');
   assert.deepEqual([st.stop.stopped, st.slots, st.round.number, st.current.kind], [true, 6, 3, 'conversions-only']);
   assert.equal((await s.get(p, '/module', { name: 'b' })).frozen, false, 'a conversion merged in an earlier round freezes nothing now');

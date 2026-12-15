@@ -170,10 +170,10 @@ export function mergeOnOrigin(origin, base, sha, title) {
  * `mergePR` merges that head into the base with a merge commit on the origin, its subject "Merge pull request #<n> from
  * <head>", as GitHub does, and refuses as GitHub with the required run does: a draft, and a head whose required run did not
  * pass. The required run `module-tests` runs, as GitHub runs it, at the events the tool sends (shims/module-tests.yml:
- * opened, ready_for_review, converted_to_draft), with the head and the draft flag of the event, and reads the verdict when
- * it runs: after the command that sent the event (`settle`, called by p4 below; a later event of the same pull request
- * cancels an earlier run, as the workflow's concurrency group does). A draft passes at once and cannot merge; a ready pull
- * request is judged by its verdict as it stood then, not again at the merge. A head pushed after the last such event
+ * opened, ready_for_review, converted_to_draft), and reads the pull request's present head and draft flag and the verdict
+ * when it runs: after the command that sent the event (`settle`, called by p4 below; the run that ends last is the pull
+ * request's check, in whichever order the runs end). A draft passes at once and cannot merge; a ready pull request is
+ * judged by its verdict as it stood then, not again at the merge. A head pushed after the last such event
  * (synchronize, whose order against the verdict's write is not measured) is judged at the merge. Every write the tool asks
  * of it is counted in `s.writes`.
  */
@@ -187,8 +187,10 @@ function realGitHub(w) {
   gh.prForBranch = (slug, b) => fresh(plain.prForBranch(slug, b));
   gh.lastPRForBranch = (slug, b) => fresh(plain.lastPRForBranch(slug, b));
   const write = (name, fn) => { const f = gh[name]; gh[name] = (...args) => { gh.s.writes.push([name, args[1]]); return (fn || f)(...args); }; };
-  // the required run `module-tests` at one event: the real `run verdict` over the verdict comments as they stand (the workflow
-  // takes every comment beginning with the mark; the first is read), at the pull request's head then; a draft passes at once
+  // the required run `module-tests`: the real `run verdict` over the verdict comments as they stand (the workflow takes every
+  // comment beginning with the mark; the first is read), judging the pull request as it is when the run reads it, its head and
+  // its draft flag (shims/module-tests.yml; his "25. as recommended" of 15 December 2026), not as its event gave it; a draft
+  // passes at once
   const judge = (slug, n, { head: at, draft }) => {
     const dir = mkdtempSync(join(tmpdir(), 'p4-gh-verdict-'));
     try {
@@ -198,11 +200,15 @@ function realGitHub(w) {
       catch (e) { if (!(e instanceof Fail)) throw e; return { head: at, ok: false, why: e.message }; }
     } finally { rmSync(dir, { recursive: true, force: true }); }
   };
-  const pending = new Map();
-  const event = (slug, pr) => pending.set(pr.number, { slug, head: pr.head.sha, draft: pr.draft !== false });
-  gh.settle = () => {
-    for (const [n, e] of pending) gh.getPR(e.slug, n).check = judge(e.slug, n, e);
-    pending.clear();
+  // the runs the events started, in the order they started; each run, when it runs, reads the pull request as it is now. GitHub
+  // may end the runs of two close events in either order (`settle({ reverse: true })` runs them last first): the one that ends
+  // last is the pull request's check
+  const pending = [];
+  const event = (slug, pr) => pending.push({ slug, n: pr.number });
+  const now = (slug, n) => { const p = gh.getPR(slug, n); return { head: p.head.sha, draft: p.draft !== false }; };
+  gh.settle = ({ reverse = false } = {}) => {
+    for (const e of reverse ? pending.slice().reverse() : pending) gh.getPR(e.slug, e.n).check = judge(e.slug, e.n, now(e.slug, e.n));
+    pending.length = 0;
   };
   write('createPR', (slug, { head: h, base, title, draft }) => {
     const pr = { number: gh.s.next++, state: 'open', draft, title, created_at: '2026-11-20T08:00:00Z', html_url: `https://gh/pr/${gh.s.next - 1}`, head: { ref: h, sha: sha(h) }, base: { ref: base }, mergeable_state: 'clean' };

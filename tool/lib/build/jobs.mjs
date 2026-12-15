@@ -62,12 +62,13 @@ function printJob(ctx, cfg, st, pr) {
 
 /**
  * The store's refusals of an opening, read before GitHub is asked, as /job/open makes them (requirements 2, 3, 25): a module
- * frozen until the round ends, one with no work the purpose and scope allow, and one whose only work is notices no check has
- * failed, which is a check session's. The owner's `module-first` note puts a module first in the plan and passes none of
- * these (requirement 9).
+ * frozen until the round ends, one that handed a flaw back in this round (finished for the round, process/decisions/round.md
+ * point 4), one with no work the purpose and scope allow, and one whose only work is notices no check has failed, which is a
+ * check session's. The owner's `module-first` note puts a module first in the plan and passes none of these (requirement 9).
  */
 function openable(m, module) {
   if (m.frozen) fail(`${module} is frozen until the round ends (requirement 3): it is handed out in the next round`);
+  if (m.finished) fail(`${module} handed a flaw back in this round: it is finished for the round (process/decisions/round.md point 4) and is offered again when the next round opens`);
   if (!m.work_for) fail(`${module} has no work the current purpose and scope allow (requirement 2)`);
   if (m.work_for === 'check') fail(`${module}'s only work is notices no check has failed: it is given to a check session, and only a failure makes a told job (requirement 25)`);
 }
@@ -350,9 +351,13 @@ function conversionReport(ctx, st, pr, module) {
  * ready [<pr>] [--branch <b>]: marks the pull request ready on GitHub. A job's: only where the store's last run is a pass at
  * the head, or where nothing needs a run (no running code under a module changed and no notice waits for the module), when
  * `none` is recorded on the job's row (POST /run) and the verdict the store then holds is written for the head; never where
- * the store's run at the head is a fail. The store records it ready (POST /ready); a conversion's report goes to the store. A pull request that is not a job's: where today's scope says no tests are needed (into main, a drop whose files are
- * all main's, no file under a module, comments or layout alone), the verdict `none` is written for its head before it is
- * marked; otherwise its verdict is the one ARCH's p4 test writes.
+ * the store's run at the head is a fail. The store records it ready (POST /ready); a conversion's report goes to the store. A
+ * pull request that is not a job's, in a product: as for a job, from the last run the store keeps of it (GET /pr-run; his
+ * "10. as recommended" of 15 December 2026): marked only on a pass or none at the head; never on a fail at the head; where no
+ * run is at the head and today's scope says no tests are needed (into main, a drop whose files are all main's, no file under a
+ * module, comments or layout alone), `none` is recorded (POST /pr-run, which never writes it over a fail at that commit) and
+ * the verdict written for the head before it is marked; otherwise ARCH's p4 test comes first. With no process.json (Process4's
+ * own repository, which has no store): the verdict `none` is written where no tests are needed, as today.
  */
 export function ready(ctx, n) {
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
@@ -391,11 +396,39 @@ export function ready(ctx, n) {
     return 0;
   }
   const own = ownScope(ctx, { baseRef: pr.base.ref, branch: pr.head.ref, head });
+  if (loadConfig(ctx.root)) return readyOther(ctx, n, pr, own);
   if (own.scope === 'nothing') {
     ctx.log(`no tests needed: ${own.why}`);
     writeVerdict(ctx, n, { commit: head, result: 'none' });
     if (pr.draft === false) askRun(ctx, n);
   } else ctx.log(`scope ${own.scope}, because ${own.why}: GitHub's module-tests passes on the verdict p4 test ${n} writes for ${short(head)}`);
+  if (pr.draft !== false) ctx.gh.markReady(ctx.slug, n);
+  ctx.log(`pull request ${n} is ready`);
+  return 0;
+}
+
+/**
+ * `ready` of a pull request that is not a job's, in a product (above): from the store's last run of it (GET /pr-run), as for a
+ * job: a fail at the head is never overwritten; a pass or none at the head stands; with none at the head, `none` is recorded
+ * where no tests are needed, else p4 test comes first.
+ */
+function readyOther(ctx, n, pr, own) {
+  const st = storeFor(ctx);
+  const head = pr.head.sha;
+  const failSaid = `not marked ready: the store's run of pull request ${n} at the head ${short(head)} is a fail; make the change, commit, and run p4 test ${n} again`;
+  const run = st.get('/pr-run', { pr: String(n) }).run;
+  const at = run?.commit === head ? run.result : null;
+  if (at === 'fail') fail(failSaid);
+  if (!at) {
+    const why = !run ? 'no run is recorded' : `the last run is at ${short(run.commit)}, not the head ${short(head)}`;
+    if (own.scope !== 'nothing') fail(`not marked ready: ${why}; run p4 test ${n} (scope ${own.scope}, because ${own.why})`);
+    // recorded first (design section 5: the same command writes both); the verdict is what the store then holds
+    const r = st.post('/pr-run', { pr: String(n), commit: head, result: 'none' });
+    if (r.result === 'fail') fail(failSaid);
+    ctx.log(`no tests needed: ${own.why}`);
+    writeVerdict(ctx, n, { commit: head, result: r.result });
+    if (pr.draft === false) askRun(ctx, n);
+  } else ctx.log(`${at === 'none' ? 'no tests needed' : 'pass'} recorded at ${short(head)}`);
   if (pr.draft !== false) ctx.gh.markReady(ctx.slug, n);
   ctx.log(`pull request ${n} is ready`);
   return 0;
@@ -426,7 +459,9 @@ export function results(ctx, n) {
 
 /**
  * close [<pr>] [--branch <b>] [--nothing-to-change "<why>"]: closes the job's pull request unmerged and records it (POST
- * /close). A pull request found closed outside the tool is recorded the same way (design section 3, end of "Merge"). With the
+ * /close). A pull request found closed outside the tool is recorded the same way (design section 3, end of "Merge"). In a
+ * product, a pull request that is not a job's is recorded too: the store's last run of it goes (his "10. as recommended" of
+ * 15 December 2026). With the
  * flag: first the job's answer that its notice rows need no change (POST /nothing, as push --notice-nothing); where the job
  * declared an item of its own changed with its provider's (push --meaning), the pull request is marked ready instead (ready,
  * with the verdict `none`), so its merge tells the declared item's users.
@@ -437,15 +472,15 @@ export function close(ctx, n, a = {}) {
   const pr = ctx.gh.getPR(ctx.slug, n) || fail(`there is no pull request ${n}`);
   if (pr.merged_at) fail(`pull request ${n} is merged: ARCH records it with p4 merge ${n}`);
   const module = moduleOfBranch(pr.head.ref);
-  const store = module ? storeFor(ctx) : null;
+  const store = module || loadConfig(ctx.root) ? storeFor(ctx) : null;
   if (pr.state !== 'open') {
     if (!store) { ctx.log(`pull request ${n} is closed already`); return 0; }
     const r = store.post('/close', { pr: String(n) });
-    ctx.log(r.already ? `pull request ${n} is closed, and the store holds no open job of it` : `pull request ${n} was closed on GitHub; its close is recorded in the store`);
+    ctx.log(r.already ? `pull request ${n} is closed, and the store holds no open job${module ? '' : ' and no run'} of it` : `pull request ${n} was closed on GitHub; its close is recorded in the store`);
     return 0;
   }
   if (why !== undefined) {
-    if (!store) fail(`pull request ${n} is not a job's: only a job records nothing to change`);
+    if (!module) fail(`pull request ${n} is not a job's: only a job records nothing to change`);
     const job = jobRow(store, n) || fail(`the store holds no open job of pull request ${n}: the job has ended`);
     nothingToChange(ctx, store, n, job, why.trim());
     const declared = Object.keys(job.declared?.meanings ?? {});
@@ -458,7 +493,7 @@ export function close(ctx, n, a = {}) {
   ctx.log(`closed pull request ${n} unmerged`);
   if (store) {
     const r = store.post('/close', { pr: String(n) });
-    if (!r.already) ctx.log(`its close is recorded in the store; each flaw it was handed goes back to ARCH`);
+    if (!r.already) ctx.log(module ? `its close is recorded in the store; each flaw it was handed goes back to ARCH` : `its close is recorded in the store: its last run is deleted`);
   }
   return 0;
 }

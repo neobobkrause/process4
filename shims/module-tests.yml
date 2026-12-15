@@ -5,8 +5,10 @@
 # <!-- process4-verdict -->, rewritten in place, naming the commit and pass, fail or none (no
 # tests needed; `p4 ready` writes it where the scope needs none). This run runs no test, no
 # product code, and installs none of the product's dependencies: with the read-only token it
-# reads that one comment, and passes where its commit is the head and its result pass or none,
-# or where the pull request is a draft (`run verdict`).
+# reads the pull request as it is when the run reads it (its draft flag and its head, not as the
+# event that started the run gave them, so the order in which GitHub ends the runs of two close
+# events changes nothing) and that one comment, and passes where the pull request is a draft, or
+# where the comment's commit is the present head and its result pass or none (`run verdict`).
 # The tool is fetched at the commit the BASE branch's process.json names, so a pull request
 # cannot move the version that judges it.
 # The discipline gate (build text 7, sections 6 and 7): where the base's process.json names
@@ -29,6 +31,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,9 +65,29 @@ jobs:
           git clone -q "$REPO" "$RUNNER_TEMP/process4"
           git -C "$RUNNER_TEMP/process4" checkout -q "$COMMIT"
           (cd "$RUNNER_TEMP/process4/tool" && npm ci --no-audit --no-fund --loglevel=error)
-      # The discipline gate, by the base's tool, on a ready pull request of a prepared product.
+      # The pull request as it is now, its draft flag and its head, and the verdict, the comment
+      # beginning <!-- process4-verdict -->, written by the tool in the session that ran the tests (or
+      # by `p4 ready` where none are needed), are read with the read-only token, through gh's REST
+      # interface; the first comment is taken. Where the comment cannot be read, its file is left
+      # empty: no verdict. Where the pull request cannot be read, the step fails.
+      - name: the pull request now, and the verdict comment
+        id: now
+        if: steps.pin.outputs.none != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR" --jq '"draft=\(.draft)", "head=\(.head.sha)"' >> "$GITHUB_OUTPUT"
+          if ! gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+              --jq '.[] | select(.body | startswith("<!-- process4-verdict -->")) | .body' > "$RUNNER_TEMP/verdict.txt"; then
+            echo "::notice::the verdict comment could not be read"
+            : > "$RUNNER_TEMP/verdict.txt"
+          fi
+      # The discipline gate, by the base's tool, on a pull request of a prepared product that is ready
+      # now (its draft flag as the step above read it, not as the event gave it).
       - name: the discipline gate (doc check --strict --base, sizes --strict)
-        if: steps.pin.outputs.gate == 'true' && github.event.pull_request.draft != true
+        if: steps.pin.outputs.gate == 'true' && steps.now.outputs.draft != 'true'
         env:
           BASE: ${{ steps.pin.outputs.base }}
         run: |
@@ -77,27 +100,11 @@ jobs:
           echo "The base's process.json names \`governing\`: every governed home against the base $BASE, and every role against its budget, on the base's tool." | tee -a "$GITHUB_STEP_SUMMARY"
           node "$tool/p4.mjs" doc check --strict --base "$BASE"
           node "$tool/p4.mjs" sizes --strict
-      # The verdict, the comment beginning <!-- process4-verdict -->, written by the tool in the
-      # session that ran the tests (or by `p4 ready` where none are needed), is read with the
-      # read-only token, through gh's REST interface; the first is taken. Where it cannot be read,
-      # its file is left empty: no verdict.
-      - name: the verdict comment
-        if: steps.pin.outputs.none != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          if ! gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
-              --jq '.[] | select(.body | startswith("<!-- process4-verdict -->")) | .body' > "$RUNNER_TEMP/verdict.txt"; then
-            echo "::notice::the verdict comment could not be read"
-            : > "$RUNNER_TEMP/verdict.txt"
-          fi
       - name: the verdict
         if: steps.pin.outputs.none != 'true'
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          DRAFT: ${{ github.event.pull_request.draft }}
+          HEAD_SHA: ${{ steps.now.outputs.head }}
+          DRAFT: ${{ steps.now.outputs.draft }}
         run: |
           unset GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
           node "$RUNNER_TEMP/process4/tool/p4.mjs" run verdict --head "$HEAD_SHA" --draft "$DRAFT" --verdict "$RUNNER_TEMP/verdict.txt"

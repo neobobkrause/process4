@@ -63,6 +63,8 @@ function nothingStranded() {
     if (m.state === 'waiting') fine = plan.stopped || (m.work_for === 'job' ? plan.waiting.some((x) => x.module === m.name && !x.frozen) : plan.check.includes(m.name));
     // outside the current purpose's focus: a later purpose of the list (or the default, which allows all work) takes it
     if (m.state === 'outside the purpose') fine = s.current.place != null;
+    // a flaw handed back in this round: finished for the round, offered again when the next round opens (round.md point 4)
+    if (m.state === 'finished for the round') fine = m.finished && m.flaws.some((f) => f.handed_in?.tranche === s.round.tranche && f.handed_in?.number === s.round.number);
     assert.ok(fine, `requirement 11: ${m.name} is stranded (${m.state}): ${JSON.stringify(m)}`);
   }
 }
@@ -341,30 +343,22 @@ test('R2, R3, R10: the slots refill after the merges; the rest of the conversion
   for (const m of ['calendar', 'stamp', 'report']) jobs[m] = handOut(m);
   for (const m of ['calendar', 'stamp', 'report']) finish(jobs[m], conversionTest(m), `${m}: converted`);
   ok(arch('merge', String(jobs.calendar.number)), /conversion: merge \d+/);
-  // the owner's decision of 11 December (process/decisions/job-commands.md): where GitHub answers that the required run is in
-  // progress, merge waits for it to end, reading the pull request's own state (its mergeable_state) every 30 s, up to ten
-  // minutes, and asks once more; no check run is read
+  // the owner's decision of 11 December (process/decisions/job-commands.md) and his "17. as recommended" of 15 December (audit
+  // N12): where GitHub answers that the required check is in progress, merge asks it to merge again every 30 s, up to ten
+  // minutes, and goes on where GitHub merges; no check run is read
   const real = w.gh.mergePR;
   let asks = 0;
   const inProgress = { merged: false, message: 'Required status check "module-tests" is in progress.' };
-  const stamp = w.gh.getPR('o/product', jobs.stamp.number);
-  stamp.mergeable_state = 'blocked';
-  const waitOf = w.sessions[w.arch]?.wait;
-  let waited = 0;
-  if (w.sessions[w.arch]) w.sessions[w.arch].wait = (ms) => { waitOf(ms); waited += ms; if (waited >= 60000) stamp.mergeable_state = 'clean'; };
-  w.gh.mergePR = (...args) => (++asks === 1 ? inProgress : real(...args));
-  const st1 = ok(arch('merge', String(jobs.stamp.number)), /is in progress: waiting for it to end, reading the pull request every 30 s, up to ten minutes/);
+  w.gh.mergePR = (...args) => (++asks <= 2 ? inProgress : real(...args));
+  const st1 = ok(arch('merge', String(jobs.stamp.number)), /has not ended: asking it to merge again every 30 s, up to ten minutes/);
   assert.match(st1, /conversion: merge \d+/);
-  assert.equal(asks, 2);
-  if (w.sessions[w.arch]) w.sessions[w.arch].wait = waitOf;
-  // a run that never finishes: after ten minutes, merge fails saying GitHub's state, and nothing is merged or recorded
+  assert.equal(asks, 3);
+  // a check that never ends: after ten minutes, merge fails saying so, and nothing is merged or recorded
   asks = 0;
   w.gh.mergePR = () => { asks += 1; return inProgress; };
-  w.gh.getPR('o/product', jobs.report.number).mergeable_state = 'blocked';
   const count = settings().merges;
-  refused(arch('merge', String(jobs.report.number)), /not merged: after ten minutes GitHub still gives it as blocked \(its mergeable_state\)/);
-  assert.equal(asks, 1);
-  w.gh.getPR('o/product', jobs.report.number).mergeable_state = 'clean';
+  refused(arch('merge', String(jobs.report.number)), /not merged: after ten minutes GitHub still says the required check on [0-9a-f]{10} has not ended/);
+  assert.equal(asks, 21);
   assert.equal(settings().merges, count);
   assert.equal(jobs.report.pr().merged_at ?? null, null);
   w.gh.mergePR = real;
@@ -1433,10 +1427,12 @@ test('round 2, item 35 (process/decisions/job-tests.md points 1 and 5, on main):
   commit(dir, { 'src/legacy/index.mjs': "import { parseDay } from '../dates/index.mjs';\n/** @param {string} t @returns {number} */\nexport function legacyYear(t) { return parseDay(t).year + 0; }\n" }, 'legacy: an urgent fix on main');
   ok(p4(w, 'arch', dir, 'push'));
   const n = Number(ok(p4(w, 'arch', dir, 'open', '--title', 'an urgent fix', '--into-main'), /pull request (\d+)/).match(/pull request (\d+)/)[1]);
-  ok(p4(w, 'arch', dir, 'ready', String(n)), /scope whole module, because branch work\/hotfix is not a job's: each module touched/);
+  // his "10. as recommended" (audit N20): ready marks it only on a pass or none at its head, as for a job
+  refused(p4(w, 'arch', dir, 'ready', String(n)), /not marked ready: no run is recorded; run p4 test \d+ \(scope whole module, because branch work\/hotfix is not a job's: each module touched\)/);
   assert.deepEqual(verdicts(n), [], 'no "none" is written for it');
   ok(p4(w, 'arch', dir, 'test', String(n)), /scope: whole module/);
   assert.deepEqual(verdicts(n).map((v) => v.result), ['pass']);
+  ok(p4(w, 'arch', dir, 'ready', String(n)), /pass recorded at/);
   ok(arch('close', String(n)), /closed pull request/);
   // the tranche's own pull request into main: no tests (it is merged at the tranche's end, below)
   const t = checkout(w, 'tranche');
@@ -1507,8 +1503,11 @@ test('round 2 (R9; build text 5 §3): after the tranche\'s merge into main delet
   // present head (R14), so ARCH runs ready again there, then merges (audit round 4, jobs new 7)
   refused(arch('merge', String(w.intoMain)), new RegExp(`GitHub did not merge pull request ${w.intoMain}: .*Required status check "module-tests" is failing.*: GitHub's required check has not passed at the head [0-9a-f]{10}, which needs its own verdict: p4 ready ${w.intoMain} at the present head comes first, then merge`));
   ok(arch('ready', String(w.intoMain)), /no tests needed: the tranche's own pull request into main/);
+  assert.equal(sql(w, 'SELECT result FROM pr_runs WHERE pr = ?', String(w.intoMain))[0]?.result, 'none', 'ready recorded none at the head');
   ok(arch('merge', String(w.intoMain)), /tranche: merge \d+/);
   assert.deepEqual(mergeRows(), []);
+  // his "10. as recommended": the run the store kept of a pull request that is not a job's goes with the step recording its merge
+  assert.deepEqual(sql(w, 'SELECT pr FROM pr_runs WHERE pr = ?', String(w.intoMain)), []);
   ok(arch('flaw', '--module', 'dates', '--words', 'a day reads its week'));
   ok(arch('flaw', '--module', 'invoice', '--words', 'the invoice line is too long'));
   const plan = w.get('/plan');
@@ -1516,24 +1515,48 @@ test('round 2 (R9; build text 5 §3): after the tranche\'s merge into main delet
   assert.ok(plan.hand_out.indexOf('dates') < plan.hand_out.indexOf('invoice'), `dates, earlier in the order, first: ${plan.hand_out}`);
 });
 
-test('audit round 5, jobs new 1, R14 ("the required check only reads the pass or fail the tool wrote"), design Told ("a fail gives it the change to make"): ARCH\'s own pull request (not a job\'s) passes and is marked ready; a second p4 test at the same head fails: the pull request goes back to draft in the same command, so the check that passed at ready cannot merge it; marked ready again on the fail, GitHub\'s run reads the fail', () => {
-  // a test that passes until a marker outside the repository exists: the same head, run twice, passes and then fails
+test('his "10. as recommended" (15 Dec 2026: "we don\'t rerun tests that might have already passed"), audit N20, R14, design Told ("a fail gives it the change to make"): ARCH\'s own pull request (not a job\'s) passes and is marked ready; a second p4 test at the same head runs nothing and rewrites no verdict; a fail at a new head sends it back to draft, a second test there runs nothing, and ready refuses; its close deletes the run the store kept', () => {
+  // a test that passes until a marker outside the repository exists: run again at the same head, it would fail
   const marker = join(mkdtempSync(join(tmpdir(), 'p4-marker-')), 'fail-now');
   const a = archWork('work/flaky', testFile('dates', 'flaky', `test('R1 holds until the marker', () => assert.ok(!existsSync(${JSON.stringify(marker)})));`, "import { existsSync } from 'node:fs';"), 'dates: a test that depends on the machine');
   ok(a.p4('test', String(a.number)), /scope: whole module/);
-  ok(a.p4('ready', String(a.number)), /is ready/);
+  ok(a.p4('ready', String(a.number)), /pass recorded at .*\n.*is ready/);
   const pr = () => w.gh.getPR('o/product', a.number);
   const head = pr().head.sha;
+  const kept = () => sql(w, 'SELECT pr, commit_id, result FROM pr_runs WHERE pr = ?', String(a.number));
+  assert.deepEqual(kept(), [{ pr: String(a.number), commit_id: head, result: 'pass' }]);
   assert.deepEqual([pr().draft, pr().check], [false, { head, ok: true }], 'GitHub\'s run at ready passed on the pass');
   writeFileSync(marker, 'x');
+  const again = ok(a.p4('test', String(a.number)), /the store holds a run of pull request \d+ at [0-9a-f]{10} already: pass; nothing is run again/);
+  assert.doesNotMatch(again, /scope:/, 'nothing runs');
+  assert.deepEqual(verdicts(a.number), [{ commit: head, result: 'pass' }], 'the verdict is not rewritten');
+  assert.equal(pr().draft, false);
+  // a fail at a new head: the pull request goes back to draft; a second test there runs nothing; ready refuses
+  commit(a.dir, { 'README.md': 'a new head\n' }, 'a new head');
+  ok(a.p4('push'));
   refused(a.p4('test', String(a.number)), /pull request \d+ is put back to draft; after a pass, p4 ready marks it ready again/);
-  assert.equal(pr().head.sha, head, 'the same head');
-  assert.deepEqual(verdicts(a.number), [{ commit: head, result: 'fail' }]);
-  assert.equal(pr().draft, true, 'back to draft in the same command');
+  const head2 = pr().head.sha;
+  assert.deepEqual(kept(), [{ pr: String(a.number), commit_id: head2, result: 'fail' }]);
+  assert.deepEqual(verdicts(a.number), [{ commit: head2, result: 'fail' }]);
+  const once = refused(a.p4('test', String(a.number)), /already: fail; nothing is run again/);
+  assert.doesNotMatch(once, /scope:/);
+  refused(a.p4('ready', String(a.number)), /not marked ready: the store's run of pull request \d+ at the head [0-9a-f]{10} is a fail/);
+  assert.equal(pr().draft, true);
+  assert.deepEqual(kept(), [{ pr: String(a.number), commit_id: head2, result: 'fail' }], 'ready wrote no none over the fail');
+  // his "25. as recommended": the required run reads the pull request as it is when it runs, so the order in which GitHub ends
+  // the runs of "converted to draft" and "ready for review" no longer changes the result: marked ready on GitHub with the fail,
+  // both orders fail
+  for (const reverse of [false, true]) {
+    w.gh.markReady('o/product', a.number);
+    w.gh.convertToDraft('o/product', a.number);
+    w.gh.markReady('o/product', a.number);
+    w.gh.settle({ reverse });
+    assert.deepEqual(pr().check, { head: head2, ok: false, why: pr().check.why }, `events ended ${reverse ? 'last first' : 'in order'}`);
+    assert.match(pr().check.why, /is fail/);
+  }
   const merges = w.gh.s.calls.filter((c) => c[0] === 'merge').length;
-  refused(arch('merge', String(a.number)), /draft/);
-  ok(a.p4('ready', String(a.number)), /is ready/);
   refused(arch('merge', String(a.number)), /Required status check "module-tests" is failing/);
   assert.equal(w.gh.s.calls.filter((c) => c[0] === 'merge').length, merges, 'nothing merged');
-  ok(arch('close', String(a.number)), /closed pull request/);
+  ok(arch('close', String(a.number)), /its close is recorded in the store: its last run is deleted/);
+  assert.deepEqual(kept(), [], 'its close deletes the run the store kept');
 });

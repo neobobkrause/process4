@@ -245,46 +245,50 @@ test('build text 5, section 3: a held-merge standing note holds that pull reques
   assert.ok(w.gh.getPR(w.ctx.slug, pr.number).merged_at);
 });
 
-test('the owner\'s decision of 11 December 2026 (job-commands.md: merge "waits for it to end (up to ten minutes, saying so) and asks once more"): the wait reads the pull request\'s mergeable_state every 30 s, no check run', async () => {
+// His "17. as recommended" of 15 December 2026 (audit N12), within the owner's decision of 11 December 2026
+// (process/decisions/job-commands.md: "up to ten minutes, saying so"): where GitHub answers that the required check is expected
+// or in progress, merge asks it to merge again every 30 s; it stops at the first answer that the check is failing, merges
+// where GitHub merges, and stops at ten minutes. No check run, and no pull request's state, is read.
+const waitWorld = async (answers) => {
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
   const pr = openPR(w, { head: 'job/report.2' });
   openJob(w, { pr: pr.number, module: 'report', kind: 'ordinary' });
   const real = w.gh.mergePR;
-  let asks = 0;
-  w.gh.mergePR = (...args) => { asks += 1; return asks === 1 ? { merged: false, message: 'Required status check "module-tests" is in progress.' } : real(...args); };
-  // GitHub gives the pull request as blocked while the run goes on, and clean once it has passed: at the third reading
-  const plain = w.gh.getPR;
-  let reads = 0;
-  w.gh.getPR = (slug, n) => { const p = plain(slug, n); if (n === pr.number && asks === 1 && !p.merged_at) { reads += 1; p.mergeable_state = reads < 3 ? 'blocked' : 'clean'; } return p; };
+  const t = { asks: 0, waited: 0, reads: 0 };
+  w.gh.mergePR = (...args) => { const a = answers(++t.asks); return a ? { merged: false, message: a } : real(...args); };
   w.gh.checkRuns = () => { throw new Error('no check run is read'); };
   w.gh.runsForHead = () => { throw new Error('no run is read'); };
-  let waited = 0;
+  const plain = w.gh.getPR;
+  w.gh.getPR = (slug, n) => { if (n === pr.number && t.asks > 0) t.reads += 1; return plain(slug, n); };
   const wait = w.ctx.wait;
-  w.ctx.wait = (ms) => { waited += ms; wait(ms); };
+  w.ctx.wait = (ms) => { t.waited += ms; wait(ms); };
+  return { w, pr, t };
+};
+const IN_PROGRESS = 'Required status check "module-tests" is in progress.';
+
+test('N12, his "17. as recommended": a check in progress, then failing: merge stops at the next ask, at once, saying the check failed; nothing merged or recorded', async () => {
+  const { w, pr, t } = await waitWorld((k) => (k === 1 ? IN_PROGRESS : 'Required status check "module-tests" is failing.'));
+  const count = w.st.get('/settings').merges;
+  assert.throws(() => merge(w.ctx, pr.number), /GitHub did not merge pull request \d+: Required status check "module-tests" is failing\.: GitHub's required check has not passed at the head/);
+  assert.deepEqual([t.asks, t.waited, t.reads], [2, 30000, 0]);
+  assert.match(w.said(), /has not ended: asking it to merge again every 30 s, up to ten minutes/);
+  assert.equal(w.st.get('/settings').merges, count);
+  assert.equal(w.gh.getPR(w.ctx.slug, pr.number).merged_at ?? null, null);
+});
+
+test('N12, his "17. as recommended": a check expected, then in progress, then passing: merge asks every 30 s and merges at the ask GitHub takes, no check run read', async () => {
+  const { w, pr, t } = await waitWorld((k) => (k === 1 ? 'Required status check "module-tests" is expected.' : k === 2 ? IN_PROGRESS : null));
   assert.equal(merge(w.ctx, pr.number), 0);
-  assert.equal(asks, 2);
-  assert.equal(waited, 90000);
-  assert.match(w.said(), /is in progress: waiting for it to end, reading the pull request every 30 s, up to ten minutes/);
-  assert.match(w.said(), /GitHub gives pull request \d+ as clean \(its mergeable_state\): asking once more/);
+  assert.deepEqual([t.asks, t.waited], [3, 60000]);
   assert.ok(w.gh.getPR(w.ctx.slug, pr.number).merged_at);
 });
 
-test('the owner\'s decision of 11 December 2026 ("up to ten minutes, saying so"): a pull request GitHub still gives as blocked after ten minutes is not merged, and merge fails saying so', async () => {
-  const w = await world();
-  branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
-  const pr = openPR(w, { head: 'job/report.2' });
-  openJob(w, { pr: pr.number, module: 'report', kind: 'ordinary' });
-  let asks = 0;
-  w.gh.mergePR = () => { asks += 1; return { merged: false, message: 'Required status check "module-tests" is in progress.' }; };
-  pr.mergeable_state = 'blocked';
-  let waited = 0;
-  const wait = w.ctx.wait;
-  w.ctx.wait = (ms) => { waited += ms; wait(ms); };
+test('the owner\'s decision of 11 December 2026 ("up to ten minutes, saying so"), N12: a check that never ends: merge asks every 30 s and stops at ten minutes, saying so; nothing merged or recorded', async () => {
+  const { w, pr, t } = await waitWorld(() => IN_PROGRESS);
   const count = w.st.get('/settings').merges;
-  assert.throws(() => merge(w.ctx, pr.number), /pull request \d+ not merged: after ten minutes GitHub still gives it as blocked \(its mergeable_state\): the required run on [0-9a-f]{10} has not passed/);
-  assert.equal(asks, 1);
-  assert.equal(waited, 600000);
+  assert.throws(() => merge(w.ctx, pr.number), /pull request \d+ not merged: after ten minutes GitHub still says the required check on [0-9a-f]{10} has not ended: Required status check "module-tests" is in progress\./);
+  assert.deepEqual([t.asks, t.waited], [21, 600000]);
   assert.equal(w.st.get('/settings').merges, count);
 });
 

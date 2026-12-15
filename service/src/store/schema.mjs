@@ -42,11 +42,20 @@ export const TABLES = [
   // or no longer has it; when the scope leaves it out; when the module leaves the list.
   'CREATE TABLE IF NOT EXISTS requirements (module TEXT NOT NULL, number TEXT NOT NULL, PRIMARY KEY (module, number)) WITHOUT ROWID',
 
-  // flaws: the words; times handed back; open, fixed (by which merge commit), or aside. Read: the plan, the design question,
-  // the tranche's report. Deleted: fixed or aside when the tranche ends merged; any when the module leaves the list. An open
-  // job's work names its flaws by id: a flaw deleted is taken out of each open job's work in the same step (merge.mjs), so no
-  // row names the number of a deleted flaw when a new flaw takes it.
-  'CREATE TABLE IF NOT EXISTS flaws (id INTEGER PRIMARY KEY, module TEXT NOT NULL, words TEXT NOT NULL, handed INTEGER NOT NULL, state TEXT NOT NULL, fixed_by TEXT, UNIQUE (module, words))',
+  // flaws: the words; times handed back, and the round in which it was last handed back (handed_in: the round row's tranche
+  // and number, a JSON pair, as a round's number starts again at 1 in each tranche; written by the close that raises the count:
+  // the module that handed it back is finished for the round, process/decisions/round.md point 4, his "1. as recommended" of
+  // 15 December 2026); open, fixed (by which merge commit), or aside. Read: the plan, the design question, the tranche's
+  // report. Deleted: fixed or aside when the tranche ends merged; any when the module leaves the list. An open job's work names
+  // its flaws by id: a flaw deleted is taken out of each open job's work in the same step (merge.mjs), so no row names the
+  // number of a deleted flaw when a new flaw takes it.
+  'CREATE TABLE IF NOT EXISTS flaws (id INTEGER PRIMARY KEY, module TEXT NOT NULL, words TEXT NOT NULL, handed INTEGER NOT NULL, handed_in TEXT, state TEXT NOT NULL, fixed_by TEXT, UNIQUE (module, words))',
+
+  // pr_runs: the last run of a pull request that is not a job's (a job's runs are on its job row): the pull request, the
+  // commit, and pass, fail or none (his "10. as recommended" of 15 December 2026: "we don't rerun tests that might have
+  // already passed"). Written by `test`, and by `ready` where it writes none (POST /pr-run); read by both (GET /pr-run): a run
+  // at the same commit is a repeat. Deleted: by the merge step that records that pull request's merge; by its close.
+  'CREATE TABLE IF NOT EXISTS pr_runs (pr TEXT PRIMARY KEY, commit_id TEXT NOT NULL, result TEXT NOT NULL) WITHOUT ROWID',
 
   // merges: a merge of this tranche. Read: a repeated merge (33), the freeze, the round's account and report, what happened, a
   // drop. Deleted: when the tranche ends (its merge into main, or a drop).

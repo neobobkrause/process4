@@ -91,6 +91,8 @@ function fit(lines, max) {
   return bytes(text) <= max ? text : Buffer.from(text, 'utf8').subarray(0, max).toString('utf8').replace(/�$/, '');
 }
 const rowWords = (n) => (n.provider === '' ? 'the whole module' : `${n.provider} ${n.item}${n.part ? ` ${n.part}` : ''}`);
+// the modules that handed a flaw back in this round wait for the next (process/decisions/round.md point 4)
+const FINISHED = 'finished for the round (a job of it handed a flaw back in this round): offered again when the next round opens';
 
 function askNext(st) {
   const p = st.get('/plan');
@@ -102,6 +104,7 @@ function askNext(st) {
   lines.push(`next start: ${next[0] ? `${next[0]}${p.at_once.includes(next[0]) ? ' (told and earlier than the latest running job: it starts at once, above the slots)' : ''}` : p.check.length && p.slots.free ? 'a check session' : 'none'}`);
   if (next.length > 1) lines.push(`then: ${next.slice(1).join(', ')}`);
   if (p.check.length) lines.push(`to check (notices their only work): ${p.check.join(', ')}`);
+  if (p.finished?.length) lines.push(`${FINISHED}: ${p.finished.join(', ')}`);
   lines.push('merges, earliest in the order first:');
   for (const r of order) lines.push(`  ${r.pr} ${r.module}: ${r.may ? 'may merge' : `waits for ${[r.stop ? 'the stop' : null, r.notices ? `${r.notices} notice row(s)` : null, ...r.waits.map((w) => `${w.module} (${w.pr})`)].filter(Boolean).join(', ')}`}`);
   if (!order.length) lines.push('  none ready');
@@ -181,6 +184,7 @@ function askAhead(st) {
     lines.push(`  ${w.module}: ${work}; ${w.for === 'check' ? 'for a check session' : 'for a job'}${w.frozen ? ', frozen' : ''}${w.held ? `, held by ${w.held}` : ''}${w.question ? ', a design question' : ''}`);
   }
   if (!p.waiting.length) lines.push('  none: every module is settled, or has its job');
+  if (p.finished?.length) lines.push(`${FINISHED}: ${p.finished.join(', ')}`);
   return lines;
 }
 
@@ -189,7 +193,11 @@ function askWhy(st, module) {
   const lines = [`${module}: ${h.state}`];
   if (!h.why.converted) lines.push('  not converted');
   if (h.why.requirements.length) lines.push(`  unmet requirements in scope: ${h.why.requirements.join(', ')}`);
-  for (const f of h.why.flaws) lines.push(`  open flaw ${f.id}: ${f.words}`);
+  const r = h.state === 'finished for the round' ? st.get('/settings').round : null;
+  for (const f of h.why.flaws) {
+    const now = r && f.handed_in && f.handed_in.tranche === r.tranche && f.handed_in.number === r.number;
+    lines.push(`  open flaw ${f.id}: ${f.words}${now ? `; handed back in this round, so ${module} is ${FINISHED}` : ''}`);
+  }
   for (const n of h.why.notices) lines.push(`  told of ${rowWords(n)} by ${n.merge ? `merge ${n.merge.count} (${n.merge.kind}${n.merge.module ? ` ${n.merge.module}` : ''})` : `merge count ${n.count}`}${n.failed ? ', its check failed' : ''}: ${n.what}`);
   if (lines.length === 1) lines.push('  nothing brings it back');
   return lines;

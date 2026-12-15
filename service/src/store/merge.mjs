@@ -163,10 +163,12 @@ export function mergeStep(q, b) {
     for (const id of ids) q("UPDATE flaws SET state = 'fixed', fixed_by = ? WHERE id = ? AND state = 'open'", commit, id);
   }
   // 5. the merge row, the count, the commit the rows describe; a job's row goes, its module's count of failed runs is none and
-  // the owner's module-first note for its module ends
+  // the owner's module-first note for its module ends; another pull request's last run goes
   q('INSERT INTO merges (commit_id, pr, module, kind, count, round) VALUES (?, ?, ?, ?, ?, ?)', commit, pr, job ? job.module : null, kind, count, roundNow(q).number);
   setSetting(q, 'merges', count);
   setSetting(q, 'commit', commit);
+  // the last run of a pull request that is not a job's goes with the step that records its merge
+  if (pr) q('DELETE FROM pr_runs WHERE pr = ?', pr);
   const unblocked = [];
   if (job) {
     q('DELETE FROM jobs WHERE pr = ?', job.pr);

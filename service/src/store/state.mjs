@@ -36,6 +36,13 @@ export function roundNow(q) {
   return { tranche: r?.tranche ?? null, number: r?.number ?? null, scope: r?.scope == null ? null : JSON.parse(r.scope), walks: r?.walks == null ? [] : JSON.parse(r.walks) };
 }
 
+/**
+ * The round a flaw was handed back in, as its row keeps it (schema.mjs flaws.handed_in): the round row's tranche and number,
+ * as a JSON pair, since a round's number starts again at 1 in each tranche (controls.mjs round open, tranche.mjs).
+ */
+export const roundKey = (q) => { const r = roundNow(q); return JSON.stringify([r.tranche, r.number]); };
+const roundOf = (key) => { if (key == null) return null; const [tranche, number] = JSON.parse(key); return { tranche, number }; };
+
 /** The frozen frontier (requirement 3): the highest place in the order among the jobs merged this round, or null. */
 export function frontier(q) {
   const n = roundNow(q).number;
@@ -94,11 +101,13 @@ export function slots(q) {
 
 /**
  * Every module with what it has (each read once): [{ name, place, converted, fails, requirements: [number], flaws: [{ id,
- * words, handed }] (open), notices: [row], job: row | null, held: session | null, frozen, third (its third failed run's
- * design question: no job of it uses a slot, the plan hands it out to none), question (that, or a flaw handed back twice),
- * work, for }]. `work` is the work the current purpose allows ({ conversion, requirements, flaws (none handed back twice),
- * notices }), `for` 'job' (other work, or a notice whose check failed), 'check' (notices its only work) or null (nothing to
- * do now); by place.
+ * words, handed, handed_in }] (open), notices: [row], job: row | null, held: session | null, frozen, third (its third failed
+ * run's design question: no job of it uses a slot, the plan hands it out to none), question (that, or a flaw handed back
+ * twice), finished, work, for }]. `work` is the work the current purpose allows ({ conversion, requirements, flaws (none
+ * handed back twice), notices }), `for` 'job' (other work, or a notice whose check failed), 'check' (notices its only work) or
+ * null (nothing to do now); by place. `finished`: it holds an open flaw handed back in the current round, so it is finished
+ * for the round (process/decisions/round.md point 4; his "1. as recommended" of 15 December 2026): it is given no work, its
+ * other work too, until the next round opens.
  */
 export function modulesNow(q) {
   const p = purposeNow(q);
@@ -107,7 +116,8 @@ export function modulesNow(q) {
   const mods = q('SELECT name, place, converted, fails FROM modules ORDER BY place, name');
   const group = (rows, key = 'module') => { const m = new Map(); for (const r of rows) { if (!m.has(r[key])) m.set(r[key], []); m.get(r[key]).push(r); } return m; };
   const reqs = group(q('SELECT module, number FROM requirements ORDER BY module, number'));
-  const flaws = group(q("SELECT id, module, words, handed FROM flaws WHERE state = 'open' ORDER BY id"));
+  const flaws = group(q("SELECT id, module, words, handed, handed_in FROM flaws WHERE state = 'open' ORDER BY id"));
+  const thisRound = roundKey(q);
   const notices = group(q('SELECT module, provider, item, part, count, what, holder, failed FROM notices ORDER BY module, provider, item, part'));
   const jobs = new Map(q(JOBS).map((j) => [j.module, j]));
   // requirement 5: a conversion purpose still hands out a provider's fix a blocked conversion waits on
@@ -124,7 +134,8 @@ export function modulesNow(q) {
     const inFocus = (n == null || i < n) && (!named || named.has(m.name));
     const ok = (w) => (inFocus && may.has(w)) || waitedOn.has(m.name);
     const rs = (reqs.get(m.name) || []).map((r) => r.number);
-    const fs = (flaws.get(m.name) || []).map(({ id, words, handed }) => ({ id, words, handed }));
+    const fs = (flaws.get(m.name) || []).map(({ id, words, handed, handed_in }) => ({ id, words, handed, handed_in: roundOf(handed_in) }));
+    const finished = (flaws.get(m.name) || []).some((f) => f.handed_in === thisRound);
     const ns = (notices.get(m.name) || []).map(({ module, ...r }) => ({ ...r, failed: !!r.failed }));
     const work = {
       conversion: !m.converted && scoped(m.name) && ok('conversion'),
@@ -136,6 +147,7 @@ export function modulesNow(q) {
       notices: p.notices || ok('notice') ? ns : [],
     };
     const other = work.conversion || work.requirements.length > 0 || work.flaws.length > 0 || work.notices.some((x) => x.failed);
+    const now = finished ? null : other ? 'job' : work.notices.length ? 'check' : null;
     const job = jobs.get(m.name) || null;
     return {
       name: m.name, place: m.place, converted: !!m.converted, fails: m.fails,
@@ -144,8 +156,9 @@ export function modulesNow(q) {
       frozen: top != null && m.place <= top,
       third: thirdFail(m.fails),
       question: thirdFail(m.fails) || fs.some((f) => f.handed >= 2),
+      finished,
       work,
-      for: other ? 'job' : work.notices.length ? 'check' : null,
+      for: now,
     };
   });
 }
@@ -158,6 +171,8 @@ export function stateOf(m) {
   if (settled) return 'settled';
   // a design question for ARCH (requirement 7): its third failed run, with work for a job; or a flaw handed back twice, which
   // is not placed again, as all the work it has
+  // a flaw handed back in this round: the module is finished for the round, whatever else it has (round.md point 4)
+  if (m.finished) return 'finished for the round';
   if ((m.third && m.for === 'job') || (!m.for && m.flaws.some((f) => f.handed >= 2))) return 'blocked';
   if (m.frozen && m.for === 'job') return 'frozen';
   return m.for ? 'waiting' : 'outside the purpose';

@@ -69,6 +69,8 @@ test('N1, N23, design/02 section 4 ("A flaw handed back twice is not placed agai
   for (const pr of ['1', '2']) {
     assert.deepEqual((await s.post(p, '/job/open', { pr, module: 'b', kind: 'ordinary' })).work.flaws, [id]);
     await s.post(p, '/close', { pr });
+    // the module that handed it back is finished for the round (round.md point 4): handed out again in the next round
+    await s.post(p, '/round', { tranche: 't1', number: 1 + Number(pr) });
   }
   const m = await s.get(p, '/module', { name: 'b' });
   assert.deepEqual([m.flaws[0].handed, m.work_for, m.state, m.question], [2, null, 'blocked', true]);
@@ -162,7 +164,7 @@ test('audit round 4, store new 3, design section 2 (records: a standing note del
   assert.ok(!(await s.get(p, '/modules')).modules.some((m) => m.name === 'd'));
 });
 
-test('audit round 5, store new 1 (texts new 2), design section 2 ("A change replaces the row"; records: "the rest replaced"): records and a session written before the fill are replaced where the fill carries their key, kept where it does not; the fill does not fail on them; a write from a copy read before the fill is refused; a second fill is refused', async () => {
+test('audit round 5, store new 1 (texts new 2), design section 2 ("A change replaces the row"; records: "the rest replaced"): records written before the fill are replaced where the fill carries their key, kept where it does not; sessions written before it stay, untouched (the fill carries none: design section 6 step 3); the fill does not fail on them; a write from a copy read before the fill is refused; a second fill is refused', async () => {
   const p = 'beforefill';
   // ROOT records itself before ARCH exists: roles, wakes and a session, on a store that holds no rows yet
   await s.post(p, '/records', { key: 'roles', data: { root: 'session-root' } });
@@ -173,7 +175,6 @@ test('audit round 5, store new 1 (texts new 2), design section 2 ("A change repl
   const out = await s.post(p, '/fill', {
     commit: 'c0', modules: [{ name: 'a', place: 0, converted: true }], round: { tranche: 't1', number: 1 },
     records: { roles: { data: { root: 'session-root', arch: 'session-arch' } }, wakes: { at: 'mon' }, lanes: { data: { lanes: [] } } },
-    sessions: [{ id: 'session-root', role: 'root', by: 'root-old' }, { id: 'session-arch', role: 'arch', by: 'root' }],
   });
   assert.equal(out.filled, 'c0');
   const r = (await s.get(p, '/records', { versions: 'on' })).records;
@@ -182,8 +183,8 @@ test('audit round 5, store new 1 (texts new 2), design section 2 ("A change repl
   assert.deepEqual(r.lanes, { data: { data: { lanes: [] } }, seq: 1 }, 'a carried record not written before is written');
   assert.deepEqual(r['handover-root'], { data: 'mine', seq: 1 }, 'one the fill does not carry stays');
   const st = await s.get(p, '/statuses');
-  assert.equal(st.counts.live_sessions, 3, 'the carried sessions replace or join; the one not carried stays');
-  assert.deepEqual([st.roles.root.by, st.roles.arch.by], ['root-old', 'root'], 'the carried session replaces the one written before');
+  assert.equal(st.counts.live_sessions, 2, 'the sessions written before the fill stay');
+  assert.deepEqual([st.roles.root.by, st.roles.arch.live], ['owner', false], 'a session written before the fill is untouched by it');
   // a write from the copy of roles read before the fill (seq 1) is refused
   const c = await refused(() => s.post(p, '/records', { key: 'roles', data: { root: 'session-root', x: 1 }, base: 1 }), 409);
   assert.deepEqual([c.conflict, c.seq], [true, 2]);

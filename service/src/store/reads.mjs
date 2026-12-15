@@ -12,7 +12,7 @@ const jobOut = (j) => j && ({
   run: j.run_commit == null ? null : { commit: j.run_commit, result: j.run_result, rows: JSON.parse(j.run_rows || '[]') },
 });
 const moduleOut = (m) => ({
-  name: m.name, place: m.place, state: stateOf(m), converted: m.converted, fails: m.fails, question: m.question, frozen: m.frozen,
+  name: m.name, place: m.place, state: stateOf(m), converted: m.converted, fails: m.fails, question: m.question, frozen: m.frozen, finished: m.finished,
   requirements: m.requirements, flaws: m.flaws, notices: m.notices, held: m.held, job: m.job ? m.job.pr : null, work_for: m.for,
 });
 
@@ -31,7 +31,8 @@ export const modules = (q) => ({ modules: modulesNow(q).map(moduleOut) });
  * The plan (requirements 2, 3, 5, 8, 9, 26; design "Hand-out", "Told"): GET /plan. The modules with work the current purpose
  * allows and no open job, in order; `hand_out`: the earliest of them a job can be given now (not frozen, not held by a check
  * session), a module the owner's word puts first ahead of the rest, within the free slots, none while the stop stands;
- * `check`: the modules whose only work is notices, waiting for a check session (frozen ones too).
+ * `check`: the modules whose only work is notices, waiting for a check session (frozen ones too); `finished`: the modules
+ * that handed a flaw back in this round, given no work until the next round opens (process/decisions/round.md point 4).
  */
 export function plan(q) {
   const mods = modulesNow(q);
@@ -55,7 +56,17 @@ export function plan(q) {
     hand_out: handOut, at_once: atOnce,
     check: stopped ? [] : waiting.filter((w) => w.for === 'check' && !w.held).map((w) => w.module),
     waiting,
+    finished: mods.filter((m) => m.finished && !m.job).map((m) => m.name),
   };
+}
+
+/**
+ * The last run of a pull request that is not a job's: GET /pr-run?pr=: { pr, run: { commit, result } | null }. Read by `test`
+ * (a run at the same commit is a repeat) and `ready`.
+ */
+export function prRun(q, { pr }) {
+  const r = q('SELECT commit_id, result FROM pr_runs WHERE pr = ?', String(pr ?? ''))[0];
+  return { pr: String(pr ?? ''), run: r ? { commit: r.commit_id, result: r.result } : null };
 }
 
 /** The slots in use (requirement 8): GET /slots. */

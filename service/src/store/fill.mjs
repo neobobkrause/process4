@@ -1,6 +1,7 @@
 // The fill (design section 6, step 3): a store that holds no rows yet, loaded once. The records and sessions may be written
-// before it (ROOT records itself before ARCH exists): a record or a session the fill carries replaces the one of the same key
-// the store holds ("a change replaces the row"), and one it does not carry stays. The rows of every module's uses and
+// before it (ROOT records itself before ARCH exists): a record the fill carries replaces the one of the same key the store
+// holds ("a change replaces the row"), and one it does not carry stays; the fill carries no session, so a session written
+// before it stays as it is. The rows of every module's uses and
 // interface come first, a module and a line at a time (POST /fill/rows), as they are too many for one request; the rest
 // comes in one last request (POST /fill), which sets the commit the rows describe and so ends the fill. Both refuse a store
 // whose commit is set or that holds a module (one filled, or one already in use), save the last request sent again: it finds
@@ -28,9 +29,9 @@ const arr = (x, what) => { if (x == null) return []; if (!Array.isArray(x)) refu
 /**
  * The fill's last request: { commit, merges_count?, modules: [{ name, place, converted }], merges: [{ commit, pr, module,
  * kind, round }], jobs: [{ pr, module, session, kind, work, ready, block, cause, declared, run: { commit, result, rows } }],
- * requirements: [{ module, number }], flaws: [{ module, words, handed, state }], records: { key: data }, sessions: [{ id, role,
- * by }], round: { tranche, number, scope, walks }, purposes: [{ name, kind, focus, condition, notices }], current (place of the current
- * purpose, or null for the default), stop, scheduled, slots }. No notice is carried; the fill begins the full round where
+ * requirements: [{ module, number }], flaws: [{ module, words, handed, state }], records: { key: data }, round: { tranche,
+ * number, scope, walks }, purposes: [{ name, kind, focus, condition, notices }], current (place of the current purpose, or
+ * null for the default), stop, scheduled, slots }. No notice is carried; the fill begins the full round where
  * the purpose it enters sends notices.
  */
 export function fill(q, b) {
@@ -53,15 +54,14 @@ export function fill(q, b) {
   }
   for (const r of arr(b.requirements, 'requirements')) q('INSERT OR IGNORE INTO requirements (module, number) VALUES (?, ?)', checkModule(r?.module), String(r.number));
   for (const f of arr(b.flaws, 'flaws')) q('INSERT OR IGNORE INTO flaws (module, words, handed, state, fixed_by) VALUES (?, ?, ?, ?, ?)', checkModule(f?.module), String(f.words), Number.isInteger(f.handed) ? f.handed : 0, ['open', 'fixed', 'aside'].includes(f.state) ? f.state : 'open', f.fixed_by ?? null);
-  // a record or a session carried replaces one of the same key written before the fill, as any write replaces it: a record's
-  // version is raised where its data changes, so a later write from a copy read before the fill is still refused
+  // a record carried replaces one of the same key written before the fill, as any write replaces it: its version is raised
+  // where its data changes, so a later write from a copy read before the fill is still refused
   for (const [key, data] of Object.entries(b.records ?? {})) {
     const value = JSON.stringify(data ?? null);
     const had = q('SELECT data, seq FROM records WHERE key = ?', key)[0];
     if (had?.data === value) continue;
     q('INSERT INTO records (key, data, seq) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq', key, value, (had?.seq ?? 0) + 1);
   }
-  for (const s of arr(b.sessions, 'sessions')) q('INSERT INTO sessions (id, role, by) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET role = excluded.role, by = excluded.by', String(s.id), String(s.role), s.by ?? null);
   if (b.round) q('INSERT INTO round (id, tranche, number, scope, walks) VALUES (1, ?, ?, ?, ?)', b.round.tranche ?? null, b.round.number ?? null, JSON.stringify(b.round.scope ?? null), JSON.stringify((b.round.walks ?? []).map(walkRecord)));
   if (b.stop) setSetting(q, 'stop', { stopped: !!b.stop.stopped, words: b.stop.words ?? null });
   if (b.scheduled) setSetting(q, 'scheduled', b.scheduled);
