@@ -1,8 +1,8 @@
-# Part 6 (continued): the tool
+# Part 6: the tool
 
 Length: 19 lines. Last section: "5. The tool".
 
-Part 6's other sections: 1, 3, 4 and 6 in `06-`; 2 in `06b-`; 7 in `06d-`; 8 in `06e-`.
+Part 6's other sections: 1, 3, 4 and 6 in `06-`; 2 in `06b-`; 7, 9 in `06d-`; 8 in `06e-`.
 
 ## 5. The tool
 

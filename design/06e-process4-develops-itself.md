@@ -2,7 +2,7 @@
 
 Length: 17 lines. Last section: "8. Process4 develops itself".
 
-Part 6's other sections: 1, 3, 4 and 6 in `06-`; 2 in `06b-`; 5 in `06c-`; 7 in `06d-`.
+Part 6's other sections: 1, 3, 4, 6 in `06-`; 2 in `06b-`; 5 in `06c-`; 7, 9 in `06d-`.
 
 ## 8. Process4 develops itself
 
