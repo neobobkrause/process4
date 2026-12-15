@@ -207,7 +207,7 @@ export function recordMerges(ctx, st, { branch, until = null, kinds = new Map(),
   let at = settings.commit;
   if (!at) fail('the store\'s rows describe no commit yet: the fill comes first (p4 fill)');
   const round = settings.round ?? null;
-  for (let rounds = 0; ; rounds += 1) {
+  for (;;) {
     if (!has(ctx, at)) { tipOf(ctx, 'main'); }
     if (!has(ctx, at)) fail(`the store's rows describe ${at}, which this checkout cannot fetch from ${branch} or main`);
     if (at === end || isAncestor(ctx, end, at)) return at;
@@ -230,7 +230,6 @@ export function recordMerges(ctx, st, { branch, until = null, kinds = new Map(),
       at = sha;
     }
     if (restart == null) return at;
-    if (rounds > list.length + 2) fail(`the store keeps naming ${restart} as the commit its rows describe; nothing more is recorded`);
     ctx.log(`the store's rows describe ${restart.slice(0, 10)}: recording from there`);
     at = restart;
   }
