@@ -11,7 +11,8 @@
 //   standing-notes a record, save the owner's scheduled stop (`stop-after-round`, `stop-after-purpose`: the settings' scheduled
 //                  stop, POST /stop/scheduled; requirement 27) and the slot number (`slot-number`: the settings' slots,
 //                  POST /slots; requirement 8), which are carried to their cells.
-// A lane's handover is deleted when the lane ends: the write of the lanes record that no longer names the lane.
+// A lane's handover is deleted when the lane ends: the write of the lanes record that marks it ended (`live: false` with
+// `ended`), or that no longer names it.
 import { readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -87,8 +88,8 @@ export function stateRead(ctx, keys) {
 /**
  * state write <record> --from <file>: the record's new value. A write made from the copy `state read` last printed here names
  * that copy's version, and is refused where the record has moved on (the store's 409). `stop`, `round` and the scheduled stop
- * and slot number in `standing-notes` go to their cells. A write of `lanes` that no longer names a lane the record named has
- * that lane ended: its handover is deleted (design section 2, records: "a lane's handover when the lane ends").
+ * and slot number in `standing-notes` go to their cells. A write of `lanes` that marks a lane ended (`live: false` with
+ * `ended`), or no longer names a lane the record named, deletes that lane's handover (design section 2, records: "a lane's handover when the lane ends").
  */
 export function stateWrite(ctx, key, a = {}) {
   checkKey(key);
@@ -131,10 +132,16 @@ export function stateWrite(ctx, key, a = {}) {
   return 0;
 }
 
-/** The lanes the present record names and the next no longer does: the lanes it ends. */
+/**
+ * The lanes a write of the lanes record ends: each entry it marks ended (`live: false` with `ended`), and each lane the present
+ * record names that the next no longer does (a lane removed without being marked ended keeps no handover either).
+ */
 function lanesEnded(present, next) {
-  const now = new Set((next?.lanes || []).map((l) => l?.name).filter(Boolean));
-  return [...new Set((present?.lanes || []).map((l) => l?.name).filter((n) => typeof n === 'string' && /^[a-z0-9-]+$/.test(n) && !now.has(n)))];
+  const entries = (next?.lanes || []).filter((l) => l && typeof l.name === 'string');
+  const now = new Set(entries.map((l) => l.name));
+  const marked = entries.filter((l) => l.live === false && l.ended).map((l) => l.name);
+  const removed = (present?.lanes || []).map((l) => l?.name).filter((n) => typeof n === 'string' && !now.has(n));
+  return [...new Set([...marked, ...removed])].filter((n) => /^[a-z0-9-]+$/.test(n));
 }
 
 /**

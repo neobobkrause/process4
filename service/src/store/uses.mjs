@@ -43,7 +43,7 @@ export function usesPut(q, module, line, { put = [], del = [] } = {}) {
   if (!Array.isArray(put) || !Array.isArray(del)) refuse('uses: { put: [row], del: [key] }');
   const byKey = new Map();
   for (const r of put) {
-    if (!r || typeof r.key !== 'string' || !r.key || r.key.length > 200) refuse('a uses row names its key');
+    if (!r || typeof r.key !== 'string' || !r.key) refuse('a uses row names its key');
     if (!byKey.has(r.key)) byKey.set(r.key, []);
     byKey.get(r.key).push(r);
   }

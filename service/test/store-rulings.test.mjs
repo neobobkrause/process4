@@ -26,6 +26,9 @@ test('audit 2, design section 8 ("no refusal beyond the document\'s"): no length
   assert.ok((await s.post(p, '/flaw', { module: 'b', words: flaw })).id);
   const name = 's'.repeat(300);
   assert.equal((await s.post(p, '/session', { id: name, role: 'check' })).id, name);
+  const key = 'k'.repeat(300);
+  const row = { key, n: 0, part: '', provider: 'a', item: 'quote', kind: 'use', data: JSON.stringify({ provider: 'a', item: 'quote', where: ['b/x.ts:1'] }) };
+  assert.equal((await s.post(p, '/rows', { module: 'b', uses: { put: [row] } })).written, 1, 'a uses key of 300 characters is taken');
   const r = await s.call('POST', p, '/stop', { stopped: false, words: 'go', beside: 'x'.repeat(17 * 1024 * 1024) });
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 200));
 });

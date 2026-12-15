@@ -117,16 +117,16 @@ test('audit 52, 57, R33 ("ordered by counts, not times"): the newest slot-number
   assert.equal((await s.get(p.name, '/settings')).slots, 2);
 });
 
-test('audit 36, design section 2 records ("a lane\'s handover when the lane ends"): the write of the lanes record that no longer names a lane deletes its handover; a lane whose session is not live keeps it', async () => {
+test('audit 36, design section 2 records ("a lane\'s handover when the lane ends"): the write of the lanes record that marks a lane ended deletes its handover, as does one that removes the lane; a lane whose session is only not live keeps it', async () => {
   const p = await product(s);
-  stateWrite(p.ctx, 'handover-lane-ux', { from: file({ role: 'lane', generation: 1 }) });
-  stateWrite(p.ctx, 'handover-lane-api', { from: file({ role: 'lane', generation: 1 }) });
-  stateWrite(p.ctx, 'lanes', { from: file({ lanes: [{ name: 'ux', session: 's1', live: true }, { name: 'api', session: 's2', live: true }] }) });
+  for (const k of ['ux', 'api', 'docs']) stateWrite(p.ctx, `handover-lane-${k}`, { from: file({ role: 'lane', generation: 1 }) });
+  stateWrite(p.ctx, 'lanes', { from: file({ lanes: [{ name: 'ux', session: 's1', live: true }, { name: 'api', session: 's2', live: true }, { name: 'docs', session: 's3', live: true }] }) });
   stateRead(p.ctx, ['lanes'], {});
-  stateWrite(p.ctx, 'lanes', { from: file({ lanes: [{ name: 'api', session: 's2', live: false }] }) });
+  stateWrite(p.ctx, 'lanes', { from: file({ lanes: [{ name: 'ux', session: 's1', live: false, ended: 'ARCH: its area needs no further design' }, { name: 'api', session: 's2', live: false }] }) });
   const keys = Object.keys(await s.get(p.name, '/records'));
-  assert.ok(!keys.includes('handover-lane-ux'), 'the ended lane\'s handover is deleted');
-  assert.ok(keys.includes('handover-lane-api'), 'a lane still named keeps its handover');
+  assert.ok(!keys.includes('handover-lane-ux'), 'the lane marked ended: its handover is deleted');
+  assert.ok(!keys.includes('handover-lane-docs'), 'the lane removed from the record: its handover is deleted too');
+  assert.ok(keys.includes('handover-lane-api'), 'a lane whose session is not live, not ended, keeps its handover');
   assert.match(p.out.join('\n'), /lane ux has ended: its handover is deleted/);
 });
 

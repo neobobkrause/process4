@@ -10,7 +10,7 @@ const str = (x, what) => { if (typeof x !== 'string' || !x) refuse(`${what}: a s
 const prOf = (b) => str(b?.pr == null ? b?.pr : String(b.pr), 'pr');
 
 /** The block the store records on a job at its module's third failed run (design/04 l.41); ARCH's question settle ends it. */
-export const THIRD_FAIL = 'its module\'s third failed run: a design question for ARCH, its slot freed (question settle ends it)';
+export const THIRD_FAIL = 'its module\'s third failed run: a design question for ARCH; question settle ends this block';
 
 function jobOf(q, b) {
   const pr = prOf(b);
