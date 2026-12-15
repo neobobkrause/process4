@@ -252,7 +252,7 @@ export function uses(q, { module: m, line = '', after = '' }) {
   for (const k of keys) {
     if (out.length && bytes > 4 * 1024 * 1024) return { entries: out, next: out[out.length - 1].key };
     const rows = q('SELECT n, part, provider, item, kind, data FROM uses WHERE module = ? AND line = ? AND key = ? ORDER BY n', m, k.line, k.key);
-    bytes += rows.reduce((x, r) => x + r.data.length, 0);
+    bytes += rows.reduce((x, r) => x + (r.data ?? '').length, 0);
     out.push({ key: k.key, rows });
   }
   return { entries: out, next: keys.length === 500 ? out[out.length - 1].key : null };

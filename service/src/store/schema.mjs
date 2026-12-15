@@ -9,8 +9,9 @@ export const TABLES = [
   'CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, place INTEGER NOT NULL, converted INTEGER NOT NULL, fails INTEGER NOT NULL) WITHOUT ROWID',
 
   // uses: the rows of one entry of module A's uses (rows.mjs useRows: one for each (provider, item, part) the entry names,
-  // n its place among them), for A's current code (line '') or, whole, for its open job's branch (line = the pull request).
-  // Read: who is told (told.mjs through uses.mjs lookup), related tests and direct providers (reads.mjs). Deleted: current rows replaced by
+  // n its place among them; the entry's data on its first row only, NULL on the others; item '' with part 'module' where a
+  // place outside the standard or an order fault names a module), for A's current code (line '') or, whole, for its open
+  // job's branch (line = the pull request). Read: who is told (told.mjs through uses.mjs lookup), related tests and direct providers (reads.mjs). Deleted: current rows replaced by
   // the merge step of a merge that changes A; branch rows replaced at each push, deleted at the job's merge or close; all of
   // A's when A leaves the list.
   'CREATE TABLE IF NOT EXISTS uses (module TEXT NOT NULL, line TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL, part TEXT NOT NULL, provider TEXT NOT NULL, item TEXT NOT NULL, kind TEXT NOT NULL, data TEXT, PRIMARY KEY (module, line, key, n)) WITHOUT ROWID',
