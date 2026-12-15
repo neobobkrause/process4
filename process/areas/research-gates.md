@@ -34,3 +34,6 @@ design: the file's name, what Claude Code documents about the ask dialog, the dr
 
 **The test-record check's listing of changed files** — `selftest-paths-15dec.md`: a moved or oddly named file asked for no
 tests; the fix, as put to the owner; the gate's first use.
+
+**The line comes last** — `gate-line-last-15dec.md`: the sequence of a process change as he set it on 15 December; the
+line names the final commit.
