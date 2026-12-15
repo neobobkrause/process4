@@ -176,8 +176,8 @@ export function recordTrancheMerge(ctx, st, cfg, pr, mergeSha) {
 
 const MERGE_RUN_WAIT = 600000;
 const MERGE_RUN_POLL = 30000;
-/** The pull request's `mergeable_state` while GitHub holds its merge or has not yet worked it out (null: not given). */
-const HELD = new Set(['blocked', 'unknown', null]);
+/** GitHub's answer that the required check has not ended: expected (not yet started) or in progress. */
+const RUNNING = /status check .* is (expected|in progress)/i;
 
 /**
  * The store's refusals of a merge (GET /merge-check): the document's own, said plainly. Null where it may merge. The stop
@@ -346,21 +346,19 @@ export function merge(ctx, n, { meanings = [] } = {}) {
       catch (e) { if (!(e instanceof Fail)) throw e; refused = e.message; if (/not merged:/.test(e.message)) throw e; }
     };
     ask();
-    // GitHub's refusal that the required run on the head is in progress: merge waits for it to end (up to ten minutes, saying
-    // so) and asks once more (the owner's "Decision: update the build texts for tonight's five fixes", 11 December 2026,
-    // process/decisions/job-commands.md). The wait reads the pull request's own state, its `mergeable_state`, every 30 s:
-    // GitHub gives it as "blocked" while a required run has not passed, "unknown" while it works it out. No check run is read.
-    if (refused && /status check .* is in progress/i.test(refused)) {
-      ctx.log(`GitHub says the required run on ${pr.head.sha.slice(0, 10)} is in progress: waiting for it to end, reading the pull request every ${MERGE_RUN_POLL / 1000} s, up to ten minutes`);
+    // GitHub's refusal that the required check on the head is expected or in progress: merge asks GitHub to merge again every
+    // 30 s, through the pacer as the first ask; it goes on where GitHub merges, and stops at once at the first answer that the
+    // check is failing, with the words below; ten minutes is the outer limit (the owner's "Decision: update the build texts
+    // for tonight's five fixes", 11 December 2026, process/decisions/job-commands.md: "up to ten minutes, saying so"; his
+    // "17. as recommended" of 15 December 2026). No check run is read.
+    if (refused && RUNNING.test(refused)) {
+      ctx.log(`GitHub says the required check on ${pr.head.sha.slice(0, 10)} has not ended: asking it to merge again every ${MERGE_RUN_POLL / 1000} s, up to ten minutes`);
       const until = ctx.nowMs() + MERGE_RUN_WAIT;
-      let state = null;
-      do {
+      while (refused && RUNNING.test(refused) && ctx.nowMs() < until) {
         ctx.wait(Math.min(MERGE_RUN_POLL, until - ctx.nowMs()));
-        state = ctx.gh.getPR(ctx.slug, n)?.mergeable_state ?? null;
-      } while (HELD.has(state) && ctx.nowMs() < until);
-      if (HELD.has(state)) fail(`pull request ${n} not merged: after ten minutes GitHub still gives it as ${state ?? 'not worked out'} (its mergeable_state): the required run on ${pr.head.sha.slice(0, 10)} has not passed`);
-      ctx.log(`GitHub gives pull request ${n} as ${state} (its mergeable_state): asking once more`);
-      ask();
+        ask();
+      }
+      if (refused && RUNNING.test(refused)) fail(`pull request ${n} not merged: after ten minutes GitHub still says the required check on ${pr.head.sha.slice(0, 10)} has not ended: ${refused}`);
     }
     // GitHub's "Base branch was modified" where another merge landed in the same moment: asked once more (as today)
     if (refused && /base branch was modified/i.test(refused)) { ctx.log('GitHub says the base branch was modified by another merge: asking once more'); ctx.wait(5000); ask(); }
