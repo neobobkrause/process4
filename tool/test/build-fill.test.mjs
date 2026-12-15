@@ -2,11 +2,11 @@
 // them, GitHub's open job pull requests and the open tranche's conversions as the present tool left them, real git, and the
 // store on workerd. Each test is named after the requirement or the audit finding it encodes.
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { fill, oldRecords } from '../lib/build/fill.mjs';
+import { fill, oldRecords, send } from '../lib/build/fill.mjs';
 import { planSetCmd, roundOpenCmd, scopeWidenCmd } from '../lib/build/controls.mjs';
 import { stateWrite } from '../lib/build/records.mjs';
 import { git } from '../lib/util.mjs';
@@ -151,7 +151,54 @@ test('37 ("at bring-up the data store is filled before anyone reads it"): a prod
   assert.deepEqual(mods.map((m) => [m.name, m.converted]), [['dates', false], ['orders', false], ['report', false]]);
   const orders = w.st.get('/uses', { module: 'orders' }).entries.flatMap((e) => e.rows.map((r) => [r.provider, r.item]));
   assert.ok(orders.some(([p, i]) => p === 'dates' && i === 'parseDay'), JSON.stringify(orders));
-  assert.match(w.out.join('\n'), /reading every module's uses and interface/);
+  assert.match(w.out.join('\n'), /one module at a time/);
+  assert.match(w.out.join('\n'), /report: written \(3 of 3\)/);
+});
+
+test('the fill at civicsmith\'s size (15 Dec 2026: a whole module in one request got no answer; the owner: "only a few records before writing them, then going to get more"): a module\'s rows go a few at a time, an entry whole, the first request marked', () => {
+  const sent = [];
+  const st = { post: (route, body) => { sent.push([route, body]); return { written: body.uses.put.length + body.interface.put.length }; } };
+  const big = 'x'.repeat(100 * 1024);
+  // 450 one-row entries, then one entry of three rows whose data is large, then 5 interface rows
+  const uses = [...Array.from({ length: 450 }, (_, i) => ({ key: `k${i}`, n: 0, data: '{}' })), { key: 'big', n: 0, data: big }, { key: 'big', n: 1, data: null }, { key: 'big', n: 2, data: null },
+    { key: 'big2', n: 0, data: big }, { key: 'big3', n: 0, data: big }];
+  const iface = Array.from({ length: 5 }, (_, i) => ({ item: `i${i}`, part: '', data: 'd' }));
+  assert.equal(send(st, { module: 'm', line: '7' }, uses, iface), uses.length + iface.length);
+  assert.ok(sent.length >= 4, String(sent.length));
+  assert.ok(sent.every(([route, b]) => route === '/fill/rows' && b.module === 'm' && b.line === '7' && b.uses.put.length + b.interface.put.length <= 200));
+  assert.deepEqual(sent.map(([, b]) => b.first === true), [true, ...sent.slice(1).map(() => false)]);
+  assert.deepEqual(sent.flatMap(([, b]) => b.uses.put), uses); // every row once, in order
+  assert.deepEqual(sent.flatMap(([, b]) => b.interface.put), iface);
+  assert.equal(sent.filter(([, b]) => b.uses.put.some((r) => r.key === 'big')).length, 1); // an entry's rows in one request
+  // a module with no rows still sends its one, first, request, so what an earlier pass left on its line is dropped
+  sent.length = 0;
+  send(st, { module: 'empty' }, [], []);
+  assert.deepEqual(sent.map(([, b]) => [b.first, b.uses.put.length]), [[true, 0]]);
+});
+
+test('the owner, 15 Dec 2026 ("an incremental fill can continue from where it left off"): a fill that stops goes on from the modules already written, reads those no more, and leaves nothing of its progress once filled', async () => {
+  const w = await world({ fill: false });
+  const dir = mkdtempSync(join(tmpdir(), 'p4-go-on-'));
+  const from = join(dir, 'arch.json');
+  writeFileSync(from, JSON.stringify({ round: { tranche: 't1', number: 1 }, stop: { stopped: true, words: 'Instruction: stop for the move.' } }));
+  const progress = join(w.root, '.git', 'p4-fill-progress.json');
+  // first run: written by hand as a fill that stopped after `dates` (its rows in the store, its name in the progress file)
+  assert.equal(existsSync(progress), false);
+  writeFileSync(progress, JSON.stringify({ commit: tipOf(w, 'tranche'), done: ['m:dates'] }));
+  assert.equal(fill(w.ctx, { _: [], from }), 0);
+  const out = w.out.join('\n');
+  assert.match(out, /1 of 3 done by an earlier run and not read again/);
+  assert.doesNotMatch(out, /dates: written/);
+  assert.match(out, /orders: written \(2 of 3\)/);
+  assert.equal(existsSync(progress), false); // deleted by the fill's end
+  // dates was not read: the store holds no interface row the fill would have sent for it; the others' are there
+  assert.equal(w.st.get('/rows', { module: 'dates' }).interface.length, 0);
+  assert.ok(w.st.get('/rows', { module: 'orders' }).interface.length > 0);
+  // a progress file of another commit whose difference is more than process.json: every module is read again
+  const w2 = await world({ fill: false });
+  writeFileSync(join(w2.root, '.git', 'p4-fill-progress.json'), JSON.stringify({ commit: '0'.repeat(40), done: ['m:dates'] }));
+  assert.equal(fill(w2.ctx, { _: [], from }), 0);
+  assert.match(w2.out.join('\n'), /dates: written \(1 of 3\)/);
 });
 
 test('audit 32, design section 6 (the fill carries the open jobs, read from GitHub this once): an open job\'s declared meanings and "same" items are carried, so they tell at its merge', async () => {

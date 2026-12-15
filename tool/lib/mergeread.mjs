@@ -257,6 +257,22 @@ export function readAll({ repoDir, commit, readers = null, uses = true }) {
   }
 }
 
+/**
+ * Each module's rows at `commit`, one module at a time, for the fill: `each(module, { uses, interface })` is called as soon as
+ * that module is read, in the list's order, so the caller writes a module's rows before the next is read and never holds
+ * every module's. Modules in `skip` (a Set) are not read. With `uses` false, the interface rows alone. One process, the
+ * modules' programs sharing what they read of the files (whileFilesStay).
+ */
+export function eachModule({ repoDir, commit, uses = true, skip = null }, each) {
+  const base = mkdtempSync(join(tmpdir(), 'p4-each-'));
+  try {
+    const tree = loadTree(writeOut(repoDir, commit, base));
+    whileFilesStay(() => { for (const m of tree.modules) if (!skip?.has(m.id)) each(m.id, rowsOf(tree, m.id, { uses })); });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
 // A reader of readAll: started with { root, shares, out }, it starts one process for each share and waits for them; started
 // with { root, share, out }, it reads its share, writing each module's rows whole as <out>/<module>.json (written, then
 // renamed), so a reader that fails leaves nothing half written.

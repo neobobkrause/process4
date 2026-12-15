@@ -45,3 +45,23 @@ last request) and its reader (the fill). (3) No test, gate, review or stop is ad
 tool. (5) The failure handled was measured, twice. (6) It is the product's real size that failed. (7) It adds a stored
 value and a route's field: put to him and agreed. (8) Earlier problems not to bring back: a fill that could not be run
 again; rows of two commits mixed; anything kept after the fill.
+
+## Run 3 and what was built (PROCESS #96, 15 December 2026, later)
+
+- Run 3 (23:04Z), one reader (`taskset -c 0`): it read all 203 modules in 39m28s, the group's peak 10.95 GB, not killed; then
+  "the store did not answer POST /fill/rows". The fill sent a whole module's rows in one request, and the tool gives a request
+  30 seconds. The five largest written-out uses files: store-assembly 66.2 MB (14,708 uses entries), screens-inquiry 24.3 MB,
+  case-authoring 24.3 MB, filings 19.3 MB, screens-investigate 17.0 MB; the first modules in the list are a few tens of KB.
+- His words, typed in PROCESS #96's session, unmarked, exactly: "the fill process you're supposed to be writing only reads a
+  few RECORDS at a time - not a few MODULES at a time." Then: "It sounds like the fill tool is still reading everything into
+  memory first before even trying to write to the new store. You know, it just might be the case that the reason fills are
+  failing is because the write operation is flawed. We should figure that out ASAP. You know - this isn't rocket science.
+  You're just walking the old store module by module, and for each module you're iterating over that module's records in the
+  old store: read a record from the old store, then write it to the new store. One at a time."
+- Built, by PROCESS itself: the fill walks the module list; for each module it reads that module's uses rows from its
+  written-out file and its interface rows from the code, sends them a few rows a request (200 rows or about 256 KB, an
+  entry's rows together), and lets them go before the next module; the first write comes with the first module. What is
+  written is kept in a file in the checkout's .git folder (no store's, never committed), so a fill that stops goes on from
+  there; the file is deleted when the fill's last request lands. The store's /fill/rows takes `first: true` on the first
+  request of a module's line and then deletes what that line holds, so a module read again holds only what this pass sent.
+  This replaces "The change" above: no kept value in the store, no reader processes; one process, one module at a time.

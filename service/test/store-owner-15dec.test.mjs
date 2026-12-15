@@ -154,3 +154,19 @@ test('requirement 26 ("Only you set and lift it"), audit round 6 store new 3: th
     assert.equal((await s.post(c, '/stop/scheduled', { at: null })).already, 'set');
   }
 });
+
+test('the fill at real size (15 Dec 2026: a whole module in one request got no answer): a module\'s rows come in several requests, and a request marked first drops what an earlier pass left on that line', async () => {
+  const p = `few${++n}`;
+  const row = (item) => ({ item, part: '', data: `d-${item}` });
+  // an earlier pass that stopped partway: two requests of module a's rows
+  await s.post(p, '/fill/rows', { module: 'a', first: true, interface: { put: [row('old1')] } });
+  await s.post(p, '/fill/rows', { module: 'a', interface: { put: [row('old2')] } });
+  // the pass that goes on reads module a again: its first request drops both, the next adds to it
+  await s.post(p, '/fill/rows', { module: 'a', first: true, interface: { put: [row('x')] } });
+  await s.post(p, '/fill/rows', { module: 'a', interface: { put: [row('y')] } });
+  await s.post(p, '/fill/rows', { module: 'b', first: true, interface: { put: [row('z')] } });
+  await s.post(p, '/fill', { commit: 'c'.repeat(40), modules: [{ name: 'a', place: 0, converted: false }, { name: 'b', place: 1, converted: false }], stop: { stopped: true, words: 'w' } });
+  assert.deepEqual((await s.get(p, '/rows', { module: 'a' })).interface.map((r) => r[0]).sort(), ['x', 'y']);
+  assert.deepEqual((await s.get(p, '/rows', { module: 'b' })).interface.map((r) => r[0]), ['z']);
+});
+
