@@ -1087,7 +1087,7 @@
       "path": "design/06d-changing-the-process.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5678,
+      "bytes": 5666,
       "header": {
         "lines": 22,
         "last": "7. How the process is changed"
@@ -1407,9 +1407,9 @@
       "path": "process/areas/research-gates.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 3609,
+      "bytes": 3794,
       "header": null,
-      "lines": 33,
+      "lines": 36,
       "last_section": null,
       "homes": [
         {
@@ -1436,6 +1436,11 @@
           "subject": "The gate for changes to Process4 (build)",
           "line": 32,
           "key": "process/areas/research-gates.md§the gate for changes to process4 build"
+        },
+        {
+          "subject": "The test-record check's listing of changed files",
+          "line": 35,
+          "key": "process/areas/research-gates.md§the test record check s listing of changed files"
         }
       ]
     },
@@ -3731,7 +3736,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6844,
+      "bytes": 6843,
       "header": {
         "lines": 33,
         "last": "Rules"

@@ -4,6 +4,8 @@
 // verdict's pass/refuse logic and the record the run writes, with the suites' runner injected (no real suite runs here); the
 // end-to-end read on CI is exercised by the gate's own pull request.
 import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { selfTest, selfTestVerdict, selfTestRecordOf, suitesFor, changedPaths } from '../lib/selftest.mjs';
 import { commit, makeRepo, write } from './helpers.mjs';
@@ -43,6 +45,20 @@ test('changedPaths reads the change from where the head left the base, so later 
   const base1 = commit(root, { 'service/src/index.js': 'x' });
   assert.deepEqual(changedPaths(root, base0, head), ['tool/lib/charter.mjs']);
   assert.deepEqual(changedPaths(root, base1, head), ['tool/lib/charter.mjs']);
+});
+
+test('changedPaths names a file moved out of a folder under its old name too, and quotes no path, so its suites are still needed', () => {
+  const root = makeRepo({ 'README.md': 'x', 'tool/lib/x.mjs': 'export const x = 1;\n' });
+  const base = git(['rev-parse', 'HEAD'], { cwd: root });
+  mkdirSync(join(root, 'process'));
+  git(['mv', 'tool/lib/x.mjs', 'process/x.mjs'], { cwd: root });
+  git(['commit', '-q', '-m', 'move'], { cwd: root });
+  const moved = git(['rev-parse', 'HEAD'], { cwd: root });
+  assert.deepEqual(changedPaths(root, base, moved).sort(), ['process/x.mjs', 'tool/lib/x.mjs']);
+  assert.deepEqual(suitesFor(changedPaths(root, base, moved)), ['tool-fast']);
+  const odd = commit(root, { 'tool/lib/ü"b.mjs': 'x' });
+  assert.deepEqual(changedPaths(root, moved, odd), ['tool/lib/ü"b.mjs']);
+  assert.deepEqual(suitesFor(changedPaths(root, moved, odd)), ['tool-fast']);
 });
 
 test('self-test verdict passes for a record of the head that lists every needed suite as passed, and refuses otherwise', () => {
