@@ -5,16 +5,14 @@ charter) normally defers every non-conversion flaw to a later purpose. The one e
 **correction** that an open, in-scope **conversion** job has recorded itself **blocked on** (`push --blocked <provider>`). So
 when a conversion cannot finish because a provider it uses must have its converted interface corrected — a stated type widened
 to match the code, or two providers' stated types reconciled — that correction is dispatched within the same purpose, and the
-conversion unblocks and completes. It is implemented in the records-reading selector both backends share: `next-job` computes
-the providers named in the held blocks of open, in-scope conversion jobs (`providersBlockingConversion`, `tool/lib/round.mjs`)
-and `charterAllows` lets a provider in that set be worked whatever the kind of its work. It **widens only** what may be handed
+conversion unblocks and completes. The store's plan computes the providers named as the cause of the blocks of open conversion jobs, and lets a provider in
+that set be worked whatever the kind of its work. It **widens only** what may be handed
 out — it adds no test, gate, review or stop (rule 2) — and is **auto-closing**: a provider leaves the set the moment no blocked
 conversion names it (its block ends when the correction merges, or the conversion's job closes). ARCH still decides the
-interface and places the correction as the provider's work; the charter no longer refuses to dispatch it. The round record and
-`roundDone` are unchanged (a blocked job already carries into the next round only where no open job of this round can clear it).
+interface and places the correction as the provider's work; the purpose no longer refuses to dispatch it.
 The second exception, of 4 December 2026: a conversion that cannot pass because a test of its **own** module already fails on
 the tranche branch (so the conversion did not cause it) corrects that failure itself, where ARCH names the correction in the
-conversion's job block, and so merges and completes. It holds only where the correction changes no item's meaning (a conversion's
+conversion's work, and so merges and completes. It holds only where the correction changes no item's meaning (a conversion's
 merge tells no one); one that would waits for the purpose that takes flaws. No tool change: the job is still a conversion, which
 the charter hands out. It widens only what a conversion may change; adds no test, gate, review or stop (rule 2).
 Folded: design part 2 §3; `starting_texts/job.md` rule 2; `starting_texts/arch.md` rule 3. Grounds:

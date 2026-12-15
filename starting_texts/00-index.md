@@ -1,27 +1,28 @@
 # Starting texts: index
 
-Length: 55 lines. Last section: "3. Silent in the design".
+Length: 57 lines. Last section: "3. Silent in the design".
 
-One starting text for each role, kept beside the tool and the design at the product's fixed version (design part 4, section 11). The tool fills in a job's text and a walking session's; the session that starts any other role fills in its names and addresses.
+One starting text for each role, kept beside the tool and the design at the product's fixed version (design part 4, section 11). The tool fills in a job's text, a walking session's and a check session's; the session that starts any other role fills in its names and addresses.
 
 ## 1. The texts
 
 Limit for each: 8,192 bytes, measured on the role's instructions as filled in for a session, with the one mechanical fetch line left out of the count, and at most ten rules (part 4, section 11; part 5, section 2). "At most ten rules" counts the numbered lines under "Rules", the "Never" line among them; a line may hold closely related rules (part 4, section 11). The lines above "Rules" (what the session is, who directs it, what it reads, and the acts it may take) are not rules. Bytes below are of the whole file as it stands in the repository, measured with `wc -c`; every file is plain ASCII.
 
-| File | For | Bytes | As filled | Rules | Last section |
-|---|---|---|---|---|---|
-| `root.md` | ROOT: the owner's plain prompt (part A) and what ROOT reads first (part B) | 4,642 | 4,815 | 9 | Rules |
-| `watcher.md` | The watcher | 3,041 | 3,122 | 6 | Rules |
-| `coordinator.md` | The coordinator | 4,622 | 4,672 | 10 | Rules |
-| `arch.md` | ARCH | 5,344 | 5,454 | 10 | Rules |
-| `process.md` | PROCESS | 6,056 | 6,056 | 10 | Rules |
-| `lane.md` | A lane, of a product or of PROCESS (template: area, folder, design pages) | 4,134 | 4,235 | 8 | Rules |
-| `job.md` | A job (template the tool fills when ARCH's session opens the pull request: module, branch, pull request; the work, the kind, the items named as changing meaning and the uses stay in the job block there) | 6,007 | 6,170 | 10 | Rules |
-| `walking-session.md` | A walking session (template the tool fills with `walk text`: number, internal or external, tranche, round, the walk issue, the walks' folder, the copy's name and address; its areas stay in the round record and its two commands in the process config) | 3,697 | 3,617 | 10 | Rules |
+| File | For | Bytes | Rules |
+|---|---|---|---|
+| `root.md` | ROOT: the owner's plain prompt (part A) and what ROOT reads first (part B) | 5,330 | 9 |
+| `watcher.md` | The watcher | 3,041 | 6 |
+| `coordinator.md` | The coordinator | 7,185 | 10 |
+| `arch.md` | ARCH | 7,486 | 10 |
+| `process.md` | PROCESS | 6,840 | 10 |
+| `lane.md` | A lane, of a product or of PROCESS (template: area, folder, design pages) | 4,362 | 8 |
+| `job.md` | A job (template the tool fills when ARCH's session opens the pull request: module, branch, pull request; the work, the kind and the notices stay in the store) | 6,925 | 10 |
+| `walking-session.md` | A walking session (template the tool fills with `walk text`: number, internal or external, tranche, round, the walk issue, the walks' folder, the copy's name and address; its areas stay in the round record and its two commands in the process config) | 4,079 | 10 |
+| `check-session.md` | A check session (template the tool fills with `check-text`: number, product, its name in the store) | 2,171 | 6 |
 
 The commands named are those of build text 1b, section 4. Every text but PROCESS's and ROOT's carries the fetch line as the blank `<fetch line>`.
 
-**As filled in.** A filled text holds names and addresses only. The "As filled" column fills a 40-character product name and commit id, a module, branch and pull-request address, a lane's folder and page, and an external walking session's names, and leaves the fetch line out (as the tool makes it, about 26 bytes). The files hold the fetch line only as its 12-byte blank, so leaving it out gains nothing over the file's size, and filling the names adds bytes, except in the walking session's text, whose alternatives shrink to one when filled. PROCESS's text has no blank: its counted size is its file size. The binding text is `job.md`, at about 6,170 bytes as filled; the next are `process.md` and `arch.md`, at 6,056 and about 5,454. All are under 8,192.
+**As filled in.** A filled text holds names and addresses only, and leaves the fetch line out of the count. Filling adds a few bytes to each text but the walking session's, whose alternatives shrink to one when filled. PROCESS's text has no blank: its counted size is its file size. The binding text is `arch.md`; all are under 8,192.
 
 ## 2. What each text tells its session to read in full
 
@@ -39,10 +40,11 @@ Each role but PROCESS and the watcher reads one harness part. The combined figur
 | A lane | 00, 01, 01b, 03, 04, 04b, 05, 06, 06e, 07 and 07b or 08 | 05; and 03, 03b for the UX lane | 79,563; the UX lane 92,522 | 83,697; 96,656 | `reading` (else the ranking page, its research index, its design pages' links); own records, `brief` |
 | A job | 00, 01, 02, 04, 05, 06, 07 or 08 | 02, 02b, 02c, 03, 05b | 117,561 | 123,568 | The ranking page, the module order file, its module's entry and requirements file (kept under the single-text maximum by rule), its pull request |
 | A walking session | 00, 01, 03, 06, 07 or 08; and 09 for the external walk | 03, 03b | 41,576 internal; 43,651 external | 45,273; 47,348 | The process config and the ranking page; for each of its areas, its page of the Screens document or the journeys |
+| A check session | none | none | 0 | 2,171 | Nothing |
 
 The byte figures in this table are indicative and predate recent growth; `p4 sizes` (from `process/reading-sets.json`) is the authoritative, current measure of every single text and every reading set. As measured now, every reading set is within the 175,000-byte maximum; ARCH reads build 02c as a reference when a question needs it (part 5 §3), not in its always-read set, which keeps its set under the maximum with room. `reading`: the product files its config names for the role, else the bracketed list, held to its budget (build text 7, section 7); own records: those its text names. A lane's and PROCESS's research is background, read through an index (design part 5, section 3), so only the index counts in the set. Build text 3 keeps each page of the walks' documents under the single-text maximum.
 
-The build texts are kept with the design in the process's repository, and a session reads those its starting text names (part 0, section 5). A job reads build files 02, 02b, 02c, 03 and 05b because it writes structured comments, keeps the coding standard (build text 2c, which ARCH reads as a reference when it classifies a facility or settles a boundary), writes the `[met]` mark and walk steps, and reads its job block, whose forms are in build text 5, section 5; it writes no record of the shared state, so it reads no more of build text 5. ARCH and the coordinator read build file 02 for the forms of the files they write (the module list and requirements files, the ranking page, the decision records), and ARCH reads 02d, as a reference, when it writes the process config. Each role that writes a record of the shared state reads build file 05, where the records' forms are.
+The build texts are kept with the design in the process's repository, and a session reads those its starting text names (part 0, section 5). A job reads build files 02, 02b, 02c, 03 and 05b because it writes structured comments, keeps the coding standard (build text 2c, which ARCH reads as a reference when it classifies a facility or settles a boundary), writes the `[met]` mark and walk steps, and reads the forms on its pull request in build text 5, section 5; it writes no record of the shared state, so it reads no more of build text 5. ARCH and the coordinator read build file 02 for the forms of the files they write (the module list and requirements files, the ranking page, the decision records), and ARCH reads 02d, as a reference, when it writes the process config. Each role that writes a record of the shared state reads build file 05, where the records' forms are.
 
 ## 3. Silent in the design
 

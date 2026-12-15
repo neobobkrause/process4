@@ -4,7 +4,7 @@
 **peak** fleet (eight jobs, four walking sessions, four lanes and the standing roles), so a lone session is held to its slice. Where a product's state service is configured, two things flex to the load actually present;
 the totals stay at the 95% margin of the owner's "Decision: A" (27 November 2026), and nothing is added (rule 2).
 1. **The backstopped limits (option A; the hour since 10 December).** Points and content writes, a minute and an hour,
-   are scaled to the live fleet the service's `/statuses` view shows: a role's share is its static share × the peak total ÷
+   are scaled to the live fleet the store's `/statuses` view shows (check sessions among it): a role's share is its static share × the peak total ÷
    the live fleet's sum, never below the static share (a role the roster omits is taken as present; a session counts itself).
    The hour's total is the non-job roles' 475, floored: with no walking session or lane ARCH's 350 becomes 412. A
    job's own hour (10) and ARCH's charge of 10 an opening are not flexed. An undercounting roster can only over-allocate a
@@ -12,8 +12,8 @@ the totals stay at the 95% margin of the owner's "Decision: A" (27 November 2026
 2. **Pushes (option B).** A `git push` answers with no rate-limit header, so pushes cannot flex against a lagging roster.
    Each push takes a lease from the product's one Durable Object, which grants six in any 63.2 seconds per repository (5.7 a
    minute), race-free across the product's machines; a refusal names when the oldest grant ages out, and the
-   push waits that long. Grants survive a restart. (`POST /p/<product>/push-lease`, `service/src/worker.js`;
-   `servicePushLease`, `tool/lib/stateservice.mjs`; `setPushLeaseProbe`, `tool/lib/pace.mjs`.)
+   push waits that long. Grants survive a restart. (`POST /p/<product>/push-lease` on the product's store;
+   `tool/lib/pace.mjs`.)
 
 With no state service (the process's repository, a product on the GitHub backend), or on any failure of the roster or the lease,
 every share is the static one. While development is stopped the hour is the larger of the borrowed and the flexed share.

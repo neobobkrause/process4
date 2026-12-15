@@ -44,6 +44,10 @@
       "design": ["00", "01", "03", "06", "07", "09"],
       "build": ["03", "03b"],
       "starting": "walking-session.md"
+    },
+    "check-session": {
+      "note": "A check session reads its starting text alone (design part 4, section 11).",
+      "starting": "check-session.md"
     }
   }
 }

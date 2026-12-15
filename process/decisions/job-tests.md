@@ -3,31 +3,31 @@
 **The rule as it now stands.**
 
 1. **The required check** is `module-tests` on a product and `tool-tests` on the process's repository; the tool chooses it
-   per repository (`requiredCheck`). On a product, `module-tests` only reads the test record, in seconds, and runs no
-   product code. It reports on every pull request and passes at once where no module's code or tests changed, and on the
-   tranche's own pull request into main (design part 2, sections 6 and 9).
+   per repository (`requiredCheck`). On a product, `module-tests` only reads the pass or fail the tool wrote on the pull
+   request for its head, in seconds, and runs no product code; the tool never reads it back (the design of 14 December,
+   section 5). Where no module's code or tests changed, and on the tranche's own pull request into main, the tool writes
+   that nothing needs a run (design part 2, sections 6 and 9).
 2. **A job's tests run once, in the job.** The job runs `p4 test` in its own session, as one background command of up to two
-   hours, and waits for it within its turn. `p4 test` first brings the branch up to its base's newest commit: where the
-   tranche branch holds commits the head lacks, it merges the tranche into the checkout with a plain merge commit (never a
-   rebase), pushes it, and runs the tests there; where the two do not merge cleanly, it changes nothing, runs nothing, and
-   says to merge the tranche in first. A pull request into main, and a drop's, are left as they are. It then runs `check`
-   and the tests in scope, and writes one test record on the pull request, naming the head it tested: the commit, the
-   notice count, the scope, the files, the counts, pass or fail, and the fails across every run (design part 2, sections 3
-   and 6; build text 1b, command 27; `bringBaseIn` in `tool/lib/testrun.mjs`).
-3. **The scope.** The tool decides it: the whole module for an ordinary job; the related test files for a told job; nothing
-   where no running code changed, as for a conversion that only states types in comments or marks data files (the
-   owner's words under "Who a change tells"). For a told job, its own edits count among "the changed parts", so what it
-   touches is re-tested; the related tests are those holding the places its uses file names for the changed items, or
-   reaching them, chosen a whole test file at a time; and where the tool cannot follow a told module's code inside it, its
-   related tests are reached by the import graph, not that module's whole tests — the whole-module run is kept only as a
-   defensive fallback where the module's uses file is missing or unreadable (design part 2, sections 6 and 7; the owner's
-   Group 1 fold). Unproven: that the tool can trace a use to the tests that reach it.
-4. **Failed runs.** At the third failed run (two failed corrections) the module is recorded blocked and the matter goes to
-   ARCH as a design question; there is no replace-the-session-and-try-twice-more step and no fifth-run threshold (design
-   part 4, section 10; the owner's Group 4 fold). A session fault — compaction or death — stays handled by refresh-at-fill
-   and ROOT's wake. A run the job traces to a provider's change is a legitimate failure: it is recorded as that
-   provider's and is not counted; ARCH re-sends the provider's notice and, where the module was not told, sends the
-   uses gap to PROCESS as a process fault (the owner's decision of 7 December 2026, item 4 of four).
+   hours, and waits for it within its turn. `p4 test` first reads the module's notice rows, then brings the branch up to the
+   tranche's newest commit with a plain merge commit (never a rebase) and pushes it, sending its rows and the commit it took
+   in as one request; where the store's rows describe a newer commit it takes in again, and where the shared code holds a
+   merge the store has not recorded it stops and names it, for ARCH to record with `merge`. Where the two do not merge
+   cleanly, it changes nothing and runs nothing. It then runs `check` and the tests in scope once, records the run on the
+   job's row in the store, naming the notice rows it covered with their counts, and writes pass or fail on GitHub for that
+   commit. A pass deletes those rows where their counts are unchanged. A push that changes only the process version carries
+   the pass to the new commit (design part 2, sections 3 and 6; the design of 14 December, section 3).
+3. **The scope.** The tool decides it: the whole module for an ordinary job whose change changes running code, and for a
+   whole-module notice; the related tests, found from the job's branch uses rows and its notice rows, for a told job;
+   nothing where no running code changed, as for a conversion that only states types in comments or marks data files (the
+   owner's words under "Who a change tells"). For a told job, its own edits count among "the changed parts"; the related
+   tests are chosen a whole test file at a time (design part 2, sections 6 and 7; the owner's Group 1 fold). Unproven: that
+   the tool can trace a use to the tests that reach it.
+4. **Failed runs.** The module's count of failed runs is kept until its job merges or ARCH settles the design question. At
+   the third failed run (two failed corrections) the matter goes to ARCH as a design question; there is no
+   replace-the-session-and-try-twice-more step and no fifth-run threshold (design part 4, section 10; the owner's Group 4
+   fold). A session fault — compaction or death — stays handled by refresh-at-fill and ROOT's wake. A run the job traces to
+   a provider's change is a legitimate failure: it is recorded as that provider's and is not counted; where the module was
+   not told, the uses gap goes to PROCESS as a process fault (the owner's decision of 7 December 2026, item 4 of four).
 5. **A pull request that is not a job's** and changes module code or tests is tested the same way by ARCH's session, each
    touched module whole. A test file the module list gives to another module, unchanged, is not run for the move. A module
    whose tests take more than two hours is ARCH's to split (design part 2, section 6).

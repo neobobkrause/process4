@@ -55,12 +55,12 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29144,
+      "bytes": 25061,
       "header": {
-        "lines": 70,
+        "lines": 56,
         "last": "4. The commands"
       },
-      "lines": 70,
+      "lines": 56,
       "last_section": "4. The commands",
       "homes": [
         {
@@ -296,38 +296,58 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 12749,
+      "bytes": 19925,
       "header": {
-        "lines": 123,
-        "last": "8. Unproven, and not settled here"
+        "lines": 149,
+        "last": "12. The fill"
       },
-      "lines": 123,
-      "last_section": "8. Unproven, and not settled here",
+      "lines": 149,
+      "last_section": "12. The fill",
       "homes": [
         {
-          "subject": "1. The issue that carries the shared state",
+          "subject": "1. Where the records are",
           "line": 9,
           "key": "05§1"
         },
         {
-          "subject": "2. The eight records",
-          "line": 20,
+          "subject": "2. The records",
+          "line": 17,
           "key": "05§2"
         },
         {
           "subject": "3. What ends each kind of standing note",
-          "line": 93,
+          "line": 75,
           "key": "05§3"
         },
         {
           "subject": "4. In the process's repository",
-          "line": 108,
+          "line": 90,
           "key": "05§4"
         },
         {
           "subject": "8. Unproven, and not settled here",
-          "line": 118,
+          "line": 100,
           "key": "05§8"
+        },
+        {
+          "subject": "9. The store: its tables, and what deletes each row",
+          "line": 107,
+          "key": "05§9"
+        },
+        {
+          "subject": "10. A merge recorded, and a tranche's opening, end and drop",
+          "line": 131,
+          "key": "05§10"
+        },
+        {
+          "subject": "11. A notice's row, the module given to a check session, and the two cells",
+          "line": 141,
+          "key": "05§11"
+        },
+        {
+          "subject": "12. The fill",
+          "line": 147,
+          "key": "05§12"
         }
       ]
     },
@@ -335,16 +355,16 @@
       "path": "build/05b-pull-request-comments.md",
       "group": "build",
       "kind": "section",
-      "bytes": 9701,
+      "bytes": 2989,
       "header": {
-        "lines": 61,
-        "last": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's"
+        "lines": 34,
+        "last": "5. The comments on pull requests: the verdict, and the process repository's two records"
       },
-      "lines": 61,
-      "last_section": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's",
+      "lines": 34,
+      "last_section": "5. The comments on pull requests: the verdict, and the process repository's two records",
       "homes": [
         {
-          "subject": "5. The comments on pull requests: a job's three, a conversion's report, a declaration, and the notice's",
+          "subject": "5. The comments on pull requests: the verdict, and the process repository's two records",
           "line": 9,
           "key": "05§5"
         }
@@ -1068,7 +1088,7 @@
       "path": "design/06c-the-tool.md",
       "group": "design",
       "kind": "section",
-      "bytes": 5431,
+      "bytes": 5376,
       "header": {
         "lines": 19,
         "last": "5. The tool"
@@ -1241,7 +1261,7 @@
       "path": "design/10-open-and-unproven.md",
       "group": "design",
       "kind": "section",
-      "bytes": 11125,
+      "bytes": 11115,
       "header": {
         "lines": 103,
         "last": "6. Risks with no trial"
@@ -2090,7 +2110,7 @@
       "path": "process/decisions-index.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6081,
+      "bytes": 6048,
       "header": null,
       "lines": 77,
       "last_section": null,
@@ -2246,9 +2266,9 @@
           "key": "process/decisions-index.md§who a change tells who is told md"
         },
         {
-          "subject": "How `notify` reads the product — `notify-reads.md`",
+          "subject": "How a merge reads the product — `notify-reads.md`",
           "line": 36,
-          "key": "process/decisions-index.md§how notify reads the product notify reads md"
+          "key": "process/decisions-index.md§how a merge reads the product notify reads"
         },
         {
           "subject": "How a notice reaches a user — `notice-reaches.md`",
@@ -2276,9 +2296,9 @@
           "key": "process/decisions-index.md§the limit on depth and a fresh root"
         },
         {
-          "subject": "A record that outgrows one comment, and a",
+          "subject": "A record that outgrows one comment — `record-overflow.md`",
           "line": 42,
-          "key": "process/decisions-index.md§a record that outgrows one comment and a"
+          "key": "process/decisions-index.md§a record that outgrows one comment record overflow"
         },
         {
           "subject": "The tool's reading of a product under the",
@@ -2535,7 +2555,7 @@
       "path": "process/decisions/check-refuses.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3669,
+      "bytes": 3666,
       "header": null,
       "lines": 41,
       "last_section": null,
@@ -2631,9 +2651,9 @@
       "path": "process/decisions/conversion-purpose.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4459,
+      "bytes": 4168,
       "header": null,
-      "lines": 41,
+      "lines": 39,
       "last_section": null,
       "homes": [
         {
@@ -2759,7 +2779,7 @@
       "path": "process/decisions/job-commands.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4210,
+      "bytes": 4201,
       "header": null,
       "lines": 45,
       "last_section": null,
@@ -2791,7 +2811,7 @@
       "path": "process/decisions/job-tests.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7229,
+      "bytes": 7250,
       "header": null,
       "lines": 71,
       "last_section": null,
@@ -2871,9 +2891,9 @@
       "path": "process/decisions/notice-reaches.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 10013,
+      "bytes": 6011,
       "header": null,
-      "lines": 91,
+      "lines": 51,
       "last_section": null,
       "homes": [
         {
@@ -2887,15 +2907,15 @@
       "path": "process/decisions/notify-reads.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3640,
+      "bytes": 3536,
       "header": null,
-      "lines": 39,
+      "lines": 38,
       "last_section": null,
       "homes": [
         {
-          "subject": "How `notify` reads the product",
+          "subject": "How a merge reads the product",
           "line": 1,
-          "key": "How `notify` reads the product"
+          "key": "How a merge reads the product"
         }
       ]
     },
@@ -2951,7 +2971,7 @@
       "path": "process/decisions/pacer.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3366,
+      "bytes": 3318,
       "header": null,
       "lines": 32,
       "last_section": null,
@@ -2983,7 +3003,7 @@
       "path": "process/decisions/panel-plan.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2023,
+      "bytes": 1986,
       "header": null,
       "lines": 20,
       "last_section": null,
@@ -3095,15 +3115,15 @@
       "path": "process/decisions/record-overflow.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 1411,
+      "bytes": 1133,
       "header": null,
-      "lines": 16,
+      "lines": 14,
       "last_section": null,
       "homes": [
         {
-          "subject": "A record that outgrows one comment, and a starting job's block",
+          "subject": "A record that outgrows one comment",
           "line": 1,
-          "key": "A record that outgrows one comment, and a starting job's block"
+          "key": "A record that outgrows one comment"
         }
       ]
     },
@@ -3207,7 +3227,7 @@
       "path": "process/decisions/round-stop.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 5101,
+      "bytes": 5150,
       "header": null,
       "lines": 45,
       "last_section": null,
@@ -3287,15 +3307,15 @@
       "path": "process/decisions/state-bring-up.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4153,
+      "bytes": 3050,
       "header": null,
-      "lines": 38,
+      "lines": 29,
       "last_section": null,
       "homes": [
         {
-          "subject": "The state service is a named bring-up step, assigned to ROOT",
+          "subject": "The state service is a named bring-up step, filled before any role reads it",
           "line": 1,
-          "key": "The state service is a named bring-up step, assigned to ROOT"
+          "key": "The state service is a named bring-up step, filled before any role reads it"
         }
       ]
     },
@@ -3377,9 +3397,9 @@
       "path": "process/decisions/tranche-ends.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3626,
+      "bytes": 3767,
       "header": null,
-      "lines": 39,
+      "lines": 40,
       "last_section": null,
       "homes": [
         {
@@ -3393,9 +3413,9 @@
       "path": "process/decisions/tranche-opens.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7674,
+      "bytes": 7732,
       "header": null,
-      "lines": 73,
+      "lines": 72,
       "last_section": null,
       "homes": [
         {
@@ -3441,9 +3461,9 @@
       "path": "process/decisions/uses-records.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 2158,
+      "bytes": 2133,
       "header": null,
-      "lines": 29,
+      "lines": 28,
       "last_section": "The owner's words",
       "homes": []
     },
@@ -3656,12 +3676,12 @@
       "path": "starting_texts/00-index.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 8855,
+      "bytes": 8435,
       "header": {
-        "lines": 55,
+        "lines": 57,
         "last": "3. Silent in the design"
       },
-      "lines": 55,
+      "lines": 57,
       "last_section": "3. Silent in the design",
       "homes": [
         {
@@ -3675,7 +3695,7 @@
       "path": "starting_texts/arch.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 7570,
+      "bytes": 7486,
       "header": {
         "lines": 27,
         "last": "Rules"
@@ -3687,6 +3707,25 @@
           "subject": "arch",
           "line": 1,
           "key": "arch.md"
+        }
+      ]
+    },
+    {
+      "path": "starting_texts/check-session.md",
+      "group": "starting",
+      "kind": "file",
+      "bytes": 2171,
+      "header": {
+        "lines": 20,
+        "last": "Rules"
+      },
+      "lines": 20,
+      "last_section": "Rules",
+      "homes": [
+        {
+          "subject": "check-session",
+          "line": 1,
+          "key": "check-session.md"
         }
       ]
     },
@@ -3713,7 +3752,7 @@
       "path": "starting_texts/job.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6954,
+      "bytes": 6925,
       "header": {
         "lines": 26,
         "last": "Rules"
@@ -3770,12 +3809,12 @@
       "path": "starting_texts/root.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 5656,
+      "bytes": 5330,
       "header": {
-        "lines": 37,
+        "lines": 36,
         "last": "Rules"
       },
-      "lines": 37,
+      "lines": 36,
       "last_section": "Rules",
       "homes": [
         {

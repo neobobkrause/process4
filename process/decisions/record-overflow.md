@@ -1,12 +1,10 @@
-### Subject: A record that outgrows one comment, and a starting job's block
+### Subject: A record that outgrows one comment
 
-**The rule as it now stands.** A record of the shared state is one comment, or more where it outgrows one: its longest
+**The rule as it now stands.** A record of the shared state kept on GitHub (the process's own repository) is one comment, or more where it outgrows one: its longest
 list is spread over as many comments as it needs, each under 60,000 characters, the first holding the rest of the record
 and how many parts there are; it is read back as one. A record with no list, or one entry too large for a comment alone,
-fails plainly. A starting job's block is kept under 60,000 characters at `open` as at `notify`: reasons first lose their
-before and after, then the largest notices each become one reason that runs the whole module's tests; an `open` that
-still cannot fit opens nothing. A job's pull request that opened without its block gets it at the next `open` (design
-part 4, section 4; build text 5, sections 1 and 5; build text 1b, commands 3 and 17). It refuses no work for size.
+fails plainly. A product's records, and a job's work, are rows in its store; there is no job block (the design of 14
+December, sections 2 and 5). It refuses no work for size.
 
 Why: civicsmith's waiting-work record (1,937 entries) passed GitHub's 65,536-character limit, so notices for modules with
 no open job were lost, and two jobs' pull requests opened with no block. Options: A no change; B the record in parts and

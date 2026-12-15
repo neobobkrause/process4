@@ -9,14 +9,13 @@
    slot number, stop, move versions) — and still approves every public release (design part 1, section 3; part 3, section
    1; part 4, section 1).
 2. **From main.** A product's tranche branch is made from the newest commit of its main branch, also where main already
-   holds an earlier history (design part 7, section 4, act 8; part 6, section 2; build text 4, stage 1).
-3. **Its scope.** Where a tranche holds less than all the work, ARCH writes its scope in the round record: the tranche, and
+   holds an earlier history; its opening is recorded in the store as a merge is (the design of 14 December, section 3) (design part 7, section 4, act 8; part 6, section 2; build text 4, stage 1).
+3. **Its scope.** Where a tranche holds less than all the work, ARCH records its scope in the store's round: the tranche, and
    the requirements (`<module> R<n>`) or whole modules it holds. While it stands, a requirement not yet met is work only where
    the scope names it; every other requirement waits until the tranche ends. Notices, walk flaws and flaws a job reports are
    always work, since they come from the tranche's own changes. ARCH rewrites the scope as it adds work, and in the same act
-   as a split moves requirement lines. With no scope, every requirement is work. `next-job`, `open`, `finished` and
-   `round-done` all honour it; a job's block names only in-scope requirements and lists the module's others under
-   `not_this_tranche`, which the job leaves alone. The scope ends with the tranche (design part 3, section 1; build text 5,
+   as a split moves requirement lines. With no scope, every requirement is work. The store keeps a row only for an unmet requirement in scope, so the plan and
+   `open` honour it; a job is handed only those, and leaves the module's others alone. The scope ends with the tranche (design part 3, section 1; build text 5,
    section 2; build text 1b, commands 3 and 9; ARCH's rule 6; the job's rule 1). Not given by it: confirming stability
    before other work starts is the owner's halt.
 4. **The build plan of purposes.** The owner may give the product a build plan: an ordered list of purposes, each a focus

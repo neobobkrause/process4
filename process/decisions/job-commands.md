@@ -4,12 +4,12 @@
 
 1. **Naming the pull request.** `test`, `ready`, `results` and `close` take the pull request number, or the branch named with
    `--branch <b>`, or — when neither is given — default to the current branch's one open pull request (a job has exactly
-   one); `merge`, `failed-runs` and `notify` require the number. A job starts on a detached checkout of the tranche branch
+   one); `merge` and `failed-runs` require the number. A job starts on a detached checkout of the tranche branch
    (design part 4, section 2), where the current branch reads `HEAD` and the default cannot resolve the pull request, so
    these accept `--branch` as `open` does; a told job that finds nothing to change names `--branch <its branch>` or the
    number.
-2. **`ready`** runs nothing: it marks a pull request ready only where a pass is recorded for its head after every notice, or
-   where nothing needs testing (the subject "A job's tests, the test record and the required check"). On a pull request that
+2. **`ready`** runs nothing: it marks a pull request ready only where the job's last run in the store is a pass at its head, or
+   where nothing needs a run (the subject "A job's tests, the test record and the required check"). On a pull request that
    is ready already, merged or closed, it says so plainly and marks nothing; `--branch` finds the branch's newest pull request
    in any state where none is open. The tool marks a pull request ready only by the route sessions can reach, and where
    GitHub refuses it ends with GitHub's own words; there is no fallback through `gh pr ready`, which uses GitHub's GraphQL
