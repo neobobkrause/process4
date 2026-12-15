@@ -43,6 +43,8 @@ const notices = (module) => sql(w, 'SELECT module, provider, item, part, count, 
 const mergeRows = () => sql(w, 'SELECT commit_id, pr, module, kind, count, round FROM merges ORDER BY count');
 const verdicts = (n) => w.gh.s.comments.filter((c) => c.on === n).map((c) => parseBlock(c.body, VERDICT_MARK)?.data).filter(Boolean);
 const short = (s) => String(s).slice(0, 10);
+/** The standing notes the store holds (the coordinator's record), as it keeps them. */
+const standingNotes = () => { try { return w.get('/records', { key: 'standing-notes' }).data?.data?.notes ?? []; } catch { return []; } };
 const tranche = () => tipOn(w.arch, 'tranche');
 
 /** Requirement 11: every unsettled module is running, blocked by something that can end, frozen, or ready to hand out. */
@@ -453,9 +455,13 @@ test('R3, R25: a told module frozen until the round ends is still checked; a pas
 // 7 (first). A round's freeze ends with the round
 // ============================================================================================================================
 
+let moduleFirst;
 test('R3: round open starts the next round; the modules frozen until now are handed out, each job taking its notice with its other work', () => {
   ok(arch('round', 'open'), /opened t1 round 2/);
   assert.equal(w.get('/plan').frontier, null);
+  // R9 ("only your word puts one ahead"), build text 5 §2-3: the owner puts report first; the coordinator writes the note
+  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [{ kind: 'module-first', module: 'report', written: '2026-11-20T10:25Z', words: 'Instruction: do report first' }] })), /wrote standing-notes/);
+  moduleFirst = { next: arch('next-job').out, plan: w.get('/plan').hand_out };
   assert.deepEqual(w.get('/plan').hand_out, ['dates', 'orders', 'report']);
   for (const m of ['dates', 'orders', 'report']) {
     jobs[m] = handOut(m);
@@ -572,6 +578,13 @@ test('R25 (a failed check): invoice\'s check fails; its rows are marked "check f
   assert.deepEqual(notices('invoice').map((n) => [n.failed, n.holder]), [[1, null]]);
   ok(c.next(), /none waits/);
   ok(arch('next-job'), /module: invoice\nwork: 1 notice row\(s\)\nkind: told/);
+  // R9: with the slots full (the owner's slot number, 1, written by the coordinator as a standing note), a told module earlier
+  // than the latest running job (report, ready, place 5) starts at once, above the slot number, as it is not frozen
+  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [...standingNotes(), { kind: 'slot-number', number: 1, written: '2026-11-20T11:00Z', words: 'Instruction: one slot' }] })), /the slot number is 1/);
+  assert.equal(w.get('/slots').free, 0);
+  const p = w.get('/plan');
+  assert.deepEqual([p.hand_out, p.at_once], [[], ['invoice']]);
+  ok(arch('next-job'), /module: invoice\n[\s\S]*invoice is told and earlier than the latest running job: it starts at once, above the slots/);
   jobs.invoice = handOut('invoice');
   const j = jobs.invoice;
   assert.equal(w.get('/job', { pr: String(j.number) }).kind, 'told');
@@ -584,9 +597,27 @@ test('R25 (a failed check): invoice\'s check fails; its rows are marked "check f
   ok(j.p4('test', '--branch', j.branch), /covering 1 notice row\(s\) \(1 deleted\)/);
   ok(j.p4('ready', '--branch', j.branch));
   ok(arch('merge', String(j.number)), /told: merge \d+|ordinary: merge \d+/);
-  ok(arch('merge', String(jobs.report.number)), /ordinary: merge \d+/);
+  // the owner's slot number back to 3
+  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [...standingNotes(), { kind: 'slot-number', number: 3, written: '2026-11-20T11:30Z', words: 'Instruction: three slots' }] })), /the slot number is 3/);
+  // build text 5 §3: the owner holds report's merge; merge says so and merges nothing; he lifts it, and it merges
+  const r = jobs.report;
+  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [...standingNotes(), { kind: 'held-merge', pull_request: r.number, written: '2026-11-20T11:40Z', words: 'Instruction: hold the merge of report' }] })), /wrote standing-notes/);
+  ok(arch('merge', String(r.number)), new RegExp(`held: the owner holds pull request ${r.number} \\("Instruction: hold the merge of report"\\); not merged`));
+  assert.equal(r.pr().merged_at ?? null, null);
+  const lifted = standingNotes().map((x) => (x.kind === 'held-merge' ? { ...x, ended: 'lifted' } : x));
+  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: lifted })), /left out as ended/);
+  assert.deepEqual(standingNotes().filter((x) => x.kind === 'held-merge'), []);
+  ok(arch('merge', String(r.number)), /ordinary: merge \d+/);
+  // the module-first note ends with report's job's merge: written again, it is left out
+  assert.deepEqual(standingNotes().map((x) => x.kind), ['module-first']);
+  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: standingNotes() })), /left out as ended/);
+  assert.deepEqual(standingNotes(), []);
   assert.deepEqual(notices(), []);
   throughout();
+});
+
+test('R9 ("only your word puts one ahead"), build text 5 §2 (module-first): the owner\'s word puts report ahead of dates and orders in the hand-out', () => {
+  assert.match(moduleFirst.next, /^module: report\n/, `next-job with report put first: ${moduleFirst.next}`);
 });
 
 // ============================================================================================================================
