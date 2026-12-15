@@ -161,3 +161,42 @@ test('audit round 4, store new 3, design section 2 (records: a standing note del
   assert.equal(rec.seq, before + 1);
   assert.ok(!(await s.get(p, '/modules')).modules.some((m) => m.name === 'd'));
 });
+
+test('audit round 5, store new 1 (texts new 2), design section 2 ("A change replaces the row"; records: "the rest replaced"): records and a session written before the fill are replaced where the fill carries their key, kept where it does not; the fill does not fail on them; a write from a copy read before the fill is refused; a second fill is refused', async () => {
+  const p = 'beforefill';
+  // ROOT records itself before ARCH exists: roles, wakes and a session, on a store that holds no rows yet
+  await s.post(p, '/records', { key: 'roles', data: { root: 'session-root' } });
+  await s.post(p, '/records', { key: 'wakes', data: { at: 'mon' } });
+  await s.post(p, '/records', { key: 'handover-root', data: 'mine' });
+  await s.post(p, '/session', { id: 'session-root', role: 'root', by: 'owner' });
+  await s.post(p, '/session', { id: 'session-x', role: 'check', by: 'root' });
+  const out = await s.post(p, '/fill', {
+    commit: 'c0', modules: [{ name: 'a', place: 0, converted: true }], round: { tranche: 't1', number: 1 },
+    records: { roles: { data: { root: 'session-root', arch: 'session-arch' } }, wakes: { at: 'mon' }, lanes: { data: { lanes: [] } } },
+    sessions: [{ id: 'session-root', role: 'root', by: 'root-old' }, { id: 'session-arch', role: 'arch', by: 'root' }],
+  });
+  assert.equal(out.filled, 'c0');
+  const r = (await s.get(p, '/records', { versions: 'on' })).records;
+  assert.deepEqual(r.roles, { data: { data: { root: 'session-root', arch: 'session-arch' } }, seq: 2 }, 'the carried roles replace the one written before, its version raised');
+  assert.deepEqual(r.wakes, { data: { at: 'mon' }, seq: 1 }, 'a carried record equal to the one written before is a repeat, as any write');
+  assert.deepEqual(r.lanes, { data: { data: { lanes: [] } }, seq: 1 }, 'a carried record not written before is written');
+  assert.deepEqual(r['handover-root'], { data: 'mine', seq: 1 }, 'one the fill does not carry stays');
+  const st = await s.get(p, '/statuses');
+  assert.equal(st.counts.live_sessions, 3, 'the carried sessions replace or join; the one not carried stays');
+  assert.deepEqual([st.roles.root.by, st.roles.arch.by], ['root-old', 'root'], 'the carried session replaces the one written before');
+  // a write from the copy of roles read before the fill (seq 1) is refused
+  const c = await refused(() => s.post(p, '/records', { key: 'roles', data: { root: 'session-root', x: 1 }, base: 1 }), 409);
+  assert.deepEqual([c.conflict, c.seq], [true, 2]);
+  await refused(() => s.post(p, '/fill', { commit: 'c1', modules: [{ name: 'a', place: 0, converted: true }] }), 409);
+});
+
+test('audit round 5, store new 2, process/decisions/build-plan-redesign.md point 7 ("the system does not run on a store not yet filled"): /merge on a store not yet filled is refused, saying the fill comes first; nothing is recorded and the fill then succeeds', async () => {
+  const p = 'mergeunfilled';
+  const body = await refused(() => s.post(p, '/merge', { commit: 'm1', compared: null, kind: 'other', changed: [], rows: [] }), 409);
+  assert.equal(body.unfilled, true);
+  assert.match(body.error, /the fill comes first/);
+  const st = await s.get(p, '/settings');
+  assert.deepEqual([st.commit, st.merges], [null, 0], 'nothing recorded');
+  assert.equal((await s.post(p, '/fill', { commit: 'c0', modules: [{ name: 'a', place: 0, converted: true }] })).filled, 'c0');
+  assert.equal((await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [], rows: [] })).recorded, 'm1', 'after the fill a merge records');
+});

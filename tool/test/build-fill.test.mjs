@@ -107,7 +107,7 @@ test('37, design section 6 (audit: the fill carries flaws and open jobs, the ope
   // no notice is carried; a purpose that sends none begins no full round
   assert.ok(w.st.get('/modules').modules.every((m) => !m.notices.length));
   // a second fill: the store says it is not empty
-  assert.throws(() => fill(w.ctx, { _: [], uses: one.uses, records: one.records, from: one.from }), /the store is not empty/);
+  assert.throws(() => fill(w.ctx, { _: [], uses: one.uses, records: one.records, from: one.from }), /the store already holds rows/);
 });
 
 test('37, design "A full round" (it begins however the purpose becomes current, the fill among them): a fill entering a purpose that sends notices tells every converted module of its whole module, naming the open jobs told', async () => {

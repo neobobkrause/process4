@@ -116,7 +116,7 @@ test('R37, §6 (a product with no old store): the store is filled from the code 
   assert.ok(uses.some((u) => u.module === 'calendar' && u.provider === 'dates' && u.part === 'files'), 'calendar reads dates\' files by path');
   assert.ok(sql(w, "SELECT 1 FROM interface WHERE module = 'dates' AND item = 'parseDay' AND line = ''").length);
   for (const t of ['notices', 'merges', 'jobs', 'flaws', 'sessions', 'reports']) assert.deepEqual(sql(w, `SELECT * FROM ${t}`), [], `nothing is stored in ${t}`);
-  refused(arch('fill', '--from', from), /the store is not empty/);
+  refused(arch('fill', '--from', from), /the store already holds rows/);
   throughout();
 });
 
@@ -1230,7 +1230,7 @@ test('R37, §6 (civicsmith\'s path): the old store\'s export and GitHub\'s open 
   assert.deepEqual(sql(w, 'SELECT module, words FROM flaws'), [{ module: 'orders', words: 'walk flaw 3 https://gh/issues/9#3' }]);
   assert.deepEqual(sql(w, 'SELECT key FROM records ORDER BY key').map((r) => r.key), ['handover-arch', 'roles']);
   assert.deepEqual(notices(), [], 'no notice is carried (the waiting-work notice of stamp among them)');
-  refused(arch('fill', '--uses', uses, '--records', records, '--from', from), /the store is not empty/);
+  refused(arch('fill', '--uses', uses, '--records', records, '--from', from), /the store already holds rows/);
   throughout();
 });
 

@@ -1,7 +1,7 @@
 // The store's one step for a merge (design section 3, "The store's one step", parts 1 to 5 in order), the drop's step and
 // the tranche's end (design "A drop", "Tranche end, merged"), and the full round (design "A full round"). Each is called
 // inside one transactionSync by the worker. Written against q(sql, ...params) -> rows.
-import { getSetting, setSetting, refuse } from './schema.mjs';
+import { filledFirst, getSetting, setSetting, refuse } from './schema.mjs';
 import { checkModule, ifacePut, lineGone, lookup, moduleRowsGone, usesPut } from './uses.mjs';
 import { purposeNow, roundNow } from './state.mjs';
 import { told } from './told.mjs';
@@ -102,6 +102,8 @@ function list(x, what) { if (x == null) return []; if (!Array.isArray(x)) refuse
 export function mergeStep(q, b) {
   const commit = b?.commit;
   if (typeof commit !== 'string' || !commit) refuse('name the merge commit');
+  // nothing but the fill sets the commit of a store not yet filled: a merge compared with nothing is refused
+  filledFirst(q);
   // 1. already recorded: the commit the rows describe is that commit, or a merge row of this tranche holds it
   const at = getSetting(q, 'commit', null);
   if (at === commit || q('SELECT 1 AS x FROM merges WHERE commit_id = ?', commit).length) return { already: 'recorded', commit: at };

@@ -1,6 +1,6 @@
 // The store's other routes (design-iteration-3.md sections 2 and 4) on workerd's SQLite through Miniflare: keys and roles,
 // each route's repeat, each table's deletion point not covered by the merge and job tests, the fill's refusal of a store
-// that is not empty, and the reads the pacer and the dashboard take.
+// that holds rows already, and the reads the pacer and the dashboard take.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startStore } from './store-local.mjs';
@@ -24,7 +24,7 @@ test('keys as today: no key or an unknown one is refused; a reader key only read
   assert.equal((await s.get('x2', '/settings')).slots, 8, 'another product\'s object is its own');
 });
 
-test('section 6 step 3: the fill loads an empty store only; its rows route too', async () => {
+test('section 6 step 3: the fill loads a store that holds no rows yet, once; its rows route too', async () => {
   const p = await fresh();
   await refused(() => s.post(p, '/fill', { commit: 'c9', modules: [{ name: 'a', place: 0, converted: true }] }), 409);
   await refused(() => s.post(p, '/fill/rows', { module: 'a', uses: { put: [] } }), 409);

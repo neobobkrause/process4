@@ -101,6 +101,16 @@ export function setSetting(q, name, value) {
   q('INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value', name, JSON.stringify(value));
 }
 
+/**
+ * The system does not run on a store not yet filled (process/decisions/build-plan-redesign.md point 7): the round, the scope,
+ * the purposes and a merge (writes.mjs, merge.mjs) are refused until the fill has set the commit the rows describe; the fill
+ * enters them itself (design section 6, step 3), and nothing but the fill sets that commit on a store not yet filled. The
+ * records, the stop, the slots and the sessions stay writable before it.
+ */
+export function filledFirst(q) {
+  if (getSetting(q, 'commit', null) == null) refuse('the store\'s rows describe no commit yet: the fill comes first (p4 fill)', 409, { unfilled: true });
+}
+
 /** An error answered with a status (and, where given, more fields in the answer). */
 export function refuse(message, status = 400, extra = {}) {
   const e = new Error(message);

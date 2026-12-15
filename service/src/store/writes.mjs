@@ -1,7 +1,7 @@
 // Every write route but the merge (merge.mjs): each a function (q, body) -> answer, run by the worker inside one
 // transactionSync. A repeat is known by the row it would change (design section 4) and answered `already`, changing nothing.
 // A message about a job that has no row, other than its opening, is refused, saying the job has ended.
-import { getSetting, setSetting, refuse } from './schema.mjs';
+import { filledFirst, getSetting, setSetting, refuse } from './schema.mjs';
 import { checkModule, ifacePut, lineGone, usesPut } from './uses.mjs';
 import { fullRound } from './merge.mjs';
 import { modulesNow, purposeNow, stopStands, thirdFail } from './state.mjs';
@@ -325,15 +325,6 @@ export function settleQuestion(q, b) {
 }
 
 // ---- purposes, stop, slots, round, scope ----
-
-/**
- * The system does not run on a store not yet filled (process/decisions/build-plan-redesign.md point 7): the round, the scope
- * and the purposes are refused until the fill has set the commit the rows describe; the fill enters them itself (design
- * section 6, step 3). The records, the stop, the slots and the sessions stay writable before it.
- */
-export function filledFirst(q) {
-  if (getSetting(q, 'commit', null) == null) refuse('the store\'s rows describe no commit yet: the fill comes first (p4 fill)', 409, { unfilled: true });
-}
 
 function purposeRows(list) {
   if (!Array.isArray(list)) refuse('purposes: [{ name, kind, focus, condition, notices }]');

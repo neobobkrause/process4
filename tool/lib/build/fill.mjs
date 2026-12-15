@@ -1,6 +1,8 @@
 // The fill (the design of 14 December 2026, process/research/to-the-rule-14dec/design-iteration-3.md, section 6, step 3;
-// requirement 37 of process/build-management-design.md): ARCH's one session loads the new, empty store once, the stop
-// standing and no session of the product working, before anything reads the store.
+// requirement 37 of process/build-management-design.md): ARCH's one session loads the new store, which holds no rows yet,
+// once, the stop standing and no session of the product working. The records and sessions may be written before it (ROOT
+// records itself before ARCH exists): a record the fill carries replaces the one of the same key, one it does not carry is
+// kept.
 //
 // Step 1 was done with the PRESENT tool before the move: `p4 state export --uses --out <dir>` wrote every module's current
 // uses set as <dir>/<module>.uses.json (its migrate.mjs exportUses), and `p4 state read > <file>` printed
@@ -22,7 +24,7 @@
 // (readBranch); the unmet in-scope requirements from the files at the tip; the flaws in the waiting-work record and the
 // records kept in the new store, from step 1. It sends each module's rows (POST /fill/rows, its current rows, then each
 // open job's branch rows), then the rest in one last request (POST /fill), which sets the commit the rows describe to the
-// tip read and so ends the fill. A store that is not empty is refused (the store says). No notice is carried: the fill
+// tip read and so ends the fill. A store that already holds rows is refused (the store says). No notice is carried: the fill
 // begins the full round where the purpose it enters sends notices.
 //
 // Step 4, the old store's data dropped, is not the tool's: the new store is deployed under the old store's name, `p4-state`
@@ -202,9 +204,9 @@ export function fill(ctx, a) {
   const arch = readJson(a.from, 'from');
   if (!arch.round || typeof arch.round !== 'object') fail('the --from file names the round: { "round": { "tranche", "number" }, ... }');
   if (!arch.stop || typeof arch.stop.stopped !== 'boolean') fail('the --from file names the stop: { "stop": { "stopped": true, "words": "<his words>" }, ... }');
-  // the store says whether it is empty: one filled answers with the commit its rows describe
+  // the store says whether it holds rows: one filled answers with the commit its rows describe
   const had = st.get('/settings');
-  if (had.commit) fail(`the store is not empty: its rows describe ${had.commit}; the fill loads an empty store only`);
+  if (had.commit) fail(`the store already holds rows: they describe ${had.commit}; the fill loads a store that holds no rows yet`);
 
   const tranche = cfg.tranche_branch;
   const tip = tipOf(ctx, tranche);
@@ -241,7 +243,7 @@ export function fill(ctx, a) {
       n += r.written ?? 0;
     }
   } catch (e) {
-    if (e instanceof Fail && e.status === 409) fail(`the store is not empty: ${e.body?.error ?? e.message}`);
+    if (e instanceof Fail && e.status === 409) fail(e.body?.error ?? e.message);
     throw e;
   }
   const records2 = Object.fromEntries(Object.entries(records).filter(([k]) => KEPT.test(k)).map(([k, v]) => [k, { data: v.data, words: v.words }]));

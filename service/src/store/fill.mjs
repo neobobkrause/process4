@@ -1,19 +1,22 @@
-// The fill (design section 6, step 3): an empty store loaded once, before anything reads it. The rows of every module's uses
-// and interface come first, a module and a line at a time (POST /fill/rows), as they are too many for one request; the rest
+// The fill (design section 6, step 3): a store that holds no rows yet, loaded once. The records and sessions may be written
+// before it (ROOT records itself before ARCH exists): a record or a session the fill carries replaces the one of the same key
+// the store holds ("a change replaces the row"), and one it does not carry stays. The rows of every module's uses and
+// interface come first, a module and a line at a time (POST /fill/rows), as they are too many for one request; the rest
 // comes in one last request (POST /fill), which sets the commit the rows describe and so ends the fill. Both refuse a store
-// whose commit is set (one filled, or one already in use), save the last request sent again: it finds the commit it set, and
-// is answered "already filled" (requirement 33).
+// whose commit is set or that holds a module (one filled, or one already in use), save the last request sent again: it finds
+// the commit it set, and is answered "already filled" (requirement 33).
 import { getSetting, setSetting, refuse } from './schema.mjs';
 import { checkModule, ifacePut, usesPut } from './uses.mjs';
 import { fullRound } from './merge.mjs';
 import { purposeNow } from './state.mjs';
 import { putPurposes, walkRecord } from './writes.mjs';
 
-const notEmpty = (q) => getSetting(q, 'commit', null) != null || q('SELECT 1 AS x FROM modules LIMIT 1').length > 0;
+const HOLDS_ROWS = 'the store already holds rows (it is filled, or in use): the fill loads a store that holds no rows yet';
+const holdsRows = (q) => getSetting(q, 'commit', null) != null || q('SELECT 1 AS x FROM modules LIMIT 1').length > 0;
 
 /** One module's rows on one line: { module, line ('' or an open job's pull request), uses: { put }, interface: { put } }. */
 export function fillRows(q, b) {
-  if (notEmpty(q)) refuse('the store is not empty: the fill loads an empty store only', 409);
+  if (holdsRows(q)) refuse(HOLDS_ROWS, 409);
   const module = checkModule(b?.module);
   const line = b.line == null ? '' : String(b.line);
   const written = usesPut(q, module, line, { put: b.uses?.put ?? [] }) + ifacePut(q, module, line, { put: b.interface?.put ?? [] });
@@ -33,7 +36,7 @@ const arr = (x, what) => { if (x == null) return []; if (!Array.isArray(x)) refu
 export function fill(q, b) {
   const at = getSetting(q, 'commit', null);
   if (at != null && at === b?.commit) return { already: 'filled', filled: at };
-  if (notEmpty(q)) refuse('the store is not empty: the fill loads an empty store only', 409);
+  if (holdsRows(q)) refuse(HOLDS_ROWS, 409);
   if (typeof b?.commit !== 'string' || !b.commit) refuse('name the commit the rows describe (the tip read)');
   const mods = arr(b.modules, 'modules');
   if (!mods.length) refuse('the module list is empty');
@@ -50,8 +53,15 @@ export function fill(q, b) {
   }
   for (const r of arr(b.requirements, 'requirements')) q('INSERT OR IGNORE INTO requirements (module, number) VALUES (?, ?)', checkModule(r?.module), String(r.number));
   for (const f of arr(b.flaws, 'flaws')) q('INSERT OR IGNORE INTO flaws (module, words, handed, state, fixed_by) VALUES (?, ?, ?, ?, ?)', checkModule(f?.module), String(f.words), Number.isInteger(f.handed) ? f.handed : 0, ['open', 'fixed', 'aside'].includes(f.state) ? f.state : 'open', f.fixed_by ?? null);
-  for (const [key, data] of Object.entries(b.records ?? {})) q('INSERT INTO records (key, data, seq) VALUES (?, ?, 1)', key, JSON.stringify(data ?? null));
-  for (const s of arr(b.sessions, 'sessions')) q('INSERT INTO sessions (id, role, by) VALUES (?, ?, ?)', String(s.id), String(s.role), s.by ?? null);
+  // a record or a session carried replaces one of the same key written before the fill, as any write replaces it: a record's
+  // version is raised where its data changes, so a later write from a copy read before the fill is still refused
+  for (const [key, data] of Object.entries(b.records ?? {})) {
+    const value = JSON.stringify(data ?? null);
+    const had = q('SELECT data, seq FROM records WHERE key = ?', key)[0];
+    if (had?.data === value) continue;
+    q('INSERT INTO records (key, data, seq) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq', key, value, (had?.seq ?? 0) + 1);
+  }
+  for (const s of arr(b.sessions, 'sessions')) q('INSERT INTO sessions (id, role, by) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET role = excluded.role, by = excluded.by', String(s.id), String(s.role), s.by ?? null);
   if (b.round) q('INSERT INTO round (id, tranche, number, scope, walks) VALUES (1, ?, ?, ?, ?)', b.round.tranche ?? null, b.round.number ?? null, JSON.stringify(b.round.scope ?? null), JSON.stringify((b.round.walks ?? []).map(walkRecord)));
   if (b.stop) setSetting(q, 'stop', { stopped: !!b.stop.stopped, words: b.stop.words ?? null });
   if (b.scheduled) setSetting(q, 'scheduled', b.scheduled);
