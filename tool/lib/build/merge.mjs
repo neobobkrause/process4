@@ -32,8 +32,8 @@ export function prOfCommit(ctx, sha) {
 
 /**
  * What the store is to know of the pull request behind a merge commit of the shared branch: { pr, kind, declared, job }.
- * An open job's (the store holds its row): its kind is the store's; its declared meanings and "same" items, from its row
- * (a meaning ARCH names is sent to the same cell), go to the reading. Otherwise by its branch: drop/<tranche> a drop,
+ * An open job's (the store holds its row): its kind is the store's; its declared meanings and "same" items, from its row,
+ * go to the reading. Otherwise by its branch: drop/<tranche> a drop,
  * main into the tranche branch a tranche's opening, anything else `other`.
  */
 export function whatMerged(ctx, st, sha, { pr = prOfCommit(ctx, sha) } = {}) {
@@ -209,24 +209,29 @@ function heldBy(st, n) {
 }
 
 /**
- * A meaning ARCH names at `merge <pr> --meaning` is told only with the recording of this merge, as a change of an item of a
- * module the merge changes (mergeread.mjs: the modules whose files differ or whose entry in the list changed). Fails,
- * before anything is merged, where it would be told to no one: the pull request's merge is recorded already, or an item it
- * names is not an item of a module the merge changes (the items the store's interface rows of those modules hold).
+ * A meaning ARCH names at `merge <pr> --meaning` is a change of meaning on ARCH's own pull request, which has no job row to
+ * hold it (design section 3: "a meaning the job declared or ARCH names is a change of that item"); a job declares its own
+ * (push --meaning). It is told only with the recording of this merge, as a change of the item of whichever module the merge
+ * changes offers it (mergeread.mjs: the modules whose files differ or whose entry in the list changed). Fails, before
+ * anything is merged, on a job's pull request, and where it would be told to no one: an item it names is not an item of a
+ * module the merge changes (the items the store's interface rows of those modules hold), or the pull request's merge is
+ * recorded already, by this command or another, without it: the message then names the modules that use the item, which
+ * were not told of it.
  */
 function meaningsTold(ctx, st, n, pr, meanings, { recorded, shared, intoMain }) {
+  let job = null;
+  try { job = st.get('/job', { pr: n }); } catch (e) { if (!(e instanceof Fail) || e.status !== 404) throw e; }
+  if (job) fail(`pull request ${n} not merged: it is the job of ${job.module}, which declares its own changes of meaning (push --meaning <item> "<was; is now>"); --meaning names a change of meaning on ARCH's own pull request`);
   // only a merge into the shared branch is recorded with the meanings named (the tranche's merge into main is recorded alone,
   // as one merge of kind tranche; a pull request into another base is not recorded): anywhere else a meaning would be dropped
   if (intoMain) fail(`pull request ${n} not merged: it is the tranche's pull request into main, whose merge is recorded alone, as the tranche's: a meaning named on it would be told to no one; name it on the pull request that changes the item`);
   if (!recorded) fail(`pull request ${n} not merged: it goes into ${pr.base?.ref}, not the shared branch, so its merge is not recorded: a meaning named on it would be told to no one`);
-  let before; let after;
+  let before; let after; let done = false;
   if (pr.merged_at) {
     after = pr.merge_commit_sha || fail(`GitHub gives no merge commit of pull request ${n}`);
-    if (recorded) {
-      tipOf(ctx, shared);
-      const at = st.get('/settings').commit;
-      if (at && has(ctx, after) && has(ctx, at) && (at === after || holds(ctx, after, at))) fail(`pull request ${n}'s merge is recorded already (${after.slice(0, 10)}): a meaning named now would be told to no one`);
-    }
+    tipOf(ctx, shared);
+    const at = st.get('/settings').commit;
+    done = !!at && has(ctx, after) && has(ctx, at) && (at === after || holds(ctx, after, at));
     if (!has(ctx, after)) tipOf(ctx, pr.base.ref);
     before = git(['rev-parse', `${after}^1`], { cwd: ctx.root });
   } else {
@@ -241,6 +246,16 @@ function meaningsTold(ctx, st, n, pr, meanings, { recorded, shared, intoMain }) 
     if (!items.has(m)) items.set(m, new Set([...heldRows(st, m, '').iface.keys()].map((k) => k.split('\u0000')[0])));
     return items.get(m).has(item);
   };
+  if (done) {
+    // recorded already without the meanings (a later recording carries none): who uses each item, and was not told of it
+    const users = (m, item) => (st.get('/users', { module: m }).users ?? []).filter((u) => u.items.some((x) => x === item || x.startsWith(`${item}.`) || x.startsWith(`${item}#`))).map((u) => u.module);
+    const lines = meanings.map(({ item }) => {
+      const of = mods.filter((m) => offers(m, item));
+      const who = [...new Set(of.flatMap((m) => users(m, item)))];
+      return `${item}${of.length ? ` of ${of.join(', ')}` : ''}: ${who.length ? `not told: ${who.join(', ')}` : 'no module uses it'}`;
+    });
+    fail(`pull request ${n}'s merge is recorded already (${after.slice(0, 10)}), without the meaning named: it was not carried, and is told to no one now (${lines.join('; ')})`);
+  }
   for (const { item } of meanings) {
     if (!mods.some((m) => offers(m, item))) fail(`pull request ${n} not merged: ${item} is not an item of a module this merge changes (${mods.join(', ') || 'none'}): its meaning would be told to no one`);
   }
@@ -248,9 +263,9 @@ function meaningsTold(ctx, st, n, pr, meanings, { recorded, shared, intoMain }) 
 
 /**
  * merge <pr> [--meaning <item> "<was; is now>"] (design section 3, "Merge"). `meanings`: [{ item, line }], a change of
- * meaning ARCH names on its own pull request, which has no job row to hold it: sent with this merge's reading as what ARCH
- * names (design part 2, section 7, "It reaches the tool so"), a change of that item of whichever module the merge changed
- * offers it.
+ * meaning ARCH names on its own pull request, which has no job row to hold it (refused on a job's: meaningsTold): sent with
+ * this merge's reading as what ARCH names (design part 2, section 7, "It reaches the tool so"), a change of that item of
+ * whichever module the merge changed offers it.
  */
 export function merge(ctx, n, { meanings = [] } = {}) {
   const cfg = needConfig(ctx.root);
@@ -312,12 +327,15 @@ export function merge(ctx, n, { meanings = [] } = {}) {
   if (!recorded) return 0;
   const sha = pr.merge_commit_sha || fail(`GitHub gives no merge commit of pull request ${n}`);
   if (intoMain) { recordTrancheMerge(ctx, st, cfg, pr, sha); return 0; }
-  const what = whatMerged(ctx, st, sha, { pr: n });
-  if (meanings.length) {
-    const named = meanings.map(({ item, line }) => ({ item, line, found: 'named' }));
-    what.declared = what.declared ? { ...what.declared, named: [...what.declared.named, ...named] } : { named, same: [] };
+  try {
+    const what = whatMerged(ctx, st, sha, { pr: n });
+    if (meanings.length) what.declared = { named: meanings.map(({ item, line }) => ({ item, line, found: 'named' })), same: [] };
+    recordMerges(ctx, st, { branch: shared, until: sha, kinds: new Map([[sha, what]]) });
+  } catch (e) {
+    // the meanings named go only with this command's recording of the merge: said plainly where it did not complete
+    if (meanings.length && e instanceof Fail) fail(`pull request ${n} is merged (${sha.slice(0, 10)}), but its merge is not recorded: ${e.message}. The meaning named (${meanings.map((x) => x.item).join(', ')}) goes only with this command's recording: run it again with the same --meaning; where another command records the merge first, it is not carried, and the modules that use the item are not told of it`);
+    throw e;
   }
-  recordMerges(ctx, st, { branch: shared, until: sha, kinds: new Map([[sha, what]]) });
   // the merge of a job ends the owner's module-first note for its module, also where this merge was recorded already (a
   // re-run): a repeat changes nothing once the note is gone (build text 5 §3)
   const module = moduleOfBranch(pr.head?.ref);
