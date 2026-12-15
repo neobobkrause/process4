@@ -2,7 +2,7 @@
 // design-iteration-3.md), plain rows, a change replaces the row. Each table names its reader and its deleter in the comment
 // above it; the code that reads and deletes is in the files named there. Nothing else is stored.
 
-export const TABLES = [
+const TABLES = [
   // modules: a module in the list, its place in the order, converted or not, its count of failed runs (requirement 7).
   // Read: the plan, the freeze, the design question (reads.mjs). Deleted: by the merge step of the merge that takes it off the
   // list (merge.mjs moduleGone).
@@ -44,8 +44,9 @@ export const TABLES = [
 
   // flaws: the words; times handed back, and the round in which it was last handed back (handed_in: the round row's tranche
   // and number, a JSON pair, as a round's number starts again at 1 in each tranche; written by the close that raises the count:
-  // the module that handed it back is finished for the round, process/decisions/round.md point 4, his "1. as recommended" of
-  // 15 December 2026); open, fixed (by which merge commit), or aside. Read: the plan, the design question, the tranche's
+  // the module that handed it back is finished for the round while any row of it, whatever its state, holds the current round,
+  // process/decisions/round.md point 4, his "1. as recommended" of 15 December 2026; cleared on the rows kept when the tranche
+  // ends, merged or dropped); open, fixed (by which merge commit), or aside. Read: the plan, the design question, the tranche's
   // report. Deleted: fixed or aside when the tranche ends merged; any when the module leaves the list. An open job's work names
   // its flaws by id: a flaw deleted is taken out of each open job's work in the same step (merge.mjs), so no row names the
   // number of a deleted flaw when a new flaw takes it.
@@ -54,7 +55,9 @@ export const TABLES = [
   // pr_runs: the last run of a pull request that is not a job's (a job's runs are on its job row): the pull request, the
   // commit, and pass, fail or none (his "10. as recommended" of 15 December 2026: "we don't rerun tests that might have
   // already passed"). Written by `test`, and by `ready` where it writes none (POST /pr-run); read by both (GET /pr-run): a run
-  // at the same commit is a repeat. Deleted: by the merge step that records that pull request's merge; by its close.
+  // at the same commit is a repeat. Kept through a close unmerged, so a reopen finds a fail still there (his "C: build as you're
+  // now recommending" of 15 December 2026). Deleted: by the merge step that records that pull request's merge; by `merge` of
+  // it where no merge step records it (POST /close with merged); every one when the tranche ends (its merge into main, a drop).
   'CREATE TABLE IF NOT EXISTS pr_runs (pr TEXT PRIMARY KEY, commit_id TEXT NOT NULL, result TEXT NOT NULL) WITHOUT ROWID',
 
   // merges: a merge of this tranche. Read: a repeated merge (33), the freeze, the round's account and report, what happened, a
@@ -112,9 +115,10 @@ export function setSetting(q, name, value) {
 
 /**
  * The system does not run on a store not yet filled (process/decisions/build-plan-redesign.md point 7): the round, the scope,
- * the purposes and a merge (writes.mjs, merge.mjs) are refused until the fill has set the commit the rows describe; the fill
- * enters them itself (design section 6, step 3), and nothing but the fill sets that commit on a store not yet filled. The
- * records, the stop, the slots and the sessions stay writable before it.
+ * the purposes, a merge, a flaw, a flaw set aside and the last run of a pull request that is not a job's (writes.mjs, merge.mjs)
+ * are refused until the fill has set the commit the rows describe; the fill enters them itself (design section 6, step 3), and
+ * nothing but the fill sets that commit on a store not yet filled. The records, the stop, the slots and the sessions stay
+ * writable before it.
  */
 export function filledFirst(q) {
   if (getSetting(q, 'commit', null) == null) refuse('the store\'s rows describe no commit yet: the fill comes first (p4 fill)', 409, { unfilled: true });

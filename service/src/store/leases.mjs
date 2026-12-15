@@ -5,7 +5,7 @@
 // remains" (process/decisions/write-budget.md). A lease older than the hour is deleted by the next request for one.
 import { getSetting, setSetting, refuse } from './schema.mjs';
 
-export const WRITE_CAPS = { hour: { cap: 447, windowMs: 3600000 }, minute: { cap: 71, windowMs: 60000 } };
+const WRITE_CAPS = { hour: { cap: 447, windowMs: 3600000 }, minute: { cap: 71, windowMs: 60000 } };
 const KEEP = WRITE_CAPS.hour.windowMs;
 const RESERVE_FOR = 'arch';
 const RESERVE_MAX = Math.floor(WRITE_CAPS.hour.cap / 2);
@@ -57,8 +57,8 @@ export function writePool(q, now = Date.now()) {
 // GitHub takes about six pushes a minute to one repository and a push answers with no rate-limit header, so each push asks
 // the product's one object first: six grants in any 63.2 s per repository, race-free; a refusal names when the oldest grant
 // ages out. Held in the write-leases table with the repository's slug.
-export const PUSH_CAP = 6;
-export const PUSH_WINDOW = 63200;
+const PUSH_CAP = 6;
+const PUSH_WINDOW = 63200;
 const SLUG = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 
 /** A push lease: { slug, role } (the role is not stored). Granted { go: true, at, granted, cap, windowMs }, or { go: false, retryAt, waitMs, cap, windowMs }. */

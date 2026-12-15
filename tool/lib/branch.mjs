@@ -63,7 +63,7 @@ const TOOL_COMMIT = /^(Start (job|work|drop)\/\S+|Merge \S+ into \S+ at a restar
  * the commits on the remote's first-parent line down to `branch`'s start commit are read; any other commit there is someone
  * else's: nothing is brought in, and the push is refused as before, never forced.
  */
-export function bringToolCommitsIn(ctx, name) {
+function bringToolCommitsIn(ctx, name) {
   const cwd = ctx.root;
   if (git(['fetch', '-q', 'origin', `refs/heads/${name}`], { cwd, allowFail: true }).code !== 0) return;
   const there = git(['rev-parse', 'FETCH_HEAD'], { cwd });
@@ -81,7 +81,7 @@ export function bringToolCommitsIn(ctx, name) {
 }
 
 /** A print after a push: tracked files with changes the push did not carry. */
-export function warnUncommitted(ctx) {
+function warnUncommitted(ctx) {
   const dirty = git(['status', '--porcelain', '--untracked-files=no'], { cwd: ctx.root }).split('\n').filter(Boolean);
   if (!dirty.length) return;
   ctx.log(`warning: ${dirty.length} tracked file(s) have uncommitted changes that this push did NOT carry (the tool pushes only committed work). If they are your work, commit them with git and push again; never commit built files (rule 10):`);

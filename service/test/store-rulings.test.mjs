@@ -58,6 +58,8 @@ test('audit 7, 8, design section 2 ("write leases: one GitHub write in the last 
   const q = (sql, ...a) => { const st = db.prepare(sql); return /^\s*(SELECT|PRAGMA|.*RETURNING)/is.test(sql) ? st.all(...a) : (st.run(...a), []); };
   init(q);
   q("INSERT INTO modules (name, place, converted, fails) VALUES ('b', 0, 1, 0)");
+  // a filled store: a flaw is refused before the fill (build-plan-redesign.md point 7)
+  q("INSERT INTO settings (name, value) VALUES ('commit', '\"c0\"')");
   writeLease(q, { role: 'arch' }, 1000);
   pushLease(q, { slug: 'o/p', role: 'job' }, 1000);
   flaw(q, { module: 'b', words: 'one' });

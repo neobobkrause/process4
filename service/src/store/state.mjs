@@ -6,7 +6,7 @@ import { getSetting } from './schema.mjs';
 
 const WORK = ['conversion', 'requirement', 'flaw', 'notice'];
 /** The slot number where none is set (requirement 8). */
-export const SLOTS = 8;
+const SLOTS = 8;
 
 /**
  * The current purpose: { place, name, kind, focus, condition, notices } of the row marked current; where none is marked (no list, or the list
@@ -105,8 +105,8 @@ export function slots(q) {
  * run's design question: no job of it uses a slot, the plan hands it out to none), question (that, or a flaw handed back
  * twice), finished, work, for }]. `work` is the work the current purpose allows ({ conversion, requirements, flaws (none
  * handed back twice), notices }), `for` 'job' (other work, or a notice whose check failed), 'check' (notices its only work) or
- * null (nothing to do now); by place. `finished`: it holds an open flaw handed back in the current round, so it is finished
- * for the round (process/decisions/round.md point 4; his "1. as recommended" of 15 December 2026): it is given no work, its
+ * null (nothing to do now); by place. `finished`: a flaw row of it, open, fixed or set aside, was handed back in the current
+ * round, so it is finished for the round (process/decisions/round.md point 4; his "1. as recommended" of 15 December 2026): it is given no work, its
  * other work too, until the next round opens.
  */
 export function modulesNow(q) {
@@ -117,7 +117,9 @@ export function modulesNow(q) {
   const group = (rows, key = 'module') => { const m = new Map(); for (const r of rows) { if (!m.has(r[key])) m.set(r[key], []); m.get(r[key]).push(r); } return m; };
   const reqs = group(q('SELECT module, number FROM requirements ORDER BY module, number'));
   const flaws = group(q("SELECT id, module, words, handed, handed_in FROM flaws WHERE state = 'open' ORDER BY id"));
-  const thisRound = roundKey(q);
+  // finished for the round: a flaw row of the module, whatever its state now (set aside, or placed again on another module),
+  // handed back in the current round (his "the module gets no work until the next round")
+  const finishedIn = new Set(q('SELECT DISTINCT module FROM flaws WHERE handed_in = ?', roundKey(q)).map((f) => f.module));
   const notices = group(q('SELECT module, provider, item, part, count, what, holder, failed FROM notices ORDER BY module, provider, item, part'));
   const jobs = new Map(q(JOBS).map((j) => [j.module, j]));
   // requirement 5: a conversion purpose still hands out a provider's fix a blocked conversion waits on
@@ -135,7 +137,7 @@ export function modulesNow(q) {
     const ok = (w) => (inFocus && may.has(w)) || waitedOn.has(m.name);
     const rs = (reqs.get(m.name) || []).map((r) => r.number);
     const fs = (flaws.get(m.name) || []).map(({ id, words, handed, handed_in }) => ({ id, words, handed, handed_in: roundOf(handed_in) }));
-    const finished = (flaws.get(m.name) || []).some((f) => f.handed_in === thisRound);
+    const finished = finishedIn.has(m.name);
     const ns = (notices.get(m.name) || []).map(({ module, ...r }) => ({ ...r, failed: !!r.failed }));
     const work = {
       conversion: !m.converted && scoped(m.name) && ok('conversion'),

@@ -1,7 +1,8 @@
 // The fill (design section 6, step 3): a store that holds no rows yet, loaded once. The records and sessions may be written
 // before it (ROOT records itself before ARCH exists): a record the fill carries replaces the one of the same key the store
 // holds ("a change replaces the row"), and one it does not carry stays; the fill carries no session, so a session written
-// before it stays as it is. The rows of every module's uses and
+// before it stays as it is. A stop, a scheduled stop or a slot number written before it stays: the fill's is entered only
+// where the store holds none. The rows of every module's uses and
 // interface come first, a module and a line at a time (POST /fill/rows), as they are too many for one request; the rest
 // comes in one last request (POST /fill), which sets the commit the rows describe and so ends the fill. Both refuse a store
 // whose commit is set or that holds a module (one filled, or one already in use), save the last request sent again: it finds
@@ -63,9 +64,12 @@ export function fill(q, b) {
     q('INSERT INTO records (key, data, seq) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq', key, value, (had?.seq ?? 0) + 1);
   }
   if (b.round) q('INSERT INTO round (id, tranche, number, scope, walks) VALUES (1, ?, ?, ?, ?)', b.round.tranche ?? null, b.round.number ?? null, JSON.stringify(b.round.scope ?? null), JSON.stringify((b.round.walks ?? []).map(walkRecord)));
-  if (b.stop) setSetting(q, 'stop', { stopped: !!b.stop.stopped, words: b.stop.words ?? null });
-  if (b.scheduled) setSetting(q, 'scheduled', b.scheduled);
-  if (Number.isInteger(b.slots)) setSetting(q, 'slots', b.slots);
+  // the owner's stop, the scheduled stop and the slot number written before the fill are kept ("Only you set and lift it",
+  // requirement 26): ARCH's file gives each only where the store holds none
+  const unset = (name) => getSetting(q, name, null) == null;
+  if (b.stop && unset('stop')) setSetting(q, 'stop', { stopped: !!b.stop.stopped, words: b.stop.words ?? null });
+  if (b.scheduled && unset('scheduled')) setSetting(q, 'scheduled', b.scheduled);
+  if (Number.isInteger(b.slots) && unset('slots')) setSetting(q, 'slots', b.slots);
   setSetting(q, 'merges', count);
   // the purposes, with the one entered current; then the commit, which ends the fill
   if (b.purposes) {

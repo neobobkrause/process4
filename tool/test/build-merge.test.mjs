@@ -4,8 +4,9 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { commands, merge, recordMerges } from '../lib/build/merge.mjs';
+import { close } from '../lib/build/jobs.mjs';
 import { git } from '../lib/util.mjs';
-import { DATES, NARROWED, ORDERS, REPORT, REQS, branchWith, mergeOnOrigin, openPR, stopStore, world, openJob } from './build-merge-world.test.mjs';
+import { DATES, NARROWED, ORDERS, REPORT, REQS, branchWith, entry, mergeOnOrigin, openPR, stopStore, world, openJob } from './build-merge-world.test.mjs';
 
 after(stopStore);
 
@@ -118,13 +119,12 @@ test('26, his answer "22. as recommended" (15 Dec 2026: under the stop, also hol
   const apr = openPR(w, { head: 'work/arch-fix' });
   assert.throws(() => merge(w.ctx, apr.number), new RegExp(`pull request ${apr.number} not merged: the owner's stop stands, and it holds this pull request because it changes module orders, report`));
   assert.ok(!w.gh.s.calls.some((c) => c[0] === 'merge'), 'GitHub was not asked');
-  // a version move (process.json) and a record of his words (a file no module owns; a requirements file is not a module's
-  // file by the module list) land under the stop and are recorded
+  // a version move (process.json) and a record of his words (a file no module owns) land under the stop and are recorded
   const cfg = JSON.parse(git(['show', 'origin/tranche:process.json'], { cwd: w.root }));
   branchWith(w.root, 'work/version-move', { 'process.json': `${JSON.stringify({ ...cfg, version_note: 'moved' }, null, 2)}\n` });
   const vpr = openPR(w, { head: 'work/version-move' });
   assert.equal(merge(w.ctx, vpr.number), 0);
-  branchWith(w.root, 'work/record-words', { 'process/records/words.md': 'his words\n', 'process/modules/orders.md': REQS('met', 'met').replace('two', 'two, reworded') });
+  branchWith(w.root, 'work/record-words', { 'process/records/words.md': 'his words\n' });
   const rpr = openPR(w, { head: 'work/record-words' });
   assert.equal(merge(w.ctx, rpr.number), 0);
   const landed = [vpr, rpr].map((p) => w.gh.getPR(w.ctx.slug, p.number).merge_commit_sha);
@@ -136,6 +136,35 @@ test('26, his answer "22. as recommended" (15 Dec 2026: under the stop, also hol
   const m = w.gh.getPR(w.ctx.slug, apr.number).merge_commit_sha;
   assert.ok(m, 'merged once the stop is lifted');
   assert.deepEqual(happened(w).merges.at(-1).commit, m);
+});
+
+test('26, his answer "B: as recommended" (15 Dec 2026; PROCESS\'s recommendation: under the stop only a version move or a record of his words lands): a pull request that changes only a requirements file, or only the module list, is held under the stop, saying which, before GitHub is asked; each merges once the stop is lifted', async () => {
+  const w = await world();
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  branchWith(w.root, 'work/reword', { 'process/modules/orders.md': REQS('met', 'met').replace('two', 'two, reworded') });
+  const qpr = openPR(w, { head: 'work/reword' });
+  assert.throws(() => merge(w.ctx, qpr.number), new RegExp(`pull request ${qpr.number} not merged: the owner's stop stands, and it holds this pull request because it changes requirements of orders:`));
+  branchWith(w.root, 'work/widen', { 'process/modules/report.json': entry('report', { files: ['src/report/', 'src/shared/'] }) });
+  const lpr = openPR(w, { head: 'work/widen' });
+  assert.throws(() => merge(w.ctx, lpr.number), new RegExp(`pull request ${lpr.number} not merged: the owner's stop stands, and it holds this pull request because it changes the module list:`));
+  branchWith(w.root, 'work/reorder', { 'process/modules/order.txt': 'dates\nreport\norders\n' });
+  const opr = openPR(w, { head: 'work/reorder' });
+  assert.throws(() => merge(w.ctx, opr.number), /because it changes the module list/);
+  assert.ok(!w.gh.s.calls.some((c) => c[0] === 'merge'), 'GitHub was not asked');
+  w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
+  for (const p of [qpr, lpr, opr]) { assert.equal(merge(w.ctx, p.number), 0); assert.ok(w.gh.getPR(w.ctx.slug, p.number).merged_at); }
+});
+
+test('26, his answer "22. as recommended" (a pull request that changes a module\'s files), audit round 6 merge new 2 and jobs new 5: under the stop a pull request that adds a module, its files and its line in the module list, is held, naming it: the module list is read at the merge base and at the head', async () => {
+  const w = await world();
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  branchWith(w.root, 'work/add-tax', { 'process/modules/order.txt': 'dates\norders\nreport\ntax\n', 'process/modules/tax.json': entry('tax'), 'src/tax/index.mjs': 'export const rate = 1;\n' });
+  const tpr = openPR(w, { head: 'work/add-tax' });
+  assert.throws(() => merge(w.ctx, tpr.number), new RegExp(`pull request ${tpr.number} not merged: the owner's stop stands, and it holds this pull request because it changes module tax`));
+  assert.ok(!w.gh.s.calls.some((c) => c[0] === 'merge'), 'GitHub was not asked');
+  w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
+  assert.equal(merge(w.ctx, tpr.number), 0);
+  assert.ok(w.gh.getPR(w.ctx.slug, tpr.number).merged_at, 'merged once the stop is lifted');
 });
 
 test('audit round 4, jobs new 1, design section 4 ("A message about a job that has no row and is not an opening is refused, saying the job has ended"), R19, R26: a job\'s pull request closed and reopened on GitHub is refused before GitHub is asked, with and without the stop; recorded again (POST /job/open, as open --module does) it merges as a job\'s; one found already merged is still recorded', async () => {
@@ -163,7 +192,7 @@ test('audit round 4, jobs new 1, design section 4 ("A message about a job that h
   assert.deepEqual(happened(w).merges.map((g) => [g.pr, g.kind]).at(-1), [String(o.number), 'other']);
 });
 
-test('audit round 5, jobs new 3, E12, R11 ("Nothing is stranded"), R26, design section 4 (a job goes into the tranche\'s branch): a job\'s pull request whose base was changed outside the tool is refused before GitHub is asked, with its job row and without it, the stop standing and not; nothing merges; one merged into another base by hand is never said to be recorded', async () => {
+test('audit round 5, jobs new 3, E12, R11 ("Nothing is stranded"), R26, design section 4 (a job goes into the tranche\'s branch): a job\'s pull request whose base was changed outside the tool is refused before GitHub is asked, with its job row and without it, the stop standing and not; nothing merges', async () => {
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
   const pr = openPR(w, { head: 'job/report.2' });
@@ -183,13 +212,69 @@ test('audit round 5, jobs new 3, E12, R11 ("Nothing is stranded"), R26, design s
   assert.ok(!w.gh.s.calls.some((c) => c[0] === 'merge'), 'GitHub was not asked');
   assert.equal(tipOf(w, 'main'), w.c0, 'nothing merged into main');
   assert.deepEqual(happened(w).merges, [], 'nothing recorded');
-  // merged into main by hand: a second merge says what is true, not that its merge is recorded
+});
+
+test('audit round 6, merge new 3 and jobs new 6, R11 ("Nothing is stranded"): a job\'s pull request whose base was changed on GitHub and which was merged there by hand, its job row open: merge never says it is recorded and says to run close; close records the job ended as one closed outside the tool (its rows go, its flaw goes back to ARCH), records no merge and tells no one, and says so', async () => {
+  const w = await world();
+  const flaw = w.st.post('/flaw', { module: 'report', words: 'the totals are wrong' }).id;
+  branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
+  const pr = openPR(w, { head: 'job/report.2' });
+  assert.deepEqual(openJob(w, { pr: pr.number, module: 'report', kind: 'ordinary' }).work.flaws, [flaw]);
+  // its base changed on GitHub and it is merged there by hand, its job row open
+  w.gh.getPR(w.ctx.slug, pr.number).base.ref = 'main';
   w.gh.mergePR(w.ctx.slug, pr.number, pr.head.sha, `Merge pull request #${pr.number} from job/report.2`);
+  w.out.length = 0;
+  assert.throws(() => merge(w.ctx, pr.number), new RegExp(`pull request ${pr.number} is merged already into main, not the tranche's branch tranche: its merge is not recorded; the store holds its job of report open: run p4 close ${pr.number}, which records the job ended`));
+  assert.doesNotMatch(w.said(), /its merge is recorded/);
+  assert.ok(w.st.get('/job', { pr: pr.number }), 'the job row stands until close');
+  // close records it ended
+  const count = w.st.get('/settings').merges;
+  w.out.length = 0;
+  assert.equal(close(w.ctx, pr.number), 0);
+  assert.match(w.said(), new RegExp(`pull request ${pr.number} was merged on GitHub into main, not the tranche's branch: the store records its job of report ended, as a close \\(its row and branch rows go; each flaw it was handed goes back to ARCH\\); nothing is recorded as a merge, and no module is told of it`));
+  assert.throws(() => w.st.get('/job', { pr: pr.number }), /has ended/);
+  assert.equal(w.st.get('/module', { name: 'report' }).job, null, 'the module holds no open job');
+  assert.equal(w.st.get('/module', { name: 'report' }).flaws.find((f) => f.id === flaw).handed, 1, 'its flaw goes back to ARCH');
+  assert.equal(w.st.get('/settings').merges, count, 'no merge recorded');
+  assert.deepEqual(happened(w).merges, [], 'nothing recorded');
+  assert.ok(!w.gh.s.calls.some((c) => c[0] === 'close'), 'nothing closed on GitHub');
+  // again: nothing more; merge now says what is true
+  w.out.length = 0;
+  assert.equal(close(w.ctx, pr.number), 0);
+  assert.match(w.said(), /the store holds no open job of it/);
   w.out.length = 0;
   assert.equal(merge(w.ctx, pr.number), 0);
   assert.match(w.said(), new RegExp(`pull request ${pr.number} is merged already \\([0-9a-f]{40}\\) into main, which is not the tranche's branch: the store records no merge of it`));
-  assert.doesNotMatch(w.said(), /its merge is recorded/);
-  assert.deepEqual(happened(w).merges, [], 'nothing recorded');
+  // a job's pull request merged into the tranche's branch is still merge's to record
+  branchWith(w.root, 'job/orders.2', { 'src/orders/extra.mjs': 'export const y = 1;\n' });
+  const o = openPR(w, { head: 'job/orders.2' });
+  w.gh.mergePR(w.ctx.slug, o.number, o.head.sha, `Merge pull request #${o.number} from job/orders.2`);
+  assert.throws(() => close(w.ctx, o.number), new RegExp(`pull request ${o.number} is merged: ARCH records it with p4 merge ${o.number}`));
+});
+
+test('his "10. as recommended" (the last run of a pull request that is not a job\'s, "deleted at its merge or close"), audit round 6 store new 2, merge new 4, jobs new 1: merge deletes it where the pull request merges into main, and where it finds it merged by a commit that does not name it, recorded with no pull request', async () => {
+  const w = await world();
+  // into main: its merge is not recorded; its kept run goes all the same
+  branchWith(w.root, 'work/urgent', { 'README.md': 'urgent\n' }, 'main');
+  const u = openPR(w, { head: 'work/urgent', base: 'main' });
+  w.st.post('/pr-run', { pr: String(u.number), commit: u.head.sha, result: 'none' });
+  w.out.length = 0;
+  assert.equal(merge(w.ctx, u.number), 0);
+  assert.ok(w.gh.getPR(w.ctx.slug, u.number).merged_at);
+  assert.equal(w.st.get('/pr-run', { pr: String(u.number) }).run, null);
+  assert.match(w.said(), new RegExp(`the store's last run of pull request ${u.number} is deleted with its merge`));
+  assert.deepEqual(happened(w).merges, [], 'a merge into main is not recorded');
+  // into the tranche's branch by a squash outside the tool, recorded by another command with no pull request
+  branchWith(w.root, 'work/squash', { 'README.md': 'squashed\n' });
+  const q = openPR(w, { head: 'work/squash' });
+  w.st.post('/pr-run', { pr: String(q.number), commit: q.head.sha, result: 'pass' });
+  const m = mergeOnOrigin(w.root, 'tranche', q.head.sha, 'Tidy the readme');
+  Object.assign(w.gh.getPR(w.ctx.slug, q.number), { state: 'closed', merged_at: '2026-11-20T09:30:00Z', merge_commit_sha: m });
+  recordMerges(w.ctx, w.st, { branch: 'tranche' });
+  assert.deepEqual(happened(w).merges.map((g) => [g.commit, g.pr]), [[m, null]]);
+  assert.ok(w.st.get('/pr-run', { pr: String(q.number) }).run, 'the recording that does not know the pull request leaves it');
+  assert.equal(merge(w.ctx, q.number), 0);
+  assert.equal(w.st.get('/pr-run', { pr: String(q.number) }).run, null, 'merge, by its number, deletes it');
 });
 
 test('24, 25: a told ready job is named for ARCH to message to run p4 test now; a conversion\'s merge tells no one', async () => {
@@ -245,10 +330,11 @@ test('build text 5, section 3: a held-merge standing note holds that pull reques
   assert.ok(w.gh.getPR(w.ctx.slug, pr.number).merged_at);
 });
 
-// His "17. as recommended" of 15 December 2026 (audit N12), within the owner's decision of 11 December 2026
-// (process/decisions/job-commands.md: "up to ten minutes, saying so"): where GitHub answers that the required check is expected
-// or in progress, merge asks it to merge again every 30 s; it stops at the first answer that the check is failing, merges
-// where GitHub merges, and stops at ten minutes. No check run, and no pull request's state, is read.
+// His "17. as recommended" of 15 December 2026 (audit N12), within the rule of the owner's decision of 11 December 2026 as
+// process/decisions/job-commands.md gives it (up to ten minutes, saying so): where GitHub answers that the required check's run
+// is in progress, merge asks it to merge again every 30 s; it stops at the first answer that the check is failing, merges
+// where GitHub merges, and stops at ten minutes. A check that is expected (no run started) fails at once (audit round 6,
+// merge new 1). No check run, and no pull request's state, is read.
 const waitWorld = async (answers) => {
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
@@ -272,22 +358,32 @@ test('N12, his "17. as recommended": a check in progress, then failing: merge st
   const count = w.st.get('/settings').merges;
   assert.throws(() => merge(w.ctx, pr.number), /GitHub did not merge pull request \d+: Required status check "module-tests" is failing\.: GitHub's required check has not passed at the head/);
   assert.deepEqual([t.asks, t.waited, t.reads], [2, 30000, 0]);
-  assert.match(w.said(), /has not ended: asking it to merge again every 30 s, up to ten minutes/);
+  assert.match(w.said(), /is in progress: asking it to merge again every 30 s, up to ten minutes/);
   assert.equal(w.st.get('/settings').merges, count);
   assert.equal(w.gh.getPR(w.ctx.slug, pr.number).merged_at ?? null, null);
 });
 
-test('N12, his "17. as recommended": a check expected, then in progress, then passing: merge asks every 30 s and merges at the ask GitHub takes, no check run read', async () => {
-  const { w, pr, t } = await waitWorld((k) => (k === 1 ? 'Required status check "module-tests" is expected.' : k === 2 ? IN_PROGRESS : null));
+test('N12, his "17. as recommended": a check in progress, then in progress, then passing: merge asks every 30 s and merges at the ask GitHub takes, no check run read', async () => {
+  const { w, pr, t } = await waitWorld((k) => (k <= 2 ? IN_PROGRESS : null));
   assert.equal(merge(w.ctx, pr.number), 0);
   assert.deepEqual([t.asks, t.waited], [3, 60000]);
   assert.ok(w.gh.getPR(w.ctx.slug, pr.number).merged_at);
 });
 
-test('the owner\'s decision of 11 December 2026 ("up to ten minutes, saying so"), N12: a check that never ends: merge asks every 30 s and stops at ten minutes, saying so; nothing merged or recorded', async () => {
+test('audit round 6, merge new 1 (rule 8; the owner\'s decision of 10 December 2026, ready starts the run): a check GitHub says is expected (no run started) is not waited on: merge fails at once, saying test or ready at the present head comes first; nothing merged or recorded', async () => {
+  const { w, pr, t } = await waitWorld(() => 'Required status check "module-tests" is expected.');
+  const count = w.st.get('/settings').merges;
+  assert.throws(() => merge(w.ctx, pr.number), new RegExp(`GitHub did not merge pull request ${pr.number}: Required status check "module-tests" is expected\\.: GitHub's required check has not passed at the head [0-9a-f]{10}, which needs its own verdict: p4 test ${pr.number} in the job's session \\(or p4 ready ${pr.number}, where no tests are needed\\) at the present head comes first, then merge`));
+  assert.deepEqual([t.asks, t.waited], [1, 0]);
+  assert.doesNotMatch(w.said(), /asking it to merge again/);
+  assert.equal(w.st.get('/settings').merges, count);
+  assert.equal(w.gh.getPR(w.ctx.slug, pr.number).merged_at ?? null, null);
+});
+
+test('the rule of the owner\'s decision of 11 December 2026 as process/decisions/job-commands.md gives it (up to ten minutes, saying so), N12: a check whose run never ends: merge asks every 30 s and stops at ten minutes, saying so; nothing merged or recorded', async () => {
   const { w, pr, t } = await waitWorld(() => IN_PROGRESS);
   const count = w.st.get('/settings').merges;
-  assert.throws(() => merge(w.ctx, pr.number), /pull request \d+ not merged: after ten minutes GitHub still says the required check on [0-9a-f]{10} has not ended: Required status check "module-tests" is in progress\./);
+  assert.throws(() => merge(w.ctx, pr.number), /pull request \d+ not merged: after ten minutes GitHub still says the required check's run on [0-9a-f]{10} is in progress: Required status check "module-tests" is in progress\./);
   assert.deepEqual([t.asks, t.waited], [21, 600000]);
   assert.equal(w.st.get('/settings').merges, count);
 });

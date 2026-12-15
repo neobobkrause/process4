@@ -66,7 +66,7 @@ export function listingOf(tree, moduleId) {
 }
 
 /** listing <module> [--at <commit>]: reads only; writes nothing to GitHub. */
-export function listingCmd(ctx, moduleId, a = {}) {
+function listingCmd(ctx, moduleId, a = {}) {
   if (!MODULE.test(moduleId || '')) fail('name the module');
   const sha = commitOf(ctx.root, typeof a.at === 'string' ? a.at : 'HEAD');
   const base = mkdtempSync(join(tmpdir(), 'p4-read-'));
@@ -108,7 +108,7 @@ const routeText = (r) => (r === 'direct' ? 'direct' : `via ${r.via} ${r.item}`);
 const mayText = (m) => (m.includes(ANY) ? 'every earlier module' : m.length ? m.join(', ') : 'no other module');
 
 /** What a conversion's first step lists (build text 2c, "The conversion", step 1), from a module's reading. */
-export function printedUses(r) {
+function printedUses(r) {
   const L = [`Uses of ${r.module}`];
   L.push(`providers: ${r.providers.join(', ') || 'none'}`);
   L.push(`references in standard form (${r.uses.length}):`);

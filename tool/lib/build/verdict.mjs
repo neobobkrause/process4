@@ -9,7 +9,7 @@ import { block, parseBlock } from '../github.mjs';
 import { fail } from '../util.mjs';
 
 export const VERDICT_MARK = 'process4-verdict';
-export const RESULTS = ['pass', 'fail', 'none'];
+const RESULTS = ['pass', 'fail', 'none'];
 const SHA = /^[0-9a-f]{40}$/;
 const short = (sha) => String(sha ?? '').slice(0, 10);
 
@@ -49,7 +49,7 @@ export function askRun(ctx, pr) {
 }
 
 /** The verdict as the required run's workflow wrote it to a file: the comment's body, or its JSON alone; null where none. */
-export function readVerdictFile(file) {
+function readVerdictFile(file) {
   if (typeof file !== 'string' || !existsSync(file)) return null;
   const text = readFileSync(file, 'utf8').trim();
   if (!text) return null;

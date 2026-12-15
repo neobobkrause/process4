@@ -57,7 +57,7 @@ export function nextJobCmd(ctx) {
 }
 
 /** next-work: the plan as the store calculates it (GET /plan), printed whole. */
-export function nextWorkCmd(ctx) {
+function nextWorkCmd(ctx) {
   ctx.log(JSON.stringify(storeFor(ctx).get('/plan'), null, 2));
   return 0;
 }
