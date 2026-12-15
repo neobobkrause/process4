@@ -125,5 +125,5 @@ Notice for a change to pricing (TypeScript 5.6.3)
       uses pricing PriceArgs (bound changed) at src/orders/lines.mjs:41 addLine
 ```
 
-- What is not a change (describing among it), a change ARCH named or a pull request declared, and an item a job records as the same (`push --same`, build text 1b, command 2) are the design's (part 2, section 7); the merge applies them to these words.
+- What is not a change (describing among it), a change ARCH named or a pull request declared, and an item a job records as the same (`push --same`, build text 1b, command 2) are the design's (part 2, section 7), which the merge applies to these words.
 - **Unproven:** the comparison of means, which is built and passes the tool's own tests but has not run on a product.

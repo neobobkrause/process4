@@ -45,9 +45,9 @@ Breaks, if it fails: the tool as each session's only door to GitHub (the design'
 
 ### Stage 1. The first piece of the tool
 
-Built, by the building session in the process's repository: the fetch line; `branch`, `push`, `open`, `ready`, `results`, `merge`; `state read`, and `state write` with `--create`; `test`, and the required run's `run verdict`, with the scope steps for the tranche's pull request, a draft, no module code and a job's whole module (build text 1, section 5); the job's text; the tool's own tests for these. The process repository's own required run, `tool-tests`, reports on every pull request there and passes at once where no file of the tool changed.
+Built, by the building session in the process's repository: the fetch line; `branch`, `push`, `open`, `ready`, `results`, `merge`; the store, `state read` and `state write`; `test`, and the required run's `run verdict`, with the scope steps for the tranche's pull request, a draft, no module code and a job's whole module (build text 1, section 5); the job's text; the tool's own tests for these. The process repository's own required run, `tool-tests`, reports on every pull request there and passes at once where no file of the tool changed.
 
-In the trial repository, a plain session started there writes the repository's first content as its first act, by the tool's `branch`, `push`, `open`, `ready` and `merge`: `process.json`, the module list, the workflow, and two made-up modules' entries with their requirements files. The base then has no process config, which build text 1, section 5 allows for. Its working branches, and the tranche branch itself, are made from the newest commit of main (the design, part 7, section 4, act 8), also where main already holds an earlier history: a tranche branch with a history of its own shares no history with main and cannot merge into it. That one session then plays ARCH: it makes the shared state (`state write --create`, in ROOT's place, since no ROOT is started before stage 2) and writes the records that `open --module` and, later, `next-job` need (build text 5, section 2).
+In the trial repository, a plain session started there writes the repository's first content as its first act, by the tool's `branch`, `push`, `open`, `ready` and `merge`: `process.json`, the module list, the workflow, and two made-up modules' entries with their requirements files. The base then has no process config, which build text 1, section 5 allows for. Its working branches, and the tranche branch itself, are made from the newest commit of main (the design, part 7, section 4, act 8), also where main already holds an earlier history: a tranche branch with a history of its own shares no history with main and cannot merge into it. That one session then plays ARCH: it writes the store's first rows and records (`state write`, in ROOT's place, since no ROOT is started before stage 2), which `open --module` and, later, `next-job` need (build text 5).
 
 Tried:
 1. The required run reports under its one name and can be made required (his act 10). Whether it can be required before it has first run.
@@ -55,7 +55,7 @@ Tried:
 3. A job, started by that session with the job text, writes its module and tests, runs them with `test`, fixes a planted failure, marks ready, and is merged with no review.
 4. Each starting text used here is accepted by the permission checker as naming the acts taken.
 
-Breaks, if it fails: merging by the tool with nobody watching; the tests run once in the job's session, and a required run that only reads their record and starts no product code.
+Breaks, if it fails: merging by the tool with nobody watching; the tests run once in the job's session, and a required run that only reads their verdict and starts no product code.
 
 ### Stage 2. The shared state and the standing roles
 
@@ -63,7 +63,7 @@ Built: no command. The texts for ROOT, the watcher, ARCH and the coordinator. Hi
 
 Tried:
 1. A plain-started ROOT fetches the newest copy, comes up on his newest approvals and forbidden commands, also straight after he lands an edit, and starts the watcher, ARCH and the coordinator (item 1).
-2. The records take writes with no merge and are read in one call; rewriting a comment notifies no one; the size a comment holds (item 4, and the carrier's own trials). The records' forms are in build text 5.
+2. The records, rows of the store, take writes with no merge and are read in one call (item 4). Their forms are in build text 5.
 3. The hourly wake rouses ROOT. The watcher replaces a dead ROOT, and one that asks, with a new one (item 5).
 4. A successor starts only from the shared state and the repository: ARCH is replaced while a job is open, and the job obeys the new one (item 3).
 5. Finished sessions, once archived, do not use up the account's room (item 7).
@@ -72,7 +72,7 @@ Breaks, if it fails: the one way back; refresh at the fill level; roles named an
 
 ### Stage 3. A round's jobs
 
-Built: `next-job`, `finished`, `round-done`, `failed-runs`, `close`. PROCESS's text. Six made-up modules. In the process's repository: its own `process.json`, naming `main`, and its shared-state issue (build text 5, section 4).
+Built: `next-job`, `round open`, `failed-runs`, `close`. PROCESS's text. Six made-up modules. In the process's repository: its own `process.json`, naming `main`, and its shared-state issue (build text 5, section 4).
 
 Tried:
 1. A freed slot is refilled within minutes; the rule for who takes it gives the same answer every time (items 3 and 13).
@@ -85,13 +85,13 @@ Tried:
 
 Needs first: nothing of the owner's. The forms are in build texts 2b and 5. The tool's tests are 150 recorded changes on made-up modules, with 13 further breaks, recorded under the means and the uses sets, and the coding standard's 27 cases (`process/research/uses-metadata-25nov/`).
 
-Built: `listing` (the means), `uses` and the uses set at `push`, `notify`, `check`, with those as the tool's tests; uses sets for the made-up product, written by the tool; then the related scope and `related`.
+Built: `listing` (the means), `uses` and the rows at `push` and `merge`, `check-next`, `check`, with those as the tool's tests; rows for the made-up product, written by the tool; then the related scope and `related`.
 
 Tried:
 1. A conversion on the trial product, then a change: a provider's change of means tells exactly the users of the changed item, in a running round and not only on made-up changes replayed.
-2. A told job reads its uses from its pull request, changes what is needed, and `test` runs only the related tests; the required run passes on its record.
-3. A place outside the standard is told of every change of the modules it may refer to, and a module with no uses set of every change of an earlier module it imports, whose whole tests then run (build text 5, sections 6 and 7).
-4. A notice to a module whose job is open reaches that job at once: it is added to the job block, ARCH tells the job, and the job runs its tests again before it can merge.
+2. A told job reads its notice rows, changes what is needed, and `test` runs only the related tests; the required run passes on its verdict.
+3. A told module with no open job is given to a check session: a pass deletes its notice rows, a fail makes it a job (build text 5, section 11).
+4. A notice to a module whose job is open reaches that job at once: it is written on the module's notice rows, ARCH tells the job, and the job runs its tests again before it can merge.
 
 ### Stage 5. The walks
 

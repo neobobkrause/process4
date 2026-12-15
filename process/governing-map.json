@@ -6,12 +6,12 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24024,
+      "bytes": 23128,
       "header": {
-        "lines": 112,
+        "lines": 113,
         "last": "8. Not settled here"
       },
-      "lines": 112,
+      "lines": 113,
       "last_section": "8. Not settled here",
       "homes": [
         {
@@ -21,32 +21,32 @@
         },
         {
           "subject": "2. Where the tool lives, its language, and how a session gets it",
-          "line": 19,
+          "line": 20,
           "key": "01§2"
         },
         {
           "subject": "3. Signing in, and what the permission checker sees",
-          "line": 29,
+          "line": 30,
           "key": "01§3"
         },
         {
           "subject": "5. The tests of a pull request, and the required run",
-          "line": 53,
+          "line": 55,
           "key": "01§5"
         },
         {
           "subject": "6. The tool's own tests",
-          "line": 83,
+          "line": 84,
           "key": "01§6"
         },
         {
           "subject": "7. Build order",
-          "line": 91,
+          "line": 92,
           "key": "01§7"
         },
         {
           "subject": "8. Not settled here",
-          "line": 105,
+          "line": 106,
           "key": "01§8"
         }
       ]
@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 25061,
+      "bytes": 25085,
       "header": {
         "lines": 56,
         "last": "4. The commands"
@@ -74,7 +74,7 @@
       "path": "build/02-the-forms.md",
       "group": "build",
       "kind": "section",
-      "bytes": 8358,
+      "bytes": 8136,
       "header": {
         "lines": 127,
         "last": "9. What could not be settled"
@@ -103,7 +103,7 @@
           "key": "02§4"
         },
         {
-          "subject": "8. The ranking page, the two decision records, and a job's record",
+          "subject": "8. The ranking page, the two decision records, and a job's facts",
           "line": 86,
           "key": "02§8"
         },
@@ -118,7 +118,7 @@
       "path": "build/02b-the-comment-and-the-listing.md",
       "group": "build",
       "kind": "section",
-      "bytes": 11020,
+      "bytes": 10995,
       "header": {
         "lines": 129,
         "last": "6. An interface listing, and an item's means"
@@ -142,7 +142,7 @@
       "path": "build/02c-the-coding-standard.md",
       "group": "build",
       "kind": "section",
-      "bytes": 16963,
+      "bytes": 16890,
       "header": {
         "lines": 93,
         "last": "10. The coding standard and the uses set"
@@ -161,12 +161,12 @@
       "path": "build/02d-the-process-config.md",
       "group": "build",
       "kind": "section",
-      "bytes": 4042,
+      "bytes": 4037,
       "header": {
-        "lines": 42,
+        "lines": 44,
         "last": "7. The process config"
       },
-      "lines": 42,
+      "lines": 44,
       "last_section": "7. The process config",
       "homes": [
         {
@@ -180,7 +180,7 @@
       "path": "build/03-the-walks.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5112,
+      "bytes": 5076,
       "header": {
         "lines": 74,
         "last": "6. The record, a flaw and an observation"
@@ -204,7 +204,7 @@
       "path": "build/03b-areas-and-the-walks.md",
       "group": "build",
       "kind": "section",
-      "bytes": 7725,
+      "bytes": 7718,
       "header": {
         "lines": 74,
         "last": "7. \"Without flaws\", and what the tool needs"
@@ -238,7 +238,7 @@
       "path": "build/03c-to-try-first.md",
       "group": "build",
       "kind": "section",
-      "bytes": 1559,
+      "bytes": 1547,
       "header": {
         "lines": 20,
         "last": "8. To try first in the trial repository, smallest first"
@@ -257,7 +257,7 @@
       "path": "build/04-the-trial.md",
       "group": "build",
       "kind": "section",
-      "bytes": 14106,
+      "bytes": 13910,
       "header": {
         "lines": 141,
         "last": "5. What the trial cannot show"
@@ -296,7 +296,7 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 19925,
+      "bytes": 19896,
       "header": {
         "lines": 149,
         "last": "12. The fill"
@@ -374,7 +374,7 @@
       "path": "build/05c-the-means.md",
       "group": "build",
       "kind": "section",
-      "bytes": 5682,
+      "bytes": 5307,
       "header": {
         "lines": 18,
         "last": "7. A told job's related tests"
@@ -398,7 +398,7 @@
       "path": "build/06-the-account-switch.md",
       "group": "build",
       "kind": "section",
-      "bytes": 10835,
+      "bytes": 10616,
       "header": {
         "lines": 161,
         "last": "7. Unproven, and not settled here"
@@ -496,12 +496,12 @@
       "path": "build/README.md",
       "group": "build",
       "kind": "section",
-      "bytes": 6466,
+      "bytes": 6253,
       "header": {
-        "lines": 120,
+        "lines": 124,
         "last": "Build text 7"
       },
-      "lines": 120,
+      "lines": 124,
       "last_section": "Build text 7",
       "homes": [
         {
@@ -561,22 +561,22 @@
         },
         {
           "subject": "Build text 5b",
-          "line": 89,
+          "line": 93,
           "key": "README.md§Build text 5b"
         },
         {
           "subject": "Build text 5c",
-          "line": 94,
+          "line": 98,
           "key": "README.md§Build text 5c"
         },
         {
           "subject": "Build text 6",
-          "line": 100,
+          "line": 104,
           "key": "README.md§Build text 6"
         },
         {
           "subject": "Build text 7",
-          "line": 111,
+          "line": 115,
           "key": "README.md§Build text 7"
         }
       ]

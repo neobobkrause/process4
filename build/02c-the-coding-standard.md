@@ -70,7 +70,7 @@ Section 10 of build text 2, in its own file; sections 1 to 4, 8 and 9 are in `02
 | Reflective writes, checker-silencing comments, loose conversions | Ordinary code | No |
 | A restated fact | An import or a reader call; a marked copy only where impossible | Where it offers neither |
 
-**The uses set** is held as rows of the product's store (build text 5, section 9), one for each provider, item and part an entry reaches (`written`, `packages` and `takesIn` left out), git holding none. The tool reads it (`push`, `merge`) from the module's code and tests and its providers' stated types, never by hand: one record for each earlier module, item, type of reference and route, with every place.
+**The uses set** is kept as the store's rows (build text 5, section 9), one for each provider, item and part an entry reaches (`written`, `packages` and `takesIn` left out), git holding none. The tool reads it (`push`, `merge`) from the module's code and tests and its providers' stated types, never by hand: one record for each earlier module, item, type of reference and route, with every place.
 
 ```json
 { "module": "orders", "written": { "commit": "<commit>", "tool": "<the tool's commit>" }, "providers": ["dates", "pricing"],
