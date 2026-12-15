@@ -49,6 +49,11 @@ On the second round's result, with section 9 shown to him in full and the senten
 conversation in PROCESS's session proposed, and after he had been told in the same message that his approvals forbid
 what the sequence does and shown the draft wording for them: "Yes, section 9 reads right".
 
+On the third round's result, when PROCESS had written into section 9 that, until his approvals name the sequence, a
+change to the design, the build texts or the starting texts needs his marked word before those files are touched: "The
+work that that is done during step 4 is just experimenting with proposed changes. It's not real work, nor are the
+porposed changes actual changes."
+
 ## The change, as it now stands
 
 Before anything formal, a possible change begins as an informal conversation. He may be wrong that it is needed; nothing
@@ -86,8 +91,8 @@ The sequence is stated once, in a new section of the design (part 6, section 9);
 
 - `design/06d-changing-the-process.md`: a new section, "9. The sequence of a process change" (the informal start, the
   seven steps, the one decision, the line naming the final commit, that everything before the line is conversation in PROCESS's session with no
-  entry on his standing page, that until his approvals name the sequence a change to the design, the build texts or the
-  starting texts also needs his marked word before those files are touched, how a departure is closed). In section 7, two sentences change: rule 7's "his line decides whether" becomes
+  entry on his standing page, that the work of step 4 is experiment with proposed changes on a branch and changes nothing of
+  Process4, how a departure is closed). In section 7, two sentences change: rule 7's "his line decides whether" becomes
   "he chooses whether"; the sentence on when his line comes is replaced by a pointer, "It comes last, in the sequence of
   section 9." Section 7 shrinks. The length header is rewritten by the tool.
 - `design/00-index.md`: in section 4's table, the row for `06d` lists sections 7 and 9, its subject "Changes; their
@@ -120,11 +125,10 @@ No governed home grows; the new section is a new home, which the discipline gate
   so the correction waits until they allow it; the wording is drafted for him separately.
 - The decision record's entry, which PROCESS writes.
 - His approvals (`CLAUDE.md`), which only he merges. They forbid changing the design, the build texts or the starting
-  texts "except to carry out a change I chose by my marked decision at PROCESS", and let PROCESS create the file of
-  approved changes and add a line to it but not correct its opening section. Section 9 has no marked decision before
-  the line, so until his approvals say otherwise a later change still needs his marked word before its files are
-  touched. The wording is drafted for him separately; this change itself has his marked word ("Decision: not full
-  path, but audit").
+  texts "except to carry out a change I chose by my marked decision at PROCESS". By his words above, the work of step 4
+  is experiment with proposed changes and not a change to those files; they are changed when the change merges, on his
+  line, which his approvals name as his decision on it. One gap stays for him: his approvals let PROCESS create the file
+  of approved changes and add a line to it, not correct its opening section; that wording is drafted for him separately.
 
 ## What does not change
 
@@ -151,7 +155,7 @@ form. So this change's own line, added last as the new sequence says, names this
    the code, none added beyond what the changed code needs.
 4. Nothing is measured.
 5. No failure is handled.
-6. Size: no cost at run time; the check does less. The design gains one section (1,722 bytes); every other governed home
+6. Size: no cost at run time; the check does less. The design gains one section (1,659 bytes); every other governed home
    is no longer than before.
 7. It adds nothing to the gate but his sequence, at his word; it removes the "note" form; rule 7 now says he chooses the
    weight.
