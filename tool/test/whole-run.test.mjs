@@ -139,6 +139,47 @@ test('R4: the purposes are set, the first current (conversion, sending no notice
   throughout();
 });
 
+// ---- the standing roles' own forms (starting_texts/root.md, coordinator.md, arch.md), each run as its text writes it ----
+
+test('ROOT (starting_texts/root.md): state write --create, the roles, wakes and handover records, state read; R43: the roles are shown', () => {
+  ok(root('state', 'write', '--create'), /the store needs no making/);
+  ok(root('state', 'write', 'roles', '--from', fileOf({ root: 'session_root', watcher: 'session_watch', arch: 'session_arch', coordinator: 'session_coord', process: 'none' })), /wrote roles to the store/);
+  ok(root('state', 'write', 'wakes', '--from', fileOf({ root: '2026-11-20T10:00Z' })), /wrote wakes to the store/);
+  ok(root('state', 'write', 'handover-root', '--from', `${JSON.stringify({ role: 'root', session: 'session_root', generation: 1, written: '2026-11-20T10:00Z' })}\nstarted the watcher, ARCH and the coordinator`), /wrote handover-root to the store/);
+  const read = ok(root('state', 'read'), /== roles\n[\s\S]*"arch": "session_arch"/);
+  assert.match(read, /== stop\n/);
+  assert.match(read, /== handover-root\n[\s\S]*started the watcher/);
+  const st = JSON.parse(ok(root('statuses')).replace(/\nok$/, ''));
+  assert.deepEqual(Object.keys(st.roles).sort(), ['arch', 'coordinator', 'root', 'watcher']);
+  // ARCH's first reads: state read and the brief; the purposes; the version a move would adopt
+  ok(arch('state', 'read', 'handover-arch', 'roles', 'stop', 'standing-notes', 'lanes'), /== roles/);
+  ok(arch('brief'), /development runs\nt1, round 1; purpose conversions-only \(sends no notices\)/);
+  ok(arch('plan'), /> 1\. convert: conversions-only [^\n]*, sends no notices; condition: every module but legacy converted\n {2}2\. all work: ordinary/);
+  ok(arch('latest-version'), new RegExp(`${w.processMain}\\nnewer than the pinned a{40}`));
+});
+
+test('The coordinator (starting_texts/coordinator.md): its own record\'s pull request (branch, push, open, ready, results, merge); its handover; dashboard --html renders the panel; statuses', () => {
+  const name = 'work/decisions-1';
+  ok(coordinator('branch', name), /made from tranche/);
+  const dir = checkout(w);
+  git(['fetch', '-q', 'origin', name], { cwd: dir });
+  git(['checkout', '-q', '-B', name, 'FETCH_HEAD'], { cwd: dir });
+  commit(dir, { 'process/decisions.md': '# The owner\'s decisions\n\n- 2026-11-20 Decision: convert first.\n' }, 'the owner\'s decision of 20 November');
+  const as = (...argv) => p4(w, 'coordinator', dir, ...argv);
+  ok(as('push'));
+  const n = Number(ok(as('open', '--title', 'the owner\'s decision of 20 November'), /pull request (\d+)/).match(/pull request (\d+)/)[1]);
+  ok(as('ready', String(n)), /no tests needed/);
+  ok(as('results', String(n)), /the store holds no open job of pull request \d+ \(it has ended, or is not a job's\)/);
+  ok(as('merge', String(n)), /other: merge \d+/);
+  assert.deepEqual(notices(), []);
+  ok(coordinator('state', 'write', 'handover-coordinator', '--from', fileOf({ role: 'coordinator', session: 'session_coord', generation: 1 })), /wrote handover-coordinator/);
+  const html = ok(coordinator('dashboard', '--html'));
+  assert.match(html, /<html|<!DOCTYPE html>/i);
+  ok(coordinator('statuses'), /"open_jobs": 0/);
+  ok(coordinator('ask', 'ahead'), /the plan, in module order:/);
+  throughout();
+});
+
 // ============================================================================================================================
 // 2. Hand-out
 // ============================================================================================================================
@@ -149,15 +190,24 @@ test('R2, R8, R9: next-job names the earliest module with work within the slots;
   const out = ok(arch('next-job'), /module: dates\nwork: conversion: bring the module into the coding standard\nkind: conversion/);
   assert.match(out, /slots in use 0 of 3/);
   assert.deepEqual(w.get('/plan').hand_out, ['dates', 'orders', 'invoice']);
+  const CORRECTION = 'R1 of dates reads the year of a two-digit date wrongly: correct its expected year';
   for (const m of ['dates', 'orders', 'invoice']) {
-    jobs[m] = handOut(m);
+    jobs[m] = m === 'dates' ? handOut(m, '--correction', CORRECTION) : handOut(m);
     assert.match(jobs[m].opened, new RegExp(`${m}'s conversion job, session ${m}-session-1`));
     assert.match(jobs[m].opened, /You are the job for the module/);
     const row = w.get('/job', { pr: String(jobs[m].number) });
     assert.equal(row.kind, 'conversion');
     // requirement work is not handed out under a conversion purpose (R2: what the purpose allows)
-    assert.deepEqual(row.work, { requirements: [], flaws: [], notices: [] });
+    assert.deepEqual(row.work, { requirements: [], flaws: [], notices: [], ...(m === 'dates' ? { corrections: [CORRECTION] } : {}) });
   }
+  // the owner's decision of 4 December (process/decisions/conversion-purpose.md): ARCH names a conversion's own correction in
+  // its work; open prints it, and so do results and the job's own open
+  assert.match(jobs.dates.opened, new RegExp(`the correction ARCH names, of a test of dates's own that already fails: ${CORRECTION}`));
+  ok(jobs.dates.p4('results'), new RegExp(`the correction ARCH named: ${CORRECTION}`));
+  ok(jobs.dates.p4('open', '--module', 'dates'), new RegExp(`dates's conversion job[\\s\\S]*${CORRECTION}`));
+  ok(jobs.dates.p4('open'), new RegExp(`pull request ${jobs.dates.number}: `));
+  ok(arch('open', '--module', 'orders', '--correction', 'a second correction'), /added to the conversion's work: a second correction/);
+  assert.deepEqual(w.get('/job', { pr: String(jobs.orders.number) }).work.corrections, ['a second correction']);
   ok(arch('next-job'), /no free slot: slots in use 3 of 3/);
   throughout();
 });
@@ -218,13 +268,32 @@ test('R14: the required run (run verdict) passes on the head the verdict names a
   refused(p4(w, 'job', j.dir, 'run', 'verdict', '--head', other, '--verdict', fileOf('')), /no verdict on the pull request/);
 });
 
+test('R8: running plus finished-and-waiting stay within 1.5 times the slots; a walking session counts in the slots; a blocked job uses none', () => {
+  finish(jobs.orders, conversionTest('orders'), 'orders: converted');
+  // dates and orders ready, invoice working: 1 running, 2 waiting; 3 slots, 4 at most running and waiting
+  assert.deepEqual((({ running, jobs_ready, free }) => ({ running, jobs_ready, free }))(w.get('/slots')), { running: 1, jobs_ready: 2, free: 1 });
+  // a walking session (recorded from ARCH's session listing) takes a slot: 2 running + 2 waiting is the cap, though 1 of 3 is unused
+  ok(arch('sessions', '--from', fileOf([{ id: 'walk-session-0', role: 'walk', status: 'running' }])), /sessions: 1 recorded/);
+  assert.deepEqual((({ running, walks, in_use, free }) => ({ running, walks, in_use, free }))(w.get('/slots')), { running: 2, walks: 1, in_use: 2, free: 0 });
+  ok(arch('next-job'), /no free slot: slots in use 2 of 3/);
+  // invoice's job waits on dates and orders (job.md rule 7: push --blocked): blocked, it uses no slot
+  const i = jobs.invoice;
+  ok(i.p4('push', '--blocked', 'dates,orders', 'its conversion waits for both providers\' conversions'), /blocked by dates and orders/);
+  assert.deepEqual(w.get('/job', { pr: String(i.number) }).block, { words: 'dates, orders: its conversion waits for both providers\' conversions', cause: ['dates', 'orders'] });
+  assert.deepEqual((({ running, jobs_blocked, free }) => ({ running, jobs_blocked, free }))(w.get('/slots')), { running: 1, jobs_blocked: 1, free: 1 });
+  ok(arch('sessions'), /"walk_sessions": 1/);
+  // the walking session ends: ROOT records it archived from its listing (root.md rule 1)
+  ok(root('sessions', '--from', fileOf({ sessions: [{ id: 'walk-session-0', archived: true }] })), /1 archived/);
+  assert.equal(w.get('/slots').walks, 0);
+  throughout();
+});
+
 // ============================================================================================================================
 // 4. merge
 // ============================================================================================================================
 
 test('R18: a ready job\'s merge waits while a job is open on a module it directly uses, and goes once that provider merged; the merge step is recorded', () => {
   const o = jobs.orders;
-  finish(o, conversionTest('orders'), 'orders: converted');
   ok(arch('merge-queue'), new RegExp(`^${jobs.dates.number} \\(dates\\): may merge\\n${o.number} \\(orders\\): waits for the open job of dates`, 'm'));
   const waits = ok(arch('merge', String(o.number)), new RegExp(`waits for dates \\(pull request ${jobs.dates.number}\\)`));
   assert.match(waits, /not merged: orders uses a module whose job is open \(requirement 18\)/);
@@ -232,7 +301,7 @@ test('R18: a ready job\'s merge waits while a job is open on a module it directl
   // the provider merges
   const d = jobs.dates;
   const countBefore = settings().merges;
-  ok(arch('merge', String(d.number)), /conversion: merge 2/);
+  ok(arch('merge', String(d.number)), /conversion: merge \d+/);
   const sha = w.gh.getPR('o/product', d.number).merge_commit_sha;
   // the merge row; the count raised; the commit the rows describe set
   assert.deepEqual(mergeRows().at(-1), { commit_id: sha, pr: String(d.number), module: 'dates', kind: 'conversion', count: countBefore + 1, round: 1 });
@@ -249,21 +318,40 @@ test('R18: a ready job\'s merge waits while a job is open on a module it directl
   assert.equal(rowChanges(st, 'dates', '', readBranch({ repoDir: w.arch, head: sha, module: 'dates' })).count, 0, 'dates\' current rows are those read at its merge commit');
   // a conversion's merge tells no one (R24)
   assert.deepEqual(notices(), []);
+  // design/02 l.35: invoice's block names dates and orders; dates merged, it still waits for orders
+  assert.deepEqual(w.get('/job', { pr: String(jobs.invoice.number) }).block?.cause, ['orders']);
   // now orders merges
-  ok(arch('merge', String(o.number)), /conversion: merge 3/);
+  const om = ok(arch('merge', String(o.number)), /conversion: merge \d+/);
   assert.equal(mod('orders').converted, true);
+  assert.equal(w.get('/job', { pr: String(jobs.invoice.number) }).block, null, 'each module it named has merged: invoice\'s job is made ready again');
+  assert.match(om, new RegExp(`unblocked: pull request ${jobs.invoice.number} \\(invoice\\): each module it waited for has merged; message it to go on`));
   throughout();
 });
 
 test('R2, R3, R10: the slots refill after the merges; the rest of the conversions are handed out, done and merged in order', () => {
   finish(jobs.invoice, conversionTest('invoice'), 'invoice: converted');
-  ok(arch('merge', String(jobs.invoice.number)), /conversion: merge 4/);
+  ok(arch('merge', String(jobs.invoice.number)), /conversion: merge \d+/);
   assert.deepEqual(w.get('/plan').hand_out, ['calendar', 'stamp', 'report']);
   for (const m of ['calendar', 'stamp', 'report']) jobs[m] = handOut(m);
-  for (const m of ['calendar', 'stamp', 'report']) {
-    finish(jobs[m], conversionTest(m), `${m}: converted`);
-    ok(arch('merge', String(jobs[m].number)), /conversion: merge \d+/);
-  }
+  for (const m of ['calendar', 'stamp', 'report']) finish(jobs[m], conversionTest(m), `${m}: converted`);
+  ok(arch('merge', String(jobs.calendar.number)), /conversion: merge \d+/);
+  // the owner's decision of 11 December (process/decisions/job-commands.md): where GitHub answers that the required run is in
+  // progress, merge asks again every 30 s, up to ten minutes, reading no check run
+  const real = w.gh.mergePR;
+  let asks = 0;
+  const inProgress = { merged: false, message: 'Required status check "module-tests" is in progress.' };
+  w.gh.mergePR = (...args) => (++asks <= 2 ? inProgress : real(...args));
+  const st1 = ok(arch('merge', String(jobs.stamp.number)), /is in progress: asking again every 30 s, up to ten minutes/);
+  assert.match(st1, /conversion: merge \d+/);
+  assert.equal(asks, 3);
+  // a run that never finishes: after ten minutes, merge fails saying GitHub's words, and nothing is merged or recorded
+  w.gh.mergePR = () => inProgress;
+  const count = settings().merges;
+  refused(arch('merge', String(jobs.report.number)), /GitHub did not merge pull request \d+: Required status check "module-tests" is in progress/);
+  assert.equal(settings().merges, count);
+  assert.equal(jobs.report.pr().merged_at ?? null, null);
+  w.gh.mergePR = real;
+  ok(arch('merge', String(jobs.report.number)), /conversion: merge \d+/);
   assert.deepEqual(w.get('/modules').modules.map((m) => [m.name, m.converted]), MODULES.map((m) => [m, m !== 'legacy']));
   // legacy is outside the conversion purpose's focus; every converted module is settled
   assert.deepEqual(w.get('/modules').modules.filter((m) => m.state === 'settled').map((m) => m.name), ['invoice', 'calendar', 'stamp']);
@@ -314,7 +402,19 @@ test('§3 ("a merge recorded while the current purpose sends no notices writes n
 test('§3 "A full round", R4: plan advance first records the merge made outside the tool under the purpose it was made in, then the purpose that sends notices begins the full round', () => {
   const outside = mergeOutside(w, 'work/outside-1', { 'src/dates/holidays.txt': '1-1\n12-25\n12-26\n' });
   const before = settings().merges;
-  const out = ok(arch('plan', 'advance'));
+  // coordinator.md: "for a purpose's-end stop, record that purpose's name (from the plan) in the note, so the tool arms his stop
+  // when the plan advances past it". The owner asks to stop at the end of 'all work', the purpose after the current one.
+  ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [{ kind: 'stop-after-purpose', purpose: 'all work', words: 'Instruction: stop at the end of all work' }] })), /scheduled stop: at the end of the purpose/);
+  let adv = arch('plan', 'advance');
+  purposeStop = { out: adv.out, stopped: settings().stop?.stopped === true, current: settings().current.name };
+  if (purposeStop.stopped) {
+    // the tool stopped at the end of 'convert': lift it and clear the note (the owner's "clear" word), so the story goes on
+    ok(coordinator('state', 'write', 'stop', '--from', fileOf({ stopped: false, words: 'Instruction: go on' })), /the stop is lifted/);
+    adv = arch('plan', 'advance');
+  } else {
+    ok(coordinator('state', 'write', 'standing-notes', '--from', fileOf({ notes: [] })), /scheduled stop is cleared/);
+  }
+  const out = ok(adv);
   const recordedAt = out.indexOf(`recorded ${short(outside.sha)} (pull request ${outside.n}), other: merge ${before + 1}`);
   const leftAt = out.indexOf('left purpose 1; current: 2. all work: ordinary');
   assert.ok(recordedAt >= 0 && leftAt > recordedAt, out);
@@ -322,6 +422,11 @@ test('§3 "A full round", R4: plan advance first records the merge made outside 
   // one whole-module notice for every converted module, at the present count; none for legacy, not converted
   assert.deepEqual(notices().map((n) => [n.module, n.provider, n.item, n.part, n.count]), MODULES.slice(0, 6).sort().map((m) => [m, '', '', '', before + 1]));
   throughout();
+});
+
+let purposeStop;
+test('Build text 5 §3, coordinator.md ("record that purpose\'s name in the note, so the tool arms his stop when the plan advances past it"): a stop at the end of a later purpose does not stop the plan at the end of the current one', () => {
+  assert.equal(purposeStop.stopped, false, `plan advance out of 'convert', the note naming 'all work': ${purposeStop.out}`);
 });
 
 test('R3, R25: a told module frozen until the round ends is still checked; a pass deletes its rows and writes nothing to GitHub; one with other work waits for the next round', () => {

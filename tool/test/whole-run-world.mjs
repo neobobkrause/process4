@@ -89,8 +89,8 @@ const TESTS = {
 export const REQS = (m, marks) => `Length: ${7 + marks.length} lines. Last section: "Requirements".\n\n# ${m}: requirements\n\nNext number: ${marks.length + 1}\n\n## Requirements\n\n${marks.map((k, i) => `- **R${i + 1}** [${k}] requirement ${i + 1} of ${m}`).join('\n')}\n`;
 /** dates, orders and report each have one unmet requirement, R2. */
 export const STARTING_MARKS = { dates: ['met', 'not yet met'], orders: ['met', 'not yet met'], report: ['met', 'not yet met'] };
-export const productFiles = (state) => ({
-  'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] }, state }),
+export const productFiles = (state, processRepo) => ({
+  'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] }, state, ...(processRepo ? { process: { repository: processRepo, version: '4.0.0', commit: 'a'.repeat(40) } } : {}) }),
   'process/modules/order.txt': `${MODULES.join('\n')}\n`,
   ...Object.fromEntries(MODULES.map((m) => [`process/modules/${m}.json`, entry(m)])),
   ...Object.fromEntries(MODULES.map((m) => [`process/modules/${m}.md`, REQS(m, STARTING_MARKS[m] ?? ['met'])])),
@@ -215,13 +215,17 @@ export function checkout(w, branch = 'main') {
 export async function world({ files = {} } = {}) {
   const s = await theStore();
   const product = `whole${process.pid}-${Date.now() % 100000}-${Math.floor(Math.random() * 1000)}`;
-  const seed = makeRepo({ ...productFiles({ url: s.url, product }), ...files });
+  // the process repository the product names (process.json `process.repository`): a local one, so latest-version reads it
+  // with no network; its main's newest commit is not the pinned one
+  const proc = makeRepo({ 'README.md': 'Process4\n' });
+  const processRepo = git(['remote', 'get-url', 'origin'], { cwd: proc });
+  const seed = makeRepo({ ...productFiles({ url: s.url, product }, processRepo), ...files });
   const origin = git(['remote', 'get-url', 'origin'], { cwd: seed });
   git(['push', '-q', 'origin', 'main:refs/heads/tranche'], { cwd: seed });
   const c0 = head(seed);
   const c1 = commit(seed, { 'README.md': 'the product, moved on main\n' }, 'main moves on');
   git(['push', '-q', 'origin', 'main'], { cwd: seed });
-  const w = { s, product, origin, c0, c1, failNext: null, sessions: {}, jobs: {}, n: {}, calls: 0 };
+  const w = { s, product, origin, c0, c1, processRepo, processMain: head(proc), failNext: null, sessions: {}, jobs: {}, n: {}, calls: 0 };
   w.arch = checkout(w);
   w.coord = checkout(w);
   w.rootDir = checkout(w);
