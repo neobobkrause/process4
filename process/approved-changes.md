@@ -14,10 +14,8 @@ One line, six fields separated by " | ", in this order, with nothing else on the
 - approved: yes or no.
 - full path: yes where a design was put to him and then built; no otherwise.
 - audit: yes where the final audit must stand before the change is merged; no otherwise.
-- version: what exactly is approved. With audit yes: the word "note", the path of the note put to him (a file in the
-  pull request) and its 40-character git blob, so the line holds only while that file is exactly what he approved.
-  With audit no: the word "commit" and the 40-character head commit, so nothing can be added after his approval
-  without a new line.
+- version: what exactly is approved: the word "commit" and the 40-character final commit of the change's pull
+  request, so nothing can be added after his approval without a new line.
 
 Where two lines name one pull request, the later one rules.
 
