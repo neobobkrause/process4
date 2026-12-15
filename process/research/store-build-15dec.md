@@ -229,3 +229,11 @@ C: Explain why a failed test run is forgotten by closing and reopening. What do 
 
 So: his instruction on the bucket now begins his message and is his marked instruction. B is built as recommended. C is
 not answered: PROCESS explains and describes the lifecycle he asks about.
+
+PROCESS explained C (the pull request meant is one that is not a module's job: ARCH's mechanical edit, a correction of the
+order or list, an urgent fix, a version move; a module's failed runs are counted on its row and already survive a close)
+and recommended, in place of accepting the gap, this lifecycle of the kept run: recorded when `test` runs; while it
+stands a second `test` at that commit runs nothing and `ready` refuses on a fail; replaced by a run at a new commit;
+deleted when the pull request merges; where the pull request is closed unmerged the row stays, so a reopen finds the fail,
+and it is deleted when the tranche ends, with the tranche's merge and flaw rows. His answer, typed in PROCESS #95's
+session, 15 December 2026, exactly: "C: build as you're now recommending". Nothing is open with him.
