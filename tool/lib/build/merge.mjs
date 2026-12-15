@@ -217,27 +217,28 @@ function heldBy(st, n) {
 /**
  * A meaning ARCH names at `merge <pr> --meaning` is a change of meaning on ARCH's own pull request, which has no job row to
  * hold it (design section 3: "a meaning the job declared or ARCH names is a change of that item"); a job declares its own
- * (push --meaning). It is told only with the recording of this merge, as a change of the item of whichever module the merge
- * changes offers it (mergeread.mjs: the modules whose files differ or whose entry in the list changed). Fails, before
- * anything is merged, on a job's pull request, and where it would be told to no one: an item it names is not an item of a
- * module the merge changes (the items the store's interface rows of those modules hold), or the pull request's merge is
- * recorded already, by this command or another, without it: the message then names the modules that use the item, which
- * were not told of it.
+ * (push --meaning). It is told only with the recording of this merge, as a change of the item of the one module the merge
+ * changes (mergeread.mjs: the modules whose files differ or whose entry in the list changed) that offers it (the items the
+ * store's interface rows of those modules hold), or of the module named with `<module>:<item>`. Fails, before anything is
+ * merged, on a job's pull request; where it would be told to no one (the item is not an item of a module the merge changes);
+ * and where two modules the merge changes both offer an item of that name, asking for `<module>:<item>` (requirement 23:
+ * never by telling more modules). Where the pull request's merge is recorded already it answers { done: true }: the store
+ * keeps no meaning of a merge that is not a job's, so whether an earlier run carried it cannot be known. Else { named:
+ * [{ module, item, line }] }.
  */
 function meaningsTold(ctx, st, n, pr, meanings, { recorded, shared, intoMain }) {
-  let job = null;
-  try { job = st.get('/job', { pr: n }); } catch (e) { if (!(e instanceof Fail) || e.status !== 404) throw e; }
+  const job = jobOf(st, n);
   if (job) fail(`pull request ${n} not merged: it is the job of ${job.module}, which declares its own changes of meaning (push --meaning <item> "<was; is now>"); --meaning names a change of meaning on ARCH's own pull request`);
   // only a merge into the shared branch is recorded with the meanings named (the tranche's merge into main is recorded alone,
   // as one merge of kind tranche; a pull request into another base is not recorded): anywhere else a meaning would be dropped
   if (intoMain) fail(`pull request ${n} not merged: it is the tranche's pull request into main, whose merge is recorded alone, as the tranche's: a meaning named on it would be told to no one; name it on the pull request that changes the item`);
   if (!recorded) fail(`pull request ${n} not merged: it goes into ${pr.base?.ref}, not the shared branch, so its merge is not recorded: a meaning named on it would be told to no one`);
-  let before; let after; let done = false;
+  let before; let after;
   if (pr.merged_at) {
     after = pr.merge_commit_sha || fail(`GitHub gives no merge commit of pull request ${n}`);
     tipOf(ctx, shared);
     const at = st.get('/settings').commit;
-    done = !!at && has(ctx, after) && has(ctx, at) && (at === after || holds(ctx, after, at));
+    if (at && has(ctx, after) && has(ctx, at) && (at === after || holds(ctx, after, at))) return { done: true, after };
     if (!has(ctx, after)) tipOf(ctx, pr.base.ref);
     before = git(['rev-parse', `${after}^1`], { cwd: ctx.root });
   } else {
@@ -252,26 +253,24 @@ function meaningsTold(ctx, st, n, pr, meanings, { recorded, shared, intoMain }) 
     if (!items.has(m)) items.set(m, new Set([...heldRows(st, m, '').iface.keys()].map((k) => k.split('\u0000')[0])));
     return items.get(m).has(item);
   };
-  if (done) {
-    // recorded already without the meanings (a later recording carries none): who uses each item, and was not told of it
-    const users = (m, item) => (st.get('/users', { module: m }).users ?? []).filter((u) => u.items.some((x) => x === item || x.startsWith(`${item}.`) || x.startsWith(`${item}#`))).map((u) => u.module);
-    const lines = meanings.map(({ item }) => {
-      const of = mods.filter((m) => offers(m, item));
-      const who = [...new Set(of.flatMap((m) => users(m, item)))];
-      return `${item}${of.length ? ` of ${of.join(', ')}` : ''}: ${who.length ? `not told: ${who.join(', ')}` : 'no module uses it'}`;
-    });
-    fail(`pull request ${n}'s merge is recorded already (${after.slice(0, 10)}), without the meaning named: it was not carried, and is told to no one now (${lines.join('; ')})`);
-  }
-  for (const { item } of meanings) {
-    if (!mods.some((m) => offers(m, item))) fail(`pull request ${n} not merged: ${item} is not an item of a module this merge changes (${mods.join(', ') || 'none'}): its meaning would be told to no one`);
-  }
+  const named = meanings.map(({ module, item, line }) => {
+    if (module) {
+      if (!mods.includes(module) || !offers(module, item)) fail(`pull request ${n} not merged: ${module}:${item} is not an item of a module this merge changes (${mods.join(', ') || 'none'}): its meaning would be told to no one`);
+      return { module, item, line };
+    }
+    const of = mods.filter((m) => offers(m, item));
+    if (!of.length) fail(`pull request ${n} not merged: ${item} is not an item of a module this merge changes (${mods.join(', ') || 'none'}): its meaning would be told to no one`);
+    if (of.length > 1) fail(`pull request ${n} not merged: ${item} is an item of ${of.join(' and ')}, which this merge both changes: name the one whose meaning changed, --meaning <module>:${item} "<was; is now>"`);
+    return { module: of[0], item, line };
+  });
+  return { named };
 }
 
 /**
- * merge <pr> [--meaning <item> "<was; is now>"] (design section 3, "Merge"). `meanings`: [{ item, line }], a change of
- * meaning ARCH names on its own pull request, which has no job row to hold it (refused on a job's: meaningsTold): sent with
- * this merge's reading as what ARCH names (design part 2, section 7, "It reaches the tool so"), a change of that item of
- * whichever module the merge changed offers it.
+ * merge <pr> [--meaning [<module>:]<item> "<was; is now>"] (design section 3, "Merge"). `meanings`: [{ module?, item, line }],
+ * a change of meaning ARCH names on its own pull request, which has no job row to hold it (refused on a job's: meaningsTold):
+ * sent with this merge's reading as what ARCH names (design part 2, section 7, "It reaches the tool so"), a change of that item
+ * of the one module the merge changed that offers it, or of the module named.
  */
 export function merge(ctx, n, { meanings = [] } = {}) {
   const cfg = needConfig(ctx.root);
@@ -281,7 +280,10 @@ export function merge(ctx, n, { meanings = [] } = {}) {
   const intoMain = pr.base?.ref === 'main' && pr.head?.ref === tranche && tranche !== 'main';
   const recorded = intoMain || pr.base?.ref === tranche;
   const shared = intoMain ? tranche : pr.base?.ref;
-  if (meanings.length) meaningsTold(ctx, st, n, pr, meanings, { recorded, shared, intoMain });
+  const told = meanings.length ? meaningsTold(ctx, st, n, pr, meanings, { recorded, shared, intoMain }) : null;
+  // a repeat (requirement 33: applied once): the merge is recorded, and the store keeps no meaning of a merge that is not a
+  // job's, so this run cannot know whether an earlier one carried it; it says only what is true
+  if (told?.done) ctx.log(`pull request ${n}'s merge is recorded already (${told.after.slice(0, 10)}): the meaning named now (${meanings.map((x) => (x.module ? `${x.module}:${x.item}` : x.item)).join(', ')}) is not carried by this run; if an earlier run of this command recorded the merge with the meaning, it was told then`);
   if (!pr.merged_at) {
     if (pr.state === 'closed') fail(`pull request ${n} is closed unmerged; nothing merged`);
     // first, what the shared branch holds that the store has not recorded, so the refusals read a store that is up to date
@@ -342,11 +344,11 @@ export function merge(ctx, n, { meanings = [] } = {}) {
   if (intoMain) { recordTrancheMerge(ctx, st, cfg, pr, sha); return 0; }
   try {
     const what = whatMerged(ctx, st, sha, { pr: n });
-    if (meanings.length) what.declared = { named: meanings.map(({ item, line }) => ({ item, line, found: 'named' })), same: [] };
+    if (told?.named) what.declared = { named: told.named.map(({ module, item, line }) => ({ module, item, line, found: 'named' })), same: [] };
     recordMerges(ctx, st, { branch: shared, until: sha, kinds: new Map([[sha, what]]) });
   } catch (e) {
     // the meanings named go only with this command's recording of the merge: said plainly where it did not complete
-    if (meanings.length && e instanceof Fail) fail(`pull request ${n} is merged (${sha.slice(0, 10)}), but its merge is not recorded: ${e.message}. The meaning named (${meanings.map((x) => x.item).join(', ')}) goes only with this command's recording: run it again with the same --meaning; where another command records the merge first, it is not carried, and the modules that use the item are not told of it`);
+    if (told?.named && e instanceof Fail) fail(`pull request ${n} is merged (${sha.slice(0, 10)}), but its merge is not recorded: ${e.message}. The meaning named (${told.named.map((x) => `${x.module}:${x.item}`).join(', ')}) goes only with this command's recording: run it again with the same --meaning; where another command records the merge first, it is not carried, and the modules that use the item are not told of it`);
     throw e;
   }
   return 0;
@@ -355,13 +357,17 @@ export function merge(ctx, n, { meanings = [] } = {}) {
 export const commands = {
   merge: (ctx, a) => {
     const n = Number(a._[0]);
-    // --meaning <item> "<was; is now>", once for each item (the item's name, then its one line)
+    // --meaning [<module>:]<item> "<was; is now>", once for each item (the item's name, with its module where two modules the
+    // merge changes offer that name, then its one line)
     const given = a.meaning === undefined ? [] : [].concat(a.meaning);
     const words = a._.slice(1);
     if (given.length && (given.length !== words.length || given.some((x) => typeof x !== 'string' || !x) || words.some((w) => !String(w).includes(';')))) {
-      fail('say --meaning <item> "<what it was>; <what it is now>" for each item');
+      fail('say --meaning [<module>:]<item> "<what it was>; <what it is now>" for each item');
     }
-    const meanings = given.map((item, i) => ({ item, line: String(words[i]) }));
+    const meanings = given.map((name, i) => {
+      const m = /^([a-z0-9-]+):(.+)$/.exec(name);
+      return { ...(m ? { module: m[1], item: m[2] } : { item: name }), line: String(words[i]) };
+    });
     return merge(ctx, Number.isInteger(n) && n > 0 ? n : fail('name the pull request by its number'), { meanings });
   },
 };

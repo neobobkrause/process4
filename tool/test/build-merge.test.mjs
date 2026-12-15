@@ -255,7 +255,7 @@ test('audit 94, design part 2 §7 ("ARCH ... names ... what it was and is now"):
   assert.deepEqual(w.st.get('/module', { name: 'orders' }).notices.map((n) => [n.provider, n.item, n.part]), [['dates', '', 'files']]);
 });
 
-test('audit round 2 ("nothing is lost silently"): merge --meaning fails before merging where the item is not an item of a module the merge changes, and where the pull request\'s merge is recorded already', async () => {
+test('audit round 2 ("nothing is lost silently"), audit round 4 merge new 1 (R33, "applied once"): merge --meaning fails before merging where the item is not an item of a module the merge changes; where the pull request\'s merge is recorded already it says so, that a meaning named now is not carried, and exits 0', async () => {
   const w = await world();
   // ARCH's own pull request changes dates alone: again is report's item, nope no module's
   branchWith(w.root, 'arch/day-first', { 'src/dates/index.mjs': DATES().replace('${d.year}-${d.month}-${d.day}', '${d.day}-${d.month}-${d.year}') });
@@ -264,10 +264,48 @@ test('audit round 2 ("nothing is lost silently"): merge --meaning fails before m
     assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: item }), new RegExp(`pull request ${pr.number} not merged: ${item} is not an item of a module this merge changes \\(dates\\)`));
   }
   assert.equal(w.gh.getPR(w.ctx.slug, pr.number).merged_at ?? null, null);
-  // merged and recorded without a meaning: a meaning named now is refused, not told to no one
+  // merged and recorded without a meaning: a meaning named now is not carried, and the command says only that
   assert.equal(merge(w.ctx, pr.number), 0);
-  assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), /merge is recorded already/);
+  w.out.length = 0;
+  assert.equal(commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), 0);
+  assert.match(w.said(), new RegExp(`pull request ${pr.number}'s merge is recorded already \\([0-9a-f]{10}\\): the meaning named now \\(formatDay\\) is not carried by this run; if an earlier run of this command recorded the merge with the meaning, it was told then`));
+  assert.doesNotMatch(w.said(), /not told/);
   assert.deepEqual(w.st.get('/module', { name: 'report' }).notices, []);
+});
+
+test('audit round 4, merge new 1 (R33: "A message received twice is ... applied once"): merge --meaning run again after it carried the meaning exits 0, tells no one again, and says nothing untrue of the first run', async () => {
+  const w = await world();
+  branchWith(w.root, 'arch/day-first', { 'src/dates/index.mjs': DATES().replace('${d.year}-${d.month}-${d.day}', '${d.day}-${d.month}-${d.year}') });
+  const pr = openPR(w, { head: 'arch/day-first' });
+  assert.equal(commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), 0);
+  const first = w.st.get('/module', { name: 'report' }).notices;
+  assert.deepEqual(first.map((n) => [n.provider, n.item, n.what]), [['dates', 'formatDay', 'meaning changed: year first; day first']]);
+  const count = w.st.get('/settings').merges;
+  w.out.length = 0;
+  assert.equal(commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), 0);
+  assert.match(w.said(), /is recorded already .*: the meaning named now \(formatDay\) is not carried by this run; if an earlier run of this command recorded the merge with the meaning, it was told then/);
+  assert.doesNotMatch(w.said(), /was not carried|told to no one/);
+  assert.equal(w.st.get('/settings').merges, count, 'nothing recorded twice');
+  assert.deepEqual(w.st.get('/module', { name: 'report' }).notices, first, 'the notice as the first run wrote it');
+});
+
+test('audit round 4, merge new 3, R23 ("never by telling more modules"): where two modules the merge changes both offer an item of the name given, merge --meaning fails before merging and asks for <module>:<item>; --meaning orders:formatDay tells only the users of orders\' formatDay', async () => {
+  // orders offers a formatDay of its own, which report uses beside dates'
+  const w = await world({ files: {
+    'src/orders/index.mjs': `${ORDERS}/** @param {number} n @returns {string} */\nexport function formatDay(n) { return String(n); }\n`,
+    'src/report/index.mjs': `${REPORT}import { formatDay as orderDay } from '../orders/index.mjs';\n/** @param {number} n @returns {string} */\nexport const dayOf = (n) => orderDay(n);\n`,
+  } });
+  branchWith(w.root, 'arch/two-days', {
+    'src/dates/index.mjs': DATES().replace('${d.year}-${d.month}-${d.day}', '${d.day}-${d.month}-${d.year}'),
+    'src/orders/index.mjs': `${ORDERS}/** @param {number} n @returns {string} */\nexport function formatDay(n) { return String(n + 0); }\n`,
+  });
+  const pr = openPR(w, { head: 'arch/two-days' });
+  assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'a day; a day and its month'], meaning: 'formatDay' }), new RegExp(`pull request ${pr.number} not merged: formatDay is an item of dates and orders, which this merge both changes: name the one whose meaning changed, --meaning <module>:formatDay`));
+  assert.equal(w.gh.getPR(w.ctx.slug, pr.number).merged_at ?? null, null, 'nothing merged');
+  assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'a day; a day and its month'], meaning: 'report:formatDay' }), /report:formatDay is not an item of a module this merge changes/);
+  assert.equal(commands.merge(w.ctx, { _: [String(pr.number), 'a day; a day and its month'], meaning: 'orders:formatDay' }), 0);
+  const told = w.st.get('/module', { name: 'report' }).notices.map((n) => [n.provider, n.item, n.what]);
+  assert.deepEqual(told, [['orders', 'formatDay', 'meaning changed: a day; a day and its month']], 'only orders\' formatDay, not dates\'');
 });
 
 
@@ -291,7 +329,7 @@ test('E43, design section 3 ("a meaning ... ARCH names is a change of that item"
   assert.deepEqual(notices, [['orders', 'orderYear', '', 'meaning changed: the year of the order; the year of its delivery']]);
 });
 
-test('E43 ("silently lost"): where GitHub merged but the recording failed, merge --meaning says the meaning goes only with its own recording; where another command recorded the merge first, it says plainly the meaning was not carried and to whom it was not told', async () => {
+test('E43 ("silently lost"), audit round 4 merge new 1 and 2: where GitHub merged but the recording failed, merge --meaning says the meaning goes only with its own recording; where another command recorded the merge first, it says only what is true: recorded already, the meaning not carried by this run', async () => {
   const w = await world();
   branchWith(w.root, 'arch/day-first', { 'src/dates/index.mjs': DATES().replace('${d.year}-${d.month}-${d.day}', '${d.day}-${d.month}-${d.year}') });
   const pr = openPR(w, { head: 'arch/day-first' });
@@ -300,14 +338,17 @@ test('E43 ("silently lost"): where GitHub merged but the recording failed, merge
   const key = process.env.P4_STATE_KEY;
   w.gh.mergePR = (...a) => { const r = mergePR(...a); process.env.P4_STATE_KEY = 'not-a-key'; return r; };
   try {
-    assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), new RegExp(`pull request ${pr.number} is merged \\([0-9a-f]{10}\\), but its merge is not recorded: .*The meaning named \\(formatDay\\) goes only with this command's recording: run it again with the same --meaning; where another command records the merge first, it is not carried`));
+    assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), new RegExp(`pull request ${pr.number} is merged \\([0-9a-f]{10}\\), but its merge is not recorded: .*The meaning named \\(dates:formatDay\\) goes only with this command's recording: run it again with the same --meaning; where another command records the merge first, it is not carried`));
   } finally { process.env.P4_STATE_KEY = key; w.gh.mergePR = mergePR; }
   assert.ok(w.gh.getPR(w.ctx.slug, pr.number).merged_at);
   // another command records the merge first, without the meaning
   recordMerges(w.ctx, w.st, { branch: 'tranche' });
   assert.deepEqual(w.st.get('/module', { name: 'report' }).notices, []);
-  // named again now: the meaning was not carried, and report, which uses formatDay, was not told of it
-  assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), new RegExp(`pull request ${pr.number}'s merge is recorded already \\([0-9a-f]{10}\\), without the meaning named: it was not carried, and is told to no one now \\(formatDay of dates: not told: report\\)`));
+  // named again now: recorded already; the meaning named now is not carried by this run (and was not: report has no notice)
+  w.out.length = 0;
+  assert.equal(commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), 0);
+  assert.match(w.said(), new RegExp(`pull request ${pr.number}'s merge is recorded already \\([0-9a-f]{10}\\): the meaning named now \\(formatDay\\) is not carried by this run`));
+  assert.deepEqual(w.st.get('/module', { name: 'report' }).notices, []);
 });
 
 test('audit round 2 ("nothing is lost silently"): merge --meaning fails before merging on the tranche\'s pull request into main (recorded alone) and on a pull request into another base (not recorded)', async () => {
