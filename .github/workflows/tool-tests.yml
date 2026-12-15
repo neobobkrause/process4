@@ -33,7 +33,7 @@
 #     where present). This is the C3 gate (design part 6 §7; the owner approved it, 30 Nov 2026) with
 #     the budgets (N1, 4 Dec 2026). sizes reads the checkout alone and needs no npm install.
 #   - The gate for changes to Process4 (p4 gate verdict; process/lanes/gate/design.md, section 5) REFUSES a
-#     process change unless process/approved-changes.md, as it stands on the base, holds the owner's line
+#     process change unless process/approved-changes.md, as the base branch holds it when the run reads it, holds the owner's line
 #     approving it, the version the line names is the head's, and, where the line calls for the audit, the
 #     audit record stands for the head with no open departure. It runs the BASE's tool; where the base's
 #     tool has no gate (tool/lib/gate.mjs), it says so and passes.
@@ -117,11 +117,17 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The audit record, fetched as the self-test record is; the owner's file as it stands on the base. The tokens are
-          # gone before the tool runs.
+          # The audit record, fetched as the self-test record is; the owner's file as it stands on the base branch NOW,
+          # fetched here: the run's own merge commit can be older than the owner's line (GitHub did not refresh it for
+          # pull request 880, process/research/gate-stale-base-15dec.md). Unreadable leaves it empty, which refuses. The
+          # tokens are gone before the tool runs.
+          if ! gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/process/approved-changes.md?ref=$BASE_REF" > "$RUNNER_TEMP/approved-changes.md"; then
+            : > "$RUNNER_TEMP/approved-changes.md"
+          fi
           if ! gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
               --jq '.[] | select(.body | startswith("<!-- process4-audit-record -->")) | .body' > "$RUNNER_TEMP/audit-record.txt"; then
             : > "$RUNNER_TEMP/audit-record.txt"
@@ -132,5 +138,4 @@ jobs:
             echo "The base's tool has no gate (no tool/lib/gate.mjs): this pull request is not judged against the owner's line."
             exit 0
           fi
-          git show HEAD^1:process/approved-changes.md > "$RUNNER_TEMP/approved-changes.md" 2>/dev/null || : > "$RUNNER_TEMP/approved-changes.md"
           node "$RUNNER_TEMP/base/tool/p4.mjs" gate verdict --base "$BASE" --head "$HEAD_SHA" --pr "$PR" --approvals "$RUNNER_TEMP/approved-changes.md" --record "$RUNNER_TEMP/audit-record.txt"
