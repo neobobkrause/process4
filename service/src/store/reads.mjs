@@ -193,7 +193,7 @@ const purposesList = (q) => q('SELECT * FROM purposes ORDER BY place').map((p) =
 /** The settings, the round and the purposes: GET /settings. */
 export function settings(q) {
   return {
-    stop: stopNow(q), scheduled: getSetting(q, 'scheduled', null), slots: slots(q).number, reserve: getSetting(q, 'reserve', 0),
+    stop: stopNow(q), scheduled: scheduledNow(q), slots: slots(q).number, reserve: getSetting(q, 'reserve', 0),
     merges: getSetting(q, 'merges', 0), commit: getSetting(q, 'commit', null), round: roundNow(q),
     purposes: purposesList(q),
     current: purposeNow(q),
@@ -236,7 +236,7 @@ export function dashboard(q) {
   const mergedThisRound = r.number == null ? 0 : q('SELECT COUNT(*) AS n FROM merges WHERE round = ? AND module IS NOT NULL', r.number)[0].n;
   return {
     now: new Date().toISOString(), running: !stop?.stopped, stop: stop?.stopped ? { words: stop.words } : null,
-    scheduled: getSetting(q, 'scheduled', null), tranche: r.tranche, round: r.number, purpose: purposeNow(q), purposes: purposesList(q), frontier: p.frontier,
+    scheduled: scheduledNow(q), tranche: r.tranche, round: r.number, purpose: purposeNow(q), purposes: purposesList(q), frontier: p.frontier,
     slots: { number: s.number, in_use: s.in_use, free: s.free },
     jobs: { open: jobs.length, ready: s.jobs_ready, blocked: s.jobs_blocked, merged: mergedThisRound, window: 'round', list: jobs.map((j) => ({ pr: j.pr, module: j.module, kind: j.kind, ready: j.ready, block: j.block, question: j.question, run: j.run && { commit: j.run.commit, result: j.run.result } })) },
     next: [...p.at_once, ...p.hand_out], check: p.check,
@@ -295,4 +295,10 @@ export function reports(q, { module: name } = {}) {
   if (name == null) return { modules: q('SELECT module FROM reports ORDER BY module').map((r) => r.module) };
   checkModule(name);
   return { module: name, text: q('SELECT text FROM reports WHERE module = ?', name)[0]?.text ?? null };
+}
+
+/** The scheduled stop that stands: none where the row is the owner's cancel kept before the fill. */
+function scheduledNow(q) {
+  const s = getSetting(q, 'scheduled', null);
+  return s?.at == null ? null : s;
 }

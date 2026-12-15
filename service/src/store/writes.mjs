@@ -423,8 +423,11 @@ export function scheduledStop(q, b) {
   if (b?.at != null && b.at !== 'round' && b.at !== 'purpose') refuse("at: 'round', 'purpose' or null");
   if (b?.purpose != null && (b.at !== 'purpose' || typeof b.purpose !== 'string' || !b.purpose)) refuse("purpose: a purpose's name, with at: 'purpose'");
   const v = b.at == null ? null : { at: b.at, words: b.words == null ? null : str(b.words, 'words'), ...(b.purpose != null ? { purpose: b.purpose } : {}) };
-  if (JSON.stringify(getSetting(q, 'scheduled', null)) === JSON.stringify(v)) return { already: 'set', scheduled: v };
-  setSetting(q, 'scheduled', v);
+  const had = getSetting(q, 'scheduled', null);
+  if (JSON.stringify(had?.at == null ? null : had) === JSON.stringify(v) && (v != null || had != null || getSetting(q, 'commit', null) != null)) return { already: 'set', scheduled: v };
+  // a cancel before the fill is kept as a row with no boundary, so that the fill does not enter its file's over the owner's
+  // cancel (requirement 26); the fill deletes that row
+  setSetting(q, 'scheduled', v == null && getSetting(q, 'commit', null) == null ? { at: null } : v);
   return { scheduled: v };
 }
 

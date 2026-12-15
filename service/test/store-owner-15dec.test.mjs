@@ -144,5 +144,13 @@ test('requirement 26 ("Only you set and lift it"), audit round 6 store new 3: th
   const q = `prefill${++n}`;
   await fillSmall(s, q, { stop: { stopped: true, words: 'from the file' }, scheduled: { at: 'round', words: 'from the file' }, slots: 5 }, { settle: false });
   const st2 = await s.get(q, '/settings');
-  assert.deepEqual([st2.stop, st2.scheduled, st2.slots], [{ stopped: true, words: 'from the file' }, { at: 'round', words: 'from the file' }, 5]);
+  assert.deepEqual([st2.stop, st2.scheduled, st2.slots], [{ stopped: true, words: 'from the file' }, { at: 'round', words: 'from the file' }, 5]);  // audit round 7 store: a scheduled stop cancelled before the fill is not put back by the fill's file
+  for (const first of [true, false]) {
+    const c = `prefill${++n}`;
+    if (first) await s.post(c, '/stop/scheduled', { at: 'round', words: 'Instruction: stop at the round\'s end' });
+    await s.post(c, '/stop/scheduled', { at: null });
+    await fillSmall(s, c, { scheduled: { at: 'round', words: 'from the file' } }, { settle: false });
+    assert.equal((await s.get(c, '/settings')).scheduled, null);
+    assert.equal((await s.post(c, '/stop/scheduled', { at: null })).already, 'set');
+  }
 });

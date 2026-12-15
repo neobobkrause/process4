@@ -68,7 +68,8 @@ export function fill(q, b) {
   // requirement 26): ARCH's file gives each only where the store holds none
   const unset = (name) => getSetting(q, name, null) == null;
   if (b.stop && unset('stop')) setSetting(q, 'stop', { stopped: !!b.stop.stopped, words: b.stop.words ?? null });
-  if (b.scheduled && unset('scheduled')) setSetting(q, 'scheduled', b.scheduled);
+  if (getSetting(q, 'scheduled', null)?.at === null) setSetting(q, 'scheduled', null); // his cancel before the fill: none stands
+  else if (b.scheduled && unset('scheduled')) setSetting(q, 'scheduled', b.scheduled);
   if (Number.isInteger(b.slots) && unset('slots')) setSetting(q, 'slots', b.slots);
   setSetting(q, 'merges', count);
   // the purposes, with the one entered current; then the commit, which ends the fill
