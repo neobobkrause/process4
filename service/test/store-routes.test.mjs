@@ -167,3 +167,46 @@ test('section 2 "write leases": a lease older than the hour is deleted by the ne
   assert.equal(no.go, false);
   assert.equal(no.retryAt, t0 + 7200000 + 60000);
 });
+
+test('R38, the owner\'s decision of 4 Dec (pacer.md): a push lease, six in any 63.2 s per repository, the refusal naming when the oldest ages out; held in the write-leases table and deleted once older than its window', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { init } = await import('../src/store/schema.mjs');
+  const { pushLease, writeLease, writePool } = await import('../src/store/leases.mjs');
+  const db = new DatabaseSync(':memory:');
+  const q = (sql, ...a) => { const st = db.prepare(sql); return /^\s*(SELECT|.*RETURNING)/is.test(sql) ? st.all(...a) : (st.run(...a), []); };
+  init(q);
+  const t0 = 2_000_000_000;
+  for (let i = 0; i < 6; i++) assert.deepEqual(pushLease(q, { slug: 'o/r', role: 'job' }, t0 + i * 1000), { go: true, at: t0 + i * 1000, granted: i + 1, cap: 6, windowMs: 63200 });
+  assert.deepEqual(pushLease(q, { slug: 'o/r', role: 'job' }, t0 + 10000), { go: false, retryAt: t0 + 63200, waitMs: 53200, cap: 6, windowMs: 63200 });
+  assert.equal(pushLease(q, { slug: 'o/other', role: 'job' }, t0 + 10000).go, true, 'per repository');
+  assert.equal(writePool(q, t0 + 10000).hour.used, 0, 'a push is not a content write');
+  writeLease(q, { role: 'job' }, t0 + 10000);
+  assert.equal(pushLease(q, { slug: 'o/r', role: 'job' }, t0 + 63200).go, true, 'the oldest aged out');
+  assert.equal(q('SELECT COUNT(*) AS n FROM write_leases WHERE slug IS NOT NULL')[0].n, 7, 'the push at t0 is deleted by the next request');
+  assert.equal(q('SELECT COUNT(*) AS n FROM write_leases WHERE slug IS NULL')[0].n, 1, 'the content write is kept for its hour');
+  // on workerd: the route the tool calls (stateservice.mjs servicePushLease: { slug, role })
+  const p = await fresh();
+  assert.equal((await s.post(p, '/push-lease', { slug: 'owner/repo', role: 'job' })).go, true);
+  await refused(() => s.post(p, '/push-lease', { slug: 'no slash', role: 'job' }), 400);
+});
+
+test('design section 3, a version move that changes how the tool reads code: a module\'s current rows and an open job\'s branch rows replaced outside a merge; nothing else changes; equal rows write nothing', async () => {
+  const p = await fresh();
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [{ module: 'a', files: false, items: [{ item: 'quote', parts: [{ part: '', text: 'x' }] }] }] });
+  await s.post(p, '/job/open', { pr: '4', module: 'c', kind: 'ordinary' });
+  const before = await s.get(p, '/settings');
+  const nb = (await s.get(p, '/module', { name: 'b' })).notices;
+  const newB = usesOf('b', { uses: [{ provider: 'a', item: 'quote', type: 'call', value: 'none', where: ['b/x.ts:1'] }] });
+  const r = await s.post(p, '/rows', { module: 'b', uses: { put: newB, del: usesOf('b').map((x) => x.key).filter((k) => !newB.some((y) => y.key === k)) } });
+  assert.equal(r.written > 0, true);
+  assert.equal((await s.post(p, '/rows', { module: 'b', uses: { put: newB } })).already, 'equal');
+  const rows = await s.get(p, '/uses', { module: 'b' });
+  assert.deepEqual(rows.entries.map((e) => e.rows[0].part), ['name'], 'the rows are in the new reading');
+  await s.post(p, '/rows', { module: 'c', line: '4', uses: { put: usesOf('c', { uses: [{ provider: 'a', item: 'quote', type: 'call', where: ['c:1'] }] }) } });
+  assert.equal((await s.get(p, '/rows', { module: 'c', line: '4' })).uses.length, 1);
+  const after = await s.get(p, '/settings');
+  assert.deepEqual([after.commit, after.merges], [before.commit, before.merges]);
+  assert.deepEqual((await s.get(p, '/module', { name: 'b' })).notices, nb);
+  await refused(() => s.post(p, '/rows', { module: 'c', line: '99', uses: { put: [] } }), 404);
+  await refused(() => s.post(p, '/rows', { module: 'zz', uses: { put: [] } }), 404);
+});

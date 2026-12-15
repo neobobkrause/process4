@@ -69,10 +69,11 @@ export const TABLES = [
   // that no module waits.
   'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, role TEXT NOT NULL, by TEXT) WITHOUT ROWID',
 
-  // write leases: one GitHub write in the last hour, with the role that asked (ARCH's reserve). Deleted by the next request for
-  // a lease, once older than the hour.
-  'CREATE TABLE IF NOT EXISTS write_leases (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, role TEXT)',
-  'CREATE INDEX IF NOT EXISTS write_leases_at ON write_leases (at)',
+  // write leases: one GitHub write, with the role that asked (ARCH's reserve) and, for a push, the repository pushed to (slug;
+  // NULL for a content write). Deleted by the next request for a lease of its sort, once older than its window (an hour for
+  // a content write, 63.2 s for a push).
+  'CREATE TABLE IF NOT EXISTS write_leases (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, role TEXT, slug TEXT)',
+  'CREATE INDEX IF NOT EXISTS write_leases_at ON write_leases (slug, at)',
 ];
 
 export function init(q) { for (const ddl of TABLES) q(ddl); }

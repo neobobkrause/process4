@@ -229,3 +229,21 @@ test('section 2 "requirements": a merge whose file marks a requirement met (or n
   assert.deepEqual((await s.get(p, '/module', { name: 'b' })).requirements, ['2']);
   assert.deepEqual(out.requirements_changed, [], 'no open job on b');
 });
+
+test('design/02 line 43, design "A drop": the drop closes the tranche\'s jobs without handing their flaws back (no count raised)', async () => {
+  const p = await fresh();
+  const f = await s.post(p, '/flaw', { module: 'c', words: 'c flaw' });
+  await s.post(p, '/job/open', { pr: '70', module: 'c', kind: 'ordinary' });
+  await s.post(p, '/merge', { commit: 'd1', compared: 'c0', kind: 'drop', changed: [] });
+  assert.deepEqual((await s.get(p, '/module', { name: 'c' })).flaws, [{ id: f.id, words: 'c flaw', handed: 0 }]);
+});
+
+test('R8: walk sessions count in the slots the plan hands out by', async () => {
+  const p = await fresh();
+  await s.post(p, '/slots', { number: 2 });
+  for (const m of ['b', 'c', 'd']) await s.post(p, '/flaw', { module: m, words: 'w' });
+  assert.deepEqual((await s.get(p, '/plan')).hand_out, ['b', 'c']);
+  await s.post(p, '/session', { id: 'walk-1', role: 'walk' });
+  assert.deepEqual((await s.get(p, '/plan')).hand_out, ['b']);
+  assert.equal((await s.get(p, '/slots')).walks, 1);
+});

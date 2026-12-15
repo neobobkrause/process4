@@ -64,3 +64,18 @@ export function fill(q, b) {
   const told = purposeNow(q).notices ? fullRound(q) : null;
   return { filled: b.commit, modules: mods.length, merges: count, ...(told ? { full_round: true, told } : {}) };
 }
+
+/**
+ * A version move that changes how the tool reads code (design section 3, last paragraph): a module's current rows (line '')
+ * or an open job's branch rows (line = its pull request), read again with the fill's reading, written outside a merge: { module,
+ * line?, uses: { put, del }, interface: { put, del } }, changes against the rows held (GET /rows). Nothing else changes: not
+ * the commit the rows describe, the count, notices or any other row. Equal rows write nothing (the repeat).
+ */
+export function reread(q, b) {
+  const module = checkModule(b?.module);
+  if (!q('SELECT 1 AS x FROM modules WHERE name = ?', module).length) refuse(`${module} is not in the module list`, 404);
+  const line = b.line == null ? '' : String(b.line);
+  if (line && !q('SELECT 1 AS x FROM jobs WHERE pr = ? AND module = ?', line, module).length) refuse(`no open job of ${module} on pull request ${line}`, 404, { ended: true });
+  const written = usesPut(q, module, line, b.uses || {}) + ifacePut(q, module, line, b.interface || {});
+  return { module, line, written, ...(written ? {} : { already: 'equal' }) };
+}

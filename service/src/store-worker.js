@@ -7,8 +7,8 @@ import { init } from './store/schema.mjs';
 import { mergeStep } from './store/merge.mjs';
 import * as W from './store/writes.mjs';
 import * as R from './store/reads.mjs';
-import { fill, fillRows } from './store/fill.mjs';
-import { setReserve, writeLease, writePool } from './store/leases.mjs';
+import { fill, fillRows, reread } from './store/fill.mjs';
+import { pushLease, setReserve, writeLease, writePool } from './store/leases.mjs';
 
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -69,9 +69,11 @@ const WRITES = {
   '/report': W.putReport,
   '/report/take': W.takeReport,
   '/write-lease': (q, b) => writeLease(q, b),
+  '/push-lease': (q, b) => pushLease(q, b),
   '/write-pool/reserve': setReserve,
   '/fill/rows': fillRows,
   '/fill': fill,
+  '/rows': reread,
 };
 // Each read route: calculated from the rows, storing nothing.
 const READS = {

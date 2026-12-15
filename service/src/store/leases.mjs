@@ -13,8 +13,8 @@ const roleOf = (x) => (typeof x === 'string' && x.length <= 40 ? x : null);
 /** A write lease: { role }. Granted { go: true }, or { go: false, retryAt, waitMs }. */
 export function writeLease(q, b, now = Date.now()) {
   const who = roleOf(b?.role);
-  q('DELETE FROM write_leases WHERE at <= ?', now - KEEP);
-  const recent = q('SELECT at FROM write_leases WHERE at > ? ORDER BY at', now - KEEP).map((r) => r.at);
+  q('DELETE FROM write_leases WHERE slug IS NULL AND at <= ?', now - KEEP);
+  const recent = q('SELECT at FROM write_leases WHERE slug IS NULL AND at > ? ORDER BY at', now - KEEP).map((r) => r.at);
   const reserve = who === RESERVE_FOR ? 0 : getSetting(q, 'reserve', 0);
   let retryAt = 0;
   const said = {};
@@ -41,7 +41,7 @@ export function setReserve(q, b) {
 
 /** The pool now: each window's cap, used and left; what of the hour is left to roles other than ARCH; the hour's grants by role. */
 export function writePool(q, now = Date.now()) {
-  const rows = q('SELECT at, role FROM write_leases WHERE at > ?', now - KEEP);
+  const rows = q('SELECT at, role FROM write_leases WHERE slug IS NULL AND at > ?', now - KEEP);
   const reserve = getSetting(q, 'reserve', 0);
   const out = { at: now, reserve };
   for (const [name, { cap, windowMs }] of Object.entries(WRITE_CAPS)) {
@@ -51,4 +51,26 @@ export function writePool(q, now = Date.now()) {
   out.by_role = {};
   for (const r of rows) out.by_role[r.role ?? '(none)'] = (out.by_role[r.role ?? '(none)'] || 0) + 1;
   return out;
+}
+
+// The push lease (the owner's decision of 4 Dec 2026, process/decisions/pacer.md; today's service/src/worker.js pushLease):
+// GitHub takes about six pushes a minute to one repository and a push answers with no rate-limit header, so each push asks
+// the product's one object first: six grants in any 63.2 s per repository, race-free; a refusal names when the oldest grant
+// ages out. Held in the write-leases table with the repository's slug.
+export const PUSH_CAP = 6;
+export const PUSH_WINDOW = 63200;
+const SLUG = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+
+/** A push lease: { slug, role }. Granted { go: true, at, granted, cap, windowMs }, or { go: false, retryAt, waitMs, cap, windowMs }. */
+export function pushLease(q, b, now = Date.now()) {
+  const slug = b?.slug;
+  if (typeof slug !== 'string' || !SLUG.test(slug)) refuse('name the repository as owner/name');
+  q('DELETE FROM write_leases WHERE slug IS NOT NULL AND at <= ?', now - PUSH_WINDOW);
+  const recent = q('SELECT at FROM write_leases WHERE slug = ? AND at > ? ORDER BY at', slug, now - PUSH_WINDOW).map((r) => r.at);
+  if (recent.length >= PUSH_CAP) {
+    const retryAt = recent[recent.length - PUSH_CAP] + PUSH_WINDOW;
+    return { go: false, retryAt, waitMs: retryAt - now, cap: PUSH_CAP, windowMs: PUSH_WINDOW };
+  }
+  q('INSERT INTO write_leases (at, role, slug) VALUES (?, ?, ?)', now, roleOf(b.role), slug);
+  return { go: true, at: now, granted: recent.length + 1, cap: PUSH_CAP, windowMs: PUSH_WINDOW };
 }

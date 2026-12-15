@@ -21,7 +21,7 @@ Row forms are `src/store/rows.mjs`'s: a uses row `{ key, n, part, provider, item
 | `/unblock` | `{ pr }` | `{ unblocked }` | no block | §4 |
 | `/declare` | `{ pr, meanings: { item: words }, same: [item] }` | `{ declared }` | cell holds them | §3 Merge (the tool reads them at the merge) |
 | `/nothing` | `{ pr, rows: [notice row] }` | `{ deleted }` | rows gone: `already: 'gone'` | §3 Told, R25. 409 for a whole-module row or one whose check failed. |
-| `/close` | `{ pr }` | `{ closed, module }` | no row | §2 jobs/uses: row and branch rows deleted; each open flaw the job was handed: `handed` +1 (see report QUESTION 2) |
+| `/close` | `{ pr }` | `{ closed, module }` | no row | §2 jobs/uses: row and branch rows deleted; each open flaw the job was handed: `handed` +1 (design/02 l.43: closing unmerged hands it back). A drop's closing of jobs does not. |
 | `/check/take` | `{ session }` | `{ module, rows }` or `{ module: null, none: true, yields_to? }` | holds a module: same module, `already: 'given'` | §3 Told. 409 while the stop stands. Earliest module whose only work is notices, no open job, held by none (frozen ones too); "none" where an earlier module can be given a job now. On none the session's row is deleted. |
 | `/check/result` | `{ session, module, pass, rows }` | `{ changed }` | rows gone / already marked | §3 Told. Pass deletes the rows at their counts; fail marks them `failed`. The session's hold ends. |
 | `/flaw` | `{ module, words }` | `{ id }` | module and words | §2 flaws |
@@ -41,8 +41,10 @@ Row forms are `src/store/rows.mjs`'s: a uses row `{ key, n, part, provider, item
 | `/report` | `{ module, text }` | `{ module }` | equal | §2 conversion reports |
 | `/report/take` | `{ module }` | `{ module, text }` (deleted) | none: `text: null, already: 'taken'` | §2 conversion reports |
 | `/write-lease` | `{ role }` | `{ go: true, hour, minute }` or `{ go: false, retryAt, waitMs }` | — | R38 |
+| `/push-lease` | `{ slug: 'owner/repo', role }` | `{ go: true, at, granted, cap: 6, windowMs: 63200 }` or `{ go: false, retryAt, waitMs, cap, windowMs }` | — | R38 (left as today, §10; the owner's decision of 4 Dec, process/decisions/pacer.md): six in any 63.2 s per repository. A row of the write-leases table with its slug; deleted by the next push lease once older than 63.2 s. Not counted as a content write. |
 | `/write-pool/reserve` | `{ role: 'arch', count }` | `{ reserve }` | equal | R38 |
 | `/fill/rows` | `{ module, line?, uses: { put }, interface: { put } }` | `{ written }` | equal rows write nothing | §6 step 3. Current rows before a job's line. 409 once filled. |
+| `/rows` | `{ module, line?, uses: { put, del: [key] }, interface: { put, del: [{ item, part }] } }` | `{ module, line, written }` | equal rows write nothing: `written: 0, already: 'equal'` | §3 "A version move that changes how the tool reads code": a module's current rows (`line` '') or an open job's branch rows (`line` = its pr) read again, as changes against GET /rows. Changes no commit, count, notice or other row. 404 for a module not in the list or a line that is not its open job's. |
 | `/fill` | `{ commit, modules, merges?, merges_count?, jobs?, requirements?, flaws?, records?, sessions?, round?, purposes?, current?, stop?, scheduled?, slots? }` | `{ filled, modules, merges, full_round?, told? }` | — | §6 step 3; 409 for a store not empty. Sets the rows' commit last. Begins the full round if the purpose entered sends notices. |
 
 ## Reads (GET), calculated from the rows, storing nothing
@@ -66,4 +68,4 @@ Row forms are `src/store/rows.mjs`'s: a uses row `{ key, n, part, provider, item
 | `/uses` | `module, line?, after?` | `{ entries: [{ key, rows }], next }` as the line sees them | §3 Test: related tests from the branch rows |
 | `/records` | `key?`, `versions=on?` | key → data; one `{ key, data, seq }`; or `{ records: key → { data, seq } }` | §2 records |
 | `/reports` | — | `{ modules }` | §2 conversion reports |
-| `/write-pool` | — | `{ hour, minute, reserve, by_role }` | R38 |
+| `/write-pool` | — | `{ hour, minute, reserve, by_role }` (content writes only) | R38 |
