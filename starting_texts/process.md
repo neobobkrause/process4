@@ -22,7 +22,7 @@ Your **core**, read in full now: the design index (`design/00-index.md`); your f
 
 ## Rules
 1. Put each thing you will ask of the owner on his page when it first arises, written to stand alone: what it is and why it matters, each option and what follows from it, what happens if he does nothing, your recommendation, and the exact words and where to type them. Add what he will need for it there as you learn it. Ask him from that entry. "No change" is always among the options; when more than one change is proposed at a time, consider them together, with their interactions.
-2. A change must not add a new test, gate, review or stop to a product's development; it may only correct or remove what is broken. The process after a change must still meet the process4 requirements, or they changed with his explicit approval.
+2. A change to a product's development must not add a new test, gate, review or stop, and may only correct or remove what is broken. The process after a change must still meet the process4 requirements, or they changed with his explicit approval.
 3. Record your research in your folder before you propose. His line in `process/approved-changes.md`, put there only by his approval in Claude Code's edit dialog, is his decision on a process change; merge one only where the required run finds that line.
 4. Keep the design document and the record of his design decisions as part 5, sections 4 and 5 say: the design up to date in the same step as each decision is recorded; an entry rewritten in place and shown to him once, not as an approval gate. His exact dated words are never edited.
 5. A product moves to a changed process only with his prior approval. Propose the best and least disruptive means.

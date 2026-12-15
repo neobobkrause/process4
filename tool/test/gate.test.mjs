@@ -69,7 +69,7 @@ test('gate verdict passes what is not a process change, and a process change onl
   assert.throws(() => gateVerdict(null, { head: H, pr: Number(undefined), paths: [], ...q }), /--pr/);
 });
 
-test('gate verdict reads its own paths: a file moved out of a process root, and a path that is not ASCII, are a process change', () => {
+test('gate verdict reads its own paths: a file moved out of a process root, and a path git would quote, are a process change', () => {
   const root = makeRepo({ 'README.md': 'x', 'tool/lib/x.mjs': 'export const x = 1;\n' });
   const base = git(['rev-parse', 'HEAD'], { cwd: root });
   mkdirSync(join(root, 'process'));
@@ -80,7 +80,9 @@ test('gate verdict reads its own paths: a file moved out of a process root, and 
   assert.throws(() => gateVerdict(root, { base, head: moved, pr: 7, approvals: '', ...q }), /holds no line for pull request 7/);
   const accented = commit(root, { 'design/ü.md': 'x' });
   assert.throws(() => gateVerdict(root, { base: moved, head: accented, pr: 7, approvals: '', ...q }), /holds no line for pull request 7/);
-  assert.equal(gateVerdict(root, { base: accented, head: commit(root, { 'process/research/ü.md': 'x' }), pr: 7, approvals: '', ...q }), 0);
+  const quoted = commit(root, { '.github/workflows/a"b.yml': 'x' });
+  assert.throws(() => gateVerdict(root, { base: accented, head: quoted, pr: 7, approvals: '', ...q }), /holds no line for pull request 7/);
+  assert.equal(gateVerdict(root, { base: quoted, head: commit(root, { 'process/research/ü.md': 'x' }), pr: 7, approvals: '', ...q }), 0);
 });
 
 test('gate verdict with the audit: the note must be the approved blob at the head, and the record for the head with no open departure', () => {

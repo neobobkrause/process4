@@ -15,10 +15,11 @@ const PROCESS_FILE = /^(tool|service|shims|\.github\/workflows|design|build|star
 export const isProcessChange = (paths) => (paths || []).some((p) => PROCESS_FILE.test(p));
 
 // The paths the pull request changes, from where its head left the base: with no rename detection, so a file moved out of a
-// process root counts under its old name too, and unquoted, so a path that is not ASCII is read as it is.
+// process root counts under its old name too, and NUL-separated, so no path is quoted.
 function gatePaths(root, base, head) {
-  const out = git(['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', `${base}...${head}`], { cwd: root });
-  return out ? out.split('\n') : [];
+  const paths = git(['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', '-z', `${base}...${head}`], { cwd: root }).split('\0');
+  if (paths[paths.length - 1] === '') paths.pop();
+  return paths;
 }
 
 // One line of the file, exactly: six fields separated by ` | `, nothing else on the line. With `audit: yes` the version is
