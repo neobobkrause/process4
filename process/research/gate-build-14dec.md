@@ -135,3 +135,25 @@ gate is a gate on changes to Process4, chosen by him. 4: nothing is measured. 5:
 malformed line refuses. 6: one small file read and one comment read in a run that already reads a comment. 7: no fix
 is added on a session's say; the points settled above are shown to him. 8: the audit of this build re-checks each
 earlier departure.
+
+## 6. The build and its two audits (14 and 15 December 2026)
+
+Built by one worker from section 5, audited twice by independent workers, the second given the first's departures
+(rule 8). Merged as pull request 869 on his "Decision: merge 869"; the file, created by the edit he allowed in the
+dialog, as pull request 870. The gate judges every later process change.
+
+- *First audit (of 4eaadff).* A hole: the changed paths were listed with git's rename detection and path quoting, so a
+  file moved out of a process root, or one with a non-ASCII name, passed with no line. Starting text rule 2
+  contradicted the gate. The fold of 06d had dropped "says so rule by rule" and had joined "may only correct or remove
+  what is broken" to his rule 3. Three small code repeats; one misplaced sentence in build text 1. All corrected.
+- *Second audit (of 6d2295e).* The hole was still open for a name holding a quote, a backslash, a tab or a newline
+  (closed: the list is taken NUL-separated, `gatePaths`). The stopped-state bullet had lost "his alone to set and
+  lift", stated nowhere else (restored). Two texts gave "may only correct or remove what is broken" different reach
+  (made the same). Two wordings. All corrected; no third audit was run on these five.
+- *Settled by the worker where section 5 was silent:* an audit record names the commit that was audited (taken from
+  its input file), so a later push makes it stale; the audit worker writes its own record with `p4 audit record`;
+  `gate verdict` prints its result and writes no step summary.
+- *Left alone, told to him:* `changedPaths` in `tool/lib/selftest.mjs` lists paths the old way, so the self-test
+  record's choice of suites has the same weakness; it needs a deliberate trick, and by rule 6 gets no change.
+- *Not seen:* the gate step's own line in GitHub's log for pull request 870 (the tool reads only pass or fail).
+
