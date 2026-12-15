@@ -34,9 +34,9 @@ const NPM_CI = ['npm', ['ci', '--no-audit', '--no-fund']];
 // (tool/test/pace.test.mjs reads each role's: arch, check-session, coordinator, job, lane, process, root, walking-session,
 // watcher); and the workflow.
 // The notice proof's closure, read from its imports: tool/lib/notice/; the files it reaches outside it (the reading of a merge,
-// mergeread.mjs, with usesfile.mjs, config.mjs and util.mjs, and pace.mjs, which util.mjs imports; the store's row form,
-// matcher and preflight answer, service/src/store/rows.mjs, told.mjs and uses.mjs, and schema.mjs, which uses.mjs imports);
-// the proof's own test, replay, lookup over rows (told-lookup.mjs), uses files (usesfiles.mjs) and fixtures; the tool's
+// mergeread.mjs, with usesfile.mjs, config.mjs and util.mjs, and pace.mjs, which util.mjs imports); the store, whose own
+// merge step the proof runs on workerd (all of service/src/, started by service/test/store-local.mjs, with the service's
+// package files, which pin workerd); the proof's own test, replay, uses data (usesfiles.mjs) and fixtures; the tool's
 // package files (the pinned type reader); and the workflow.
 export const SUITES = {
   'tool-fast': {
@@ -44,7 +44,7 @@ export const SUITES = {
     dir: 'tool', steps: [NPM_CI, ['npm', ['ci', '--no-audit', '--no-fund', '--prefix', '../service']], ['npm', ['run', 'test:fast']]],
   },
   'notice-proof': {
-    when: /^(tool\/lib\/notice\/|tool\/lib\/usesfile\.mjs$|tool\/lib\/mergeread\.mjs$|service\/src\/store\/(rows|told|uses|schema)\.mjs$|tool\/lib\/config\.mjs$|tool\/lib\/util\.mjs$|tool\/lib\/pace\.mjs$|tool\/package(-lock)?\.json$|tool\/test\/notice-proof\.test\.mjs$|tool\/test\/notice-replay\.mjs$|tool\/test\/told-lookup\.mjs$|tool\/test\/usesfiles\.mjs$|tool\/test\/fixtures\/notice-proof\/|\.github\/workflows\/tool-tests\.yml$)/,
+    when: /^(tool\/lib\/notice\/|tool\/lib\/usesfile\.mjs$|tool\/lib\/mergeread\.mjs$|service\/src\/|service\/test\/store-local\.mjs$|service\/package(-lock)?\.json$|tool\/lib\/config\.mjs$|tool\/lib\/util\.mjs$|tool\/lib\/pace\.mjs$|tool\/package(-lock)?\.json$|tool\/test\/notice-proof\.test\.mjs$|tool\/test\/notice-replay\.mjs$|tool\/test\/usesfiles\.mjs$|tool\/test\/fixtures\/notice-proof\/|\.github\/workflows\/tool-tests\.yml$)/,
     dir: 'tool', steps: [['node', ['--test', 'test/notice-proof.test.mjs']]],
   },
   service: {

@@ -1,11 +1,11 @@
 // A small product on real git repositories, a GitHub held in memory that merges for real (git, into the bare origin), and
-// the new store on workerd through Miniflare (service/lib/store-local.mjs), reached by the tool's own client
+// the new store on workerd through Miniflare (service/test/store-local.mjs), reached by the tool's own client
 // (tool/lib/store.mjs, its one-call child) exactly as a session reaches it. Shared by the build-merge, build-tranche and
 // build-fill tests; it holds no test of its own.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startStore } from '../../service/lib/store-local.mjs';
+import { startStore } from '../../service/test/store-local.mjs';
 import { readAll } from '../lib/mergeread.mjs';
 import { store } from '../lib/store.mjs';
 import { git } from '../lib/util.mjs';

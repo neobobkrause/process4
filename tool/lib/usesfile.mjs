@@ -28,11 +28,10 @@
 // what a place with no `mayRefer` reads as. A place naming no module but by "^" or "*" is not stored and tells no one
 // (service/src/store/rows.mjs; requirement 23). A place
 // in a test that no test case reaches gives `in` in place of `test`. Its `copies` (a copy in a JSON file) are hand-written
-// in their authored home, the module's copies file beside it (process/modules/<module>.copies.json, a list of
-// { provider, item, file, pointer }), and copied in, so the file is a function of the code and that home; a module with no
-// copies file yet keeps the `copies` its uses file holds (build-plan redesign PR 9). Also here: declared uses, imports read
-// from the text for a module with no uses file yet, and the facility list. declaredUses and authoredCopies take a reader of a
-// module's uses data, and read the file only where none is given.
+// in their authored home, the module's copies file (process/modules/<module>.copies.json, a list of
+// { provider, item, file, pointer }), and copied in, so the data is a function of the code and that home. No uses file in the
+// product is read for a module's copies or its declared uses (requirement 36: the store holds the uses records, GitHub none).
+// Also here: declared uses, imports read from the text where no reading of the module is given, and the facility list.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readAt } from './config.mjs';
@@ -85,17 +84,14 @@ export const isCopiesPath = (cfg, rel) => rel.startsWith(modulesDir(cfg)) && rel
 
 /**
  * A module's hand-written copies in JSON files, from their authored home (read from the folder, or with ref from that
- * commit): its copies file, a JSON list of { provider, item, file, pointer }; where it has none, or none that reads as a
- * list, the `copies` its uses data holds, as written, so nothing is lost before a copies file is made. `read` gives that
- * uses data; by default the module's uses file, read where the copies file is.
+ * commit): its copies file, a JSON list of { provider, item, file, pointer }; none where it has no copies file, or none that
+ * reads as a list.
  */
-export function authoredCopies(root, module, { cfg, ref, read = null } = {}) {
-  const c = cfg ?? configOf(root, ref);
-  const text = readAt(root, copiesPath(c, module), ref);
+export function authoredCopies(root, module, { cfg, ref } = {}) {
+  const text = readAt(root, copiesPath(cfg ?? configOf(root, ref), module), ref);
   let list = null;
   if (text !== null) { try { list = JSON.parse(text); } catch { list = null; } }
-  if (Array.isArray(list)) return handCopies({ copies: list });
-  return handCopies(read ? read(module) : readUses(root, module, { cfg: c, ref }));
+  return Array.isArray(list) ? handCopies({ copies: list }) : [];
 }
 
 // ---- imports, for a module with no uses file yet ----
@@ -207,15 +203,15 @@ export function importedModules(tree, mod, { only = null } = {}) {
 }
 
 /**
- * A module's declared uses (design part 2, section 6): the providers its uses file names, with its order faults and
- * places outside the standard; for a module with no uses file yet, the modules its files import (design part 2,
- * sections 7 and 8). `from` says which. `read` gives a module's uses data; by default its uses file in the tree's folder.
+ * A module's declared uses (design part 2, section 6): the providers its uses data names, with its order faults and
+ * places outside the standard, where `read` gives that data (the module's own reading of its code, as `p4 check` makes
+ * it); else the modules its files import (design part 2, sections 7 and 8). `from` says which. No uses file is read.
  */
 export function declaredUses(tree, mod, { read = null } = {}) {
-  const data = read ? read(mod.id) : readUses(tree.root, mod.id, { cfg: tree.cfg });
+  const data = read ? read(mod.id) : null;
   if (data) {
     return {
-      from: 'uses file', file: usesPath(tree.cfg, mod.id), data,
+      from: 'uses data', file: usesPath(tree.cfg, mod.id), data,
       providers: [...new Set([...(data.providers ?? []), ...(data.orderFaults ?? []).map((o) => o.provider)])].filter((p) => p !== mod.id),
     };
   }

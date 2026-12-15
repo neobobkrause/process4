@@ -42,7 +42,7 @@ test('audit 67, 68 (no silent skip): the tool\'s fast suite installs the service
   const install = steps.findIndex((s) => /^npm ci .*--prefix \.\.\/service$/.test(s));
   assert.ok(install >= 0, steps.join('; '));
   assert.ok(install < steps.indexOf('npm run test:fast'), 'installed before the tests run');
-  for (const p of ['service/package.json', 'service/package-lock.json']) assert.deepEqual(suitesFor([p]), ['tool-fast', 'service'], p);
+  for (const p of ['service/package.json', 'service/package-lock.json']) assert.deepEqual(suitesFor([p]), ['tool-fast', 'notice-proof', 'service'], p);
 });
 
 test('changedPaths reads the change from where the head left the base, so later base commits do not count', () => {
@@ -155,17 +155,18 @@ test('self-test needs a clean checkout at the head, and where no suite is needed
 
 test('suitesFor: the check session\'s starting text, filled by the tool, needs the fast suite; the store the tool\'s tests run needs it too', () => {
   assert.deepEqual(suitesFor(['starting_texts/check-session.md']), ['tool-fast']);
-  assert.deepEqual(suitesFor(['service/src/store/merge.mjs']), ['tool-fast', 'service']);
+  assert.deepEqual(suitesFor(['service/src/store/merge.mjs']), ['tool-fast', 'notice-proof', 'service']);
   assert.deepEqual(suitesFor(['service/src/store/told.mjs']), ['tool-fast', 'notice-proof', 'service']);
   assert.deepEqual(suitesFor(['tool/lib/mergeread.mjs']), ['tool-fast', 'notice-proof']);
 });
 
-test('audit round 2 (the notice proof is asked for by every change to code it runs): the store\'s uses.mjs and schema.mjs, which the proof\'s replay runs, and its lookup over rows (told-lookup.mjs), need the notice proof', () => {
-  for (const p of ['service/src/store/uses.mjs', 'service/src/store/schema.mjs', 'service/src/store/rows.mjs', 'service/src/store/told.mjs']) {
+test('audit rounds 2 and 3 (the notice proof is asked for by every change to code it runs): the proof runs the store\'s own merge step on workerd, so every file of the store, the helper that starts it and the service\'s package files need the notice proof', () => {
+  for (const p of ['service/src/store/uses.mjs', 'service/src/store/schema.mjs', 'service/src/store/rows.mjs', 'service/src/store/told.mjs', 'service/src/store/merge.mjs', 'service/src/store/writes.mjs', 'service/src/store-worker.js']) {
     assert.deepEqual(suitesFor([p]), ['tool-fast', 'notice-proof', 'service'], p);
   }
-  assert.deepEqual(suitesFor(['tool/test/told-lookup.mjs']), ['tool-fast', 'notice-proof']);
-  assert.deepEqual(suitesFor(['service/src/store/writes.mjs']), ['tool-fast', 'service'], 'a store file the proof does not run');
+  assert.deepEqual(suitesFor(['service/test/store-local.mjs']), ['tool-fast', 'notice-proof', 'service']);
+  assert.deepEqual(suitesFor(['service/package-lock.json']), ['tool-fast', 'notice-proof', 'service']);
+  assert.deepEqual(suitesFor(['tool/test/told-lookup.mjs']), ['tool-fast'], 'the lookup over rows written for the unit tests: the proof no longer loads it');
 });
 
 // Every file a set of entry files loads through relative imports (static, re-exports, and dynamic imports of a literal), as
@@ -194,7 +195,7 @@ test('audit round 3 N25, N26, N32: every suite is asked for by every file it loa
   assert.deepEqual(suitesFor(['tool/lib/pace.mjs']), ['tool-fast', 'notice-proof']);
   const fast = readdirSync(join(ROOT, 'tool/test')).filter((f) => f.endsWith('.test.mjs') && f !== 'notice-proof.test.mjs').map((f) => `tool/test/${f}`);
   for (const p of loads([...fast, 'tool/p4.mjs'])) assert.ok(suitesFor([p]).includes('tool-fast'), p);
-  for (const p of ['service/test/store-local.mjs', 'service/test/small-product.mjs']) assert.deepEqual(suitesFor([p]), ['tool-fast', 'service'], p);
+  assert.deepEqual(suitesFor(['service/test/small-product.mjs']), ['tool-fast', 'service']);
   for (const t of ['arch', 'check-session', 'coordinator', 'job', 'lane', 'process', 'root', 'walking-session', 'watcher']) assert.deepEqual(suitesFor([`starting_texts/${t}.md`]), ['tool-fast'], t);
   assert.ok(!existsSync(join(ROOT, 'service/lib/store-local.mjs')), 'the test-only helper lives with the tests');
 });

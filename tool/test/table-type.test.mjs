@@ -9,7 +9,6 @@ import { changedItems } from '../lib/notice/notice.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { caseProduct, read } from './refs-helpers.mjs';
 import { config, write } from './helpers.mjs';
-import { withUsesFiles } from './usesfiles.mjs';
 
 const WORDS = ['apple', 'pear', 'plum', 'fig', 'lime', 'kiwi', 'date', 'peach', 'grape'];
 const quoted = (ws) => ws.map((w) => `'${w}'`).join(', ');
@@ -84,7 +83,7 @@ test('R23: one value, a pair of different things, a record of mixed members, boo
 });
 
 const entry = (name) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`] });
-const product = (words, open) => withUsesFiles({
+const product = (words, open) => ({
   'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } }),
   'process/modules/order.txt': 'words\nu\n',
   'process/modules/words.json': entry('words'),

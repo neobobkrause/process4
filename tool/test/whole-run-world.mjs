@@ -1,6 +1,6 @@
 // The world of the whole run (tool/test/whole-run.test.mjs): one small product on real git repositories (a bare origin and
 // one checkout for each session, as each session has its own), a GitHub held in memory that merges for real into the
-// origin, and the new store on workerd through Miniflare (service/lib/store-local.mjs), persisted to a folder so that its
+// origin, and the new store on workerd through Miniflare (service/test/store-local.mjs), persisted to a folder so that its
 // tables can be read with SQL as they stand. Every command is run through the tool's own dispatch (tool/p4.mjs `main`,
 // the table and context a session's `node tool/p4.mjs <command>` uses), with the role that would run it (`--as`), its
 // checkout, this GitHub and the store's transport. It holds no test of its own.
@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { startStore } from '../../service/lib/store-local.mjs';
+import { startStore } from '../../service/test/store-local.mjs';
 import { main } from '../p4.mjs';
 import { store } from '../lib/store.mjs';
 import { Fail, git } from '../lib/util.mjs';

@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { commands, merge, recordMerges } from '../lib/build/merge.mjs';
 import { endModuleFirst } from '../lib/build/records.mjs';
 import { git } from '../lib/util.mjs';
-import { DATES, NARROWED, REQS, branchWith, mergeOnOrigin, openPR, stopStore, world, openJob } from './build-merge-world.test.mjs';
+import { DATES, NARROWED, ORDERS, REPORT, REQS, branchWith, mergeOnOrigin, openPR, stopStore, world, openJob } from './build-merge-world.test.mjs';
 
 after(stopStore);
 
@@ -227,6 +227,45 @@ test('audit round 2 ("nothing is lost silently"): merge --meaning fails before m
   assert.deepEqual(w.st.get('/module', { name: 'report' }).notices, []);
 });
 
+
+test('E43, round 1 ruling 94 ("ARCH names a meaning on its own change at merge --meaning, which has no job row to hold it"): --meaning on a job\'s pull request is refused before anything is merged; the job declares its own', async () => {
+  const w = await world();
+  branchWith(w.root, 'job/dates.2', { 'src/dates/index.mjs': DATES().replace('${d.year}-${d.month}-${d.day}', '${d.day}-${d.month}-${d.year}') });
+  const pr = openPR(w, { head: 'job/dates.2' });
+  openJob(w, { pr: pr.number, module: 'dates', kind: 'ordinary' });
+  assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), new RegExp(`pull request ${pr.number} not merged: it is the job of dates, which declares its own changes of meaning \\(push --meaning`));
+  assert.equal(w.gh.s.calls.filter((c) => c[0] === 'merge').length, 0, 'nothing is merged');
+});
+
+test('E43, design section 3 ("a meaning ... ARCH names is a change of that item"): a meaning ARCH names for an item of a second module the merge changes is that module\'s change, told to its users', async () => {
+  // report uses orders' orderYear as well as dates'
+  const w = await world({ files: { 'src/report/index.mjs': `${REPORT}import { orderYear } from '../orders/index.mjs';\n/** @param {string} t @returns {number} */\nexport const year = (t) => orderYear(t);\n` } });
+  // ARCH's own pull request changes the code of dates and of orders, no means of either
+  branchWith(w.root, 'arch/two', { 'src/dates/index.mjs': DATES().replace('${d.year}-${d.month}-${d.day}', '${d.day}-${d.month}-${d.year}'), 'src/orders/index.mjs': ORDERS.replace('return parseDay(t).year;', 'return parseDay(t).year + 0;') });
+  const pr = openPR(w, { head: 'arch/two' });
+  assert.equal(commands.merge(w.ctx, { _: [String(pr.number), 'the year of the order; the year of its delivery'], meaning: 'orderYear' }), 0);
+  const notices = w.st.get('/module', { name: 'report' }).notices.map((n) => [n.provider, n.item, n.part, n.what]);
+  assert.deepEqual(notices, [['orders', 'orderYear', '', 'meaning changed: the year of the order; the year of its delivery']]);
+});
+
+test('E43 ("silently lost"): where GitHub merged but the recording failed, merge --meaning says the meaning goes only with its own recording; where another command recorded the merge first, it says plainly the meaning was not carried and to whom it was not told', async () => {
+  const w = await world();
+  branchWith(w.root, 'arch/day-first', { 'src/dates/index.mjs': DATES().replace('${d.year}-${d.month}-${d.day}', '${d.day}-${d.month}-${d.year}') });
+  const pr = openPR(w, { head: 'arch/day-first' });
+  // GitHub merges; the store then refuses every call (its key no longer holds), so the recording fails
+  const mergePR = w.gh.mergePR;
+  const key = process.env.P4_STATE_KEY;
+  w.gh.mergePR = (...a) => { const r = mergePR(...a); process.env.P4_STATE_KEY = 'not-a-key'; return r; };
+  try {
+    assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), new RegExp(`pull request ${pr.number} is merged \\([0-9a-f]{10}\\), but its merge is not recorded: .*The meaning named \\(formatDay\\) goes only with this command's recording: run it again with the same --meaning; where another command records the merge first, it is not carried`));
+  } finally { process.env.P4_STATE_KEY = key; w.gh.mergePR = mergePR; }
+  assert.ok(w.gh.getPR(w.ctx.slug, pr.number).merged_at);
+  // another command records the merge first, without the meaning
+  recordMerges(w.ctx, w.st, { branch: 'tranche' });
+  assert.deepEqual(w.st.get('/module', { name: 'report' }).notices, []);
+  // named again now: the meaning was not carried, and report, which uses formatDay, was not told of it
+  assert.throws(() => commands.merge(w.ctx, { _: [String(pr.number), 'year first; day first'], meaning: 'formatDay' }), new RegExp(`pull request ${pr.number}'s merge is recorded already \\([0-9a-f]{10}\\), without the meaning named: it was not carried, and is told to no one now \\(formatDay of dates: not told: report\\)`));
+});
 
 test('audit round 2 ("nothing is lost silently"): merge --meaning fails before merging on the tranche\'s pull request into main (recorded alone) and on a pull request into another base (not recorded)', async () => {
   const w = await world();

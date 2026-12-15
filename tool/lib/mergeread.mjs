@@ -48,11 +48,10 @@ export const readersFor = (n) => Math.max(1, Math.min(4, Math.floor(n / 8), avai
 /**
  * A module's uses as the reader reads them from the code (notice/refs.mjs readReferences, without the `written` stamp and
  * `takesIn`, which the store does not keep): the lists the rows are made of. No uses file in the product is read (requirement
- * 36: the store holds the uses records, GitHub none): the reader is given one that reads nothing.
+ * 36: the store holds the uses records, GitHub none).
  */
-const NO_USES_FILE = () => null;
 export function usesOf(tree, moduleId) {
-  const r = readReferences(tree, moduleId, { read: NO_USES_FILE });
+  const r = readReferences(tree, moduleId);
   return {
     module: r.module,
     uses: r.uses,

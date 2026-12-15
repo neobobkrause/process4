@@ -1,13 +1,19 @@
-// The recorded changes of the notice's proof, replayed (build text 1, section 6) as the store's merge step works them out
-// (the design of 14 December 2026, section 3): for each of the 150 changes, the changed parts read from the code before and
-// after (mergeread.mjs, requirement 24), then who is told from those parts, made JSON and read back, against every module's
-// uses rows alone (service/src/store/told.mjs, requirement 23), no code at hand; and whose check refuses after it. Compared with
-// the answers recorded in fixtures/notice-proof/expected.json. An answer changes only on purpose, with the reason written in
-// that file (the proof's rule 54); `needs`, recorded with the proof, is its ground truth and never changes.
+// The recorded changes of the notice's proof, replayed (build text 1, section 6) through the store's own merge step on
+// workerd (notice-replay.mjs says exactly what it replays and which of the step's filters it does and does not apply): for
+// each of the 150 changes, the changed parts read from the code before and after (mergeread.mjs, requirement 24), then who is
+// told by the store's merge step (service/src/store/merge.mjs, told.mjs over uses.mjs's SQL lookup, requirement 23), read
+// back from its notice rows, no code at hand; and whose check refuses after it. Compared with the answers recorded in
+// fixtures/notice-proof/expected.json. An answer changes only on purpose, with the reason written in that file (the proof's
+// rule 54); `needs`, recorded with the proof, is its ground truth and never changes.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
+import { startStore } from '../../service/test/store-local.mjs';
 import { SERIES, answer, listChanges, readChange } from './notice-replay.mjs';
+
+let store;
+before(async () => { store = await startStore(); });
+after(() => store.stop());
 
 const recorded = JSON.parse(readFileSync(new URL('./fixtures/notice-proof/expected.json', import.meta.url), 'utf8'));
 const expected = recorded.changes;
@@ -35,32 +41,30 @@ test('every recorded change has an expected answer, and every expected answer a 
 // compared part by part cannot tell apart: a warning.
 const extra = {};
 const missed = [];
-let ms = 0;
+const sorted = (told) => Object.fromEntries(Object.entries(told).map(([u, why]) => [u, [...why].sort()]));
 
 for (const series of SERIES) {
-  test(`23 and 24: the recorded changes of ${series} are told from the changed parts and the uses rows as recorded`, () => {
+  test(`23 and 24: the recorded changes of ${series} are told by the store's merge step, from the changed parts and the uses rows, as recorded`, async () => {
     const wrong = [];
     for (const id of listChanges(series)) {
       const change = readChange(series, id);
       const e = expected[id];
-      const a = answer(change);
-      ms += a.ms;
+      const a = await answer(store, change);
       if (a.records) {
         const means = a.means;
         for (const x of means) if (!a.records.includes(x)) missed.push(`${series}/${id}: ${x}`);
         const more = a.records.filter((x) => !means.includes(x));
         if (more.length) extra[`${series}/${id}`] = more.length;
       }
-      const got = { told: a.told, refuses: a.refuses };
-      const want = { told: e.told, refuses: e.refuses };
+      const got = { told: sorted(a.told), refuses: a.refuses };
+      const want = { told: sorted(e.told), refuses: e.refuses };
       try { assert.deepEqual(got, want); } catch { wrong.push(`${id}: got ${JSON.stringify(got)}, recorded ${JSON.stringify(want)}`); }
     }
     assert.deepEqual(wrong, []);
   });
 }
 
-test('23 (audit 23): the preflight\'s comparison, the store\'s own, misses no changed item; it finds more only where the rows differ as written and nothing tells', (t) => {
-  t.diagnostic(`who is told, from the changed parts and the rows: ${(ms / 150).toFixed(2)} ms on average over 150 changes`);
+test('23 (audit 23): the preflight\'s comparison, the store\'s own, misses no changed item; it finds more only where the rows differ as written and nothing tells', () => {
   assert.deepEqual(missed, []);
   assert.deepEqual(extra, {
     'planned/P07-accept-optional': 3,

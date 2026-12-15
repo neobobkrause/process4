@@ -165,6 +165,63 @@ export function ifaceDiff(q, module, line) {
 }
 
 const parsed = (data) => { try { return unpacked(JSON.parse(data)); } catch { return null; } };
+
+/** The items whose change can be member by member, each member a row of its own (rows.mjs ifaceRows). */
+const MEMBERED = new Set(['kind', 'handle kind', 'class']);
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+const OBJ_KEYS = (o) => Object.keys(o).filter((k) => k !== 'props').sort();
+
+/**
+ * Whether written form `now` is `was` with members dropped from the objects it takes, at any depth of its parameters,
+ * lists, unions and objects, and nothing else (a member's own form the same or itself only dropping members; a function
+ * form the same): every value it took it still takes. `drop` is set where a member was dropped.
+ */
+function dropsOnly(was, now, drop) {
+  if (same(was, now)) return true;
+  if (Array.isArray(was) || Array.isArray(now)) return Array.isArray(was) && Array.isArray(now) && was.length === now.length && was.every((x, i) => dropsOnly(x, now[i], drop));
+  if (!isObj(was) || !isObj(now) || was.k !== now.k || was.k === 'fn') return false;
+  if (was.k === 'obj') {
+    if (!isObj(was.props) || !isObj(now.props) || !same(OBJ_KEYS(was), OBJ_KEYS(now)) || OBJ_KEYS(was).some((k) => !same(was[k], now[k]))) return false;
+    for (const [x, q] of Object.entries(now.props)) {
+      const p = was.props[x];
+      if (!isObj(p) || !isObj(q) || !!p.opt !== !!q.opt || !!p.ro !== !!q.ro || !same(Object.keys(p).filter((k) => k !== 't').sort(), Object.keys(q).filter((k) => k !== 't').sort()) || !dropsOnly(p.t, q.t, drop)) return false;
+    }
+    if (Object.keys(was.props).some((x) => !(x in now.props))) drop.dropped = true;
+    return true;
+  }
+  const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])];
+  return keys.every((k) => (k in was) === (k in now) && dropsOnly(was[k], now[k], drop));
+}
+
+/** Whether written form `now` is `was` with members added to the plain objects it hands back, and nothing else (notice.mjs addsOnly). */
+function addsOnly(was, now) {
+  if (same(was ?? null, now ?? null)) return true;
+  if (!isObj(was) || !isObj(now) || was.k !== now.k) return false;
+  if (was.k === 'obj') {
+    return isObj(was.props) && isObj(now.props) && was.name === now.name && same(was.index ?? null, now.index ?? null) && same(was.calls ?? null, now.calls ?? null)
+      && Object.entries(was.props).every(([x, p]) => { const q = now.props[x]; return !!q && !!p.opt === !!q.opt && !!p.ro === !!q.ro && addsOnly(p.t, q.t); });
+  }
+  if (was.k === 'union') return Array.isArray(was.of) && Array.isArray(now.of) && was.of.length === now.of.length && was.of.every((x, i) => addsOnly(x, now.of[i]));
+  if (was.k === 'arr' || was.k === 'promise') return !!was.ro === !!now.ro && addsOnly(was.of, now.of);
+  return false;
+}
+
+/**
+ * The "asks less" mark of the merge (tool/lib/mergeread.mjs changedParts; design part 2, section 7, point 3: "unless it only
+ * asks less of what it took (... a member dropped)"), as far as an item's interface rows can show it: an item that is not
+ * changed member by member, whose record before (`was`) and on the branch (`now`) differ only in what it accepts, now
+ * that with members dropped, and in what it hands back only by members added (requirement 24: an addition is no change).
+ * Rows compared as written cannot tell everything the merge's comparison of the code can: where they cannot show it, the
+ * item is not marked, and the preflight warns of more than the merge would tell.
+ */
+export function asksLessOf(wasData, nowData) {
+  const was = parsed(wasData); const now = parsed(nowData);
+  if (!isObj(was) || !isObj(now) || was.kind !== now.kind || MEMBERED.has(now.kind)) return false;
+  const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((k) => k !== 'accepts' && k !== 'handsBack');
+  if (keys.some((k) => !same(was[k] ?? null, now[k] ?? null)) || !addsOnly(was.handsBack, now.handsBack)) return false;
+  const drop = { dropped: false };
+  return dropsOnly(was.accepts ?? null, now.accepts ?? null, drop) && drop.dropped;
+}
 /** An item's record with its members left out: a kind's or class's members, or a handle kind's methods, each a row of its own (rows.mjs ifaceRows). */
 const withoutMembers = (rec) => {
   if (!rec || typeof rec !== 'object') return rec;

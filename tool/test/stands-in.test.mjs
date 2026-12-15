@@ -14,7 +14,6 @@ import { meansSideOf, moduleMeans } from '../lib/notice/means.mjs';
 import { loadTree } from '../lib/notice/model.mjs';
 import { makeStandardProgram } from '../lib/notice/ts.mjs';
 import { config, write } from './helpers.mjs';
-import { withUsesFiles } from './usesfiles.mjs';
 
 // The kinds, as a product's comments write them. Named is a kind written by name, Cls and Plain are classes.
 const PRELUDE = `/**
@@ -92,12 +91,12 @@ const entry = (name) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/
 
 /** Each kind's form, as the tool writes what a function accepting it accepts. */
 function formsOf(dir) {
-  write(dir, withUsesFiles({
+  write(dir, {
     'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } }),
     'process/modules/order.txt': 'prov\n',
     'process/modules/prov.json': entry('prov'),
     'src/prov/index.mjs': PRELUDE + KINDS.map((k, i) => `/** @param {${k}} x @returns {void} */\nexport function f${i}(x) { void x; }\n`).join(''),
-  }));
+  });
   const tree = loadTree(dir);
   moduleMeans(tree, 'prov');
   const items = meansSideOf(tree, 'prov').items;

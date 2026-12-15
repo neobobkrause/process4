@@ -11,7 +11,6 @@ import { LINE_MAX, cutLine, describe } from '../notice/notice.mjs';
 import { check } from '../notice/check.mjs';
 import { ANY, readReferences } from '../notice/refs.mjs';
 import { writeOut } from '../mergeread.mjs';
-import { folderReader } from '../usesfile.mjs';
 import { fail, git } from '../util.mjs';
 
 const MODULE = /^[a-z0-9-]+$/;
@@ -94,7 +93,7 @@ export function checkCmd(ctx, moduleId, a = {}) {
   const tree = loadTree(ctx.root);
   if (!tree.byId.has(moduleId)) fail(`no module is named ${moduleId}`);
   readerNote(ctx, tree);
-  const own = readReferences(tree, moduleId, { read: folderReader(tree.root, tree.cfg) });
+  const own = readReferences(tree, moduleId);
   const read = (m) => (m === moduleId ? { providers: own.providers, orderFaults: own.orderFaults } : null);
   const r = check(tree, moduleId, { files, read });
   ctx.log(`Check of ${moduleId}: ${r.refused ? `${r.refusals.length} disagreement(s)` : 'no disagreement found'}`);
@@ -158,7 +157,7 @@ export function usesCmd(ctx, moduleId) {
   const tree = loadTree(ctx.root);
   if (!tree.byId.has(moduleId)) fail(`no module is named ${moduleId}`);
   readerNote(ctx, tree);
-  const r = readReferences(tree, moduleId, { read: folderReader(tree.root, tree.cfg) });
+  const r = readReferences(tree, moduleId);
   ctx.log(printedUses({ ...r, takesIn: moduleMeans(tree, moduleId).takesIn }));
   ctx.log(`read from the code in the checkout; nothing written (push sends the uses rows to the store)`);
   return 0;

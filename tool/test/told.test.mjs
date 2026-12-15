@@ -10,7 +10,7 @@ import { ifaceRows, useRows } from '../../service/src/store/rows.mjs';
 import { reaches, told } from '../../service/src/store/told.mjs';
 import { memoryLookup } from './told-lookup.mjs';
 import { commit, config, makeRepo } from './helpers.mjs';
-import { startStore } from '../../service/lib/store-local.mjs';
+import { startStore } from '../../service/test/store-local.mjs';
 import { settleAll } from './build-records-helpers.mjs';
 
 const entry = (name) => ({ name, files: [`src/${name}/`], tests: [`test/${name}/`], public: [`src/${name}/index.mjs`] });
@@ -243,6 +243,25 @@ test('design part 2 §7 point 3 ("unless it only asks less of what it took (... 
   assert.deepEqual(toldAt(root, c2, c3), ['shop module']);
 });
 
+// money's give takes an object and hands one back
+const GIVE = (takes, gives) => `/** @param {{${takes}}} x @returns {{${gives}}} */\nexport const give = (x) => /** @type {any} */ ({ cents: Number(x.cents) });\n`;
+
+test('N10, design part 2 §7 point 3 ("unless it only asks less of what it took (a kind widened in place, a member dropped)") and requirement 24 ("an addition ... tells no one"): an item that drops a member from what it takes and otherwise only adds to what it hands back asks less; its words say so, and no place naming the module is told', () => {
+  const root = copyProduct({ 'src/money/index.mjs': AMOUNT() + GIVE('cents: number, note: string', 'cents: number') });
+  const c0 = head(root);
+  // give no longer takes note, and hands back a member more: the member added is no change; it only asks less
+  const c1 = commit(root, { 'src/money/index.mjs': AMOUNT() + GIVE('cents: number', 'cents: number, extra: number') });
+  const [give] = readMerge({ repoDir: root, before: c0, after: c1 }).changed[0].items;
+  assert.equal(give.item, 'give');
+  assert.equal(give.asksLess, true);
+  assert.doesNotMatch(give.parts.map((p) => p.text).join('; '), /hands back differently/);
+  assert.deepEqual(toldAt(root, c0, c1), []);
+  // give now hands back cents as a text: that is a change, and asks more than less; the place naming money is told
+  const c2 = commit(root, { 'src/money/index.mjs': AMOUNT() + GIVE('cents: number', 'cents: string, extra: number') });
+  assert.deepEqual(readMerge({ repoDir: root, before: c1, after: c2 }).changed[0].items.map((i) => [i.item, !!i.asksLess]), [['give', false]]);
+  assert.deepEqual(toldAt(root, c1, c2), ['shop module']);
+});
+
 test('design section 3, the store\'s one step, part 2, on workerd: the real merge step tells the place naming a module, the order fault, and the reader of a copy', async () => {
   const root = copyProduct();
   const c0 = head(root);
@@ -359,5 +378,42 @@ test('requirement 24 ("an addition ... tells no one") and the design\'s push ste
     assert.deepEqual(await preflight(MONEY('cents: number, x: number')), { changes: ['Amount .x'], told: ['shop Amount'] });
     // a member removed: a change
     assert.deepEqual(await preflight(MONEY('x: number')), { changes: ['Amount .cents', 'Amount .x'], told: ['shop Amount'] });
+  } finally { await s.stop(); }
+});
+
+test('N9, the design\'s push step ("what a merge of this branch would change and whom it would tell") and part 2 §7 point 3, on workerd: the preflight tells no place of a change that only asks less, and no reader of the module\'s files before the job has pushed', async () => {
+  const root = makeRepo({
+    'process.json': config({ language_reader: { name: 'typescript', version: '5.6.3', source: ['**/*.mjs'] } }),
+    'process/modules/order.txt': 'money\nshop\nshow\nlate\n',
+    ...Object.fromEntries(['money', 'shop', 'show', 'late'].map((m) => [`process/modules/${m}.json`, entry(m)])),
+    'src/money/index.mjs': AMOUNT() + TAKE('cents: number, note: string'),
+    'src/money/table.txt': 'a\n',
+    'src/shop/index.mjs': "import { amount } from '../money/index.mjs';\nimport { later } from '../late/index.mjs';\n/**\n * @typedef {{cents: number}} Price\n */\n/** @param {number} n @returns {Price} */\nexport function price(n) { /** @type {Price} */ const p = amount(n); return p; }\n/** @returns {number} */\nexport const l = () => later();\n",
+    'src/show/index.mjs': "import { readFileSync } from 'node:fs';\n/** @returns {string} */\nexport const table = () => readFileSync(new URL('../money/table.txt', import.meta.url), 'utf8');\n",
+    'src/late/index.mjs': LATER(),
+  });
+  const c0 = head(root);
+  const all = readAll({ repoDir: root, commit: c0, readers: 1 });
+  const mods = ['money', 'shop', 'show', 'late'];
+  const s = await startStore();
+  try {
+    const p = 'n9';
+    for (const m of mods) await s.post(p, '/fill/rows', { module: m, uses: { put: all.rows[m].uses }, interface: { put: all.rows[m].interface } });
+    await s.post(p, '/fill', { commit: c0, modules: mods.map((name, place) => ({ name, place, converted: true })), round: { tranche: 't1', number: 1 }, requirements: [{ module: 'money', number: 'R1' }] });
+    await settleAll(s, p);
+    await s.post(p, '/job/open', { pr: '9', module: 'money', kind: 'ordinary', session: 's9' });
+    const told = async () => [...new Set((await s.get(p, '/preflight', { pr: '9' })).told.map((t) => `${t.module} ${t.item || t.part}`))].sort();
+    // before the job's first push: nothing differs, and no reader of money's files is told
+    assert.deepEqual(await told(), []);
+    // take no longer takes note: it only asks less; shop's place naming money and its order fault are not told; show reads
+    // money's files, which the push changed
+    const h = commit(root, { 'src/money/index.mjs': AMOUNT() + TAKE('cents: number') });
+    const b = readBranch({ repoDir: root, head: h, module: 'money' });
+    await s.post(p, '/push', { pr: '9', uses: { put: b.uses }, interface: { put: b.interface } });
+    const r = await s.get(p, '/preflight', { pr: '9' });
+    assert.deepEqual(r.changes.map((c) => c.item), ['take']);
+    assert.deepEqual(await told(), ['show files']);
+    // the merge's own mark agrees
+    assert.deepEqual(readMerge({ repoDir: root, before: c0, after: h }).changed[0].items.map((i) => [i.item, i.asksLess]), [['take', true]]);
   } finally { await s.stop(); }
 });

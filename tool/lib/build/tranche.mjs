@@ -17,14 +17,6 @@ import { writeVerdict } from './verdict.mjs';
 import { storeFor } from '../store.mjs';
 import { holds, pushPace, rowChanges, tipOf } from './jobcommon.mjs';
 
-/**
- * The reading of the code the store's uses and interface rows are written with (mergeread.mjs readAll, readBranch,
- * readMerge, and the row form of service/src/store/rows.mjs). A version of Process4 that changes how the tool reads code
- * raises it, and its notes say so; ARCH then runs `rows reread` once on the move (design section 3, last paragraph), so the
- * store's rows are never in two forms. The store keeps no cell for it.
- */
-export const READING = 1;
-
 // ---- a tranche opens ----
 
 /**
@@ -179,7 +171,7 @@ export function drop(ctx, a) {
 
 /**
  * rows reread (design section 3, last paragraph): on a version move whose notes say it changes how the tool reads code
- * (READING raised), ARCH runs this once: every module's uses and interface rows read again from the shared code (the
+ * (mergeread.mjs readAll, readBranch, readMerge, and the row form of service/src/store/rows.mjs), ARCH runs this once: every module's uses and interface rows read again from the shared code (the
  * commit the store's rows describe), and each open job's branch rows from its head, with the fill's reading (readAll,
  * readBranch), each module's and line's sent as changes against the rows held (POST /rows). Nothing else changes: not the
  * commit the rows describe, the count, a notice or any other row. A repeat writes nothing (equal rows).
@@ -190,7 +182,7 @@ export function rowsReread(ctx) {
   const at = st.get('/settings').commit || fail('the store\'s rows describe no commit yet: the fill comes first');
   tipOf(ctx, cfg.tranche_branch);
   if (git(['cat-file', '-e', `${at}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) tipOf(ctx, 'main');
-  ctx.log(`reading every module's rows at ${at.slice(0, 10)} (reading ${READING})`);
+  ctx.log(`reading every module's rows at ${at.slice(0, 10)}`);
   const all = readAll({ repoDir: ctx.root, commit: at });
   let written = 0;
   for (const [module, rows] of Object.entries(all.rows)) {
