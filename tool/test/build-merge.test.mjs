@@ -110,6 +110,34 @@ test('26, his answer to point 7 (15 Dec 2026, "7. as recommended": PROCESS\'s re
   assert.equal(w.gh.getPR(w.ctx.slug, jpr.number).merged_at ?? null, null, 'the job\'s pull request is not merged');
 });
 
+test('26, his answer "22. as recommended" (15 Dec 2026: under the stop, also hold any pull request that changes a module\'s files): ARCH\'s own pull request that changes a module\'s code is refused under the stop before GitHub is asked, naming the modules, and merges once the stop is lifted; a version move\'s and a record\'s pull request, which touch no module\'s file, land under the stop', async () => {
+  const w = await world();
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  // ARCH's own change to the product's code (open --title): a file of orders' code and one of report's tests
+  branchWith(w.root, 'work/arch-fix', { 'src/orders/fix.mjs': 'export const f = 1;\n', 'test/report/fix.test.mjs': 'export {};\n' });
+  const apr = openPR(w, { head: 'work/arch-fix' });
+  assert.throws(() => merge(w.ctx, apr.number), new RegExp(`pull request ${apr.number} not merged: the owner's stop stands, and it holds this pull request because it changes module orders, report`));
+  assert.ok(!w.gh.s.calls.some((c) => c[0] === 'merge'), 'GitHub was not asked');
+  // a version move (process.json) and a record of his words (a file no module owns; a requirements file is not a module's
+  // file by the module list) land under the stop and are recorded
+  const cfg = JSON.parse(git(['show', 'origin/tranche:process.json'], { cwd: w.root }));
+  branchWith(w.root, 'work/version-move', { 'process.json': `${JSON.stringify({ ...cfg, version_note: 'moved' }, null, 2)}\n` });
+  const vpr = openPR(w, { head: 'work/version-move' });
+  assert.equal(merge(w.ctx, vpr.number), 0);
+  branchWith(w.root, 'work/record-words', { 'process/records/words.md': 'his words\n', 'process/modules/orders.md': REQS('met', 'met').replace('two', 'two, reworded') });
+  const rpr = openPR(w, { head: 'work/record-words' });
+  assert.equal(merge(w.ctx, rpr.number), 0);
+  const landed = [vpr, rpr].map((p) => w.gh.getPR(w.ctx.slug, p.number).merge_commit_sha);
+  assert.ok(landed.every(Boolean), 'both merged under the stop');
+  assert.deepEqual(happened(w).merges.map((g) => [g.commit, g.kind]), landed.map((m) => [m, 'other']), 'and recorded');
+  // the stop lifted: ARCH's code change merges
+  w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
+  assert.equal(merge(w.ctx, apr.number), 0);
+  const m = w.gh.getPR(w.ctx.slug, apr.number).merge_commit_sha;
+  assert.ok(m, 'merged once the stop is lifted');
+  assert.deepEqual(happened(w).merges.at(-1).commit, m);
+});
+
 test('audit round 4, jobs new 1, design section 4 ("A message about a job that has no row and is not an opening is refused, saying the job has ended"), R19, R26: a job\'s pull request closed and reopened on GitHub is refused before GitHub is asked, with and without the stop; recorded again (POST /job/open, as open --module does) it merges as a job\'s; one found already merged is still recorded', async () => {
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });

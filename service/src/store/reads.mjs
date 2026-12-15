@@ -68,19 +68,21 @@ function providerJobs(q, j) {
   return q(`${JOBS} ORDER BY j.pr`).filter((o) => o.pr !== j.pr && ps.has(o.module) && !isBlocked(o)).map(({ pr, module }) => ({ pr, module }));
 }
 
-const BUILT = new Set(['tranche', 'drop', 'opening']);
+const HELD = new Set(['tranche', 'drop', 'opening', 'code']);
 
 /**
  * What a merge is refused by, from the store (requirements 26, 19, 18): GET /merge-check?pr=[&kind=]. The stop holds
  * everything of the build: a job's merge, the tranche's own pull request into main (`kind=tranche`, its end), a drop's
- * (`kind=drop`) and a tranche's opening (`kind=opening`), the kinds the merge step records them by; a pull request that is
- * none of these (a version move, a record of the owner's words) still lands (his answer to point 7 of 15 December 2026, "7.
- * as recommended": PROCESS's recommendation, that the stop holds everything of the build and a pull request that is not part
- * of the build still lands). `stop`: whether the stop holds this merge.
+ * (`kind=drop`) and a tranche's opening (`kind=opening`), the kinds the merge step records them by; and any other pull
+ * request whose changes touch a module's files (`kind=code`, as the tool reads them; nothing of it is stored). A pull
+ * request that is none of these (a version move, a record of the owner's words) still lands (his answer to point 7 of 15
+ * December 2026, "7. as recommended", and to its follow-up, "22. as recommended": PROCESS's recommendations, that the stop
+ * holds everything of the build and any pull request that changes a module's files, and a pull request that is not part of
+ * the build and changes no module's files still lands). `stop`: whether the stop holds this merge.
  */
 export function mergeCheck(q, { pr, kind }) {
   const j = q(`${JOBS} WHERE j.pr = ?`, String(pr ?? ''))[0];
-  const stop = stopStands(q) && (!!j || BUILT.has(kind));
+  const stop = stopStands(q) && (!!j || HELD.has(kind));
   if (!j) return { pr, job: false, stop, may: !stop };
   const notices = q('SELECT provider, item, part, count, what, failed FROM notices WHERE module = ? ORDER BY provider, item, part', j.module).map((r) => ({ ...r, failed: !!r.failed }));
   const providers = providerJobs(q, j);
