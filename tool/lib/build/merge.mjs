@@ -285,6 +285,11 @@ export function merge(ctx, n, { meanings = [] } = {}) {
   if (told?.done) ctx.log(`pull request ${n}'s merge is recorded already (${told.after.slice(0, 10)}): the meaning named now (${meanings.map((x) => (x.module ? `${x.module}:${x.item}` : x.item)).join(', ')}) is not carried by this run; if an earlier run of this command recorded the merge with the meaning, it was told then`);
   if (!pr.merged_at) {
     if (pr.state === 'closed') fail(`pull request ${n} is closed unmerged; nothing merged`);
+    // a job goes into the tranche's branch only (design section 4; open --module sets that base): a job's pull request with
+    // another base had it changed outside the tool, and its merge would not be recorded; refused before anything, job row or
+    // none, stop or none
+    const jobBranch = moduleOfBranch(pr.head?.ref ?? '');
+    if (jobBranch && pr.base?.ref !== tranche) fail(`pull request ${n} not merged: it is from ${pr.head.ref}, a job's branch of ${jobBranch}, and its base is ${pr.base?.ref}, not the tranche's branch ${tranche}: a job goes into the tranche's branch only, and its base was changed outside the tool; ARCH sets its base back to ${tranche} on GitHub, or closes it`);
     // first, what the shared branch holds that the store has not recorded, so the refusals read a store that is up to date
     if (recorded) recordMerges(ctx, st, { branch: shared, ifHeld: pr.head?.ref === 'main' });
     // the owner's hold on this pull request: a `held-merge` standing note not yet ended (build text 5, section 3), as today
@@ -346,7 +351,7 @@ export function merge(ctx, n, { meanings = [] } = {}) {
     }
     ctx.log(`merged pull request ${n} into ${pr.base.ref}: ${r.sha}`);
     pr.merge_commit_sha = r.sha;
-  } else ctx.log(`pull request ${n} is merged already (${pr.merge_commit_sha ?? 'its merge commit not given'}); its merge is recorded`);
+  } else ctx.log(`pull request ${n} is merged already (${pr.merge_commit_sha ?? 'its merge commit not given'})${recorded ? '; its merge is recorded' : ` into ${pr.base?.ref}, which is not the tranche's branch: the store records no merge of it`}`);
   if (!recorded) return 0;
   const sha = pr.merge_commit_sha || fail(`GitHub gives no merge commit of pull request ${n}`);
   if (intoMain) { recordTrancheMerge(ctx, st, cfg, pr, sha); return 0; }

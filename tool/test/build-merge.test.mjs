@@ -135,6 +135,35 @@ test('audit round 4, jobs new 1, design section 4 ("A message about a job that h
   assert.deepEqual(happened(w).merges.map((g) => [g.pr, g.kind]).at(-1), [String(o.number), 'other']);
 });
 
+test('audit round 5, jobs new 3, E12, R11 ("Nothing is stranded"), R26, design section 4 (a job goes into the tranche\'s branch): a job\'s pull request whose base was changed outside the tool is refused before GitHub is asked, with its job row and without it, the stop standing and not; nothing merges; one merged into another base by hand is never said to be recorded', async () => {
+  const w = await world();
+  branchWith(w.root, 'job/report.2', { 'src/report/extra.mjs': 'export const x = 1;\n' });
+  const pr = openPR(w, { head: 'job/report.2' });
+  openJob(w, { pr: pr.number, module: 'report', kind: 'ordinary' });
+  // its base changed on GitHub, outside the tool
+  w.gh.getPR(w.ctx.slug, pr.number).base.ref = 'main';
+  const BASE = new RegExp(`pull request ${pr.number} not merged: it is from job/report\\.2, a job's branch of report, and its base is main, not the tranche's branch tranche: a job goes into the tranche's branch only, and its base was changed outside the tool; ARCH sets its base back to tranche on GitHub, or closes it`);
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  assert.throws(() => merge(w.ctx, pr.number), BASE);
+  w.st.post('/stop', { stopped: false, words: 'Instruction: go' });
+  assert.throws(() => merge(w.ctx, pr.number), BASE);
+  // its job ended (closed, reopened and retargeted on GitHub)
+  w.st.post('/close', { pr: String(pr.number) });
+  assert.throws(() => merge(w.ctx, pr.number), BASE);
+  w.st.post('/stop', { stopped: true, words: 'Instruction: stop' });
+  assert.throws(() => merge(w.ctx, pr.number), BASE);
+  assert.ok(!w.gh.s.calls.some((c) => c[0] === 'merge'), 'GitHub was not asked');
+  assert.equal(tipOf(w, 'main'), w.c0, 'nothing merged into main');
+  assert.deepEqual(happened(w).merges, [], 'nothing recorded');
+  // merged into main by hand: a second merge says what is true, not that its merge is recorded
+  w.gh.mergePR(w.ctx.slug, pr.number, pr.head.sha, `Merge pull request #${pr.number} from job/report.2`);
+  w.out.length = 0;
+  assert.equal(merge(w.ctx, pr.number), 0);
+  assert.match(w.said(), new RegExp(`pull request ${pr.number} is merged already \\([0-9a-f]{40}\\) into main, which is not the tranche's branch: the store records no merge of it`));
+  assert.doesNotMatch(w.said(), /its merge is recorded/);
+  assert.deepEqual(happened(w).merges, [], 'nothing recorded');
+});
+
 test('24, 25: a told ready job is named for ARCH to message to run p4 test now; a conversion\'s merge tells no one', async () => {
   const w = await world();
   branchWith(w.root, 'job/report.2', { 'src/report/more.mjs': 'export const r = 1;\n' });
