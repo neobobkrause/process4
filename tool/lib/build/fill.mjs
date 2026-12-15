@@ -7,6 +7,8 @@
 // every record of the old store, the waiting-work record among them. Step 2 moved the product to this version, its
 // settings naming the new store. This is step 3:
 //   p4 fill --uses <dir> --records <file> --from <file>
+// A product with no old store (brought up new, requirement 37) is filled with `p4 fill --from <file>` alone: every module's
+// uses and interface rows are read from the code at the tip, nothing is read from GitHub, and no module is converted.
 // `--from` is ARCH's own file: { "round": { "tranche", "number", "scope"?, "walks"? }, "purposes"?: [as plan set takes them],
 // "current"?: <place of the current purpose, or null for the default>, "slots"?: <n>, "stop": { "stopped", "words" },
 // "scheduled"?: { at, words } }.
@@ -160,8 +162,11 @@ const readJson = (file, what) => {
 export function fill(ctx, a) {
   const cfg = needConfig(ctx.root);
   const st = storeFor(ctx);
-  if (typeof a.uses !== 'string' || !a.uses) fail('say --uses <dir>: the uses sets step 1 wrote (p4 state export --uses --out <dir>, with the present tool)');
-  if (typeof a.records !== 'string' || !existsSync(a.records)) fail('say --records <file>: the records step 1 printed (p4 state read > <file>, with the present tool)');
+  // With no old store (a product brought up new, requirement 37), neither --uses nor --records: every module's rows are read
+  // from the code at the tip and the rest from ARCH's file; the old-form loaders are not used.
+  const old = a.uses !== undefined || a.records !== undefined;
+  if (old && (typeof a.uses !== 'string' || !a.uses)) fail('say --uses <dir>: the uses sets step 1 wrote (p4 state export --uses --out <dir>, with the present tool)');
+  if (old && (typeof a.records !== 'string' || !existsSync(a.records))) fail('say --records <file>: the records step 1 printed (p4 state read > <file>, with the present tool)');
   const arch = readJson(a.from, 'from');
   if (!arch.round || typeof arch.round !== 'object') fail('the --from file names the round: { "round": { "tranche", "number" }, ... }');
   if (!arch.stop || typeof arch.stop.stopped !== 'boolean') fail('the --from file names the stop: { "stop": { "stopped": true, "words": "<his words>" }, ... }');
@@ -173,35 +178,36 @@ export function fill(ctx, a) {
   const tip = tipOf(ctx, tranche);
   const list = loadModules(ctx.root, cfg, tip);
   const names = new Set(list.map((m) => m.name));
-  const records = oldRecords(readFileSync(a.records, 'utf8'));
-  const usesSets = oldUses(a.uses);
+  const records = old ? oldRecords(readFileSync(a.records, 'utf8')) : {};
+  const usesSets = old ? oldUses(a.uses) : null;
 
   // flaws, numbered as the empty store numbers them in the order sent (its first row is 1)
-  const flaws = oldFlaws(records, names).map((f) => ({ ...f, handed: 0, state: 'open' }));
+  const flaws = (old ? oldFlaws(records, names) : []).map((f) => ({ ...f, handed: 0, state: 'open' }));
   const flawIds = new Map();
   flaws.forEach((f, i) => { if (!flawIds.has(f.module)) flawIds.set(f.module, new Map()); flawIds.get(f.module).set(f.words, i + 1); });
 
   // GitHub, this once: the open job pull requests and the open tranche's conversions
-  const prs = ctx.gh.allPRs(ctx.slug, tranche);
+  const prs = old ? ctx.gh.allPRs(ctx.slug, tranche) : [];
   const open = prs.filter((p) => p.state === 'open' && JOB.test(p.head?.ref ?? '') && names.has(p.head.ref.match(JOB)[1]));
-  const jobs = open.map((p) => oldJob(ctx, p, flawIds));
-  const merges = oldConversions(ctx, prs, records.round?.data).filter((g) => names.has(g.module));
+  const jobs = old ? open.map((p) => oldJob(ctx, p, flawIds)) : [];
+  const merges = old ? oldConversions(ctx, prs, records.round?.data).filter((g) => names.has(g.module)) : [];
 
   // converted: a module whose uses set the old store held (a module's set is written at its conversion and taken away by a
   // drop), or whose conversion the open tranche merged
-  const converted = new Set([...Object.keys(usesSets), ...merges.map((g) => g.module)].filter((m) => names.has(m)));
+  const converted = new Set([...Object.keys(usesSets ?? {}), ...merges.map((g) => g.module)].filter((m) => names.has(m)));
   const modules = list.map((m, place) => ({ name: m.name, place, converted: converted.has(m.name) }));
   const round = { tranche: arch.round.tranche ?? null, number: arch.round.number ?? null, scope: arch.round.scope ?? null, walks: arch.round.walks ?? [] };
   const holdsNow = scopeHolds(round.scope, round.tranche);
   const requirements = list.flatMap((m) => notYetMet(readAt(ctx.root, requirementsFile(cfg, m.name), tip)).filter((n) => inScope(holdsNow, m.name, n)).map((number) => ({ module: m.name, number })));
 
   // the rows: each module's uses from step 1, its interface from the code at the tip; then each open job's branch rows
-  ctx.log(`reading every module's interface at ${tip.slice(0, 10)}`);
+  ctx.log(`reading every module's ${old ? 'interface' : 'uses and interface'} at ${tip.slice(0, 10)}`);
   const all = readAll({ repoDir: ctx.root, commit: tip });
   let n = 0;
   try {
     for (const m of list) {
-      const r = st.post('/fill/rows', { module: m.name, uses: { put: useRows(m.name, usesSets[m.name] ?? {}) }, interface: { put: all.rows[m.name]?.interface ?? [] } });
+      const uses = usesSets ? useRows(m.name, usesSets[m.name] ?? {}) : all.rows[m.name]?.uses ?? [];
+      const r = st.post('/fill/rows', { module: m.name, uses: { put: uses }, interface: { put: all.rows[m.name]?.interface ?? [] } });
       n += r.written ?? 0;
     }
     for (const j of jobs) {

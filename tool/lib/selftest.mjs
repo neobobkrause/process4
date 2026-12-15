@@ -30,7 +30,7 @@ const NPM_CI = ['npm', ['ci', '--no-audit', '--no-fund']];
 // the tool's package files (the pinned type reader), and the workflow.
 export const SUITES = {
   'tool-fast': {
-    when: /^(tool\/|shims\/|starting_texts\/(job|walking-session)\.md$|\.github\/workflows\/tool-tests\.yml$)/,
+    when: /^(tool\/|shims\/|starting_texts\/(job|walking-session|check-session)\.md$|\.github\/workflows\/tool-tests\.yml$)/,
     dir: 'tool', steps: [NPM_CI, ['npm', ['run', 'test:fast']]],
   },
   'notice-proof': {

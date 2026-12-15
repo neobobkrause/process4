@@ -44,6 +44,10 @@ export const SHARES = {
   walker: { minute: 1, hour: 9, points: 22, pushes: 0.1625 },
   process: { minute: 5, hour: 28, points: 65, pushes: 0.65 },
   lane: { minute: 1, hour: 9, points: 11, pushes: 0.1625 },
+  // A check session (the store and notice design of 14 December 2026, section 3, "Told") writes nothing to GitHub and reads
+  // nothing through its REST interface: it fetches the shared code with git and reads and writes the product's store only.
+  // It has no share; the others' sums are unchanged.
+  check: { minute: 0, hour: 0, points: 0, pushes: 0 },
 };
 /**
  * While a product's development is stopped no job runs, so the jobs' shares (eight jobs) sit idle. The standing roles of a
@@ -91,7 +95,8 @@ export const sharesFor = (role, stopped = false) => (stopped && STOPPED_SHARES[r
  * nothing while stopped (STOPPED_SHARES), the borrowed hour is the static one, so the larger is the flexed hour and the total
  * is at most 475 in every case: stopped or not, any fleet, or no roster (the static 475).
  */
-const PEAK = { arch: 1, job: 8, coordinator: 1, root: 1, watcher: 1, walker: 4, process: 1, lane: 4 };
+// A check session counts within the slots (eight at most); its shares are none, so it adds nothing to a budget.
+const PEAK = { arch: 1, job: 8, coordinator: 1, root: 1, watcher: 1, walker: 4, process: 1, lane: 4, check: 8 };
 const FLEX_METRICS = ['minute', 'points', 'hour'];
 /** The roles a metric is flexed over: every role, but for the hour every role except a job. */
 const flexRoles = (m) => Object.keys(PEAK).filter((r) => m !== 'hour' || r !== 'job');

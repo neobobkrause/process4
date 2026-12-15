@@ -174,6 +174,9 @@ export function recordTrancheMerge(ctx, st, cfg, pr, mergeSha) {
 
 // ---- merge <pr> ----
 
+const MERGE_RUN_WAIT = 600000;
+const MERGE_RUN_POLL = 30000;
+
 /** The store's refusals of a merge (GET /merge-check): the document's own, said plainly. Null where it may merge. */
 function refusal(st, n) {
   const c = st.get('/merge-check', { pr: n });
@@ -218,6 +221,15 @@ export function merge(ctx, n) {
       catch (e) { if (!(e instanceof Fail)) throw e; refused = e.message; if (/not merged:/.test(e.message)) throw e; }
     };
     ask();
+    // GitHub's refusal that the required run on the head is in progress: waits and asks again, every 30 s up to ten minutes,
+    // saying so (the owner's "Decision: update the build texts for tonight's five fixes", 11 December 2026,
+    // process/decisions/job-commands.md). GitHub's answer to the merge is read; no check run is read.
+    const until = ctx.nowMs() + MERGE_RUN_WAIT;
+    for (let said = false; refused && /status check .* is in progress/i.test(refused) && ctx.nowMs() < until; said = true) {
+      if (!said) ctx.log(`GitHub says the required run on ${pr.head.sha.slice(0, 10)} is in progress: asking again every ${MERGE_RUN_POLL / 1000} s, up to ten minutes`);
+      ctx.wait(Math.min(MERGE_RUN_POLL, until - ctx.nowMs()));
+      ask();
+    }
     // GitHub's "Base branch was modified" where another merge landed in the same moment: asked once more (as today)
     if (refused && /base branch was modified/i.test(refused)) { ctx.log('GitHub says the base branch was modified by another merge: asking once more'); ctx.wait(5000); ask(); }
     if (refused) fail(`GitHub did not merge pull request ${n}: ${refused}`);
