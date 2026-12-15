@@ -8,7 +8,8 @@
    `pull-requests: read`, not as the event that started the run gave them, so the order in which two close events' runs end
    changes nothing; its discipline gate skips a draft so read), in seconds, and runs no product code; it passes a draft, or
    a pass or none for the present head; the tool never reads it back (the design of 14 December, section 5; his answer of
-   15 December, below, to PROCESS's description). Where no module's code or tests changed, and on the tranche's own pull request into main, the tool writes
+   15 December, below, to PROCESS's description, which named the draft flag; reading the head too is PROCESS's part of the
+   same fix). Where no module's code or tests changed, and on the tranche's own pull request into main, the tool writes
    that nothing needs a run (design part 2, sections 6 and 9).
 2. **A job's tests run once, in the job.** The job runs `p4 test` in its own session, as one background command of up to two
    hours, and waits for it within its turn. `p4 test` first reads the module's notice rows, then brings the branch up to the
@@ -44,10 +45,13 @@
    not told, the uses gap goes to PROCESS as a process fault (the owner's decision of 7 December 2026, item 4 of four).
 5. **A pull request that is not a job's** and changes module code or tests is tested the same way by ARCH's session, each
    touched module whole. The store keeps its last run, and nothing else of it: the pull request, the commit, pass, fail or
-   none, written by the command that writes its verdict (`test`; `ready`, `round open --tranche` and `drop` where they write
-   none), read by `test`, for which a run at the same commit is a repeat that runs nothing and rewrites no verdict, and by
-   `ready`, which never writes none over a fail and marks ready only on a pass or none at the head; deleted by the step that
-   records its merge and by `close` (his answer of 15 December, below, to PROCESS's description). A test file the module list gives to another module, unchanged, is not run for the move. A module
+   none, recorded by the command that writes its verdict (`test`; `ready`, `round open --tranche` and `drop` where they write
+   none), from the fill on (before it `test` and `ready` say the fill comes first), never for a job's pull request; replaced
+   by a run at a new commit; read by `test`, for which a run at the same commit is a repeat that runs nothing and rewrites
+   no verdict (after a pass or none it asks GitHub for a run), and by `ready`, which refuses on a fail at the head and marks
+   ready only on a pass or none there; deleted when the pull request merges, whatever its base, also where `merge` finds it
+   merged; kept where it is closed unmerged, so a reopen finds the fail; every one deleted when the tranche ends (its merge
+   into main, a drop) (his answers of 15 December, below, to PROCESS's descriptions). A test file the module list gives to another module, unchanged, is not run for the move. A module
    whose tests take more than two hours is ARCH's to split (design part 2, section 6).
 
 Removed by the update of 24 November 2026: the run on GitHub's machines in two parts, its 45-minute limit, the second run
@@ -101,3 +105,10 @@ described a fix for each (10: the store keeps the last run of a pull request tha
 close; 25: the required run reads the pull request's present draft state from GitHub when it runs) and asked whether to
 build them; his answer: "10. as recommended", "25. as recommended", and "build 1, 10, 17 and 25 as described, and I accept
 the remaining items on the list" (his whole messages in `process/research/store-build-15dec.md`).
+
+15 December 2026, typed in PROCESS #95's session, unmarked: PROCESS asked (his page, C) whether to accept that the kept run
+is forgotten where the pull request is closed and reopened by hand (recommended: accept), or to keep the row at a close and
+delete it when the tranche ends; he asked why, beginning "C: Explain why a failed test run is forgotten by closing and
+reopening." (his whole message in `process/research/store-build-15dec.md`). PROCESS explained, and recommended the lifecycle
+of point 5 (recorded at `test`, replaced at a new commit, deleted at the merge, kept through a close unmerged, deleted when
+the tranche ends); his answer: "C: build as you're now recommending".

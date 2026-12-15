@@ -19,9 +19,9 @@ migrations `v1` and `v2`); his approvals are unchanged. Not proven: Cloudflare's
 old data stays reachable by deploying the old code again, or how long dropping about 9 GB takes. His reference document
 says a deploy changes no stored data; this drop was put to him on the list of stated departures, which he accepted
 (`process/research/store-build-15dec.md`). The old store's R2 bucket, `p4-state-store`, which the move's deploy of `p4-state`
-stops binding, is deleted by PROCESS when the time is right, which PROCESS told him is after civicsmith's move is
-confirmed; where the deletion fails, PROCESS tells him and gives him the steps to delete it himself (his instruction of 15
-December, below, in a line he marked "Instruction:"; PROCESS told him that his approvals name only the deploy of `p4-state`).
+stops binding, is deleted by PROCESS after civicsmith's move is confirmed; where the deletion fails, PROCESS tells him and
+gives him the steps to delete it himself (his marked instruction of 15 December, below, a message that begins
+"Instruction:"; his approvals name only the deploy of `p4-state`, and this instruction is his word for this one act).
 
 **Why.** Two audits found the notification code built on 14 December not to his rules, and he directed: "The audit
 conclusions need to be folded into a new iteration of the design. The updated design must credibly address the
@@ -47,6 +47,9 @@ bucket `p4-state-store` stays, unused, and nothing in the build deletes it; his 
 `process/research/store-build-15dec.md`), first, unmarked: "21. You will find that the Cloudflare token that you have
 includes permission to delete a bucket. Do not silently leave the old bucket stick around. It you try to delete it yourself
 and it fails then tell me, and include instructions on how I can delete it."; then, after PROCESS answered that the bucket
-is deleted after civicsmith's move, on his marked instruction, in a line marked so: "21. Instruction: delete the p4-state-store bucket
-when the time is right". In the same message he accepted the rest of the list: "build 1, 10, 17 and 25 as described, and I
-accept the remaining items on the list".
+is deleted after civicsmith's move, on his marked instruction, a line inside a longer message that began "1. as
+recommended": "21. Instruction: delete the p4-state-store bucket when the time is right". In the same message he accepted
+the rest of the list: "build 1, 10, 17 and 25 as described, and I accept the remaining items on the list". As his rule counts
+a message as an instruction only where it begins with the mark, PROCESS asked him (his page, A) to type it as a message of
+its own; his message, typed in PROCESS #95's session, 15 December 2026, began: "Instruction: PROCESS deletes the Cloudflare
+bucket p4-state-store after civicsmith's move is confirmed."

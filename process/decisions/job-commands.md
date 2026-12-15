@@ -8,18 +8,21 @@
    (design part 4, section 2), where the current branch reads `HEAD` and the default cannot resolve the pull request, so
    these accept `--branch` as `open` does; a told job that finds nothing to change names `--branch <its branch>` or the
    number.
-2. **`ready`** runs nothing: it marks a pull request ready only where the job's last run in the store is a pass at its head, or
-   where nothing needs a run (the subject "A job's tests, the test record and the required check"). On a pull request that
-   is ready already, merged or closed, it says so plainly and marks nothing; `--branch` finds the branch's newest pull request
+2. **`ready`** runs nothing: it marks a pull request ready only where the job's last run in the store is a pass at its head
+   after every notice, or where nothing needs a run (the subject "A job's tests, the test record and the required check"). On
+   a pull request merged or closed it says so plainly and marks nothing; on one ready already it asks GitHub for a run, as
+   after a pass (below, 10 December); `--branch` finds the branch's newest pull request
    in any state where none is open. The tool marks a pull request ready only by the route sessions can reach, and where
    GitHub refuses it ends with GitHub's own words; there is no fallback through `gh pr ready`, which uses GitHub's GraphQL
    interface and is refused to every session (build text 1b, command 4).
-3. **`merge` while the required run is in progress.** Where GitHub refuses as the head's required check is expected or in
+3. **`merge` while the required run is in progress.** Where GitHub refuses as the head's required check's run is in
    progress, `merge` asks GitHub to merge again every 30 seconds, through the pacer as the first ask, and reads no check run;
    it goes on where GitHub merges, stops at once at the first answer that the check is failing, saying so, and stops after
-   ten minutes at most, saying so; the run still has to pass (`tool/lib/build/merge.mjs`; his answer of 15 December, below,
-   to PROCESS's description, replacing a wait that read the pull request's own state, which GitHub gives as held after a
-   failed run too, so that a failed run was waited on for the whole ten minutes).
+   ten minutes at most, saying so; the run still has to pass. Where GitHub answers that the check is expected (no run has
+   started), it is not waited on: `merge` stops at once, saying that `test` or `ready` at the present head comes first
+   (`tool/lib/build/merge.mjs`; his answer of 15 December, below, to PROCESS's description, replacing a wait that read the
+   pull request's own state, which GitHub gives as held after a failed run too, so that a failed run was waited on for the
+   whole ten minutes).
 
 Why: fix C of round 4 added the current-branch default, which a job's detached checkout could not resolve, so a told job
 could not close (researched in `process/research/close-detached-checkout-19nov.md`); a second `ready` after a merge answered
