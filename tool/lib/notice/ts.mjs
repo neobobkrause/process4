@@ -1,7 +1,6 @@
 // The one place the tool asks TypeScript's reader to read plain JavaScript with its structured comments.
 // Ported from the notice's proof (proof: tool/lib/ts.mjs). The reader is loaded only when a command reads code
 // (build text 1, section 2): `ts` is empty until loadReader() is called.
-import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { fileSpecifier } from '../util.mjs';

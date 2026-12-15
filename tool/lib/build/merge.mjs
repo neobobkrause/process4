@@ -89,13 +89,12 @@ function sayAnswer(ctx, st, sha, what, a) {
 }
 
 /**
- * The tranche's report and the round's account (requirements 22, 46), from the store's rows while they are there
- * (GET /happened): the tranche's merges (each with its kind, module, count and round) and its flaws (each with its state and
- * the merge that fixed it). With `round`, that round's merges alone.
+ * The tranche's report (requirements 22, 46), from the store's rows while they are there (GET /happened): the tranche's
+ * merges (each with its kind, module, count and round) and its flaws (each with its state and the merge that fixed it).
  */
-export function printHappened(ctx, st, { round = null, title = 'the tranche' } = {}) {
+export function printHappened(ctx, st, { title = 'the tranche' } = {}) {
   const h = st.get('/happened');
-  const merges = (h.merges ?? []).filter((g) => round == null || g.round === round);
+  const merges = h.merges ?? [];
   ctx.log(`${title}: ${merges.length} merge(s)`);
   for (const g of merges) ctx.log(`  merge ${g.count}, round ${g.round ?? '-'}: ${g.kind}${g.module ? ` ${g.module}` : ''}${g.pr ? ` (pull request ${g.pr})` : ''} ${String(g.commit).slice(0, 10)}`);
   const flaws = h.flaws ?? [];
