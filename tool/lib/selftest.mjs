@@ -90,7 +90,7 @@ function runSuite(suite, root) {
 }
 
 // The pull request's base commit in this checkout, fetched by its branch where the clone does not hold it yet.
-function baseHere(cwd, pr) {
+export function baseHere(cwd, pr) {
   const has = () => git(['cat-file', '-e', `${pr.base.sha}^{commit}`], { cwd, allowFail: true }).code === 0;
   if (!has()) git(['fetch', '--quiet', 'origin', pr.base.ref], { cwd, allowFail: true });
   return has() ? pr.base.sha : fail(`the base commit ${short(pr.base.sha)} of pull request ${pr.number} is not in this checkout; fetch ${pr.base.ref}, then run self-test`);

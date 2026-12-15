@@ -27,6 +27,7 @@ import { AUDIT_MARK, auditRecord, gateVerdict } from './lib/gate.mjs';
 import { walkOpen, walkClose, walkWrite, walkRead, walkText, walkAreas } from './lib/walk.mjs';
 import * as own from './lib/own/pulls.mjs';
 import * as ownRecords from './lib/own/records.mjs';
+import { approve, land } from './lib/own/approve.mjs';
 import { commands as jobCommands } from './lib/build/jobs.mjs';
 import { commands as verdictCommands } from './lib/build/verdict.mjs';
 import { commands as mergeCommands } from './lib/build/merge.mjs';
@@ -125,12 +126,18 @@ export const OWN = {
     try { data = JSON.parse(readFileSync(a.from, 'utf8')); } catch (e) { fail(`${a.from} is not JSON: ${e.message}`); }
     return auditRecord(ctx, pr(a), data);
   },
+  // The hand-work around the owner's one dialog (process/research/finishing-a-change-15dec.md): approve checks the change and
+  // prints his line on a clean branch; --land, after he allowed the edit, merges the line and then the change.
+  approve: (ctx, a) => {
+    if (a.land === undefined) return approve(ctx, pr(a), a);
+    return land(ctx, pr(typeof a.land === 'string' && a._[0] == null ? { _: [a.land] } : a));
+  },
 };
 
 // What each command does, printed by --help (or -h) and nothing else: a help flag never acts. A name both sets hold, with a
 // different act in each, has a line for each.
 const SHARED_HELP = {
-  branch: 'branch <name> [--into <branch>]: makes job/<module>.<n> or work/<what> from the newest commit of the tranche branch (process.json), else of --into or the default branch, and pushes it (paced as push is).',
+  branch: 'branch <name> [--into <branch>]: makes job/<module>.<n> or work/<what> from the newest commit of the tranche branch (process.json), else of --into or the default branch, pushes it (paced as push is) and leaves the checkout on it; refused before anything is made where the working tree is not clean; where the branch exists already it says so and leaves the checkout where it is.',
   'latest-version': "latest-version: prints the newest commit of the process repository's main (what a move to the latest version adopts), and whether it differs from the one process.json pins; reads only.",
   'release prepare': "release prepare <version> --notes <file> [--file <built file>]...: makes an unpublished release at main's newest commit with the notes and files; with --development, a published pre-release with its tag.",
   'release publish': 'release publish <version> --approval "<the owner\'s words>": publishes the prepared release of that version; prints the owner\'s words back, unjudged.',
@@ -205,6 +212,8 @@ export const OWN_HELP = {
   'self-test verdict': 'self-test verdict --base <sha> --head <sha> --record <file>: on GitHub\'s machines only: runs no test; passes where no suite is needed, or where the record is for the head and lists every needed suite as passed.',
   'gate verdict': 'gate verdict --base <sha> --head <sha> --pr <n> --approvals <file> --record <file>: on GitHub\'s machines only, from the base\'s tool: passes a pull request that changes no file of Process4, or one main\'s approved-changes.md approves at its head (with its audit record where the line calls for one); otherwise says why it refuses.',
   'audit record': 'audit record <pr> --from <file>: writes the audit record on the pull request, rewritten in place: the commit audited and every departure found, each open or closed.',
+  approve: 'approve <pr> --full-path <yes|no> --audit <yes|no>: before the owner\'s dialog: checks that the pull request is open and a process change, that its self-test record stands for its head, with --audit yes that its audit record stands for the head with no open departure, and that the working tree is clean (where main\'s process/approved-changes.md approves this head already it says so and stops); then makes work/approve-<pr> from main\'s newest commit (or uses the one an earlier run made, where it holds nothing but main), leaves the checkout on it and prints the line to add as the file\'s last line with the edit tool. It never writes that file.\n'
+    + '  approve <pr> --land: after the owner allowed the edit: checks that the checkout is on work/approve-<pr> and holds, beyond main, exactly one line added at the end of process/approved-changes.md approving this pull request at its present head; then commits that file alone, pushes, opens the line\'s pull request into main, marks it ready, waits for tool-tests and merges it; then starts tool-tests anew on <pr> (so it is judged against main with the line), waits for it to pass, merges <pr> and leaves the checkout on main\'s newest commit. Run again after a failure, it goes on from where it stands.',
 };
 
 /** Whether the repository at `root` is a product (has process.json); Process4's own repository has none. */

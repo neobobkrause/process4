@@ -40,6 +40,14 @@ export function auditRecordOf(comments) {
   return null;
 }
 
+/** Why the audit record does not stand for the head commit (none, another commit's, an open departure), or null where it does. */
+export function auditRefusal(record, head, pr) {
+  if (!record) return `pull request ${pr} has no audit record`;
+  if (record.commit !== head) return `the audit record is for ${short(record.commit)}, not the head ${short(head)}`;
+  if (!Array.isArray(record.departures) || record.departures.some((d) => d?.open !== false)) return `the audit record for ${short(head)} has an open departure`;
+  return null;
+}
+
 /**
  * `gate verdict`: passes a pull request that is not a process change; otherwise refuses unless `approvals` (main's file, as
  * text) holds a well-formed line for `pr` with "approved: yes", the head is the commit it names, and with "audit: yes"
@@ -59,9 +67,8 @@ export function gateVerdict(root, { base, head, pr, approvals, record, paths, lo
   else if (line.approved !== 'yes') why = `the owner's line for pull request ${pr} says approved: no`;
   else if (line.commit !== head) why = `the owner's line approves the commit ${short(line.commit)}, not the head ${short(head)}`;
   if (!why && line.audit === 'yes') {
-    if (!record) why = `the owner's line calls for the audit, and pull request ${pr} has no audit record`;
-    else if (record.commit !== head) why = `the audit record is for ${short(record.commit)}, not the head ${short(head)}`;
-    else if (!Array.isArray(record.departures) || record.departures.some((d) => d?.open !== false)) why = `the audit record for ${short(head)} has an open departure`;
+    why = auditRefusal(record, head, pr);
+    if (why && !record) why = `the owner's line calls for the audit, and ${why}`;
   }
   if (why) return fail(why);
   log(`Passed: the owner's line of ${line.date} approves pull request ${pr} at ${short(head)}${line.audit === 'yes' ? ', and its audit record has no open departure' : ''}.`);
