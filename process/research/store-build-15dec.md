@@ -134,3 +134,9 @@ Each is put to him with the final plan; none blocks the build.
   deploy changes no stored data.
 - A job that fails its tests and then answers its notice "nothing to change" acts against its text; the tool does not
   hold it (his answer to point 8).
+- `merge` waits the full ten minutes on a required run that ended in failure: GitHub's state of the pull request does not
+  tell that from a run in progress, and the tool reads no check run (N12).
+- In Process4's own repository `state write` accepts every record name a product has, as on main, though its records are
+  three (N34).
+- The Worker keeps an empty stand-in of the old store's class until the deploy that drops the old data: Cloudflare's
+  documentation does not say a deploy may stop exporting a class that still has stored objects.
