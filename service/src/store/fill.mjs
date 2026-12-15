@@ -1,0 +1,66 @@
+// The fill (design section 6, step 3): an empty store loaded once, before anything reads it. The rows of every module's uses
+// and interface come first, a module and a line at a time (POST /fill/rows), as they are too many for one request; the rest
+// comes in one last request (POST /fill), which sets the commit the rows describe and so ends the fill. Both refuse a store
+// whose commit is set (one filled, or one already in use).
+import { getSetting, setSetting, refuse } from './schema.mjs';
+import { checkModule, ifacePut, usesPut } from './uses.mjs';
+import { fullRound } from './merge.mjs';
+import { purposeNow } from './state.mjs';
+import { setPurposes } from './writes.mjs';
+
+const notEmpty = (q) => getSetting(q, 'commit', null) != null || q('SELECT 1 AS x FROM modules LIMIT 1').length > 0;
+
+/** One module's rows on one line: { module, line ('' or an open job's pull request), uses: { put }, interface: { put } }. */
+export function fillRows(q, b) {
+  if (notEmpty(q)) refuse('the store is not empty: the fill loads an empty store only', 409);
+  const module = checkModule(b?.module);
+  const line = b.line == null ? '' : String(b.line);
+  const written = usesPut(q, module, line, { put: b.uses?.put ?? [] }) + ifacePut(q, module, line, { put: b.interface?.put ?? [] });
+  return { module, line, written };
+}
+
+const arr = (x, what) => { if (x == null) return []; if (!Array.isArray(x)) refuse(`${what} is a list`); return x; };
+
+/**
+ * The fill's last request: { commit, merges_count?, modules: [{ name, place, converted }], merges: [{ commit, pr, module,
+ * kind, round }], jobs: [{ pr, module, session, kind, work, ready, block, cause, declared, run: { commit, result, rows } }],
+ * requirements: [{ module, number }], flaws: [{ module, words, handed, state }], records: { key: data }, sessions: [{ id, role,
+ * by }], round: { tranche, number, scope, walks }, purposes: [{ kind, focus, notices }], current (place of the current
+ * purpose, or null for the default), stop, scheduled, slots }. No notice is carried; the fill begins the full round where
+ * the purpose it enters sends notices.
+ */
+export function fill(q, b) {
+  if (notEmpty(q)) refuse('the store is not empty: the fill loads an empty store only', 409);
+  if (typeof b?.commit !== 'string' || !b.commit) refuse('name the commit the rows describe (the tip read)');
+  const mods = arr(b.modules, 'modules');
+  if (!mods.length) refuse('the module list is empty');
+  for (const m of mods) { checkModule(m?.name); if (!Number.isInteger(m.place)) refuse('a module is { name, place, converted }'); q('INSERT INTO modules (name, place, converted, fails) VALUES (?, ?, ?, 0)', m.name, m.place, m.converted ? 1 : 0); }
+  const merges = arr(b.merges, 'merges');
+  const count = Number.isInteger(b.merges_count) ? b.merges_count : merges.length;
+  merges.forEach((g, i) => {
+    q('INSERT INTO merges (commit_id, pr, module, kind, count, round) VALUES (?, ?, ?, ?, ?, ?)', String(g.commit), g.pr == null ? null : String(g.pr), g.module ?? null, String(g.kind), Number.isInteger(g.count) ? g.count : i + 1, Number.isInteger(g.round) ? g.round : null);
+  });
+  for (const j of arr(b.jobs, 'jobs')) {
+    q('INSERT INTO jobs (pr, module, session, kind, work, ready, block, cause, declared, run_commit, run_result, run_rows) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      String(j.pr), checkModule(j.module), j.session ?? null, String(j.kind), JSON.stringify(j.work ?? { requirements: [], flaws: [], notices: [] }), j.ready ? 1 : 0,
+      j.block ?? null, j.cause ?? null, JSON.stringify(j.declared ?? { meanings: {}, same: [] }), j.run?.commit ?? null, j.run?.result ?? null, j.run ? JSON.stringify(j.run.rows ?? []) : null);
+  }
+  for (const r of arr(b.requirements, 'requirements')) q('INSERT OR IGNORE INTO requirements (module, number) VALUES (?, ?)', checkModule(r?.module), String(r.number));
+  for (const f of arr(b.flaws, 'flaws')) q('INSERT OR IGNORE INTO flaws (module, words, handed, state, fixed_by) VALUES (?, ?, ?, ?, ?)', checkModule(f?.module), String(f.words), Number.isInteger(f.handed) ? f.handed : 0, ['open', 'fixed', 'aside'].includes(f.state) ? f.state : 'open', f.fixed_by ?? null);
+  for (const [key, data] of Object.entries(b.records ?? {})) q('INSERT INTO records (key, data, seq) VALUES (?, ?, 1)', key, JSON.stringify(data ?? null));
+  for (const s of arr(b.sessions, 'sessions')) q('INSERT INTO sessions (id, role, by) VALUES (?, ?, ?)', String(s.id), String(s.role), s.by ?? null);
+  if (b.round) q('INSERT INTO round (id, tranche, number, scope, walks) VALUES (1, ?, ?, ?, ?)', b.round.tranche ?? null, b.round.number ?? null, JSON.stringify(b.round.scope ?? null), JSON.stringify(b.round.walks ?? []));
+  if (b.stop) setSetting(q, 'stop', { stopped: !!b.stop.stopped, words: b.stop.words ?? null, at: b.stop.at ?? new Date().toISOString() });
+  if (b.scheduled) setSetting(q, 'scheduled', b.scheduled);
+  if (Number.isInteger(b.slots)) setSetting(q, 'slots', b.slots);
+  setSetting(q, 'merges', count);
+  // the purposes, with the one entered current; then the commit, which ends the fill
+  if (b.purposes) {
+    setPurposes(q, { purposes: b.purposes });
+    q('UPDATE purposes SET current = 0');
+    if (b.current != null) q('UPDATE purposes SET current = 1 WHERE place = ?', b.current);
+  }
+  setSetting(q, 'commit', b.commit);
+  const told = purposeNow(q).notices ? fullRound(q) : null;
+  return { filled: b.commit, modules: mods.length, merges: count, ...(told ? { full_round: true, told } : {}) };
+}

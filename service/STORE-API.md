@@ -1,0 +1,69 @@
+# The store's routes (step 1 of the store build, 15 Dec 2026)
+
+`src/store-worker.js`, Durable Object `P4Store`, one SQLite object per product. Design: `process/research/to-the-rule-14dec/design-iteration-3.md` ("the design"; § = its sections; R = requirement of `process/build-management-design.md`).
+
+Every route is `/p/<product>/<route>` with `Authorization: Bearer <key>`; the key's sha-256 is looked up in the secret `KEYS` (JSON hash → `reader` | `writer`); a reader may only GET. Bodies are JSON, at most 16 MB. A write is one `transactionSync`: refused (4xx, `{ error, ...fields }`) it writes nothing. A repeat changes nothing and answers with `already: <why>` (§4, R33). A message about a job with no row (not an opening) is refused 404 with `ended: true` (§4).
+
+Row forms are `src/store/rows.mjs`'s: a uses row `{ key, n, part, provider, item, kind, data }` (`useRows`), an interface row `{ item, part, data }` (`ifaceRows`). A notice row is named `{ provider, item, part, count }`; `''` for all three is the whole-module notice. `changed` is told.mjs's list `[{ module, files, items: [{ item, parts: [{ part, text }] }] }]`.
+
+## Writes (POST)
+
+| Route | Body | Answer | Repeat | Design |
+|---|---|---|---|---|
+| `/merge` | `{ commit, compared, pr?, kind?, changed, rows: [{ module, uses: { put, del: [key] }, interface: { put, del: [{ item, part }] } }], modules: { put: [{ name, place, converted }], gone: [name] }, requirements: [{ module, numbers }] }` | `{ recorded, count, kind, told: [{ pr, module }], requirements_changed: [{ pr, module }] }` | commit is the rows' commit or a merge row's: `{ already: 'recorded', commit }` | §3 "The store's one step" 1-5. `kind` is the open job's (by `pr`), else `other`, `drop`, `tranche` or `opening`. 409 `{ commit }` where `compared` ≠ the rows' commit. No notices for a conversion's merge, a drop, or under a purpose that sends none. `rows` are changes against the module's current rows (GET /rows). `drop`: also §3 "A drop". `tranche`: also deletes merge rows and fixed/aside flaws (§3 "Tranche end"). |
+| `/job/open` | `{ pr, module, kind, session? }` | `{ opened, module, work: { requirements, flaws: [id], notices } }` | `{ already: 'open' }`, or `'merged'` if a merge row holds the pr | §3 Hand-out. 409 while the stop stands (R26), the module has an open job, or a check session holds it. Work = the module's rows the purpose allows. |
+| `/job/session` | `{ pr, session }` | `{ pr, session }` | cell holds it | §3 Hand-out: a dead job replaced (R41). |
+| `/push` | `{ pr, commit, uses: { put, del }, interface: { put, del } }` | `{ pr, written }` | `written: 0, already: 'equal'` | §3 Push, Test. 409 `{ commit }` where `commit` (the shared commit taken in) ≠ the rows' commit; nothing written. Uses: changes against the branch's view (current rows with the branch's over them). Interface: the branch's whole interface. |
+| `/run` | `{ pr, commit, pass, rows: [notice row] }` | `{ result, deleted? }` | job's last run holds `commit` | §3 Test. Pass: deletes the named rows where counts are unchanged. Fail: module's failed count +1 (R7). |
+| `/run/provider` | `{ pr, commit }` | `{ result: 'provider' }` | already so | §2 modules: a fail recorded as a provider's fault is taken off (R7). 409 unless the last run is that fail. |
+| `/ready` | `{ pr, ready }` | `{ pr, ready }` | cell holds it | §4 |
+| `/block` | `{ pr, block: words, cause: provider? }` | `{ pr, block, cause }` | cells hold it | §2 jobs; R5 reads `cause` |
+| `/unblock` | `{ pr }` | `{ unblocked }` | no block | §4 |
+| `/declare` | `{ pr, meanings: { item: words }, same: [item] }` | `{ declared }` | cell holds them | §3 Merge (the tool reads them at the merge) |
+| `/nothing` | `{ pr, rows: [notice row] }` | `{ deleted }` | rows gone: `already: 'gone'` | §3 Told, R25. 409 for a whole-module row or one whose check failed. |
+| `/close` | `{ pr }` | `{ closed, module }` | no row | §2 jobs/uses: row and branch rows deleted; each open flaw the job was handed: `handed` +1 (see report QUESTION 2) |
+| `/check/take` | `{ session }` | `{ module, rows }` or `{ module: null, none: true, yields_to? }` | holds a module: same module, `already: 'given'` | §3 Told. 409 while the stop stands. Earliest module whose only work is notices, no open job, held by none (frozen ones too); "none" where an earlier module can be given a job now. On none the session's row is deleted. |
+| `/check/result` | `{ session, module, pass, rows }` | `{ changed }` | rows gone / already marked | §3 Told. Pass deletes the rows at their counts; fail marks them `failed`. The session's hold ends. |
+| `/flaw` | `{ module, words }` | `{ id }` | module and words | §2 flaws |
+| `/flaw/aside` | `{ id }` | `{ id, state: 'aside' }` | aside | R7 |
+| `/question/settle` | `{ module }` | `{ fails: 0 }` | count none | §2 modules, R7 |
+| `/purposes` | `{ purposes: [{ kind, focus?, notices }] }` | `{ current, full_round?, told? }` | equal list | §2 purposes, §3 A full round. First becomes current. `focus`: `{ work?: [conversion, requirement, flaw, notice], n?, modules? }`. |
+| `/purposes/advance` | `{ leaves: place }` | `{ left, current, full_round?, told? }` | that purpose not current: `already: 'left'` | §3 A full round; past the last, the default purpose (all work, sends notices) |
+| `/stop` | `{ stopped, words }` | `{ stop }` | equal | R26 |
+| `/stop/scheduled` | `{ at: 'round' \| 'purpose' \| null, words }` | `{ scheduled }` | equal | R27 |
+| `/slots` | `{ number }` | `{ number }` | equal | R8 |
+| `/round` | `{ tranche, number, walks: [{ name, clean }] }` | the round | equal | §2 round |
+| `/scope` | `{ scope, requirements: [{ module, number }] }` | `{ scope, requirements }` | equal | §2 requirements: every requirement row replaced |
+| `/records` | `{ key, data, base? }` | `{ key, seq }` | equal data: `{ already: 'equal', seq }` | §2 records; 409 `{ conflict, seq }` where `base` ≠ the record's seq |
+| `/records/delete` | `{ key }` | `{ deleted }` | no row | §2 records (a handover, a standing note) |
+| `/session` | `{ id, role, by? }` | `{ id, role, by }` | equal | §2 sessions (`walk`, `check` count in the slots) |
+| `/session/archive` | `{ id }` | `{ archived, freed }` | no row | §3 Told: its notice rows wait again |
+| `/report` | `{ module, text }` | `{ module }` | equal | §2 conversion reports |
+| `/report/take` | `{ module }` | `{ module, text }` (deleted) | none: `text: null, already: 'taken'` | §2 conversion reports |
+| `/write-lease` | `{ role }` | `{ go: true, hour, minute }` or `{ go: false, retryAt, waitMs }` | — | R38 |
+| `/write-pool/reserve` | `{ role: 'arch', count }` | `{ reserve }` | equal | R38 |
+| `/fill/rows` | `{ module, line?, uses: { put }, interface: { put } }` | `{ written }` | equal rows write nothing | §6 step 3. Current rows before a job's line. 409 once filled. |
+| `/fill` | `{ commit, modules, merges?, merges_count?, jobs?, requirements?, flaws?, records?, sessions?, round?, purposes?, current?, stop?, scheduled?, slots? }` | `{ filled, modules, merges, full_round?, told? }` | — | §6 step 3; 409 for a store not empty. Sets the rows' commit last. Begins the full round if the purpose entered sends notices. |
+
+## Reads (GET), calculated from the rows, storing nothing
+
+| Route | Query | Answer | Design |
+|---|---|---|---|
+| `/module` | `name` | `{ name, place, state, converted, fails, question, frozen, requirements, flaws, notices, held, job, work_for }` | R2 (a module's state) |
+| `/modules` | — | `{ modules: [as /module] }` | R2 |
+| `/plan` | — | `{ stopped, purpose, round, frontier, slots, hand_out: [module], check: [module], waiting: [...] }` | R2, 3, 5, 8, 9, 26; §3 Hand-out, Told |
+| `/slots` | — | `{ number, running, jobs_working, jobs_ready, jobs_blocked, walks, checks, in_use, free }` | R8 |
+| `/merge-check` | `pr` | `{ stop, notices, providers: [{ pr, module }], may }` | §3 Merge: the refusals (26, 19, 18) |
+| `/merge-order` | — | `{ ready: [{ pr, module, place, notices, waits, stop, may }] }` earliest first | R18, R20 |
+| `/job` | `pr` | the job's row and its module's notice rows | §3 Test, R44 |
+| `/preflight` | `pr` | `{ changes: [{ item, part, was, now }], told: [told.mjs rows], told_jobs }` | §3 Push (a warning; new items left out) |
+| `/owed` | — | `{ message, merge, questions, reports }` | §2 "what is owed" |
+| `/happened` | `module?` | `{ merges, flaws }`; with `module`: `{ state, merges, why: { converted, requirements, flaws, notices (each with its merge) } }` | R45, R22, R46 |
+| `/settings` | — | `{ stop, scheduled, slots, reserve, merges, commit, round, purposes, current }` | §2 settings, round, purposes |
+| `/statuses` | — | `{ roles, slots, counts: { open_jobs, walk_sessions, check_sessions, ... } }` | what `tool/p4.mjs` liveFleet reads |
+| `/dashboard` | — | `{ running, stop, scheduled, tranche, round, purpose, frontier, slots, jobs, next, check, modules, roles }` | R42-44 |
+| `/rows` | `module, line?, after?` | `{ uses: [[key, digest]], interface: [[item, part, digest]], next }` | what a push or merge compares with (digest: `rows.mjs digest`; uses: `uses.mjs entryDigest`) |
+| `/uses` | `module, line?, after?` | `{ entries: [{ key, rows }], next }` as the line sees them | §3 Test: related tests from the branch rows |
+| `/records` | `key?`, `versions=on?` | key → data; one `{ key, data, seq }`; or `{ records: key → { data, seq } }` | §2 records |
+| `/reports` | — | `{ modules }` | §2 conversion reports |
+| `/write-pool` | — | `{ hour, minute, reserve, by_role }` | R38 |

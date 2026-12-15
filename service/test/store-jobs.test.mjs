@@ -1,0 +1,194 @@
+// A job's messages (design-iteration-3.md sections 3 and 4) on workerd's SQLite through Miniflare: each recognised as a
+// repeat by the row it would change; a message about an ended job refused; the push's commit compared in the same step; a
+// run's pass deleting only the rows it names at their counts; the merge's refusals read from the store; preflight.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startStore, fillSmall, usesOf, ifaceOf, IFACE_A } from '../lib/store-local.mjs';
+
+let s;
+before(async () => { s = await startStore(); });
+after(() => s.stop());
+
+let n = 0;
+const fresh = async (over = {}) => { const p = `j${++n}`; await fillSmall(s, p, over); return p; };
+const QUOTE = { module: 'a', files: false, items: [{ item: 'quote', parts: [{ part: '', text: 'narrowed' }] }] };
+const refused = async (fn, status) => { try { await fn(); } catch (e) { assert.equal(e.status, status, e.message); return e.body; } assert.fail('not refused'); };
+const job = (p, pr) => s.get(p, '/job', { pr });
+
+test('design section 4, R33: open a job: a repeat answers the open row, or "merged" once a merge row holds that pull request', async () => {
+  const p = await fresh();
+  const o = await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary', session: 's1' });
+  assert.equal(o.opened, '1');
+  assert.deepEqual(await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary', session: 's1' }), { already: 'open', pr: '1', module: 'b' });
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', pr: '1', changed: [] });
+  assert.deepEqual(await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' }), { already: 'merged', pr: '1' });
+});
+
+test('R26, design Hand-out: no job opens while the stop stands, on a module with an open job, or on one a check session holds', async () => {
+  const p = await fresh();
+  await s.post(p, '/stop', { stopped: true, words: 'stop' });
+  await refused(() => s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' }), 409);
+  await s.post(p, '/stop', { stopped: false, words: 'go' });
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await refused(() => s.post(p, '/job/open', { pr: '2', module: 'b', kind: 'ordinary' }), 409);
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [{ module: 'a', files: false, items: [{ item: 'Rooms', parts: [{ part: '.find', text: 'x' }] }] }] });
+  await s.post(p, '/session', { id: 'k', role: 'check' });
+  assert.equal((await s.post(p, '/check/take', { session: 'k' })).module, 'c');
+  await refused(() => s.post(p, '/job/open', { pr: '3', module: 'c', kind: 'ordinary' }), 409);
+});
+
+test('design Hand-out: the job\'s row holds the work handed out: its requirement rows, open flaws and notice rows', async () => {
+  const p = await fresh();
+  await s.post(p, '/scope', { scope: { all: true }, requirements: [{ module: 'b', number: '7' }] });
+  const f = await s.post(p, '/flaw', { module: 'b', words: 'w' });
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
+  const o = await s.post(p, '/job/open', { pr: '5', module: 'b', kind: 'ordinary' });
+  assert.deepEqual(o.work, { requirements: ['7'], flaws: [f.id], notices: [{ provider: 'a', item: 'quote', part: '', count: 1 }] });
+  assert.deepEqual((await job(p, '5')).work, o.work);
+});
+
+test('design section 4: a message about a job with no row is refused, saying the job has ended', async () => {
+  const p = await fresh();
+  for (const [path, body] of [['/push', { commit: 'c0' }], ['/run', { commit: 'h', pass: true, rows: [] }], ['/ready', { ready: true }], ['/block', { block: 'x' }], ['/unblock', {}], ['/declare', { same: [] }], ['/nothing', { rows: [] }], ['/job/session', { session: 'x' }]]) {
+    const b = await refused(() => s.post(p, path, { pr: '99', ...body }), 404);
+    assert.equal(b.ended, true, path);
+  }
+  assert.deepEqual(await s.post(p, '/close', { pr: '99' }), { already: 'closed', pr: '99' });
+});
+
+test('design Push/Test: the push\'s commit is compared in the same step; another commit is refused, answering the rows\' commit, nothing written; equal rows are a repeat', async () => {
+  const p = await fresh();
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [] });
+  const newUses = usesOf('b', { uses: [{ provider: 'a', item: 'quote', type: 'call', where: ['b/x.ts:9'] }, { provider: 'a', item: 'Rooms', type: 'call', where: ['b/y.ts:1'] }] });
+  const b = await refused(() => s.post(p, '/push', { pr: '1', commit: 'c0', uses: { put: newUses } }), 409);
+  assert.equal(b.commit, 'm1');
+  assert.deepEqual((await s.get(p, '/rows', { module: 'b', line: '1' })).uses, []);
+  const w = await s.post(p, '/push', { pr: '1', commit: 'm1', uses: { put: newUses } });
+  assert.equal(w.written, 2, 'two entries differ from the current ones (places changed; one new)');
+  const again = await s.post(p, '/push', { pr: '1', commit: 'm1', uses: { put: newUses } });
+  assert.deepEqual([again.written, again.already], [0, 'equal']);
+  // an entry put back as the current one is no longer a branch row
+  await s.post(p, '/push', { pr: '1', commit: 'm1', uses: { put: usesOf('b') } });
+  assert.equal((await s.get(p, '/rows', { module: 'b', line: '1' })).uses.length, 1);
+  // the branch's view: R18's direct providers read it
+  assert.deepEqual((await s.get(p, '/uses', { module: 'b', line: '1' })).entries.length, 2);
+});
+
+test('design Test: a run is recorded once per commit; a pass deletes exactly the rows it names where their counts are unchanged; a fail raises the module\'s count', async () => {
+  const p = await fresh();
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE, { module: 'a', files: false, items: [{ item: 'Rooms', parts: [{ part: '', text: 'x' }] }] }] });
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  const f = await s.post(p, '/run', { pr: '1', commit: 'h1', pass: false, rows: [{ provider: 'a', item: 'quote', part: '', count: 1 }] });
+  assert.equal(f.result, 'fail');
+  assert.equal((await s.post(p, '/run', { pr: '1', commit: 'h1', pass: true, rows: [] })).already, 'recorded');
+  assert.equal((await s.get(p, '/module', { name: 'b' })).fails, 1);
+  // provider's fault taken off (R7), once
+  await s.post(p, '/run/provider', { pr: '1', commit: 'h1' });
+  assert.equal((await s.post(p, '/run/provider', { pr: '1', commit: 'h1' })).already, 'recorded');
+  assert.equal((await s.get(p, '/module', { name: 'b' })).fails, 0);
+  // a newer merge tells b again of quote: the row is at count 2 now
+  await s.post(p, '/merge', { commit: 'm2', compared: 'm1', kind: 'other', changed: [QUOTE] });
+  const pass = await s.post(p, '/run', { pr: '1', commit: 'h2', pass: true, rows: [{ provider: 'a', item: 'quote', part: '', count: 1 }] });
+  assert.equal(pass.deleted, 0, 'the row moved to count 2: a pass at count 1 leaves it');
+  const pass2 = await s.post(p, '/run', { pr: '1', commit: 'h3', pass: true, rows: [{ provider: 'a', item: 'quote', part: '', count: 2 }] });
+  assert.equal(pass2.deleted, 1);
+  assert.deepEqual((await job(p, '1')).run, { commit: 'h3', result: 'pass', rows: [{ provider: 'a', item: 'quote', part: '', count: 2 }] });
+});
+
+test('design section 4: ready, block, unblock and a declared meaning are repeats where the cell holds them', async () => {
+  const p = await fresh();
+  await s.post(p, '/job/open', { pr: '1', module: 'c', kind: 'conversion' });
+  assert.equal((await s.post(p, '/ready', { pr: '1', ready: true })).ready, true);
+  assert.equal((await s.post(p, '/ready', { pr: '1', ready: true })).already, 'set');
+  await s.post(p, '/block', { pr: '1', block: 'waits on a', cause: 'a' });
+  assert.equal((await s.post(p, '/block', { pr: '1', block: 'waits on a', cause: 'a' })).already, 'set');
+  assert.deepEqual((await job(p, '1')).block, { words: 'waits on a', cause: 'a' });
+  await s.post(p, '/unblock', { pr: '1' });
+  assert.equal((await s.post(p, '/unblock', { pr: '1' })).already, 'unblocked');
+  await s.post(p, '/declare', { pr: '1', meanings: { find: 'now returns null when absent' }, same: ['size'] });
+  assert.equal((await s.post(p, '/declare', { pr: '1', meanings: { find: 'now returns null when absent' }, same: ['size'] })).already, 'declared');
+  assert.deepEqual((await job(p, '1')).declared, { meanings: { find: 'now returns null when absent' }, same: ['size'] });
+  await s.post(p, '/job/session', { pr: '1', session: 'new' });
+  assert.equal((await s.post(p, '/job/session', { pr: '1', session: 'new' })).already, 'set');
+});
+
+test('R25, design Told: nothing to change deletes only the rows named at their counts; refused for a whole-module notice or one whose check failed; a repeat finds them gone', async () => {
+  const p = await fresh();
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE, { module: 'c', files: true, items: [] }] });
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await s.post(p, '/job/open', { pr: '2', module: 'c', kind: 'ordinary' });
+  const r = await s.post(p, '/nothing', { pr: '1', rows: [{ provider: 'a', item: 'quote', part: '', count: 1 }] });
+  assert.equal(r.deleted, 1);
+  assert.equal((await s.post(p, '/nothing', { pr: '1', rows: [{ provider: 'a', item: 'quote', part: '', count: 1 }] })).already, 'gone');
+  await refused(() => s.post(p, '/nothing', { pr: '2', rows: [{ provider: '', item: '', part: '', count: 1 }] }), 409);
+  // a failed check: refused
+  const q = await fresh();
+  await s.post(q, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
+  await s.post(q, '/session', { id: 'k', role: 'check' });
+  const t = await s.post(q, '/check/take', { session: 'k' });
+  await s.post(q, '/check/result', { session: 'k', module: 'b', pass: false, rows: t.rows });
+  await s.post(q, '/job/open', { pr: '3', module: 'b', kind: 'ordinary' });
+  await refused(() => s.post(q, '/nothing', { pr: '3', rows: [{ provider: 'a', item: 'quote', part: '', count: 1 }] }), 409);
+});
+
+test('section 2 "jobs", "uses": a close deletes the job\'s row and its branch rows; each flaw it was handed counts one more time handed back; a repeat finds no row', async () => {
+  const p = await fresh();
+  const f = await s.post(p, '/flaw', { module: 'b', words: 'w' });
+  await s.post(p, '/job/open', { pr: '1', module: 'b', kind: 'ordinary' });
+  await s.post(p, '/push', { pr: '1', commit: 'c0', uses: { put: [], del: usesOf('b').map((r) => r.key) }, interface: { put: ifaceOf('b', { x: { kind: 'function' } }) } });
+  assert.equal((await s.get(p, '/rows', { module: 'b', line: '1' })).uses.length, 1);
+  await s.post(p, '/close', { pr: '1' });
+  assert.deepEqual(await s.get(p, '/rows', { module: 'b', line: '1' }), { uses: [], interface: [], next: null });
+  assert.deepEqual((await s.get(p, '/module', { name: 'b' })).flaws, [{ id: f.id, words: 'w', handed: 1 }]);
+  assert.equal((await s.post(p, '/close', { pr: '1' })).already, 'closed');
+  await s.post(p, '/job/open', { pr: '2', module: 'b', kind: 'ordinary' });
+  await s.post(p, '/close', { pr: '2' });
+  const m = await s.get(p, '/module', { name: 'b' });
+  assert.equal(m.question, true, 'R7: a flaw handed back twice is a design question');
+});
+
+test('R18/R19/R26, R20: the merge\'s refusals and the order ready jobs merge, from the rows (direct providers by the branch rows)', async () => {
+  const p = await fresh();
+  await s.post(p, '/job/open', { pr: '1', module: 'a', kind: 'ordinary' });
+  await s.post(p, '/job/open', { pr: '2', module: 'b', kind: 'ordinary' });
+  await s.post(p, '/job/open', { pr: '3', module: 'd', kind: 'ordinary' });
+  for (const pr of ['1', '2', '3']) await s.post(p, '/ready', { pr, ready: true });
+  let mo = await s.get(p, '/merge-order');
+  assert.deepEqual(mo.ready.map((r) => [r.pr, r.may, r.waits.map((w) => w.module)]), [['1', true, []], ['2', false, ['a']], ['3', false, ['a']]]);
+  // b's branch no longer uses a: it waits on nothing
+  await s.post(p, '/push', { pr: '2', commit: 'c0', uses: { put: [], del: usesOf('b').map((r) => r.key) } });
+  mo = await s.get(p, '/merge-order');
+  assert.deepEqual(mo.ready.map((r) => [r.pr, r.may]), [['1', true], ['2', true], ['3', false]]);
+  // a notice row waiting for d's module refuses it too; the stop refuses every one
+  await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [{ module: 'a', files: true, items: [] }] });
+  const c = await s.get(p, '/merge-check', { pr: '3' });
+  assert.deepEqual([c.notices.length, c.providers.map((x) => x.pr)], [1, ['1']]);
+  await s.post(p, '/stop', { stopped: true, words: 'halt' });
+  assert.equal((await s.get(p, '/merge-check', { pr: '2' })).may, false);
+  assert.equal((await s.get(p, '/merge-check', { pr: '2' })).stop, true);
+});
+
+test('design Push, preflight: a branch\'s changed interface parts and whom a merge of it would tell; an added item tells no one', async () => {
+  const p = await fresh();
+  await s.post(p, '/job/open', { pr: '1', module: 'a', kind: 'ordinary' });
+  await s.post(p, '/job/open', { pr: '2', module: 'c', kind: 'ordinary' });
+  const rec = { ...IFACE_A, quote: { kind: 'function', accepts: { k: 'num' } }, added: { kind: 'function' } };
+  await s.post(p, '/push', { pr: '1', commit: 'c0', interface: { put: ifaceOf('a', rec) } });
+  const pf = await s.get(p, '/preflight', { pr: '1' });
+  assert.deepEqual([...new Set(pf.changes.map((c) => c.item))], ['quote'], 'the new item is an addition: not a change');
+  assert.deepEqual(pf.told.map((t) => [t.module, t.item, t.part]).sort(), [['b', 'quote', ''], ['d', '', 'files']]);
+  assert.deepEqual(pf.told_jobs, []);
+  // c's branch starts using quote: preflight names c's job
+  await s.post(p, '/push', { pr: '2', commit: 'c0', uses: { put: usesOf('c', { uses: [{ provider: 'a', item: 'quote', type: 'call', where: ['c:1'] }] }) } });
+  assert.deepEqual((await s.get(p, '/preflight', { pr: '1' })).told_jobs, [{ module: 'c', pr: '2' }]);
+});
+
+test('design Told: a merge tells an open job by its branch rows as well as the module\'s current rows', async () => {
+  const p = await fresh();
+  await s.post(p, '/job/open', { pr: '2', module: 'c', kind: 'ordinary' });
+  await s.post(p, '/push', { pr: '2', commit: 'c0', uses: { put: usesOf('c', { uses: [{ provider: 'a', item: 'quote', type: 'call', where: ['c:1'] }] }) } });
+  const out = await s.post(p, '/merge', { commit: 'm1', compared: 'c0', kind: 'other', changed: [QUOTE] });
+  assert.deepEqual(out.told, [{ pr: '2', module: 'c' }], 'the answer names the open jobs told');
+  assert.equal((await s.get(p, '/module', { name: 'b' })).notices.length, 1, 'b, with no job, has its row');
+});

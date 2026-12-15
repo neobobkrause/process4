@@ -1,0 +1,399 @@
+// Every write route but the merge (merge.mjs): each a function (q, body) -> answer, run by the worker inside one
+// transactionSync. A repeat is known by the row it would change (design section 4) and answered `already`, changing nothing.
+// A message about a job that has no row, other than its opening, is refused, saying the job has ended.
+import { getSetting, setSetting, refuse } from './schema.mjs';
+import { checkModule, ifacePut, lineGone, usesPut } from './uses.mjs';
+import { fullRound } from './merge.mjs';
+import { modulesNow, purposeNow, stopStands } from './state.mjs';
+
+const str = (x, what, most = 2000) => { if (typeof x !== 'string' || !x || x.length > most) refuse(`${what}: a string of 1 to ${most} characters`); return x; };
+const prOf = (b) => str(b?.pr == null ? b?.pr : String(b.pr), 'pr', 200);
+
+function jobOf(q, b) {
+  const pr = prOf(b);
+  const j = q('SELECT * FROM jobs WHERE pr = ?', pr)[0];
+  if (!j) refuse(`the job of pull request ${pr} has ended`, 404, { ended: true });
+  return j;
+}
+
+// A notice row named in a request: { provider, item, part, count } ('' for each of the three: the whole module).
+function noticeKeys(rows) {
+  if (!Array.isArray(rows)) refuse('rows: [{ provider, item, part, count }]');
+  return rows.map((r) => {
+    if (!r || typeof r.provider !== 'string' || typeof r.item !== 'string' || typeof r.part !== 'string' || !Number.isInteger(r.count)) refuse('a notice row is { provider, item, part, count }');
+    return { provider: r.provider, item: r.item, part: r.part, count: r.count };
+  });
+}
+const isWhole = (r) => r.provider === '' && r.item === '' && r.part === '';
+const delAtCount = (q, module, rows) => rows.reduce((n, r) => n + (q('DELETE FROM notices WHERE module = ? AND provider = ? AND item = ? AND part = ? AND count = ? RETURNING 1 AS x', module, r.provider, r.item, r.part, r.count).length), 0);
+
+// ---- jobs ----
+
+/** Open a job: { pr, module, kind, session }. Repeat: its row exists, or a merge row holds that pull request. */
+export function openJob(q, b) {
+  const pr = prOf(b);
+  const module = checkModule(b.module);
+  const kind = str(b.kind, 'kind', 40);
+  const had = q('SELECT * FROM jobs WHERE pr = ?', pr)[0];
+  if (had) return { already: 'open', pr, module: had.module };
+  if (q('SELECT 1 AS x FROM merges WHERE pr = ?', pr).length) return { already: 'merged', pr };
+  if (stopStands(q)) refuse('the stop stands: nothing is opened', 409, { stop: true });
+  const m = modulesNow(q).find((x) => x.name === module);
+  if (!m) refuse(`${module} is not in the module list`, 404);
+  if (m.job) refuse(`${module} has an open job: pull request ${m.job.pr}`, 409);
+  if (m.held) refuse(`${module} is held by check session ${m.held}`, 409);
+  const work = { requirements: m.work.requirements, flaws: m.work.flaws.map((f) => f.id), notices: m.work.notices.map(({ provider, item, part, count }) => ({ provider, item, part, count })) };
+  q('INSERT INTO jobs (pr, module, session, kind, work, ready, block, cause, declared, run_commit, run_result, run_rows) VALUES (?, ?, ?, ?, ?, 0, NULL, NULL, ?, NULL, NULL, NULL)',
+    pr, module, b.session == null ? null : str(b.session, 'session', 200), kind, JSON.stringify(work), JSON.stringify({ meanings: {}, same: [] }));
+  return { opened: pr, module, work };
+}
+
+/** A dead job replaced from its branch: { pr, session } written on its row. */
+export function jobSession(q, b) {
+  const j = jobOf(q, b);
+  const s = str(b.session, 'session', 200);
+  if (j.session === s) return { already: 'set', pr: j.pr };
+  q('UPDATE jobs SET session = ? WHERE pr = ?', s, j.pr);
+  return { pr: j.pr, session: s };
+}
+
+/**
+ * A push (design "Push", "Test"): { pr, commit (the shared commit taken in), uses: { put, del }, interface: { put, del } }.
+ * Refused, nothing written, where the rows describe another commit (the answer names it). Repeat: rows equal, nothing written.
+ */
+export function push(q, b) {
+  const j = jobOf(q, b);
+  const at = getSetting(q, 'commit', null);
+  if (b.commit !== at) refuse(`the rows describe ${at}, not ${b.commit}: take in the newest shared code (or record its merges) and push again`, 409, { commit: at });
+  const written = usesPut(q, j.module, j.pr, b.uses || {}) + ifacePut(q, j.module, j.pr, b.interface || {});
+  return { pr: j.pr, written, ...(written ? {} : { already: 'equal' }) };
+}
+
+/**
+ * A run (design "Test"): { pr, commit, pass, rows } (the notice rows it covered, with their counts). A pass deletes exactly
+ * those rows where their counts are unchanged; a fail raises the module's count of failed runs. Repeat: the job's last run
+ * holds that commit.
+ */
+export function run(q, b) {
+  const j = jobOf(q, b);
+  const commit = str(b.commit, 'commit', 100);
+  if (typeof b.pass !== 'boolean') refuse('pass: true or false');
+  const rows = noticeKeys(b.rows ?? []);
+  if (j.run_commit === commit) return { already: 'recorded', pr: j.pr, commit, result: j.run_result };
+  q('UPDATE jobs SET run_commit = ?, run_result = ?, run_rows = ? WHERE pr = ?', commit, b.pass ? 'pass' : 'fail', JSON.stringify(rows), j.pr);
+  if (!b.pass) { q('UPDATE modules SET fails = fails + 1 WHERE name = ?', j.module); return { pr: j.pr, commit, result: 'fail' }; }
+  return { pr: j.pr, commit, result: 'pass', deleted: delAtCount(q, j.module, rows) };
+}
+
+/**
+ * The job records its last run's fail as a provider's fault (requirement 7): { pr, commit }; the module's count of failed runs
+ * is taken off. Repeat: the run is already so recorded.
+ */
+export function providerFault(q, b) {
+  const j = jobOf(q, b);
+  if (j.run_commit !== b.commit || (j.run_result !== 'fail' && j.run_result !== 'provider')) refuse(`the job's last run is not a fail at ${b.commit}`, 409);
+  if (j.run_result === 'provider') return { already: 'recorded', pr: j.pr };
+  q("UPDATE jobs SET run_result = 'provider' WHERE pr = ?", j.pr);
+  q('UPDATE modules SET fails = MAX(fails - 1, 0) WHERE name = ?', j.module);
+  return { pr: j.pr, result: 'provider' };
+}
+
+/** Ready or not: { pr, ready }. Repeat: the cell holds it. */
+export function ready(q, b) {
+  const j = jobOf(q, b);
+  if (typeof b.ready !== 'boolean') refuse('ready: true or false');
+  if (!!j.ready === b.ready) return { already: 'set', pr: j.pr, ready: b.ready };
+  q('UPDATE jobs SET ready = ? WHERE pr = ?', b.ready ? 1 : 0, j.pr);
+  return { pr: j.pr, ready: b.ready };
+}
+
+/** Block: { pr, block (the words), cause (the provider waited on, or null) }. Repeat: the cells hold it. */
+export function block(q, b) {
+  const j = jobOf(q, b);
+  const words = str(b.block, 'block');
+  const cause = b.cause == null ? null : checkModule(b.cause);
+  if (j.block === words && j.cause === cause) return { already: 'set', pr: j.pr };
+  q('UPDATE jobs SET block = ?, cause = ? WHERE pr = ?', words, cause, j.pr);
+  return { pr: j.pr, block: words, cause };
+}
+
+/** Unblock: { pr }. Repeat: no block. */
+export function unblock(q, b) {
+  const j = jobOf(q, b);
+  if (j.block == null) return { already: 'unblocked', pr: j.pr };
+  q('UPDATE jobs SET block = NULL, cause = NULL WHERE pr = ?', j.pr);
+  return { pr: j.pr, unblocked: true };
+}
+
+/**
+ * A declared meaning or "same" items: { pr, meanings: { item: words }, same: [item] } added to the job's cell (a meaning ARCH
+ * names is sent the same way). Repeat: the cell holds them.
+ */
+export function declare(q, b) {
+  const j = jobOf(q, b);
+  const d = JSON.parse(j.declared);
+  const meanings = b.meanings ?? {};
+  if (typeof meanings !== 'object' || Array.isArray(meanings) || Object.values(meanings).some((v) => typeof v !== 'string')) refuse('meanings: { item: words }');
+  const same = Array.isArray(b.same) ? b.same.map((x) => str(x, 'same item')) : refuse('same: [item]');
+  const next = { meanings: { ...d.meanings, ...meanings }, same: [...new Set([...d.same, ...same])].sort() };
+  if (JSON.stringify(next) === JSON.stringify({ meanings: d.meanings, same: [...d.same].sort() })) return { already: 'declared', pr: j.pr, declared: d };
+  q('UPDATE jobs SET declared = ? WHERE pr = ?', JSON.stringify(next), j.pr);
+  return { pr: j.pr, declared: next };
+}
+
+/**
+ * Nothing to change (design "Told"): { pr, rows } naming the job's module's notice rows, at their counts; deleted with no
+ * test. Refused for a whole-module notice or one whose check failed. Repeat: the rows are gone.
+ */
+export function nothingToChange(q, b) {
+  const j = jobOf(q, b);
+  const rows = noticeKeys(b.rows);
+  for (const r of rows) {
+    if (isWhole(r)) refuse('a whole-module notice cannot be answered with nothing to change: it needs a run', 409);
+    const row = q('SELECT failed FROM notices WHERE module = ? AND provider = ? AND item = ? AND part = ? AND count = ?', j.module, r.provider, r.item, r.part, r.count)[0];
+    if (row?.failed) refuse(`the notice of ${r.provider} ${r.item} ${r.part} failed its check: it needs a run`, 409);
+  }
+  const deleted = delAtCount(q, j.module, rows);
+  return { pr: j.pr, deleted, ...(deleted ? {} : { already: 'gone' }) };
+}
+
+/**
+ * Close (a pull request closed unmerged): { pr }. The job's row and its branch rows go; each flaw it was handed and did not
+ * fix counts one more time handed back. Repeat: no row.
+ */
+export function close(q, b) {
+  const pr = prOf(b);
+  const j = q('SELECT * FROM jobs WHERE pr = ?', pr)[0];
+  if (!j) return { already: 'closed', pr };
+  for (const id of JSON.parse(j.work).flaws || []) q("UPDATE flaws SET handed = handed + 1 WHERE id = ? AND state = 'open'", id);
+  lineGone(q, pr);
+  q('DELETE FROM jobs WHERE pr = ?', pr);
+  return { closed: pr, module: j.module };
+}
+
+// ---- check sessions (design "Told", the module with no open job) ----
+
+/**
+ * A check session asks for a module: { session }. Not while the stop stands. Repeat: it holds a module with no result yet,
+ * which is given again. Else the earliest module whose only work is notices, with no open job and held by no session; but
+ * "none" where an earlier module waits for a job it can be given now (not frozen). On "none" the session's row is deleted.
+ */
+export function checkTake(q, b) {
+  const session = str(b?.session, 'session', 200);
+  if (stopStands(q)) refuse('the stop stands: no module is given', 409, { stop: true });
+  const held = q('SELECT module, provider, item, part, count, what, failed FROM notices WHERE holder = ? ORDER BY module, provider, item, part', session);
+  if (held.length) return { module: held[0].module, rows: held.filter((r) => r.module === held[0].module).map(({ module, ...r }) => ({ ...r, failed: !!r.failed })), already: 'given' };
+  const mods = modulesNow(q);
+  const pick = mods.find((m) => m.for === 'check' && !m.job && !m.held);
+  const waiting = pick && mods.find((m) => m.place < pick.place && m.for === 'job' && !m.job && !m.held && !m.frozen);
+  if (!pick || waiting) {
+    q('DELETE FROM sessions WHERE id = ?', session);
+    return { module: null, none: true, ...(waiting ? { yields_to: waiting.name } : {}) };
+  }
+  q('UPDATE notices SET holder = ? WHERE module = ?', session, pick.name);
+  return { module: pick.name, rows: pick.notices.map(({ holder, ...r }) => r) };
+}
+
+/**
+ * A check's result: { session, module, pass, rows } (the rows the check covered, at their counts). A pass deletes them; a
+ * fail marks them "check failed". The session's hold on the module's rows ends. Repeat: the rows it names are gone (pass) or
+ * marked (fail).
+ */
+export function checkResult(q, b) {
+  const session = str(b?.session, 'session', 200);
+  const module = checkModule(b.module);
+  if (typeof b.pass !== 'boolean') refuse('pass: true or false');
+  const rows = noticeKeys(b.rows);
+  let changed = 0;
+  if (b.pass) changed = delAtCount(q, module, rows);
+  else for (const r of rows) changed += q('UPDATE notices SET failed = 1 WHERE module = ? AND provider = ? AND item = ? AND part = ? AND count = ? AND failed = 0 RETURNING 1 AS x', module, r.provider, r.item, r.part, r.count).length;
+  q('UPDATE notices SET holder = NULL WHERE module = ? AND holder = ?', module, session);
+  return { module, pass: b.pass, changed, ...(changed ? {} : { already: 'recorded' }) };
+}
+
+// ---- flaws ----
+
+/** A flaw found by a walk or reported by a job: { module, words }. Repeat: module and words. */
+export function flaw(q, b) {
+  const module = checkModule(b?.module);
+  const words = str(b.words, 'words', 20000);
+  const had = q('SELECT id FROM flaws WHERE module = ? AND words = ?', module, words)[0];
+  if (had) return { already: 'recorded', id: had.id };
+  const id = q("INSERT INTO flaws (module, words, handed, state, fixed_by) VALUES (?, ?, 0, 'open', NULL) RETURNING id", module, words)[0].id;
+  return { id };
+}
+
+/** ARCH sets a flaw aside as not fixable in this tranche: { id }. Repeat: it is aside. */
+export function flawAside(q, b) {
+  const f = q('SELECT id, state FROM flaws WHERE id = ?', b?.id)[0];
+  if (!f) refuse(`no flaw ${b?.id}`, 404);
+  if (f.state === 'aside') return { already: 'aside', id: f.id };
+  q("UPDATE flaws SET state = 'aside' WHERE id = ?", f.id);
+  return { id: f.id, state: 'aside' };
+}
+
+/** ARCH settles a module's design question (requirement 7): { module }; its count of failed runs is none. Repeat: none. */
+export function settleQuestion(q, b) {
+  const module = checkModule(b?.module);
+  const m = q('SELECT fails FROM modules WHERE name = ?', module)[0];
+  if (!m) refuse(`${module} is not in the module list`, 404);
+  if (!m.fails) return { already: 'none', module };
+  q('UPDATE modules SET fails = 0 WHERE name = ?', module);
+  return { module, fails: 0 };
+}
+
+// ---- purposes, stop, slots, round, scope ----
+
+function purposeRows(list) {
+  if (!Array.isArray(list)) refuse('purposes: [{ kind, focus, notices }]');
+  return list.map((p, place) => {
+    if (!p || typeof p.kind !== 'string' || !p.kind || typeof p.notices !== 'boolean') refuse('a purpose is { kind, focus, notices: true|false }');
+    return { place, kind: p.kind, focus: p.focus == null ? null : JSON.stringify(p.focus), notices: p.notices ? 1 : 0 };
+  });
+}
+// Where the current purpose now sends notices after one that sent none, the full round begins: the open jobs it told.
+const afterChange = (q, before) => (!before && purposeNow(q).notices ? fullRound(q) : null);
+
+/** Set the purposes: { purposes: [{ kind, focus, notices }] }; the first is current. Repeat: the equal list. */
+export function setPurposes(q, b) {
+  const rows = purposeRows(b?.purposes);
+  const have = q('SELECT place, kind, focus, notices FROM purposes ORDER BY place');
+  const cur = q('SELECT place FROM purposes WHERE current = 1')[0];
+  if (JSON.stringify(have) === JSON.stringify(rows) && (rows.length ? cur?.place === 0 : true)) return { already: 'set' };
+  const before = purposeNow(q).notices;
+  q('DELETE FROM purposes');
+  for (const r of rows) q('INSERT INTO purposes (place, kind, focus, notices, current) VALUES (?, ?, ?, ?, ?)', r.place, r.kind, r.focus, r.notices, r.place === 0 ? 1 : 0);
+  const told = afterChange(q, before);
+  return { current: purposeNow(q), ...(told ? { full_round: true, told } : {}) };
+}
+
+/**
+ * Advance the purpose: { leaves } (the place of the purpose it leaves). The next one becomes current, or, after the last, the
+ * default. Repeat: the purpose it names is no longer current.
+ */
+export function advance(q, b) {
+  const cur = q('SELECT place FROM purposes WHERE current = 1')[0];
+  if (!cur || cur.place !== b?.leaves) return { already: 'left', current: purposeNow(q) };
+  const before = purposeNow(q).notices;
+  q('UPDATE purposes SET current = 0');
+  q('UPDATE purposes SET current = 1 WHERE place = ?', cur.place + 1);
+  const told = afterChange(q, before);
+  return { left: cur.place, current: purposeNow(q), ...(told ? { full_round: true, told } : {}) };
+}
+
+/** The owner's stop: { stopped, words }. Repeat: equal value. */
+export function stop(q, b) {
+  if (typeof b?.stopped !== 'boolean') refuse('stopped: true or false');
+  const v = { stopped: b.stopped, words: b.words == null ? null : str(b.words, 'words') };
+  const had = getSetting(q, 'stop', null);
+  if (had && had.stopped === v.stopped && had.words === v.words) return { already: 'set', stop: had };
+  const out = { ...v, at: new Date().toISOString() };
+  setSetting(q, 'stop', out);
+  return { stop: out };
+}
+
+/** A scheduled stop: { at: 'round' | 'purpose' | null, words }. Repeat: equal value. */
+export function scheduledStop(q, b) {
+  if (b?.at != null && b.at !== 'round' && b.at !== 'purpose') refuse("at: 'round', 'purpose' or null");
+  const v = b.at == null ? null : { at: b.at, words: b.words == null ? null : str(b.words, 'words') };
+  if (JSON.stringify(getSetting(q, 'scheduled', null)) === JSON.stringify(v)) return { already: 'set', scheduled: v };
+  setSetting(q, 'scheduled', v);
+  return { scheduled: v };
+}
+
+/** The slot number: { number }. Repeat: equal value. */
+export function setSlots(q, b) {
+  if (!Number.isInteger(b?.number) || b.number < 0 || b.number > 1000) refuse('number: a whole number');
+  if (getSetting(q, 'slots', null) === b.number) return { already: 'set', number: b.number };
+  setSetting(q, 'slots', b.number);
+  return { number: b.number };
+}
+
+/** The round: { tranche, number, walks: [{ name, clean }] } (scope is set by POST /scope). Repeat: equal value. */
+export function setRound(q, b) {
+  const tranche = b?.tranche == null ? null : str(b.tranche, 'tranche', 200);
+  if (b?.number != null && !Number.isInteger(b.number)) refuse('number: a whole number');
+  const walks = b?.walks == null ? [] : b.walks;
+  if (!Array.isArray(walks) || walks.some((w) => !w || typeof w.name !== 'string' || typeof w.clean !== 'boolean')) refuse('walks: [{ name, clean }]');
+  const had = q('SELECT tranche, number, walks FROM round WHERE id = 1')[0];
+  if (had && had.tranche === tranche && had.number === (b.number ?? null) && had.walks === JSON.stringify(walks)) return { already: 'set' };
+  q('INSERT INTO round (id, tranche, number, scope, walks) VALUES (1, ?, ?, NULL, ?) ON CONFLICT(id) DO UPDATE SET tranche = excluded.tranche, number = excluded.number, walks = excluded.walks', tranche, b.number ?? null, JSON.stringify(walks));
+  return { tranche, number: b.number ?? null, walks };
+}
+
+/**
+ * A change of scope: { scope, requirements: [{ module, number }] } (the unmet in-scope requirements, read from the shared code
+ * as it then stands): every requirement row replaced. Repeat: equal value.
+ */
+export function setScope(q, b) {
+  if (!Array.isArray(b?.requirements)) refuse('requirements: [{ module, number }]');
+  const rows = [...new Map(b.requirements.map((r) => [`${checkModule(r?.module)}\u0000${String(r.number)}`, { module: r.module, number: String(r.number) }])).values()]
+    .sort((x, y) => (x.module < y.module ? -1 : x.module > y.module ? 1 : x.number < y.number ? -1 : x.number > y.number ? 1 : 0));
+  const scope = JSON.stringify(b.scope ?? null);
+  const had = q('SELECT module, number FROM requirements ORDER BY module, number');
+  const hadScope = q('SELECT scope FROM round WHERE id = 1')[0]?.scope ?? 'null';
+  if (hadScope === scope && JSON.stringify(had) === JSON.stringify(rows)) return { already: 'set' };
+  q('INSERT INTO round (id, tranche, number, scope, walks) VALUES (1, NULL, NULL, ?, ?) ON CONFLICT(id) DO UPDATE SET scope = excluded.scope', scope, '[]');
+  q('DELETE FROM requirements');
+  for (const r of rows) q('INSERT INTO requirements (module, number) VALUES (?, ?)', r.module, r.number);
+  return { scope: b.scope ?? null, requirements: rows.length };
+}
+
+// ---- records, sessions, conversion reports ----
+
+/**
+ * A shared-state record: { key, data, base? }. `base`, where given, is the record's seq as it was read (0: not written); the
+ * write is refused where the record has moved on. Repeat: equal value (answered with its seq).
+ */
+export function putRecord(q, b) {
+  const key = str(b?.key, 'key', 200);
+  const data = JSON.stringify(b.data ?? null);
+  const had = q('SELECT data, seq FROM records WHERE key = ?', key)[0];
+  if (had && had.data === data) return { already: 'equal', key, seq: had.seq };
+  if (b.base != null && b.base !== (had?.seq ?? 0)) refuse(`the ${key} record changed since it was read (seq ${b.base}): it is at seq ${had?.seq ?? 0}; nothing is written`, 409, { conflict: true, record: key, base: b.base, seq: had?.seq ?? 0 });
+  const seq = (had?.seq ?? 0) + 1;
+  q('INSERT INTO records (key, data, seq) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, seq = excluded.seq', key, data, seq);
+  return { key, seq };
+}
+
+/** A record deleted (a lane's handover when the lane ends, a standing note when what ends it happens): { key }. Repeat: no row. */
+export function deleteRecord(q, b) {
+  const key = str(b?.key, 'key', 200);
+  if (!q('DELETE FROM records WHERE key = ? RETURNING 1 AS x', key).length) return { already: 'gone', key };
+  return { deleted: key };
+}
+
+/** A live session: { id, role, by }. Repeat: equal value. */
+export function putSession(q, b) {
+  const id = str(b?.id, 'id', 200); const role = str(b.role, 'role', 40);
+  const by = b.by == null ? null : str(b.by, 'by', 200);
+  const had = q('SELECT role, by FROM sessions WHERE id = ?', id)[0];
+  if (had && had.role === role && had.by === by) return { already: 'recorded', id };
+  q('INSERT INTO sessions (id, role, by) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET role = excluded.role, by = excluded.by', id, role, by);
+  return { id, role, by };
+}
+
+/** A session archived: { id }; its name comes off the notice rows it held, which wait again. Repeat: no row. */
+export function archiveSession(q, b) {
+  const id = str(b?.id, 'id', 200);
+  const freed = q('UPDATE notices SET holder = NULL WHERE holder = ? RETURNING 1 AS x', id).length;
+  if (!q('DELETE FROM sessions WHERE id = ? RETURNING 1 AS x', id).length && !freed) return { already: 'archived', id };
+  return { archived: id, freed };
+}
+
+/** A conversion's report: { module, text }. Repeat: equal value. */
+export function putReport(q, b) {
+  const module = checkModule(b?.module);
+  const text = str(b.text, 'text', 200000);
+  const had = q('SELECT text FROM reports WHERE module = ?', module)[0];
+  if (had?.text === text) return { already: 'equal', module };
+  q('INSERT INTO reports (module, text) VALUES (?, ?) ON CONFLICT(module) DO UPDATE SET text = excluded.text', module, text);
+  return { module };
+}
+
+/** ARCH takes a conversion's report: { module }; answered and deleted. Repeat: no row (answered none). */
+export function takeReport(q, b) {
+  const module = checkModule(b?.module);
+  const r = q('DELETE FROM reports WHERE module = ? RETURNING text', module)[0];
+  return r ? { module, text: r.text } : { module, text: null, already: 'taken' };
+}
