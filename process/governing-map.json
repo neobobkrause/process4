@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 23606,
+      "bytes": 23656,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -55,7 +55,7 @@
       "path": "build/01b-the-commands.md",
       "group": "build",
       "kind": "section",
-      "bytes": 29127,
+      "bytes": 29137,
       "header": {
         "lines": 56,
         "last": "4. The commands"
@@ -296,7 +296,7 @@
       "path": "build/05-the-records-and-following.md",
       "group": "build",
       "kind": "section",
-      "bytes": 24732,
+      "bytes": 25591,
       "header": {
         "lines": 152,
         "last": "12. The fill"
@@ -866,7 +866,7 @@
       "path": "design/04-roles-and-sessions.md",
       "group": "design",
       "kind": "section",
-      "bytes": 12800,
+      "bytes": 12795,
       "header": {
         "lines": 65,
         "last": "11. Smaller rules a session needs"
@@ -2539,9 +2539,9 @@
       "path": "process/decisions/build-plan-redesign.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 13672,
+      "bytes": 13990,
       "header": null,
-      "lines": 143,
+      "lines": 146,
       "last_section": null,
       "homes": [
         {
@@ -2779,9 +2779,9 @@
       "path": "process/decisions/job-commands.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 5404,
+      "bytes": 5664,
       "header": null,
-      "lines": 56,
+      "lines": 59,
       "last_section": null,
       "homes": [
         {
@@ -2811,9 +2811,9 @@
       "path": "process/decisions/job-tests.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 10988,
+      "bytes": 12124,
       "header": null,
-      "lines": 103,
+      "lines": 114,
       "last_section": null,
       "homes": [
         {
@@ -3243,9 +3243,9 @@
       "path": "process/decisions/round.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 7314,
+      "bytes": 7420,
       "header": null,
-      "lines": 69,
+      "lines": 70,
       "last_section": null,
       "homes": [
         {
@@ -3307,7 +3307,7 @@
       "path": "process/decisions/state-bring-up.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4954,
+      "bytes": 5038,
       "header": null,
       "lines": 48,
       "last_section": null,
@@ -3339,9 +3339,9 @@
       "path": "process/decisions/store-notice-design.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 5250,
+      "bytes": 5607,
       "header": null,
-      "lines": 52,
+      "lines": 55,
       "last_section": null,
       "homes": [
         {
@@ -3429,9 +3429,9 @@
       "path": "process/decisions/update-keeps-stop.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 4273,
+      "bytes": 4651,
       "header": null,
-      "lines": 43,
+      "lines": 48,
       "last_section": null,
       "homes": [
         {
