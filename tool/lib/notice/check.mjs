@@ -637,8 +637,8 @@ export function check(tree, moduleId, opts = {}) {
  * Declared uses against the order (design part 2, section 6). A module's declared uses are the providers its reading of
  * its code and tests names (notice/refs.mjs, as `p4 check` reads it), so they match its imports by construction; where no
  * reading is given, the modules its code and tests import (build text 1b, command 18). A use of a module that is not
- * before this one in the order disagrees: the providers and the order faults its reading names, read against the order as
- * it stands now. A place outside the coding standard that may refer to such a module is "cannot tell", never refused,
+ * before this one in the order disagrees: the order faults its reading names (its providers are all before it), read
+ * against the order as it stands now. A place outside the coding standard that may refer to such a module is "cannot tell", never refused,
  * with what it waits on; so is an import the tool cannot read or follow.
  */
 function declaredUsesCheck(tree, mod, refusals, cannotTell, only, read) {
@@ -655,16 +655,9 @@ function declaredUsesCheck(tree, mod, refusals, cannotTell, only, read) {
     }
     return;
   }
-  const faults = d.data.orderFaults ?? [];
-  for (const p of d.data.providers ?? []) {
-    const o = notBefore(p);
-    if (!o || faults.some((f) => f.provider === p)) continue;
-    // the places of its code and tests that use p, as its reading names them: the job removes those uses
-    const places = (d.data.uses ?? []).filter((u) => u?.provider === p).flatMap((u) => (Array.isArray(u.where) ? u.where : [])).filter((w) => w?.file);
-    const at = places.length ? `${places[0].file}:${places[0].line ?? 1}` : mod.id;
-    refusals.push({ at, code: 'uses', text: `its code and tests use ${p}${places.length > 1 ? ` (${places.length} places, the first here)` : ''}, which is ${why(o)}`, kind });
-  }
-  for (const f of faults) {
+  // a provider its reading names is before it by construction (refs.mjs addUseAt makes a use of a later module an order
+  // fault, never a use), and the reading is made from the same tree as this check (code.mjs): the order faults alone disagree
+  for (const f of d.data.orderFaults ?? []) {
     const o = notBefore(f.provider);
     if (!o || (only && !only.has(f.file))) continue;
     refusals.push({ at: `${f.file}:${f.line}`, code: 'uses', text: `uses ${f.provider} ${f.item} (${f.type}), and ${f.provider} is ${why(o)}`, kind });
