@@ -7,7 +7,10 @@
 // those notice rows, or none where no running code changed. It records the run on the job's row, naming the notice rows it
 // covered at their counts (POST /run; a pass deletes them where their counts are unchanged), and writes the verdict comment
 // for that commit (verdict.mjs). `--provider` records a failed run as the provider's (POST /run/provider). A pull request
-// that is not a job's is tested the same way by ARCH's session, and has only its verdict written.
+// that is not a job's is tested the same way by ARCH's session; in a product the store keeps its last run (POST /pr-run, his
+// "10. as recommended" of 15 December 2026: "we don't rerun tests that might have already passed"): a run at the same commit
+// is a repeat, and nothing runs.
+import { loadConfig } from '../config.mjs';
 import { runModules } from '../scope.mjs';
 import { storeFor } from '../store.mjs';
 import { ORDER, fail, git } from '../util.mjs';
@@ -132,8 +135,9 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   if (git(['status', '--porcelain'], { cwd })) fail('the checkout has changes not committed; commit first, push, then run test');
   const here = git(['rev-parse', 'HEAD'], { cwd });
   if (here !== pr.head.sha) fail(`the checkout is at ${short(here)}, but pull request ${n}'s head is ${short(pr.head.sha)}; push first (or check out the head), then run test`);
-  const st = module ? storeFor(ctx) : null;
-  const job = st ? (jobRow(st, n) || fail(`the store holds no open job of pull request ${n}: the job has ended`)) : null;
+  // a product's store; Process4's own repository (no process.json) has none
+  const st = module || loadConfig(ctx.root) ? storeFor(ctx) : null;
+  const job = module ? (jobRow(st, n) || fail(`the store holds no open job of pull request ${n}: the job has ended`)) : null;
   if (provider && !job) fail('--provider is for a job\'s run');
   // the module's notice rows as the store answered them in the same step that took the push with the shared commit taken in:
   // every row written up to that commit, at its count; the run covers these (design "Test")
@@ -143,6 +147,12 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
   // run again over) or covered every notice row this run would cover. A notice that reached the module after a pass at the same
   // head (a pull request into main takes nothing in) makes a new run: "its earlier pass no longer counts" (requirement 25)
   const repeat = job?.run?.commit === head && (job.run.result === 'fail' || job.run.result === 'provider' || rows.every((r) => covers(job.run, r)));
+  // a pull request that is not a job's: its last run at this commit is a repeat; nothing runs and its verdict is not rewritten
+  const held = !job && st ? st.get('/pr-run', { pr: String(n) }).run : null;
+  if (held?.commit === head) {
+    ctx.log(`the store holds a run of pull request ${n} at ${short(head)} already: ${held.result}; nothing is run again and its verdict is not rewritten (commit a change to run anew)`);
+    return held.result === 'fail' ? 1 : 0;
+  }
   if (repeat) {
     const r = job.run.result;
     const passed = r === 'pass' || r === 'none';
@@ -169,6 +179,8 @@ export function testCmd(ctx, n, { runner = runModules, provider = null } = {}) {
     if (!ok && !provider && out.question) ctx.log(`${module} has failed ${out.fails} runs: the store records this job blocked by its module's third failed run, its slot freed; ARCH takes it as a design question; that block ends with question settle, with the merge of ${module}'s job, or where a run recorded as a provider's takes the count under three (a block on a provider, or its end, does not end it)`);
   }
   if (ok && provider) ctx.log('the tests passed, so --provider marks nothing');
+  // a pull request that is not a job's: its run recorded in the store first (design section 5: the same command writes both)
+  if (!job && st) { st.post('/pr-run', { pr: String(n), commit: head, result }); ctx.log(`run recorded in the store: ${result} at ${short(head)}`); }
   writeVerdict(ctx, n, { commit: head, result });
   if (!ok) {
     // "a fail gives it the change to make": the store holds a job not ready, and the pull request, a job's or not, goes back

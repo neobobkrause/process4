@@ -236,7 +236,7 @@ test('design/02 line 43, design "A drop": the drop closes the tranche\'s jobs wi
   const f = await s.post(p, '/flaw', { module: 'c', words: 'c flaw' });
   await openJob(s, p, { pr: '70', module: 'c', kind: 'ordinary' });
   await s.post(p, '/merge', { commit: 'd1', compared: 'c0', kind: 'drop', changed: [] });
-  assert.deepEqual((await s.get(p, '/module', { name: 'c' })).flaws, [{ id: f.id, words: 'c flaw', handed: 0 }]);
+  assert.deepEqual((await s.get(p, '/module', { name: 'c' })).flaws, [{ id: f.id, words: 'c flaw', handed: 0, handed_in: null }]);
 });
 
 test('R8: walk sessions count in the slots the plan hands out by', async () => {

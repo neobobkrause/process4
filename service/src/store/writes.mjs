@@ -4,7 +4,7 @@
 import { filledFirst, getSetting, setSetting, refuse } from './schema.mjs';
 import { checkModule, ifacePut, lineGone, usesPut } from './uses.mjs';
 import { fullRound } from './merge.mjs';
-import { modulesNow, purposeNow, stopStands, thirdFail } from './state.mjs';
+import { modulesNow, purposeNow, roundKey, stopStands, thirdFail } from './state.mjs';
 
 const str = (x, what) => { if (typeof x !== 'string' || !x) refuse(`${what}: a string, not empty`); return x; };
 const prOf = (b) => str(b?.pr == null ? b?.pr : String(b.pr), 'pr');
@@ -42,7 +42,8 @@ const delAtCount = (q, module, rows) => rows.reduce((n, r) => n + (q('DELETE FRO
  * Open a job: { pr, module, kind, session }. Refused for a module frozen until the round ends (requirement 3: "frozen until
  * the next round, so every round ends"), for one with no work the current purpose and scope allow (requirement 2), and for
  * one whose only work is notices on which no check has failed, which is a check session's (design "Told"; requirement 25:
- * "only a failure makes a told job"); the owner's `module-first` note puts a module first in the plan and nothing more
+ * "only a failure makes a told job"); and for one that handed a flaw back in this round, which is finished for the round
+ * (process/decisions/round.md point 4). The owner's `module-first` note puts a module first in the plan and nothing more
  * (requirement 9). Repeat: its row exists, or a merge row holds that pull request.
  */
 export function openJob(q, b) {
@@ -58,6 +59,7 @@ export function openJob(q, b) {
   if (m.job) refuse(`${module} has an open job: pull request ${m.job.pr}`, 409);
   if (m.held) refuse(`${module} is held by check session ${m.held}`, 409);
   if (m.frozen) refuse(`${module} is frozen until the round ends (requirement 3): it is handed out in the next round`, 409, { frozen: true });
+  if (m.finished) refuse(`${module} handed a flaw back in this round: it is finished for the round (process/decisions/round.md point 4) and is offered again when the next round opens`, 409, { finished: true });
   if (!m.for) refuse(`${module} has no work the current purpose and scope allow (requirement 2)`, 409, { work: false });
   if (m.for === 'check') refuse(`${module}'s only work is notices no check has failed: it is given to a check session, and only a failure makes a told job (requirement 25)`, 409);
   const work = { requirements: m.work.requirements, flaws: m.work.flaws.map((f) => f.id), notices: m.work.notices.map(({ provider, item, part, count }) => ({ provider, item, part, count })) };
@@ -229,17 +231,39 @@ export function nothingToChange(q, b) {
 }
 
 /**
- * Close (a pull request closed unmerged): { pr }. The job's row and its branch rows go; each flaw it was handed and did not
- * fix counts one more time handed back. Repeat: no row.
+ * Close (a pull request closed unmerged): { pr }. A job's: its row and its branch rows go; each flaw it was handed and did not
+ * fix counts one more time handed back, in this round (the round row's tranche and number: its module is finished for the
+ * round, process/decisions/round.md point 4). A pull request that is not a job's: its last run goes (pr_runs). Repeat: no row.
  */
 export function close(q, b) {
   const pr = prOf(b);
   const j = q('SELECT * FROM jobs WHERE pr = ?', pr)[0];
-  if (!j) return { already: 'closed', pr };
-  for (const id of JSON.parse(j.work).flaws || []) q("UPDATE flaws SET handed = handed + 1 WHERE id = ? AND state = 'open'", id);
+  if (!j) {
+    if (q('DELETE FROM pr_runs WHERE pr = ? RETURNING 1 AS x', pr).length) return { closed: pr, module: null };
+    return { already: 'closed', pr };
+  }
+  const round = roundKey(q);
+  for (const id of JSON.parse(j.work).flaws || []) q("UPDATE flaws SET handed = handed + 1, handed_in = ? WHERE id = ? AND state = 'open'", round, id);
   lineGone(q, pr);
   q('DELETE FROM jobs WHERE pr = ?', pr);
   return { closed: pr, module: j.module };
+}
+
+// ---- the last run of a pull request that is not a job's (his "10. as recommended" of 15 December 2026) ----
+
+/**
+ * The run of a pull request that is not a job's: { pr, commit, result: 'pass' | 'fail' | 'none' }, replacing its last run.
+ * Repeat: its last run holds that commit, which is never rewritten (answered with the result held): a run at the same commit
+ * runs nothing, and `ready` writes no none over a fail at the same head.
+ */
+export function prRun(q, b) {
+  const pr = prOf(b);
+  const commit = str(b.commit, 'commit');
+  if (!['pass', 'fail', 'none'].includes(b.result)) refuse("result: 'pass', 'fail' or 'none'");
+  const had = q('SELECT commit_id, result FROM pr_runs WHERE pr = ?', pr)[0];
+  if (had?.commit_id === commit) return { already: 'recorded', pr, commit, result: had.result };
+  q('INSERT INTO pr_runs (pr, commit_id, result) VALUES (?, ?, ?) ON CONFLICT(pr) DO UPDATE SET commit_id = excluded.commit_id, result = excluded.result', pr, commit, b.result);
+  return { pr, commit, result: b.result };
 }
 
 // ---- check sessions (design "Told", the module with no open job) ----

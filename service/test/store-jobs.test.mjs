@@ -132,7 +132,7 @@ test('R25, design Told: nothing to change deletes only the rows named at their c
   await refused(() => s.post(q, '/nothing', { pr: '3', rows: [{ provider: 'a', item: 'quote', part: '', count: 1 }] }), 409);
 });
 
-test('section 2 "jobs", "uses": a close deletes the job\'s row and its branch rows; each flaw it was handed counts one more time handed back; a repeat finds no row', async () => {
+test('section 2 "jobs", "uses": a close deletes the job\'s row and its branch rows; each flaw it was handed counts one more time handed back, in the round it was handed back (round.md point 4); a repeat finds no row', async () => {
   const p = await fresh();
   const f = await s.post(p, '/flaw', { module: 'b', words: 'w' });
   await openJob(s, p, { pr: '1', module: 'b', kind: 'ordinary' });
@@ -140,8 +140,10 @@ test('section 2 "jobs", "uses": a close deletes the job\'s row and its branch ro
   assert.equal((await s.get(p, '/rows', { module: 'b', line: '1' })).uses.length, 1);
   await s.post(p, '/close', { pr: '1' });
   assert.deepEqual(await s.get(p, '/rows', { module: 'b', line: '1' }), { uses: [], interface: [], next: null });
-  assert.deepEqual((await s.get(p, '/module', { name: 'b' })).flaws, [{ id: f.id, words: 'w', handed: 1 }]);
+  assert.deepEqual((await s.get(p, '/module', { name: 'b' })).flaws, [{ id: f.id, words: 'w', handed: 1, handed_in: { tranche: 't1', number: 1 } }]);
   assert.equal((await s.post(p, '/close', { pr: '1' })).already, 'closed');
+  // the module that handed it back is finished for the round: its next job is in the next round
+  await s.post(p, '/round', { tranche: 't1', number: 2 });
   await openJob(s, p, { pr: '2', module: 'b', kind: 'ordinary' });
   await s.post(p, '/close', { pr: '2' });
   const m = await s.get(p, '/module', { name: 'b' });

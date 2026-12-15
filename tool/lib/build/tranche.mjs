@@ -58,6 +58,9 @@ export function trancheOpen(ctx, a = {}) {
     head: 'main', base: tranche, title: `Open tranche ${name}: main into ${tranche}`, draft: false,
     body: `Opens tranche ${name} from main: ${tranche} takes in what main holds. No test runs. Merged with p4 merge, it is recorded as the tranche's opening, and what main holds that the store's rows do not is read and told. Opened by the Process4 tool.`,
   });
+  // the store keeps the run of a pull request that is not a job's, written by the command that writes its verdict (POST /pr-run;
+  // his "10. as recommended" of 15 December 2026; design section 5: the same command writes both)
+  st.post('/pr-run', { pr: String(pr.number), commit: main, result: 'none' });
   writeVerdict(ctx, pr.number, { commit: main, result: 'none' });
   ctx.log(`pull request ${pr.number}: ${pr.html_url}: main into ${tranche}; merge it with p4 merge ${pr.number}`);
   return 0;
@@ -168,6 +171,8 @@ export function drop(ctx, a) {
     head, base: tranche, title: `Drop tranche ${name}`, draft: true,
     body: `Drops tranche ${name}: each module's code and tests on ${tranche} go back to main's (${restored} file(s) restored, ${deleted} deleted). Requirements files, the module list, ${CONFIG_FILE}, the decision records and the lanes' folders stay as they are, save that ${[...reqs.keys()].length} requirements file(s) mark "not yet met" again what the tranche marked met and main does not. No test runs. Opened by the Process4 tool.`,
   });
+  // the store keeps its run, written with its verdict (POST /pr-run, as at a tranche's opening above)
+  storeFor(ctx).post('/pr-run', { pr: String(pr.number), commit: c, result: 'none' });
   writeVerdict(ctx, pr.number, { commit: c, result: 'none' });
   ctx.log(`pull request ${pr.number}: ${pr.html_url}`);
   ctx.log(`${restored} file(s) restored to main's, ${deleted} deleted; ${reqs.size} requirements file(s) mark unmet again what only the tranche met`);
