@@ -25,3 +25,4 @@ Where two lines name one pull request, the later one rules.
 2026-12-15 | pull request 875 | approved: yes | full path: no | audit: yes | version: note process/research/gate-line-last-15dec.md cb10f111fb0a7a7737b13e54e7ffbaaa59b35421
 2026-12-15 | pull request 880 | approved: yes | full path: no | audit: yes | version: commit d076e16dabb4da45ad29d2557b1260ed6268d71e
 2026-12-15 | pull request 883 | approved: yes | full path: no | audit: yes | version: commit 936b292adf1f07b065b936d2e3ffab703d5465df
+2026-12-16 | pull request 885 | approved: yes | full path: no | audit: no | version: commit 1b32e611611c9977c96bb060a2f92fa8824924c8
