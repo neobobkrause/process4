@@ -3,7 +3,8 @@
 // holds ("a change replaces the row"), and one it does not carry stays; the fill carries no session, so a session written
 // before it stays as it is. A stop, a scheduled stop or a slot number written before it stays: the fill's is entered only
 // where the store holds none. The rows of every module's uses and
-// interface come first, a module and a line at a time (POST /fill/rows), as they are too many for one request; the rest
+// interface come first, a module and a line at a time and a few rows at a time (POST /fill/rows), as they are too many for
+// one request (civicsmith's largest module's uses alone are 66 MB, and one request of them got no answer); the rest
 // comes in one last request (POST /fill), which sets the commit the rows describe and so ends the fill. Both refuse a store
 // whose commit is set or that holds a module (one filled, or one already in use), save the last request sent again: it finds
 // the commit it set, and is answered "already filled" (requirement 33).
@@ -16,11 +17,21 @@ import { putPurposes, walkRecord } from './writes.mjs';
 const HOLDS_ROWS = 'the store already holds rows (it is filled, or in use): the fill loads a store that holds no rows yet';
 const holdsRows = (q) => getSetting(q, 'commit', null) != null || q('SELECT 1 AS x FROM modules LIMIT 1').length > 0;
 
-/** One module's rows on one line: { module, line ('' or an open job's pull request), uses: { put }, interface: { put } }. */
+/**
+ * Some of one module's rows on one line: { module, line ('' or an open job's pull request), first?, uses: { put }, interface:
+ * { put } }. A module's rows come a few at a time, in as many requests as the fill makes of them (every row of one uses
+ * entry in the same request). `first: true` marks the first request of a module's line in a pass of the fill: the rows that
+ * line holds are deleted before these are written, so a module read again (a fill that stopped and goes on, or the code
+ * moved) holds exactly what this pass sent and nothing an earlier pass left.
+ */
 export function fillRows(q, b) {
   if (holdsRows(q)) refuse(HOLDS_ROWS, 409);
   const module = checkModule(b?.module);
   const line = b.line == null ? '' : String(b.line);
+  if (b.first === true) {
+    q('DELETE FROM uses WHERE module = ? AND line = ?', module, line);
+    q('DELETE FROM interface WHERE module = ? AND line = ?', module, line);
+  }
   const written = usesPut(q, module, line, { put: b.uses?.put ?? [] }) + ifacePut(q, module, line, { put: b.interface?.put ?? [] });
   return { module, line, written };
 }

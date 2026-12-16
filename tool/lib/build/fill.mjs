@@ -31,11 +31,11 @@
 // Step 4, the old store's data dropped, is not the tool's: the new store is deployed under the old store's name, `p4-state`
 // (his answer of 15 December 2026 on point 1: "yes, deploy the new store under p4-state"), and the old store's data is dropped by PROCESS's later deploy of
 // `p4-state` (a `deleted_classes` migration of the old class), on the owner's instruction, after the move is confirmed.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadModules, needConfig, notYetMet, readAt, requirementsFile } from '../config.mjs';
 import { parseBlock } from '../github.mjs';
-import { readAll, readBranch } from '../mergeread.mjs';
+import { eachModule, readBranch } from '../mergeread.mjs';
 import { Fail, fail, git } from '../util.mjs';
 import { useRows } from '../../../service/src/store/rows.mjs';
 import { storeFor } from '../store.mjs';
@@ -75,14 +75,16 @@ export function oldRecords(text) {
   return out;
 }
 
-/** Each module's uses set step 1 wrote (<dir>/<module>.uses.json): module -> its data. */
+/** The uses sets step 1 wrote (<dir>/<module>.uses.json): module -> its file. None is read here. */
 function oldUses(dir) {
   if (!existsSync(dir)) fail(`${dir} does not exist: write it first with the present tool, p4 state export --uses --out ${dir}`);
-  const out = {};
-  for (const f of readdirSync(dir).filter((x) => x.endsWith('.uses.json')).sort()) {
-    try { out[f.slice(0, -'.uses.json'.length)] = JSON.parse(readFileSync(join(dir, f), 'utf8')); } catch (e) { fail(`${f} is not JSON: ${e.message}`); }
-  }
-  return out;
+  return Object.fromEntries(readdirSync(dir).filter((x) => x.endsWith('.uses.json')).sort().map((f) => [f.slice(0, -'.uses.json'.length), join(dir, f)]));
+}
+
+/** One module's uses rows from the file step 1 wrote for it, read when its turn comes (a module with no file: none). */
+function oldRows(files, module) {
+  if (!files[module]) return [];
+  try { return useRows(module, JSON.parse(readFileSync(files[module], 'utf8'))); } catch (e) { return fail(`${files[module]} is not JSON: ${e.message}`); }
 }
 
 /** A waiting-work entry in words, as the present tool wrote it in a job block's work (round.mjs describe). */
@@ -163,7 +165,8 @@ const allPRs = (ctx, base) => ctx.gh.pages(`repos/${ctx.slug}/pulls?state=all&ba
  * What the fill takes from the old store and GitHub, this once: from step 1's files (`--uses <dir>`, `--records <file>`) the
  * records, each module's uses rows (the lines that name no module left out, rows.mjs useRows) and the flaws in the
  * waiting-work record; from GitHub the open job pull requests of the modules on the list and the open tranche's conversions.
- * Answers { records, uses: module -> rows, converted: Set, flaws, jobs: [[job, its pull request]], merges }.
+ * Answers { records, files: module -> its uses file (read one at a time by the fill), converted: Set, flaws, jobs: [[job, its
+ * pull request]], merges }.
  */
 function oldStore(ctx, a, { tranche, names }) {
   if (typeof a.uses !== 'string' || !a.uses) fail('say --uses <dir>: the uses sets step 1 wrote (p4 state export --uses --out <dir>, with the present tool)');
@@ -179,7 +182,7 @@ function oldStore(ctx, a, { tranche, names }) {
   const merges = oldConversions(ctx, prs, records.round?.data).filter((g) => names.has(g.module));
   return {
     records,
-    uses: Object.fromEntries([...names].map((m) => [m, useRows(m, sets[m] ?? {})])),
+    files: sets,
     // converted: a module whose uses set the old store held (written at its conversion, taken away by a drop), or whose
     // conversion the open tranche merged
     converted: new Set([...Object.keys(sets), ...merges.map((g) => g.module)].filter((m) => names.has(m))),
@@ -197,6 +200,68 @@ const readJson = (file, what) => {
   if (typeof file !== 'string' || !existsSync(file)) fail(`say --${what} <file>`);
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) { return fail(`${file} is not JSON: ${e.message}`); }
 };
+
+// A request of the fill's rows holds at most this many rows and about this many bytes: a few rows at a time, so that no
+// request is large (a whole module in one request, 66 MB for civicsmith's largest, got no answer from the store).
+const ROWS = 200;
+const BYTES = 256 * 1024;
+
+/**
+ * Sends one module's rows on one line a few at a time (POST /fill/rows): the first request marks the line's start (`first`),
+ * so the store drops what an earlier pass left on it. Every row of one uses entry (its key) goes in the same request, as
+ * the store writes an entry whole. Answers the rows written.
+ */
+export function send(st, where, uses, iface) {
+  let n = 0;
+  let first = true;
+  let batch = { uses: [], interface: [] };
+  let size = 0;
+  const flush = () => {
+    if (!first && !batch.uses.length && !batch.interface.length) return;
+    n += st.post('/fill/rows', { ...where, ...(first ? { first: true } : {}), uses: { put: batch.uses }, interface: { put: batch.interface } }).written ?? 0;
+    first = false; batch = { uses: [], interface: [] }; size = 0;
+  };
+  const add = (kind, rows) => {
+    const bytes = rows.reduce((s, r) => s + (r.data?.length ?? 0) + 120, 0);
+    if (size && (batch.uses.length + batch.interface.length + rows.length > ROWS || size + bytes > BYTES)) flush();
+    batch[kind].push(...rows); size += bytes;
+  };
+  let entry = [];
+  for (const r of uses ?? []) {
+    if (entry.length && entry[0].key !== r.key) { add('uses', entry); entry = []; }
+    entry.push(r);
+  }
+  if (entry.length) add('uses', entry);
+  for (const r of iface ?? []) add('interface', [r]);
+  flush();
+  return n;
+}
+
+/**
+ * What a fill has written so far at `tip`, kept in a file inside the checkout's .git folder (never committed, and no store's):
+ * the modules ('m:<name>') and the open jobs' lines ('l:<pr>') whose rows are whole in the store. Where the file names another
+ * commit, the modules whose files differ between that commit and `tip` are taken out, to be read again; the others' rows are
+ * the same. `end` deletes the file: the fill's last request has landed.
+ */
+function progress(ctx, tip) {
+  const file = join(git(['rev-parse', '--absolute-git-dir'], { cwd: ctx.root }), 'p4-fill-progress.json');
+  let had = null;
+  try { had = JSON.parse(readFileSync(file, 'utf8')); } catch { /* none */ }
+  let set = new Set(had && typeof had.commit === 'string' && Array.isArray(had.done) ? had.done : []);
+  if (set.size && had.commit !== tip) {
+    const d = git(['diff', '--name-only', '--no-renames', had.commit, tip], { cwd: ctx.root, allowFail: true });
+    // the code moved since: where what changed cannot be read, or anything but process.json changed, begin again
+    if (d.code !== 0 || d.stdout.split('\n').filter(Boolean).some((f) => f !== 'process.json')) set = new Set();
+  }
+  const save = () => writeFileSync(file, JSON.stringify({ commit: tip, done: [...set] }));
+  return {
+    has: (k) => set.has(k),
+    add: (k) => { set.add(k); save(); },
+    count: (prefix) => [...set].filter((k) => k.startsWith(prefix)).length,
+    size: () => set.size,
+    end: () => rmSync(file, { force: true }),
+  };
+}
 
 /** fill --uses <dir> --records <file> --from <file> (above). */
 export function fill(ctx, a) {
@@ -225,26 +290,35 @@ export function fill(ctx, a) {
   const holdsNow = scopeHolds(round.scope, round.tranche);
   const requirements = list.flatMap((m) => notYetMet(readAt(ctx.root, requirementsFile(cfg, m.name), tip)).filter((n) => inScope(holdsNow, m.name, n)).map((number) => ({ module: m.name, number })));
 
-  // the rows: each module's uses from step 1 (with no old store, from the code), its interface from the code at the tip;
-  // then each open job's branch rows
-  ctx.log(`reading every module's ${old ? 'interface' : 'uses and interface'} at ${tip.slice(0, 10)}`);
-  const all = readAll({ repoDir: ctx.root, commit: tip, uses: !old });
+  // the rows, one module at a time: a module's uses from the file step 1 wrote for it (with no old store, from the code) and
+  // its interface from the code at the tip are read, sent to the store a few rows at a time, and let go before the next
+  // module is read; then each open job's branch rows the same way. What is done is kept beside the checkout (progress), so
+  // a fill that stops goes on from there: the modules and lines it names are not read again.
+  const done = progress(ctx, tip);
+  const skip = new Set(list.map((m) => m.name).filter((m) => done.has(`m:${m}`)));
+  ctx.log(`reading and writing each module's rows at ${tip.slice(0, 10)}, one module at a time${skip.size ? ` (${skip.size} of ${list.length} done by an earlier run and not read again)` : ''}`);
   let n = 0;
+  let at = null;
   try {
-    for (const m of list) {
-      const uses = old ? old.uses[m.name] : all.rows[m.name].uses;
-      const r = st.post('/fill/rows', { module: m.name, uses: { put: uses }, interface: { put: all.rows[m.name].interface } });
-      n += r.written ?? 0;
-    }
+    eachModule({ repoDir: ctx.root, commit: tip, uses: !old, skip }, (module, rows) => {
+      at = module;
+      n += send(st, { module }, old ? oldRows(old.files, module) : rows.uses, rows.interface);
+      done.add(`m:${module}`);
+      ctx.log(`${module}: written (${done.count('m:')} of ${list.length})`);
+    });
     for (const [j, pr] of jobs) {
+      if (done.has(`l:${j.pr}`)) continue;
+      at = `the open job of ${j.module} (pull request ${j.pr})`;
       if (git(['cat-file', '-e', `${pr.head.sha}^{commit}`], { cwd: ctx.root, allowFail: true }).code !== 0) tipOf(ctx, pr.head.ref);
       // the branch's rows, held whole on its line (service/STORE-API.md): its whole uses and interface at its head
       const b = readBranch({ repoDir: ctx.root, head: pr.head.sha, module: j.module });
-      const r = st.post('/fill/rows', { module: j.module, line: j.pr, uses: { put: b.uses }, interface: { put: b.interface } });
-      n += r.written ?? 0;
+      n += send(st, { module: j.module, line: j.pr }, b.uses, b.interface);
+      done.add(`l:${j.pr}`);
+      ctx.log(`${at}: written`);
     }
   } catch (e) {
     if (e instanceof Fail && e.status === 409) fail(e.body?.error ?? e.message);
+    if (e instanceof Fail) fail(`${e.message} (it stopped at ${at ?? 'the first module'}; ${done.size()} module(s) and line(s) are written and kept: run the same command again and it goes on from there)`);
     throw e;
   }
   const records2 = Object.fromEntries(Object.entries(records).filter(([k]) => KEPT.test(k)).map(([k, v]) => [k, { data: v.data, words: v.words }]));
@@ -256,6 +330,7 @@ export function fill(ctx, a) {
     ...(Number.isInteger(arch.slots) ? { slots: arch.slots } : {}),
   };
   const got = st.post('/fill', body);
+  done.end();
   ctx.log(`filled the store at ${tip.slice(0, 10)}: ${got.modules} module(s) (${modules.filter((m) => m.converted).length} converted), ${n} row change(s), ${jobs.length} open job(s), ${merges.length} conversion merge(s) of the open tranche, ${requirements.length} unmet requirement(s) in scope, ${flaws.length} flaw(s), ${Object.keys(records2).length} record(s)`);
   if (got.full_round) {
     ctx.log('the purpose entered sends notices: the full round begins (every converted module has a whole-module notice)');
