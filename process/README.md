@@ -22,7 +22,7 @@ proposes a change (design part 6, section 7).
 - `requirements-register.md` — the requirements register (the owner's "Decision: enact
   option B", 2 December 2026): per area, what Process4 must guarantee, with each
   requirement's verification status. A PROCESS reference, read on demand and kept current
-  like the design; the verification discipline (design part 6, section 10).
+  like the design; the verification discipline (design part 6 §10).
 - `audit-brief.md` — the brief of the session that audits a process change and fixes what it finds.
 
 ## Workers

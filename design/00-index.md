@@ -46,8 +46,8 @@ A part split across files keeps its section numbers. Each file's top names its o
 | 5 | `05c-short-texts-two-documents.md` | 3, 4 | Keeping texts under the maximums; the two documents |
 | 6 | `06-rules-permissions-and-changing-the-process.md` | 1, 3, 4, 6 | What holds a rule; forbidden commands; working rules; a process fault |
 | 6 | `06b-the-approvals.md` | 2 | The owner's standing approvals |
-| 6 | `06c-the-tool.md` | 5, 9, 10 | The tool; a process change's sequence and rules |
-| 6 | `06d-changing-the-process.md` | 7 | How the process is changed |
+| 6 | `06c-the-tool.md` | 5, 9, 10 | The tool; change rules |
+| 6 | `06d-changing-the-process.md` | 7 | Moves |
 | 6 | `06e-process4-develops-itself.md` | 8 | Process4 develops itself; the onboarding lane |
 | 7 | `07-harness-claude-code.md` | 1, 2 | What carries each term on Claude Code; reading, as measured |
 | 7 | `07b-unproven-acts-settings.md` | 3-5 | Not proven there; the owner's acts to start a product; the permissions-management settings |

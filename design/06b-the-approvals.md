@@ -2,7 +2,7 @@
 
 Length: 19 lines. Last section: "2. The owner's standing approvals".
 
-Its other sections: 1, 3, 4 and 6 in `06-`; 5, 9, 10 in `06c-`; 7 in `06d-`; 8 in `06e-`.
+Other sections: 1, 3, 4, 6 in `06-`; 7 in `06d-`; 8 in `06e-`; 5, 9, 10 in `06c-`.
 
 ## 2. The owner's standing approvals
 

@@ -2,7 +2,7 @@
 
 Length: 30 lines. Last section: "6. A process fault".
 
-Its other sections: 2 in `06b-`; 5, 9 and 10 in `06c-`; 7 in `06d-`; 8 in `06e-`.
+Other sections: 2 in `06b-`; 5, 9, 10 in `06c-`; 7 in `06d-`; 8 in `06e-`.
 
 ## 1. What holds a rule
 

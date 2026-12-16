@@ -1,6 +1,6 @@
 # Part 6: the tool
 
-Length: 19 lines. Last section: "5. The tool".
+Length: 39 lines. Last section: "10. The rules of a process change".
 
 Part 6's other sections: 1, 3, 4 and 6 in `06-`; 2 in `06b-`; 7 in `06d-`; 8 in `06e-`.
 

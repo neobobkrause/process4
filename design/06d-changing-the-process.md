@@ -1,8 +1,8 @@
 # Part 6 (continued): how the process is changed
 
-Length: 0 lines. Last section: "7. How the process is changed".
+Length: 18 lines. Last section: "7. How the process is changed".
 
-Part 6's other sections: 1, 3, 4 and 6 in `06-`; 2 in `06b-`; 5, 9, 10 in `06c-`; 8 in `06e-`.
+Its other sections: 2 in `06b-`; 1, 3, 4, 6 in `06-`; 5, 9, 10 in `06c-`; 8 in `06e-`.
 
 ## 7. How the process is changed
 
