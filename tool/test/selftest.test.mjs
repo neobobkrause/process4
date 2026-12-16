@@ -125,14 +125,37 @@ test('self-test runs each needed suite once, in order, and writes one SHA-named 
   assert.equal(d1.commit, head);
   assert.deepEqual(d1.suites, all.map((s) => pass(s, 30)));
   assert.equal(selfTestVerdict(root, { base, head, record: d1, ...q }), 0);
-  // a failing suite rewrites the one record (exit 1) to say so, and the gate then refuses
+  // the owner, 15 December 2026: "no test is ever rerun, no matter how little time it takes. The second "run" should never
+  // be more than a check that the first run passed." At the same commit nothing runs: the record is checked and stands
   ran.length = 0;
-  assert.equal(selfTest(ctx, 7, { run: runner('notice-proof') }), 1);
-  assert.deepEqual(ran, all); // every needed suite still runs, so the record shows them all
+  assert.equal(selfTest(ctx, 7, { run: runner(null) }), 0);
+  assert.deepEqual(ran, []);
+  assert.deepEqual(selfTestRecordOf(comments).suites, all.map((s) => ({ ...pass(s, 30), at: head })));
+  // a new commit that changes no file a suite loads: still nothing runs, and the record stands for the new head
+  const head2 = commit(root, { 'process/note.md': 'x' });
+  pr.head.sha = head2;
+  assert.equal(selfTest(ctx, 7, { run: runner(null) }), 0);
+  assert.deepEqual(ran, []);
+  assert.equal(selfTestRecordOf(comments).commit, head2);
+  assert.equal(selfTestVerdict(root, { base, head: head2, record: selfTestRecordOf(comments), ...q }), 0);
+  // a commit that changes the state service alone: the service's suite runs (and the fast suite, which loads the store's
+  // code), the notice proof too where a file it loads changed; here service/wrangler.toml is the service suite's alone
+  const head3 = commit(root, { 'service/wrangler.toml': 'y' });
+  pr.head.sha = head3;
+  assert.equal(selfTest(ctx, 7, { run: runner('service') }), 1);
+  assert.deepEqual(ran, ['service']); // only the suite whose code changed runs; a failure records it (exit 1)
   assert.equal(comments.length, 1); // rewritten in place, not a second comment
-  assert.deepEqual(reran, [41]); // a failure asks for no re-run
-  assert.equal(selfTestRecordOf(comments).suites.find((s) => s.suite === 'notice-proof').passed, false);
-  assert.throws(() => selfTestVerdict(root, { base, head, record: selfTestRecordOf(comments), ...q }), /says notice-proof did not pass/);
+  assert.deepEqual(reran, [41, 41, 41]); // one for each pass before; a failure asks for no re-run
+  assert.equal(selfTestRecordOf(comments).suites.find((s) => s.suite === 'service').passed, false);
+  assert.throws(() => selfTestVerdict(root, { base, head: head3, record: selfTestRecordOf(comments), ...q }), /says service did not pass/);
+  // only a pass is carried: the suite that failed is run again on the same code (it may have failed for the machine's
+  // reasons), and the passes beside it are still not run
+  ran.length = 0;
+  assert.equal(selfTest(ctx, 7, { run: runner(null) }), 0);
+  assert.deepEqual(ran, ['service']);
+  ran.length = 0;
+  assert.equal(selfTest(ctx, 7, { run: runner(null) }), 0);
+  assert.deepEqual(ran, []);
 });
 
 test('self-test needs a clean checkout at the head, and where no suite is needed runs none and writes nothing', () => {

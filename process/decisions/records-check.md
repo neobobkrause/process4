@@ -5,7 +5,11 @@ the tool's fast tests, the notice proof (a file in its closure changed) and the 
 once, in PROCESS's session, by `p4 self-test`, which writes one SHA-named record comment (`<!-- process4-self-test-record -->`,
 build text 5 §5) listing each suite's result. On GitHub's machines `p4 self-test verdict` works out the same suites from the change,
 reads the record (with the read-only `pull-requests: read` scope CLAUDE.md allows a records-check gate), and passes only where the
-record is for the head commit and every needed suite passed; else it refuses. A new commit needs a new record. This is the
+record is for the head commit and every needed suite passed; else it refuses. No test that has passed is ever run again on
+the code it passed on, whatever its length: a new commit needs a new record, and `self-test` then runs a suite only where a
+file that suite loads has changed since the commit the record says it passed at, and otherwise checks that pass and carries
+it. Only a pass is carried: a suite whose last run failed is run again. PROCESS and its workers run a suite by `self-test` alone; a worker writing code
+runs only the test of the code it has just changed. This is the
 product result-check model (build text 1 §5) applied to the process's own repository (build text 1 §6; design part 6 §5). The
 governing-document check and the sizes gate read files and run no test, so they still run there. It adds no gate: it changes how
 the existing gate certifies (rule 2); covered by `tool/test/selftest.test.mjs`.
@@ -28,4 +32,10 @@ proof at ~57 seconds, under the three-minute threshold — PROCESS put to him th
 the gate as ready-but-dormant infrastructure: "Decision: A, as recommended" (2 December 2026). Then, 4 December 2026, in PROCESS #58's session (not
 marked): "Again, there's no reason for tests to be rerun on github. Change so that github always checks test results and never
 reruns tests that have already passed."; and, in PROCESS #59's session, 4 December 2026: "Decision: GitHub always checks test
-results and never reruns tests that have already passed".
+results and never reruns tests that have already passed". 15 December 2026, in PROCESS #96's session, when PROCESS had
+run whole suites by hand and again by `self-test`, and again at a commit with the same files, unmarked: "I thought that the
+rules didn't even allow you to rerun tests unnecessarily." Then: "Put that rule where it can't be lost again. And by the way,
+the rule had been updated so that no test is ever rerun, no matter how little time it takes. The second "run" should never be
+more than a check that the first run passed. Fix that with no full path and no audit." On a failed run, when PROCESS had built
+that a failed suite too is not run again until the code changes, and then recommended carrying a pass alone: "Yes, only a pass
+is carried".

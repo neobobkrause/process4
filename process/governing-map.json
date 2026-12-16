@@ -6,7 +6,7 @@
       "path": "build/01-the-tool-and-the-required-run.md",
       "group": "build",
       "kind": "section",
-      "bytes": 23656,
+      "bytes": 23647,
       "header": {
         "lines": 113,
         "last": "8. Not settled here"
@@ -3141,9 +3141,9 @@
       "path": "process/decisions/records-check.md",
       "group": "record",
       "kind": "subject",
-      "bytes": 3372,
+      "bytes": 4540,
       "header": null,
-      "lines": 31,
+      "lines": 41,
       "last_section": null,
       "homes": [
         {
@@ -3800,7 +3800,7 @@
       "path": "starting_texts/process.md",
       "group": "starting",
       "kind": "file",
-      "bytes": 6834,
+      "bytes": 6831,
       "header": {
         "lines": 33,
         "last": "Rules"

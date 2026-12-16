@@ -10,7 +10,9 @@
 // `tool-tests` workflow reads it and runs `self-test verdict`, which runs no test and passes where the record is for the head
 // commit and every suite the change needs passed. Which suites a change needs lives here alone (suitesFor), read by both sides
 // from the same diff, so the session and the gate cannot disagree. Any new commit changes the head, so the record no longer
-// matches and the suites must be run again — fail-safe.
+// matches and `self-test` is run again: it runs a suite only where a file the suite loads has changed since the commit the
+// record says it passed at, or where its last run failed, and carries the other passes as checked (the owner, 15 Dec 2026: "no test is ever rerun, no matter
+// how little time it takes. The second \"run\" should never be more than a check that the first run passed.").
 import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -89,6 +91,20 @@ function runSuite(suite, root) {
   return { passed, runtime_s: Math.round((Date.now() - t0) / 1000), output };
 }
 
+/**
+ * The pass of `suite` the record holds, where it was on the code as it is at `head`: the commit it ran at (`at`, else the
+ * record's own) is in this checkout and no file the suite loads (its `when`) differs between that commit and `head`. Else null.
+ */
+function ranOnThisCode(cwd, had, suite, head) {
+  const s = (had?.suites || []).find((x) => x && x.suite === suite);
+  const at = s && (SHA.test(s.at || '') ? s.at : had.commit);
+  if (!s || !SHA.test(at || '') || s.passed !== true) return null;
+  if (git(['cat-file', '-e', `${at}^{commit}`], { cwd, allowFail: true }).code !== 0) return null;
+  const d = git(['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', '-z', at, head], { cwd, allowFail: true });
+  if (d.code !== 0) return null;
+  return d.stdout.split('\0').some((p) => p && SUITES[suite].when.test(p)) ? null : { runtime_s: s.runtime_s, at };
+}
+
 // The pull request's base commit in this checkout, fetched by its branch where the clone does not hold it yet.
 export function baseHere(cwd, pr) {
   const has = () => git(['cat-file', '-e', `${pr.base.sha}^{commit}`], { cwd, allowFail: true }).code === 0;
@@ -114,9 +130,19 @@ export function selfTest(ctx, n, { run = runSuite } = {}) {
     ctx.log(`pull request ${pr.number} changes no file any suite covers: no suite is needed, and the gate needs no record`);
     return 0;
   }
+  const had = selfTestRecordOf(ctx.gh.comments(ctx.slug, pr.number));
   const suites = [];
   const failed = [];
   for (const suite of needed) {
+    // no test that has passed is ever run again: where the record holds this suite's pass at a commit from which no file the
+    // suite loads has changed, that pass stands for the head too, and it is checked, not run. Only a pass is carried: a run
+    // that failed can have failed for the machine's reasons, and is run again
+    const was = ranOnThisCode(cwd, had, suite, pr.head.sha);
+    if (was) {
+      suites.push({ suite, passed: true, runtime_s: was.runtime_s, at: was.at });
+      ctx.log(`${suite} passed at ${short(was.at)} on the code as it is now: checked, not run again`);
+      continue;
+    }
     ctx.log(`running ${suite} once to certify ${short(pr.head.sha)} (the gate reads the record and does not re-run it) …`);
     const { passed, runtime_s, output } = run(suite, cwd);
     suites.push({ suite, passed, runtime_s });
@@ -124,8 +150,7 @@ export function selfTest(ctx, n, { run = runSuite } = {}) {
     if (!passed) failed.push({ suite, output });
   }
   const data = { commit: pr.head.sha, suites, node: process.version, written: utc(ctx.nowMs()) };
-  const body = block(SELFTEST_MARK, data, `Written by p4 self-test in the session that ran ${needed.join(', ')}. The required run reads it and re-runs no test.`);
-  const had = selfTestRecordOf(ctx.gh.comments(ctx.slug, pr.number));
+  const body = block(SELFTEST_MARK, data, 'Written by p4 self-test in the session that ran each suite once. The required run reads it and re-runs no test.');
   if (had) ctx.gh.editComment(ctx.slug, had.id, body); else ctx.gh.addComment(ctx.slug, pr.number, body);
   if (failed.length) {
     for (const f of failed) {

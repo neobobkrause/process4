@@ -13,7 +13,8 @@ The session audits and fixes, in one pass:
 
 1. It finds every departure of the change from the rules and from what he agreed to, and above all anything that loses
    work, tells the wrong modules, lets untested code merge or weakens a control of the owner's.
-2. Where it sees the fix, it makes it and tests it on the real path. A fix removes the departure and adds nothing the
+2. Where it sees the fix, it makes it and tests it on the real path, running only the test of the code it changed: no
+   test is run again on code it has passed on, and the whole suites run once, by PROCESS's `p4 self-test`. A fix removes the departure and adds nothing the
    description does not name: no test, measurement, stored thing without an end, mechanism, or handling of a failure
    nobody measured.
 3. Where it does not see the fix, it passes the finding to PROCESS with the evidence. PROCESS settles it where it sees
