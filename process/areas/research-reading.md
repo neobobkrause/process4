@@ -13,3 +13,7 @@ genuine-global-ripple; decision-folding and single-home). Read first for scale w
 every start-read document governed; a home never longer, one home per rule, budgets per role; two-level indexes, archived
 by status. The owner's two marked words of 4 Dec are in `decisions/discipline-gate.md`. Built: the tool (PR 625), the set for
 `process/decisions/`, and this layout. Open: the product side (P).
+
+**The start reads past a product's budgets (16 Dec)** — `start-read-growth-16dec.md`: civicsmith's move locked by `sizes
+--strict` (root, lane over); build 5 doubled by four appended sections only ARCH acts on; why both gates passed it; the
+split, the reference lists and the folds that fit the existing budgets. Open: the owner's choice.

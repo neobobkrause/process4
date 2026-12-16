@@ -1631,9 +1631,9 @@
       "path": "process/areas/research-reading.md",
       "group": "areas",
       "kind": "area",
-      "bytes": 1257,
+      "bytes": 1599,
       "header": null,
-      "lines": 15,
+      "lines": 19,
       "last_section": null,
       "homes": [
         {
@@ -1655,6 +1655,11 @@
           "subject": "The discipline gate (4 Dec)",
           "line": 12,
           "key": "process/areas/research-reading.md§the discipline gate 4 dec"
+        },
+        {
+          "subject": "The start reads past a product's budgets (16 Dec)",
+          "line": 17,
+          "key": "process/areas/research-reading.md§the start reads past a product s budgets 16 dec"
         }
       ]
     },
