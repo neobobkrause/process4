@@ -75,3 +75,35 @@ A and B together (about): root 71,100; lane 85,000; coordinator 130,300; arch 12
 - So this cannot recur, three places a guard could live: a step of the move (ARCH runs the target version's `sizes
   --strict` in the product first); the check measuring the head-named version on a move; Process4's own check refusing a
   change that takes a role's set past a recorded product allowance. None is proposed here.
+
+## 7. The fold map (a fourth worker, on the owner's second direction)
+
+The owner, 16 December, in PROCESS #97's session: "While we're making these changes, we should also be looking at how to
+fold as much of this new text into their proper places and minimize what's appended and new sections added unnecessarily."
+
+Measured constraints: the gate refuses growth of any existing home, so a passage cannot be folded into a home unless that
+home shrinks by as much; a whole section moved to another file of the same text keeps its key and is charged nothing. So
+the moves the gate allows are deleting a restatement and moving a section whole. `build/05c-the-means.md` is in no start
+set; `design/06c-the-tool.md` is only PROCESS's reference. No new file is needed.
+
+Build 5 (bytes measured, verdicts judged). Deleted as restating an existing home, 6,381 of sections 9 to 12 and 253 of
+section 1: section 9's opening (501), its "Written by" column (1,284; build 1b's commands), the rules inside its cells
+(518; design 4 section 10, build 1b), "Calculated when read" (550); section 10's request (691), who is told (426), a full
+round (119), the opening (122); section 11's 514; section 12's once-for-each-product (123), the list of refused commands
+(520), the bring-up sentence (185), "No notice is carried" (88), the deploy tail (740; the decision record and 06e).
+Kept, 8,489, moved whole with their numbers to 05c as ARCH's reference: what one row is and what deletes it (3,307), the
+order of a merge's step, the tranche's merge and drop, the notice row and check session, the two cells, and of the fill:
+what it refuses, a record written before it, the earlier store's move, what it writes.
+
+Design 06d. Section 9: its restatement of section 7's "his line" (135) and of the audit (363; PROCESS's rule 3, the audit
+brief) deleted; section 7's "His decision on a process change" bullet (356) folded into it; the section, 1,517, moved
+whole to 06c. Section 7's other PROCESS-only bullets (the rules 1,241; "No change" 311; verification 308) can go to 06c
+as a new section there. What ROOT, ARCH and the coordinator act on stays: the version move, the stop, how PROCESS is
+started and found.
+
+Start reads under the map, with a lane's 07b and 06e as references: root 74,395; lane about 85,000; coordinator 126,417;
+arch 110,474 (05c a reference; 124,600 were it read at start); process 28,123.
+
+To hold while building: keep the cap of 1.5 times the slot number and "a session that did not build the change" in a
+governed home; `arch.md` names 05c in place of "06e- (the fill)" without growing; the "other sections" lines and the
+indexes brought in step; the map not yet run through `doc check --base`.
