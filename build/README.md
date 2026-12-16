@@ -80,7 +80,7 @@ sections are.
 
 ## Build text 5
 
-`05-the-records-and-following.md`: the records, the store (section 5 in 5b, 6, 7 in 5c).
+`05-the-records-and-following.md`: the records, the store (5 in 5b; 6, 7, 9-12 in 5c).
 - 1. Where the records are: a product's store; the process repository's issue.
 - 2. The records and their JSON forms.
 - 9. The store's tables and what deletes each row.
@@ -98,7 +98,7 @@ sections are.
 
 ## Build text 5c
 
-`05c-the-means.md`: sections 6 and 7 of build text 5.
+`05c-the-means.md`: its sections 6, 7, 9 to 12.
 - 6. How the tool works out the means (the closure's order, the implicit members, a module that keeps no state) and who is told, from rows.
 - 7. How the tool makes a told job's related tests.
 

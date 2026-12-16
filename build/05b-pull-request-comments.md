@@ -2,7 +2,7 @@ Length: 34 lines. Last section: "5. The comments on pull requests: the verdict, 
 
 # Process4 build text 5b: the comments on pull requests
 
-Section 5 of build text 5. Its other sections: 1 to 4 and 8 to 12 in `05-`; 6 and 7 in `05c-`. **Status: proposed. Built in the tool, not run in a process in force; nothing is in force.** The verdict's hold on `merge` is the design's (part 2, section 6). Every example is made up.
+Section 5 of build text 5. Its other sections: 1 to 4, 8 in `05-`; the rest in `05c-`. **Status: proposed. Built in the tool, not run in a process in force; nothing is in force.** The verdict's hold on `merge` is the design's (part 2, section 6). Every example is made up.
 
 Marks: **Decided here:** a choice of this text; the owner or PROCESS can overrule any. **Unproven:** never shown to work.
 

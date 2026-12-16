@@ -17,7 +17,7 @@ Part 4's other sections: 1, 2, 3, 5, 7 and 9 in `04b-`; 6 in `04c-`.
 | Roles | Which session holds ROOT, the watcher, ARCH, the coordinator and PROCESS | The holder of ROOT; at a succession, the new ROOT (section 6) |
 | Lanes | Which session holds each of the product's lanes | ARCH (PROCESS keeps its own lanes' in the process's repository) |
 | Wakes | The time ROOT last woke | ROOT |
-| Stop | A stop on the owner's word, naming the account | The coordinator |
+| Stop | A stop on the owner's word | The coordinator |
 | Standing notes | The owner's instructions now in force for running work: a held merge, a module put first, the slot number, a full external walk asked for, the purposes | The coordinator |
 | Round | The tranche, its scope where one is recorded, the round's number, the areas named, the walks open and whether each is without flaws | ARCH's session, by the tool |
 | Flaws | Walk flaws and flaws reported by jobs, placed against modules: open, fixed by a merge, or set aside by ARCH | ARCH's session, by the tool |

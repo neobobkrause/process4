@@ -75,3 +75,4 @@ dated words). The design states each rule as it now stands.
 - Special-purpose rounds send no notices; one full round follows — `no-notice-rounds.md`
 - The store and the notice: the design of 14 December (third iteration) — `store-notice-design.md`
 - The gate for changes to Process4 — `process-gate.md`
+- Text a role does not act on is kept out of its start read — `start-reads-slimmed.md`
