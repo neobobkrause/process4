@@ -16,4 +16,4 @@ by status. The owner's two marked words of 4 Dec are in `decisions/discipline-ga
 
 **The start reads past a product's budgets (16 Dec)** — `start-read-growth-16dec.md`: civicsmith's move locked by `sizes
 --strict` (root, lane over); build 5 doubled by four appended sections only ARCH acts on; why both gates passed it; the
-split, the reference lists and the folds that fit the existing budgets. Open: the owner's choice.
+split, the reference lists, the fold map (section 7) that fit the existing budgets. Open: the owner's choice.
